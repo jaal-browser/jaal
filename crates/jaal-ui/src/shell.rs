@@ -566,7 +566,15 @@ impl Shell {
         };
         log("ui: command bar closed");
         let _ = self.engine.detach_view(self.engine_window, view);
-        let _ = bar.update(cx, |_, window, _| window.remove_window());
+        // Closing usually starts inside the bar's own window update (Esc,
+        // Enter, a click on a result). GPUI takes a window out of its map
+        // while it updates it, so updating the bar from here fails and its
+        // window would stay alive, hidden. Remove it once that update ends.
+        cx.defer(move |cx| {
+            if let Err(error) = bar.update(cx, |_, window, _| window.remove_window()) {
+                log(&format!("ui: could not remove the command bar: {error}"));
+            }
+        });
         if refocus_page {
             let _ = self.engine.focus_page(self.engine_window);
         }

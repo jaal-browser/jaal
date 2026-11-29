@@ -458,6 +458,26 @@ try {
     return `blurred under the bar and sharp around it; the page under the bar's edge is ${(far - near).toFixed(0)} levels darker than further down (the shadow); the only window with a taskbar button is the main one`;
   });
 
+  await check("command bar: closing it destroys its window", async () => {
+    // Esc closes the bar from inside the bar's own update, the path where
+    // GPUI can't reach the window to remove it. Each close used to leave one
+    // hidden child window behind.
+    const before = children(hwnd).length;
+    for (let i = 0; i < 5; i++) {
+      since();
+      ps("key", "ctrl+k");
+      await waitFor("the command bar", 6000, () => fresh().includes("ui: command bar opened"));
+      await sleep(300);
+      ps("key", "esc");
+      await waitFor("the bar to close", 6000, () => fresh().includes("ui: command bar closed"));
+      await sleep(300);
+    }
+    const after = children(hwnd).length;
+    expect(after === before, `the window had ${before} child windows before 5 opens and closes of the bar, and ${after} after`);
+    expect(!log().includes("could not remove the command bar"), "the UI logged that it could not remove the command bar");
+    return `5 opens and closes with Esc: ${before} child windows before, ${after} after`;
+  });
+
   await check("command bar: follows the window when it moves and resizes", async () => {
     since();
     ps("key", "ctrl+k");

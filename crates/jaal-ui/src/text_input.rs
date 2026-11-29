@@ -393,8 +393,7 @@ impl EntityInputHandler for TextInput {
         }
         self.selected_range = new_selected_range_utf16
             .as_ref()
-            .map(|range_utf16| self.range_from_utf16(range_utf16))
-            .map(|new_range| new_range.start + range.start..new_range.end + range.end)
+            .map(|selection| marked_selection(range.start, new_text, selection))
             .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
         cx.notify();
     }
@@ -644,5 +643,48 @@ impl Render for TextInput {
 impl Focusable for TextInput {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
+    }
+}
+
+/// Where the caret or selection goes while an IME composes `new_text` at byte
+/// `start` of the field. The IME gives it in UTF-16 units counted from the
+/// start of `new_text`, not of the field.
+fn marked_selection(start: usize, new_text: &str, selection_utf16: &Range<usize>) -> Range<usize> {
+    let to_bytes = |utf16: usize| {
+        let mut bytes = 0;
+        let mut units = 0;
+        for ch in new_text.chars() {
+            if units >= utf16 {
+                break;
+            }
+            units += ch.len_utf16();
+            bytes += ch.len_utf8();
+        }
+        bytes
+    };
+    start + to_bytes(selection_utf16.start)..start + to_bytes(selection_utf16.end)
+}
+
+#[cfg(test)]
+mod marked_selection_tests {
+    use super::marked_selection;
+
+    #[test]
+    fn an_ime_selection_counts_from_the_composed_text() {
+        // Replacing "abc" with "n", caret after the "n": byte 1, inside the
+        // one-byte field. The old code made this 1..4.
+        assert_eq!(marked_selection(0, "n", &(1..1)), 1..1);
+        // Composing after "go to ": the caret follows the composed text.
+        assert_eq!(marked_selection(6, "ni", &(2..2)), 8..8);
+    }
+
+    #[test]
+    fn an_ime_selection_converts_utf16_units_to_bytes() {
+        // "にほん" is three UTF-16 units and nine bytes. A caret after "に"
+        // is unit 1, byte 3; selecting "ほん" is units 1..3, bytes 3..9.
+        assert_eq!(marked_selection(0, "にほん", &(1..1)), 3..3);
+        assert_eq!(marked_selection(4, "にほん", &(1..3)), 7..13);
+        // An emoji is two UTF-16 units and four bytes.
+        assert_eq!(marked_selection(0, "😀a", &(2..3)), 4..5);
     }
 }

@@ -1,6 +1,6 @@
 # Plan
 
-jaal is an Arc-style browser on Chromium with full Chrome extensions and the Web Store, for Mac and Windows. It must never be worse than Chrome or Helium at anything a browser does. AI (Codex or Claude) is optional and comes last.
+jaal is an Arc-style browser on Chromium with full Chrome extensions and the Web Store, for Mac and Windows. It must never be worse than Chrome or Helium at anything a browser does, and it must be faster and lighter than Chrome, Arc and Dia. AI (Codex or Claude) is optional and comes last.
 
 ## How it's built
 

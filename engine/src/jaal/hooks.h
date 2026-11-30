@@ -36,4 +36,13 @@ extern JaalCreateBrowserWindowHook g_jaal_create_browser_window;
 using JaalAddBrowserMainPartsHook = void (*)(ChromeBrowserMainParts* parts);
 extern JaalAddBrowserMainPartsHook g_jaal_add_browser_main_parts;
 
+// chrome/browser/ui/extensions/extension_install_ui_desktop.cc: when true,
+// Chrome shows nothing after an extension installs. Its "has been added"
+// dialog anchors to the toolbar's extensions button. jaal has no toolbar, so
+// Chrome falls back to a window-modal dialog with no buttons on Windows, which
+// leaves the window disabled until the user finds Esc. Closing it then runs a
+// callback that reads BrowserView's toolbar, which jaal's window doesn't have.
+// jaal's UI lists installed extensions itself.
+extern bool g_jaal_skip_extension_post_install_dialog;
+
 #endif  // JAAL_HOOKS_H_

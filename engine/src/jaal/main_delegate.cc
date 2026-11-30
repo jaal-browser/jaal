@@ -101,6 +101,7 @@ std::optional<int> JaalMainDelegate::BasicStartupComplete() {
     g_jaal_webui_browser_enabled = true;
     g_jaal_create_browser_window = &CreateJaalBrowserWindow;
     g_jaal_add_browser_main_parts = &AddBrowserMainParts;
+    g_jaal_skip_extension_post_install_dialog = true;
   }
   return ChromeMainDelegate::BasicStartupComplete();
 }

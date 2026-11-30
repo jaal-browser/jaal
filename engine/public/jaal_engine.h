@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 2
+#define JAAL_ENGINE_ABI_MINOR 3
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -161,6 +161,11 @@ typedef enum jaal_event_kind {
   // The window's size, state or activation changed. Also sent once after
   // window_create.
   JAAL_EVENT_WINDOW_STATE = 8,
+  // Added in 1.3. Something extensions_list reports may have changed: an
+  // extension was added, removed or pinned, or an action's icon, badge or
+  // title changed on some tab. Several changes close together arrive as one
+  // event. The app calls extensions_list again for the tab it shows.
+  JAAL_EVENT_EXTENSIONS_CHANGED = 9,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -288,6 +293,36 @@ typedef struct jaal_engine_api {
                             int32_t* out_height,
                             uint8_t* pixels,
                             uint32_t pixels_size);
+
+  // Added in 1.3.
+  // The extensions of the tab's profile that have a toolbar action, sorted by
+  // name, with their state on that tab, as UTF-8 JSON (not NUL-terminated):
+  //   [{"id": "...", "name": "uBlock Origin", "title": "uBlock Origin",
+  //     "badge": "12", "badge_color": "#d93025", "pinned": true,
+  //     "enabled": true, "icon": 7}]
+  // `icon` is an image ID for image_copy at the window's scale, or 0. It
+  // stays the same while the icon does. Writes the length to `out_size`;
+  // copies the JSON only when `json` is not null and `json_size` is big
+  // enough, and answers JAAL_ERR_INVALID when it isn't. The list is empty
+  // until the profile's extensions have loaded, and a
+  // JAAL_EVENT_EXTENSIONS_CHANGED follows when they have.
+  jaal_status (*extensions_list)(jaal_handle tab,
+                                 char* json,
+                                 uint32_t json_size,
+                                 uint32_t* out_size);
+  // Pins an extension's button for the window's profile, or unpins it.
+  // Chrome keeps the pins in the profile.
+  jaal_status (*extension_set_pinned)(jaal_handle window,
+                                      const char* extension_id,
+                                      uint8_t pinned);
+  // What a click on the extension's button does in Chrome, on `tab`, which
+  // must be its window's active tab: grants the extension the tab, runs its
+  // click handler, or opens its popup. The popup drops down from `anchor`,
+  // the button's rectangle in the window's client area in DIPs. Answers
+  // JAAL_ERR_UNSUPPORTED for an extension whose button opens a side panel.
+  jaal_status (*extension_run_action)(jaal_handle tab,
+                                      const char* extension_id,
+                                      jaal_rect anchor);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

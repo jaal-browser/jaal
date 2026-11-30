@@ -2748,6 +2748,8 @@ name = "jaal-engine"
 version = "0.1.0"
 dependencies = [
  "jaal-engine-sys",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -421,6 +421,59 @@ pub fn child_window_options(width: i32, height: i32) -> WindowOptions {
     }
 }
 
+/// The shadow of a see-through box `width` by `height`, `margin` in from its
+/// window's edges.
+///
+/// CSS draws a box's shadow only outside the box. GPUI draws it under the box
+/// as well, and glass is see-through, so the shadow would grey it. A twin of
+/// the box casts the shadow instead, and it shows only through four openings
+/// around the box. Each opening reaches a few DIPs under the box's edge, to
+/// cover the corners its rounding leaves open.
+pub(crate) fn glass_shadow(
+    margin: f32,
+    width: f32,
+    height: f32,
+    radius: f32,
+    shadow: Vec<gpui::BoxShadow>,
+) -> [gpui::Div; 4] {
+    let under = 3.;
+    let through = |left: f32, top: f32, opening_width: f32, opening_height: f32| {
+        div()
+            .absolute()
+            .left(px(left))
+            .top(px(top))
+            .w(px(opening_width))
+            .h(px(opening_height))
+            .overflow_hidden()
+            .child(
+                div()
+                    .absolute()
+                    .left(px(margin - left))
+                    .top(px(margin - top))
+                    .w(px(width))
+                    .h(px(height))
+                    .rounded(px(radius))
+                    .shadow(shadow.clone()),
+            )
+    };
+    [
+        through(0., 0., width + 2. * margin, margin + under),
+        through(
+            0.,
+            margin + height - under,
+            width + 2. * margin,
+            margin + under,
+        ),
+        through(0., margin + under, margin + under, height - 2. * under),
+        through(
+            margin + width - under,
+            margin + under,
+            margin + under,
+            height - 2. * under,
+        ),
+    ]
+}
+
 impl Render for CommandBar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme.clone();
@@ -456,64 +509,17 @@ impl Render for CommandBar {
             (_, BarMode::Navigate) => "Go",
         };
 
-        // CSS draws a box's shadow only outside the box. GPUI draws it under
-        // the box as well, and this box is see-through, so the shadow would
-        // grey the glass. A twin of the bar casts the shadow instead, and it
-        // shows only through four openings around the bar. Each opening
-        // reaches a few DIPs under the bar's edge, to cover the corners the
-        // bar's rounding leaves open.
-        let (margin, bar_width) = (MARGIN as f32, BAR_WIDTH as f32);
-        let bar_height = bar_height(self.results.len()) as f32;
-        let under = 3.;
-        let shadow = theme.glass_shadow.clone();
-        let shadow_through = move |left: f32, top: f32, width: f32, height: f32| {
-            div()
-                .absolute()
-                .left(px(left))
-                .top(px(top))
-                .w(px(width))
-                .h(px(height))
-                .overflow_hidden()
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(margin - left))
-                        .top(px(margin - top))
-                        .w(px(bar_width))
-                        .h(px(bar_height))
-                        .rounded(px(BAR_RADIUS))
-                        .shadow(shadow.clone()),
-                )
-        };
-
         div()
             .size_full()
             .relative()
             // Room for the shadow. A click here is a click outside the bar.
             .p(px(MARGIN as f32))
-            .child(shadow_through(
-                0.,
-                0.,
-                bar_width + 2. * margin,
-                margin + under,
-            ))
-            .child(shadow_through(
-                0.,
-                margin + bar_height - under,
-                bar_width + 2. * margin,
-                margin + under,
-            ))
-            .child(shadow_through(
-                0.,
-                margin + under,
-                margin + under,
-                bar_height - 2. * under,
-            ))
-            .child(shadow_through(
-                margin + bar_width - under,
-                margin + under,
-                margin + under,
-                bar_height - 2. * under,
+            .children(glass_shadow(
+                MARGIN as f32,
+                BAR_WIDTH as f32,
+                bar_height(self.results.len()) as f32,
+                BAR_RADIUS,
+                theme.glass_shadow.clone(),
             ))
             .font_family(theme::FONT)
             .text_size(px(13.))

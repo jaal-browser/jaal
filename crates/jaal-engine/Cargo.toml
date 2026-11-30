@@ -8,3 +8,7 @@ publish.workspace = true
 
 [dependencies]
 jaal-engine-sys = { path = "../jaal-engine-sys" }
+# extensions_list answers JSON (docs/engine.md › The C API, rule 4). Both are
+# already in the workspace through gpui.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

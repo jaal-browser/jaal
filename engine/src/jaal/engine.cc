@@ -4,12 +4,19 @@
 #include <utility>
 
 #include "base/check.h"
+#include "base/json/json_writer.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
+#include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/values.h"
 #include "base/task/single_thread_task_runner.h"
 #include "build/build_config.h"
+#include "chrome/browser/extensions/extension_action_runner.h"
+#include "chrome/browser/extensions/extension_view_host.h"
+#include "chrome/browser/extensions/extension_view_host_factory.h"
+#include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/tab_list/tab_removed_reason.h"
 #include "chrome/browser/lifetime/application_lifetime_desktop.h"
 #include "chrome/browser/profiles/profile_manager.h"
@@ -22,12 +29,18 @@
 #include "components/favicon/content/content_favicon_driver.h"
 #include "components/keep_alive_registry/keep_alive_types.h"
 #include "components/keep_alive_registry/scoped_keep_alive.h"
+#include "components/sessions/content/session_tab_helper.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/reload_type.h"
 #include "content/public/browser/web_contents.h"
+#include "extensions/browser/extension_action.h"
+#include "extensions/browser/extension_action_manager.h"
+#include "extensions/browser/extension_registry.h"
+#include "extensions/common/extension.h"
 #include "jaal/browser_window.h"
+#include "jaal/extensions.h"
 #include "third_party/skia/include/core/SkImageInfo.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
@@ -88,6 +101,8 @@ void Engine::StartUi(jaal_ui_main_fn ui_main) {
 
 void Engine::OnMainLoopEnded() {
   browser_collection_observation_.Reset();
+  extensions_.clear();
+  profile_observations_.RemoveAllObservations();
   closing_all_browsers_subscription_ = {};
   sink_ = nullptr;
   sink_user_data_ = nullptr;
@@ -222,7 +237,10 @@ uint32_t Engine::FaviconImageFor(tabs::TabInterface* tab) {
     ForgetFavicon(tab);
     return 0;
   }
-  Favicon& known = favicons_[tab];
+  return StoreImage(favicons_[tab], bitmap);
+}
+
+uint32_t Engine::StoreImage(Favicon& known, const SkBitmap& bitmap) {
   if (known.image && known.generation == bitmap.getGenerationID()) {
     return known.image;
   }
@@ -260,6 +278,11 @@ void Engine::PostEvent(PendingEvent event) {
 }
 
 void Engine::DeliverEvent(PendingEvent event) {
+  if (event.kind == JAAL_EVENT_EXTENSIONS_CHANGED) {
+    // Changes from here on need a new event; the app reads the list after
+    // this one.
+    extensions_event_pending_ = false;
+  }
   if (!sink_) {
     return;
   }
@@ -675,6 +698,187 @@ jaal_status Engine::ImageCopy(uint32_t id,
                                                           : JAAL_ERR_INTERNAL;
 }
 
+// Extensions --------------------------------------------------------------
+
+ProfileExtensions& Engine::ExtensionsFor(Profile* profile) {
+  std::unique_ptr<ProfileExtensions>& extensions = extensions_[profile];
+  if (!extensions) {
+    extensions = std::make_unique<ProfileExtensions>(
+        profile, base::BindRepeating(&Engine::OnExtensionsChanged,
+                                     weak_factory_.GetWeakPtr()));
+    profile_observations_.AddObservation(profile);
+  }
+  return *extensions;
+}
+
+void Engine::OnProfileWillBeDestroyed(Profile* profile) {
+  extensions_.erase(profile);
+  profile_observations_.RemoveObservation(profile);
+}
+
+void Engine::OnExtensionsChanged() {
+  if (extensions_event_pending_) {
+    return;
+  }
+  extensions_event_pending_ = true;
+  PostEvent({.kind = JAAL_EVENT_EXTENSIONS_CHANGED});
+}
+
+jaal_status Engine::ExtensionsList(jaal_handle handle,
+                                   char* json,
+                                   uint32_t json_size,
+                                   uint32_t* out_size) {
+  JAAL_CHECK_UI_THREAD();
+  if (!out_size) {
+    return JAAL_ERR_INVALID;
+  }
+  tabs::TabInterface* tab = tabs_.Get(handle);
+  if (!tab) {
+    return JAAL_ERR_GONE;
+  }
+  content::WebContents* contents = tab->GetContents();
+  Profile* profile =
+      Profile::FromBrowserContext(contents->GetBrowserContext());
+  float scale = 1.0f;
+  if (BrowserWindowInterface* browser = tab->GetBrowserWindowInterface()) {
+    if (JaalBrowserWindow* window = JaalBrowserWindow::FromBrowser(browser)) {
+      scale = window->GetScale();
+    }
+  }
+  base::ListValue list;
+  for (const ExtensionEntry& entry : ExtensionsFor(profile).List(contents)) {
+    uint32_t icon = 0;
+    if (!entry.icon.IsEmpty()) {
+      const SkBitmap& bitmap =
+          entry.icon.AsImageSkia().GetRepresentation(scale).GetBitmap();
+      if (!bitmap.drawsNothing()) {
+        icon = StoreImage(extension_icons_[entry.id], bitmap);
+      }
+    }
+    list.Append(
+        base::DictValue()
+            .Set("id", entry.id)
+            .Set("name", entry.name)
+            .Set("title", entry.title)
+            .Set("badge", entry.badge)
+            .Set("badge_color",
+                 base::StringPrintf("#%02x%02x%02x",
+                                    SkColorGetR(entry.badge_color),
+                                    SkColorGetG(entry.badge_color),
+                                    SkColorGetB(entry.badge_color)))
+            .Set("pinned", entry.pinned)
+            .Set("enabled", entry.enabled)
+            // Image IDs count up from 1 and stay well inside an int.
+            .Set("icon", static_cast<int>(icon)));
+  }
+  const std::string text = base::WriteJson(list).value_or("[]");
+  *out_size = static_cast<uint32_t>(text.size());
+  if (!json) {
+    return JAAL_OK;
+  }
+  if (json_size < text.size()) {
+    return JAAL_ERR_INVALID;
+  }
+  std::copy(text.begin(), text.end(), json);
+  return JAAL_OK;
+}
+
+jaal_status Engine::ExtensionSetPinned(jaal_handle handle,
+                                       const char* extension_id,
+                                       uint8_t pinned) {
+  JAAL_CHECK_UI_THREAD();
+  if (!extension_id) {
+    return JAAL_ERR_INVALID;
+  }
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  Profile* profile = window->browser()->GetProfile();
+  return ExtensionsFor(profile).SetPinned(extension_id, pinned != 0)
+             ? JAAL_OK
+             : JAAL_ERR_INVALID;
+}
+
+jaal_status Engine::ExtensionRunAction(jaal_handle handle,
+                                       const char* extension_id,
+                                       jaal_rect anchor) {
+  JAAL_CHECK_UI_THREAD();
+  if (!extension_id || anchor.width < 0 || anchor.height < 0) {
+    return JAAL_ERR_INVALID;
+  }
+  tabs::TabInterface* tab = tabs_.Get(handle);
+  if (!tab) {
+    return JAAL_ERR_GONE;
+  }
+  if (!tab->IsActivated()) {
+    return JAAL_ERR_INVALID;
+  }
+  BrowserWindowInterface* browser = tab->GetBrowserWindowInterface();
+  JaalBrowserWindow* window =
+      browser ? JaalBrowserWindow::FromBrowser(browser) : nullptr;
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  content::WebContents* contents = tab->GetContents();
+  Profile* profile =
+      Profile::FromBrowserContext(contents->GetBrowserContext());
+  const extensions::Extension* extension =
+      extensions::ExtensionRegistry::Get(profile)
+          ->enabled_extensions()
+          .GetByID(extension_id);
+  if (!extension) {
+    return JAAL_ERR_INVALID;
+  }
+  extensions::ExtensionAction* action =
+      extensions::ExtensionActionManager::Get(profile)->GetExtensionAction(
+          *extension);
+  extensions::ExtensionActionRunner* runner =
+      extensions::ExtensionActionRunner::GetForWebContents(contents);
+  if (!action || !runner) {
+    return JAAL_ERR_INTERNAL;
+  }
+  // The user clicked the extension's button, so it gets the tab, as in
+  // Chrome. This runs the extension's click handler when it has no popup.
+  switch (runner->RunAction(extension, /*grant_tab_permissions=*/true)) {
+    case extensions::ExtensionAction::ShowAction::kNone:
+      return JAAL_OK;
+    case extensions::ExtensionAction::ShowAction::kToggleSidePanel:
+      return JAAL_ERR_UNSUPPORTED;
+    case extensions::ExtensionAction::ShowAction::kShowPopup:
+      break;
+  }
+  const GURL url =
+      action->GetPopupUrl(sessions::SessionTabHelper::IdForTab(contents).id());
+  std::unique_ptr<extensions::ExtensionViewHost> host =
+      extensions::ExtensionViewHostFactory::CreatePopupHost(*extension, url,
+                                                            browser);
+  if (!host) {
+    return JAAL_ERR_INTERNAL;
+  }
+  // Posted: the popup takes activation from the window, and the window
+  // messages that sends would reach the app's own views while the app is
+  // inside this call.
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<Engine> engine, jaal_handle window_handle,
+             std::unique_ptr<extensions::ExtensionViewHost> host,
+             gfx::Rect anchor) {
+            if (!engine) {
+              return;
+            }
+            if (JaalBrowserWindow* window =
+                    engine->windows_.Get(window_handle)) {
+              window->ShowExtensionPopup(std::move(host), anchor);
+            }
+          },
+          weak_factory_.GetWeakPtr(), windows_.Find(window).value(),
+          std::move(host),
+          gfx::Rect(anchor.x, anchor.y, anchor.width, anchor.height)));
+  return JAAL_OK;
+}
+
 namespace {
 
 jaal_status ApiSetEventSink(jaal_event_sink sink, void* user_data) {
@@ -781,6 +985,25 @@ jaal_status ApiImageCopy(uint32_t id,
   return Engine::Get().ImageCopy(id, out_width, out_height, pixels,
                                  pixels_size);
 }
+jaal_status ApiExtensionsList(jaal_handle tab,
+                              char* json,
+                              uint32_t json_size,
+                              uint32_t* out_size) {
+  ScopedApiCall call;
+  return Engine::Get().ExtensionsList(tab, json, json_size, out_size);
+}
+jaal_status ApiExtensionSetPinned(jaal_handle window,
+                                  const char* extension_id,
+                                  uint8_t pinned) {
+  ScopedApiCall call;
+  return Engine::Get().ExtensionSetPinned(window, extension_id, pinned);
+}
+jaal_status ApiExtensionRunAction(jaal_handle tab,
+                                  const char* extension_id,
+                                  jaal_rect anchor) {
+  ScopedApiCall call;
+  return Engine::Get().ExtensionRunAction(tab, extension_id, anchor);
+}
 
 constexpr jaal_engine_api kApi = {
     .struct_size = sizeof(jaal_engine_api),
@@ -808,6 +1031,9 @@ constexpr jaal_engine_api kApi = {
     .window_begin_drag = &ApiWindowBeginDrag,
     .tab_navigate = &ApiTabNavigate,
     .image_copy = &ApiImageCopy,
+    .extensions_list = &ApiExtensionsList,
+    .extension_set_pinned = &ApiExtensionSetPinned,
+    .extension_run_action = &ApiExtensionRunAction,
 };
 
 // The size of the first table version (1.0), which ends before the first

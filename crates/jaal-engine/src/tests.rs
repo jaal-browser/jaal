@@ -26,6 +26,8 @@ struct Record {
     window_style: Option<sys::jaal_window_style>,
     nav_action: Option<sys::jaal_nav_action>,
     nav_status: i32,
+    pinned: Option<(String, u8)>,
+    ran: Option<(String, sys::jaal_rect)>,
 }
 
 thread_local! {
@@ -181,6 +183,57 @@ unsafe extern "C" fn fake_image_copy(
     sys::jaal_status::JAAL_OK
 }
 
+// Two extensions, the way the engine writes them: one pinned with a badge and
+// an icon, one without either.
+const FAKE_EXTENSIONS: &str = r##"[{"id":"cjpalhdlnbpafiamejdnhcphjbkeiagm","name":"uBlock Origin","title":"uBlock Origin","badge":"12","badge_color":"#d93025","pinned":true,"enabled":true,"icon":7},{"id":"eimadpbcbfnmbkopoojfekhnkhdbieeh","name":"Dark Reader","title":"Dark Reader","badge":"","badge_color":"#000000","pinned":false,"enabled":false,"icon":0}]"##;
+
+unsafe extern "C" fn fake_extensions_list(
+    _tab: sys::jaal_handle,
+    json: *mut c_char,
+    json_size: u32,
+    out_size: *mut u32,
+) -> sys::jaal_status {
+    // SAFETY: the wrapper passes a valid out pointer.
+    unsafe { *out_size = FAKE_EXTENSIONS.len() as u32 };
+    if json.is_null() {
+        return sys::jaal_status::JAAL_OK;
+    }
+    if (json_size as usize) < FAKE_EXTENSIONS.len() {
+        return sys::jaal_status::JAAL_ERR_INVALID;
+    }
+    // SAFETY: the wrapper passes a buffer of json_size bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            FAKE_EXTENSIONS.as_ptr(),
+            json as *mut u8,
+            FAKE_EXTENSIONS.len(),
+        )
+    };
+    sys::jaal_status::JAAL_OK
+}
+
+unsafe extern "C" fn fake_extension_set_pinned(
+    _window: sys::jaal_handle,
+    id: *const c_char,
+    pinned: u8,
+) -> sys::jaal_status {
+    // SAFETY: the wrapper passes a NUL-terminated string.
+    let id = unsafe { CStr::from_ptr(id) }.to_str().unwrap().to_owned();
+    RECORD.with_borrow_mut(|r| r.pinned = Some((id, pinned)));
+    sys::jaal_status::JAAL_OK
+}
+
+unsafe extern "C" fn fake_extension_run_action(
+    _tab: sys::jaal_handle,
+    id: *const c_char,
+    anchor: sys::jaal_rect,
+) -> sys::jaal_status {
+    // SAFETY: the wrapper passes a NUL-terminated string.
+    let id = unsafe { CStr::from_ptr(id) }.to_str().unwrap().to_owned();
+    RECORD.with_borrow_mut(|r| r.ran = Some((id, anchor)));
+    sys::jaal_status::JAAL_OK
+}
+
 fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
     Box::leak(Box::new(sys::jaal_engine_api {
         struct_size: std::mem::size_of::<sys::jaal_engine_api>() as u32,
@@ -198,6 +251,9 @@ fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
         window_set_style: Some(fake_set_style),
         tab_navigate: Some(fake_tab_navigate),
         image_copy: Some(fake_image_copy),
+        extensions_list: Some(fake_extensions_list),
+        extension_set_pinned: Some(fake_extension_set_pinned),
+        extension_run_action: Some(fake_extension_run_action),
         ..Default::default()
     }))
 }
@@ -741,4 +797,108 @@ fn copy_image_returns_the_engines_pixels_and_gone_for_a_replaced_id() {
         })
     );
     assert_eq!(engine.copy_image(ImageId(6)), Err(Error::Gone));
+}
+
+#[test]
+fn extensions_come_back_decoded_with_a_zero_icon_as_none() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let tab = Tab(sys::jaal_handle {
+        slot: 9,
+        generation: 1,
+    });
+
+    assert_eq!(
+        engine.extensions(tab),
+        Ok(vec![
+            Extension {
+                id: "cjpalhdlnbpafiamejdnhcphjbkeiagm".into(),
+                name: "uBlock Origin".into(),
+                title: "uBlock Origin".into(),
+                badge: "12".into(),
+                badge_color: "#d93025".into(),
+                pinned: true,
+                enabled: true,
+                icon: Some(ImageId(7)),
+            },
+            Extension {
+                id: "eimadpbcbfnmbkopoojfekhnkhdbieeh".into(),
+                name: "Dark Reader".into(),
+                title: "Dark Reader".into(),
+                badge: String::new(),
+                badge_color: "#000000".into(),
+                pinned: false,
+                enabled: false,
+                icon: None,
+            },
+        ])
+    );
+}
+
+#[test]
+fn pinning_and_running_an_extension_pass_its_id_and_the_buttons_rectangle() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let window = engine.create_window().unwrap();
+    let tab = Tab(sys::jaal_handle {
+        slot: 9,
+        generation: 1,
+    });
+
+    engine
+        .set_extension_pinned(window, "eimadpbcbfnmbkopoojfekhnkhdbieeh", true)
+        .unwrap();
+    engine
+        .run_extension_action(
+            tab,
+            "cjpalhdlnbpafiamejdnhcphjbkeiagm",
+            Rect {
+                x: 190,
+                y: 50,
+                width: 22,
+                height: 22,
+            },
+        )
+        .unwrap();
+
+    RECORD.with_borrow(|r| {
+        assert_eq!(
+            r.pinned,
+            Some(("eimadpbcbfnmbkopoojfekhnkhdbieeh".into(), 1))
+        );
+        assert_eq!(
+            r.ran,
+            Some((
+                "cjpalhdlnbpafiamejdnhcphjbkeiagm".into(),
+                sys::jaal_rect {
+                    x: 190,
+                    y: 50,
+                    width: 22,
+                    height: 22,
+                }
+            ))
+        );
+    });
+}
+
+#[test]
+fn an_extensions_changed_event_is_decoded() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let seen = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let sink_seen = seen.clone();
+    engine
+        .on_event(move |event| sink_seen.borrow_mut().push(event))
+        .unwrap();
+    let (sink, user_data) =
+        RECORD.with_borrow(|r| (r.sink.unwrap(), r.sink_user_data as *mut c_void));
+    let changed = sys::jaal_event {
+        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_EXTENSIONS_CHANGED,
+        ..Default::default()
+    };
+    // SAFETY: the event is valid for the call.
+    unsafe { sink(user_data, &changed) };
+
+    assert_eq!(*seen.borrow(), vec![Event::ExtensionsChanged]);
 }

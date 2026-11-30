@@ -27,6 +27,10 @@
 
 class BrowserWindowInterface;
 
+namespace extensions {
+class ExtensionViewHost;
+}
+
 namespace views {
 class WebView;
 }
@@ -81,6 +85,11 @@ class JaalBrowserWindow : public BrowserWindow,
   void FocusPage();
   void SetStyle(const jaal_window_style& style);
   void BeginDrag();
+  // Shows an extension's popup, Chrome's own, dropping down from `anchor`:
+  // where the app drew the extension's button, in client DIPs. The popup
+  // closes when it loses focus, as in Chrome.
+  void ShowExtensionPopup(std::unique_ptr<extensions::ExtensionViewHost> host,
+                          const gfx::Rect& anchor);
 
   jaal_window_state GetState() const;
   void SetState(jaal_window_state state);
@@ -272,6 +281,9 @@ class JaalBrowserWindow : public BrowserWindow,
   std::unique_ptr<views::Widget> widget_;
   raw_ptr<PageAreaView> page_area_ = nullptr;
   raw_ptr<views::WebView> web_view_ = nullptr;
+  // An empty view at the app's button, for extension popups to anchor to:
+  // Chrome's bubbles anchor to a view, and the button is the app's own.
+  raw_ptr<views::View> popup_anchor_ = nullptr;
   std::unique_ptr<JaalLocationBar> location_bar_;
   std::unique_ptr<JaalModalDialogHost> modal_dialog_host_;
   base::CallbackListSubscription paint_as_active_subscription_;

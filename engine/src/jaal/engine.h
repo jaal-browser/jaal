@@ -10,13 +10,16 @@
 #include "base/callback_list.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/scoped_multi_source_observation.h"
 #include "base/scoped_observation.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection.h"
+#include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "jaal/public/jaal_engine.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 
+class Profile;
 class ScopedKeepAlive;
 
 namespace tabs {
@@ -26,6 +29,7 @@ class TabInterface;
 namespace jaal {
 
 class JaalBrowserWindow;
+class ProfileExtensions;
 
 // Maps objects to jaal_handle values: a slot plus a generation, so a handle
 // used after its object is gone answers JAAL_ERR_GONE instead of reaching
@@ -101,7 +105,9 @@ class HandleRegistry {
 // The engine side of jaal_engine.h: owns the handles, the event sink, the
 // keep-alive and the quit state. Lives on the UI thread for the whole browser
 // process.
-class Engine : public TabStripModelObserver, public BrowserCollectionObserver {
+class Engine : public TabStripModelObserver,
+               public BrowserCollectionObserver,
+               public ProfileObserver {
  public:
   static Engine& Get();
 
@@ -170,6 +176,16 @@ class Engine : public TabStripModelObserver, public BrowserCollectionObserver {
                         int32_t* out_height,
                         uint8_t* pixels,
                         uint32_t pixels_size);
+  jaal_status ExtensionsList(jaal_handle tab,
+                             char* json,
+                             uint32_t json_size,
+                             uint32_t* out_size);
+  jaal_status ExtensionSetPinned(jaal_handle window,
+                                 const char* extension_id,
+                                 uint8_t pinned);
+  jaal_status ExtensionRunAction(jaal_handle tab,
+                                 const char* extension_id,
+                                 jaal_rect anchor);
 
   // The options of the window being created right now. Chrome's window
   // factory has no room for them, so the new JaalBrowserWindow reads them
@@ -220,6 +236,16 @@ class Engine : public TabStripModelObserver, public BrowserCollectionObserver {
   // BrowserCollectionObserver:
   void OnBrowserClosed(BrowserWindowInterface* browser) override;
 
+  // ProfileObserver:
+  void OnProfileWillBeDestroyed(Profile* profile) override;
+
+  // The extensions of `profile`, watched from the first time the app asks.
+  ProfileExtensions& ExtensionsFor(Profile* profile);
+  // Posts one JAAL_EVENT_EXTENSIONS_CHANGED for any number of changes
+  // before it is delivered: an ad blocker can change its badge on every
+  // request a page makes.
+  void OnExtensionsChanged();
+
   // Never delivers synchronously: the app must not see a callback while it is
   // inside a call.
   void PostEvent(PendingEvent event);
@@ -253,9 +279,19 @@ class Engine : public TabStripModelObserver, public BrowserCollectionObserver {
     uint32_t image = 0;
   };
   std::map<tabs::TabInterface*, Favicon> favicons_;
-  // Only current favicons: image_copy answers JAAL_ERR_GONE for the rest.
+  // Each extension's action icon, the same way: the ID changes with the icon.
+  std::map<std::string, Favicon> extension_icons_;
+  // Only current images: image_copy answers JAAL_ERR_GONE for the rest.
   std::map<uint32_t, SkBitmap> images_;
   uint32_t next_image_id_ = 1;
+  // The image ID for `bitmap`: `known`'s, while it is the same bitmap, or a
+  // new one that replaces it.
+  uint32_t StoreImage(Favicon& known, const SkBitmap& bitmap);
+
+  std::map<Profile*, std::unique_ptr<ProfileExtensions>> extensions_;
+  base::ScopedMultiSourceObservation<Profile, ProfileObserver>
+      profile_observations_{this};
+  bool extensions_event_pending_ = false;
 
   // Holds the browser process alive with no windows, the job Chrome's
   // AppController does on the Mac. Dropped only once a quit is committed.

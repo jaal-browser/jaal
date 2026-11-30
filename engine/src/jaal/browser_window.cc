@@ -53,6 +53,10 @@
 #include "ui/gfx/native_ui_types.h"
 #include "ui/gfx/shadow_value.h"
 #include "ui/gfx/skia_paint_util.h"
+#include "chrome/browser/extensions/extension_view_host.h"
+#include "chrome/browser/ui/views/extensions/extension_popup.h"
+#include "ui/views/bubble/bubble_anchor.h"
+#include "ui/views/bubble/bubble_border.h"
 #include "ui/views/controls/native/native_view_host.h"
 #include "ui/native_theme/native_theme.h"
 #include "ui/views/background.h"
@@ -615,6 +619,27 @@ void JaalBrowserWindow::FocusPage() {
 
 void JaalBrowserWindow::SetStyle(const jaal_window_style& style) {
   page_area_->SetStyle(style);
+}
+
+void JaalBrowserWindow::ShowExtensionPopup(
+    std::unique_ptr<extensions::ExtensionViewHost> host,
+    const gfx::Rect& anchor) {
+  if (!page_area_) {
+    return;
+  }
+  if (!popup_anchor_) {
+    popup_anchor_ = page_area_->AddChildView(std::make_unique<views::View>());
+    // It only marks a place; clicks there belong to the app's view above.
+    popup_anchor_->SetCanProcessEventsWithinSubtree(false);
+  }
+  // PageAreaView's layout leaves views it doesn't know where they are.
+  popup_anchor_->SetBoundsRect(anchor);
+  // TOP_LEFT: the popup hangs below the button and grows to the right, away
+  // from the sidebar's left edge.
+  ExtensionPopup::ShowPopup(browser_, std::move(host),
+                            views::BubbleAnchor(popup_anchor_.get()),
+                            views::BubbleBorder::TOP_LEFT,
+                            PopupShowAction::kShow, base::DoNothing());
 }
 
 void JaalBrowserWindow::BeginDrag() {

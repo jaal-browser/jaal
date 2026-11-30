@@ -9,23 +9,26 @@
 use crate::command_bar::{BarMode, CommandBar};
 use crate::icons;
 use crate::log;
+use crate::site_controls::SiteControls;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::{self, PAGE_FRAME, PAGE_RADIUS, SIDEBAR_WIDTH, Theme};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, MouseButton,
-    MouseDownEvent, RenderImage, SharedString, Subscription, UniformListScrollHandle, Window,
-    WindowHandle, actions, div, img, linear_color_stop, linear_gradient, prelude::*, px, svg,
-    uniform_list,
+    App, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, MouseButton,
+    MouseDownEvent, Pixels, RenderImage, SharedString, Subscription, UniformListScrollHandle,
+    Window, WindowHandle, actions, canvas, div, img, linear_color_stop, linear_gradient,
+    prelude::*, px, rgb, svg, uniform_list,
 };
 use jaal_bakeoff_shared::bench::{frames_enabled, mark};
 use jaal_bakeoff_shared::bench_modes::{self as bench, BenchConfig};
 use jaal_engine::NativeView;
 use jaal_engine::{
-    Engine, Event, ImageId, Key, NavAction, Placement, Tab, TabState, ViewOptions, WindowInfo,
-    WindowState, WindowStyle,
+    Engine, Event, ImageId, Key, NavAction, Placement, Rect, Tab, TabState, ViewOptions,
+    WindowInfo, WindowState, WindowStyle,
 };
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -152,6 +155,13 @@ pub struct TabRow {
     pub favicon: Option<(ImageId, Arc<RenderImage>)>,
 }
 
+/// An extension as the active tab sees it, with its icon ready to draw.
+#[derive(Clone)]
+pub struct ExtensionRow {
+    pub info: jaal_engine::Extension,
+    pub icon: Option<Arc<RenderImage>>,
+}
+
 /// What a launch asked for, from the environment.
 pub struct Config {
     pub urls: Vec<String>,
@@ -177,6 +187,15 @@ pub struct Shell {
     address: Entity<TextInput>,
     editing_address: bool,
     command_bar: Option<(WindowHandle<CommandBar>, NativeView)>,
+    site_controls: Option<(WindowHandle<SiteControls>, NativeView)>,
+    /// The active tab's extensions, from the engine.
+    extensions: Vec<ExtensionRow>,
+    /// Extension icons already copied out of the engine, by image ID.
+    extension_icons: HashMap<ImageId, Arc<RenderImage>>,
+    /// Where the site icon and the pinned extension buttons were drawn last,
+    /// in client DIPs: popovers and popups open from there.
+    site_button: Rc<Cell<Bounds<Pixels>>>,
+    extension_buttons: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     info: Option<WindowInfo>,
     /// The layout last given to the engine: with the sidebar, or the page
     /// alone (fullscreen).
@@ -273,6 +292,11 @@ impl Shell {
             address,
             editing_address: false,
             command_bar: None,
+            site_controls: None,
+            extensions: Vec::new(),
+            extension_icons: HashMap::new(),
+            site_button: Rc::default(),
+            extension_buttons: Rc::default(),
             info: None,
             page_alone: None,
             theme,
@@ -347,6 +371,7 @@ impl Shell {
                     self.run_shortcut(shortcut, window, cx);
                 }
             }
+            Event::ExtensionsChanged => self.refresh_extensions(cx),
             Event::WindowState(info) if info.window == self.engine_window => {
                 self.info = Some(info);
                 self.apply_layout(cx);
@@ -382,13 +407,199 @@ impl Shell {
         row.can_go_back = state.can_go_back;
         row.can_go_forward = state.can_go_forward;
         row.favicon = favicon;
-        if state.active {
+        if state.active && self.active != Some(state.tab) {
             self.active = Some(state.tab);
+            // Badges and icons are per tab.
+            self.refresh_extensions(cx);
         }
         if !self.editing_address {
             self.show_active_url(cx);
         }
         cx.notify();
+    }
+
+    /// Asks the engine for the active tab's extensions again, and passes them
+    /// to the site controls when they are open.
+    fn refresh_extensions(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.active else {
+            return;
+        };
+        let extensions = match self.engine.extensions(tab) {
+            Ok(extensions) => extensions,
+            Err(error) => {
+                log(&format!("ui: could not list extensions: {error}"));
+                return;
+            }
+        };
+        let mut icons = HashMap::new();
+        let rows: Vec<ExtensionRow> = extensions
+            .into_iter()
+            .map(|info| {
+                let icon = info.icon.and_then(|id| {
+                    let icon = match self.extension_icons.get(&id) {
+                        Some(icon) => Some(icon.clone()),
+                        None => self.engine.copy_image(id).ok().and_then(render_image),
+                    }?;
+                    icons.insert(id, icon.clone());
+                    Some(icon)
+                });
+                ExtensionRow { info, icon }
+            })
+            .collect();
+        // Only the icons still in use stay copied.
+        self.extension_icons = icons;
+        log(&format!("ui: {} extensions", rows.len()));
+        if let Some((popover, _)) = &self.site_controls {
+            let rows = rows.clone();
+            let _ = popover.update(cx, |popover, _, cx| popover.set_rows(rows, cx));
+        }
+        self.extensions = rows;
+        cx.notify();
+    }
+
+    fn toggle_site_controls(&mut self, cx: &mut Context<Self>) {
+        if self.site_controls.is_some() {
+            self.close_site_controls(true, cx);
+            return;
+        }
+        self.close_command_bar(false, cx);
+        let url = self
+            .active_row()
+            .map(|row| row.url.clone())
+            .unwrap_or_default();
+        match SiteControls::open(
+            cx.entity().downgrade(),
+            self.engine,
+            self.engine_window,
+            self.site_button.get(),
+            url,
+            self.extensions.clone(),
+            self.theme.clone(),
+            cx,
+        ) {
+            Some(popover) => {
+                log("ui: site controls opened");
+                self.site_controls = Some(popover);
+            }
+            None => log("ui: could not open the site controls"),
+        }
+    }
+
+    pub fn close_site_controls(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
+        let Some((popover, view)) = self.site_controls.take() else {
+            return;
+        };
+        log("ui: site controls closed");
+        let _ = self.engine.detach_view(self.engine_window, view);
+        // As with the command bar: closing starts inside the popover's own
+        // update, where GPUI can't reach its window, so it goes after.
+        cx.defer(move |cx| {
+            if let Err(error) = popover.update(cx, |_, window, _| window.remove_window()) {
+                log(&format!("ui: could not remove the site controls: {error}"));
+            }
+        });
+        if refocus_page {
+            let _ = self.engine.focus_page(self.engine_window);
+        }
+    }
+
+    /// What a click on the extension's button does in Chrome. `anchor` is
+    /// where the button is, in client DIPs; its popup drops down from there.
+    pub fn run_extension(&mut self, id: &str, anchor: Rect, _cx: &mut Context<Self>) {
+        let Some(tab) = self.active else {
+            return;
+        };
+        match self.engine.run_extension_action(tab, id, anchor) {
+            Ok(()) => log(&format!("ui: ran extension {id}")),
+            Err(error) => log(&format!("ui: could not run extension {id}: {error}")),
+        }
+    }
+
+    pub fn set_extension_pinned(&mut self, id: &str, pinned: bool, _cx: &mut Context<Self>) {
+        // The change comes back as an ExtensionsChanged event.
+        if let Err(error) = self
+            .engine
+            .set_extension_pinned(self.engine_window, id, pinned)
+        {
+            log(&format!("ui: could not pin extension {id}: {error}"));
+        }
+    }
+
+    pub fn open_tab(&mut self, url: &str, _cx: &mut Context<Self>) {
+        if let Err(error) = self.engine.open_tab(self.engine_window, url, true) {
+            log(&format!("ui: could not open {url}: {error}"));
+        }
+    }
+
+    /// A pinned extension's button in the address: its icon, its badge, and
+    /// a click that runs it.
+    fn render_extension_button(
+        &self,
+        row: &ExtensionRow,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let theme = &self.theme;
+        let id = row.info.id.clone();
+        let buttons = self.extension_buttons.clone();
+        let measured = id.clone();
+        let badge = row.info.badge.clone();
+        let badge_color = parse_hex_color(&row.info.badge_color).unwrap_or(0x5f6368);
+        div()
+            .id(SharedString::from(format!("extension-button-{id}")))
+            .relative()
+            .size(px(24.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .hover(|style| style.bg(theme.line))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                // The field's own click would start editing the address.
+                cx.stop_propagation();
+                let anchor = this
+                    .extension_buttons
+                    .borrow()
+                    .get(&id)
+                    .map(|bounds| bounds_to_rect(*bounds));
+                if let Some(anchor) = anchor {
+                    this.run_extension(&id, anchor, cx);
+                }
+            }))
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        buttons.borrow_mut().insert(measured, bounds);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
+            .child(favicon(&row.info.name, row.icon.as_ref(), theme))
+            .when(!badge.is_empty(), |button| {
+                // Chrome's badge: the extension's color, white text, over the
+                // icon's bottom-right corner.
+                button.child(
+                    div()
+                        .absolute()
+                        .right(px(-3.))
+                        .bottom(px(-1.))
+                        .h(px(12.))
+                        .min_w(px(12.))
+                        .px(px(2.5))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(6.))
+                        .bg(rgb(badge_color))
+                        .text_size(px(8.5))
+                        .line_height(px(12.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(gpui::white())
+                        .child(badge),
+                )
+            })
     }
 
     /// The icon a tab shows after a state event that named `id`.
@@ -850,13 +1061,37 @@ impl Shell {
             .bg(theme.fill)
             .hover(|style| style.bg(theme.line))
             .on_click(cx.listener(|this, _, window, cx| this.edit_address(window, cx)))
-            .child(
-                svg()
-                    .path(icons::SITE)
-                    .size(px(16.))
+            .child({
+                let site_button = self.site_button.clone();
+                div()
+                    .id("site-controls")
+                    .relative()
+                    .size(px(22.))
+                    .ml(px(-3.))
                     .flex_none()
-                    .text_color(theme.ink_2),
-            )
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(6.))
+                    .when(self.site_controls.is_some(), |button| button.bg(theme.line))
+                    .hover(|style| style.bg(theme.line))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_site_controls(cx);
+                    }))
+                    .child(
+                        canvas(move |bounds, _, _| site_button.set(bounds), |_, _, _, _| {})
+                            .absolute()
+                            .size_full(),
+                    )
+                    .child(
+                        svg()
+                            .path(icons::SITE)
+                            .size(px(16.))
+                            .flex_none()
+                            .text_color(theme.ink_2),
+                    )
+            })
             .child(if host.is_empty() {
                 div()
                     .flex_1()
@@ -883,6 +1118,18 @@ impl Shell {
                             .text_color(theme.ink_2)
                             .child(path),
                     )
+            })
+            // Pinned extensions, after the address as in Chrome's toolbar.
+            .children(
+                self.extensions
+                    .iter()
+                    .filter(|row| row.info.pinned)
+                    .map(|row| self.render_extension_button(row, cx).into_any_element())
+                    .collect::<Vec<_>>(),
+            )
+            .when(self.extensions.iter().any(|row| row.info.pinned), |field| {
+                // The last button's edge lines up with the site button's.
+                field.pr(px(6.))
             })
     }
 
@@ -949,6 +1196,26 @@ fn tab_element_id(tab: Tab) -> usize {
     // slot is a new element.
     let handle = tab.raw();
     (handle.slot as usize) << 32 | handle.generation as usize
+}
+
+/// An element's bounds as the engine's rectangle, in client DIPs. The sidebar
+/// sits at the window's top-left corner, so its coordinates are the client
+/// area's.
+fn bounds_to_rect(bounds: Bounds<Pixels>) -> Rect {
+    Rect {
+        x: f32::from(bounds.origin.x).round() as i32,
+        y: f32::from(bounds.origin.y).round() as i32,
+        width: f32::from(bounds.size.width).round() as i32,
+        height: f32::from(bounds.size.height).round() as i32,
+    }
+}
+
+/// `#rrggbb` as a number for `gpui::rgb`.
+pub(crate) fn parse_hex_color(color: &str) -> Option<u32> {
+    let hex = color.strip_prefix('#')?;
+    (hex.len() == 6)
+        .then(|| u32::from_str_radix(hex, 16).ok())
+        .flatten()
 }
 
 /// Turns the engine's BGRA pixels into an image GPUI can draw. GPUI keeps

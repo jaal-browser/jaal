@@ -25,6 +25,7 @@ Read `docs/plan.md` for the whole plan and `docs/bakeoff.md` for the bake-off ru
 | `third_party/gpui` | gpui 0.2.2, vendored with a small patch both GPUI variants build against (BGRA page textures for gpui-b). What changed and why: `third_party/gpui/JAAL.md` |
 | `bakeoff/bench` | The scripts that run the tests and write `bakeoff/results` |
 | `docs/` | Plan, bake-off rules, research |
+| `docs/design/jaal.html` | The look of jaal on one page: the window and its popovers, settings, and every control, in each space, theme and platform. Its CSS variables are the color tokens |
 | `scripts/` | doctor and page generator |
 | `engine/` | The engine: our layer inside Chrome (`src/jaal`), the C header (`public/jaal_engine.h`), Chrome patches (`patches/`), the Chromium lock and its scripts. Plan: `docs/engine.md` |
 | `crates/jaal-engine-sys`, `crates/jaal-engine` | Rust bindings for `jaal_engine.h` (generated) and the safe API over them |

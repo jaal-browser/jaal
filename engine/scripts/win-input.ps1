@@ -35,6 +35,8 @@
 #                                          a modal dialog has disabled it
 #   win-input.ps1 print <hwnd> <png>       screenshot of the window itself
 #                                          (PrintWindow), even behind other windows
+#   win-input.ps1 close <hwnd>             asks the window to close, as its close
+#                                          button does
 #   win-input.ps1 postclick <hwnd> <x> <y> left click at client coordinates,
 #                                          posted to the window: no pointer move,
 #                                          no foreground change
@@ -295,5 +297,6 @@ switch ($Command) {
     [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr]1, $lp)  # WM_LBUTTONDOWN
     [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, $lp)  # WM_LBUTTONUP
   }
+  "close" { [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_CLOSE
   default { throw "unknown command $Command" }
 }

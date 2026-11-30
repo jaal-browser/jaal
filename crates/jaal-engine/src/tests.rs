@@ -28,6 +28,9 @@ struct Record {
     nav_status: i32,
     pinned: Option<(String, u8)>,
     ran: Option<(String, sys::jaal_rect)>,
+    restored_closed: Option<sys::jaal_handle>,
+    closed_tabs: u32,
+    restored_session: Option<sys::jaal_handle>,
 }
 
 thread_local! {
@@ -234,6 +237,28 @@ unsafe extern "C" fn fake_extension_run_action(
     sys::jaal_status::JAAL_OK
 }
 
+// Reopens one closed tab per call, like the engine, until none are left.
+unsafe extern "C" fn fake_tab_restore_closed(window: sys::jaal_handle) -> sys::jaal_status {
+    RECORD.with_borrow_mut(|r| {
+        r.restored_closed = Some(window);
+        if r.closed_tabs == 0 {
+            return sys::jaal_status::JAAL_ERR_CANCELLED;
+        }
+        r.closed_tabs -= 1;
+        sys::jaal_status::JAAL_OK
+    })
+}
+
+unsafe extern "C" fn fake_window_restore_session(window: sys::jaal_handle) -> sys::jaal_status {
+    RECORD.with_borrow_mut(|r| {
+        if r.restored_session.is_some() {
+            return sys::jaal_status::JAAL_ERR_CANCELLED;
+        }
+        r.restored_session = Some(window);
+        sys::jaal_status::JAAL_OK
+    })
+}
+
 fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
     Box::leak(Box::new(sys::jaal_engine_api {
         struct_size: std::mem::size_of::<sys::jaal_engine_api>() as u32,
@@ -254,6 +279,8 @@ fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
         extensions_list: Some(fake_extensions_list),
         extension_set_pinned: Some(fake_extension_set_pinned),
         extension_run_action: Some(fake_extension_run_action),
+        tab_restore_closed: Some(fake_tab_restore_closed),
+        window_restore_session: Some(fake_window_restore_session),
         ..Default::default()
     }))
 }
@@ -901,4 +928,54 @@ fn an_extensions_changed_event_is_decoded() {
     unsafe { sink(user_data, &changed) };
 
     assert_eq!(*seen.borrow(), vec![Event::ExtensionsChanged]);
+}
+
+#[test]
+fn reopening_closed_tabs_passes_the_window_until_none_are_left() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let window = engine.create_window().unwrap();
+    RECORD.with_borrow_mut(|r| r.closed_tabs = 1);
+
+    assert_eq!(engine.restore_closed_tab(window), Ok(()));
+    assert_eq!(engine.restore_closed_tab(window), Err(Error::Cancelled));
+    RECORD.with_borrow(|r| assert_eq!(r.restored_closed, Some(window.0)));
+}
+
+#[test]
+fn a_session_restores_into_the_window_once() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let window = engine.create_window().unwrap();
+
+    assert_eq!(engine.restore_session(window), Ok(()));
+    assert_eq!(engine.restore_session(window), Err(Error::Cancelled));
+    RECORD.with_borrow(|r| assert_eq!(r.restored_session, Some(window.0)));
+}
+
+#[test]
+fn a_session_restored_event_names_its_window() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let seen = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let sink_seen = seen.clone();
+    engine
+        .on_event(move |event| sink_seen.borrow_mut().push(event))
+        .unwrap();
+    let (sink, user_data) =
+        RECORD.with_borrow(|r| (r.sink.unwrap(), r.sink_user_data as *mut c_void));
+    let window = sys::jaal_handle {
+        slot: 1,
+        generation: 4,
+    };
+    let restored = sys::jaal_event {
+        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_SESSION_RESTORED,
+        window,
+        ..Default::default()
+    };
+    // SAFETY: the event is valid for the call.
+    unsafe { sink(user_data, &restored) };
+
+    assert_eq!(*seen.borrow(), vec![Event::SessionRestored(Window(window))]);
 }

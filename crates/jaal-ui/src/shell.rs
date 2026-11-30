@@ -39,7 +39,9 @@ actions!(
         CloseTab,
         FocusAddress,
         ToggleCommandBar,
-        ToggleFullscreen
+        ToggleFullscreen,
+        ReopenClosedTab,
+        ShowHistory
     ]
 );
 
@@ -50,6 +52,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-l", FocusAddress, None),
         KeyBinding::new("ctrl-k", ToggleCommandBar, None),
         KeyBinding::new("f11", ToggleFullscreen, None),
+        KeyBinding::new("ctrl-shift-t", ReopenClosedTab, None),
+        KeyBinding::new("ctrl-h", ShowHistory, None),
     ]);
 }
 
@@ -62,6 +66,10 @@ const VK_L: u32 = 0x4c;
 const VK_T: u32 = 0x54;
 const VK_W: u32 = 0x57;
 const VK_F11: u32 = 0x7a;
+const VK_H: u32 = 0x48;
+
+/// Chrome's history page, until jaal has its own.
+const HISTORY_URL: &str = "chrome://history";
 
 fn ctrl(code: u32) -> Key {
     Key {
@@ -73,11 +81,18 @@ fn ctrl(code: u32) -> Key {
     }
 }
 
+fn ctrl_shift(code: u32) -> Key {
+    Key {
+        shift: true,
+        ..ctrl(code)
+    }
+}
+
 /// The shortcuts a page must never get, because the user expects them to
 /// work whatever the page does. The engine asks this from the middle of
 /// Chrome's key handling, so it only looks the key up.
 pub fn is_reserved_shortcut(key: Key) -> bool {
-    key == ctrl(VK_T) || key == ctrl(VK_W) || key == ctrl(VK_L)
+    key == ctrl(VK_T) || key == ctrl(VK_W) || key == ctrl(VK_L) || key == ctrl_shift(VK_T)
 }
 
 /// What a key that came back from the engine does. Reserved keys arrive
@@ -89,11 +104,17 @@ pub enum Shortcut {
     FocusAddress,
     ToggleCommandBar,
     ToggleFullscreen,
+    ReopenClosedTab,
+    ShowHistory,
 }
 
 pub fn shortcut_for(key: Key) -> Option<Shortcut> {
     if key == ctrl(VK_T) {
         Some(Shortcut::NewTab)
+    } else if key == ctrl_shift(VK_T) {
+        Some(Shortcut::ReopenClosedTab)
+    } else if key == ctrl(VK_H) {
+        Some(Shortcut::ShowHistory)
     } else if key == ctrl(VK_W) {
         Some(Shortcut::CloseTab)
     } else if key == ctrl(VK_L) {
@@ -372,6 +393,13 @@ impl Shell {
                 }
             }
             Event::ExtensionsChanged => self.refresh_extensions(cx),
+            Event::SessionRestored(restored) if restored == self.engine_window => {
+                log(&format!("ui: session restored, {} tabs", self.tabs.len()));
+                // A first start, or a last session with no tabs.
+                if self.tabs.is_empty() {
+                    self.open_tab("about:blank", cx);
+                }
+            }
             Event::WindowState(info) if info.window == self.engine_window => {
                 self.info = Some(info);
                 self.apply_layout(cx);
@@ -700,6 +728,12 @@ impl Shell {
         match shortcut {
             Shortcut::NewTab => self.open_command_bar(BarMode::NewTab, cx),
             Shortcut::CloseTab => self.close_active_tab(),
+            Shortcut::ReopenClosedTab => match self.engine.restore_closed_tab(self.engine_window) {
+                Ok(()) => {}
+                Err(jaal_engine::Error::Cancelled) => log("ui: no closed tab to reopen"),
+                Err(error) => log(&format!("ui: could not reopen a closed tab: {error}")),
+            },
+            Shortcut::ShowHistory => self.open_tab(HISTORY_URL, cx),
             Shortcut::FocusAddress => self.edit_address(window, cx),
             Shortcut::ToggleCommandBar => {
                 if self.command_bar.is_some() {
@@ -1329,6 +1363,12 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ToggleCommandBar, window, cx| {
                 this.run_shortcut(Shortcut::ToggleCommandBar, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &ReopenClosedTab, window, cx| {
+                this.run_shortcut(Shortcut::ReopenClosedTab, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowHistory, window, cx| {
+                this.run_shortcut(Shortcut::ShowHistory, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ToggleFullscreen, window, cx| {
                 this.run_shortcut(Shortcut::ToggleFullscreen, window, cx)
             }))
@@ -1455,15 +1495,18 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_t_w_and_l_are_reserved_and_nothing_else_is() {
+    fn ctrl_t_w_l_and_shift_t_are_reserved_and_nothing_else_is() {
         assert!(is_reserved_shortcut(key(VK_T, true, false)));
         assert!(is_reserved_shortcut(key(VK_W, true, false)));
         assert!(is_reserved_shortcut(key(VK_L, true, false)));
-        // Ctrl+K opens the command bar, but only after the page left it.
+        // Reopening a closed tab works whatever the page does, as in Chrome.
+        assert!(is_reserved_shortcut(key(VK_T, true, true)));
+        // Ctrl+K and Ctrl+H act only after the page left them.
         assert!(!is_reserved_shortcut(key(VK_K, true, false)));
+        assert!(!is_reserved_shortcut(key(VK_H, true, false)));
         // A plain letter and a different chord belong to the page.
         assert!(!is_reserved_shortcut(key(VK_T, false, false)));
-        assert!(!is_reserved_shortcut(key(VK_T, true, true)));
+        assert!(!is_reserved_shortcut(key(VK_W, true, true)));
         assert!(!is_reserved_shortcut(key(VK_F11, false, false)));
     }
 
@@ -1485,6 +1528,14 @@ mod tests {
         assert_eq!(
             shortcut_for(key(VK_F11, false, false)),
             Some(Shortcut::ToggleFullscreen)
+        );
+        assert_eq!(
+            shortcut_for(key(VK_T, true, true)),
+            Some(Shortcut::ReopenClosedTab)
+        );
+        assert_eq!(
+            shortcut_for(key(VK_H, true, false)),
+            Some(Shortcut::ShowHistory)
         );
         assert_eq!(shortcut_for(key(VK_K, false, false)), None);
         assert_eq!(shortcut_for(key(0x42, true, false)), None);

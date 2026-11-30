@@ -5,7 +5,8 @@
 //! child windows the engine keeps placed.
 //!
 //! What a launch can ask for, through the environment:
-//! - `JAAL_UI_URL`: the tabs to open, separated by `|` (default about:blank).
+//! - `JAAL_UI_URL`: the tabs to open, separated by `|`. Without it, the
+//!   profile's last session comes back, or about:blank on a first start.
 //! - `JAAL_UI_FAKE_ROWS`: how many of the bake-off's fake rows to list in the
 //!   sidebar, for the scroll test (default none).
 //! - `JAAL_UI_THEME`: `light` or `dark` (default: the system's).
@@ -57,7 +58,7 @@ pub(crate) fn native_view(window: &gpui::Window) -> jaal_engine::NativeView {
 
 fn config_from_env() -> shell::Config {
     let urls: Vec<String> = std::env::var("JAAL_UI_URL")
-        .unwrap_or_else(|_| "about:blank".into())
+        .unwrap_or_default()
         .split('|')
         .map(str::trim)
         .filter(|url| !url.is_empty())
@@ -121,6 +122,14 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
         if let Err(error) = engine.open_tab(window, url, index == 0) {
             log(&format!("could not open {url}: {error}"));
         }
+    }
+    // Tabs asked for at launch replace the last session, as in Chrome.
+    // Otherwise the sidebar opens about:blank if the session brings nothing.
+    if config.urls.is_empty()
+        && let Err(error) = engine.restore_session(window)
+    {
+        log(&format!("could not restore the last session: {error}"));
+        let _ = engine.open_tab(window, "about:blank", true);
     }
 
     gpui::Application::new()

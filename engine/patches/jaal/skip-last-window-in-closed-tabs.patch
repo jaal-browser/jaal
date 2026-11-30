@@ -1,0 +1,60 @@
+diff --git a/chrome/browser/ui/browser_tab_strip_model_delegate.cc b/chrome/browser/ui/browser_tab_strip_model_delegate.cc
+index c86b74f036..c8ff26c6a1 100644
+--- a/chrome/browser/ui/browser_tab_strip_model_delegate.cc
++++ b/chrome/browser/ui/browser_tab_strip_model_delegate.cc
+@@ -63,6 +63,7 @@
+ #include "content/public/browser/site_instance.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_delegate.h"
++#include "jaal/hooks.h"  // nogncheck
+ #include "ui/base/mojom/window_show_state.mojom.h"
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+@@ -232,6 +233,14 @@ std::optional<SessionID> BrowserTabStripModelDelegate::CreateHistoricalTab(
+     return std::nullopt;
+   }
+ 
++  // A closing window's tabs are left out with the window: Chrome skips them
++  // only once the window itself is in the closed tabs.
++  if (browser_->GetTabStripModel()->closing_all() &&
++      g_jaal_should_record_closed_window &&
++      !g_jaal_should_record_closed_window(browser_)) {
++    return std::nullopt;
++  }
++
+   sessions::TabRestoreService* service =
+       TabRestoreServiceFactory::GetForProfile(browser_->GetProfile());
+ 
+diff --git a/chrome/browser/ui/unload_controller.cc b/chrome/browser/ui/unload_controller.cc
+index fb499c2360..168ad5df90 100644
+--- a/chrome/browser/ui/unload_controller.cc
++++ b/chrome/browser/ui/unload_controller.cc
+@@ -48,6 +48,7 @@
+ #include "content/public/browser/render_view_host.h"
+ #include "content/public/browser/web_contents.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "jaal/hooks.h"  // nogncheck
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+ #include "chrome/browser/profiles/profile.h"
+@@ -61,6 +62,8 @@
+ 
+ DEFINE_USER_DATA(UnloadController);
+ 
++JaalShouldRecordClosedWindowHook g_jaal_should_record_closed_window = nullptr;
++
+ namespace {
+ 
+ // Returns a pair [last_window, last_window_for_profile] indicating if `browser`
+@@ -203,6 +206,11 @@ void UnloadController::OnWindowClosing() {
+       (browser_type == BrowserWindowInterface::Type::TYPE_APP_POPUP);
+ #endif
+ 
++  if (notify_restore_service && g_jaal_should_record_closed_window &&
++      !g_jaal_should_record_closed_window(browser_)) {
++    notify_restore_service = false;
++  }
++
+   if (tab_restore_service && notify_restore_service) {
+     tab_restore_service->BrowserClosing(BrowserLiveTabContext::From(browser_));
+   }

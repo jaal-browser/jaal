@@ -361,6 +361,10 @@ pub enum Event {
     /// What [`Engine::extensions`] reports may have changed. Changes close
     /// together arrive as one event.
     ExtensionsChanged,
+    /// The restore [`Engine::restore_session`] started for this window is
+    /// done. The restored tabs' [`Event::TabInserted`] came first; it also
+    /// comes when there was nothing to restore.
+    SessionRestored(Window),
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
 }
@@ -419,6 +423,9 @@ pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
             reserved: event.key_reserved != 0,
         },
         sys::jaal_event_kind::JAAL_EVENT_EXTENSIONS_CHANGED => Event::ExtensionsChanged,
+        sys::jaal_event_kind::JAAL_EVENT_SESSION_RESTORED => {
+            Event::SessionRestored(Window(event.window))
+        }
         sys::jaal_event_kind::JAAL_EVENT_WINDOW_STATE if has_1_1_fields => {
             Event::WindowState(WindowInfo {
                 window: Window(event.window),
@@ -771,6 +778,25 @@ impl Engine {
         };
         // SAFETY: the ID is NUL-terminated and borrowed for the call only.
         check(unsafe { run(tab.0, extension.as_ptr(), anchor) })
+    }
+
+    /// Reopens what the user closed last in the window's profile, like
+    /// Chrome's Ctrl+Shift+T, into this window: a tab, or every tab of a
+    /// closed window. The tabs arrive as [`Event::TabInserted`].
+    /// [`Error::Cancelled`] when there is nothing to reopen.
+    pub fn restore_closed_tab(&self, window: Window) -> Result<(), Error> {
+        let restore = self.api.tab_restore_closed.ok_or(Error::Unsupported)?;
+        // SAFETY: plain values only.
+        check(unsafe { restore(window.0) })
+    }
+
+    /// Brings the profile's last session back into a window that has no
+    /// tabs yet. [`Event::SessionRestored`] follows, after the restored tabs.
+    /// [`Error::Cancelled`] when the last session was already restored.
+    pub fn restore_session(&self, window: Window) -> Result<(), Error> {
+        let restore = self.api.window_restore_session.ok_or(Error::Unsupported)?;
+        // SAFETY: plain values only.
+        check(unsafe { restore(window.0) })
     }
 
     /// Copies an image's pixels out of the engine. [`Error::Gone`] means the

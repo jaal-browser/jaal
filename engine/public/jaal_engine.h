@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 3
+#define JAAL_ENGINE_ABI_MINOR 4
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -166,6 +166,10 @@ typedef enum jaal_event_kind {
   // title changed on some tab. Several changes close together arrive as one
   // event. The app calls extensions_list again for the tab it shows.
   JAAL_EVENT_EXTENSIONS_CHANGED = 9,
+  // Added in 1.4. The restore window_restore_session started for `window`
+  // is done: the restored tabs' JAAL_EVENT_TAB_INSERTED events came first.
+  // Also sent when there was nothing to restore.
+  JAAL_EVENT_SESSION_RESTORED = 10,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -323,6 +327,27 @@ typedef struct jaal_engine_api {
   jaal_status (*extension_run_action)(jaal_handle tab,
                                       const char* extension_id,
                                       jaal_rect anchor);
+
+  // Added in 1.4.
+  // Reopens what the user closed last in the window's profile, like Chrome's
+  // Ctrl+Shift+T: a tab goes back to its old place when it was closed from
+  // this window, and otherwise to the end of this one. A closed window's
+  // tabs, a group or a split come back into this window too, never into a
+  // new one. The list of closed tabs survives a restart. The tabs arrive as
+  // JAAL_EVENT_TAB_INSERTED; at startup, while Chrome still reads the list
+  // from disk, they arrive once it has. Answers JAAL_ERR_CANCELLED when
+  // there is nothing to reopen.
+  jaal_status (*tab_restore_closed)(jaal_handle window);
+  // Brings the tabs of the profile's last session back into `window`, with
+  // their history, and keeps session cookies from now on, like Chrome's
+  // "Continue where you left off", which it turns on. Call it once, right
+  // after window_create_with, before the window has tabs. The tabs arrive
+  // as JAAL_EVENT_TAB_INSERTED, then JAAL_EVENT_SESSION_RESTORED, which
+  // also comes when there was nothing to restore. Answers JAAL_ERR_CANCELLED
+  // when the profile's last session was already restored. Known gap: a last
+  // session with more than one window brings the others back as Chrome
+  // windows the app doesn't know about; the app has one window today.
+  jaal_status (*window_restore_session)(jaal_handle window);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

@@ -1,0 +1,155 @@
+// `bun engine/scripts/check-restore.ts`: checks that tabs survive a restart,
+// that Ctrl+Shift+T reopens closed tabs, also ones closed before the
+// restart, and that Ctrl+H opens history.
+//
+// Needs a built engine and the UI library in out/Release (see
+// acceptance-m2.ts), and the network. It never moves the pointer or takes
+// the foreground: tabs open and close over the DevTools protocol, keys go in
+// through it as if typed in the page, and the window gets a posted WM_CLOSE.
+
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import { EXE, finish, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor } from "./accept";
+
+const PORT = 9334;
+const KEPT = ["https://example.com/", "https://example.org/"];
+const CLOSED_BEFORE_RESTART = "https://www.wikipedia.org/";
+const profile = profileDir("engine-restore", "check");
+const log = join(profile, "..", "check-ui.log");
+
+type Target = { id: string; type: string; url: string; webSocketDebuggerUrl: string };
+
+function targets(): Target[] {
+  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
+  try {
+    return (JSON.parse(r.stdout.toString()) as Target[]).filter((t) => t.type === "page");
+  } catch {
+    return [];
+  }
+}
+const urls = () => targets().map((t) => t.url);
+const open = (url: string) =>
+  Bun.spawnSync(["curl", "-s", "-X", "PUT", `http://127.0.0.1:${PORT}/json/new?${url}`], { stdout: "pipe" });
+const close = (url: string) => {
+  const target = targets().find((t) => t.url === url);
+  if (target) Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json/close/${target.id}`], { stdout: "pipe" });
+};
+
+/// A key typed in a page, as Chrome's key path sees it: jaal's shortcut
+/// filter gets it before the page, the app after the page left it alone.
+async function press(windowsKeyCode: number, modifiers: { ctrl?: boolean; shift?: boolean }) {
+  const target = targets()[0];
+  if (!target) throw new Error("no page to type in");
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve) => (socket.onopen = resolve));
+  // DevTools' bits: Ctrl 2, Shift 8.
+  const bits = (modifiers.ctrl ? 2 : 0) | (modifiers.shift ? 8 : 0);
+  let id = 0;
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    // A native key code makes DevTools pass the key through the browser's
+    // key path, where jaal's shortcuts are, instead of only to the page.
+    const params = { type, windowsVirtualKeyCode: windowsKeyCode, nativeVirtualKeyCode: windowsKeyCode, modifiers: bits };
+    socket.send(JSON.stringify({ id: ++id, method: "Input.dispatchKeyEvent", params }));
+  }
+  await sleep(300);
+  socket.close();
+}
+const ctrlShiftT = () => press(0x54, { ctrl: true, shift: true });
+
+function start(env: Record<string, string>) {
+  return Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`], {
+    env: { ...process.env, JAAL_UI_LOG: log, ...env },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+}
+
+/// Closes the window the way its close button does, so Chrome saves the
+/// session as at a normal quit, and waits for the process to end. Chrome
+/// started with a DevTools port and no startup window (jaal always passes
+/// --no-startup-window) stays up for its DevTools client after the last
+/// window, so the check then asks it to end over DevTools.
+async function quit(browser: ReturnType<typeof start>) {
+  const main = topLevel(browser.pid).find((w) => w.owner === "0");
+  if (!main) return false;
+  ps("close", main.hwnd);
+  const windowGone = await waitFor("the window to close", 20_000, () => !topLevel(browser.pid).some((w) => w.hwnd === main.hwnd)).then(
+    () => true,
+    () => false,
+  );
+  const version = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json/version`], { stdout: "pipe" });
+  try {
+    const socket = new WebSocket(JSON.parse(version.stdout.toString()).webSocketDebuggerUrl);
+    await new Promise((resolve) => (socket.onopen = resolve));
+    socket.send(JSON.stringify({ id: 1, method: "Browser.close" }));
+  } catch {
+    // Already gone.
+  }
+  const ended = await Promise.race([browser.exited.then(() => true), sleep(20_000).then(() => false)]);
+  if (!ended) stopTree(browser.pid);
+  return windowGone && ended;
+}
+
+let browser = start({ JAAL_UI_URL: KEPT.join("|") });
+try {
+  // First run: two tabs to keep, and one closed before quitting.
+  await waitFor("the first run's tabs", 30_000, () => KEPT.every((url) => urls().includes(url)));
+  open(CLOSED_BEFORE_RESTART);
+  await waitFor("the tab to close", 30_000, () => urls().includes(CLOSED_BEFORE_RESTART));
+  await sleep(2000);
+  close(CLOSED_BEFORE_RESTART);
+  await waitFor("the tab to go", 10_000, () => !urls().includes(CLOSED_BEFORE_RESTART));
+  // Chrome writes session changes on a timer of a few seconds.
+  await sleep(4000);
+  const quitCleanly = await quit(browser);
+  record("restore: the first run closes when its window does", quitCleanly, quitCleanly ? "the window closed and the process ended" : "the window or the process stayed; stopped it");
+
+  // Second run, with no tabs asked for: the last session comes back.
+  rmSync(log, { force: true });
+  browser = start({});
+  await waitFor("the session to restore", 30_000, () => readLog(log).includes("ui: session restored"));
+  const line = readLog(log).split(/\r?\n/).find((l) => l.startsWith("ui: session restored"));
+  await sleep(1000);
+  const restored = urls();
+  record(
+    "restore: the last session's tabs come back after a restart",
+    KEPT.every((url) => restored.includes(url)) && restored.length === KEPT.length,
+    `${line}; tabs: ${restored.join(", ")}`,
+  );
+
+  await ctrlShiftT();
+  const reopened = await waitFor("a tab closed before the restart", 15_000, () => urls().includes(CLOSED_BEFORE_RESTART)).then(
+    () => true,
+    () => false,
+  );
+  record("restore: Ctrl+Shift+T reopens a tab closed before the restart", reopened, `tabs: ${urls().join(", ")}`);
+
+  close(KEPT[1]);
+  await waitFor("the tab to go", 10_000, () => !urls().includes(KEPT[1]));
+  await ctrlShiftT();
+  const back = await waitFor("the closed tab", 15_000, () => urls().includes(KEPT[1])).then(
+    () => true,
+    () => false,
+  );
+  record("restore: Ctrl+Shift+T reopens the tab just closed", back, `tabs: ${urls().join(", ")}`);
+
+  // Nothing else was closed. The window Chrome saw close at the last quit
+  // must not come back as a second copy of the restored tabs.
+  const before = urls().length;
+  await ctrlShiftT();
+  await sleep(3000);
+  const nothing = readLog(log).includes("ui: no closed tab to reopen") && urls().length === before;
+  record("restore: Ctrl+Shift+T with nothing closed reopens nothing", nothing, `tabs: ${urls().join(", ")}`);
+
+  await press(0x48, { ctrl: true });
+  const history = await waitFor("the history page", 15_000, () => urls().some((url) => url.startsWith("chrome://history"))).then(
+    () => true,
+    () => false,
+  );
+  record("restore: Ctrl+H opens history", history, `tabs: ${urls().join(", ")}`);
+} catch (error) {
+  record("restore", false, String(error instanceof Error ? error.message : error));
+} finally {
+  if (!(await quit(browser))) stopTree(browser.pid);
+}
+process.exit(finish());

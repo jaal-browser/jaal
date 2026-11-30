@@ -17,6 +17,8 @@ const SCROLL_PX_PER_FRAME: u32 = 40;
 const RESIZE_MIN: f64 = 900.0;
 const RESIZE_MAX: f64 = 1400.0;
 /// One full 900 -> 1400 -> 900 sweep.
+// The same sweep as bakeoff/shared's RESIZE_PERIOD_S, so all three variants
+// resize the same way.
 const RESIZE_PERIOD_MS: f64 = 2500.0;
 const RESIZE_TICK_MS: i64 = 16;
 const SWITCH_DELAY_MS: i64 = 2000;

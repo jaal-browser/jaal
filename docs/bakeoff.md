@@ -90,6 +90,6 @@ Bench modes, set by environment variables:
 - `JAAL_BENCH_TABS=N`: open test pages 1 to N as tabs, tab 1 active. Mark `tabs_loaded`, then stay open until the harness quits the app.
 - `JAAL_BENCH_SWITCH=1` (with `JAAL_BENCH_TABS=10`): 2 s after `tabs_loaded`, switch tabs 20 times, 500 ms apart, round robin from tab 2 (2, 3, ... 10, 1, 2, ...), then quit.
 - `JAAL_BENCH_SCROLL=1`: after `first_paint`, scroll the 5,000 sidebar rows 40 px per frame for 5 s, then quit.
-- `JAAL_BENCH_RESIZE=1`: after `first_paint`, sweep the window width 900 → 1400 → 900 px every 2 s for 5 s, height fixed, then quit. This sets the size from code each frame; it is not AppKit's live resize, which only a drag starts.
+- `JAAL_BENCH_RESIZE=1`: after `first_paint`, sweep the window width 900 → 1400 → 900 px every 2.5 s for 5 s, as web-ui does, height fixed, then quit. This sets the size from code each frame; it is not AppKit's live resize, which only a drag starts.
 - `JAAL_PROFILE_DIR`: the CEF profile and cache folder. Defaults to `target/profiles/<variant>`.
 - The first command-line argument, if it isn't a switch, is the URL of the first tab instead of test page 1.

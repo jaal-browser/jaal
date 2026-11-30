@@ -10,8 +10,9 @@ pub const RUN_TIME: Duration = Duration::from_secs(5);
 pub const SCROLL_PX_PER_FRAME: f32 = 40.;
 pub const RESIZE_MIN_WIDTH: f32 = 900.;
 pub const RESIZE_MAX_WIDTH: f32 = 1400.;
-/// One full 900 -> 1400 -> 900 sweep.
-const RESIZE_PERIOD_S: f64 = 2.;
+/// One full 900 -> 1400 -> 900 sweep. web-ui's `RESIZE_PERIOD_MS` must match,
+/// or the variants' resize runs do different work.
+const RESIZE_PERIOD_S: f64 = 2.5;
 
 pub const SWITCH_COUNT: usize = 20;
 pub const SWITCH_DELAY: Duration = Duration::from_secs(2);
@@ -152,9 +153,9 @@ mod tests {
     #[test]
     fn resize_sweeps_between_900_and_1400() {
         assert_eq!(resize_width(0.), 900.);
-        assert_eq!(resize_width(0.5), 1150.);
-        assert_eq!(resize_width(1.), 1400.);
-        assert_eq!(resize_width(1.5), 1150.);
-        assert_eq!(resize_width(2.), 900.);
+        assert_eq!(resize_width(0.625), 1150.);
+        assert_eq!(resize_width(1.25), 1400.);
+        assert_eq!(resize_width(1.875), 1150.);
+        assert_eq!(resize_width(2.5), 900.);
     }
 }

@@ -62,6 +62,10 @@ pub struct Theme {
     pub accent: Rgba,
     pub accent_ink: Rgba,
     pub accent_fill: Rgba,
+    /// Text on an accent background, as on a primary button.
+    pub on_accent: Rgba,
+    /// Words for a destructive action, such as "Delete space".
+    pub danger: Rgba,
     /// The one raised thing in the sidebar: the active tab.
     pub raised: Rgba,
     pub raised_shadow: Vec<BoxShadow>,
@@ -73,6 +77,9 @@ pub struct Theme {
     /// glass mid-grey and its secondary text stops being readable.
     pub glass: Rgba,
     pub glass_edge: Rgba,
+    /// Menus and boxes drawn inside the sidebar: the glass's color, nearly
+    /// opaque, since nothing blurs what is under them.
+    pub menu: Rgba,
     pub glass_shadow: Vec<BoxShadow>,
     /// The page card's shadow and hairline, drawn by the engine.
     pub card_shadow: Rgba,
@@ -114,12 +121,15 @@ impl Theme {
                 accent: oklch(0.76, 0.13, ha, 1.),
                 accent_ink: oklch(0.83, 0.11, ha, 1.),
                 accent_fill: oklch(0.76, 0.13, ha, 0.2),
+                on_accent: oklch(0.2, 0.04, ha, 1.),
+                danger: oklch(0.74, 0.15, 27., 1.),
                 raised: white(0.15),
                 raised_shadow: vec![
                     shadow(white(0.07), 0., 0., 0.5),
                     shadow(black(0.3), 1., 2., 0.),
                 ],
                 glass: oklch(0.27, 0.014, h, 0.86),
+                menu: oklch(0.29, 0.014, h, 0.98),
                 glass_edge: white(0.14),
                 glass_shadow: vec![shadow(black(0.55), 28., 64., 0.)],
                 card_shadow: black(0.35),
@@ -139,12 +149,15 @@ impl Theme {
                 accent: oklch(0.58, 0.15, ha, 1.),
                 accent_ink: oklch(0.47, 0.14, ha, 1.),
                 accent_fill: oklch(0.58, 0.15, ha, 0.14),
+                on_accent: white(1.),
+                danger: oklch(0.55, 0.19, 27., 1.),
                 raised: white(1.),
                 raised_shadow: vec![
                     shadow(oklch(0.3, 0.04, h, 0.12), 0., 0., 0.5),
                     shadow(oklch(0.3, 0.04, h, 0.16), 1., 2.5, 0.),
                 ],
                 glass: oklch(0.975, 0.006, h, 0.82),
+                menu: oklch(0.975, 0.006, h, 0.98),
                 glass_edge: oklch(0.25, 0.03, h, 0.16),
                 glass_shadow: vec![
                     shadow(oklch(0.25, 0.03, h, 0.08), 2., 6., 0.),

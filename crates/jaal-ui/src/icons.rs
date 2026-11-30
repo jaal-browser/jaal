@@ -17,10 +17,33 @@ pub const LINK: &str = "icons/link.svg";
 pub const LOCK: &str = "icons/lock.svg";
 pub const PIN: &str = "icons/pin.svg";
 pub const EXTENSION: &str = "icons/extension.svg";
+pub const FOLDER: &str = "icons/folder.svg";
+pub const SPACES: &str = "icons/spaces.svg";
+pub const CHEVRON: &str = "icons/chevron.svg";
+pub const STAR: &str = "icons/space-star.svg";
 pub const WINDOW_MINIMIZE: &str = "icons/window-minimize.svg";
 pub const WINDOW_MAXIMIZE: &str = "icons/window-maximize.svg";
 pub const WINDOW_RESTORE: &str = "icons/window-restore.svg";
 pub const WINDOW_CLOSE: &str = "icons/window-close.svg";
+
+/// The design's space icons, by the names sidebar::SPACE_ICONS uses.
+pub fn space_icon(name: &str) -> &'static str {
+    match name {
+        "code" => "icons/space-code.svg",
+        "book" => "icons/space-book.svg",
+        "home" => "icons/space-home.svg",
+        "star" => STAR,
+        "heart" => "icons/space-heart.svg",
+        "music" => "icons/space-music.svg",
+        "bag" => "icons/space-bag.svg",
+        "plane" => "icons/space-plane.svg",
+        "leaf" => "icons/space-leaf.svg",
+        "briefcase" => "icons/space-briefcase.svg",
+        "flask" => "icons/space-flask.svg",
+        "moon" => "icons/space-moon.svg",
+        _ => SPACE,
+    }
+}
 
 /// The drawing inside each icon's `<svg>`, in a 16 by 16 box. The window
 /// buttons use the design's 10 by 10 glyphs with a 1 px stroke.
@@ -50,6 +73,45 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         EXTENSION => outline(
             r#"<path d="M3.5 5.5h2.2a1.6 1.6 0 1 1 3.1 0h2.7v2.7a1.6 1.6 0 1 1 0 3.1v2.2h-8z"/>"#,
         ),
+        FOLDER => outline(
+            r#"<path d="M2.5 5A1.5 1.5 0 0 1 4 3.5h2.3L7.7 5H12a1.5 1.5 0 0 1 1.5 1.5V11a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 11z"/>"#,
+        ),
+        SPACES => {
+            outline(r#"<path d="m8 2.8 5.3 2.9L8 8.6 2.7 5.7z"/><path d="m2.7 9 5.3 2.9L13.3 9"/>"#)
+        }
+        CHEVRON => outline(r#"<path d="m6 4 4 4-4 4"/>"#),
+        "icons/space-code.svg" => {
+            outline(r#"<path d="m6 4.5-3.5 3.5L6 11.5M10 4.5 13.5 8 10 11.5"/>"#)
+        }
+        "icons/space-book.svg" => outline(
+            r#"<path d="M8 4.5C6.8 3.6 5 3.3 2.5 3.5V12c2.5-.2 4.3.1 5.5 1 1.2-.9 3-1.2 5.5-1V3.5C11 3.3 9.2 3.6 8 4.5zM8 4.5V13"/>"#,
+        ),
+        "icons/space-home.svg" => outline(r#"<path d="M2.5 7.5 8 3l5.5 4.5M4 6.5V13h8V6.5"/>"#),
+        STAR => outline(
+            r#"<path d="m8 2.5 1.7 3.5 3.8.5-2.8 2.7.7 3.8L8 11.2 4.6 13l.7-3.8-2.8-2.7 3.8-.5z"/>"#,
+        ),
+        "icons/space-heart.svg" => outline(
+            r#"<path d="M8 13S2.5 9.8 2.5 6.3A2.8 2.8 0 0 1 8 5a2.8 2.8 0 0 1 5.5 1.3C13.5 9.8 8 13 8 13z"/>"#,
+        ),
+        "icons/space-music.svg" => outline(
+            r#"<path d="M6 11.5V4l6.5-1.5V10"/><circle cx="4.5" cy="11.5" r="1.5"/><circle cx="11" cy="10" r="1.5"/>"#,
+        ),
+        "icons/space-bag.svg" => {
+            outline(r#"<path d="M3.5 5.5h9l-.7 7.5H4.2zM6 5.5v-1a2 2 0 0 1 4 0v1"/>"#)
+        }
+        "icons/space-plane.svg" => {
+            outline(r#"<path d="M13.5 2.5 2.5 7l4.2 1.8L8.5 13zM6.7 8.8l6.8-6.3"/>"#)
+        }
+        "icons/space-leaf.svg" => {
+            outline(r#"<path d="M3.5 12.5c0-6 3.5-9 9-9 0 5.5-3 9-9 9zM3.5 12.5l5-5"/>"#)
+        }
+        "icons/space-briefcase.svg" => outline(
+            r#"<rect x="2.5" y="5.5" width="11" height="7.5" rx="1.5"/><path d="M6 5.5V4.3a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8v1.2M2.5 9h11"/>"#,
+        ),
+        "icons/space-flask.svg" => outline(
+            r#"<path d="M6.5 2.5h3M7 2.5v4L3.6 12a1 1 0 0 0 .9 1.5h7a1 1 0 0 0 .9-1.5L9 6.5v-4"/>"#,
+        ),
+        "icons/space-moon.svg" => outline(r#"<path d="M12.5 9.5a5 5 0 0 1-6-6 5 5 0 1 0 6 6z"/>"#),
         WINDOW_MINIMIZE => caption(r#"<path d="M0 5.5h10"/>"#),
         WINDOW_MAXIMIZE => caption(r#"<rect x=".5" y=".5" width="9" height="9"/>"#),
         WINDOW_RESTORE => {
@@ -99,7 +161,16 @@ mod tests {
             WINDOW_MAXIMIZE,
             WINDOW_RESTORE,
             WINDOW_CLOSE,
-        ] {
+            FOLDER,
+            SPACES,
+            CHEVRON,
+        ]
+        .into_iter()
+        .chain(
+            crate::sidebar::SPACE_ICONS
+                .iter()
+                .map(|name| space_icon(name)),
+        ) {
             let bytes = Icons
                 .load(path)
                 .unwrap()
@@ -110,6 +181,16 @@ mod tests {
                 "{path}: {text}"
             );
         }
+    }
+
+    #[test]
+    fn every_space_icon_has_its_own_drawing() {
+        let paths: std::collections::HashSet<_> = crate::sidebar::SPACE_ICONS
+            .iter()
+            .map(|name| space_icon(name))
+            .collect();
+        assert_eq!(paths.len(), crate::sidebar::SPACE_ICONS.len());
+        assert!(!paths.contains(SPACE));
     }
 
     #[test]

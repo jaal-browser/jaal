@@ -285,6 +285,9 @@ pub struct TabState {
     /// The tab's favicon, for [`Engine::copy_image`], or `None` while the
     /// page has none. A new icon comes with a new ID.
     pub favicon: Option<ImageId>,
+    /// The tab's place in its window's list of tabs, from 0, on
+    /// [`Event::TabInserted`] from an engine of ABI 1.5 or later.
+    pub index: Option<usize>,
 }
 
 /// An image the engine holds, such as a tab's favicon. Copy it with
@@ -345,7 +348,12 @@ pub enum Event {
     QuitCancelled,
     WindowClosed(Window),
     TabInserted(TabState),
-    TabRemoved(Tab),
+    /// A tab left its window. `window_closing` is true when the window is
+    /// closing all its tabs: it closed, or the app is quitting.
+    TabRemoved {
+        tab: Tab,
+        window_closing: bool,
+    },
     TabState(TabState),
     /// A key went down while a page had focus. `reserved` keys are the ones
     /// the shortcut filter claimed, which the page never saw; the others are
@@ -365,6 +373,11 @@ pub enum Event {
     /// done. The restored tabs' [`Event::TabInserted`] came first; it also
     /// comes when there was nothing to restore.
     SessionRestored(Window),
+    /// A tab moved within its window, to `index`.
+    TabMoved {
+        tab: Tab,
+        index: usize,
+    },
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
 }
@@ -395,7 +408,15 @@ pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
     // where the previous version's struct ended.
     let size = event.struct_size as usize;
     let has_1_1_fields = size >= std::mem::offset_of!(sys::jaal_event, favicon);
-    let has_1_2_fields = size >= std::mem::size_of::<sys::jaal_event>();
+    let has_1_2_fields = size >= std::mem::offset_of!(sys::jaal_event, index);
+    let has_1_5_fields = size >= std::mem::size_of::<sys::jaal_event>();
+    // Only these two kinds carry an index; the field is 0 on the others.
+    let carries_index = matches!(
+        event.kind,
+        sys::jaal_event_kind::JAAL_EVENT_TAB_INSERTED | sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED
+    );
+    let index =
+        (has_1_5_fields && carries_index && event.index >= 0).then_some(event.index as usize);
     let state = || TabState {
         window: handle_or_none(event.window).map(Window),
         tab: Tab(event.tab),
@@ -406,6 +427,7 @@ pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
         can_go_back: has_1_1_fields && event.can_go_back != 0,
         can_go_forward: has_1_1_fields && event.can_go_forward != 0,
         favicon: (has_1_2_fields && event.favicon != 0).then_some(ImageId(event.favicon)),
+        index,
     };
     match event.kind {
         sys::jaal_event_kind::JAAL_EVENT_STARTED => Event::Started,
@@ -413,7 +435,10 @@ pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
         sys::jaal_event_kind::JAAL_EVENT_QUIT_CANCELLED => Event::QuitCancelled,
         sys::jaal_event_kind::JAAL_EVENT_WINDOW_CLOSED => Event::WindowClosed(Window(event.window)),
         sys::jaal_event_kind::JAAL_EVENT_TAB_INSERTED => Event::TabInserted(state()),
-        sys::jaal_event_kind::JAAL_EVENT_TAB_REMOVED => Event::TabRemoved(Tab(event.tab)),
+        sys::jaal_event_kind::JAAL_EVENT_TAB_REMOVED => Event::TabRemoved {
+            tab: Tab(event.tab),
+            window_closing: has_1_5_fields && event.window_closing != 0,
+        },
         sys::jaal_event_kind::JAAL_EVENT_TAB_STATE => Event::TabState(state()),
         // The fields these two read were added in 1.1; an event from an
         // older engine is too short to hold them.
@@ -423,6 +448,10 @@ pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
             reserved: event.key_reserved != 0,
         },
         sys::jaal_event_kind::JAAL_EVENT_EXTENSIONS_CHANGED => Event::ExtensionsChanged,
+        sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED if index.is_some() => Event::TabMoved {
+            tab: Tab(event.tab),
+            index: index.unwrap_or_default(),
+        },
         sys::jaal_event_kind::JAAL_EVENT_SESSION_RESTORED => {
             Event::SessionRestored(Window(event.window))
         }
@@ -797,6 +826,38 @@ impl Engine {
         let restore = self.api.window_restore_session.ok_or(Error::Unsupported)?;
         // SAFETY: plain values only.
         check(unsafe { restore(window.0) })
+    }
+
+    /// Moves a tab to `index` in its window's list of tabs; past the end
+    /// means the end. [`Event::TabMoved`] follows when its place changed.
+    pub fn move_tab(&self, tab: Tab, index: usize) -> Result<(), Error> {
+        let move_tab = self.api.tab_move.ok_or(Error::Unsupported)?;
+        let index = i32::try_from(index).unwrap_or(i32::MAX);
+        // SAFETY: plain values only.
+        check(unsafe { move_tab(tab.0, index) })
+    }
+
+    /// The folder of the window's profile, where the app keeps its own files.
+    pub fn profile_dir(&self, window: Window) -> Result<std::path::PathBuf, Error> {
+        let get = self.api.window_profile_dir.ok_or(Error::Unsupported)?;
+        let mut size = 0u32;
+        // SAFETY: a null buffer asks only for the size.
+        check(unsafe { get(window.0, std::ptr::null_mut(), 0, &mut size) })?;
+        let mut path = vec![0u8; size as usize];
+        let mut copied = 0u32;
+        // SAFETY: path holds `size` writable bytes for the call.
+        check(unsafe {
+            get(
+                window.0,
+                path.as_mut_ptr() as *mut c_char,
+                size,
+                &mut copied,
+            )
+        })?;
+        path.truncate(copied as usize);
+        String::from_utf8(path)
+            .map(std::path::PathBuf::from)
+            .map_err(|_| Error::Internal)
     }
 
     /// Copies an image's pixels out of the engine. [`Error::Gone`] means the

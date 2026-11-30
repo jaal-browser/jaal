@@ -1,5 +1,6 @@
 #include "jaal/engine.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <utility>
 
@@ -181,7 +182,15 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
       PendingEvent event = TabStateEvent(inserted.tab, {0, 0});
       event.kind = JAAL_EVENT_TAB_INSERTED;
       event.tab = tab;
+      event.index = inserted.index;
       PostEvent(std::move(event));
+    }
+  } else if (change.type() == TabStripModelChange::kMoved) {
+    const TabStripModelChange::Move* move = change.GetMove();
+    if (const std::optional<jaal_handle> tab = tabs_.Find(move->tab)) {
+      PostEvent({.kind = JAAL_EVENT_TAB_MOVED,
+                 .tab = *tab,
+                 .index = move->to_index});
     }
   } else if (change.type() == TabStripModelChange::kRemoved) {
     for (const auto& removed : change.GetRemove()->contents) {
@@ -193,7 +202,9 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
       }
       const jaal_handle tab = tabs_.Remove(removed.tab);
       ForgetFavicon(removed.tab);
-      PostEvent({.kind = JAAL_EVENT_TAB_REMOVED, .tab = tab});
+      PostEvent({.kind = JAAL_EVENT_TAB_REMOVED,
+                 .tab = tab,
+                 .window_closing = tab_strip_model->closing_all()});
     }
   }
 
@@ -314,6 +325,8 @@ void Engine::DeliverEvent(PendingEvent event) {
   out.key_code = event.key_code;
   out.modifiers = event.modifiers;
   out.key_reserved = event.key_reserved;
+  out.index = event.index;
+  out.window_closing = event.window_closing;
   out.window_active = event.window_active;
   out.window_state = event.window_state;
   out.client_width = event.client_width;
@@ -712,6 +725,57 @@ jaal_status Engine::ImageCopy(uint32_t id,
                         kUnpremul_SkAlphaType);
   return bitmap.readPixels(info, pixels, row_bytes, 0, 0) ? JAAL_OK
                                                           : JAAL_ERR_INTERNAL;
+}
+
+// Tab order and the profile folder -----------------------------------------
+
+jaal_status Engine::TabMove(jaal_handle handle, int32_t index) {
+  JAAL_CHECK_UI_THREAD();
+  if (index < 0) {
+    return JAAL_ERR_INVALID;
+  }
+  tabs::TabInterface* tab = tabs_.Get(handle);
+  if (!tab) {
+    return JAAL_ERR_GONE;
+  }
+  BrowserWindowInterface* browser = tab->GetBrowserWindowInterface();
+  if (!browser) {
+    return JAAL_ERR_GONE;
+  }
+  TabStripModel* strip = browser->GetTabStripModel();
+  const int from = strip->GetIndexOfTab(tab);
+  if (from == TabStripModel::kNoTab) {
+    return JAAL_ERR_GONE;
+  }
+  const int to = std::min(index, strip->count() - 1);
+  if (to != from) {
+    strip->MoveWebContentsAt(from, to, /*select_after_move=*/false);
+  }
+  return JAAL_OK;
+}
+
+jaal_status Engine::WindowProfileDir(jaal_handle handle,
+                                     char* path,
+                                     uint32_t path_size,
+                                     uint32_t* out_size) {
+  JAAL_CHECK_UI_THREAD();
+  if (!out_size) {
+    return JAAL_ERR_INVALID;
+  }
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  const std::string utf8 = window->browser()->GetProfile()->GetPath().AsUTF8Unsafe();
+  *out_size = static_cast<uint32_t>(utf8.size());
+  if (!path) {
+    return JAAL_OK;
+  }
+  if (path_size < utf8.size()) {
+    return JAAL_ERR_INVALID;
+  }
+  std::copy(utf8.begin(), utf8.end(), path);
+  return JAAL_OK;
 }
 
 // Closed tabs and the last session ----------------------------------------
@@ -1178,6 +1242,17 @@ jaal_status ApiWindowRestoreSession(jaal_handle window) {
   ScopedApiCall call;
   return Engine::Get().WindowRestoreSession(window);
 }
+jaal_status ApiTabMove(jaal_handle tab, int32_t index) {
+  ScopedApiCall call;
+  return Engine::Get().TabMove(tab, index);
+}
+jaal_status ApiWindowProfileDir(jaal_handle window,
+                                char* path,
+                                uint32_t path_size,
+                                uint32_t* out_size) {
+  ScopedApiCall call;
+  return Engine::Get().WindowProfileDir(window, path, path_size, out_size);
+}
 
 constexpr jaal_engine_api kApi = {
     .struct_size = sizeof(jaal_engine_api),
@@ -1210,6 +1285,8 @@ constexpr jaal_engine_api kApi = {
     .extension_run_action = &ApiExtensionRunAction,
     .tab_restore_closed = &ApiTabRestoreClosed,
     .window_restore_session = &ApiWindowRestoreSession,
+    .tab_move = &ApiTabMove,
+    .window_profile_dir = &ApiWindowProfileDir,
 };
 
 // The size of the first table version (1.0), which ends before the first

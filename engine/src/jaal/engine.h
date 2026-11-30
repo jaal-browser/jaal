@@ -190,6 +190,11 @@ class Engine : public TabStripModelObserver,
                                  jaal_rect anchor);
   jaal_status TabRestoreClosed(jaal_handle window);
   jaal_status WindowRestoreSession(jaal_handle window);
+  jaal_status TabMove(jaal_handle tab, int32_t index);
+  jaal_status WindowProfileDir(jaal_handle window,
+                               char* path,
+                               uint32_t path_size,
+                               uint32_t* out_size);
 
   // The options of the window being created right now. Chrome's window
   // factory has no room for them, so the new JaalBrowserWindow reads them
@@ -220,6 +225,8 @@ class Engine : public TabStripModelObserver,
     bool can_go_back = false;
     bool can_go_forward = false;
     uint32_t favicon = 0;
+    int index = -1;
+    bool window_closing = false;
     bool window_active = false;
     jaal_window_state window_state = JAAL_WINDOW_NORMAL;
     int client_width = 0;

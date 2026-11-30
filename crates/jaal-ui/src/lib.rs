@@ -18,8 +18,11 @@
 
 pub mod command_bar;
 pub mod icons;
+pub mod menu;
 pub mod shell;
+pub mod sidebar;
 pub mod site_controls;
+pub mod space_editor;
 pub mod text_input;
 pub mod theme;
 
@@ -65,6 +68,7 @@ fn config_from_env() -> shell::Config {
         .map(String::from)
         .collect();
     shell::Config {
+        restore: urls.is_empty(),
         urls,
         fake_rows: std::env::var("JAAL_UI_FAKE_ROWS")
             .ok()
@@ -94,7 +98,7 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
         Ok(engine) => engine,
         Err(error) => return log(&format!("no engine: {error}")),
     };
-    let config = config_from_env();
+    let mut config = config_from_env();
 
     // Engine events arrive from Chromium's loop, outside any GPUI update.
     // The sidebar reads them from this channel.
@@ -129,6 +133,7 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
         && let Err(error) = engine.restore_session(window)
     {
         log(&format!("could not restore the last session: {error}"));
+        config.restore = false;
         let _ = engine.open_tab(window, "about:blank", true);
     }
 
@@ -139,6 +144,8 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
             shell::bind_keys(cx);
             command_bar::bind_keys(cx);
             site_controls::bind_keys(cx);
+
+            space_editor::bind_keys(cx);
             cx.open_window(
                 command_bar::child_window_options(theme::SIDEBAR_WIDTH, 600),
                 |gpui_window, cx| {

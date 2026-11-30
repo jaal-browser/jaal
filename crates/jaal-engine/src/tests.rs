@@ -31,6 +31,7 @@ struct Record {
     restored_closed: Option<sys::jaal_handle>,
     closed_tabs: u32,
     restored_session: Option<sys::jaal_handle>,
+    moved: Option<(sys::jaal_handle, i32)>,
 }
 
 thread_local! {
@@ -259,6 +260,34 @@ unsafe extern "C" fn fake_window_restore_session(window: sys::jaal_handle) -> sy
     })
 }
 
+unsafe extern "C" fn fake_tab_move(tab: sys::jaal_handle, index: i32) -> sys::jaal_status {
+    RECORD.with_borrow_mut(|r| r.moved = Some((tab, index)));
+    sys::jaal_status::JAAL_OK
+}
+
+const FAKE_PROFILE: &str = r"C:\Users\someone\jaal\Default";
+
+unsafe extern "C" fn fake_window_profile_dir(
+    _window: sys::jaal_handle,
+    path: *mut c_char,
+    path_size: u32,
+    out_size: *mut u32,
+) -> sys::jaal_status {
+    // SAFETY: the wrapper passes a valid out pointer.
+    unsafe { *out_size = FAKE_PROFILE.len() as u32 };
+    if path.is_null() {
+        return sys::jaal_status::JAAL_OK;
+    }
+    if (path_size as usize) < FAKE_PROFILE.len() {
+        return sys::jaal_status::JAAL_ERR_INVALID;
+    }
+    // SAFETY: the wrapper passes a buffer of path_size bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(FAKE_PROFILE.as_ptr(), path as *mut u8, FAKE_PROFILE.len())
+    };
+    sys::jaal_status::JAAL_OK
+}
+
 fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
     Box::leak(Box::new(sys::jaal_engine_api {
         struct_size: std::mem::size_of::<sys::jaal_engine_api>() as u32,
@@ -281,6 +310,8 @@ fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
         extension_run_action: Some(fake_extension_run_action),
         tab_restore_closed: Some(fake_tab_restore_closed),
         window_restore_session: Some(fake_window_restore_session),
+        tab_move: Some(fake_tab_move),
+        window_profile_dir: Some(fake_window_profile_dir),
         ..Default::default()
     }))
 }
@@ -467,11 +498,15 @@ fn events_reach_the_handler_with_their_strings_copied() {
                 can_go_back: true,
                 can_go_forward: false,
                 favicon: None,
+                index: None,
             }),
-            Event::TabRemoved(Tab(sys::jaal_handle {
-                slot: 9,
-                generation: 1
-            })),
+            Event::TabRemoved {
+                tab: Tab(sys::jaal_handle {
+                    slot: 9,
+                    generation: 1
+                }),
+                window_closing: false,
+            },
             Event::Unknown(77),
         ]
     );
@@ -633,7 +668,7 @@ fn key_and_window_state_events_are_decoded() {
     };
     // What a 1.0 engine would send: too short to hold the 1.1 fields.
     let short = sys::jaal_event {
-        struct_size: size - 8,
+        struct_size: std::mem::offset_of!(sys::jaal_event, key_code) as u32,
         kind: sys::jaal_event_kind::JAAL_EVENT_KEY,
         ..Default::default()
     };
@@ -978,4 +1013,121 @@ fn a_session_restored_event_names_its_window() {
     unsafe { sink(user_data, &restored) };
 
     assert_eq!(*seen.borrow(), vec![Event::SessionRestored(Window(window))]);
+}
+
+#[test]
+fn move_tab_passes_the_index_and_profile_dir_returns_the_engines_path() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let window = engine.create_window().unwrap();
+    let tab = Tab(sys::jaal_handle {
+        slot: 3,
+        generation: 2,
+    });
+
+    engine.move_tab(tab, 4).unwrap();
+
+    RECORD.with_borrow(|r| assert_eq!(r.moved, Some((tab.0, 4))));
+    assert_eq!(
+        engine.profile_dir(window).unwrap(),
+        std::path::PathBuf::from(FAKE_PROFILE)
+    );
+}
+
+#[test]
+fn inserted_and_moved_tabs_carry_their_index_and_an_older_engine_none() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let seen = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let sink_seen = seen.clone();
+    engine
+        .on_event(move |event| sink_seen.borrow_mut().push(event))
+        .unwrap();
+    let (sink, user_data) =
+        RECORD.with_borrow(|r| (r.sink.unwrap(), r.sink_user_data as *mut c_void));
+    let tab = sys::jaal_handle {
+        slot: 5,
+        generation: 1,
+    };
+    let inserted = sys::jaal_event {
+        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_TAB_INSERTED,
+        tab,
+        index: 2,
+        ..Default::default()
+    };
+    let moved = sys::jaal_event {
+        kind: sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED,
+        index: 0,
+        ..inserted
+    };
+    // A 1.4 engine's event ends before `index`.
+    let older = sys::jaal_event {
+        struct_size: std::mem::offset_of!(sys::jaal_event, index) as u32,
+        ..inserted
+    };
+    // SAFETY: the events are valid for the calls.
+    unsafe {
+        sink(user_data, &inserted);
+        sink(user_data, &moved);
+        sink(user_data, &older);
+    }
+
+    let seen = seen.borrow();
+    assert!(matches!(&seen[0], Event::TabInserted(state) if state.index == Some(2)));
+    assert_eq!(
+        seen[1],
+        Event::TabMoved {
+            tab: Tab(tab),
+            index: 0
+        }
+    );
+    assert!(matches!(&seen[2], Event::TabInserted(state) if state.index.is_none()));
+}
+
+#[test]
+fn a_tab_removed_with_its_window_says_so_and_an_older_engine_never_does() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let seen = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let sink_seen = seen.clone();
+    engine
+        .on_event(move |event| sink_seen.borrow_mut().push(event))
+        .unwrap();
+    let (sink, user_data) =
+        RECORD.with_borrow(|r| (r.sink.unwrap(), r.sink_user_data as *mut c_void));
+    let tab = sys::jaal_handle {
+        slot: 4,
+        generation: 2,
+    };
+    let removed = sys::jaal_event {
+        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_TAB_REMOVED,
+        tab,
+        window_closing: 1,
+        ..Default::default()
+    };
+    let older = sys::jaal_event {
+        struct_size: std::mem::offset_of!(sys::jaal_event, index) as u32,
+        ..removed
+    };
+    // SAFETY: the events are valid for the calls.
+    unsafe {
+        sink(user_data, &removed);
+        sink(user_data, &older);
+    }
+
+    assert_eq!(
+        *seen.borrow(),
+        vec![
+            Event::TabRemoved {
+                tab: Tab(tab),
+                window_closing: true
+            },
+            Event::TabRemoved {
+                tab: Tab(tab),
+                window_closing: false
+            },
+        ]
+    );
 }

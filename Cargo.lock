@@ -2779,6 +2779,8 @@ dependencies = [
  "jaal-bakeoff-shared",
  "jaal-engine",
  "raw-window-handle",
+ "serde",
+ "serde_json",
  "unicode-segmentation",
  "windows-sys 0.61.2",
 ]

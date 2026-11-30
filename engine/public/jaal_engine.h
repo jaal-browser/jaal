@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 4
+#define JAAL_ENGINE_ABI_MINOR 5
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -170,6 +170,9 @@ typedef enum jaal_event_kind {
   // is done: the restored tabs' JAAL_EVENT_TAB_INSERTED events came first.
   // Also sent when there was nothing to restore.
   JAAL_EVENT_SESSION_RESTORED = 10,
+  // Added in 1.5. A tab moved within its window, to `index`: the app moved
+  // it, or an extension did.
+  JAAL_EVENT_TAB_MOVED = 11,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -204,6 +207,16 @@ typedef struct jaal_event {
   // the page has none. The ID changes whenever the icon does, so the app
   // copies the pixels only when it sees a new ID.
   uint32_t favicon;
+  // Added in 1.5.
+  // JAAL_EVENT_TAB_INSERTED and JAAL_EVENT_TAB_MOVED: the tab's place in
+  // its window's list of tabs, from 0. Session restore inserts tabs in the
+  // order they had, so an app that remembers each place can tell restored
+  // tabs apart. -1 on other events.
+  int32_t index;
+  // JAAL_EVENT_TAB_REMOVED: 1 when the tab left because its window is
+  // closing all its tabs, as when the window closes or the app quits, and
+  // not because the user or a page closed it.
+  uint8_t window_closing;
 } jaal_event;
 
 typedef void (*jaal_event_sink)(void* user_data, const jaal_event* event);
@@ -348,6 +361,18 @@ typedef struct jaal_engine_api {
   // session with more than one window brings the others back as Chrome
   // windows the app doesn't know about; the app has one window today.
   jaal_status (*window_restore_session)(jaal_handle window);
+
+  // Added in 1.5.
+  // Moves a tab to `index` in its window's list of tabs; an index past the
+  // end means the end. A JAAL_EVENT_TAB_MOVED follows when the place changed.
+  jaal_status (*tab_move)(jaal_handle tab, int32_t index);
+  // The folder of the window's profile, as UTF-8 (not NUL-terminated), for
+  // the app's own files: Chrome keeps the profile's data there and deletes
+  // the folder with the profile. Sizes work as in extensions_list.
+  jaal_status (*window_profile_dir)(jaal_handle window,
+                                    char* path,
+                                    uint32_t path_size,
+                                    uint32_t* out_size);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

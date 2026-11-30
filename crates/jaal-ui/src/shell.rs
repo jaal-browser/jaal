@@ -6,10 +6,15 @@
 //! (`command_bar.rs`). Tabs live in the engine: this view only mirrors what
 //! the engine's events say.
 
+mod sidebar_view;
+
 use crate::command_bar::{BarMode, CommandBar};
 use crate::icons;
 use crate::log;
+use crate::menu::OpenMenu;
+use crate::sidebar::{Id, Layout, Place};
 use crate::site_controls::SiteControls;
+use crate::space_editor::SpaceEditor;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::{self, PAGE_FRAME, PAGE_RADIUS, SIDEBAR_WIDTH, Theme};
 use futures::StreamExt;
@@ -29,6 +34,7 @@ use jaal_engine::{
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -46,6 +52,7 @@ actions!(
 );
 
 pub fn bind_keys(cx: &mut App) {
+    sidebar_view::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-t", NewTab, None),
         KeyBinding::new("ctrl-w", CloseTab, None),
@@ -186,6 +193,9 @@ pub struct ExtensionRow {
 /// What a launch asked for, from the environment.
 pub struct Config {
     pub urls: Vec<String>,
+    /// The engine is bringing the last session back: restored tabs take
+    /// their places from the sidebar's file.
+    pub restore: bool,
     /// How many of the bake-off's fake rows to list under the tabs. The
     /// scroll test uses 5,000; a normal launch shows none.
     pub fake_rows: usize,
@@ -218,6 +228,30 @@ pub struct Shell {
     site_button: Rc<Cell<Bounds<Pixels>>>,
     extension_buttons: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     info: Option<WindowInfo>,
+    /// Favorites, spaces and pinned items, and where it is saved.
+    layout: Layout,
+    layout_path: Option<PathBuf>,
+    /// The window's tabs in the engine's order.
+    strip: Vec<Tab>,
+    /// Where each open tab belongs.
+    places: HashMap<Tab, Place>,
+    /// The last session's places by position, until it is back.
+    restoring: Option<Vec<Place>>,
+    /// The tab each space showed last.
+    last_active: HashMap<Id, Tab>,
+    /// Set when the sidebar closes the active tab: the engine's next pick
+    /// may be in another space, and the sidebar stays in this one.
+    hold_space: bool,
+    /// The window is closing: nothing more is saved.
+    closing: bool,
+    menu: Option<OpenMenu>,
+    /// Holds the keyboard while a menu is open, for Esc.
+    menu_focus: FocusHandle,
+    space_editor: Option<Entity<SpaceEditor>>,
+    /// The folder being renamed, with its field.
+    renaming: Option<(Id, Entity<TextInput>, Subscription)>,
+    focus_rename: bool,
+    dark: bool,
     /// The layout last given to the engine: with the sidebar, or the page
     /// alone (fullscreen).
     page_alone: Option<bool>,
@@ -246,7 +280,19 @@ impl Shell {
                 gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
             )
         });
-        let theme = Theme::jaal(dark);
+        let layout_path = match engine.profile_dir(engine_window) {
+            Ok(dir) => Some(Layout::path(&dir)),
+            Err(error) => {
+                log(&format!(
+                    "ui: no profile folder, the sidebar won't be saved: {error}"
+                ));
+                None
+            }
+        };
+        let layout = layout_path.as_deref().map(Layout::load).unwrap_or_default();
+        let space = layout.active();
+        let theme = Theme::new(space.hue, space.accent_hue, dark);
+        let restoring = config.restore.then(|| layout.tabs.clone());
         let view = crate::native_view(window);
 
         let address = cx.new(|cx| {
@@ -319,6 +365,20 @@ impl Shell {
             site_button: Rc::default(),
             extension_buttons: Rc::default(),
             info: None,
+            layout,
+            layout_path,
+            strip: Vec::new(),
+            places: HashMap::new(),
+            restoring,
+            last_active: HashMap::new(),
+            hold_space: false,
+            closing: false,
+            menu: None,
+            menu_focus: cx.focus_handle(),
+            space_editor: None,
+            renaming: None,
+            focus_rename: false,
+            dark,
             page_alone: None,
             theme,
             bench: config.bench.clone(),
@@ -370,8 +430,15 @@ impl Shell {
     }
 
     fn on_engine_event(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
+        let event_kind = match &event {
+            Event::TabInserted(_) => EventKind::Inserted,
+            _ => EventKind::Other,
+        };
         match event {
             Event::TabInserted(state) | Event::TabState(state) => {
+                if matches!(event_kind, EventKind::Inserted) {
+                    self.on_tab_inserted(state.tab, state.index);
+                }
                 let loaded = !state.loading && !state.url.is_empty();
                 self.on_tab_state(state, cx);
                 if loaded && !self.first_load_marked {
@@ -380,7 +447,11 @@ impl Shell {
                     self.start_frame_bench(window, cx);
                 }
             }
-            Event::TabRemoved(tab) => {
+            Event::TabRemoved {
+                tab,
+                window_closing,
+            } => {
+                self.on_tab_removed(tab, window_closing);
                 self.tabs.retain(|row| row.tab != tab);
                 if self.active == Some(tab) {
                     self.active = None;
@@ -393,7 +464,12 @@ impl Shell {
                 }
             }
             Event::ExtensionsChanged => self.refresh_extensions(cx),
+            Event::TabMoved { tab, index } => {
+                self.on_tab_moved(tab, index);
+                cx.notify();
+            }
             Event::SessionRestored(restored) if restored == self.engine_window => {
+                self.on_session_restored();
                 log(&format!("ui: session restored, {} tabs", self.tabs.len()));
                 // A first start, or a last session with no tabs.
                 if self.tabs.is_empty() {
@@ -437,6 +513,7 @@ impl Shell {
         row.favicon = favicon;
         if state.active && self.active != Some(state.tab) {
             self.active = Some(state.tab);
+            self.on_active_changed(state.tab, cx);
             // Badges and icons are per tab.
             self.refresh_extensions(cx);
         }
@@ -666,6 +743,23 @@ impl Shell {
         self.address.update(cx, |input, cx| input.set_text(url, cx));
     }
 
+    /// What the engine paints around the page, in the active space's colors.
+    fn apply_window_style(&self) {
+        let page_alone = self.page_alone.unwrap_or(false);
+        let _ = self.engine.set_window_style(
+            self.engine_window,
+            WindowStyle {
+                background_top: theme::argb(self.theme.chrome_top),
+                background_bottom: theme::argb(self.theme.chrome_bottom),
+                page_corner_radius: if page_alone { 0. } else { PAGE_RADIUS },
+                page_shadow_color: theme::argb(self.theme.card_shadow),
+                page_shadow_blur: 10.,
+                page_shadow_offset_y: 2.,
+                page_outline_color: theme::argb(self.theme.card_outline),
+            },
+        );
+    }
+
     /// With the sidebar: the page is a card inside a frame of chrome. In
     /// fullscreen the page takes the whole window and the sidebar hides.
     fn apply_layout(&mut self, cx: &mut Context<Self>) {
@@ -706,18 +800,7 @@ impl Shell {
                 Placement::inset(SIDEBAR_WIDTH, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME)
             },
         );
-        let _ = self.engine.set_window_style(
-            self.engine_window,
-            WindowStyle {
-                background_top: theme::argb(self.theme.chrome_top),
-                background_bottom: theme::argb(self.theme.chrome_bottom),
-                page_corner_radius: if page_alone { 0. } else { PAGE_RADIUS },
-                page_shadow_color: theme::argb(self.theme.card_shadow),
-                page_shadow_blur: 10.,
-                page_shadow_offset_y: 2.,
-                page_outline_color: theme::argb(self.theme.card_outline),
-            },
-        );
+        self.apply_window_style();
         if page_alone {
             self.close_command_bar(false, cx);
         }
@@ -760,7 +843,7 @@ impl Shell {
 
     fn close_active_tab(&mut self) {
         if let Some(tab) = self.active {
-            let _ = self.engine.close_tab(tab);
+            self.close_tab_in_place(tab);
         }
     }
 
@@ -1166,63 +1249,6 @@ impl Shell {
                 field.pr(px(6.))
             })
     }
-
-    fn render_tab(&self, row: &TabRow, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = &self.theme;
-        let tab = row.tab;
-        let active = Some(tab) == self.active;
-        let (host, _) = split_url(&row.url);
-        div()
-            .id(("tab", tab_element_id(tab)))
-            .group("tab")
-            .h(px(30.))
-            .flex_none()
-            .px(px(9.))
-            .flex()
-            .items_center()
-            .gap(px(9.))
-            .rounded(px(8.))
-            .when(active, |row| {
-                row.bg(theme.raised).shadow(theme.raised_shadow.clone())
-            })
-            .when(!active, |row| row.hover(|style| style.bg(theme.fill_hover)))
-            .on_click(cx.listener(move |this, _, _, _| this.activate_tab(tab)))
-            .child(favicon(
-                &host,
-                row.favicon.as_ref().map(|(_, image)| image),
-                theme,
-            ))
-            .child(div().flex_1().truncate().child(row.title.clone()))
-            .child(
-                // The close button shows on the active row and on hover. Its
-                // hit area is larger than the cross.
-                div()
-                    .id(("close", tab_element_id(tab)))
-                    .size(px(22.))
-                    .mr(px(-4.))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(6.))
-                    .when(!active, |close| {
-                        close
-                            .invisible()
-                            .group_hover("tab", |style| style.visible())
-                    })
-                    .hover(|style| style.bg(theme.fill))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        let _ = this.engine.close_tab(tab);
-                    }))
-                    .child(
-                        svg()
-                            .path(icons::CLOSE)
-                            .size(px(16.))
-                            .text_color(theme.ink_3),
-                    ),
-            )
-    }
 }
 
 fn tab_element_id(tab: Tab) -> usize {
@@ -1310,7 +1336,7 @@ impl Focusable for Shell {
 }
 
 impl Render for Shell {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.bench_running && frames_enabled() {
             mark("frame");
         }
@@ -1325,17 +1351,13 @@ impl Render for Shell {
         }
 
         let theme = self.theme.clone();
-        let tabs: Vec<_> = self
-            .tabs
-            .iter()
-            .map(|row| self.render_tab(row, cx).into_any_element())
-            .collect();
         let rows = self.rows.clone();
         let row_ink = theme.ink_2;
         let row_hover = theme.fill_hover;
 
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .px(px(10.))
@@ -1374,69 +1396,7 @@ impl Render for Shell {
             }))
             .child(self.render_top_row(cx))
             .child(self.render_address(cx))
-            .child(
-                div()
-                    .mt(px(14.))
-                    .h(px(24.))
-                    .flex_none()
-                    .px(px(9.))
-                    .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .text_size(px(11.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.ink_2)
-                    .child(
-                        svg()
-                            .path(icons::SPACE)
-                            .size(px(14.))
-                            .text_color(theme.accent),
-                    )
-                    .child("Jaal"),
-            )
-            .child(
-                div()
-                    .h(px(28.))
-                    .flex_none()
-                    .px(px(9.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_size(px(11.))
-                    .text_color(theme.ink_3)
-                    .child("Today")
-                    .child(div().flex_1().h(px(1.)).bg(theme.line)),
-            )
-            .child(
-                div()
-                    .id("new-tab")
-                    .h(px(30.))
-                    .flex_none()
-                    .px(px(9.))
-                    .flex()
-                    .items_center()
-                    .gap(px(9.))
-                    .rounded(px(8.))
-                    .text_color(theme.ink_2)
-                    .hover(|style| style.bg(theme.fill_hover))
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.open_command_bar(BarMode::NewTab, cx)),
-                    )
-                    .child(
-                        svg()
-                            .path(icons::PLUS)
-                            .size(px(16.))
-                            .text_color(theme.ink_3),
-                    )
-                    .child(div().flex_1().child("New tab"))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(theme.ink_3)
-                            .child("Ctrl+T"),
-                    ),
-            )
-            .child(div().flex().flex_col().gap(px(2.)).children(tabs))
+            .child(self.render_lists(window, cx))
             .when(!rows.is_empty(), |sidebar| {
                 sidebar
                     .child(
@@ -1473,11 +1433,16 @@ impl Render for Shell {
                         .flex_1(),
                     )
             })
-            .when(self.rows.is_empty(), |sidebar| {
-                sidebar.child(div().flex_1())
-            })
-            .child(div().h(px(10.)).flex_none())
+            .child(self.render_foot(cx))
+            .children(self.render_favorite_drop(cx))
+            .children(self.render_overlay(window, cx))
     }
+}
+
+#[derive(Clone, Copy)]
+enum EventKind {
+    Inserted,
+    Other,
 }
 
 #[cfg(test)]

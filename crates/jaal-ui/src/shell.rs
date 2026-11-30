@@ -15,17 +15,19 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, MouseButton,
-    MouseDownEvent, SharedString, Subscription, UniformListScrollHandle, Window, WindowHandle,
-    actions, div, linear_color_stop, linear_gradient, prelude::*, px, svg, uniform_list,
+    MouseDownEvent, RenderImage, SharedString, Subscription, UniformListScrollHandle, Window,
+    WindowHandle, actions, div, img, linear_color_stop, linear_gradient, prelude::*, px, svg,
+    uniform_list,
 };
 use jaal_bakeoff_shared::bench::{frames_enabled, mark};
 use jaal_bakeoff_shared::bench_modes::{self as bench, BenchConfig};
 use jaal_engine::NativeView;
 use jaal_engine::{
-    Engine, Event, Key, NavAction, Placement, Tab, TabState, ViewOptions, WindowInfo, WindowState,
-    WindowStyle,
+    Engine, Event, ImageId, Key, NavAction, Placement, Tab, TabState, ViewOptions, WindowInfo,
+    WindowState, WindowStyle,
 };
 use std::rc::Rc;
+use std::sync::Arc;
 
 actions!(
     jaal,
@@ -145,6 +147,9 @@ pub struct TabRow {
     pub loading: bool,
     pub can_go_back: bool,
     pub can_go_forward: bool,
+    /// The page's favicon and the engine's ID for it, so a state event with
+    /// the same ID doesn't copy the pixels again.
+    pub favicon: Option<(ImageId, Arc<RenderImage>)>,
 }
 
 /// What a launch asked for, from the environment.
@@ -353,23 +358,30 @@ impl Shell {
 
     fn on_tab_state(&mut self, state: TabState, cx: &mut Context<Self>) {
         let title: SharedString = tab_label(&state.title, &state.url).into();
-        match self.tabs.iter_mut().find(|row| row.tab == state.tab) {
-            Some(row) => {
-                row.title = title;
-                row.url = state.url;
-                row.loading = state.loading;
-                row.can_go_back = state.can_go_back;
-                row.can_go_forward = state.can_go_forward;
+        let index = match self.tabs.iter().position(|row| row.tab == state.tab) {
+            Some(index) => index,
+            None => {
+                self.tabs.push(TabRow {
+                    tab: state.tab,
+                    title: title.clone(),
+                    url: String::new(),
+                    loading: false,
+                    can_go_back: false,
+                    can_go_forward: false,
+                    favicon: None,
+                });
+                self.tabs.len() - 1
             }
-            None => self.tabs.push(TabRow {
-                tab: state.tab,
-                title,
-                url: state.url,
-                loading: state.loading,
-                can_go_back: state.can_go_back,
-                can_go_forward: state.can_go_forward,
-            }),
-        }
+        };
+        let current = self.tabs[index].favicon.take();
+        let favicon = self.favicon_for(state.favicon, current);
+        let row = &mut self.tabs[index];
+        row.title = title;
+        row.url = state.url;
+        row.loading = state.loading;
+        row.can_go_back = state.can_go_back;
+        row.can_go_forward = state.can_go_forward;
+        row.favicon = favicon;
         if state.active {
             self.active = Some(state.tab);
         }
@@ -377,6 +389,34 @@ impl Shell {
             self.show_active_url(cx);
         }
         cx.notify();
+    }
+
+    /// The icon a tab shows after a state event that named `id`.
+    fn favicon_for(
+        &self,
+        id: Option<ImageId>,
+        current: Option<(ImageId, Arc<RenderImage>)>,
+    ) -> Option<(ImageId, Arc<RenderImage>)> {
+        let id = id?;
+        if current.as_ref().is_some_and(|(known, _)| *known == id) {
+            return current;
+        }
+        match self.engine.copy_image(id) {
+            Ok(image) => match render_image(image) {
+                Some(render) => Some((id, render)),
+                None => {
+                    log(&format!("ui: favicon {} has a wrong size", id.0));
+                    current
+                }
+            },
+            // The icon changed again before this event arrived; the event
+            // with the newer ID is already on its way. Keep what's shown.
+            Err(jaal_engine::Error::Gone) => current,
+            Err(error) => {
+                log(&format!("ui: could not copy favicon {}: {error}", id.0));
+                current
+            }
+        }
     }
 
     fn show_active_url(&mut self, cx: &mut Context<Self>) {
@@ -541,12 +581,18 @@ impl Shell {
             .iter()
             .map(|row| (row.tab, row.title.clone(), row.url.clone()))
             .collect();
+        let icons = self
+            .tabs
+            .iter()
+            .filter_map(|row| Some((row.tab, row.favicon.as_ref()?.1.clone())))
+            .collect();
         match CommandBar::open(
             shell,
             self.engine,
             self.engine_window,
             mode,
             tabs,
+            icons,
             self.theme.clone(),
             cx,
         ) {
@@ -860,7 +906,11 @@ impl Shell {
             })
             .when(!active, |row| row.hover(|style| style.bg(theme.fill_hover)))
             .on_click(cx.listener(move |this, _, _, _| this.activate_tab(tab)))
-            .child(favicon(&host, theme))
+            .child(favicon(
+                &host,
+                row.favicon.as_ref().map(|(_, image)| image),
+                theme,
+            ))
             .child(div().flex_1().truncate().child(row.title.clone()))
             .child(
                 // The close button shows on the active row and on hover. Its
@@ -901,9 +951,29 @@ fn tab_element_id(tab: Tab) -> usize {
     (handle.slot as usize) << 32 | handle.generation as usize
 }
 
-/// A site's stand-in icon: its first letter on a tile whose color comes from
-/// the host, until real favicons cross the engine API.
-pub(crate) fn favicon(host: &str, theme: &Theme) -> impl IntoElement + use<> {
+/// Turns the engine's BGRA pixels into an image GPUI can draw. GPUI keeps
+/// images as BGRA with straight alpha, the engine's format, so no conversion.
+/// `None` when the buffer doesn't match the size.
+pub(crate) fn render_image(image: jaal_engine::Image) -> Option<Arc<RenderImage>> {
+    let buffer = image::RgbaImage::from_raw(image.width, image.height, image.bgra)?;
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
+}
+
+/// A tab's icon: the page's favicon, or until it has one, its site's first
+/// letter on a tile whose color comes from the host.
+pub(crate) fn favicon(
+    host: &str,
+    image: Option<&Arc<RenderImage>>,
+    theme: &Theme,
+) -> gpui::AnyElement {
+    if let Some(image) = image {
+        // The engine sends the pixels for the window's scale; GPUI draws them
+        // into the 16 px box without resampling on a matching display.
+        return img(image.clone())
+            .size(px(16.))
+            .flex_none()
+            .into_any_element();
+    }
     let letter = host
         .chars()
         .find(|c| c.is_alphanumeric())
@@ -929,6 +999,7 @@ pub(crate) fn favicon(host: &str, theme: &Theme) -> impl IntoElement + use<> {
         .font_weight(FontWeight::BOLD)
         .text_color(gpui::white())
         .child(letter)
+        .into_any_element()
 }
 
 impl Focusable for Shell {
@@ -1184,5 +1255,33 @@ mod tests {
             "example.com/docs"
         );
         assert_eq!(tab_label("  ", ""), "New tab");
+    }
+
+    #[test]
+    fn engine_pixels_become_an_image_and_a_wrong_size_is_refused() {
+        let image = render_image(jaal_engine::Image {
+            width: 2,
+            height: 1,
+            bgra: vec![0, 0, 255, 255, 255, 0, 0, 128],
+        })
+        .expect("a 2 by 1 image with 8 bytes");
+        assert_eq!(
+            image.size(0),
+            gpui::size(gpui::DevicePixels(2), gpui::DevicePixels(1))
+        );
+        // GPUI draws these bytes as they are: BGRA, straight alpha.
+        assert_eq!(
+            image.as_bytes(0),
+            Some(&[0, 0, 255, 255, 255, 0, 0, 128][..])
+        );
+
+        assert!(
+            render_image(jaal_engine::Image {
+                width: 2,
+                height: 2,
+                bgra: vec![0; 8],
+            })
+            .is_none()
+        );
     }
 }

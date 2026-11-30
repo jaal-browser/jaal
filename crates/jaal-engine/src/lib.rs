@@ -282,6 +282,23 @@ pub struct TabState {
     /// Whether the tab has history to go back or forward to.
     pub can_go_back: bool,
     pub can_go_forward: bool,
+    /// The tab's favicon, for [`Engine::copy_image`], or `None` while the
+    /// page has none. A new icon comes with a new ID.
+    pub favicon: Option<ImageId>,
+}
+
+/// An image the engine holds, such as a tab's favicon. Copy it with
+/// [`Engine::copy_image`] while it is current.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ImageId(pub u32);
+
+/// An image's pixels: 8-bit BGRA with straight (not premultiplied) alpha,
+/// `width * 4` bytes a row, top row first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Vec<u8>,
 }
 
 /// What [`Engine::navigate`] does to a tab.
@@ -341,7 +358,11 @@ pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
                 .into_owned()
         }
     };
-    let has_1_1_fields = event.struct_size as usize >= std::mem::size_of::<sys::jaal_event>();
+    // An older engine's event is shorter. Each minor version's fields start
+    // where the previous version's struct ended.
+    let size = event.struct_size as usize;
+    let has_1_1_fields = size >= std::mem::offset_of!(sys::jaal_event, favicon);
+    let has_1_2_fields = size >= std::mem::size_of::<sys::jaal_event>();
     let state = || TabState {
         window: handle_or_none(event.window).map(Window),
         tab: Tab(event.tab),
@@ -351,6 +372,7 @@ pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
         active: event.active != 0,
         can_go_back: has_1_1_fields && event.can_go_back != 0,
         can_go_forward: has_1_1_fields && event.can_go_forward != 0,
+        favicon: (has_1_2_fields && event.favicon != 0).then_some(ImageId(event.favicon)),
     };
     match event.kind {
         sys::jaal_event_kind::JAAL_EVENT_STARTED => Event::Started,
@@ -659,6 +681,43 @@ impl Engine {
         let set = self.api.window_set_state.ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
         check(unsafe { set(window.0, state.to_raw()) })
+    }
+
+    /// Copies an image's pixels out of the engine. [`Error::Gone`] means the
+    /// image is no longer current: the tab's icon changed again, or the tab
+    /// closed. A later event carries the ID that replaced it.
+    pub fn copy_image(&self, id: ImageId) -> Result<Image, Error> {
+        let copy = self.api.image_copy.ok_or(Error::Unsupported)?;
+        let (mut width, mut height) = (0i32, 0i32);
+        // SAFETY: both out pointers are valid; a null buffer asks only for
+        // the size.
+        check(unsafe { copy(id.0, &mut width, &mut height, std::ptr::null_mut(), 0) })?;
+        let (width, height) = (
+            u32::try_from(width).map_err(|_| Error::Internal)?,
+            u32::try_from(height).map_err(|_| Error::Internal)?,
+        );
+        let mut bgra = vec![0u8; width as usize * height as usize * 4];
+        let size = u32::try_from(bgra.len()).map_err(|_| Error::Internal)?;
+        let (mut copied_width, mut copied_height) = (0i32, 0i32);
+        // SAFETY: bgra holds `size` writable bytes for the call.
+        check(unsafe {
+            copy(
+                id.0,
+                &mut copied_width,
+                &mut copied_height,
+                bgra.as_mut_ptr(),
+                size,
+            )
+        })?;
+        // The image can't change under one ID, so a mismatch is an engine bug.
+        if (copied_width, copied_height) != (width as i32, height as i32) {
+            return Err(Error::Internal);
+        }
+        Ok(Image {
+            width,
+            height,
+            bgra,
+        })
     }
 }
 

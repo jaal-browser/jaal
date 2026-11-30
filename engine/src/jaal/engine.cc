@@ -19,6 +19,7 @@
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "components/favicon/content/content_favicon_driver.h"
 #include "components/keep_alive_registry/keep_alive_types.h"
 #include "components/keep_alive_registry/scoped_keep_alive.h"
 #include "components/tabs/public/tab_interface.h"
@@ -27,8 +28,12 @@
 #include "content/public/browser/reload_type.h"
 #include "content/public/browser/web_contents.h"
 #include "jaal/browser_window.h"
+#include "third_party/skia/include/core/SkImageInfo.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
+#include "ui/gfx/image/image.h"
+#include "ui/gfx/image/image_skia.h"
+#include "ui/gfx/image/image_skia_rep.h"
 #include "url/gurl.h"
 
 #if BUILDFLAG(IS_WIN)
@@ -156,6 +161,7 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
         continue;
       }
       const jaal_handle tab = tabs_.Remove(removed.tab);
+      ForgetFavicon(removed.tab);
       PostEvent({.kind = JAAL_EVENT_TAB_REMOVED, .tab = tab});
     }
   }
@@ -189,7 +195,53 @@ Engine::PendingEvent Engine::TabStateEvent(tabs::TabInterface* tab,
   event.active = tab->IsActivated();
   event.can_go_back = contents->GetController().CanGoBack();
   event.can_go_forward = contents->GetController().CanGoForward();
+  event.favicon = FaviconImageFor(tab);
   return event;
+}
+
+uint32_t Engine::FaviconImageFor(tabs::TabInterface* tab) {
+  // Chrome's tab helpers attach the driver to every tab; a page without an
+  // icon, such as a local file, leaves it invalid.
+  favicon::ContentFaviconDriver* driver =
+      favicon::ContentFaviconDriver::FromWebContents(tab->GetContents());
+  if (!driver || !driver->FaviconIsValid() || driver->GetFavicon().IsEmpty()) {
+    ForgetFavicon(tab);
+    return 0;
+  }
+  float scale = 1.0f;
+  if (BrowserWindowInterface* browser = tab->GetBrowserWindowInterface()) {
+    if (JaalBrowserWindow* window = JaalBrowserWindow::FromBrowser(browser)) {
+      scale = window->GetScale();
+    }
+  }
+  // The pixels for the window's scale, so the icon is sharp on a 150% or 200%
+  // display. ImageSkia resizes from the nearest size it has.
+  const SkBitmap& bitmap =
+      driver->GetFavicon().AsImageSkia().GetRepresentation(scale).GetBitmap();
+  if (bitmap.drawsNothing()) {
+    ForgetFavicon(tab);
+    return 0;
+  }
+  Favicon& known = favicons_[tab];
+  if (known.image && known.generation == bitmap.getGenerationID()) {
+    return known.image;
+  }
+  if (known.image) {
+    images_.erase(known.image);
+  }
+  known.generation = bitmap.getGenerationID();
+  known.image = next_image_id_++;
+  images_[known.image] = bitmap;
+  return known.image;
+}
+
+void Engine::ForgetFavicon(tabs::TabInterface* tab) {
+  auto it = favicons_.find(tab);
+  if (it == favicons_.end()) {
+    return;
+  }
+  images_.erase(it->second.image);
+  favicons_.erase(it);
 }
 
 std::optional<jaal_handle> Engine::WindowHandleForTab(tabs::TabInterface* tab) {
@@ -230,6 +282,7 @@ void Engine::DeliverEvent(PendingEvent event) {
   out.scale = event.scale;
   out.can_go_back = event.can_go_back;
   out.can_go_forward = event.can_go_forward;
+  out.favicon = event.favicon;
   sink_(sink_user_data_.get(), &out);
 }
 
@@ -590,6 +643,38 @@ jaal_status Engine::WindowBeginDrag(jaal_handle handle) {
   return JAAL_OK;
 }
 
+jaal_status Engine::ImageCopy(uint32_t id,
+                              int32_t* out_width,
+                              int32_t* out_height,
+                              uint8_t* pixels,
+                              uint32_t pixels_size) {
+  JAAL_CHECK_UI_THREAD();
+  if (!out_width || !out_height) {
+    return JAAL_ERR_INVALID;
+  }
+  auto it = images_.find(id);
+  if (it == images_.end()) {
+    return JAAL_ERR_GONE;
+  }
+  const SkBitmap& bitmap = it->second;
+  *out_width = bitmap.width();
+  *out_height = bitmap.height();
+  if (!pixels) {
+    return JAAL_OK;
+  }
+  const size_t row_bytes = static_cast<size_t>(bitmap.width()) * 4;
+  if (pixels_size < row_bytes * bitmap.height()) {
+    return JAAL_ERR_INVALID;
+  }
+  // Skia converts from whatever the favicon is stored as. Straight alpha,
+  // because that is what the app's image decoders hand its toolkit too.
+  const SkImageInfo info =
+      SkImageInfo::Make(bitmap.width(), bitmap.height(), kBGRA_8888_SkColorType,
+                        kUnpremul_SkAlphaType);
+  return bitmap.readPixels(info, pixels, row_bytes, 0, 0) ? JAAL_OK
+                                                          : JAAL_ERR_INTERNAL;
+}
+
 namespace {
 
 jaal_status ApiSetEventSink(jaal_event_sink sink, void* user_data) {
@@ -687,6 +772,15 @@ jaal_status ApiTabNavigate(jaal_handle tab, jaal_nav_action action) {
   ScopedApiCall call;
   return Engine::Get().TabNavigate(tab, action);
 }
+jaal_status ApiImageCopy(uint32_t id,
+                         int32_t* out_width,
+                         int32_t* out_height,
+                         uint8_t* pixels,
+                         uint32_t pixels_size) {
+  ScopedApiCall call;
+  return Engine::Get().ImageCopy(id, out_width, out_height, pixels,
+                                 pixels_size);
+}
 
 constexpr jaal_engine_api kApi = {
     .struct_size = sizeof(jaal_engine_api),
@@ -713,6 +807,7 @@ constexpr jaal_engine_api kApi = {
     .window_set_style = &ApiWindowSetStyle,
     .window_begin_drag = &ApiWindowBeginDrag,
     .tab_navigate = &ApiTabNavigate,
+    .image_copy = &ApiImageCopy,
 };
 
 // The size of the first table version (1.0), which ends before the first

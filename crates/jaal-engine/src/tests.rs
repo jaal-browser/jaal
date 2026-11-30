@@ -151,6 +151,36 @@ unsafe extern "C" fn fake_tab_navigate(
     sys::jaal_status(RECORD.with_borrow(|r| r.nav_status))
 }
 
+// The fake engine holds one image, ID 5: two pixels, opaque red then
+// half-transparent blue, in BGRA. Any other ID is gone.
+const FAKE_IMAGE: [u8; 8] = [0, 0, 255, 255, 255, 0, 0, 128];
+
+unsafe extern "C" fn fake_image_copy(
+    id: u32,
+    out_width: *mut i32,
+    out_height: *mut i32,
+    pixels: *mut u8,
+    pixels_size: u32,
+) -> sys::jaal_status {
+    if id != 5 {
+        return sys::jaal_status::JAAL_ERR_GONE;
+    }
+    // SAFETY: the wrapper passes valid out pointers.
+    unsafe {
+        *out_width = 2;
+        *out_height = 1;
+    }
+    if pixels.is_null() {
+        return sys::jaal_status::JAAL_OK;
+    }
+    if (pixels_size as usize) < FAKE_IMAGE.len() {
+        return sys::jaal_status::JAAL_ERR_INVALID;
+    }
+    // SAFETY: the wrapper passes a buffer of pixels_size bytes.
+    unsafe { std::ptr::copy_nonoverlapping(FAKE_IMAGE.as_ptr(), pixels, FAKE_IMAGE.len()) };
+    sys::jaal_status::JAAL_OK
+}
+
 fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
     Box::leak(Box::new(sys::jaal_engine_api {
         struct_size: std::mem::size_of::<sys::jaal_engine_api>() as u32,
@@ -167,6 +197,7 @@ fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
         window_create_with: Some(fake_window_create_with),
         window_set_style: Some(fake_set_style),
         tab_navigate: Some(fake_tab_navigate),
+        image_copy: Some(fake_image_copy),
         ..Default::default()
     }))
 }
@@ -352,6 +383,7 @@ fn events_reach_the_handler_with_their_strings_copied() {
                 active: true,
                 can_go_back: true,
                 can_go_forward: false,
+                favicon: None,
             }),
             Event::TabRemoved(Tab(sys::jaal_handle {
                 slot: 9,
@@ -639,4 +671,74 @@ fn navigate_passes_the_action_and_reports_a_tab_with_nowhere_to_go() {
         RECORD.with_borrow(|r| r.nav_action),
         Some(sys::jaal_nav_action::JAAL_NAV_BACK)
     );
+}
+
+#[test]
+fn a_tab_event_carries_its_favicon_id_and_an_older_engine_none() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let seen = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let sink_seen = seen.clone();
+    engine
+        .on_event(move |event| sink_seen.borrow_mut().push(event))
+        .unwrap();
+    let (sink, user_data) =
+        RECORD.with_borrow(|r| (r.sink.unwrap(), r.sink_user_data as *mut c_void));
+    let tab = sys::jaal_handle {
+        slot: 9,
+        generation: 1,
+    };
+    let with_icon = sys::jaal_event {
+        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_TAB_STATE,
+        tab,
+        favicon: 5,
+        ..Default::default()
+    };
+    let without_icon = sys::jaal_event {
+        favicon: 0,
+        ..with_icon
+    };
+    // What a 1.1 engine sends: its struct ended where `favicon` starts, so
+    // whatever sits there isn't an image ID.
+    let from_1_1 = sys::jaal_event {
+        struct_size: std::mem::offset_of!(sys::jaal_event, favicon) as u32,
+        can_go_back: 1,
+        ..with_icon
+    };
+    // SAFETY: the events are valid for each call.
+    unsafe {
+        sink(user_data, &with_icon);
+        sink(user_data, &without_icon);
+        sink(user_data, &from_1_1);
+    }
+
+    let favicons: Vec<_> = seen
+        .borrow()
+        .iter()
+        .map(|event| match event {
+            Event::TabState(state) => (state.favicon, state.can_go_back),
+            other => panic!("expected a tab state, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        favicons,
+        vec![(Some(ImageId(5)), false), (None, false), (None, true)]
+    );
+}
+
+#[test]
+fn copy_image_returns_the_engines_pixels_and_gone_for_a_replaced_id() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+
+    assert_eq!(
+        engine.copy_image(ImageId(5)),
+        Ok(Image {
+            width: 2,
+            height: 1,
+            bgra: FAKE_IMAGE.to_vec(),
+        })
+    );
+    assert_eq!(engine.copy_image(ImageId(6)), Err(Error::Gone));
 }

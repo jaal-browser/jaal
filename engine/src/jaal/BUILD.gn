@@ -30,6 +30,7 @@ source_set("jaal") {
     "//chrome/browser/profiles:profile",
     "//chrome/browser/ui",
     "//chrome/common",
+    "//components/favicon/content",
     "//components/input",
     "//components/keep_alive_registry",
     "//components/web_modal",

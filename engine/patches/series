@@ -9,3 +9,4 @@ jaal/browser-window-factory-hook.patch
 jaal/webui-browser-page-flag-only.patch
 jaal/skip-extension-post-install-dialog.patch
 jaal/skip-last-window-in-closed-tabs.patch
+jaal/discarded-tab-is-unloaded.patch

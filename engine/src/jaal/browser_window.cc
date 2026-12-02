@@ -517,6 +517,10 @@ JaalBrowserWindow::~JaalBrowserWindow() {
   Engine::Get().OnWindowDestroyed(this);
   browser_->GetFeatures().TearDownPreBrowserWindowDestruction();
   modal_dialog_host_.reset();
+  // Every pointer into the widget's views is cleared before the widget
+  // takes its views down: a raw_ptr left pointing at a freed view stops the
+  // browser in builds with the dangling-pointer check.
+  popup_anchor_ = nullptr;
   web_view_ = nullptr;
   page_area_ = nullptr;
   widget_->RemoveObserver(this);

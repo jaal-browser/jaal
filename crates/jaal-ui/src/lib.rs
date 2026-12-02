@@ -17,8 +17,9 @@
 //!   engine/scripts/bench.ts reads.
 
 pub mod command_bar;
+pub mod find_bar;
 pub mod icons;
-pub mod menu;
+mod menu;
 pub mod shell;
 pub mod sidebar;
 pub mod site_controls;
@@ -146,6 +147,7 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
             site_controls::bind_keys(cx);
 
             space_editor::bind_keys(cx);
+            find_bar::bind_keys(cx);
             cx.open_window(
                 command_bar::child_window_options(theme::SIDEBAR_WIDTH, 600),
                 |gpui_window, cx| {

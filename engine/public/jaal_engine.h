@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 5
+#define JAAL_ENGINE_ABI_MINOR 6
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -173,6 +173,10 @@ typedef enum jaal_event_kind {
   // Added in 1.5. A tab moved within its window, to `index`: the app moved
   // it, or an extension did.
   JAAL_EVENT_TAB_MOVED = 11,
+  // Added in 1.6. tab_find has new numbers for `tab`: `find_matches` and
+  // `find_active`. Several arrive per search as the page is counted;
+  // `find_final` marks the last.
+  JAAL_EVENT_FIND_RESULT = 12,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -217,6 +221,12 @@ typedef struct jaal_event {
   // closing all its tabs, as when the window closes or the app quits, and
   // not because the user or a page closed it.
   uint8_t window_closing;
+  // Added in 1.6.
+  // JAAL_EVENT_FIND_RESULT: how many matches the page has, which one is
+  // selected (from 1; 0 while none is), and whether the count is done.
+  int32_t find_matches;
+  int32_t find_active;
+  uint8_t find_final;
 } jaal_event;
 
 typedef void (*jaal_event_sink)(void* user_data, const jaal_event* event);
@@ -373,6 +383,20 @@ typedef struct jaal_engine_api {
                                     char* path,
                                     uint32_t path_size,
                                     uint32_t* out_size);
+
+  // Added in 1.6.
+  // Finds `text` in the tab's page, as Chrome's find bar does: matches are
+  // highlighted, and the next one (or the previous, with `forward` 0) is
+  // selected and scrolled to. The same text again moves on; new text starts
+  // from where the page is. Results arrive as JAAL_EVENT_FIND_RESULT. Empty
+  // text clears the highlights.
+  jaal_status (*tab_find)(jaal_handle tab,
+                          const char* text,
+                          uint8_t forward,
+                          uint8_t match_case);
+  // Ends finding in the tab: the highlights go, and the selected match stays
+  // selected, as when Chrome's find bar closes.
+  jaal_status (*tab_find_stop)(jaal_handle tab);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

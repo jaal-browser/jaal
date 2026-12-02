@@ -32,6 +32,8 @@ struct Record {
     closed_tabs: u32,
     restored_session: Option<sys::jaal_handle>,
     moved: Option<(sys::jaal_handle, i32)>,
+    found: Option<(sys::jaal_handle, String, u8, u8)>,
+    find_stopped: Option<sys::jaal_handle>,
 }
 
 thread_local! {
@@ -265,6 +267,23 @@ unsafe extern "C" fn fake_tab_move(tab: sys::jaal_handle, index: i32) -> sys::ja
     sys::jaal_status::JAAL_OK
 }
 
+unsafe extern "C" fn fake_tab_find(
+    tab: sys::jaal_handle,
+    text: *const c_char,
+    forward: u8,
+    match_case: u8,
+) -> sys::jaal_status {
+    // SAFETY: the wrapper passes a NUL-terminated string.
+    let text = unsafe { CStr::from_ptr(text) }.to_str().unwrap().to_owned();
+    RECORD.with_borrow_mut(|r| r.found = Some((tab, text, forward, match_case)));
+    sys::jaal_status::JAAL_OK
+}
+
+unsafe extern "C" fn fake_tab_find_stop(tab: sys::jaal_handle) -> sys::jaal_status {
+    RECORD.with_borrow_mut(|r| r.find_stopped = Some(tab));
+    sys::jaal_status::JAAL_OK
+}
+
 const FAKE_PROFILE: &str = r"C:\Users\someone\jaal\Default";
 
 unsafe extern "C" fn fake_window_profile_dir(
@@ -312,6 +331,8 @@ fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
         window_restore_session: Some(fake_window_restore_session),
         tab_move: Some(fake_tab_move),
         window_profile_dir: Some(fake_window_profile_dir),
+        tab_find: Some(fake_tab_find),
+        tab_find_stop: Some(fake_tab_find_stop),
         ..Default::default()
     }))
 }
@@ -1032,6 +1053,73 @@ fn move_tab_passes_the_index_and_profile_dir_returns_the_engines_path() {
         engine.profile_dir(window).unwrap(),
         std::path::PathBuf::from(FAKE_PROFILE)
     );
+}
+
+#[test]
+fn find_passes_its_text_and_direction_and_stop_names_the_tab() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let tab = Tab(sys::jaal_handle {
+        slot: 3,
+        generation: 2,
+    });
+
+    engine.find(tab, "eigenvalues", false, true).unwrap();
+    engine.stop_finding(tab).unwrap();
+
+    RECORD.with_borrow(|r| {
+        assert_eq!(r.found, Some((tab.0, "eigenvalues".to_string(), 0, 1)));
+        assert_eq!(r.find_stopped, Some(tab.0));
+    });
+    assert_eq!(engine.find(tab, "a b", true, false), Err(Error::Invalid));
+}
+
+#[test]
+fn find_results_are_decoded_and_an_older_engine_sends_none() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let seen = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let sink_seen = seen.clone();
+    engine
+        .on_event(move |event| sink_seen.borrow_mut().push(event))
+        .unwrap();
+    let (sink, user_data) =
+        RECORD.with_borrow(|r| (r.sink.unwrap(), r.sink_user_data as *mut c_void));
+    let tab = sys::jaal_handle {
+        slot: 7,
+        generation: 1,
+    };
+    let result = sys::jaal_event {
+        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_FIND_RESULT,
+        tab,
+        find_matches: 12,
+        find_active: 3,
+        find_final: 1,
+        ..Default::default()
+    };
+    // A 1.5 engine's event ends before the find fields.
+    let older = sys::jaal_event {
+        struct_size: std::mem::offset_of!(sys::jaal_event, find_matches) as u32,
+        ..result
+    };
+    // SAFETY: the events are valid for the calls.
+    unsafe {
+        sink(user_data, &result);
+        sink(user_data, &older);
+    }
+
+    let seen = seen.borrow();
+    assert_eq!(
+        seen[0],
+        Event::FindResult {
+            tab: Tab(tab),
+            matches: 12,
+            active: 3,
+            last: true
+        }
+    );
+    assert!(matches!(seen[1], Event::Unknown(_)));
 }
 
 #[test]

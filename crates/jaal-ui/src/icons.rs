@@ -20,6 +20,8 @@ pub const EXTENSION: &str = "icons/extension.svg";
 pub const FOLDER: &str = "icons/folder.svg";
 pub const SPACES: &str = "icons/spaces.svg";
 pub const CHEVRON: &str = "icons/chevron.svg";
+pub const UP: &str = "icons/up.svg";
+pub const DOWN: &str = "icons/down.svg";
 pub const STAR: &str = "icons/space-star.svg";
 pub const WINDOW_MINIMIZE: &str = "icons/window-minimize.svg";
 pub const WINDOW_MAXIMIZE: &str = "icons/window-maximize.svg";
@@ -57,6 +59,8 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
             outline(r#"<path d="M12.5 8a4.5 4.5 0 1 1-1.4-3.25"/><path d="M12.7 2.8v2.7H10"/>"#)
         }
         PLUS => outline(r#"<path d="M8 3.5v9M3.5 8h9"/>"#),
+        UP => outline(r#"<path d="M4.5 9.8 8 6.3l3.5 3.5"/>"#),
+        DOWN => outline(r#"<path d="M4.5 6.2 8 9.7l3.5-3.5"/>"#),
         CLOSE => outline(r#"<path d="m4.8 4.8 6.4 6.4m0-6.4-6.4 6.4"/>"#),
         SEARCH => outline(r#"<circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3 3"/>"#),
         SITE => outline(

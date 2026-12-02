@@ -325,5 +325,21 @@ switch ($Command) {
     [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, (& $at $to[0] $to[1]))
   }
   "close" { [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_CLOSE
+  "postchars" {
+    # Text typed into the window that has it focused inside, with no
+    # keyboard focus taken: one WM_CHAR per UTF-16 unit.
+    $h = [IntPtr][long]$A
+    foreach ($unit in $B.ToCharArray()) {
+      [void][JaalWin]::PostMessageW($h, 0x0102, [IntPtr][int]$unit, [IntPtr]1)  # WM_CHAR
+      Start-Sleep -Milliseconds 15
+    }
+  }
+  "postkey" {
+    # A key without modifiers, by name (enter, esc, f3...).
+    $h = [IntPtr][long]$A
+    $vk = VirtualKey $B.ToLower()
+    [void][JaalWin]::PostMessageW($h, 0x0100, [IntPtr][int]$vk, [IntPtr]1)  # WM_KEYDOWN
+    [void][JaalWin]::PostMessageW($h, 0x0101, [IntPtr][int]$vk, [IntPtr]0xC0000001L)  # WM_KEYUP
+  }
   default { throw "unknown command $Command" }
 }

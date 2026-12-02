@@ -13,4 +13,8 @@ test("every check that starts the browser starts it in the background", () => {
   expect(starting.length).toBeGreaterThan(0);
   const inFront = starting.filter((name) => !readFileSync(join(import.meta.dir, name), "utf8").includes("...inBackground("));
   expect(inFront).toEqual([]);
+  // And proves it: each records whether the browser ever had the
+  // foreground window.
+  const unwatched = starting.filter((name) => !readFileSync(join(import.meta.dir, name), "utf8").includes("watchForeground("));
+  expect(unwatched).toEqual([]);
 });

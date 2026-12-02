@@ -72,6 +72,22 @@ export function inBackground(...disabled: string[]): string[] {
   return ["--jaal-background", `--disable-features=${["CalculateNativeWinOcclusion", ...disabled].join(",")}`];
 }
 
+/// Watches whether the browser `pid` ever has the foreground window, for
+/// as long as it runs. Call the returned function to record the check; a
+/// check started inBackground() must never take the developer's foreground.
+export function watchForeground(pid: number, name: string): () => void {
+  const file = join(REPO, "target", `foreground-${pid}.txt`);
+  rmSync(file, { force: true });
+  Bun.spawn(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", helper, "watchforeground", String(pid), file], {
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  return () => {
+    const times = existsSync(file) ? readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean) : [];
+    record(`${name}: the browser never took the foreground`, times.length === 0, times.length ? `in front at ${times[0]} (${times.length} samples)` : "never in front");
+  };
+}
+
 export function launch(profile: string, env: Record<string, string>) {
   return Bun.spawn([EXE, `--user-data-dir=${profile}`], {
     env: { ...process.env, ...env },

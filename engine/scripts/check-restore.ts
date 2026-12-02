@@ -9,7 +9,7 @@
 
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor } from "./accept";
+import { EXE, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 
 const PORT = 9334;
 const KEPT = ["https://example.com/", "https://example.org/"];
@@ -56,12 +56,17 @@ async function press(windowsKeyCode: number, modifiers: { ctrl?: boolean; shift?
 }
 const ctrlShiftT = () => press(0x54, { ctrl: true, shift: true });
 
+/// One foreground watch per browser this check starts.
+const watchers: (() => void)[] = [];
+
 function start(env: Record<string, string>) {
-  return Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
+  const proc = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
     env: { ...process.env, JAAL_UI_LOG: log, ...env },
     stdout: "ignore",
     stderr: "ignore",
   });
+  watchers.push(watchForeground(proc.pid, "restore"));
+  return proc;
 }
 
 /// Closes the window the way its close button does, so Chrome saves the
@@ -152,4 +157,5 @@ try {
 } finally {
   if (!(await quit(browser))) stopTree(browser.pid);
 }
+for (const watcher of watchers) watcher();
 process.exit(finish());

@@ -12,7 +12,7 @@
 
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, children, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor } from "./accept";
+import { EXE, children, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 
 const URLS = ["https://example.com/", "https://example.org/", "https://www.wikipedia.org/"];
 const profile = profileDir("engine-sidebar", "check");
@@ -31,13 +31,18 @@ const PINNED = 128;
 const TODAY_FIRST = 216;
 const ROW = 32;
 
+/// One foreground watch per browser this check starts.
+const watchers: (() => void)[] = [];
+
 function start(env: Record<string, string>) {
   rmSync(log, { force: true });
-  return Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
+  const proc = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
     env: { ...process.env, JAAL_UI_LOG: log, ...env },
     stdout: "ignore",
     stderr: "ignore",
   });
+  watchers.push(watchForeground(proc.pid, "sidebar"));
+  return proc;
 }
 
 /// The sidebar's window and how to turn its DIPs into its pixels.
@@ -172,4 +177,5 @@ try {
 } finally {
   stopTree(browser.pid);
 }
+for (const watcher of watchers) watcher();
 process.exit(finish());

@@ -624,11 +624,13 @@ void JaalBrowserWindow::FocusPage() {
             }
 #if BUILDFLAG(IS_WIN)
             const HWND hwnd = views::HWNDForWidget(window->widget_.get());
-            // Focus on an inactive window would activate it, which a
-            // background window never is.
-            const bool may_activate =
-                !OpensInBackground() || ::GetActiveWindow() == hwnd;
-            if (::IsWindow(hwnd) && ::GetFocus() != hwnd && may_activate) {
+            // Focus on an inactive window activates it, and aura's focus
+            // brings it to the front while the user is idle. A background
+            // window is never activated: it keeps its page's focus as is.
+            if (OpensInBackground() && ::GetActiveWindow() != hwnd) {
+              return;
+            }
+            if (::IsWindow(hwnd) && ::GetFocus() != hwnd) {
               ::SetFocus(hwnd);
             }
 #endif

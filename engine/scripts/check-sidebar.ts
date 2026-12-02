@@ -12,7 +12,7 @@
 
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, children, finish, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor } from "./accept";
+import { EXE, children, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor } from "./accept";
 
 const URLS = ["https://example.com/", "https://example.org/", "https://www.wikipedia.org/"];
 const profile = profileDir("engine-sidebar", "check");
@@ -33,7 +33,7 @@ const ROW = 32;
 
 function start(env: Record<string, string>) {
   rmSync(log, { force: true });
-  return Bun.spawn([EXE, `--user-data-dir=${profile}`], {
+  return Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
     env: { ...process.env, JAAL_UI_LOG: log, ...env },
     stdout: "ignore",
     stderr: "ignore",

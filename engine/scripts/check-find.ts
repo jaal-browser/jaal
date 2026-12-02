@@ -12,7 +12,7 @@
 
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, children, finish, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor } from "./accept";
+import { EXE, children, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor } from "./accept";
 
 const PORT = 9338;
 const profile = profileDir("engine-find", "check");
@@ -73,7 +73,7 @@ const ctrlF = () =>
 
 const lastFound = () => [...readLog(log).matchAll(/ui: found (\d+) of (\d+)/g)].pop()?.slice(1).join(" of ");
 
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
   env: { ...process.env, JAAL_UI_URL: PAGE, JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",
@@ -127,9 +127,18 @@ try {
   const previous = await waitFor("the first match again", 5_000, () => lastFound() === "1 of 3").catch(() => lastFound());
   record("find: the up button selects the previous match", previous === true, `last count: ${previous === true ? "1 of 3" : previous}`);
 
+  const frontBeforeClose = ps("foreground").trim();
   ps("postkey", bar.hwnd, "esc");
   const closed = await waitFor("the bar to close", 5_000, () => readLog(log).includes("ui: find bar closed")).catch(() => false);
   await sleep(500);
+  const frontAfterClose = ps("foreground").trim();
+  // jaal runs in the background here (inBackground), so the check never
+  // takes the laptop's foreground: not when find opens, nor as it closes.
+  record(
+    "find: the check's window never comes to the front",
+    frontBeforeClose !== main.hwnd && frontAfterClose !== main.hwnd,
+    `foreground before Esc ${frontBeforeClose}, after ${frontAfterClose}; jaal's window ${main.hwnd}`,
+  );
   const [selection] = (await devtools({
     method: "Runtime.evaluate",
     params: { expression: "String(getSelection())", returnByValue: true },

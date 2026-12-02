@@ -17,7 +17,7 @@
 import { generateKeyPairSync, createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, children, finish, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor } from "./accept";
+import { EXE, children, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor } from "./accept";
 
 const profile = profileDir("engine-popup-close", "check");
 const log = join(profile, "..", "check-ui.log");
@@ -55,7 +55,7 @@ const browser = Bun.spawn(
     EXE,
     `--user-data-dir=${profile}`,
     `--load-extension=${extension}`,
-    "--disable-features=DisableLoadExtensionCommandLineSwitch",
+    ...inBackground("DisableLoadExtensionCommandLineSwitch"),
   ],
   { env: { ...process.env, JAAL_UI_URL: "about:blank", JAAL_UI_LOG: log }, stdout: "ignore", stderr: "ignore" },
 );

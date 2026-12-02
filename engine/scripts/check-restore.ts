@@ -9,7 +9,7 @@
 
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, finish, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor } from "./accept";
+import { EXE, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor } from "./accept";
 
 const PORT = 9334;
 const KEPT = ["https://example.com/", "https://example.org/"];
@@ -57,7 +57,7 @@ async function press(windowsKeyCode: number, modifiers: { ctrl?: boolean; shift?
 const ctrlShiftT = () => press(0x54, { ctrl: true, shift: true });
 
 function start(env: Record<string, string>) {
-  return Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`], {
+  return Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
     env: { ...process.env, JAAL_UI_LOG: log, ...env },
     stdout: "ignore",
     stderr: "ignore",

@@ -5,6 +5,7 @@
 
 #include "base/auto_reset.h"
 #include "base/check.h"
+#include "base/command_line.h"
 #include "base/containers/adapters.h"
 #include "base/functional/bind.h"
 #include "base/memory/weak_ptr.h"
@@ -597,6 +598,20 @@ jaal_status JaalBrowserWindow::DetachView(void* native_view) {
 #endif
 }
 
+namespace {
+
+// jaal's checks start the browser while someone is using the machine. With
+// --jaal-background its windows open behind every other window and never
+// take activation, so they neither cover what the user is doing nor catch
+// their typing.
+bool OpensInBackground() {
+  static const bool background =
+      base::CommandLine::ForCurrentProcess()->HasSwitch("jaal-background");
+  return background;
+}
+
+}  // namespace
+
 void JaalBrowserWindow::FocusPage() {
   // Posted: moving focus sends WM_KILLFOCUS to the app's view, which must
   // not reach the app while it is inside this call.
@@ -609,7 +624,11 @@ void JaalBrowserWindow::FocusPage() {
             }
 #if BUILDFLAG(IS_WIN)
             const HWND hwnd = views::HWNDForWidget(window->widget_.get());
-            if (::IsWindow(hwnd) && ::GetFocus() != hwnd) {
+            // Focus on an inactive window would activate it, which a
+            // background window never is.
+            const bool may_activate =
+                !OpensInBackground() || ::GetActiveWindow() == hwnd;
+            if (::IsWindow(hwnd) && ::GetFocus() != hwnd && may_activate) {
               ::SetFocus(hwnd);
             }
 #endif
@@ -858,6 +877,19 @@ void JaalBrowserWindow::DeleteBrowserWindow() {
 
 // Copied from WebUIBrowserWindow::Show(), which copies BrowserView::Show().
 void JaalBrowserWindow::Show() {
+  if (OpensInBackground()) {
+    if (!widget_->IsVisible()) {
+      widget_->ShowInactive();
+#if BUILDFLAG(IS_WIN)
+      ::SetWindowPos(views::HWNDForWidget(widget_.get()), HWND_BOTTOM, 0, 0, 0,
+                     0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+#endif
+      if (content::WebContents* contents = web_view_->GetWebContents()) {
+        contents->SetInitialFocus();
+      }
+    }
+    return;
+  }
 #if !BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_CHROMEOS)
   // The browser must be the active one as soon as Show() is called; other
   // platforms only report activation on the next loop turn.
@@ -925,6 +957,9 @@ void JaalBrowserWindow::OnWindowCloseRequested(
 }
 
 void JaalBrowserWindow::Activate() {
+  if (OpensInBackground()) {
+    return;
+  }
   widget_->Activate();
 }
 

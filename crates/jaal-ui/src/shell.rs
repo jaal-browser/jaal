@@ -960,7 +960,7 @@ impl Shell {
             .update(cx, |input, cx| input.select_all_text(cx));
         // Keyboard focus moves from the page to this sidebar's view, then to
         // the field inside it.
-        window.activate_window();
+        crate::activate(window);
         window.focus(&self.address.read(cx).focus_handle(cx));
         log("ui: address focused");
         cx.notify();

@@ -63,6 +63,15 @@ export function profileDir(group: string, name: string): string {
   return freshDir(join(REPO, "target", "profiles", group, name));
 }
 
+/// Flags for a check that runs while someone is using the machine: jaal's
+/// windows open behind theirs and never take focus (--jaal-background), and
+/// Chrome keeps drawing pages that other windows cover, which it otherwise
+/// treats as hidden. Chrome reads only the last --disable-features, so other
+/// features a check turns off go in `disabled`.
+export function inBackground(...disabled: string[]): string[] {
+  return ["--jaal-background", `--disable-features=${["CalculateNativeWinOcclusion", ...disabled].join(",")}`];
+}
+
 export function launch(profile: string, env: Record<string, string>) {
   return Bun.spawn([EXE, `--user-data-dir=${profile}`], {
     env: { ...process.env, ...env },

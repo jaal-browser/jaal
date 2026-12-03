@@ -140,7 +140,11 @@ impl Shell {
         ]
     }
 
-    pub(super) fn render_site_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_site_panel(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = self.theme.clone();
         let row = self.active_row();
         let url = row.map(|row| row.url.clone()).unwrap_or_default();
@@ -429,7 +433,18 @@ impl Shell {
                     .relative()
                     .top(px(motion::mix(-6., 0., t)))
             });
-        deferred(anchored().position(point(px(LEFT), px(TOP))).child(panel))
+        // Under the address, over the page's edge: from the right when the
+        // sidebar is on the right.
+        let right = self.layout.sidebar_right;
+        let width: f32 = window.viewport_size().width.into();
+        let place = if right {
+            anchored()
+                .anchor(gpui::Corner::TopRight)
+                .position(point(px(width - LEFT), px(TOP)))
+        } else {
+            anchored().position(point(px(LEFT), px(TOP)))
+        };
+        deferred(place.child(panel))
             .with_priority(1)
             .into_any_element()
     }

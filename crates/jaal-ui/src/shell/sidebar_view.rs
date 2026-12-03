@@ -384,8 +384,9 @@ impl Shell {
         };
         let shell = cx.entity().downgrade();
         let system_dark = self.dark;
+        let right = self.layout.sidebar_right;
         self.space_editor =
-            Some(cx.new(|cx| SpaceEditor::new(shell, space, mode, system_dark, window, cx)));
+            Some(cx.new(|cx| SpaceEditor::new(shell, space, mode, system_dark, right, window, cx)));
         self.space_editor_picker = false;
         self.apply_layout(cx);
         cx.notify();
@@ -587,6 +588,7 @@ impl Shell {
                 self.open_tab(&format!("chrome://extensions/?id={id}"), cx)
             }
             Action::CloseTab(tab) => self.close_tab_in_place(tab),
+            Action::SidebarRight(right) => self.set_sidebar_right(right, cx),
             Action::Snooze(tab, wake, label) => self.snooze_tab(tab, wake, label, cx),
             Action::PinTab(tab) => self.drop_on(Target::PinnedEnd, Dragged::Tab(tab), cx),
             Action::FavoriteTab(tab) => self.drop_on(Target::FavoritesEnd, Dragged::Tab(tab), cx),
@@ -1665,7 +1667,7 @@ impl Shell {
     ) -> Vec<AnyElement> {
         let mut overlay = Vec::new();
         if self.site_panel_open {
-            overlay.push(self.render_site_panel(cx));
+            overlay.push(self.render_site_panel(window, cx));
         }
         overlay.extend(self.render_one_overlay(window, cx));
         overlay
@@ -1684,14 +1686,24 @@ impl Shell {
         }
         let editor = self.space_editor.clone()?;
         // Over the page's edge, above the space switcher, as the design has
-        // it.
+        // it; with the sidebar on the right, the same from the right.
         let height: f32 = window.viewport_size().height.into();
+        let width: f32 = window.viewport_size().width.into();
+        let right = self.layout.sidebar_right;
         Some(
             deferred(
                 anchored()
-                    .anchor(gpui::Corner::BottomLeft)
+                    .anchor(if right {
+                        gpui::Corner::BottomRight
+                    } else {
+                        gpui::Corner::BottomLeft
+                    })
                     .position(point(
-                        px(space_editor::LEFT),
+                        px(if right {
+                            width - space_editor::LEFT
+                        } else {
+                            space_editor::LEFT
+                        }),
                         px(height - space_editor::BOTTOM),
                     ))
                     .child(div().child(editor).with_animation(

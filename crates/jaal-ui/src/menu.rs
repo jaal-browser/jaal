@@ -40,6 +40,8 @@ pub enum Action {
     /// active space's.
     NewFolder(Option<Id>),
     RenameFolder(Id),
+    /// Puts the sidebar on the window's right edge (true) or left.
+    SidebarRight(bool),
     /// Closes a Today tab until the time given (Unix seconds); the label
     /// says when, as "Tomorrow 9:00".
     Snooze(Tab, i64, String),

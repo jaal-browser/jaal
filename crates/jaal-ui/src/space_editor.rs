@@ -99,6 +99,8 @@ pub struct SpaceEditor {
     name: Entity<TextInput>,
     /// Whether the system is dark: the space's own mode decides the rest.
     system_dark: bool,
+    /// The sidebar is on the right: the picker opens left of the editor.
+    sidebar_right: bool,
     theme: Theme,
     picker_open: bool,
     picker_tab: PickerTab,
@@ -117,6 +119,7 @@ impl SpaceEditor {
         space: Space,
         mode: Mode,
         system_dark: bool,
+        sidebar_right: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -158,6 +161,7 @@ impl SpaceEditor {
             mode,
             name,
             system_dark,
+            sidebar_right,
             theme,
             picker_open: false,
             picker_tab: PickerTab::Planets,
@@ -983,6 +987,7 @@ impl Render for SpaceEditor {
                 }
             }))
             .flex()
+            .when(self.sidebar_right, |row| row.flex_row_reverse())
             .items_start()
             .gap(px(GAP))
             .font_family(crate::theme::FONT)

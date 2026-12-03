@@ -842,7 +842,10 @@ void JaalBrowserWindow::SetPaint(const jaal_window_paint& paint) {
     // The system backdrop is drawn in the window's frame. Spread over the
     // whole client area, it shows wherever the paint lets it: Chrome draws
     // this window's contents with alpha (the native frame needs it).
-    MARGINS margins = blur ? MARGINS{-1, -1, -1, -1} : MARGINS{0, 0, 0, 0};
+    // Spread up from the bottom edge, not as a "sheet of glass" (-1): a
+    // frame spread from the top brings Windows' own caption buttons with
+    // it, and they showed through the clear sidebar at the top right.
+    MARGINS margins = blur ? MARGINS{0, 0, 0, 32767} : MARGINS{0, 0, 0, 0};
     ::DwmExtendFrameIntoClientArea(hwnd, &margins);
     // Acrylic, the blur of what is behind the window. Chrome's default is
     // Mica, a tint taken from the wallpaper.

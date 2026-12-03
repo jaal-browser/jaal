@@ -32,6 +32,7 @@ Made on 2026-11-09.
 - With no favorites yet, the favorites grid takes no room. While a tab is dragged, a "Drop here to add a favorite" zone covers the address field, so nothing in the lists moves under the pointer.
 - A pinned tab or favorite that isn't open shows its letter tile at 45% and its saved title. Clicking it opens its page; its cross closes the tab and keeps the item.
 - Find's shadow is tighter than the design's popover shadow (4 px down and 12 px of blur, not 14 and 34). Find is its own window over the page, and the design's shadow would need about 60 DIPs of window around the bar, which would also take clicks meant for the page.
+- Chrome's own prompts, in Chrome's look, hang below the address field: a site asking for notifications, the camera or the location, "Save password?", "Save address?" and "Save card?". The design's permission prompt (the Prompt view) is jaal's own look for the first of these; until it is built, Chrome's bubble stands in, so no prompt is lost.
 - Deleting a space closes its Today tabs and its pinned tabs, as in Arc. The last space can't be deleted.
 
 ## Not designed yet

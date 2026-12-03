@@ -7,15 +7,22 @@
 
 class BrowserWindowInterface;
 
+namespace views {
+class View;
+}
+
 namespace jaal {
 
 // Chrome's code asks every window for a LocationBar. jaal's address bar is the
 // app's, so this answers "nothing here". Copied from WebUIStubLocationBar
-// without its WebUI permission chip; permission prompts become the app's
-// (docs/engine.md › Who draws what).
+// without its WebUI permission chip. Permission prompts are Chrome's own
+// bubble, hung from the anchor the window places at the app's address
+// field; they become the app's later (docs/engine.md › Who draws what).
 class JaalLocationBar : public LocationBar {
  public:
   explicit JaalLocationBar(BrowserWindowInterface* browser);
+  // Null before the window has made it and after it is gone.
+  void SetPromptAnchor(views::View* anchor) { prompt_anchor_ = anchor; }
   JaalLocationBar(const JaalLocationBar&) = delete;
   JaalLocationBar& operator=(const JaalLocationBar&) = delete;
   ~JaalLocationBar() override;
@@ -62,6 +69,7 @@ class JaalLocationBar : public LocationBar {
 
  private:
   const raw_ptr<BrowserWindowInterface> browser_;
+  raw_ptr<views::View> prompt_anchor_ = nullptr;
 };
 
 }  // namespace jaal

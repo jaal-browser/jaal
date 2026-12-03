@@ -50,7 +50,17 @@ LocationBarModel* JaalLocationBar::GetLocationBarModel() {
 
 std::optional<bubble_anchor_util::AnchorConfiguration>
 JaalLocationBar::GetChipAnchor() {
-  return std::nullopt;
+  // Chrome's permission prompt asks here first. Without an answer it falls
+  // back to BrowserView's location bar, which jaal doesn't have, and read a
+  // null BrowserView. TOP_LEFT: the prompt hangs below the address field
+  // and grows to the right, over the page.
+  if (!prompt_anchor_) {
+    return std::nullopt;
+  }
+  return bubble_anchor_util::AnchorConfiguration{
+      .anchor = views::BubbleAnchor(prompt_anchor_.get()),
+      .highlighted_element = std::nullopt,
+      .bubble_arrow = views::BubbleBorder::TOP_LEFT};
 }
 
 ui::TrackedElement* JaalLocationBar::GetAnchorOrNull() {

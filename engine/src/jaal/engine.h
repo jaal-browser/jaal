@@ -198,6 +198,7 @@ class Engine : public TabStripModelObserver,
                       bool forward,
                       bool match_case);
   jaal_status TabFindStop(jaal_handle tab);
+  jaal_status WindowSetPromptAnchor(jaal_handle window, jaal_rect anchor);
   jaal_status WindowProfileDir(jaal_handle window,
                                char* path,
                                uint32_t path_size,

@@ -11,3 +11,4 @@ jaal/skip-extension-post-install-dialog.patch
 jaal/skip-last-window-in-closed-tabs.patch
 jaal/discarded-tab-is-unloaded.patch
 jaal/background-windows-never-activate.patch
+jaal/address-promo-without-browser-view.patch

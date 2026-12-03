@@ -810,6 +810,21 @@ jaal_status Engine::TabFindStop(jaal_handle handle) {
   return JAAL_OK;
 }
 
+jaal_status Engine::WindowSetPromptAnchor(jaal_handle handle,
+                                          jaal_rect anchor) {
+  JAAL_CHECK_UI_THREAD();
+  if (anchor.width < 0 || anchor.height < 0) {
+    return JAAL_ERR_INVALID;
+  }
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  window->SetPromptAnchor(
+      gfx::Rect(anchor.x, anchor.y, anchor.width, anchor.height));
+  return JAAL_OK;
+}
+
 void Engine::OnFindResultAvailable(content::WebContents* web_contents) {
   tabs::TabInterface* tab =
       tabs::TabInterface::MaybeGetFromContents(web_contents);
@@ -1334,6 +1349,10 @@ jaal_status ApiTabFindStop(jaal_handle tab) {
   ScopedApiCall call;
   return Engine::Get().TabFindStop(tab);
 }
+jaal_status ApiWindowSetPromptAnchor(jaal_handle window, jaal_rect anchor) {
+  ScopedApiCall call;
+  return Engine::Get().WindowSetPromptAnchor(window, anchor);
+}
 jaal_status ApiWindowProfileDir(jaal_handle window,
                                 char* path,
                                 uint32_t path_size,
@@ -1377,6 +1396,7 @@ constexpr jaal_engine_api kApi = {
     .window_profile_dir = &ApiWindowProfileDir,
     .tab_find = &ApiTabFind,
     .tab_find_stop = &ApiTabFindStop,
+    .window_set_prompt_anchor = &ApiWindowSetPromptAnchor,
 };
 
 // The size of the first table version (1.0), which ends before the first

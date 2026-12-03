@@ -34,6 +34,7 @@ struct Record {
     moved: Option<(sys::jaal_handle, i32)>,
     found: Option<(sys::jaal_handle, String, u8, u8)>,
     find_stopped: Option<sys::jaal_handle>,
+    prompt_anchor: Option<(sys::jaal_handle, sys::jaal_rect)>,
 }
 
 thread_local! {
@@ -279,6 +280,14 @@ unsafe extern "C" fn fake_tab_find(
     sys::jaal_status::JAAL_OK
 }
 
+unsafe extern "C" fn fake_set_prompt_anchor(
+    window: sys::jaal_handle,
+    anchor: sys::jaal_rect,
+) -> sys::jaal_status {
+    RECORD.with_borrow_mut(|r| r.prompt_anchor = Some((window, anchor)));
+    sys::jaal_status::JAAL_OK
+}
+
 unsafe extern "C" fn fake_tab_find_stop(tab: sys::jaal_handle) -> sys::jaal_status {
     RECORD.with_borrow_mut(|r| r.find_stopped = Some(tab));
     sys::jaal_status::JAAL_OK
@@ -333,6 +342,7 @@ fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
         window_profile_dir: Some(fake_window_profile_dir),
         tab_find: Some(fake_tab_find),
         tab_find_stop: Some(fake_tab_find_stop),
+        window_set_prompt_anchor: Some(fake_set_prompt_anchor),
         ..Default::default()
     }))
 }
@@ -1072,6 +1082,37 @@ fn find_passes_its_text_and_direction_and_stop_names_the_tab() {
         assert_eq!(r.find_stopped, Some(tab.0));
     });
     assert_eq!(engine.find(tab, "a b", true, false), Err(Error::Invalid));
+}
+
+#[test]
+fn the_prompt_anchor_reaches_the_engine_as_given() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let window = Window(sys::jaal_handle {
+        slot: 1,
+        generation: 1,
+    });
+
+    engine
+        .set_prompt_anchor(
+            window,
+            Rect {
+                x: 10,
+                y: 42,
+                width: 216,
+                height: 32,
+            },
+        )
+        .unwrap();
+
+    RECORD.with_borrow(|r| {
+        let (to, anchor) = r.prompt_anchor.unwrap();
+        assert_eq!(to, window.0);
+        assert_eq!(
+            (anchor.x, anchor.y, anchor.width, anchor.height),
+            (10, 42, 216, 32)
+        );
+    });
 }
 
 #[test]

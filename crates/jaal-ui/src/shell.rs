@@ -266,6 +266,9 @@ pub struct Shell {
     /// Where the site icon and the pinned extension buttons were drawn last,
     /// in client DIPs: popovers and popups open from there.
     site_button: Rc<Cell<Bounds<Pixels>>>,
+    /// Where the engine was last told to hang Chrome's prompts from: the
+    /// address field, in client DIPs.
+    prompt_anchor: Rc<Cell<Option<Rect>>>,
     extension_buttons: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     info: Option<WindowInfo>,
     /// Favorites, spaces and pinned items, and where it is saved.
@@ -405,6 +408,7 @@ impl Shell {
             extensions: Vec::new(),
             extension_icons: HashMap::new(),
             site_button: Rc::default(),
+            prompt_anchor: Rc::default(),
             extension_buttons: Rc::default(),
             info: None,
             layout,
@@ -1538,7 +1542,33 @@ impl Render for Shell {
                 this.run_shortcut(Shortcut::ToggleFullscreen, window, cx)
             }))
             .child(self.render_top_row(cx))
-            .child(self.render_address(cx))
+            .child({
+                // Chrome's prompts ("Save password?", a site asking for
+                // notifications) hang from the address field, as they hang
+                // from Chrome's address bar.
+                let engine = self.engine;
+                let engine_window = self.engine_window;
+                let sent = self.prompt_anchor.clone();
+                div()
+                    .relative()
+                    .flex_none()
+                    .child(self.render_address(cx))
+                    .child(
+                        canvas(
+                            move |bounds, _, _| {
+                                let rect = bounds_to_rect(bounds);
+                                if sent.get() != Some(rect)
+                                    && engine.set_prompt_anchor(engine_window, rect).is_ok()
+                                {
+                                    sent.set(Some(rect));
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .size_full(),
+                    )
+            })
             .child(self.render_lists(window, cx))
             .when(!rows.is_empty(), |sidebar| {
                 sidebar

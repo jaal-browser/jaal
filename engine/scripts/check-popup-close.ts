@@ -72,11 +72,14 @@ try {
   const sidebar = children(main.hwnd)
     .filter((c) => c.visible && c.className === "Zed::Window")
     .sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0].hwnd;
-  // The pinned button: 24 DIPs wide, 6 in from the address's right edge,
-  // which is 10 in from the 236 DIP sidebar's. The address is the 32 DIP
-  // row under the 42 DIP top row.
+  // The pinned button: 24 DIPs wide, left of the site panel's button at the
+  // address's right end. The address ends 10 DIPs in from the 236 DIP
+  // sidebar's edge with 9 of padding; the 22 DIP site button reaches 3 into
+  // it, and 8 separate the two buttons. The address is the 32 DIP row under
+  // the 42 DIP top row.
   const px = (v: number) => Math.round(v * scale);
-  ps("postclick", sidebar, px(236 - 10 - 6 - 12), px(42 + 16));
+  const siteButtonLeft = 236 - 10 - 9 + 3 - 22;
+  ps("postclick", sidebar, px(siteButtonLeft - 8 - 12), px(42 + 16));
   const ran = await waitFor("the popup", 10_000, () => readLog(log).includes(`ui: ran extension ${id}`)).catch(() => false);
   await sleep(1500);
 

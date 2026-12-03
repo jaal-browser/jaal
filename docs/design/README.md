@@ -28,7 +28,8 @@ Made on 2026-11-09.
 ## Guesses, not decisions
 
 - The tab menu's entries.
-- Site controls list the real extensions now. Each row has a pin instead of the design's toggle; the toggle's meaning (on for this site) needs the engine's site access calls.
+- The site panel follows Zen's, as asked on 2026-12-02, not the design's "site" view: its button sits at the address's right end, after the pinned extensions. The panel has four quick actions (copy link, pin, add to favorites, find), every extension as a tile (a click runs it; a right click pins it to the address or opens its page in chrome://extensions; a + opens the Web Store), and a Site section with a link to Chrome's settings for the site and how it is connected. The design's per-site permission toggles (Zen's Autoplay and Tracking rows) wait for the engine's site settings calls; until then, Site settings opens Chrome's page for the site.
+- The site panel draws inside the sidebar's window, without blur, and the window reaches over the page while it is open. As a window of its own, it blanked the address field under it.
 - Pinned extensions show as buttons at the right of the address, as in Zen. The design has no place for them yet.
 - The rows in Settings, AI.
 - Favicons are letter tiles that stand in for real site icons.

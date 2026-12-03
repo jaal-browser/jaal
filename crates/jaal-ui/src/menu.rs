@@ -45,6 +45,10 @@ pub enum Action {
     NewSpace,
     EditSpace(Id),
     DeleteSpace(Id),
+    /// Puts an extension's button in the address, or takes it out.
+    PinExtension(String, bool),
+    /// Opens the extension's page in chrome://extensions.
+    ManageExtension(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]

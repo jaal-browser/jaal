@@ -21,10 +21,10 @@ use crate::theme::{self, PAGE_FRAME, PAGE_RADIUS, SIDEBAR_WIDTH, Theme};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    App, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, MouseButton,
-    MouseDownEvent, Pixels, RenderImage, SharedString, Subscription, UniformListScrollHandle,
-    Window, WindowHandle, actions, canvas, div, img, linear_color_stop, linear_gradient,
-    prelude::*, px, rgb, svg, uniform_list,
+    App, Bounds, Context, DispatchPhase, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
+    MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, Pixels, RenderImage, SharedString,
+    Subscription, Task, UniformListScrollHandle, Window, WindowHandle, actions, canvas, div, img,
+    linear_color_stop, linear_gradient, prelude::*, px, rgb, svg, uniform_list,
 };
 use jaal_bakeoff_shared::bench::{frames_enabled, mark};
 use jaal_bakeoff_shared::bench_modes::{self as bench, BenchConfig};
@@ -51,7 +51,8 @@ actions!(
         ShowHistory,
         Find,
         FindNext,
-        FindPrevious
+        FindPrevious,
+        ToggleSidebar
     ]
 );
 
@@ -68,6 +69,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-f", Find, None),
         KeyBinding::new("f3", FindNext, None),
         KeyBinding::new("shift-f3", FindPrevious, None),
+        KeyBinding::new("ctrl-s", ToggleSidebar, None),
     ]);
 }
 
@@ -84,6 +86,15 @@ const VK_H: u32 = 0x48;
 const VK_F: u32 = 0x46;
 const VK_G: u32 = 0x47;
 const VK_F3: u32 = 0x72;
+const VK_S: u32 = 0x53;
+
+/// The strip at the window's left edge that brings a hidden sidebar back:
+/// the frame around the page, as wide as it is.
+const EDGE: i32 = PAGE_FRAME;
+/// Room right of a sliding sidebar for its shadow over the page.
+const SLIDE_SHADOW: i32 = 24;
+/// How long the pointer may be away before a slid-out sidebar hides again.
+const HIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(350);
 
 /// Chrome's history page, until jaal has its own.
 const HISTORY_URL: &str = "chrome://history";
@@ -143,6 +154,7 @@ pub enum Shortcut {
     Find,
     FindNext,
     FindPrevious,
+    ToggleSidebar,
 }
 
 pub fn shortcut_for(key: Key) -> Option<Shortcut> {
@@ -160,6 +172,8 @@ pub fn shortcut_for(key: Key) -> Option<Shortcut> {
         Some(Shortcut::ToggleCommandBar)
     } else if key.code == VK_F11 && !key.ctrl && !key.alt && !key.shift && !key.meta {
         Some(Shortcut::ToggleFullscreen)
+    } else if key == ctrl(VK_S) {
+        Some(Shortcut::ToggleSidebar)
     } else if key == ctrl(VK_F) {
         Some(Shortcut::Find)
     } else if key == ctrl(VK_G) || key == plain(VK_F3) {
@@ -295,9 +309,15 @@ pub struct Shell {
     renaming: Option<(Id, Entity<TextInput>, Subscription)>,
     focus_rename: bool,
     dark: bool,
-    /// The layout last given to the engine: with the sidebar, or the page
-    /// alone (fullscreen).
-    page_alone: Option<bool>,
+    /// The layout last given to the engine.
+    layout_mode: Option<LayoutMode>,
+    /// With the sidebar hidden: it is out over the page, after the pointer
+    /// touched the window's left edge or the address field was asked for.
+    sidebar_out: bool,
+    /// The pointer is over the slid-out sidebar.
+    sidebar_hovered: bool,
+    /// Hides a slid-out sidebar once the pointer has been away a moment.
+    hide_task: Option<Task<()>>,
     theme: Theme,
     bench: BenchConfig,
     /// The first tab has finished loading once.
@@ -425,7 +445,10 @@ impl Shell {
             renaming: None,
             focus_rename: false,
             dark,
-            page_alone: None,
+            layout_mode: None,
+            sidebar_out: false,
+            sidebar_hovered: false,
+            hide_task: None,
             theme,
             bench: config.bench.clone(),
             first_load_marked: false,
@@ -813,7 +836,7 @@ impl Shell {
 
     /// What the engine paints around the page, in the active space's colors.
     fn apply_window_style(&self) {
-        let page_alone = self.page_alone.unwrap_or(false);
+        let page_alone = self.layout_mode == Some(LayoutMode::PageAlone);
         let _ = self.engine.set_window_style(
             self.engine_window,
             WindowStyle {
@@ -830,47 +853,132 @@ impl Shell {
 
     /// With the sidebar: the page is a card inside a frame of chrome. In
     /// fullscreen the page takes the whole window and the sidebar hides.
+    /// Hidden (compact), the page takes the window inside the frame, and the
+    /// sidebar is a strip at the left edge that slides back over the page.
     fn apply_layout(&mut self, cx: &mut Context<Self>) {
         let Some(info) = self.info else { return };
-        let page_alone = info.state == WindowState::Fullscreen;
-        if self.page_alone == Some(page_alone) {
+        let mode = if info.state == WindowState::Fullscreen {
+            LayoutMode::PageAlone
+        } else if !self.layout.compact {
+            LayoutMode::SidebarAndPage
+        } else if self.sidebar_out {
+            LayoutMode::SidebarOut
+        } else {
+            LayoutMode::SidebarHidden
+        };
+        if self.layout_mode == Some(mode) {
             return;
         }
-        self.page_alone = Some(page_alone);
-        log(&format!(
-            "ui: layout {}",
-            if page_alone {
-                "page alone"
-            } else {
-                "sidebar and page"
-            }
-        ));
-        let sidebar = Placement {
+        self.layout_mode = Some(mode);
+        log(&format!("ui: layout {mode:?}"));
+        let sidebar = |width: i32| Placement {
             left: Some(0),
             top: Some(0),
             bottom: Some(0),
-            width: Some(SIDEBAR_WIDTH),
+            width: Some(width),
             ..Placement::default()
         };
-        let _ = self.engine.update_view(
-            self.engine_window,
-            self.view,
-            ViewOptions {
-                visible: !page_alone,
-                ..ViewOptions::opaque(sidebar)
-            },
-        );
-        let _ = self.engine.set_page_placement(
-            self.engine_window,
-            if page_alone {
-                Placement::inset(0, 0, 0, 0)
-            } else {
-                Placement::inset(SIDEBAR_WIDTH, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME)
-            },
-        );
+        let (view, page) = match mode {
+            LayoutMode::SidebarAndPage => (
+                ViewOptions::opaque(sidebar(SIDEBAR_WIDTH)),
+                Placement::inset(SIDEBAR_WIDTH, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
+            ),
+            LayoutMode::PageAlone => (
+                ViewOptions {
+                    visible: false,
+                    ..ViewOptions::opaque(sidebar(SIDEBAR_WIDTH))
+                },
+                Placement::inset(0, 0, 0, 0),
+            ),
+            LayoutMode::SidebarHidden => (
+                ViewOptions::opaque(sidebar(EDGE)),
+                Placement::inset(PAGE_FRAME, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
+            ),
+            // Over the page, with room for its shadow: the view's clear
+            // pixels show the page through.
+            LayoutMode::SidebarOut => (
+                ViewOptions::opaque(sidebar(SIDEBAR_WIDTH + SLIDE_SHADOW)),
+                Placement::inset(PAGE_FRAME, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
+            ),
+        };
+        let _ = self.engine.update_view(self.engine_window, self.view, view);
+        let _ = self.engine.set_page_placement(self.engine_window, page);
         self.apply_window_style();
-        if page_alone {
+        if mode == LayoutMode::PageAlone {
             self.close_command_bar(false, cx);
+        }
+        cx.notify();
+    }
+
+    /// Where the page's left edge is, for what centers over the page.
+    fn page_left(&self) -> i32 {
+        match self.layout_mode {
+            Some(LayoutMode::SidebarAndPage) | None => SIDEBAR_WIDTH,
+            Some(LayoutMode::PageAlone) => 0,
+            Some(LayoutMode::SidebarHidden | LayoutMode::SidebarOut) => PAGE_FRAME,
+        }
+    }
+
+    /// Hides the sidebar, or brings it back, and remembers the choice.
+    fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        self.layout.compact = !self.layout.compact;
+        self.sidebar_out = false;
+        self.sidebar_hovered = false;
+        self.hide_task = None;
+        log(&format!(
+            "ui: sidebar {}",
+            if self.layout.compact {
+                "hidden"
+            } else {
+                "shown"
+            }
+        ));
+        self.save_layout();
+        self.apply_layout(cx);
+    }
+
+    /// The pointer touched the left edge (`pointer_inside`: it is now over
+    /// the sidebar), or something needs the sidebar, such as Ctrl+L: it
+    /// slides out over the page.
+    fn slide_sidebar_out(&mut self, pointer_inside: bool, cx: &mut Context<Self>) {
+        if !self.layout.compact || self.sidebar_out {
+            return;
+        }
+        self.sidebar_out = true;
+        self.sidebar_hovered = pointer_inside;
+        self.apply_layout(cx);
+        if !pointer_inside {
+            self.hide_sidebar_soon(cx);
+        }
+    }
+
+    /// Hides a slid-out sidebar a moment after the pointer left it, unless
+    /// something in it is in use: a menu, the space editor, a rename, the
+    /// address field, a drag.
+    fn hide_sidebar_soon(&mut self, cx: &mut Context<Self>) {
+        self.hide_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HIDE_AFTER).await;
+            let _ = this.update(cx, |this, cx| {
+                let in_use = this.sidebar_hovered
+                    || this.menu.is_some()
+                    || this.space_editor.is_some()
+                    || this.renaming.is_some()
+                    || this.editing_address
+                    || cx.has_active_drag();
+                if this.sidebar_out && !in_use {
+                    this.sidebar_out = false;
+                    this.apply_layout(cx);
+                }
+            });
+        }));
+    }
+
+    fn on_sidebar_hover(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        self.sidebar_hovered = hovered;
+        if hovered {
+            self.hide_task = None;
+        } else {
+            self.hide_sidebar_soon(cx);
         }
     }
 
@@ -886,6 +994,7 @@ impl Shell {
             },
             Shortcut::ShowHistory => self.open_tab(HISTORY_URL, cx),
             Shortcut::Find => self.open_find_bar(cx),
+            Shortcut::ToggleSidebar => self.toggle_sidebar(cx),
             Shortcut::FindNext | Shortcut::FindPrevious => {
                 let forward = shortcut == Shortcut::FindNext;
                 match &self.find_bar {
@@ -958,6 +1067,7 @@ impl Shell {
 
     fn edit_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_command_bar(false, cx);
+        self.slide_sidebar_out(false, cx);
         self.editing_address = true;
         self.show_active_url(cx);
         self.address
@@ -972,6 +1082,9 @@ impl Shell {
 
     fn stop_editing_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.editing_address = false;
+        if self.sidebar_out {
+            self.hide_sidebar_soon(cx);
+        }
         self.show_active_url(cx);
         window.focus(&self.focus_handle);
         let _ = self.engine.focus_page(self.engine_window);
@@ -979,7 +1092,7 @@ impl Shell {
     }
 
     fn open_command_bar(&mut self, mode: BarMode, cx: &mut Context<Self>) {
-        if self.page_alone == Some(true) {
+        if self.layout_mode == Some(LayoutMode::PageAlone) {
             return;
         }
         self.close_command_bar(false, cx);
@@ -1002,6 +1115,7 @@ impl Shell {
             tabs,
             icons,
             self.theme.clone(),
+            self.page_left(),
             cx,
         ) {
             Some(bar) => {
@@ -1210,6 +1324,10 @@ impl Shell {
                         let _ = this.engine.begin_window_drag(this.engine_window);
                     }
                 }),
+            )
+            .child(
+                nav_button("sidebar", icons::SIDEBAR, true)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
             )
             .child(
                 nav_button("back", icons::BACK, can_go_back)
@@ -1492,20 +1610,43 @@ impl Render for Shell {
         let rows = self.rows.clone();
         let row_ink = theme.ink_2;
         let row_hover = theme.fill_hover;
+        let chrome = linear_gradient(
+            180.,
+            linear_color_stop(theme.chrome_top, 0.),
+            linear_color_stop(theme.chrome_bottom, 1.),
+        );
 
-        div()
-            .size_full()
+        if self.layout_mode == Some(LayoutMode::SidebarHidden) {
+            // Only the strip of frame at the window's left edge. Touching it
+            // brings the sidebar back.
+            // The strip is this whole window, so any move in it counts.
+            return div()
+                .id("sidebar-edge")
+                .size_full()
+                .bg(chrome)
+                .on_mouse_move(
+                    cx.listener(|this, _: &MouseMoveEvent, _, cx| this.slide_sidebar_out(true, cx)),
+                )
+                .into_any_element();
+        }
+        let out = self.layout_mode == Some(LayoutMode::SidebarOut);
+
+        let sidebar = div()
+            .id("sidebar")
+            .when(out, |sidebar| {
+                sidebar
+                    .w(px(SIDEBAR_WIDTH as f32))
+                    .h_full()
+                    .shadow(theme.pop_shadow.clone())
+            })
+            .when(!out, |sidebar| sidebar.size_full())
             .relative()
             .flex()
             .flex_col()
             .px(px(10.))
             // The same gradient the engine paints behind the page, so the
             // sidebar and the frame around the page read as one surface.
-            .bg(linear_gradient(
-                180.,
-                linear_color_stop(theme.chrome_top, 0.),
-                linear_color_stop(theme.chrome_bottom, 1.),
-            ))
+            .bg(chrome)
             .font_family(theme::FONT)
             .text_size(px(13.))
             .line_height(px(17.))
@@ -1540,6 +1681,9 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|this, _: &ToggleFullscreen, window, cx| {
                 this.run_shortcut(Shortcut::ToggleFullscreen, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| {
+                this.run_shortcut(Shortcut::ToggleSidebar, window, cx)
             }))
             .child(self.render_top_row(cx))
             .child({
@@ -1608,8 +1752,62 @@ impl Render for Shell {
             })
             .child(self.render_foot(cx))
             .children(self.render_favorite_drop(cx))
-            .children(self.render_overlay(window, cx))
+            .children(self.render_overlay(window, cx));
+        if out {
+            // The rest of the view is clear, over the page, for the shadow.
+            // Whether the pointer is over the sidebar comes from the
+            // window's own moves and its leaving: GPUI's hover listeners
+            // don't hear the pointer leave the window.
+            let shell = cx.entity().downgrade();
+            div()
+                .size_full()
+                .child(sidebar)
+                .child(
+                    canvas(
+                        |_, _, _| {},
+                        move |_, _, window, _| {
+                            let moved = shell.clone();
+                            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                                if phase == DispatchPhase::Bubble {
+                                    let over = f32::from(event.position.x) < SIDEBAR_WIDTH as f32;
+                                    let _ = moved.update(cx, |this, cx| {
+                                        if over != this.sidebar_hovered {
+                                            this.on_sidebar_hover(over, cx);
+                                        }
+                                    });
+                                }
+                            });
+                            let left = shell.clone();
+                            window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
+                                if phase == DispatchPhase::Bubble {
+                                    let _ = left
+                                        .update(cx, |this, cx| this.on_sidebar_hover(false, cx));
+                                }
+                            });
+                        },
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+                .into_any_element()
+        } else {
+            sidebar.into_any_element()
+        }
     }
+}
+
+/// How the window is laid out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LayoutMode {
+    /// The sidebar, and the page as a card beside it.
+    SidebarAndPage,
+    /// Fullscreen: the page alone, edge to edge.
+    PageAlone,
+    /// The sidebar hidden: the page inside the frame, the sidebar a strip at
+    /// the left edge.
+    SidebarHidden,
+    /// The hidden sidebar, slid out over the page.
+    SidebarOut,
 }
 
 #[derive(Clone, Copy)]

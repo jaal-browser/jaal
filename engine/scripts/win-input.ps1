@@ -188,12 +188,18 @@ switch ($Command) {
   "foreground" { [long][JaalWin]::GetForegroundWindow() }
   "watchforeground" {
     # Until process A exits: every 100 ms, a line in file B when the
-    # foreground window is one of A's.
+    # foreground window is one of A's: the time, the window and its class,
+    # so a failure says which window came forward.
     $target = [uint32]$A
     while (Get-Process -Id $target -ErrorAction SilentlyContinue) {
       $owner = [uint32]0
-      [void][JaalWin]::GetWindowThreadProcessId([JaalWin]::GetForegroundWindow(), [ref]$owner)
-      if ($owner -eq $target) { Add-Content -Path $B -Value (Get-Date -Format o) }
+      $front = [JaalWin]::GetForegroundWindow()
+      [void][JaalWin]::GetWindowThreadProcessId($front, [ref]$owner)
+      if ($owner -eq $target) {
+        $name = New-Object System.Text.StringBuilder 256
+        [void][JaalWin]::GetClassNameW($front, $name, 256)
+        Add-Content -Path $B -Value "$(Get-Date -Format o) $([long]$front) $name"
+      }
       Start-Sleep -Milliseconds 100
     }
   }
@@ -336,6 +342,13 @@ switch ($Command) {
     [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, (& $at $to[0] $to[1]))
   }
   "close" { [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_CLOSE
+  "postmove" {
+    # The pointer moving over the window at client pixel (B, C), with no
+    # real pointer moved.
+    $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))
+    [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x0200, [IntPtr]0, $lp)  # WM_MOUSEMOVE
+  }
+  "postleave" { [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x02A3, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_MOUSELEAVE
   "postchars" {
     # Text typed into the window that has it focused inside, with no
     # keyboard focus taken: one WM_CHAR per UTF-16 unit.

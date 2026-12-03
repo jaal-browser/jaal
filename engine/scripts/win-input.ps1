@@ -131,6 +131,7 @@ public static class JaalWin {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr OpenDesktopW(string name, uint flags, bool inherit, uint access);
   [DllImport("user32.dll")] public static extern bool EnumDesktopWindows(IntPtr desk, EnumProc proc, IntPtr l);
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr d);
   // A screen saver runs on its own desktop, where a WM_CLOSE ends it. While it
@@ -385,6 +386,40 @@ switch ($Command) {
     # real pointer moved.
     $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))
     [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x0200, [IntPtr]0, $lp)  # WM_MOUSEMOVE
+  }
+  "posthwheel" {
+    # A sideways wheel turn at client pixel (B, C), D "left" or "right", as
+    # a tilted wheel or a two-finger swipe sends: one notch, 120. (A word,
+    # not a signed number: PowerShell reads "-120" as a parameter's name.)
+    # Wheel messages carry screen coordinates.
+    $h = [IntPtr][long]$A
+    $p = New-Object JaalWin+POINT
+    $p.X = [int]$B; $p.Y = [int]$C
+    [void][JaalWin]::ClientToScreen($h, [ref]$p)
+    $lp = [IntPtr](([int]$p.Y -shl 16) -bor ([int]$p.X -band 0xFFFF))
+    $amount = if ($D -eq "left") { -120 } else { 120 }
+    $wp = [IntPtr](($amount -band 0xFFFF) -shl 16)
+    [void][JaalWin]::PostMessageW($h, 0x020E, $wp, $lp)  # WM_MOUSEHWHEEL
+  }
+  "postxbutton" {
+    # The mouse's back (D = 1) or forward (D = 2) button at client pixel
+    # (B, C), pressed and let go.
+    $h = [IntPtr][long]$A
+    $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))
+    $flag = if ([int]$D -eq 1) { 0x20 } else { 0x40 }  # MK_XBUTTON1, MK_XBUTTON2
+    [void][JaalWin]::PostMessageW($h, 0x020B, [IntPtr](([int]$D -shl 16) -bor $flag), $lp)  # WM_XBUTTONDOWN
+    [void][JaalWin]::PostMessageW($h, 0x020C, [IntPtr]([int]$D -shl 16), $lp)  # WM_XBUTTONUP
+  }
+  "hittest" {
+    # What window A says is at its client pixel (B, C): Windows' HT* code,
+    # such as 1 for the client area, 2 for a title bar, 12 for the top
+    # sizing border.
+    $h = [IntPtr][long]$A
+    $p = New-Object JaalWin+POINT
+    $p.X = [int]$B; $p.Y = [int]$C
+    [void][JaalWin]::ClientToScreen($h, [ref]$p)
+    $lp = [IntPtr](([int]$p.Y -shl 16) -bor ([int]$p.X -band 0xFFFF))
+    [long][JaalWin]::SendMessageW($h, 0x0084, [IntPtr]::Zero, $lp)  # WM_NCHITTEST
   }
   "postleave" { [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x02A3, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_MOUSELEAVE
   "postchars" {

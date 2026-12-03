@@ -44,6 +44,8 @@ Made on 2026-11-09.
 - The sidebar's right edge drags to make it wider, up to 480 DIPs, and a double click on the edge puts back the design's 236. It can't go narrower than 236, the width its menus, space editor and popovers are drawn for. The width is saved with the sidebar.
 - A space has more to pick from than the design's 12 icons and 8 colors, as asked on 2026-12-02: 36 icons, 16 colors, a gradient (none, or a second color the chrome fades to from top to bottom) and a strength (None, Soft, Medium, Vivid: how much color the chrome takes; Soft is the design's tint, None is grey). The command bar's glass is clearer: 74% in light, as the design has it, and 76% in dark.
 - With nothing pinned, the space's pinned list takes no room, as in Arc and Zen. A tab dragged onto the space's name is pinned; while one is dragged, the name says "Drop to pin".
+- Switching spaces without clicking, as asked on 2026-12-02: a sideways swipe over the sidebar (two fingers on a touchpad, or a tilted mouse wheel) moves one space each swipe, stopping at the ends; moving the fingers left brings the next space, as in Arc. Over the sidebar the mouse's back and forward buttons also move between spaces; over the page they go back and forward, as in Chrome.
+- The window moves from the sidebar's empty places (the top row's gaps, the room under Today, the foot's gaps), as Arc's sidebar does, and from the strip of frame above the page, which is the only place left to grab with the sidebar hidden. The strip's top few pixels still resize the window. A double click on any of them maximizes the window or puts it back.
 - Deleting a space closes its Today tabs and its pinned tabs, as in Arc. The last space can't be deleted.
 
 ## Not designed yet

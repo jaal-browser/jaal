@@ -27,8 +27,9 @@ use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, Bounds, Context, DispatchPhase, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
     MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, RenderImage,
-    SharedString, Subscription, Task, UniformListScrollHandle, Window, WindowHandle, actions,
-    canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, rgb, svg, uniform_list,
+    ScrollWheelEvent, SharedString, Subscription, Task, UniformListScrollHandle, Window,
+    WindowHandle, actions, canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px,
+    rgb, svg, uniform_list,
 };
 use jaal_bakeoff_shared::bench::{frames_enabled, mark};
 use jaal_bakeoff_shared::bench_modes::{self as bench, BenchConfig};
@@ -97,6 +98,14 @@ const VK_S: u32 = 0x53;
 const EDGE: i32 = PAGE_FRAME;
 /// Room right of a sliding sidebar for its shadow over the page.
 const SLIDE_SHADOW: i32 = 24;
+/// How far a sideways swipe over the sidebar goes before it changes space,
+/// in DIPs: about a third of the way across a precision touchpad, and one
+/// notch of a tilting mouse wheel.
+const SWIPE_DISTANCE: f32 = 48.;
+/// A pause this long between scroll events ends a swipe: the next one
+/// starts a new swipe, which may change space again.
+const SWIPE_PAUSE: std::time::Duration = std::time::Duration::from_millis(220);
+
 /// How long the pointer may be away before a slid-out sidebar hides again.
 const HIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(350);
 
@@ -339,6 +348,9 @@ pub struct Shell {
     /// The slid-out sidebar moving: in (`true`) or away, since when, and
     /// the frames drawn so far (logged, so a check can tell it moved).
     slide: Option<(bool, std::time::Instant, u32)>,
+    /// A sideways swipe over the sidebar: how far it has gone, when it last
+    /// moved, and whether it has changed space yet (one change a swipe).
+    swipe: Option<(f32, std::time::Instant, bool)>,
     /// Which way the last space switch went: 1 to a space further right,
     /// -1 further left. Rows coming in start on that side.
     space_shift: f32,
@@ -495,6 +507,7 @@ impl Shell {
             hide_task: None,
             slide: None,
             space_shift: 1.,
+            swipe: None,
             color_change: None,
             theme,
             bench: config.bench.clone(),
@@ -993,6 +1006,25 @@ impl Shell {
             )
     }
 
+    /// A press on a part of the sidebar with nothing on it (the top row's
+    /// gaps, the room under Today, the foot's gaps): it moves the window,
+    /// as a title bar does, and a double click maximizes it or puts it back.
+    pub(crate) fn grab_window(&mut self, event: &MouseDownEvent) {
+        if event.click_count == 2 {
+            let maximized = self
+                .info
+                .is_some_and(|info| info.state == WindowState::Maximized);
+            self.set_window_state(if maximized {
+                WindowState::Normal
+            } else {
+                WindowState::Maximized
+            });
+        } else {
+            log("ui: window drag");
+            let _ = self.engine.begin_window_drag(self.engine_window);
+        }
+    }
+
     /// Hides the sidebar, or brings it back, and remembers the choice.
     fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.layout.compact = !self.layout.compact;
@@ -1098,6 +1130,34 @@ impl Shell {
             let t = (elapsed.as_secs_f32() / length.as_secs_f32()).min(1.);
             (motion::mix(0., -width, motion::leave(t)), true)
         }
+    }
+
+    /// A scroll over the sidebar. Mostly sideways, it is a swipe between
+    /// spaces: two fingers on a touchpad, or a mouse wheel tilted. Returns
+    /// whether it was one, so the lists don't scroll with it.
+    fn swipe_spaces(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) -> bool {
+        let now = std::time::Instant::now();
+        let ongoing = self
+            .swipe
+            .filter(|(_, last, _)| now.duration_since(*last) < SWIPE_PAUSE);
+        if dx.abs() <= dy.abs() {
+            // Mostly down or up: a scroll of the lists, unless it is the tail
+            // of a swipe already under way.
+            return ongoing.is_some() && dx != 0.;
+        }
+        let (distance, _, changed) = ongoing.unwrap_or((0., now, false));
+        let distance = distance + dx;
+        let mut changed = changed;
+        if !changed && distance.abs() >= SWIPE_DISTANCE {
+            // A negative delta is the content moving left: the next space,
+            // to the right, comes in.
+            let step = if distance < 0. { 1 } else { -1 };
+            log(&format!("ui: swipe to space {step:+}"));
+            self.step_space(step, cx);
+            changed = true;
+        }
+        self.swipe = Some((distance, now, changed));
+        true
     }
 
     /// The active space's hues, which the window's colors come from.
@@ -1478,20 +1538,7 @@ impl Shell {
             // it to move the window, double-click it to maximize.
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, _| {
-                    if event.click_count == 2 {
-                        let maximized = this
-                            .info
-                            .is_some_and(|info| info.state == WindowState::Maximized);
-                        this.set_window_state(if maximized {
-                            WindowState::Normal
-                        } else {
-                            WindowState::Maximized
-                        });
-                    } else {
-                        let _ = this.engine.begin_window_drag(this.engine_window);
-                    }
-                }),
+                cx.listener(|this, event: &MouseDownEvent, _, _| this.grab_window(event)),
             )
             .child(
                 nav_button("sidebar", icons::SIDEBAR, true)
@@ -1939,6 +1986,47 @@ impl Render for Shell {
             .children(self.render_favorite_drop(cx))
             .children(self.render_overlay(window, cx))
             .child(self.render_resize_edge(cx))
+            // The mouse's back and forward buttons, over the sidebar, move
+            // between spaces; over the page they go back and forward.
+            .on_mouse_down(
+                MouseButton::Navigate(gpui::NavigationDirection::Back),
+                cx.listener(|this, _, _, cx| this.step_space(-1, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(gpui::NavigationDirection::Forward),
+                cx.listener(|this, _, _, cx| this.step_space(1, cx)),
+            )
+            .child({
+                // Heard before the lists scroll, so a sideways swipe doesn't
+                // also move them.
+                let shell = cx.entity().downgrade();
+                let width = self.sidebar_width() as f32;
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        let shell = shell.clone();
+                        window.on_mouse_event(
+                            move |event: &ScrollWheelEvent, phase, window, cx| {
+                                if phase != DispatchPhase::Capture
+                                    || f32::from(event.position.x) > width
+                                {
+                                    return;
+                                }
+                                let delta = event.delta.pixel_delta(window.line_height());
+                                let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
+                                let swiped = shell
+                                    .update(cx, |this, cx| this.swipe_spaces(dx, dy, cx))
+                                    .unwrap_or(false);
+                                if swiped {
+                                    cx.stop_propagation();
+                                }
+                            },
+                        );
+                    },
+                )
+                .absolute()
+                .size_full()
+            })
             .when(self.resizing.is_some(), |sidebar| {
                 // GPUI captures the pointer on a press, so the drag goes on
                 // over the page; these hear it anywhere in the window.

@@ -707,6 +707,12 @@ void JaalBrowserWindow::SetPromptAnchor(const gfx::Rect& anchor) {
 
 void JaalBrowserWindow::BeginDrag() {
 #if BUILDFLAG(IS_WIN)
+  // The move follows the real mouse until its button comes up. A check's
+  // posted press has no real button behind it, and the window would follow
+  // the pointer of the person at the machine.
+  if (OpensInBackground()) {
+    return;
+  }
   // Posted: the move runs a loop of its own until the button comes up, and
   // the app must be out of its call by then.
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
@@ -792,7 +798,11 @@ void JaalBrowserWindow::OnMouseEvent(ui::MouseEvent* event) {
   // app's views here.
   if (event->type() == ui::EventType::kMousePressed) {
     const HWND hwnd = views::HWNDForWidget(widget_.get());
-    if (::GetFocus() != hwnd) {
+    // A background window (jaal's checks post their clicks) is never
+    // activated, and focusing an inactive window would.
+    const bool may_activate =
+        !OpensInBackground() || ::GetActiveWindow() == hwnd;
+    if (::GetFocus() != hwnd && may_activate) {
       ::SetFocus(hwnd);
     }
   }
@@ -831,21 +841,36 @@ bool JaalBrowserWindow::FilterMessage(HWND hwnd,
         // The left, right and bottom sizing borders are outside the client
         // area, where the default finds them. The top one is now inside it.
         LRESULT hit = ::DefWindowProc(hwnd, message, w_param, l_param);
-        if (hit == HTCLIENT && !::IsZoomed(hwnd) && !IsFullscreen()) {
+        // Screen coordinates, signed: a second monitor can sit at negative
+        // ones. (windowsx.h has macros for this, and others that rename
+        // IsMinimized and IsMaximized.)
+        const int x = static_cast<short>(LOWORD(l_param));
+        const int y = static_cast<short>(HIWORD(l_param));
+        if (hit == HTCLIENT && !IsFullscreen()) {
           RECT window = {};
           ::GetWindowRect(hwnd, &window);
           const UINT dpi = ::GetDpiForWindow(hwnd);
           const int border = ::GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) +
                              ::GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-          // Screen coordinates, signed: a second monitor can sit at
-          // negative ones. (windowsx.h has macros for this, and others that
-          // rename IsMinimized and IsMaximized.)
-          const int x = static_cast<short>(LOWORD(l_param));
-          const int y = static_cast<short>(HIWORD(l_param));
-          if (y < window.top + border) {
+          // The strip of frame above the page holds the window, as a title
+          // bar does: with the sidebar hidden it is the only place to grab.
+          // Its top edge still resizes, thinner than the system's border.
+          POINT client = {x, y};
+          ::ScreenToClient(hwnd, &client);
+          const float scale = GetScale();
+          const gfx::Rect page = GetContentsBoundsInWidget();
+          const bool above_page =
+              client.y < page.y() * scale && client.x >= page.x() * scale &&
+              client.x < page.right() * scale &&
+              !page_area_->AttachedAt(gfx::Point(x, y));
+          const bool zoomed = ::IsZoomed(hwnd);
+          const int resize_band = above_page ? border / 2 : border;
+          if (!zoomed && y < window.top + resize_band) {
             hit = x < window.left + 2 * border    ? HTTOPLEFT
                   : x >= window.right - 2 * border ? HTTOPRIGHT
                                                    : HTTOP;
+          } else if (above_page) {
+            hit = HTCAPTION;
           }
         }
         *l_result = hit;

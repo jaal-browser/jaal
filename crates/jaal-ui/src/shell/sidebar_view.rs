@@ -280,6 +280,33 @@ impl Shell {
         cx.notify();
     }
 
+    /// Room in the foot between its buttons: it holds the window.
+    fn window_grab(&self, id: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
+        div().id(id).flex_1().h_full().on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseDownEvent, _, _| this.grab_window(event)),
+        )
+    }
+
+    /// The space `step` places from the active one in the switcher (1 the
+    /// next, -1 the one before), if there is one there: swipes and mouse
+    /// buttons stop at the ends, as Arc's do.
+    pub(super) fn space_beside(&self, step: isize) -> Option<Id> {
+        let spaces = &self.layout.spaces;
+        let here = spaces
+            .iter()
+            .position(|space| space.id == self.layout.active_space)?;
+        let there = here.checked_add_signed(step)?;
+        spaces.get(there).map(|space| space.id)
+    }
+
+    /// Moves to the space beside the active one, showing its tab.
+    pub(super) fn step_space(&mut self, step: isize, cx: &mut Context<Self>) {
+        if let Some(space) = self.space_beside(step) {
+            self.set_active_space(space, true, cx);
+        }
+    }
+
     /// The window's colors follow the active space.
     fn apply_space_theme(&mut self) {
         let space = self.layout.active();
@@ -1359,6 +1386,11 @@ impl Shell {
                     .flex_1()
                     .min_h(px(30.))
                     .rounded(px(8.))
+                    // Nothing here: it holds the window, as Arc's sidebar does.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, _, _| this.grab_window(event)),
+                    )
                     .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill))
                     .on_drop(cx.listener(|this, dragged: &Dragged, _, cx| {
                         this.drop_on(Target::TodayEnd, *dragged, cx)
@@ -1421,9 +1453,9 @@ impl Shell {
             .items_center()
             .text_color(theme.ink_2)
             .child(self.render_download_button(cx))
-            .child(div().flex_1())
+            .child(self.window_grab("foot-gap-left", cx))
             .child(div().flex().items_center().gap(px(2.)).children(spaces))
-            .child(div().flex_1())
+            .child(self.window_grab("foot-gap-right", cx))
             .child(
                 div()
                     .id("new-space")

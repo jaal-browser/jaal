@@ -16,6 +16,7 @@
 #include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+#include "components/sessions/core/tab_restore_service_observer.h"
 #include "jaal/public/jaal_engine.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 
@@ -107,7 +108,8 @@ class HandleRegistry {
 // process.
 class Engine : public TabStripModelObserver,
                public BrowserCollectionObserver,
-               public ProfileObserver {
+               public ProfileObserver,
+               public sessions::TabRestoreServiceObserver {
  public:
   static Engine& Get();
 
@@ -186,6 +188,13 @@ class Engine : public TabStripModelObserver,
   jaal_status ExtensionRunAction(jaal_handle tab,
                                  const char* extension_id,
                                  jaal_rect anchor);
+  jaal_status TabRestoreClosed(jaal_handle window);
+  jaal_status WindowRestoreSession(jaal_handle window);
+  jaal_status TabMove(jaal_handle tab, int32_t index);
+  jaal_status WindowProfileDir(jaal_handle window,
+                               char* path,
+                               uint32_t path_size,
+                               uint32_t* out_size);
 
   // The options of the window being created right now. Chrome's window
   // factory has no room for them, so the new JaalBrowserWindow reads them
@@ -216,6 +225,8 @@ class Engine : public TabStripModelObserver,
     bool can_go_back = false;
     bool can_go_forward = false;
     uint32_t favicon = 0;
+    int index = -1;
+    bool window_closing = false;
     bool window_active = false;
     jaal_window_state window_state = JAAL_WINDOW_NORMAL;
     int client_width = 0;
@@ -238,6 +249,18 @@ class Engine : public TabStripModelObserver,
 
   // ProfileObserver:
   void OnProfileWillBeDestroyed(Profile* profile) override;
+
+  // sessions::TabRestoreServiceObserver:
+  void TabRestoreServiceLoaded(sessions::TabRestoreService* service) override;
+  void TabRestoreServiceDestroyed(
+      sessions::TabRestoreService* service) override;
+
+  // Reopens the newest entry of `service` into `window`. False when there is
+  // none.
+  bool RestoreMostRecentClosed(JaalBrowserWindow* window,
+                               sessions::TabRestoreService* service);
+  // Session restore finished for `profile`, which had `tab_count` tabs.
+  void OnSessionRestored(Profile* profile, int tab_count);
 
   // The extensions of `profile`, watched from the first time the app asks.
   ProfileExtensions& ExtensionsFor(Profile* profile);
@@ -292,6 +315,16 @@ class Engine : public TabStripModelObserver,
   base::ScopedMultiSourceObservation<Profile, ProfileObserver>
       profile_observations_{this};
   bool extensions_event_pending_ = false;
+
+  // Windows whose Ctrl+Shift+T came before Chrome had read the closed tabs
+  // from disk, by the service they wait for.
+  std::map<sessions::TabRestoreService*, jaal_handle> waiting_for_closed_tabs_;
+  base::ScopedMultiSourceObservation<sessions::TabRestoreService,
+                                     sessions::TabRestoreServiceObserver>
+      tab_restore_observations_{this};
+  // The window each profile's session restore goes into, until it finishes.
+  std::map<Profile*, jaal_handle> restoring_sessions_;
+  base::CallbackListSubscription session_restored_subscription_;
 
   // Holds the browser process alive with no windows, the job Chrome's
   // AppController does on the Mac. Dropped only once a quit is committed.

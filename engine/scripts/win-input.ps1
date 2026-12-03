@@ -35,6 +35,11 @@
 #                                          a modal dialog has disabled it
 #   win-input.ps1 print <hwnd> <png>       screenshot of the window itself
 #                                          (PrintWindow), even behind other windows
+#   win-input.ps1 postright <hwnd> <x> <y> right click, posted the same way
+#   win-input.ps1 postdrag <hwnd> <x1> <y1> <x2> <y2>   left-button drag from
+#                                          one client point to another, posted
+#   win-input.ps1 close <hwnd>             asks the window to close, as its close
+#                                          button does
 #   win-input.ps1 postclick <hwnd> <x> <y> left click at client coordinates,
 #                                          posted to the window: no pointer move,
 #                                          no foreground change
@@ -295,5 +300,30 @@ switch ($Command) {
     [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr]1, $lp)  # WM_LBUTTONDOWN
     [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, $lp)  # WM_LBUTTONUP
   }
+  "postright" {
+    $h = [IntPtr][long]$A
+    $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))
+    [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]0, $lp)  # WM_MOUSEMOVE
+    [void][JaalWin]::PostMessageW($h, 0x0204, [IntPtr]2, $lp)  # WM_RBUTTONDOWN
+    [void][JaalWin]::PostMessageW($h, 0x0205, [IntPtr]0, $lp)  # WM_RBUTTONUP
+  }
+  "postdrag" {
+    # Press at (B, C), move in steps to (D, E) with the button held, release.
+    $h = [IntPtr][long]$A
+    $from = @([int]$B, [int]$C); $to = @([int]$D, [int]$E)
+    $at = { param($x, $y) [IntPtr](([int]$y -shl 16) -bor ([int]$x -band 0xFFFF)) }
+    [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]0, (& $at $from[0] $from[1]))
+    [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr]1, (& $at $from[0] $from[1]))
+    Start-Sleep -Milliseconds 80
+    for ($i = 1; $i -le 12; $i++) {
+      $x = $from[0] + ($to[0] - $from[0]) * $i / 12
+      $y = $from[1] + ($to[1] - $from[1]) * $i / 12
+      [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]1, (& $at $x $y))  # WM_MOUSEMOVE, MK_LBUTTON
+      Start-Sleep -Milliseconds 30
+    }
+    Start-Sleep -Milliseconds 120
+    [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, (& $at $to[0] $to[1]))
+  }
+  "close" { [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_CLOSE
   default { throw "unknown command $Command" }
 }

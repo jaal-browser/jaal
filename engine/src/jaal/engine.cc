@@ -1,5 +1,6 @@
 #include "jaal/engine.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <utility>
 
@@ -16,20 +17,29 @@
 #include "chrome/browser/extensions/extension_action_runner.h"
 #include "chrome/browser/extensions/extension_view_host.h"
 #include "chrome/browser/extensions/extension_view_host_factory.h"
+#include "chrome/browser/prefs/session_startup_pref.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/tab_list/tab_removed_reason.h"
 #include "chrome/browser/lifetime/application_lifetime_desktop.h"
 #include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/browser/sessions/session_restore.h"
+#include "chrome/browser/sessions/session_service_factory.h"
+#include "chrome/browser/sessions/tab_restore_service_factory.h"
+#include "chrome/browser/ui/browser_live_tab_context.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/startup/startup_tab.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "components/favicon/content/content_favicon_driver.h"
 #include "components/keep_alive_registry/keep_alive_types.h"
 #include "components/keep_alive_registry/scoped_keep_alive.h"
 #include "components/sessions/content/session_tab_helper.h"
+#include "components/sessions/core/live_tab_context.h"
+#include "components/sessions/core/tab_restore_service.h"
+#include "components/sessions/core/tab_restore_types.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/navigation_controller.h"
@@ -90,6 +100,9 @@ void Engine::OnBrowserStarting() {
       base::BindRepeating(&Engine::OnClosingAllBrowsers,
                           weak_factory_.GetWeakPtr()));
   browser_collection_observation_.Observe(GlobalBrowserCollection::GetInstance());
+  session_restored_subscription_ =
+      SessionRestore::RegisterOnSessionRestoredCallback(base::BindRepeating(
+          &Engine::OnSessionRestored, weak_factory_.GetWeakPtr()));
 }
 
 void Engine::StartUi(jaal_ui_main_fn ui_main) {
@@ -103,6 +116,10 @@ void Engine::OnMainLoopEnded() {
   browser_collection_observation_.Reset();
   extensions_.clear();
   profile_observations_.RemoveAllObservations();
+  waiting_for_closed_tabs_.clear();
+  tab_restore_observations_.RemoveAllObservations();
+  restoring_sessions_.clear();
+  session_restored_subscription_ = {};
   closing_all_browsers_subscription_ = {};
   sink_ = nullptr;
   sink_user_data_ = nullptr;
@@ -165,7 +182,15 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
       PendingEvent event = TabStateEvent(inserted.tab, {0, 0});
       event.kind = JAAL_EVENT_TAB_INSERTED;
       event.tab = tab;
+      event.index = inserted.index;
       PostEvent(std::move(event));
+    }
+  } else if (change.type() == TabStripModelChange::kMoved) {
+    const TabStripModelChange::Move* move = change.GetMove();
+    if (const std::optional<jaal_handle> tab = tabs_.Find(move->tab)) {
+      PostEvent({.kind = JAAL_EVENT_TAB_MOVED,
+                 .tab = *tab,
+                 .index = move->to_index});
     }
   } else if (change.type() == TabStripModelChange::kRemoved) {
     for (const auto& removed : change.GetRemove()->contents) {
@@ -177,7 +202,9 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
       }
       const jaal_handle tab = tabs_.Remove(removed.tab);
       ForgetFavicon(removed.tab);
-      PostEvent({.kind = JAAL_EVENT_TAB_REMOVED, .tab = tab});
+      PostEvent({.kind = JAAL_EVENT_TAB_REMOVED,
+                 .tab = tab,
+                 .window_closing = tab_strip_model->closing_all()});
     }
   }
 
@@ -298,6 +325,8 @@ void Engine::DeliverEvent(PendingEvent event) {
   out.key_code = event.key_code;
   out.modifiers = event.modifiers;
   out.key_reserved = event.key_reserved;
+  out.index = event.index;
+  out.window_closing = event.window_closing;
   out.window_active = event.window_active;
   out.window_state = event.window_state;
   out.client_width = event.client_width;
@@ -698,6 +727,204 @@ jaal_status Engine::ImageCopy(uint32_t id,
                                                           : JAAL_ERR_INTERNAL;
 }
 
+// Tab order and the profile folder -----------------------------------------
+
+jaal_status Engine::TabMove(jaal_handle handle, int32_t index) {
+  JAAL_CHECK_UI_THREAD();
+  if (index < 0) {
+    return JAAL_ERR_INVALID;
+  }
+  tabs::TabInterface* tab = tabs_.Get(handle);
+  if (!tab) {
+    return JAAL_ERR_GONE;
+  }
+  BrowserWindowInterface* browser = tab->GetBrowserWindowInterface();
+  if (!browser) {
+    return JAAL_ERR_GONE;
+  }
+  TabStripModel* strip = browser->GetTabStripModel();
+  const int from = strip->GetIndexOfTab(tab);
+  if (from == TabStripModel::kNoTab) {
+    return JAAL_ERR_GONE;
+  }
+  const int to = std::min(index, strip->count() - 1);
+  if (to != from) {
+    strip->MoveWebContentsAt(from, to, /*select_after_move=*/false);
+  }
+  return JAAL_OK;
+}
+
+jaal_status Engine::WindowProfileDir(jaal_handle handle,
+                                     char* path,
+                                     uint32_t path_size,
+                                     uint32_t* out_size) {
+  JAAL_CHECK_UI_THREAD();
+  if (!out_size) {
+    return JAAL_ERR_INVALID;
+  }
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  const std::string utf8 = window->browser()->GetProfile()->GetPath().AsUTF8Unsafe();
+  *out_size = static_cast<uint32_t>(utf8.size());
+  if (!path) {
+    return JAAL_OK;
+  }
+  if (path_size < utf8.size()) {
+    return JAAL_ERR_INVALID;
+  }
+  std::copy(utf8.begin(), utf8.end(), path);
+  return JAAL_OK;
+}
+
+// Closed tabs and the last session ----------------------------------------
+
+jaal_status Engine::TabRestoreClosed(jaal_handle handle) {
+  JAAL_CHECK_UI_THREAD();
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  sessions::TabRestoreService* service =
+      TabRestoreServiceFactory::GetForProfile(window->browser()->GetProfile());
+  if (!service) {
+    return JAAL_ERR_UNSUPPORTED;
+  }
+  if (service->IsLoaded()) {
+    return RestoreMostRecentClosed(window, service) ? JAAL_OK
+                                                    : JAAL_ERR_CANCELLED;
+  }
+  // Chrome reads the closed tabs from disk on the first ask. The last window
+  // to ask gets them.
+  waiting_for_closed_tabs_[service] = handle;
+  if (!tab_restore_observations_.IsObservingSource(service)) {
+    tab_restore_observations_.AddObservation(service);
+  }
+  service->LoadTabsFromLastSession();
+  return JAAL_OK;
+}
+
+void Engine::TabRestoreServiceLoaded(sessions::TabRestoreService* service) {
+  auto waiting = waiting_for_closed_tabs_.find(service);
+  if (waiting == waiting_for_closed_tabs_.end()) {
+    return;
+  }
+  const jaal_handle handle = waiting->second;
+  waiting_for_closed_tabs_.erase(waiting);
+  tab_restore_observations_.RemoveObservation(service);
+  if (JaalBrowserWindow* window = windows_.Get(handle)) {
+    RestoreMostRecentClosed(window, service);
+  }
+}
+
+void Engine::TabRestoreServiceDestroyed(sessions::TabRestoreService* service) {
+  waiting_for_closed_tabs_.erase(service);
+  tab_restore_observations_.RemoveObservation(service);
+}
+
+bool Engine::RestoreMostRecentClosed(JaalBrowserWindow* window,
+                                     sessions::TabRestoreService* service) {
+  if (service->entries().empty()) {
+    return false;
+  }
+  sessions::LiveTabContext* context =
+      BrowserLiveTabContext::From(window->browser());
+  CHECK(context);
+  const sessions::tab_restore::Entry& entry = *service->entries().front();
+  switch (entry.type) {
+    case sessions::tab_restore::Type::TAB: {
+      // Chrome puts a tab back in the window it was closed from, and opens a
+      // new window for it when that one is gone. The app draws only windows
+      // it made, so a tab from elsewhere comes to the end of this one.
+      const auto& tab = static_cast<const sessions::tab_restore::Tab&>(entry);
+      const bool from_here =
+          !tab.browser_id || tab.browser_id == context->GetSessionID().id();
+      service->RestoreEntryById(
+          context, entry.id,
+          from_here ? WindowOpenDisposition::UNKNOWN
+                    : WindowOpenDisposition::NEW_FOREGROUND_TAB);
+      return true;
+    }
+    case sessions::tab_restore::Type::WINDOW: {
+      // Restoring the window's own ID would open a new window. Each tab
+      // comes back by its own ID instead, the one that was selected in front.
+      const auto& closed =
+          static_cast<const sessions::tab_restore::Window&>(entry);
+      const int count = static_cast<int>(closed.tabs.size());
+      const int selected =
+          closed.selected_tab_index >= 0 && closed.selected_tab_index < count
+              ? closed.selected_tab_index
+              : 0;
+      // Each restore changes the entry, so only the IDs are kept.
+      std::vector<SessionID> ids;
+      for (const auto& tab : closed.tabs) {
+        ids.push_back(tab->id);
+      }
+      for (int i = 0; i < count; ++i) {
+        service->RestoreEntryById(
+            context, ids[i],
+            i == selected ? WindowOpenDisposition::NEW_FOREGROUND_TAB
+                          : WindowOpenDisposition::NEW_BACKGROUND_TAB);
+      }
+      return true;
+    }
+    case sessions::tab_restore::Type::GROUP:
+    case sessions::tab_restore::Type::SPLIT:
+      // A group always comes back into `context`. The disposition keeps a
+      // split's first tab out of the window lookup the TAB case avoids.
+      service->RestoreEntryById(context, entry.id,
+                                WindowOpenDisposition::NEW_FOREGROUND_TAB);
+      return true;
+  }
+  NOTREACHED();
+}
+
+jaal_status Engine::WindowRestoreSession(jaal_handle handle) {
+  JAAL_CHECK_UI_THREAD();
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  Profile* profile = window->browser()->GetProfile();
+  if (profile->IsOffTheRecord()) {
+    return JAAL_ERR_UNSUPPORTED;
+  }
+  if (profile->restored_last_session() ||
+      restoring_sessions_.contains(profile)) {
+    return JAAL_ERR_CANCELLED;
+  }
+  if (!SessionServiceFactory::GetForProfileForSessionRestore(profile)) {
+    return JAAL_ERR_UNSUPPORTED;
+  }
+  // jaal always brings the tabs back, so Chrome's setting says so. Chrome
+  // then also keeps session cookies to the next start, so sites the user
+  // was signed in to stay signed in, as in Chrome with this setting.
+  SessionStartupPref::SetStartupPref(
+      profile, SessionStartupPref(SessionStartupPref::LAST));
+  restoring_sessions_[profile] = handle;
+  if (!profile_observations_.IsObservingSource(profile)) {
+    profile_observations_.AddObservation(profile);
+  }
+  // Asynchronous: Chrome reads the session from disk on another thread, and
+  // OnSessionRestored follows.
+  SessionRestore::RestoreSession(profile, window->browser(),
+                                 SessionRestore::RESTORE_BROWSER,
+                                 StartupTabs());
+  return JAAL_OK;
+}
+
+void Engine::OnSessionRestored(Profile* profile, int tab_count) {
+  auto restoring = restoring_sessions_.find(profile);
+  if (restoring == restoring_sessions_.end()) {
+    return;
+  }
+  const jaal_handle window = restoring->second;
+  restoring_sessions_.erase(restoring);
+  // Posted after the restored tabs' insert events, so it arrives after them.
+  PostEvent({.kind = JAAL_EVENT_SESSION_RESTORED, .window = window});
+}
+
 // Extensions --------------------------------------------------------------
 
 ProfileExtensions& Engine::ExtensionsFor(Profile* profile) {
@@ -706,13 +933,16 @@ ProfileExtensions& Engine::ExtensionsFor(Profile* profile) {
     extensions = std::make_unique<ProfileExtensions>(
         profile, base::BindRepeating(&Engine::OnExtensionsChanged,
                                      weak_factory_.GetWeakPtr()));
-    profile_observations_.AddObservation(profile);
+    if (!profile_observations_.IsObservingSource(profile)) {
+      profile_observations_.AddObservation(profile);
+    }
   }
   return *extensions;
 }
 
 void Engine::OnProfileWillBeDestroyed(Profile* profile) {
   extensions_.erase(profile);
+  restoring_sessions_.erase(profile);
   profile_observations_.RemoveObservation(profile);
 }
 
@@ -1004,6 +1234,25 @@ jaal_status ApiExtensionRunAction(jaal_handle tab,
   ScopedApiCall call;
   return Engine::Get().ExtensionRunAction(tab, extension_id, anchor);
 }
+jaal_status ApiTabRestoreClosed(jaal_handle window) {
+  ScopedApiCall call;
+  return Engine::Get().TabRestoreClosed(window);
+}
+jaal_status ApiWindowRestoreSession(jaal_handle window) {
+  ScopedApiCall call;
+  return Engine::Get().WindowRestoreSession(window);
+}
+jaal_status ApiTabMove(jaal_handle tab, int32_t index) {
+  ScopedApiCall call;
+  return Engine::Get().TabMove(tab, index);
+}
+jaal_status ApiWindowProfileDir(jaal_handle window,
+                                char* path,
+                                uint32_t path_size,
+                                uint32_t* out_size) {
+  ScopedApiCall call;
+  return Engine::Get().WindowProfileDir(window, path, path_size, out_size);
+}
 
 constexpr jaal_engine_api kApi = {
     .struct_size = sizeof(jaal_engine_api),
@@ -1034,6 +1283,10 @@ constexpr jaal_engine_api kApi = {
     .extensions_list = &ApiExtensionsList,
     .extension_set_pinned = &ApiExtensionSetPinned,
     .extension_run_action = &ApiExtensionRunAction,
+    .tab_restore_closed = &ApiTabRestoreClosed,
+    .window_restore_session = &ApiWindowRestoreSession,
+    .tab_move = &ApiTabMove,
+    .window_profile_dir = &ApiWindowProfileDir,
 };
 
 // The size of the first table version (1.0), which ends before the first

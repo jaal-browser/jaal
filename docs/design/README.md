@@ -27,6 +27,11 @@ Made on 2026-11-09.
 - Pinned extensions show as buttons at the right of the address, as in Zen. The design has no place for them yet.
 - The rows in Settings, AI.
 - Favicons are letter tiles that stand in for real site icons.
+- The sidebar's menus and the space editor open inside the sidebar, 8 DIPs from its edges, instead of hanging over the page. Windows blanks a child window wherever another child window covers it, even its see-through shadow, so a menu window over the sidebar hid the rows around it. The space editor is therefore 220 DIPs wide, not 272, and nothing blurs under these boxes: they use the glass color nearly opaque.
+- The tab menu lists Copy link, Pin in (space), Add to favorites, a "Move to (space)" row for each other space, and Close tab. Pinned tabs add Unpin and New folder; folders have Rename, New folder and Delete folder (which keeps the pages); a space's icon or name has Edit space, New folder, New space and Delete space. "Open in split view" waits for split view.
+- With no favorites yet, the favorites grid takes no room. While a tab is dragged, a "Drop here to add a favorite" zone covers the address field, so nothing in the lists moves under the pointer.
+- A pinned tab or favorite that isn't open shows its letter tile at 45% and its saved title. Clicking it opens its page; its cross closes the tab and keeps the item.
+- Deleting a space closes its Today tabs and its pinned tabs, as in Arc. The last space can't be deleted.
 
 ## Not designed yet
 

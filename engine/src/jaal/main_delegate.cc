@@ -14,7 +14,11 @@
 #include "build/build_config.h"
 #include "chrome/browser/chrome_browser_main.h"
 #include "chrome/browser/chrome_browser_main_extra_parts.h"
+#include "chrome/browser/lifetime/browser_shutdown.h"
+#include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+#include "chrome/browser/ui/browser_window/public/desktop_browser_window_capabilities.h"
 #include "chrome/browser/ui/browser_window_deleter.h"
 #include "chrome/common/chrome_switches.h"
 #include "content/public/common/content_switches.h"
@@ -53,6 +57,30 @@ std::unique_ptr<BrowserWindow, BrowserWindowDeleter> CreateJaalBrowserWindow(
   }
   return std::unique_ptr<BrowserWindow, BrowserWindowDeleter>(
       new JaalBrowserWindow(browser));
+}
+
+// Whether a closing window joins the closed tabs that Ctrl+Shift+T reopens.
+// The app restores the last session at every start, so the windows a quit
+// closes, and a profile's last window, come back that way; listing them as
+// closed too would reopen their tabs a second time.
+bool ShouldRecordClosedWindow(BrowserWindowInterface* closing) {
+  if (browser_shutdown::IsTryingToQuit()) {
+    return false;
+  }
+  bool another_window = false;
+  ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
+      [&](BrowserWindowInterface* other) {
+        // As Chrome counts last windows: one that is closing already doesn't
+        // count.
+        if (other != closing &&
+            other->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL &&
+            other->GetProfile() == closing->GetProfile() &&
+            !other->capabilities()->IsAttemptingToCloseBrowser()) {
+          another_window = true;
+        }
+        return !another_window;
+      });
+  return another_window;
 }
 
 // Runs the app's UI once the browser has started.
@@ -102,6 +130,7 @@ std::optional<int> JaalMainDelegate::BasicStartupComplete() {
     g_jaal_create_browser_window = &CreateJaalBrowserWindow;
     g_jaal_add_browser_main_parts = &AddBrowserMainParts;
     g_jaal_skip_extension_post_install_dialog = true;
+    g_jaal_should_record_closed_window = &ShouldRecordClosedWindow;
   }
   return ChromeMainDelegate::BasicStartupComplete();
 }

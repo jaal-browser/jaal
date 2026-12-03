@@ -45,4 +45,14 @@ extern JaalAddBrowserMainPartsHook g_jaal_add_browser_main_parts;
 // jaal's UI lists installed extensions itself.
 extern bool g_jaal_skip_extension_post_install_dialog;
 
+// chrome/browser/ui/unload_controller.cc and browser_tab_strip_model_delegate.cc:
+// asked before a closing window, and then each of its tabs, join the closed
+// tabs that Ctrl+Shift+T reopens; false leaves them out. jaal leaves out a
+// profile's last window and every window a quit closes: the session brings
+// their tabs back at the next start, so reopening them too would show every
+// tab twice.
+using JaalShouldRecordClosedWindowHook =
+    bool (*)(BrowserWindowInterface* browser);
+extern JaalShouldRecordClosedWindowHook g_jaal_should_record_closed_window;
+
 #endif  // JAAL_HOOKS_H_

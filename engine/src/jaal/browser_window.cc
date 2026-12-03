@@ -1,14 +1,18 @@
 #include "jaal/browser_window.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <utility>
 
 #include "base/auto_reset.h"
 #include "base/check.h"
 #include "base/command_line.h"
 #include "base/containers/adapters.h"
+#include "base/containers/span.h"
 #include "base/functional/bind.h"
 #include "base/memory/weak_ptr.h"
+#include "base/no_destructor.h"
 #include "base/notimplemented.h"
 #include "base/task/sequenced_task_runner.h"
 #include "build/build_config.h"
@@ -57,6 +61,15 @@
 #include "ui/gfx/native_ui_types.h"
 #include "ui/gfx/shadow_value.h"
 #include "ui/gfx/skia_paint_util.h"
+#include "third_party/skia/include/core/SkBitmap.h"
+#include "third_party/skia/include/effects/SkGradient.h"
+#include "third_party/skia/include/core/SkBlendMode.h"
+#include "third_party/skia/include/core/SkImage.h"
+#include "third_party/skia/include/core/SkM44.h"
+#include "third_party/skia/include/core/SkTileMode.h"
+#include "cc/paint/paint_image.h"
+#include "cc/paint/paint_image_builder.h"
+#include "cc/paint/paint_shader.h"
 #include "chrome/browser/extensions/extension_view_host.h"
 #include "chrome/browser/ui/views/extensions/extension_popup.h"
 #include "ui/views/bubble/bubble_anchor.h"
@@ -70,6 +83,8 @@
 
 #if BUILDFLAG(IS_WIN)
 #include <windows.h>
+
+#include <dwmapi.h>
 
 #include "ui/views/win/hwnd_util.h"
 #endif
@@ -114,6 +129,109 @@ gfx::Rect ResolvePlacement(const jaal_placement& placement,
   return gfx::Rect(client.x() + x, client.y() + y, width, height);
 }
 
+// A fixed scatter of stars, so the paint looks the same on every launch:
+// the design's galaxy (docs/design/lokha.html), one 520 by 700 DIP field
+// repeated.
+constexpr float kStarFieldWidth = 520.f;
+constexpr float kStarFieldHeight = 700.f;
+
+void PaintStars(gfx::Canvas* canvas, const gfx::Rect& bounds, uint32_t count) {
+  static constexpr std::array<float, 5> kRadii = {0.5f, 0.6f, 0.7f, 0.9f,
+                                                  1.1f};
+  static constexpr std::array<SkColor, 4> kColors = {
+      SK_ColorWHITE, SK_ColorWHITE, SkColorSetRGB(0xdf, 0xe7, 0xff),
+      SkColorSetRGB(0xff, 0xe9, 0xc7)};
+  static constexpr std::array<float, 4> kAlphas = {0.35f, 0.5f, 0.7f, 0.9f};
+  cc::PaintFlags flags;
+  flags.setAntiAlias(true);
+  for (float tile_y = 0; tile_y < bounds.height(); tile_y += kStarFieldHeight) {
+    for (float tile_x = 0; tile_x < bounds.width();
+         tile_x += kStarFieldWidth) {
+      // The design's Park-Miller generator, seeded with 7.
+      uint64_t seed = 7;
+      auto next = [&seed] {
+        seed = (seed * 16807) % 2147483647;
+        return static_cast<float>(seed) / 2147483647.f;
+      };
+      for (uint32_t i = 0; i < count; ++i) {
+        const float x = next() * kStarFieldWidth;
+        const float y = next() * kStarFieldHeight;
+        const float radius = kRadii[static_cast<int>(next() * 5) % 5];
+        const SkColor color = kColors[static_cast<int>(next() * 4) % 4];
+        const float alpha = kAlphas[static_cast<int>(next() * 4) % 4];
+        flags.setColor(SkColorSetA(color, static_cast<U8CPU>(alpha * 255)));
+        canvas->DrawCircle(gfx::PointF(tile_x + x, tile_y + y), radius, flags);
+      }
+    }
+  }
+}
+
+// Grey noise, 180 DIPs square, made once and repeated: the paint's film
+// grain.
+const cc::PaintImage& GrainTile() {
+  static const base::NoDestructor<cc::PaintImage> tile([] {
+    constexpr int kSize = 180;
+    SkBitmap bitmap;
+    bitmap.allocN32Pixels(kSize, kSize);
+    uint32_t seed = 11;
+    for (int y = 0; y < kSize; ++y) {
+      for (int x = 0; x < kSize; ++x) {
+        seed = seed * 1664525u + 1013904223u;
+        const U8CPU grey = static_cast<U8CPU>(seed >> 24);
+        bitmap.eraseArea(SkIRect::MakeXYWH(x, y, 1, 1),
+                         SkColorSetARGB(255, grey, grey, grey));
+      }
+    }
+    bitmap.setImmutable();
+    return cc::PaintImageBuilder::WithDefault()
+        .set_id(cc::PaintImage::GetNextId())
+        .set_image(SkImages::RasterFromBitmap(bitmap),
+                   cc::PaintImage::GetNextContentId())
+        .TakePaintImage();
+  }());
+  return *tile;
+}
+
+void PaintLayer(gfx::Canvas* canvas,
+                const gfx::Rect& bounds,
+                const jaal_paint_layer& layer) {
+  cc::PaintFlags flags;
+  flags.setAntiAlias(true);
+  if (layer.kind == JAAL_PAINT_RADIAL) {
+    // A unit circle's gradient, stretched into the ellipse.
+    const SkColor4f colors[] = {SkColor4f::FromColor(layer.from),
+                                SkColor4f::FromColor(layer.to)};
+    const float stop = std::clamp(layer.to_at, 0.01f, 1.f);
+    const SkScalar positions[] = {0.f, stop};
+    SkMatrix matrix;
+    matrix.setScale(std::max(layer.radius_x * bounds.width(), 1.f),
+                    std::max(layer.radius_y * bounds.height(), 1.f));
+    matrix.postTranslate(layer.center_x * bounds.width(),
+                         layer.center_y * bounds.height());
+    flags.setShader(cc::PaintShader::MakeRadialGradient(
+        SkPoint::Make(0, 0), 1.f, colors, positions, 2, SkTileMode::kClamp,
+        SkGradient::Interpolation(), /*flags=*/0, &matrix));
+  } else {
+    // CSS's angle: 0 runs up, 90 right. The line runs through the center,
+    // long enough that the corners get the end colors.
+    const float radians = layer.angle * 3.14159265f / 180.f;
+    const float dx = std::sin(radians);
+    const float dy = -std::cos(radians);
+    const float half = (std::abs(bounds.width() * dx) +
+                        std::abs(bounds.height() * dy)) /
+                       2.f;
+    const gfx::PointF center = gfx::RectF(bounds).CenterPoint();
+    const SkPoint points[] = {
+        SkPoint::Make(center.x() - dx * half, center.y() - dy * half),
+        SkPoint::Make(center.x() + dx * half, center.y() + dy * half)};
+    const SkColor4f colors[] = {SkColor4f::FromColor(layer.from),
+                                SkColor4f::FromColor(layer.to)};
+    flags.setShader(cc::PaintShader::MakeLinearGradient(
+        points, colors, nullptr, 2, SkTileMode::kClamp));
+  }
+  canvas->DrawRect(bounds, flags);
+}
+
 }  // namespace
 
 // The widget's contents: the page, the app's own native views above it (the
@@ -139,6 +257,11 @@ class PageAreaView : public views::View {
   void SetPagePlacement(const jaal_placement& placement) {
     page_placement_ = placement;
     InvalidateLayout();
+  }
+
+  void SetPaint(const jaal_window_paint& paint) {
+    paint_ = paint;
+    SchedulePaint();
   }
 
   void SetStyle(const jaal_window_style& style) {
@@ -263,11 +386,15 @@ class PageAreaView : public views::View {
     if (!style_) {
       return;
     }
-    cc::PaintFlags background;
-    background.setShader(gfx::CreateGradientShader(
-        gfx::Point(0, 0), gfx::Point(0, height()), style_->background_top,
-        style_->background_bottom));
-    canvas->DrawRect(GetLocalBounds(), background);
+    if (paint_) {
+      PaintChrome(canvas);
+    } else {
+      cc::PaintFlags background;
+      background.setShader(gfx::CreateGradientShader(
+          gfx::Point(0, 0), gfx::Point(0, height()), style_->background_top,
+          style_->background_bottom));
+      canvas->DrawRect(GetLocalBounds(), background);
+    }
 
     // Under the page: its shadow, and the fill that shows outside the page's
     // rounded corners. The page itself covers the rest.
@@ -278,7 +405,8 @@ class PageAreaView : public views::View {
     if (SkColorGetA(style_->page_shadow_color)) {
       cc::PaintFlags shadow;
       shadow.setAntiAlias(true);
-      shadow.setColor(style_->background_bottom);
+      // The shape itself sits under the page; only its shadow shows.
+      shadow.setColor(style_->page_shadow_color);
       shadow.setLooper(gfx::CreateShadowDrawLooper({gfx::ShadowValue(
           gfx::Vector2d(0, static_cast<int>(style_->page_shadow_offset_y)),
           style_->page_shadow_blur, style_->page_shadow_color)}));
@@ -294,6 +422,36 @@ class PageAreaView : public views::View {
       ring.Outset(0.5f);
       canvas->DrawRoundRect(ring, style_->page_corner_radius + 0.5f, outline);
     }
+  }
+
+  // The window's paint, at its opacity: under 1, the blurred desktop
+  // shows through it.
+  void PaintChrome(gfx::Canvas* canvas) {
+    const gfx::Rect bounds = GetLocalBounds();
+    const jaal_window_paint& paint = *paint_;
+    canvas->SaveLayerAlpha(static_cast<uint8_t>(
+        std::clamp(paint.opacity, 0.f, 1.f) * 255.f + 0.5f));
+    canvas->DrawColor(paint.base);
+    const uint32_t layers =
+        std::min<uint32_t>(paint.layer_count, JAAL_PAINT_MAX_LAYERS);
+    // A C array from the API, bounded by the count checked above.
+    for (const jaal_paint_layer& layer :
+         base::span(paint.layers).first(layers)) {
+      PaintLayer(canvas, bounds, layer);
+    }
+    if (paint.stars) {
+      PaintStars(canvas, bounds, std::min<uint32_t>(paint.stars, 400));
+    }
+    if (paint.grain > 0) {
+      // As the design does it: grey noise, overlaid at 40% of the grain.
+      cc::PaintFlags grain;
+      grain.setShader(cc::PaintShader::MakeImage(
+          GrainTile(), SkTileMode::kRepeat, SkTileMode::kRepeat, nullptr));
+      grain.setBlendMode(SkBlendMode::kOverlay);
+      grain.setAlphaf(std::clamp(paint.grain, 0.f, 1.f) * 0.4f);
+      canvas->DrawRect(bounds, grain);
+    }
+    canvas->Restore();
   }
 
   void Layout(PassKey) override {
@@ -409,6 +567,7 @@ class PageAreaView : public views::View {
   std::optional<gfx::Rect> page_rect_;
   std::optional<jaal_placement> page_placement_;
   std::optional<jaal_window_style> style_;
+  std::optional<jaal_window_paint> paint_;
   std::vector<Attached> attached_;
   bool place_pending_ = false;
   base::WeakPtrFactory<PageAreaView> weak_factory_{this};
@@ -671,6 +830,32 @@ void JaalBrowserWindow::FocusPage() {
 
 void JaalBrowserWindow::SetStyle(const jaal_window_style& style) {
   page_area_->SetStyle(style);
+}
+
+void JaalBrowserWindow::SetPaint(const jaal_window_paint& paint) {
+  page_area_->SetPaint(paint);
+#if BUILDFLAG(IS_WIN)
+  const HWND hwnd = views::HWNDForWidget(widget_.get());
+  const bool blur = paint.blur_behind && paint.opacity < 1.f;
+  if (blur != blurs_behind_) {
+    blurs_behind_ = blur;
+    // The system backdrop is drawn in the window's frame. Spread over the
+    // whole client area, it shows wherever the paint lets it: Chrome draws
+    // this window's contents with alpha (the native frame needs it).
+    MARGINS margins = blur ? MARGINS{-1, -1, -1, -1} : MARGINS{0, 0, 0, 0};
+    ::DwmExtendFrameIntoClientArea(hwnd, &margins);
+    // Acrylic, the blur of what is behind the window. Chrome's default is
+    // Mica, a tint taken from the wallpaper.
+    DWM_SYSTEMBACKDROP_TYPE backdrop =
+        blur ? DWMSBT_TRANSIENTWINDOW : DWMSBT_MAINWINDOW;
+    ::DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop,
+                            sizeof(backdrop));
+  }
+  // The blur takes a light or dark tint of its own.
+  BOOL dark = paint.dark ? TRUE : FALSE;
+  ::DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark,
+                          sizeof(dark));
+#endif
 }
 
 void JaalBrowserWindow::ShowExtensionPopup(

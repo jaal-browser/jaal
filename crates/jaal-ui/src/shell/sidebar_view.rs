@@ -316,22 +316,31 @@ impl Shell {
         // update, where the sidebar can't reach it.
     }
 
-    /// A change from the space editor, applied at once.
-    pub fn update_space(&mut self, space: sidebar::Space, cx: &mut Context<Self>) {
+    /// A change from the space editor, applied at once. `save` writes the
+    /// file; a drag on the editor saves once, at its end.
+    pub fn update_space(&mut self, space: sidebar::Space, save: bool, cx: &mut Context<Self>) {
         let id = space.id;
         if let Some(existing) = self.layout.space_mut(id) {
             existing.name = space.name;
             existing.icon = space.icon;
-            existing.hue = space.hue;
-            existing.accent_hue = space.accent_hue;
-            existing.gradient_hue = space.gradient_hue;
-            existing.strength = space.strength;
+            existing.look = space.look;
         }
         if id == self.layout.active_space {
+            // Whatever the space was changing to is now this.
+            self.color_change = None;
             self.apply_space_theme();
         }
-        self.save_layout();
+        if save {
+            self.save_layout();
+        }
         cx.notify();
+    }
+
+    /// The editor opened or closed its icon picker: the window reaches
+    /// further over the page, or less far.
+    pub fn space_editor_resized(&mut self, picker_open: bool, cx: &mut Context<Self>) {
+        self.space_editor_picker = picker_open;
+        self.apply_layout(cx);
     }
 
     /// Deletes a space. Its Today tabs close and its pinned items go with
@@ -372,14 +381,17 @@ impl Shell {
             return;
         };
         let shell = cx.entity().downgrade();
-        let theme = self.theme.clone();
+        let system_dark = self.dark;
         self.space_editor =
-            Some(cx.new(|cx| SpaceEditor::new(shell, space, mode, theme, window, cx)));
+            Some(cx.new(|cx| SpaceEditor::new(shell, space, mode, system_dark, window, cx)));
+        self.space_editor_picker = false;
+        self.apply_layout(cx);
         cx.notify();
     }
 
     pub fn close_space_editor(&mut self, cx: &mut Context<Self>) {
         if self.space_editor.take().is_some() {
+            self.apply_layout(cx);
             cx.notify();
         }
     }
@@ -400,7 +412,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.space_editor = None;
+        self.close_space_editor(cx);
         let height = window.viewport_size().height.into();
         let origin = menu::box_origin(
             (event.position.x.into(), event.position.y.into()),
@@ -428,7 +440,7 @@ impl Shell {
             .filter(|space| Some(space.id) != from)
             .map(|space| {
                 Entry::item(
-                    Some(icons::space_icon(&space.icon)),
+                    Some(crate::space_icon::menu_icon(&space.icon)),
                     format!("Move to {}", space.name),
                     action(space.id),
                 )
@@ -1024,12 +1036,12 @@ impl Shell {
                     }
                 }),
             )
-            .child(
-                svg()
-                    .path(icons::space_icon(&space.icon))
-                    .size(px(14.))
-                    .text_color(theme.accent),
-            )
+            .child(crate::space_icon::render(
+                &space.icon,
+                space.look.accent_hue(),
+                15.,
+                theme.accent,
+            ))
             .child(space.name.clone())
             .when(drop_hint, |label| {
                 label.child(
@@ -1418,7 +1430,7 @@ impl Shell {
                     .items_center()
                     .justify_center()
                     .rounded(px(7.))
-                    .when(on, |button| button.bg(theme.accent_fill))
+                    .when(on, |button| button.bg(theme.fill))
                     .when(!on, |button| {
                         button.hover(|style| style.bg(theme.fill_hover))
                     })
@@ -1436,12 +1448,12 @@ impl Shell {
                             this.open_menu(entries, event, window, cx)
                         }),
                     )
-                    .child(
-                        svg()
-                            .path(icons::space_icon(&space.icon))
-                            .size(px(16.))
-                            .text_color(if on { theme.accent_ink } else { theme.ink_3 }),
-                    )
+                    .child(crate::space_icon::render(
+                        &space.icon,
+                        space.look.accent_hue(),
+                        18.,
+                        if on { theme.accent_ink } else { theme.ink_3 },
+                    ))
                     .into_any_element()
             })
             .collect();
@@ -1616,22 +1628,28 @@ impl Shell {
             return Some(self.render_downloads(window, cx));
         }
         let editor = self.space_editor.clone()?;
-        // Above the space switcher, 8 DIPs in from the sidebar's edges.
+        // Over the page's edge, above the space switcher, as the design has
+        // it.
         let height: f32 = window.viewport_size().height.into();
-        let top = (height - 42. - 4. - space_editor::HEIGHT).max(8.);
         Some(
-            deferred(anchored().position(point(px(8.), px(top))).child(
-                div().child(editor).with_animation(
-                    "space-editor-in",
-                    motion::pop_in(),
-                    |editor, t| {
-                        editor
-                            .opacity(t.clamp(0., 1.))
-                            .relative()
-                            .top(px(motion::mix(10., 0., t)))
-                    },
-                ),
-            ))
+            deferred(
+                anchored()
+                    .anchor(gpui::Corner::BottomLeft)
+                    .position(point(
+                        px(space_editor::LEFT),
+                        px(height - space_editor::BOTTOM),
+                    ))
+                    .child(div().child(editor).with_animation(
+                        "space-editor-in",
+                        motion::pop_in(),
+                        |editor, t| {
+                            editor
+                                .opacity(t.clamp(0., 1.))
+                                .relative()
+                                .top(px(motion::mix(10., 0., t)))
+                        },
+                    )),
+            )
             .with_priority(1)
             .into_any_element(),
         )

@@ -60,10 +60,11 @@ try {
       .sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0].hwnd;
   const px = (v: number) => Math.round(v * scale);
 
-  // A second space: the + at the foot's right end, then "Create space".
+  // A second space: the + at the foot's right end, then Enter in the new
+  // space's name keeps it.
   ps("postclick", sidebar(), px(10 + 6 + 204 - 12), px(height - 21));
   await sleep(900);
-  ps("postclick", sidebar(), px(168), px(height - 72));
+  ps("postkey", sidebar(), "enter");
   await waitFor("the second space", 5_000, () => activeSpace() === "2");
   await sleep(600);
 

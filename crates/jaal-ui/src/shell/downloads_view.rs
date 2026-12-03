@@ -51,7 +51,7 @@ impl Shell {
 
     pub(super) fn open_downloads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menu(cx);
-        self.space_editor = None;
+        self.close_space_editor(cx);
         self.downloads_open = true;
         window.focus(&self.downloads_focus);
         cx.notify();

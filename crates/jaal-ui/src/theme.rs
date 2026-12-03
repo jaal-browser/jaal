@@ -1,10 +1,13 @@
-//! jaal's colors and sizes, from docs/design/jaal.html.
+//! jaal's colors and sizes, from docs/design/lokha.html (the Calm design).
 //!
-//! A space sets two hues: one tints the chrome, one colors the accent. Every
-//! other color is computed from them in OKLCH, once for light and once for
-//! dark, so a new space is two numbers.
+//! A space's look (look.rs) sets a hue for the chrome and one for the
+//! accent, and whether the chrome is light or dark. Every other color is
+//! computed from them in OKLCH.
 
 use gpui::{BoxShadow, Hsla, Rgba, point, px};
+use jaal_engine::WindowPaint;
+
+use crate::look::Look;
 
 /// The sidebar's width and the frame of chrome around the page, in DIPs.
 pub const SIDEBAR_WIDTH: i32 = 236;
@@ -51,18 +54,31 @@ pub fn argb(color: Rgba) -> u32 {
 /// Every color the UI uses, named for its job.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Theme {
+    /// Whether the chrome is dark. A space can be dark on a light system.
     pub dark: bool,
-    /// The chrome is a top-to-bottom gradient between these two.
+    /// What the engine paints behind the page and the sidebar, at the
+    /// space's opacity over the blurred desktop.
+    pub paint: WindowPaint,
+    /// The paint as solid colors, top and bottom, for what is drawn over the
+    /// page, where the desktop doesn't show.
     pub chrome_top: Rgba,
     pub chrome_bottom: Rgba,
-    /// Text: primary, secondary, and hints or icons at rest.
+    /// Text: primary, secondary, hints or icons at rest, and disabled.
     pub ink: Rgba,
     pub ink_2: Rgba,
     pub ink_3: Rgba,
-    /// A resting fill (the address field), a hover fill, a hairline.
+    pub ink_4: Rgba,
+    /// A resting fill (the address field), a hover fill, a pressed fill, a
+    /// hairline and a stronger one.
     pub fill: Rgba,
     pub fill_hover: Rgba,
+    pub fill_press: Rgba,
     pub line: Rgba,
+    pub line_strong: Rgba,
+    /// A favorite's tile, its hover, and its hairline edge.
+    pub tile: Rgba,
+    pub tile_hover: Rgba,
+    pub tile_edge: Rgba,
     pub accent: Rgba,
     pub accent_ink: Rgba,
     pub accent_fill: Rgba,
@@ -110,115 +126,108 @@ fn shadow(color: Rgba, y: f32, blur: f32, spread: f32) -> BoxShadow {
 }
 
 impl Theme {
-    /// `hue` tints the chrome and `accent_hue` colors the accent, both in
-    /// OKLCH degrees.
-    pub fn new(hue: f32, accent_hue: f32, dark: bool) -> Self {
-        Self::for_space(hue, accent_hue, None, 1., dark)
-    }
-
-    /// A space's theme: `gradient_hue` is the hue the chrome fades to at its
-    /// bottom, and `strength` scales how much color the chrome takes, from 0
-    /// (grey) up; 1 is the design's soft tint.
-    pub fn for_space(
-        hue: f32,
-        accent_hue: f32,
-        gradient_hue: Option<f32>,
-        strength: f32,
-        dark: bool,
-    ) -> Self {
-        let h = hue;
-        let ha = accent_hue;
-        let hb = gradient_hue.unwrap_or(hue);
-        let s = strength.max(0.);
+    /// The colors of a space with `look`, given whether the system is dark:
+    /// the design's tokens (docs/design/lokha.html › Tokens), in the
+    /// space's own light or dark.
+    pub fn from_look(look: &Look, system_dark: bool) -> Self {
+        let h = look.hue();
+        let ha = look.accent_hue();
+        let dark = look.is_dark(system_dark);
+        let (chrome_top, chrome_bottom) = look.solid(system_dark);
+        let paint = look.paint(system_dark);
         let white = |alpha: f32| oklch(1., 0., 0., alpha);
         let black = |alpha: f32| oklch(0., 0., 0., alpha);
         if dark {
             Self {
                 dark,
-                chrome_top: oklch(0.255, 0.016 * s, h, 1.),
-                chrome_bottom: oklch(0.215, 0.018 * s, hb, 1.),
-                ink: oklch(0.94, 0.006, h, 1.),
-                ink_2: oklch(0.74, 0.012, h, 1.),
-                ink_3: oklch(0.55, 0.014, h, 1.),
+                paint,
+                chrome_top,
+                chrome_bottom,
+                ink: oklch(0.95, 0.006, h, 1.),
+                ink_2: oklch(0.8, 0.012, h, 1.),
+                ink_3: oklch(0.62, 0.016, h, 1.),
+                ink_4: oklch(0.48, 0.016, h, 1.),
                 fill: white(0.075),
-                fill_hover: white(0.045),
-                line: white(0.1),
-                accent: oklch(0.76, 0.13, ha, 1.),
-                accent_ink: oklch(0.83, 0.11, ha, 1.),
-                accent_fill: oklch(0.76, 0.13, ha, 0.2),
+                fill_hover: white(0.05),
+                fill_press: white(0.11),
+                line: white(0.085),
+                line_strong: white(0.22),
+                tile: white(0.06),
+                tile_hover: white(0.1),
+                tile_edge: white(0.08),
+                accent: oklch(0.74, 0.13, ha, 1.),
+                accent_ink: oklch(0.82, 0.11, ha, 1.),
+                accent_fill: oklch(0.74, 0.13, ha, 0.2),
                 on_accent: oklch(0.2, 0.04, ha, 1.),
-                danger: oklch(0.74, 0.15, 27., 1.),
-                raised: white(0.15),
+                danger: oklch(0.72, 0.16, 27., 1.),
+                raised: white(0.12),
                 raised_shadow: vec![
-                    shadow(white(0.07), 0., 0., 0.5),
-                    shadow(black(0.3), 1., 2., 0.),
+                    shadow(white(0.06), 0., 0., 0.5),
+                    shadow(black(0.3), 1., 3., 0.),
                 ],
-                glass: oklch(0.27, 0.014, h, 0.76),
-                menu: oklch(0.29, 0.014, h, 0.98),
+                glass: oklch(0.25, 0.012, h, 0.76),
+                menu: oklch(0.27, 0.012, h, 0.98),
                 glass_edge: white(0.14),
-                glass_shadow: vec![shadow(black(0.55), 28., 64., 0.)],
+                glass_shadow: vec![shadow(black(0.5), 18., 44., 0.)],
                 pop_shadow: vec![shadow(black(0.45), 4., 12., 0.)],
                 card_shadow: black(0.35),
-                card_outline: white(0.1),
+                card_outline: white(0.09),
             }
         } else {
             Self {
                 dark,
-                chrome_top: oklch(0.932, 0.014 * s, h, 1.),
-                chrome_bottom: oklch(0.9, 0.02 * s, hb, 1.),
-                ink: oklch(0.27, 0.012, h, 1.),
-                ink_2: oklch(0.52, 0.018, h, 1.),
-                ink_3: oklch(0.69, 0.022, h, 1.),
-                fill: oklch(0.35, 0.04, h, 0.085),
-                fill_hover: oklch(0.35, 0.04, h, 0.05),
-                line: oklch(0.35, 0.04, h, 0.14),
-                accent: oklch(0.58, 0.15, ha, 1.),
+                paint,
+                chrome_top,
+                chrome_bottom,
+                ink: oklch(0.24, 0.012, h, 1.),
+                ink_2: oklch(0.38, 0.014, h, 1.),
+                ink_3: oklch(0.57, 0.018, h, 1.),
+                ink_4: oklch(0.7, 0.016, h, 1.),
+                fill: oklch(0.3, 0.03, h, 0.075),
+                fill_hover: oklch(0.3, 0.03, h, 0.05),
+                fill_press: oklch(0.3, 0.03, h, 0.11),
+                line: oklch(0.3, 0.03, h, 0.1),
+                line_strong: oklch(0.3, 0.03, h, 0.26),
+                tile: white(0.5),
+                tile_hover: white(0.72),
+                tile_edge: oklch(0.3, 0.03, h, 0.1),
+                accent: oklch(0.57, 0.15, ha, 1.),
                 accent_ink: oklch(0.47, 0.14, ha, 1.),
-                accent_fill: oklch(0.58, 0.15, ha, 0.14),
+                accent_fill: oklch(0.57, 0.15, ha, 0.14),
                 on_accent: white(1.),
-                danger: oklch(0.55, 0.19, 27., 1.),
+                danger: oklch(0.56, 0.19, 27., 1.),
                 raised: white(1.),
                 raised_shadow: vec![
-                    shadow(oklch(0.3, 0.04, h, 0.12), 0., 0., 0.5),
-                    shadow(oklch(0.3, 0.04, h, 0.16), 1., 2.5, 0.),
+                    shadow(oklch(0.3, 0.03, h, 0.08), 0., 0., 0.5),
+                    shadow(oklch(0.3, 0.03, h, 0.12), 1., 3., 0.),
                 ],
-                glass: oklch(0.975, 0.006, h, 0.74),
-                menu: oklch(0.975, 0.006, h, 0.98),
-                glass_edge: oklch(0.25, 0.03, h, 0.16),
+                glass: oklch(0.985, 0.006, h, 0.74),
+                menu: oklch(0.985, 0.006, h, 0.98),
+                glass_edge: oklch(0.25, 0.03, h, 0.2),
                 glass_shadow: vec![
-                    shadow(oklch(0.25, 0.03, h, 0.08), 2., 6., 0.),
-                    shadow(oklch(0.25, 0.03, h, 0.32), 28., 64., 0.),
+                    shadow(oklch(0.25, 0.03, h, 0.06), 2., 6., 0.),
+                    shadow(oklch(0.25, 0.03, h, 0.22), 18., 44., 0.),
                 ],
                 pop_shadow: vec![
                     shadow(oklch(0.25, 0.03, h, 0.08), 2., 6., 0.),
                     shadow(oklch(0.25, 0.03, h, 0.2), 4., 12., 0.),
                 ],
-                card_shadow: oklch(0.3, 0.04, h, 0.12),
-                card_outline: oklch(0.3, 0.04, h, 0.16),
+                card_shadow: oklch(0.3, 0.03, h, 0.08),
+                card_outline: oklch(0.3, 0.03, h, 0.14),
             }
         }
     }
 
     /// The theme `space` asks for.
-    pub fn of_space(space: &crate::sidebar::Space, dark: bool) -> Self {
-        Self::for_space(
-            space.hue,
-            space.accent_hue,
-            space.gradient_hue,
-            space.strength,
-            dark,
-        )
-    }
-
-    /// The first space in the design: "Jaal".
-    pub fn jaal(dark: bool) -> Self {
-        Self::new(75., 42., dark)
+    pub fn of_space(space: &crate::sidebar::Space, system_dark: bool) -> Self {
+        Self::from_look(&space.look, system_dark)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::look::{Dot, Mode};
 
     fn hex(color: Rgba) -> String {
         format!("#{:06x}", argb(color) & 0x00ff_ffff)
@@ -238,16 +247,26 @@ mod tests {
     }
 
     #[test]
-    fn the_jaal_space_has_the_designs_chrome_and_accent() {
-        let light = Theme::jaal(false);
-        assert_eq!(hex(light.chrome_top), "#eee7de");
-        assert_eq!(hex(light.chrome_bottom), "#e6dcd0");
-        assert_eq!(hex(light.accent), "#c15627");
+    fn a_space_can_be_dark_on_a_light_system() {
+        let mut look = Look::new(Dot(0.7, 0.55));
+        assert!(!Theme::from_look(&look, false).dark);
+        assert!(Theme::from_look(&look, true).dark);
+        look.mode = Mode::Dark;
+        let dark = Theme::from_look(&look, false);
+        assert!(dark.dark);
+        assert!(dark.paint.dark);
+        look.mode = Mode::Light;
+        assert!(!Theme::from_look(&look, true).dark);
+    }
 
-        let dark = Theme::jaal(true);
-        assert_eq!(hex(dark.chrome_top), "#27221a");
-        assert_eq!(hex(dark.chrome_bottom), "#1e1810");
-        assert_eq!(hex(dark.accent), "#f6946d");
+    #[test]
+    fn the_work_space_has_the_designs_ink_and_accent() {
+        // docs/design/lokha.html's Work space: hue 252.
+        let light = Theme::from_look(&Look::new(Dot(0.7, 0.55)), false);
+        assert_eq!(hex(light.ink), hex(oklch(0.24, 0.012, 252., 1.)));
+        assert_eq!(hex(light.accent), hex(oklch(0.57, 0.15, 252., 1.)));
+        assert_eq!(light.paint.opacity, 0.5);
+        assert!(light.paint.blur_behind);
     }
 
     #[test]
@@ -261,27 +280,5 @@ mod tests {
             }),
             0x33ff_0080
         );
-    }
-
-    #[test]
-    fn a_spaces_strength_and_gradient_change_only_the_chrome() {
-        let soft = Theme::for_space(75., 42., None, 1., false);
-        assert_eq!(
-            hex(soft.chrome_top),
-            hex(Theme::new(75., 42., false).chrome_top)
-        );
-        // None is grey: the same chrome whatever the hue.
-        let grey = Theme::for_space(75., 42., None, 0., false);
-        let other_grey = Theme::for_space(255., 255., None, 0., false);
-        assert_eq!(hex(grey.chrome_top), hex(other_grey.chrome_top));
-        assert_eq!(hex(grey.chrome_bottom), hex(other_grey.chrome_bottom));
-        // A gradient changes the bottom and leaves the top and the accent.
-        let gradient = Theme::for_space(75., 42., Some(255.), 4.5, false);
-        let vivid = Theme::for_space(75., 42., None, 4.5, false);
-        assert_eq!(hex(gradient.chrome_top), hex(vivid.chrome_top));
-        assert_ne!(hex(gradient.chrome_bottom), hex(vivid.chrome_bottom));
-        assert_eq!(hex(gradient.accent), hex(soft.accent));
-        // Vivid takes more color than soft.
-        assert_ne!(hex(vivid.chrome_top), hex(soft.chrome_top));
     }
 }

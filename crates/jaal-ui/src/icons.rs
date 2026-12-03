@@ -26,6 +26,13 @@ pub const DOWNLOAD: &str = "icons/download.svg";
 pub const FILE: &str = "icons/file.svg";
 pub const DOWN: &str = "icons/down.svg";
 pub const STAR: &str = "icons/space-star.svg";
+pub const SPARKLE: &str = "icons/sparkle.svg";
+pub const SUN: &str = "icons/space-sun.svg";
+pub const MOON: &str = "icons/space-moon.svg";
+pub const MINUS: &str = "icons/minus.svg";
+pub const HARMONY: &str = "icons/harmony.svg";
+pub const TRASH: &str = "icons/trash.svg";
+pub const LIBRARY: &str = "icons/library.svg";
 pub const WINDOW_MINIMIZE: &str = "icons/window-minimize.svg";
 pub const WINDOW_MAXIMIZE: &str = "icons/window-maximize.svg";
 pub const WINDOW_RESTORE: &str = "icons/window-restore.svg";
@@ -86,6 +93,17 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
             outline(r#"<path d="M12.5 8a4.5 4.5 0 1 1-1.4-3.25"/><path d="M12.7 2.8v2.7H10"/>"#)
         }
         PLUS => outline(r#"<path d="M8 3.5v9M3.5 8h9"/>"#),
+        MINUS => outline(r#"<path d="M3.5 8h9"/>"#),
+        SPARKLE => outline(
+            r#"<path d="M6.5 3.5 7.6 6.4l2.9 1.1-2.9 1.1-1.1 2.9-1.1-2.9-2.9-1.1 2.9-1.1zM11.5 9.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>"#,
+        ),
+        HARMONY => outline(
+            r#"<circle cx="8" cy="4.8" r="2"/><circle cx="4.6" cy="10.8" r="2"/><circle cx="11.4" cy="10.8" r="2"/>"#,
+        ),
+        TRASH => outline(
+            r#"<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v3.5M9 7v3.5"/>"#,
+        ),
+        LIBRARY => outline(r#"<path d="M3 3v10M6 3v10M9 3.4l3.6 9.3"/>"#),
         UP => outline(r#"<path d="M4.5 9.8 8 6.3l3.5 3.5"/>"#),
         DOWNLOAD => outline(r#"<path d="M8 3v7m0 0L5.2 7.3M8 10l2.8-2.7M3.5 12.5h9"/>"#),
         FILE => outline(r#"<path d="M4.5 2.5H9l3 3v8H4.5zM9 2.5v3h3"/>"#),
@@ -266,6 +284,13 @@ mod tests {
             FOLDER,
             SPACES,
             CHEVRON,
+            SPARKLE,
+            SUN,
+            MOON,
+            MINUS,
+            HARMONY,
+            TRASH,
+            LIBRARY,
         ]
         .into_iter()
         .chain(

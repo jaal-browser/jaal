@@ -10,6 +10,8 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+use crate::look::{Look, NEW_SPACE_COLORS};
+
 pub type Id = u64;
 
 /// The 12 icons a space can take, as named in the design.
@@ -52,31 +54,6 @@ pub const SPACE_ICONS: [&str; 36] = [
     "fire",
 ];
 
-/// The colors a space can take: a hue for the chrome and one for the accent,
-/// in degrees. Only the first uses two different hues.
-pub const SPACE_HUES: [(f32, f32); 16] = [
-    (75., 42.),
-    (45., 45.),
-    (95., 85.),
-    (120., 120.),
-    (155., 155.),
-    (180., 180.),
-    (200., 200.),
-    (225., 225.),
-    (255., 255.),
-    (275., 275.),
-    (300., 300.),
-    (325., 325.),
-    (350., 350.),
-    (5., 5.),
-    (20., 20.),
-    (60., 60.),
-];
-
-/// How strongly a space's color tints the window, from none (grey) to vivid.
-pub const SPACE_STRENGTHS: [(f32, &str); 4] =
-    [(0., "None"), (1., "Soft"), (2.5, "Medium"), (4.5, "Vivid")];
-
 /// A page the sidebar keeps whether or not it is open: a favorite or a
 /// pinned tab.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -109,23 +86,48 @@ impl Node {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(from = "SavedSpace")]
 pub struct Space {
     pub id: Id,
     pub name: String,
     pub icon: String,
-    pub hue: f32,
-    pub accent_hue: f32,
-    /// A second hue the window's chrome fades to, top to bottom.
-    #[serde(default)]
-    pub gradient_hue: Option<f32>,
-    /// How strongly the color tints the chrome (SPACE_STRENGTHS).
-    #[serde(default = "default_strength")]
-    pub strength: f32,
+    /// Its colors, light or dark, opacity and grain (look.rs).
+    pub look: Look,
     pub pinned: Vec<Node>,
 }
 
-fn default_strength() -> f32 {
-    1.
+/// A space as files hold it. Files from before looks have a chrome hue, a
+/// strength and maybe a hue the chrome faded to; the space keeps its color.
+#[derive(Deserialize)]
+struct SavedSpace {
+    id: Id,
+    name: String,
+    icon: String,
+    #[serde(default)]
+    look: Option<Look>,
+    #[serde(default)]
+    hue: Option<f32>,
+    #[serde(default)]
+    gradient_hue: Option<f32>,
+    #[serde(default)]
+    strength: Option<f32>,
+    pinned: Vec<Node>,
+}
+
+impl From<SavedSpace> for Space {
+    fn from(saved: SavedSpace) -> Self {
+        let look = saved.look.unwrap_or_else(|| match saved.hue {
+            Some(hue) => Look::from_hues(hue, saved.strength.unwrap_or(1.), saved.gradient_hue),
+            None => Look::default(),
+        });
+        Space {
+            id: saved.id,
+            name: saved.name,
+            icon: saved.icon,
+            look,
+            pinned: saved.pinned,
+        }
+    }
 }
 
 /// Where an open tab belongs.
@@ -178,7 +180,6 @@ const FILE: &str = "jaal-sidebar.json";
 impl Default for Layout {
     /// A first start: one space, nothing pinned.
     fn default() -> Self {
-        let (hue, accent_hue) = SPACE_HUES[0];
         Layout {
             version: VERSION,
             next_id: 2,
@@ -186,11 +187,8 @@ impl Default for Layout {
             spaces: vec![Space {
                 id: 1,
                 name: "Personal".into(),
-                icon: "home".into(),
-                hue,
-                accent_hue,
-                gradient_hue: None,
-                strength: default_strength(),
+                icon: crate::space_icon::DEFAULT.into(),
+                look: Look::default(),
                 pinned: Vec::new(),
             }],
             active_space: 1,
@@ -256,23 +254,28 @@ impl Layout {
     /// no other space uses yet.
     pub fn add_space(&mut self) -> Id {
         let id = self.new_id();
-        let icon = SPACE_ICONS
+        // Planets first, as the design's spaces have them, then line icons.
+        let icon = crate::space_icon::PLANETS
             .iter()
-            .find(|icon| !self.spaces.iter().any(|space| space.icon == **icon))
-            .unwrap_or(&SPACE_ICONS[0]);
-        let (hue, accent_hue) = SPACE_HUES
+            .map(|kind| format!("planet:{kind}"))
+            .chain(SPACE_ICONS.iter().map(|name| name.to_string()))
+            .find(|icon| !self.spaces.iter().any(|space| space.icon == *icon))
+            .unwrap_or_else(|| crate::space_icon::DEFAULT.to_string());
+        let color = NEW_SPACE_COLORS
             .iter()
             .copied()
-            .find(|(_, accent)| !self.spaces.iter().any(|space| space.accent_hue == *accent))
-            .unwrap_or(SPACE_HUES[0]);
+            .find(|dot| {
+                !self
+                    .spaces
+                    .iter()
+                    .any(|space| space.look.colors.first() == Some(dot))
+            })
+            .unwrap_or(NEW_SPACE_COLORS[0]);
         self.spaces.push(Space {
             id,
             name: format!("Space {}", self.spaces.len() + 1),
-            icon: (*icon).into(),
-            hue,
-            accent_hue,
-            gradient_hue: None,
-            strength: default_strength(),
+            icon,
+            look: Look::new(color),
             pinned: Vec::new(),
         });
         id
@@ -598,12 +601,23 @@ mod tests {
         let second = layout.add_space();
         let space = layout.space(second).unwrap();
         assert_eq!(space.name, "Space 2");
-        assert_eq!(space.icon, "code");
-        assert_eq!((space.hue, space.accent_hue), SPACE_HUES[1]);
+        assert_eq!(space.icon, "planet:plain");
+        assert_eq!(space.look.colors, vec![NEW_SPACE_COLORS[1]]);
 
         layout.active_space = second;
         assert!(layout.remove_space(second).is_some());
         assert_eq!(layout.active_space, first);
+    }
+
+    #[test]
+    fn a_space_saved_before_looks_keeps_its_color() {
+        let text = r#"{"id":1,"name":"Work","icon":"code","hue":255.0,"accent_hue":255.0,
+            "gradient_hue":300.0,"strength":2.5,"pinned":[]}"#;
+        let space: Space = serde_json::from_str(text).unwrap();
+        assert!((space.look.hue() - 255.).abs() < 0.01);
+        assert_eq!(space.look.colors.len(), 2);
+        let again: Space = serde_json::from_str(&serde_json::to_string(&space).unwrap()).unwrap();
+        assert_eq!(again, space);
     }
 
     #[test]

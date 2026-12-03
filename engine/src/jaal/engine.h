@@ -185,6 +185,8 @@ class Engine : public TabStripModelObserver,
   jaal_status WindowSetState(jaal_handle window, jaal_window_state state);
   jaal_status WindowCreateWith(const jaal_window_options* options,
                                jaal_handle* out_window);
+  jaal_status WindowSetPaint(jaal_handle window,
+                             const jaal_window_paint* paint);
   jaal_status WindowSetStyle(jaal_handle window,
                              const jaal_window_style* style);
   jaal_status WindowBeginDrag(jaal_handle window);

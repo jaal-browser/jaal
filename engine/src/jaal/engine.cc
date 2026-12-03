@@ -671,6 +671,21 @@ jaal_status Engine::WindowSetStyle(jaal_handle handle,
   return JAAL_OK;
 }
 
+jaal_status Engine::WindowSetPaint(jaal_handle handle,
+                                   const jaal_window_paint* paint) {
+  JAAL_CHECK_UI_THREAD();
+  if (!paint || paint->struct_size < sizeof(jaal_window_paint) ||
+      paint->layer_count > JAAL_PAINT_MAX_LAYERS) {
+    return JAAL_ERR_INVALID;
+  }
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  window->SetPaint(*paint);
+  return JAAL_OK;
+}
+
 jaal_status Engine::TabNavigate(jaal_handle handle, jaal_nav_action action) {
   JAAL_CHECK_UI_THREAD();
   tabs::TabInterface* tab = tabs_.Get(handle);
@@ -1502,6 +1517,12 @@ jaal_status ApiWindowProfileDir(jaal_handle window,
   return Engine::Get().WindowProfileDir(window, path, path_size, out_size);
 }
 
+jaal_status ApiWindowSetPaint(jaal_handle window,
+                              const jaal_window_paint* paint) {
+  ScopedApiCall call;
+  return Engine::Get().WindowSetPaint(window, paint);
+}
+
 constexpr jaal_engine_api kApi = {
     .struct_size = sizeof(jaal_engine_api),
     .abi_major = JAAL_ENGINE_ABI_MAJOR,
@@ -1540,6 +1561,7 @@ constexpr jaal_engine_api kApi = {
     .window_set_prompt_anchor = &ApiWindowSetPromptAnchor,
     .downloads_list = &ApiDownloadsList,
     .download_act = &ApiDownloadAct,
+    .window_set_paint = &ApiWindowSetPaint,
 };
 
 // The size of the first table version (1.0), which ends before the first

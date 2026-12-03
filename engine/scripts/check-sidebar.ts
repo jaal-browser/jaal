@@ -68,6 +68,7 @@ async function sidebarOf(browser: ReturnType<typeof start>) {
     click: (x: number, y: number) => ps("postclick", hwnd(), px(x), px(y)),
     right: (x: number, y: number) => ps("postright", hwnd(), px(x), px(y)),
     drag: (x1: number, y1: number, x2: number, y2: number) => ps("postdrag", hwnd(), px(x1), px(y1), px(x2), px(y2)),
+    key: (name: string) => ps("postkey", hwnd(), name),
   };
 }
 
@@ -127,11 +128,11 @@ try {
     `pinned: ${JSON.stringify(pinned.map((node) => node.kind))}`,
   );
 
-  // The + makes a space and opens its editor; "Create space" keeps it.
+  // The + makes a space and opens its editor; Enter in its name keeps it.
   let bottom = foot(side.height, 1);
   side.click(bottom.plus, bottom.y);
   await settle();
-  side.click(168, side.height - 72);
+  side.key("enter");
   await settle();
   const spaces = layout().spaces;
   record("sidebar: the + makes a space", spaces.length === 2, `spaces: ${spaces.map((space) => space.name).join(", ")}`);

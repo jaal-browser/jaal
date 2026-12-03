@@ -8,9 +8,11 @@
 use crate::command_bar::{child_window_options, glass_shadow};
 use crate::icons;
 use crate::log;
+use crate::motion;
 use crate::shell::Shell;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::{self, PAGE_FRAME, Theme};
+use gpui::AnimationExt;
 use gpui::{
     App, Context, Entity, Focusable, KeyBinding, SharedString, Subscription, WeakEntity, Window,
     WindowHandle, actions, div, prelude::*, px, svg,
@@ -291,6 +293,11 @@ impl Render for FindBar {
                         self.icon_button("find-close", icons::CLOSE, cx, |this, cx| this.close(cx)),
                     ),
             )
+            .with_animation("find-bar-in", motion::pop_in(), |bar, t| {
+                bar.opacity(t.clamp(0., 1.))
+                    .relative()
+                    .top(px(motion::mix(-6., 0., t)))
+            })
     }
 }
 

@@ -21,6 +21,7 @@ pub mod downloads;
 mod find_bar;
 pub mod icons;
 mod menu;
+mod motion;
 pub mod shell;
 pub mod sidebar;
 pub mod site_controls;

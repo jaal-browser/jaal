@@ -12,6 +12,11 @@ The page is a mock, not app code. The names and values of its CSS variables are 
 
 ## Decisions
 
+- Motion is "springy" (decided 2026-12-02 from `proposals/2026-12-02-motion.html`, option B over a quick ease-out): things that arrive overshoot a little and settle in about 320 ms (cubic-bezier(.34, 1.36, .5, 1)); menus and popovers pop in 260 ms with a little more bounce; things that leave speed up and go in 220 ms. Colors never overshoot: a space's colors fade in with an ease-out. With Windows' "Animation effects" off, nothing moves. The curves and times live in `crates/jaal-ui/src/motion.rs`. What moves:
+  - the hidden sidebar slides out from the left edge and back;
+  - switching space: the rows sweep in from the side of the new space's button, one after another, while the colors fade;
+  - new tabs, pinned items, a folder's rows as it opens, and favorites arrive;
+  - menus, the space editor, Downloads, the command bar and find pop in.
 Made on 2026-11-09.
 
 - The page floats as a card inside chrome tinted by the space's color. The address, favorites and spaces live in the sidebar. This beat a second direction with a spaces rail, a top address strip and an edge-to-edge page.
@@ -46,7 +51,7 @@ Made on 2026-11-09.
 | jaal's own pages | History and archive, the full downloads list, extensions and the Web Store install prompt |
 | Settings | Search, Privacy, Extensions, Shortcuts, About |
 | On the page | Right-click menu for links and pages, error pages (offline, crashed tab, bad certificate), site dialogs, link preview, picture-in-picture |
-| Motion | Drag to reorder, folder open and close, the sidebar sliding back, the change between spaces |
+| Motion | Drag to reorder (rows don't make room yet) |
 | Identity | App icon and wordmark |
 | Later | AI panel, sync and sign-in |
 

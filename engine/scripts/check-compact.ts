@@ -116,6 +116,14 @@ try {
   ps("postleave", side.view()!.hwnd);
   const hiddenAgain = await waitFor("the sidebar to hide", 5_000, () => lastLayout() === "SidebarHidden").catch(() => false);
   await sleep(300);
+  // The slide is drawn frame by frame (motion.rs: about 320 ms in, 220 ms
+  // away), and the UI logs how many frames each took.
+  const frames = [...readLog(log).matchAll(/ui: sidebar slid (out|away) in (\d+) frames/g)].map((m) => `${m[1]} ${m[2]}`);
+  record(
+    "compact: the sidebar slides, over several frames each way",
+    frames.length >= 2 && frames.every((f) => Number(f.split(" ")[1]) >= 5),
+    `frames: ${frames.join(", ") || "none logged"}`,
+  );
   record(
     "compact: the pointer at the left edge slides the sidebar out, and leaving hides it",
     out === true && outWidth === 236 + 24 && hiddenAgain === true && side.width() === 8,

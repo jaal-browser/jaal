@@ -18,14 +18,16 @@ use crate::sidebar::{Id, Layout, Place};
 use crate::site_controls::SiteControls;
 use crate::space_editor::SpaceEditor;
 use crate::text_input::{TextInput, TextInputEvent};
-use crate::theme::{self, PAGE_FRAME, PAGE_RADIUS, SIDEBAR_WIDTH, Theme};
+use crate::theme::{
+    self, PAGE_FRAME, PAGE_RADIUS, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH, Theme,
+};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, Bounds, Context, DispatchPhase, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
-    MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, Pixels, RenderImage, SharedString,
-    Subscription, Task, UniformListScrollHandle, Window, WindowHandle, actions, canvas, div, img,
-    linear_color_stop, linear_gradient, prelude::*, px, rgb, svg, uniform_list,
+    MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, RenderImage,
+    SharedString, Subscription, Task, UniformListScrollHandle, Window, WindowHandle, actions,
+    canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, rgb, svg, uniform_list,
 };
 use jaal_bakeoff_shared::bench::{frames_enabled, mark};
 use jaal_bakeoff_shared::bench_modes::{self as bench, BenchConfig};
@@ -310,8 +312,12 @@ pub struct Shell {
     renaming: Option<(Id, Entity<TextInput>, Subscription)>,
     focus_rename: bool,
     dark: bool,
-    /// The layout last given to the engine.
+    /// The layout last given to the engine, and the sidebar's width then.
     layout_mode: Option<LayoutMode>,
+    applied_width: i32,
+    /// While the sidebar's edge is dragged: where the drag started, in
+    /// DIPs, and the width then.
+    resizing: Option<(f32, i32)>,
     /// With the sidebar hidden: it is out over the page, after the pointer
     /// touched the window's left edge or the address field was asked for.
     sidebar_out: bool,
@@ -452,6 +458,8 @@ impl Shell {
             focus_rename: false,
             dark,
             layout_mode: None,
+            applied_width: 0,
+            resizing: None,
             sidebar_out: false,
             sidebar_hovered: false,
             downloads: Vec::new(),
@@ -879,11 +887,15 @@ impl Shell {
         } else {
             LayoutMode::SidebarHidden
         };
-        if self.layout_mode == Some(mode) {
+        let width = self.sidebar_width();
+        if self.layout_mode == Some(mode) && self.applied_width == width {
             return;
         }
+        if self.layout_mode != Some(mode) {
+            log(&format!("ui: layout {mode:?}"));
+        }
         self.layout_mode = Some(mode);
-        log(&format!("ui: layout {mode:?}"));
+        self.applied_width = width;
         let sidebar = |width: i32| Placement {
             left: Some(0),
             top: Some(0),
@@ -893,13 +905,13 @@ impl Shell {
         };
         let (view, page) = match mode {
             LayoutMode::SidebarAndPage => (
-                ViewOptions::opaque(sidebar(SIDEBAR_WIDTH)),
-                Placement::inset(SIDEBAR_WIDTH, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
+                ViewOptions::opaque(sidebar(width)),
+                Placement::inset(width, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
             ),
             LayoutMode::PageAlone => (
                 ViewOptions {
                     visible: false,
-                    ..ViewOptions::opaque(sidebar(SIDEBAR_WIDTH))
+                    ..ViewOptions::opaque(sidebar(width))
                 },
                 Placement::inset(0, 0, 0, 0),
             ),
@@ -910,7 +922,7 @@ impl Shell {
             // Over the page, with room for its shadow: the view's clear
             // pixels show the page through.
             LayoutMode::SidebarOut => (
-                ViewOptions::opaque(sidebar(SIDEBAR_WIDTH + SLIDE_SHADOW)),
+                ViewOptions::opaque(sidebar(width + SLIDE_SHADOW)),
                 Placement::inset(PAGE_FRAME, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
             ),
         };
@@ -926,10 +938,67 @@ impl Shell {
     /// Where the page's left edge is, for what centers over the page.
     fn page_left(&self) -> i32 {
         match self.layout_mode {
-            Some(LayoutMode::SidebarAndPage) | None => SIDEBAR_WIDTH,
+            Some(LayoutMode::SidebarAndPage) | None => self.sidebar_width(),
             Some(LayoutMode::PageAlone) => 0,
             Some(LayoutMode::SidebarHidden | LayoutMode::SidebarOut) => PAGE_FRAME,
         }
+    }
+
+    /// The sidebar's width in DIPs.
+    pub(crate) fn sidebar_width(&self) -> i32 {
+        self.layout
+            .sidebar_width
+            .clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
+    }
+
+    /// The sidebar's edge moved to `x` while dragged: the sidebar takes the
+    /// new width at once, and the page gives way.
+    fn resize_sidebar_to(&mut self, x: f32, cx: &mut Context<Self>) {
+        let Some((start_x, start_width)) = self.resizing else {
+            return;
+        };
+        let width = (start_width as f32 + x - start_x).round() as i32;
+        let width = width.clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
+        if width != self.layout.sidebar_width {
+            self.layout.sidebar_width = width;
+            self.apply_layout(cx);
+        }
+    }
+
+    fn end_sidebar_resize(&mut self, cx: &mut Context<Self>) {
+        if self.resizing.take().is_some() {
+            log(&format!("ui: sidebar width {}", self.sidebar_width()));
+            self.save_layout();
+            cx.notify();
+        }
+    }
+
+    /// The strip along the sidebar's right edge that resizes it. A double
+    /// click puts back the design's width.
+    fn render_resize_edge(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        div()
+            .id("sidebar-resize")
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right_0()
+            .w(px(6.))
+            .cursor(gpui::CursorStyle::ResizeLeftRight)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if event.click_count == 2 {
+                        this.resizing = None;
+                        this.layout.sidebar_width = SIDEBAR_WIDTH;
+                        this.apply_layout(cx);
+                        this.save_layout();
+                        log(&format!("ui: sidebar width {SIDEBAR_WIDTH}"));
+                    } else {
+                        this.resizing = Some((event.position.x.into(), this.sidebar_width()));
+                    }
+                }),
+            )
     }
 
     /// Hides the sidebar, or brings it back, and remembers the choice.
@@ -1649,7 +1718,7 @@ impl Render for Shell {
             .id("sidebar")
             .when(out, |sidebar| {
                 sidebar
-                    .w(px(SIDEBAR_WIDTH as f32))
+                    .w(px(self.sidebar_width() as f32))
                     .h_full()
                     .shadow(theme.pop_shadow.clone())
             })
@@ -1766,13 +1835,44 @@ impl Render for Shell {
             })
             .child(self.render_foot(cx))
             .children(self.render_favorite_drop(cx))
-            .children(self.render_overlay(window, cx));
+            .children(self.render_overlay(window, cx))
+            .child(self.render_resize_edge(cx))
+            .when(self.resizing.is_some(), |sidebar| {
+                // GPUI captures the pointer on a press, so the drag goes on
+                // over the page; these hear it anywhere in the window.
+                let shell = cx.entity().downgrade();
+                sidebar.child(
+                    canvas(
+                        |_, _, _| {},
+                        move |_, _, window, _| {
+                            let moved = shell.clone();
+                            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                                if phase == DispatchPhase::Capture {
+                                    let x = f32::from(event.position.x);
+                                    let _ =
+                                        moved.update(cx, |this, cx| this.resize_sidebar_to(x, cx));
+                                }
+                            });
+                            let released = shell.clone();
+                            window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                                if phase == DispatchPhase::Capture {
+                                    let _ =
+                                        released.update(cx, |this, cx| this.end_sidebar_resize(cx));
+                                }
+                            });
+                        },
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+            });
         if out {
             // The rest of the view is clear, over the page, for the shadow.
             // Whether the pointer is over the sidebar comes from the
             // window's own moves and its leaving: GPUI's hover listeners
             // don't hear the pointer leave the window.
             let shell = cx.entity().downgrade();
+            let width = self.sidebar_width() as f32;
             div()
                 .size_full()
                 .child(sidebar)
@@ -1783,7 +1883,7 @@ impl Render for Shell {
                             let moved = shell.clone();
                             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                                 if phase == DispatchPhase::Bubble {
-                                    let over = f32::from(event.position.x) < SIDEBAR_WIDTH as f32;
+                                    let over = f32::from(event.position.x) < width;
                                     let _ = moved.update(cx, |this, cx| {
                                         if over != this.sidebar_hovered {
                                             this.on_sidebar_hover(over, cx);

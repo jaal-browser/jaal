@@ -7,7 +7,6 @@ use super::sidebar_view::{DismissMenu, MENU_CONTEXT};
 use crate::downloads::{self, SHOWN};
 use crate::icons;
 use crate::log;
-use crate::theme::SIDEBAR_WIDTH;
 use gpui::{
     AnyElement, Context, Corner, FontWeight, SharedString, Window, anchored, deferred, div, point,
     prelude::*, px, svg,
@@ -16,8 +15,6 @@ use jaal_engine::{Download, DownloadAction, DownloadState};
 
 /// Chrome's full list of downloads, behind "Show all".
 const DOWNLOADS_URL: &str = "chrome://downloads";
-/// The popover's width: the sidebar's, less 8 DIPs each side, as the menus.
-const WIDTH: f32 = SIDEBAR_WIDTH as f32 - 16.;
 
 impl Shell {
     /// Reads the list again from the engine.
@@ -173,7 +170,8 @@ impl Shell {
                             cx.listener(|this, _: &DismissMenu, _, cx| this.close_downloads(cx)),
                         )
                         .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_downloads(cx)))
-                        .w(px(WIDTH))
+                        // The sidebar's width, less 8 DIPs each side.
+                        .w(px(self.sidebar_width() as f32 - 16.))
                         .flex()
                         .flex_col()
                         .gap(px(2.))

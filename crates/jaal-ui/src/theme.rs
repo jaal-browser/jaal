@@ -8,6 +8,10 @@ use gpui::{BoxShadow, Hsla, Rgba, point, px};
 
 /// The sidebar's width and the frame of chrome around the page, in DIPs.
 pub const SIDEBAR_WIDTH: i32 = 236;
+/// How wide the user may drag the sidebar. The narrowest is the design's
+/// width, which the sidebar's menus and boxes are drawn for.
+pub const SIDEBAR_MIN_WIDTH: i32 = SIDEBAR_WIDTH;
+pub const SIDEBAR_MAX_WIDTH: i32 = 480;
 pub const PAGE_FRAME: i32 = 8;
 pub const PAGE_RADIUS: f32 = 10.;
 

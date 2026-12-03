@@ -329,6 +329,16 @@ switch ($Command) {
     [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr]1, $lp)  # WM_LBUTTONDOWN
     [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, $lp)  # WM_LBUTTONUP
   }
+  "postdoubleclick" {
+    # Two clicks close enough together to count as a double click.
+    $h = [IntPtr][long]$A
+    $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))
+    [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]0, $lp)  # WM_MOUSEMOVE
+    foreach ($i in 1, 2) {
+      [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr]1, $lp)  # WM_LBUTTONDOWN
+      [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, $lp)  # WM_LBUTTONUP
+    }
+  }
   "postright" {
     $h = [IntPtr][long]$A
     $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))

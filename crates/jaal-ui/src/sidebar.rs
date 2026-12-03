@@ -116,6 +116,14 @@ pub struct Layout {
     /// edge (the design's "No sidebar" view). Files from before it have none.
     #[serde(default)]
     pub compact: bool,
+    /// The sidebar's width in DIPs, as the user dragged it. Files from
+    /// before it have none and get the design's.
+    #[serde(default = "default_sidebar_width")]
+    pub sidebar_width: i32,
+}
+
+fn default_sidebar_width() -> i32 {
+    crate::theme::SIDEBAR_WIDTH
 }
 
 const VERSION: u32 = 1;
@@ -140,6 +148,7 @@ impl Default for Layout {
             active_space: 1,
             tabs: Vec::new(),
             compact: false,
+            sidebar_width: default_sidebar_width(),
         }
     }
 }

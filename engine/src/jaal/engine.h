@@ -15,6 +15,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "jaal/public/jaal_engine.h"
+#include "third_party/skia/include/core/SkBitmap.h"
 
 class ScopedKeepAlive;
 
@@ -164,6 +165,11 @@ class Engine : public TabStripModelObserver, public BrowserCollectionObserver {
                              const jaal_window_style* style);
   jaal_status WindowBeginDrag(jaal_handle window);
   jaal_status TabNavigate(jaal_handle tab, jaal_nav_action action);
+  jaal_status ImageCopy(uint32_t id,
+                        int32_t* out_width,
+                        int32_t* out_height,
+                        uint8_t* pixels,
+                        uint32_t pixels_size);
 
   // The options of the window being created right now. Chrome's window
   // factory has no room for them, so the new JaalBrowserWindow reads them
@@ -193,6 +199,7 @@ class Engine : public TabStripModelObserver, public BrowserCollectionObserver {
     bool key_reserved = false;
     bool can_go_back = false;
     bool can_go_forward = false;
+    uint32_t favicon = 0;
     bool window_active = false;
     jaal_window_state window_state = JAAL_WINDOW_NORMAL;
     int client_width = 0;
@@ -219,6 +226,11 @@ class Engine : public TabStripModelObserver, public BrowserCollectionObserver {
   void DeliverEvent(PendingEvent event);
   PendingEvent TabStateEvent(tabs::TabInterface* tab, jaal_handle window);
   std::optional<jaal_handle> WindowHandleForTab(tabs::TabInterface* tab);
+  // The image ID of the tab's favicon at its window's scale, or 0 when the
+  // page has none. Stores a new image when the icon changed since the last
+  // event, and drops the one it replaces.
+  uint32_t FaviconImageFor(tabs::TabInterface* tab);
+  void ForgetFavicon(tabs::TabInterface* tab);
 
   void OnClosingAllBrowsers(bool closing);
   void MaybeFinishQuit();
@@ -232,6 +244,18 @@ class Engine : public TabStripModelObserver, public BrowserCollectionObserver {
 
   HandleRegistry<JaalBrowserWindow> windows_;
   HandleRegistry<tabs::TabInterface> tabs_;
+
+  // Each tab's favicon as the app last heard of it. `generation` is the
+  // bitmap's Skia generation ID, so an icon that didn't change keeps its
+  // image ID and the app doesn't copy it again.
+  struct Favicon {
+    uint32_t generation = 0;
+    uint32_t image = 0;
+  };
+  std::map<tabs::TabInterface*, Favicon> favicons_;
+  // Only current favicons: image_copy answers JAAL_ERR_GONE for the rest.
+  std::map<uint32_t, SkBitmap> images_;
+  uint32_t next_image_id_ = 1;
 
   // Holds the browser process alive with no windows, the job Chrome's
   // AppController does on the Mac. Dropped only once a quit is committed.

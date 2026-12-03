@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 1
+#define JAAL_ENGINE_ABI_MINOR 2
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -190,6 +190,11 @@ typedef struct jaal_event {
   // Tab events: whether the tab has history to go back or forward to.
   uint8_t can_go_back;
   uint8_t can_go_forward;
+  // Added in 1.2.
+  // Tab events: the tab's favicon as an image ID for image_copy, or 0 while
+  // the page has none. The ID changes whenever the icon does, so the app
+  // copies the pixels only when it sees a new ID.
+  uint32_t favicon;
 } jaal_event;
 
 typedef void (*jaal_event_sink)(void* user_data, const jaal_event* event);
@@ -270,6 +275,19 @@ typedef struct jaal_engine_api {
   // Back, forward, reload or stop. Back and forward answer JAAL_ERR_INVALID
   // when the tab has nowhere to go.
   jaal_status (*tab_navigate)(jaal_handle tab, jaal_nav_action action);
+
+  // Added in 1.2.
+  // Copies image `id` (a tab's favicon) as 8-bit BGRA with straight, not
+  // premultiplied, alpha: rows of `width * 4` bytes, top row first. Call it
+  // with a null `pixels` to learn the size; it then sets only the width and
+  // height. Answers JAAL_ERR_GONE once the image is no longer current, after
+  // the tab's icon changed again or the tab closed, and JAAL_ERR_INVALID when
+  // `pixels_size` is too small.
+  jaal_status (*image_copy)(uint32_t id,
+                            int32_t* out_width,
+                            int32_t* out_height,
+                            uint8_t* pixels,
+                            uint32_t pixels_size);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

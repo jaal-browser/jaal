@@ -14,12 +14,14 @@ use crate::shell::Shell;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::{self, PAGE_FRAME, SIDEBAR_WIDTH, Theme};
 use gpui::{
-    App, Bounds, Context, Entity, Focusable, FontWeight, KeyBinding, SharedString, Subscription,
-    WeakEntity, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
-    WindowOptions, actions, div, point, prelude::*, px, size, svg,
+    App, Bounds, Context, Entity, Focusable, FontWeight, KeyBinding, RenderImage, SharedString,
+    Subscription, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
+    WindowKind, WindowOptions, actions, div, point, prelude::*, px, size, svg,
 };
 use jaal_engine::NativeView;
 use jaal_engine::{Engine, Placement, Tab, ViewOptions};
+use std::collections::HashMap;
+use std::sync::Arc;
 
 /// The bar's width, and the room around it for its shadow, in DIPs.
 pub const BAR_WIDTH: i32 = 540;
@@ -137,6 +139,8 @@ pub struct CommandBar {
     view: NativeView,
     mode: BarMode,
     tabs: Vec<(Tab, SharedString, String)>,
+    /// The favicons of the tabs that have one.
+    icons: HashMap<Tab, Arc<RenderImage>>,
     input: Entity<TextInput>,
     results: Vec<BarResult>,
     selected: usize,
@@ -149,12 +153,14 @@ pub struct CommandBar {
 impl CommandBar {
     /// Opens the bar and gives it keyboard focus. Returns its window and
     /// native view.
+    #[allow(clippy::too_many_arguments)]
     pub fn open(
         shell: WeakEntity<Shell>,
         engine: Engine,
         engine_window: jaal_engine::Window,
         mode: BarMode,
         tabs: Vec<(Tab, SharedString, String)>,
+        icons: HashMap<Tab, Arc<RenderImage>>,
         theme: Theme,
         cx: &mut App,
     ) -> Option<(WindowHandle<CommandBar>, NativeView)> {
@@ -174,6 +180,7 @@ impl CommandBar {
                             engine_window,
                             mode,
                             tabs,
+                            icons,
                             results,
                             theme,
                             window,
@@ -203,6 +210,7 @@ impl CommandBar {
         engine_window: jaal_engine::Window,
         mode: BarMode,
         tabs: Vec<(Tab, SharedString, String)>,
+        icons: HashMap<Tab, Arc<RenderImage>>,
         results: Vec<BarResult>,
         theme: Theme,
         window: &mut Window,
@@ -247,6 +255,7 @@ impl CommandBar {
             view: crate::native_view(window),
             mode,
             tabs,
+            icons,
             input,
             results,
             selected: 0,
@@ -343,8 +352,8 @@ impl CommandBar {
             })
             .child(match result {
                 // A tab shows its site, as its row in the sidebar does.
-                BarResult::SwitchTo { host, .. } => {
-                    crate::shell::favicon(host, theme).into_any_element()
+                BarResult::SwitchTo { tab, host, .. } => {
+                    crate::shell::favicon(host, self.icons.get(tab), theme)
                 }
                 BarResult::Open { .. } => svg()
                     .path(lead)

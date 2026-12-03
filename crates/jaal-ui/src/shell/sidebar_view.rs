@@ -475,6 +475,11 @@ impl Shell {
             ),
         ];
         entries.extend(self.move_entries(Some(space.id), |to| Action::MoveTabToSpace(tab, to)));
+        // Today tabs can wait in the Library's Later.
+        if matches!(self.places.get(&tab), Some(Place::Today(_))) {
+            entries.push(Entry::Separator);
+            entries.extend(self.snooze_entries(tab));
+        }
         entries.push(Entry::Separator);
         entries.push(
             Entry::item(Some(icons::CLOSE), "Close tab", Action::CloseTab(tab))
@@ -582,6 +587,7 @@ impl Shell {
                 self.open_tab(&format!("chrome://extensions/?id={id}"), cx)
             }
             Action::CloseTab(tab) => self.close_tab_in_place(tab),
+            Action::Snooze(tab, wake, label) => self.snooze_tab(tab, wake, label, cx),
             Action::PinTab(tab) => self.drop_on(Target::PinnedEnd, Dragged::Tab(tab), cx),
             Action::FavoriteTab(tab) => self.drop_on(Target::FavoritesEnd, Dragged::Tab(tab), cx),
             Action::FavoriteItem(id) => self.drop_on(Target::FavoritesEnd, Dragged::Node(id), cx),
@@ -1311,6 +1317,16 @@ impl Shell {
                 &theme,
             ))
             .child(div().flex_1().truncate().child(row.title.clone()))
+            // Back from Later: an accent mark until it is looked at.
+            .when(self.woke.contains(&tab), |row| {
+                row.child(
+                    div()
+                        .size(px(7.))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(theme.accent),
+                )
+            })
             .child(self.close_button(
                 ("close", super::tab_element_id(tab)),
                 tab,
@@ -1379,6 +1395,7 @@ impl Shell {
             .child(self.render_favorites(cx))
             .child(self.render_space_label(cx))
             .child(self.render_pinned(cx))
+            .children(self.render_archived_line(cx))
             .child(self.render_today_header(cx))
             .child(
                 div()
@@ -1474,6 +1491,24 @@ impl Shell {
                         18.,
                         if on { theme.accent_ink } else { theme.ink_3 },
                     ))
+                    // A tab came back from Later in this space.
+                    .when(
+                        !on && self
+                            .woke
+                            .iter()
+                            .any(|tab| self.places.get(tab) == Some(&Place::Today(id))),
+                        |button| {
+                            button.child(
+                                div()
+                                    .absolute()
+                                    .top(px(2.))
+                                    .right(px(3.))
+                                    .size(px(6.))
+                                    .rounded_full()
+                                    .bg(theme.accent),
+                            )
+                        },
+                    )
                     .into_any_element()
             })
             .collect();
@@ -1484,7 +1519,7 @@ impl Shell {
             .flex()
             .items_center()
             .text_color(theme.ink_2)
-            .child(self.render_download_button(cx))
+            .child(self.render_library_button(cx))
             .child(self.window_grab("foot-gap-left", cx))
             .child(div().flex().items_center().gap(px(2.)).children(spaces))
             .child(self.window_grab("foot-gap-right", cx))

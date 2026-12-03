@@ -445,7 +445,10 @@ pub(crate) fn glass_shadow(
     radius: f32,
     shadow: Vec<gpui::BoxShadow>,
 ) -> [gpui::Div; 4] {
-    let under = 3.;
+    // The openings stop at the box's edge. Reaching under it (they once
+    // went 3 DIPs in, to fill the rounded corners) darkened the see-through
+    // glass along its edge into a heavy border.
+    let under = 0.;
     let through = |left: f32, top: f32, opening_width: f32, opening_height: f32| {
         div()
             .absolute()

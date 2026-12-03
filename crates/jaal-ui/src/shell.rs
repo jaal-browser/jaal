@@ -101,13 +101,6 @@ const VK_S: u32 = 0x53;
 const EDGE: i32 = PAGE_FRAME;
 /// Room right of a sliding sidebar for its shadow over the page.
 const SLIDE_SHADOW: i32 = 24;
-/// How far a sideways swipe over the sidebar goes before it changes space,
-/// in DIPs: about a third of the way across a precision touchpad, and one
-/// notch of a tilting mouse wheel.
-const SWIPE_DISTANCE: f32 = 40.;
-/// A pause this long between scroll events ends a swipe: the next one
-/// starts a new swipe, which may change space again.
-const SWIPE_PAUSE: std::time::Duration = std::time::Duration::from_millis(220);
 
 /// How long the pointer may be away before a slid-out sidebar hides again.
 const HIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(350);
@@ -332,6 +325,9 @@ pub struct Shell {
     /// further for it. The editor says so, since it can't be read while it
     /// is the one asking.
     space_editor_picker: bool,
+    /// How wide the sidebar's window must be for an open submenu; 0 when
+    /// none is.
+    menu_reach: i32,
     /// The tab the media player above the foot shows.
     media: Option<media_view::Media>,
     /// The Library's records and its file.
@@ -384,9 +380,8 @@ pub struct Shell {
     /// The slid-out sidebar moving: in (`true`) or away, since when, and
     /// the frames drawn so far (logged, so a check can tell it moved).
     slide: Option<(bool, std::time::Instant, u32)>,
-    /// A sideways swipe over the sidebar: how far it has gone, when it last
-    /// moved, and whether it has changed space yet (one change a swipe).
-    swipe: Option<(f32, std::time::Instant, bool)>,
+    /// A sideways swipe over the sidebar, as it goes (swipe.rs).
+    swipe: crate::swipe::Swipe,
     /// Which way the last space switch went: 1 to a space further right,
     /// -1 further left. Rows coming in start on that side.
     space_shift: f32,
@@ -531,6 +526,7 @@ impl Shell {
             menu_focus: cx.focus_handle(),
             space_editor: None,
             space_editor_picker: false,
+            menu_reach: 0,
             media: None,
             library,
             library_path,
@@ -559,7 +555,7 @@ impl Shell {
             hide_task: None,
             slide: None,
             space_shift: 1.,
-            swipe: None,
+            swipe: crate::swipe::Swipe::default(),
             color_change: None,
             theme,
             bench: config.bench.clone(),
@@ -961,7 +957,7 @@ impl Shell {
         } else if self.space_editor.is_some() {
             crate::space_editor::reach(self.space_editor_picker)
         } else {
-            0
+            self.menu_reach
         };
         let right = self.layout.sidebar_right;
         if self.layout_mode == Some(mode)
@@ -1256,31 +1252,15 @@ impl Shell {
     /// spaces: two fingers on a touchpad, or a mouse wheel tilted. Returns
     /// whether it was one, so the lists don't scroll with it.
     fn swipe_spaces(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) -> bool {
-        let now = std::time::Instant::now();
-        let ongoing = self
-            .swipe
-            .filter(|(_, last, _)| now.duration_since(*last) < SWIPE_PAUSE);
-        if dx.abs() <= dy.abs() {
-            // Mostly down or up: a scroll of the lists, unless it is the tail
-            // of a swipe already under way.
-            return ongoing.is_some() && dx != 0.;
+        match self.swipe.feed(dx, dy, std::time::Instant::now()) {
+            crate::swipe::Verdict::Pass => false,
+            crate::swipe::Verdict::Swallow => true,
+            crate::swipe::Verdict::Step(step) => {
+                log(&format!("ui: swipe to space {step:+}"));
+                self.step_space(step, cx);
+                true
+            }
         }
-        if ongoing.is_none() {
-            log("ui: swipe started over the sidebar");
-        }
-        let (distance, _, changed) = ongoing.unwrap_or((0., now, false));
-        let distance = distance + dx;
-        let mut changed = changed;
-        if !changed && distance.abs() >= SWIPE_DISTANCE {
-            // A negative delta is the content moving left: the next space,
-            // to the right, comes in.
-            let step = if distance < 0. { 1 } else { -1 };
-            log(&format!("ui: swipe to space {step:+}"));
-            self.step_space(step, cx);
-            changed = true;
-        }
-        self.swipe = Some((distance, now, changed));
-        true
     }
 
     /// The active space's look, which the window's colors come from.

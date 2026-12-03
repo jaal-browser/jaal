@@ -34,6 +34,8 @@ pub const HARMONY: &str = "icons/harmony.svg";
 pub const TRASH: &str = "icons/trash.svg";
 pub const LIBRARY: &str = "icons/library.svg";
 pub const PLAY: &str = "icons/play.svg";
+pub const SOUND: &str = "icons/sound.svg";
+pub const MUTE: &str = "icons/mute.svg";
 pub const CLOCK: &str = "icons/clock.svg";
 pub const BOOKMARK: &str = "icons/bookmark.svg";
 pub const PAUSE: &str = "icons/pause.svg";
@@ -104,6 +106,12 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         ),
         CLOCK => outline(r#"<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.3"/>"#),
         BOOKMARK => outline(r#"<path d="M4.5 2.8h7v10.4L8 10.8l-3.5 2.4z"/>"#),
+        SOUND => outline(
+            r#"<path d="M2.8 6.2h2.4L8.5 3.5v9L5.2 9.8H2.8z"/><path d="M10.6 5.6a3.4 3.4 0 0 1 0 4.8M12.4 4a5.6 5.6 0 0 1 0 8"/>"#,
+        ),
+        MUTE => outline(
+            r#"<path d="M2.8 6.2h2.4L8.5 3.5v9L5.2 9.8H2.8z"/><path d="m10.6 6.3 3.4 3.4m0-3.4-3.4 3.4"/>"#,
+        ),
         PAUSE => outline(r#"<path d="M5.6 3.8v8.4M10.4 3.8v8.4"/>"#),
         NEXT => outline(
             r##"<path d="M11.8 3.8v8.4"/><path fill="#000" d="M3.8 4.4c0-.4.4-.6.7-.4l5.4 3.6c.3.2.3.6 0 .8l-5.4 3.6c-.3.2-.7 0-.7-.4z"/>"##,
@@ -306,6 +314,8 @@ mod tests {
             TRASH,
             LIBRARY,
             PLAY,
+            SOUND,
+            MUTE,
             CLOCK,
             BOOKMARK,
             PAUSE,

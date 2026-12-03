@@ -85,6 +85,12 @@ impl Render for DragPreview {
     }
 }
 
+/// A row in the sidebar's lists: the design's 34 DIPs, as asked on
+/// 2026-12-03 ("the tabs' text and height a little larger").
+pub(super) const ROW: f32 = 34.;
+/// Their titles.
+pub(super) const ROW_TEXT: f32 = 13.5;
+
 /// Favorites are big tiles, three to a row (docs/design/lokha.html).
 const FAVORITE_COLUMNS: usize = 3;
 const FAVORITE_GAP: f32 = 7.;
@@ -423,19 +429,27 @@ impl Shell {
             height,
             self.sidebar_width() as f32,
         );
-        self.menu = Some(OpenMenu { entries, origin });
+        self.menu = Some(OpenMenu {
+            entries,
+            origin,
+            sub: None,
+        });
         window.focus(&self.menu_focus);
         cx.notify();
     }
 
     pub fn close_menu(&mut self, cx: &mut Context<Self>) {
         if self.menu.take().is_some() {
+            if self.menu_reach != 0 {
+                self.menu_reach = 0;
+                self.apply_layout(cx);
+            }
             cx.notify();
         }
     }
 
-    /// "Move to <space>" for every space but the one it is in.
-    fn move_entries(&self, from: Option<Id>, action: impl Fn(Id) -> Action) -> Vec<Entry> {
+    /// "Move to space ›": every space but the one it is in.
+    fn move_entries(&self, from: Option<Id>, action: impl Fn(Id) -> Action) -> Option<Entry> {
         let others: Vec<Entry> = self
             .layout
             .spaces
@@ -444,23 +458,53 @@ impl Shell {
             .map(|space| {
                 Entry::item(
                     Some(crate::space_icon::menu_icon(&space.icon)),
-                    format!("Move to {}", space.name),
+                    space.name.clone(),
                     action(space.id),
                 )
             })
             .collect();
-        if others.is_empty() {
-            others
-        } else {
-            std::iter::once(Entry::Separator).chain(others).collect()
-        }
+        (!others.is_empty()).then(|| Entry::submenu(Some(icons::SPACES), "Move to space", others))
+    }
+
+    /// "Move to folder ›": the folders of `space`, nested ones indented,
+    /// leaving out `skip` and what is inside it.
+    fn folder_entries(
+        &self,
+        space: Id,
+        skip: Option<Id>,
+        action: impl Fn(Id) -> Action,
+    ) -> Option<Entry> {
+        let space = self.layout.space(space)?;
+        let mut hidden_below: Option<usize> = None;
+        let folders: Vec<Entry> = sidebar::folders(&space.pinned)
+            .into_iter()
+            .filter(|(depth, id, _)| {
+                if hidden_below.is_some_and(|below| *depth > below) {
+                    return false;
+                }
+                hidden_below = None;
+                if Some(*id) == skip {
+                    hidden_below = Some(*depth);
+                    return false;
+                }
+                true
+            })
+            .map(|(depth, id, title)| {
+                Entry::item(
+                    Some(icons::FOLDER),
+                    format!("{}{title}", "    ".repeat(depth)),
+                    action(id),
+                )
+            })
+            .collect();
+        (!folders.is_empty())
+            .then(|| Entry::submenu(Some(icons::FOLDER), "Move to folder", folders))
     }
 
     fn tab_menu(&self, tab: Tab) -> Vec<Entry> {
-        let url = self
-            .row_for(tab)
-            .map(|row| row.url.clone())
-            .unwrap_or_default();
+        let row = self.row_for(tab);
+        let url = row.map(|row| row.url.clone()).unwrap_or_default();
+        let muted = row.is_some_and(|row| row.muted);
         let space = self.layout.active();
         let mut entries = vec![
             Entry::item(Some(icons::LINK), "Copy link", Action::CopyLink(url)),
@@ -474,19 +518,59 @@ impl Shell {
                 "Add to favorites",
                 Action::FavoriteTab(tab),
             ),
+            Entry::Separator,
         ];
-        entries.extend(self.move_entries(Some(space.id), |to| Action::MoveTabToSpace(tab, to)));
         // Today tabs can wait in the Library's Later.
         if matches!(self.places.get(&tab), Some(Place::Today(_))) {
-            entries.push(Entry::Separator);
-            entries.extend(self.snooze_entries(tab));
+            entries.push(Entry::submenu(
+                Some(icons::CLOCK),
+                "Later",
+                self.snooze_entries(tab),
+            ));
         }
+        entries.extend(self.move_entries(Some(space.id), |to| Action::MoveTabToSpace(tab, to)));
+        entries.extend(self.folder_entries(space.id, None, |folder| {
+            Action::MoveTabToFolder(tab, folder)
+        }));
         entries.push(Entry::Separator);
+        entries.push(Entry::item(
+            Some(if muted { icons::SOUND } else { icons::MUTE }),
+            if muted { "Unmute tab" } else { "Mute tab" },
+            Action::MuteTab(tab, !muted),
+        ));
         entries.push(
             Entry::item(Some(icons::CLOSE), "Close tab", Action::CloseTab(tab))
                 .with_shortcut("Ctrl+W"),
         );
         entries
+    }
+
+    /// The menu of the sidebar's empty room.
+    pub(super) fn sidebar_menu(&self) -> Vec<Entry> {
+        let right = self.layout.sidebar_right;
+        vec![
+            Entry::item(Some(icons::PLUS), "New tab", Action::NewTab).with_shortcut("Ctrl+T"),
+            Entry::item(Some(icons::FOLDER), "New folder", Action::NewFolder(None)),
+            Entry::Separator,
+            Entry::item(Some(icons::SPACES), "New space", Action::NewSpace),
+            Entry::item(
+                Some(icons::SPACES),
+                "Edit space",
+                Action::EditSpace(self.layout.active_space),
+            ),
+            Entry::Separator,
+            Entry::item(
+                Some(icons::SIDEBAR),
+                if right {
+                    "Put the sidebar on the left"
+                } else {
+                    "Put the sidebar on the right"
+                },
+                Action::SidebarRight(!right),
+            ),
+            Entry::item(Some(icons::SIDEBAR), "Hide sidebar", Action::HideSidebar)
+                .with_shortcut("Ctrl+S"),
+        ]
     }
 
     fn node_menu(&self, node: &Node) -> Vec<Entry> {
@@ -526,7 +610,16 @@ impl Shell {
                 ),
             ],
         };
+        entries.push(Entry::Separator);
         entries.extend(self.move_entries(from, |to| Action::MoveNodeToSpace(id, to)));
+        if let Some(space) = from {
+            entries.extend(self.folder_entries(space, Some(id), |folder| {
+                Action::MoveNodeToFolder(id, folder)
+            }));
+        }
+        if matches!(entries.last(), Some(Entry::Separator)) {
+            entries.pop();
+        }
         if let Some(tab) = self.tab_for(Place::Pinned(id)) {
             entries.push(Entry::Separator);
             entries.push(Entry::item(
@@ -588,6 +681,24 @@ impl Shell {
                 self.open_tab(&format!("chrome://extensions/?id={id}"), cx)
             }
             Action::CloseTab(tab) => self.close_tab_in_place(tab),
+            Action::MoveTabToFolder(tab, folder) => {
+                self.drop_on(Target::Node(folder), Dragged::Tab(tab), cx)
+            }
+            Action::MoveNodeToFolder(id, folder) => {
+                self.drop_on(Target::Node(folder), Dragged::Node(id), cx)
+            }
+            Action::MuteTab(tab, mute) => {
+                let action = if mute {
+                    jaal_engine::MediaAction::Mute
+                } else {
+                    jaal_engine::MediaAction::Unmute
+                };
+                if let Err(error) = self.engine.tab_media(tab, action) {
+                    log(&format!("ui: could not {action:?} the tab: {error}"));
+                }
+            }
+            Action::NewTab => self.run_shortcut(super::Shortcut::NewTab, window, cx),
+            Action::HideSidebar => self.run_shortcut(super::Shortcut::ToggleSidebar, window, cx),
             Action::SidebarRight(right) => self.set_sidebar_right(right, cx),
             Action::Snooze(tab, wake, label) => self.snooze_tab(tab, wake, label, cx),
             Action::PinTab(tab) => self.drop_on(Target::PinnedEnd, Dragged::Tab(tab), cx),
@@ -1111,14 +1222,15 @@ impl Shell {
         let row = div()
             .id(("node", id as usize))
             .group("node")
-            .h(px(30.))
+            .h(px(ROW))
             .flex_none()
             .ml(px(16. * depth as f32))
             .px(px(9.))
             .flex()
             .items_center()
             .gap(px(9.))
-            .rounded(px(8.));
+            .rounded(px(10.))
+            .text_size(px(ROW_TEXT));
         let title: SharedString;
         let element = match node {
             Node::Folder {
@@ -1301,13 +1413,14 @@ impl Shell {
         let element = div()
             .id(("tab", super::tab_element_id(tab)))
             .group("tab")
-            .h(px(30.))
+            .h(px(ROW))
             .flex_none()
             .px(px(9.))
             .flex()
             .items_center()
             .gap(px(9.))
-            .rounded(px(8.))
+            .rounded(px(10.))
+            .text_size(px(ROW_TEXT))
             .when(active, |row| {
                 row.bg(theme.raised).shadow(theme.raised_shadow.clone())
             })
@@ -1402,13 +1515,14 @@ impl Shell {
             .child(
                 div()
                     .id("new-tab")
-                    .h(px(30.))
+                    .h(px(ROW))
                     .flex_none()
                     .px(px(9.))
                     .flex()
                     .items_center()
                     .gap(px(9.))
-                    .rounded(px(8.))
+                    .rounded(px(10.))
+                    .text_size(px(ROW_TEXT))
                     .text_color(theme.ink_2)
                     .hover(|style| style.bg(theme.fill_hover))
                     .on_click(
@@ -1437,10 +1551,18 @@ impl Shell {
                     .flex_1()
                     .min_h(px(30.))
                     .rounded(px(8.))
-                    // Nothing here: it holds the window, as Arc's sidebar does.
+                    // Nothing here: it holds the window, as Arc's sidebar does,
+                    // and has the sidebar's own menu.
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, event: &MouseDownEvent, _, _| this.grab_window(event)),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            let entries = this.sidebar_menu();
+                            this.open_menu(entries, event, window, cx)
+                        }),
                     )
                     .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill))
                     .on_drop(cx.listener(|this, dragged: &Dragged, _, cx| {
@@ -1546,30 +1668,24 @@ impl Shell {
     }
 
     /// The open menu, at its place over the lists.
-    fn render_menu(&self, menu: &OpenMenu, cx: &mut Context<Self>) -> AnyElement {
+    /// The rows of one menu box. `top_level` rows open and close the
+    /// submenu as the pointer passes over them.
+    fn menu_rows(
+        &self,
+        entries: &[Entry],
+        top_level: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let theme = self.theme.clone();
-        let entries: Vec<AnyElement> = menu
-            .entries
+        let open_sub = self.menu.as_ref().and_then(|menu| menu.sub);
+        entries
             .iter()
             .enumerate()
-            .map(|(index, entry)| match entry {
-                Entry::Separator => div()
-                    .h(px(menu::SEPARATOR_HEIGHT))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .px(px(9.))
-                    .child(div().flex_1().h(px(1.)).bg(theme.line))
-                    .into_any_element(),
-                Entry::Item {
-                    icon,
-                    label,
-                    shortcut,
-                    action,
-                } => {
-                    let action = action.clone();
+            .map(|(index, entry)| {
+                let id = if top_level { index } else { 1000 + index };
+                let row = |icon: &Option<&'static str>, label: &SharedString| {
                     div()
-                        .id(("menu-item", index))
+                        .id(("menu-item", id))
                         .h(px(menu::ITEM_HEIGHT))
                         .flex_none()
                         .px(px(9.))
@@ -1578,10 +1694,6 @@ impl Shell {
                         .gap(px(9.))
                         .rounded(px(7.))
                         .hover(|style| style.bg(theme.accent_fill))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.menu = None;
-                            this.run_menu_action(action.clone(), window, cx);
-                        }))
                         .child(match icon {
                             Some(icon) => svg()
                                 .path(*icon)
@@ -1589,36 +1701,162 @@ impl Shell {
                                 .flex_none()
                                 .text_color(theme.ink_2)
                                 .into_any_element(),
-                            None => div().size(px(16.)).flex_none().into_any_element(),
+                            // Top-level rows keep the icons' column; a
+                            // submenu of times has none.
+                            None if top_level => div().size(px(16.)).flex_none().into_any_element(),
+                            None => div().into_any_element(),
                         })
                         .child(div().flex_1().truncate().child(label.clone()))
-                        .when_some(*shortcut, |item, keys| {
-                            item.child(div().text_size(px(12.)).text_color(theme.ink_3).child(keys))
-                        })
-                        .into_any_element()
+                };
+                match entry {
+                    Entry::Separator => div()
+                        .h(px(menu::SEPARATOR_HEIGHT))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .px(px(9.))
+                        .child(div().flex_1().h(px(1.)).bg(theme.line))
+                        .into_any_element(),
+                    Entry::Item {
+                        icon,
+                        label,
+                        shortcut,
+                        action,
+                    } => {
+                        let action = action.clone();
+                        row(icon, label)
+                            .when(top_level, |row| {
+                                row.on_hover(cx.listener(
+                                    move |this, hovered: &bool, window, cx| {
+                                        if *hovered {
+                                            this.open_submenu(None, window, cx);
+                                        }
+                                    },
+                                ))
+                            })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.close_menu(cx);
+                                this.run_menu_action(action.clone(), window, cx);
+                            }))
+                            .when_some(shortcut.clone(), |item, keys| {
+                                item.child(
+                                    div().text_size(px(12.)).text_color(theme.ink_3).child(keys),
+                                )
+                            })
+                            .into_any_element()
+                    }
+                    Entry::Submenu { icon, label, .. } => {
+                        let open = open_sub == Some(index);
+                        row(icon, label)
+                            .when(open, |row| row.bg(theme.accent_fill))
+                            .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                                if *hovered {
+                                    this.open_submenu(Some(index), window, cx);
+                                }
+                            }))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_submenu(Some(index), window, cx);
+                            }))
+                            .child(
+                                svg()
+                                    .path(icons::CHEVRON)
+                                    .size(px(14.))
+                                    .flex_none()
+                                    .text_color(theme.ink_3),
+                            )
+                            .into_any_element()
+                    }
                 }
             })
-            .collect();
-        deferred(
+            .collect()
+    }
+
+    /// Opens the submenu of the open menu's row `index`, or closes it. The
+    /// sidebar's window reaches over the page for it.
+    fn open_submenu(&mut self, index: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        let width = self.sidebar_width();
+        let right = self.layout.sidebar_right;
+        let Some(menu) = self.menu.as_mut() else {
+            return;
+        };
+        if menu.sub == index {
+            return;
+        }
+        menu.sub = index;
+        self.menu_reach = match index.and_then(|index| Some((index, menu.entries.get(index)?))) {
+            Some((index, Entry::Submenu { entries, .. })) => {
+                let height: f32 = window.viewport_size().height.into();
+                let (x, _) = menu::submenu_origin(
+                    menu.origin,
+                    menu::entry_top(&menu.entries, index),
+                    menu::box_height(entries),
+                    height,
+                    right,
+                );
+                // Room for the box and its shadow, beyond the sidebar.
+                let room = 24.;
+                if right {
+                    width + (room - x).max(0.).ceil() as i32
+                } else {
+                    (x + menu::WIDTH + room).ceil() as i32
+                }
+            }
+            _ => 0,
+        };
+        self.apply_layout(cx);
+        cx.notify();
+    }
+
+    fn menu_box(&self, id: &'static str, rows: Vec<AnyElement>) -> gpui::Stateful<gpui::Div> {
+        let theme = &self.theme;
+        div()
+            .id(id)
+            .occlude()
+            .w(px(menu::WIDTH))
+            .flex()
+            .flex_col()
+            .p(px(menu::PADDING))
+            .rounded(px(menu::RADIUS))
+            .bg(theme.menu)
+            .border_1()
+            .border_color(theme.glass_edge)
+            .shadow(theme.glass_shadow.clone())
+            .children(rows)
+    }
+
+    fn render_menu(
+        &self,
+        menu: &OpenMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // Menus are placed in the sidebar's DIPs. With the sidebar on the
+        // right, its window reaches left over the page for a submenu, and
+        // the sidebar sits at that window's right end.
+        let viewport: f32 = window.viewport_size().width.into();
+        let shift = if self.layout.sidebar_right {
+            (viewport - self.sidebar_width() as f32).max(0.)
+        } else {
+            0.
+        };
+        let height: f32 = window.viewport_size().height.into();
+        let rows = self.menu_rows(&menu.entries, true, cx);
+        let main = deferred(
             anchored()
-                .position(point(px(menu.origin.0), px(menu.origin.1)))
+                .position(point(px(menu.origin.0 + shift), px(menu.origin.1)))
                 .child(
-                    div()
-                        .id("menu")
+                    self.menu_box("menu", rows)
                         .key_context(MENU_CONTEXT)
                         .track_focus(&self.menu_focus)
                         .on_action(cx.listener(|this, _: &DismissMenu, _, cx| this.close_menu(cx)))
-                        .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_menu(cx)))
-                        .w(px(menu::WIDTH))
-                        .flex()
-                        .flex_col()
-                        .p(px(menu::PADDING))
-                        .rounded(px(menu::RADIUS))
-                        .bg(theme.menu)
-                        .border_1()
-                        .border_color(theme.glass_edge)
-                        .shadow(theme.glass_shadow.clone())
-                        .children(entries)
+                        .on_mouse_down_out(cx.listener(
+                            |this, event: &MouseDownEvent, window, cx| {
+                                // A press in the submenu is not outside.
+                                if !this.in_submenu(event.position, window) {
+                                    this.close_menu(cx)
+                                }
+                            },
+                        ))
                         .with_animation("menu-in", motion::pop_in(), |menu, t| {
                             menu.opacity(t.clamp(0., 1.))
                                 .relative()
@@ -1626,8 +1864,66 @@ impl Shell {
                         }),
                 ),
         )
-        .with_priority(1)
-        .into_any_element()
+        .with_priority(1);
+        let sub = menu.sub.and_then(|index| match menu.entries.get(index) {
+            Some(Entry::Submenu { entries, .. }) => {
+                let (x, y) = menu::submenu_origin(
+                    menu.origin,
+                    menu::entry_top(&menu.entries, index),
+                    menu::box_height(entries),
+                    height,
+                    self.layout.sidebar_right,
+                );
+                let rows = self.menu_rows(entries, false, cx);
+                Some(
+                    deferred(anchored().position(point(px(x + shift), px(y))).child(
+                        self.menu_box("submenu", rows).with_animation(
+                            ("submenu-in", index),
+                            motion::pop_in(),
+                            |menu, t| menu.opacity(t.clamp(0., 1.)),
+                        ),
+                    ))
+                    .with_priority(2),
+                )
+            }
+            _ => None,
+        });
+        div()
+            .children(
+                [
+                    Some(main.into_any_element()),
+                    sub.map(|sub| sub.into_any_element()),
+                ]
+                .into_iter()
+                .flatten(),
+            )
+            .into_any_element()
+    }
+
+    /// Whether a point (in the sidebar window's DIPs) is on the open submenu.
+    fn in_submenu(&self, position: gpui::Point<gpui::Pixels>, window: &Window) -> bool {
+        let Some(menu) = &self.menu else { return false };
+        let Some(index) = menu.sub else { return false };
+        let Some(Entry::Submenu { entries, .. }) = menu.entries.get(index) else {
+            return false;
+        };
+        let height: f32 = window.viewport_size().height.into();
+        let viewport: f32 = window.viewport_size().width.into();
+        let shift = if self.layout.sidebar_right {
+            (viewport - self.sidebar_width() as f32).max(0.)
+        } else {
+            0.
+        };
+        let sub_height = menu::box_height(entries);
+        let (x, y) = menu::submenu_origin(
+            menu.origin,
+            menu::entry_top(&menu.entries, index),
+            sub_height,
+            height,
+            self.layout.sidebar_right,
+        );
+        let (px_, py) = (f32::from(position.x) - shift, f32::from(position.y));
+        px_ >= x && px_ <= x + menu::WIDTH && py >= y && py <= y + sub_height
     }
 
     /// With no favorites yet, a drag shows where to drop one: over the
@@ -1679,7 +1975,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if let Some(menu) = &self.menu {
-            return Some(self.render_menu(menu, cx));
+            return Some(self.render_menu(menu, window, cx));
         }
         if self.downloads_open {
             return Some(self.render_downloads(window, cx));

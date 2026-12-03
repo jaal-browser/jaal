@@ -30,6 +30,7 @@ pub mod sidebar;
 pub mod site_controls;
 pub mod space_editor;
 pub mod space_icon;
+mod swipe;
 pub mod text_input;
 pub mod theme;
 

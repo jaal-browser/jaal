@@ -25,14 +25,14 @@ type Layout = { spaces: { id: number; name: string; pinned: Node[] }[]; active_s
 const layout = (): Layout => JSON.parse(readFileSync(file, "utf8"));
 
 // Rows in the sidebar, in DIPs, on a fresh profile with three Today tabs:
-// the space's label, Today, New tab, then the tabs 32 DIPs apart. An empty
+// the space's label, Today, New tab, then the tabs 36 DIPs apart. An empty
 // pinned list takes no room; a tab dropped on the space's label is pinned.
 // Once one is, its row sits under the label and Today moves down by a row.
 const LABEL = 101;
-const TODAY_FIRST_UNPINNED = 186;
-const PINNED = 128;
-const TODAY_FIRST = 216;
-const ROW = 32;
+const TODAY_FIRST_UNPINNED = 192;
+const PINNED = 130;
+const TODAY_FIRST = 226;
+const ROW = 36;
 
 /// One foreground watch per browser this check starts.
 const watchers: (() => void)[] = [];

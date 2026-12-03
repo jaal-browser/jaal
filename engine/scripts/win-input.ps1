@@ -336,6 +336,13 @@ switch ($Command) {
     [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, (& $at $to[0] $to[1]))
   }
   "close" { [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_CLOSE
+  "postmove" {
+    # The pointer moving over the window at client pixel (B, C), with no
+    # real pointer moved.
+    $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))
+    [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x0200, [IntPtr]0, $lp)  # WM_MOUSEMOVE
+  }
+  "postleave" { [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x02A3, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_MOUSELEAVE
   "postchars" {
     # Text typed into the window that has it focused inside, with no
     # keyboard focus taken: one WM_CHAR per UTF-16 unit.

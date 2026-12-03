@@ -1,0 +1,172 @@
+// `bun engine/scripts/check-compact.ts`: hiding the sidebar (the design's
+// "No sidebar" view) in the real app.
+//
+// The sidebar button hides the sidebar: the page takes the window inside
+// the frame, and the sidebar's window shrinks to the frame's strip at the
+// left edge. The pointer on that strip slides the sidebar back over the
+// page; the pointer leaving hides it again. The choice survives a restart.
+//
+// Needs a built engine and the UI library in out/Release. It never moves the
+// pointer or takes the foreground: moves, clicks and leaves are posted to
+// the sidebar's window.
+
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import {
+  EXE,
+  children,
+  finish,
+  inBackground,
+  profileDir,
+  ps,
+  readLog,
+  record,
+  sleep,
+  stopTree,
+  topLevel,
+  waitFor,
+  watchForeground,
+} from "./accept";
+
+const profile = profileDir("engine-compact", "check");
+const PORT = 9341;
+
+/// Sends DevTools commands to the example.com page, one after the other.
+async function devtools(...commands: { method: string; params?: object }[]) {
+  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
+  const target = (JSON.parse(r.stdout.toString()) as { type: string; url: string; webSocketDebuggerUrl: string }[]).find(
+    (t) => t.type === "page" && t.url.includes("example.com"),
+  );
+  if (!target) throw new Error("no example.com page");
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve) => (socket.onopen = resolve));
+  for (const [index, command] of commands.entries()) {
+    const answer = new Promise((resolve) => {
+      socket.onmessage = (message) => {
+        if (JSON.parse(String(message.data)).id === index + 1) resolve(null);
+      };
+    });
+    socket.send(JSON.stringify({ id: index + 1, ...command }));
+    await answer;
+  }
+  socket.close();
+}
+
+// One log per start, so the first run's log stays to read.
+let log = "";
+let starts = 0;
+const file = join(profile, "Default", "jaal-sidebar.json");
+const shot = join(profile, "..", "sidebar-out.png");
+
+/// One foreground watch per browser this check starts.
+const watchers: (() => void)[] = [];
+
+function start() {
+  log = join(profile, "..", `check-ui-${++starts}.log`);
+  rmSync(log, { force: true });
+  const proc = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
+    env: { ...process.env, JAAL_UI_URL: "https://example.com/", JAAL_UI_LOG: log },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  watchers.push(watchForeground(proc.pid, "compact"));
+  return proc;
+}
+
+/// The app's sidebar window (the only Zed window while nothing is open over
+/// the page), its width in DIPs, and the scale.
+async function sidebarOf(browser: ReturnType<typeof start>) {
+  const scale = Number((await waitFor("the window's size", 30_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
+  const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
+  const view = () => children(main.hwnd).find((c) => c.visible && c.className === "Zed::Window");
+  const width = () => {
+    const v = view();
+    return v ? Math.round((v.rect.right - v.rect.left) / scale) : 0;
+  };
+  return { main, scale, view, width };
+}
+
+const lastLayout = () => [...readLog(log).matchAll(/ui: layout (\w+)/g)].pop()?.[1];
+const compactSaved = () => JSON.parse(readFileSync(file, "utf8")).compact === true;
+
+let browser = start();
+try {
+  let side = await sidebarOf(browser);
+  await waitFor("the page", 30_000, () => /TabState.*example\.com/.test(readLog(log)));
+  await sleep(1500);
+
+  // The sidebar button: the first of the top row's 26 DIP buttons, inside
+  // the sidebar's 10 DIP padding, in the 42 DIP row.
+  const px = (v: number) => Math.round(v * side.scale);
+  ps("postclick", side.view()!.hwnd, px(10 + 13), px(21));
+  const hidden = await waitFor("the sidebar to hide", 5_000, () => lastLayout() === "SidebarHidden").catch(() => false);
+  await sleep(500);
+  record(
+    "compact: the sidebar button hides the sidebar to the frame's strip",
+    hidden === true && side.width() === 8 && compactSaved(),
+    `layout ${lastLayout()}; sidebar window ${side.width()} DIPs wide; saved compact: ${compactSaved()}`,
+  );
+
+  // The pointer on the strip, then off the window. Windows sends
+  // WM_MOUSELEAVE itself when the real pointer isn't over the window, but
+  // not always at once, so the check posts its own.
+  ps("postmove", side.view()!.hwnd, px(4), px(300));
+  const out = await waitFor("the sidebar to slide out", 5_000, () => lastLayout() === "SidebarOut").catch(() => false);
+  const outWidth = side.width();
+  ps("postleave", side.view()!.hwnd);
+  const hiddenAgain = await waitFor("the sidebar to hide", 5_000, () => lastLayout() === "SidebarHidden").catch(() => false);
+  await sleep(300);
+  record(
+    "compact: the pointer at the left edge slides the sidebar out, and leaving hides it",
+    out === true && outWidth === 236 + 24 && hiddenAgain === true && side.width() === 8,
+    `out: ${out === true} at ${outWidth} DIPs; hidden again: ${hiddenAgain === true} at ${side.width()} DIPs`,
+  );
+
+  // Ctrl+L in the page: the address field is in the sidebar, so the sidebar
+  // slides out and stays while the field is in use.
+  await devtools(
+    { method: "Emulation.setFocusEmulationEnabled", params: { enabled: true } },
+    ...["rawKeyDown", "keyUp"].map((type) => ({
+      method: "Input.dispatchKeyEvent",
+      params: { type, windowsVirtualKeyCode: 0x4c, nativeVirtualKeyCode: 0x4c, modifiers: 2 },
+    })),
+  );
+  const editing = await waitFor("the address field", 5_000, () =>
+    lastLayout() === "SidebarOut" && readLog(log).includes("ui: address focused"),
+  ).catch(() => false);
+  await sleep(800);
+  ps("print", side.main.hwnd, shot);
+  record(
+    "compact: Ctrl+L slides the sidebar out with the address field ready",
+    editing === true && side.width() === 236 + 24 && lastLayout() === "SidebarOut",
+    `layout ${lastLayout()}; sidebar window ${side.width()} DIPs wide; ${shot}`,
+  );
+  ps("postkey", side.view()!.hwnd, "esc");
+  const back = await waitFor("the sidebar to hide again", 5_000, () => lastLayout() === "SidebarHidden").catch(() => false);
+  await sleep(300);
+  record(
+    "compact: Esc in the address field hides the sidebar again",
+    back === true && side.width() === 8,
+    `layout ${lastLayout()}; sidebar window ${side.width()} DIPs wide`,
+  );
+
+  ps("close", side.main.hwnd);
+  await Promise.race([browser.exited, sleep(20_000)]);
+  stopTree(browser.pid);
+
+  browser = start();
+  side = await sidebarOf(browser);
+  const kept = await waitFor("the hidden layout", 20_000, () => lastLayout() === "SidebarHidden").catch(() => false);
+  await sleep(500);
+  record(
+    "compact: the sidebar stays hidden after a restart",
+    kept === true && side.width() === 8,
+    `layout ${lastLayout()}; sidebar window ${side.width()} DIPs wide`,
+  );
+} catch (error) {
+  record("compact", false, String(error instanceof Error ? error.message : error));
+} finally {
+  stopTree(browser.pid);
+}
+for (const watcher of watchers) watcher();
+process.exit(finish());

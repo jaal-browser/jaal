@@ -33,6 +33,7 @@ Made on 2026-11-09.
 - A pinned tab or favorite that isn't open shows its letter tile at 45% and its saved title. Clicking it opens its page; its cross closes the tab and keeps the item.
 - Find's shadow is tighter than the design's popover shadow (4 px down and 12 px of blur, not 14 and 34). Find is its own window over the page, and the design's shadow would need about 60 DIPs of window around the bar, which would also take clicks meant for the page.
 - Chrome's own prompts, in Chrome's look, hang below the address field: a site asking for notifications, the camera or the location, "Save password?", "Save address?" and "Save card?". The design's permission prompt (the Prompt view) is jaal's own look for the first of these; until it is built, Chrome's bubble stands in, so no prompt is lost.
+- Hiding the sidebar: Ctrl+S, as in Arc, or the sidebar button the design puts before back. Ctrl+S is Chrome's "Save page as"; a page that takes Ctrl+S itself still gets it first. The sidebar slides back when the pointer touches the window's left edge (the 8 DIP frame) or when Ctrl+L needs the address field, and hides 350 ms after the pointer leaves it, unless a menu, the space editor, a rename, the address field or a drag is in use. It comes back over the page with a shadow, without the slide itself: motion isn't designed yet.
 - Deleting a space closes its Today tabs and its pinned tabs, as in Arc. The last space can't be deleted.
 
 ## Not designed yet

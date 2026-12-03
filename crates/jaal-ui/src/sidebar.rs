@@ -112,6 +112,10 @@ pub struct Layout {
     pub active_space: Id,
     /// Each open tab's place, in the window's tab order when last saved.
     pub tabs: Vec<Place>,
+    /// The sidebar hides and slides back over the page at the window's left
+    /// edge (the design's "No sidebar" view). Files from before it have none.
+    #[serde(default)]
+    pub compact: bool,
 }
 
 const VERSION: u32 = 1;
@@ -135,6 +139,7 @@ impl Default for Layout {
             }],
             active_space: 1,
             tabs: Vec::new(),
+            compact: false,
         }
     }
 }

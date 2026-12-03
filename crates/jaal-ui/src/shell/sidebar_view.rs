@@ -85,8 +85,10 @@ impl Render for DragPreview {
     }
 }
 
-const FAVORITE_COLUMNS: usize = 4;
-const FAVORITE_GAP: f32 = 6.;
+/// Favorites are big tiles, three to a row (docs/design/lokha.html).
+const FAVORITE_COLUMNS: usize = 3;
+const FAVORITE_GAP: f32 = 7.;
+const FAVORITE_HEIGHT: f32 = 44.;
 impl Shell {
     // Places and tab order ------------------------------------------------
 
@@ -98,7 +100,7 @@ impl Shell {
             .map(|(tab, _)| *tab)
     }
 
-    fn row_for(&self, tab: Tab) -> Option<&TabRow> {
+    pub(super) fn row_for(&self, tab: Tab) -> Option<&TabRow> {
         self.tabs.iter().find(|row| row.tab == tab)
     }
 
@@ -505,6 +507,7 @@ impl Shell {
             ],
             Node::Folder { .. } => vec![
                 Entry::item(None, "Rename", Action::RenameFolder(id)),
+                Entry::item(None, "Change color", Action::RecolorFolder(id)),
                 Entry::item(
                     Some(icons::FOLDER),
                     "New folder",
@@ -601,17 +604,28 @@ impl Shell {
                 let space = before
                     .and_then(|id| self.layout.space_of_node(id))
                     .unwrap_or(self.layout.active_space);
+                // Each new folder takes the color after the last one made,
+                // so folders side by side tell apart.
+                let color = self.last_folder_color.next();
+                self.last_folder_color = color;
                 let folder = Node::Folder {
                     id,
                     title: "New folder".into(),
                     open: true,
                     children: Vec::new(),
+                    color,
                 };
                 self.layout
                     .put_node(space, folder, before.map(Spot::Before).unwrap_or(Spot::End));
                 self.start_rename(id, cx);
             }
             Action::RenameFolder(id) => self.start_rename(id, cx),
+            Action::RecolorFolder(id) => {
+                if let Some(Node::Folder { color, .. }) = self.layout.node_mut(id) {
+                    *color = color.next();
+                    self.last_folder_color = *color;
+                }
+            }
             Action::DeleteFolder(id) => self.layout.dissolve_folder(id),
             Action::NewSpace => self.new_space(window, cx),
             Action::EditSpace(id) => self.open_space_editor(id, Mode::Edit, window, cx),
@@ -951,19 +965,21 @@ impl Shell {
                 let tile = div()
                     .id(("favorite", id as usize))
                     .w(px(width))
-                    .h(px(38.))
+                    .h(px(FAVORITE_HEIGHT))
                     .flex_none()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(10.))
+                    .rounded(px(11.))
                     .when(active, |tile| {
                         tile.bg(theme.raised).shadow(theme.raised_shadow.clone())
                     })
                     .when(!active, |tile| {
-                        tile.bg(theme.fill).hover(|style| style.bg(theme.line))
+                        tile.bg(theme.tile)
+                            .border_1()
+                            .border_color(theme.tile_edge)
+                            .hover(|style| style.bg(theme.tile_hover))
                     })
-                    .when(tab.is_none(), |tile| tile.opacity(0.7))
                     .on_click(cx.listener(move |this, _, _, cx| this.open_place(place, &url, cx)))
                     .child(favicon(&host, image.as_ref(), &theme));
                 self.interactive(
@@ -986,6 +1002,7 @@ impl Shell {
         div()
             .id("favorites")
             .mt(px(10.))
+            .mb(px(2.))
             .flex()
             .flex_wrap()
             .gap(px(FAVORITE_GAP))
@@ -1099,8 +1116,11 @@ impl Shell {
             Node::Folder {
                 title: name,
                 children,
+                open,
+                color,
                 ..
             } => {
+                let (open, color) = (*open, *color);
                 title = name.clone().into();
                 let renaming = self
                     .renaming
@@ -1115,13 +1135,9 @@ impl Shell {
                         this.save_layout();
                         cx.notify();
                     }))
-                    .child(
-                        svg()
-                            .path(icons::FOLDER)
-                            .size(px(16.))
-                            .flex_none()
-                            .text_color(theme.ink_3),
-                    )
+                    .text_color(theme.ink)
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(crate::space_icon::folder(theme.folder(color), open, 16.))
                     .child(match renaming {
                         Some(input) => div().flex_1().child(input).into_any_element(),
                         None => div()
@@ -1130,12 +1146,16 @@ impl Shell {
                             .child(title.clone())
                             .into_any_element(),
                     })
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(theme.ink_3)
-                            .child(sidebar::item_count(children).to_string()),
-                    )
+                    // Closed, a folder says how many pages it holds.
+                    .when(!open, |row| {
+                        row.child(
+                            div()
+                                .text_size(px(11.5))
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(theme.ink_3)
+                                .child(sidebar::item_count(children).to_string()),
+                        )
+                    })
             }
             Node::Item(saved) => {
                 let place = Place::Pinned(id);

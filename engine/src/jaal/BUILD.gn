@@ -68,6 +68,7 @@ source_set("jaal") {
     "//ui/views",
     "//ui/content_accelerators",
     "//ui/views/controls/webview",
+    "//services/media_session/public/mojom",
     "//url",
   ]
 

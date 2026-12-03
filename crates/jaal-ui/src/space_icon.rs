@@ -98,24 +98,56 @@ pub fn planet_svg(kind: &str, hue: f32) -> String {
 }
 
 thread_local! {
-    /// Made once per kind and hue: GPUI keeps the drawn image by its bytes.
-    static PLANETS_DRAWN: RefCell<HashMap<(String, i32), Arc<Image>>> = RefCell::new(HashMap::new());
+    /// Each colored drawing made once: GPUI keeps the drawn image by its
+    /// bytes, so the same SVG must come back as the same image.
+    static DRAWN: RefCell<HashMap<String, Arc<Image>>> = RefCell::new(HashMap::new());
 }
 
-fn planet_image(kind: &str, hue: f32) -> Arc<Image> {
-    let key = (kind.to_string(), hue.round() as i32);
-    PLANETS_DRAWN.with(|drawn| {
+/// A colored SVG as an image GPUI can draw. Line icons are masks GPUI tints
+/// with one color; planets and folders have several.
+pub fn colored_svg(svg: String) -> Arc<Image> {
+    DRAWN.with(|drawn| {
         drawn
             .borrow_mut()
-            .entry(key)
-            .or_insert_with(|| {
+            .entry(svg)
+            .or_insert_with_key(|svg| {
                 Arc::new(Image::from_bytes(
                     ImageFormat::Svg,
-                    planet_svg(kind, hue.round()).into_bytes(),
+                    svg.clone().into_bytes(),
                 ))
             })
             .clone()
     })
+}
+
+fn planet_image(kind: &str, hue: f32) -> Arc<Image> {
+    colored_svg(planet_svg(kind, hue.round()))
+}
+
+/// A folder in its color, the design's drawing: a solid folder with a
+/// lighter front, or an open one.
+pub fn folder_svg(color: Rgba, open: bool) -> String {
+    let fill = hex(color);
+    let body = if open {
+        format!(
+            r##"<path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5V7H1.5z" fill="{fill}" fill-opacity=".75"/><path d="M1.5 4v8.1c0 .8.7 1.5 1.5 1.5h9.8c.7 0 1.2-.4 1.4-1l1.4-4.3c.2-.6-.3-1.3-1-1.3H4.4c-.6 0-1.2.4-1.4 1L1.5 12" fill="{fill}"/><path d="M3 13.6h9.8c.7 0 1.2-.4 1.4-1l1.4-4.3c.2-.6-.3-1.3-1-1.3H4.4c-.6 0-1.2.4-1.4 1z" fill="#fff" fill-opacity=".26"/>"##
+        )
+    } else {
+        format!(
+            r##"<path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5v6.6c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="{fill}"/><path d="M1.5 6.4c0-.5.4-.9.9-.9h11.2c.5 0 .9.4.9.9v5.7c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="#fff" fill-opacity=".26"/>"##
+        )
+    };
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 16 16">{body}</svg>"#
+    )
+}
+
+/// A folder icon at `size` DIPs.
+pub fn folder(color: Rgba, open: bool, size: f32) -> AnyElement {
+    img(colored_svg(folder_svg(color, open)))
+        .size(px(size))
+        .flex_none()
+        .into_any_element()
 }
 
 /// The line icon a menu shows for a space: its own, or the spaces icon for
@@ -157,6 +189,20 @@ pub fn render(icon: &str, hue: f32, size: f32, ink: Rgba) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folders_draw_in_their_color_open_or_closed() {
+        let blue = oklch(0.64, 0.14, 250., 1.);
+        let closed = folder_svg(blue, false);
+        let open = folder_svg(blue, true);
+        assert!(closed.contains(&hex(blue)) && open.contains(&hex(blue)));
+        assert_ne!(closed, open);
+        // The same drawing is the same image.
+        assert!(Arc::ptr_eq(
+            &colored_svg(closed.clone()),
+            &colored_svg(closed)
+        ));
+    }
 
     #[test]
     fn icons_read_back_as_what_they_are() {

@@ -40,6 +40,8 @@ pub enum Action {
     /// active space's.
     NewFolder(Option<Id>),
     RenameFolder(Id),
+    /// Gives a folder the next of the six colors.
+    RecolorFolder(Id),
     /// Removes a folder and keeps what it held.
     DeleteFolder(Id),
     NewSpace,

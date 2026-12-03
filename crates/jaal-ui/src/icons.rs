@@ -33,6 +33,9 @@ pub const MINUS: &str = "icons/minus.svg";
 pub const HARMONY: &str = "icons/harmony.svg";
 pub const TRASH: &str = "icons/trash.svg";
 pub const LIBRARY: &str = "icons/library.svg";
+pub const PLAY: &str = "icons/play.svg";
+pub const PAUSE: &str = "icons/pause.svg";
+pub const NEXT: &str = "icons/next.svg";
 pub const WINDOW_MINIMIZE: &str = "icons/window-minimize.svg";
 pub const WINDOW_MAXIMIZE: &str = "icons/window-maximize.svg";
 pub const WINDOW_RESTORE: &str = "icons/window-restore.svg";
@@ -94,6 +97,13 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         }
         PLUS => outline(r#"<path d="M8 3.5v9M3.5 8h9"/>"#),
         MINUS => outline(r#"<path d="M3.5 8h9"/>"#),
+        PLAY => outline(
+            r##"<path fill="#000" d="M5.2 3.6c0-.5.5-.8 1-.5l6.2 4.3c.4.3.4.9 0 1.2l-6.2 4.3c-.5.3-1 0-1-.5z"/>"##,
+        ),
+        PAUSE => outline(r#"<path d="M5.6 3.8v8.4M10.4 3.8v8.4"/>"#),
+        NEXT => outline(
+            r##"<path d="M11.8 3.8v8.4"/><path fill="#000" d="M3.8 4.4c0-.4.4-.6.7-.4l5.4 3.6c.3.2.3.6 0 .8l-5.4 3.6c-.3.2-.7 0-.7-.4z"/>"##,
+        ),
         SPARKLE => outline(
             r#"<path d="M6.5 3.5 7.6 6.4l2.9 1.1-2.9 1.1-1.1 2.9-1.1-2.9-2.9-1.1 2.9-1.1zM11.5 9.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>"#,
         ),
@@ -291,6 +301,9 @@ mod tests {
             HARMONY,
             TRASH,
             LIBRARY,
+            PLAY,
+            PAUSE,
+            NEXT,
         ]
         .into_iter()
         .chain(

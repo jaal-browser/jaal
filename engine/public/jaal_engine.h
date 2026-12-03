@@ -139,6 +139,18 @@ typedef struct jaal_window_style {
   uint32_t page_outline_color;
 } jaal_window_style;
 
+// What tab_media does to a tab's sound (added in 1.9).
+typedef enum jaal_media_action {
+  // Pauses what the tab plays, as the keyboard's media keys do.
+  JAAL_MEDIA_PAUSE = 0,
+  // Plays it again after JAAL_MEDIA_PAUSE.
+  JAAL_MEDIA_PLAY = 1,
+  // The next track, when the page offers one.
+  JAAL_MEDIA_NEXT = 2,
+  JAAL_MEDIA_MUTE = 3,
+  JAAL_MEDIA_UNMUTE = 4,
+} jaal_media_action;
+
 // One gradient in a jaal_window_paint (added in 1.9).
 typedef enum jaal_paint_layer_kind {
   // From `from` to `to` along `angle`, in CSS degrees: 0 runs up, 90 runs
@@ -302,6 +314,12 @@ typedef struct jaal_event {
   int32_t find_matches;
   int32_t find_active;
   uint8_t find_final;
+  // Added in 1.9.
+  // Tab events: whether the tab plays sound (Chrome keeps it set for two
+  // seconds after the sound stops, so a pause between tracks doesn't
+  // flicker), and whether its sound is muted.
+  uint8_t audible;
+  uint8_t muted;
 } jaal_event;
 
 typedef void (*jaal_event_sink)(void* user_data, const jaal_event* event);
@@ -506,6 +524,9 @@ typedef struct jaal_engine_api {
   // still come from window_set_style.
   jaal_status (*window_set_paint)(jaal_handle window,
                                   const jaal_window_paint* paint);
+  // Pauses, plays, skips or mutes what the tab plays, for the app's media
+  // player. A tab with nothing to play takes the call and does nothing.
+  jaal_status (*tab_media)(jaal_handle tab, jaal_media_action action);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

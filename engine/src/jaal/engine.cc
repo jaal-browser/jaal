@@ -44,6 +44,7 @@
 #include "components/find_in_page/find_tab_helper.h"
 #include "components/find_in_page/find_types.h"
 #include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/media_session.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/reload_type.h"
@@ -249,6 +250,10 @@ Engine::PendingEvent Engine::TabStateEvent(tabs::TabInterface* tab,
   event.can_go_back = contents->GetController().CanGoBack();
   event.can_go_forward = contents->GetController().CanGoForward();
   event.favicon = FaviconImageFor(tab);
+  // Chrome's browser tells the tab strip when either changes, which sends
+  // this event again.
+  event.audible = contents->IsCurrentlyAudible();
+  event.muted = contents->IsAudioMuted();
   return event;
 }
 
@@ -352,6 +357,8 @@ void Engine::DeliverEvent(PendingEvent event) {
   out.can_go_back = event.can_go_back;
   out.can_go_forward = event.can_go_forward;
   out.favicon = event.favicon;
+  out.audible = event.audible;
+  out.muted = event.muted;
   sink_(sink_user_data_.get(), &out);
 }
 
@@ -669,6 +676,37 @@ jaal_status Engine::WindowSetStyle(jaal_handle handle,
   }
   window->SetStyle(*style);
   return JAAL_OK;
+}
+
+jaal_status Engine::TabMedia(jaal_handle handle, jaal_media_action action) {
+  JAAL_CHECK_UI_THREAD();
+  tabs::TabInterface* tab = tabs_.Get(handle);
+  if (!tab) {
+    return JAAL_ERR_GONE;
+  }
+  content::WebContents* contents = tab->GetContents();
+  // The page's media session: what Chrome's global media controls and the
+  // keyboard's media keys drive.
+  using SuspendType = media_session::mojom::MediaSession::SuspendType;
+  switch (action) {
+    case JAAL_MEDIA_PAUSE:
+      content::MediaSession::Get(contents)->Suspend(SuspendType::kUI);
+      return JAAL_OK;
+    case JAAL_MEDIA_PLAY:
+      content::MediaSession::Get(contents)->Resume(SuspendType::kUI);
+      return JAAL_OK;
+    case JAAL_MEDIA_NEXT:
+      content::MediaSession::Get(contents)->NextTrack();
+      return JAAL_OK;
+    case JAAL_MEDIA_MUTE:
+    case JAAL_MEDIA_UNMUTE:
+      contents->SetAudioMuted(action == JAAL_MEDIA_MUTE);
+      // Chrome's own mute button tells the tab strip; this one does too, so
+      // the app hears of it.
+      PostEvent(TabStateEvent(tab, {0, 0}));
+      return JAAL_OK;
+  }
+  return JAAL_ERR_INVALID;
 }
 
 jaal_status Engine::WindowSetPaint(jaal_handle handle,
@@ -1517,6 +1555,11 @@ jaal_status ApiWindowProfileDir(jaal_handle window,
   return Engine::Get().WindowProfileDir(window, path, path_size, out_size);
 }
 
+jaal_status ApiTabMedia(jaal_handle tab, jaal_media_action action) {
+  ScopedApiCall call;
+  return Engine::Get().TabMedia(tab, action);
+}
+
 jaal_status ApiWindowSetPaint(jaal_handle window,
                               const jaal_window_paint* paint) {
   ScopedApiCall call;
@@ -1562,6 +1605,7 @@ constexpr jaal_engine_api kApi = {
     .downloads_list = &ApiDownloadsList,
     .download_act = &ApiDownloadAct,
     .window_set_paint = &ApiWindowSetPaint,
+    .tab_media = &ApiTabMedia,
 };
 
 // The size of the first table version (1.0), which ends before the first

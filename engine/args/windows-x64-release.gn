@@ -1,0 +1,16 @@
+# The build to use day to day on the Windows laptop: Chrome's own release
+# optimizations (official build, Chrome's PGO profile, no DCHECKs) without
+# ThinLTO, whose final link needs more than the laptop's 15 GB of memory.
+# Depot will make the full official build (ThinLTO plus PGO) for releases.
+is_official_build = true
+use_thin_lto = false
+chrome_pgo_phase = 2
+is_debug = false
+is_component_build = false
+# Sites' audio and video in the formats Chrome plays.
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+# No symbols: the laptop's disk, and a faster link.
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0

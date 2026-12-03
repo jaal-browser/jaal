@@ -26,7 +26,8 @@ const touched = [...new Set(patches.flatMap(touchedFiles))];
 const clean = mkdtempSync(join(tmpdir(), "jaal-check-"));
 try {
   for (const path of touched) {
-    const original = run(["git", "show", `HEAD:${path}`], src).out;
+    // As bytes: a patch may change a binary file, such as the app's icon.
+    const original = Bun.spawnSync(["git", "show", `HEAD:${path}`], { cwd: src, stdout: "pipe" }).stdout;
     mkdirSync(dirname(join(clean, path)), { recursive: true });
     writeFileSync(join(clean, path), original);
   }
@@ -37,10 +38,14 @@ try {
     if (!r.ok) problems.push(`${patch} doesn't apply cleanly to ${src}'s commit:\n${r.err}`);
   }
   for (const path of touched) {
-    // Compared without CR: a Windows checkout with core.autocrlf has CRLF in
-    // its working files, while `git show` and the patches use LF.
-    const want = readFileSync(join(clean, path), "utf8").replaceAll("\r\n", "\n");
-    const have = readFileSync(join(src, path), "utf8").replaceAll("\r\n", "\n");
+    // Byte for byte, or else as text without CR: a Windows checkout with
+    // core.autocrlf has CRLF in its working files, while `git show` and the
+    // patches use LF.
+    const wantBytes = readFileSync(join(clean, path));
+    const haveBytes = readFileSync(join(src, path));
+    if (wantBytes.equals(haveBytes)) continue;
+    const want = wantBytes.toString("utf8").replaceAll("\r\n", "\n");
+    const have = haveBytes.toString("utf8").replaceAll("\r\n", "\n");
     if (want !== have) problems.push(`${path} differs from what patches/series produces`);
   }
 } finally {

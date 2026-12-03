@@ -35,6 +35,7 @@ struct Record {
     found: Option<(sys::jaal_handle, String, u8, u8)>,
     find_stopped: Option<sys::jaal_handle>,
     prompt_anchor: Option<(sys::jaal_handle, sys::jaal_rect)>,
+    download_act: Option<(sys::jaal_handle, u32, sys::jaal_download_action)>,
 }
 
 thread_local! {
@@ -293,6 +294,42 @@ unsafe extern "C" fn fake_tab_find_stop(tab: sys::jaal_handle) -> sys::jaal_stat
     sys::jaal_status::JAAL_OK
 }
 
+const FAKE_DOWNLOADS: &str = r#"[{"id":7,"name":"report.pdf","host":"example.com","state":"in_progress","paused":false,"received":1048576.0,"total":4194304.0,"seconds_left":12,"dangerous":false,"can_resume":true,"file_exists":true},{"id":3,"name":"setup.exe","host":"files.example","state":"in_progress","paused":false,"received":0.0,"total":0.0,"seconds_left":-1,"dangerous":true,"can_resume":false,"file_exists":true}]"#;
+
+unsafe extern "C" fn fake_downloads_list(
+    _window: sys::jaal_handle,
+    json: *mut c_char,
+    json_size: u32,
+    out_size: *mut u32,
+) -> sys::jaal_status {
+    // SAFETY: the wrapper passes a valid out pointer.
+    unsafe { *out_size = FAKE_DOWNLOADS.len() as u32 };
+    if json.is_null() {
+        return sys::jaal_status::JAAL_OK;
+    }
+    if (json_size as usize) < FAKE_DOWNLOADS.len() {
+        return sys::jaal_status::JAAL_ERR_INVALID;
+    }
+    // SAFETY: the wrapper passes a buffer of json_size bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            FAKE_DOWNLOADS.as_ptr(),
+            json as *mut u8,
+            FAKE_DOWNLOADS.len(),
+        )
+    };
+    sys::jaal_status::JAAL_OK
+}
+
+unsafe extern "C" fn fake_download_act(
+    window: sys::jaal_handle,
+    id: u32,
+    action: sys::jaal_download_action,
+) -> sys::jaal_status {
+    RECORD.with_borrow_mut(|r| r.download_act = Some((window, id, action)));
+    sys::jaal_status::JAAL_OK
+}
+
 const FAKE_PROFILE: &str = r"C:\Users\someone\jaal\Default";
 
 unsafe extern "C" fn fake_window_profile_dir(
@@ -343,6 +380,8 @@ fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
         tab_find: Some(fake_tab_find),
         tab_find_stop: Some(fake_tab_find_stop),
         window_set_prompt_anchor: Some(fake_set_prompt_anchor),
+        downloads_list: Some(fake_downloads_list),
+        download_act: Some(fake_download_act),
         ..Default::default()
     }))
 }
@@ -1082,6 +1121,39 @@ fn find_passes_its_text_and_direction_and_stop_names_the_tab() {
         assert_eq!(r.find_stopped, Some(tab.0));
     });
     assert_eq!(engine.find(tab, "a b", true, false), Err(Error::Invalid));
+}
+
+#[test]
+fn downloads_are_listed_with_unknowns_as_none_and_actions_reach_the_engine() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let window = Window(sys::jaal_handle {
+        slot: 1,
+        generation: 1,
+    });
+
+    let downloads = engine.downloads(window).unwrap();
+    engine
+        .act_on_download(window, 3, DownloadAction::Discard)
+        .unwrap();
+
+    assert_eq!(downloads.len(), 2);
+    assert_eq!(downloads[0].name, "report.pdf");
+    assert_eq!(downloads[0].state, DownloadState::InProgress);
+    assert_eq!(downloads[0].seconds_left, Some(12));
+    assert_eq!(downloads[0].received, 1048576.0);
+    assert_eq!(downloads[1].seconds_left, None);
+    assert!(downloads[1].dangerous);
+    RECORD.with_borrow(|r| {
+        assert_eq!(
+            r.download_act,
+            Some((
+                window.0,
+                3,
+                sys::jaal_download_action::JAAL_DOWNLOAD_DISCARD
+            ))
+        )
+    });
 }
 
 #[test]

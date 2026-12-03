@@ -35,6 +35,7 @@ class TabInterface;
 namespace jaal {
 
 class JaalBrowserWindow;
+class ProfileDownloads;
 class ProfileExtensions;
 
 // Maps objects to jaal_handle values: a slot plus a generation, so a handle
@@ -97,6 +98,15 @@ class HandleRegistry {
   }
 
   size_t size() const { return slot_of_.size(); }
+
+  // Every live object, in no particular order.
+  std::vector<T*> All() const {
+    std::vector<T*> all;
+    for (const auto& [object, slot] : slot_of_) {
+      all.push_back(object);
+    }
+    return all;
+  }
 
  private:
   struct Entry {
@@ -203,6 +213,13 @@ class Engine : public TabStripModelObserver,
                       bool match_case);
   jaal_status TabFindStop(jaal_handle tab);
   jaal_status WindowSetPromptAnchor(jaal_handle window, jaal_rect anchor);
+  jaal_status DownloadsList(jaal_handle window,
+                            char* json,
+                            uint32_t json_size,
+                            uint32_t* out_size);
+  jaal_status DownloadAct(jaal_handle window,
+                          uint32_t id,
+                          jaal_download_action action);
   // A key the page left alone in `window`: when it is an extension's
   // shortcut for its action, runs the action as a click on its button
   // would, with the popup hanging from the address field. Returns whether
@@ -289,6 +306,9 @@ class Engine : public TabStripModelObserver,
 
   // The extensions of `profile`, watched from the first time the app asks.
   ProfileExtensions& ExtensionsFor(Profile* profile);
+  ProfileDownloads& DownloadsFor(Profile* profile);
+  void OnDownloadsChanged();
+  void OnDownloadStarted(Profile* profile);
   // Posts one JAAL_EVENT_EXTENSIONS_CHANGED for any number of changes
   // before it is delivered: an ad blocker can change its badge on every
   // request a page makes.
@@ -337,6 +357,8 @@ class Engine : public TabStripModelObserver,
   uint32_t StoreImage(Favicon& known, const SkBitmap& bitmap);
 
   std::map<Profile*, std::unique_ptr<ProfileExtensions>> extensions_;
+  std::map<Profile*, std::unique_ptr<ProfileDownloads>> downloads_;
+  bool downloads_event_pending_ = false;
   base::ScopedMultiSourceObservation<Profile, ProfileObserver>
       profile_observations_{this};
   bool extensions_event_pending_ = false;

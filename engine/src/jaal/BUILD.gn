@@ -11,6 +11,8 @@ source_set("jaal") {
   sources = [
     "browser_window.cc",
     "browser_window.h",
+    "downloads.cc",
+    "downloads.h",
     "engine.cc",
     "engine.h",
     "extensions.cc",
@@ -40,6 +42,9 @@ source_set("jaal") {
     "//chrome/browser/ui/views/extensions:extensions_views_utils",
     "//chrome/browser/ui/views/frame:toolbar_button_provider",
     "//chrome/common",
+    "//chrome/browser/download",
+    "//components/download/content/public",
+    "//components/download/public/common:public",
     "//components/favicon/content",
     "//components/find_in_page",
     "//components/sessions",

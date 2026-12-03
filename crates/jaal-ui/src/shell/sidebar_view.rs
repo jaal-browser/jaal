@@ -15,7 +15,7 @@ use crate::menu::{self, Action, Entry, OpenMenu};
 use crate::sidebar::{self, Id, Node, Place, Saved, Spot};
 use crate::space_editor::{self, Mode, SpaceEditor};
 use crate::text_input::{TextInput, TextInputEvent};
-use crate::theme::{SIDEBAR_WIDTH, Theme};
+use crate::theme::Theme;
 use gpui::{
     AnyElement, ClipboardItem, Context, Focusable, FontWeight, KeyBinding, MouseButton,
     MouseDownEvent, SharedString, Window, actions, anchored, deferred, div, point, prelude::*, px,
@@ -24,7 +24,9 @@ use gpui::{
 
 actions!(sidebar_menu, [DismissMenu]);
 
-const MENU_CONTEXT: &str = "SidebarMenu";
+/// The key context of everything that floats in the sidebar and closes
+/// with Esc: menus and the downloads popover.
+pub(super) const MENU_CONTEXT: &str = "SidebarMenu";
 
 pub fn bind_keys(cx: &mut gpui::App) {
     cx.bind_keys([KeyBinding::new("escape", DismissMenu, Some(MENU_CONTEXT))]);
@@ -84,9 +86,6 @@ impl Render for DragPreview {
 
 const FAVORITE_COLUMNS: usize = 4;
 const FAVORITE_GAP: f32 = 6.;
-/// The sidebar's inner width: its 236 DIPs less 10 on each side.
-const INNER_WIDTH: f32 = SIDEBAR_WIDTH as f32 - 20.;
-
 impl Shell {
     // Places and tab order ------------------------------------------------
 
@@ -369,6 +368,7 @@ impl Shell {
             (event.position.x.into(), event.position.y.into()),
             menu::box_height(&entries),
             height,
+            self.sidebar_width() as f32,
         );
         self.menu = Some(OpenMenu { entries, origin });
         window.focus(&self.menu_focus);
@@ -877,8 +877,9 @@ impl Shell {
             // While a drag is on, render_favorite_drop shows where to drop.
             return div().into_any_element();
         }
+        let inner = self.sidebar_width() as f32 - 20.;
         let width =
-            (INNER_WIDTH - FAVORITE_GAP * (FAVORITE_COLUMNS as f32 - 1.)) / FAVORITE_COLUMNS as f32;
+            (inner - FAVORITE_GAP * (FAVORITE_COLUMNS as f32 - 1.)) / FAVORITE_COLUMNS as f32;
         let tiles: Vec<AnyElement> = self
             .layout
             .favorites
@@ -1361,6 +1362,7 @@ impl Shell {
             .flex()
             .items_center()
             .text_color(theme.ink_2)
+            .child(self.render_download_button(cx))
             .child(div().flex_1())
             .child(div().flex().items_center().gap(px(2.)).children(spaces))
             .child(div().flex_1())
@@ -1475,7 +1477,7 @@ impl Shell {
                 .absolute()
                 .top(px(42.))
                 .left(px(10.))
-                .w(px(INNER_WIDTH))
+                .w(px(self.sidebar_width() as f32 - 20.))
                 .h(px(32.))
                 .flex()
                 .flex_col()
@@ -1500,6 +1502,9 @@ impl Shell {
     ) -> Option<AnyElement> {
         if let Some(menu) = &self.menu {
             return Some(self.render_menu(menu, cx));
+        }
+        if self.downloads_open {
+            return Some(self.render_downloads(window, cx));
         }
         let editor = self.space_editor.clone()?;
         // Above the space switcher, 8 DIPs in from the sidebar's edges.

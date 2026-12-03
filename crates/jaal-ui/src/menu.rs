@@ -9,7 +9,6 @@
 //! The menu fits the sidebar's width, so it stays inside it.
 
 use crate::sidebar::Id;
-use crate::theme::SIDEBAR_WIDTH;
 use gpui::SharedString;
 use jaal_engine::Tab;
 
@@ -113,9 +112,9 @@ pub fn box_height(entries: &[Entry]) -> f32 {
 /// Where the box goes for a click at `at` in a sidebar `height` DIPs tall:
 /// down and right of the pointer, kept inside the sidebar, and above the
 /// pointer where the sidebar ends.
-pub fn box_origin(at: (f32, f32), menu_height: f32, height: f32) -> (f32, f32) {
+pub fn box_origin(at: (f32, f32), menu_height: f32, height: f32, sidebar_width: f32) -> (f32, f32) {
     let (x, y) = at;
-    let left = x.min(SIDEBAR_WIDTH as f32 - EDGE - WIDTH).max(EDGE);
+    let left = x.min(sidebar_width - EDGE - WIDTH).max(EDGE);
     let top = if y + menu_height > height - EDGE {
         (y - menu_height).max(EDGE)
     } else {
@@ -141,9 +140,18 @@ mod tests {
     #[test]
     fn a_menu_fills_the_sidebar_at_the_pointers_height_and_flips_up_at_the_bottom() {
         // 220 DIPs in a 236 DIP sidebar: always 8 DIPs in from its edge.
-        assert_eq!(box_origin((10., 200.), 100., 800.), (8., 200.));
-        assert_eq!(box_origin((200., 200.), 100., 800.), (8., 200.));
+        assert_eq!(box_origin((10., 200.), 100., 800., 236.), (8., 200.));
+        assert_eq!(box_origin((200., 200.), 100., 800., 236.), (8., 200.));
         // Near the bottom it opens above the pointer.
-        assert_eq!(box_origin((10., 750.), 100., 800.), (8., 650.));
+        assert_eq!(box_origin((10., 750.), 100., 800., 236.), (8., 650.));
+    }
+
+    #[test]
+    fn in_a_wider_sidebar_a_menu_opens_at_the_pointer_and_stays_inside() {
+        assert_eq!(box_origin((60., 200.), 100., 800., 360.), (60., 200.));
+        assert_eq!(
+            box_origin((300., 200.), 100., 800., 360.),
+            (360. - 8. - 220., 200.)
+        );
     }
 }

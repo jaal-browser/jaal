@@ -15,12 +15,14 @@
 // pointer or takes the foreground: the click and WM_CLOSE are posted.
 
 import { generateKeyPairSync, createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { EXE, children, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 
 const profile = profileDir("engine-popup-close", "check");
 const log = join(profile, "..", "check-ui.log");
+// A log left from the last run would answer every wait at once.
+rmSync(log, { force: true });
 const extension = join(profile, "..", "popup-extension");
 mkdirSync(extension, { recursive: true });
 

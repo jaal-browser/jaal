@@ -57,6 +57,7 @@
 #include "extensions/common/command.h"
 #include "extensions/common/extension.h"
 #include "jaal/browser_window.h"
+#include "jaal/downloads.h"
 #include "jaal/extensions.h"
 #include "third_party/skia/include/core/SkImageInfo.h"
 #include "ui/base/page_transition_types.h"
@@ -122,6 +123,7 @@ void Engine::StartUi(jaal_ui_main_fn ui_main) {
 void Engine::OnMainLoopEnded() {
   browser_collection_observation_.Reset();
   extensions_.clear();
+  downloads_.clear();
   profile_observations_.RemoveAllObservations();
   waiting_for_closed_tabs_.clear();
   tab_restore_observations_.RemoveAllObservations();
@@ -136,6 +138,8 @@ void Engine::OnMainLoopEnded() {
 
 void Engine::OnWindowCreated(JaalBrowserWindow* window) {
   windows_.Add(window);
+  // Before any tab: a page may start a download as it loads.
+  DownloadsFor(window->browser()->GetProfile());
   window->browser()->GetTabStripModel()->AddObserver(this);
 }
 
@@ -312,6 +316,9 @@ void Engine::PostEvent(PendingEvent event) {
 }
 
 void Engine::DeliverEvent(PendingEvent event) {
+  if (event.kind == JAAL_EVENT_DOWNLOADS_CHANGED) {
+    downloads_event_pending_ = false;
+  }
   if (event.kind == JAAL_EVENT_EXTENSIONS_CHANGED) {
     // Changes from here on need a new event; the app reads the list after
     // this one.
@@ -1038,6 +1045,7 @@ ProfileExtensions& Engine::ExtensionsFor(Profile* profile) {
 
 void Engine::OnProfileWillBeDestroyed(Profile* profile) {
   extensions_.erase(profile);
+  downloads_.erase(profile);
   restoring_sessions_.erase(profile);
   profile_observations_.RemoveObservation(profile);
 }
@@ -1048,6 +1056,90 @@ void Engine::OnExtensionsChanged() {
   }
   extensions_event_pending_ = true;
   PostEvent({.kind = JAAL_EVENT_EXTENSIONS_CHANGED});
+}
+
+// Downloads ---------------------------------------------------------------
+
+ProfileDownloads& Engine::DownloadsFor(Profile* profile) {
+  std::unique_ptr<ProfileDownloads>& downloads = downloads_[profile];
+  if (!downloads) {
+    downloads = std::make_unique<ProfileDownloads>(
+        profile,
+        base::BindRepeating(&Engine::OnDownloadsChanged,
+                            weak_factory_.GetWeakPtr()),
+        base::BindRepeating(&Engine::OnDownloadStarted,
+                            weak_factory_.GetWeakPtr(), profile));
+    if (!profile_observations_.IsObservingSource(profile)) {
+      profile_observations_.AddObservation(profile);
+    }
+  }
+  return *downloads;
+}
+
+void Engine::OnDownloadsChanged() {
+  if (downloads_event_pending_) {
+    return;
+  }
+  downloads_event_pending_ = true;
+  PostEvent({.kind = JAAL_EVENT_DOWNLOADS_CHANGED});
+}
+
+void Engine::OnDownloadStarted(Profile* profile) {
+  // The profile's active window, or else any of its windows, as Chrome
+  // picks one for its bubble.
+  JaalBrowserWindow* target = nullptr;
+  for (JaalBrowserWindow* window : windows_.All()) {
+    if (window->browser()->GetProfile() == profile &&
+        (!target || window->IsActive())) {
+      target = window;
+    }
+  }
+  if (target) {
+    PostEvent({.kind = JAAL_EVENT_DOWNLOAD_STARTED,
+               .window = windows_.Find(target).value()});
+  }
+}
+
+jaal_status Engine::DownloadsList(jaal_handle handle,
+                                  char* json,
+                                  uint32_t json_size,
+                                  uint32_t* out_size) {
+  JAAL_CHECK_UI_THREAD();
+  if (!out_size) {
+    return JAAL_ERR_INVALID;
+  }
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  const std::string text =
+      base::WriteJson(DownloadsFor(window->browser()->GetProfile()).List())
+          .value_or("[]");
+  *out_size = static_cast<uint32_t>(text.size());
+  if (!json) {
+    return JAAL_OK;
+  }
+  if (json_size < text.size()) {
+    return JAAL_ERR_INVALID;
+  }
+  std::copy(text.begin(), text.end(), json);
+  return JAAL_OK;
+}
+
+jaal_status Engine::DownloadAct(jaal_handle handle,
+                                uint32_t id,
+                                jaal_download_action action) {
+  JAAL_CHECK_UI_THREAD();
+  if (action < JAAL_DOWNLOAD_OPEN || action > JAAL_DOWNLOAD_REMOVE) {
+    return JAAL_ERR_INVALID;
+  }
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  return DownloadsFor(window->browser()->GetProfile()).Act(id, action)
+             ? JAAL_OK
+             : JAAL_ERR_INVALID;
 }
 
 jaal_status Engine::ExtensionsList(jaal_handle handle,
@@ -1389,6 +1481,19 @@ jaal_status ApiWindowSetPromptAnchor(jaal_handle window, jaal_rect anchor) {
   ScopedApiCall call;
   return Engine::Get().WindowSetPromptAnchor(window, anchor);
 }
+jaal_status ApiDownloadsList(jaal_handle window,
+                             char* json,
+                             uint32_t json_size,
+                             uint32_t* out_size) {
+  ScopedApiCall call;
+  return Engine::Get().DownloadsList(window, json, json_size, out_size);
+}
+jaal_status ApiDownloadAct(jaal_handle window,
+                           uint32_t id,
+                           jaal_download_action action) {
+  ScopedApiCall call;
+  return Engine::Get().DownloadAct(window, id, action);
+}
 jaal_status ApiWindowProfileDir(jaal_handle window,
                                 char* path,
                                 uint32_t path_size,
@@ -1433,6 +1538,8 @@ constexpr jaal_engine_api kApi = {
     .tab_find = &ApiTabFind,
     .tab_find_stop = &ApiTabFindStop,
     .window_set_prompt_anchor = &ApiWindowSetPromptAnchor,
+    .downloads_list = &ApiDownloadsList,
+    .download_act = &ApiDownloadAct,
 };
 
 // The size of the first table version (1.0), which ends before the first

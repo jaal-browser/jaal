@@ -12,7 +12,7 @@
 // Needs a built engine and the UI library in out/Release. It never moves the
 // pointer or takes the foreground.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE,
@@ -32,6 +32,8 @@ import {
 const PORT = 9342;
 const profile = profileDir("engine-extension-shortcuts", "check");
 const log = join(profile, "..", "check-ui.log");
+// A log left from the last run would answer every wait at once.
+rmSync(log, { force: true });
 const extension = join(profile, "..", "shortcut-extension");
 mkdirSync(extension, { recursive: true });
 

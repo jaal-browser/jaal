@@ -61,6 +61,16 @@ public static class JaalWin {
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint Size; public uint Time; }
+  [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+  // Milliseconds since the person at the machine last touched the keyboard
+  // or mouse.
+  public static uint IdleMs() {
+    LASTINPUTINFO info = new LASTINPUTINFO();
+    info.Size = (uint)Marshal.SizeOf(info);
+    GetLastInputInfo(ref info);
+    return (uint)Environment.TickCount - info.Time;
+  }
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
@@ -189,7 +199,9 @@ switch ($Command) {
   "watchforeground" {
     # Until process A exits: every 100 ms, a line in file B when the
     # foreground window is one of A's: the time, the window and its class,
-    # so a failure says which window came forward.
+    # so a failure says which window came forward, and how long the person
+    # at the machine had been idle, which tells their own click on the
+    # window from the browser taking the foreground.
     $target = [uint32]$A
     while (Get-Process -Id $target -ErrorAction SilentlyContinue) {
       $owner = [uint32]0
@@ -198,7 +210,7 @@ switch ($Command) {
       if ($owner -eq $target) {
         $name = New-Object System.Text.StringBuilder 256
         [void][JaalWin]::GetClassNameW($front, $name, 256)
-        Add-Content -Path $B -Value "$(Get-Date -Format o) $([long]$front) $name"
+        Add-Content -Path $B -Value "$(Get-Date -Format o) $([long]$front) $name idle $([JaalWin]::IdleMs())"
       }
       Start-Sleep -Milliseconds 100
     }
@@ -316,6 +328,16 @@ switch ($Command) {
     [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]0, $lp)  # WM_MOUSEMOVE
     [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr]1, $lp)  # WM_LBUTTONDOWN
     [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, $lp)  # WM_LBUTTONUP
+  }
+  "postdoubleclick" {
+    # Two clicks close enough together to count as a double click.
+    $h = [IntPtr][long]$A
+    $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))
+    [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]0, $lp)  # WM_MOUSEMOVE
+    foreach ($i in 1, 2) {
+      [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr]1, $lp)  # WM_LBUTTONDOWN
+      [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, $lp)  # WM_LBUTTONUP
+    }
   }
   "postright" {
     $h = [IntPtr][long]$A

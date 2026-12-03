@@ -37,6 +37,7 @@ source_set("jaal") {
     "//chrome/browser/sessions",
     "//chrome/browser/ui",
     "//chrome/browser/ui/views/autofill:autofill_bubble_handler_impl",
+    "//chrome/browser/ui/views/extensions:extensions_views_utils",
     "//chrome/browser/ui/views/frame:toolbar_button_provider",
     "//chrome/common",
     "//components/favicon/content",
@@ -60,6 +61,7 @@ source_set("jaal") {
     "//ui/gfx/geometry",
     "//ui/native_theme",
     "//ui/views",
+    "//ui/content_accelerators",
     "//ui/views/controls/webview",
     "//url",
   ]

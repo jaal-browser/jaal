@@ -22,6 +22,10 @@
 #include "third_party/skia/include/core/SkBitmap.h"
 
 class Profile;
+
+namespace ui {
+class Accelerator;
+}
 class ScopedKeepAlive;
 
 namespace tabs {
@@ -199,6 +203,12 @@ class Engine : public TabStripModelObserver,
                       bool match_case);
   jaal_status TabFindStop(jaal_handle tab);
   jaal_status WindowSetPromptAnchor(jaal_handle window, jaal_rect anchor);
+  // A key the page left alone in `window`: when it is an extension's
+  // shortcut for its action, runs the action as a click on its button
+  // would, with the popup hanging from the address field. Returns whether
+  // the key was one.
+  bool RunExtensionActionShortcut(JaalBrowserWindow* window,
+                                  const ui::Accelerator& accelerator);
   jaal_status WindowProfileDir(jaal_handle window,
                                char* path,
                                uint32_t path_size,

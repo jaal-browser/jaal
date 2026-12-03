@@ -50,7 +50,11 @@
 #include "content/public/browser/web_contents.h"
 #include "extensions/browser/extension_action.h"
 #include "extensions/browser/extension_action_manager.h"
+#include "chrome/browser/extensions/commands/command_service.h"
 #include "extensions/browser/extension_registry.h"
+#include "extensions/common/api/extension_action/action_info.h"
+#include "ui/base/accelerators/accelerator.h"
+#include "extensions/common/command.h"
 #include "extensions/common/extension.h"
 #include "jaal/browser_window.h"
 #include "jaal/extensions.h"
@@ -1199,6 +1203,38 @@ jaal_status Engine::ExtensionRunAction(jaal_handle handle,
           std::move(host),
           gfx::Rect(anchor.x, anchor.y, anchor.width, anchor.height)));
   return JAAL_OK;
+}
+
+bool Engine::RunExtensionActionShortcut(JaalBrowserWindow* window,
+                                        const ui::Accelerator& accelerator) {
+  BrowserWindowInterface* browser = window->browser();
+  tabs::TabInterface* tab = browser->GetTabStripModel()->GetActiveTab();
+  const std::optional<jaal_handle> handle =
+      tab ? tabs_.Find(tab) : std::nullopt;
+  if (!handle) {
+    return false;
+  }
+  Profile* profile = browser->GetProfile();
+  extensions::CommandService* commands =
+      extensions::CommandService::Get(profile);
+  for (const scoped_refptr<const extensions::Extension>& extension :
+       extensions::ExtensionRegistry::Get(profile)->enabled_extensions()) {
+    const extensions::ActionInfo* info =
+        extensions::ActionInfo::GetExtensionActionInfo(extension.get());
+    extensions::Command command;
+    if (!info ||
+        !commands->GetExtensionActionCommand(
+            extension->id(), info->type, extensions::CommandService::ACTIVE,
+            &command, /*active=*/nullptr) ||
+        command.accelerator() != accelerator) {
+      continue;
+    }
+    const gfx::Rect anchor = window->GetPromptAnchor();
+    return ExtensionRunAction(*handle, extension->id().c_str(),
+                              {anchor.x(), anchor.y(), anchor.width(),
+                               anchor.height()}) == JAAL_OK;
+  }
+  return false;
 }
 
 namespace {

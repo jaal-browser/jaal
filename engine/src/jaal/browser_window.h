@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "chrome/browser/ui/views/extensions/extension_keybinding_registry_views.h"
+#include "ui/views/controls/webview/unhandled_keyboard_event_handler.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "build/build_config.h"
@@ -94,6 +96,8 @@ class JaalBrowserWindow : public BrowserWindow,
   // Where Chrome's own prompts hang from ("Save password?", a site asking
   // for notifications): the app's address field, in client DIPs.
   void SetPromptAnchor(const gfx::Rect& anchor);
+  // Where the prompt anchor is, in client DIPs.
+  gfx::Rect GetPromptAnchor() const;
 
   jaal_window_state GetState() const;
   void SetState(jaal_window_state state);
@@ -295,6 +299,11 @@ class JaalBrowserWindow : public BrowserWindow,
   std::unique_ptr<JaalToolbarButtonProvider> toolbar_button_provider_;
   std::unique_ptr<autofill::AutofillBubbleHandler> autofill_bubble_handler_;
   std::unique_ptr<JaalLocationBar> location_bar_;
+  // Extensions' keyboard shortcuts, the job Chrome's toolbar does: named
+  // commands register on the widget's focus manager through Chrome's own
+  // registry, and the handler hands a key the page left alone to it.
+  std::unique_ptr<ExtensionKeybindingRegistryViews> extension_shortcuts_;
+  views::UnhandledKeyboardEventHandler unhandled_keyboard_event_handler_;
   std::unique_ptr<JaalModalDialogHost> modal_dialog_host_;
   base::CallbackListSubscription paint_as_active_subscription_;
   // True while one of the app's views has keyboard focus (Windows).

@@ -33,6 +33,7 @@
 #include "chrome/browser/ui/views/autofill/autofill_bubble_handler_impl.h"
 #include "jaal/location_bar.h"
 #include "jaal/toolbar_button_provider.h"
+#include "ui/content_accelerators/accelerator_util.h"
 #include "jaal/modal_dialog_host.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "third_party/skia/include/core/SkColor.h"
@@ -504,6 +505,12 @@ JaalBrowserWindow::JaalBrowserWindow(BrowserWindowInterface* browser)
   autofill_bubble_handler_ = std::make_unique<autofill::AutofillBubbleHandlerImpl>(
       browser_, toolbar_button_provider_.get());
 
+  // Chrome makes this registry only for its own window kinds, which have
+  // a focus manager it knows how to find.
+  extension_shortcuts_ = std::make_unique<ExtensionKeybindingRegistryViews>(
+      browser_, extensions::ExtensionKeybindingRegistry::ALL_EXTENSIONS,
+      widget_->GetFocusManager());
+
   paint_as_active_subscription_ =
       widget_->RegisterPaintAsActiveChangedCallback(base::BindRepeating(
           &JaalBrowserWindow::PaintAsActiveChanged, base::Unretained(this)));
@@ -532,6 +539,7 @@ JaalBrowserWindow::~JaalBrowserWindow() {
 #endif
   Engine::Get().OnWindowDestroyed(this);
   browser_->GetFeatures().TearDownPreBrowserWindowDestruction();
+  extension_shortcuts_.reset();
   autofill_bubble_handler_.reset();
   toolbar_button_provider_.reset();
   location_bar_->SetPromptAnchor(nullptr);
@@ -684,6 +692,10 @@ void JaalBrowserWindow::ShowExtensionPopup(
                             views::BubbleAnchor(popup_anchor_.get()),
                             views::BubbleBorder::TOP_LEFT,
                             PopupShowAction::kShow, base::DoNothing());
+}
+
+gfx::Rect JaalBrowserWindow::GetPromptAnchor() const {
+  return prompt_anchor_ ? prompt_anchor_->bounds() : gfx::Rect();
 }
 
 void JaalBrowserWindow::SetPromptAnchor(const gfx::Rect& anchor) {
@@ -1227,7 +1239,21 @@ JaalBrowserWindow::PreHandleKeyboardEvent(
 
 bool JaalBrowserWindow::HandleKeyboardEvent(
     const input::NativeWebKeyboardEvent& event) {
-  // The page left this key alone, so the app gets it.
+  // The page left this key alone. Extensions' shortcuts come first, as in
+  // Chrome: named commands through the registry's accelerators (the
+  // handler also swallows the character that follows a handled key), then
+  // "open the extension's popup" shortcuts, such as 1Password's
+  // Ctrl+Shift+X, which Chrome's toolbar runs and jaal runs here.
+  if (unhandled_keyboard_event_handler_.HandleKeyboardEvent(
+          event, widget_->GetFocusManager())) {
+    return true;
+  }
+  if (event.GetType() == blink::WebInputEvent::Type::kRawKeyDown &&
+      Engine::Get().RunExtensionActionShortcut(
+          this, ui::GetAcceleratorFromNativeWebKeyboardEvent(event))) {
+    return true;
+  }
+  // Then the app gets it.
   if (event.GetType() == blink::WebInputEvent::Type::kRawKeyDown) {
     Engine::Get().OnPageKeyDown(this, event.windows_key_code,
                                 event.GetModifiers(), /*before_page=*/false);

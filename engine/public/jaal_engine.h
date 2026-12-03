@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 7
+#define JAAL_ENGINE_ABI_MINOR 8
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -139,6 +139,24 @@ typedef struct jaal_window_style {
   uint32_t page_outline_color;
 } jaal_window_style;
 
+// What download_act does to a download (added in 1.8).
+typedef enum jaal_download_action {
+  // Opens the finished file with its app, as a click on it does in Chrome.
+  JAAL_DOWNLOAD_OPEN = 0,
+  // Shows the finished file in its folder.
+  JAAL_DOWNLOAD_SHOW_IN_FOLDER = 1,
+  JAAL_DOWNLOAD_CANCEL = 2,
+  JAAL_DOWNLOAD_PAUSE = 3,
+  JAAL_DOWNLOAD_RESUME = 4,
+  // For a download Chrome holds as dangerous or insecure: keep the file
+  // anyway, or delete it. Chrome tells Safe Browsing either way.
+  JAAL_DOWNLOAD_KEEP = 5,
+  JAAL_DOWNLOAD_DISCARD = 6,
+  // Takes a finished, failed or cancelled download off the list. The file
+  // stays.
+  JAAL_DOWNLOAD_REMOVE = 7,
+} jaal_download_action;
+
 typedef enum jaal_event_kind {
   // The engine has called jaal_ui_main and finished starting.
   JAAL_EVENT_STARTED = 0,
@@ -177,6 +195,14 @@ typedef enum jaal_event_kind {
   // `find_active`. Several arrive per search as the page is counted;
   // `find_final` marks the last.
   JAAL_EVENT_FIND_RESULT = 12,
+  // Added in 1.8. Something downloads_list reports may have changed: a
+  // download started, moved on, finished, failed or left the list. Several
+  // changes close together arrive as one event. The app calls
+  // downloads_list again.
+  JAAL_EVENT_DOWNLOADS_CHANGED = 13,
+  // Added in 1.8. The user or a page started a download in `window`'s
+  // profile, where Chrome would open its download bubble.
+  JAAL_EVENT_DOWNLOAD_STARTED = 14,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -404,6 +430,26 @@ typedef struct jaal_engine_api {
   // hangs them from its address bar; the app names its own address field.
   // Until it does, they hang from the window's top left corner.
   jaal_status (*window_set_prompt_anchor)(jaal_handle window, jaal_rect anchor);
+
+  // Added in 1.8.
+  // The recent downloads of `window`'s profile, newest first, as a JSON
+  // array (UTF-8, not NUL-terminated). Each has: "id" (for download_act),
+  // "name" (the file's name), "host" (where it came from), "state"
+  // ("in_progress", "complete", "cancelled" or "interrupted"), "paused",
+  // "received" and "total" (bytes; total 0 when unknown), "seconds_left"
+  // (-1 when unknown), "dangerous" (Chrome holds it until download_act
+  // keeps or discards it), "can_resume" and "file_exists". Sizes work as in
+  // extensions_list.
+  jaal_status (*downloads_list)(jaal_handle window,
+                                char* json,
+                                uint32_t json_size,
+                                uint32_t* out_size);
+  // Does `action` to a download from downloads_list. Answers
+  // JAAL_ERR_INVALID when the action doesn't apply to it now, such as
+  // opening an unfinished file, or when it is no longer listed.
+  jaal_status (*download_act)(jaal_handle window,
+                              uint32_t id,
+                              jaal_download_action action);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

@@ -83,8 +83,21 @@ export function watchForeground(pid: number, name: string): () => void {
     stderr: "ignore",
   });
   return () => {
-    const times = existsSync(file) ? readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean) : [];
-    record(`${name}: the browser never took the foreground`, times.length === 0, times.length ? `in front at ${times[0]} (${times.length} samples)` : "never in front");
+    const samples = existsSync(file) ? readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean) : [];
+    // A sample where the person at the machine had just used the keyboard
+    // or mouse is them bringing the window forward, not the browser: a
+    // window that comes forward on its own does so while they are idle.
+    const idle = (sample: string) => Number(sample.match(/idle (\d+)$/)?.[1] ?? Infinity);
+    const stolen = samples.filter((sample) => idle(sample) > 1500);
+    record(
+      `${name}: the browser never took the foreground`,
+      stolen.length === 0,
+      stolen.length
+        ? `in front at ${stolen[0]} (${stolen.length} samples with no input from the person at the machine)`
+        : samples.length
+          ? `in front only right after the person at the machine used it (${samples.length} samples, first ${samples[0]})`
+          : "never in front",
+    );
   };
 }
 

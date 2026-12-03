@@ -6,6 +6,7 @@
 //! (`command_bar.rs`). Tabs live in the engine: this view only mirrors what
 //! the engine's events say.
 
+mod downloads_view;
 mod sidebar_view;
 
 use crate::command_bar::{BarMode, CommandBar};
@@ -316,6 +317,11 @@ pub struct Shell {
     sidebar_out: bool,
     /// The pointer is over the slid-out sidebar.
     sidebar_hovered: bool,
+    /// The window's profile's recent downloads, newest first.
+    downloads: Vec<jaal_engine::Download>,
+    /// The downloads popover is open, with this focus for Esc.
+    downloads_open: bool,
+    downloads_focus: FocusHandle,
     /// Hides a slid-out sidebar once the pointer has been away a moment.
     hide_task: Option<Task<()>>,
     theme: Theme,
@@ -448,6 +454,9 @@ impl Shell {
             layout_mode: None,
             sidebar_out: false,
             sidebar_hovered: false,
+            downloads: Vec::new(),
+            downloads_open: false,
+            downloads_focus: cx.focus_handle(),
             hide_task: None,
             theme,
             bench: config.bench.clone(),
@@ -536,6 +545,10 @@ impl Shell {
                 }
             }
             Event::ExtensionsChanged => self.refresh_extensions(cx),
+            Event::DownloadsChanged => self.refresh_downloads(cx),
+            Event::DownloadStarted(started) if started == self.engine_window => {
+                self.on_download_started(window, cx)
+            }
             Event::FindResult {
                 tab,
                 matches,
@@ -960,6 +973,7 @@ impl Shell {
             cx.background_executor().timer(HIDE_AFTER).await;
             let _ = this.update(cx, |this, cx| {
                 let in_use = this.sidebar_hovered
+                    || this.downloads_open
                     || this.menu.is_some()
                     || this.space_editor.is_some()
                     || this.renaming.is_some()

@@ -314,6 +314,58 @@ pub struct Extension {
     pub icon: Option<ImageId>,
 }
 
+/// One download, as [`Engine::downloads`] lists it.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct Download {
+    pub id: u32,
+    /// The file's name.
+    pub name: String,
+    /// The site it came from.
+    pub host: String,
+    pub state: DownloadState,
+    pub paused: bool,
+    /// Bytes so far, and in all; `total` is 0 when the size is unknown.
+    pub received: f64,
+    pub total: f64,
+    /// `None` when Chrome can't tell yet.
+    #[serde(deserialize_with = "seconds_or_none")]
+    pub seconds_left: Option<u32>,
+    /// Chrome holds the file until [`DownloadAction::Keep`] or
+    /// [`DownloadAction::Discard`].
+    pub dangerous: bool,
+    pub can_resume: bool,
+    pub file_exists: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DownloadState {
+    InProgress,
+    Complete,
+    Cancelled,
+    Interrupted,
+}
+
+/// What [`Engine::act_on_download`] does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadAction {
+    Open,
+    ShowInFolder,
+    Cancel,
+    Pause,
+    Resume,
+    Keep,
+    Discard,
+    Remove,
+}
+
+fn seconds_or_none<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u32>, D::Error> {
+    let seconds: i64 = serde::Deserialize::deserialize(deserializer)?;
+    Ok(u32::try_from(seconds).ok())
+}
+
 fn image_id_or_none<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<ImageId>, D::Error> {
@@ -388,6 +440,12 @@ pub enum Event {
         active: u32,
         last: bool,
     },
+    /// What [`Engine::downloads`] reports may have changed. Changes close
+    /// together arrive as one event.
+    DownloadsChanged,
+    /// A download started in this window's profile, where Chrome would open
+    /// its download bubble.
+    DownloadStarted(Window),
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
 }
@@ -459,6 +517,10 @@ pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
             reserved: event.key_reserved != 0,
         },
         sys::jaal_event_kind::JAAL_EVENT_EXTENSIONS_CHANGED => Event::ExtensionsChanged,
+        sys::jaal_event_kind::JAAL_EVENT_DOWNLOADS_CHANGED => Event::DownloadsChanged,
+        sys::jaal_event_kind::JAAL_EVENT_DOWNLOAD_STARTED => {
+            Event::DownloadStarted(Window(event.window))
+        }
         sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED if index.is_some() => Event::TabMoved {
             tab: Tab(event.tab),
             index: index.unwrap_or_default(),
@@ -789,6 +851,59 @@ impl Engine {
             return serde_json::from_slice(&json).map_err(|_| Error::Internal);
         }
         Err(Error::Internal)
+    }
+
+    /// The recent downloads of the window's profile, newest first.
+    pub fn downloads(&self, window: Window) -> Result<Vec<Download>, Error> {
+        let list = self.api.downloads_list.ok_or(Error::Unsupported)?;
+        // The list can change between asking for its size and copying it;
+        // then ask again.
+        for _ in 0..3 {
+            let mut size = 0u32;
+            // SAFETY: a null buffer asks only for the size.
+            check(unsafe { list(window.0, std::ptr::null_mut(), 0, &mut size) })?;
+            let mut json = vec![0u8; size as usize];
+            let mut copied = 0u32;
+            // SAFETY: json holds `size` writable bytes for the call.
+            match check(unsafe {
+                list(
+                    window.0,
+                    json.as_mut_ptr() as *mut c_char,
+                    size,
+                    &mut copied,
+                )
+            }) {
+                Err(Error::Invalid) => continue,
+                other => other?,
+            }
+            json.truncate(copied as usize);
+            return serde_json::from_slice(&json).map_err(|_| Error::Internal);
+        }
+        Err(Error::Internal)
+    }
+
+    /// Does `action` to a download from [`Engine::downloads`].
+    /// [`Error::Invalid`] when it doesn't apply now, such as opening an
+    /// unfinished file.
+    pub fn act_on_download(
+        &self,
+        window: Window,
+        id: u32,
+        action: DownloadAction,
+    ) -> Result<(), Error> {
+        let act = self.api.download_act.ok_or(Error::Unsupported)?;
+        let action = match action {
+            DownloadAction::Open => sys::jaal_download_action::JAAL_DOWNLOAD_OPEN,
+            DownloadAction::ShowInFolder => sys::jaal_download_action::JAAL_DOWNLOAD_SHOW_IN_FOLDER,
+            DownloadAction::Cancel => sys::jaal_download_action::JAAL_DOWNLOAD_CANCEL,
+            DownloadAction::Pause => sys::jaal_download_action::JAAL_DOWNLOAD_PAUSE,
+            DownloadAction::Resume => sys::jaal_download_action::JAAL_DOWNLOAD_RESUME,
+            DownloadAction::Keep => sys::jaal_download_action::JAAL_DOWNLOAD_KEEP,
+            DownloadAction::Discard => sys::jaal_download_action::JAAL_DOWNLOAD_DISCARD,
+            DownloadAction::Remove => sys::jaal_download_action::JAAL_DOWNLOAD_REMOVE,
+        };
+        // SAFETY: plain values only.
+        check(unsafe { act(window.0, id, action) })
     }
 
     /// Pins the extension's button for the window's profile, or unpins it.

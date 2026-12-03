@@ -24,7 +24,9 @@ use gpui::{
 
 actions!(sidebar_menu, [DismissMenu]);
 
-const MENU_CONTEXT: &str = "SidebarMenu";
+/// The key context of everything that floats in the sidebar and closes
+/// with Esc: menus and the downloads popover.
+pub(super) const MENU_CONTEXT: &str = "SidebarMenu";
 
 pub fn bind_keys(cx: &mut gpui::App) {
     cx.bind_keys([KeyBinding::new("escape", DismissMenu, Some(MENU_CONTEXT))]);
@@ -1361,6 +1363,7 @@ impl Shell {
             .flex()
             .items_center()
             .text_color(theme.ink_2)
+            .child(self.render_download_button(cx))
             .child(div().flex_1())
             .child(div().flex().items_center().gap(px(2.)).children(spaces))
             .child(div().flex_1())
@@ -1500,6 +1503,9 @@ impl Shell {
     ) -> Option<AnyElement> {
         if let Some(menu) = &self.menu {
             return Some(self.render_menu(menu, cx));
+        }
+        if self.downloads_open {
+            return Some(self.render_downloads(window, cx));
         }
         let editor = self.space_editor.clone()?;
         // Above the space switcher, 8 DIPs in from the sidebar's edges.

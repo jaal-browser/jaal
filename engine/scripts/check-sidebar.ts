@@ -68,16 +68,17 @@ async function sidebarOf(browser: ReturnType<typeof start>) {
   };
 }
 
-/// The space buttons sit centered in the 42 DIP foot, 28 wide with 2
-/// between them, and the + at its right end.
+/// The space buttons sit centered between the downloads button at the 42
+/// DIP foot's left end and the + at its right end, both 24 wide; spaces are
+/// 28 wide with 2 between them.
 const foot = (height: number, spaces: number) => {
   const y = height - 21;
   const inner = 236 - 20 - 12;
   const icons = spaces * 28 + (spaces - 1) * 2;
-  const spacer = (inner - 24 - icons) / 2;
+  const spacer = (inner - 24 - 24 - icons) / 2;
   return {
     y,
-    space: (index: number) => 10 + 6 + spacer + index * 30 + 14,
+    space: (index: number) => 10 + 6 + 24 + spacer + index * 30 + 14,
     plus: 10 + 6 + inner - 12,
   };
 };

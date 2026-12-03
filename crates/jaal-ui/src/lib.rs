@@ -17,7 +17,8 @@
 //!   engine/scripts/bench.ts reads.
 
 pub mod command_bar;
-pub mod find_bar;
+pub mod downloads;
+mod find_bar;
 pub mod icons;
 mod menu;
 pub mod shell;

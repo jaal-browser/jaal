@@ -721,12 +721,15 @@ void JaalBrowserWindow::BeginDrag() {
                        if (!::IsWindow(hwnd)) {
                          return;
                        }
-                       POINT cursor = {};
-                       ::GetCursorPos(&cursor);
                        // The app's view captured the mouse on the press.
                        ::ReleaseCapture();
-                       ::SendMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION,
-                                     MAKELPARAM(cursor.x, cursor.y));
+                       // Windows' own move, which follows the mouse until its
+                       // button comes up and snaps to the screen's edges. Not
+                       // a WM_NCLBUTTONDOWN on the caption: views holds that
+                       // back until this window sees the mouse move, and the
+                       // mouse moves over the app's view, so it never did.
+                       ::SendMessage(hwnd, WM_SYSCOMMAND, SC_MOVE | HTCAPTION,
+                                     0);
                      },
                      views::HWNDForWidget(widget_.get())));
 #endif

@@ -101,7 +101,7 @@ const SLIDE_SHADOW: i32 = 24;
 /// How far a sideways swipe over the sidebar goes before it changes space,
 /// in DIPs: about a third of the way across a precision touchpad, and one
 /// notch of a tilting mouse wheel.
-const SWIPE_DISTANCE: f32 = 48.;
+const SWIPE_DISTANCE: f32 = 40.;
 /// A pause this long between scroll events ends a swipe: the next one
 /// starts a new swipe, which may change space again.
 const SWIPE_PAUSE: std::time::Duration = std::time::Duration::from_millis(220);
@@ -1144,6 +1144,9 @@ impl Shell {
             // Mostly down or up: a scroll of the lists, unless it is the tail
             // of a swipe already under way.
             return ongoing.is_some() && dx != 0.;
+        }
+        if ongoing.is_none() {
+            log("ui: swipe started over the sidebar");
         }
         let (distance, _, changed) = ongoing.unwrap_or((0., now, false));
         let distance = distance + dx;

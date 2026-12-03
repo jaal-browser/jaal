@@ -283,7 +283,7 @@ impl Shell {
     /// The window's colors follow the active space.
     fn apply_space_theme(&mut self) {
         let space = self.layout.active();
-        self.theme = Theme::new(space.hue, space.accent_hue, self.dark);
+        self.theme = Theme::of_space(space, self.dark);
         self.apply_window_style();
         // The space editor recolors itself; this often runs inside its own
         // update, where the sidebar can't reach it.
@@ -297,6 +297,8 @@ impl Shell {
             existing.icon = space.icon;
             existing.hue = space.hue;
             existing.accent_hue = space.accent_hue;
+            existing.gradient_hue = space.gradient_hue;
+            existing.strength = space.strength;
         }
         if id == self.layout.active_space {
             self.apply_space_theme();
@@ -961,6 +963,9 @@ impl Shell {
         let space = self.layout.active();
         let id = space.id;
         let accent_fill = theme.accent_fill;
+        // With nothing pinned there is no list to drop into: while a tab is
+        // dragged, the name says it takes one.
+        let drop_hint = space.pinned.is_empty() && cx.has_active_drag();
         div()
             .id("space-label")
             .mt(px(14.))
@@ -999,19 +1004,23 @@ impl Shell {
                     .text_color(theme.accent),
             )
             .child(space.name.clone())
+            .when(drop_hint, |label| {
+                label.child(
+                    div()
+                        .ml_auto()
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(theme.ink_3)
+                        .child("Drop to pin"),
+                )
+            })
     }
 
     fn render_pinned(&self, cx: &mut Context<Self>) -> AnyElement {
         let space = self.layout.active();
         if space.pinned.is_empty() {
-            return self
-                .drop_zone(
-                    "pinned-drop",
-                    "Drag a tab here to pin it",
-                    Target::PinnedEnd,
-                    cx,
-                )
-                .into_any_element();
+            // Nothing pinned takes no room, as in Arc and Zen. The space's
+            // name above is where a tab drops to be pinned.
+            return div().into_any_element();
         }
         let rows: Vec<AnyElement> = sidebar::visible(&space.pinned)
             .into_iter()

@@ -380,7 +380,7 @@ impl Shell {
         };
         let layout = layout_path.as_deref().map(Layout::load).unwrap_or_default();
         let space = layout.active();
-        let theme = Theme::new(space.hue, space.accent_hue, dark);
+        let theme = Theme::of_space(space, dark);
         let restoring = config.restore.then(|| layout.tabs.clone());
         let view = crate::native_view(window);
 
@@ -1121,14 +1121,19 @@ impl Shell {
         let length = motion::duration(motion::ARRIVE);
         let (to_hue, to_accent) = self.theme_hues();
         let t = start.elapsed().as_secs_f32() / length.as_secs_f32();
+        let space = self.layout.active().clone();
         if t >= 1. {
             self.color_change = None;
-            self.theme = Theme::new(to_hue, to_accent, self.dark);
+            self.theme = Theme::of_space(&space, self.dark);
         } else {
+            // The hues move; the new space's gradient and strength apply at
+            // once, under the moving hues.
             let e = motion::ease_out(t);
-            self.theme = Theme::new(
+            self.theme = Theme::for_space(
                 hue_between(hue, to_hue, e),
                 hue_between(accent, to_accent, e),
+                space.gradient_hue,
+                space.strength,
                 self.dark,
             );
         }

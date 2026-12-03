@@ -178,7 +178,7 @@ impl SiteControls {
             .ok()?;
         let view = popover
             .update(cx, |popover, window, _| {
-                window.activate_window();
+                crate::activate(window);
                 popover.view
             })
             .ok()?;

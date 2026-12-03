@@ -195,7 +195,7 @@ impl CommandBar {
             .update(cx, |bar, window, _| {
                 // Focus goes into the bar as it opens. The window takes
                 // keyboard focus from the page once the engine has shown it.
-                window.activate_window();
+                crate::activate(window);
                 bar.view
             })
             .ok()?;

@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 6
+#define JAAL_ENGINE_ABI_MINOR 7
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -397,6 +397,13 @@ typedef struct jaal_engine_api {
   // Ends finding in the tab: the highlights go, and the selected match stays
   // selected, as when Chrome's find bar closes.
   jaal_status (*tab_find_stop)(jaal_handle tab);
+
+  // Added in 1.7.
+  // Where Chrome's own prompts hang from, in client DIPs: "Save password?",
+  // "Save address?", a site asking for notifications or the camera. Chrome
+  // hangs them from its address bar; the app names its own address field.
+  // Until it does, they hang from the window's top left corner.
+  jaal_status (*window_set_prompt_anchor)(jaal_handle window, jaal_rect anchor);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

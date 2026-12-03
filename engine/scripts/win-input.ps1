@@ -186,6 +186,17 @@ switch ($Command) {
     [void][JaalWin]::SetForegroundWindow($h)
   }
   "foreground" { [long][JaalWin]::GetForegroundWindow() }
+  "watchforeground" {
+    # Until process A exits: every 100 ms, a line in file B when the
+    # foreground window is one of A's.
+    $target = [uint32]$A
+    while (Get-Process -Id $target -ErrorAction SilentlyContinue) {
+      $owner = [uint32]0
+      [void][JaalWin]::GetWindowThreadProcessId([JaalWin]::GetForegroundWindow(), [ref]$owner)
+      if ($owner -eq $target) { Add-Content -Path $B -Value (Get-Date -Format o) }
+      Start-Sleep -Milliseconds 100
+    }
+  }
   "click" {
     [void][JaalWin]::SetCursorPos([int]$A, [int]$B)
     Start-Sleep -Milliseconds 60

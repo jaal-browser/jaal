@@ -108,7 +108,7 @@ impl FindBar {
             .ok()?;
         let view = bar
             .update(cx, |bar, window, cx| {
-                window.activate_window();
+                crate::activate(window);
                 bar.search(true, cx);
                 bar.view
             })
@@ -186,7 +186,7 @@ impl FindBar {
 
     /// Ctrl+F again while the bar is open: focus it and select its text.
     pub fn refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        window.activate_window();
+        crate::activate(window);
         window.focus(&self.input.read(cx).focus_handle(cx));
         self.input.update(cx, |input, cx| input.select_all_text(cx));
     }

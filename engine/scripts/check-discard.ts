@@ -17,7 +17,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, finish, profileDir, record, sleep, stopTree, waitFor } from "./accept";
+import { EXE, finish, inBackground, profileDir, record, sleep, stopTree, waitFor, watchForeground } from "./accept";
 
 const PORT = 9336;
 const SLOW_PORT = 9337;
@@ -72,7 +72,7 @@ const browser = Bun.spawn(
     `--user-data-dir=${profile}`,
     `--remote-debugging-port=${PORT}`,
     `--load-extension=${extension}`,
-    "--disable-features=DisableLoadExtensionCommandLineSwitch",
+    ...inBackground("DisableLoadExtensionCommandLineSwitch"),
   ],
   { env: { ...process.env, JAAL_UI_URL: "about:blank" }, stdout: "ignore", stderr: "ignore" },
 );
@@ -86,6 +86,7 @@ function titles(): string[] {
   }
 }
 
+const foreground = watchForeground(browser.pid, "discard");
 try {
   const result = await waitFor("the extension's result", 30_000, () =>
     titles().find((title) => title.startsWith("discarded-") || title.startsWith("error-")),
@@ -101,4 +102,5 @@ try {
   stopTree(browser.pid);
   slow.stop(true);
 }
+foreground();
 process.exit(finish());

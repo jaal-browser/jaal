@@ -5,6 +5,7 @@
 
 #include "base/auto_reset.h"
 #include "base/check.h"
+#include "base/command_line.h"
 #include "base/containers/adapters.h"
 #include "base/functional/bind.h"
 #include "base/memory/weak_ptr.h"
@@ -29,7 +30,9 @@
 #include "content/public/browser/keyboard_event_processing_result.h"
 #include "content/public/browser/web_contents.h"
 #include "jaal/engine.h"
+#include "chrome/browser/ui/views/autofill/autofill_bubble_handler_impl.h"
 #include "jaal/location_bar.h"
+#include "jaal/toolbar_button_provider.h"
 #include "jaal/modal_dialog_host.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "third_party/skia/include/core/SkColor.h"
@@ -488,6 +491,19 @@ JaalBrowserWindow::JaalBrowserWindow(BrowserWindowInterface* browser)
 
   modal_dialog_host_ = std::make_unique<JaalModalDialogHost>(this);
 
+  prompt_anchor_ = page_area_->AddChildView(std::make_unique<views::View>());
+  // It only marks a place; clicks there belong to the app's view above.
+  prompt_anchor_->SetCanProcessEventsWithinSubtree(false);
+  // The top left corner until the app says where its address field is.
+  prompt_anchor_->SetBoundsRect(gfx::Rect(0, 0, 1, 1));
+  location_bar_->SetPromptAnchor(prompt_anchor_);
+  toolbar_button_provider_ =
+      std::make_unique<JaalToolbarButtonProvider>(browser_, prompt_anchor_);
+  // Chrome's own handler: it registers itself with the browser and anchors
+  // every autofill prompt through the provider.
+  autofill_bubble_handler_ = std::make_unique<autofill::AutofillBubbleHandlerImpl>(
+      browser_, toolbar_button_provider_.get());
+
   paint_as_active_subscription_ =
       widget_->RegisterPaintAsActiveChangedCallback(base::BindRepeating(
           &JaalBrowserWindow::PaintAsActiveChanged, base::Unretained(this)));
@@ -516,6 +532,10 @@ JaalBrowserWindow::~JaalBrowserWindow() {
 #endif
   Engine::Get().OnWindowDestroyed(this);
   browser_->GetFeatures().TearDownPreBrowserWindowDestruction();
+  autofill_bubble_handler_.reset();
+  toolbar_button_provider_.reset();
+  location_bar_->SetPromptAnchor(nullptr);
+  prompt_anchor_ = nullptr;
   modal_dialog_host_.reset();
   // Every pointer into the widget's views is cleared before the widget
   // takes its views down: a raw_ptr left pointing at a freed view stops the
@@ -597,6 +617,20 @@ jaal_status JaalBrowserWindow::DetachView(void* native_view) {
 #endif
 }
 
+namespace {
+
+// jaal's checks start the browser while someone is using the machine. With
+// --jaal-background its windows open behind every other window and never
+// take activation, so they neither cover what the user is doing nor catch
+// their typing.
+bool OpensInBackground() {
+  static const bool background =
+      base::CommandLine::ForCurrentProcess()->HasSwitch("jaal-background");
+  return background;
+}
+
+}  // namespace
+
 void JaalBrowserWindow::FocusPage() {
   // Posted: moving focus sends WM_KILLFOCUS to the app's view, which must
   // not reach the app while it is inside this call.
@@ -609,6 +643,12 @@ void JaalBrowserWindow::FocusPage() {
             }
 #if BUILDFLAG(IS_WIN)
             const HWND hwnd = views::HWNDForWidget(window->widget_.get());
+            // Focus on an inactive window activates it, and aura's focus
+            // brings it to the front while the user is idle. A background
+            // window is never activated: it keeps its page's focus as is.
+            if (OpensInBackground() && ::GetActiveWindow() != hwnd) {
+              return;
+            }
             if (::IsWindow(hwnd) && ::GetFocus() != hwnd) {
               ::SetFocus(hwnd);
             }
@@ -644,6 +684,13 @@ void JaalBrowserWindow::ShowExtensionPopup(
                             views::BubbleAnchor(popup_anchor_.get()),
                             views::BubbleBorder::TOP_LEFT,
                             PopupShowAction::kShow, base::DoNothing());
+}
+
+void JaalBrowserWindow::SetPromptAnchor(const gfx::Rect& anchor) {
+  if (prompt_anchor_) {
+    // PageAreaView's layout leaves views it doesn't know where they are.
+    prompt_anchor_->SetBoundsRect(anchor);
+  }
 }
 
 void JaalBrowserWindow::BeginDrag() {
@@ -858,6 +905,19 @@ void JaalBrowserWindow::DeleteBrowserWindow() {
 
 // Copied from WebUIBrowserWindow::Show(), which copies BrowserView::Show().
 void JaalBrowserWindow::Show() {
+  if (OpensInBackground()) {
+    if (!widget_->IsVisible()) {
+      widget_->ShowInactive();
+#if BUILDFLAG(IS_WIN)
+      ::SetWindowPos(views::HWNDForWidget(widget_.get()), HWND_BOTTOM, 0, 0, 0,
+                     0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+#endif
+      if (content::WebContents* contents = web_view_->GetWebContents()) {
+        contents->SetInitialFocus();
+      }
+    }
+    return;
+  }
 #if !BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_CHROMEOS)
   // The browser must be the active one as soon as Show() is called; other
   // platforms only report activation on the next loop turn.
@@ -925,6 +985,9 @@ void JaalBrowserWindow::OnWindowCloseRequested(
 }
 
 void JaalBrowserWindow::Activate() {
+  if (OpensInBackground()) {
+    return;
+  }
   widget_->Activate();
 }
 
@@ -1032,8 +1095,7 @@ void JaalBrowserWindow::SetContentsSize(const gfx::Size& size) {
 }
 
 autofill::AutofillBubbleHandler* JaalBrowserWindow::GetAutofillBubbleHandler() {
-  NOTIMPLEMENTED_LOG_ONCE();
-  return nullptr;
+  return autofill_bubble_handler_.get();
 }
 
 LocationBar* JaalBrowserWindow::GetLocationBar() const {
@@ -1174,7 +1236,8 @@ bool JaalBrowserWindow::HandleKeyboardEvent(
 }
 
 std::unique_ptr<FindBar> JaalBrowserWindow::CreateFindBar() {
-  // The find bar is the app's (M6). No shortcut reaches find yet.
+  // The find bar is the app's, on tab_find. Nothing in jaal runs Chrome's
+  // find commands, which would ask for this.
   NOTIMPLEMENTED_LOG_ONCE();
   return nullptr;
 }

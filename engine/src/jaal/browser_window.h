@@ -38,6 +38,7 @@ class WebView;
 namespace jaal {
 
 class JaalLocationBar;
+class JaalToolbarButtonProvider;
 class JaalModalDialogHost;
 class PageAreaView;
 
@@ -90,6 +91,9 @@ class JaalBrowserWindow : public BrowserWindow,
   // closes when it loses focus, as in Chrome.
   void ShowExtensionPopup(std::unique_ptr<extensions::ExtensionViewHost> host,
                           const gfx::Rect& anchor);
+  // Where Chrome's own prompts hang from ("Save password?", a site asking
+  // for notifications): the app's address field, in client DIPs.
+  void SetPromptAnchor(const gfx::Rect& anchor);
 
   jaal_window_state GetState() const;
   void SetState(jaal_window_state state);
@@ -284,6 +288,12 @@ class JaalBrowserWindow : public BrowserWindow,
   // An empty view at the app's button, for extension popups to anchor to:
   // Chrome's bubbles anchor to a view, and the button is the app's own.
   raw_ptr<views::View> popup_anchor_ = nullptr;
+  // The same, for Chrome's prompts, at the app's address field. Chrome
+  // finds it through the location bar (permission prompts) and the
+  // toolbar button provider (password and autofill prompts).
+  raw_ptr<views::View> prompt_anchor_ = nullptr;
+  std::unique_ptr<JaalToolbarButtonProvider> toolbar_button_provider_;
+  std::unique_ptr<autofill::AutofillBubbleHandler> autofill_bubble_handler_;
   std::unique_ptr<JaalLocationBar> location_bar_;
   std::unique_ptr<JaalModalDialogHost> modal_dialog_host_;
   base::CallbackListSubscription paint_as_active_subscription_;

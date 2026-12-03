@@ -1,0 +1,74 @@
+diff --git a/ui/views/win/hwnd_message_handler.cc b/ui/views/win/hwnd_message_handler.cc
+index 42fd008731..affc2befc5 100644
+--- a/ui/views/win/hwnd_message_handler.cc
++++ b/ui/views/win/hwnd_message_handler.cc
+@@ -15,6 +15,7 @@
+ #include <utility>
+ 
+ #include "base/auto_reset.h"
++#include "base/command_line.h"
+ #include "base/containers/heap_array.h"
+ #include "base/debug/gdi_debug_util_win.h"
+ #include "base/functional/bind.h"
+@@ -768,6 +769,20 @@ void HWNDMessageHandler::StackAtTop() {
+                  SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+ }
+ 
++namespace {
++
++// jaal: its checks start the browser with --jaal-background while someone
++// uses the machine. Its windows then never activate themselves: Windows
++// lets any process take the foreground once the user has been idle a
++// while, and every bubble, popup and focus change would.
++bool JaalInBackground() {
++  static const bool background =
++      base::CommandLine::ForCurrentProcess()->HasSwitch("jaal-background");
++  return background;
++}
++
++}  // namespace
++
+ void HWNDMessageHandler::Show(ui::mojom::WindowShowState show_state,
+                               const gfx::Rect& pixel_restore_bounds) {
+   TRACE_EVENT0("views", "HWNDMessageHandler::Show");
+@@ -805,7 +820,8 @@ void HWNDMessageHandler::Show(ui::mojom::WindowShowState show_state,
+         break;
+       case ui::mojom::WindowShowState::kNormal:
+         if ((::GetWindowLong(hwnd(), GWL_EXSTYLE) & WS_EX_TRANSPARENT) ||
+-            (::GetWindowLong(hwnd(), GWL_EXSTYLE) & WS_EX_NOACTIVATE)) {
++            (::GetWindowLong(hwnd(), GWL_EXSTYLE) & WS_EX_NOACTIVATE) ||
++            JaalInBackground()) {
+           native_show_state =
+               is_maximized_or_arranged ? SW_SHOWNA : SW_SHOWNOACTIVATE;
+         } else {
+@@ -882,6 +898,9 @@ void HWNDMessageHandler::Restore() {
+ }
+ 
+ void HWNDMessageHandler::Activate() {
++  if (JaalInBackground()) {
++    return;
++  }
+   if (IsMinimized()) {
+     notify_restore_on_activate_ = true;
+     ::ShowWindow(hwnd(), SW_RESTORE);
+@@ -992,6 +1011,10 @@ void HWNDMessageHandler::FlashFrame(bool flash) {
+ }
+ 
+ void HWNDMessageHandler::ClearNativeFocus() {
++  // Focus on an inactive window would activate it.
++  if (JaalInBackground() && ::GetActiveWindow() != hwnd()) {
++    return;
++  }
+   ::SetFocus(hwnd());
+ }
+ 
+@@ -1595,7 +1618,8 @@ void HWNDMessageHandler::OnAppbarAutohideEdgesChanged() {
+ 
+ void HWNDMessageHandler::SetInitialFocus() {
+   if (!(::GetWindowLong(hwnd(), GWL_EXSTYLE) & WS_EX_TRANSPARENT) &&
+-      !(::GetWindowLong(hwnd(), GWL_EXSTYLE) & WS_EX_NOACTIVATE)) {
++      !(::GetWindowLong(hwnd(), GWL_EXSTYLE) & WS_EX_NOACTIVATE) &&
++      !JaalInBackground()) {
+     // The window does not get keyboard messages unless we focus it.
+     // Headless windows don't get native focus, so just pretend we grabbed one.
+     if (IsHeadless()) {

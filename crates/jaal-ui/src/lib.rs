@@ -49,6 +49,18 @@ pub(crate) fn log(line: &str) {
 
 /// A GPUI window's native view: its HWND on Windows, its NSView on macOS.
 /// The engine takes it in `attach_view`.
+/// Brings one of the app's windows to the front with keyboard focus, as a
+/// click or a shortcut that opens it does. Not when the browser was started
+/// with --jaal-background (jaal's checks, while someone uses the machine):
+/// then the engine never activates its windows, and neither does the app.
+/// GPUI's own focus still moves, and posted keys still reach the window.
+pub(crate) fn activate(window: &mut gpui::Window) {
+    static BACKGROUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*BACKGROUND.get_or_init(|| std::env::args().any(|arg| arg == "--jaal-background")) {
+        window.activate_window();
+    }
+}
+
 pub(crate) fn native_view(window: &gpui::Window) -> jaal_engine::NativeView {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     jaal_engine::NativeView::from_raw(

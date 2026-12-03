@@ -22,6 +22,8 @@ source_set("jaal") {
     "modal_dialog_host.cc",
     "modal_dialog_host.h",
     "public/jaal_engine.h",
+    "toolbar_button_provider.cc",
+    "toolbar_button_provider.h",
   ]
 
   public_deps = [ ":hooks" ]
@@ -34,6 +36,8 @@ source_set("jaal") {
     "//chrome/browser/profiles:profile",
     "//chrome/browser/sessions",
     "//chrome/browser/ui",
+    "//chrome/browser/ui/views/autofill:autofill_bubble_handler_impl",
+    "//chrome/browser/ui/views/frame:toolbar_button_provider",
     "//chrome/common",
     "//components/favicon/content",
     "//components/find_in_page",

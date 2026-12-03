@@ -63,6 +63,31 @@ export function profileDir(group: string, name: string): string {
   return freshDir(join(REPO, "target", "profiles", group, name));
 }
 
+/// Flags for a check that runs while someone is using the machine: jaal's
+/// windows open behind theirs and never take focus (--jaal-background), and
+/// Chrome keeps drawing pages that other windows cover, which it otherwise
+/// treats as hidden. Chrome reads only the last --disable-features, so other
+/// features a check turns off go in `disabled`.
+export function inBackground(...disabled: string[]): string[] {
+  return ["--jaal-background", `--disable-features=${["CalculateNativeWinOcclusion", ...disabled].join(",")}`];
+}
+
+/// Watches whether the browser `pid` ever has the foreground window, for
+/// as long as it runs. Call the returned function to record the check; a
+/// check started inBackground() must never take the developer's foreground.
+export function watchForeground(pid: number, name: string): () => void {
+  const file = join(REPO, "target", `foreground-${pid}.txt`);
+  rmSync(file, { force: true });
+  Bun.spawn(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", helper, "watchforeground", String(pid), file], {
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  return () => {
+    const times = existsSync(file) ? readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean) : [];
+    record(`${name}: the browser never took the foreground`, times.length === 0, times.length ? `in front at ${times[0]} (${times.length} samples)` : "never in front");
+  };
+}
+
 export function launch(profile: string, env: Record<string, string>) {
   return Bun.spawn([EXE, `--user-data-dir=${profile}`], {
     env: { ...process.env, ...env },

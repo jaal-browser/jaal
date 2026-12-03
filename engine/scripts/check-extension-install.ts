@@ -12,7 +12,7 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, finish, profileDir, ps, record, sleep, stopTree, topLevel, waitFor } from "./accept";
+import { EXE, finish, inBackground, profileDir, ps, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 
 const EXTENSION = "eimadpbcbfnmbkopoojfekhnkhdbieeh"; // Dark Reader
 const STORE_PAGE = `https://chromewebstore.google.com/detail/dark-reader/${EXTENSION}`;
@@ -23,7 +23,7 @@ const ADD_BUTTON = { x: 375, y: 206 };
 
 const profile = profileDir("engine-extensions", "install");
 const installed = () => existsSync(join(profile, "Default", "Extensions", EXTENSION));
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${DEVTOOLS_PORT}`], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${DEVTOOLS_PORT}`, ...inBackground()], {
   env: { ...process.env, JAAL_UI_URL: STORE_PAGE },
   stdout: "ignore",
   stderr: "ignore",
@@ -57,6 +57,7 @@ async function storePage() {
     });
 }
 
+const foreground = watchForeground(browser.pid, "extension install");
 try {
   const evaluate = await storePage();
   const main = await waitFor("the browser window", 30_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
@@ -101,4 +102,5 @@ try {
 } finally {
   stopTree(browser.pid);
 }
+foreground();
 process.exit(finish());

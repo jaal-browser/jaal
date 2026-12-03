@@ -12,7 +12,7 @@
 
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, children, finish, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor } from "./accept";
+import { EXE, children, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 
 const PORT = 9338;
 const profile = profileDir("engine-find", "check");
@@ -73,12 +73,13 @@ const ctrlF = () =>
 
 const lastFound = () => [...readLog(log).matchAll(/ui: found (\d+) of (\d+)/g)].pop()?.slice(1).join(" of ");
 
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
   env: { ...process.env, JAAL_UI_URL: PAGE, JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",
 });
 
+const foreground = watchForeground(browser.pid, "find");
 try {
   const state = await waitFor("the window's size", 30_000, () => readLog(log).match(/scale: ([\d.]+)/));
   const scale = Number(state[1]);
@@ -144,4 +145,5 @@ try {
 } finally {
   stopTree(browser.pid);
 }
+foreground();
 process.exit(finish());

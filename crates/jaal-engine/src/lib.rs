@@ -874,6 +874,23 @@ impl Engine {
         check(unsafe { stop(tab.0) })
     }
 
+    /// Where Chrome's own prompts hang from ("Save password?", a site asking
+    /// for notifications), in client DIPs: the app's address field.
+    pub fn set_prompt_anchor(&self, window: Window, anchor: Rect) -> Result<(), Error> {
+        let set = self
+            .api
+            .window_set_prompt_anchor
+            .ok_or(Error::Unsupported)?;
+        let anchor = sys::jaal_rect {
+            x: anchor.x,
+            y: anchor.y,
+            width: anchor.width,
+            height: anchor.height,
+        };
+        // SAFETY: plain values only.
+        check(unsafe { set(window.0, anchor) })
+    }
+
     /// The folder of the window's profile, where the app keeps its own files.
     pub fn profile_dir(&self, window: Window) -> Result<std::path::PathBuf, Error> {
         let get = self.api.window_profile_dir.ok_or(Error::Unsupported)?;

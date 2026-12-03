@@ -266,7 +266,10 @@ mod tests {
     #[test]
     fn a_spaces_strength_and_gradient_change_only_the_chrome() {
         let soft = Theme::for_space(75., 42., None, 1., false);
-        assert_eq!(hex(soft.chrome_top), hex(Theme::new(75., 42., false).chrome_top));
+        assert_eq!(
+            hex(soft.chrome_top),
+            hex(Theme::new(75., 42., false).chrome_top)
+        );
         // None is grey: the same chrome whatever the hue.
         let grey = Theme::for_space(75., 42., None, 0., false);
         let other_grey = Theme::for_space(255., 255., None, 0., false);

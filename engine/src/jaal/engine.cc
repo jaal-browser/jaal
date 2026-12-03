@@ -40,6 +40,9 @@
 #include "components/sessions/core/live_tab_context.h"
 #include "components/sessions/core/tab_restore_service.h"
 #include "components/sessions/core/tab_restore_types.h"
+#include "components/find_in_page/find_notification_details.h"
+#include "components/find_in_page/find_tab_helper.h"
+#include "components/find_in_page/find_types.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/navigation_controller.h"
@@ -327,6 +330,9 @@ void Engine::DeliverEvent(PendingEvent event) {
   out.key_reserved = event.key_reserved;
   out.index = event.index;
   out.window_closing = event.window_closing;
+  out.find_matches = event.find_matches;
+  out.find_active = event.find_active;
+  out.find_final = event.find_final;
   out.window_active = event.window_active;
   out.window_state = event.window_state;
   out.client_width = event.client_width;
@@ -752,6 +758,77 @@ jaal_status Engine::TabMove(jaal_handle handle, int32_t index) {
     strip->MoveWebContentsAt(from, to, /*select_after_move=*/false);
   }
   return JAAL_OK;
+}
+
+// Find in page ------------------------------------------------------------
+
+jaal_status Engine::TabFind(jaal_handle handle,
+                            const char* text,
+                            bool forward,
+                            bool match_case) {
+  JAAL_CHECK_UI_THREAD();
+  if (!text) {
+    return JAAL_ERR_INVALID;
+  }
+  tabs::TabInterface* tab = tabs_.Get(handle);
+  if (!tab) {
+    return JAAL_ERR_GONE;
+  }
+  // Chrome makes the helper for every tab (TabHelpers).
+  auto* helper =
+      find_in_page::FindTabHelper::FromWebContents(tab->GetContents());
+  if (!helper) {
+    return JAAL_ERR_INTERNAL;
+  }
+  if (!find_observations_.IsObservingSource(helper)) {
+    find_observations_.AddObservation(helper);
+  }
+  // What Chrome's find bar controller marks before a search: Chrome asks it
+  // when deciding whether a navigation or a key should end the search.
+  helper->set_find_ui_active(true);
+  helper->StartFinding(base::UTF8ToUTF16(text), forward, match_case,
+                       /*find_match=*/true);
+  return JAAL_OK;
+}
+
+jaal_status Engine::TabFindStop(jaal_handle handle) {
+  JAAL_CHECK_UI_THREAD();
+  tabs::TabInterface* tab = tabs_.Get(handle);
+  if (!tab) {
+    return JAAL_ERR_GONE;
+  }
+  auto* helper =
+      find_in_page::FindTabHelper::FromWebContents(tab->GetContents());
+  if (!helper) {
+    return JAAL_ERR_INTERNAL;
+  }
+  helper->set_find_ui_active(false);
+  helper->StopFinding(find_in_page::SelectionAction::kKeep);
+  if (find_observations_.IsObservingSource(helper)) {
+    find_observations_.RemoveObservation(helper);
+  }
+  return JAAL_OK;
+}
+
+void Engine::OnFindResultAvailable(content::WebContents* web_contents) {
+  tabs::TabInterface* tab =
+      tabs::TabInterface::MaybeGetFromContents(web_contents);
+  const std::optional<jaal_handle> handle =
+      tab ? tabs_.Find(tab) : std::nullopt;
+  auto* helper = find_in_page::FindTabHelper::FromWebContents(web_contents);
+  if (!handle || !helper) {
+    return;
+  }
+  const find_in_page::FindNotificationDetails& result = helper->find_result();
+  PostEvent({.kind = JAAL_EVENT_FIND_RESULT,
+             .tab = *handle,
+             .find_matches = result.number_of_matches(),
+             .find_active = std::max(result.active_match_ordinal(), 0),
+             .find_final = result.final_update()});
+}
+
+void Engine::OnFindTabHelperDestroyed(find_in_page::FindTabHelper* helper) {
+  find_observations_.RemoveObservation(helper);
 }
 
 jaal_status Engine::WindowProfileDir(jaal_handle handle,
@@ -1246,6 +1323,17 @@ jaal_status ApiTabMove(jaal_handle tab, int32_t index) {
   ScopedApiCall call;
   return Engine::Get().TabMove(tab, index);
 }
+jaal_status ApiTabFind(jaal_handle tab,
+                       const char* text,
+                       uint8_t forward,
+                       uint8_t match_case) {
+  ScopedApiCall call;
+  return Engine::Get().TabFind(tab, text, forward != 0, match_case != 0);
+}
+jaal_status ApiTabFindStop(jaal_handle tab) {
+  ScopedApiCall call;
+  return Engine::Get().TabFindStop(tab);
+}
 jaal_status ApiWindowProfileDir(jaal_handle window,
                                 char* path,
                                 uint32_t path_size,
@@ -1287,6 +1375,8 @@ constexpr jaal_engine_api kApi = {
     .window_restore_session = &ApiWindowRestoreSession,
     .tab_move = &ApiTabMove,
     .window_profile_dir = &ApiWindowProfileDir,
+    .tab_find = &ApiTabFind,
+    .tab_find_stop = &ApiTabFindStop,
 };
 
 // The size of the first table version (1.0), which ends before the first

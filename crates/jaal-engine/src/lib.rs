@@ -378,6 +378,16 @@ pub enum Event {
         tab: Tab,
         index: usize,
     },
+    /// New numbers for a search [`Engine::find`] started in `tab`. Several
+    /// arrive per search while the page is counted; `last` marks the final
+    /// count.
+    FindResult {
+        tab: Tab,
+        matches: u32,
+        /// Which match is selected, from 1; 0 while none is.
+        active: u32,
+        last: bool,
+    },
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
 }
@@ -409,7 +419,8 @@ pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
     let size = event.struct_size as usize;
     let has_1_1_fields = size >= std::mem::offset_of!(sys::jaal_event, favicon);
     let has_1_2_fields = size >= std::mem::offset_of!(sys::jaal_event, index);
-    let has_1_5_fields = size >= std::mem::size_of::<sys::jaal_event>();
+    let has_1_5_fields = size >= std::mem::offset_of!(sys::jaal_event, find_matches);
+    let has_1_6_fields = size >= std::mem::size_of::<sys::jaal_event>();
     // Only these two kinds carry an index; the field is 0 on the others.
     let carries_index = matches!(
         event.kind,
@@ -451,6 +462,12 @@ pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
         sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED if index.is_some() => Event::TabMoved {
             tab: Tab(event.tab),
             index: index.unwrap_or_default(),
+        },
+        sys::jaal_event_kind::JAAL_EVENT_FIND_RESULT if has_1_6_fields => Event::FindResult {
+            tab: Tab(event.tab),
+            matches: event.find_matches.max(0) as u32,
+            active: event.find_active.max(0) as u32,
+            last: event.find_final != 0,
         },
         sys::jaal_event_kind::JAAL_EVENT_SESSION_RESTORED => {
             Event::SessionRestored(Window(event.window))
@@ -835,6 +852,26 @@ impl Engine {
         let index = i32::try_from(index).unwrap_or(i32::MAX);
         // SAFETY: plain values only.
         check(unsafe { move_tab(tab.0, index) })
+    }
+
+    /// Finds `text` in the tab's page, as Chrome's find bar does: the
+    /// matches are highlighted and the next one (the previous one, when
+    /// `forward` is false) is selected. The same text again moves on.
+    /// Results arrive as [`Event::FindResult`]. Empty text clears the
+    /// highlights.
+    pub fn find(&self, tab: Tab, text: &str, forward: bool, match_case: bool) -> Result<(), Error> {
+        let find = self.api.tab_find.ok_or(Error::Unsupported)?;
+        let text = CString::new(text).map_err(|_| Error::Invalid)?;
+        // SAFETY: text is NUL-terminated and borrowed for the call only.
+        check(unsafe { find(tab.0, text.as_ptr(), forward as u8, match_case as u8) })
+    }
+
+    /// Ends finding in the tab: the highlights go and the selected match
+    /// stays selected.
+    pub fn stop_finding(&self, tab: Tab) -> Result<(), Error> {
+        let stop = self.api.tab_find_stop.ok_or(Error::Unsupported)?;
+        // SAFETY: plain values only.
+        check(unsafe { stop(tab.0) })
     }
 
     /// The folder of the window's profile, where the app keeps its own files.

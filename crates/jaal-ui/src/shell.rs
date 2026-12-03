@@ -9,6 +9,7 @@
 mod sidebar_view;
 
 use crate::command_bar::{BarMode, CommandBar};
+use crate::find_bar::FindBar;
 use crate::icons;
 use crate::log;
 use crate::menu::OpenMenu;
@@ -47,7 +48,10 @@ actions!(
         ToggleCommandBar,
         ToggleFullscreen,
         ReopenClosedTab,
-        ShowHistory
+        ShowHistory,
+        Find,
+        FindNext,
+        FindPrevious
     ]
 );
 
@@ -61,6 +65,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f11", ToggleFullscreen, None),
         KeyBinding::new("ctrl-shift-t", ReopenClosedTab, None),
         KeyBinding::new("ctrl-h", ShowHistory, None),
+        KeyBinding::new("ctrl-f", Find, None),
+        KeyBinding::new("f3", FindNext, None),
+        KeyBinding::new("shift-f3", FindPrevious, None),
     ]);
 }
 
@@ -74,6 +81,9 @@ const VK_T: u32 = 0x54;
 const VK_W: u32 = 0x57;
 const VK_F11: u32 = 0x7a;
 const VK_H: u32 = 0x48;
+const VK_F: u32 = 0x46;
+const VK_G: u32 = 0x47;
+const VK_F3: u32 = 0x72;
 
 /// Chrome's history page, until jaal has its own.
 const HISTORY_URL: &str = "chrome://history";
@@ -85,6 +95,23 @@ fn ctrl(code: u32) -> Key {
         ctrl: true,
         alt: false,
         meta: false,
+    }
+}
+
+fn plain(code: u32) -> Key {
+    Key {
+        code,
+        shift: false,
+        ctrl: false,
+        alt: false,
+        meta: false,
+    }
+}
+
+fn shift(code: u32) -> Key {
+    Key {
+        shift: true,
+        ..plain(code)
     }
 }
 
@@ -113,6 +140,9 @@ pub enum Shortcut {
     ToggleFullscreen,
     ReopenClosedTab,
     ShowHistory,
+    Find,
+    FindNext,
+    FindPrevious,
 }
 
 pub fn shortcut_for(key: Key) -> Option<Shortcut> {
@@ -130,6 +160,12 @@ pub fn shortcut_for(key: Key) -> Option<Shortcut> {
         Some(Shortcut::ToggleCommandBar)
     } else if key.code == VK_F11 && !key.ctrl && !key.alt && !key.shift && !key.meta {
         Some(Shortcut::ToggleFullscreen)
+    } else if key == ctrl(VK_F) {
+        Some(Shortcut::Find)
+    } else if key == ctrl(VK_G) || key == plain(VK_F3) {
+        Some(Shortcut::FindNext)
+    } else if key == ctrl_shift(VK_G) || key == shift(VK_F3) {
+        Some(Shortcut::FindPrevious)
     } else {
         None
     }
@@ -218,6 +254,10 @@ pub struct Shell {
     address: Entity<TextInput>,
     editing_address: bool,
     command_bar: Option<(WindowHandle<CommandBar>, NativeView)>,
+    /// The find bar, its view and the tab it searches.
+    find_bar: Option<(WindowHandle<FindBar>, NativeView, Tab)>,
+    /// What the find bar looked for last, for the next Ctrl+F, as in Chrome.
+    last_find: String,
     site_controls: Option<(WindowHandle<SiteControls>, NativeView)>,
     /// The active tab's extensions, from the engine.
     extensions: Vec<ExtensionRow>,
@@ -359,6 +399,8 @@ impl Shell {
             address,
             editing_address: false,
             command_bar: None,
+            find_bar: None,
+            last_find: String::new(),
             site_controls: None,
             extensions: Vec::new(),
             extension_icons: HashMap::new(),
@@ -452,6 +494,9 @@ impl Shell {
                 window_closing,
             } => {
                 self.on_tab_removed(tab, window_closing);
+                if self.find_bar_tab() == Some(tab) {
+                    self.close_find_bar(false, cx);
+                }
                 self.tabs.retain(|row| row.tab != tab);
                 if self.active == Some(tab) {
                     self.active = None;
@@ -464,6 +509,21 @@ impl Shell {
                 }
             }
             Event::ExtensionsChanged => self.refresh_extensions(cx),
+            Event::FindResult {
+                tab,
+                matches,
+                active,
+                last,
+            } => {
+                if last {
+                    log(&format!("ui: found {active} of {matches}"));
+                }
+                if let Some((bar, _, searched)) = &self.find_bar
+                    && *searched == tab
+                {
+                    let _ = bar.update(cx, |bar, _, cx| bar.set_result(matches, active, cx));
+                }
+            }
             Event::TabMoved { tab, index } => {
                 self.on_tab_moved(tab, index);
                 cx.notify();
@@ -513,6 +573,10 @@ impl Shell {
         row.favicon = favicon;
         if state.active && self.active != Some(state.tab) {
             self.active = Some(state.tab);
+            // Find belongs to the page it searched, as in Chrome's tabs.
+            if self.find_bar_tab().is_some_and(|tab| tab != state.tab) {
+                self.close_find_bar(false, cx);
+            }
             self.on_active_changed(state.tab, cx);
             // Badges and icons are per tab.
             self.refresh_extensions(cx);
@@ -817,6 +881,18 @@ impl Shell {
                 Err(error) => log(&format!("ui: could not reopen a closed tab: {error}")),
             },
             Shortcut::ShowHistory => self.open_tab(HISTORY_URL, cx),
+            Shortcut::Find => self.open_find_bar(cx),
+            Shortcut::FindNext | Shortcut::FindPrevious => {
+                let forward = shortcut == Shortcut::FindNext;
+                match &self.find_bar {
+                    Some((bar, _, _)) => {
+                        let _ = bar.update(cx, |bar, _, cx| bar.step(forward, cx));
+                    }
+                    // As in Chrome: F3 with no bar opens it on the last
+                    // search.
+                    None => self.open_find_bar(cx),
+                }
+            }
             Shortcut::FocusAddress => self.edit_address(window, cx),
             Shortcut::ToggleCommandBar => {
                 if self.command_bar.is_some() {
@@ -947,6 +1023,64 @@ impl Shell {
         cx.defer(move |cx| {
             if let Err(error) = bar.update(cx, |_, window, _| window.remove_window()) {
                 log(&format!("ui: could not remove the command bar: {error}"));
+            }
+        });
+        if refocus_page {
+            let _ = self.engine.focus_page(self.engine_window);
+        }
+    }
+
+    fn find_bar_tab(&self) -> Option<Tab> {
+        self.find_bar.as_ref().map(|(_, _, tab)| *tab)
+    }
+
+    /// The find bar's text as the user types it, for the next Ctrl+F.
+    pub fn set_last_find(&mut self, text: &str) {
+        self.last_find = text.to_string();
+    }
+
+    /// Opens find over the active tab, or focuses it when it is open.
+    fn open_find_bar(&mut self, cx: &mut Context<Self>) {
+        if let Some((bar, _, _)) = &self.find_bar {
+            let _ = bar.update(cx, |bar, window, cx| bar.refocus(window, cx));
+            return;
+        }
+        let Some(tab) = self.active else {
+            return;
+        };
+        self.close_command_bar(false, cx);
+        match FindBar::open(
+            cx.entity().downgrade(),
+            self.engine,
+            self.engine_window,
+            tab,
+            &self.last_find,
+            self.theme.clone(),
+            cx,
+        ) {
+            Some((bar, view)) => {
+                log("ui: find bar opened");
+                self.find_bar = Some((bar, view, tab));
+            }
+            None => log("ui: could not open the find bar"),
+        }
+    }
+
+    /// Closes find: the page's highlights go and its selected match stays
+    /// selected. `refocus_page` hands keyboard focus back to the page.
+    pub fn close_find_bar(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
+        let Some((bar, view, tab)) = self.find_bar.take() else {
+            return;
+        };
+        log("ui: find bar closed");
+        // A closed tab has nothing left to stop.
+        let _ = self.engine.stop_finding(tab);
+        let _ = self.engine.detach_view(self.engine_window, view);
+        // As with the command bar, closing often starts inside the bar's own
+        // update, so its window goes once that update ends.
+        cx.defer(move |cx| {
+            if let Err(error) = bar.update(cx, |_, window, _| window.remove_window()) {
+                log(&format!("ui: could not remove the find bar: {error}"));
             }
         });
         if refocus_page {
@@ -1391,6 +1525,15 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ShowHistory, window, cx| {
                 this.run_shortcut(Shortcut::ShowHistory, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &Find, window, cx| {
+                this.run_shortcut(Shortcut::Find, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FindNext, window, cx| {
+                this.run_shortcut(Shortcut::FindNext, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FindPrevious, window, cx| {
+                this.run_shortcut(Shortcut::FindPrevious, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ToggleFullscreen, window, cx| {
                 this.run_shortcut(Shortcut::ToggleFullscreen, window, cx)
             }))
@@ -1457,6 +1600,32 @@ mod tests {
             alt: false,
             meta: false,
         }
+    }
+
+    #[test]
+    fn ctrl_f_f3_and_ctrl_g_find_and_pages_get_them_first() {
+        assert_eq!(shortcut_for(key(VK_F, true, false)), Some(Shortcut::Find));
+        assert_eq!(
+            shortcut_for(key(VK_F3, false, false)),
+            Some(Shortcut::FindNext)
+        );
+        assert_eq!(
+            shortcut_for(key(VK_F3, false, true)),
+            Some(Shortcut::FindPrevious)
+        );
+        assert_eq!(
+            shortcut_for(key(VK_G, true, false)),
+            Some(Shortcut::FindNext)
+        );
+        assert_eq!(
+            shortcut_for(key(VK_G, true, true)),
+            Some(Shortcut::FindPrevious)
+        );
+        assert_eq!(shortcut_for(key(VK_F, false, false)), None);
+        assert_eq!(shortcut_for(key(VK_F3, true, false)), None);
+        // As in Chrome, a page such as a document editor may take Ctrl+F.
+        assert!(!is_reserved_shortcut(key(VK_F, true, false)));
+        assert!(!is_reserved_shortcut(key(VK_F3, false, false)));
     }
 
     #[test]

@@ -16,6 +16,7 @@
 #include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+#include "components/find_in_page/find_result_observer.h"
 #include "components/sessions/core/tab_restore_service_observer.h"
 #include "jaal/public/jaal_engine.h"
 #include "third_party/skia/include/core/SkBitmap.h"
@@ -109,7 +110,8 @@ class HandleRegistry {
 class Engine : public TabStripModelObserver,
                public BrowserCollectionObserver,
                public ProfileObserver,
-               public sessions::TabRestoreServiceObserver {
+               public sessions::TabRestoreServiceObserver,
+               public find_in_page::FindResultObserver {
  public:
   static Engine& Get();
 
@@ -191,6 +193,11 @@ class Engine : public TabStripModelObserver,
   jaal_status TabRestoreClosed(jaal_handle window);
   jaal_status WindowRestoreSession(jaal_handle window);
   jaal_status TabMove(jaal_handle tab, int32_t index);
+  jaal_status TabFind(jaal_handle tab,
+                      const char* text,
+                      bool forward,
+                      bool match_case);
+  jaal_status TabFindStop(jaal_handle tab);
   jaal_status WindowProfileDir(jaal_handle window,
                                char* path,
                                uint32_t path_size,
@@ -227,6 +234,9 @@ class Engine : public TabStripModelObserver,
     uint32_t favicon = 0;
     int index = -1;
     bool window_closing = false;
+    int find_matches = 0;
+    int find_active = 0;
+    bool find_final = false;
     bool window_active = false;
     jaal_window_state window_state = JAAL_WINDOW_NORMAL;
     int client_width = 0;
@@ -261,6 +271,10 @@ class Engine : public TabStripModelObserver,
                                sessions::TabRestoreService* service);
   // Session restore finished for `profile`, which had `tab_count` tabs.
   void OnSessionRestored(Profile* profile, int tab_count);
+
+  // find_in_page::FindResultObserver:
+  void OnFindResultAvailable(content::WebContents* web_contents) override;
+  void OnFindTabHelperDestroyed(find_in_page::FindTabHelper* helper) override;
 
   // The extensions of `profile`, watched from the first time the app asks.
   ProfileExtensions& ExtensionsFor(Profile* profile);
@@ -325,6 +339,11 @@ class Engine : public TabStripModelObserver,
   // The window each profile's session restore goes into, until it finishes.
   std::map<Profile*, jaal_handle> restoring_sessions_;
   base::CallbackListSubscription session_restored_subscription_;
+
+  // The tabs tab_find has searched, for their results.
+  base::ScopedMultiSourceObservation<find_in_page::FindTabHelper,
+                                     find_in_page::FindResultObserver>
+      find_observations_{this};
 
   // Holds the browser process alive with no windows, the job Chrome's
   // AppController does on the Mac. Dropped only once a quit is committed.

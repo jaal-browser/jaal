@@ -81,6 +81,11 @@ pub struct Theme {
     /// opaque, since nothing blurs what is under them.
     pub menu: Rgba,
     pub glass_shadow: Vec<BoxShadow>,
+    /// Smaller boxes over the page, such as the find bar. Tighter than the
+    /// design's `--pop-shadow` (14 px down, 34 px blur): a box over the
+    /// page is its own window, and that shadow would reach past the room
+    /// the window can spare around it, where it ends in a hard edge.
+    pub pop_shadow: Vec<BoxShadow>,
     /// The page card's shadow and hairline, drawn by the engine.
     pub card_shadow: Rgba,
     pub card_outline: Rgba,
@@ -132,6 +137,7 @@ impl Theme {
                 menu: oklch(0.29, 0.014, h, 0.98),
                 glass_edge: white(0.14),
                 glass_shadow: vec![shadow(black(0.55), 28., 64., 0.)],
+                pop_shadow: vec![shadow(black(0.45), 4., 12., 0.)],
                 card_shadow: black(0.35),
                 card_outline: white(0.1),
             }
@@ -162,6 +168,10 @@ impl Theme {
                 glass_shadow: vec![
                     shadow(oklch(0.25, 0.03, h, 0.08), 2., 6., 0.),
                     shadow(oklch(0.25, 0.03, h, 0.32), 28., 64., 0.),
+                ],
+                pop_shadow: vec![
+                    shadow(oklch(0.25, 0.03, h, 0.08), 2., 6., 0.),
+                    shadow(oklch(0.25, 0.03, h, 0.2), 4., 12., 0.),
                 ],
                 card_shadow: oklch(0.3, 0.04, h, 0.12),
                 card_outline: oklch(0.3, 0.04, h, 0.16),

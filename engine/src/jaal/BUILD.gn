@@ -36,6 +36,7 @@ source_set("jaal") {
     "//chrome/browser/ui",
     "//chrome/common",
     "//components/favicon/content",
+    "//components/find_in_page",
     "//components/sessions",
     "//components/input",
     "//components/keep_alive_registry",

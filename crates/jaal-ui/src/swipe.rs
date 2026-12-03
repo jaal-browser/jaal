@@ -5,10 +5,10 @@
 //! A touchpad sends a stream of small wheel steps. Its first steps decide
 //! which way the gesture goes, and it keeps that way until the fingers
 //! stop: a swipe with a little vertical wobble stays a swipe, and a scroll
-//! with a little sideways drift stays a scroll. After the fingers lift,
-//! Windows keeps sending ever smaller steps (inertia); a new flick shows as
-//! the steps growing again, and counts as a new swipe without waiting for
-//! the inertia to die down.
+//! with a little sideways drift stays a scroll. One gesture moves one space,
+//! however far it goes, as asked on 2026-12-03: after the fingers lift,
+//! Windows keeps sending ever smaller steps (inertia), and they belong to the
+//! same gesture until they stop.
 
 use std::time::{Duration, Instant};
 
@@ -18,8 +18,6 @@ const PAUSE: Duration = Duration::from_millis(150);
 const DECIDE_AFTER: f32 = 6.;
 /// How far sideways a swipe goes before the space changes.
 pub const DISTANCE: f32 = 30.;
-/// A step this many times the last one, after a change, is a new flick.
-const NEW_FLICK: f32 = 2.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Way {
@@ -47,7 +45,6 @@ pub struct Swipe {
     /// How far sideways since the swipe started or last changed space.
     distance: f32,
     changed: bool,
-    last_step: f32,
 }
 
 impl Swipe {
@@ -85,14 +82,6 @@ impl Swipe {
         if self.way == Some(Way::UpDown) {
             return Verdict::Pass;
         }
-        let step = dx.abs();
-        if self.changed && step >= DECIDE_AFTER && step > self.last_step * NEW_FLICK {
-            // The inertia was dying down and the steps grew again: a new
-            // flick.
-            self.changed = false;
-            self.distance = 0.;
-        }
-        self.last_step = step;
         self.distance += dx;
         if !self.changed && self.distance.abs() >= DISTANCE {
             self.changed = true;
@@ -158,20 +147,20 @@ mod tests {
     }
 
     #[test]
-    fn a_second_flick_during_the_first_ones_inertia_changes_space_again() {
+    fn one_gesture_moves_one_space_however_far_or_fast_it_goes() {
         let verdicts = run(&[
-            // A flick right (content moves right: the space before).
             (14., 0., 0),
             (20., 0., 8),
-            // Its inertia, dying down.
             (8., 0., 16),
             (4., 0., 24),
             (2., 0., 32),
-            // Another flick before the inertia stops.
+            // The fingers speed up again without lifting: still one space.
             (12., 0., 40),
-            (20., 0., 48),
+            (40., 0., 48),
+            (60., 0., 56),
+            (80., 0., 64),
         ]);
-        assert_eq!(steps(&verdicts), vec![-1, -1]);
+        assert_eq!(steps(&verdicts), vec![-1]);
     }
 
     #[test]

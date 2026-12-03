@@ -167,7 +167,7 @@ Rules:
 
 Profiles start simple: one profile per window, with private windows separate.
 
-Built so far (ABI 1.2): the engine, window and tab calls of M1, and M2's page placement, the app's views (`window_attach_view`, `window_update_view`, `window_detach_view`), `window_focus_page`, `window_set_state`, `window_create_with`, `window_set_style`, `window_begin_drag`, `tab_navigate` and `set_shortcut_filter`, with the `key` and `window_state` events. Placements work like CSS absolute positioning (edges and sizes in DIPs), and the engine applies them again on every resize, so the app never chases the window. ABI 1.2 adds tab favicons: the `favicon` image ID on tab events and `image_copy`, which hands over BGRA pixels at the window's scale.
+Built so far (ABI 1.3): the engine, window and tab calls of M1, and M2's page placement, the app's views (`window_attach_view`, `window_update_view`, `window_detach_view`), `window_focus_page`, `window_set_state`, `window_create_with`, `window_set_style`, `window_begin_drag`, `tab_navigate` and `set_shortcut_filter`, with the `key` and `window_state` events. Placements work like CSS absolute positioning (edges and sizes in DIPs), and the engine applies them again on every resize, so the app never chases the window. ABI 1.2 adds tab favicons: the `favicon` image ID on tab events and `image_copy`, which hands over BGRA pixels at the window's scale. ABI 1.3 adds extensions: `extensions_list` (JSON, with each action's icon as an image ID, its badge and whether it is pinned), `extension_set_pinned`, `extension_run_action`, which runs the action as a click on Chrome's button does and opens the popup below a rectangle the app names, and the `extensions_changed` event.
 
 ## Where the code lives
 

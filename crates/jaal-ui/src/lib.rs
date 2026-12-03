@@ -18,6 +18,7 @@
 pub mod command_bar;
 pub mod icons;
 pub mod shell;
+pub mod site_controls;
 pub mod text_input;
 pub mod theme;
 
@@ -128,6 +129,7 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
             text_input::bind_keys(cx);
             shell::bind_keys(cx);
             command_bar::bind_keys(cx);
+            site_controls::bind_keys(cx);
             cx.open_window(
                 command_bar::child_window_options(theme::SIDEBAR_WIDTH, 600),
                 |gpui_window, cx| {

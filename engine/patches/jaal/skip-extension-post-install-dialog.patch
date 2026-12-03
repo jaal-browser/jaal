@@ -1,0 +1,31 @@
+diff --git a/chrome/browser/ui/extensions/extension_install_ui_desktop.cc b/chrome/browser/ui/extensions/extension_install_ui_desktop.cc
+index c9e2a59c3e..9cedb90f7b 100644
+--- a/chrome/browser/ui/extensions/extension_install_ui_desktop.cc
++++ b/chrome/browser/ui/extensions/extension_install_ui_desktop.cc
+@@ -51,6 +51,7 @@
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/web_contents.h"
+ #include "extensions/browser/install/crx_install_error.h"
++#include "jaal/hooks.h"  // nogncheck
+ #include "extensions/common/extension.h"
+ #include "ui/base/l10n/l10n_util.h"
+ 
+@@ -67,6 +68,8 @@ using content::BrowserThread;
+ using content::WebContents;
+ using extensions::Extension;
+ 
++bool g_jaal_skip_extension_post_install_dialog = false;
++
+ namespace {
+ 
+ BrowserWindowInterface* FindOrCreateVisibleBrowser(Profile* profile) {
+@@ -138,6 +141,9 @@ void ExtensionInstallUIDesktop::OnInstallSuccess(
+   CHECK(browser_window);
+ 
+   if (!extension->is_app()) {
++    if (g_jaal_skip_extension_post_install_dialog) {
++      return;
++    }
+     SkBitmap icon_to_use = icon ? *icon : SkBitmap();
+     extensions::TriggerPostInstallDialog(
+         profile(), extension, icon_to_use,

@@ -14,6 +14,9 @@ pub const SEARCH: &str = "icons/search.svg";
 pub const SITE: &str = "icons/site.svg";
 pub const SPACE: &str = "icons/space.svg";
 pub const LINK: &str = "icons/link.svg";
+pub const LOCK: &str = "icons/lock.svg";
+pub const PIN: &str = "icons/pin.svg";
+pub const EXTENSION: &str = "icons/extension.svg";
 pub const WINDOW_MINIMIZE: &str = "icons/window-minimize.svg";
 pub const WINDOW_MAXIMIZE: &str = "icons/window-maximize.svg";
 pub const WINDOW_RESTORE: &str = "icons/window-restore.svg";
@@ -39,6 +42,13 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         SPACE => outline(r#"<path d="m6 4.5-3.5 3.5L6 11.5M10 4.5 13.5 8 10 11.5"/>"#),
         LINK => outline(
             r#"<path d="M7 9a2.5 2.5 0 0 0 3.5 0l2-2A2.5 2.5 0 0 0 9 3.5l-.8.8"/><path d="M9 7a2.5 2.5 0 0 0-3.5 0l-2 2A2.5 2.5 0 0 0 7 12.5l.8-.8"/>"#,
+        ),
+        LOCK => outline(
+            r#"<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/>"#,
+        ),
+        PIN => outline(r#"<path d="M6 2.5h4M7 2.5v4L4.5 9h7L9 6.5v-4M8 9v4.5"/>"#),
+        EXTENSION => outline(
+            r#"<path d="M3.5 5.5h2.2a1.6 1.6 0 1 1 3.1 0h2.7v2.7a1.6 1.6 0 1 1 0 3.1v2.2h-8z"/>"#,
         ),
         WINDOW_MINIMIZE => caption(r#"<path d="M0 5.5h10"/>"#),
         WINDOW_MAXIMIZE => caption(r#"<rect x=".5" y=".5" width="9" height="9"/>"#),

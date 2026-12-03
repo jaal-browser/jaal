@@ -31,6 +31,13 @@
 #                                          that window owns, in any process
 #   win-input.ps1 wake                     closes a running screen saver, so input
 #                                          and screenshots reach the desktop
+#   win-input.ps1 enabled <hwnd>           -> 1 when the window takes input, 0 while
+#                                          a modal dialog has disabled it
+#   win-input.ps1 print <hwnd> <png>       screenshot of the window itself
+#                                          (PrintWindow), even behind other windows
+#   win-input.ps1 postclick <hwnd> <x> <y> left click at client coordinates,
+#                                          posted to the window: no pointer move,
+#                                          no foreground change
 param([string]$Command, [string]$A, [string]$B, [string]$C, [string]$D, [string]$E, [string]$F)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
@@ -64,6 +71,8 @@ public static class JaalWin {
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder name, int max);
   [DllImport("user32.dll", EntryPoint="GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int index);
+  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   public static string ClassName(IntPtr h) {
     System.Text.StringBuilder name = new System.Text.StringBuilder(256);
     GetClassNameW(h, name, 256);
@@ -266,5 +275,25 @@ switch ($Command) {
   "children" { [JaalWin]::Children([IntPtr][long]$A) }
   "toplevel" { [JaalWin]::TopLevel([uint32]$A, [IntPtr]::Zero) }
   "owned" { [JaalWin]::TopLevel(0, [IntPtr][long]$A) }
+  "enabled" { if ([JaalWin]::IsWindowEnabled([IntPtr][long]$A)) { 1 } else { 0 } }
+  "print" {
+    $h = [IntPtr][long]$A
+    $r = New-Object JaalWin+RECT
+    [void][JaalWin]::GetWindowRect($h, [ref]$r)
+    $bmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, $r.Right - $r.Left)), ([Math]::Max(1, $r.Bottom - $r.Top))
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $dc = $g.GetHdc()
+    # PW_RENDERFULLCONTENT, so GPU-drawn content is in the picture.
+    [void][JaalWin]::PrintWindow($h, $dc, 2)
+    $g.ReleaseHdc($dc); $g.Dispose()
+    $bmp.Save($B); $bmp.Dispose()
+  }
+  "postclick" {
+    $h = [IntPtr][long]$A
+    $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))
+    [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]0, $lp)  # WM_MOUSEMOVE
+    [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr]1, $lp)  # WM_LBUTTONDOWN
+    [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, $lp)  # WM_LBUTTONUP
+  }
   default { throw "unknown command $Command" }
 }

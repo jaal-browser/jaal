@@ -23,7 +23,8 @@ Made on 2026-11-09.
 ## Guesses, not decisions
 
 - The tab menu's entries.
-- The extension names in site controls ("Ad blocker", "Password manager") are stand-ins.
+- Site controls list the real extensions now. Each row has a pin instead of the design's toggle; the toggle's meaning (on for this site) needs the engine's site access calls.
+- Pinned extensions show as buttons at the right of the address, as in Zen. The design has no place for them yet.
 - The rows in Settings, AI.
 - Favicons are letter tiles that stand in for real site icons.
 

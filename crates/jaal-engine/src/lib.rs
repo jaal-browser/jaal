@@ -292,6 +292,32 @@ pub struct TabState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ImageId(pub u32);
 
+/// An extension with a toolbar action, as it stands on one tab.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct Extension {
+    pub id: String,
+    pub name: String,
+    /// The action's title on the tab, Chrome's tooltip for the button.
+    pub title: String,
+    /// Badge text, such as an ad blocker's count. Empty for none.
+    pub badge: String,
+    /// The badge's background, as `#rrggbb`.
+    pub badge_color: String,
+    pub pinned: bool,
+    /// Whether the action is on for this tab.
+    pub enabled: bool,
+    /// The action's icon for [`Engine::copy_image`].
+    #[serde(deserialize_with = "image_id_or_none")]
+    pub icon: Option<ImageId>,
+}
+
+fn image_id_or_none<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ImageId>, D::Error> {
+    let id: u32 = serde::Deserialize::deserialize(deserializer)?;
+    Ok((id != 0).then_some(ImageId(id)))
+}
+
 /// An image's pixels: 8-bit BGRA with straight (not premultiplied) alpha,
 /// `width * 4` bytes a row, top row first.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -332,6 +358,9 @@ pub enum Event {
     /// The window's size, state or activation changed. Also arrives once
     /// after `create_window`.
     WindowState(WindowInfo),
+    /// What [`Engine::extensions`] reports may have changed. Changes close
+    /// together arrive as one event.
+    ExtensionsChanged,
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
 }
@@ -389,6 +418,7 @@ pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
             key: Key::from_raw(event.key_code, event.modifiers),
             reserved: event.key_reserved != 0,
         },
+        sys::jaal_event_kind::JAAL_EVENT_EXTENSIONS_CHANGED => Event::ExtensionsChanged,
         sys::jaal_event_kind::JAAL_EVENT_WINDOW_STATE if has_1_1_fields => {
             Event::WindowState(WindowInfo {
                 window: Window(event.window),
@@ -681,6 +711,66 @@ impl Engine {
         let set = self.api.window_set_state.ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
         check(unsafe { set(window.0, state.to_raw()) })
+    }
+
+    /// The extensions of the tab's profile that have a toolbar action, sorted
+    /// by name, with their state on that tab. Empty until the profile's
+    /// extensions have loaded; an [`Event::ExtensionsChanged`] follows.
+    pub fn extensions(&self, tab: Tab) -> Result<Vec<Extension>, Error> {
+        let list = self.api.extensions_list.ok_or(Error::Unsupported)?;
+        // The list can grow between asking for its size and copying it, when
+        // an extension installs in between; then ask again.
+        for _ in 0..3 {
+            let mut size = 0u32;
+            // SAFETY: a null buffer asks only for the size.
+            check(unsafe { list(tab.0, std::ptr::null_mut(), 0, &mut size) })?;
+            let mut json = vec![0u8; size as usize];
+            let mut copied = 0u32;
+            // SAFETY: json holds `size` writable bytes for the call.
+            match check(unsafe { list(tab.0, json.as_mut_ptr() as *mut c_char, size, &mut copied) })
+            {
+                Err(Error::Invalid) => continue,
+                other => other?,
+            }
+            json.truncate(copied as usize);
+            return serde_json::from_slice(&json).map_err(|_| Error::Internal);
+        }
+        Err(Error::Internal)
+    }
+
+    /// Pins the extension's button for the window's profile, or unpins it.
+    pub fn set_extension_pinned(
+        &self,
+        window: Window,
+        extension: &str,
+        pinned: bool,
+    ) -> Result<(), Error> {
+        let set = self.api.extension_set_pinned.ok_or(Error::Unsupported)?;
+        let extension = CString::new(extension).map_err(|_| Error::Invalid)?;
+        // SAFETY: the ID is NUL-terminated and borrowed for the call only.
+        check(unsafe { set(window.0, extension.as_ptr(), pinned as u8) })
+    }
+
+    /// Does what a click on the extension's button does in Chrome, on the
+    /// window's active tab: runs its click handler, or opens its popup below
+    /// `anchor`, the button's rectangle in window DIPs.
+    /// [`Error::Unsupported`] for an extension whose button opens a side panel.
+    pub fn run_extension_action(
+        &self,
+        tab: Tab,
+        extension: &str,
+        anchor: Rect,
+    ) -> Result<(), Error> {
+        let run = self.api.extension_run_action.ok_or(Error::Unsupported)?;
+        let extension = CString::new(extension).map_err(|_| Error::Invalid)?;
+        let anchor = sys::jaal_rect {
+            x: anchor.x,
+            y: anchor.y,
+            width: anchor.width,
+            height: anchor.height,
+        };
+        // SAFETY: the ID is NUL-terminated and borrowed for the call only.
+        check(unsafe { run(tab.0, extension.as_ptr(), anchor) })
     }
 
     /// Copies an image's pixels out of the engine. [`Error::Gone`] means the

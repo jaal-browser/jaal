@@ -233,11 +233,16 @@ impl Shell {
             }
             log(&format!("ui: snoozed until {label}"));
             let again = count >= library::SNOOZES_BEFORE_CLOSE;
+            let line = library::comes_back(&Later {
+                wake,
+                label: label.clone(),
+                count,
+            });
             self.show_toast(
                 if again {
-                    format!("Snoozed {count} times. Comes back {}", label.to_lowercase())
+                    format!("Snoozed {count} times. {line}")
                 } else {
-                    format!("Comes back {}", label.to_lowercase())
+                    line
                 },
                 Some(if again {
                     ("Close it", ToastAction::CloseIt(id))
@@ -677,17 +682,23 @@ impl Shell {
         )
     }
 
-    /// The tab menu's snoozes.
+    /// The tab menu's snoozes, with when each ends at the right.
     pub(super) fn snooze_entries(&self, tab: Tab) -> Vec<crate::menu::Entry> {
-        library::snooze_choices(library::now(), library::local_offset())
-            .into_iter()
-            .map(|choice| {
+        let choices = library::snooze_choices(library::now(), library::local_offset());
+        let mut entries = Vec::new();
+        for choice in choices {
+            if choice.wake == library::NEVER {
+                entries.push(crate::menu::Entry::Separator);
+            }
+            entries.push(
                 crate::menu::Entry::item(
-                    Some(icons::CLOCK),
-                    format!("Later: {}", choice.label),
+                    None,
+                    choice.label.clone(),
                     crate::menu::Action::Snooze(tab, choice.wake, choice.label),
                 )
-            })
-            .collect()
+                .with_shortcut(choice.when),
+            );
+        }
+        entries
     }
 }

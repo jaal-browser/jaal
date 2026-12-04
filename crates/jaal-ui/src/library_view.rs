@@ -734,11 +734,7 @@ impl LibraryView {
                 .bg(theme.accent_fill)
                 .text_color(theme.accent_ink)
                 .child(icon(icons::CLOCK, theme.accent_ink))
-                .child(
-                    div()
-                        .flex_1()
-                        .child(format!("Comes back {}", later.label.to_lowercase())),
-                )
+                .child(div().flex_1().child(library::comes_back(later)))
                 .child(
                     button("later-open-now", theme, false)
                         .h(px(28.))
@@ -765,7 +761,7 @@ impl LibraryView {
                 .shadow(theme.glass_shadow.clone())
                 .occlude()
                 .children(choices.into_iter().enumerate().map(
-                    |(index, SnoozeChoice { label, wake })| {
+                    |(index, SnoozeChoice { label, wake, when })| {
                         div()
                             .id(("snooze-choice", index))
                             .h(px(30.))
@@ -774,7 +770,8 @@ impl LibraryView {
                             .items_center()
                             .rounded(px(7.))
                             .hover(|style| style.bg(theme.fill))
-                            .child(label.clone())
+                            .child(div().flex_1().child(label.clone()))
+                            .child(div().text_size(px(12.)).text_color(theme.ink_3).child(when))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.later_menu = false;
                                 let label = label.clone();

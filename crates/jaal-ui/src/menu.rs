@@ -40,6 +40,15 @@ pub enum Action {
     /// active space's.
     NewFolder(Option<Id>),
     RenameFolder(Id),
+    /// Pins a tab into a folder, or moves a pinned item into one.
+    MoveTabToFolder(Tab, Id),
+    MoveNodeToFolder(Id, Id),
+    /// Mutes the tab's sound, or turns it back on.
+    MuteTab(Tab, bool),
+    /// The command bar, for a new tab.
+    NewTab,
+    /// Hides the sidebar, as Ctrl+S does.
+    HideSidebar,
     /// Puts the sidebar on the window's right edge (true) or left.
     SidebarRight(bool),
     /// Closes a Today tab until the time given (Unix seconds); the label
@@ -63,8 +72,15 @@ pub enum Entry {
     Item {
         icon: Option<&'static str>,
         label: SharedString,
-        shortcut: Option<&'static str>,
+        /// Quiet text at the right end: a shortcut, or when a snooze ends.
+        shortcut: Option<SharedString>,
         action: Action,
+    },
+    /// A row that opens a second menu beside this one.
+    Submenu {
+        icon: Option<&'static str>,
+        label: SharedString,
+        entries: Vec<Entry>,
     },
     Separator,
 }
@@ -83,7 +99,19 @@ impl Entry {
         }
     }
 
-    pub fn with_shortcut(self, keys: &'static str) -> Self {
+    pub fn submenu(
+        icon: Option<&'static str>,
+        label: impl Into<SharedString>,
+        entries: Vec<Entry>,
+    ) -> Self {
+        Entry::Submenu {
+            icon,
+            label: label.into(),
+            entries,
+        }
+    }
+
+    pub fn with_shortcut(self, keys: impl Into<SharedString>) -> Self {
         match self {
             Entry::Item {
                 icon,
@@ -93,10 +121,10 @@ impl Entry {
             } => Entry::Item {
                 icon,
                 label,
-                shortcut: Some(keys),
+                shortcut: Some(keys.into()),
                 action,
             },
-            Entry::Separator => Entry::Separator,
+            other => other,
         }
     }
 }
@@ -107,6 +135,8 @@ impl Entry {
 pub struct OpenMenu {
     pub entries: Vec<Entry>,
     pub origin: (f32, f32),
+    /// The submenu that is open: its row's index.
+    pub sub: Option<usize>,
 }
 
 pub fn box_height(entries: &[Entry]) -> f32 {
@@ -114,10 +144,40 @@ pub fn box_height(entries: &[Entry]) -> f32 {
         + entries
             .iter()
             .map(|entry| match entry {
-                Entry::Item { .. } => ITEM_HEIGHT,
+                Entry::Item { .. } | Entry::Submenu { .. } => ITEM_HEIGHT,
                 Entry::Separator => SEPARATOR_HEIGHT,
             })
             .sum::<f32>()
+}
+
+/// How far down its box an entry's row starts.
+pub fn entry_top(entries: &[Entry], index: usize) -> f32 {
+    PADDING + box_height(&entries[..index.min(entries.len())]) - 2. * PADDING
+}
+
+/// Where a submenu's box goes, in the sidebar's DIPs: beside the menu, its
+/// first row level with the row that opened it, kept inside the window's
+/// height. It opens toward the page: right of the menu, or left of it when
+/// the sidebar is on the right. The sidebar's window reaches over the page
+/// for it.
+pub fn submenu_origin(
+    menu_origin: (f32, f32),
+    row_top: f32,
+    sub_height: f32,
+    height: f32,
+    sidebar_right: bool,
+) -> (f32, f32) {
+    // A few DIPs of overlap, so the pointer crosses no gap.
+    const OVERLAP: f32 = 4.;
+    let x = if sidebar_right {
+        menu_origin.0 - WIDTH + OVERLAP
+    } else {
+        menu_origin.0 + WIDTH - OVERLAP
+    };
+    let y = (menu_origin.1 + row_top - PADDING)
+        .min(height - EDGE - sub_height)
+        .max(EDGE);
+    (x, y)
 }
 
 /// Where the box goes for a click at `at` in a sidebar `height` DIPs tall:
@@ -137,6 +197,27 @@ pub fn box_origin(at: (f32, f32), menu_height: f32, height: f32, sidebar_width: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_submenu_opens_beside_its_row_toward_the_page() {
+        let entries = vec![
+            Entry::item(None, "Copy link", Action::NewSpace),
+            Entry::Separator,
+            Entry::submenu(None, "Later", vec![]),
+        ];
+        assert_eq!(entry_top(&entries, 0), 5.);
+        assert_eq!(entry_top(&entries, 2), 5. + 28. + 9.);
+        // Left sidebar: to the right, level with the row.
+        assert_eq!(
+            submenu_origin((8., 200.), 42., 100., 800., false),
+            (8. + 220. - 4., 200. + 42. - 5.)
+        );
+        // Right sidebar: to the left. Near the bottom it moves up.
+        assert_eq!(
+            submenu_origin((8., 700.), 42., 100., 800., true),
+            (8. - 220. + 4., 800. - 8. - 100.)
+        );
+    }
 
     #[test]
     fn the_box_is_the_items_and_separators_plus_padding() {

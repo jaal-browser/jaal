@@ -418,6 +418,28 @@ pub fn item_count(children: &[Node]) -> usize {
 
 /// The entries a pinned list shows, with their depth: a closed folder hides
 /// what it holds.
+/// Every folder in a pinned list, open or closed, with how deep it sits:
+/// "Move to folder" lists them.
+pub fn folders(nodes: &[Node]) -> Vec<(usize, Id, String)> {
+    fn walk(nodes: &[Node], depth: usize, out: &mut Vec<(usize, Id, String)>) {
+        for node in nodes {
+            if let Node::Folder {
+                id,
+                title,
+                children,
+                ..
+            } = node
+            {
+                out.push((depth, *id, title.clone()));
+                walk(children, depth + 1, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(nodes, 0, &mut out);
+    out
+}
+
 pub fn visible(nodes: &[Node]) -> Vec<(usize, &Node)> {
     fn walk<'a>(nodes: &'a [Node], depth: usize, out: &mut Vec<(usize, &'a Node)>) {
         for node in nodes {
@@ -617,6 +639,20 @@ mod tests {
         let space = layout.active_space;
         layout.put_node(space, item(9), Spot::Before(404));
         assert_eq!(layout.spaces[0].pinned, vec![item(2), item(9)]);
+    }
+
+    #[test]
+    fn folders_lists_every_folder_open_or_closed_with_its_depth() {
+        let nodes = vec![
+            item(2),
+            folder(3, false, vec![item(4), folder(5, false, vec![])]),
+            folder(6, true, vec![]),
+        ];
+        let found: Vec<(usize, Id)> = folders(&nodes)
+            .into_iter()
+            .map(|(depth, id, _)| (depth, id))
+            .collect();
+        assert_eq!(found, vec![(0, 3), (1, 5), (0, 6)]);
     }
 
     #[test]

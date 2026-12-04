@@ -373,19 +373,33 @@ pub fn local_offset() -> i64 {
     }
 }
 
-/// A snooze the tab menu offers: its label and when it wakes.
+/// A snooze the tab menu offers: its label, when it wakes, and that time
+/// as the menu shows it at the right ("6:00 PM", "Mon 9:00 AM").
 #[derive(Debug, Clone, PartialEq)]
 pub struct SnoozeChoice {
     pub label: String,
     pub wake: i64,
+    pub when: String,
 }
 
 const DAY: i64 = 24 * 60 * 60;
 const HOUR: i64 = 60 * 60;
+/// "Indefinitely": the task waits in Later until it is opened.
+pub const NEVER: i64 = i64::MAX;
+
+/// What a waiting task's line says.
+pub fn comes_back(later: &Later) -> String {
+    if later.wake == NEVER {
+        "Waits in Later until you open it".into()
+    } else {
+        format!("Comes back {}", later.label.to_lowercase())
+    }
+}
 
 /// The tab menu's snoozes at `now` (Unix seconds) with local time `offset`
-/// seconds ahead of UTC: in 3 hours, this evening (until 17:00), tomorrow at
-/// 9, this weekend (Saturday at 9, before the weekend) and next Monday at 9.
+/// seconds ahead of UTC: in an hour, in 3 hours, this evening (until
+/// 17:00), tomorrow at 9, this weekend (Saturday at 9, before the weekend),
+/// next week (Monday at 9) and indefinitely.
 pub fn snooze_choices(now: i64, offset: i64) -> Vec<SnoozeChoice> {
     let local = now + offset;
     let midnight = local.div_euclid(DAY) * DAY;
@@ -393,33 +407,58 @@ pub fn snooze_choices(now: i64, offset: i64) -> Vec<SnoozeChoice> {
     // 1970-01-01 was a Thursday; 0 is Sunday.
     let weekday = (local.div_euclid(DAY) + 4).rem_euclid(7);
     let at = |days: i64, hour: i64| midnight + days * DAY + hour * HOUR - offset;
-    let mut choices = vec![SnoozeChoice {
-        label: "In 3 hours".into(),
-        wake: now + 3 * HOUR,
-    }];
+    let choice = |label: &str, wake: i64, with_day: bool| SnoozeChoice {
+        label: label.into(),
+        wake,
+        when: if with_day {
+            format!("{} {}", weekday_short(wake, offset), clock_12(wake, offset))
+        } else {
+            clock_12(wake, offset)
+        },
+    };
+    let mut choices = vec![
+        choice("In 1 hour", now + HOUR, false),
+        choice("In 3 hours", now + 3 * HOUR, false),
+    ];
     if hour < 17 {
-        choices.push(SnoozeChoice {
-            label: "This evening".into(),
-            wake: at(0, 18),
-        });
+        choices.push(choice("This evening", at(0, 18), false));
     }
-    choices.push(SnoozeChoice {
-        label: "Tomorrow 9:00".into(),
-        wake: at(1, 9),
-    });
+    choices.push(choice("Tomorrow", at(1, 9), false));
     // Monday to Thursday: the weekend is a day or more away.
     if (1..=4).contains(&weekday) {
-        choices.push(SnoozeChoice {
-            label: "This weekend".into(),
-            wake: at(6 - weekday, 9),
-        });
+        choices.push(choice("This weekend", at(6 - weekday, 9), true));
     }
     let to_monday = (8 - weekday) % 7;
+    choices.push(choice(
+        "Next week",
+        at(if to_monday == 0 { 7 } else { to_monday }, 9),
+        true,
+    ));
     choices.push(SnoozeChoice {
-        label: "Next Monday 9:00".into(),
-        wake: at(if to_monday == 0 { 7 } else { to_monday }, 9),
+        label: "Indefinitely".into(),
+        wake: NEVER,
+        when: String::new(),
     });
     choices
+}
+
+/// "1:05 AM", local.
+pub fn clock_12(when: i64, offset: i64) -> String {
+    let local = (when + offset).rem_euclid(DAY);
+    let (hour, minute) = (local / HOUR, (local % HOUR) / 60);
+    let shown = match hour % 12 {
+        0 => 12,
+        other => other,
+    };
+    format!(
+        "{shown}:{minute:02} {}",
+        if hour < 12 { "AM" } else { "PM" }
+    )
+}
+
+fn weekday_short(when: i64, offset: i64) -> &'static str {
+    ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        [((when + offset).div_euclid(DAY) + 4).rem_euclid(7) as usize]
 }
 
 /// "today", "yesterday", or the weekday or date, for the Journal's days.
@@ -669,34 +708,29 @@ mod tests {
     fn the_snooze_menu_follows_the_clock_and_the_week() {
         let offset = 2 * HOUR;
         let choices = snooze_choices(WEDNESDAY, offset);
-        let labels: Vec<&str> = choices.iter().map(|choice| choice.label.as_str()).collect();
+        let shown: Vec<(&str, &str)> = choices
+            .iter()
+            .map(|choice| (choice.label.as_str(), choice.when.as_str()))
+            .collect();
+        // 16:10 local on a Wednesday.
         assert_eq!(
-            labels,
+            shown,
             [
-                "In 3 hours",
-                "This evening",
-                "Tomorrow 9:00",
-                "This weekend",
-                "Next Monday 9:00"
+                ("In 1 hour", "5:10 PM"),
+                ("In 3 hours", "7:10 PM"),
+                ("This evening", "6:00 PM"),
+                ("Tomorrow", "9:00 AM"),
+                ("This weekend", "Sat 9:00 AM"),
+                ("Next week", "Mon 9:00 AM"),
+                ("Indefinitely", ""),
             ]
         );
-        let local = |wake: i64| (day_label(wake, WEDNESDAY, offset), clock(wake, offset));
-        assert_eq!(local(choices[1].wake), ("Today".into(), "18:00".into()));
-        assert_eq!(clock(choices[2].wake, offset), "9:00");
-        assert_eq!(
-            (choices[2].wake + offset).div_euclid(DAY) - (WEDNESDAY + offset).div_euclid(DAY),
-            1
-        );
-        assert_eq!(clock(choices[3].wake, offset), "9:00");
-        // Saturday and Monday, 3 and 5 days on.
-        assert_eq!(
-            (choices[3].wake + offset).div_euclid(DAY) - (WEDNESDAY + offset).div_euclid(DAY),
-            3
-        );
-        assert_eq!(
-            (choices[4].wake + offset).div_euclid(DAY) - (WEDNESDAY + offset).div_euclid(DAY),
-            5
-        );
+        let days =
+            |wake: i64| (wake + offset).div_euclid(DAY) - (WEDNESDAY + offset).div_euclid(DAY);
+        assert_eq!(days(choices[3].wake), 1);
+        assert_eq!(days(choices[4].wake), 3);
+        assert_eq!(days(choices[5].wake), 5);
+        assert_eq!(choices[6].wake, NEVER);
         // After 17:00 the evening is gone; on a Saturday, so is the weekend.
         let evening = WEDNESDAY + 3 * HOUR;
         assert!(
@@ -710,13 +744,42 @@ mod tests {
                 .iter()
                 .any(|choice| choice.label == "This weekend")
         );
-        // From a Monday, next Monday is a week on.
+        // From a Monday, next week is a week on.
         let monday = WEDNESDAY + 5 * DAY;
-        let next = snooze_choices(monday, offset).pop().unwrap();
+        let next = snooze_choices(monday, offset)
+            .into_iter()
+            .find(|choice| choice.label == "Next week")
+            .unwrap();
         assert_eq!(
             (next.wake + offset).div_euclid(DAY) - (monday + offset).div_euclid(DAY),
             7
         );
+        // Midnight and noon read as people say them.
+        assert_eq!(clock_12(WEDNESDAY - 14 * HOUR - 10 * 60, 0), "12:00 AM");
+        assert_eq!(clock_12(WEDNESDAY - 2 * HOUR - 10 * 60, 0), "12:00 PM");
+    }
+
+    #[test]
+    fn an_indefinite_snooze_never_wakes() {
+        let mut library = Library::default();
+        let id = library
+            .record(
+                1,
+                vec![page("https://a.example/", "A", 1)],
+                0,
+                10,
+                How::Snoozed,
+            )
+            .unwrap();
+        let later = Later {
+            wake: NEVER,
+            label: "Indefinitely".into(),
+            count: 1,
+        };
+        assert_eq!(comes_back(&later), "Waits in Later until you open it");
+        library.task_mut(id).unwrap().later = Some(later);
+        assert!(library.wake_due(i64::MAX - 1).is_empty());
+        assert_eq!(library.waiting().len(), 1);
     }
 
     #[test]

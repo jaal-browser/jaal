@@ -109,12 +109,19 @@ try {
   }
 
   // Snooze example.com's tab from its menu: right-click its Today row (the
-  // first, 186 DIPs down), then the menu's first "Later" entry, under Copy
-  // link, Pin and Add to favorites and a separator.
-  const TODAY_FIRST = 186;
+  // first, 192 DIPs down), then Later, under Copy link, Pin and Add to
+  // favorites and a separator, which opens its times beside the menu; the
+  // second is "In 3 hours".
+  const TODAY_FIRST = 192;
   ps("postright", sidebar().hwnd, px(100), px(TODAY_FIRST));
   await sleep(700);
-  ps("postclick", sidebar().hwnd, px(100), px(TODAY_FIRST + 5 + 3 * 28 + 9 + 14));
+  const laterRow = 5 + 3 * 28 + 9;
+  ps("postclick", sidebar().hwnd, px(100), px(TODAY_FIRST + laterRow + 14));
+  await sleep(700);
+  ps("print", main.hwnd, join(profile, "..", "later-menu.png"));
+  // The menu sits 8 DIPs in; its submenu 220 - 4 DIPs right of it, level
+  // with the Later row.
+  ps("postclick", sidebar().hwnd, px(8 + 216 + 100), px(TODAY_FIRST + laterRow - 5 + 5 + 28 + 14));
   const snoozed = await waitFor("the snooze", 10_000, () =>
     tasks().find((t) => t.how === "snoozed" && t.pages.some((p) => p.url.includes("example.com"))),
   ).catch(() => undefined);

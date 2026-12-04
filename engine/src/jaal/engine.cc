@@ -64,6 +64,7 @@
 #include "jaal/browser_window.h"
 #include "jaal/downloads.h"
 #include "jaal/extensions.h"
+#include "jaal/suggestions.h"
 #include "third_party/skia/include/core/SkImageInfo.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
@@ -149,6 +150,8 @@ void Engine::OnWindowCreated(JaalBrowserWindow* window) {
 }
 
 void Engine::OnWindowDestroyed(JaalBrowserWindow* window) {
+  suggestions_.erase(window);
+  suggestions_event_pending_.erase(window);
   window->browser()->GetTabStripModel()->RemoveObserver(this);
   const jaal_handle handle = windows_.Remove(window);
   PostEvent({.kind = JAAL_EVENT_WINDOW_CLOSED, .window = handle});
@@ -371,6 +374,13 @@ void Engine::PostEvent(PendingEvent event) {
 void Engine::DeliverEvent(PendingEvent event) {
   if (event.kind == JAAL_EVENT_DOWNLOADS_CHANGED) {
     downloads_event_pending_ = false;
+  }
+  if (event.kind == JAAL_EVENT_SUGGESTIONS) {
+    // Changes from here on need a new event; the app reads the list after
+    // this one.
+    if (JaalBrowserWindow* window = windows_.Get(event.window)) {
+      suggestions_event_pending_.erase(window);
+    }
   }
   if (event.kind == JAAL_EVENT_EXTENSIONS_CHANGED) {
     // Changes from here on need a new event; the app reads the list after
@@ -818,6 +828,82 @@ jaal_status Engine::TabCommand(jaal_handle handle, jaal_tab_command command) {
   }
   chrome::ExecuteCommand(browser, id);
   return JAAL_OK;
+}
+
+jaal_status Engine::SuggestStart(jaal_handle handle,
+                                 const char* text,
+                                 uint32_t cursor,
+                                 uint8_t prevent_inline) {
+  JAAL_CHECK_UI_THREAD();
+  if (!text) {
+    return JAAL_ERR_INVALID;
+  }
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  std::unique_ptr<WindowSuggestions>& suggestions = suggestions_[window];
+  if (!suggestions) {
+    // Unretained: the window's entry, and with it the controller, goes in
+    // OnWindowDestroyed() before the window does.
+    suggestions = std::make_unique<WindowSuggestions>(
+        window->browser()->GetProfile(),
+        base::BindRepeating(&Engine::OnSuggestionsChanged,
+                            base::Unretained(this), base::Unretained(window)));
+  }
+  // The controller reports its first results from inside Start(); the
+  // event that follows is posted, so the app never hears of it mid-call.
+  suggestions->Start(text, cursor, prevent_inline != 0);
+  return JAAL_OK;
+}
+
+jaal_status Engine::SuggestStop(jaal_handle handle) {
+  JAAL_CHECK_UI_THREAD();
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  if (auto it = suggestions_.find(window); it != suggestions_.end()) {
+    it->second->Stop();
+  }
+  return JAAL_OK;
+}
+
+jaal_status Engine::SuggestionsList(jaal_handle handle,
+                                    char* json,
+                                    uint32_t json_size,
+                                    uint32_t* out_size) {
+  JAAL_CHECK_UI_THREAD();
+  if (!out_size) {
+    return JAAL_ERR_INVALID;
+  }
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  auto it = suggestions_.find(window);
+  const std::string text =
+      it == suggestions_.end()
+          ? std::string(R"({"text":"","done":true,"matches":[]})")
+          : base::WriteJson(it->second->List()).value_or("{}");
+  *out_size = static_cast<uint32_t>(text.size());
+  if (!json) {
+    return JAAL_OK;
+  }
+  if (json_size < text.size()) {
+    return JAAL_ERR_INVALID;
+  }
+  std::copy(text.begin(), text.end(), json);
+  return JAAL_OK;
+}
+
+void Engine::OnSuggestionsChanged(JaalBrowserWindow* window) {
+  if (!suggestions_event_pending_.insert(window).second) {
+    return;
+  }
+  PendingEvent event = {.kind = JAAL_EVENT_SUGGESTIONS};
+  event.window = windows_.Find(window).value_or(jaal_handle{0, 0});
+  PostEvent(std::move(event));
 }
 
 void Engine::OnCloseWithDownloads(JaalBrowserWindow* window,
@@ -1705,6 +1791,27 @@ jaal_status ApiWindowConfirmClose(jaal_handle window, uint8_t close) {
   return Engine::Get().WindowConfirmClose(window, close);
 }
 
+jaal_status ApiSuggestStart(jaal_handle window,
+                            const char* text,
+                            uint32_t cursor,
+                            uint8_t prevent_inline) {
+  ScopedApiCall call;
+  return Engine::Get().SuggestStart(window, text, cursor, prevent_inline);
+}
+
+jaal_status ApiSuggestStop(jaal_handle window) {
+  ScopedApiCall call;
+  return Engine::Get().SuggestStop(window);
+}
+
+jaal_status ApiSuggestionsList(jaal_handle window,
+                               char* json,
+                               uint32_t json_size,
+                               uint32_t* out_size) {
+  ScopedApiCall call;
+  return Engine::Get().SuggestionsList(window, json, json_size, out_size);
+}
+
 constexpr jaal_engine_api kApi = {
     .struct_size = sizeof(jaal_engine_api),
     .abi_major = JAAL_ENGINE_ABI_MAJOR,
@@ -1747,6 +1854,9 @@ constexpr jaal_engine_api kApi = {
     .tab_media = &ApiTabMedia,
     .tab_command = &ApiTabCommand,
     .window_confirm_close = &ApiWindowConfirmClose,
+    .suggest_start = &ApiSuggestStart,
+    .suggest_stop = &ApiSuggestStop,
+    .suggestions_list = &ApiSuggestionsList,
 };
 
 // The size of the first table version (1.0), which ends before the first

@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,7 @@ namespace jaal {
 class JaalBrowserWindow;
 class ProfileDownloads;
 class ProfileExtensions;
+class WindowSuggestions;
 
 // Maps objects to jaal_handle values: a slot plus a generation, so a handle
 // used after its object is gone answers JAAL_ERR_GONE instead of reaching
@@ -193,6 +195,15 @@ class Engine : public TabStripModelObserver,
   jaal_status TabMedia(jaal_handle tab, jaal_media_action action);
   jaal_status TabCommand(jaal_handle tab, jaal_tab_command command);
   jaal_status WindowConfirmClose(jaal_handle window, uint8_t close);
+  jaal_status SuggestStart(jaal_handle window,
+                           const char* text,
+                           uint32_t cursor,
+                           uint8_t prevent_inline);
+  jaal_status SuggestStop(jaal_handle window);
+  jaal_status SuggestionsList(jaal_handle window,
+                              char* json,
+                              uint32_t json_size,
+                              uint32_t* out_size);
   jaal_status WindowSetPaint(jaal_handle window,
                              const jaal_window_paint* paint);
   jaal_status WindowSetStyle(jaal_handle window,
@@ -380,6 +391,13 @@ class Engine : public TabStripModelObserver,
 
   std::map<Profile*, std::unique_ptr<ProfileExtensions>> extensions_;
   std::map<Profile*, std::unique_ptr<ProfileDownloads>> downloads_;
+  // Each window's address-bar suggestions, made at its first suggest_start.
+  std::map<JaalBrowserWindow*, std::unique_ptr<WindowSuggestions>>
+      suggestions_;
+  // Windows with a JAAL_EVENT_SUGGESTIONS posted and not yet delivered:
+  // providers can report many times while one query runs.
+  std::set<JaalBrowserWindow*> suggestions_event_pending_;
+  void OnSuggestionsChanged(JaalBrowserWindow* window);
   bool downloads_event_pending_ = false;
   base::ScopedMultiSourceObservation<Profile, ProfileObserver>
       profile_observations_{this};

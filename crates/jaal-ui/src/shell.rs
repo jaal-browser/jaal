@@ -825,6 +825,17 @@ impl Shell {
                 }
             }
             Event::ExtensionsChanged => self.refresh_extensions(cx),
+            Event::SuggestionsChanged(changed) if changed == self.engine_window => {
+                if let Some((bar, _)) = &self.command_bar {
+                    match self.engine.suggestions(changed) {
+                        Ok(suggestions) => {
+                            let _ =
+                                bar.update(cx, |bar, _, cx| bar.set_suggestions(suggestions, cx));
+                        }
+                        Err(error) => log(&format!("ui: could not read suggestions: {error}")),
+                    }
+                }
+            }
             Event::DownloadsChanged => {
                 self.refresh_downloads(cx);
                 self.quit_if_downloads_done();

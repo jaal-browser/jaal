@@ -21,7 +21,7 @@ use gpui::{
     WindowKind, WindowOptions, actions, div, point, prelude::*, px, size, svg,
 };
 use jaal_engine::NativeView;
-use jaal_engine::{Engine, Placement, Tab, ViewOptions};
+use jaal_engine::{Engine, Placement, Suggestion, Suggestions, Tab, ViewOptions};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -74,6 +74,101 @@ pub enum BarResult {
     },
     /// What was typed, as a URL to load or a search to run.
     Open { text: String, is_search: bool },
+    /// One of Chrome's address-bar suggestions: a page from history or the
+    /// bookmarks, a search, an answer. Enter goes to `url`.
+    Suggested {
+        kind: SuggestedKind,
+        title: SharedString,
+        detail: String,
+        url: String,
+    },
+}
+
+/// What a suggestion is, for its icon and its label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SuggestedKind {
+    Address,
+    History,
+    Bookmark,
+    Search,
+    Answer,
+    Other,
+}
+
+impl SuggestedKind {
+    fn from_engine(kind: &str) -> Self {
+        match kind {
+            "address" => SuggestedKind::Address,
+            "history" | "open_tab" => SuggestedKind::History,
+            "bookmark" => SuggestedKind::Bookmark,
+            "search" => SuggestedKind::Search,
+            "answer" => SuggestedKind::Answer,
+            _ => SuggestedKind::Other,
+        }
+    }
+}
+
+/// The results for `query` once Chrome has suggestions for it: matching
+/// tabs first, then Chrome's suggestions, best first, leaving out pages
+/// already listed as tabs. Until Chrome answers for this text, the tabs and
+/// the text itself, as `results_for` gives them.
+pub fn results_with(
+    query: &str,
+    tabs: &[(Tab, SharedString, String)],
+    suggestions: &Suggestions,
+) -> Vec<BarResult> {
+    let query = query.trim();
+    if query.is_empty() || suggestions.text.trim() != query || suggestions.matches.is_empty() {
+        return results_for(query, tabs);
+    }
+    let needle = query.to_lowercase();
+    let matching_tabs: Vec<&(Tab, SharedString, String)> = tabs
+        .iter()
+        .filter(|(_, title, url)| {
+            title.to_lowercase().contains(&needle) || url.to_lowercase().contains(&needle)
+        })
+        .take(3)
+        .collect();
+    let mut results: Vec<BarResult> = matching_tabs
+        .iter()
+        .map(|(tab, title, url)| BarResult::SwitchTo {
+            tab: *tab,
+            title: title.clone(),
+            host: crate::shell::split_url(url).0,
+        })
+        .collect();
+    let same_page = |a: &str, b: &str| a.trim_end_matches('/') == b.trim_end_matches('/');
+    for suggestion in &suggestions.matches {
+        if results.len() >= MAX_RESULTS {
+            break;
+        }
+        if matching_tabs
+            .iter()
+            .any(|(_, _, url)| same_page(url, &suggestion.url))
+        {
+            continue;
+        }
+        results.push(suggested(suggestion));
+    }
+    results
+}
+
+fn suggested(suggestion: &Suggestion) -> BarResult {
+    let kind = SuggestedKind::from_engine(&suggestion.kind);
+    // A page shows its title and its address; a search, what it searches
+    // for; an answer, the answer.
+    let (title, detail) = match kind {
+        SuggestedKind::History | SuggestedKind::Bookmark if !suggestion.description.is_empty() => {
+            (suggestion.description.clone(), suggestion.contents.clone())
+        }
+        _ => (suggestion.contents.clone(), suggestion.description.clone()),
+    };
+    BarResult::Suggested {
+        kind,
+        title: title.into(),
+        detail,
+        url: suggestion.url.clone(),
+    }
 }
 
 /// The results for `query`: matching tabs first, then the typed text itself.
@@ -143,6 +238,10 @@ pub struct CommandBar {
     /// The favicons of the tabs that have one.
     icons: HashMap<Tab, Arc<RenderImage>>,
     input: Entity<TextInput>,
+    /// What is typed, and Chrome's latest suggestions, which may be for
+    /// text typed earlier.
+    query: String,
+    suggestions: Suggestions,
     results: Vec<BarResult>,
     selected: usize,
     theme: Theme,
@@ -263,6 +362,8 @@ impl CommandBar {
             tabs,
             icons,
             input,
+            query: String::new(),
+            suggestions: Suggestions::default(),
             results,
             selected: 0,
             theme,
@@ -273,8 +374,42 @@ impl CommandBar {
     }
 
     fn set_query(&mut self, query: &str, cx: &mut Context<Self>) {
+        self.query = query.to_string();
+        // Chrome answers in a moment, as JAAL_EVENT_SUGGESTIONS; until then
+        // the tabs and the text itself.
+        let asked = if query.trim().is_empty() {
+            self.engine.stop_suggesting(self.engine_window)
+        } else {
+            self.engine
+                .suggest(self.engine_window, query, query.len(), false)
+        };
+        if let Err(error) = asked {
+            log(&format!("ui: suggestions: {error}"));
+        }
+        self.show_results(cx);
+    }
+
+    /// New suggestions from Chrome, for the text typed now or a moment ago.
+    pub fn set_suggestions(&mut self, suggestions: Suggestions, cx: &mut Context<Self>) {
+        if suggestions.done {
+            let kinds: Vec<String> = suggestions
+                .matches
+                .iter()
+                .map(|found| format!("{} {}", found.kind, found.url))
+                .collect();
+            log(&format!(
+                "ui: suggestions for \"{}\": {}",
+                suggestions.text,
+                kinds.join(", ")
+            ));
+        }
+        self.suggestions = suggestions;
+        self.show_results(cx);
+    }
+
+    fn show_results(&mut self, cx: &mut Context<Self>) {
         let before = self.results.len();
-        self.results = results_for(query, &self.tabs);
+        self.results = results_with(&self.query, &self.tabs, &self.suggestions);
         self.selected = 0;
         if self.results.len() != before {
             // The engine resizes the window and the blur under it together.
@@ -304,7 +439,8 @@ impl CommandBar {
         let _ = self.shell.update(cx, |shell, cx| {
             match result {
                 BarResult::SwitchTo { tab, .. } => shell.activate_tab(tab, cx),
-                BarResult::Open { text, .. } => match mode {
+                BarResult::Open { text, .. } | BarResult::Suggested { url: text, .. } => match mode
+                {
                     BarMode::NewTab => shell.open_in_new_tab(&text),
                     BarMode::Navigate => shell.navigate(&text, cx),
                 },
@@ -314,6 +450,7 @@ impl CommandBar {
     }
 
     fn close(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
+        let _ = self.engine.stop_suggesting(self.engine_window);
         let _ = self
             .shell
             .update(cx, |shell, cx| shell.close_command_bar(refocus_page, cx));
@@ -344,6 +481,22 @@ impl CommandBar {
                     (BarMode::Navigate, false) => "Go",
                 },
             ),
+            BarResult::Suggested {
+                kind,
+                title,
+                detail,
+                ..
+            } => {
+                let (icon, label) = match kind {
+                    SuggestedKind::Address => (icons::LINK, "Go"),
+                    SuggestedKind::History => (icons::CLOCK, "History"),
+                    SuggestedKind::Bookmark => (icons::BOOKMARK, "Bookmark"),
+                    SuggestedKind::Search => (icons::SEARCH, "Search"),
+                    SuggestedKind::Answer => (icons::SPARKLE, "Answer"),
+                    SuggestedKind::Other => (icons::LINK, "Open"),
+                };
+                (icon, title.clone(), detail.clone(), label)
+            }
         };
         div()
             .id(index)
@@ -362,7 +515,7 @@ impl CommandBar {
                 BarResult::SwitchTo { tab, host, .. } => {
                     crate::shell::favicon(host, self.icons.get(tab), theme)
                 }
-                BarResult::Open { .. } => svg()
+                BarResult::Open { .. } | BarResult::Suggested { .. } => svg()
                     .path(lead)
                     .size(px(16.))
                     .flex_none()
@@ -703,6 +856,88 @@ mod tests {
                 text: "example.com/docs".into(),
                 is_search: false,
             }]
+        );
+    }
+
+    fn suggestion(kind: &str, contents: &str, description: &str, url: &str) -> Suggestion {
+        Suggestion {
+            kind: kind.into(),
+            match_type: String::new(),
+            contents: contents.into(),
+            description: description.into(),
+            url: url.into(),
+            fill: contents.into(),
+            inline: String::new(),
+            default: false,
+            relevance: 0,
+            open_tab: false,
+        }
+    }
+
+    fn chrome_answers(text: &str) -> Suggestions {
+        Suggestions {
+            text: text.into(),
+            done: true,
+            matches: vec![
+                suggestion(
+                    "history",
+                    "browserbench.org/Speedometer3.1",
+                    "Speedometer 3.1",
+                    "https://browserbench.org/Speedometer3.1/",
+                ),
+                suggestion(
+                    "history",
+                    "speed.cloudflare.com",
+                    "Internet speed test",
+                    "https://speed.cloudflare.com/",
+                ),
+                suggestion(
+                    "search",
+                    "speed of light",
+                    "",
+                    "https://www.google.com/search?q=speed+of+light",
+                ),
+            ],
+        }
+    }
+
+    #[test]
+    fn chromes_suggestions_follow_the_matching_tabs_without_repeating_them() {
+        assert_eq!(
+            results_with("speed", &tabs(), &chrome_answers("speed")),
+            vec![
+                BarResult::SwitchTo {
+                    tab: tab(2),
+                    title: "Speedometer 3.1".into(),
+                    host: "browserbench.org".into(),
+                },
+                // The Speedometer page from history is the open tab above.
+                BarResult::Suggested {
+                    kind: SuggestedKind::History,
+                    title: "Internet speed test".into(),
+                    detail: "speed.cloudflare.com".into(),
+                    url: "https://speed.cloudflare.com/".into(),
+                },
+                BarResult::Suggested {
+                    kind: SuggestedKind::Search,
+                    title: "speed of light".into(),
+                    detail: String::new(),
+                    url: "https://www.google.com/search?q=speed+of+light".into(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn suggestions_for_other_text_wait_and_the_tabs_and_text_show_meanwhile() {
+        // Chrome's answer for "spe" arrives after "speed" was typed.
+        assert_eq!(
+            results_with("speed", &tabs(), &chrome_answers("spe")),
+            results_for("speed", &tabs())
+        );
+        assert_eq!(
+            results_with("", &tabs(), &chrome_answers("")),
+            results_for("", &tabs())
         );
     }
 

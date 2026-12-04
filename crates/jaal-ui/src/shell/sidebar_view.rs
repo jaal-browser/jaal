@@ -220,6 +220,28 @@ impl Shell {
         })
     }
 
+    /// The open tabs in the order the sidebar shows them: favorites, then
+    /// the active space's pinned items (inside open folders), then its Today
+    /// tabs. Ctrl+Tab and Ctrl+1 to 9 walk this order, as Chrome's walk its
+    /// tab strip.
+    pub(super) fn tab_order(&self) -> Vec<Tab> {
+        let mut order: Vec<Tab> = self
+            .layout
+            .favorites
+            .iter()
+            .filter_map(|saved| self.tab_for(Place::Favorite(saved.id)))
+            .collect();
+        if let Some(space) = self.layout.space(self.layout.active_space) {
+            order.extend(
+                sidebar::visible(&space.pinned)
+                    .iter()
+                    .filter_map(|(_, node)| self.tab_for(Place::Pinned(node.id()))),
+            );
+        }
+        order.extend(self.today_tabs(self.layout.active_space));
+        order
+    }
+
     /// A space's Today tabs, in the window's tab order.
     pub(super) fn today_tabs(&self, space: Id) -> Vec<Tab> {
         self.strip

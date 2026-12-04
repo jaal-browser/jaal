@@ -424,6 +424,14 @@ impl Shell {
     /// Keeps the Library over the page as the layout changes.
     pub(super) fn place_library(&mut self, placement: Placement) {
         self.page_placement = placement;
+        // The crash page covers the page the same way.
+        if let Some((_, view)) = &self.crash_view {
+            let _ = self.engine.update_view(
+                self.engine_window,
+                *view,
+                jaal_engine::ViewOptions::opaque(placement),
+            );
+        }
         if let Some((_, view)) = &self.library_view {
             let _ = self.engine.update_view(
                 self.engine_window,

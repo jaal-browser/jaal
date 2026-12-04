@@ -17,6 +17,7 @@
 #include "chrome/browser/extensions/extension_action_runner.h"
 #include "chrome/browser/extensions/extension_view_host.h"
 #include "chrome/browser/extensions/extension_view_host_factory.h"
+#include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/prefs/session_startup_pref.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/tab_list/tab_removed_reason.h"
@@ -25,6 +26,7 @@
 #include "chrome/browser/sessions/session_restore.h"
 #include "chrome/browser/sessions/session_service_factory.h"
 #include "chrome/browser/sessions/tab_restore_service_factory.h"
+#include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_live_tab_context.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
@@ -44,6 +46,8 @@
 #include "components/find_in_page/find_tab_helper.h"
 #include "components/find_in_page/find_types.h"
 #include "components/tabs/public/tab_interface.h"
+#include "components/zoom/zoom_controller.h"
+#include "base/process/kill.h"
 #include "content/public/browser/media_session.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/navigation_controller.h"
@@ -191,6 +195,13 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
   if (change.type() == TabStripModelChange::kInserted) {
     for (const auto& inserted : change.GetInsert()->contents) {
       const jaal_handle tab = tabs_.Add(inserted.tab);
+      // A tab moving between windows arrives here again; one observation
+      // per controller.
+      if (zoom::ZoomController* zoom =
+              zoom::ZoomController::FromWebContents(inserted.tab->GetContents());
+          zoom && !zoom_observations_.IsObservingSource(zoom)) {
+        zoom_observations_.AddObservation(zoom);
+      }
       PendingEvent event = TabStateEvent(inserted.tab, {0, 0});
       event.kind = JAAL_EVENT_TAB_INSERTED;
       event.tab = tab;
@@ -254,7 +265,44 @@ Engine::PendingEvent Engine::TabStateEvent(tabs::TabInterface* tab,
   // this event again.
   event.audible = contents->IsCurrentlyAudible();
   event.muted = contents->IsAudioMuted();
+  if (zoom::ZoomController* zoom =
+          zoom::ZoomController::FromWebContents(contents)) {
+    event.zoom_percent = zoom->GetZoomPercent();
+  }
+  // A dead renderer marks the contents crashed and tells the tab strip,
+  // which sends this event; a reload clears it the same way. Chrome draws a
+  // sad tab here; with Webium's guards on, jaal's window has none, and the
+  // app draws its own.
+  if (contents->IsCrashed()) {
+    switch (contents->GetCrashedStatus()) {
+      case base::TERMINATION_STATUS_PROCESS_WAS_KILLED:
+#if BUILDFLAG(IS_CHROMEOS)
+      case base::TERMINATION_STATUS_PROCESS_WAS_KILLED_BY_OOM:
+#endif
+        event.crash_status = JAAL_CRASH_KILLED;
+        break;
+      case base::TERMINATION_STATUS_OOM:
+        event.crash_status = JAAL_CRASH_OUT_OF_MEMORY;
+        break;
+      default:
+        event.crash_status = JAAL_CRASH_CRASHED;
+        break;
+    }
+  }
   return event;
+}
+
+void Engine::OnZoomChanged(
+    const zoom::ZoomController::ZoomChangedEventData& data) {
+  tabs::TabInterface* tab =
+      tabs::TabInterface::MaybeGetFromContents(data.web_contents);
+  if (tab && tabs_.Find(tab)) {
+    PostEvent(TabStateEvent(tab, {0, 0}));
+  }
+}
+
+void Engine::OnZoomControllerDestroyed(zoom::ZoomController* zoom_controller) {
+  zoom_observations_.RemoveObservation(zoom_controller);
 }
 
 uint32_t Engine::FaviconImageFor(tabs::TabInterface* tab) {
@@ -359,6 +407,9 @@ void Engine::DeliverEvent(PendingEvent event) {
   out.favicon = event.favicon;
   out.audible = event.audible;
   out.muted = event.muted;
+  out.zoom_percent = event.zoom_percent;
+  out.crash_status = event.crash_status;
+  out.download_count = event.download_count;
   sink_(sink_user_data_.get(), &out);
 }
 
@@ -707,6 +758,84 @@ jaal_status Engine::TabMedia(jaal_handle handle, jaal_media_action action) {
       return JAAL_OK;
   }
   return JAAL_ERR_INVALID;
+}
+
+jaal_status Engine::TabCommand(jaal_handle handle, jaal_tab_command command) {
+  JAAL_CHECK_UI_THREAD();
+  tabs::TabInterface* tab = tabs_.Get(handle);
+  if (!tab) {
+    return JAAL_ERR_GONE;
+  }
+  BrowserWindowInterface* browser = tab->GetBrowserWindowInterface();
+  // Chrome's commands act on the window's active tab.
+  if (!browser || !tab->IsActivated()) {
+    return JAAL_ERR_INVALID;
+  }
+  int id = 0;
+  switch (command) {
+    case JAAL_TAB_RELOAD_HARD:
+      id = IDC_RELOAD_BYPASSING_CACHE;
+      break;
+    case JAAL_TAB_ZOOM_IN:
+      id = IDC_ZOOM_PLUS;
+      break;
+    case JAAL_TAB_ZOOM_OUT:
+      id = IDC_ZOOM_MINUS;
+      break;
+    case JAAL_TAB_ZOOM_RESET:
+      id = IDC_ZOOM_NORMAL;
+      break;
+    case JAAL_TAB_PRINT:
+      id = IDC_PRINT;
+      break;
+    case JAAL_TAB_DEVTOOLS:
+      id = IDC_DEV_TOOLS_TOGGLE;
+      break;
+    case JAAL_TAB_DEVTOOLS_CONSOLE:
+      id = IDC_DEV_TOOLS_CONSOLE;
+      break;
+    case JAAL_TAB_DEVTOOLS_INSPECT:
+      id = IDC_DEV_TOOLS_INSPECT;
+      break;
+    case JAAL_TAB_VIEW_SOURCE:
+      id = IDC_VIEW_SOURCE;
+      break;
+    case JAAL_TAB_SAVE_PAGE:
+      id = IDC_SAVE_PAGE;
+      break;
+    case JAAL_TAB_TASK_MANAGER:
+      id = IDC_TASK_MANAGER_SHORTCUT;
+      break;
+  }
+  if (id == 0) {
+    return JAAL_ERR_INVALID;
+  }
+  // Chrome keeps each command's state up to date for the active tab: zoom
+  // in stops at 500%, printing follows policy, view source needs a page
+  // that has source.
+  if (!chrome::IsCommandEnabled(browser, id)) {
+    return JAAL_ERR_UNSUPPORTED;
+  }
+  chrome::ExecuteCommand(browser, id);
+  return JAAL_OK;
+}
+
+void Engine::OnCloseWithDownloads(JaalBrowserWindow* window,
+                                  int download_count) {
+  PendingEvent event = {.kind = JAAL_EVENT_CLOSE_WITH_DOWNLOADS};
+  event.window = windows_.Find(window).value_or(jaal_handle{0, 0});
+  event.download_count = download_count;
+  PostEvent(std::move(event));
+}
+
+jaal_status Engine::WindowConfirmClose(jaal_handle handle, uint8_t close) {
+  JAAL_CHECK_UI_THREAD();
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  return window->AnswerCloseWithDownloads(close != 0) ? JAAL_OK
+                                                      : JAAL_ERR_INVALID;
 }
 
 jaal_status Engine::WindowSetPaint(jaal_handle handle,
@@ -1566,6 +1695,16 @@ jaal_status ApiWindowSetPaint(jaal_handle window,
   return Engine::Get().WindowSetPaint(window, paint);
 }
 
+jaal_status ApiTabCommand(jaal_handle tab, jaal_tab_command command) {
+  ScopedApiCall call;
+  return Engine::Get().TabCommand(tab, command);
+}
+
+jaal_status ApiWindowConfirmClose(jaal_handle window, uint8_t close) {
+  ScopedApiCall call;
+  return Engine::Get().WindowConfirmClose(window, close);
+}
+
 constexpr jaal_engine_api kApi = {
     .struct_size = sizeof(jaal_engine_api),
     .abi_major = JAAL_ENGINE_ABI_MAJOR,
@@ -1606,6 +1745,8 @@ constexpr jaal_engine_api kApi = {
     .download_act = &ApiDownloadAct,
     .window_set_paint = &ApiWindowSetPaint,
     .tab_media = &ApiTabMedia,
+    .tab_command = &ApiTabCommand,
+    .window_confirm_close = &ApiWindowConfirmClose,
 };
 
 // The size of the first table version (1.0), which ends before the first

@@ -329,6 +329,58 @@ pub struct TabState {
     /// Whether the tab plays sound, and whether it is muted (ABI 1.9).
     pub audible: bool,
     pub muted: bool,
+    /// The page's zoom in percent, 100 when not zoomed (ABI 1.10).
+    pub zoom_percent: u32,
+    /// Whether the tab's page is gone, and why (ABI 1.10). A reload brings
+    /// it back, and the next state says [`Crash::None`].
+    pub crash: Crash,
+}
+
+/// Why a tab's page is gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Crash {
+    #[default]
+    None,
+    /// The page's process crashed.
+    Crashed,
+    /// Something killed it: the task manager, the OS, a debugger.
+    Killed,
+    OutOfMemory,
+}
+
+impl Crash {
+    fn from_raw(raw: i32) -> Self {
+        match sys::jaal_crash_status(raw) {
+            sys::jaal_crash_status::JAAL_CRASH_NONE => Crash::None,
+            sys::jaal_crash_status::JAAL_CRASH_KILLED => Crash::Killed,
+            sys::jaal_crash_status::JAAL_CRASH_OUT_OF_MEMORY => Crash::OutOfMemory,
+            _ => Crash::Crashed,
+        }
+    }
+}
+
+/// One of Chrome's own commands, for [`Engine::tab_command`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabCommand {
+    /// Reload without the cache (Ctrl+Shift+R, Ctrl+F5).
+    ReloadHard,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    /// Chrome's print preview.
+    Print,
+    /// Opens DevTools, or closes them (F12).
+    DevTools,
+    /// DevTools on the console (Ctrl+Shift+J).
+    DevToolsConsole,
+    /// DevTools picking an element on the page (Ctrl+Shift+C).
+    DevToolsInspect,
+    /// The page's source in a new tab (Ctrl+U).
+    ViewSource,
+    /// Chrome's "Save page as" dialog.
+    SavePage,
+    /// Chrome's task manager (Shift+Esc).
+    TaskManager,
 }
 
 /// What [`Engine::tab_media`] does to a tab's sound.
@@ -498,6 +550,12 @@ pub enum Event {
     /// A download started in this window's profile, where Chrome would open
     /// its download bubble.
     DownloadStarted(Window),
+    /// Closing `window` would cancel `downloads` running downloads (ABI
+    /// 1.10). Chrome waits for [`Engine::confirm_close`].
+    CloseWithDownloads {
+        window: Window,
+        downloads: u32,
+    },
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
 }
@@ -542,7 +600,11 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
     let has_1_2_fields = size >= std::mem::offset_of!(sys::jaal_event, index);
     let has_1_5_fields = size >= std::mem::offset_of!(sys::jaal_event, find_matches);
     let has_1_6_fields = size >= std::mem::offset_of!(sys::jaal_event, audible);
-    let has_1_9_fields = abi_minor >= 9 && size >= std::mem::size_of::<sys::jaal_event>();
+    // The header pads the 1.9 struct out to its full size, so 1.10's fields
+    // start past an older engine's struct and its padding.
+    let has_1_9_fields =
+        abi_minor >= 9 && size >= std::mem::offset_of!(sys::jaal_event, reserved_1_10);
+    let has_1_10_fields = abi_minor >= 10 && size >= std::mem::size_of::<sys::jaal_event>();
     // Only these two kinds carry an index; the field is 0 on the others.
     let carries_index = matches!(
         field!(kind),
@@ -564,6 +626,16 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
         index,
         audible: has_1_9_fields && field!(audible) != 0,
         muted: has_1_9_fields && field!(muted) != 0,
+        zoom_percent: if has_1_10_fields && field!(zoom_percent) > 0 {
+            field!(zoom_percent) as u32
+        } else {
+            100
+        },
+        crash: if has_1_10_fields {
+            Crash::from_raw(field!(crash_status))
+        } else {
+            Crash::None
+        },
     };
     match field!(kind) {
         sys::jaal_event_kind::JAAL_EVENT_STARTED => Event::Started,
@@ -589,6 +661,12 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
         sys::jaal_event_kind::JAAL_EVENT_DOWNLOADS_CHANGED => Event::DownloadsChanged,
         sys::jaal_event_kind::JAAL_EVENT_DOWNLOAD_STARTED => {
             Event::DownloadStarted(Window(field!(window)))
+        }
+        sys::jaal_event_kind::JAAL_EVENT_CLOSE_WITH_DOWNLOADS if has_1_10_fields => {
+            Event::CloseWithDownloads {
+                window: Window(field!(window)),
+                downloads: field!(download_count).max(0) as u32,
+            }
         }
         sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED if index.is_some() => Event::TabMoved {
             tab: Tab(field!(tab)),
@@ -748,6 +826,38 @@ impl Engine {
         };
         // SAFETY: plain values.
         check(unsafe { media(tab.0, action) })
+    }
+
+    /// Runs one of Chrome's commands on `tab`, which must be its window's
+    /// active tab (ABI 1.10). [`Error::Unsupported`] when Chrome has it
+    /// turned off for the page, such as zooming in past 500%.
+    pub fn tab_command(&self, tab: Tab, command: TabCommand) -> Result<(), Error> {
+        let run = self.api.tab_command.ok_or(Error::Unsupported)?;
+        use sys::jaal_tab_command as C;
+        let command = match command {
+            TabCommand::ReloadHard => C::JAAL_TAB_RELOAD_HARD,
+            TabCommand::ZoomIn => C::JAAL_TAB_ZOOM_IN,
+            TabCommand::ZoomOut => C::JAAL_TAB_ZOOM_OUT,
+            TabCommand::ZoomReset => C::JAAL_TAB_ZOOM_RESET,
+            TabCommand::Print => C::JAAL_TAB_PRINT,
+            TabCommand::DevTools => C::JAAL_TAB_DEVTOOLS,
+            TabCommand::DevToolsConsole => C::JAAL_TAB_DEVTOOLS_CONSOLE,
+            TabCommand::DevToolsInspect => C::JAAL_TAB_DEVTOOLS_INSPECT,
+            TabCommand::ViewSource => C::JAAL_TAB_VIEW_SOURCE,
+            TabCommand::SavePage => C::JAAL_TAB_SAVE_PAGE,
+            TabCommand::TaskManager => C::JAAL_TAB_TASK_MANAGER,
+        };
+        // SAFETY: plain values.
+        check(unsafe { run(tab.0, command) })
+    }
+
+    /// Answers [`Event::CloseWithDownloads`]: `close` cancels the downloads
+    /// and goes on closing or quitting; otherwise the window and its
+    /// downloads stay (ABI 1.10).
+    pub fn confirm_close(&self, window: Window, close: bool) -> Result<(), Error> {
+        let confirm = self.api.window_confirm_close.ok_or(Error::Unsupported)?;
+        // SAFETY: plain values.
+        check(unsafe { confirm(window.0, close as u8) })
     }
 
     /// Paints the window's chrome with `paint` from now on (ABI 1.9).

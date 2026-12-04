@@ -20,6 +20,7 @@ use gpui::{
     AnimationExt, AnyElement, Bounds, Context, FontWeight, MouseButton, MouseDownEvent, Pixels,
     SharedString, Window, anchored, canvas, deferred, div, point, prelude::*, px, svg,
 };
+use jaal_engine::TabCommand;
 
 /// The panel's width, and where it hangs: 6 DIPs under the address field,
 /// in line with the sidebar's menus.
@@ -306,6 +307,119 @@ impl Shell {
         };
         let more_url = settings_url.clone();
 
+        // The page's tools, Chrome's own commands: zoom, then print,
+        // DevTools, the source and the task manager.
+        let zoom = row.map_or(100, |row| row.zoom_percent);
+        let zoom_button = |id: &'static str, icon: &'static str, command: TabCommand| {
+            div()
+                .id(id)
+                .size(px(26.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(7.))
+                .hover(|style| style.bg(theme.line))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.run_tab_command(command);
+                    cx.notify();
+                }))
+                .child(svg().path(icon).size(px(14.)).text_color(theme.ink_2))
+        };
+        let page_heading = div()
+            .pt(px(6.))
+            .flex()
+            .items_center()
+            .child(div().flex_1().child(heading("Page")))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.))
+                    .rounded(px(8.))
+                    .bg(theme.fill)
+                    .child(zoom_button(
+                        "panel-zoom-out",
+                        icons::MINUS,
+                        TabCommand::ZoomOut,
+                    ))
+                    .child(
+                        div()
+                            .id("panel-zoom-reset")
+                            .min_w(px(44.))
+                            .h(px(26.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(7.))
+                            .text_size(px(12.))
+                            .text_color(if zoom == 100 { theme.ink_3 } else { theme.ink })
+                            .hover(|style| style.bg(theme.line))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.run_tab_command(TabCommand::ZoomReset);
+                                cx.notify();
+                            }))
+                            .child(SharedString::from(format!("{zoom}%"))),
+                    )
+                    .child(zoom_button(
+                        "panel-zoom-in",
+                        icons::PLUS,
+                        TabCommand::ZoomIn,
+                    )),
+            );
+        let tool =
+            |id: &'static str, icon: &'static str, label: &'static str, command: TabCommand| {
+                div()
+                    .id(id)
+                    .w(px(width))
+                    .h(px(52.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(3.))
+                    .rounded(px(9.))
+                    .bg(theme.fill)
+                    .hover(|style| style.bg(theme.line))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.close_site_panel(cx);
+                        this.run_tab_command(command);
+                    }))
+                    .child(svg().path(icon).size(px(16.)).text_color(theme.ink))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(theme.ink_2)
+                            .child(label),
+                    )
+            };
+        let tools = div()
+            .flex()
+            .gap(px(GAP))
+            .child(tool(
+                "panel-print",
+                icons::PRINT,
+                "Print",
+                TabCommand::Print,
+            ))
+            .child(tool(
+                "panel-devtools",
+                icons::CODE,
+                "DevTools",
+                TabCommand::DevTools,
+            ))
+            .child(tool(
+                "panel-source",
+                icons::FILE,
+                "Source",
+                TabCommand::ViewSource,
+            ))
+            .child(tool(
+                "panel-task-manager",
+                icons::ACTIVITY,
+                "Tasks",
+                TabCommand::TaskManager,
+            ));
+
         let contents = div()
             .flex_none()
             .flex()
@@ -313,6 +427,8 @@ impl Shell {
             .gap(px(GAP))
             .p(px(PADDING))
             .child(actions)
+            .child(page_heading)
+            .child(tools)
             .child(
                 div()
                     .pt(px(6.))

@@ -11,6 +11,7 @@
 #include "base/containers/adapters.h"
 #include "base/containers/span.h"
 #include "base/functional/bind.h"
+#include "base/task/single_thread_task_runner.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/notimplemented.h"
@@ -1425,9 +1426,28 @@ void JaalBrowserWindow::ConfirmBrowserCloseWithPendingDownloads(
     int download_count,
     UnloadController::DownloadCloseType dialog_type,
     base::OnceCallback<void(bool)> callback) {
-  // TODO(jaal): ask the app (docs/engine.md › Quitting). Until then a close
-  // proceeds, which beats Webium's stub: it never answers and hangs the quit.
-  std::move(callback).Run(true);
+  // Chrome asks when the profile's last window closes, or a quit closes
+  // every window, while downloads run. The app asks the user; Webium's stub
+  // never answered, which hung the quit. A second question replaces a first
+  // one the app never answered, which then counts as "keep the window".
+  if (close_with_downloads_callback_) {
+    std::move(close_with_downloads_callback_).Run(false);
+  }
+  close_with_downloads_callback_ = std::move(callback);
+  Engine::Get().OnCloseWithDownloads(this, download_count);
+}
+
+bool JaalBrowserWindow::AnswerCloseWithDownloads(bool close) {
+  if (!close_with_downloads_callback_) {
+    return false;
+  }
+  // Posted: the answer closes the window, which hides the app's views, and
+  // the app is inside its window_confirm_close call (docs/engine.md › The
+  // C API, rule 2). Run there, the close never finished.
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(std::move(close_with_downloads_callback_), close));
+  return true;
 }
 
 void JaalBrowserWindow::ShowAppMenu() {}

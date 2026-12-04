@@ -12,7 +12,9 @@ mod media_view;
 mod sidebar_view;
 mod site_panel;
 
+use crate::close_prompt::{self, ClosePrompt};
 use crate::command_bar::{BarMode, CommandBar};
+use crate::crash_view::CrashView;
 use crate::find_bar::{self, FindBar};
 use crate::icons;
 use crate::log;
@@ -38,8 +40,8 @@ use jaal_bakeoff_shared::bench::{frames_enabled, mark};
 use jaal_bakeoff_shared::bench_modes::{self as bench, BenchConfig};
 use jaal_engine::NativeView;
 use jaal_engine::{
-    Engine, Event, ImageId, Key, NavAction, Placement, Rect, Tab, TabState, ViewOptions,
-    WindowInfo, WindowState, WindowStyle,
+    Crash, Engine, Event, ImageId, Key, NavAction, Placement, Rect, Tab, TabCommand, TabState,
+    ViewOptions, WindowInfo, WindowState, WindowStyle,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -60,7 +62,33 @@ actions!(
         Find,
         FindNext,
         FindPrevious,
-        ToggleSidebar
+        ToggleSidebar,
+        Reload,
+        ReloadHard,
+        GoBack,
+        GoForward,
+        ZoomIn,
+        ZoomOut,
+        ZoomReset,
+        Print,
+        DevTools,
+        DevToolsConsole,
+        DevToolsInspect,
+        ViewSource,
+        TaskManager,
+        ShowDownloads,
+        ClearBrowsingData,
+        NextTab,
+        PreviousTab,
+        SelectTab1,
+        SelectTab2,
+        SelectTab3,
+        SelectTab4,
+        SelectTab5,
+        SelectTab6,
+        SelectTab7,
+        SelectTab8,
+        SelectLastTab
     ]
 );
 
@@ -78,6 +106,41 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f3", FindNext, None),
         KeyBinding::new("shift-f3", FindPrevious, None),
         KeyBinding::new("ctrl-s", ToggleSidebar, None),
+        // Chrome's own shortcuts, for when the sidebar has focus. While the
+        // page has it they come back from the engine (shortcut_for).
+        KeyBinding::new("ctrl-r", Reload, None),
+        KeyBinding::new("f5", Reload, None),
+        KeyBinding::new("ctrl-shift-r", ReloadHard, None),
+        KeyBinding::new("ctrl-f5", ReloadHard, None),
+        KeyBinding::new("shift-f5", ReloadHard, None),
+        KeyBinding::new("alt-left", GoBack, None),
+        KeyBinding::new("alt-right", GoForward, None),
+        KeyBinding::new("ctrl-=", ZoomIn, None),
+        KeyBinding::new("ctrl-+", ZoomIn, None),
+        KeyBinding::new("ctrl--", ZoomOut, None),
+        KeyBinding::new("ctrl-0", ZoomReset, None),
+        KeyBinding::new("ctrl-p", Print, None),
+        KeyBinding::new("f12", DevTools, None),
+        KeyBinding::new("ctrl-shift-i", DevTools, None),
+        KeyBinding::new("ctrl-shift-j", DevToolsConsole, None),
+        KeyBinding::new("ctrl-shift-c", DevToolsInspect, None),
+        KeyBinding::new("ctrl-u", ViewSource, None),
+        KeyBinding::new("shift-escape", TaskManager, None),
+        KeyBinding::new("ctrl-j", ShowDownloads, None),
+        KeyBinding::new("ctrl-shift-delete", ClearBrowsingData, None),
+        KeyBinding::new("ctrl-tab", NextTab, None),
+        KeyBinding::new("ctrl-pagedown", NextTab, None),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
+        KeyBinding::new("ctrl-pageup", PreviousTab, None),
+        KeyBinding::new("ctrl-1", SelectTab1, None),
+        KeyBinding::new("ctrl-2", SelectTab2, None),
+        KeyBinding::new("ctrl-3", SelectTab3, None),
+        KeyBinding::new("ctrl-4", SelectTab4, None),
+        KeyBinding::new("ctrl-5", SelectTab5, None),
+        KeyBinding::new("ctrl-6", SelectTab6, None),
+        KeyBinding::new("ctrl-7", SelectTab7, None),
+        KeyBinding::new("ctrl-8", SelectTab8, None),
+        KeyBinding::new("ctrl-9", SelectLastTab, None),
     ]);
 }
 
@@ -95,6 +158,31 @@ const VK_F: u32 = 0x46;
 const VK_G: u32 = 0x47;
 const VK_F3: u32 = 0x72;
 const VK_S: u32 = 0x53;
+const VK_R: u32 = 0x52;
+const VK_P: u32 = 0x50;
+const VK_I: u32 = 0x49;
+const VK_J: u32 = 0x4a;
+const VK_C: u32 = 0x43;
+const VK_U: u32 = 0x55;
+const VK_0: u32 = 0x30;
+const VK_1: u32 = 0x31;
+const VK_9: u32 = 0x39;
+const VK_F5: u32 = 0x74;
+const VK_F12: u32 = 0x7b;
+const VK_LEFT: u32 = 0x25;
+const VK_RIGHT: u32 = 0x27;
+const VK_TAB: u32 = 0x09;
+const VK_ESCAPE: u32 = 0x1b;
+const VK_DELETE: u32 = 0x2e;
+const VK_PRIOR: u32 = 0x21;
+const VK_NEXT: u32 = 0x22;
+const VK_ADD: u32 = 0x6b;
+const VK_SUBTRACT: u32 = 0x6d;
+const VK_NUMPAD0: u32 = 0x60;
+// The keys right of 0 on a US keyboard: =/+ and -/_. Ctrl and + is Ctrl,
+// Shift and = there.
+const VK_OEM_PLUS: u32 = 0xbb;
+const VK_OEM_MINUS: u32 = 0xbd;
 
 /// The strip at the window's left edge that brings a hidden sidebar back:
 /// the frame around the page, as wide as it is.
@@ -107,6 +195,8 @@ const HIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(350);
 
 /// Chrome's history page, until jaal has its own.
 const HISTORY_URL: &str = "chrome://history";
+/// Chrome's "Delete browsing data", as Ctrl+Shift+Delete opens it.
+const CLEAR_DATA_URL: &str = "chrome://settings/clearBrowserData";
 
 fn ctrl(code: u32) -> Key {
     Key {
@@ -128,6 +218,13 @@ fn plain(code: u32) -> Key {
     }
 }
 
+fn alt(code: u32) -> Key {
+    Key {
+        alt: true,
+        ..plain(code)
+    }
+}
+
 fn shift(code: u32) -> Key {
     Key {
         shift: true,
@@ -146,7 +243,15 @@ fn ctrl_shift(code: u32) -> Key {
 /// work whatever the page does. The engine asks this from the middle of
 /// Chrome's key handling, so it only looks the key up.
 pub fn is_reserved_shortcut(key: Key) -> bool {
-    key == ctrl(VK_T) || key == ctrl(VK_W) || key == ctrl(VK_L) || key == ctrl_shift(VK_T)
+    // Chrome reserves switching tabs too: a page never gets Ctrl+Tab.
+    key == ctrl(VK_T)
+        || key == ctrl(VK_W)
+        || key == ctrl(VK_L)
+        || key == ctrl_shift(VK_T)
+        || key == ctrl(VK_TAB)
+        || key == ctrl_shift(VK_TAB)
+        || key == ctrl(VK_NEXT)
+        || key == ctrl(VK_PRIOR)
 }
 
 /// What a key that came back from the engine does. Reserved keys arrive
@@ -164,6 +269,23 @@ pub enum Shortcut {
     FindNext,
     FindPrevious,
     ToggleSidebar,
+    Reload,
+    ReloadHard,
+    GoBack,
+    GoForward,
+    /// One of Chrome's own commands on the active tab: zoom, print,
+    /// DevTools, view source, the task manager.
+    Command(TabCommand),
+    /// The Library, on its downloads (Ctrl+J).
+    ShowDownloads,
+    /// Chrome's "Delete browsing data" (Ctrl+Shift+Delete).
+    ClearBrowsingData,
+    NextTab,
+    PreviousTab,
+    /// Ctrl+1 to Ctrl+8: that tab in the sidebar's order, from 1. Ctrl+9 is
+    /// [`Shortcut::LastTab`], as in Chrome.
+    SelectTab(usize),
+    LastTab,
 }
 
 pub fn shortcut_for(key: Key) -> Option<Shortcut> {
@@ -189,6 +311,47 @@ pub fn shortcut_for(key: Key) -> Option<Shortcut> {
         Some(Shortcut::FindNext)
     } else if key == ctrl_shift(VK_G) || key == shift(VK_F3) {
         Some(Shortcut::FindPrevious)
+    } else if key == ctrl(VK_R) || key == plain(VK_F5) {
+        Some(Shortcut::Reload)
+    } else if key == ctrl_shift(VK_R) || key == ctrl(VK_F5) || key == shift(VK_F5) {
+        Some(Shortcut::ReloadHard)
+    } else if key == alt(VK_LEFT) {
+        Some(Shortcut::GoBack)
+    } else if key == alt(VK_RIGHT) {
+        Some(Shortcut::GoForward)
+    } else if key == ctrl(VK_OEM_PLUS) || key == ctrl_shift(VK_OEM_PLUS) || key == ctrl(VK_ADD) {
+        Some(Shortcut::Command(TabCommand::ZoomIn))
+    } else if key == ctrl(VK_OEM_MINUS)
+        || key == ctrl_shift(VK_OEM_MINUS)
+        || key == ctrl(VK_SUBTRACT)
+    {
+        Some(Shortcut::Command(TabCommand::ZoomOut))
+    } else if key == ctrl(VK_0) || key == ctrl(VK_NUMPAD0) {
+        Some(Shortcut::Command(TabCommand::ZoomReset))
+    } else if key == ctrl(VK_P) {
+        Some(Shortcut::Command(TabCommand::Print))
+    } else if key == plain(VK_F12) || key == ctrl_shift(VK_I) {
+        Some(Shortcut::Command(TabCommand::DevTools))
+    } else if key == ctrl_shift(VK_J) {
+        Some(Shortcut::Command(TabCommand::DevToolsConsole))
+    } else if key == ctrl_shift(VK_C) {
+        Some(Shortcut::Command(TabCommand::DevToolsInspect))
+    } else if key == ctrl(VK_U) {
+        Some(Shortcut::Command(TabCommand::ViewSource))
+    } else if key == shift(VK_ESCAPE) {
+        Some(Shortcut::Command(TabCommand::TaskManager))
+    } else if key == ctrl(VK_J) {
+        Some(Shortcut::ShowDownloads)
+    } else if key == ctrl_shift(VK_DELETE) {
+        Some(Shortcut::ClearBrowsingData)
+    } else if key == ctrl(VK_TAB) || key == ctrl(VK_NEXT) {
+        Some(Shortcut::NextTab)
+    } else if key == ctrl_shift(VK_TAB) || key == ctrl(VK_PRIOR) {
+        Some(Shortcut::PreviousTab)
+    } else if key.ctrl && !key.shift && !key.alt && !key.meta && (VK_1..VK_9).contains(&key.code) {
+        Some(Shortcut::SelectTab((key.code - VK_1 + 1) as usize))
+    } else if key == ctrl(VK_9) {
+        Some(Shortcut::LastTab)
     } else {
         None
     }
@@ -243,6 +406,10 @@ pub struct TabRow {
     /// Whether the tab plays sound, and whether it is muted.
     pub audible: bool,
     pub muted: bool,
+    /// The page's zoom in percent, 100 when not zoomed.
+    pub zoom_percent: u32,
+    /// Whether the page is gone, and why. The app draws the crash page.
+    pub crash: Crash,
 }
 
 /// An extension as the active tab sees it, with its icon ready to draw.
@@ -282,6 +449,12 @@ pub struct Shell {
     command_bar: Option<(WindowHandle<CommandBar>, NativeView)>,
     /// The find bar, its view and the tab it searches.
     find_bar: Option<(WindowHandle<FindBar>, NativeView, Tab)>,
+    /// The crash page over a crashed active tab.
+    crash_view: Option<(WindowHandle<CrashView>, NativeView)>,
+    /// "Downloads are still running", while Chrome waits for the answer.
+    close_prompt: Option<(WindowHandle<ClosePrompt>, NativeView)>,
+    /// The user chose "Quit when done": quit once no download runs.
+    quit_when_downloads_done: bool,
     /// What the find bar looked for last, for the next Ctrl+F, as in Chrome.
     last_find: String,
     /// The site panel under the address, and its focus for Esc.
@@ -504,6 +677,9 @@ impl Shell {
             editing_address: false,
             command_bar: None,
             find_bar: None,
+            crash_view: None,
+            close_prompt: None,
+            quit_when_downloads_done: false,
             last_find: String::new(),
             site_panel_open: false,
             site_panel_focus: cx.focus_handle(),
@@ -649,7 +825,14 @@ impl Shell {
                 }
             }
             Event::ExtensionsChanged => self.refresh_extensions(cx),
-            Event::DownloadsChanged => self.refresh_downloads(cx),
+            Event::DownloadsChanged => {
+                self.refresh_downloads(cx);
+                self.quit_if_downloads_done();
+            }
+            Event::CloseWithDownloads {
+                window: asking,
+                downloads,
+            } if asking == self.engine_window => self.open_close_prompt(downloads, cx),
             Event::DownloadStarted(started) if started == self.engine_window => {
                 self.on_download_started(window, cx)
             }
@@ -704,6 +887,8 @@ impl Shell {
                     favicon: None,
                     audible: false,
                     muted: false,
+                    zoom_percent: 100,
+                    crash: Crash::None,
                 });
                 self.tabs.len() - 1
             }
@@ -719,6 +904,12 @@ impl Shell {
         row.can_go_forward = state.can_go_forward;
         row.favicon = favicon;
         row.muted = state.muted;
+        row.zoom_percent = state.zoom_percent;
+        let crash_changed = row.crash != state.crash;
+        row.crash = state.crash;
+        if crash_changed {
+            log(&format!("ui: tab crash {:?}", state.crash));
+        }
         if row.audible != state.audible {
             row.audible = state.audible;
             self.on_tab_audio(state.tab, state.audible);
@@ -740,7 +931,138 @@ impl Shell {
         if !self.editing_address {
             self.show_active_url(cx);
         }
+        self.sync_crash_view(cx);
         cx.notify();
+    }
+
+    // Crashes, and closing with downloads --------------------------------------
+
+    /// Shows the crash page while the active tab's page is gone, and takes it
+    /// away once it isn't.
+    fn sync_crash_view(&mut self, cx: &mut Context<Self>) {
+        let crashed = self
+            .active_row()
+            .filter(|row| row.crash != Crash::None)
+            .map(|row| (row.tab, row.crash, split_url(&row.url).0));
+        match (crashed, &self.crash_view) {
+            (None, None) => {}
+            (None, Some(_)) => self.close_crash_view(cx),
+            // Another crashed tab became active, or this one crashed again.
+            (Some((tab, crash, host)), Some((page, _))) => {
+                let _ = page.update(cx, |page, _, cx| page.show(tab, crash, host, cx));
+            }
+            (Some((tab, crash, host)), None) => {
+                match CrashView::open(
+                    cx.entity().downgrade(),
+                    self.engine,
+                    self.engine_window,
+                    tab,
+                    crash,
+                    host,
+                    self.theme.clone(),
+                    self.page_placement,
+                    self.info.is_some_and(|info| info.active),
+                    cx,
+                ) {
+                    Some(opened) => {
+                        log("ui: crash page shown");
+                        self.crash_view = Some(opened);
+                    }
+                    None => log("ui: could not show the crash page"),
+                }
+            }
+        }
+    }
+
+    fn close_crash_view(&mut self, cx: &mut Context<Self>) {
+        let Some((page, view)) = self.crash_view.take() else {
+            return;
+        };
+        log("ui: crash page gone");
+        let _ = self.engine.detach_view(self.engine_window, view);
+        // The click on Reload starts inside the page's own update, so its
+        // window goes once that update ends.
+        cx.defer(move |cx| {
+            let _ = page.update(cx, |_, window, _| window.remove_window());
+        });
+    }
+
+    /// The crash page's Reload: loads the crashed page again, which brings
+    /// its renderer back.
+    pub fn reload_crashed(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        let _ = self.engine.navigate(tab, NavAction::Reload);
+        let _ = self.engine.focus_page(self.engine_window);
+        cx.notify();
+    }
+
+    fn open_close_prompt(&mut self, downloads: u32, cx: &mut Context<Self>) {
+        // A second question replaces the first; the engine already counted
+        // the first as "keep downloading".
+        self.close_close_prompt(cx);
+        self.close_command_bar(false, cx);
+        match ClosePrompt::open(
+            cx.entity().downgrade(),
+            self.engine,
+            self.engine_window,
+            downloads,
+            self.theme.clone(),
+            self.page_left(),
+            self.page_right(),
+            cx,
+        ) {
+            Some(opened) => {
+                log(&format!("ui: close prompt for {downloads} downloads"));
+                self.close_prompt = Some(opened);
+            }
+            None => {
+                // With no way to ask, keep the downloads: closing would lose
+                // them without the user knowing.
+                log("ui: could not ask about the downloads; keeping them");
+                let _ = self.engine.confirm_close(self.engine_window, false);
+            }
+        }
+    }
+
+    fn close_close_prompt(&mut self, cx: &mut Context<Self>) {
+        let Some((prompt, view)) = self.close_prompt.take() else {
+            return;
+        };
+        let _ = self.engine.detach_view(self.engine_window, view);
+        cx.defer(move |cx| {
+            let _ = prompt.update(cx, |_, window, _| window.remove_window());
+        });
+    }
+
+    /// The user answered "Downloads are still running".
+    pub fn answer_close_prompt(&mut self, answer: close_prompt::Answer, cx: &mut Context<Self>) {
+        use close_prompt::Answer;
+        self.close_close_prompt(cx);
+        let close = answer == Answer::CloseNow;
+        self.quit_when_downloads_done = answer == Answer::QuitWhenDone;
+        if let Err(error) = self.engine.confirm_close(self.engine_window, close) {
+            log(&format!("ui: could not answer the close prompt: {error}"));
+        }
+        if !close {
+            let _ = self.engine.focus_page(self.engine_window);
+        }
+        cx.notify();
+    }
+
+    /// After "Quit when done": quits once the last running download ends,
+    /// however it ends.
+    fn quit_if_downloads_done(&mut self) {
+        if !self.quit_when_downloads_done {
+            return;
+        }
+        let running = self
+            .downloads
+            .iter()
+            .any(|download| download.state == jaal_engine::DownloadState::InProgress);
+        if !running {
+            log("ui: downloads done, quitting");
+            self.quit_when_downloads_done = false;
+            let _ = self.engine.quit();
+        }
     }
 
     /// Asks the engine for the active tab's extensions again, for the
@@ -1356,6 +1678,40 @@ impl Shell {
                 }
             }
             Shortcut::FocusAddress => self.edit_address(window, cx),
+            Shortcut::Reload => self.navigate_active(NavAction::Reload),
+            Shortcut::GoBack => self.navigate_active(NavAction::Back),
+            Shortcut::GoForward => self.navigate_active(NavAction::Forward),
+            Shortcut::ReloadHard => self.run_tab_command(TabCommand::ReloadHard),
+            Shortcut::Command(command) => self.run_tab_command(command),
+            Shortcut::ShowDownloads => {
+                self.open_library(crate::library_view::Section::Downloads, cx)
+            }
+            Shortcut::ClearBrowsingData => self.open_tab(CLEAR_DATA_URL, cx),
+            Shortcut::NextTab | Shortcut::PreviousTab => {
+                let order = self.tab_order();
+                let at = self
+                    .active
+                    .and_then(|active| order.iter().position(|tab| *tab == active));
+                let next = match (at, shortcut == Shortcut::NextTab) {
+                    (_, _) if order.is_empty() => None,
+                    (Some(at), true) => Some(order[(at + 1) % order.len()]),
+                    (Some(at), false) => Some(order[(at + order.len() - 1) % order.len()]),
+                    (None, _) => order.first().copied(),
+                };
+                if let Some(tab) = next {
+                    self.activate_tab(tab, cx);
+                }
+            }
+            Shortcut::SelectTab(number) => {
+                if let Some(tab) = self.tab_order().get(number.saturating_sub(1)) {
+                    self.activate_tab(*tab, cx);
+                }
+            }
+            Shortcut::LastTab => {
+                if let Some(tab) = self.tab_order().last() {
+                    self.activate_tab(*tab, cx);
+                }
+            }
             Shortcut::ToggleCommandBar => {
                 if self.command_bar.is_some() {
                     self.close_command_bar(true, cx);
@@ -1376,6 +1732,17 @@ impl Shell {
                     },
                 );
             }
+        }
+    }
+
+    /// Runs one of Chrome's commands on the active tab.
+    pub(super) fn run_tab_command(&mut self, command: TabCommand) {
+        let Some(tab) = self.active else {
+            return;
+        };
+        match self.engine.tab_command(tab, command) {
+            Ok(()) => log(&format!("ui: {command:?}")),
+            Err(error) => log(&format!("ui: {command:?}: {error}")),
         }
     }
 
@@ -2072,6 +2439,84 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| {
                 this.run_shortcut(Shortcut::ToggleSidebar, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &Reload, window, cx| {
+                this.run_shortcut(Shortcut::Reload, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ReloadHard, window, cx| {
+                this.run_shortcut(Shortcut::ReloadHard, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &GoBack, window, cx| {
+                this.run_shortcut(Shortcut::GoBack, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &GoForward, window, cx| {
+                this.run_shortcut(Shortcut::GoForward, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ZoomIn, window, cx| {
+                this.run_shortcut(Shortcut::Command(TabCommand::ZoomIn), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ZoomOut, window, cx| {
+                this.run_shortcut(Shortcut::Command(TabCommand::ZoomOut), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ZoomReset, window, cx| {
+                this.run_shortcut(Shortcut::Command(TabCommand::ZoomReset), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &Print, window, cx| {
+                this.run_shortcut(Shortcut::Command(TabCommand::Print), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &DevTools, window, cx| {
+                this.run_shortcut(Shortcut::Command(TabCommand::DevTools), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &DevToolsConsole, window, cx| {
+                this.run_shortcut(Shortcut::Command(TabCommand::DevToolsConsole), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &DevToolsInspect, window, cx| {
+                this.run_shortcut(Shortcut::Command(TabCommand::DevToolsInspect), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ViewSource, window, cx| {
+                this.run_shortcut(Shortcut::Command(TabCommand::ViewSource), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &TaskManager, window, cx| {
+                this.run_shortcut(Shortcut::Command(TabCommand::TaskManager), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowDownloads, window, cx| {
+                this.run_shortcut(Shortcut::ShowDownloads, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ClearBrowsingData, window, cx| {
+                this.run_shortcut(Shortcut::ClearBrowsingData, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &NextTab, window, cx| {
+                this.run_shortcut(Shortcut::NextTab, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
+                this.run_shortcut(Shortcut::PreviousTab, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectTab1, window, cx| {
+                this.run_shortcut(Shortcut::SelectTab(1), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectTab2, window, cx| {
+                this.run_shortcut(Shortcut::SelectTab(2), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectTab3, window, cx| {
+                this.run_shortcut(Shortcut::SelectTab(3), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectTab4, window, cx| {
+                this.run_shortcut(Shortcut::SelectTab(4), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectTab5, window, cx| {
+                this.run_shortcut(Shortcut::SelectTab(5), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectTab6, window, cx| {
+                this.run_shortcut(Shortcut::SelectTab(6), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectTab7, window, cx| {
+                this.run_shortcut(Shortcut::SelectTab(7), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectTab8, window, cx| {
+                this.run_shortcut(Shortcut::SelectTab(8), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectLastTab, window, cx| {
+                this.run_shortcut(Shortcut::LastTab, window, cx)
+            }))
             .child(self.render_top_row(cx))
             .child({
                 // Chrome's prompts ("Save password?", a site asking for
@@ -2339,6 +2784,96 @@ mod tests {
             alt: false,
             meta: false,
         }
+    }
+
+    #[test]
+    fn chromes_own_shortcuts_reach_chromes_commands() {
+        let cases = [
+            (key(VK_R, true, false), Shortcut::Reload),
+            (key(VK_F5, false, false), Shortcut::Reload),
+            (key(VK_R, true, true), Shortcut::ReloadHard),
+            (key(VK_F5, true, false), Shortcut::ReloadHard),
+            (alt(VK_LEFT), Shortcut::GoBack),
+            (alt(VK_RIGHT), Shortcut::GoForward),
+            // Ctrl and + is Ctrl, Shift and = on a US keyboard.
+            (
+                key(VK_OEM_PLUS, true, false),
+                Shortcut::Command(TabCommand::ZoomIn),
+            ),
+            (
+                key(VK_OEM_PLUS, true, true),
+                Shortcut::Command(TabCommand::ZoomIn),
+            ),
+            (
+                key(VK_ADD, true, false),
+                Shortcut::Command(TabCommand::ZoomIn),
+            ),
+            (
+                key(VK_OEM_MINUS, true, false),
+                Shortcut::Command(TabCommand::ZoomOut),
+            ),
+            (
+                key(VK_0, true, false),
+                Shortcut::Command(TabCommand::ZoomReset),
+            ),
+            (key(VK_P, true, false), Shortcut::Command(TabCommand::Print)),
+            (
+                key(VK_F12, false, false),
+                Shortcut::Command(TabCommand::DevTools),
+            ),
+            (
+                key(VK_I, true, true),
+                Shortcut::Command(TabCommand::DevTools),
+            ),
+            (
+                key(VK_J, true, true),
+                Shortcut::Command(TabCommand::DevToolsConsole),
+            ),
+            (
+                key(VK_C, true, true),
+                Shortcut::Command(TabCommand::DevToolsInspect),
+            ),
+            (
+                key(VK_U, true, false),
+                Shortcut::Command(TabCommand::ViewSource),
+            ),
+            (
+                key(VK_ESCAPE, false, true),
+                Shortcut::Command(TabCommand::TaskManager),
+            ),
+            (key(VK_J, true, false), Shortcut::ShowDownloads),
+            (key(VK_DELETE, true, true), Shortcut::ClearBrowsingData),
+            (key(VK_TAB, true, false), Shortcut::NextTab),
+            (key(VK_NEXT, true, false), Shortcut::NextTab),
+            (key(VK_TAB, true, true), Shortcut::PreviousTab),
+            (key(VK_PRIOR, true, false), Shortcut::PreviousTab),
+            (key(VK_1, true, false), Shortcut::SelectTab(1)),
+            (key(VK_1 + 7, true, false), Shortcut::SelectTab(8)),
+            (key(VK_9, true, false), Shortcut::LastTab),
+        ];
+        for (pressed, expected) in cases {
+            assert_eq!(shortcut_for(pressed), Some(expected), "{pressed:?}");
+        }
+        // Plain keys stay the page's: Escape, a C, a 1, and C with Ctrl
+        // (copy).
+        assert_eq!(shortcut_for(key(VK_ESCAPE, false, false)), None);
+        assert_eq!(shortcut_for(key(VK_C, true, false)), None);
+        assert_eq!(shortcut_for(key(VK_1, false, false)), None);
+        assert_eq!(shortcut_for(key(VK_1, true, true)), None);
+    }
+
+    #[test]
+    fn switching_tabs_is_reserved_and_the_rest_go_to_the_page_first() {
+        assert!(is_reserved_shortcut(key(VK_TAB, true, false)));
+        assert!(is_reserved_shortcut(key(VK_TAB, true, true)));
+        assert!(is_reserved_shortcut(key(VK_NEXT, true, false)));
+        assert!(is_reserved_shortcut(key(VK_PRIOR, true, false)));
+        // A page may take these first, as in Chrome: a web app's own Ctrl+P
+        // or F12.
+        assert!(!is_reserved_shortcut(key(VK_P, true, false)));
+        assert!(!is_reserved_shortcut(key(VK_F12, false, false)));
+        assert!(!is_reserved_shortcut(key(VK_R, true, false)));
+        assert!(!is_reserved_shortcut(key(VK_1, true, false)));
     }
 
     #[test]

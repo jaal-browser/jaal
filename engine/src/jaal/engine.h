@@ -18,6 +18,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "components/find_in_page/find_result_observer.h"
 #include "components/sessions/core/tab_restore_service_observer.h"
+#include "components/zoom/zoom_observer.h"
 #include "jaal/public/jaal_engine.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 
@@ -125,7 +126,8 @@ class Engine : public TabStripModelObserver,
                public BrowserCollectionObserver,
                public ProfileObserver,
                public sessions::TabRestoreServiceObserver,
-               public find_in_page::FindResultObserver {
+               public find_in_page::FindResultObserver,
+               public zoom::ZoomObserver {
  public:
   static Engine& Get();
 
@@ -139,6 +141,9 @@ class Engine : public TabStripModelObserver,
 
   // Called by JaalBrowserWindow.
   void OnWindowCreated(JaalBrowserWindow* window);
+  // Closing `window` would cancel `download_count` running downloads; the
+  // window waits for the app's window_confirm_close.
+  void OnCloseWithDownloads(JaalBrowserWindow* window, int download_count);
   void OnWindowDestroyed(JaalBrowserWindow* window);
   void OnWindowStateChanged(JaalBrowserWindow* window);
   // A raw key down that reached a page of `window`. Before the page gets it
@@ -186,6 +191,8 @@ class Engine : public TabStripModelObserver,
   jaal_status WindowCreateWith(const jaal_window_options* options,
                                jaal_handle* out_window);
   jaal_status TabMedia(jaal_handle tab, jaal_media_action action);
+  jaal_status TabCommand(jaal_handle tab, jaal_tab_command command);
+  jaal_status WindowConfirmClose(jaal_handle window, uint8_t close);
   jaal_status WindowSetPaint(jaal_handle window,
                              const jaal_window_paint* paint);
   jaal_status WindowSetStyle(jaal_handle window,
@@ -270,6 +277,9 @@ class Engine : public TabStripModelObserver,
     bool find_final = false;
     bool audible = false;
     bool muted = false;
+    int zoom_percent = 100;
+    jaal_crash_status crash_status = JAAL_CRASH_NONE;
+    int download_count = 0;
     bool window_active = false;
     jaal_window_state window_state = JAAL_WINDOW_NORMAL;
     int client_width = 0;
@@ -308,6 +318,13 @@ class Engine : public TabStripModelObserver,
   // find_in_page::FindResultObserver:
   void OnFindResultAvailable(content::WebContents* web_contents) override;
   void OnFindTabHelperDestroyed(find_in_page::FindTabHelper* helper) override;
+
+  // zoom::ZoomObserver: a tab's zoom changed, by tab_command or by Ctrl and
+  // the wheel on the page.
+  void OnZoomChanged(
+      const zoom::ZoomController::ZoomChangedEventData& data) override;
+  void OnZoomControllerDestroyed(
+      zoom::ZoomController* zoom_controller) override;
 
   // The extensions of `profile`, watched from the first time the app asks.
   ProfileExtensions& ExtensionsFor(Profile* profile);
@@ -382,6 +399,9 @@ class Engine : public TabStripModelObserver,
   base::ScopedMultiSourceObservation<find_in_page::FindTabHelper,
                                      find_in_page::FindResultObserver>
       find_observations_{this};
+  // Every tab's zoom, watched from when it joins a window.
+  base::ScopedMultiSourceObservation<zoom::ZoomController, zoom::ZoomObserver>
+      zoom_observations_{this};
 
   // Holds the browser process alive with no windows, the job Chrome's
   // AppController does on the Mac. Dropped only once a quit is committed.

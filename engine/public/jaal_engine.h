@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 9
+#define JAAL_ENGINE_ABI_MINOR 10
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -218,6 +218,43 @@ typedef enum jaal_download_action {
   JAAL_DOWNLOAD_REMOVE = 7,
 } jaal_download_action;
 
+// What tab_command runs on a tab (added in 1.10): Chrome's own commands, as
+// its menu and shortcuts run them.
+typedef enum jaal_tab_command {
+  // Reloads without the cache, as Ctrl+Shift+R and Ctrl+F5 do.
+  JAAL_TAB_RELOAD_HARD = 0,
+  // Chrome's zoom steps for the page's site: 25% to 500%. The tab's new
+  // level arrives in its next tab event's `zoom_percent`.
+  JAAL_TAB_ZOOM_IN = 1,
+  JAAL_TAB_ZOOM_OUT = 2,
+  JAAL_TAB_ZOOM_RESET = 3,
+  // Chrome's print preview, over the page.
+  JAAL_TAB_PRINT = 4,
+  // Opens DevTools for the page, or closes them when they are open (F12).
+  // They open in their own window.
+  JAAL_TAB_DEVTOOLS = 5,
+  // DevTools on the console (Ctrl+Shift+J), and in inspect mode, picking an
+  // element on the page (Ctrl+Shift+C).
+  JAAL_TAB_DEVTOOLS_CONSOLE = 6,
+  JAAL_TAB_DEVTOOLS_INSPECT = 7,
+  // The page's source in a new tab after it (Ctrl+U).
+  JAAL_TAB_VIEW_SOURCE = 8,
+  // Chrome's "Save page as" file dialog.
+  JAAL_TAB_SAVE_PAGE = 9,
+  // Chrome's task manager window (Shift+Esc).
+  JAAL_TAB_TASK_MANAGER = 10,
+} jaal_tab_command;
+
+// Why a tab's page is gone (added in 1.10), in tab events' `crash_status`.
+typedef enum jaal_crash_status {
+  JAAL_CRASH_NONE = 0,
+  // The page's process crashed.
+  JAAL_CRASH_CRASHED = 1,
+  // Something killed it: the task manager, the OS, a debugger.
+  JAAL_CRASH_KILLED = 2,
+  JAAL_CRASH_OUT_OF_MEMORY = 3,
+} jaal_crash_status;
+
 typedef enum jaal_event_kind {
   // The engine has called jaal_ui_main and finished starting.
   JAAL_EVENT_STARTED = 0,
@@ -264,6 +301,11 @@ typedef enum jaal_event_kind {
   // Added in 1.8. The user or a page started a download in `window`'s
   // profile, where Chrome would open its download bubble.
   JAAL_EVENT_DOWNLOAD_STARTED = 14,
+  // Added in 1.10. Closing `window` would cancel `download_count` running
+  // downloads: the user closed the profile's last window, or a quit is
+  // under way. Chrome waits for window_confirm_close. A quit that waits
+  // ends with JAAL_EVENT_WILL_QUIT or JAAL_EVENT_QUIT_CANCELLED as usual.
+  JAAL_EVENT_CLOSE_WITH_DOWNLOADS = 15,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -320,6 +362,21 @@ typedef struct jaal_event {
   // flicker), and whether its sound is muted.
   uint8_t audible;
   uint8_t muted;
+  // Keeps the 1.10 fields past the end of the 1.9 struct, which the
+  // compiler rounded up to 104 bytes: in an older engine's event the bytes
+  // up to there are padding, so a field there would read garbage while
+  // `struct_size` said it was present. Fields added later must start past
+  // the previous struct's size the same way.
+  uint8_t reserved_1_10[5];
+  // Added in 1.10.
+  // Tab events: the page's zoom, in percent (100 when not zoomed), and
+  // whether its page is gone (a jaal_crash_status). A crashed tab shows
+  // nothing until it is reloaded; the next tab event then says
+  // JAAL_CRASH_NONE.
+  int32_t zoom_percent;
+  int32_t crash_status;
+  // JAAL_EVENT_CLOSE_WITH_DOWNLOADS: how many downloads would be cancelled.
+  int32_t download_count;
 } jaal_event;
 
 typedef void (*jaal_event_sink)(void* user_data, const jaal_event* event);
@@ -527,6 +584,17 @@ typedef struct jaal_engine_api {
   // Pauses, plays, skips or mutes what the tab plays, for the app's media
   // player. A tab with nothing to play takes the call and does nothing.
   jaal_status (*tab_media)(jaal_handle tab, jaal_media_action action);
+
+  // Added in 1.10.
+  // Runs one of Chrome's commands on `tab`, which must be its window's
+  // active tab (JAAL_ERR_INVALID otherwise). Answers JAAL_ERR_UNSUPPORTED
+  // when Chrome has the command turned off for the page, such as printing
+  // when a policy blocks it or zooming past 500%.
+  jaal_status (*tab_command)(jaal_handle tab, jaal_tab_command command);
+  // Answers JAAL_EVENT_CLOSE_WITH_DOWNLOADS: `close` 1 cancels the downloads
+  // and goes on closing (or quitting), 0 keeps them and cancels the close.
+  // Answers JAAL_ERR_INVALID when the window isn't waiting.
+  jaal_status (*window_confirm_close)(jaal_handle window, uint8_t close);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

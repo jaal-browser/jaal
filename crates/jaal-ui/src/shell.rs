@@ -8,6 +8,7 @@
 
 mod downloads_view;
 mod sidebar_view;
+mod site_panel;
 
 use crate::command_bar::{BarMode, CommandBar};
 use crate::find_bar::FindBar;
@@ -16,7 +17,6 @@ use crate::log;
 use crate::menu::OpenMenu;
 use crate::motion;
 use crate::sidebar::{Id, Layout, Place};
-use crate::site_controls::SiteControls;
 use crate::space_editor::SpaceEditor;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::{
@@ -276,7 +276,11 @@ pub struct Shell {
     find_bar: Option<(WindowHandle<FindBar>, NativeView, Tab)>,
     /// What the find bar looked for last, for the next Ctrl+F, as in Chrome.
     last_find: String,
-    site_controls: Option<(WindowHandle<SiteControls>, NativeView)>,
+    /// The site panel under the address, and its focus for Esc.
+    site_panel_open: bool,
+    site_panel_focus: FocusHandle,
+    /// Where each extension's tile in the panel is.
+    extension_tiles: site_panel::TileBounds,
     /// The active tab's extensions, from the engine.
     extensions: Vec<ExtensionRow>,
     /// Extension icons already copied out of the engine, by image ID.
@@ -316,6 +320,7 @@ pub struct Shell {
     /// The layout last given to the engine, and the sidebar's width then.
     layout_mode: Option<LayoutMode>,
     applied_width: i32,
+    applied_reach: i32,
     /// While the sidebar's edge is dragged: where the drag started, in
     /// DIPs, and the width then.
     resizing: Option<(f32, i32)>,
@@ -389,6 +394,16 @@ impl Shell {
             )
         });
         let subscriptions = vec![
+            // A click on the page takes the keyboard from the sidebar: what
+            // floats over the sidebar closes, as a menu does on a click
+            // outside it.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.close_site_panel(cx);
+                    this.close_menu(cx);
+                    this.close_downloads(cx);
+                }
+            }),
             cx.subscribe_in(
                 &address,
                 window,
@@ -445,7 +460,9 @@ impl Shell {
             command_bar: None,
             find_bar: None,
             last_find: String::new(),
-            site_controls: None,
+            site_panel_open: false,
+            site_panel_focus: cx.focus_handle(),
+            extension_tiles: Default::default(),
             extensions: Vec::new(),
             extension_icons: HashMap::new(),
             site_button: Rc::default(),
@@ -468,6 +485,7 @@ impl Shell {
             dark,
             layout_mode: None,
             applied_width: 0,
+            applied_reach: 0,
             resizing: None,
             sidebar_out: false,
             sidebar_hovered: false,
@@ -647,8 +665,8 @@ impl Shell {
         cx.notify();
     }
 
-    /// Asks the engine for the active tab's extensions again, and passes them
-    /// to the site controls when they are open.
+    /// Asks the engine for the active tab's extensions again, for the
+    /// address's pinned buttons and the site panel.
     fn refresh_extensions(&mut self, cx: &mut Context<Self>) {
         let Some(tab) = self.active else {
             return;
@@ -678,58 +696,8 @@ impl Shell {
         // Only the icons still in use stay copied.
         self.extension_icons = icons;
         log(&format!("ui: {} extensions", rows.len()));
-        if let Some((popover, _)) = &self.site_controls {
-            let rows = rows.clone();
-            let _ = popover.update(cx, |popover, _, cx| popover.set_rows(rows, cx));
-        }
         self.extensions = rows;
         cx.notify();
-    }
-
-    fn toggle_site_controls(&mut self, cx: &mut Context<Self>) {
-        if self.site_controls.is_some() {
-            self.close_site_controls(true, cx);
-            return;
-        }
-        self.close_command_bar(false, cx);
-        let url = self
-            .active_row()
-            .map(|row| row.url.clone())
-            .unwrap_or_default();
-        match SiteControls::open(
-            cx.entity().downgrade(),
-            self.engine,
-            self.engine_window,
-            self.site_button.get(),
-            url,
-            self.extensions.clone(),
-            self.theme.clone(),
-            cx,
-        ) {
-            Some(popover) => {
-                log("ui: site controls opened");
-                self.site_controls = Some(popover);
-            }
-            None => log("ui: could not open the site controls"),
-        }
-    }
-
-    pub fn close_site_controls(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
-        let Some((popover, view)) = self.site_controls.take() else {
-            return;
-        };
-        log("ui: site controls closed");
-        let _ = self.engine.detach_view(self.engine_window, view);
-        // As with the command bar: closing starts inside the popover's own
-        // update, where GPUI can't reach its window, so it goes after.
-        cx.defer(move |cx| {
-            if let Err(error) = popover.update(cx, |_, window, _| window.remove_window()) {
-                log(&format!("ui: could not remove the site controls: {error}"));
-            }
-        });
-        if refocus_page {
-            let _ = self.engine.focus_page(self.engine_window);
-        }
     }
 
     /// What a click on the extension's button does in Chrome. `anchor` is
@@ -745,6 +713,7 @@ impl Shell {
     }
 
     pub fn set_extension_pinned(&mut self, id: &str, pinned: bool, _cx: &mut Context<Self>) {
+        log(&format!("ui: extension {id} pinned {pinned}"));
         // The change comes back as an ExtensionsChanged event.
         if let Err(error) = self
             .engine
@@ -900,9 +869,20 @@ impl Shell {
             LayoutMode::SidebarHidden
         };
         let width = self.sidebar_width();
-        if self.layout_mode == Some(mode) && self.applied_width == width {
+        // While the site panel is open the sidebar's window reaches over the
+        // page for it; outside the sidebar it is clear.
+        let reach = if self.site_panel_open {
+            site_panel::reach()
+        } else {
+            0
+        };
+        if self.layout_mode == Some(mode)
+            && self.applied_width == width
+            && self.applied_reach == reach
+        {
             return;
         }
+        self.applied_reach = reach;
         if self.layout_mode != Some(mode) {
             log(&format!("ui: layout {mode:?}"));
         }
@@ -917,7 +897,7 @@ impl Shell {
         };
         let (view, page) = match mode {
             LayoutMode::SidebarAndPage => (
-                ViewOptions::opaque(sidebar(width)),
+                ViewOptions::opaque(sidebar(width.max(reach))),
                 Placement::inset(width, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
             ),
             LayoutMode::PageAlone => (
@@ -934,7 +914,7 @@ impl Shell {
             // Over the page, with room for its shadow: the view's clear
             // pixels show the page through.
             LayoutMode::SidebarOut => (
-                ViewOptions::opaque(sidebar(width + SLIDE_SHADOW)),
+                ViewOptions::opaque(sidebar((width + SLIDE_SHADOW).max(reach))),
                 Placement::inset(PAGE_FRAME, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
             ),
         };
@@ -1617,37 +1597,6 @@ impl Shell {
             .bg(theme.fill)
             .hover(|style| style.bg(theme.line))
             .on_click(cx.listener(|this, _, window, cx| this.edit_address(window, cx)))
-            .child({
-                let site_button = self.site_button.clone();
-                div()
-                    .id("site-controls")
-                    .relative()
-                    .size(px(22.))
-                    .ml(px(-3.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(6.))
-                    .when(self.site_controls.is_some(), |button| button.bg(theme.line))
-                    .hover(|style| style.bg(theme.line))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.toggle_site_controls(cx);
-                    }))
-                    .child(
-                        canvas(move |bounds, _, _| site_button.set(bounds), |_, _, _, _| {})
-                            .absolute()
-                            .size_full(),
-                    )
-                    .child(
-                        svg()
-                            .path(icons::SITE)
-                            .size(px(16.))
-                            .flex_none()
-                            .text_color(theme.ink_2),
-                    )
-            })
             .child(if host.is_empty() {
                 div()
                     .flex_1()
@@ -1675,7 +1624,8 @@ impl Shell {
                             .child(path),
                     )
             })
-            // Pinned extensions, after the address as in Chrome's toolbar.
+            // Pinned extensions, after the address as in Chrome's toolbar and
+            // Zen's.
             .children(
                 self.extensions
                     .iter()
@@ -1683,9 +1633,37 @@ impl Shell {
                     .map(|row| self.render_extension_button(row, cx).into_any_element())
                     .collect::<Vec<_>>(),
             )
-            .when(self.extensions.iter().any(|row| row.info.pinned), |field| {
-                // The last button's edge lines up with the site button's.
-                field.pr(px(6.))
+            // The site panel's button at the right end, as in Zen.
+            .child({
+                let site_button = self.site_button.clone();
+                div()
+                    .id("site-controls")
+                    .relative()
+                    .size(px(22.))
+                    .mr(px(-3.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(6.))
+                    .when(self.site_panel_open, |button| button.bg(theme.line))
+                    .hover(|style| style.bg(theme.line))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.toggle_site_panel(window, cx);
+                    }))
+                    .child(
+                        canvas(move |bounds, _, _| site_button.set(bounds), |_, _, _, _| {})
+                            .absolute()
+                            .size_full(),
+                    )
+                    .child(
+                        svg()
+                            .path(icons::SITE)
+                            .size(px(16.))
+                            .flex_none()
+                            .text_color(theme.ink_2),
+                    )
             })
     }
 }
@@ -1836,7 +1814,12 @@ impl Render for Shell {
                     .h_full()
                     .shadow(theme.pop_shadow.clone())
             })
-            .when(!out, |sidebar| sidebar.size_full())
+            .when(!out && self.applied_reach == 0, |sidebar| {
+                sidebar.size_full()
+            })
+            .when(!out && self.applied_reach > 0, |sidebar| {
+                sidebar.w(px(self.sidebar_width() as f32)).h_full()
+            })
             .relative()
             .flex()
             .flex_col()
@@ -2018,6 +2001,9 @@ impl Render for Shell {
                     .size_full(),
                 )
                 .into_any_element()
+        } else if self.applied_reach > 0 {
+            // Clear over the page, where the site panel reaches.
+            div().size_full().child(sidebar).into_any_element()
         } else {
             sidebar.into_any_element()
         }

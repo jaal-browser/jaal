@@ -364,7 +364,7 @@ impl Shell {
 
     // Menus ---------------------------------------------------------------
 
-    fn open_menu(
+    pub(super) fn open_menu(
         &mut self,
         entries: Vec<Entry>,
         event: &MouseDownEvent,
@@ -533,6 +533,10 @@ impl Shell {
         log(&format!("ui: menu {action:?}"));
         match action {
             Action::CopyLink(url) => cx.write_to_clipboard(ClipboardItem::new_string(url)),
+            Action::PinExtension(id, pinned) => self.set_extension_pinned(&id, pinned, cx),
+            Action::ManageExtension(id) => {
+                self.open_tab(&format!("chrome://extensions/?id={id}"), cx)
+            }
             Action::CloseTab(tab) => self.close_tab_in_place(tab),
             Action::PinTab(tab) => self.drop_on(Target::PinnedEnd, Dragged::Tab(tab), cx),
             Action::FavoriteTab(tab) => self.drop_on(Target::FavoritesEnd, Dragged::Tab(tab), cx),
@@ -1544,8 +1548,22 @@ impl Shell {
         )
     }
 
-    /// The menu or the space editor, when one is open.
+    /// What floats over the sidebar: the site panel, and a menu (which may
+    /// be a panel tile's), or the downloads, or the space editor.
     pub(super) fn render_overlay(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut overlay = Vec::new();
+        if self.site_panel_open {
+            overlay.push(self.render_site_panel(cx));
+        }
+        overlay.extend(self.render_one_overlay(window, cx));
+        overlay
+    }
+
+    fn render_one_overlay(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,

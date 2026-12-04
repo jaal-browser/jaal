@@ -1,0 +1,15 @@
+# The Mac release build on Depot (docs/depot.md): macos-arm64-release.gn plus
+# ThinLTO. Untried: the runner has 17 GB of memory for the final link.
+target_cpu = "arm64"
+is_official_build = true
+use_thin_lto = true
+chrome_pgo_phase = 2
+is_debug = false
+is_component_build = false
+# Sites' audio and video in the formats Chrome plays.
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+# No symbols: a faster link, and no dSYMs to store yet.
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0

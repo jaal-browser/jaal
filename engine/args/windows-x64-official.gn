@@ -1,0 +1,16 @@
+# The release build, made on Depot (docs/depot.md): windows-x64-release.gn
+# plus ThinLTO, whose final link needs more memory than the laptop's 15 GB.
+is_official_build = true
+use_thin_lto = true
+chrome_pgo_phase = 2
+is_debug = false
+is_component_build = false
+# Sites' audio and video in the formats Chrome plays.
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+# No full symbols yet: the runner's disk is 250 GB and its size with them is
+# unmeasured. The linker still writes PDBs with public symbols, which
+# package.ts puts in the separate symbols archive.
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0

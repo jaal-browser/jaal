@@ -13,7 +13,7 @@
 
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { chromiumSrc } from "./lib";
+import { WINDOWS_APP_FILES, WINDOWS_APP_FOLDERS, chromiumSrc } from "./lib";
 
 if (process.platform !== "win32") {
   console.error("install.ts installs the Windows build.");
@@ -36,35 +36,6 @@ for (const [what, path] of [
   }
 }
 
-// The files and folders Chrome's installer takes from the build folder.
-const files = [
-  "chrome.exe",
-  "chrome_proxy.exe",
-  "chrome.dll",
-  "chrome_elf.dll",
-  "chrome_wer.dll",
-  "chrome_pwa_launcher.exe",
-  "notification_helper.exe",
-  "eventlog_provider.dll",
-  "optimization_guide_internal.dll",
-  "libLiteRtWebGpuAccelerator.dll",
-  "chrome_100_percent.pak",
-  "chrome_200_percent.pak",
-  "resources.pak",
-  "icudtl.dat",
-  "v8_context_snapshot.bin",
-  "snapshot_blob.bin",
-  "d3dcompiler_47.dll",
-  "dxcompiler.dll",
-  "dxil.dll",
-  "libEGL.dll",
-  "libGLESv2.dll",
-  "vk_swiftshader.dll",
-  "vk_swiftshader_icd.json",
-  "vulkan-1.dll",
-];
-const folders = ["locales", "MEIPreload", "PrivacySandboxAttestationsPreloaded"];
-
 try {
   rmSync(app, { recursive: true, force: true });
 } catch (error) {
@@ -73,7 +44,7 @@ try {
 }
 mkdirSync(app, { recursive: true });
 let copied = 0;
-for (const name of files) {
+for (const name of WINDOWS_APP_FILES) {
   if (existsSync(join(out, name))) {
     cpSync(join(out, name), join(app, name));
     copied++;
@@ -84,7 +55,7 @@ for (const name of readdirSync(out).filter((name) => /^\d+\.\d+\.\d+\.\d+\.manif
   cpSync(join(out, name), join(app, name));
   copied++;
 }
-for (const name of folders) {
+for (const name of WINDOWS_APP_FOLDERS) {
   if (existsSync(join(out, name))) {
     cpSync(join(out, name), join(app, name), { recursive: true });
     copied++;

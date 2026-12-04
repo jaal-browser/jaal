@@ -1,0 +1,236 @@
+# Builds jaal's engine (Chromium at engine/chromium.lock plus engine/src and
+# engine/patches) for windows-x64 on a Depot runner, and the UI library, and
+# uploads the engine archive docs/engine.md describes. docs/depot.md has the
+# setup, the cost and what is known to fail.
+#
+# Cloud builds cost money and need the developer's go (AGENTS.md › Safety):
+# this workflow only starts by hand, from the Actions tab or
+# `gh workflow run engine-windows.yml`. Never add a push or pull_request
+# trigger to it.
+name: Engine (Windows, Depot)
+
+on:
+  workflow_dispatch:
+    inputs:
+      args:
+        description: GN args file in engine/args
+        type: choice
+        options:
+          - windows-x64-official
+          - windows-x64-release
+        default: windows-x64-official
+      runner:
+        description: Depot runner (vCPUs set the speed and the price)
+        type: choice
+        options:
+          - depot-windows-2025-64
+          - depot-windows-2025-32
+        default: depot-windows-2025-64
+      n:
+        description: Build number in the archive name (empty means this run's number)
+        type: string
+        required: false
+      reuse_out:
+        description: Start from the last build folder cached for this Chromium and args file
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One engine build at a time: two would pay twice for the same cache.
+concurrency:
+  group: engine-windows
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 720
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DEPOT_TOOLS_WIN_TOOLCHAIN: "0"
+      ARGS: ${{ inputs.args }}
+      N: ${{ inputs.n || github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Read chromium.lock
+        id: lock
+        run: bun -e "const { lock } = await import('./engine/scripts/lib.ts'); const l = lock(); console.log('version=' + l.version + '\ncommit=' + l.commit)" >> $env:GITHUB_OUTPUT
+
+      # The checkout is about 30 GB; its cache archive and the build folder
+      # take tens more. Short paths keep Chromium under Windows' path limits.
+      - name: Pick a disk
+        run: |
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='FreeGB';e={[int]($_.Free/1GB)}}, @{n='UsedGB';e={[int]($_.Used/1GB)}}
+          $workspace = (Get-Item $env:GITHUB_WORKSPACE).PSDrive
+          $largest = Get-PSDrive -PSProvider FileSystem | Where-Object Free | Sort-Object Free -Descending | Select-Object -First 1
+          # Prefer the workspace's drive: actions/cache is untested across drives.
+          $drive = if ($workspace.Free -ge 120GB) { $workspace } else { $largest }
+          $free = [int]($drive.Free / 1GB)
+          if ($free -lt 120) { throw "only $free GB free on $($drive.Name):; the checkout and build need about 120 GB" }
+          $root = "$($drive.Name):\c"
+          "CHROMIUM_ROOT=$root" >> $env:GITHUB_ENV
+          "JAAL_CHROMIUM_SRC=$root\src" >> $env:GITHUB_ENV
+          "DEPOT_TOOLS=$($drive.Name):\depot_tools" >> $env:GITHUB_ENV
+          "chose $($drive.Name): with $free GB free"
+
+      - name: Git and Defender settings for Chromium
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.filemode false
+          git config --global core.preloadindex true
+          git config --global core.fscache true
+          git config --global core.longpaths true
+          # A checkout restored from the cache can belong to another user id.
+          git config --global --add safe.directory '*'
+          try { Add-MpPreference -ExclusionPath $env:CHROMIUM_ROOT -ErrorAction Stop } catch { "Defender exclusion not set: $_" }
+
+      # Chromium 156 needs Visual Studio 2026 (18.x) and Windows SDK
+      # 10.0.28000 with its Debugging Tools (docs/windows_build_instructions.md
+      # in the checkout). GitHub's Windows Server 2025 image, which Depot
+      # follows, has Visual Studio 2022 and SDK 10.0.26100.
+      - name: Install Visual Studio 2026 Build Tools
+        run: |
+          $existing = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\18" -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path "$($_.FullName)\VC\Tools\MSVC" } | Select-Object -First 1
+          if ($existing) {
+            $vs = $existing.FullName
+            "using $vs"
+          } else {
+            $vs = "C:\Program Files\Microsoft Visual Studio\18\BuildTools"
+            Invoke-WebRequest https://aka.ms/vs/stable/vs_buildtools.exe -OutFile "$env:RUNNER_TEMP\vs_buildtools.exe"
+            $p = Start-Process -Wait -PassThru "$env:RUNNER_TEMP\vs_buildtools.exe" -ArgumentList @(
+              '--quiet', '--wait', '--norestart', '--nocache', '--installPath', "`"$vs`"",
+              '--add', 'Microsoft.VisualStudio.Workload.VCTools',
+              '--add', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+              '--add', 'Microsoft.VisualStudio.Component.VC.ATLMFC',
+              '--includeRecommended')
+            # 3010: installed, a restart is pending; nothing here needs it.
+            if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "Build Tools install failed with $($p.ExitCode)" }
+            if (-not (Test-Path "$vs\VC\Tools\MSVC")) { throw "no MSVC in $vs after the install" }
+          }
+          "vs2026_install=$vs" >> $env:GITHUB_ENV
+
+      - name: Install Windows SDK 10.0.28000 with Debugging Tools
+        run: |
+          $kits = "${env:ProgramFiles(x86)}\Windows Kits\10"
+          $header = "$kits\Include\10.0.28000.0\um\windows.h"
+          $dbghelp = "$kits\Debuggers\x64\dbghelp.dll"
+          if (-not (Test-Path $header) -or -not (Test-Path $dbghelp)) {
+            # Windows SDK 10.0.28000.2957, from
+            # https://learn.microsoft.com/en-us/windows/apps/windows-sdk/downloads
+            Invoke-WebRequest "https://go.microsoft.com/fwlink/?linkid=2382519" -OutFile "$env:RUNNER_TEMP\winsdksetup.exe"
+            $p = Start-Process -Wait -PassThru "$env:RUNNER_TEMP\winsdksetup.exe" -ArgumentList @(
+              '/features', '+', '/quiet', '/norestart', '/ceip', 'off', '/log', "$env:RUNNER_TEMP\winsdk.log")
+            if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "Windows SDK install failed with $($p.ExitCode)" }
+          }
+          foreach ($file in $header, $dbghelp) { if (-not (Test-Path $file)) { throw "missing $file" } }
+          (Get-Item $dbghelp).VersionInfo.FileVersion
+
+      - name: depot_tools
+        run: |
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git $env:DEPOT_TOOLS
+          $env:DEPOT_TOOLS >> $env:GITHUB_PATH
+          # The first run bootstraps depot_tools' own Python and tools.
+          $env:PATH = "$env:DEPOT_TOOLS;$env:PATH"
+          cmd /c gclient --version
+
+      # The UI library first: it takes minutes and fails fast.
+      - name: Build the UI library
+        run: cargo build -p jaal-ui --release
+
+      # The checkout is keyed by Chromium commit only and saved before
+      # apply.ts touches it, so every jaal change reuses it.
+      - name: Restore the Chromium checkout
+        id: checkout-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CHROMIUM_ROOT }}
+          key: chromium-windows-${{ steps.lock.outputs.commit }}-v1
+
+      - name: Fetch Chromium
+        if: steps.checkout-cache.outputs.cache-hit != 'true'
+        run: bun engine/scripts/sync.ts
+
+      - name: Save the Chromium checkout
+        if: steps.checkout-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CHROMIUM_ROOT }}
+          key: chromium-windows-${{ steps.lock.outputs.commit }}-v1
+
+      # The last build folder for this Chromium and args file, so a change to
+      # //jaal recompiles only what it touches (plus the final link).
+      - name: Restore the build folder
+        if: inputs.reuse_out
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.JAAL_CHROMIUM_SRC }}\out\${{ inputs.args }}
+          key: out-windows-${{ steps.lock.outputs.commit }}-${{ inputs.args }}-${{ github.run_id }}
+          restore-keys: out-windows-${{ steps.lock.outputs.commit }}-${{ inputs.args }}-
+
+      - name: Apply jaal
+        run: bun engine/scripts/apply.ts
+
+      - name: Check the tree
+        run: bun engine/scripts/check.ts
+
+      - name: Build the engine
+        id: build
+        run: bun engine/scripts/build.ts --args $env:ARGS --out $env:ARGS --jobs ([Environment]::ProcessorCount)
+
+      # Saved even when the build fails: the next run continues from here.
+      - name: Save the build folder
+        if: always() && inputs.reuse_out && (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.JAAL_CHROMIUM_SRC }}\out\${{ inputs.args }}
+          key: out-windows-${{ steps.lock.outputs.commit }}-${{ inputs.args }}-${{ github.run_id }}
+
+      - name: Package
+        id: package
+        run: |
+          bun engine/scripts/package.ts --out $env:ARGS --os windows --arch x64 --n $env:N --dest "$env:RUNNER_TEMP\dist"
+          "name=jaal-engine-${{ steps.lock.outputs.version }}-$env:N-windows-x64" >> $env:GITHUB_OUTPUT
+
+      - name: Upload the engine
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            ${{ runner.temp }}\dist\${{ steps.package.outputs.name }}.tar.gz
+            ${{ runner.temp }}\dist\${{ steps.package.outputs.name }}.tar.gz.sha256
+            ${{ runner.temp }}\dist\${{ steps.package.outputs.name }}.manifest.json
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Upload the symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}-symbols
+          path: |
+            ${{ runner.temp }}\dist\${{ steps.package.outputs.name }}-symbols.tar.gz
+            ${{ runner.temp }}\dist\${{ steps.package.outputs.name }}-symbols.tar.gz.sha256
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Upload the UI library
+        uses: actions/upload-artifact@v4
+        with:
+          name: jaal-ui-${{ env.N }}-windows-x64
+          path: target\release\jaal_ui.dll
+          if-no-files-found: error
+
+      - name: Upload the build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ env.N }}-windows-x64
+          path: ${{ env.CHROMIUM_ROOT }}\build-${{ inputs.args }}.log
+          if-no-files-found: ignore

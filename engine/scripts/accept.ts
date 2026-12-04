@@ -64,12 +64,17 @@ export function profileDir(group: string, name: string): string {
 }
 
 /// Flags for a check that runs while someone is using the machine: jaal's
-/// windows open behind theirs and never take focus (--jaal-background), and
-/// Chrome keeps drawing pages that other windows cover, which it otherwise
-/// treats as hidden. Chrome reads only the last --disable-features, so other
-/// features a check turns off go in `disabled`.
+/// windows open behind theirs and never take focus (--jaal-background), it
+/// plays no sound (--mute-audio, and the UI's own sounds stay off under
+/// --jaal-background), and Chrome keeps drawing pages that other windows
+/// cover, which it otherwise treats as hidden. Chrome reads only the last
+/// --disable-features, so other features a check turns off go in `disabled`.
 export function inBackground(...disabled: string[]): string[] {
-  return ["--jaal-background", `--disable-features=${["CalculateNativeWinOcclusion", ...disabled].join(",")}`];
+  return [
+    "--jaal-background",
+    "--mute-audio",
+    `--disable-features=${["CalculateNativeWinOcclusion", ...disabled].join(",")}`,
+  ];
 }
 
 /// Watches whether the browser `pid` ever has the foreground window, for

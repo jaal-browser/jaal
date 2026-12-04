@@ -31,7 +31,10 @@ const log = join(profile, "..", "check-ui.log");
 rmSync(log, { force: true });
 
 // A media element, so Chrome's media session can pause it, playing a
-// generated tone on a loop.
+// generated tone on a loop. The tone is about -60 dBFS: above the -72 dBFS
+// Chrome counts as audible, and too quiet for the person at the laptop to
+// hear, since this check can't use --mute-audio (a muted tab is never
+// audible to Chrome).
 const page = join(profile, "..", "tone.html");
 writeFileSync(
   page,
@@ -43,7 +46,7 @@ writeFileSync(
   view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
   view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true);
   view.setUint16(34, 16, true); text(36, "data"); view.setUint32(40, n * 2, true);
-  for (let i = 0; i < n; i++) view.setInt16(44 + i * 2, Math.sin(i / rate * 2 * Math.PI * 440) * 3000, true);
+  for (let i = 0; i < n; i++) view.setInt16(44 + i * 2, Math.sin(i / rate * 2 * Math.PI * 440) * 33, true);
   const a = document.getElementById("a");
   a.src = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
   a.play();
@@ -52,7 +55,9 @@ writeFileSync(
 const url = "file:///" + page.replace(/\\/g, "/");
 
 const browser = Bun.spawn(
-  [EXE, `--user-data-dir=${profile}`, "--autoplay-policy=no-user-gesture-required", ...inBackground()],
+  [EXE, `--user-data-dir=${profile}`, "--autoplay-policy=no-user-gesture-required",
+    ...inBackground().filter((flag) => flag !== "--mute-audio"),
+  ],
   {
     env: { ...process.env, JAAL_UI_URL: url, JAAL_UI_LOG: log },
     stdout: "ignore",

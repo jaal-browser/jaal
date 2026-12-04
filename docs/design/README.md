@@ -37,6 +37,11 @@ The Library, decided 2026-12-02 in the Tab Management UX thread (prototype: `pro
   - switching space: the rows sweep in from the side of the new space's button, one after another, while the colors fade;
   - new tabs, pinned items, a folder's rows as it opens, and favorites arrive;
   - menus, the space editor, Downloads, the command bar and find pop in.
+First run and the address bar, decided 2026-12-04:
+
+- First run is its own small setup window before the browser opens, never a page inside it: option A of `proposals/2026-12-04-onboarding-a.html`, "the quiet column" (520 by 680, one choice per screen, a thin progress line). It has music and sound effects, off while jaal runs its background checks. Its colors are the icon's Clay and Ink; blue is out. The first space starts Clay. Import follows `../research/2026-12-04-browser-import.md`: the last-used browser profile comes over in one click, Arc and Zen spaces become jaal spaces, and passwords a browser locks (Chrome since app-bound encryption) come in through the CSV the user exports.
+- The address bar is option B of `proposals/2026-12-04-address-bar-try.html`, "one ranked list": a big top hit with inline completion, a kind word on each row, search suggestions as one line of chips, `>` for commands, the space's sites as tiles when nothing is typed, and Ctrl+L lifting the tab's address into the same centered bar.
+
 Made on 2026-11-09.
 
 - The page floats as a card inside chrome tinted by the space's color. The address, favorites and spaces live in the sidebar. This beat a second direction with a spaces rail, a top address strip and an edge-to-edge page.
@@ -85,7 +90,6 @@ Made on 2026-11-09.
 
 | Area | Missing |
 |---|---|
-| First run | Import from Chrome or Arc, set as default browser, make the first space |
 | jaal's own pages | History and archive, the full downloads list, extensions and the Web Store install prompt |
 | Settings | Search, Privacy, Extensions, Shortcuts, About |
 | On the page | Right-click menu for links and pages, error pages (offline, crashed tab, bad certificate), site dialogs, link preview, picture-in-picture |

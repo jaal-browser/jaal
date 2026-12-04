@@ -13,7 +13,7 @@ mod sidebar_view;
 mod site_panel;
 
 use crate::command_bar::{BarMode, CommandBar};
-use crate::find_bar::FindBar;
+use crate::find_bar::{self, FindBar};
 use crate::icons;
 use crate::log;
 use crate::look::Look;
@@ -636,7 +636,7 @@ impl Shell {
                 }
                 self.tabs.retain(|row| row.tab != tab);
                 if self.media.is_some_and(|media| media.tab == tab) {
-                    self.media = None;
+                    self.media = self.audible_fallback();
                 }
                 if self.active == Some(tab) {
                     self.active = None;
@@ -830,14 +830,14 @@ impl Shell {
             .justify_center()
             .rounded(px(6.))
             .hover(|style| style.bg(theme.line))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| {
                 // The field's own click would start editing the address.
                 cx.stop_propagation();
                 let anchor = this
                     .extension_buttons
                     .borrow()
                     .get(&id)
-                    .map(|bounds| bounds_to_rect(*bounds));
+                    .map(|bounds| bounds_to_rect(*bounds, this.sidebar_origin_x(window)));
                 if let Some(anchor) = anchor {
                     this.run_extension(&id, anchor, cx);
                 }
@@ -1012,6 +1012,13 @@ impl Shell {
         let _ = self.engine.update_view(self.engine_window, self.view, view);
         let _ = self.engine.set_page_placement(self.engine_window, page);
         self.place_library(page);
+        if let Some((_, view, _)) = &self.find_bar {
+            let _ = self.engine.update_view(
+                self.engine_window,
+                *view,
+                find_bar::view_options(self.page_right()),
+            );
+        }
         self.apply_window_style();
         if mode == LayoutMode::PageAlone {
             self.close_command_bar(false, cx);
@@ -1039,6 +1046,16 @@ impl Shell {
             Some(LayoutMode::PageAlone) => 0,
             _ => PAGE_FRAME,
         }
+    }
+
+    fn sidebar_origin_x(&self, window: &Window) -> i32 {
+        self.info.map_or(0, |info| {
+            sidebar_origin_x(
+                self.layout.sidebar_right,
+                info.client_width,
+                window.viewport_size().width,
+            )
+        })
     }
 
     /// Puts the sidebar at the window's other edge, and remembers it.
@@ -1147,6 +1164,7 @@ impl Shell {
         self.sidebar_out = false;
         self.sidebar_hovered = false;
         self.hide_task = None;
+        self.slide = None;
         log(&format!(
             "ui: sidebar {}",
             if self.layout.compact {
@@ -1179,11 +1197,15 @@ impl Shell {
     /// something in it is in use: a menu, the space editor, a rename, the
     /// address field, a drag.
     fn hide_sidebar_soon(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.slide, Some((false, ..))) {
+            return;
+        }
         self.hide_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(HIDE_AFTER).await;
             let _ = this.update(cx, |this, cx| {
                 let in_use = this.sidebar_hovered
                     || this.downloads_open
+                    || this.site_panel_open
                     || this.menu.is_some()
                     || this.space_editor.is_some()
                     || this.renaming.is_some()
@@ -1244,7 +1266,7 @@ impl Shell {
         } else {
             let length = motion::duration(motion::GO);
             let t = (elapsed.as_secs_f32() / length.as_secs_f32()).min(1.);
-            (motion::mix(0., -width, motion::leave(t)), true)
+            (motion::mix(0., -width, motion::leave(t)), elapsed < length)
         }
     }
 
@@ -1300,6 +1322,10 @@ impl Shell {
         self.sidebar_hovered = hovered;
         if hovered {
             self.hide_task = None;
+            if matches!(self.slide, Some((false, ..))) {
+                self.slide = None;
+                cx.notify();
+            }
         } else {
             self.hide_sidebar_soon(cx);
         }
@@ -1383,9 +1409,11 @@ impl Shell {
         }
     }
 
-    pub fn activate_tab(&mut self, tab: Tab) {
-        let _ = self.engine.activate_tab(tab);
-        let _ = self.engine.focus_page(self.engine_window);
+    pub fn activate_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        if self.engine.activate_tab(tab).is_ok() {
+            self.close_library(false, cx);
+            let _ = self.engine.focus_page(self.engine_window);
+        }
     }
 
     fn edit_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1438,7 +1466,7 @@ impl Shell {
             tabs,
             icons,
             self.theme.clone(),
-            self.page_left(),
+            (self.page_left(), self.page_right()),
             cx,
         ) {
             Some(bar) => {
@@ -1842,12 +1870,18 @@ fn tab_element_id(tab: Tab) -> usize {
     (handle.slot as usize) << 32 | handle.generation as usize
 }
 
-/// An element's bounds as the engine's rectangle, in client DIPs. The sidebar
-/// sits at the window's top-left corner, so its coordinates are the client
-/// area's.
-fn bounds_to_rect(bounds: Bounds<Pixels>) -> Rect {
+fn sidebar_origin_x(right: bool, client_width: i32, view_width: Pixels) -> i32 {
+    if right {
+        client_width - f32::from(view_width).round() as i32
+    } else {
+        0
+    }
+}
+
+/// The engine takes client DIPs. GPUI's bounds start at the sidebar view.
+fn bounds_to_rect(bounds: Bounds<Pixels>, origin_x: i32) -> Rect {
     Rect {
-        x: f32::from(bounds.origin.x).round() as i32,
+        x: origin_x + f32::from(bounds.origin.x).round() as i32,
         y: f32::from(bounds.origin.y).round() as i32,
         width: f32::from(bounds.size.width).round() as i32,
         height: f32::from(bounds.size.height).round() as i32,
@@ -2046,6 +2080,7 @@ impl Render for Shell {
                 let engine = self.engine;
                 let engine_window = self.engine_window;
                 let sent = self.prompt_anchor.clone();
+                let origin_x = self.sidebar_origin_x(window);
                 div()
                     .relative()
                     .flex_none()
@@ -2056,7 +2091,7 @@ impl Render for Shell {
                     .child(
                         canvas(
                             move |bounds, _, _| {
-                                let rect = bounds_to_rect(bounds);
+                                let rect = bounds_to_rect(bounds, origin_x);
                                 if sent.get() != Some(rect)
                                     && engine.set_prompt_anchor(engine_window, rect).is_ok()
                                 {
@@ -2122,45 +2157,50 @@ impl Render for Shell {
                 MouseButton::Navigate(gpui::NavigationDirection::Forward),
                 cx.listener(|this, _, _, cx| this.step_space(1, cx)),
             )
-            .child({
-                // Heard before the lists scroll, so a sideways swipe doesn't
-                // also move them.
-                let shell = cx.entity().downgrade();
-                let width = self.sidebar_width() as f32;
-                let right = self.layout.sidebar_right;
-                canvas(
-                    |_, _, _| {},
-                    move |_, _, window, _| {
-                        let shell = shell.clone();
-                        window.on_mouse_event(
-                            move |event: &ScrollWheelEvent, phase, window, cx| {
-                                let x = f32::from(event.position.x);
-                                // Over the sidebar only, not where its
-                                // window reaches over the page.
-                                let view_width = f32::from(window.viewport_size().width);
-                                let over = if right {
-                                    x >= view_width - width
-                                } else {
-                                    x <= width
-                                };
-                                if phase != DispatchPhase::Capture || !over {
-                                    return;
-                                }
-                                let delta = event.delta.pixel_delta(window.line_height());
-                                let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
-                                let swiped = shell
-                                    .update(cx, |this, cx| this.swipe_spaces(dx, dy, cx))
-                                    .unwrap_or(false);
-                                if swiped {
-                                    cx.stop_propagation();
-                                }
+            .when(
+                !self.site_panel_open && self.space_editor.is_none(),
+                |sidebar| {
+                    // Heard before the lists scroll, so a sideways swipe doesn't
+                    // also move them.
+                    let shell = cx.entity().downgrade();
+                    let width = self.sidebar_width() as f32;
+                    let right = self.layout.sidebar_right;
+                    sidebar.child(
+                        canvas(
+                            |_, _, _| {},
+                            move |_, _, window, _| {
+                                let shell = shell.clone();
+                                window.on_mouse_event(
+                                    move |event: &ScrollWheelEvent, phase, window, cx| {
+                                        let x = f32::from(event.position.x);
+                                        // Over the sidebar only, not where its
+                                        // window reaches over the page.
+                                        let view_width = f32::from(window.viewport_size().width);
+                                        let over = if right {
+                                            x >= view_width - width
+                                        } else {
+                                            x <= width
+                                        };
+                                        if phase != DispatchPhase::Capture || !over {
+                                            return;
+                                        }
+                                        let delta = event.delta.pixel_delta(window.line_height());
+                                        let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
+                                        let swiped = shell
+                                            .update(cx, |this, cx| this.swipe_spaces(dx, dy, cx))
+                                            .unwrap_or(false);
+                                        if swiped {
+                                            cx.stop_propagation();
+                                        }
+                                    },
+                                );
                             },
-                        );
-                    },
-                )
-                .absolute()
-                .size_full()
-            })
+                        )
+                        .absolute()
+                        .size_full(),
+                    )
+                },
+            )
             .when(self.resizing.is_some(), |sidebar| {
                 // GPUI captures the pointer on a press, so the drag goes on
                 // over the page; these hear it anywhere in the window.
@@ -2275,6 +2315,21 @@ enum EventKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_native_anchor_follows_the_sidebar_side_and_expanded_view() {
+        let anchor = |right, viewport, x| {
+            bounds_to_rect(
+                Bounds::new(gpui::point(px(x), px(42.)), gpui::size(px(20.), px(20.))),
+                sidebar_origin_x(right, 1000, px(viewport)),
+            )
+        };
+        assert_eq!(anchor(false, 236., 204.).x, 204);
+        assert_eq!(anchor(true, 236., 204.).x, 968);
+        // The same address button shifts inside the expanded child view.
+        assert_eq!(anchor(true, 312., 280.).x, 968);
+        assert_eq!(anchor(true, 312., 60.).x, 748);
+    }
 
     fn key(code: u32, ctrl: bool, shift: bool) -> Key {
         Key {

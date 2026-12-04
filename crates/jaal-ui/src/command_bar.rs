@@ -13,7 +13,7 @@ use crate::log;
 use crate::motion;
 use crate::shell::Shell;
 use crate::text_input::{TextInput, TextInputEvent};
-use crate::theme::{self, PAGE_FRAME, Theme};
+use crate::theme::{self, Theme};
 use gpui::AnimationExt;
 use gpui::{
     App, Bounds, Context, Entity, Focusable, FontWeight, KeyBinding, RenderImage, SharedString,
@@ -115,14 +115,12 @@ pub fn bar_height(results: usize) -> i32 {
 
 /// Where the bar's window goes: centered over the page, `BAR_TOP` below the
 /// window's top, with room for the shadow all around.
-fn view_options(results: usize, page_left: i32) -> ViewOptions {
+fn view_options(results: usize, (page_left, page_right): (i32, i32)) -> ViewOptions {
     ViewOptions {
         placement: Placement {
-            // Both edges and a width: centered between the page's left edge
-            // (the sidebar's, or the frame's when the sidebar hides) and the
-            // frame at the right, which is where the page is.
+            // Both page edges and a width center the bar between them.
             left: Some(page_left),
-            right: Some(PAGE_FRAME),
+            right: Some(page_right),
             width: Some(BAR_WIDTH + 2 * MARGIN),
             top: Some(BAR_TOP - MARGIN),
             height: Some(bar_height(results) + 2 * MARGIN),
@@ -148,8 +146,8 @@ pub struct CommandBar {
     results: Vec<BarResult>,
     selected: usize,
     theme: Theme,
-    /// Where the page's left edge is, which the bar centers over.
-    page_left: i32,
+    /// The page's left and right insets, for centering the bar.
+    page_insets: (i32, i32),
     /// Whether this window has had keyboard focus yet. It opens without it.
     was_active: bool,
     _subscriptions: Vec<Subscription>,
@@ -167,11 +165,11 @@ impl CommandBar {
         tabs: Vec<(Tab, SharedString, String)>,
         icons: HashMap<Tab, Arc<RenderImage>>,
         theme: Theme,
-        page_left: i32,
+        page_insets: (i32, i32),
         cx: &mut App,
     ) -> Option<(WindowHandle<CommandBar>, NativeView)> {
         let results = results_for("", &tabs);
-        let options = view_options(results.len(), page_left);
+        let options = view_options(results.len(), page_insets);
         let bar = cx
             .open_window(
                 child_window_options(
@@ -189,7 +187,7 @@ impl CommandBar {
                             icons,
                             results,
                             theme,
-                            page_left,
+                            page_insets,
                             window,
                             cx,
                         )
@@ -220,7 +218,7 @@ impl CommandBar {
         icons: HashMap<Tab, Arc<RenderImage>>,
         results: Vec<BarResult>,
         theme: Theme,
-        page_left: i32,
+        page_insets: (i32, i32),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -268,7 +266,7 @@ impl CommandBar {
             results,
             selected: 0,
             theme,
-            page_left,
+            page_insets,
             was_active: false,
             _subscriptions: subscriptions,
         }
@@ -283,7 +281,7 @@ impl CommandBar {
             let _ = self.engine.update_view(
                 self.engine_window,
                 self.view,
-                view_options(self.results.len(), self.page_left),
+                view_options(self.results.len(), self.page_insets),
             );
         }
         cx.notify();
@@ -305,7 +303,7 @@ impl CommandBar {
         let mode = self.mode;
         let _ = self.shell.update(cx, |shell, cx| {
             match result {
-                BarResult::SwitchTo { tab, .. } => shell.activate_tab(tab),
+                BarResult::SwitchTo { tab, .. } => shell.activate_tab(tab, cx),
                 BarResult::Open { text, .. } => match mode {
                     BarMode::NewTab => shell.open_in_new_tab(&text),
                     BarMode::Navigate => shell.navigate(&text, cx),
@@ -621,6 +619,7 @@ impl Render for CommandBar {
                     ),
             )
             .with_animation("command-bar-in", motion::pop_in(), |bar, t| {
+                let t = motion::pop(t);
                 bar.opacity(t.clamp(0., 1.))
                     .relative()
                     .top(px(motion::mix(-8., 0., t)))
@@ -716,7 +715,7 @@ mod tests {
 
     #[test]
     fn the_bars_window_is_centered_over_the_page_with_room_for_its_shadow() {
-        let options = view_options(2, 236);
+        let options = view_options(2, (236, 8));
         assert_eq!(
             options.placement,
             Placement {
@@ -735,9 +734,16 @@ mod tests {
 
     #[test]
     fn with_the_sidebar_hidden_the_bar_centers_over_the_wider_page() {
-        let options = view_options(2, 8);
+        let options = view_options(2, (8, 8));
         assert_eq!(options.placement.left, Some(8));
         assert_eq!(options.placement.right, Some(8));
         assert_eq!(options.placement.width, Some(796));
+    }
+
+    #[test]
+    fn the_bar_is_centered_between_the_page_edges_with_a_right_sidebar() {
+        let options = view_options(2, (8, 236));
+        assert_eq!(options.placement.left, Some(8));
+        assert_eq!(options.placement.right, Some(236));
     }
 }

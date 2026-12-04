@@ -357,7 +357,7 @@ fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
     Box::leak(Box::new(sys::jaal_engine_api {
         struct_size: std::mem::size_of::<sys::jaal_engine_api>() as u32,
         abi_major,
-        abi_minor: 0,
+        abi_minor: sys::JAAL_ENGINE_ABI_MINOR,
         set_event_sink: Some(fake_set_event_sink),
         window_create: Some(fake_window_create),
         window_close: Some(fake_window_close),
@@ -583,6 +583,46 @@ fn events_reach_the_handler_with_their_strings_copied() {
             Event::Unknown(77),
         ]
     );
+}
+
+#[test]
+fn audio_flags_require_abi_1_9_even_when_the_old_event_is_the_same_size() {
+    let _guard = reset();
+    let old_size = std::mem::offset_of!(sys::jaal_event, audible)
+        .next_multiple_of(std::mem::align_of::<sys::jaal_event>());
+    assert_eq!(old_size, std::mem::size_of::<sys::jaal_event>());
+    let state = sys::jaal_event {
+        struct_size: old_size as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_TAB_STATE,
+        // Nonzero bytes where the older engine has padding.
+        audible: 1,
+        muted: 1,
+        ..Default::default()
+    };
+    let short = sys::jaal_event {
+        struct_size: std::mem::offset_of!(sys::jaal_event, audible) as u32,
+        ..state
+    };
+    for (abi_minor, raw, expected) in [(8, state, false), (9, state, true), (9, short, false)] {
+        let table = Box::leak(Box::new(sys::jaal_engine_api {
+            abi_minor,
+            ..*fake_table(ABI_MAJOR)
+        }));
+        let engine = engine_with(table).unwrap();
+        let seen = std::rc::Rc::new(RefCell::new(None));
+        let output = seen.clone();
+        engine
+            .on_event(move |event| *output.borrow_mut() = Some(event))
+            .unwrap();
+        let (sink, user_data) =
+            RECORD.with_borrow(|r| (r.sink.unwrap(), r.sink_user_data as *mut c_void));
+        // SAFETY: the event stays valid until the callback returns.
+        unsafe { sink(user_data, &raw) };
+        let Some(Event::TabState(state)) = seen.take() else {
+            panic!("expected a tab state");
+        };
+        assert_eq!((state.audible, state.muted), (expected, expected));
+    }
 }
 
 #[test]

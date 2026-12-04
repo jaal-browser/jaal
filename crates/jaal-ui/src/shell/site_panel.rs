@@ -20,7 +20,6 @@ use gpui::{
     AnimationExt, AnyElement, Bounds, Context, FontWeight, MouseButton, MouseDownEvent, Pixels,
     SharedString, Window, anchored, canvas, deferred, div, point, prelude::*, px, svg,
 };
-use jaal_engine::Rect;
 
 /// The panel's width, and where it hangs: 6 DIPs under the address field,
 /// in line with the sidebar's menus.
@@ -102,13 +101,13 @@ impl Shell {
 
     /// A tile's click: what the extension's button does in Chrome, with the
     /// popup hanging from the tile.
-    fn run_from_panel(&mut self, id: &str, cx: &mut Context<Self>) {
-        let anchor = self.extension_tiles.borrow().get(id).map(|bounds| Rect {
-            x: f32::from(bounds.origin.x) as i32,
-            y: f32::from(bounds.origin.y) as i32,
-            width: f32::from(bounds.size.width) as i32,
-            height: f32::from(bounds.size.height) as i32,
-        });
+    fn run_from_panel(&mut self, id: &str, window: &Window, cx: &mut Context<Self>) {
+        let origin_x = self.sidebar_origin_x(window);
+        let anchor = self
+            .extension_tiles
+            .borrow()
+            .get(id)
+            .map(|bounds| super::bounds_to_rect(*bounds, origin_x));
         // Closed first: the popup takes the keyboard.
         self.close_site_panel(cx);
         if let Some(anchor) = anchor {
@@ -223,7 +222,9 @@ impl Shell {
                         tile.border_1().border_color(theme.accent_fill)
                     })
                     .when(!row.info.enabled, |tile| tile.opacity(0.45))
-                    .on_click(cx.listener(move |this, _, _, cx| this.run_from_panel(&run_id, cx)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.run_from_panel(&run_id, window, cx);
+                    }))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -305,30 +306,12 @@ impl Shell {
         };
         let more_url = settings_url.clone();
 
-        let panel = div()
-            .id("site-panel")
-            .key_context(MENU_CONTEXT)
-            .track_focus(&self.site_panel_focus)
-            .on_action(cx.listener(|this, _: &DismissMenu, _, cx| this.close_site_panel(cx)))
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                // The right-click menu of a tile draws outside the panel.
-                if this.menu.is_none() {
-                    this.close_site_panel(cx);
-                }
-            }))
-            .w(px(WIDTH))
+        let contents = div()
+            .flex_none()
             .flex()
             .flex_col()
             .gap(px(GAP))
             .p(px(PADDING))
-            .rounded(px(13.))
-            .bg(theme.menu)
-            .border_1()
-            .border_color(theme.glass_edge)
-            .shadow(theme.glass_shadow.clone())
-            .font_family(crate::theme::FONT)
-            .text_size(px(13.))
-            .text_color(theme.ink)
             .child(actions)
             .child(
                 div()
@@ -426,8 +409,38 @@ impl Shell {
                                     .child("···"),
                             ),
                     ),
-            )
+            );
+        let height = f32::from(window.viewport_size().height);
+        let panel = div()
+            .id("site-panel")
+            .key_context(MENU_CONTEXT)
+            .track_focus(&self.site_panel_focus)
+            .on_action(cx.listener(|this, _: &DismissMenu, _, cx| this.close_site_panel(cx)))
+            .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                // The tile menu and the button have their own click handlers.
+                let toggle = event.button == MouseButton::Left
+                    && this.site_button.get().contains(&event.position);
+                if this.menu.is_none() && !toggle {
+                    this.close_site_panel(cx);
+                }
+            }))
+            .w(px(WIDTH))
+            .max_h(px((height - TOP - 8.).max(0.)))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .occlude()
+            .rounded(px(13.))
+            .bg(theme.menu)
+            .border_1()
+            .border_color(theme.glass_edge)
+            .shadow(theme.glass_shadow.clone())
+            .font_family(crate::theme::FONT)
+            .text_size(px(13.))
+            .text_color(theme.ink)
+            .child(contents)
             .with_animation("site-panel-in", motion::pop_in(), |panel, t| {
+                let t = motion::pop(t);
                 panel
                     .opacity(t.clamp(0., 1.))
                     .relative()

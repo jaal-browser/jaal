@@ -61,9 +61,13 @@ impl Swipe {
             };
         }
         if self.way.is_none() {
+            // Windows can send either axis of a diagonal step first. Wait
+            // for more movement before locking, except for a full wheel tilt.
+            let first_axis =
+                self.travel == (0., 0.) && (dx == 0. || dy == 0.) && dx.abs() < DISTANCE;
             self.travel.0 += dx.abs();
             self.travel.1 += dy.abs();
-            if self.travel.0.max(self.travel.1) >= DECIDE_AFTER {
+            if !first_axis && self.travel.0.max(self.travel.1) >= DECIDE_AFTER {
                 self.way = Some(if self.travel.0 > self.travel.1 * 1.2 {
                     Way::Sideways
                 } else {
@@ -80,7 +84,13 @@ impl Swipe {
             }
         }
         if self.way == Some(Way::UpDown) {
-            return Verdict::Pass;
+            // GPUI can otherwise turn a horizontal-only delta into a
+            // vertical scroll when the list has no horizontal scrollbar.
+            return if dx != 0. && dy == 0. {
+                Verdict::Swallow
+            } else {
+                Verdict::Pass
+            };
         }
         self.distance += dx;
         if !self.changed && self.distance.abs() >= DISTANCE {
@@ -172,6 +182,52 @@ mod tests {
             size *= 0.9;
         }
         assert_eq!(steps(&run(&steps_in)), vec![1]);
+    }
+
+    #[test]
+    fn a_diagonal_scroll_with_the_horizontal_message_first_stays_vertical() {
+        let verdicts = run(&[
+            (9., 0., 0),
+            (0., 15., 1),
+            (12., 0., 8),
+            (0., 17., 9),
+            (14., 0., 16),
+        ]);
+        assert_eq!(verdicts[1], Verdict::Pass);
+        assert_eq!(verdicts[2], Verdict::Swallow);
+        assert!(steps(&verdicts).is_empty());
+    }
+
+    #[test]
+    fn a_diagonal_swipe_can_start_with_its_vertical_message() {
+        let verdicts = run(&[(0., 7., 0), (25., 0., 1), (0., 3., 8), (20., 0., 9)]);
+        assert_eq!(
+            verdicts,
+            vec![
+                Verdict::Pass,
+                Verdict::Swallow,
+                Verdict::Swallow,
+                Verdict::Step(-1)
+            ]
+        );
+    }
+
+    #[test]
+    fn vertical_only_messages_do_not_rearm_a_decelerating_swipe() {
+        let verdicts = run(&[
+            (20., 0., 0),
+            (20., 0., 8),
+            (0., 1., 16),
+            (18., 0., 24),
+            (0., 1., 32),
+            (16., 0., 40),
+        ]);
+        assert_eq!(steps(&verdicts), vec![-1]);
+        assert!(
+            verdicts[2..]
+                .iter()
+                .all(|verdict| *verdict == Verdict::Swallow)
+        );
     }
 
     #[test]

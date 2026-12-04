@@ -82,6 +82,8 @@ pub struct Task {
     #[serde(default)]
     pub later: Option<Later>,
     #[serde(default)]
+    snooze_count: u32,
+    #[serde(default)]
     pub saved: bool,
 }
 
@@ -89,6 +91,17 @@ impl Task {
     /// The page to open again: the last one the tab showed.
     pub fn last_page(&self) -> Option<&Page> {
         self.pages.last()
+    }
+
+    fn snooze_count(&self) -> u32 {
+        // Earlier files kept the count only on the pending wake.
+        self.snooze_count
+            .max(self.later.as_ref().map_or(0, |later| later.count))
+    }
+
+    pub fn clear_later(&mut self) {
+        self.snooze_count = self.snooze_count();
+        self.later = None;
     }
 
     /// Minutes between opening and closing, for "40 min".
@@ -227,6 +240,11 @@ impl Library {
         if pages.is_empty() {
             return None;
         }
+        let snooze_count = if how == How::Snoozed {
+            pages.last().map_or(0, |page| self.snoozes_of(&page.url))
+        } else {
+            0
+        };
         let (title, named) = name_for(&pages);
         let id = self.next_id;
         self.next_id += 1;
@@ -240,6 +258,7 @@ impl Library {
             closed,
             how,
             later: None,
+            snooze_count,
             saved: false,
         });
         // Old tasks go, unless the user saved them or they are waiting.
@@ -254,6 +273,19 @@ impl Library {
 
     pub fn task_mut(&mut self, id: Id) -> Option<&mut Task> {
         self.tasks.iter_mut().find(|task| task.id == id)
+    }
+
+    pub fn snooze(&mut self, id: Id, wake: i64, label: &str) -> Option<u32> {
+        let page = self.task(id)?.last_page()?;
+        let count = self.snoozes_of(&page.url).saturating_add(1);
+        let task = self.task_mut(id)?;
+        task.snooze_count = count;
+        task.later = Some(Later {
+            wake,
+            label: label.to_string(),
+            count,
+        });
+        Some(count)
     }
 
     pub fn rename(&mut self, id: Id, title: &str) {
@@ -278,7 +310,7 @@ impl Library {
         for task in &mut self.tasks {
             if task.later.as_ref().is_some_and(|later| later.wake <= now) {
                 let woken = task.clone();
-                task.later = None;
+                task.clear_later();
                 due.push(woken);
             }
         }
@@ -296,15 +328,13 @@ impl Library {
         waiting
     }
 
-    /// How often a page has been snoozed before: the snooze count of the
-    /// newest task for the same URL.
+    /// The highest snooze count among tasks for the same URL.
     pub fn snoozes_of(&self, url: &str) -> u32 {
         self.tasks
             .iter()
-            .rev()
             .filter(|task| task.last_page().is_some_and(|page| page.url == url))
-            .filter_map(|task| task.later.as_ref().map(|later| later.count))
-            .next()
+            .map(Task::snooze_count)
+            .max()
             .unwrap_or(0)
     }
 
@@ -643,6 +673,47 @@ mod tests {
         assert!(library.wake_due(200).is_empty());
         // Still in the Journal.
         assert!(library.task(id).is_some());
+    }
+
+    #[test]
+    fn snooze_count_survives_wake_undo_and_a_reload() {
+        const URL: &str = "https://a.example/";
+        let mut library = Library::default();
+        let record = |library: &mut Library, now| {
+            library
+                .record(1, vec![page(URL, "A", 1)], now, now, How::Snoozed)
+                .unwrap()
+        };
+        // A pending snooze written by an older version has only Later.count.
+        let first = record(&mut library, 10);
+        library.task_mut(first).unwrap().later = Some(Later {
+            wake: 100,
+            label: "Later".into(),
+            count: 1,
+        });
+        let mut legacy = serde_json::to_value(&library).unwrap();
+        legacy["tasks"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("snooze_count");
+        let mut library: Library = serde_json::from_value(legacy).unwrap();
+        assert_eq!(library.wake_due(100)[0].id, first);
+        assert_eq!(library.snoozes_of(URL), 1);
+
+        let second = record(&mut library, 110);
+        assert_eq!(library.snooze(second, 200, "Later"), Some(2));
+        library.task_mut(second).unwrap().clear_later();
+        assert!(library.waiting().is_empty());
+        let mut library: Library =
+            serde_json::from_str(&serde_json::to_string(&library).unwrap()).unwrap();
+
+        // Recording a new snooze can prune both older journal entries.
+        let third = record(&mut library, 200 + KEEP_SECS);
+        assert!(library.task(second).is_none());
+        assert_eq!(
+            library.snooze(third, 300 + KEEP_SECS, "Later"),
+            Some(SNOOZES_BEFORE_CLOSE)
+        );
     }
 
     #[test]

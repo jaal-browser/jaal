@@ -22,18 +22,30 @@ pub(super) struct Media {
 
 /// What the player shows after a tab's sound changes: the newest sound
 /// wins, and a tab that falls silent on its own leaves the player.
-pub(super) fn media_after(current: Option<Media>, tab: Tab, audible: bool) -> Option<Media> {
+fn media_after(
+    current: Option<Media>,
+    tab: Tab,
+    audible: bool,
+    fallback: impl FnOnce() -> Option<Media>,
+) -> Option<Media> {
     match current {
         _ if audible => Some(Media { tab, paused: false }),
-        Some(media) if media.tab == tab && !media.paused => None,
+        Some(media) if media.tab == tab && !media.paused => fallback(),
         other => other,
     }
 }
 
 impl Shell {
+    pub(super) fn audible_fallback(&self) -> Option<Media> {
+        self.tabs.iter().find(|row| row.audible).map(|row| Media {
+            tab: row.tab,
+            paused: false,
+        })
+    }
+
     /// A tab's sound changed.
     pub(super) fn on_tab_audio(&mut self, tab: Tab, audible: bool) {
-        let next = media_after(self.media, tab, audible);
+        let next = media_after(self.media, tab, audible, || self.audible_fallback());
         if next != self.media {
             log(&format!(
                 "ui: media {}",
@@ -101,7 +113,7 @@ impl Shell {
                 .bg(theme.tile)
                 .border_1()
                 .border_color(theme.tile_edge)
-                .on_click(cx.listener(move |this, _, _, _| this.activate_tab(tab)))
+                .on_click(cx.listener(move |this, _, _, cx| this.activate_tab(tab, cx)))
                 .child(favicon(&host, image.as_ref(), theme))
                 .child(
                     div()
@@ -162,7 +174,7 @@ mod tests {
 
     #[test]
     fn the_newest_sound_takes_the_player_and_silence_takes_it_away() {
-        let playing = media_after(None, tab(1), true);
+        let playing = media_after(None, tab(1), true, || None);
         assert_eq!(
             playing,
             Some(Media {
@@ -171,12 +183,19 @@ mod tests {
             })
         );
         // Another tab starts playing: it takes over.
-        let other = media_after(playing, tab(2), true);
+        let other = media_after(playing, tab(2), true, || None);
         assert_eq!(other.unwrap().tab, tab(2));
         // The first tab falling silent changes nothing now.
-        assert_eq!(media_after(other, tab(1), false), other);
+        assert_eq!(media_after(other, tab(1), false, || None), other);
         // The shown tab falling silent on its own: the player goes.
-        assert_eq!(media_after(other, tab(2), false), None);
+        assert_eq!(media_after(other, tab(2), false, || None), None);
+    }
+
+    #[test]
+    fn the_player_returns_to_a_tab_that_is_still_playing() {
+        let first = media_after(None, tab(1), true, || None);
+        let second = media_after(first, tab(2), true, || first);
+        assert_eq!(media_after(second, tab(2), false, || first), first);
     }
 
     #[test]
@@ -185,9 +204,9 @@ mod tests {
             tab: tab(1),
             paused: true,
         });
-        assert_eq!(media_after(paused, tab(1), false), paused);
+        assert_eq!(media_after(paused, tab(1), false, || None), paused);
         assert_eq!(
-            media_after(paused, tab(1), true),
+            media_after(paused, tab(1), true, || None),
             Some(Media {
                 tab: tab(1),
                 paused: false

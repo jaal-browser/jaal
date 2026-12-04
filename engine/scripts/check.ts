@@ -12,20 +12,23 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ENGINE, checkTreeCommit, chromiumSrc, modifiedTrackedFiles, ownFiles, run, series, touchedFiles } from "./lib";
+import { ENGINE, checkTreeCommit, chromiumSrc, matchesPatchedFile, modifiedTrackedFiles, ownFiles, patchedFiles, run, series } from "./lib";
 
 const src = chromiumSrc();
 const problems: string[] = [];
 checkTreeCommit(src);
 
 const patches = series();
-const touched = [...new Set(patches.flatMap(touchedFiles))];
+const touched = new Map<string, boolean>();
+for (const { path, binary } of patches.flatMap(patchedFiles)) {
+  touched.set(path, binary || touched.get(path) === true);
+}
 
 // Clean copies from the locked commit, outside any git repo so `git apply`
 // works as a plain patch tool there.
 const clean = mkdtempSync(join(tmpdir(), "jaal-check-"));
 try {
-  for (const path of touched) {
+  for (const path of touched.keys()) {
     // As bytes: a patch may change a binary file, such as the app's icon.
     const original = Bun.spawnSync(["git", "show", `HEAD:${path}`], { cwd: src, stdout: "pipe" }).stdout;
     mkdirSync(dirname(join(clean, path)), { recursive: true });
@@ -37,23 +40,22 @@ try {
     });
     if (!r.ok) problems.push(`${patch} doesn't apply cleanly to ${src}'s commit:\n${r.err}`);
   }
-  for (const path of touched) {
+  for (const [path, binary] of touched) {
     // Byte for byte, or else as text without CR: a Windows checkout with
     // core.autocrlf has CRLF in its working files, while `git show` and the
     // patches use LF.
     const wantBytes = readFileSync(join(clean, path));
     const haveBytes = readFileSync(join(src, path));
-    if (wantBytes.equals(haveBytes)) continue;
-    const want = wantBytes.toString("utf8").replaceAll("\r\n", "\n");
-    const have = haveBytes.toString("utf8").replaceAll("\r\n", "\n");
-    if (want !== have) problems.push(`${path} differs from what patches/series produces`);
+    if (!matchesPatchedFile(wantBytes, haveBytes, binary)) {
+      problems.push(`${path} differs from what patches/series produces`);
+    }
   }
 } finally {
   rmSync(clean, { recursive: true, force: true });
 }
 
 for (const path of modifiedTrackedFiles(src)) {
-  if (!touched.includes(path)) problems.push(`${path} is modified but no patch in patches/series touches it`);
+  if (!touched.has(path)) problems.push(`${path} is modified but no patch in patches/series touches it`);
 }
 
 for (const { from, to } of ownFiles(src)) {
@@ -65,4 +67,4 @@ if (problems.length) {
   console.error(problems.map((p) => `FAIL ${p}`).join("\n"));
   process.exit(1);
 }
-console.log(`ok: ${patches.length} patches, ${touched.length} Chromium files, //jaal matches engine/`);
+console.log(`ok: ${patches.length} patches, ${touched.size} Chromium files, //jaal matches engine/`);

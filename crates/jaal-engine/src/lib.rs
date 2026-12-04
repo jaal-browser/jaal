@@ -509,11 +509,22 @@ fn handle_or_none(handle: sys::jaal_handle) -> Option<sys::jaal_handle> {
 /// Copies an event out of the engine's borrowed strings.
 ///
 /// # Safety
-/// `event` must point to a valid `jaal_event` whose strings are null or valid
-/// NUL-terminated UTF-8 for the duration of the call.
+/// `event` must come from the current engine ABI and have null or valid
+/// NUL-terminated strings for the duration of the call.
 pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
-    // SAFETY: the caller guarantees `event` is valid for this call.
-    let event = unsafe { &*event };
+    // SAFETY: the caller guarantees the ABI and event are valid.
+    unsafe { event_from_raw_for_abi(event, sys::JAAL_ENGINE_ABI_MINOR) }
+}
+
+// The caller supplies the producer's ABI minor and a valid event for it.
+unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) -> Event {
+    macro_rules! field {
+        ($name:ident) => {
+            // SAFETY: base fields are always present. Reads of later fields
+            // are guarded below, so we never borrow a full, newer struct.
+            unsafe { (&raw const (*event).$name).read() }
+        };
+    }
     let text = |ptr: *const c_char| -> String {
         if ptr.is_null() {
             String::new()
@@ -524,79 +535,82 @@ pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
                 .into_owned()
         }
     };
-    // An older engine's event is shorter. Each minor version's fields start
-    // where the previous version's struct ended.
-    let size = event.struct_size as usize;
+    // Check the extent of optional fields. The 1.9 audio flags also need
+    // the producer's version: they occupy padding in the 1.8 layout.
+    let size = field!(struct_size) as usize;
     let has_1_1_fields = size >= std::mem::offset_of!(sys::jaal_event, favicon);
     let has_1_2_fields = size >= std::mem::offset_of!(sys::jaal_event, index);
     let has_1_5_fields = size >= std::mem::offset_of!(sys::jaal_event, find_matches);
     let has_1_6_fields = size >= std::mem::offset_of!(sys::jaal_event, audible);
-    let has_1_9_fields = size >= std::mem::size_of::<sys::jaal_event>();
+    let has_1_9_fields = abi_minor >= 9 && size >= std::mem::size_of::<sys::jaal_event>();
     // Only these two kinds carry an index; the field is 0 on the others.
     let carries_index = matches!(
-        event.kind,
+        field!(kind),
         sys::jaal_event_kind::JAAL_EVENT_TAB_INSERTED | sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED
     );
-    let index =
-        (has_1_5_fields && carries_index && event.index >= 0).then_some(event.index as usize);
+    let index = (has_1_5_fields && carries_index)
+        .then(|| usize::try_from(field!(index)).ok())
+        .flatten();
     let state = || TabState {
-        window: handle_or_none(event.window).map(Window),
-        tab: Tab(event.tab),
-        url: text(event.url),
-        title: text(event.title),
-        loading: event.loading != 0,
-        active: event.active != 0,
-        can_go_back: has_1_1_fields && event.can_go_back != 0,
-        can_go_forward: has_1_1_fields && event.can_go_forward != 0,
-        favicon: (has_1_2_fields && event.favicon != 0).then_some(ImageId(event.favicon)),
+        window: handle_or_none(field!(window)).map(Window),
+        tab: Tab(field!(tab)),
+        url: text(field!(url)),
+        title: text(field!(title)),
+        loading: field!(loading) != 0,
+        active: field!(active) != 0,
+        can_go_back: has_1_1_fields && field!(can_go_back) != 0,
+        can_go_forward: has_1_1_fields && field!(can_go_forward) != 0,
+        favicon: (has_1_2_fields && field!(favicon) != 0).then(|| ImageId(field!(favicon))),
         index,
-        audible: has_1_9_fields && event.audible != 0,
-        muted: has_1_9_fields && event.muted != 0,
+        audible: has_1_9_fields && field!(audible) != 0,
+        muted: has_1_9_fields && field!(muted) != 0,
     };
-    match event.kind {
+    match field!(kind) {
         sys::jaal_event_kind::JAAL_EVENT_STARTED => Event::Started,
         sys::jaal_event_kind::JAAL_EVENT_WILL_QUIT => Event::WillQuit,
         sys::jaal_event_kind::JAAL_EVENT_QUIT_CANCELLED => Event::QuitCancelled,
-        sys::jaal_event_kind::JAAL_EVENT_WINDOW_CLOSED => Event::WindowClosed(Window(event.window)),
+        sys::jaal_event_kind::JAAL_EVENT_WINDOW_CLOSED => {
+            Event::WindowClosed(Window(field!(window)))
+        }
         sys::jaal_event_kind::JAAL_EVENT_TAB_INSERTED => Event::TabInserted(state()),
         sys::jaal_event_kind::JAAL_EVENT_TAB_REMOVED => Event::TabRemoved {
-            tab: Tab(event.tab),
-            window_closing: has_1_5_fields && event.window_closing != 0,
+            tab: Tab(field!(tab)),
+            window_closing: has_1_5_fields && field!(window_closing) != 0,
         },
         sys::jaal_event_kind::JAAL_EVENT_TAB_STATE => Event::TabState(state()),
         // The fields these two read were added in 1.1; an event from an
         // older engine is too short to hold them.
         sys::jaal_event_kind::JAAL_EVENT_KEY if has_1_1_fields => Event::Key {
-            window: handle_or_none(event.window).map(Window),
-            key: Key::from_raw(event.key_code, event.modifiers),
-            reserved: event.key_reserved != 0,
+            window: handle_or_none(field!(window)).map(Window),
+            key: Key::from_raw(field!(key_code), field!(modifiers)),
+            reserved: field!(key_reserved) != 0,
         },
         sys::jaal_event_kind::JAAL_EVENT_EXTENSIONS_CHANGED => Event::ExtensionsChanged,
         sys::jaal_event_kind::JAAL_EVENT_DOWNLOADS_CHANGED => Event::DownloadsChanged,
         sys::jaal_event_kind::JAAL_EVENT_DOWNLOAD_STARTED => {
-            Event::DownloadStarted(Window(event.window))
+            Event::DownloadStarted(Window(field!(window)))
         }
         sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED if index.is_some() => Event::TabMoved {
-            tab: Tab(event.tab),
+            tab: Tab(field!(tab)),
             index: index.unwrap_or_default(),
         },
         sys::jaal_event_kind::JAAL_EVENT_FIND_RESULT if has_1_6_fields => Event::FindResult {
-            tab: Tab(event.tab),
-            matches: event.find_matches.max(0) as u32,
-            active: event.find_active.max(0) as u32,
-            last: event.find_final != 0,
+            tab: Tab(field!(tab)),
+            matches: field!(find_matches).max(0) as u32,
+            active: field!(find_active).max(0) as u32,
+            last: field!(find_final) != 0,
         },
         sys::jaal_event_kind::JAAL_EVENT_SESSION_RESTORED => {
-            Event::SessionRestored(Window(event.window))
+            Event::SessionRestored(Window(field!(window)))
         }
         sys::jaal_event_kind::JAAL_EVENT_WINDOW_STATE if has_1_1_fields => {
             Event::WindowState(WindowInfo {
-                window: Window(event.window),
-                state: WindowState::from_raw(event.window_state),
-                active: event.window_active != 0,
-                client_width: event.client_width,
-                client_height: event.client_height,
-                scale: event.scale,
+                window: Window(field!(window)),
+                state: WindowState::from_raw(field!(window_state)),
+                active: field!(window_active) != 0,
+                client_width: field!(client_width),
+                client_height: field!(client_height),
+                scale: field!(scale),
             })
         }
         other => Event::Unknown(other.0),
@@ -662,17 +676,18 @@ impl Engine {
     /// Routes every engine event to `on_event`, replacing any earlier handler.
     /// The handler lives until the process ends.
     pub fn on_event(&self, on_event: impl FnMut(Event) + 'static) -> Result<(), Error> {
-        type Handler = Box<dyn FnMut(Event)>;
+        type Handler = (u32, Box<dyn FnMut(Event)>);
         unsafe extern "C" fn trampoline(user_data: *mut c_void, event: *const sys::jaal_event) {
             // SAFETY: user_data is the leaked Handler below; the engine calls
             // this on the UI thread only, never re-entrantly.
-            let handler = unsafe { &mut *(user_data as *mut Handler) };
-            // SAFETY: the engine passes a valid event for this call.
-            handler(unsafe { event_from_raw(event) });
+            let (abi_minor, handler) = unsafe { &mut *(user_data as *mut Handler) };
+            // SAFETY: the engine passes a valid event for its ABI minor.
+            handler(unsafe { event_from_raw_for_abi(event, *abi_minor) });
         }
         // Leaked on purpose: the engine may deliver events until the process
         // ends, and a later on_event() replaces the sink but not the memory.
-        let user_data = Box::into_raw(Box::new(Box::new(on_event) as Handler)) as *mut c_void;
+        let handler: Handler = (self.api.abi_minor, Box::new(on_event));
+        let user_data = Box::into_raw(Box::new(handler)).cast();
         let set = self.api.set_event_sink.ok_or(Error::Unsupported)?;
         // SAFETY: trampoline matches jaal_event_sink and user_data outlives it.
         check(unsafe { set(Some(trampoline), user_data) })

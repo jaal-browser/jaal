@@ -19,7 +19,7 @@ const DOWNLOADS_URL: &str = "chrome://downloads";
 
 impl Shell {
     /// Reads the list again from the engine.
-    pub(super) fn refresh_downloads(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_downloads(&mut self, cx: &mut Context<Self>) {
         match self.engine.downloads(self.engine_window) {
             Ok(list) => {
                 // The log says when a download's state changes, not each
@@ -34,6 +34,7 @@ impl Shell {
                     log(&format!("ui: downloads: {}", states(&list)));
                 }
                 self.downloads = list;
+                self.push_library(cx);
                 cx.notify();
             }
             Err(error) => log(&format!("ui: could not list downloads: {error}")),
@@ -156,6 +157,7 @@ impl Shell {
                         })
                         .children(rows)
                         .with_animation("downloads-in", motion::pop_in(), |popover, t| {
+                            let t = motion::pop(t);
                             popover
                                 .opacity(t.clamp(0., 1.))
                                 .relative()

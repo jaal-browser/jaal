@@ -210,34 +210,18 @@ impl Shell {
             Some(Leaving::Archived) => How::Archived,
             None => How::Closed,
         };
-        let url = track
-            .pages
-            .last()
-            .map(|page| page.url.clone())
-            .unwrap_or_default();
-        let before = self.library.snoozes_of(&url);
         let Some(id) = self
             .library
             .record(space, track.pages, track.opened, library::now(), how)
         else {
             return;
         };
-        if let Some(Leaving::Snoozed { wake, label }) = leaving {
-            let count = before + 1;
-            if let Some(task) = self.library.task_mut(id) {
-                task.later = Some(Later {
-                    wake,
-                    label: label.clone(),
-                    count,
-                });
-            }
+        if let Some(Leaving::Snoozed { wake, label }) = leaving
+            && let Some(count) = self.library.snooze(id, wake, &label)
+        {
             log(&format!("ui: snoozed until {label}"));
             let again = count >= library::SNOOZES_BEFORE_CLOSE;
-            let line = library::comes_back(&Later {
-                wake,
-                label: label.clone(),
-                count,
-            });
+            let line = library::comes_back(&Later { wake, label, count });
             self.show_toast(
                 if again {
                     format!("Snoozed {count} times. {line}")
@@ -312,7 +296,7 @@ impl Shell {
         let Some(task) = self.library.task_mut(id) else {
             return;
         };
-        task.later = None;
+        task.clear_later();
         let (space, url) = (task.space, task.last_page().map(|page| page.url.clone()));
         log(&format!("ui: library opened task {id}"));
         self.close_library(false, cx);
@@ -330,14 +314,7 @@ impl Shell {
     }
 
     pub fn snooze_task(&mut self, id: Id, wake: i64, label: &str, cx: &mut Context<Self>) {
-        if let Some(task) = self.library.task_mut(id) {
-            let count = task.later.as_ref().map_or(0, |later| later.count) + 1;
-            task.later = Some(Later {
-                wake,
-                label: label.to_string(),
-                count,
-            });
-        }
+        self.library.snooze(id, wake, label);
         self.save_library(cx);
     }
 
@@ -358,11 +335,6 @@ impl Shell {
     pub fn rename_task(&mut self, id: Id, title: &str, cx: &mut Context<Self>) {
         self.library.rename(id, title);
         self.save_library(cx);
-    }
-
-    pub fn refresh_library_downloads(&mut self, cx: &mut Context<Self>) {
-        self.refresh_downloads(cx);
-        self.push_library(cx);
     }
 
     // The Library's window ---------------------------------------------------

@@ -418,6 +418,42 @@ pub struct Extension {
     pub icon: Option<ImageId>,
 }
 
+/// Chrome's address-bar suggestions for what was typed in a window, as
+/// [`Engine::suggestions`] reports them (ABI 1.11).
+#[derive(Debug, Clone, PartialEq, Default, serde::Deserialize)]
+pub struct Suggestions {
+    /// The text they are for.
+    pub text: String,
+    /// Whether every provider has answered.
+    pub done: bool,
+    /// Best first.
+    pub matches: Vec<Suggestion>,
+}
+
+/// One suggestion.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct Suggestion {
+    /// What the app draws it as: "address", "history", "bookmark",
+    /// "open_tab", "search", "answer" or "other".
+    pub kind: String,
+    /// Chrome's own match type, such as "search-suggest".
+    #[serde(rename = "type")]
+    pub match_type: String,
+    pub contents: String,
+    pub description: String,
+    /// Where Enter on it goes: for a search, its results page.
+    pub url: String,
+    /// What the field shows while it is selected.
+    pub fill: String,
+    /// The completion to show after the typed text, when it is first and
+    /// `default`.
+    pub inline: String,
+    pub default: bool,
+    pub relevance: i32,
+    /// The page is already open in a tab.
+    pub open_tab: bool,
+}
+
 /// One download, as [`Engine::downloads`] lists it.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 pub struct Download {
@@ -550,6 +586,9 @@ pub enum Event {
     /// A download started in this window's profile, where Chrome would open
     /// its download bubble.
     DownloadStarted(Window),
+    /// What [`Engine::suggestions`] reports for the window changed (ABI
+    /// 1.11). Changes close together arrive as one event.
+    SuggestionsChanged(Window),
     /// Closing `window` would cancel `downloads` running downloads (ABI
     /// 1.10). Chrome waits for [`Engine::confirm_close`].
     CloseWithDownloads {
@@ -667,6 +706,9 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
                 window: Window(field!(window)),
                 downloads: field!(download_count).max(0) as u32,
             }
+        }
+        sys::jaal_event_kind::JAAL_EVENT_SUGGESTIONS => {
+            Event::SuggestionsChanged(Window(field!(window)))
         }
         sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED if index.is_some() => Event::TabMoved {
             tab: Tab(field!(tab)),
@@ -1088,6 +1130,61 @@ impl Engine {
             // SAFETY: json holds `size` writable bytes for the call.
             match check(unsafe { list(tab.0, json.as_mut_ptr() as *mut c_char, size, &mut copied) })
             {
+                Err(Error::Invalid) => continue,
+                other => other?,
+            }
+            json.truncate(copied as usize);
+            return serde_json::from_slice(&json).map_err(|_| Error::Internal);
+        }
+        Err(Error::Internal)
+    }
+
+    /// Asks Chrome's address bar for suggestions for `text` typed in
+    /// `window`, with the cursor at byte `cursor` (ABI 1.11). Each call
+    /// replaces the last; [`Event::SuggestionsChanged`] says when to read
+    /// [`Engine::suggestions`]. `prevent_inline` asks for no inline
+    /// completion, as after the user deleted text.
+    pub fn suggest(
+        &self,
+        window: Window,
+        text: &str,
+        cursor: usize,
+        prevent_inline: bool,
+    ) -> Result<(), Error> {
+        let start = self.api.suggest_start.ok_or(Error::Unsupported)?;
+        let text = CString::new(text).map_err(|_| Error::Invalid)?;
+        let cursor = u32::try_from(cursor).map_err(|_| Error::Invalid)?;
+        // SAFETY: text is NUL-terminated and lives for the call.
+        check(unsafe { start(window.0, text.as_ptr(), cursor, prevent_inline as u8) })
+    }
+
+    /// Ends the window's suggestion query, as when the address bar closes.
+    pub fn stop_suggesting(&self, window: Window) -> Result<(), Error> {
+        let stop = self.api.suggest_stop.ok_or(Error::Unsupported)?;
+        // SAFETY: plain values.
+        check(unsafe { stop(window.0) })
+    }
+
+    /// The window's suggestions for the last [`Engine::suggest`].
+    pub fn suggestions(&self, window: Window) -> Result<Suggestions, Error> {
+        let list = self.api.suggestions_list.ok_or(Error::Unsupported)?;
+        // The list can change between asking for its size and copying it;
+        // then ask again.
+        for _ in 0..3 {
+            let mut size = 0u32;
+            // SAFETY: a null buffer asks only for the size.
+            check(unsafe { list(window.0, std::ptr::null_mut(), 0, &mut size) })?;
+            let mut json = vec![0u8; size as usize];
+            let mut copied = 0u32;
+            // SAFETY: json holds `size` writable bytes for the call.
+            match check(unsafe {
+                list(
+                    window.0,
+                    json.as_mut_ptr() as *mut c_char,
+                    size,
+                    &mut copied,
+                )
+            }) {
                 Err(Error::Invalid) => continue,
                 other => other?,
             }

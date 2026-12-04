@@ -39,6 +39,8 @@ struct Record {
     tab_command: Option<(sys::jaal_handle, sys::jaal_tab_command)>,
     tab_command_status: i32,
     confirmed_close: Option<(sys::jaal_handle, u8)>,
+    suggested: Option<(sys::jaal_handle, String, u32, u8)>,
+    suggest_stopped: Option<sys::jaal_handle>,
 }
 
 thread_local! {
@@ -340,6 +342,60 @@ unsafe extern "C" fn fake_downloads_list(
     sys::jaal_status::JAAL_OK
 }
 
+const FAKE_SUGGESTIONS: &str = r#"{"text":"gith","done":false,"matches":[
+  {"kind":"history","type":"history-url","contents":"github.com/zen-browser",
+   "description":"Zen Browser","url":"https://github.com/zen-browser",
+   "fill":"github.com/zen-browser","inline":"ub.com/zen-browser","default":true,
+   "relevance":1410,"open_tab":true},
+  {"kind":"search","type":"search-suggest","contents":"github copilot",
+   "description":"","url":"https://duckduckgo.com/?q=github+copilot",
+   "fill":"github copilot","inline":"","default":false,"relevance":600,
+   "open_tab":false}]}"#;
+
+unsafe extern "C" fn fake_suggest_start(
+    window: sys::jaal_handle,
+    text: *const c_char,
+    cursor: u32,
+    prevent_inline: u8,
+) -> sys::jaal_status {
+    // SAFETY: the wrapper passes a NUL-terminated string.
+    let text = unsafe { CStr::from_ptr(text) }
+        .to_string_lossy()
+        .into_owned();
+    RECORD.with_borrow_mut(|r| r.suggested = Some((window, text, cursor, prevent_inline)));
+    sys::jaal_status::JAAL_OK
+}
+
+unsafe extern "C" fn fake_suggest_stop(window: sys::jaal_handle) -> sys::jaal_status {
+    RECORD.with_borrow_mut(|r| r.suggest_stopped = Some(window));
+    sys::jaal_status::JAAL_OK
+}
+
+unsafe extern "C" fn fake_suggestions_list(
+    _window: sys::jaal_handle,
+    json: *mut c_char,
+    json_size: u32,
+    out_size: *mut u32,
+) -> sys::jaal_status {
+    // SAFETY: the wrapper passes a valid out pointer.
+    unsafe { *out_size = FAKE_SUGGESTIONS.len() as u32 };
+    if json.is_null() {
+        return sys::jaal_status::JAAL_OK;
+    }
+    if (json_size as usize) < FAKE_SUGGESTIONS.len() {
+        return sys::jaal_status::JAAL_ERR_INVALID;
+    }
+    // SAFETY: the wrapper passes a buffer of json_size bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            FAKE_SUGGESTIONS.as_ptr(),
+            json as *mut u8,
+            FAKE_SUGGESTIONS.len(),
+        )
+    };
+    sys::jaal_status::JAAL_OK
+}
+
 unsafe extern "C" fn fake_download_act(
     window: sys::jaal_handle,
     id: u32,
@@ -403,6 +459,9 @@ fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
         download_act: Some(fake_download_act),
         tab_command: Some(fake_tab_command),
         window_confirm_close: Some(fake_window_confirm_close),
+        suggest_start: Some(fake_suggest_start),
+        suggest_stop: Some(fake_suggest_stop),
+        suggestions_list: Some(fake_suggestions_list),
         ..Default::default()
     }))
 }
@@ -615,7 +674,10 @@ fn audio_flags_require_abi_1_9_even_when_the_old_event_is_the_same_size() {
         .next_multiple_of(std::mem::align_of::<sys::jaal_event>());
     // The padded 1.8 event is as long as the 1.9 event, which ends where
     // 1.10's fields start.
-    assert_eq!(old_size, std::mem::offset_of!(sys::jaal_event, zoom_percent));
+    assert_eq!(
+        old_size,
+        std::mem::offset_of!(sys::jaal_event, zoom_percent)
+    );
     let state = sys::jaal_event {
         struct_size: old_size as u32,
         kind: sys::jaal_event_kind::JAAL_EVENT_TAB_STATE,
@@ -1532,5 +1594,55 @@ fn a_close_with_downloads_event_names_the_window_and_count() {
             }),
             downloads: 2,
         }
+    );
+}
+
+#[test]
+fn suggest_passes_the_text_and_cursor_and_the_list_comes_back_decoded() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let window = engine.create_window().unwrap();
+
+    assert_eq!(engine.suggest(window, "gith", 4, false), Ok(()));
+    assert_eq!(
+        RECORD.with_borrow(|r| r.suggested.clone()),
+        Some((window.0, "gith".to_string(), 4, 0))
+    );
+    // Text with a NUL can't reach the engine.
+    assert_eq!(engine.suggest(window, "a b", 1, true), Err(Error::Invalid));
+
+    let suggestions = engine.suggestions(window).unwrap();
+    assert_eq!(suggestions.text, "gith");
+    assert!(!suggestions.done);
+    assert_eq!(suggestions.matches.len(), 2);
+    let top = &suggestions.matches[0];
+    assert_eq!(top.kind, "history");
+    assert_eq!(top.match_type, "history-url");
+    assert_eq!(top.inline, "ub.com/zen-browser");
+    assert!(top.default && top.open_tab);
+    assert_eq!(suggestions.matches[1].kind, "search");
+
+    assert_eq!(engine.stop_suggesting(window), Ok(()));
+    assert_eq!(RECORD.with_borrow(|r| r.suggest_stopped), Some(window.0));
+}
+
+#[test]
+fn a_suggestions_event_names_its_window() {
+    let event = sys::jaal_event {
+        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_SUGGESTIONS,
+        window: sys::jaal_handle {
+            slot: 3,
+            generation: 7,
+        },
+        ..Default::default()
+    };
+    // SAFETY: the event is valid and has no strings.
+    assert_eq!(
+        unsafe { event_from_raw(&event) },
+        Event::SuggestionsChanged(Window(sys::jaal_handle {
+            slot: 3,
+            generation: 7
+        }))
     );
 }

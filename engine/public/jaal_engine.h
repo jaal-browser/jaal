@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 10
+#define JAAL_ENGINE_ABI_MINOR 11
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -306,6 +306,10 @@ typedef enum jaal_event_kind {
   // under way. Chrome waits for window_confirm_close. A quit that waits
   // ends with JAAL_EVENT_WILL_QUIT or JAAL_EVENT_QUIT_CANCELLED as usual.
   JAAL_EVENT_CLOSE_WITH_DOWNLOADS = 15,
+  // Added in 1.11. What suggestions_list reports for `window` changed: more
+  // suggestions arrived for the text suggest_start was given, or they are
+  // done. Several changes close together arrive as one event.
+  JAAL_EVENT_SUGGESTIONS = 16,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -595,6 +599,40 @@ typedef struct jaal_engine_api {
   // and goes on closing (or quitting), 0 keeps them and cancels the close.
   // Answers JAAL_ERR_INVALID when the window isn't waiting.
   jaal_status (*window_confirm_close)(jaal_handle window, uint8_t close);
+
+  // Added in 1.11.
+  // Asks Chrome's address bar for suggestions for `text` (UTF-8), typed in
+  // `window`, with the cursor at byte `cursor`: history, bookmarks, open
+  // tabs, the default search engine's suggestions, a calculator answer, the
+  // text itself as an address or a search. `prevent_inline` 1 asks for no
+  // inline completion, as after the user deleted text. Each call replaces
+  // the last; results come through suggestions_list as
+  // JAAL_EVENT_SUGGESTIONS says they changed.
+  jaal_status (*suggest_start)(jaal_handle window,
+                               const char* text,
+                               uint32_t cursor,
+                               uint8_t prevent_inline);
+  // Ends the window's query, as when the address bar closes.
+  jaal_status (*suggest_stop)(jaal_handle window);
+  // The window's suggestions as JSON (UTF-8, not NUL-terminated), best
+  // first. Sizes work as in extensions_list.
+  //   {"text": "what was typed", "done": true, "matches": [
+  //     {"kind": "search", "type": "search-suggest", "contents": "...",
+  //      "description": "...", "url": "https://...", "fill": "...",
+  //      "inline": "...", "default": true, "relevance": 1300,
+  //      "open_tab": false}]}
+  // `kind` is one of "address" (the text as a URL), "history", "bookmark",
+  // "open_tab", "search" (the text or a suggestion as a search), "answer"
+  // (a calculator result) or "other". `type` is Chrome's own match type.
+  // `url` is where Enter on it goes: a search's results page for a search.
+  // `fill` is what the field shows when it is selected, and `inline` the
+  // completion to show after the typed text when it is first and
+  // `default` is true. `open_tab` is true when the page is already open in
+  // a tab.
+  jaal_status (*suggestions_list)(jaal_handle window,
+                                  char* json,
+                                  uint32_t json_size,
+                                  uint32_t* out_size);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

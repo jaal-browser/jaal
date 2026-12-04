@@ -613,7 +613,9 @@ fn audio_flags_require_abi_1_9_even_when_the_old_event_is_the_same_size() {
     let _guard = reset();
     let old_size = std::mem::offset_of!(sys::jaal_event, audible)
         .next_multiple_of(std::mem::align_of::<sys::jaal_event>());
-    assert_eq!(old_size, std::mem::size_of::<sys::jaal_event>());
+    // The padded 1.8 event is as long as the 1.9 event, which ends where
+    // 1.10's fields start.
+    assert_eq!(old_size, std::mem::offset_of!(sys::jaal_event, zoom_percent));
     let state = sys::jaal_event {
         struct_size: old_size as u32,
         kind: sys::jaal_event_kind::JAAL_EVENT_TAB_STATE,

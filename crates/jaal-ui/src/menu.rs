@@ -40,6 +40,9 @@ pub enum Action {
     /// active space's.
     NewFolder(Option<Id>),
     RenameFolder(Id),
+    /// Closes a Today tab until the time given (Unix seconds); the label
+    /// says when, as "Tomorrow 9:00".
+    Snooze(Tab, i64, String),
     /// Gives a folder the next of the six colors.
     RecolorFolder(Id),
     /// Removes a folder and keeps what it held.

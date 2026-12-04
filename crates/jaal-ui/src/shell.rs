@@ -7,6 +7,7 @@
 //! the engine's events say.
 
 mod downloads_view;
+mod library_ops;
 mod media_view;
 mod sidebar_view;
 mod site_panel;
@@ -333,6 +334,26 @@ pub struct Shell {
     space_editor_picker: bool,
     /// The tab the media player above the foot shows.
     media: Option<media_view::Media>,
+    /// The Library's records and its file.
+    library: crate::library::Library,
+    library_path: Option<PathBuf>,
+    /// The Library's window over the page, while it is open.
+    library_view: Option<(
+        gpui::WindowHandle<crate::library_view::LibraryView>,
+        NativeView,
+    )>,
+    /// What each open tab showed, for the Journal.
+    tracks: HashMap<Tab, library_ops::Track>,
+    toast: Option<library_ops::Toast>,
+    /// Tabs back from Later that haven't been looked at yet.
+    woke: std::collections::HashSet<Tab>,
+    /// How many tabs went to the Library since it was last opened.
+    archived_line: usize,
+    /// Where the page is, for the Library over it.
+    page_placement: Placement,
+    /// A tab came to the front while the Library was open: it closes once
+    /// the event is handled.
+    pending_library_close: bool,
     /// The color the last new folder took; the next takes the one after.
     last_folder_color: crate::sidebar::FolderColor,
     /// The folder being renamed, with its field.
@@ -394,8 +415,8 @@ impl Shell {
                 gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
             )
         });
-        let layout_path = match engine.profile_dir(engine_window) {
-            Ok(dir) => Some(Layout::path(&dir)),
+        let profile_dir = match engine.profile_dir(engine_window) {
+            Ok(dir) => Some(dir),
             Err(error) => {
                 log(&format!(
                     "ui: no profile folder, the sidebar won't be saved: {error}"
@@ -403,6 +424,8 @@ impl Shell {
                 None
             }
         };
+        let layout_path = profile_dir.as_deref().map(Layout::path);
+        let (library, library_path) = Shell::load_library(profile_dir.as_deref());
         let layout = layout_path.as_deref().map(Layout::load).unwrap_or_default();
         let space = layout.active();
         let theme = Theme::of_space(space, dark);
@@ -468,7 +491,7 @@ impl Shell {
         .detach();
 
         log(&format!("ui: {} test rows", config.fake_rows));
-        let this = Self {
+        let mut this = Self {
             engine,
             engine_window,
             view,
@@ -507,6 +530,15 @@ impl Shell {
             space_editor: None,
             space_editor_picker: false,
             media: None,
+            library,
+            library_path,
+            library_view: None,
+            tracks: HashMap::new(),
+            toast: None,
+            woke: std::collections::HashSet::new(),
+            archived_line: 0,
+            page_placement: Placement::inset(SIDEBAR_WIDTH, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
+            pending_library_close: false,
             // Gray, so the first new folder is amber, the design's first.
             last_folder_color: crate::sidebar::FolderColor::Gray,
             renaming: None,
@@ -560,6 +592,7 @@ impl Shell {
                 },
             )
             .expect("style the window");
+        this.start_library_clock(cx);
         this
     }
 
@@ -597,6 +630,7 @@ impl Shell {
                 tab,
                 window_closing,
             } => {
+                self.journal_tab(tab, window_closing, cx);
                 self.on_tab_removed(tab, window_closing);
                 if self.find_bar_tab() == Some(tab) {
                     self.close_find_bar(false, cx);
@@ -675,6 +709,7 @@ impl Shell {
                 self.tabs.len() - 1
             }
         };
+        self.track_page(state.tab, &state.url, &state.title);
         let current = self.tabs[index].favicon.take();
         let favicon = self.favicon_for(state.favicon, current);
         let row = &mut self.tabs[index];
@@ -690,6 +725,10 @@ impl Shell {
             self.on_tab_audio(state.tab, state.audible);
         }
         if state.active && self.active != Some(state.tab) {
+            self.track_front(self.active, state.tab);
+            if self.pending_library_close {
+                self.close_library(false, cx);
+            }
             self.active = Some(state.tab);
             // Find belongs to the page it searched, as in Chrome's tabs.
             if self.find_bar_tab().is_some_and(|tab| tab != state.tab) {
@@ -965,6 +1004,7 @@ impl Shell {
         };
         let _ = self.engine.update_view(self.engine_window, self.view, view);
         let _ = self.engine.set_page_placement(self.engine_window, page);
+        self.place_library(page);
         self.apply_window_style();
         if mode == LayoutMode::PageAlone {
             self.close_command_bar(false, cx);
@@ -1956,7 +1996,10 @@ impl Render for Shell {
                 div()
                     .relative()
                     .flex_none()
-                    .child(self.render_address(cx))
+                    .child(match self.render_library_address(cx) {
+                        Some(library) => library,
+                        None => self.render_address(cx).into_any_element(),
+                    })
                     .child(
                         canvas(
                             move |bounds, _, _| {
@@ -2010,6 +2053,7 @@ impl Render for Shell {
                         .flex_1(),
                     )
             })
+            .children(self.render_toast(cx))
             .children(self.render_media(cx))
             .child(self.render_foot(cx))
             .children(self.render_favorite_drop(cx))

@@ -24,6 +24,14 @@ Lokha, made on 2026-12-02:
 - The sidebar foot has the Library on the left, the spaces in the middle and a new space on the right.
 - A media player shows above the foot while a tab plays sound.
 
+The Library, decided 2026-12-02 in the Tab Management UX thread (prototype: `proposals/2026-12-02-library-interactive.html` there):
+
+- The Library is its own page over the page area, not part of the sidebar, and the sidebar stays beside it. Its button replaces Downloads at the left of the foot.
+- It holds the Journal (closed tabs grouped into tasks), Later (snoozed tabs), Saved and Downloads, with one search over them.
+- No AI for now: a task's name, its grouping and "You stopped here" come from rules, and the user can rename a task.
+- Snooze is in a tab's menu; a snoozed tab comes back by itself. Today tabs go to the Library on their own after a while (auto-archive).
+- No Peek. The sidebar's favorites, spaces and pinned tabs stay as they are.
+
 - Motion is "springy" (decided 2026-12-02 from `proposals/2026-12-02-motion.html`, option B over a quick ease-out): things that arrive overshoot a little and settle in about 320 ms (cubic-bezier(.34, 1.36, .5, 1)); menus and popovers pop in 260 ms with a little more bounce; things that leave speed up and go in 220 ms. Colors never overshoot: a space's colors fade in with an ease-out. With Windows' "Animation effects" off, nothing moves. The curves and times live in `crates/jaal-ui/src/motion.rs`. What moves:
   - the hidden sidebar slides out from the left edge and back;
   - switching space: the rows sweep in from the side of the new space's button, one after another, while the colors fade;
@@ -53,6 +61,11 @@ Made on 2026-11-09.
 - Folders take the design's six colors (amber, blue, violet, green, coral, gray). A new folder takes the color after the last one made, and "Change color" in a folder's menu steps to the next; the design doesn't say how a color is picked. Folders saved before colors are blue. A closed folder shows how many pages it holds; an open one doesn't.
 - The media player shows the newest tab that plays sound, with its icon, title and site, and pause and next buttons. Pausing goes through the page's media session, as the keyboard's media keys do. The player then stays with a play button until the tab closes or another tab plays. It says "Muted" when the tab is muted. A click on it shows the tab. The design's "Video · 41:12" line waits for the media session's metadata; the site stands in.
 - Rows stay 30 DIPs tall, not the design's 34, until the checks that click rows by position are updated with them.
+- The Library's rules, for now: a closed Today tab is one task holding the pages it went through, in order. It is named after the first search in it (Google, Bing, DuckDuckGo, Brave, Kagi, Yahoo), else the page that was in front longest. "You stopped here" is the last page the tab showed; how far it was read waits for the engine to report scroll positions. Tasks don't merge, and pages can't be moved between tasks yet. The Journal keeps 90 days, except saved and waiting tasks.
+- Snoozing, from a Today tab's menu: "Later: In 3 hours", "This evening" (until 17:00), "Tomorrow 9:00", "This weekend" (Monday to Thursday) and "Next Monday 9:00". Picking a date and "when this page changes" wait. The tab closes into Later at once, and a toast says when it comes back, with Undo. From the third snooze of the same page the toast offers "Close it" instead, which takes it out of Later. Snoozing the last tab leaves a blank tab, so the window stays. A tab comes back at the top of its space's Today, loaded and not in front, with an accent mark until it is looked at; its space's button in the foot gets a dot. Anything that came due while jaal was closed comes back a few seconds after it starts. There is no notification.
+- A Today tab no one has looked at for 12 hours goes to the Library, as in Arc; never the tab in front or one playing sound. A line at the top of Today ("3 tabs went to the Library · Review") opens the Journal. The clock counts from jaal's start, so a tab restored from the last session starts fresh.
+- The Library page has no space filter and no Saved folders yet. Downloads in it list Chrome's recent downloads, with Show in folder and Cancel. When a download starts, the small downloads popover still opens above the foot, as Chrome's bubble does.
+- Looking at a tab (from the sidebar, the command bar, Undo) closes the Library; so do Esc and the Library button.
 - The tab menu lists Copy link, Pin in (space), Add to favorites, a "Move to (space)" row for each other space, and Close tab. Pinned tabs add Unpin and New folder; folders have Rename, New folder and Delete folder (which keeps the pages); a space's icon or name has Edit space, New folder, New space and Delete space. "Open in split view" waits for split view.
 - With no favorites yet, the favorites grid takes no room. While a tab is dragged, a "Drop here to add a favorite" zone covers the address field, so nothing in the lists moves under the pointer.
 - A pinned tab or favorite that isn't open shows its letter tile at 45% and its saved title. Clicking it opens its page; its cross closes the tab and keeps the item.

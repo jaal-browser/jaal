@@ -1,0 +1,145 @@
+// `bun engine/scripts/check-library.ts`: the Library.
+//
+// A Today tab that closes leaves a task in the Library's Journal file,
+// named after its page. The Library button at the left of the foot opens
+// the Library as its own window over the page area, beside the sidebar,
+// and Esc closes it.
+//
+// Needs a built engine and the UI library in out/Release. It never moves the
+// pointer or takes the foreground: clicks and keys are posted to windows.
+// The tab is closed through the DevTools port, as a page or an extension
+// closing it would.
+
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import {
+  EXE,
+  children,
+  finish,
+  inBackground,
+  profileDir,
+  ps,
+  readLog,
+  record,
+  sleep,
+  stopTree,
+  topLevel,
+  waitFor,
+  watchForeground,
+} from "./accept";
+
+const PORT = 9346;
+const profile = profileDir("engine-library", "check");
+rmSync(profile, { recursive: true, force: true });
+const log = join(profile, "..", "check-ui.log");
+rmSync(log, { force: true });
+const libraryFile = join(profile, "Default", "jaal-library.json");
+
+const browser = Bun.spawn(
+  [EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()],
+  {
+    env: { ...process.env, JAAL_UI_URL: "https://example.com/|https://example.org/|https://example.net/", JAAL_UI_LOG: log },
+    stdout: "ignore",
+    stderr: "ignore",
+  },
+);
+const foreground = watchForeground(browser.pid, "library");
+
+const targets = (): { id: string; url: string; type: string }[] => {
+  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
+  try {
+    return JSON.parse(r.stdout.toString());
+  } catch {
+    return [];
+  }
+};
+const tasks = (): { title: string; how: string; pages: { url: string }[] }[] => {
+  if (!existsSync(libraryFile)) return [];
+  try {
+    return JSON.parse(readFileSync(libraryFile, "utf8")).tasks;
+  } catch {
+    return [];
+  }
+};
+
+try {
+  const scale = Number((await waitFor("the window's size", 30_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
+  const height = Number((await waitFor("its height", 5_000, () => readLog(log).match(/client_height: (\d+)/)))[1]);
+  const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
+  await waitFor("the pages", 30_000, () => ["example.com", "example.org", "example.net"].every((host) => readLog(log).includes(host)));
+  await sleep(2000);
+  const views = () => children(main.hwnd).filter((c) => c.visible && c.className === "Zed::Window");
+  const sidebar = () => views().sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
+  const px = (v: number) => Math.round(v * scale);
+
+  // Close example.org's tab.
+  const org = await waitFor("example.org's target", 10_000, () =>
+    targets().find((t) => t.type === "page" && t.url.includes("example.org")),
+  );
+  Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json/close/${org.id}`]);
+  const task = await waitFor("its task", 10_000, () =>
+    tasks().find((t) => t.pages.some((p) => p.url.includes("example.org"))),
+  ).catch(() => undefined);
+  record(
+    "library: a Today tab that closes leaves a task in the Journal, named after its page",
+    task !== undefined && task.how === "closed" && task.title.length > 0,
+    task ? `"${task.title}", ${task.how}` : `no task in ${libraryFile}`,
+  );
+
+  // The Library's button: the foot's first, 6 DIPs in from the sidebar's
+  // padding.
+  const before = views().length;
+  const side = sidebar();
+  ps("postclick", side.hwnd, px(10 + 6 + 14), px(height - 21));
+  const opened = await waitFor("the library", 5_000, () => readLog(log).includes("ui: library opened")).catch(() => false);
+  await sleep(1000);
+  const library = views().find((v) => v.hwnd !== side.hwnd && v.rect.left >= side.rect.right - 2);
+  record(
+    "library: its button opens the Library as a window over the page, beside the sidebar",
+    opened === true && library !== undefined && views().length === before + 1,
+    library ? `over the page at ${library.rect.left},${library.rect.top}` : `${views().length} views, ${before} before`,
+  );
+  ps("print", main.hwnd, join(profile, "..", "library.png"));
+
+  if (library) {
+    ps("postkey", library.hwnd, "esc");
+    const closed = await waitFor("the close", 5_000, () => readLog(log).includes("ui: library closed")).catch(() => false);
+    await sleep(500);
+    record("library: Esc closes it", closed === true && views().length === before, `${views().length} views`);
+  }
+
+  // Snooze example.com's tab from its menu: right-click its Today row (the
+  // first, 186 DIPs down), then the menu's first "Later" entry, under Copy
+  // link, Pin and Add to favorites and a separator.
+  const TODAY_FIRST = 186;
+  ps("postright", sidebar().hwnd, px(100), px(TODAY_FIRST));
+  await sleep(700);
+  ps("postclick", sidebar().hwnd, px(100), px(TODAY_FIRST + 5 + 3 * 28 + 9 + 14));
+  const snoozed = await waitFor("the snooze", 10_000, () =>
+    tasks().find((t) => t.how === "snoozed" && t.pages.some((p) => p.url.includes("example.com"))),
+  ).catch(() => undefined);
+  const later = (snoozed as { later?: { label: string } } | undefined)?.later;
+  record(
+    "library: Later in a tab's menu closes the tab into Later, and a toast offers Undo",
+    later?.label === "In 3 hours" && readLog(log).includes("ui: snoozed until In 3 hours"),
+    later ? `waiting: ${later.label}` : "nothing snoozed",
+  );
+  ps("print", main.hwnd, join(profile, "..", "snoozed.png"));
+
+  // Undo, at the toast's right end above the foot.
+  ps("postclick", sidebar().hwnd, px(10 + 216 - 12 - 14), px(height - 42 - 6 - 19));
+  const back = await waitFor("the tab back", 10_000, () => readLog(log).includes("ui: library opened task")).catch(() => false);
+  await sleep(1500);
+  const waiting = tasks().filter((t) => (t as { later?: unknown }).later).length;
+  record(
+    "library: Undo brings the tab back and takes it out of Later",
+    back === true && waiting === 0 && targets().some((t) => t.type === "page" && t.url.includes("example.com")),
+    `reopened: ${back}; still waiting: ${waiting}`,
+  );
+} catch (error) {
+  record("library", false, String(error instanceof Error ? error.message : error));
+} finally {
+  stopTree(browser.pid);
+}
+foreground();
+process.exit(finish());

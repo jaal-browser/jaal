@@ -20,6 +20,8 @@ pub mod command_bar;
 pub mod downloads;
 mod find_bar;
 pub mod icons;
+pub mod library;
+pub mod library_view;
 pub mod look;
 mod menu;
 mod motion;
@@ -160,6 +162,7 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
             text_input::bind_keys(cx);
             shell::bind_keys(cx);
             command_bar::bind_keys(cx);
+            library_view::bind_keys(cx);
 
             space_editor::bind_keys(cx);
             find_bar::bind_keys(cx);

@@ -14,6 +14,7 @@ use crate::find_bar::FindBar;
 use crate::icons;
 use crate::log;
 use crate::menu::OpenMenu;
+use crate::motion;
 use crate::sidebar::{Id, Layout, Place};
 use crate::site_controls::SiteControls;
 use crate::space_editor::SpaceEditor;
@@ -330,6 +331,14 @@ pub struct Shell {
     downloads_focus: FocusHandle,
     /// Hides a slid-out sidebar once the pointer has been away a moment.
     hide_task: Option<Task<()>>,
+    /// The slid-out sidebar moving: in (`true`) or away, since when, and
+    /// the frames drawn so far (logged, so a check can tell it moved).
+    slide: Option<(bool, std::time::Instant, u32)>,
+    /// Which way the last space switch went: 1 to a space further right,
+    /// -1 further left. Rows coming in start on that side.
+    space_shift: f32,
+    /// The window's colors fading from the last space's hues, since when.
+    color_change: Option<((f32, f32), std::time::Instant)>,
     theme: Theme,
     bench: BenchConfig,
     /// The first tab has finished loading once.
@@ -466,6 +475,9 @@ impl Shell {
             downloads_open: false,
             downloads_focus: cx.focus_handle(),
             hide_task: None,
+            slide: None,
+            space_shift: 1.,
+            color_change: None,
             theme,
             bench: config.bench.clone(),
             first_load_marked: false,
@@ -1028,6 +1040,7 @@ impl Shell {
         }
         self.sidebar_out = true;
         self.sidebar_hovered = pointer_inside;
+        self.slide = Some((true, std::time::Instant::now(), 0));
         self.apply_layout(cx);
         if !pointer_inside {
             self.hide_sidebar_soon(cx);
@@ -1049,11 +1062,98 @@ impl Shell {
                     || this.editing_address
                     || cx.has_active_drag();
                 if this.sidebar_out && !in_use {
+                    this.slide_sidebar_away(cx);
+                }
+            });
+        }));
+    }
+
+    /// The slid-out sidebar leaves over the left edge; once it is gone the
+    /// window shrinks back to the strip.
+    fn slide_sidebar_away(&mut self, cx: &mut Context<Self>) {
+        self.slide = Some((false, std::time::Instant::now(), 0));
+        cx.notify();
+        self.hide_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(motion::duration(motion::GO))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if matches!(this.slide, Some((false, ..))) {
+                    this.end_slide();
                     this.sidebar_out = false;
                     this.apply_layout(cx);
                 }
             });
         }));
+    }
+
+    fn end_slide(&mut self) {
+        if let Some((inward, _, frames)) = self.slide.take() {
+            log(&format!(
+                "ui: sidebar slid {} in {frames} frames",
+                if inward { "out" } else { "away" }
+            ));
+        }
+    }
+
+    /// Where the slid-out sidebar is now, in DIPs from its resting place,
+    /// and whether it is still moving.
+    fn slide_offset(&mut self) -> (f32, bool) {
+        let width = self.sidebar_width() as f32;
+        let Some((inward, start, frames)) = self.slide.as_mut() else {
+            return (0., false);
+        };
+        *frames += 1;
+        let elapsed = start.elapsed();
+        if *inward {
+            let length = motion::duration(motion::ARRIVE);
+            if elapsed >= length {
+                self.end_slide();
+                return (0., false);
+            }
+            let t = elapsed.as_secs_f32() / length.as_secs_f32();
+            (motion::mix(-width, 0., motion::spring(t)), true)
+        } else {
+            let length = motion::duration(motion::GO);
+            let t = (elapsed.as_secs_f32() / length.as_secs_f32()).min(1.);
+            (motion::mix(0., -width, motion::leave(t)), true)
+        }
+    }
+
+    /// The active space's hues, which the window's colors come from.
+    fn theme_hues(&self) -> (f32, f32) {
+        let space = self.layout.active();
+        (space.hue, space.accent_hue)
+    }
+
+    /// The window's colors fade from `from` to the active space's.
+    fn start_color_change(&mut self, from: (f32, f32)) {
+        if from != self.theme_hues() {
+            self.color_change = Some((from, std::time::Instant::now()));
+        }
+    }
+
+    /// Steps the colors one frame on; true while they are still changing.
+    fn step_color_change(&mut self) -> bool {
+        let Some(((hue, accent), start)) = self.color_change else {
+            return false;
+        };
+        let length = motion::duration(motion::ARRIVE);
+        let (to_hue, to_accent) = self.theme_hues();
+        let t = start.elapsed().as_secs_f32() / length.as_secs_f32();
+        if t >= 1. {
+            self.color_change = None;
+            self.theme = Theme::new(to_hue, to_accent, self.dark);
+        } else {
+            let e = motion::ease_out(t);
+            self.theme = Theme::new(
+                hue_between(hue, to_hue, e),
+                hue_between(accent, to_accent, e),
+                self.dark,
+            );
+        }
+        self.apply_window_style();
+        self.color_change.is_some()
     }
 
     fn on_sidebar_hover(&mut self, hovered: bool, cx: &mut Context<Self>) {
@@ -1689,6 +1789,9 @@ impl Render for Shell {
             log(&format!("ui: list top row {top}"));
         }
 
+        if self.step_color_change() {
+            window.request_animation_frame();
+        }
         let theme = self.theme.clone();
         let rows = self.rows.clone();
         let row_ink = theme.ink_2;
@@ -1713,11 +1816,22 @@ impl Render for Shell {
                 .into_any_element();
         }
         let out = self.layout_mode == Some(LayoutMode::SidebarOut);
+        let (slide, sliding) = if out {
+            self.slide_offset()
+        } else {
+            (0., false)
+        };
+        if sliding {
+            window.request_animation_frame();
+        }
 
         let sidebar = div()
             .id("sidebar")
             .when(out, |sidebar| {
                 sidebar
+                    .absolute()
+                    .top_0()
+                    .left(px(slide))
                     .w(px(self.sidebar_width() as f32))
                     .h_full()
                     .shadow(theme.pop_shadow.clone())
@@ -1908,6 +2022,12 @@ impl Render for Shell {
             sidebar.into_any_element()
         }
     }
+}
+
+/// A hue part of the way from `from` to `to`, the short way round.
+fn hue_between(from: f32, to: f32, t: f32) -> f32 {
+    let delta = ((to - from + 540.) % 360.) - 180.;
+    (from + delta * t + 360.) % 360.
 }
 
 /// How the window is laid out.

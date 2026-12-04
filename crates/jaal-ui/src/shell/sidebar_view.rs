@@ -12,14 +12,15 @@ use crate::command_bar::BarMode;
 use crate::icons;
 use crate::log;
 use crate::menu::{self, Action, Entry, OpenMenu};
+use crate::motion;
 use crate::sidebar::{self, Id, Node, Place, Saved, Spot};
 use crate::space_editor::{self, Mode, SpaceEditor};
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::Theme;
 use gpui::{
-    AnyElement, ClipboardItem, Context, Focusable, FontWeight, KeyBinding, MouseButton,
-    MouseDownEvent, SharedString, Window, actions, anchored, deferred, div, point, prelude::*, px,
-    svg,
+    AnimationExt, AnyElement, ClipboardItem, Context, Focusable, FontWeight, KeyBinding,
+    MouseButton, MouseDownEvent, SharedString, Window, actions, anchored, deferred, div, point,
+    prelude::*, px, svg,
 };
 
 actions!(sidebar_menu, [DismissMenu]);
@@ -257,8 +258,16 @@ impl Shell {
         }
         if space != self.layout.active_space {
             log(&format!("ui: space {space}"));
+            let place = |id: Id| self.layout.spaces.iter().position(|s| s.id == id);
+            // Rows come in from the side the new space's button is on.
+            self.space_shift = match (place(self.layout.active_space), place(space)) {
+                (Some(from), Some(to)) if to < from => -1.,
+                _ => 1.,
+            };
+            let from = self.theme_hues();
             self.layout.active_space = space;
             self.apply_space_theme();
+            self.start_color_change(from);
             self.save_layout();
         }
         if show_its_tab {
@@ -920,6 +929,11 @@ impl Shell {
                     self.favorite_menu(saved),
                     cx,
                 )
+                .with_animation(("favorite-in", id as usize), motion::pop_in(), |tile, t| {
+                    tile.opacity(t.clamp(0., 1.))
+                        .relative()
+                        .top(px(motion::mix(4., 0., t)))
+                })
                 .into_any_element()
             })
             .collect();
@@ -997,7 +1011,8 @@ impl Shell {
         }
         let rows: Vec<AnyElement> = sidebar::visible(&space.pinned)
             .into_iter()
-            .map(|(depth, node)| self.render_node(depth, node, cx))
+            .enumerate()
+            .map(|(index, (depth, node))| self.render_node(index, depth, node, cx))
             .collect();
         div()
             .flex()
@@ -1007,7 +1022,13 @@ impl Shell {
             .into_any_element()
     }
 
-    fn render_node(&self, depth: usize, node: &Node, cx: &mut Context<Self>) -> AnyElement {
+    fn render_node(
+        &self,
+        index: usize,
+        depth: usize,
+        node: &Node,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = self.theme.clone();
         let id = node.id();
         let row = div()
@@ -1100,15 +1121,15 @@ impl Shell {
                 })
             }
         };
-        self.interactive(
+        let row = self.interactive(
             element,
             Dragged::Node(id),
             Target::Node(id),
             title,
             self.node_menu(node),
             cx,
-        )
-        .into_any_element()
+        );
+        self.arrive(row, ("node-in", id as usize), index)
     }
 
     /// The cross that closes a row's tab. It shows on the active row and on
@@ -1187,7 +1208,12 @@ impl Shell {
             )
     }
 
-    pub(super) fn render_today_tab(&self, row: &TabRow, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_today_tab(
+        &self,
+        index: usize,
+        row: &TabRow,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = self.theme.clone();
         let tab = row.tab;
         let active = Some(tab) == self.active;
@@ -1220,14 +1246,32 @@ impl Shell {
                 "tab",
                 cx,
             ));
-        self.interactive(
+        let element = self.interactive(
             element,
             Dragged::Tab(tab),
             Target::TodayTab(tab),
             row.title.clone(),
             self.tab_menu(tab),
             cx,
-        )
+        );
+        self.arrive(element, ("today-in", super::tab_element_id(tab)), index)
+    }
+
+    /// A row that slides in and fades up the first time it shows: a new
+    /// tab, a folder's rows as it opens, a space's lists as it becomes the
+    /// active one (from the side the space's button is on).
+    fn arrive(
+        &self,
+        row: gpui::Stateful<gpui::Div>,
+        key: impl Into<gpui::ElementId>,
+        index: usize,
+    ) -> AnyElement {
+        let from = 14. * self.space_shift;
+        row.with_animation(key, motion::arrive_row(index), move |row, t| {
+            row.opacity(t.clamp(0., 1.))
+                .relative()
+                .left(px(motion::mix(from, 0., t)))
+        })
         .into_any_element()
     }
 
@@ -1250,7 +1294,8 @@ impl Shell {
             .today_tabs(space)
             .into_iter()
             .filter_map(|tab| self.row_for(tab))
-            .map(|row| self.render_today_tab(row, cx))
+            .enumerate()
+            .map(|(index, row)| self.render_today_tab(index, row, cx))
             .collect();
         div()
             .id("lists")
@@ -1459,7 +1504,12 @@ impl Shell {
                         .border_1()
                         .border_color(theme.glass_edge)
                         .shadow(theme.glass_shadow.clone())
-                        .children(entries),
+                        .children(entries)
+                        .with_animation("menu-in", motion::pop_in(), |menu, t| {
+                            menu.opacity(t.clamp(0., 1.))
+                                .relative()
+                                .top(px(motion::mix(-6., 0., t)))
+                        }),
                 ),
         )
         .with_priority(1)
@@ -1511,9 +1561,20 @@ impl Shell {
         let height: f32 = window.viewport_size().height.into();
         let top = (height - 42. - 4. - space_editor::HEIGHT).max(8.);
         Some(
-            deferred(anchored().position(point(px(8.), px(top))).child(editor))
-                .with_priority(1)
-                .into_any_element(),
+            deferred(anchored().position(point(px(8.), px(top))).child(
+                div().child(editor).with_animation(
+                    "space-editor-in",
+                    motion::pop_in(),
+                    |editor, t| {
+                        editor
+                            .opacity(t.clamp(0., 1.))
+                            .relative()
+                            .top(px(motion::mix(10., 0., t)))
+                    },
+                ),
+            ))
+            .with_priority(1)
+            .into_any_element(),
         )
     }
 }

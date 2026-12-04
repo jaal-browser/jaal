@@ -364,6 +364,22 @@ switch ($Command) {
     [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, (& $at $to[0] $to[1]))
   }
   "close" { [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_CLOSE
+  "printseries" {
+    # C pictures of window A, D ms apart, as B-0.png, B-1.png...: frames of
+    # an animation.
+    $h = [IntPtr][long]$A
+    for ($i = 0; $i -lt [int]$C; $i++) {
+      $r = New-Object JaalWin+RECT
+      [void][JaalWin]::GetWindowRect($h, [ref]$r)
+      $bmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, $r.Right - $r.Left)), ([Math]::Max(1, $r.Bottom - $r.Top))
+      $g = [System.Drawing.Graphics]::FromImage($bmp)
+      $dc = $g.GetHdc()
+      [void][JaalWin]::PrintWindow($h, $dc, 2)
+      $g.ReleaseHdc($dc); $g.Dispose()
+      $bmp.Save("$B-$i.png"); $bmp.Dispose()
+      Start-Sleep -Milliseconds ([int]$D)
+    }
+  }
   "postmove" {
     # The pointer moving over the window at client pixel (B, C), with no
     # real pointer moved.

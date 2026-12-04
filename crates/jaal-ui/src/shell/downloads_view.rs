@@ -7,9 +7,10 @@ use super::sidebar_view::{DismissMenu, MENU_CONTEXT};
 use crate::downloads::{self, SHOWN};
 use crate::icons;
 use crate::log;
+use crate::motion;
 use gpui::{
-    AnyElement, Context, Corner, FontWeight, SharedString, Window, anchored, deferred, div, point,
-    prelude::*, px, svg,
+    AnimationExt, AnyElement, Context, Corner, FontWeight, SharedString, Window, anchored,
+    deferred, div, point, prelude::*, px, svg,
 };
 use jaal_engine::{Download, DownloadAction, DownloadState};
 
@@ -220,7 +221,13 @@ impl Shell {
                                     .child("Files you download show here."),
                             )
                         })
-                        .children(rows),
+                        .children(rows)
+                        .with_animation("downloads-in", motion::pop_in(), |popover, t| {
+                            popover
+                                .opacity(t.clamp(0., 1.))
+                                .relative()
+                                .top(px(motion::mix(10., 0., t)))
+                        }),
                 ),
         )
         .with_priority(1)

@@ -10,9 +10,11 @@
 
 use crate::icons;
 use crate::log;
+use crate::motion;
 use crate::shell::Shell;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::{self, PAGE_FRAME, Theme};
+use gpui::AnimationExt;
 use gpui::{
     App, Bounds, Context, Entity, Focusable, FontWeight, KeyBinding, RenderImage, SharedString,
     Subscription, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
@@ -615,6 +617,11 @@ impl Render for CommandBar {
                             .child(hint("esc", "Close")),
                     ),
             )
+            .with_animation("command-bar-in", motion::pop_in(), |bar, t| {
+                bar.opacity(t.clamp(0., 1.))
+                    .relative()
+                    .top(px(motion::mix(-8., 0., t)))
+            })
     }
 }
 

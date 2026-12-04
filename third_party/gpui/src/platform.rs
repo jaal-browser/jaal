@@ -1785,9 +1785,21 @@ impl Image {
             ImageFormat::Svg => {
                 let pixmap = svg_renderer.render_pixmap(&self.bytes, SvgSize::ScaleFactor(1.0))?;
 
+                // jaal: BGRA with straight alpha, as the other formats are
+                // made above. resvg draws premultiplied RGBA, which showed
+                // with red and blue swapped.
+                let mut data = Vec::with_capacity(pixmap.pixels().len() * 4);
+                for pixel in pixmap.pixels() {
+                    let color = pixel.demultiply();
+                    data.extend_from_slice(&[
+                        color.blue(),
+                        color.green(),
+                        color.red(),
+                        color.alpha(),
+                    ]);
+                }
                 let buffer =
-                    image::ImageBuffer::from_raw(pixmap.width(), pixmap.height(), pixmap.take())
-                        .unwrap();
+                    image::ImageBuffer::from_raw(pixmap.width(), pixmap.height(), data).unwrap();
 
                 SmallVec::from_elem(Frame::new(buffer), 1)
             }

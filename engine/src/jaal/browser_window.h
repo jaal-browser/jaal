@@ -87,6 +87,7 @@ class JaalBrowserWindow : public BrowserWindow,
   jaal_status DetachView(void* native_view);
   void FocusPage();
   void SetStyle(const jaal_window_style& style);
+  void SetPaint(const jaal_window_paint& paint);
   void BeginDrag();
   // Shows an extension's popup, Chrome's own, dropping down from `anchor`:
   // where the app drew the extension's button, in client DIPs. The popup
@@ -312,6 +313,8 @@ class JaalBrowserWindow : public BrowserWindow,
   bool frameless_ = false;
   // True while a wheel message is being handed to one of the app's views.
   bool forwarding_wheel_ = false;
+  // True while Windows blurs what is behind the window (SetPaint).
+  bool blurs_behind_ = false;
 
   base::WeakPtrFactory<JaalBrowserWindow> weak_factory_{this};
 };

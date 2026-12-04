@@ -70,4 +70,9 @@ source_set("jaal") {
     "//ui/views/controls/webview",
     "//url",
   ]
+
+  if (is_win) {
+    # DwmExtendFrameIntoClientArea and the system backdrop (window paint).
+    libs = [ "dwmapi.lib" ]
+  }
 }

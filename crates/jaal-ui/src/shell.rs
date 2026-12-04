@@ -14,6 +14,7 @@ use crate::command_bar::{BarMode, CommandBar};
 use crate::find_bar::FindBar;
 use crate::icons;
 use crate::log;
+use crate::look::Look;
 use crate::menu::OpenMenu;
 use crate::motion;
 use crate::sidebar::{Id, Layout, Place};
@@ -322,6 +323,10 @@ pub struct Shell {
     /// Holds the keyboard while a menu is open, for Esc.
     menu_focus: FocusHandle,
     space_editor: Option<Entity<SpaceEditor>>,
+    /// Whether the space editor's icon picker is open: the window reaches
+    /// further for it. The editor says so, since it can't be read while it
+    /// is the one asking.
+    space_editor_picker: bool,
     /// The folder being renamed, with its field.
     renaming: Option<(Id, Entity<TextInput>, Subscription)>,
     focus_rename: bool,
@@ -355,7 +360,7 @@ pub struct Shell {
     /// -1 further left. Rows coming in start on that side.
     space_shift: f32,
     /// The window's colors fading from the last space's hues, since when.
-    color_change: Option<((f32, f32), std::time::Instant)>,
+    color_change: Option<(Look, std::time::Instant)>,
     theme: Theme,
     bench: BenchConfig,
     /// The first tab has finished loading once.
@@ -492,6 +497,7 @@ impl Shell {
             menu: None,
             menu_focus: cx.focus_handle(),
             space_editor: None,
+            space_editor_picker: false,
             renaming: None,
             focus_rename: false,
             dark,
@@ -851,6 +857,9 @@ impl Shell {
 
     /// What the engine paints around the page, in the active space's colors.
     fn apply_window_style(&self) {
+        let _ = self
+            .engine
+            .set_window_paint(self.engine_window, &self.theme.paint);
         let page_alone = self.layout_mode == Some(LayoutMode::PageAlone);
         let _ = self.engine.set_window_style(
             self.engine_window,
@@ -886,6 +895,8 @@ impl Shell {
         // page for it; outside the sidebar it is clear.
         let reach = if self.site_panel_open {
             site_panel::reach()
+        } else if self.space_editor.is_some() {
+            crate::space_editor::reach(self.space_editor_picker)
         } else {
             0
         };
@@ -1163,14 +1174,13 @@ impl Shell {
         true
     }
 
-    /// The active space's hues, which the window's colors come from.
-    fn theme_hues(&self) -> (f32, f32) {
-        let space = self.layout.active();
-        (space.hue, space.accent_hue)
+    /// The active space's look, which the window's colors come from.
+    fn theme_hues(&self) -> Look {
+        self.layout.active().look.clone()
     }
 
     /// The window's colors fade from `from` to the active space's.
-    fn start_color_change(&mut self, from: (f32, f32)) {
+    fn start_color_change(&mut self, from: Look) {
         if from != self.theme_hues() {
             self.color_change = Some((from, std::time::Instant::now()));
         }
@@ -1178,27 +1188,20 @@ impl Shell {
 
     /// Steps the colors one frame on; true while they are still changing.
     fn step_color_change(&mut self) -> bool {
-        let Some(((hue, accent), start)) = self.color_change else {
+        let Some((from, start)) = self.color_change.clone() else {
             return false;
         };
         let length = motion::duration(motion::ARRIVE);
-        let (to_hue, to_accent) = self.theme_hues();
+        let to = self.theme_hues();
         let t = start.elapsed().as_secs_f32() / length.as_secs_f32();
-        let space = self.layout.active().clone();
         if t >= 1. {
             self.color_change = None;
-            self.theme = Theme::of_space(&space, self.dark);
+            self.theme = Theme::from_look(&to, self.dark);
         } else {
-            // The hues move; the new space's gradient and strength apply at
-            // once, under the moving hues.
+            // The colors, opacity and grain move together; a look of another
+            // shape applies at once.
             let e = motion::ease_out(t);
-            self.theme = Theme::for_space(
-                hue_between(hue, to_hue, e),
-                hue_between(accent, to_accent, e),
-                space.gradient_hue,
-                space.strength,
-                self.dark,
-            );
+            self.theme = Theme::from_look(&from.between(&to, e), self.dark);
         }
         self.apply_window_style();
         self.color_change.is_some()
@@ -1842,7 +1845,6 @@ impl Render for Shell {
             return div()
                 .id("sidebar-edge")
                 .size_full()
-                .bg(chrome)
                 .on_mouse_move(
                     cx.listener(|this, _: &MouseMoveEvent, _, cx| this.slide_sidebar_out(true, cx)),
                 )
@@ -1879,9 +1881,11 @@ impl Render for Shell {
             .flex()
             .flex_col()
             .px(px(10.))
-            // The same gradient the engine paints behind the page, so the
-            // sidebar and the frame around the page read as one surface.
-            .bg(chrome)
+            // Beside the page the sidebar is clear: the engine's paint, over
+            // the blurred desktop, shows through it and around the page as
+            // one surface. Slid out over the page, it carries the paint as
+            // solid colors, since the page under it isn't blurred.
+            .when(out, |sidebar| sidebar.bg(chrome))
             .font_family(theme::FONT)
             .text_size(px(13.))
             .line_height(px(17.))
@@ -2104,12 +2108,6 @@ impl Render for Shell {
             sidebar.into_any_element()
         }
     }
-}
-
-/// A hue part of the way from `from` to `to`, the short way round.
-fn hue_between(from: f32, to: f32, t: f32) -> f32 {
-    let delta = ((to - from + 540.) % 360.) - 180.;
-    (from + delta * t + 360.) % 360.
 }
 
 /// How the window is laid out.

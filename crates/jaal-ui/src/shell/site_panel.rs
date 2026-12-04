@@ -71,7 +71,7 @@ impl Shell {
         self.close_menu(cx);
         self.close_downloads(cx);
         self.close_command_bar(false, cx);
-        self.space_editor = None;
+        self.close_space_editor(cx);
         self.site_panel_open = true;
         log("ui: site panel opened");
         self.refresh_extensions(cx);

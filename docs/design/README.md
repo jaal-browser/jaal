@@ -1,6 +1,8 @@
 # Design
 
-`jaal.html` is the look of jaal. Open it in a browser. The switches at the top change the screen, the space, the theme and the platform.
+`lokha.html` is the look of jaal: the Calm design system, made on 2026-12-02 in its own design thread. Open it in a browser. The switches at the top pick the section, the window view, the space, light or dark, Mac or Windows, and the sidebar's side. A link can open one screen directly, for example `lokha.html#view=editor&os=win`. Its CSS variables are the color tokens; `crates/jaal-ui/src/theme.rs` and `look.rs` compute the same values.
+
+`jaal.html` is the earlier design. It stays for its Settings screens, which `lokha.html` doesn't cover yet.
 
 | Screen | What it shows |
 |---|---|
@@ -11,6 +13,16 @@
 The page is a mock, not app code. The names and values of its CSS variables are the color tokens the real UI should use.
 
 ## Decisions
+
+Lokha, made on 2026-12-02:
+
+- Calm is the default look: a frosted sidebar tinted by the space, in light and dark, over the blurred desktop.
+- A space's icon is a planet in its accent hue (six kinds), an emoji, or an icon. Not a site's icon.
+- A space's look is edited in one popover, after Arc's and Zen's theme pickers: a pad where up to three colors are dragged (left to right is the hue, top to bottom how strong), auto, light or dark for that space, presets with the galaxy first, a wavy slider for grain and a dial for how opaque the chrome is over the blurred desktop. The default is 50% opaque.
+- The sidebar can sit on the left or the right, as a window setting.
+- Pinned tabs live in folders. Each folder has a color; closed, it shows how many tabs it holds. Folders nest.
+- The sidebar foot has the Library on the left, the spaces in the middle and a new space on the right.
+- A media player shows above the foot while a tab plays sound.
 
 - Motion is "springy" (decided 2026-12-02 from `proposals/2026-12-02-motion.html`, option B over a quick ease-out): things that arrive overshoot a little and settle in about 320 ms (cubic-bezier(.34, 1.36, .5, 1)); menus and popovers pop in 260 ms with a little more bounce; things that leave speed up and go in 220 ms. Colors never overshoot: a space's colors fade in with an ease-out. With Windows' "Animation effects" off, nothing moves. The curves and times live in `crates/jaal-ui/src/motion.rs`. What moves:
   - the hidden sidebar slides out from the left edge and back;
@@ -33,7 +45,10 @@ Made on 2026-11-09.
 - Pinned extensions show as buttons at the right of the address, as in Zen. The design has no place for them yet.
 - The rows in Settings, AI.
 - Favicons are letter tiles that stand in for real site icons.
-- The sidebar's menus and the space editor open inside the sidebar, 8 DIPs from its edges, instead of hanging over the page. Windows blanks a child window wherever another child window covers it, even its see-through shadow, so a menu window over the sidebar hid the rows around it. The space editor is therefore 220 DIPs wide, not 272, and nothing blurs under these boxes: they use the glass color nearly opaque.
+- The sidebar's menus open inside the sidebar, 8 DIPs from its edges, instead of hanging over the page. Windows blanks a child window wherever another child window covers it, even its see-through shadow, so a menu window over the sidebar hid the rows around it. Nothing blurs under these boxes: they use the glass color nearly opaque.
+- The space editor is the design's 312 DIPs and hangs over the page's edge, with its icon picker beside it: while it is open the sidebar's window reaches over the page, as for the site panel, and is clear outside the sidebar. It has no Profile row yet: a space doesn't have its own profile yet. A new space's editor keeps the space when it closes (Enter in the name, or a click elsewhere); Escape takes a new space away again.
+- The desktop shows through the chrome with Windows' own acrylic (the system backdrop for transient windows), spread over the whole window. The engine paints the space's look over it at the space's opacity: one color, two as a gradient, a third as a glow from the bottom left, or the galaxy's glows and stars, then the grain. The sidebar beside the page is clear, so the sidebar and the frame around the page are one surface. Slid out over the page, the sidebar carries the look's colors solid, since the page under it isn't blurred.
+- Spaces made before Lokha keep their hue, how strong it was and their gradient's second hue, as one or two colors on the pad. Their line icons stay; new spaces take the planets first.
 - The tab menu lists Copy link, Pin in (space), Add to favorites, a "Move to (space)" row for each other space, and Close tab. Pinned tabs add Unpin and New folder; folders have Rename, New folder and Delete folder (which keeps the pages); a space's icon or name has Edit space, New folder, New space and Delete space. "Open in split view" waits for split view.
 - With no favorites yet, the favorites grid takes no room. While a tab is dragged, a "Drop here to add a favorite" zone covers the address field, so nothing in the lists moves under the pointer.
 - A pinned tab or favorite that isn't open shows its letter tile at 45% and its saved title. Clicking it opens its page; its cross closes the tab and keeps the item.
@@ -42,7 +57,7 @@ Made on 2026-11-09.
 - Hiding the sidebar: Ctrl+S, as in Arc, or the sidebar button the design puts before back. Ctrl+S is Chrome's "Save page as"; a page that takes Ctrl+S itself still gets it first. The sidebar slides back when the pointer touches the window's left edge (the 8 DIP frame) or when Ctrl+L needs the address field, and hides 350 ms after the pointer leaves it, unless a menu, the space editor, a rename, the address field or a drag is in use. It comes back over the page with a shadow, without the slide itself: motion isn't designed yet.
 - Downloads open in the sidebar, like its menus: the popover is 220 DIPs wide, not the design's 308, and hangs above the foot. It opens by itself when a download starts, as Chrome's bubble does, and brings a hidden sidebar out. While something downloads, the button takes the accent with a thin bar under it. A finished file opens with a click on its row and has a folder button; a running one has a cancel button; a failed one that can resume has a retry button. A file Chrome holds as harmful shows "This file may be harmful" with Delete and Keep.
 - The sidebar's right edge drags to make it wider, up to 480 DIPs, and a double click on the edge puts back the design's 236. It can't go narrower than 236, the width its menus, space editor and popovers are drawn for. The width is saved with the sidebar.
-- A space has more to pick from than the design's 12 icons and 8 colors, as asked on 2026-12-02: 36 icons, 16 colors, a gradient (none, or a second color the chrome fades to from top to bottom) and a strength (None, Soft, Medium, Vivid: how much color the chrome takes; Soft is the design's tint, None is grey). The command bar's glass is clearer: 74% in light, as the design has it, and 76% in dark.
+- The command bar's glass is clearer than the design's, as asked on 2026-12-02: 74% in light and 76% in dark.
 - With nothing pinned, the space's pinned list takes no room, as in Arc and Zen. A tab dragged onto the space's name is pinned; while one is dragged, the name says "Drop to pin".
 - Switching spaces without clicking, as asked on 2026-12-02: a sideways swipe over the sidebar (two fingers on a touchpad, or a tilted mouse wheel) moves one space each swipe, stopping at the ends; moving the fingers left brings the next space, as in Arc. Over the sidebar the mouse's back and forward buttons also move between spaces; over the page they go back and forward, as in Chrome.
 - The window moves from the sidebar's empty places (the top row's gaps, the room under Today, the foot's gaps), as Arc's sidebar does, and from the strip of frame above the page, which is the only place left to grab with the sidebar hidden. The strip's top few pixels still resize the window. A double click on any of them maximizes the window or puts it back.

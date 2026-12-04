@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 8
+#define JAAL_ENGINE_ABI_MINOR 9
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -138,6 +138,55 @@ typedef struct jaal_window_style {
   float page_shadow_offset_y;
   uint32_t page_outline_color;
 } jaal_window_style;
+
+// One gradient in a jaal_window_paint (added in 1.9).
+typedef enum jaal_paint_layer_kind {
+  // From `from` to `to` along `angle`, in CSS degrees: 0 runs up, 90 runs
+  // right, 180 runs down. It covers the whole window.
+  JAAL_PAINT_LINEAR = 0,
+  // An ellipse centered at (`center_x`, `center_y`) with radii `radius_x`
+  // and `radius_y`, all fractions of the window's width and height. It is
+  // `from` at the center and `to` at `to_at` of the way out, and `to` past
+  // it.
+  JAAL_PAINT_RADIAL = 1,
+} jaal_paint_layer_kind;
+
+typedef struct jaal_paint_layer {
+  uint32_t kind;
+  uint32_t from;
+  uint32_t to;
+  float angle;
+  float center_x;
+  float center_y;
+  float radius_x;
+  float radius_y;
+  float to_at;
+} jaal_paint_layer;
+
+#define JAAL_PAINT_MAX_LAYERS 4
+
+// The window's own look, painted behind the page and the app's views in
+// place of jaal_window_style's gradient (added in 1.9). Colors are
+// 0xAARRGGBB.
+typedef struct jaal_window_paint {
+  uint32_t struct_size;
+  // A solid color, then the layers over it in order.
+  uint32_t base;
+  jaal_paint_layer layers[JAAL_PAINT_MAX_LAYERS];
+  uint32_t layer_count;
+  // How much of the paint covers what is behind it, 0 to 1. Under 1 the
+  // window shows the desktop behind it, blurred where `blur_behind` is set.
+  float opacity;
+  // 1 to blur what is behind the window, as Windows' acrylic does.
+  uint8_t blur_behind;
+  // 1 when the paint is dark: the blur behind it is darkened to match.
+  uint8_t dark;
+  // How many small stars to scatter over the paint, at fixed places. 0 for
+  // none.
+  uint32_t stars;
+  // Film grain over the paint, 0 (none) to 1.
+  float grain;
+} jaal_window_paint;
 
 // What download_act does to a download (added in 1.8).
 typedef enum jaal_download_action {
@@ -450,6 +499,13 @@ typedef struct jaal_engine_api {
   jaal_status (*download_act)(jaal_handle window,
                               uint32_t id,
                               jaal_download_action action);
+
+  // Added in 1.9.
+  // Paints the window's chrome with `paint` from now on, in place of
+  // window_set_style's gradient. The page's corners, shadow and outline
+  // still come from window_set_style.
+  jaal_status (*window_set_paint)(jaal_handle window,
+                                  const jaal_window_paint* paint);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

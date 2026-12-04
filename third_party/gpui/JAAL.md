@@ -17,6 +17,11 @@ Changes from upstream, each marked `jaal:` in the code:
   be drawn again, blurred, behind the command bar. NV12 drawing is
   unchanged.
 
+- `src/platform.rs`, SVG images: `Image::to_image_data` handed resvg's
+  premultiplied RGBA to a renderer that expects straight BGRA, as every
+  other format is converted to, so a colored SVG image showed with red and
+  blue swapped. jaal's planet icons are colored SVG images.
+
 - `src/taffy.rs`: two float literals typed as `f32`. Rust 1.99 warns about
   the untyped ones, and as a path dependency gpui's warnings now show.
 

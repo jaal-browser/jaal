@@ -206,6 +206,44 @@ pub struct WindowStyle {
     pub page_outline_color: u32,
 }
 
+/// One gradient in a [`WindowPaint`]. Colors are `0xAARRGGBB`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PaintLayer {
+    /// From `from` to `to` across the window along `angle`, in CSS degrees:
+    /// 0 runs up, 90 right, 180 down.
+    Linear { angle: f32, from: u32, to: u32 },
+    /// An ellipse centered at `center` with radii `radius`, both fractions
+    /// of the window's size: `from` at the center, `to` at `to_at` of the
+    /// way out and beyond.
+    Radial {
+        center: (f32, f32),
+        radius: (f32, f32),
+        from: u32,
+        to: u32,
+        to_at: f32,
+    },
+}
+
+/// The window's own look behind the page and the app's views, in place of
+/// [`WindowStyle`]'s gradient. Colors are `0xAARRGGBB`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowPaint {
+    /// A solid color under the layers.
+    pub base: u32,
+    /// At most four, painted in order.
+    pub layers: Vec<PaintLayer>,
+    /// How much of the paint covers what is behind the window, 0 to 1.
+    pub opacity: f32,
+    /// Blur what is behind the window, as Windows' acrylic does.
+    pub blur_behind: bool,
+    /// The paint is dark: the blur behind it is darkened to match.
+    pub dark: bool,
+    /// Small stars scattered at fixed places; 0 for none.
+    pub stars: u32,
+    /// Film grain, 0 to 1.
+    pub grain: f32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowState {
     Normal,
@@ -664,6 +702,56 @@ impl Engine {
         };
         // SAFETY: style is valid for the call.
         check(unsafe { set(window.0, &style) })
+    }
+
+    /// Paints the window's chrome with `paint` from now on (ABI 1.9).
+    pub fn set_window_paint(&self, window: Window, paint: &WindowPaint) -> Result<(), Error> {
+        let set = self.api.window_set_paint.ok_or(Error::Unsupported)?;
+        if paint.layers.len() > sys::JAAL_PAINT_MAX_LAYERS as usize {
+            return Err(Error::Invalid);
+        }
+        let mut layers = [sys::jaal_paint_layer::default(); sys::JAAL_PAINT_MAX_LAYERS as usize];
+        for (out, layer) in layers.iter_mut().zip(&paint.layers) {
+            *out = match *layer {
+                PaintLayer::Linear { angle, from, to } => sys::jaal_paint_layer {
+                    kind: sys::jaal_paint_layer_kind::JAAL_PAINT_LINEAR.0 as u32,
+                    from,
+                    to,
+                    angle,
+                    ..Default::default()
+                },
+                PaintLayer::Radial {
+                    center,
+                    radius,
+                    from,
+                    to,
+                    to_at,
+                } => sys::jaal_paint_layer {
+                    kind: sys::jaal_paint_layer_kind::JAAL_PAINT_RADIAL.0 as u32,
+                    from,
+                    to,
+                    center_x: center.0,
+                    center_y: center.1,
+                    radius_x: radius.0,
+                    radius_y: radius.1,
+                    to_at,
+                    ..Default::default()
+                },
+            };
+        }
+        let paint = sys::jaal_window_paint {
+            struct_size: std::mem::size_of::<sys::jaal_window_paint>() as u32,
+            base: paint.base,
+            layers,
+            layer_count: paint.layers.len() as u32,
+            opacity: paint.opacity,
+            blur_behind: paint.blur_behind as u8,
+            dark: paint.dark as u8,
+            stars: paint.stars,
+            grain: paint.grain,
+        };
+        // SAFETY: paint is valid for the call.
+        check(unsafe { set(window.0, &paint) })
     }
 
     /// Starts moving the window with the mouse, as a drag on a title bar

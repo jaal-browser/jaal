@@ -20,12 +20,14 @@ pub mod command_bar;
 pub mod downloads;
 mod find_bar;
 pub mod icons;
+pub mod look;
 mod menu;
 mod motion;
 pub mod shell;
 pub mod sidebar;
 pub mod site_controls;
 pub mod space_editor;
+pub mod space_icon;
 pub mod text_input;
 pub mod theme;
 

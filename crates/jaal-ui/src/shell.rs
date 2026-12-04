@@ -364,6 +364,8 @@ pub struct Shell {
     layout_mode: Option<LayoutMode>,
     applied_width: i32,
     applied_reach: i32,
+    /// The side the layout was last applied for.
+    applied_right: bool,
     /// While the sidebar's edge is dragged: where the drag started, in
     /// DIPs, and the width then.
     resizing: Option<(f32, i32)>,
@@ -547,6 +549,7 @@ impl Shell {
             layout_mode: None,
             applied_width: 0,
             applied_reach: 0,
+            applied_right: false,
             resizing: None,
             sidebar_out: false,
             sidebar_hovered: false,
@@ -960,12 +963,15 @@ impl Shell {
         } else {
             0
         };
+        let right = self.layout.sidebar_right;
         if self.layout_mode == Some(mode)
             && self.applied_width == width
             && self.applied_reach == reach
+            && self.applied_right == right
         {
             return;
         }
+        self.applied_right = right;
         self.applied_reach = reach;
         if self.layout_mode != Some(mode) {
             log(&format!("ui: layout {mode:?}"));
@@ -973,7 +979,8 @@ impl Shell {
         self.layout_mode = Some(mode);
         self.applied_width = width;
         let sidebar = |width: i32| Placement {
-            left: Some(0),
+            left: (!right).then_some(0),
+            right: right.then_some(0),
             top: Some(0),
             bottom: Some(0),
             width: Some(width),
@@ -982,7 +989,11 @@ impl Shell {
         let (view, page) = match mode {
             LayoutMode::SidebarAndPage => (
                 ViewOptions::opaque(sidebar(width.max(reach))),
-                Placement::inset(width, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
+                if right {
+                    Placement::inset(PAGE_FRAME, PAGE_FRAME, width, PAGE_FRAME)
+                } else {
+                    Placement::inset(width, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME)
+                },
             ),
             LayoutMode::PageAlone => (
                 ViewOptions {
@@ -1015,10 +1026,38 @@ impl Shell {
     /// Where the page's left edge is, for what centers over the page.
     fn page_left(&self) -> i32 {
         match self.layout_mode {
-            Some(LayoutMode::SidebarAndPage) | None => self.sidebar_width(),
+            Some(LayoutMode::SidebarAndPage) | None if !self.layout.sidebar_right => {
+                self.sidebar_width()
+            }
             Some(LayoutMode::PageAlone) => 0,
-            Some(LayoutMode::SidebarHidden | LayoutMode::SidebarOut) => PAGE_FRAME,
+            _ => PAGE_FRAME,
         }
+    }
+
+    /// How far the page's right edge is from the window's.
+    fn page_right(&self) -> i32 {
+        match self.layout_mode {
+            Some(LayoutMode::SidebarAndPage) | None if self.layout.sidebar_right => {
+                self.sidebar_width()
+            }
+            Some(LayoutMode::PageAlone) => 0,
+            _ => PAGE_FRAME,
+        }
+    }
+
+    /// Puts the sidebar at the window's other edge, and remembers it.
+    pub(super) fn set_sidebar_right(&mut self, right: bool, cx: &mut Context<Self>) {
+        if self.layout.sidebar_right == right {
+            return;
+        }
+        self.layout.sidebar_right = right;
+        log(&format!(
+            "ui: sidebar on the {}",
+            if right { "right" } else { "left" }
+        ));
+        self.close_command_bar(false, cx);
+        self.apply_layout(cx);
+        self.save_layout();
     }
 
     /// The sidebar's width in DIPs.
@@ -1034,7 +1073,14 @@ impl Shell {
         let Some((start_x, start_width)) = self.resizing else {
             return;
         };
-        let width = (start_width as f32 + x - start_x).round() as i32;
+        let width = if self.layout.sidebar_right {
+            // The sidebar's window grows to the left, so its own
+            // coordinates move with it: `start_x` is where in the edge the
+            // press was, and the edge follows the pointer.
+            (self.sidebar_width() as f32 - (x - start_x)).round() as i32
+        } else {
+            (start_width as f32 + x - start_x).round() as i32
+        };
         let width = width.clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
         if width != self.layout.sidebar_width {
             self.layout.sidebar_width = width;
@@ -1050,15 +1096,17 @@ impl Shell {
         }
     }
 
-    /// The strip along the sidebar's right edge that resizes it. A double
-    /// click puts back the design's width.
+    /// The strip along the sidebar's inner edge (toward the page) that
+    /// resizes it. A double click puts back the design's width.
     fn render_resize_edge(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let right = self.layout.sidebar_right;
         div()
             .id("sidebar-resize")
             .absolute()
             .top_0()
             .bottom_0()
-            .right_0()
+            .when(right, |edge| edge.left_0())
+            .when(!right, |edge| edge.right_0())
             .w(px(6.))
             .cursor(gpui::CursorStyle::ResizeLeftRight)
             .on_mouse_down(
@@ -1469,6 +1517,7 @@ impl Shell {
             tab,
             &self.last_find,
             self.theme.clone(),
+            self.page_right(),
             cx,
         ) {
             Some((bar, view)) => {
@@ -1609,7 +1658,26 @@ impl Shell {
             )
             .child(
                 nav_button("sidebar", icons::SIDEBAR, true)
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)))
+                    // Which edge the sidebar sits on is the window's
+                    // setting, next to the button that hides it.
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            let right = this.layout.sidebar_right;
+                            let entries = vec![crate::menu::Entry::item(
+                                Some(icons::SIDEBAR),
+                                if right {
+                                    "Put the sidebar on the left"
+                                } else {
+                                    "Put the sidebar on the right"
+                                },
+                                crate::menu::Action::SidebarRight(!right),
+                            )];
+                            this.open_menu(entries, event, window, cx);
+                        }),
+                    ),
             )
             .child(
                 nav_button("back", icons::BACK, can_go_back)
@@ -1927,7 +1995,12 @@ impl Render for Shell {
                 sidebar
                     .absolute()
                     .top_0()
-                    .left(px(slide))
+                    .when(!self.layout.sidebar_right, |sidebar| {
+                        sidebar.left(px(slide))
+                    })
+                    .when(self.layout.sidebar_right, |sidebar| {
+                        sidebar.right(px(slide))
+                    })
                     .w(px(self.sidebar_width() as f32))
                     .h_full()
                     .shadow(theme.pop_shadow.clone())
@@ -2074,15 +2147,23 @@ impl Render for Shell {
                 // also move them.
                 let shell = cx.entity().downgrade();
                 let width = self.sidebar_width() as f32;
+                let right = self.layout.sidebar_right;
                 canvas(
                     |_, _, _| {},
                     move |_, _, window, _| {
                         let shell = shell.clone();
                         window.on_mouse_event(
                             move |event: &ScrollWheelEvent, phase, window, cx| {
-                                if phase != DispatchPhase::Capture
-                                    || f32::from(event.position.x) > width
-                                {
+                                let x = f32::from(event.position.x);
+                                // Over the sidebar only, not where its
+                                // window reaches over the page.
+                                let view_width = f32::from(window.viewport_size().width);
+                                let over = if right {
+                                    x >= view_width - width
+                                } else {
+                                    x <= width
+                                };
+                                if phase != DispatchPhase::Capture || !over {
                                     return;
                                 }
                                 let delta = event.delta.pixel_delta(window.line_height());
@@ -2136,6 +2217,7 @@ impl Render for Shell {
             // don't hear the pointer leave the window.
             let shell = cx.entity().downgrade();
             let width = self.sidebar_width() as f32;
+            let right = self.layout.sidebar_right;
             div()
                 .size_full()
                 .child(sidebar)
@@ -2144,16 +2226,24 @@ impl Render for Shell {
                         |_, _, _| {},
                         move |_, _, window, _| {
                             let moved = shell.clone();
-                            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                                if phase == DispatchPhase::Bubble {
-                                    let over = f32::from(event.position.x) < width;
-                                    let _ = moved.update(cx, |this, cx| {
-                                        if over != this.sidebar_hovered {
-                                            this.on_sidebar_hover(over, cx);
-                                        }
-                                    });
-                                }
-                            });
+                            window.on_mouse_event(
+                                move |event: &MouseMoveEvent, phase, window, cx| {
+                                    if phase == DispatchPhase::Bubble {
+                                        let x = f32::from(event.position.x);
+                                        let view_width = f32::from(window.viewport_size().width);
+                                        let over = if right {
+                                            x > view_width - width
+                                        } else {
+                                            x < width
+                                        };
+                                        let _ = moved.update(cx, |this, cx| {
+                                            if over != this.sidebar_hovered {
+                                                this.on_sidebar_hover(over, cx);
+                                            }
+                                        });
+                                    }
+                                },
+                            );
                             let left = shell.clone();
                             window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
                                 if phase == DispatchPhase::Bubble {
@@ -2168,8 +2258,14 @@ impl Render for Shell {
                 )
                 .into_any_element()
         } else if self.applied_reach > 0 {
-            // Clear over the page, where the site panel reaches.
-            div().size_full().child(sidebar).into_any_element()
+            // Clear over the page, where the site panel reaches. With the
+            // sidebar on the right the window reaches left of it.
+            div()
+                .size_full()
+                .flex()
+                .when(self.layout.sidebar_right, |view| view.justify_end())
+                .child(sidebar)
+                .into_any_element()
         } else {
             sidebar.into_any_element()
         }

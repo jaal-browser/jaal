@@ -204,6 +204,9 @@ pub struct Layout {
     /// before it have none and get the design's.
     #[serde(default = "default_sidebar_width")]
     pub sidebar_width: i32,
+    /// The sidebar sits at the window's right edge instead of its left.
+    #[serde(default)]
+    pub sidebar_right: bool,
 }
 
 fn default_sidebar_width() -> i32 {
@@ -231,6 +234,7 @@ impl Default for Layout {
             tabs: Vec::new(),
             compact: false,
             sidebar_width: default_sidebar_width(),
+            sidebar_right: false,
         }
     }
 }

@@ -1,0 +1,29 @@
+.frame {
+  /* Until the script measures, a guess that is right at the common widths, so nothing jumps. */
+  --scale: 0.9;
+  position: relative;
+  width: 100%;
+  height: calc(700px * var(--scale));
+  /* Room for the window's shadow above and at the sides; the crop on the right is wanted. */
+  overflow: clip;
+  overflow-clip-margin: 60px;
+}
+@media (max-width: 1100px) {
+  .frame {
+    --scale: 0.75;
+  }
+}
+@media (max-width: 760px) {
+  .frame {
+    --scale: 0.6;
+  }
+}
+.window {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1120px;
+  height: 700px;
+  transform: scale(var(--scale));
+  transform-origin: 0 0;
+}

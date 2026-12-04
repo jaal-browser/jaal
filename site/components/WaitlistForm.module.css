@@ -1,0 +1,189 @@
+.form {
+  --note: #fff;
+  --note-error: #fff;
+  --focus: #fff;
+  /* A tight dark halo, so the note stays readable over any cell of the dithered sky behind it. */
+  --note-halo: 0 1px 2px rgb(16 40 120 / 0.7), 0 0 10px rgb(16 40 120 / 0.55);
+  width: 100%;
+  max-width: 460px;
+}
+.form[data-tone="onNight"] {
+  --note: #fff3df;
+  --note-halo: 0 1px 2px rgb(30 18 46 / 0.75), 0 0 10px rgb(30 18 46 / 0.6);
+  --focus: #ffd9c2;
+}
+.form[data-align="center"] {
+  margin-inline: auto;
+  text-align: center;
+}
+
+.field {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgb(20 20 40 / 0.2), 0 10px 30px rgb(20 20 40 / 0.18);
+}
+.field:has(.input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.field[data-invalid="true"] {
+  box-shadow: 0 0 0 2px var(--danger), 0 10px 30px rgb(20 20 40 / 0.18);
+}
+
+.label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  /* Outer radius 14 minus the 4px padding. */
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  /* 16px or more, or iOS zooms the page when the field takes focus. */
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+}
+.input::placeholder {
+  /* 5:1 on white. */
+  color: #7a6c65;
+}
+
+.trap {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.button {
+  flex: none;
+  min-width: 152px;
+  height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--clay);
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 100ms ease-out;
+}
+.button:hover {
+  background: var(--clay-hover);
+}
+.button:active {
+  transform: scale(0.97);
+}
+.button:focus-visible {
+  outline: 2px solid var(--clay);
+  outline-offset: 2px;
+}
+.button[aria-disabled="true"] {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.note {
+  /* Room for two lines, so an error that wraps doesn't push the page down. */
+  min-height: 2.9em;
+  margin: 10px 2px 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--note);
+  font-weight: 500;
+  text-shadow: var(--note-halo);
+}
+.note[data-error="true"] {
+  color: var(--note-error);
+  font-weight: 600;
+}
+
+.done {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink);
+  text-align: left;
+  box-shadow: 0 0 0 0.5px rgb(20 20 40 / 0.2), 0 10px 30px rgb(20 20 40 / 0.18);
+}
+.doneLine {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.question {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid oklch(0.3 0.03 50 / 0.12);
+  font-size: 14px;
+  color: oklch(0.42 0.02 50);
+}
+.choices {
+  display: inline-flex;
+  gap: 6px;
+}
+.choice {
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: oklch(0.3 0.03 50 / 0.08);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.choice:hover {
+  background: oklch(0.3 0.03 50 / 0.13);
+}
+.choice[aria-pressed="true"] {
+  background: var(--ink);
+  color: #fff;
+}
+.choice:focus-visible {
+  outline: 2px solid var(--clay);
+  outline-offset: 2px;
+}
+
+@media (max-width: 460px) {
+  .field {
+    flex-direction: column;
+  }
+  .input {
+    /* In a column, flex: 1 would squeeze the field to its text height. */
+    flex: none;
+  }
+  .button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+}

@@ -1,0 +1,49 @@
+:root {
+  /* The app icon's colors (docs/brand/icon). */
+  --cream: #f6eee3;
+  --clay: #c4502a;
+  --clay-hover: #b34624;
+  /* Clay as text on cream: --clay is 4.0:1 there, this is 5.1:1. */
+  --clay-ink: #ab4322;
+  --ink: #2a1d16;
+  --coral: #ff8a5c;
+  --night: #17152e;
+  --danger: #b3261e;
+
+  --font-sans: var(--font-instrument), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: var(--font-fraunces), Georgia, "Times New Roman", serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  /* The hero window is cropped at the screen edge on phones; its shadow must not widen the page. */
+  overflow-x: clip;
+}
+
+html {
+  /* The canvas behind the page: what shows when the page is pulled past its ends. */
+  background: var(--cream);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--cream);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}

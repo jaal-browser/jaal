@@ -31,6 +31,7 @@ Read `docs/plan.md` for the whole plan and `docs/bakeoff.md` for the bake-off ru
 | `engine/` | The engine: our layer inside Chrome (`src/jaal`), the C header (`public/jaal_engine.h`), Chrome patches (`patches/`), the Chromium lock and its scripts. Plan: `docs/engine.md` |
 | `crates/jaal-engine-sys`, `crates/jaal-engine` | Rust bindings for `jaal_engine.h` (generated) and the safe API over them |
 | `crates/jaal-ui-hello` | The smallest UI library (`jaal_ui_hello.dll`): one window, one tab. M1's acceptance run copies it in as `jaal_ui.dll` and drives it |
+| `site` | The landing page and waitlist (Next.js). How to run it and where signups go: `site/README.md` |
 | `crates/jaal-ui` | The UI library (`jaal_ui.dll`): GPUI inside the engine's browser process. The sidebar (`shell.rs`), the command bar (`command_bar.rs`), colors from the design (`theme.rs`). The engine keeps its GPUI windows as children of its own window |
 
 Shared code goes in `bakeoff/shared` only when two variants really use it.

@@ -1,0 +1,1133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jaal: first-run onboarding, two options</title>
+<style>
+/* From lokha.html: tokens, shared parts, the window and the command bar. */
+/* ================= Tokens =================
+   A space sets its look: up to three colors (the first gives --h, the chrome's hue, and --ha, the accent's),
+   light, dark or auto, a color or galaxy paint (--paint, set per window), its opacity (--op) over the blurred
+   desktop, and film grain (--grain, 0 to 1). Every other color is computed from them.
+   The chrome tokens follow the space's own light or dark; the page and the desktop follow the app's theme. */
+.lk {
+  --h: 252; --ha: 252; --tint: 1; --op: .5; --grain: .3;
+  --paint: oklch(0.955 calc(0.03 * var(--tint)) var(--h));
+  --pg-bg: #fff; --pg-fg: #1c1c1e; --pg-fg2: #3a3a3c; --pg-mut: #86868b; --pg-sunk: #f5f5f4; --pg-line: #ececee; --pg-line2: #c9c9ce;
+  --desk: radial-gradient(45% 60% at 8% 20%, oklch(0.88 0.08 55), transparent 70%), radial-gradient(55% 65% at 30% 95%, oklch(0.8 0.09 330), transparent 70%), radial-gradient(60% 70% at 92% 15%, oklch(0.8 0.09 240), transparent 70%), radial-gradient(60% 60% at 75% 90%, oklch(0.74 0.1 275), transparent 70%), oklch(0.84 0.06 270);
+  --font: system-ui, -apple-system, "SF Pro Text", sans-serif;
+  font-family: var(--font); color: var(--ink);
+}
+.lk, .lk .win[data-chrome="light"] {
+  --chrome-solid: oklch(0.945 calc(0.022 * var(--tint)) var(--h));
+  --ink: oklch(0.24 0.012 var(--h)); --ink-2: oklch(0.38 0.014 var(--h)); --ink-3: oklch(0.57 0.018 var(--h)); --ink-4: oklch(0.7 0.016 var(--h));
+  --fill: oklch(0.3 0.03 var(--h) / .075); --fill-hover: oklch(0.3 0.03 var(--h) / .05); --fill-press: oklch(0.3 0.03 var(--h) / .11);
+  --line: oklch(0.3 0.03 var(--h) / .1); --line-strong: oklch(0.3 0.03 var(--h) / .26);
+  --tile: oklch(1 0 0 / .5); --tile-hover: oklch(1 0 0 / .72); --tile-edge: inset 0 0 0 .5px oklch(0.3 0.03 var(--h) / .1);
+  --raised: #fff; --raised-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .08), 0 1px 3px oklch(0.3 0.03 var(--h) / .12);
+  --drag-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .1), 0 10px 24px oklch(0.25 0.04 var(--h) / .22);
+  --accent: oklch(0.57 0.15 var(--ha)); --accent-ink: oklch(0.47 0.14 var(--ha)); --accent-fill: oklch(0.57 0.15 var(--ha) / .14); --on-accent: #fff;
+  --danger: oklch(0.56 0.19 27); --ok: oklch(0.6 0.13 155);
+  --f-amber: oklch(0.78 0.14 75); --f-blue: oklch(0.64 0.14 250); --f-violet: oklch(0.62 0.16 295); --f-green: oklch(0.68 0.13 155); --f-coral: oklch(0.68 0.15 30); --f-gray: oklch(0.66 0.01 var(--h));
+  --glass: oklch(0.985 0.006 var(--h) / .88);
+  --glass-shadow: 0 0 0 .5px oklch(0.25 0.03 var(--h) / .2), 0 2px 6px oklch(0.25 0.03 var(--h) / .06), 0 18px 44px oklch(0.25 0.03 var(--h) / .22);
+  --card-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .14), 0 1px 4px oklch(0.3 0.03 var(--h) / .08);
+  --win-shadow: 0 0 0 .5px oklch(0.2 0.03 var(--h) / .3), 0 24px 60px oklch(0.25 0.05 var(--h) / .26);
+  --tip: oklch(0.24 0.012 var(--h)); --on-tip: oklch(0.97 0.005 var(--h));
+  --mark: oklch(0.92 0.12 98);
+}
+.lk[data-os="win"] { --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+.lk[data-theme="dark"], .lk .win[data-chrome="dark"] {
+  --chrome-solid: oklch(0.205 calc(0.02 * var(--tint)) var(--h));
+  --ink: oklch(0.95 0.006 var(--h)); --ink-2: oklch(0.8 0.012 var(--h)); --ink-3: oklch(0.62 0.016 var(--h)); --ink-4: oklch(0.48 0.016 var(--h));
+  --fill: oklch(1 0 0 / .075); --fill-hover: oklch(1 0 0 / .05); --fill-press: oklch(1 0 0 / .11);
+  --line: oklch(1 0 0 / .085); --line-strong: oklch(1 0 0 / .22);
+  --tile: oklch(1 0 0 / .06); --tile-hover: oklch(1 0 0 / .1); --tile-edge: inset 0 0 0 .5px oklch(1 0 0 / .08);
+  --raised: oklch(1 0 0 / .12); --raised-shadow: inset 0 .5px 0 oklch(1 0 0 / .14), 0 0 0 .5px oklch(1 0 0 / .06), 0 1px 3px oklch(0 0 0 / .3);
+  --drag-shadow: inset 0 .5px 0 oklch(1 0 0 / .14), 0 10px 24px oklch(0 0 0 / .45);
+  --accent: oklch(0.74 0.13 var(--ha)); --accent-ink: oklch(0.82 0.11 var(--ha)); --accent-fill: oklch(0.74 0.13 var(--ha) / .2); --on-accent: oklch(0.2 0.04 var(--ha));
+  --danger: oklch(0.72 0.16 27); --ok: oklch(0.74 0.13 155);
+  --f-amber: oklch(0.8 0.13 75); --f-blue: oklch(0.72 0.12 245); --f-violet: oklch(0.72 0.14 300); --f-green: oklch(0.76 0.12 160); --f-coral: oklch(0.74 0.13 30); --f-gray: oklch(0.6 0.01 var(--h));
+  --glass: oklch(0.25 0.012 var(--h) / .9);
+  --glass-shadow: 0 0 0 .5px oklch(1 0 0 / .14), 0 18px 44px oklch(0 0 0 / .5);
+  --card-shadow: 0 0 0 .5px oklch(1 0 0 / .09), 0 2px 10px oklch(0 0 0 / .35);
+  --win-shadow: 0 0 0 .5px oklch(0 0 0 / .7), inset 0 .5px 0 oklch(1 0 0 / .1), 0 24px 60px oklch(0 0 0 / .45);
+  --tip: oklch(0.93 0.006 var(--h)); --on-tip: oklch(0.2 0.01 var(--h));
+  --mark: oklch(0.55 0.1 98);
+}
+/* The page and the desktop follow the theme only; a galaxy chrome doesn't darken the site. */
+.lk[data-theme="dark"] {
+  --pg-bg: oklch(0.17 0.006 var(--h)); --pg-fg: oklch(0.95 0.004 var(--h)); --pg-fg2: oklch(0.82 0.006 var(--h)); --pg-mut: oklch(0.62 0.01 var(--h)); --pg-sunk: oklch(0.22 0.008 var(--h)); --pg-line: oklch(1 0 0 / .08); --pg-line2: oklch(1 0 0 / .22);
+  --desk: radial-gradient(50% 60% at 10% 85%, oklch(0.36 0.09 330), transparent 70%), radial-gradient(60% 70% at 95% 10%, oklch(0.34 0.08 245), transparent 70%), radial-gradient(70% 60% at 50% 50%, oklch(0.24 0.05 285), transparent 80%), oklch(0.16 0.03 275);
+}
+
+
+/* ================= Shared pieces ================= */
+.lk button, .lk input { font: inherit; color: inherit; }
+.lk :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ic { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ic.solid { fill: currentColor; stroke: none; }
+.fv { width: 16px; height: 16px; flex: none; display: block; }
+.t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.grow { flex: 1; }
+kbd { font: inherit; }
+
+/* Icon button: a 28px target around a 16px icon. */
+.ib { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; padding: 0; border-radius: 8px; background: transparent; color: var(--ink-3); cursor: pointer; }
+.ib:hover, .ib.is-hover { background: var(--fill); color: var(--ink); }
+.ib:active { background: var(--fill-press); }
+.ib.off { opacity: .4; pointer-events: none; }
+.ib.on { background: var(--fill); color: var(--ink); }
+.ib.sm { width: 22px; height: 22px; border-radius: 6px; }
+.ib.sm .ic { width: 14px; height: 14px; }
+
+/* Window buttons on Windows: wider, square-ish, red close. */
+.wb { width: 30px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--ink-2); }
+.wb:hover { background: var(--fill); }
+.wb.close:hover { background: #c42b1c; color: #fff; }
+.wb svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.lights { display: flex; gap: 8px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgb(0 0 0 / .14); }
+.lights i:nth-child(1) { background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+
+/* ---------- Sidebar parts ---------- */
+.top { display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 0 0 6px; color: var(--ink-3); }
+.lk[data-os="win"] .top { padding: 0; }
+.url { position: relative; display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 4px 0 11px; border-radius: 10px; background: var(--fill); font-size: 13px; color: var(--ink-3); white-space: nowrap; overflow: hidden; cursor: text; }
+.url .addr { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.url b { font-weight: 500; color: var(--ink); }
+/* The address's buttons only show on hover, so the field stays quiet. */
+.url .acts { display: none; gap: 0; }
+.url:hover .acts, .url.is-hover .acts { display: flex; }
+.url:hover, .url.is-hover { background: var(--fill-press); }
+.url.edit { background: var(--raised); box-shadow: 0 0 0 2px var(--accent); color: var(--ink); }
+.url.edit .sel { background: var(--accent-fill); border-radius: 2px; }
+.url.loading::after { content: ""; position: absolute; left: 0; bottom: 0; width: 58%; height: 2px; border-radius: 0 1px 1px 0; background: var(--accent); }
+.favs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 10px 0 8px; }
+.tile { position: relative; height: 44px; border-radius: 11px; display: grid; place-items: center; background: var(--tile); box-shadow: var(--tile-edge); cursor: pointer; }
+.tile .fv { width: 20px; height: 20px; }
+.tile:hover, .tile.is-hover { background: var(--tile-hover); }
+.tile.on { background: var(--raised); box-shadow: var(--raised-shadow); }
+.tile.badge::after { content: ""; position: absolute; top: 7px; right: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px var(--raised); }
+.dropzone { height: 44px; margin: 10px 0 8px; border-radius: 11px; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px var(--line-strong); color: var(--ink-3); background-image: none; }
+.dropzone { box-shadow: none; outline: 1.5px dashed var(--line-strong); outline-offset: -1.5px; }
+.list { flex: 1; min-height: 0; overflow: hidden; }
+.row { position: relative; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 6px 0 10px; border-radius: 10px; font-size: 13px; color: var(--ink-2); cursor: default; }
+.row:hover, .row.is-hover { background: var(--fill-hover); }
+.row .x { display: none; }
+.row:hover .x, .row.is-hover .x, .row.on .x { display: grid; }
+.row:hover .tail, .row.is-hover .tail, .row.on .tail { display: none; }
+.row.on { background: var(--raised); box-shadow: var(--raised-shadow); color: var(--ink); }
+.row.asleep { color: var(--ink-3); }
+.row.asleep .fv { opacity: .5; }
+.row .tail { display: flex; align-items: center; color: var(--ink-3); padding-right: 4px; }
+.row .tail .ic { width: 14px; height: 14px; }
+.row.drag { background: var(--raised); box-shadow: var(--drag-shadow); color: var(--ink); transform: translateX(6px) rotate(-1.2deg); }
+.drop { height: 2px; margin: 1px 8px; border-radius: 1px; background: var(--accent); }
+.row.folder { color: var(--ink); font-weight: 500; }
+.row.folder .n { font-size: 11.5px; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; padding-right: 4px; }
+.row.folder.target { background: var(--accent-fill); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.row.new { color: var(--ink-3); }
+.row.empty { color: var(--ink-4); font-style: italic; }
+.kids { margin-left: 16px; }
+.spin { width: 14px; height: 14px; margin: 1px; flex: none; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.divider { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px 0 10px; font-size: 11.5px; color: var(--ink-3); }
+.divider hr { flex: 1; height: 1px; margin: 0; border: 0; background: var(--line); }
+.divider span { padding: 2px 4px; border-radius: 5px; cursor: pointer; }
+.divider span:hover { background: var(--fill); color: var(--ink-2); }
+.media { display: flex; align-items: center; gap: 8px; height: 44px; margin: 6px 0 0; padding: 0 4px 0 10px; border-radius: 12px; background: var(--tile); box-shadow: var(--tile-edge); }
+.media .txt { flex: 1; min-width: 0; line-height: 1.25; }
+.media .txt b { display: block; font-size: 12.5px; font-weight: 500; color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.media .txt small { display: block; font-size: 11px; color: var(--ink-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.media .ib { width: 26px; height: 26px; color: var(--ink-2); }
+.media .prog { position: absolute; }
+.foot { display: flex; align-items: center; height: 44px; padding: 0 0; color: var(--ink-3); }
+.spaces { display: flex; align-items: center; gap: 2px; }
+.sp { position: relative; width: 30px; height: 28px; display: grid; place-items: center; border-radius: 8px; cursor: pointer; }
+.sp:hover, .sp.is-hover { background: var(--fill-hover); }
+.sp.on { background: var(--fill); }
+.sp svg { width: 20px; height: 20px; display: block; }
+.sp .fv { width: 16px; height: 16px; }
+.emo { font: 15px/1 "Apple Color Emoji", "Segoe UI Emoji", sans-serif; }
+.sp .tip { position: absolute; bottom: 34px; left: 50%; transform: translateX(-50%); }
+
+/* ---------- Glass: menus, popovers, command bar, find, coach marks, toasts ---------- */
+.glass { background: var(--glass); -webkit-backdrop-filter: blur(28px) saturate(1.6); backdrop-filter: blur(28px) saturate(1.6); box-shadow: var(--glass-shadow); color: var(--ink); }
+.menu { width: 236px; box-sizing: border-box; padding: 5px; border-radius: 12px; font-size: 13px; }
+.mi { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 9px; border-radius: 7px; white-space: nowrap; cursor: default; }
+.mi .ic { color: var(--ink-2); }
+.mi small { margin-left: auto; padding-left: 16px; font-size: 12px; color: var(--ink-3); }
+.mi .chev { margin-left: auto; color: var(--ink-3); width: 14px; height: 14px; }
+.mi:hover, .mi.hot { background: var(--fill); }
+.mi.danger, .mi.danger .ic { color: var(--danger); }
+.msep { height: 1px; margin: 5px 9px; background: var(--line); }
+.tip { display: inline-flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--tip); color: var(--on-tip); font-size: 12px; white-space: nowrap; }
+.tip kbd { opacity: .6; }
+.coach { width: 250px; box-sizing: border-box; padding: 12px 12px 10px; border-radius: 14px; font-size: 12.5px; }
+.coach b { display: block; font-size: 13px; font-weight: 600; margin-bottom: 3px; }
+.coach p { margin: 0 0 10px; color: var(--ink-2); line-height: 1.4; }
+.toast { display: inline-flex; align-items: center; gap: 10px; height: 36px; padding: 0 6px 0 12px; border-radius: 18px; font-size: 13px; }
+.toast .ic { color: var(--ink-2); }
+.toast .btn { height: 26px; border-radius: 13px; }
+
+/* ---------- Controls ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--fill); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.btn:hover, .btn.is-hover { background: var(--fill-press); }
+.btn:active { transform: scale(.97); }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { filter: brightness(1.07); background: var(--accent); }
+.btn.ghost { background: transparent; color: var(--ink-2); }
+.btn.ghost:hover { background: var(--fill); color: var(--ink); }
+.btn.danger { color: var(--danger); }
+.btn.wide { width: 100%; }
+.btn:disabled { opacity: .45; pointer-events: none; }
+.toggle { position: relative; width: 30px; height: 18px; flex: none; padding: 0; border: 0; border-radius: 9px; background: var(--line-strong); cursor: pointer; transition: background .15s cubic-bezier(.2, 0, 0, 1); }
+.toggle::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px oklch(0 0 0 / .25); transition: transform .32s cubic-bezier(.34, 1.36, .5, 1); }
+.toggle[aria-checked="true"] { background: var(--accent); }
+.toggle[aria-checked="true"]::after { transform: translateX(12px); }
+.check, .radio { width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: 4.5px; box-shadow: inset 0 0 0 1.5px var(--line-strong); color: var(--on-accent); }
+.radio { border-radius: 50%; }
+.check.on, .radio.on { background: var(--accent); box-shadow: none; }
+.check .ic { width: 12px; height: 12px; stroke-width: 2; }
+.radio.on::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--on-accent); }
+.choice { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; }
+.segc { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--fill); }
+.segc button { height: 24px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-2); font-size: 12.5px; cursor: pointer; }
+.segc button[aria-pressed="true"] { background: var(--raised); box-shadow: var(--raised-shadow); color: var(--ink); font-weight: 500; }
+.field { width: 220px; height: 30px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: 8px; background: var(--fill); font-size: 13px; outline: 0; }
+.field::placeholder { color: var(--ink-3); }
+.field:focus, .field.focus { background: var(--raised); box-shadow: 0 0 0 2px var(--accent); }
+.select { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 6px 0 10px; border-radius: 8px; background: var(--fill); font-size: 13px; white-space: nowrap; cursor: pointer; }
+.select .ic { width: 14px; height: 14px; color: var(--ink-3); }
+.lk input[type="range"] { width: 150px; accent-color: var(--accent); }
+.key { display: inline-grid; place-items: center; min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 5px; border-radius: 5px; background: var(--fill); font-size: 11.5px; color: var(--ink-2); }
+
+/* ================= Window ================= */
+.desk { position: absolute; left: 0; top: 0; width: 1176px; height: 756px; transform-origin: 0 0; border-radius: 16px; overflow: hidden; background: var(--desk); isolation: isolate; }
+.win { position: absolute; left: 28px; top: 28px; width: 1120px; height: 700px; border-radius: 12px; overflow: hidden; background: transparent; -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8); box-shadow: var(--win-shadow); user-select: none; cursor: default; -webkit-font-smoothing: antialiased; }
+.lk[data-os="win"] .win { border-radius: 8px; }
+/* The chrome's paint and grain sit under the sidebar and the page. */
+.win::before, .win::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+.win::before { background: var(--paint); opacity: var(--op); }
+.win::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); opacity: calc(var(--grain) * .4); mix-blend-mode: overlay; }
+/* A right-hand sidebar mirrors the layout. On Mac the traffic lights move with it, as in Zen. */
+.win[data-side="right"] .side { inset: 0 0 0 auto; }
+.win[data-side="right"] .page { left: 8px; right: 252px; }
+.win[data-side="right"][data-view="compact"] .page { right: 8px; }
+.win[data-side="right"][data-view="compact"] .side { inset: 8px 8px 8px auto; }
+.side { position: absolute; z-index: 2; inset: 0 auto 0 0; width: 252px; padding: 0 10px; box-sizing: border-box; display: flex; flex-direction: column; }
+.page { position: absolute; z-index: 1; left: 252px; top: 8px; right: 8px; bottom: 8px; border-radius: 10px; overflow: hidden; background: var(--pg-bg); color: var(--pg-fg); box-shadow: var(--card-shadow); container-type: inline-size; }
+.lk[data-os="win"] .page { border-radius: 8px; }
+/* Compact: the page takes the window inside an 8px frame. The sidebar floats back over it from the left edge. */
+.win[data-view="compact"] .page { left: 8px; }
+.win[data-view="compact"] .side { inset: 8px auto 8px 8px; height: auto; border-radius: 12px; background: var(--glass); -webkit-backdrop-filter: blur(28px) saturate(1.6); backdrop-filter: blur(28px) saturate(1.6); box-shadow: var(--glass-shadow); z-index: 4; }
+.lk[data-os="win"] .win[data-view="compact"] .side { border-radius: 8px; }
+.ov { position: absolute; z-index: 6; }
+
+/* The sites inside the page. They follow the theme, as most sites do. */
+.site { max-width: 620px; margin: 0 auto; padding: 0 44px; font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.site-nav { display: flex; align-items: center; gap: 22px; height: 54px; font-size: 13px; color: var(--pg-mut); border-bottom: 1px solid var(--pg-line); margin-bottom: 40px; white-space: nowrap; }
+.site-nav b { color: var(--pg-fg); font-size: 14px; font-weight: 600; }
+.crumb { font-size: 12.5px; color: var(--pg-mut); margin-bottom: 14px; }
+.site h1 { margin: 0 0 8px; font-size: 34px; line-height: 1.1; font-weight: 650; letter-spacing: -0.022em; text-wrap: balance; }
+.site h1.serif { font: 600 40px/1.08 ui-serif, "New York", Georgia, serif; letter-spacing: -0.02em; }
+.site h2 { margin: 26px 0 8px; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.meta { font-size: 13px; color: var(--pg-mut); margin-bottom: 26px; }
+.site p { margin: 0 0 16px; color: var(--pg-fg2); }
+.site .lede { font-size: 18px; line-height: 1.5; color: var(--pg-mut); }
+.site pre { margin: 0 0 16px; padding: 14px 16px; border-radius: 10px; background: var(--pg-sunk); font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--pg-fg2); }
+.site .art { height: 170px; margin: 6px 0 22px; border-radius: 10px; background: radial-gradient(80% 90% at 20% 100%, oklch(0.62 0.09 150), transparent 70%), radial-gradient(70% 80% at 90% 10%, oklch(0.85 0.07 70), transparent 70%), linear-gradient(180deg, oklch(0.8 0.06 230), oklch(0.72 0.08 160)); box-shadow: inset 0 0 0 1px oklch(0 0 0 / .06); }
+.todo { display: grid; gap: 11px; margin: 6px 0 0; font-size: 15px; }
+.todo div { display: flex; align-items: center; gap: 11px; }
+.todo i { width: 16px; height: 16px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--pg-line2); }
+.todo .done i { background: oklch(0.57 0.15 252); box-shadow: none; display: grid; place-items: center; }
+.todo .done i::after { content: ""; width: 7px; height: 4px; margin-top: -2px; border: solid #fff; border-width: 0 0 1.8px 1.8px; transform: rotate(-45deg); }
+.todo .done span { color: var(--pg-mut); text-decoration: line-through; text-decoration-color: var(--pg-line2); }
+/* Find matches. Plain words until Find is open. */
+.win[data-view="find"] m { background: var(--mark); border-radius: 2px; }
+.win[data-view="find"] m.cur { background: var(--accent); color: var(--on-accent); }
+
+/* Command bar */
+.cmd { left: calc(252px + (100% - 260px - 620px) / 2); }
+.win[data-side="right"] .cmd { left: calc(8px + (100% - 260px - 620px) / 2); }
+.cmd { top: 112px; width: 620px; box-sizing: border-box; padding: 0 8px 8px; border-radius: 16px; }
+.lk[data-os="win"] .cmd { border-radius: 12px; }
+.cmd-in { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 17px; }
+.cmd-in > .ic { width: 18px; height: 18px; color: var(--ink-3); }
+.cmd-in .done { background: var(--accent-fill); }
+.caret { display: inline-block; width: 1.5px; height: 1.15em; vertical-align: -0.18em; background: var(--accent); }
+.res { display: flex; align-items: center; gap: 11px; height: 40px; padding: 0 10px; border-radius: 10px; font-size: 13.5px; }
+.res .ic { color: var(--ink-2); }
+.res small { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+.res .kind { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.res.on { background: var(--fill); }
+.res.on .kind { color: var(--ink-2); }
+.cmd-foot { display: flex; gap: 16px; padding: 10px 10px 2px; margin-top: 6px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }
+.cmd-foot .key { margin-right: 5px; }
+
+
+/* ---------- The sheet around the mocks ---------- */
+body { margin: 0; background: #f4f3f1; font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #1d1d1f; -webkit-font-smoothing: antialiased; }
+.doc { width: 1200px; margin: 0 auto; padding: 36px 0 60px; }
+.doc > header h1 { margin: 0 0 6px; font-size: 28px; font-weight: 650; letter-spacing: -0.02em; }
+.doc > header p { margin: 0 0 10px; max-width: 78ch; color: #55555b; }
+.doc h2.opt { display: flex; align-items: baseline; gap: 12px; margin: 44px 0 4px; font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
+.doc h2.opt .letter { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: #1d1d1f; color: #fff; font-size: 16px; }
+.doc .pitch { margin: 0 0 16px; max-width: 86ch; color: #55555b; }
+.doc h3 { margin: 26px 0 10px; font-size: 15px; font-weight: 600; }
+.notes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 28px; margin: 14px 0 0; padding: 18px 20px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 .5px rgb(0 0 0 / .1); font-size: 13.5px; }
+.notes h4 { margin: 0 0 4px; font-size: 13.5px; font-weight: 600; }
+.notes p, .notes ul { margin: 0; color: #4a4a50; }
+.notes ul { padding-left: 18px; }
+.notes li { margin: 2px 0; }
+.compare { width: 100%; border-collapse: collapse; margin-top: 10px; background: #fff; border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 .5px rgb(0 0 0 / .1); font-size: 13.5px; }
+.compare th, .compare td { text-align: left; vertical-align: top; padding: 10px 14px; border-top: 1px solid #ececee; }
+.compare tr:first-child th { border-top: 0; background: #fafaf9; }
+.compare td:first-child { width: 170px; color: #55555b; font-weight: 500; }
+
+.fig { margin: 0; }
+.fig figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 8px; font-size: 13px; color: #55555b; }
+.fig figcaption b { color: #1d1d1f; font-weight: 600; font-size: 14px; }
+.fig figcaption .tag { font: 600 11px/1 ui-monospace, Consolas, monospace; padding: 4px 6px; border-radius: 5px; background: #e6e4e0; color: #3a3a3c; }
+.fig figcaption > span:last-child { flex-basis: 100%; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 24px; }
+.shot { position: relative; overflow: hidden; border-radius: 14px; box-shadow: 0 0 0 .5px rgb(0 0 0 / .12); background: #ddd; }
+.shot .move { width: 1176px; height: 756px; }
+.lk { position: relative; width: 1176px; height: 756px; }
+
+/* ---------- Additions to the sidebar ---------- */
+/* What an import or a new tab would add, shown before it happens. */
+.row.ghost { color: var(--ink-3); opacity: .75; outline: 1px dashed var(--line-strong); outline-offset: -1px; }
+.row.ghost .fv { opacity: .7; }
+.row.pending { background: var(--accent-fill); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.row.pending .x { display: none !important; }
+.row.pending small, .row .tail small { font-size: 11.5px; color: var(--ink-3); }
+.url .ph { color: var(--ink-3); }
+.url .sel { background: var(--accent-fill); border-radius: 2px; color: var(--ink); }
+.badge-new { margin-left: auto; font-size: 10.5px; font-weight: 600; padding: 2px 6px; border-radius: 6px; background: var(--accent-fill); color: var(--accent-ink); }
+
+/* jaal's own pages in the page card use the chrome's ink, as in jaal.html. */
+.page.app { color: var(--ink); background: var(--pg-bg); }
+.ib.on { background: var(--fill); color: var(--ink); }
+
+
+/* ================= Onboarding ================= */
+.lk .key { font-family: var(--font); }
+/* A: the setup runs as jaal's own page inside the real window. */
+.ob { position: absolute; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; padding: 26px 0 22px; font-size: 13px; color: var(--ink); }
+.ob > * { width: 560px; margin-left: auto; margin-right: auto; }
+.ob.left > * { margin-left: 56px; width: 520px; }
+.ob-top { display: flex; align-items: center; gap: 10px; height: 28px; font-size: 12px; color: var(--ink-3); }
+.ob-top img { width: 20px; height: 20px; border-radius: 5px; }
+.ob-top b { font-weight: 600; color: var(--ink-2); }
+.prog { display: flex; gap: 4px; margin-left: 6px; }
+.prog i { width: 26px; height: 3px; border-radius: 2px; background: var(--line-strong); }
+.prog i.done { background: var(--accent); }
+.prog i.cur { background: var(--accent); box-shadow: 0 0 0 2px var(--accent-fill); }
+.ob h1 { margin: 26px auto 6px; font-size: 26px; line-height: 1.15; font-weight: 650; letter-spacing: -0.02em; }
+.ob.left h1 { margin-left: 56px; }
+.lede { margin: 0 auto 18px; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
+.ob-body { flex: 1; min-height: 0; }
+.ob-foot { display: flex; align-items: center; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.ob-foot small { font-size: 12px; color: var(--ink-3); }
+.lab { display: flex; align-items: center; gap: 8px; margin: 14px 0 8px; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.lab:first-child { margin-top: 0; }
+.lab a { margin-left: auto; font-weight: 500; color: var(--accent-ink); }
+
+.brows { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.brow { display: flex; align-items: center; gap: 12px; height: 58px; padding: 0 14px 0 12px; box-sizing: border-box; border-radius: 12px; background: var(--fill-hover); box-shadow: inset 0 0 0 .5px var(--line); }
+.brow.on { background: var(--accent-fill); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.brow .logo { width: 30px; height: 30px; }
+.brow b { display: block; font-size: 13.5px; font-weight: 600; }
+.brow small { display: block; font-size: 12px; color: var(--ink-3); }
+.brow .check { margin-left: auto; }
+.logo { width: 28px; height: 28px; flex: none; display: block; }
+.nf { display: flex; flex-wrap: wrap; gap: 6px; }
+.nfc { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px 0 7px; border-radius: 15px; background: var(--fill-hover); font-size: 12.5px; color: var(--ink-3); }
+.nfc .logo { width: 18px; height: 18px; filter: grayscale(1); opacity: .55; }
+.nfc.add { color: var(--ink-2); }
+.nfc.add .logo { filter: none; opacity: 1; }
+.nfc .ic { width: 14px; height: 14px; }
+
+.imp { display: grid; }
+.ir { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 4px 2px; border-top: 1px solid var(--line); }
+.ir:first-child { border-top: 0; }
+.ir > .ic { color: var(--ink-2); }
+.ir .t b { display: block; font-size: 13px; font-weight: 550; }
+.ir .t small { display: block; font-size: 12px; color: var(--ink-3); white-space: normal; }
+.ir .num { font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ir.locked .t b { color: var(--ink-2); }
+.ir.locked > .ic { color: var(--ink-3); }
+.ir .exts { display: flex; gap: 4px; margin-top: 4px; }
+.ir .exts .fv { width: 14px; height: 14px; }
+.pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 11px; background: var(--fill); font-size: 11.5px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.pill.warn { background: oklch(0.8 0.12 75 / .22); color: oklch(0.5 0.1 70); }
+.lk[data-theme="dark"] .pill.warn { color: oklch(0.85 0.1 80); }
+.pill.ok { background: oklch(0.7 0.13 155 / .18); color: var(--ok); }
+.pill .ic { width: 12px; height: 12px; }
+
+.stepsn { display: grid; gap: 10px; }
+.sn { display: flex; gap: 12px; align-items: flex-start; }
+.sn .n { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--fill); font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.sn.done .n { background: var(--accent); color: var(--on-accent); }
+.sn .n .ic { width: 12px; height: 12px; stroke-width: 2.2; }
+.sn .t b { display: block; font-size: 13px; font-weight: 550; margin-top: 2px; }
+.sn .t small { display: block; font-size: 12px; color: var(--ink-3); margin-top: 1px; white-space: normal; }
+.sn .t code { font: 11.5px ui-monospace, Consolas, monospace; padding: 1px 5px; border-radius: 4px; background: var(--fill); color: var(--ink-2); }
+.dropf { display: flex; align-items: center; gap: 12px; height: 62px; margin-top: 8px; padding: 0 14px; border-radius: 12px; outline: 1.5px dashed var(--line-strong); outline-offset: -1.5px; background: var(--fill-hover); }
+.dropf.has { outline-color: var(--accent); background: var(--accent-fill); }
+.csv { width: 30px; height: 36px; flex: none; border-radius: 5px; background: var(--raised); box-shadow: var(--raised-shadow); display: grid; place-items: end center; padding-bottom: 5px; box-sizing: border-box; font: 700 8.5px/1 var(--font); color: var(--ok); }
+.dropf b { display: block; font-size: 13px; font-weight: 550; }
+.dropf small { display: block; font-size: 12px; color: var(--ink-3); }
+.optrow { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: var(--fill-hover); font-size: 12.5px; color: var(--ink-2); }
+.optrow .t { white-space: normal; }
+
+.map { display: grid; gap: 6px; }
+.mr { display: grid; grid-template-columns: 20px 1fr 20px 1fr; align-items: center; gap: 10px; height: 48px; }
+.arcsp, .jsp { display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 10px; border-radius: 10px; background: var(--fill-hover); box-shadow: inset 0 0 0 .5px var(--line); }
+.arcsp i { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+.arcsp b, .jsp b { font-size: 13px; font-weight: 550; }
+.arcsp small, .jsp small { margin-left: auto; font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+.jsp svg { width: 20px; height: 20px; flex: none; }
+.jsp .emo { font-size: 15px; }
+.mr > .ic { color: var(--ink-3); }
+
+.field-row { display: flex; align-items: center; gap: 14px; min-height: 52px; border-top: 1px solid var(--line); }
+.field-row:first-child { border-top: 0; }
+.field-row .t { white-space: normal; }
+.field-row .t b { display: block; font-size: 13px; font-weight: 550; }
+.field-row .t small { display: block; font-size: 12px; color: var(--ink-3); }
+.pres { display: flex; gap: 10px; }
+.pre { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 .5px oklch(0 0 0 / .18); }
+.pre.on { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.engines { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.eng { display: flex; align-items: center; gap: 11px; height: 46px; padding: 0 12px; border-radius: 11px; background: var(--fill-hover); box-shadow: inset 0 0 0 .5px var(--line); }
+.eng.on { background: var(--accent-fill); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.eng b { font-size: 13px; font-weight: 550; }
+.eng small { display: block; font-size: 11.5px; color: var(--ink-3); font-weight: 400; }
+.eng .radio { margin-left: auto; }
+.mark { width: 22px; height: 22px; flex: none; border-radius: 6px; display: grid; place-items: center; font: 700 12px/1 "Segoe UI", system-ui, sans-serif; color: #fff; }
+
+/* A Windows Settings window, drawn small, for the default-browser step. */
+.winset { border-radius: 10px; overflow: hidden; background: oklch(0.97 0.003 250); box-shadow: 0 0 0 .5px oklch(0 0 0 / .18), 0 12px 30px oklch(0 0 0 / .14); color: #1b1b1b; font: 12px/1.4 "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+.lk[data-theme="dark"] .winset { background: oklch(0.24 0.004 250); color: #f3f3f3; box-shadow: 0 0 0 .5px oklch(1 0 0 / .14), 0 12px 30px oklch(0 0 0 / .4); }
+.ws-bar { display: flex; align-items: center; height: 30px; padding: 0 10px; font-size: 11.5px; opacity: .7; }
+.ws-body { padding: 4px 18px 18px; }
+.ws-crumb { font: 600 18px/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; margin-bottom: 12px; }
+.ws-crumb span { font-weight: 400; opacity: .6; }
+.ws-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 6px; background: #fff; box-shadow: 0 0 0 .5px oklch(0 0 0 / .1); }
+.lk[data-theme="dark"] .ws-card { background: oklch(0.29 0.004 250); }
+.ws-card img { width: 24px; height: 24px; border-radius: 5px; }
+.ws-btn { margin-left: auto; height: 28px; padding: 0 14px; border-radius: 4px; display: grid; place-items: center; background: #005fb8; color: #fff; font-weight: 600; box-shadow: 0 0 0 3px var(--bg, #fff), 0 0 0 5px var(--accent); }
+.ws-row { display: flex; align-items: center; gap: 10px; height: 36px; margin-top: 4px; padding: 0 14px; border-radius: 6px; background: #fff; box-shadow: 0 0 0 .5px oklch(0 0 0 / .08); opacity: .75; }
+.lk[data-theme="dark"] .ws-row { background: oklch(0.29 0.004 250); }
+.ws-row i { margin-left: auto; font-style: normal; opacity: .6; }
+
+/* Coach marks for the tour over the real window. */
+.cm { position: absolute; z-index: 6; width: 214px; box-sizing: border-box; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.4; }
+.cm b { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+.cm p { margin: 0; color: var(--ink-2); }
+.cm .num, .dot-num { width: 18px; height: 18px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; }
+.dot-num { position: absolute; z-index: 6; box-shadow: 0 0 0 3px var(--accent-fill); }
+.cm::before { content: ""; position: absolute; width: 10px; height: 10px; background: inherit; transform: rotate(45deg); }
+.cm.l::before { left: -5px; top: 16px; }
+.cm.b::before { bottom: -5px; left: 22px; }
+.tour { display: grid; gap: 8px; }
+.tr { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 12px; border-radius: 10px; background: var(--fill-hover); }
+.tr .t b { display: block; font-size: 13px; font-weight: 550; }
+.tr .t small { display: block; font-size: 12px; color: var(--ink-3); white-space: normal; }
+.tr .key { margin-left: 2px; }
+
+/* B: a small setup window of its own, before the browser opens. */
+.setup { position: absolute; left: 168px; top: 98px; width: 840px; height: 560px; display: flex; border-radius: 8px; overflow: hidden; -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8); box-shadow: var(--win-shadow); color: var(--ink); font-size: 13px; }
+.setup::before { content: ""; position: absolute; inset: 0; background: var(--paint); opacity: .78; pointer-events: none; }
+.rail { position: relative; width: 214px; flex: none; box-sizing: border-box; padding: 18px 14px; display: flex; flex-direction: column; }
+.rail .brand { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 6px; margin-bottom: 18px; font-size: 13.5px; font-weight: 650; }
+.rail .brand img { width: 22px; height: 22px; border-radius: 6px; }
+.rs { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px; border-radius: 9px; color: var(--ink-3); }
+.rs .n { width: 18px; height: 18px; flex: none; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px var(--line-strong); font-size: 10.5px; font-weight: 650; }
+.rs.done { color: var(--ink-2); }
+.rs.done .n { background: var(--accent); box-shadow: none; color: var(--on-accent); }
+.rs.done .n .ic { width: 11px; height: 11px; stroke-width: 2.4; }
+.rs.cur { background: var(--raised); box-shadow: var(--raised-shadow); color: var(--ink); font-weight: 550; }
+.rs.cur .n { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent-ink); }
+.rail .foot2 { margin-top: auto; padding: 0 8px; font-size: 11.5px; color: var(--ink-3); line-height: 1.4; }
+.wbs { position: absolute; top: 6px; right: 6px; z-index: 3; display: flex; }
+.pane { position: relative; flex: 1; margin: 8px 8px 8px 0; border-radius: 8px; background: var(--pg-bg); box-shadow: var(--card-shadow); display: flex; flex-direction: column; box-sizing: border-box; padding: 34px 40px 22px; overflow: hidden; }
+.pane .kick { font-size: 12px; color: var(--ink-3); }
+.pane h1 { margin: 6px 0 6px; font-size: 26px; line-height: 1.15; font-weight: 650; letter-spacing: -0.02em; }
+.pane .lede { margin: 0 0 18px; }
+.pane .ob-foot { margin-top: auto; }
+.bigimp { padding: 16px; border-radius: 14px; background: var(--fill-hover); box-shadow: inset 0 0 0 .5px var(--line); }
+.bigimp .hd { display: flex; align-items: center; gap: 12px; }
+.bigimp .hd .logo { width: 38px; height: 38px; }
+.bigimp .hd b { display: block; font-size: 15px; font-weight: 600; }
+.bigimp .hd small { display: block; font-size: 12px; color: var(--ink-3); }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 12px; }
+.stats div { padding: 9px 10px; border-radius: 10px; background: var(--tile); box-shadow: var(--tile-edge); font-size: 11.5px; color: var(--ink-3); }
+.stats b { display: block; font-size: 17px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.lockline { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--ink-2); line-height: 1.4; }
+.lockline .ic { width: 14px; height: 14px; margin-top: 1px; color: var(--ink-3); }
+.bigimp .acts { display: flex; gap: 8px; margin-top: 14px; }
+.btn.lg { height: 34px; padding: 0 16px; border-radius: 10px; font-size: 13.5px; }
+.prow2 { display: flex; align-items: center; gap: 12px; min-height: 42px; border-top: 1px solid var(--line); }
+.prow2:first-child { border-top: 0; }
+.prow2 > .ic { color: var(--ink-2); }
+.prow2 .t b { font-weight: 550; }
+.prow2 .t small { display: block; font-size: 12px; color: var(--ink-3); white-space: normal; }
+.prow2 .bar { width: 120px; height: 4px; border-radius: 2px; background: var(--fill); overflow: hidden; flex: none; }
+.prow2 .bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+.prow2 .num { width: 92px; text-align: right; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.prow2 .ok { color: var(--ok); }
+.pwcard { margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: var(--accent-fill); }
+.pwcard .hd { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.pwcard .hd .ic { color: var(--accent-ink); }
+.pwcard p { margin: 4px 0 10px; font-size: 12px; color: var(--ink-2); }
+.pw3 { white-space: nowrap; }
+.pw3 { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); }
+.pw3 .n { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--raised); box-shadow: var(--raised-shadow); font-size: 10.5px; font-weight: 650; }
+.pw3 .ic { width: 12px; height: 12px; color: var(--ink-3); }
+.cols { display: grid; grid-template-columns: 190px 1fr; gap: 18px; flex: 1; min-height: 0; }
+.srcs { display: grid; align-content: start; gap: 4px; }
+.src { display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 10px; border-radius: 9px; font-size: 12.5px; color: var(--ink-2); }
+.src .logo { width: 20px; height: 20px; }
+.src .check { margin-left: auto; }
+.src.cur { background: var(--fill); color: var(--ink); font-weight: 550; }
+.mini { position: relative; height: 150px; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 .5px var(--line-strong); }
+.mini .mp { position: absolute; left: 30%; top: 8px; right: 8px; bottom: 8px; border-radius: 6px; background: var(--pg-bg); box-shadow: var(--card-shadow); }
+.mini .ms { position: absolute; left: 8px; top: 8px; width: calc(30% - 16px); display: grid; gap: 5px; }
+.mini .ms i { height: 9px; border-radius: 4px; background: var(--fill); }
+.mini .ms i.on { background: var(--raised); box-shadow: var(--raised-shadow); }
+.mini .mp i { display: block; height: 7px; margin: 12px 14px 0; border-radius: 4px; background: var(--pg-sunk); }
+.mini .mp i:first-child { width: 40%; height: 11px; background: var(--pg-line2); }
+.kbig { display: inline-grid; place-items: center; min-width: 46px; height: 46px; padding: 0 12px; box-sizing: border-box; border-radius: 10px; background: var(--raised); box-shadow: var(--raised-shadow), 0 3px 0 var(--line-strong); font-size: 17px; font-weight: 600; }
+.kbig.hit { box-shadow: 0 0 0 2px var(--accent), 0 1px 0 var(--line-strong); transform: translateY(2px); }
+.practice { display: flex; align-items: center; gap: 10px; margin: 6px 0 16px; font-size: 20px; color: var(--ink-3); }
+.ill { position: relative; height: 170px; border-radius: 12px; overflow: hidden; background: var(--fill-hover); box-shadow: inset 0 0 0 .5px var(--line); }
+.ill .mp { position: absolute; left: 24%; top: 10px; right: 10px; bottom: 10px; border-radius: 8px; background: var(--pg-bg); box-shadow: var(--card-shadow); }
+.ill .ms { position: absolute; left: 10px; top: 12px; width: calc(24% - 20px); display: grid; gap: 6px; }
+.ill .ms i { height: 10px; border-radius: 5px; background: var(--fill); }
+.ill .fb { position: absolute; left: 38%; top: 34px; width: 46%; padding: 8px; border-radius: 10px; background: var(--glass); box-shadow: var(--glass-shadow); }
+.ill .fb .in { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 4px; font-size: 11.5px; color: var(--ink-3); border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.ill .fb .in .ic { width: 12px; height: 12px; }
+.ill .fb i { display: block; height: 8px; margin: 6px 4px; border-radius: 4px; background: var(--fill); }
+.ill .fb i.on { background: var(--accent-fill); }
+.tries { display: flex; gap: 6px; margin-top: 14px; }
+.try { flex: 1; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 9px; background: var(--fill-hover); font-size: 12px; color: var(--ink-3); }
+.try.done { color: var(--ink-2); }
+.try.done .ic { color: var(--ok); }
+.try.cur { background: var(--raised); box-shadow: var(--raised-shadow); color: var(--ink); font-weight: 550; }
+.toastpos { position: absolute; z-index: 6; left: calc(252px + (100% - 260px) / 2); top: 24px; transform: translateX(-50%); }
+.toast .btn.ghost { color: var(--accent-ink); }
+.coach.at { position: absolute; z-index: 6; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="g-mail" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6b5b"/><stop offset="1" stop-color="#e8402f"/></linearGradient>
+    <linearGradient id="g-chat" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b6cf6"/><stop offset="1" stop-color="#6a45e6"/></linearGradient>
+    <linearGradient id="g-music" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3ddc84"/><stop offset="1" stop-color="#1fb866"/></linearGradient>
+    <linearGradient id="g-track" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f7bf7"/><stop offset="1" stop-color="#4f5be0"/></linearGradient>
+    <linearGradient id="g-video" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff4a3d"/><stop offset="1" stop-color="#e3241b"/></linearGradient>
+    <linearGradient id="g-shop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb340"/><stop offset="1" stop-color="#f08c00"/></linearGradient>
+    <clipPath id="front"><rect x="0" y="12" width="24" height="12"/></clipPath>
+  </defs>
+  <!-- Stand-in site icons, drawn so the mock reads like real favicons. -->
+  <symbol id="f-mail" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="url(#g-mail)"/><path d="M3.5 5.5h9v5.5h-9z" fill="none" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/><path d="m3.7 5.8 4.3 3.3 4.3-3.3" fill="none" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+  <symbol id="f-cal" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#fff"/><rect x=".5" y=".5" width="15" height="15" rx="3.2" fill="none" stroke="#000" stroke-opacity=".12"/><path d="M0 3.6A3.6 3.6 0 0 1 3.6 0h8.8A3.6 3.6 0 0 1 16 3.6V5H0z" fill="#ea4b3c"/><text x="8" y="13.3" text-anchor="middle" font-family="system-ui,Segoe UI,sans-serif" font-size="7.4" font-weight="600" fill="#1c1c1e">12</text></symbol>
+  <symbol id="f-chat" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="url(#g-chat)"/><path d="M4 5.2c0-.9.7-1.5 1.5-1.5h5c.9 0 1.5.6 1.5 1.5v3.4c0 .8-.6 1.5-1.5 1.5H7.4L5.2 12V10H5.5C4.7 10 4 9.4 4 8.6z" fill="#fff"/></symbol>
+  <symbol id="f-code" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#1f2328"/><path d="M6 5.2 3.4 8 6 10.8M10 5.2 12.6 8 10 10.8" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-design" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#fff"/><rect x=".5" y=".5" width="15" height="15" rx="3.2" fill="none" stroke="#000" stroke-opacity=".12"/><circle cx="6" cy="6" r="2.6" fill="#ff7262"/><circle cx="10.2" cy="6" r="2.6" fill="#a259ff"/><circle cx="6" cy="10.2" r="2.6" fill="#1abcfe"/><circle cx="10.2" cy="10.2" r="2.6" fill="#0acf83"/></symbol>
+  <symbol id="f-music" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="url(#g-music)"/><path d="M4.3 6.2c2.6-.8 5.2-.6 7.4.6M4.8 8.4c2.2-.6 4.4-.4 6.2.5M5.3 10.4c1.8-.4 3.4-.3 4.8.4" fill="none" stroke="#0b3d22" stroke-width="1.2" stroke-linecap="round"/></symbol>
+  <symbol id="f-track" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="url(#g-track)"/><path d="M4 11.5 11.5 4M4 8.3 8.3 4M7.7 12 12 7.7" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></symbol>
+  <symbol id="f-doc" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#fff"/><rect x=".5" y=".5" width="15" height="15" rx="3.2" fill="none" stroke="#000" stroke-opacity=".14"/><path d="M5 4.5h6M5 7h6M5 9.5h4" stroke="#1c1c1e" stroke-width="1.2" stroke-linecap="round"/></symbol>
+  <symbol id="f-trace" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#f2b233"/><path d="M3.5 10.5 6 7l2 2.4L10.5 5l2 3" fill="none" stroke="#3b2600" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-video" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="url(#g-video)"/><path d="M6.4 5.2v5.6L11 8z" fill="#fff"/></symbol>
+  <symbol id="f-news" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#111"/><path d="M5.2 11V5l5.6 6V5" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-read" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#e9762b"/><path d="M8 5.2C7 4.4 5.6 4.1 4 4.3v6.8c1.6-.2 3 .1 4 .9 1-.8 2.4-1.1 4-.9V4.3c-1.6-.2-3 .1-4 .9z" fill="#fff"/></symbol>
+  <symbol id="f-map" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#2fa36b"/><path d="M8 12.6s3.4-3.2 3.4-5.6a3.4 3.4 0 0 0-6.8 0c0 2.4 3.4 5.6 3.4 5.6z" fill="#fff"/><circle cx="8" cy="7" r="1.3" fill="#2fa36b"/></symbol>
+  <symbol id="f-shop" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="url(#g-shop)"/><path d="M4.4 6h7.2l-.6 6H5z" fill="#fff"/><path d="M6.3 6V5a1.7 1.7 0 0 1 3.4 0v1" fill="none" stroke="#fff" stroke-width="1.1"/></symbol>
+  <symbol id="f-shield" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#a8201a"/><path d="M8 3.4 4.6 4.7v2.8c0 2.2 1.4 3.7 3.4 4.4 2-.7 3.4-2.2 3.4-4.4V4.7z" fill="#fff"/></symbol>
+  <symbol id="f-key" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#1a6fd6"/><circle cx="6" cy="9.6" r="2.2" fill="none" stroke="#fff" stroke-width="1.4"/><path d="M7.6 8 11.6 4M10.2 5.4l1.4 1.4" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="f-moon" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#2b2b30"/><path d="M11.4 9.4A4 4 0 0 1 6.6 4.6a4 4 0 1 0 4.8 4.8z" fill="#fff"/></symbol>
+
+  <!-- UI icons: 16px grid, 1.5px stroke, round joins. -->
+  <symbol id="i-side" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2.2"/><path d="M6.2 3v10"/></symbol>
+  <symbol id="i-back" viewBox="0 0 16 16"><path d="M9.8 3.5 5.3 8l4.5 4.5"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 16 16"><path d="M12.6 8.4A4.7 4.7 0 1 1 11.2 4.6M12.4 2.6v2.6H9.8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></symbol>
+  <symbol id="i-library" viewBox="0 0 16 16"><rect x="2.4" y="3" width="3" height="10" rx=".9"/><rect x="6.4" y="3" width="3" height="10" rx=".9"/><path d="m10.6 4.3 2.2-.6c.4-.1.8.1.9.5l2 7.3c.1.4-.1.8-.5.9l-2.2.6c-.4.1-.8-.1-.9-.5l-2-7.3c-.1-.4.1-.8.5-.9z" transform="translate(-1.4 .4)"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7.2" cy="7.2" r="4.3"/><path d="m10.4 10.4 3 3"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.8" y="7" width="8.4" height="6.2" rx="1.6"/><path d="M5.7 7V5.5a2.3 2.3 0 0 1 4.6 0V7"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2.8 5h5.6M11.6 5h1.6M2.8 11h1.6M7.6 11h5.6"/><circle cx="10" cy="5" r="1.6"/><circle cx="6" cy="11" r="1.6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 16 16"><path d="M7 9a2.5 2.5 0 0 0 3.5 0l2-2A2.5 2.5 0 0 0 9 3.5l-.6.6M9 7a2.5 2.5 0 0 0-3.5 0l-2 2A2.5 2.5 0 0 0 7 12.5l.6-.6"/></symbol>
+  <symbol id="i-share" viewBox="0 0 16 16"><path d="M8 2.8v7.2M5.4 5.2 8 2.6l2.6 2.6M5 7.4h-.8c-.7 0-1.2.5-1.2 1.2v3.6c0 .7.5 1.2 1.2 1.2h7.6c.7 0 1.2-.5 1.2-1.2V8.6c0-.7-.5-1.2-1.2-1.2H11"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 16 16"><rect x="2.3" y="4.6" width="11.4" height="8.2" rx="2"/><circle cx="8" cy="8.7" r="2.2"/><path d="m6 4.6.8-1.5h2.4l.8 1.5"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 16 16"><path d="M4.6 3.4c0-.5.4-.9.9-.9h5c.5 0 .9.4.9.9v9.8L8 10.9l-3.4 2.3z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 16 16"><path d="M5.2 3.6c0-.5.5-.8 1-.5l6.2 4.3c.4.3.4.9 0 1.2l-6.2 4.3c-.5.3-1-.0-1-.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 16 16"><path d="M5.6 3.8v8.4M10.4 3.8v8.4"/></symbol>
+  <symbol id="i-next" viewBox="0 0 16 16"><path d="M11.8 3.8v8.4M3.8 4.4c0-.4.4-.6.7-.4l5.4 3.6c.3.2.3.6 0 .8l-5.4 3.6c-.3.2-.7 0-.7-.4z"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 16 16"><path d="M4.2 3.8v8.4M12.2 4.4c0-.4-.4-.6-.7-.4L6.1 7.6c-.3.2-.3.6 0 .8l5.4 3.6c.3.2.7 0 .7-.4z"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 16 16"><path d="M2.8 6.3h2.3l3.1-2.6v8.6L5.1 9.7H2.8zM10.6 6a2.8 2.8 0 0 1 0 4M12.3 4.3a5.2 5.2 0 0 1 0 7.4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="m4.6 4.6 6.8 6.8M11.4 4.6l-6.8 6.8"/></symbol>
+  <symbol id="i-chevr" viewBox="0 0 16 16"><path d="M6.4 4 10.4 8l-4 4"/></symbol>
+  <symbol id="i-chevd" viewBox="0 0 16 16"><path d="M4 6.4 8 10.4l4-4"/></symbol>
+  <symbol id="i-chevu" viewBox="0 0 16 16"><path d="M4 9.6 8 5.6l4 4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.8" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.2" cy="8" r=".6"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 16 16"><path d="M9.8 2.6 13.4 6.2M10.4 3.2 7.6 6 5 6.2 9.8 11l.2-2.6 2.8-2.8M7.4 8.6 3 13"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 16 16"><rect x="2.4" y="3" width="11.2" height="3.2" rx="1"/><path d="M3.4 6.2v5.9c0 .6.4 1 1 1h7.2c.6 0 1-.4 1-1V6.2M6.4 8.8h3.2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.4" y="5.4" width="7.6" height="7.6" rx="1.6"/><path d="M3 10.4V4.2C3 3.5 3.5 3 4.2 3h6.2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M2.4 8h11.2M8 2.4c1.5 1.6 2.3 3.6 2.3 5.6s-.8 4-2.3 5.6M8 2.4C6.5 4 5.7 6 5.7 8s.8 4 2.3 5.6"/></symbol>
+  <symbol id="i-video" viewBox="0 0 16 16"><rect x="2" y="4.4" width="8.6" height="7.2" rx="1.6"/><path d="m10.6 7.2 3.4-1.8v5.2l-3.4-1.8"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 16 16"><path d="M4.2 11V7.4a3.8 3.8 0 0 1 7.6 0V11l1 1.2H3.2zM6.7 13.6a1.4 1.4 0 0 0 2.6 0"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 2.5 3.6 4.2v3.5c0 2.9 1.8 4.8 4.4 5.8 2.6-1 4.4-2.9 4.4-5.8V4.2z"/></symbol>
+  <symbol id="i-note" viewBox="0 0 16 16"><path d="M6.2 11.4V4l6-1.3v7.4"/><circle cx="4.6" cy="11.4" r="1.6"/><circle cx="10.6" cy="10.1" r="1.6"/></symbol>
+  <symbol id="i-arrowr" viewBox="0 0 16 16"><path d="M3.4 8h9.2M9 4.4 12.6 8 9 11.6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.3"/></symbol>
+  <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.8v7.4M5 7.4 8 10.4l3-3M3.2 13h9.6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.6 8.4 2.8 2.8 6-6.4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3.2 4.6h9.6M6.4 4.6V3.4h3.2v1.2M4.6 4.6l.6 8.1c0 .5.4.9.9.9h3.8c.5 0 .9-.4.9-.9l.6-8.1"/></symbol>
+  <symbol id="i-dup" viewBox="0 0 16 16"><rect x="2.6" y="2.6" width="8" height="8" rx="1.8"/><path d="M13.4 5.6v6c0 1-.8 1.8-1.8 1.8h-6"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 16 16"><path d="M12.8 9.8A5.2 5.2 0 0 1 6.2 3.2a5.2 5.2 0 1 0 6.6 6.6z"/></symbol>
+  <symbol id="i-puzzle" viewBox="0 0 16 16"><path d="M3 5.4c0-.7.5-1.2 1.2-1.2h2.2a1.6 1.6 0 1 1 3.2 0h2.2c.7 0 1.2.5 1.2 1.2v2.2a1.6 1.6 0 1 1 0 3.2v1.8c0 .7-.5 1.2-1.2 1.2H4.2c-.7 0-1.2-.5-1.2-1.2z"/></symbol>
+  <symbol id="i-briefcase" viewBox="0 0 16 16"><rect x="2.4" y="5" width="11.2" height="8" rx="2"/><path d="M6 5V3.8c0-.5.4-.9.9-.9h2.2c.5 0 .9.4.9.9V5"/></symbol>
+  <symbol id="i-home" viewBox="0 0 16 16"><path d="M3 7.2 8 3l5 4.2v5.3a.8.8 0 0 1-.8.8H3.8a.8.8 0 0 1-.8-.8z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 16 16"><path d="M8 4.6C6.8 3.6 5 3.2 2.8 3.4v8.8C5 12 6.8 12.4 8 13.4c1.2-1 3-1.4 5.2-1.2V3.4C11 3.2 9.2 3.6 8 4.6zM8 4.6v8.8"/></symbol>
+  <symbol id="i-code" viewBox="0 0 16 16"><path d="M5.8 4.6 2.6 8l3.2 3.4M10.2 4.6 13.4 8l-3.2 3.4"/></symbol>
+  <symbol id="i-plane" viewBox="0 0 16 16"><path d="M13.4 2.6 2.6 7l4.2 1.6 1.6 4.2zM6.8 8.6l2.6-2.6"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 16 16"><path d="M8 13s-5-3-5-6.6A2.6 2.6 0 0 1 8 5a2.6 2.6 0 0 1 5 1.4C13 10 8 13 8 13z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 16 16"><path d="m8 2.6 1.6 3.4 3.7.5-2.7 2.6.7 3.7L8 11l-3.3 1.8.7-3.7-2.7-2.6 3.7-.5z"/></symbol>
+  <symbol id="i-leaf" viewBox="0 0 16 16"><path d="M13 3c-6 0-9.5 2.8-9.5 7 0 1.3.4 2.4 1 3.2C5.6 10 7.8 7.8 10.2 6.6M13 3c0 6.6-2.2 10.5-6.4 10.5-1 0-1.8-.2-2.6-.6"/></symbol>
+  <symbol id="i-flask" viewBox="0 0 16 16"><path d="M6.3 2.8h3.4M7 2.8v3.6L3.4 12.2c-.4.7.1 1.4.9 1.4h7.4c.8 0 1.3-.7.9-1.4L9 6.4V2.8M4.9 10h6.2"/></symbol>
+  <symbol id="i-cup" viewBox="0 0 16 16"><path d="M3 6h8v3.6a3.6 3.6 0 0 1-3.6 3.6h-.8A3.6 3.6 0 0 1 3 9.6zM11 7h1a1.8 1.8 0 0 1 0 3.6h-1.3M5.6 2.8v1.4M8.2 2.8v1.4"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 16 16"><path d="M9 2.4 3.8 9h4l-1 4.6L12.2 7h-4z"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 16 16"><path d="M3.6 13.6V3M3.6 3.4h8.2l-1.6 2.8 1.6 2.8H3.6"/></symbol>
+  <symbol id="i-game" viewBox="0 0 16 16"><rect x="1.8" y="5" width="12.4" height="7" rx="3.5"/><path d="M5 7.4v2.2M3.9 8.5h2.2M10.5 8.1v.1M11.9 9.5v.1"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 16 16"><path d="M6 11.4h4M6.6 13.4h2.8M8 2.4a4 4 0 0 0-2.4 7.2c.3.3.4.6.4 1v.8h4v-.8c0-.4.2-.7.4-1A4 4 0 0 0 8 2.4z"/></symbol>
+  <symbol id="i-key" viewBox="0 0 16 16"><circle cx="5.6" cy="10.4" r="2.6"/><path d="m7.5 8.5 5-5M10.8 5.2l1.7 1.7"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.6"/><path d="M8 2v1.4M8 12.6V14M2 8h1.4M12.6 8H14M3.8 3.8l1 1M11.2 11.2l1 1M3.8 12.2l1-1M11.2 4.8l1-1"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 16 16"><path d="M8 2.6a5.4 5.4 0 0 0 0 10.8c.9 0 1.3-.6 1.3-1.2 0-.8-.6-1-.6-1.7 0-.6.5-1 1.1-1h1.4a2.4 2.4 0 0 0 2.4-2.4C13.6 4.5 11.1 2.6 8 2.6z"/><path d="M5.3 7.2v.1M7.2 5v.1M10.2 5.4v.1"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 16 16"><path d="M3 4.6c0-.9.7-1.6 1.6-1.6h6.8c.9 0 1.6.7 1.6 1.6v4.6c0 .9-.7 1.6-1.6 1.6H7l-3 2.4v-2.4c-.6-.1-1-.7-1-1.3z"/></symbol>
+  <symbol id="i-mappin" viewBox="0 0 16 16"><path d="M8 13.6s4.2-3.8 4.2-7a4.2 4.2 0 0 0-8.4 0c0 3.2 4.2 7 4.2 7z"/><circle cx="8" cy="6.6" r="1.5"/></symbol>
+  <symbol id="i-gift" viewBox="0 0 16 16"><rect x="2.6" y="5.6" width="10.8" height="3" rx=".8"/><path d="M3.6 8.6v4.2c0 .4.3.8.8.8h7.2c.5 0 .8-.4.8-.8V8.6M8 5.6v8M8 5.6S6.6 2.4 5.2 3.2C4 3.9 5 5.6 8 5.6zM8 5.6s1.4-3.2 2.8-2.4c1.2.7.2 2.4-2.8 2.4z"/></symbol>
+  <symbol id="i-dollar" viewBox="0 0 16 16"><path d="M10.6 5.2c-.4-.9-1.4-1.5-2.6-1.5-1.5 0-2.6.8-2.6 2s1.1 1.7 2.6 2 2.6.8 2.6 2.1-1.1 2-2.6 2c-1.3 0-2.3-.6-2.7-1.6M8 2.4v1.3M8 12.3v1.3"/></symbol>
+  <symbol id="i-cap" viewBox="0 0 16 16"><path d="M8 3.4 1.8 6.4 8 9.4l6.2-3zM4.4 7.7v3c1 .9 2.2 1.4 3.6 1.4s2.6-.5 3.6-1.4v-3M14.2 6.4v3.4"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 16 16"><path d="M3.2 8h9.6"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 16 16"><path d="M7 2.6c.4 2.4 1.6 3.6 4 4-2.4.4-3.6 1.6-4 4-.4-2.4-1.6-3.6-4-4 2.4-.4 3.6-1.6 4-4zM12 9.6c.2 1.2.8 1.8 2 2-1.2.2-1.8.8-2 2-.2-1.2-.8-1.8-2-2 1.2-.2 1.8-.8 2-2z"/></symbol>
+  <symbol id="i-harmony" viewBox="0 0 16 16"><circle cx="8" cy="4.6" r="2"/><circle cx="4.6" cy="10.8" r="2"/><circle cx="11.4" cy="10.8" r="2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5v6.6c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="currentColor" stroke="none"/><path d="M1.5 6.4c0-.5.4-.9.9-.9h11.2c.5 0 .9.4.9.9v5.7c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="#fff" fill-opacity=".26" stroke="none"/></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 16 16"><path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5V7H1.5z" fill="currentColor" fill-opacity=".75" stroke="none"/><path d="M1.5 4v8.1c0 .8.7 1.5 1.5 1.5h9.8c.7 0 1.2-.4 1.4-1l1.4-4.3c.2-.6-.3-1.3-1-1.3H4.4c-.6 0-1.2.4-1.4 1L1.5 12" fill="currentColor" stroke="none"/><path d="M3 13.6h9.8c.7 0 1.2-.4 1.4-1l1.4-4.3c.2-.6-.3-1.3-1-1.3H4.4c-.6 0-1.2.4-1.4 1z" fill="#fff" fill-opacity=".26" stroke="none"/></symbol>
+</svg>
+<div class="doc" id="doc"></div>
+<script>
+// ---------- Mock kit shared by the proposal pages (copied in at build time) ----------
+const I = (name, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}"><use href="#i-${name}"/></svg>`;
+const F = (name) => `<svg class="fv"><use href="#f-${name}"/></svg>`;
+const folderIcon = (color, open) => `<svg class="fv" style="color:var(--f-${color})"><use href="#i-folder${open ? '-open' : ''}"/></svg>`;
+const K = (k) => `<span class="key">${k}</span>`;
+
+let planetN = 0;
+function planet(ha, kind = 'plain') {
+  const id = 'pl' + (planetN++);
+  const r = kind === 'moon' ? 5.6 : 6.6;
+  const cx = kind === 'moon' ? 11 : 12, cy = kind === 'moon' ? 13 : 12;
+  const grad = `<radialGradient id="${id}" cx=".35" cy=".3" r=".85"><stop offset="0" stop-color="oklch(0.94 0.05 ${ha})"/><stop offset=".5" stop-color="oklch(0.68 0.14 ${ha})"/><stop offset="1" stop-color="oklch(0.38 0.1 ${ha})"/></radialGradient><clipPath id="${id}c"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath>`;
+  const sphere = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#${id})"/>`;
+  const ring = (front) => `<g transform="rotate(-22 12 12)"><ellipse cx="12" cy="12" rx="10.8" ry="3.1" fill="none" stroke="oklch(${front ? '0.74 0.12' : '0.7 0.1'} ${ha})" stroke-opacity="${front ? 1 : .6}" stroke-width="1.2"${front ? ' clip-path="url(#front)"' : ''}/></g>`;
+  let extra = '';
+  if (kind === 'bands') extra = `<g clip-path="url(#${id}c)" stroke="oklch(0.42 0.1 ${ha})" stroke-opacity=".55" stroke-width="1.3" fill="none"><path d="M4 10.2c3 1 13 1 16 0M4 13.6c3 1 13 1 16 0"/></g>`;
+  if (kind === 'craters') extra = `<g fill="oklch(0.42 0.1 ${ha})" fill-opacity=".45"><circle cx="10" cy="10.2" r="1.4"/><circle cx="14.4" cy="13.4" r="1"/><circle cx="10.8" cy="15" r=".8"/></g>`;
+  return `<svg viewBox="0 0 24 24"><defs>${grad}</defs>${kind === 'ring' ? ring(false) : ''}${sphere}${extra}${kind === 'ring' ? ring(true) : ''}</svg>`;
+}
+
+// A space's look, as in lokha.html: up to three pad points, light, dark or auto, color or galaxy paint.
+const hueOf = ([x]) => Math.round(x * 360);
+const chromaOf = ([, y]) => +(0.17 * (1 - y)).toFixed(3);
+const STARS = (() => {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let dots = '';
+  for (let i = 0; i < 80; i++) dots += `<circle cx="${(rnd() * 520).toFixed(0)}" cy="${(rnd() * 700).toFixed(0)}" r="${[0.5, 0.6, 0.7, 0.9, 1.1][Math.floor(rnd() * 5)]}" fill="${['#fff', '#fff', '#dfe7ff', '#ffe9c7'][Math.floor(rnd() * 4)]}" fill-opacity="${[0.35, 0.5, 0.7, 0.9][Math.floor(rnd() * 4)]}"/>`;
+  return `url('data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="520" height="700">${dots}</svg>`)}') 0 0 / 520px 700px`;
+})();
+function paintOf(sp, dark) {
+  const hues = sp.colors.map(hueOf);
+  if (sp.paint === 'galaxy') {
+    return `${STARS}, radial-gradient(55% 45% at 0% 10%, oklch(0.42 0.14 ${hues[0]} / .85), transparent 70%), radial-gradient(60% 50% at 15% 95%, oklch(0.38 0.12 ${hues[1] ?? hues[0] + 60} / .7), transparent 70%), radial-gradient(70% 60% at 60% 50%, oklch(0.24 0.08 ${hues[2] ?? hues[0]}), transparent 80%), oklch(0.13 0.03 ${hues[0]})`;
+  }
+  const c = sp.colors.map((p) => dark ? `oklch(0.27 ${(chromaOf(p) * 0.6).toFixed(3)} ${hueOf(p)})` : `oklch(0.93 ${(chromaOf(p) * 0.55).toFixed(3)} ${hueOf(p)})`);
+  if (c.length === 1) return c[0];
+  if (c.length === 2) return `linear-gradient(165deg, ${c[0]}, ${c[1]})`;
+  return `radial-gradient(90% 55% at 0% 100%, ${c[2]}, transparent 75%), linear-gradient(165deg, ${c[0]}, ${c[1]})`;
+}
+function looks(sp, theme) {
+  const h = hueOf(sp.colors[0]);
+  const ha = chromaOf(sp.colors[0]) < 0.03 ? 252 : h;
+  const dark = sp.paint === 'galaxy' || theme === 'dark';
+  return { h, ha, dark, paint: paintOf(sp, dark) };
+}
+
+// ---------- Spaces: the same three as lokha.html ----------
+const SPACES = {
+  work: {
+    name: 'Work', icon: ['planet', 'ring'], colors: [[.7, .55]], paint: 'color', op: .5, grain: .3,
+    url: ['docs.lokha.dev', '/roadmap/q1'],
+    favs: ['mail', 'cal', 'chat', 'code', 'design', 'music'],
+    pinned: [
+      { folder: 'amber', title: 'Standups', n: 3 },
+      { folder: 'blue', title: 'Engine M3', open: true, kids: [
+        { fav: 'track', title: 'Swap CEF for the engine' },
+        { fav: 'code', title: 'jaal · Pull requests' },
+      ] },
+      { folder: 'green', title: 'Reading', n: 12 },
+    ],
+    today: [
+      { fav: 'doc', title: 'Lokha: Q1 roadmap', on: true },
+      { fav: 'trace', title: 'Startup trace, cold' },
+      { fav: 'news', title: 'Chromium 146 release notes', asleep: true },
+    ],
+  },
+  personal: {
+    name: 'Personal', icon: ['emoji', '🌿'], colors: [[.09, .3], [.9, .42]], paint: 'color', op: .55, grain: .6,
+    url: ['slowweb.blog', '/2026/a-slower-web'],
+    favs: ['mail', 'video', 'music', 'map', 'shop', 'chat'],
+    pinned: [
+      { folder: 'coral', title: 'Lisbon in May', open: true, kids: [
+        { fav: 'map', title: 'Alfama walking route' },
+        { fav: 'doc', title: 'Packing list' },
+      ] },
+      { folder: 'amber', title: 'Recipes', n: 8 },
+      { folder: 'gray', title: 'Later', n: 21 },
+    ],
+    today: [
+      { fav: 'read', title: 'A slower web', on: true },
+      { fav: 'video', title: 'Rain on a tin roof, 3 hours', audio: true },
+      { fav: 'shop', title: 'Trail running shoes', asleep: true },
+    ],
+  },
+  school: {
+    name: 'School', icon: ['glyph', 'cap'], colors: [[.8, .15], [.58, .3]], paint: 'galaxy', op: .85, grain: .4,
+    url: ['cs341.example.edu', '/notes/paging'],
+    favs: ['mail', 'cal', 'doc', 'code', 'chat', 'design'],
+    pinned: [
+      { folder: 'blue', title: 'CS 341', open: true, kids: [
+        { fav: 'doc', title: 'Lecture 14: Paging' },
+        { fav: 'code', title: 'Problem set 6' },
+      ] },
+      { folder: 'violet', title: 'Thesis', n: 5 },
+    ],
+    today: [
+      { fav: 'doc', title: 'Paging and TLBs, notes', on: true },
+      { fav: 'read', title: 'Operating Systems: Three Easy Pieces' },
+      { fav: 'news', title: 'Registrar: spring schedule', asleep: true },
+    ],
+  },
+};
+
+// ---------- Sidebar ----------
+const lead = (it) => it.folder ? folderIcon(it.folder, it.open) : it.fav ? F(it.fav) : I(it.icon);
+function row(it) {
+  if (it.folder) {
+    const head = `<div class="row folder${it.ghost ? ' ghost' : ''}">${lead(it)}<span class="t">${it.title}</span>${it.n != null && !it.open ? `<span class="n">${it.n}</span>` : ''}</div>`;
+    return head + (it.open ? `<div class="kids">${(it.kids || []).map(row).join('')}</div>` : '');
+  }
+  const cls = ['row', it.on && 'on', it.asleep && 'asleep', it.ghost && 'ghost', it.pending && 'pending'].filter(Boolean).join(' ');
+  const tail = it.audio ? `<span class="tail">${I('vol')}</span>` : it.tail ? `<span class="tail">${it.tail}</span>` : '';
+  return `<div class="${cls}">${lead(it)}<span class="t">${it.title}</span>${tail}<button class="ib sm x" aria-label="Close tab">${I('x')}</button></div>`;
+}
+const tile = (fav) => `<div class="tile">${F(fav)}</div>`;
+const topRow = () => `<div class="top"><button class="ib">${I('side')}</button><button class="ib">${I('back')}</button><button class="ib off">${I('fwd')}</button><button class="ib">${I('reload')}</button><span class="grow"></span>
+  <span class="wb"><svg viewBox="0 0 10 10"><path d="M1 5h8"/></svg></span><span class="wb"><svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" rx="1"/></svg></span><span class="wb close"><svg viewBox="0 0 10 10"><path d="m1.5 1.5 7 7M8.5 1.5l-7 7"/></svg></span></div>`;
+function spaceIcon(sp, ha) {
+  const [kind, v] = sp.icon;
+  if (kind === 'emoji') return `<span class="emo">${v}</span>`;
+  if (kind === 'glyph') return I(v);
+  return planet(ha, v);
+}
+function sidebar(key, o = {}) {
+  const sp = SPACES[key];
+  const url = o.url ?? `<div class="url"><span class="addr"><b>${sp.url[0]}</b>${sp.url[1]}</span></div>`;
+  const favs = o.favs ?? `<div class="favs">${sp.favs.map(tile).join('')}</div>`;
+  const pinned = o.pinned ?? sp.pinned;
+  const today = o.today ?? sp.today;
+  const spaces = o.spaces ?? Object.keys(SPACES);
+  const sw = spaces.map((k) => { const s = SPACES[k]; const l = looks(s, 'light'); return `<span class="sp${k === key ? ' on' : ''}">${spaceIcon(s, l.ha)}</span>`; }).join('');
+  return `${topRow()}${url}${favs}
+    <div class="list">${pinned.map(row).join('')}
+      ${o.divider ?? '<div class="divider"><hr><span>Clear</span></div>'}
+      ${o.newTab ?? `<div class="row new">${I('plus')}<span class="t">New Tab</span></div>`}
+      ${today.map(row).join('')}</div>
+    ${o.extra ?? ''}<div class="foot"><button class="ib${o.libOn ? ' on' : ''}" aria-label="Library">${I('library')}</button><span class="grow"></span><div class="spaces">${sw}</div><span class="grow"></span><button class="ib" aria-label="New space">${I('plus')}</button></div>`;
+}
+
+// ---------- Window and framing ----------
+// theme: the app's light or dark. A galaxy space's chrome is dark either way, as in lokha.html.
+function windowShot({ key = 'work', theme = 'light', side, page = '', pageCls = '', over = '', view = '' }) {
+  const sp = SPACES[key];
+  const l = looks(sp, theme);
+  return `<div class="lk" data-os="win" data-theme="${theme}" style="--h:${l.h};--ha:${l.ha};--op:${sp.op};--grain:${sp.grain}">
+    <div class="desk"><div class="win" data-chrome="${l.dark ? 'dark' : 'light'}" data-view="${view}" style="--paint:${l.paint}">
+      ${side === null ? '' : `<div class="side">${side ?? sidebar(key)}</div>`}
+      <div class="page ${pageCls}">${page}</div>${over}
+    </div></div></div>`;
+}
+// A camera over a 1176 x 756 desk: zoom z, looking at (x, y) in desk pixels, framed at w x h.
+function cam(inner, { z = 1, x = 0, y = 0, w = 1176, h = 756 } = {}) {
+  return `<div class="shot" style="width:${w}px;height:${h}px"><div class="zoom" style="zoom:${z}"><div class="move" style="transform:translate(${-x}px,${-y}px)">${inner}</div></div></div>`;
+}
+function figure(label, title, note, inner) {
+  return `<figure class="fig"><figcaption><span class="tag">${label}</span><b>${title}</b><span>${note}</span></figcaption>${inner}</figure>`;
+}
+
+// ---------- Sites shown in the page ----------
+const SITES = {
+  roadmap: `<div class="site"><div class="site-nav"><b>Lokha docs</b><span>Roadmap</span><span>Engine</span><span>Design</span></div>
+      <div class="crumb">Lokha / Planning</div><h1>Q1 roadmap</h1><div class="meta">Edited 2 hours ago</div>
+      <p>Ship the engine on Windows first, then the Mac port. Everything a user does in Chrome must work on day one. This roadmap lists what has to land before the first public build.</p>
+      <div class="todo"><div class="done"><i></i><span>M2: sidebar and command bar</span></div><div><i></i><span>M3: replace CEF with the engine</span></div><div><i></i><span>Import from Arc and Chrome</span></div><div><i></i><span>Publish the roadmap to the site</span></div></div></div>`,
+  slow: `<div class="site"><div class="site-nav"><b>Slow Web</b><span>Essays</span><span>Archive</span><span>About</span></div>
+      <div class="crumb">Essay · 9 min read</div><h1 class="serif">A slower web</h1>
+      <p class="lede">What we lost when every page learned to shout, and how to get it back.</p><div class="art"></div>
+      <p>The best pages on the web still feel like a quiet room. Nothing moves until you ask it to, and the words sit still while you read them.</p></div>`,
+  paging: `<div class="site"><div class="site-nav"><b>CS 341</b><span>Schedule</span><span>Notes</span><span>Problem sets</span></div>
+      <div class="crumb">Notes / Week 7</div><h1>Paging and TLBs</h1><div class="meta">Lecture 14 · Tuesday</div>
+      <p>Every memory access goes through a page table. The TLB caches recent translations so most accesses skip the walk.</p>
+      <pre>vpn    = vaddr >> 12
+offset = vaddr & 0xfff
+pte    = tlb_lookup(vpn) ?? walk(cr3, vpn)</pre>
+      <p>On a miss, the hardware walks the table and fills the TLB.</p></div>`,
+};
+
+
+// ---------- Stand-in browser marks: simple shapes in each browser's colors, not their logos ----------
+function sector(cx, cy, r, a0, a1, fill) {
+  const p = (a) => [cx + r * Math.cos(a * Math.PI / 180), cy + r * Math.sin(a * Math.PI / 180)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `<path d="M${cx} ${cy}L${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)}Z" fill="${fill}"/>`;
+}
+const LOGO = {
+  chrome: `<svg class="logo" viewBox="0 0 28 28">${sector(14, 14, 13, -150, -30, '#e8453c')}${sector(14, 14, 13, -30, 90, '#f9bb2d')}${sector(14, 14, 13, 90, 210, '#34a853')}<circle cx="14" cy="14" r="6.4" fill="#fff"/><circle cx="14" cy="14" r="4.9" fill="#4285f4"/></svg>`,
+  edge: `<svg class="logo" viewBox="0 0 28 28"><defs><linearGradient id="lg-edge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3bd1a5"/><stop offset="1" stop-color="#1764c8"/></linearGradient></defs><circle cx="14" cy="14" r="13" fill="url(#lg-edge)"/><path d="M7.5 16.5c0-5 3.6-8.5 8-8.5 3.4 0 5.5 2.4 5.5 4.8 0 1.9-1.5 3-3.4 3h-6.4c.3 2.6 2.8 4.2 5.7 4.2 1.4 0 2.6-.3 3.6-.9" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round"/></svg>`,
+  firefox: `<svg class="logo" viewBox="0 0 28 28"><defs><radialGradient id="rg-ff" cx=".7" cy=".2" r="1"><stop offset="0" stop-color="#ffd23f"/><stop offset=".45" stop-color="#ff7139"/><stop offset="1" stop-color="#b833e1"/></radialGradient></defs><circle cx="14" cy="14" r="13" fill="url(#rg-ff)"/><circle cx="15.5" cy="13" r="6.5" fill="#5b2bb5" fill-opacity=".75"/><path d="M4 9c2 6 7 10 14 9" fill="none" stroke="#ffbd4f" stroke-width="2.4" stroke-linecap="round"/></svg>`,
+  zen: `<svg class="logo" viewBox="0 0 28 28"><circle cx="14" cy="14" r="13" fill="#17171a"/><circle cx="14" cy="14" r="9" fill="none" stroke="#f1efe9" stroke-width="1.6"/><circle cx="14" cy="14" r="5.4" fill="none" stroke="#f1efe9" stroke-width="1.6"/><circle cx="14" cy="14" r="1.9" fill="#f1efe9"/></svg>`,
+  arc: `<svg class="logo" viewBox="0 0 28 28"><defs><linearGradient id="lg-arc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff5470"/><stop offset=".5" stop-color="#ff9d3c"/><stop offset="1" stop-color="#4766ff"/></linearGradient></defs><rect x="1" y="1" width="26" height="26" rx="7.5" fill="url(#lg-arc)"/><path d="M8 20c1.6-7.5 3.6-11 6-11s4.4 3.5 6 11" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/></svg>`,
+  brave: `<svg class="logo" viewBox="0 0 28 28"><rect x="1" y="1" width="26" height="26" rx="7.5" fill="#fb542b"/><path d="M14 6.5 8.5 8.6l.9 7.2c.3 2 2.3 3.6 4.6 5.2 2.3-1.6 4.3-3.2 4.6-5.2l.9-7.2z" fill="#fff"/></svg>`,
+  opera: `<svg class="logo" viewBox="0 0 28 28"><ellipse cx="14" cy="14" rx="9" ry="11" fill="none" stroke="#ff1b2d" stroke-width="4.6"/></svg>`,
+};
+const ENGINE = {
+  google: ['Google', '#fff', '<span style="color:#4285f4">G</span>', 'inset 0 0 0 .5px oklch(0 0 0 / .2)'],
+  bing: ['Bing', '#0e8a9b', 'b'],
+  ddg: ['DuckDuckGo', '#de5833', 'D'],
+  brave: ['Brave Search', '#fb542b', 'B'],
+  ecosia: ['Ecosia', '#35a160', 'e'],
+  kagi: ['Kagi', '#ffb319', 'K'],
+  startpage: ['Startpage', '#5a67f2', 'S'],
+};
+const mark = (k) => { const [, bg, letter, shadow] = ENGINE[k]; return `<span class="mark" style="background:${bg};${shadow ? `box-shadow:${shadow}` : ''}">${letter}</span>`; };
+const check = (on) => `<span class="check${on ? ' on' : ''}">${on ? I('check') : ''}</span>`;
+const radio = (on) => `<span class="radio${on ? ' on' : ''}"></span>`;
+const toggle = (on) => `<button class="toggle" role="switch" aria-checked="${on}"></button>`;
+const PRESETS = [
+  ['galaxy', [[.8, .15], [.58, .3]]], ['color', [[.7, .55]]], ['color', [[.36, .5]]], ['color', [[.09, .3], [.9, .42]]],
+  ['color', [[.16, .45]]], ['color', [[.78, .4]]], ['color', [[.5, .95]]],
+];
+const presetBg = ([paint, pts]) => paint === 'galaxy'
+  ? `radial-gradient(60% 60% at 30% 30%, oklch(0.5 0.15 ${hueOf(pts[0])}), transparent), radial-gradient(60% 60% at 70% 80%, oklch(0.45 0.13 ${hueOf(pts[1])}), transparent), oklch(0.15 0.03 ${hueOf(pts[0])})`
+  : pts.length === 1 ? `oklch(0.74 ${chromaOf(pts[0]).toFixed(3)} ${hueOf(pts[0])})` : `linear-gradient(135deg, oklch(0.74 ${chromaOf(pts[0])} ${hueOf(pts[0])}), oklch(0.74 ${chromaOf(pts[1])} ${hueOf(pts[1])}))`;
+const presets = (on) => `<div class="pres">${PRESETS.map((p, i) => `<button class="pre${i === on ? ' on' : ''}" style="--c:${presetBg(p)}"></button>`).join('')}</div>`;
+const ICON = { light: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIiB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCI+CiAgPHBhdGggZD0iTTEwMC4wMCw1MC4wMEwxMDAuMDAsNTkuOTBMOTkuOTksNjMuMDZMOTkuOTcsNjUuMzZMOTkuOTUsNjcuMjNMOTkuOTIsNjguODRMOTkuODksNzAuMjZMOTkuODUsNzEuNTRMOTkuODAsNzIuNzJMOTkuNzUsNzMuODFMOTkuNjksNzQuODJMOTkuNjMsNzUuNzhMOTkuNTYsNzYuNjhMOTkuNDgsNzcuNTNMOTkuNDAsNzguMzRMOTkuMzEsNzkuMTJMOTkuMjIsNzkuODZMOTkuMTEsODAuNTdMOTkuMDEsODEuMjZMOTguODksODEuOTJMOTguNzcsODIuNTVMOTguNjQsODMuMTdMOTguNTEsODMuNzZMOTguMzcsODQuMzNMOTguMjIsODQuODlMOTguMDcsODUuNDNMOTcuOTEsODUuOTVMOTcuNzQsODYuNDZMOTcuNTcsODYuOTVMOTcuMzksODcuNDNMOTcuMjAsODcuODlMOTcuMDEsODguMzRMOTYuODEsODguNzhMOTYuNjAsODkuMjFMOTYuMzksODkuNjNMOTYuMTcsOTAuMDNMOTUuOTQsOTAuNDNMOTUuNzAsOTAuODFMOTUuNDYsOTEuMThMOTUuMjAsOTEuNTRMOTQuOTQsOTEuOTBMOTQuNjgsOTIuMjRMOTQuNDAsOTIuNThMOTQuMTIsOTIuOTBMOTMuODMsOTMuMjJMOTMuNTMsOTMuNTNMOTMuMjIsOTMuODNMOTIuOTAsOTQuMTJMOTIuNTgsOTQuNDBMOTIuMjQsOTQuNjhMOTEuOTAsOTQuOTRMOTEuNTQsOTUuMjBMOTEuMTgsOTUuNDZMOTAuODEsOTUuNzBMOTAuNDMsOTUuOTRMOTAuMDMsOTYuMTdMODkuNjMsOTYuMzlMODkuMjEsOTYuNjBMODguNzgsOTYuODFMODguMzQsOTcuMDFMODcuODksOTcuMjBMODcuNDMsOTcuMzlMODYuOTUsOTcuNTdMODYuNDYsOTcuNzRMODUuOTUsOTcuOTFMODUuNDMsOTguMDdMODQuODksOTguMjJMODQuMzMsOTguMzdMODMuNzYsOTguNTFMODMuMTcsOTguNjRMODIuNTUsOTguNzdMODEuOTIsOTguODlMODEuMjYsOTkuMDFMODAuNTcsOTkuMTFMNzkuODYsOTkuMjJMNzkuMTIsOTkuMzFMNzguMzQsOTkuNDBMNzcuNTMsOTkuNDhMNzYuNjgsOTkuNTZMNzUuNzgsOTkuNjNMNzQuODIsOTkuNjlMNzMuODEsOTkuNzVMNzIuNzIsOTkuODBMNzEuNTQsOTkuODVMNzAuMjYsOTkuODlMNjguODQsOTkuOTJMNjcuMjMsOTkuOTVMNjUuMzYsOTkuOTdMNjMuMDYsOTkuOTlMNTkuOTAsMTAwLjAwTDUwLjAwLDEwMC4wMEw0MC4xMCwxMDAuMDBMMzYuOTQsOTkuOTlMMzQuNjQsOTkuOTdMMzIuNzcsOTkuOTVMMzEuMTYsOTkuOTJMMjkuNzQsOTkuODlMMjguNDYsOTkuODVMMjcuMjgsOTkuODBMMjYuMTksOTkuNzVMMjUuMTgsOTkuNjlMMjQuMjIsOTkuNjNMMjMuMzIsOTkuNTZMMjIuNDcsOTkuNDhMMjEuNjYsOTkuNDBMMjAuODgsOTkuMzFMMjAuMTQsOTkuMjJMMTkuNDMsOTkuMTFMMTguNzQsOTkuMDFMMTguMDgsOTguODlMMTcuNDUsOTguNzdMMTYuODMsOTguNjRMMTYuMjQsOTguNTFMMTUuNjcsOTguMzdMMTUuMTEsOTguMjJMMTQuNTcsOTguMDdMMTQuMDUsOTcuOTFMMTMuNTQsOTcuNzRMMTMuMDUsOTcuNTdMMTIuNTcsOTcuMzlMMTIuMTEsOTcuMjBMMTEuNjYsOTcuMDFMMTEuMjIsOTYuODFMMTAuNzksOTYuNjBMMTAuMzcsOTYuMzlMOS45Nyw5Ni4xN0w5LjU3LDk1Ljk0TDkuMTksOTUuNzBMOC44Miw5NS40Nkw4LjQ2LDk1LjIwTDguMTAsOTQuOTRMNy43Niw5NC42OEw3LjQyLDk0LjQwTDcuMTAsOTQuMTJMNi43OCw5My44M0w2LjQ3LDkzLjUzTDYuMTcsOTMuMjJMNS44OCw5Mi45MEw1LjYwLDkyLjU4TDUuMzIsOTIuMjRMNS4wNiw5MS45MEw0LjgwLDkxLjU0TDQuNTQsOTEuMThMNC4zMCw5MC44MUw0LjA2LDkwLjQzTDMuODMsOTAuMDNMMy42MSw4OS42M0wzLjQwLDg5LjIxTDMuMTksODguNzhMMi45OSw4OC4zNEwyLjgwLDg3Ljg5TDIuNjEsODcuNDNMMi40Myw4Ni45NUwyLjI2LDg2LjQ2TDIuMDksODUuOTVMMS45Myw4NS40M0wxLjc4LDg0Ljg5TDEuNjMsODQuMzNMMS40OSw4My43NkwxLjM2LDgzLjE3TDEuMjMsODIuNTVMMS4xMSw4MS45MkwwLjk5LDgxLjI2TDAuODksODAuNTdMMC43OCw3OS44NkwwLjY5LDc5LjEyTDAuNjAsNzguMzRMMC41Miw3Ny41M0wwLjQ0LDc2LjY4TDAuMzcsNzUuNzhMMC4zMSw3NC44MkwwLjI1LDczLjgxTDAuMjAsNzIuNzJMMC4xNSw3MS41NEwwLjExLDcwLjI2TDAuMDgsNjguODRMMC4wNSw2Ny4yM0wwLjAzLDY1LjM2TDAuMDEsNjMuMDZMMC4wMCw1OS45MEwwLjAwLDUwLjAwTDAuMDAsNDAuMTBMMC4wMSwzNi45NEwwLjAzLDM0LjY0TDAuMDUsMzIuNzdMMC4wOCwzMS4xNkwwLjExLDI5Ljc0TDAuMTUsMjguNDZMMC4yMCwyNy4yOEwwLjI1LDI2LjE5TDAuMzEsMjUuMThMMC4zNywyNC4yMkwwLjQ0LDIzLjMyTDAuNTIsMjIuNDdMMC42MCwyMS42NkwwLjY5LDIwLjg4TDAuNzgsMjAuMTRMMC44OSwxOS40M0wwLjk5LDE4Ljc0TDEuMTEsMTguMDhMMS4yMywxNy40NUwxLjM2LDE2LjgzTDEuNDksMTYuMjRMMS42MywxNS42N0wxLjc4LDE1LjExTDEuOTMsMTQuNTdMMi4wOSwxNC4wNUwyLjI2LDEzLjU0TDIuNDMsMTMuMDVMMi42MSwxMi41N0wyLjgwLDEyLjExTDIuOTksMTEuNjZMMy4xOSwxMS4yMkwzLjQwLDEwLjc5TDMuNjEsMTAuMzdMMy44Myw5Ljk3TDQuMDYsOS41N0w0LjMwLDkuMTlMNC41NCw4LjgyTDQuODAsOC40Nkw1LjA2LDguMTBMNS4zMiw3Ljc2TDUuNjAsNy40Mkw1Ljg4LDcuMTBMNi4xNyw2Ljc4TDYuNDcsNi40N0w2Ljc4LDYuMTdMNy4xMCw1Ljg4TDcuNDIsNS42MEw3Ljc2LDUuMzJMOC4xMCw1LjA2TDguNDYsNC44MEw4LjgyLDQuNTRMOS4xOSw0LjMwTDkuNTcsNC4wNkw5Ljk3LDMuODNMMTAuMzcsMy42MUwxMC43OSwzLjQwTDExLjIyLDMuMTlMMTEuNjYsMi45OUwxMi4xMSwyLjgwTDEyLjU3LDIuNjFMMTMuMDUsMi40M0wxMy41NCwyLjI2TDE0LjA1LDIuMDlMMTQuNTcsMS45M0wxNS4xMSwxLjc4TDE1LjY3LDEuNjNMMTYuMjQsMS40OUwxNi44MywxLjM2TDE3LjQ1LDEuMjNMMTguMDgsMS4xMUwxOC43NCwwLjk5TDE5LjQzLDAuODlMMjAuMTQsMC43OEwyMC44OCwwLjY5TDIxLjY2LDAuNjBMMjIuNDcsMC41MkwyMy4zMiwwLjQ0TDI0LjIyLDAuMzdMMjUuMTgsMC4zMUwyNi4xOSwwLjI1TDI3LjI4LDAuMjBMMjguNDYsMC4xNUwyOS43NCwwLjExTDMxLjE2LDAuMDhMMzIuNzcsMC4wNUwzNC42NCwwLjAzTDM2Ljk0LDAuMDFMNDAuMTAsMC4wMEw1MC4wMCwwLjAwTDU5LjkwLDAuMDBMNjMuMDYsMC4wMUw2NS4zNiwwLjAzTDY3LjIzLDAuMDVMNjguODQsMC4wOEw3MC4yNiwwLjExTDcxLjU0LDAuMTVMNzIuNzIsMC4yMEw3My44MSwwLjI1TDc0LjgyLDAuMzFMNzUuNzgsMC4zN0w3Ni42OCwwLjQ0TDc3LjUzLDAuNTJMNzguMzQsMC42MEw3OS4xMiwwLjY5TDc5Ljg2LDAuNzhMODAuNTcsMC44OUw4MS4yNiwwLjk5TDgxLjkyLDEuMTFMODIuNTUsMS4yM0w4My4xNywxLjM2TDgzLjc2LDEuNDlMODQuMzMsMS42M0w4NC44OSwxLjc4TDg1LjQzLDEuOTNMODUuOTUsMi4wOUw4Ni40NiwyLjI2TDg2Ljk1LDIuNDNMODcuNDMsMi42MUw4Ny44OSwyLjgwTDg4LjM0LDIuOTlMODguNzgsMy4xOUw4OS4yMSwzLjQwTDg5LjYzLDMuNjFMOTAuMDMsMy44M0w5MC40Myw0LjA2TDkwLjgxLDQuMzBMOTEuMTgsNC41NEw5MS41NCw0LjgwTDkxLjkwLDUuMDZMOTIuMjQsNS4zMkw5Mi41OCw1LjYwTDkyLjkwLDUuODhMOTMuMjIsNi4xN0w5My41Myw2LjQ3TDkzLjgzLDYuNzhMOTQuMTIsNy4xMEw5NC40MCw3LjQyTDk0LjY4LDcuNzZMOTQuOTQsOC4xMEw5NS4yMCw4LjQ2TDk1LjQ2LDguODJMOTUuNzAsOS4xOUw5NS45NCw5LjU3TDk2LjE3LDkuOTdMOTYuMzksMTAuMzdMOTYuNjAsMTAuNzlMOTYuODEsMTEuMjJMOTcuMDEsMTEuNjZMOTcuMjAsMTIuMTFMOTcuMzksMTIuNTdMOTcuNTcsMTMuMDVMOTcuNzQsMTMuNTRMOTcuOTEsMTQuMDVMOTguMDcsMTQuNTdMOTguMjIsMTUuMTFMOTguMzcsMTUuNjdMOTguNTEsMTYuMjRMOTguNjQsMTYuODNMOTguNzcsMTcuNDVMOTguODksMTguMDhMOTkuMDEsMTguNzRMOTkuMTEsMTkuNDNMOTkuMjIsMjAuMTRMOTkuMzEsMjAuODhMOTkuNDAsMjEuNjZMOTkuNDgsMjIuNDdMOTkuNTYsMjMuMzJMOTkuNjMsMjQuMjJMOTkuNjksMjUuMThMOTkuNzUsMjYuMTlMOTkuODAsMjcuMjhMOTkuODUsMjguNDZMOTkuODksMjkuNzRMOTkuOTIsMzEuMTZMOTkuOTUsMzIuNzdMOTkuOTcsMzQuNjRMOTkuOTksMzYuOTRMMTAwLjAwLDQwLjEwWiIgZmlsbD0iI2Y2ZWVlMyIvPgogIDxwYXRoIGQ9Ik04NC4wMCw1MC4wMEw4My45Nyw0OS40MUw4My45MCw0OC44Mkw4My43Nyw0OC4yM0w4My41OSw0Ny42NUw4My4zNiw0Ny4wOEw4My4wNyw0Ni41Mkw4Mi43NCw0NS45OEw4Mi4zNiw0NS40NUw4MS45NCw0NC45NEw4MS40Niw0NC40NUw4MC45NSw0My45OEw4MC4zOCw0My41NEw3OS43OCw0My4xM0w3OS4xMyw0Mi43NEw3OC40NCw0Mi4zOEw3Ny43Miw0Mi4wNUw3Ni45Niw0MS43Nkw3Ni4xNiw0MS41MEw3NS4zMyw0MS4yOEw3NC40Nyw0MS4wOUw3My41OSw0MC45NUw3Mi42OCw0MC44NEw3MS43NCw0MC43N0w3MC43OCw0MC43NUw2OS44MSw0MC43Nkw2OC44MSw0MC44Mkw2Ny44MSw0MC45M0w2Ni43OSw0MS4wN0w2NS43Niw0MS4yN0w2NC43Miw0MS41MEw2My42OCw0MS43OEw2Mi42NCw0Mi4xMEw2MS42MCw0Mi40N0w2MC41Niw0Mi44OEw1OS41Myw0My4zM0w1OC41MCw0My44Mkw1Ny40OCw0NC4zNkw1Ni40OCw0NC45NEw1NS40OSw0NS41NUw1NC41Miw0Ni4yMEw1My41Nyw0Ni45MEw1Mi42NCw0Ny42Mkw1MS43Myw0OC4zOEw1MC44NSw0OS4xOEw1MC4wMCw1MC4wMEw0OS4xOCw1MC44NUw0OC4zOCw1MS43M0w0Ny42Miw1Mi42NEw0Ni45MCw1My41N0w0Ni4yMCw1NC41Mkw0NS41NSw1NS40OUw0NC45NCw1Ni40OEw0NC4zNiw1Ny40OEw0My44Miw1OC41MEw0My4zMyw1OS41M0w0Mi44OCw2MC41Nkw0Mi40Nyw2MS42MEw0Mi4xMCw2Mi42NEw0MS43OCw2My42OEw0MS41MCw2NC43Mkw0MS4yNyw2NS43Nkw0MS4wNyw2Ni43OUw0MC45Myw2Ny44MUw0MC44Miw2OC44MUw0MC43Niw2OS44MUw0MC43NSw3MC43OEw0MC43Nyw3MS43NEw0MC44NCw3Mi42OEw0MC45NSw3My41OUw0MS4wOSw3NC40N0w0MS4yOCw3NS4zM0w0MS41MCw3Ni4xNkw0MS43Niw3Ni45Nkw0Mi4wNSw3Ny43Mkw0Mi4zOCw3OC40NEw0Mi43NCw3OS4xM0w0My4xMyw3OS43OEw0My41NCw4MC4zOEw0My45OCw4MC45NUw0NC40NSw4MS40Nkw0NC45NCw4MS45NEw0NS40NSw4Mi4zNkw0NS45OCw4Mi43NEw0Ni41Miw4My4wN0w0Ny4wOCw4My4zNkw0Ny42NSw4My41OUw0OC4yMyw4My43N0w0OC44Miw4My45MEw0OS40MSw4My45N0w1MC4wMCw4NC4wMEw1MC41OSw4My45N0w1MS4xOCw4My45MEw1MS43Nyw4My43N0w1Mi4zNSw4My41OUw1Mi45Miw4My4zNkw1My40OCw4My4wN0w1NC4wMiw4Mi43NEw1NC41NSw4Mi4zNkw1NS4wNiw4MS45NEw1NS41NSw4MS40Nkw1Ni4wMiw4MC45NUw1Ni40Niw4MC4zOEw1Ni44Nyw3OS43OEw1Ny4yNiw3OS4xM0w1Ny42Miw3OC40NEw1Ny45NSw3Ny43Mkw1OC4yNCw3Ni45Nkw1OC41MCw3Ni4xNkw1OC43Miw3NS4zM0w1OC45MSw3NC40N0w1OS4wNSw3My41OUw1OS4xNiw3Mi42OEw1OS4yMyw3MS43NEw1OS4yNSw3MC43OEw1OS4yNCw2OS44MUw1OS4xOCw2OC44MUw1OS4wNyw2Ny44MUw1OC45Myw2Ni43OUw1OC43Myw2NS43Nkw1OC41MCw2NC43Mkw1OC4yMiw2My42OEw1Ny45MCw2Mi42NEw1Ny41Myw2MS42MEw1Ny4xMiw2MC41Nkw1Ni42Nyw1OS41M0w1Ni4xOCw1OC41MEw1NS42NCw1Ny40OEw1NS4wNiw1Ni40OEw1NC40NSw1NS40OUw1My44MCw1NC41Mkw1My4xMCw1My41N0w1Mi4zOCw1Mi42NEw1MS42Miw1MS43M0w1MC44Miw1MC44NUw1MC4wMCw1MC4wMEw0OS4xNSw0OS4xOEw0OC4yNyw0OC4zOEw0Ny4zNiw0Ny42Mkw0Ni40Myw0Ni45MEw0NS40OCw0Ni4yMEw0NC41MSw0NS41NUw0My41Miw0NC45NEw0Mi41Miw0NC4zNkw0MS41MCw0My44Mkw0MC40Nyw0My4zM0wzOS40NCw0Mi44OEwzOC40MCw0Mi40N0wzNy4zNiw0Mi4xMEwzNi4zMiw0MS43OEwzNS4yOCw0MS41MEwzNC4yNCw0MS4yN0wzMy4yMSw0MS4wN0wzMi4xOSw0MC45M0wzMS4xOSw0MC44MkwzMC4xOSw0MC43NkwyOS4yMiw0MC43NUwyOC4yNiw0MC43N0wyNy4zMiw0MC44NEwyNi40MSw0MC45NUwyNS41Myw0MS4wOUwyNC42Nyw0MS4yOEwyMy44NCw0MS41MEwyMy4wNCw0MS43NkwyMi4yOCw0Mi4wNUwyMS41Niw0Mi4zOEwyMC44Nyw0Mi43NEwyMC4yMiw0My4xM0wxOS42Miw0My41NEwxOS4wNSw0My45OEwxOC41NCw0NC40NUwxOC4wNiw0NC45NEwxNy42NCw0NS40NUwxNy4yNiw0NS45OEwxNi45Myw0Ni41MkwxNi42NCw0Ny4wOEwxNi40MSw0Ny42NUwxNi4yMyw0OC4yM0wxNi4xMCw0OC44MkwxNi4wMyw0OS40MUwxNi4wMCw1MC4wMEwxNi4wMyw1MC41OUwxNi4xMCw1MS4xOEwxNi4yMyw1MS43N0wxNi40MSw1Mi4zNUwxNi42NCw1Mi45MkwxNi45Myw1My40OEwxNy4yNiw1NC4wMkwxNy42NCw1NC41NUwxOC4wNiw1NS4wNkwxOC41NCw1NS41NUwxOS4wNSw1Ni4wMkwxOS42Miw1Ni40NkwyMC4yMiw1Ni44N0wyMC44Nyw1Ny4yNkwyMS41Niw1Ny42MkwyMi4yOCw1Ny45NUwyMy4wNCw1OC4yNEwyMy44NCw1OC41MEwyNC42Nyw1OC43MkwyNS41Myw1OC45MUwyNi40MSw1OS4wNUwyNy4zMiw1OS4xNkwyOC4yNiw1OS4yM0wyOS4yMiw1OS4yNUwzMC4xOSw1OS4yNEwzMS4xOSw1OS4xOEwzMi4xOSw1OS4wN0wzMy4yMSw1OC45M0wzNC4yNCw1OC43M0wzNS4yOCw1OC41MEwzNi4zMiw1OC4yMkwzNy4zNiw1Ny45MEwzOC40MCw1Ny41M0wzOS40NCw1Ny4xMkw0MC40Nyw1Ni42N0w0MS41MCw1Ni4xOEw0Mi41Miw1NS42NEw0My41Miw1NS4wNkw0NC41MSw1NC40NUw0NS40OCw1My44MEw0Ni40Myw1My4xMEw0Ny4zNiw1Mi4zOEw0OC4yNyw1MS42Mkw0OS4xNSw1MC44Mkw1MC4wMCw1MC4wMEw1MC44Miw0OS4xNUw1MS42Miw0OC4yN0w1Mi4zOCw0Ny4zNkw1My4xMCw0Ni40M0w1My44MCw0NS40OEw1NC40NSw0NC41MUw1NS4wNiw0My41Mkw1NS42NCw0Mi41Mkw1Ni4xOCw0MS41MEw1Ni42Nyw0MC40N0w1Ny4xMiwzOS40NEw1Ny41MywzOC40MEw1Ny45MCwzNy4zNkw1OC4yMiwzNi4zMkw1OC41MCwzNS4yOEw1OC43MywzNC4yNEw1OC45MywzMy4yMUw1OS4wNywzMi4xOUw1OS4xOCwzMS4xOUw1OS4yNCwzMC4xOUw1OS4yNSwyOS4yMkw1OS4yMywyOC4yNkw1OS4xNiwyNy4zMkw1OS4wNSwyNi40MUw1OC45MSwyNS41M0w1OC43MiwyNC42N0w1OC41MCwyMy44NEw1OC4yNCwyMy4wNEw1Ny45NSwyMi4yOEw1Ny42MiwyMS41Nkw1Ny4yNiwyMC44N0w1Ni44NywyMC4yMkw1Ni40NiwxOS42Mkw1Ni4wMiwxOS4wNUw1NS41NSwxOC41NEw1NS4wNiwxOC4wNkw1NC41NSwxNy42NEw1NC4wMiwxNy4yNkw1My40OCwxNi45M0w1Mi45MiwxNi42NEw1Mi4zNSwxNi40MUw1MS43NywxNi4yM0w1MS4xOCwxNi4xMEw1MC41OSwxNi4wM0w1MC4wMCwxNi4wMEw0OS40MSwxNi4wM0w0OC44MiwxNi4xMEw0OC4yMywxNi4yM0w0Ny42NSwxNi40MUw0Ny4wOCwxNi42NEw0Ni41MiwxNi45M0w0NS45OCwxNy4yNkw0NS40NSwxNy42NEw0NC45NCwxOC4wNkw0NC40NSwxOC41NEw0My45OCwxOS4wNUw0My41NCwxOS42Mkw0My4xMywyMC4yMkw0Mi43NCwyMC44N0w0Mi4zOCwyMS41Nkw0Mi4wNSwyMi4yOEw0MS43NiwyMy4wNEw0MS41MCwyMy44NEw0MS4yOCwyNC42N0w0MS4wOSwyNS41M0w0MC45NSwyNi40MUw0MC44NCwyNy4zMkw0MC43NywyOC4yNkw0MC43NSwyOS4yMkw0MC43NiwzMC4xOUw0MC44MiwzMS4xOUw0MC45MywzMi4xOUw0MS4wNywzMy4yMUw0MS4yNywzNC4yNEw0MS41MCwzNS4yOEw0MS43OCwzNi4zMkw0Mi4xMCwzNy4zNkw0Mi40NywzOC40MEw0Mi44OCwzOS40NEw0My4zMyw0MC40N0w0My44Miw0MS41MEw0NC4zNiw0Mi41Mkw0NC45NCw0My41Mkw0NS41NSw0NC41MUw0Ni4yMCw0NS40OEw0Ni45MCw0Ni40M0w0Ny42Miw0Ny4zNkw0OC4zOCw0OC4yN0w0OS4xOCw0OS4xNUw1MC4wMCw1MC4wMEw1MC44NSw1MC44Mkw1MS43Myw1MS42Mkw1Mi42NCw1Mi4zOEw1My41Nyw1My4xMEw1NC41Miw1My44MEw1NS40OSw1NC40NUw1Ni40OCw1NS4wNkw1Ny40OCw1NS42NEw1OC41MCw1Ni4xOEw1OS41Myw1Ni42N0w2MC41Niw1Ny4xMkw2MS42MCw1Ny41M0w2Mi42NCw1Ny45MEw2My42OCw1OC4yMkw2NC43Miw1OC41MEw2NS43Niw1OC43M0w2Ni43OSw1OC45M0w2Ny44MSw1OS4wN0w2OC44MSw1OS4xOEw2OS44MSw1OS4yNEw3MC43OCw1OS4yNUw3MS43NCw1OS4yM0w3Mi42OCw1OS4xNkw3My41OSw1OS4wNUw3NC40Nyw1OC45MUw3NS4zMyw1OC43Mkw3Ni4xNiw1OC41MEw3Ni45Niw1OC4yNEw3Ny43Miw1Ny45NUw3OC40NCw1Ny42Mkw3OS4xMyw1Ny4yNkw3OS43OCw1Ni44N0w4MC4zOCw1Ni40Nkw4MC45NSw1Ni4wMkw4MS40Niw1NS41NUw4MS45NCw1NS4wNkw4Mi4zNiw1NC41NUw4Mi43NCw1NC4wMkw4My4wNyw1My40OEw4My4zNiw1Mi45Mkw4My41OSw1Mi4zNUw4My43Nyw1MS43N0w4My45MCw1MS4xOEw4My45Nyw1MC41OVoiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2M0NTAyYSIgc3Ryb2tlLXdpZHRoPSI1LjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KICA8Y2lyY2xlIGN4PSI1MC4wMCIgY3k9IjMzLjAwIiByPSI0LjUwIiBmaWxsPSIjMmExZDE2Ii8+PGNpcmNsZSBjeD0iNjcuMDAiIGN5PSI1MC4wMCIgcj0iNC41MCIgZmlsbD0iIzJhMWQxNiIvPjxjaXJjbGUgY3g9IjUwLjAwIiBjeT0iNjcuMDAiIHI9IjQuNTAiIGZpbGw9IiMyYTFkMTYiLz48Y2lyY2xlIGN4PSIzMy4wMCIgY3k9IjUwLjAwIiByPSI0LjUwIiBmaWxsPSIjMmExZDE2Ii8+Cjwvc3ZnPg==', dark: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIiB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCI+CiAgPHBhdGggZD0iTTEwMC4wMCw1MC4wMEwxMDAuMDAsNTkuOTBMOTkuOTksNjMuMDZMOTkuOTcsNjUuMzZMOTkuOTUsNjcuMjNMOTkuOTIsNjguODRMOTkuODksNzAuMjZMOTkuODUsNzEuNTRMOTkuODAsNzIuNzJMOTkuNzUsNzMuODFMOTkuNjksNzQuODJMOTkuNjMsNzUuNzhMOTkuNTYsNzYuNjhMOTkuNDgsNzcuNTNMOTkuNDAsNzguMzRMOTkuMzEsNzkuMTJMOTkuMjIsNzkuODZMOTkuMTEsODAuNTdMOTkuMDEsODEuMjZMOTguODksODEuOTJMOTguNzcsODIuNTVMOTguNjQsODMuMTdMOTguNTEsODMuNzZMOTguMzcsODQuMzNMOTguMjIsODQuODlMOTguMDcsODUuNDNMOTcuOTEsODUuOTVMOTcuNzQsODYuNDZMOTcuNTcsODYuOTVMOTcuMzksODcuNDNMOTcuMjAsODcuODlMOTcuMDEsODguMzRMOTYuODEsODguNzhMOTYuNjAsODkuMjFMOTYuMzksODkuNjNMOTYuMTcsOTAuMDNMOTUuOTQsOTAuNDNMOTUuNzAsOTAuODFMOTUuNDYsOTEuMThMOTUuMjAsOTEuNTRMOTQuOTQsOTEuOTBMOTQuNjgsOTIuMjRMOTQuNDAsOTIuNThMOTQuMTIsOTIuOTBMOTMuODMsOTMuMjJMOTMuNTMsOTMuNTNMOTMuMjIsOTMuODNMOTIuOTAsOTQuMTJMOTIuNTgsOTQuNDBMOTIuMjQsOTQuNjhMOTEuOTAsOTQuOTRMOTEuNTQsOTUuMjBMOTEuMTgsOTUuNDZMOTAuODEsOTUuNzBMOTAuNDMsOTUuOTRMOTAuMDMsOTYuMTdMODkuNjMsOTYuMzlMODkuMjEsOTYuNjBMODguNzgsOTYuODFMODguMzQsOTcuMDFMODcuODksOTcuMjBMODcuNDMsOTcuMzlMODYuOTUsOTcuNTdMODYuNDYsOTcuNzRMODUuOTUsOTcuOTFMODUuNDMsOTguMDdMODQuODksOTguMjJMODQuMzMsOTguMzdMODMuNzYsOTguNTFMODMuMTcsOTguNjRMODIuNTUsOTguNzdMODEuOTIsOTguODlMODEuMjYsOTkuMDFMODAuNTcsOTkuMTFMNzkuODYsOTkuMjJMNzkuMTIsOTkuMzFMNzguMzQsOTkuNDBMNzcuNTMsOTkuNDhMNzYuNjgsOTkuNTZMNzUuNzgsOTkuNjNMNzQuODIsOTkuNjlMNzMuODEsOTkuNzVMNzIuNzIsOTkuODBMNzEuNTQsOTkuODVMNzAuMjYsOTkuODlMNjguODQsOTkuOTJMNjcuMjMsOTkuOTVMNjUuMzYsOTkuOTdMNjMuMDYsOTkuOTlMNTkuOTAsMTAwLjAwTDUwLjAwLDEwMC4wMEw0MC4xMCwxMDAuMDBMMzYuOTQsOTkuOTlMMzQuNjQsOTkuOTdMMzIuNzcsOTkuOTVMMzEuMTYsOTkuOTJMMjkuNzQsOTkuODlMMjguNDYsOTkuODVMMjcuMjgsOTkuODBMMjYuMTksOTkuNzVMMjUuMTgsOTkuNjlMMjQuMjIsOTkuNjNMMjMuMzIsOTkuNTZMMjIuNDcsOTkuNDhMMjEuNjYsOTkuNDBMMjAuODgsOTkuMzFMMjAuMTQsOTkuMjJMMTkuNDMsOTkuMTFMMTguNzQsOTkuMDFMMTguMDgsOTguODlMMTcuNDUsOTguNzdMMTYuODMsOTguNjRMMTYuMjQsOTguNTFMMTUuNjcsOTguMzdMMTUuMTEsOTguMjJMMTQuNTcsOTguMDdMMTQuMDUsOTcuOTFMMTMuNTQsOTcuNzRMMTMuMDUsOTcuNTdMMTIuNTcsOTcuMzlMMTIuMTEsOTcuMjBMMTEuNjYsOTcuMDFMMTEuMjIsOTYuODFMMTAuNzksOTYuNjBMMTAuMzcsOTYuMzlMOS45Nyw5Ni4xN0w5LjU3LDk1Ljk0TDkuMTksOTUuNzBMOC44Miw5NS40Nkw4LjQ2LDk1LjIwTDguMTAsOTQuOTRMNy43Niw5NC42OEw3LjQyLDk0LjQwTDcuMTAsOTQuMTJMNi43OCw5My44M0w2LjQ3LDkzLjUzTDYuMTcsOTMuMjJMNS44OCw5Mi45MEw1LjYwLDkyLjU4TDUuMzIsOTIuMjRMNS4wNiw5MS45MEw0LjgwLDkxLjU0TDQuNTQsOTEuMThMNC4zMCw5MC44MUw0LjA2LDkwLjQzTDMuODMsOTAuMDNMMy42MSw4OS42M0wzLjQwLDg5LjIxTDMuMTksODguNzhMMi45OSw4OC4zNEwyLjgwLDg3Ljg5TDIuNjEsODcuNDNMMi40Myw4Ni45NUwyLjI2LDg2LjQ2TDIuMDksODUuOTVMMS45Myw4NS40M0wxLjc4LDg0Ljg5TDEuNjMsODQuMzNMMS40OSw4My43NkwxLjM2LDgzLjE3TDEuMjMsODIuNTVMMS4xMSw4MS45MkwwLjk5LDgxLjI2TDAuODksODAuNTdMMC43OCw3OS44NkwwLjY5LDc5LjEyTDAuNjAsNzguMzRMMC41Miw3Ny41M0wwLjQ0LDc2LjY4TDAuMzcsNzUuNzhMMC4zMSw3NC44MkwwLjI1LDczLjgxTDAuMjAsNzIuNzJMMC4xNSw3MS41NEwwLjExLDcwLjI2TDAuMDgsNjguODRMMC4wNSw2Ny4yM0wwLjAzLDY1LjM2TDAuMDEsNjMuMDZMMC4wMCw1OS45MEwwLjAwLDUwLjAwTDAuMDAsNDAuMTBMMC4wMSwzNi45NEwwLjAzLDM0LjY0TDAuMDUsMzIuNzdMMC4wOCwzMS4xNkwwLjExLDI5Ljc0TDAuMTUsMjguNDZMMC4yMCwyNy4yOEwwLjI1LDI2LjE5TDAuMzEsMjUuMThMMC4zNywyNC4yMkwwLjQ0LDIzLjMyTDAuNTIsMjIuNDdMMC42MCwyMS42NkwwLjY5LDIwLjg4TDAuNzgsMjAuMTRMMC44OSwxOS40M0wwLjk5LDE4Ljc0TDEuMTEsMTguMDhMMS4yMywxNy40NUwxLjM2LDE2LjgzTDEuNDksMTYuMjRMMS42MywxNS42N0wxLjc4LDE1LjExTDEuOTMsMTQuNTdMMi4wOSwxNC4wNUwyLjI2LDEzLjU0TDIuNDMsMTMuMDVMMi42MSwxMi41N0wyLjgwLDEyLjExTDIuOTksMTEuNjZMMy4xOSwxMS4yMkwzLjQwLDEwLjc5TDMuNjEsMTAuMzdMMy44Myw5Ljk3TDQuMDYsOS41N0w0LjMwLDkuMTlMNC41NCw4LjgyTDQuODAsOC40Nkw1LjA2LDguMTBMNS4zMiw3Ljc2TDUuNjAsNy40Mkw1Ljg4LDcuMTBMNi4xNyw2Ljc4TDYuNDcsNi40N0w2Ljc4LDYuMTdMNy4xMCw1Ljg4TDcuNDIsNS42MEw3Ljc2LDUuMzJMOC4xMCw1LjA2TDguNDYsNC44MEw4LjgyLDQuNTRMOS4xOSw0LjMwTDkuNTcsNC4wNkw5Ljk3LDMuODNMMTAuMzcsMy42MUwxMC43OSwzLjQwTDExLjIyLDMuMTlMMTEuNjYsMi45OUwxMi4xMSwyLjgwTDEyLjU3LDIuNjFMMTMuMDUsMi40M0wxMy41NCwyLjI2TDE0LjA1LDIuMDlMMTQuNTcsMS45M0wxNS4xMSwxLjc4TDE1LjY3LDEuNjNMMTYuMjQsMS40OUwxNi44MywxLjM2TDE3LjQ1LDEuMjNMMTguMDgsMS4xMUwxOC43NCwwLjk5TDE5LjQzLDAuODlMMjAuMTQsMC43OEwyMC44OCwwLjY5TDIxLjY2LDAuNjBMMjIuNDcsMC41MkwyMy4zMiwwLjQ0TDI0LjIyLDAuMzdMMjUuMTgsMC4zMUwyNi4xOSwwLjI1TDI3LjI4LDAuMjBMMjguNDYsMC4xNUwyOS43NCwwLjExTDMxLjE2LDAuMDhMMzIuNzcsMC4wNUwzNC42NCwwLjAzTDM2Ljk0LDAuMDFMNDAuMTAsMC4wMEw1MC4wMCwwLjAwTDU5LjkwLDAuMDBMNjMuMDYsMC4wMUw2NS4zNiwwLjAzTDY3LjIzLDAuMDVMNjguODQsMC4wOEw3MC4yNiwwLjExTDcxLjU0LDAuMTVMNzIuNzIsMC4yMEw3My44MSwwLjI1TDc0LjgyLDAuMzFMNzUuNzgsMC4zN0w3Ni42OCwwLjQ0TDc3LjUzLDAuNTJMNzguMzQsMC42MEw3OS4xMiwwLjY5TDc5Ljg2LDAuNzhMODAuNTcsMC44OUw4MS4yNiwwLjk5TDgxLjkyLDEuMTFMODIuNTUsMS4yM0w4My4xNywxLjM2TDgzLjc2LDEuNDlMODQuMzMsMS42M0w4NC44OSwxLjc4TDg1LjQzLDEuOTNMODUuOTUsMi4wOUw4Ni40NiwyLjI2TDg2Ljk1LDIuNDNMODcuNDMsMi42MUw4Ny44OSwyLjgwTDg4LjM0LDIuOTlMODguNzgsMy4xOUw4OS4yMSwzLjQwTDg5LjYzLDMuNjFMOTAuMDMsMy44M0w5MC40Myw0LjA2TDkwLjgxLDQuMzBMOTEuMTgsNC41NEw5MS41NCw0LjgwTDkxLjkwLDUuMDZMOTIuMjQsNS4zMkw5Mi41OCw1LjYwTDkyLjkwLDUuODhMOTMuMjIsNi4xN0w5My41Myw2LjQ3TDkzLjgzLDYuNzhMOTQuMTIsNy4xMEw5NC40MCw3LjQyTDk0LjY4LDcuNzZMOTQuOTQsOC4xMEw5NS4yMCw4LjQ2TDk1LjQ2LDguODJMOTUuNzAsOS4xOUw5NS45NCw5LjU3TDk2LjE3LDkuOTdMOTYuMzksMTAuMzdMOTYuNjAsMTAuNzlMOTYuODEsMTEuMjJMOTcuMDEsMTEuNjZMOTcuMjAsMTIuMTFMOTcuMzksMTIuNTdMOTcuNTcsMTMuMDVMOTcuNzQsMTMuNTRMOTcuOTEsMTQuMDVMOTguMDcsMTQuNTdMOTguMjIsMTUuMTFMOTguMzcsMTUuNjdMOTguNTEsMTYuMjRMOTguNjQsMTYuODNMOTguNzcsMTcuNDVMOTguODksMTguMDhMOTkuMDEsMTguNzRMOTkuMTEsMTkuNDNMOTkuMjIsMjAuMTRMOTkuMzEsMjAuODhMOTkuNDAsMjEuNjZMOTkuNDgsMjIuNDdMOTkuNTYsMjMuMzJMOTkuNjMsMjQuMjJMOTkuNjksMjUuMThMOTkuNzUsMjYuMTlMOTkuODAsMjcuMjhMOTkuODUsMjguNDZMOTkuODksMjkuNzRMOTkuOTIsMzEuMTZMOTkuOTUsMzIuNzdMOTkuOTcsMzQuNjRMOTkuOTksMzYuOTRMMTAwLjAwLDQwLjEwWiIgZmlsbD0iIzExMTExNCIvPgogIDxwYXRoIGQ9Ik04NC4wMCw1MC4wMEw4My45Nyw0OS40MUw4My45MCw0OC44Mkw4My43Nyw0OC4yM0w4My41OSw0Ny42NUw4My4zNiw0Ny4wOEw4My4wNyw0Ni41Mkw4Mi43NCw0NS45OEw4Mi4zNiw0NS40NUw4MS45NCw0NC45NEw4MS40Niw0NC40NUw4MC45NSw0My45OEw4MC4zOCw0My41NEw3OS43OCw0My4xM0w3OS4xMyw0Mi43NEw3OC40NCw0Mi4zOEw3Ny43Miw0Mi4wNUw3Ni45Niw0MS43Nkw3Ni4xNiw0MS41MEw3NS4zMyw0MS4yOEw3NC40Nyw0MS4wOUw3My41OSw0MC45NUw3Mi42OCw0MC44NEw3MS43NCw0MC43N0w3MC43OCw0MC43NUw2OS44MSw0MC43Nkw2OC44MSw0MC44Mkw2Ny44MSw0MC45M0w2Ni43OSw0MS4wN0w2NS43Niw0MS4yN0w2NC43Miw0MS41MEw2My42OCw0MS43OEw2Mi42NCw0Mi4xMEw2MS42MCw0Mi40N0w2MC41Niw0Mi44OEw1OS41Myw0My4zM0w1OC41MCw0My44Mkw1Ny40OCw0NC4zNkw1Ni40OCw0NC45NEw1NS40OSw0NS41NUw1NC41Miw0Ni4yMEw1My41Nyw0Ni45MEw1Mi42NCw0Ny42Mkw1MS43Myw0OC4zOEw1MC44NSw0OS4xOEw1MC4wMCw1MC4wMEw0OS4xOCw1MC44NUw0OC4zOCw1MS43M0w0Ny42Miw1Mi42NEw0Ni45MCw1My41N0w0Ni4yMCw1NC41Mkw0NS41NSw1NS40OUw0NC45NCw1Ni40OEw0NC4zNiw1Ny40OEw0My44Miw1OC41MEw0My4zMyw1OS41M0w0Mi44OCw2MC41Nkw0Mi40Nyw2MS42MEw0Mi4xMCw2Mi42NEw0MS43OCw2My42OEw0MS41MCw2NC43Mkw0MS4yNyw2NS43Nkw0MS4wNyw2Ni43OUw0MC45Myw2Ny44MUw0MC44Miw2OC44MUw0MC43Niw2OS44MUw0MC43NSw3MC43OEw0MC43Nyw3MS43NEw0MC44NCw3Mi42OEw0MC45NSw3My41OUw0MS4wOSw3NC40N0w0MS4yOCw3NS4zM0w0MS41MCw3Ni4xNkw0MS43Niw3Ni45Nkw0Mi4wNSw3Ny43Mkw0Mi4zOCw3OC40NEw0Mi43NCw3OS4xM0w0My4xMyw3OS43OEw0My41NCw4MC4zOEw0My45OCw4MC45NUw0NC40NSw4MS40Nkw0NC45NCw4MS45NEw0NS40NSw4Mi4zNkw0NS45OCw4Mi43NEw0Ni41Miw4My4wN0w0Ny4wOCw4My4zNkw0Ny42NSw4My41OUw0OC4yMyw4My43N0w0OC44Miw4My45MEw0OS40MSw4My45N0w1MC4wMCw4NC4wMEw1MC41OSw4My45N0w1MS4xOCw4My45MEw1MS43Nyw4My43N0w1Mi4zNSw4My41OUw1Mi45Miw4My4zNkw1My40OCw4My4wN0w1NC4wMiw4Mi43NEw1NC41NSw4Mi4zNkw1NS4wNiw4MS45NEw1NS41NSw4MS40Nkw1Ni4wMiw4MC45NUw1Ni40Niw4MC4zOEw1Ni44Nyw3OS43OEw1Ny4yNiw3OS4xM0w1Ny42Miw3OC40NEw1Ny45NSw3Ny43Mkw1OC4yNCw3Ni45Nkw1OC41MCw3Ni4xNkw1OC43Miw3NS4zM0w1OC45MSw3NC40N0w1OS4wNSw3My41OUw1OS4xNiw3Mi42OEw1OS4yMyw3MS43NEw1OS4yNSw3MC43OEw1OS4yNCw2OS44MUw1OS4xOCw2OC44MUw1OS4wNyw2Ny44MUw1OC45Myw2Ni43OUw1OC43Myw2NS43Nkw1OC41MCw2NC43Mkw1OC4yMiw2My42OEw1Ny45MCw2Mi42NEw1Ny41Myw2MS42MEw1Ny4xMiw2MC41Nkw1Ni42Nyw1OS41M0w1Ni4xOCw1OC41MEw1NS42NCw1Ny40OEw1NS4wNiw1Ni40OEw1NC40NSw1NS40OUw1My44MCw1NC41Mkw1My4xMCw1My41N0w1Mi4zOCw1Mi42NEw1MS42Miw1MS43M0w1MC44Miw1MC44NUw1MC4wMCw1MC4wMEw0OS4xNSw0OS4xOEw0OC4yNyw0OC4zOEw0Ny4zNiw0Ny42Mkw0Ni40Myw0Ni45MEw0NS40OCw0Ni4yMEw0NC41MSw0NS41NUw0My41Miw0NC45NEw0Mi41Miw0NC4zNkw0MS41MCw0My44Mkw0MC40Nyw0My4zM0wzOS40NCw0Mi44OEwzOC40MCw0Mi40N0wzNy4zNiw0Mi4xMEwzNi4zMiw0MS43OEwzNS4yOCw0MS41MEwzNC4yNCw0MS4yN0wzMy4yMSw0MS4wN0wzMi4xOSw0MC45M0wzMS4xOSw0MC44MkwzMC4xOSw0MC43NkwyOS4yMiw0MC43NUwyOC4yNiw0MC43N0wyNy4zMiw0MC44NEwyNi40MSw0MC45NUwyNS41Myw0MS4wOUwyNC42Nyw0MS4yOEwyMy44NCw0MS41MEwyMy4wNCw0MS43NkwyMi4yOCw0Mi4wNUwyMS41Niw0Mi4zOEwyMC44Nyw0Mi43NEwyMC4yMiw0My4xM0wxOS42Miw0My41NEwxOS4wNSw0My45OEwxOC41NCw0NC40NUwxOC4wNiw0NC45NEwxNy42NCw0NS40NUwxNy4yNiw0NS45OEwxNi45Myw0Ni41MkwxNi42NCw0Ny4wOEwxNi40MSw0Ny42NUwxNi4yMyw0OC4yM0wxNi4xMCw0OC44MkwxNi4wMyw0OS40MUwxNi4wMCw1MC4wMEwxNi4wMyw1MC41OUwxNi4xMCw1MS4xOEwxNi4yMyw1MS43N0wxNi40MSw1Mi4zNUwxNi42NCw1Mi45MkwxNi45Myw1My40OEwxNy4yNiw1NC4wMkwxNy42NCw1NC41NUwxOC4wNiw1NS4wNkwxOC41NCw1NS41NUwxOS4wNSw1Ni4wMkwxOS42Miw1Ni40NkwyMC4yMiw1Ni44N0wyMC44Nyw1Ny4yNkwyMS41Niw1Ny42MkwyMi4yOCw1Ny45NUwyMy4wNCw1OC4yNEwyMy44NCw1OC41MEwyNC42Nyw1OC43MkwyNS41Myw1OC45MUwyNi40MSw1OS4wNUwyNy4zMiw1OS4xNkwyOC4yNiw1OS4yM0wyOS4yMiw1OS4yNUwzMC4xOSw1OS4yNEwzMS4xOSw1OS4xOEwzMi4xOSw1OS4wN0wzMy4yMSw1OC45M0wzNC4yNCw1OC43M0wzNS4yOCw1OC41MEwzNi4zMiw1OC4yMkwzNy4zNiw1Ny45MEwzOC40MCw1Ny41M0wzOS40NCw1Ny4xMkw0MC40Nyw1Ni42N0w0MS41MCw1Ni4xOEw0Mi41Miw1NS42NEw0My41Miw1NS4wNkw0NC41MSw1NC40NUw0NS40OCw1My44MEw0Ni40Myw1My4xMEw0Ny4zNiw1Mi4zOEw0OC4yNyw1MS42Mkw0OS4xNSw1MC44Mkw1MC4wMCw1MC4wMEw1MC44Miw0OS4xNUw1MS42Miw0OC4yN0w1Mi4zOCw0Ny4zNkw1My4xMCw0Ni40M0w1My44MCw0NS40OEw1NC40NSw0NC41MUw1NS4wNiw0My41Mkw1NS42NCw0Mi41Mkw1Ni4xOCw0MS41MEw1Ni42Nyw0MC40N0w1Ny4xMiwzOS40NEw1Ny41MywzOC40MEw1Ny45MCwzNy4zNkw1OC4yMiwzNi4zMkw1OC41MCwzNS4yOEw1OC43MywzNC4yNEw1OC45MywzMy4yMUw1OS4wNywzMi4xOUw1OS4xOCwzMS4xOUw1OS4yNCwzMC4xOUw1OS4yNSwyOS4yMkw1OS4yMywyOC4yNkw1OS4xNiwyNy4zMkw1OS4wNSwyNi40MUw1OC45MSwyNS41M0w1OC43MiwyNC42N0w1OC41MCwyMy44NEw1OC4yNCwyMy4wNEw1Ny45NSwyMi4yOEw1Ny42MiwyMS41Nkw1Ny4yNiwyMC44N0w1Ni44NywyMC4yMkw1Ni40NiwxOS42Mkw1Ni4wMiwxOS4wNUw1NS41NSwxOC41NEw1NS4wNiwxOC4wNkw1NC41NSwxNy42NEw1NC4wMiwxNy4yNkw1My40OCwxNi45M0w1Mi45MiwxNi42NEw1Mi4zNSwxNi40MUw1MS43NywxNi4yM0w1MS4xOCwxNi4xMEw1MC41OSwxNi4wM0w1MC4wMCwxNi4wMEw0OS40MSwxNi4wM0w0OC44MiwxNi4xMEw0OC4yMywxNi4yM0w0Ny42NSwxNi40MUw0Ny4wOCwxNi42NEw0Ni41MiwxNi45M0w0NS45OCwxNy4yNkw0NS40NSwxNy42NEw0NC45NCwxOC4wNkw0NC40NSwxOC41NEw0My45OCwxOS4wNUw0My41NCwxOS42Mkw0My4xMywyMC4yMkw0Mi43NCwyMC44N0w0Mi4zOCwyMS41Nkw0Mi4wNSwyMi4yOEw0MS43NiwyMy4wNEw0MS41MCwyMy44NEw0MS4yOCwyNC42N0w0MS4wOSwyNS41M0w0MC45NSwyNi40MUw0MC44NCwyNy4zMkw0MC43NywyOC4yNkw0MC43NSwyOS4yMkw0MC43NiwzMC4xOUw0MC44MiwzMS4xOUw0MC45MywzMi4xOUw0MS4wNywzMy4yMUw0MS4yNywzNC4yNEw0MS41MCwzNS4yOEw0MS43OCwzNi4zMkw0Mi4xMCwzNy4zNkw0Mi40NywzOC40MEw0Mi44OCwzOS40NEw0My4zMyw0MC40N0w0My44Miw0MS41MEw0NC4zNiw0Mi41Mkw0NC45NCw0My41Mkw0NS41NSw0NC41MUw0Ni4yMCw0NS40OEw0Ni45MCw0Ni40M0w0Ny42Miw0Ny4zNkw0OC4zOCw0OC4yN0w0OS4xOCw0OS4xNUw1MC4wMCw1MC4wMEw1MC44NSw1MC44Mkw1MS43Myw1MS42Mkw1Mi42NCw1Mi4zOEw1My41Nyw1My4xMEw1NC41Miw1My44MEw1NS40OSw1NC40NUw1Ni40OCw1NS4wNkw1Ny40OCw1NS42NEw1OC41MCw1Ni4xOEw1OS41Myw1Ni42N0w2MC41Niw1Ny4xMkw2MS42MCw1Ny41M0w2Mi42NCw1Ny45MEw2My42OCw1OC4yMkw2NC43Miw1OC41MEw2NS43Niw1OC43M0w2Ni43OSw1OC45M0w2Ny44MSw1OS4wN0w2OC44MSw1OS4xOEw2OS44MSw1OS4yNEw3MC43OCw1OS4yNUw3MS43NCw1OS4yM0w3Mi42OCw1OS4xNkw3My41OSw1OS4wNUw3NC40Nyw1OC45MUw3NS4zMyw1OC43Mkw3Ni4xNiw1OC41MEw3Ni45Niw1OC4yNEw3Ny43Miw1Ny45NUw3OC40NCw1Ny42Mkw3OS4xMyw1Ny4yNkw3OS43OCw1Ni44N0w4MC4zOCw1Ni40Nkw4MC45NSw1Ni4wMkw4MS40Niw1NS41NUw4MS45NCw1NS4wNkw4Mi4zNiw1NC41NUw4Mi43NCw1NC4wMkw4My4wNyw1My40OEw4My4zNiw1Mi45Mkw4My41OSw1Mi4zNUw4My43Nyw1MS43N0w4My45MCw1MS4xOEw4My45Nyw1MC41OVoiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZmZmZiIgc3Ryb2tlLXdpZHRoPSI1LjgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KICA8Y2lyY2xlIGN4PSI1MC4wMCIgY3k9IjMzLjAwIiByPSI0LjUwIiBmaWxsPSIjZmY4YTVjIi8+PGNpcmNsZSBjeD0iNjcuMDAiIGN5PSI1MC4wMCIgcj0iNC41MCIgZmlsbD0iI2ZmOGE1YyIvPjxjaXJjbGUgY3g9IjUwLjAwIiBjeT0iNjcuMDAiIHI9IjQuNTAiIGZpbGw9IiNmZjhhNWMiLz48Y2lyY2xlIGN4PSIzMy4wMCIgY3k9IjUwLjAwIiByPSI0LjUwIiBmaWxsPSIjZmY4YTVjIi8+Cjwvc3ZnPg==' };
+
+// ================= Option A: setup inside the real window =================
+const STEPS_A = ['Import', 'Look', 'Search', 'Default', 'Tour'];
+function obTop(step, theme = 'light') {
+  return `<div class="ob-top"><img src="${theme === 'dark' ? ICON.dark : ICON.light}" alt=""><b>Set up jaal</b>
+    <span class="prog">${STEPS_A.map((_, i) => `<i class="${i < step ? 'done' : i === step ? 'cur' : ''}"></i>`).join('')}</span>
+    <span>${STEPS_A[step]} · ${step + 1} of ${STEPS_A.length}</span><span class="grow"></span><button class="btn ghost" style="height:24px;font-size:12px">Skip setup</button></div>`;
+}
+const foot = (left, hint, primary) => `<div class="ob-foot">${left}<span class="grow"></span>${hint ? `<small>${hint}</small>` : ''}<button class="btn primary">${primary}</button></div>`;
+
+// The space the user lands in. While they choose, the sidebar shows what would come over, dashed.
+const emptyUrl = `<div class="url"><span class="addr ph">Search or enter address</span></div>`;
+const emptyFavs = `<div class="dropzone">${I('pin')}</div>`;
+const sidePreview = (key) => sidebar(key, {
+  url: emptyUrl, favs: emptyFavs, spaces: [key],
+  pinned: [{ folder: 'blue', title: 'Bookmarks bar', n: 38, ghost: true }, { folder: 'violet', title: 'Arc: Work', n: 14, ghost: true }, { folder: 'coral', title: 'Arc: Personal', n: 9, ghost: true }],
+  divider: `<div class="divider"><hr><span>Coming over</span></div>`,
+  newTab: '',
+  today: [{ fav: 'mail', title: 'Inbox (12)', ghost: true }, { fav: 'cal', title: 'Week of Dec 1', ghost: true }, { fav: 'code', title: 'Pull requests', ghost: true }, { icon: 'plus', title: '20 more open tabs', ghost: true }],
+});
+
+const A = {};
+A.welcome = () => windowShot({
+  key: 'work', side: sidePreview('work'), pageCls: 'app',
+  page: `<div class="ob">${obTop(0)}
+    <h1>Welcome to jaal</h1>
+    <p class="lede">Bring over what you use now. jaal reads it from the other browser's folder on this PC. Nothing is uploaded, and the other browser stays as it is.</p>
+    <div class="ob-body">
+      <div class="lab">Found on this PC<a>Pick a folder</a></div>
+      <div class="brows">
+        <div class="brow on">${LOGO.chrome}<span class="t"><b>Chrome</b><small>2 profiles · used today</small></span>${check(true)}</div>
+        <div class="brow on">${LOGO.arc}<span class="t"><b>Arc</b><small>4 spaces · used yesterday</small></span>${check(true)}</div>
+        <div class="brow">${LOGO.zen}<span class="t"><b>Zen</b><small>3 workspaces · last week</small></span>${check(false)}</div>
+        <div class="brow">${LOGO.edge}<span class="t"><b>Edge</b><small>1 profile · 3 weeks ago</small></span>${check(false)}</div>
+        <div class="brow">${LOGO.firefox}<span class="t"><b>Firefox</b><small>1 profile · in March</small></span>${check(false)}</div>
+      </div>
+      <div class="lab">Not on this PC</div>
+      <div class="nf"><span class="nfc">${LOGO.brave}Brave</span><span class="nfc">${LOGO.opera}Opera</span></div>
+    </div>
+    ${foot('<button class="btn ghost">Start fresh</button>', 'Next: what comes over from each', 'Continue')}</div>`,
+});
+A.what = () => windowShot({
+  key: 'work', side: sidePreview('work'), pageCls: 'app',
+  page: `<div class="ob">${obTop(0)}
+    <h1>What comes over from Chrome</h1>
+    <p class="lede" style="display:flex;align-items:center;gap:10px">Profile <span class="segc"><button aria-pressed="true">Personal</button><button>Work</button></span> Each profile can become its own space.</p>
+    <div class="ob-body"><div class="imp">
+      <div class="ir">${check(true)}${I('side')}<span class="t"><b>Open tabs</b><small>Today tabs, one space per window</small></span><span class="num">23 in 2 windows</span></div>
+      <div class="ir">${check(true)}${I('pin')}<span class="t"><b>Pinned tabs</b><small>Pinned, in a folder named Chrome</small></span><span class="num">6</span></div>
+      <div class="ir">${check(true)}${I('bookmark')}<span class="t"><b>Bookmarks</b><small>The bookmarks bar as pinned folders, the rest in Library › Saved</small></span><span class="num">412</span></div>
+      <div class="ir">${check(true)}${I('clock')}<span class="t"><b>History</b><small>The Library's Journal and the address bar's suggestions</small></span><span class="num">14,208 pages</span></div>
+      <div class="ir">${check(true)}${I('puzzle')}<span class="t"><b>Extensions</b><small>Installed again from the Chrome Web Store. Their own settings stay behind.</small></span><span class="num">9</span></div>
+      <div class="ir locked">${I('lock')}${I('key')}<span class="t"><b>Passwords</b><small>Chrome locks these so only Chrome can read them. A file you export brings them over.</small></span><button class="btn">Use a file…</button></div>
+      <div class="ir locked">${I('lock')}${I('globe')}<span class="t"><b>Cookies and sign-ins</b><small>Locked the same way. You'll sign in to sites again.</small></span><span class="pill">Can't import</span></div>
+    </div></div>
+    ${foot('<button class="btn ghost">Back</button>', 'Then: Arc', 'Continue')}</div>`,
+});
+A.passwords = () => windowShot({
+  key: 'personal', theme: 'dark', side: sidePreview('personal'), pageCls: 'app',
+  page: `<div class="ob">${obTop(0, 'dark')}
+    <h1>Bring your passwords with a file</h1>
+    <p class="lede">Since version 127, Chrome and Edge on Windows lock saved passwords and cookies so that only they can read them. They can still export your passwords to a file.</p>
+    <div class="ob-body"><div class="stepsn">
+      <div class="sn done"><span class="n">${I('check')}</span><span class="t"><b>Open Chrome's password settings</b><small>jaal opened <code>chrome://password-manager/settings</code> in Chrome.</small></span></div>
+      <div class="sn done"><span class="n">${I('check')}</span><span class="t"><b>Under Export passwords, click Download file</b><small>Windows asks for your PC's PIN first. Chrome saves Chrome Passwords.csv to Downloads.</small></span></div>
+      <div class="sn"><span class="n">3</span><span class="t"><b>Drop the file here</b></span></div>
+    </div>
+    <div class="dropf has"><span class="csv">CSV</span><span class="t"><b>Chrome Passwords.csv</b><small>186 passwords · 3 are already in jaal and will be skipped</small></span><button class="ib sm">${I('x')}</button></div>
+    <div class="optrow">${toggle(true)}<span class="t">Delete the file after importing. It holds every password as plain text.</span></div></div>
+    ${foot('<button class="btn ghost">Skip passwords</button>', '', 'Import 183 passwords')}</div>`,
+});
+A.arc = () => windowShot({
+  key: 'work', side: sidePreview('work'), pageCls: 'app',
+  page: `<div class="ob">${obTop(0)}
+    <h1>Your Arc spaces</h1>
+    <p class="lede">Each Arc space becomes a jaal space with its name, icon and colors. Pinned tabs keep their folders; favorites stay favorites.</p>
+    <div class="ob-body"><div class="map">
+      <div class="mr">${check(true)}<div class="arcsp"><i style="background:#5b7cfa"></i><b>Work</b><small>14 pinned</small></div>${I('arrowr')}<div class="jsp">${planet(252, 'ring')}<b>Work</b><small>New space</small></div></div>
+      <div class="mr">${check(true)}<div class="arcsp"><i style="background:linear-gradient(135deg,#f0a35e,#e7759a)"></i><b>Personal</b><small>9 pinned</small></div>${I('arrowr')}<div class="jsp"><span class="emo">🌿</span><b>Personal</b><small>New space</small></div></div>
+      <div class="mr">${check(true)}<div class="arcsp"><i style="background:#8a63d2"></i><b>School</b><small>11 pinned</small></div>${I('arrowr')}<div class="jsp">${I('cap')}<b>School</b><small>New space</small></div></div>
+      <div class="mr">${check(false)}<div class="arcsp" style="opacity:.6"><i style="background:#6b7280"></i><b>Archive 2025</b><small>40 pinned</small></div>${I('arrowr')}<div class="jsp" style="opacity:.45"><b>Skipped</b></div></div>
+    </div>
+    <div class="field-row" style="margin-top:8px"><span class="t"><b>Arc's Today tabs</b><small>Arc closes them after 12 hours; so does jaal.</small></span><span class="grow"></span><span class="segc"><button aria-pressed="true">Bring them</button><button>Leave them</button></span></div>
+    <div class="optrow">${I('note')}<span class="t">Easels, Boosts and Notes stay in Arc. Arc's passwords come over with a file, like Chrome's.</span></div></div>
+    ${foot('<button class="btn ghost">Back</button>', '', 'Import 3 spaces')}</div>`,
+});
+A.look = () => windowShot({
+  key: 'school', theme: 'dark', pageCls: 'app',
+  side: sidebar('school', { spaces: ['work', 'personal', 'school'] }),
+  page: `<div class="ob left">${obTop(1, 'dark')}
+    <h1>Pick a look</h1>
+    <p class="lede">Every change shows around this page at once. Each space can have its own look later.</p>
+    <div class="ob-body">
+      <div class="field-row"><span class="t"><b>Theme</b><small>System follows Windows: dark right now</small></span><span class="grow"></span><span class="segc"><button>Light</button><button>Dark</button><button aria-pressed="true">System</button></span></div>
+      <div class="field-row"><span class="t"><b>School's colors</b><small>The galaxy is the first preset</small></span><span class="grow"></span>${presets(0)}</div>
+      <div class="field-row"><span class="t"><b>Sidebar</b><small>Which side of the window</small></span><span class="grow"></span><span class="segc"><button aria-pressed="true">Left</button><button>Right</button></span></div>
+    </div>
+    ${foot('<button class="btn ghost">Back</button>', '', 'Continue')}</div>`,
+});
+A.search = () => windowShot({
+  key: 'work', side: sidebar('work', { spaces: ['work', 'personal', 'school'] }), pageCls: 'app',
+  page: `<div class="ob">${obTop(2)}
+    <h1>Search with</h1>
+    <p class="lede">What you type in the address bar goes here when it isn't an address. Chrome used Google, so it's picked.</p>
+    <div class="ob-body"><div class="engines">
+      ${['google', 'bing', 'ddg', 'brave', 'ecosia', 'kagi', 'startpage'].map((k, i) => `<div class="eng${i === 0 ? ' on' : ''}">${mark(k)}<b>${ENGINE[k][0]}${i === 0 ? '<small>Chrome used this</small>' : k === 'kagi' ? '<small>Needs an account</small>' : ''}</b>${radio(i === 0)}</div>`).join('')}
+    </div>
+    <div class="optrow">${toggle(true)}<span class="t">Show the engine's suggestions as you type. What you type is sent to Google for them.</span></div>
+    <p class="lede" style="margin-top:12px;font-size:12px;color:var(--ink-3)">In the EU and the UK this list is shuffled and nothing is picked until you choose.</p></div>
+    ${foot('<button class="btn ghost">Back</button>', '', 'Continue')}</div>`,
+});
+A.default = () => windowShot({
+  key: 'work', side: sidebar('work', { spaces: ['work', 'personal', 'school'] }), pageCls: 'app',
+  page: `<div class="ob">${obTop(3)}
+    <h1>Make jaal your default browser</h1>
+    <p class="lede">Links from mail, chat and other apps will open in jaal. Windows doesn't let apps change this themselves, so jaal opens the page in Settings with one button to click.</p>
+    <div class="ob-body"><div class="winset"><div class="ws-bar">Settings</div><div class="ws-body">
+      <div class="ws-crumb"><span>Apps › Default apps ›</span> jaal</div>
+      <div class="ws-card"><img src="${ICON.light}" alt=""><span>Make jaal your default browser</span><span class="ws-btn">Set default</span></div>
+      <div class="ws-row">.htm<i>Microsoft Edge</i></div><div class="ws-row">.html<i>Microsoft Edge</i></div><div class="ws-row">HTTPS<i>Microsoft Edge</i></div>
+    </div></div></div>
+    ${foot('<button class="btn ghost">Not now</button>', 'Settings opens beside jaal', 'Open Windows Settings')}</div>`,
+});
+A.tour = () => windowShot({
+  key: 'work', side: sidebar('work', { spaces: ['work', 'personal', 'school'] }), pageCls: 'app',
+  page: `<div class="ob left">${obTop(4)}
+    <h1>Four things, then you're set</h1>
+    <p class="lede">Each one points at the part of the window it's about. Press a key to try it now.</p>
+    <div class="ob-body"><div class="tour">
+      <div class="tr"><span class="num dot-num" style="position:static;box-shadow:none">1</span><span class="t"><b>One bar for everything</b><small>${K('Ctrl T')} new tab, ${K('Ctrl L')} this tab's address, ${K('Ctrl K')} tabs, history and commands</small></span></div>
+      <div class="tr"><span class="num dot-num" style="position:static;box-shadow:none">2</span><span class="t"><b>Tabs live in the sidebar</b><small>Pin what you keep. Today's tabs go to the Library after 12 hours.</small></span></div>
+      <div class="tr"><span class="num dot-num" style="position:static;box-shadow:none">3</span><span class="t"><b>Spaces</b><small>One per part of your life. Swipe sideways over the sidebar to switch.</small></span></div>
+      <div class="tr"><span class="num dot-num" style="position:static;box-shadow:none">4</span><span class="t"><b>The Library</b><small>Closed tabs, Later, Saved and Downloads, with one search.</small></span></div>
+    </div></div>
+    ${foot('<button class="btn ghost">Back</button>', '', 'Start browsing')}</div>`,
+  over: `<span class="dot-num" style="left:232px;top:52px">1</span><span class="dot-num" style="left:118px;top:359px">2</span><span class="dot-num" style="left:156px;top:640px">3</span><span class="dot-num" style="left:30px;top:640px">4</span>`,
+});
+
+// ================= Option B: a small setup window, then the browser =================
+const STEPS_B = ['Bring your stuff', 'Make it yours', 'Default browser', 'Try it'];
+function setupWin({ key = 'personal', theme = 'light', step = 0, pane }) {
+  const sp = SPACES[key];
+  const l = looks(sp, theme);
+  const rail = `<div class="rail"><div class="brand"><img src="${l.dark ? ICON.dark : ICON.light}" alt="">jaal</div>
+    ${STEPS_B.map((s, i) => `<div class="rs${i < step ? ' done' : i === step ? ' cur' : ''}"><span class="n">${i < step ? I('check') : i + 1}</span>${s}</div>`).join('')}
+    <div class="foot2">About a minute. Everything here can be changed later in Settings.</div></div>`;
+  return `<div class="lk" data-os="win" data-theme="${theme}" style="--h:${l.h};--ha:${l.ha};--op:${sp.op};--grain:${sp.grain}"><div class="desk">
+    <div class="setup" data-chrome="${l.dark ? 'dark' : 'light'}" style="--paint:${l.paint}">
+      <span class="wbs"><span class="wb"><svg viewBox="0 0 10 10"><path d="M1 5h8"/></svg></span><span class="wb close"><svg viewBox="0 0 10 10"><path d="m1.5 1.5 7 7M8.5 1.5l-7 7"/></svg></span></span>
+      ${rail}<div class="pane">${pane}</div></div></div></div>`;
+}
+// The setup window takes the chrome tokens of its own light or dark, like .win does.
+const B = {};
+B.welcome = () => setupWin({ key: 'school', theme: 'dark', step: 0, pane: `
+  <span class="kick">Step 1 of 4</span>
+  <h1>Welcome to jaal</h1>
+  <p class="lede">You used Chrome last. Bring all of it over at once, or choose what comes.</p>
+  <div class="bigimp"><div class="hd">${LOGO.chrome}<span class="t"><b>Chrome · Personal</b><small>Used today · 2 profiles on this PC</small></span></div>
+    <div class="stats"><div><b>23</b>open tabs</div><div><b>412</b>bookmarks</div><div><b>14,208</b>pages of history</div><div><b>9</b>extensions</div></div>
+    <div class="lockline">${I('lock')}<span>Chrome locks its passwords and cookies to itself. After the import, a one-minute export brings the passwords. You'll sign in to sites again.</span></div>
+    <div class="acts"><button class="btn primary lg">Import from Chrome</button><button class="btn lg">Choose what comes over</button></div></div>
+  <div class="lab" style="margin-top:16px">Also on this PC, click to add</div>
+  <div class="nf"><span class="nfc add">${LOGO.arc}Arc · 4 spaces ${I('plus')}</span><span class="nfc add">${LOGO.zen}Zen ${I('plus')}</span><span class="nfc add">${LOGO.edge}Edge ${I('plus')}</span><span class="nfc add">${LOGO.firefox}Firefox ${I('plus')}</span><span class="nfc">Brave and Opera not found</span></div>
+  <div class="ob-foot"><button class="btn ghost">Start fresh</button><span class="grow"></span><small>The import runs while you go on</small></div>` });
+B.choose = () => setupWin({ key: 'work', step: 0, pane: `
+  <span class="kick">Step 1 of 4 · Choose what comes over</span>
+  <h1 style="font-size:22px">From Zen</h1>
+  <div class="cols"><div class="srcs">
+    <div class="src">${LOGO.chrome}Chrome · Personal${check(true)}</div><div class="src">${LOGO.chrome}Chrome · Work${check(false)}</div>
+    <div class="src">${LOGO.arc}Arc${check(true)}</div><div class="src cur">${LOGO.zen}Zen${check(true)}</div>
+    <div class="src">${LOGO.edge}Edge${check(false)}</div><div class="src">${LOGO.firefox}Firefox${check(false)}</div></div>
+    <div class="imp">
+      <div class="ir">${check(true)}${I('harmony')}<span class="t"><b>Workspaces</b><small>Spaces, with their icons. Essentials become favorites.</small></span><span class="num">3</span></div>
+      <div class="ir">${check(true)}${I('pin')}<span class="t"><b>Pinned tabs and open tabs</b><small>Pinned and Today, per space</small></span><span class="num">31</span></div>
+      <div class="ir">${check(true)}${I('bookmark')}<span class="t"><b>Bookmarks and history</b></span><span class="num">96 · 3,410</span></div>
+      <div class="ir">${check(true)}${I('key')}<span class="t"><b>Passwords</b><small>Zen, like Firefox, lets jaal read them. If you set a primary password, jaal asks for it.</small></span><span class="pill ok">${I('check')}Readable</span></div>
+      <div class="ir">${check(true)}${I('puzzle')}<span class="t"><b>Add-ons</b><small>5 of 7 have a Chrome Web Store version: uBlock Origin, Bitwarden, Dark Reader, Refined GitHub, SponsorBlock</small></span><span class="pill warn">5 of 7</span></div>
+    </div></div>
+  <div class="ob-foot"><button class="btn ghost">Back</button><span class="grow"></span><small>Chrome, Arc and Zen</small><button class="btn primary">Import</button></div>` });
+B.progress = () => setupWin({ key: 'work', step: 0, pane: `
+  <span class="kick">Step 1 of 4</span>
+  <h1 style="font-size:22px">Bringing it over</h1>
+  <div class="imp" style="flex:none">
+    <div class="prow2">${I('harmony')}<span class="t"><b>Arc spaces</b><small>Work, Personal, School</small></span><span class="num ok">Done</span></div>
+    <div class="prow2">${I('side')}<span class="t"><b>Tabs</b></span><span class="bar"><i style="width:100%"></i></span><span class="num ok">54 done</span></div>
+    <div class="prow2">${I('bookmark')}<span class="t"><b>Bookmarks</b></span><span class="bar"><i style="width:100%"></i></span><span class="num ok">508 done</span></div>
+    <div class="prow2">${I('clock')}<span class="t"><b>History</b></span><span class="bar"><i style="width:62%"></i></span><span class="num">10,920 of 17,618</span></div>
+    <div class="prow2">${I('puzzle')}<span class="t"><b>Extensions</b><small>From the Chrome Web Store</small></span><span class="bar"><i style="width:30%"></i></span><span class="num">4 of 14</span></div>
+  </div>
+  <div class="pwcard"><div class="hd">${I('key')}Chrome's 186 passwords need one more step</div>
+    <p>Chrome locks them to itself since version 127. Export them from Chrome and drop the file here; jaal deletes it after.</p>
+    <div class="pw3"><span class="n">1</span>Open Chrome ${I('chevr')}<span class="n">2</span>Download file ${I('chevr')}<span class="n">3</span>Drop it here<span class="grow"></span><button class="btn primary" style="height:26px">Open in Chrome</button></div></div>
+  <div class="ob-foot"><button class="btn ghost">Do passwords later</button><span class="grow"></span><button class="btn primary">Continue</button></div>` });
+B.yours = () => setupWin({ key: 'personal', step: 1, pane: `
+  <span class="kick">Step 2 of 4</span>
+  <h1 style="font-size:22px">Make it yours</h1>
+  <div class="cols" style="grid-template-columns:1fr 1fr;gap:22px">
+    <div><div class="lab">Theme</div><span class="segc"><button aria-pressed="true">Light</button><button>Dark</button><button>System</button></span>
+      <div class="lab">Colors for Personal</div>${presets(3)}
+      <div class="lab">Preview</div><div class="mini" style="background:var(--paint)"><div class="ms"><i></i><i></i><i class="on"></i><i></i><i></i></div><div class="mp"><i></i><i></i><i></i><i></i></div></div></div>
+    <div><div class="lab">Search with</div><div class="engines" style="grid-template-columns:1fr">
+      ${['google', 'ddg', 'bing', 'brave', 'ecosia'].map((k, i) => `<div class="eng${i === 0 ? ' on' : ''}" style="height:40px">${mark(k)}<b>${ENGINE[k][0]}${i === 0 ? '<small>Chrome used this</small>' : ''}</b>${radio(i === 0)}</div>`).join('')}
+      <div class="eng" style="height:34px;background:none;box-shadow:none;color:var(--ink-3)">Kagi, Startpage and others ${I('chevd')}</div></div></div>
+  </div>
+  <div class="ob-foot"><button class="btn ghost">Back</button><span class="grow"></span><button class="btn primary">Continue</button></div>` });
+B.default = () => setupWin({ key: 'personal', step: 2, pane: `
+  <span class="kick">Step 3 of 4</span>
+  <h1 style="font-size:22px">Open links in jaal</h1>
+  <p class="lede">Windows asks you to confirm this in Settings. jaal opens the right page; click Set default at the top.</p>
+  <div class="winset"><div class="ws-bar">Settings</div><div class="ws-body">
+    <div class="ws-crumb"><span>Apps › Default apps ›</span> jaal</div>
+    <div class="ws-card"><img src="${ICON.light}" alt=""><span>Make jaal your default browser</span><span class="ws-btn">Set default</span></div>
+    <div class="ws-row">HTTPS<i>Microsoft Edge</i></div></div></div>
+  <div class="ob-foot"><button class="btn ghost">Ask me in a week</button><span class="grow"></span><button class="btn primary">Open Windows Settings</button></div>` });
+B.try = () => setupWin({ key: 'personal', step: 3, pane: `
+  <span class="kick">Step 4 of 4 · 1 of 3</span>
+  <h1 style="font-size:22px">Try it: open a new tab</h1>
+  <div class="practice"><span class="kbig hit">Ctrl</span>+<span class="kbig">T</span><span style="font-size:13px;margin-left:8px">Press it now</span></div>
+  <div class="ill"><div class="ms"><i></i><i></i><i></i><i></i></div><div class="mp"></div><div class="fb"><div class="in">${I('search')}Search or enter address</div><i class="on"></i><i></i><i></i></div></div>
+  <div class="tries"><div class="try cur">${I('plus')}New tab</div><div class="try">${I('side')}Hide the sidebar</div><div class="try">${I('arrowr')}Switch space</div></div>
+  <div class="ob-foot"><button class="btn ghost">Skip</button><span class="grow"></span><small>The bar opens over the page, not as a blank tab</small></div>` });
+B.done = () => windowShot({
+  key: 'personal', theme: 'dark', page: SITES.slow,
+  side: sidebar('personal', { spaces: ['work', 'personal', 'school'] }),
+  over: `<div class="toastpos"><div class="toast glass">${I('check')}Brought over 54 tabs, 508 bookmarks and 3 Arc spaces<button class="btn ghost">Undo</button></div></div>
+    <div class="glass coach at" style="left:58px;top:560px"><b>The Library</b><p>Tabs you close and Today tabs older than 12 hours go here, with Later, Saved and Downloads.</p><button class="btn wide">Got it</button></div>`,
+});
+
+// ================= The page =================
+const A_SMALL = { z: .7, x: 280, y: 36, w: 588, h: 479 };
+const A_SIDE = { z: .7, x: 30, y: 36, w: 588, h: 479 };
+const B_SMALL = { z: .7, x: 168, y: 98, w: 588, h: 392 };
+document.getElementById('doc').innerHTML = `
+<header><h1>First run: two options</h1>
+<p>Proposal, 2026-12-03, for the "First run" row of Not designed yet in <code>docs/design/README.md</code>. Both options cover the same ground: welcome, import from Chrome, Edge, Brave, Arc, Firefox, Zen and Opera with what was found on this PC, what comes over, passwords through a CSV for Chromium browsers, a look, a search engine, the default browser and a short tour. They differ in where setup happens and how many choices it asks for.</p>
+<p>Drawn on Windows, where jaal ships first, with lokha.html's tokens. Browser and search-engine marks are simple stand-ins in each one's colors, not their logos.</p></header>
+
+<h2 class="opt"><span class="letter">A</span>Setup inside the window</h2>
+<p class="pitch">Setup is jaal's own page in the page card, with the real sidebar beside it. Every choice shows in the window at once: picked browsers add dashed rows of what will come over, the look step repaints the chrome, the tour points at the real parts. Five steps with a step per source, so a Chrome and Arc user sees both. Zen-like in that the window is the onboarding; built for jaal's sidebar, spaces and Library.</p>
+${figure('A1', 'Welcome: pick where you come from', 'Chrome and Arc are picked. The sidebar shows, dashed, what would come over. Brave and Opera aren\'t on this PC; "Pick a folder" finds a portable install.', cam(A.welcome()))}
+<h3>The other steps of A</h3>
+<div class="grid2">
+  ${figure('A2', 'What comes over from Chrome', 'Each row says where it lands in jaal. Passwords and cookies say plainly why they can\'t be read.', cam(A.what(), A_SMALL))}
+  ${figure('A3', 'Passwords with a file (dark)', 'Since Chrome 127, app-bound encryption locks passwords and cookies to Chrome. The CSV export is the way in.', cam(A.passwords(), A_SMALL))}
+  ${figure('A4', 'Arc spaces map to jaal spaces', 'Name, icon and colors carry over; an archive space can be left out.', cam(A.arc(), A_SMALL))}
+  ${figure('A5', 'Pick a look (galaxy, dark)', 'The chrome around the page changes as you pick.', cam(A.look(), A_SIDE))}
+  ${figure('A6', 'Search engine', 'Preselected from the browser imported; shuffled with nothing picked in the EU and UK.', cam(A.search(), A_SMALL))}
+  ${figure('A7', 'Default browser', 'Windows won\'t let an app make itself default, so jaal opens Settings at jaal\'s page.', cam(A.default(), A_SMALL))}
+  ${figure('A8', 'Tour over the real window', 'Numbered dots sit on the address, Today, the spaces and the Library.', cam(A.tour(), A_SIDE))}
+</div>
+
+<h2 class="opt"><span class="letter">B</span>A small setup window, one-click import</h2>
+<p class="pitch">Before the browser opens, a small setup window of its own (the Edge and Chrome pattern) with four steps in a rail. It guesses: the browser used last is one big "Import from Chrome" button, and the others are chips to add. Details are one click away, not a step. Look and search share one screen. The tour is practice: press the keys for real. The browser opens at the end with what came over and one coach mark.</p>
+${figure('B1', 'Welcome: one click for the browser you used last (dark)', 'The import runs in the background while the next steps go on. Passwords are named up front, so the CSV step isn\'t a surprise.', cam(B.welcome()))}
+<h3>The other steps of B</h3>
+<div class="grid2">
+  ${figure('B2', 'Choose what comes over, per source', 'Zen and Firefox passwords can be read (with the primary password if set). Add-ons are matched to Chrome Web Store versions by name.', cam(B.choose(), B_SMALL))}
+  ${figure('B3', 'Bringing it over, then the CSV', 'Progress per kind of data. Chrome\'s passwords ask for the three-step export inline.', cam(B.progress(), B_SMALL))}
+  ${figure('B4', 'Make it yours: look and search together', 'Theme, the first space\'s colors with a small preview, and the engine.', cam(B.yours(), B_SMALL))}
+  ${figure('B5', 'Default browser', 'Same Settings hand-off as A; "Ask me in a week" instead of a hard no.', cam(B.default(), B_SMALL))}
+  ${figure('B6', 'Try it: three keys to press', 'Ctrl+T, Ctrl+S to hide the sidebar, a sideways swipe. Each ticks off when done.', cam(B.try(), B_SMALL))}
+  ${figure('B7', 'The browser opens (dark)', 'A toast says what came over, with Undo. One coach mark for the Library, once.', cam(B.done(), { z: .62, x: 28, y: 30, w: 588, h: 450 }))}
+</div>
+
+<h3>How they differ</h3>
+<table class="compare">
+  <tr><th></th><th>A · inside the window</th><th>B · setup window</th></tr>
+  <tr><td>Where</td><td>jaal's own page in the real window; the sidebar fills in as you choose</td><td>A separate 840 × 560 window; the browser opens after</td></tr>
+  <tr><td>Steps</td><td>5 (Import has a page per source, then Look, Search, Default, Tour)</td><td>4 (Bring your stuff, Make it yours, Default, Try it)</td></tr>
+  <tr><td>Import</td><td>Pick sources, then review each one's rows</td><td>One button for the last-used browser; details on request</td></tr>
+  <tr><td>Passwords</td><td>A step of its own with the three numbered steps and a drop zone</td><td>A card inside the progress screen, same three steps</td></tr>
+  <tr><td>Tour</td><td>Numbered dots on the real sidebar and a list</td><td>Practice: press Ctrl+T, Ctrl+S and swipe</td></tr>
+  <tr><td>Cost to build</td><td>Reuses the sidebar and the Library's page; needs dashed preview rows</td><td>A new GPUI window; the import must run in the background</td></tr>
+</table>
+
+<div class="notes">
+  <div><h4>What the import can and can't read</h4><ul>
+    <li>Chromium browsers (Chrome, Edge, Brave, Arc, Opera): bookmarks, history, open and pinned tabs from the session files, the extension list. Passwords and cookies are app-bound encrypted since Chrome 127 on Windows, so they come only through the user's CSV export; cookies don't come at all.</li>
+    <li>Firefox and Zen: bookmarks, history, tabs, Zen's workspaces and essentials, and passwords (logins.json with key4.db; a primary password has to be typed). Add-ons aren't Chrome extensions; jaal offers Web Store versions that match by name.</li>
+    <li>Arc: spaces, pinned folders, favorites and Today tabs from its sidebar file. Easels, Boosts and Notes don't come over.</li></ul></div>
+  <div><h4>Defaults I picked without asking</h4><ul>
+    <li>Bookmarks: the bookmarks bar becomes pinned folders; the rest goes to Library › Saved.</li>
+    <li>Each Chrome profile and each Arc or Zen space can be its own jaal space.</li>
+    <li>The search engine starts as the one the imported browser used; in the EU and UK it starts empty and shuffled.</li>
+    <li>The CSV is deleted after import, on by default.</li>
+    <li>History imports 90 days, matching the Journal's keep time. Not shown as a choice.</li></ul></div>
+</div>`;
+</script>
+</body>
+</html>

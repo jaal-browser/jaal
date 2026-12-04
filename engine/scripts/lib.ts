@@ -82,3 +82,34 @@ export function modifiedTrackedFiles(src: string): string[] {
     .map((l) => l.trim())
     .filter(Boolean);
 }
+
+// The files and folders Chrome's installer takes from the Windows build
+// folder (chrome/installer/mini_installer/chrome.release). install.ts and
+// package.ts copy these; a file the build didn't make is skipped.
+export const WINDOWS_APP_FILES = [
+  "chrome.exe",
+  "chrome_proxy.exe",
+  "chrome.dll",
+  "chrome_elf.dll",
+  "chrome_wer.dll",
+  "chrome_pwa_launcher.exe",
+  "notification_helper.exe",
+  "eventlog_provider.dll",
+  "optimization_guide_internal.dll",
+  "libLiteRtWebGpuAccelerator.dll",
+  "chrome_100_percent.pak",
+  "chrome_200_percent.pak",
+  "resources.pak",
+  "icudtl.dat",
+  "v8_context_snapshot.bin",
+  "snapshot_blob.bin",
+  "d3dcompiler_47.dll",
+  "dxcompiler.dll",
+  "dxil.dll",
+  "libEGL.dll",
+  "libGLESv2.dll",
+  "vk_swiftshader.dll",
+  "vk_swiftshader_icd.json",
+  "vulkan-1.dll",
+];
+export const WINDOWS_APP_FOLDERS = ["locales", "MEIPreload", "PrivacySandboxAttestationsPreloaded"];

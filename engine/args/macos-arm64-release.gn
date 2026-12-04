@@ -1,0 +1,16 @@
+# The Mac build on Depot (docs/depot.md), for Apple Silicon: the same recipe
+# as windows-x64-release.gn. Without ThinLTO, whose final link may not fit in
+# the Depot Mac runner's 17 GB of memory; macos-arm64-official.gn adds it.
+target_cpu = "arm64"
+is_official_build = true
+use_thin_lto = false
+chrome_pgo_phase = 2
+is_debug = false
+is_component_build = false
+# Sites' audio and video in the formats Chrome plays.
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+# No symbols: a faster link, and no dSYMs to store yet.
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0

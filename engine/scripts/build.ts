@@ -1,28 +1,37 @@
-// `bun engine/scripts/build.ts [--release] [--jobs N]`: build the engine in
-// the Chromium checkout, after apply.ts: out/Release with
+// `bun engine/scripts/build.ts [--release] [--args <name> --out <dir>] [--jobs N]`:
+// build the engine in the Chromium checkout, after apply.ts: out/Release with
 // engine/args/windows-x64-dev.gn, or with --release out/Daily with
 // windows-x64-release.gn, the optimized build to use day to day (a first
 // build takes most of a day; it needs Chrome's PGO profile, see
-// docs/engine.md).
+// docs/engine.md). --args and --out name any other args file and output
+// folder; the Depot workflows use them (docs/depot.md).
 //
 // Keeps going past failures (-k 0) so one run shows every compile error.
-// Windows only for now; the Mac engine builds on Depot. Output and timing go
-// to <checkout>/../build.log as well as the terminal.
+// Runs on Windows and, for the Depot Mac build, on macOS. Output and timing
+// go to <checkout>/../build-<out>.log as well as the terminal.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { cpus } from "node:os";
-import { dirname, join } from "node:path";
+import { cpus, homedir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
 import { ENGINE, chromiumSrc } from "./lib";
 
-if (process.platform !== "win32") {
-  console.error("build.ts builds the Windows engine. Mac engine builds run on Depot.");
+const windows = process.platform === "win32";
+if (!windows && process.platform !== "darwin") {
+  console.error("build.ts builds the engine on Windows or macOS.");
   process.exit(1);
+}
+
+function flag(name: string): string | undefined {
+  const at = process.argv.indexOf(name);
+  return at > 0 ? process.argv[at + 1] : undefined;
 }
 
 const src = chromiumSrc();
 const release = process.argv.includes("--release");
-const out = join(src, "out", release ? "Daily" : "Release");
-const args = readFileSync(join(ENGINE, "args", release ? "windows-x64-release.gn" : "windows-x64-dev.gn"), "utf8");
+const argsName = flag("--args") ?? (release ? "windows-x64-release" : "windows-x64-dev");
+const outName = flag("--out") ?? (release ? "Daily" : flag("--args") ? argsName : "Release");
+const out = join(src, "out", outName);
+const args = readFileSync(join(ENGINE, "args", `${argsName}.gn`), "utf8");
 mkdirSync(out, { recursive: true });
 // Changing args.gn makes GN regenerate and can rebuild everything, so only
 // write it when it differs.
@@ -31,29 +40,36 @@ if (!existsSync(join(out, "args.gn")) || readFileSync(join(out, "args.gn"), "utf
   console.log(`wrote ${join(out, "args.gn")}`);
 }
 
-const jobsFlag = process.argv.indexOf("--jobs");
 // The laptop has 15 GB of RAM: 12 jobs left about 2 GB free in M0.
-const jobs = jobsFlag > 0 ? process.argv[jobsFlag + 1] : String(Math.max(1, cpus().length - 4));
+const jobs = flag("--jobs") ?? String(Math.max(1, cpus().length - 4));
 
-const depotTools = process.env.DEPOT_TOOLS ?? "C:\\src\\depot_tools";
-const log = join(dirname(src), release ? "build-daily.log" : "build.log");
+const depotTools =
+  process.env.DEPOT_TOOLS ?? (windows ? "C:\\src\\depot_tools" : join(homedir(), "depot_tools"));
+const log = join(dirname(src), release ? "build-daily.log" : outName === "Release" ? "build.log" : `build-${outName}.log`);
 const started = new Date();
-writeFileSync(log, `start ${started.toISOString()} jobs ${jobs}\n`);
+writeFileSync(log, `start ${started.toISOString()} args ${argsName} jobs ${jobs}\n`);
 
-const env = {
+const env: Record<string, string | undefined> = {
   ...process.env,
-  PATH: `${depotTools};${process.env.PATH}`,
-  DEPOT_TOOLS_WIN_TOOLCHAIN: "0",
-  vs2026_install: "C:\\Program Files\\Microsoft Visual Studio\\18\\Community",
+  PATH: `${depotTools}${delimiter}${process.env.PATH}`,
 };
+if (windows) {
+  env.DEPOT_TOOLS_WIN_TOOLCHAIN = "0";
+  // The laptop has Visual Studio 2026 Community; a Depot runner installs the
+  // Build Tools and sets vs2026_install itself.
+  env.vs2026_install = process.env.vs2026_install ?? "C:\\Program Files\\Microsoft Visual Studio\\18\\Community";
+}
+// depot_tools' gn and autoninja are .bat files on Windows, which only cmd runs.
+const shell = (cmd: string[]) => (windows ? ["cmd", "/c", ...cmd] : cmd);
+
 // A new output folder has no build files until GN makes them; after that
 // ninja runs GN itself whenever args.gn changes.
 if (!existsSync(join(out, "build.ninja"))) {
-  const gen = Bun.spawnSync(["cmd", "/c", "gn", "gen", out], { cwd: src, env, stdout: "inherit", stderr: "inherit" });
+  const gen = Bun.spawnSync(shell(["gn", "gen", out]), { cwd: src, env, stdout: "inherit", stderr: "inherit" });
   if (gen.exitCode !== 0) process.exit(gen.exitCode ?? 1);
 }
 
-const proc = Bun.spawn(["cmd", "/c", "autoninja", "-C", out, "chrome", "-j", jobs, "-k", "0"], {
+const proc = Bun.spawn(shell(["autoninja", "-C", out, "chrome", "-j", jobs, "-k", "0"]), {
   cwd: src,
   env,
   stdout: "pipe",

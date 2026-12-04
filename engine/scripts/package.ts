@@ -1,0 +1,144 @@
+// `bun engine/scripts/package.ts --out <dir> --os windows|macos --arch x64|arm64 --n <n> --dest <folder>`:
+// pack a finished engine build as the archive docs/engine.md › Build and ship
+// describes, `jaal-engine-<chromium>-<n>-<os>-<arch>`:
+//
+//   <name>/                  the exe, engine library, helpers and resources
+//   <name>/include/jaal_engine.h
+//   <name>/manifest.json     versions, GN args, the UI library's slot, and a
+//                            SHA-256 for every file
+//   <name>.tar.gz            the folder above; tar keeps the Mac bundle's
+//                            symlinks and exec bits, which a zip loses
+//   <name>.tar.gz.sha256
+//   <name>-symbols.tar.gz    Windows: the PDBs, kept out of the engine archive
+//
+// The UI library is not in the archive: the UI side drops its own build into
+// the slot the manifest names. --out is the build folder under the
+// checkout's out/ (as build.ts --out). The Depot workflows run this.
+
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import { ENGINE, REPO, WINDOWS_APP_FILES, WINDOWS_APP_FOLDERS, chromiumSrc, lock, run } from "./lib";
+
+export type ManifestFile = { path: string; size: number; sha256: string } | { path: string; symlink: string };
+
+// Every file under dir, sorted, with forward slashes. A symlink is recorded
+// with its target, not followed: the Mac framework's Versions/Current is one.
+export function listFiles(dir: string): ManifestFile[] {
+  const files: ManifestFile[] = [];
+  function walk(at: string) {
+    for (const entry of readdirSync(at, { withFileTypes: true })) {
+      const full = join(at, entry.name);
+      const path = relative(dir, full).split(sep).join("/");
+      if (entry.isSymbolicLink()) files.push({ path, symlink: readlinkSync(full) });
+      else if (entry.isDirectory()) walk(full);
+      else {
+        const data = readFileSync(full);
+        files.push({ path, size: data.length, sha256: createHash("sha256").update(data).digest("hex") });
+      }
+    }
+  }
+  walk(dir);
+  return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+export function archiveName(version: string, n: string, os: string, arch: string): string {
+  return `jaal-engine-${version}-${n}-${os}-${arch}`;
+}
+
+function abi(): { major: number; minor: number } {
+  const header = readFileSync(join(ENGINE, "public", "jaal_engine.h"), "utf8");
+  const value = (name: string) => Number(header.match(new RegExp(`#define ${name} (\\d+)`))?.[1]);
+  return { major: value("JAAL_ENGINE_ABI_MAJOR"), minor: value("JAAL_ENGINE_ABI_MINOR") };
+}
+
+function sha256File(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+function tar(cwd: string, archive: string, folder: string) {
+  run(["tar", "-czf", archive, folder], cwd);
+  writeFileSync(join(cwd, `${archive}.sha256`), `${sha256File(join(cwd, archive))}  ${archive}\n`);
+}
+
+if (import.meta.main) {
+  const flag = (name: string) => {
+    const at = process.argv.indexOf(name);
+    const value = at > 0 ? process.argv[at + 1] : undefined;
+    if (!value) {
+      console.error(`package.ts needs ${name}`);
+      process.exit(1);
+    }
+    return value;
+  };
+  const os = flag("--os");
+  const arch = flag("--arch");
+  const n = flag("--n");
+  const dest = flag("--dest");
+  const out = join(chromiumSrc(), "out", flag("--out"));
+  if (os !== "windows" && os !== "macos") throw new Error(`--os is windows or macos, not ${os}`);
+
+  const { version, commit } = lock();
+  const name = archiveName(version, n, os, arch);
+  const folder = join(dest, name);
+  rmSync(folder, { recursive: true, force: true });
+  mkdirSync(join(folder, "include"), { recursive: true });
+
+  const missing: string[] = [];
+  let uiLibrary: { file: string; dir: string | null };
+  if (os === "windows") {
+    for (const required of ["chrome.exe", "chrome.dll", "chrome_elf.dll"]) {
+      if (!existsSync(join(out, required))) throw new Error(`${out} has no ${required}; did the build finish?`);
+    }
+    for (const file of WINDOWS_APP_FILES) {
+      if (existsSync(join(out, file))) cpSync(join(out, file), join(folder, file));
+      else missing.push(file);
+    }
+    // The version's assembly manifest, such as 156.0.8078.88.manifest.
+    for (const file of readdirSync(out).filter((f) => /^\d+\.\d+\.\d+\.\d+\.manifest$/.test(f))) {
+      cpSync(join(out, file), join(folder, file));
+    }
+    for (const dir of WINDOWS_APP_FOLDERS) {
+      if (existsSync(join(out, dir))) cpSync(join(out, dir), join(folder, dir), { recursive: true });
+      else missing.push(`${dir}/`);
+    }
+    uiLibrary = { file: "jaal_ui.dll", dir: "." };
+  } else {
+    // BRANDING names the bundle: jaal.app since branding-jaal.patch.
+    const app = ["jaal.app", "Chromium.app"].find((a) => existsSync(join(out, a)));
+    if (!app) throw new Error(`${out} has no jaal.app or Chromium.app; did the build finish?`);
+    cpSync(join(out, app), join(folder, app), { recursive: true, verbatimSymlinks: true });
+    // main_delegate.cc loads libjaal_ui.dylib; where it sits inside the
+    // bundle is decided by the Mac port.
+    uiLibrary = { file: "libjaal_ui.dylib", dir: null };
+  }
+  cpSync(join(ENGINE, "public", "jaal_engine.h"), join(folder, "include", "jaal_engine.h"));
+
+  const files = listFiles(folder);
+  const manifest = {
+    name,
+    os,
+    arch,
+    build: n,
+    chromium: { version, commit },
+    jaal: { commit: run(["git", "rev-parse", "HEAD"], REPO).out.trim() },
+    abi: abi(),
+    gn_args: readFileSync(join(out, "args.gn"), "utf8"),
+    ui_library: uiLibrary,
+    missing,
+    files,
+  };
+  writeFileSync(join(folder, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  cpSync(join(folder, "manifest.json"), join(dest, `${name}.manifest.json`));
+  tar(dest, `${name}.tar.gz`, name);
+  console.log(`${name}.tar.gz: ${files.length} files${missing.length ? `, not built: ${missing.join(", ")}` : ""}`);
+
+  if (os === "windows") {
+    const symbols = `${name}-symbols`;
+    mkdirSync(join(dest, symbols), { recursive: true });
+    const pdbs = readdirSync(out).filter((f) => f.endsWith(".pdb") && WINDOWS_APP_FILES.includes(f.slice(0, -4)));
+    for (const pdb of pdbs) cpSync(join(out, pdb), join(dest, symbols, pdb));
+    tar(dest, `${symbols}.tar.gz`, symbols);
+    console.log(`${symbols}.tar.gz: ${pdbs.join(", ") || "no PDBs"}`);
+  }
+}

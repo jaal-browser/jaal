@@ -75,10 +75,11 @@ pub struct Theme {
     pub raised_shadow: Vec<BoxShadow>,
     /// The command bar's glass, its hairline edge and the shadow under it.
     ///
-    /// The glass is more opaque than the design's 74% (light) and 72%
-    /// (dark). The design shows it over a page of the same tone. Over the
-    /// opposite tone (a dark bar on a white page) those values turn the
-    /// glass mid-grey and its secondary text stops being readable.
+    /// The glass: 74% in light, as the design has it, and 76% in dark, a
+    /// little more than the design's 72%. Over a page of the opposite tone
+    /// (a dark bar on a white page) the design's value turns the glass
+    /// mid-grey and its secondary text hard to read. It was 82% and 86%
+    /// until the user asked for clearer glass on 2026-12-02.
     pub glass: Rgba,
     pub glass_edge: Rgba,
     /// Menus and boxes drawn inside the sidebar: the glass's color, nearly
@@ -112,15 +113,30 @@ impl Theme {
     /// `hue` tints the chrome and `accent_hue` colors the accent, both in
     /// OKLCH degrees.
     pub fn new(hue: f32, accent_hue: f32, dark: bool) -> Self {
+        Self::for_space(hue, accent_hue, None, 1., dark)
+    }
+
+    /// A space's theme: `gradient_hue` is the hue the chrome fades to at its
+    /// bottom, and `strength` scales how much color the chrome takes, from 0
+    /// (grey) up; 1 is the design's soft tint.
+    pub fn for_space(
+        hue: f32,
+        accent_hue: f32,
+        gradient_hue: Option<f32>,
+        strength: f32,
+        dark: bool,
+    ) -> Self {
         let h = hue;
         let ha = accent_hue;
+        let hb = gradient_hue.unwrap_or(hue);
+        let s = strength.max(0.);
         let white = |alpha: f32| oklch(1., 0., 0., alpha);
         let black = |alpha: f32| oklch(0., 0., 0., alpha);
         if dark {
             Self {
                 dark,
-                chrome_top: oklch(0.255, 0.016, h, 1.),
-                chrome_bottom: oklch(0.215, 0.018, h, 1.),
+                chrome_top: oklch(0.255, 0.016 * s, h, 1.),
+                chrome_bottom: oklch(0.215, 0.018 * s, hb, 1.),
                 ink: oklch(0.94, 0.006, h, 1.),
                 ink_2: oklch(0.74, 0.012, h, 1.),
                 ink_3: oklch(0.55, 0.014, h, 1.),
@@ -137,7 +153,7 @@ impl Theme {
                     shadow(white(0.07), 0., 0., 0.5),
                     shadow(black(0.3), 1., 2., 0.),
                 ],
-                glass: oklch(0.27, 0.014, h, 0.86),
+                glass: oklch(0.27, 0.014, h, 0.76),
                 menu: oklch(0.29, 0.014, h, 0.98),
                 glass_edge: white(0.14),
                 glass_shadow: vec![shadow(black(0.55), 28., 64., 0.)],
@@ -148,8 +164,8 @@ impl Theme {
         } else {
             Self {
                 dark,
-                chrome_top: oklch(0.932, 0.014, h, 1.),
-                chrome_bottom: oklch(0.9, 0.02, h, 1.),
+                chrome_top: oklch(0.932, 0.014 * s, h, 1.),
+                chrome_bottom: oklch(0.9, 0.02 * s, hb, 1.),
                 ink: oklch(0.27, 0.012, h, 1.),
                 ink_2: oklch(0.52, 0.018, h, 1.),
                 ink_3: oklch(0.69, 0.022, h, 1.),
@@ -166,7 +182,7 @@ impl Theme {
                     shadow(oklch(0.3, 0.04, h, 0.12), 0., 0., 0.5),
                     shadow(oklch(0.3, 0.04, h, 0.16), 1., 2.5, 0.),
                 ],
-                glass: oklch(0.975, 0.006, h, 0.82),
+                glass: oklch(0.975, 0.006, h, 0.74),
                 menu: oklch(0.975, 0.006, h, 0.98),
                 glass_edge: oklch(0.25, 0.03, h, 0.16),
                 glass_shadow: vec![
@@ -181,6 +197,17 @@ impl Theme {
                 card_outline: oklch(0.3, 0.04, h, 0.16),
             }
         }
+    }
+
+    /// The theme `space` asks for.
+    pub fn of_space(space: &crate::sidebar::Space, dark: bool) -> Self {
+        Self::for_space(
+            space.hue,
+            space.accent_hue,
+            space.gradient_hue,
+            space.strength,
+            dark,
+        )
     }
 
     /// The first space in the design: "Jaal".
@@ -234,5 +261,27 @@ mod tests {
             }),
             0x33ff_0080
         );
+    }
+
+    #[test]
+    fn a_spaces_strength_and_gradient_change_only_the_chrome() {
+        let soft = Theme::for_space(75., 42., None, 1., false);
+        assert_eq!(
+            hex(soft.chrome_top),
+            hex(Theme::new(75., 42., false).chrome_top)
+        );
+        // None is grey: the same chrome whatever the hue.
+        let grey = Theme::for_space(75., 42., None, 0., false);
+        let other_grey = Theme::for_space(255., 255., None, 0., false);
+        assert_eq!(hex(grey.chrome_top), hex(other_grey.chrome_top));
+        assert_eq!(hex(grey.chrome_bottom), hex(other_grey.chrome_bottom));
+        // A gradient changes the bottom and leaves the top and the accent.
+        let gradient = Theme::for_space(75., 42., Some(255.), 4.5, false);
+        let vivid = Theme::for_space(75., 42., None, 4.5, false);
+        assert_eq!(hex(gradient.chrome_top), hex(vivid.chrome_top));
+        assert_ne!(hex(gradient.chrome_bottom), hex(vivid.chrome_bottom));
+        assert_eq!(hex(gradient.accent), hex(soft.accent));
+        // Vivid takes more color than soft.
+        assert_ne!(hex(vivid.chrome_top), hex(soft.chrome_top));
     }
 }

@@ -46,6 +46,30 @@ pub fn space_icon(name: &str) -> &'static str {
         "briefcase" => "icons/space-briefcase.svg",
         "flask" => "icons/space-flask.svg",
         "moon" => "icons/space-moon.svg",
+        "globe" => "icons/space-globe.svg",
+        "camera" => "icons/space-camera.svg",
+        "game" => "icons/space-game.svg",
+        "coffee" => "icons/space-coffee.svg",
+        "mail" => "icons/space-mail.svg",
+        "calendar" => "icons/space-calendar.svg",
+        "chart" => "icons/space-chart.svg",
+        "cloud" => "icons/space-cloud.svg",
+        "bolt" => "icons/space-bolt.svg",
+        "sun" => "icons/space-sun.svg",
+        "mountain" => "icons/space-mountain.svg",
+        "palette" => "icons/space-palette.svg",
+        "pen" => "icons/space-pen.svg",
+        "film" => "icons/space-film.svg",
+        "cart" => "icons/space-cart.svg",
+        "school" => "icons/space-school.svg",
+        "dumbbell" => "icons/space-dumbbell.svg",
+        "paw" => "icons/space-paw.svg",
+        "rocket" => "icons/space-rocket.svg",
+        "gift" => "icons/space-gift.svg",
+        "people" => "icons/space-people.svg",
+        "terminal" => "icons/space-terminal.svg",
+        "map" => "icons/space-map.svg",
+        "fire" => "icons/space-fire.svg",
         _ => SPACE,
     }
 }
@@ -104,6 +128,72 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         ),
         "icons/space-heart.svg" => outline(
             r#"<path d="M8 13S2.5 9.8 2.5 6.3A2.8 2.8 0 0 1 8 5a2.8 2.8 0 0 1 5.5 1.3C13.5 9.8 8 13 8 13z"/>"#,
+        ),
+        "icons/space-globe.svg" => outline(
+            r#"<circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c1.8 1.6 2.6 3.4 2.6 5.5S9.8 11.9 8 13.5M8 2.5C6.2 4.1 5.4 5.9 5.4 8s.8 3.9 2.6 5.5"/>"#,
+        ),
+        "icons/space-camera.svg" => outline(
+            r#"<rect x="2.5" y="4.5" width="11" height="8" rx="1.5"/><circle cx="8" cy="8.5" r="2.2"/><path d="M6 4.5 6.8 3h2.4l.8 1.5"/>"#,
+        ),
+        "icons/space-game.svg" => outline(
+            r#"<rect x="2" y="5" width="12" height="7" rx="3"/><path d="M5 7.5v2M4 8.5h2M10.5 7.6v.1M11.7 9.2v.1"/>"#,
+        ),
+        "icons/space-coffee.svg" => outline(
+            r#"<path d="M3.5 6h7.5v3.5a3 3 0 0 1-3 3h-1.5a3 3 0 0 1-3-3z"/><path d="M11 7h1a1.5 1.5 0 0 1 0 3h-1M5.5 2.5v1.5M8 2.5v1.5"/>"#,
+        ),
+        "icons/space-mail.svg" => outline(
+            r#"<rect x="2.5" y="4" width="11" height="8.5" rx="1.5"/><path d="m3 5 5 4 5-4"/>"#,
+        ),
+        "icons/space-calendar.svg" => outline(
+            r#"<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>"#,
+        ),
+        "icons/space-chart.svg" => {
+            outline(r#"<path d="M3 13V3M3 13h10M6 11V8M9 11V5.5M12 11V7"/>"#)
+        }
+        "icons/space-cloud.svg" => {
+            outline(r#"<path d="M5 12.5a3 3 0 0 1-.4-6A4 4 0 0 1 12 6.8a2.9 2.9 0 0 1-.5 5.7z"/>"#)
+        }
+        "icons/space-bolt.svg" => outline(r#"<path d="M9 2 4 9h3.5L7 14l5-7H8.5z"/>"#),
+        "icons/space-sun.svg" => outline(
+            r#"<circle cx="8" cy="8" r="2.8"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M3.6 12.4l1-1M11.4 4.6l1-1"/>"#,
+        ),
+        "icons/space-mountain.svg" => outline(r#"<path d="m1.5 13 4.5-7 3 4.5 1.5-2 3.5 4.5z"/>"#),
+        "icons/space-palette.svg" => outline(
+            r#"<path d="M8 2.5a5.5 5.5 0 1 0 0 11c.9 0 1.2-.7.9-1.4-.4-.8.1-1.6 1-1.6H11a2.5 2.5 0 0 0 2.5-2.5C13.5 4.9 11 2.5 8 2.5z"/><path d="M5.3 7v.1M7.8 5v.1M10.5 6.3v.1"/>"#,
+        ),
+        "icons/space-pen.svg" => outline(r#"<path d="M10.5 2.5 13.5 5.5 6 13H3v-3z"/>"#),
+        "icons/space-film.svg" => outline(
+            r#"<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M5 3v10M11 3v10M2.5 6h2.5M2.5 10h2.5M11 6h2.5M11 10h2.5"/>"#,
+        ),
+        "icons/space-cart.svg" => outline(
+            r#"<path d="M2 3h1.8l1.4 7h7l1.3-5H4.4"/><circle cx="6" cy="12.5" r=".9"/><circle cx="11.2" cy="12.5" r=".9"/>"#,
+        ),
+        "icons/space-school.svg" => outline(
+            r#"<path d="M1.5 6.5 8 3.5l6.5 3L8 9.5z"/><path d="M4.5 8v3c1 .9 2.2 1.4 3.5 1.4s2.5-.5 3.5-1.4V8M14.5 6.5V10"/>"#,
+        ),
+        "icons/space-dumbbell.svg" => {
+            outline(r#"<path d="M2 6.5v3M4 5v6M12 5v6M14 6.5v3M4 8h8"/>"#)
+        }
+        "icons/space-paw.svg" => outline(
+            r#"<circle cx="5" cy="6" r="1.1"/><circle cx="8" cy="4.5" r="1.1"/><circle cx="11" cy="6" r="1.1"/><path d="M8 8c-2 0-3.5 2-3.5 3.3 0 1 .8 1.5 1.8 1.3l1.7-.3 1.7.3c1 .2 1.8-.3 1.8-1.3C11.5 10 10 8 8 8z"/>"#,
+        ),
+        "icons/space-rocket.svg" => outline(
+            r#"<path d="M8 2c2.5 1.5 3.5 4 3 7.5L9.5 11h-3L5 9.5C4.5 6 5.5 3.5 8 2z"/><circle cx="8" cy="6.5" r="1.2"/><path d="M6.5 11 5.5 13.5M9.5 11l1 2.5"/>"#,
+        ),
+        "icons/space-gift.svg" => outline(
+            r#"<rect x="2.5" y="6" width="11" height="3" rx=".8"/><path d="M3.5 9v4.5h9V9M8 6v7.5M8 6C6 6 4.8 5 5.4 3.8S7.5 3.8 8 6zm0 0c2 0 3.2-1 2.6-2.2S8.5 3.8 8 6z"/>"#,
+        ),
+        "icons/space-people.svg" => outline(
+            r#"<circle cx="6" cy="6" r="2"/><path d="M2.5 13c.3-2 1.7-3 3.5-3s3.2 1 3.5 3"/><circle cx="11" cy="6.5" r="1.6"/><path d="M10.5 10c1.7 0 2.7.9 3 2.5"/>"#,
+        ),
+        "icons/space-terminal.svg" => outline(
+            r#"<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="m4.5 6.5 2 1.5-2 1.5M8 10h3.5"/>"#,
+        ),
+        "icons/space-map.svg" => outline(
+            r#"<path d="m2.5 4 3.5-1.5 4 1.5 3.5-1.5v9.5L10 13.5 6 12 2.5 13.5z"/><path d="M6 2.5V12M10 4v9.5"/>"#,
+        ),
+        "icons/space-fire.svg" => outline(
+            r#"<path d="M8 13.5c2.5 0 4-1.7 4-4 0-2.5-2-4-2.5-6.5C8 4.5 7.5 6 7.5 7c-1-.5-1.5-1.5-1.5-2.5C4.8 5.8 4 7.5 4 9.5c0 2.3 1.5 4 4 4z"/>"#,
         ),
         "icons/space-music.svg" => outline(
             r#"<path d="M6 11.5V4l6.5-1.5V10"/><circle cx="4.5" cy="11.5" r="1.5"/><circle cx="11" cy="10" r="1.5"/>"#,

@@ -25,8 +25,11 @@ type Layout = { spaces: { id: number; name: string; pinned: Node[] }[]; active_s
 const layout = (): Layout => JSON.parse(readFileSync(file, "utf8"));
 
 // Rows in the sidebar, in DIPs, on a fresh profile with three Today tabs:
-// the space's label, its (empty) pinned list, Today, New tab, then the tabs
-// 32 DIPs apart.
+// the space's label, Today, New tab, then the tabs 32 DIPs apart. An empty
+// pinned list takes no room; a tab dropped on the space's label is pinned.
+// Once one is, its row sits under the label and Today moves down by a row.
+const LABEL = 101;
+const TODAY_FIRST_UNPINNED = 186;
 const PINNED = 128;
 const TODAY_FIRST = 216;
 const ROW = 32;
@@ -97,11 +100,11 @@ try {
   await waitFor("the three tabs", 30_000, () => (readLog(log).match(/TabInserted/g) ?? []).length >= 3);
   await sleep(3000);
 
-  side.drag(100, TODAY_FIRST, 100, PINNED);
+  side.drag(100, TODAY_FIRST_UNPINNED, 100, LABEL);
   await settle();
   let pinned = existsSync(file) ? layout().spaces[0].pinned : [];
   record(
-    "sidebar: dragging a tab onto the pinned list pins it",
+    "sidebar: dragging a tab onto the space's name pins it",
     pinned.length === 1 && pinned[0].url === URLS[0],
     `pinned: ${JSON.stringify(pinned.map((node) => node.url ?? node.title))}`,
   );

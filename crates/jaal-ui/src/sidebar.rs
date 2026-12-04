@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 pub type Id = u64;
 
 /// The 12 icons a space can take, as named in the design.
-pub const SPACE_ICONS: [&str; 12] = [
+pub const SPACE_ICONS: [&str; 36] = [
     "code",
     "book",
     "home",
@@ -26,20 +26,56 @@ pub const SPACE_ICONS: [&str; 12] = [
     "briefcase",
     "flask",
     "moon",
+    "globe",
+    "camera",
+    "game",
+    "coffee",
+    "mail",
+    "calendar",
+    "chart",
+    "cloud",
+    "bolt",
+    "sun",
+    "mountain",
+    "palette",
+    "pen",
+    "film",
+    "cart",
+    "school",
+    "dumbbell",
+    "paw",
+    "rocket",
+    "gift",
+    "people",
+    "terminal",
+    "map",
+    "fire",
 ];
 
 /// The colors a space can take: a hue for the chrome and one for the accent,
 /// in degrees. Only the first uses two different hues.
-pub const SPACE_HUES: [(f32, f32); 8] = [
+pub const SPACE_HUES: [(f32, f32); 16] = [
     (75., 42.),
+    (45., 45.),
     (95., 85.),
+    (120., 120.),
     (155., 155.),
+    (180., 180.),
     (200., 200.),
+    (225., 225.),
     (255., 255.),
+    (275., 275.),
     (300., 300.),
+    (325., 325.),
     (350., 350.),
+    (5., 5.),
     (20., 20.),
+    (60., 60.),
 ];
+
+/// How strongly a space's color tints the window, from none (grey) to vivid.
+pub const SPACE_STRENGTHS: [(f32, &str); 4] =
+    [(0., "None"), (1., "Soft"), (2.5, "Medium"), (4.5, "Vivid")];
 
 /// A page the sidebar keeps whether or not it is open: a favorite or a
 /// pinned tab.
@@ -79,7 +115,17 @@ pub struct Space {
     pub icon: String,
     pub hue: f32,
     pub accent_hue: f32,
+    /// A second hue the window's chrome fades to, top to bottom.
+    #[serde(default)]
+    pub gradient_hue: Option<f32>,
+    /// How strongly the color tints the chrome (SPACE_STRENGTHS).
+    #[serde(default = "default_strength")]
+    pub strength: f32,
     pub pinned: Vec<Node>,
+}
+
+fn default_strength() -> f32 {
+    1.
 }
 
 /// Where an open tab belongs.
@@ -143,6 +189,8 @@ impl Default for Layout {
                 icon: "home".into(),
                 hue,
                 accent_hue,
+                gradient_hue: None,
+                strength: default_strength(),
                 pinned: Vec::new(),
             }],
             active_space: 1,
@@ -223,6 +271,8 @@ impl Layout {
             icon: (*icon).into(),
             hue,
             accent_hue,
+            gradient_hue: None,
+            strength: default_strength(),
             pinned: Vec::new(),
         });
         id

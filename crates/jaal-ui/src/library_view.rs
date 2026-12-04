@@ -973,7 +973,7 @@ impl LibraryView {
                         {
                             log(&format!("ui: could not {action:?} download {id}: {error}"));
                         }
-                        this.call(cx, |shell, cx| shell.refresh_library_downloads(cx));
+                        this.call(cx, |shell, cx| shell.refresh_downloads(cx));
                     })
                 };
                 div()

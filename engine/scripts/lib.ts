@@ -33,11 +33,26 @@ export function series(): string[] {
     .filter((line) => line && !line.startsWith("#"));
 }
 
-// Chromium paths a patch touches, from its `diff --git a/<path> b/<path>`
-// lines; a binary patch (an icon) has no `+++` line.
-export function touchedFiles(patch: string): string[] {
+// Binary patches have no `+++` line and must match byte for byte.
+export function patchedFiles(patch: string): { path: string; binary: boolean }[] {
   const text = readFileSync(join(ENGINE, "patches", patch), "utf8");
-  return [...new Set([...text.matchAll(/^diff --git a\/\S+ b\/(.+)$/gm)].map((m) => m[1].trim()))];
+  return text.split(/^(?=diff --git )/m).flatMap((diff) => {
+    const header = /^diff --git a\/\S+ b\/(.+)/.exec(diff);
+    return header ? [{ path: header[1].trim(), binary: /^GIT binary patch\r?$/m.test(diff) }] : [];
+  });
+}
+
+// Windows checkouts may convert LF to CRLF in text files. A lossy decode
+// can turn distinct binary bytes into the same replacement character.
+export function matchesPatchedFile(want: Buffer, have: Buffer, binary: boolean): boolean {
+  if (want.equals(have)) return true;
+  if (binary || want.includes(0) || have.includes(0)) return false;
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  try {
+    return decoder.decode(want).replaceAll("\r\n", "\n") === decoder.decode(have).replaceAll("\r\n", "\n");
+  } catch {
+    return false;
+  }
 }
 
 export function run(cmd: string[], cwd: string, opts: { allowFail?: boolean } = {}) {

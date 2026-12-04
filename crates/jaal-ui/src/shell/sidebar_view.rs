@@ -280,7 +280,7 @@ impl Shell {
         }
         if show_its_tab {
             match self.best_tab_in(space) {
-                Some(tab) => self.activate_tab(tab),
+                Some(tab) => self.activate_tab(tab, cx),
                 // An empty space starts with a new tab, as a new window does.
                 None => self.open_command_bar(BarMode::NewTab, cx),
             }
@@ -979,7 +979,7 @@ impl Shell {
     /// Opens an item's page, or shows it when it is open.
     fn open_place(&mut self, place: Place, url: &str, cx: &mut Context<Self>) {
         if let Some(tab) = self.tab_for(place) {
-            self.activate_tab(tab);
+            self.activate_tab(tab, cx);
             return;
         }
         match self.engine.open_tab(self.engine_window, url, true) {
@@ -1110,6 +1110,7 @@ impl Shell {
                     cx,
                 )
                 .with_animation(("favorite-in", id as usize), motion::pop_in(), |tile, t| {
+                    let t = motion::pop(t);
                     tile.opacity(t.clamp(0., 1.))
                         .relative()
                         .top(px(motion::mix(4., 0., t)))
@@ -1425,7 +1426,7 @@ impl Shell {
                 row.bg(theme.raised).shadow(theme.raised_shadow.clone())
             })
             .when(!active, |row| row.hover(|style| style.bg(theme.fill_hover)))
-            .on_click(cx.listener(move |this, _, _, _| this.activate_tab(tab)))
+            .on_click(cx.listener(move |this, _, _, cx| this.activate_tab(tab, cx)))
             .child(favicon(
                 &host,
                 row.favicon.as_ref().map(|(_, image)| image),
@@ -1471,6 +1472,7 @@ impl Shell {
     ) -> AnyElement {
         let from = 14. * self.space_shift;
         row.with_animation(key, motion::arrive_row(index), move |row, t| {
+            let t = motion::row_progress(index, t);
             row.opacity(t.clamp(0., 1.))
                 .relative()
                 .left(px(motion::mix(from, 0., t)))
@@ -1858,6 +1860,7 @@ impl Shell {
                             },
                         ))
                         .with_animation("menu-in", motion::pop_in(), |menu, t| {
+                            let t = motion::pop(t);
                             menu.opacity(t.clamp(0., 1.))
                                 .relative()
                                 .top(px(motion::mix(-6., 0., t)))
@@ -1880,7 +1883,7 @@ impl Shell {
                         self.menu_box("submenu", rows).with_animation(
                             ("submenu-in", index),
                             motion::pop_in(),
-                            |menu, t| menu.opacity(t.clamp(0., 1.)),
+                            |menu, t| menu.opacity(motion::pop(t).clamp(0., 1.)),
                         ),
                     ))
                     .with_priority(2),
@@ -2006,6 +2009,7 @@ impl Shell {
                         "space-editor-in",
                         motion::pop_in(),
                         |editor, t| {
+                            let t = motion::pop(t);
                             editor
                                 .opacity(t.clamp(0., 1.))
                                 .relative()

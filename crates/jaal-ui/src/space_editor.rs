@@ -372,6 +372,7 @@ impl SpaceEditor {
             .items_center()
             .justify_center()
             .rounded(px(8.))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(on, |button| {
                 button.bg(theme.raised).shadow(theme.raised_shadow.clone())
             })
@@ -408,6 +409,7 @@ impl SpaceEditor {
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                         this.drag = Some(Drag::Dot(index));
+                        cx.notify();
                         cx.stop_propagation();
                     }),
                 )
@@ -748,11 +750,12 @@ impl SpaceEditor {
             )
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _, _| {
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                     this.drag = Some(Drag::Dial {
                         from_y: f32::from(event.position.y),
                         from: opacity,
                     });
+                    cx.notify();
                 }),
             );
         let value = |name: &'static str, share: f32| {
@@ -788,7 +791,7 @@ impl SpaceEditor {
             )
     }
 
-    fn render_picker(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_picker(&self, max_height: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
         let hue = self.space.look.accent_hue();
         let current = self.space.icon.clone();
@@ -871,6 +874,8 @@ impl SpaceEditor {
             .id("icon-picker")
             .occlude()
             .w(px(PICKER_WIDTH))
+            .max_h(max_height)
+            .overflow_y_scroll()
             .p(px(8.))
             .flex()
             .flex_col()
@@ -913,11 +918,12 @@ impl SpaceEditor {
 }
 
 impl Render for SpaceEditor {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme.clone();
         let editor = cx.entity().downgrade();
         let dragging = self.drag.is_some();
         let hue = self.space.look.accent_hue();
+        let max_height = px((f32::from(window.viewport_size().height) - BOTTOM - 8.).max(0.));
         let head = div()
             .mb(px(10.))
             .flex()
@@ -961,19 +967,27 @@ impl Render for SpaceEditor {
             // holds the window) must not take its clicks too.
             .occlude()
             .w(px(WIDTH))
+            .max_h(max_height)
+            .overflow_y_scroll()
             .flex_none()
             .flex()
             .flex_col()
-            .p(px(PADDING))
             .rounded(px(RADIUS))
             .bg(theme.menu)
             .border_1()
             .border_color(theme.glass_edge)
             .shadow(theme.glass_shadow.clone())
-            .child(head)
-            .child(self.render_pad(cx))
-            .child(self.render_presets(cx))
-            .child(self.render_feel(cx));
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .p(px(PADDING))
+                    .child(head)
+                    .child(self.render_pad(cx))
+                    .child(self.render_presets(cx))
+                    .child(self.render_feel(cx)),
+            );
         div()
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
@@ -995,7 +1009,9 @@ impl Render for SpaceEditor {
             .line_height(px(17.))
             .text_color(theme.ink)
             .child(editor_box)
-            .when(self.picker_open, |row| row.child(self.render_picker(cx)))
+            .when(self.picker_open, |row| {
+                row.child(self.render_picker(max_height, cx))
+            })
             .child(
                 // A drag goes on wherever the pointer goes, until the button
                 // comes up.

@@ -43,16 +43,26 @@ pub fn duration(duration: Duration) -> Duration {
 
 /// A menu or popover opening.
 pub fn pop_in() -> Animation {
-    Animation::new(duration(POP)).with_easing(pop)
+    // GPUI requires easing values in 0..=1. Apply pop in the animator.
+    Animation::new(duration(POP))
 }
 
 /// A row arriving `index` places down a list: each starts a moment after
 /// the one above, so a list sweeps in rather than blinking in.
 pub fn arrive_row(index: usize) -> Animation {
-    let delay = (index.min(8) as f32) * 0.022;
+    let delay = row_delay(index);
     let length = ARRIVE.as_secs_f32();
     Animation::new(duration(Duration::from_secs_f32(length + delay)))
-        .with_easing(move |t| spring(((t * (length + delay) - delay) / length).clamp(0., 1.)))
+}
+
+pub fn row_progress(index: usize, t: f32) -> f32 {
+    let delay = row_delay(index);
+    let length = ARRIVE.as_secs_f32();
+    spring(((t * (length + delay) - delay) / length).clamp(0., 1.))
+}
+
+fn row_delay(index: usize) -> f32 {
+    index.min(8) as f32 * 0.022
 }
 
 /// A value part of the way from `from` to `to`; `t` may pass 1 with a spring.
@@ -133,6 +143,24 @@ fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gpui_easing_stays_in_range_for_overshooting_animations() {
+        for animation in [pop_in(), arrive_row(0), arrive_row(8)] {
+            for i in 0..=100 {
+                let progress = (animation.easing)(i as f32 / 100.);
+                assert!((0.0..=1.0).contains(&progress), "progress {progress}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_staggered_row_waits_then_overshoots_and_settles() {
+        assert_eq!(row_progress(8, 0.3), 0.);
+        assert!(row_progress(8, 0.8) > 1.);
+        assert_eq!(row_progress(8, 1.), 1.);
+        assert!(pop(0.6) > 1.);
+    }
 
     #[test]
     fn every_curve_starts_at_0_and_ends_at_1() {

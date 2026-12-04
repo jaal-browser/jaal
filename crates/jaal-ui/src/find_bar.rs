@@ -48,7 +48,7 @@ pub fn bind_keys(cx: &mut App) {
 
 /// `page_right`: how far the page's right edge is from the window's, a
 /// sidebar's width when the sidebar is on the right.
-fn view_options(page_right: i32) -> ViewOptions {
+pub(crate) fn view_options(page_right: i32) -> ViewOptions {
     ViewOptions {
         placement: Placement {
             left: None,
@@ -298,6 +298,7 @@ impl Render for FindBar {
                     ),
             )
             .with_animation("find-bar-in", motion::pop_in(), |bar, t| {
+                let t = motion::pop(t);
                 bar.opacity(t.clamp(0., 1.))
                     .relative()
                     .top(px(motion::mix(-6., 0., t)))

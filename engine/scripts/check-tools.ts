@@ -229,11 +229,14 @@ try {
   );
   await sleep(500);
   ps("postclick", second.hwnd, px(32 + 380 - 18 - 30), px(32 + 132 - 18 - 16));
-  const quit = await waitFor("the browser to quit", 15_000, () => browser.exitCode !== null).catch(() => false);
+  // jaal's quit, not the process's exit: --remote-debugging-port, which
+  // this check needs, makes Chrome hold the process alive with no windows
+  // (its REMOTE_DEBUGGING keep-alive) once jaal has let go.
+  const quit = await waitFor("the quit", 15_000, () => /WindowClosed[\s\S]*WillQuit/.test(readLog(log))).catch(() => false);
   record(
     "tools: Quit now cancels the download and quits",
     quit === true && readLog(log).includes("ui: close prompt CloseNow"),
-    `${quit ? `exited with ${browser.exitCode}` : "still running"}`,
+    quit ? "window closed, quit committed" : "no WindowClosed then WillQuit in the log",
   );
 } catch (error) {
   record("tools", false, String(error instanceof Error ? error.message : error));

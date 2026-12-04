@@ -7,6 +7,7 @@
 //! the engine's events say.
 
 mod downloads_view;
+mod media_view;
 mod sidebar_view;
 mod site_panel;
 
@@ -245,6 +246,9 @@ pub struct TabRow {
     /// The page's favicon and the engine's ID for it, so a state event with
     /// the same ID doesn't copy the pixels again.
     pub favicon: Option<(ImageId, Arc<RenderImage>)>,
+    /// Whether the tab plays sound, and whether it is muted.
+    pub audible: bool,
+    pub muted: bool,
 }
 
 /// An extension as the active tab sees it, with its icon ready to draw.
@@ -327,6 +331,10 @@ pub struct Shell {
     /// further for it. The editor says so, since it can't be read while it
     /// is the one asking.
     space_editor_picker: bool,
+    /// The tab the media player above the foot shows.
+    media: Option<media_view::Media>,
+    /// The color the last new folder took; the next takes the one after.
+    last_folder_color: crate::sidebar::FolderColor,
     /// The folder being renamed, with its field.
     renaming: Option<(Id, Entity<TextInput>, Subscription)>,
     focus_rename: bool,
@@ -498,6 +506,9 @@ impl Shell {
             menu_focus: cx.focus_handle(),
             space_editor: None,
             space_editor_picker: false,
+            media: None,
+            // Gray, so the first new folder is amber, the design's first.
+            last_folder_color: crate::sidebar::FolderColor::Gray,
             renaming: None,
             focus_rename: false,
             dark,
@@ -591,6 +602,9 @@ impl Shell {
                     self.close_find_bar(false, cx);
                 }
                 self.tabs.retain(|row| row.tab != tab);
+                if self.media.is_some_and(|media| media.tab == tab) {
+                    self.media = None;
+                }
                 if self.active == Some(tab) {
                     self.active = None;
                 }
@@ -655,6 +669,8 @@ impl Shell {
                     can_go_back: false,
                     can_go_forward: false,
                     favicon: None,
+                    audible: false,
+                    muted: false,
                 });
                 self.tabs.len() - 1
             }
@@ -668,6 +684,11 @@ impl Shell {
         row.can_go_back = state.can_go_back;
         row.can_go_forward = state.can_go_forward;
         row.favicon = favicon;
+        row.muted = state.muted;
+        if row.audible != state.audible {
+            row.audible = state.audible;
+            self.on_tab_audio(state.tab, state.audible);
+        }
         if state.active && self.active != Some(state.tab) {
             self.active = Some(state.tab);
             // Find belongs to the page it searched, as in Chrome's tabs.
@@ -1989,6 +2010,7 @@ impl Render for Shell {
                         .flex_1(),
                     )
             })
+            .children(self.render_media(cx))
             .child(self.render_foot(cx))
             .children(self.render_favorite_drop(cx))
             .children(self.render_overlay(window, cx))

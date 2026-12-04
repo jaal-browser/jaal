@@ -169,6 +169,16 @@ const _: () = {
     ["Offset of field: jaal_window_style::page_outline_color"]
         [::core::mem::offset_of!(jaal_window_style, page_outline_color) - 28usize];
 };
+impl jaal_media_action {
+    pub const JAAL_MEDIA_PAUSE: jaal_media_action = jaal_media_action(0);
+    pub const JAAL_MEDIA_PLAY: jaal_media_action = jaal_media_action(1);
+    pub const JAAL_MEDIA_NEXT: jaal_media_action = jaal_media_action(2);
+    pub const JAAL_MEDIA_MUTE: jaal_media_action = jaal_media_action(3);
+    pub const JAAL_MEDIA_UNMUTE: jaal_media_action = jaal_media_action(4);
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct jaal_media_action(pub ::core::ffi::c_int);
 impl jaal_paint_layer_kind {
     pub const JAAL_PAINT_LINEAR: jaal_paint_layer_kind = jaal_paint_layer_kind(0);
     pub const JAAL_PAINT_RADIAL: jaal_paint_layer_kind = jaal_paint_layer_kind(1);
@@ -308,6 +318,8 @@ pub struct jaal_event {
     pub find_matches: i32,
     pub find_active: i32,
     pub find_final: u8,
+    pub audible: u8,
+    pub muted: u8,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
@@ -353,6 +365,9 @@ const _: () = {
         [::core::mem::offset_of!(jaal_event, find_active) - 92usize];
     ["Offset of field: jaal_event::find_final"]
         [::core::mem::offset_of!(jaal_event, find_final) - 96usize];
+    ["Offset of field: jaal_event::audible"]
+        [::core::mem::offset_of!(jaal_event, audible) - 97usize];
+    ["Offset of field: jaal_event::muted"][::core::mem::offset_of!(jaal_event, muted) - 98usize];
 };
 impl Default for jaal_event {
     fn default() -> Self {
@@ -532,10 +547,13 @@ pub struct jaal_engine_api {
     pub window_set_paint: ::core::option::Option<
         unsafe extern "C" fn(window: jaal_handle, paint: *const jaal_window_paint) -> jaal_status,
     >,
+    pub tab_media: ::core::option::Option<
+        unsafe extern "C" fn(tab: jaal_handle, action: jaal_media_action) -> jaal_status,
+    >,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of jaal_engine_api"][::core::mem::size_of::<jaal_engine_api>() - 296usize];
+    ["Size of jaal_engine_api"][::core::mem::size_of::<jaal_engine_api>() - 304usize];
     ["Alignment of jaal_engine_api"][::core::mem::align_of::<jaal_engine_api>() - 8usize];
     ["Offset of field: jaal_engine_api::struct_size"]
         [::core::mem::offset_of!(jaal_engine_api, struct_size) - 0usize];
@@ -613,6 +631,8 @@ const _: () = {
         [::core::mem::offset_of!(jaal_engine_api, download_act) - 280usize];
     ["Offset of field: jaal_engine_api::window_set_paint"]
         [::core::mem::offset_of!(jaal_engine_api, window_set_paint) - 288usize];
+    ["Offset of field: jaal_engine_api::tab_media"]
+        [::core::mem::offset_of!(jaal_engine_api, tab_media) - 296usize];
 };
 pub type jaal_engine_get_api_fn = ::core::option::Option<
     unsafe extern "C" fn(abi_major: u32, struct_size: u32) -> *const jaal_engine_api,

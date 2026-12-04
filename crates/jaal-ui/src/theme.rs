@@ -56,6 +56,8 @@ pub fn argb(color: Rgba) -> u32 {
 pub struct Theme {
     /// Whether the chrome is dark. A space can be dark on a light system.
     pub dark: bool,
+    /// The chrome's hue, which greys lean toward.
+    pub hue: f32,
     /// What the engine paints behind the page and the sidebar, at the
     /// space's opacity over the blurred desktop.
     pub paint: WindowPaint,
@@ -112,6 +114,28 @@ pub struct Theme {
     pub card_outline: Rgba,
 }
 
+impl Theme {
+    /// A folder's color, the design's `--f-*` tokens.
+    pub fn folder(&self, color: crate::sidebar::FolderColor) -> Rgba {
+        use crate::sidebar::FolderColor::*;
+        let (l, c, h) = match (color, self.dark) {
+            (Amber, false) => (0.78, 0.14, 75.),
+            (Blue, false) => (0.64, 0.14, 250.),
+            (Violet, false) => (0.62, 0.16, 295.),
+            (Green, false) => (0.68, 0.13, 155.),
+            (Coral, false) => (0.68, 0.15, 30.),
+            (Gray, false) => (0.66, 0.01, self.hue),
+            (Amber, true) => (0.8, 0.13, 75.),
+            (Blue, true) => (0.72, 0.12, 245.),
+            (Violet, true) => (0.72, 0.14, 300.),
+            (Green, true) => (0.76, 0.12, 160.),
+            (Coral, true) => (0.74, 0.13, 30.),
+            (Gray, true) => (0.6, 0.01, self.hue),
+        };
+        oklch(l, c, h, 1.)
+    }
+}
+
 /// A shadow with the design's CSS numbers.
 fn shadow(color: Rgba, y: f32, blur: f32, spread: f32) -> BoxShadow {
     BoxShadow {
@@ -140,6 +164,7 @@ impl Theme {
         if dark {
             Self {
                 dark,
+                hue: h,
                 paint,
                 chrome_top,
                 chrome_bottom,
@@ -176,6 +201,7 @@ impl Theme {
         } else {
             Self {
                 dark,
+                hue: h,
                 paint,
                 chrome_top,
                 chrome_bottom,

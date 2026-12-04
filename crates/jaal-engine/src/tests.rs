@@ -526,6 +526,7 @@ fn events_reach_the_handler_with_their_strings_copied() {
         loading: 1,
         active: 1,
         can_go_back: 1,
+        audible: 1,
         ..Default::default()
     };
     let removed = sys::jaal_event {
@@ -569,6 +570,8 @@ fn events_reach_the_handler_with_their_strings_copied() {
                 can_go_forward: false,
                 favicon: None,
                 index: None,
+                audible: true,
+                muted: false,
             }),
             Event::TabRemoved {
                 tab: Tab(sys::jaal_handle {

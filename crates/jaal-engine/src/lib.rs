@@ -326,6 +326,20 @@ pub struct TabState {
     /// The tab's place in its window's list of tabs, from 0, on
     /// [`Event::TabInserted`] from an engine of ABI 1.5 or later.
     pub index: Option<usize>,
+    /// Whether the tab plays sound, and whether it is muted (ABI 1.9).
+    pub audible: bool,
+    pub muted: bool,
+}
+
+/// What [`Engine::tab_media`] does to a tab's sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaAction {
+    Pause,
+    Play,
+    /// The next track, when the page offers one.
+    Next,
+    Mute,
+    Unmute,
 }
 
 /// An image the engine holds, such as a tab's favicon. Copy it with
@@ -516,7 +530,8 @@ pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
     let has_1_1_fields = size >= std::mem::offset_of!(sys::jaal_event, favicon);
     let has_1_2_fields = size >= std::mem::offset_of!(sys::jaal_event, index);
     let has_1_5_fields = size >= std::mem::offset_of!(sys::jaal_event, find_matches);
-    let has_1_6_fields = size >= std::mem::size_of::<sys::jaal_event>();
+    let has_1_6_fields = size >= std::mem::offset_of!(sys::jaal_event, audible);
+    let has_1_9_fields = size >= std::mem::size_of::<sys::jaal_event>();
     // Only these two kinds carry an index; the field is 0 on the others.
     let carries_index = matches!(
         event.kind,
@@ -535,6 +550,8 @@ pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
         can_go_forward: has_1_1_fields && event.can_go_forward != 0,
         favicon: (has_1_2_fields && event.favicon != 0).then_some(ImageId(event.favicon)),
         index,
+        audible: has_1_9_fields && event.audible != 0,
+        muted: has_1_9_fields && event.muted != 0,
     };
     match event.kind {
         sys::jaal_event_kind::JAAL_EVENT_STARTED => Event::Started,
@@ -702,6 +719,20 @@ impl Engine {
         };
         // SAFETY: style is valid for the call.
         check(unsafe { set(window.0, &style) })
+    }
+
+    /// Pauses, plays, skips or mutes what `tab` plays (ABI 1.9).
+    pub fn tab_media(&self, tab: Tab, action: MediaAction) -> Result<(), Error> {
+        let media = self.api.tab_media.ok_or(Error::Unsupported)?;
+        let action = match action {
+            MediaAction::Pause => sys::jaal_media_action::JAAL_MEDIA_PAUSE,
+            MediaAction::Play => sys::jaal_media_action::JAAL_MEDIA_PLAY,
+            MediaAction::Next => sys::jaal_media_action::JAAL_MEDIA_NEXT,
+            MediaAction::Mute => sys::jaal_media_action::JAAL_MEDIA_MUTE,
+            MediaAction::Unmute => sys::jaal_media_action::JAAL_MEDIA_UNMUTE,
+        };
+        // SAFETY: plain values.
+        check(unsafe { media(tab.0, action) })
     }
 
     /// Paints the window's chrome with `paint` from now on (ABI 1.9).

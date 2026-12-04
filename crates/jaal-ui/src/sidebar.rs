@@ -63,6 +63,39 @@ pub struct Saved {
     pub title: String,
 }
 
+/// A folder's color, from the design's six (`--f-amber` and the rest).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FolderColor {
+    Amber,
+    #[default]
+    Blue,
+    Violet,
+    Green,
+    Coral,
+    Gray,
+}
+
+impl FolderColor {
+    pub const ALL: [FolderColor; 6] = [
+        FolderColor::Amber,
+        FolderColor::Blue,
+        FolderColor::Violet,
+        FolderColor::Green,
+        FolderColor::Coral,
+        FolderColor::Gray,
+    ];
+
+    /// The color after this one, for "Change color" and new folders.
+    pub fn next(self) -> FolderColor {
+        let index = Self::ALL
+            .iter()
+            .position(|color| *color == self)
+            .unwrap_or(0);
+        Self::ALL[(index + 1) % Self::ALL.len()]
+    }
+}
+
 /// One entry of a space's pinned list.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -73,6 +106,9 @@ pub enum Node {
         title: String,
         open: bool,
         children: Vec<Node>,
+        /// Files from before folder colors have none and get blue.
+        #[serde(default)]
+        color: FolderColor,
     },
 }
 
@@ -513,6 +549,7 @@ mod tests {
             title: format!("Folder {id}"),
             open,
             children,
+            color: FolderColor::default(),
         }
     }
 

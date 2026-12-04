@@ -17,10 +17,10 @@ export function Hero() {
         </a>
       </nav>
       <div className={styles.center}>
-        <h1 className={styles.headline}>Tabs in a sidebar. Chrome underneath.</h1>
+        <h1 className={styles.headline}>Every tab has a place.</h1>
         <p className={styles.lede}>
-          jaal is a browser for Windows and Mac. Your tabs sit in a sidebar, sorted into spaces, and every Chrome
-          extension works.
+          jaal is a browser for Windows and Mac. Your tabs live in a sidebar, sorted into spaces, and the ones you
+          stop using clear out on their own.
         </p>
         <WaitlistForm tone="onSky" align="center" />
       </div>

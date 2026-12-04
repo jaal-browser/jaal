@@ -29,7 +29,7 @@ export function Library() {
       <div className={styles.words}>
         <p className={styles.kicker}>The Library</p>
         <h2 id="library-title" className={styles.title}>
-          Old tabs tidy themselves away.
+          Forgotten tabs clear out on their own.
         </h2>
         <p className={styles.body}>
           A tab you haven&apos;t looked at for 12 hours moves to the Library, grouped with the pages you opened
@@ -53,7 +53,7 @@ export function Engine() {
       <div className={styles.engineWords}>
         <p className={styles.kicker}>Chrome underneath</p>
         <h2 id="engine-title" className={styles.title}>
-          Your extensions work. The browser stays light.
+          Your Chrome extensions come with you.
         </h2>
         <p className={styles.body}>
           jaal runs on Chromium, the code inside Chrome, so sites behave as they do in Chrome and extensions install
@@ -123,7 +123,7 @@ export function Closing() {
       <DitherSky sky={DAWN} />
       <div className={styles.closingInner}>
         <h2 id="join-title" className={styles.closingTitle}>
-          Be one of the first to try jaal.
+          Be first to try it.
         </h2>
         <WaitlistForm tone="onNight" align="center" />
       </div>

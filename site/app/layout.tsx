@@ -6,9 +6,9 @@ const instrument = Instrument_Sans({ subsets: ["latin"], variable: "--font-instr
 const fraunces = Fraunces({ subsets: ["latin"], variable: "--font-fraunces", display: "swap", axes: ["opsz", "SOFT"] });
 
 export const metadata: Metadata = {
-  title: "jaal: the sidebar browser for Windows and Mac",
+  title: "jaal: a browser where every tab has a place",
   description:
-    "jaal keeps your tabs in a sidebar and sorts them into spaces. It is built on Chromium, so every Chrome extension works. Join the waitlist.",
+    "jaal is a browser for Windows and Mac that keeps your tabs in a sidebar, sorted into spaces. Tabs you stop using clear out on their own, and every Chrome extension works.",
 };
 
 export const viewport: Viewport = {

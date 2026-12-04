@@ -26,7 +26,8 @@ Read `docs/plan.md` for the whole plan and `docs/bakeoff.md` for the bake-off ru
 | `bakeoff/bench` | The scripts that run the tests and write `bakeoff/results` |
 | `docs/` | Plan, bake-off rules, research |
 | `docs/design/jaal.html` | The look of jaal on one page: the window and its popovers, settings, and every control, in each space, theme and platform. Its CSS variables are the color tokens |
-| `scripts/` | doctor and page generator |
+| `docs/brand/icon` | The app icon, light (Clay) and dark (Ink): SVG masters, PNGs, `jaal.icns`, `jaal.ico`. Made by `bun run icons` |
+| `scripts/` | doctor, page generator, icon generator |
 | `engine/` | The engine: our layer inside Chrome (`src/jaal`), the C header (`public/jaal_engine.h`), Chrome patches (`patches/`), the Chromium lock and its scripts. Plan: `docs/engine.md` |
 | `crates/jaal-engine-sys`, `crates/jaal-engine` | Rust bindings for `jaal_engine.h` (generated) and the safe API over them |
 | `crates/jaal-ui-hello` | The smallest UI library (`jaal_ui_hello.dll`): one window, one tab. M1's acceptance run copies it in as `jaal_ui.dll` and drives it |
@@ -53,6 +54,7 @@ Shared code goes in `bakeoff/shared` only when two variants really use it.
   - To look at the browser yourself: copy `target/release/jaal_ui.dll` to `out\Release\jaal_ui.dll` in the checkout and start `out\Release\chrome.exe --user-data-dir=<a folder under target/profiles>`. `crates/jaal-ui/src/lib.rs` lists the `JAAL_UI_*` variables (pages to open, theme, a log file).
   - The `check-*.ts` scripts each start jaal in a fresh profile and print PASS or FAIL. They pass `inBackground()` from `accept.ts`, so jaal opens behind the developer's windows and never takes focus: the laptop is in use while they run. `engine/scripts/checks.test.ts` fails a check that starts the browser without it.
   - `engine/scripts/win-input.ps1` is the input and screenshot helper both acceptance runs use. A running screen saver blocks input and screenshots; `win-input.ps1 wake` closes it.
+  - The day-to-day build, fast enough to use as a browser: `bun engine/scripts/build.ts --release` builds `out\Daily` with `engine/args/windows-x64-release.gn` (official build and Chrome's PGO profile, without ThinLTO, which needs more memory than the laptop has). A first build takes most of a day; run it detached, not as a background task with a time limit. It needs Chrome's and V8's PGO profiles in the checkout, once per Chromium commit: `python3 tools/update_pgo_profiles.py --target=win64 update --gs-url-base=chromium-optimization-profiles/pgo_profiles` and `python3 v8/tools/builtins-pgo/download_profiles.py download --depot-tools C:\src\depot_tools`, both from the checkout with depot_tools on PATH. Then `cargo build -p jaal-ui --release` and `bun engine/scripts/install.ts` put it in `%LOCALAPPDATA%\jaal\Application` with Start menu and desktop shortcuts and its own profile.
   - After changing `jaal_engine.h`, run `bun engine/scripts/bindgen.ts` (needs `bindgen-cli` and libclang; `--check` tells you if the committed bindings are stale).
 
 ## Proving a change works

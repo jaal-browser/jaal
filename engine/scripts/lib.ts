@@ -33,10 +33,11 @@ export function series(): string[] {
     .filter((line) => line && !line.startsWith("#"));
 }
 
-// Chromium paths a patch touches, from its `+++ b/<path>` lines.
+// Chromium paths a patch touches, from its `diff --git a/<path> b/<path>`
+// lines; a binary patch (an icon) has no `+++` line.
 export function touchedFiles(patch: string): string[] {
   const text = readFileSync(join(ENGINE, "patches", patch), "utf8");
-  return [...text.matchAll(/^\+\+\+ b\/(.+)$/gm)].map((m) => m[1].trim());
+  return [...new Set([...text.matchAll(/^diff --git a\/\S+ b\/(.+)$/gm)].map((m) => m[1].trim()))];
 }
 
 export function run(cmd: string[], cwd: string, opts: { allowFail?: boolean } = {}) {

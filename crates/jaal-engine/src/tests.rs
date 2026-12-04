@@ -36,6 +36,9 @@ struct Record {
     find_stopped: Option<sys::jaal_handle>,
     prompt_anchor: Option<(sys::jaal_handle, sys::jaal_rect)>,
     download_act: Option<(sys::jaal_handle, u32, sys::jaal_download_action)>,
+    tab_command: Option<(sys::jaal_handle, sys::jaal_tab_command)>,
+    tab_command_status: i32,
+    confirmed_close: Option<(sys::jaal_handle, u8)>,
 }
 
 thread_local! {
@@ -159,6 +162,22 @@ unsafe extern "C" fn fake_tab_navigate(
 ) -> sys::jaal_status {
     RECORD.with_borrow_mut(|r| r.nav_action = Some(action));
     sys::jaal_status(RECORD.with_borrow(|r| r.nav_status))
+}
+
+unsafe extern "C" fn fake_tab_command(
+    tab: sys::jaal_handle,
+    command: sys::jaal_tab_command,
+) -> sys::jaal_status {
+    RECORD.with_borrow_mut(|r| r.tab_command = Some((tab, command)));
+    sys::jaal_status(RECORD.with_borrow(|r| r.tab_command_status))
+}
+
+unsafe extern "C" fn fake_window_confirm_close(
+    window: sys::jaal_handle,
+    close: u8,
+) -> sys::jaal_status {
+    RECORD.with_borrow_mut(|r| r.confirmed_close = Some((window, close)));
+    sys::jaal_status::JAAL_OK
 }
 
 // The fake engine holds one image, ID 5: two pixels, opaque red then
@@ -382,6 +401,8 @@ fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
         window_set_prompt_anchor: Some(fake_set_prompt_anchor),
         downloads_list: Some(fake_downloads_list),
         download_act: Some(fake_download_act),
+        tab_command: Some(fake_tab_command),
+        window_confirm_close: Some(fake_window_confirm_close),
         ..Default::default()
     }))
 }
@@ -572,6 +593,8 @@ fn events_reach_the_handler_with_their_strings_copied() {
                 index: None,
                 audible: true,
                 muted: false,
+                zoom_percent: 100,
+                crash: Crash::None,
             }),
             Event::TabRemoved {
                 tab: Tab(sys::jaal_handle {
@@ -590,7 +613,9 @@ fn audio_flags_require_abi_1_9_even_when_the_old_event_is_the_same_size() {
     let _guard = reset();
     let old_size = std::mem::offset_of!(sys::jaal_event, audible)
         .next_multiple_of(std::mem::align_of::<sys::jaal_event>());
-    assert_eq!(old_size, std::mem::size_of::<sys::jaal_event>());
+    // The padded 1.8 event is as long as the 1.9 event, which ends where
+    // 1.10's fields start.
+    assert_eq!(old_size, std::mem::offset_of!(sys::jaal_event, zoom_percent));
     let state = sys::jaal_event {
         struct_size: old_size as u32,
         kind: sys::jaal_event_kind::JAAL_EVENT_TAB_STATE,
@@ -1373,5 +1398,139 @@ fn a_tab_removed_with_its_window_says_so_and_an_older_engine_never_does() {
                 window_closing: false
             },
         ]
+    );
+}
+
+#[test]
+fn tab_command_passes_chromes_command_and_reports_one_turned_off() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let window = engine.create_window().unwrap();
+    let tab = engine
+        .open_tab(window, "https://example.com/", true)
+        .unwrap();
+
+    assert_eq!(engine.tab_command(tab, TabCommand::DevTools), Ok(()));
+    assert_eq!(
+        RECORD.with_borrow(|r| r.tab_command),
+        Some((tab.0, sys::jaal_tab_command::JAAL_TAB_DEVTOOLS))
+    );
+
+    // What the engine answers for zoom in at 500%.
+    RECORD.with_borrow_mut(|r| r.tab_command_status = sys::jaal_status::JAAL_ERR_UNSUPPORTED.0);
+    assert_eq!(
+        engine.tab_command(tab, TabCommand::ZoomIn),
+        Err(Error::Unsupported)
+    );
+    assert_eq!(
+        RECORD.with_borrow(|r| r.tab_command),
+        Some((tab.0, sys::jaal_tab_command::JAAL_TAB_ZOOM_IN))
+    );
+}
+
+#[test]
+fn confirm_close_passes_the_answer() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let window = engine.create_window().unwrap();
+
+    assert_eq!(engine.confirm_close(window, false), Ok(()));
+    assert_eq!(
+        RECORD.with_borrow(|r| r.confirmed_close),
+        Some((window.0, 0))
+    );
+    assert_eq!(engine.confirm_close(window, true), Ok(()));
+    assert_eq!(
+        RECORD.with_borrow(|r| r.confirmed_close),
+        Some((window.0, 1))
+    );
+}
+
+#[test]
+fn a_tab_event_carries_its_zoom_and_crash() {
+    let event = sys::jaal_event {
+        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_TAB_STATE,
+        zoom_percent: 125,
+        crash_status: sys::jaal_crash_status::JAAL_CRASH_OUT_OF_MEMORY.0,
+        ..Default::default()
+    };
+    // SAFETY: the event is valid and has no strings.
+    let Event::TabState(state) = (unsafe { event_from_raw(&event) }) else {
+        panic!("not a tab state");
+    };
+    assert_eq!(state.zoom_percent, 125);
+    assert_eq!(state.crash, Crash::OutOfMemory);
+}
+
+#[test]
+fn an_older_engines_event_never_reads_the_newer_fields() {
+    // A 1.9 engine's event ends where 1.10's padding starts; whatever sits
+    // past it is not the engine's.
+    let event = sys::jaal_event {
+        struct_size: std::mem::offset_of!(sys::jaal_event, reserved_1_10) as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_TAB_STATE,
+        audible: 1,
+        zoom_percent: 300,
+        crash_status: sys::jaal_crash_status::JAAL_CRASH_CRASHED.0,
+        ..Default::default()
+    };
+    // SAFETY: the event is valid and has no strings.
+    let Event::TabState(state) = (unsafe { event_from_raw(&event) }) else {
+        panic!("not a tab state");
+    };
+    assert!(state.audible);
+    assert_eq!(state.zoom_percent, 100);
+    assert_eq!(state.crash, Crash::None);
+
+    // And a 1.10 kind from an engine too old to carry its fields is unknown.
+    let close = sys::jaal_event {
+        struct_size: std::mem::offset_of!(sys::jaal_event, reserved_1_10) as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_CLOSE_WITH_DOWNLOADS,
+        download_count: 2,
+        ..Default::default()
+    };
+    // SAFETY: as above.
+    assert_eq!(
+        unsafe { event_from_raw(&close) },
+        Event::Unknown(sys::jaal_event_kind::JAAL_EVENT_CLOSE_WITH_DOWNLOADS.0)
+    );
+}
+
+#[test]
+fn the_1_10_fields_start_past_the_1_9_struct_and_its_padding() {
+    // The 1.9 struct ended with `muted` and rounded up to the struct's
+    // alignment; 1.10's first field must start there, not inside it.
+    let end_of_1_9 = std::mem::offset_of!(sys::jaal_event, muted) + 1;
+    let align = std::mem::align_of::<sys::jaal_event>();
+    let size_of_1_9 = end_of_1_9.div_ceil(align) * align;
+    assert_eq!(
+        std::mem::offset_of!(sys::jaal_event, zoom_percent),
+        size_of_1_9
+    );
+}
+
+#[test]
+fn a_close_with_downloads_event_names_the_window_and_count() {
+    let event = sys::jaal_event {
+        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_CLOSE_WITH_DOWNLOADS,
+        window: sys::jaal_handle {
+            slot: 3,
+            generation: 7,
+        },
+        download_count: 2,
+        ..Default::default()
+    };
+    // SAFETY: the event is valid and has no strings.
+    assert_eq!(
+        unsafe { event_from_raw(&event) },
+        Event::CloseWithDownloads {
+            window: Window(sys::jaal_handle {
+                slot: 3,
+                generation: 7
+            }),
+            downloads: 2,
+        }
     );
 }

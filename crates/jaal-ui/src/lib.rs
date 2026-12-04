@@ -16,7 +16,9 @@
 //!   bake-off's bench marks and its scroll run (bakeoff/shared), which
 //!   engine/scripts/bench.ts reads.
 
+mod close_prompt;
 pub mod command_bar;
+mod crash_view;
 pub mod downloads;
 mod find_bar;
 pub mod icons;
@@ -167,6 +169,7 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
 
             space_editor::bind_keys(cx);
             find_bar::bind_keys(cx);
+            close_prompt::bind_keys(cx);
             cx.open_window(
                 command_bar::child_window_options(theme::SIDEBAR_WIDTH, 600),
                 |gpui_window, cx| {

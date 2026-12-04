@@ -91,8 +91,9 @@ try {
     `${opened ? "opened" : "not opened"}; the address's brightness spread before and after: ${shown.join(", ")}`,
   );
 
-  // The first tile: under the 40 DIP actions and the "Extensions" line.
-  const tile = { x: 8 + 12 + 29, y: 80 + 12 + 40 + 8 + 23 + 8 + 20 };
+  // The first tile: under the 40 DIP actions, the "Page" line with its zoom
+  // control (6 + 26), the 52 DIP page tools, and the "Extensions" line.
+  const tile = { x: 8 + 12 + 29, y: 80 + 12 + 40 + 8 + 32 + 8 + 52 + 8 + 23 + 8 + 20 };
   const windows = owned(main.hwnd).map((w) => w.hwnd);
   ps("postclick", sidebar(), px(tile.x), px(tile.y));
   const ran = await waitFor("the popup", 8_000, () => readLog(log).includes("ui: ran extension")).catch(() => false);

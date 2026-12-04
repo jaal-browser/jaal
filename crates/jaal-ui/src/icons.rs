@@ -11,6 +11,10 @@ pub const RELOAD: &str = "icons/reload.svg";
 pub const PLUS: &str = "icons/plus.svg";
 pub const CLOSE: &str = "icons/close.svg";
 pub const SEARCH: &str = "icons/search.svg";
+pub const PRINT: &str = "icons/print.svg";
+pub const CODE: &str = "icons/code.svg";
+pub const ACTIVITY: &str = "icons/activity.svg";
+pub const CRASH: &str = "icons/crash.svg";
 pub const SITE: &str = "icons/site.svg";
 pub const SPACE: &str = "icons/space.svg";
 pub const LINK: &str = "icons/link.svg";
@@ -101,6 +105,14 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         }
         PLUS => outline(r#"<path d="M8 3.5v9M3.5 8h9"/>"#),
         MINUS => outline(r#"<path d="M3.5 8h9"/>"#),
+        PRINT => outline(
+            r#"<path d="M4.8 6V2.8h6.4V6"/><path d="M4.8 11.2H3.2a.9.9 0 0 1-.9-.9V6.9a.9.9 0 0 1 .9-.9h9.6a.9.9 0 0 1 .9.9v3.4a.9.9 0 0 1-.9.9h-1.6"/><path d="M4.8 9.2h6.4v4H4.8z"/>"#,
+        ),
+        CODE => outline(r#"<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5M9 3 7 13"/>"#),
+        ACTIVITY => outline(r#"<path d="M2 8.5h2.6l1.6-4 2.8 8 1.6-4H14"/>"#),
+        CRASH => outline(
+            r#"<circle cx="8" cy="8" r="5.5"/><path d="M5.8 6.2l1.4 1.4m0-1.4L5.8 7.6M8.8 6.2l1.4 1.4m0-1.4L8.8 7.6M5.8 11c1.3-1 3.1-1 4.4 0"/>"#,
+        ),
         PLAY => outline(
             r##"<path fill="#000" d="M5.2 3.6c0-.5.5-.8 1-.5l6.2 4.3c.4.3.4.9 0 1.2l-6.2 4.3c-.5.3-1 0-1-.5z"/>"##,
         ),
@@ -310,6 +322,10 @@ mod tests {
             SUN,
             MOON,
             MINUS,
+            PRINT,
+            CODE,
+            ACTIVITY,
+            CRASH,
             HARMONY,
             TRASH,
             LIBRARY,

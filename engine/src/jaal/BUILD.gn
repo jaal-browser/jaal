@@ -50,6 +50,7 @@ source_set("jaal") {
     "//components/sessions",
     "//components/input",
     "//components/keep_alive_registry",
+    "//components/zoom",
     "//components/web_modal",
     "//ui/aura",
     "//ui/base/ime",

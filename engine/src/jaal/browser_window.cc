@@ -11,12 +11,15 @@
 #include "base/containers/adapters.h"
 #include "base/containers/span.h"
 #include "base/functional/bind.h"
+#include "base/task/single_thread_task_runner.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/notimplemented.h"
 #include "base/task/sequenced_task_runner.h"
 #include "build/build_config.h"
 #include "chrome/browser/profiles/profile.h"
+#include "components/download/public/common/download_item.h"
+#include "content/public/browser/download_manager.h"
 #include "chrome/browser/themes/theme_service.h"
 #include "chrome/browser/ui/browser_active_state_manager/browser_active_state_manager.h"
 #include "chrome/browser/ui/browser_init_state.h"
@@ -1188,6 +1191,16 @@ void JaalBrowserWindow::SetBounds(const gfx::Rect& bounds) {
 }
 
 void JaalBrowserWindow::Close() {
+  // The last Close, once the tabs are gone, finishes the browser's close as
+  // Chrome's own window does (BrowserView::CanClose): OnWindowClosing() then
+  // schedules the browser's deletion. Webium's window leaves that to
+  // UnloadController's ProcessPendingTabs task, which isn't posted when the
+  // tabs close from inside a callback that holds one of its weak pointers,
+  // as the answer to "Closing cancels the downloads" does. The window then
+  // closed and the browser behind it lived on. A second call is a no-op.
+  if (browser_->GetTabStripModel()->empty()) {
+    UnloadController::From(browser_)->OnWindowClosing();
+  }
   // Doesn't close at once: the OS asks back through OnWindowCloseRequested(),
   // where beforeunload handlers may stop it. Once they pass, Chrome calls
   // Close() again and the window really closes.
@@ -1425,9 +1438,40 @@ void JaalBrowserWindow::ConfirmBrowserCloseWithPendingDownloads(
     int download_count,
     UnloadController::DownloadCloseType dialog_type,
     base::OnceCallback<void(bool)> callback) {
-  // TODO(jaal): ask the app (docs/engine.md › Quitting). Until then a close
-  // proceeds, which beats Webium's stub: it never answers and hangs the quit.
-  std::move(callback).Run(true);
+  // Chrome asks when the profile's last window closes, or a quit closes
+  // every window, while downloads run. The app asks the user; Webium's stub
+  // never answered, which hung the quit. A second question replaces a first
+  // one the app never answered, which then counts as "keep the window".
+  if (close_with_downloads_callback_) {
+    std::move(close_with_downloads_callback_).Run(false);
+  }
+  close_with_downloads_callback_ = std::move(callback);
+  Engine::Get().OnCloseWithDownloads(this, download_count);
+}
+
+bool JaalBrowserWindow::AnswerCloseWithDownloads(bool close) {
+  if (!close_with_downloads_callback_) {
+    return false;
+  }
+  // The user chose to cancel them, so they end now, as the prompt says.
+  // Chrome itself cancels running downloads only when the browser process
+  // shuts down.
+  if (close) {
+    download::SimpleDownloadManager::DownloadVector items;
+    browser_->GetProfile()->GetDownloadManager()->GetAllDownloads(&items);
+    for (download::DownloadItem* item : items) {
+      if (item->GetState() == download::DownloadItem::IN_PROGRESS) {
+        item->Cancel(/*user_cancel=*/true);
+      }
+    }
+  }
+  // Posted: the answer closes the window, which hides the app's views, and
+  // the app is inside its window_confirm_close call (docs/engine.md › The
+  // C API, rule 2).
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(std::move(close_with_downloads_callback_), close));
+  return true;
 }
 
 void JaalBrowserWindow::ShowAppMenu() {}

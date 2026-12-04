@@ -100,6 +100,11 @@ class JaalBrowserWindow : public BrowserWindow,
   // Where the prompt anchor is, in client DIPs.
   gfx::Rect GetPromptAnchor() const;
 
+  // The app's answer to "closing cancels the running downloads": true goes
+  // on closing, false keeps the window and its downloads. False when the
+  // window wasn't waiting for one.
+  bool AnswerCloseWithDownloads(bool close);
+
   jaal_window_state GetState() const;
   void SetState(jaal_window_state state);
   // The client area in DIPs, and physical pixels per DIP.
@@ -315,6 +320,9 @@ class JaalBrowserWindow : public BrowserWindow,
   bool forwarding_wheel_ = false;
   // True while Windows blurs what is behind the window (SetPaint).
   bool blurs_behind_ = false;
+  // Chrome's question "close anyway?" while the app decides
+  // (ConfirmBrowserCloseWithPendingDownloads).
+  base::OnceCallback<void(bool)> close_with_downloads_callback_;
 
   base::WeakPtrFactory<JaalBrowserWindow> weak_factory_{this};
 };

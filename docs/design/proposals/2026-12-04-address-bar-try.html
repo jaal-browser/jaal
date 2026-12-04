@@ -1,0 +1,1608 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jaal: try the smart address bar, A and B</title>
+<style>
+/* From lokha.html: tokens, shared parts, the window and the command bar. */
+/* ================= Tokens =================
+   A space sets its look: up to three colors (the first gives --h, the chrome's hue, and --ha, the accent's),
+   light, dark or auto, a color or galaxy paint (--paint, set per window), its opacity (--op) over the blurred
+   desktop, and film grain (--grain, 0 to 1). Every other color is computed from them.
+   The chrome tokens follow the space's own light or dark; the page and the desktop follow the app's theme. */
+.lk {
+  --h: 252; --ha: 252; --tint: 1; --op: .5; --grain: .3;
+  --paint: oklch(0.955 calc(0.03 * var(--tint)) var(--h));
+  --pg-bg: #fff; --pg-fg: #1c1c1e; --pg-fg2: #3a3a3c; --pg-mut: #86868b; --pg-sunk: #f5f5f4; --pg-line: #ececee; --pg-line2: #c9c9ce;
+  --desk: radial-gradient(45% 60% at 8% 20%, oklch(0.88 0.08 55), transparent 70%), radial-gradient(55% 65% at 30% 95%, oklch(0.8 0.09 330), transparent 70%), radial-gradient(60% 70% at 92% 15%, oklch(0.8 0.09 240), transparent 70%), radial-gradient(60% 60% at 75% 90%, oklch(0.74 0.1 275), transparent 70%), oklch(0.84 0.06 270);
+  --font: system-ui, -apple-system, "SF Pro Text", sans-serif;
+  font-family: var(--font); color: var(--ink);
+}
+.lk, .lk .win[data-chrome="light"] {
+  --chrome-solid: oklch(0.945 calc(0.022 * var(--tint)) var(--h));
+  --ink: oklch(0.24 0.012 var(--h)); --ink-2: oklch(0.38 0.014 var(--h)); --ink-3: oklch(0.57 0.018 var(--h)); --ink-4: oklch(0.7 0.016 var(--h));
+  --fill: oklch(0.3 0.03 var(--h) / .075); --fill-hover: oklch(0.3 0.03 var(--h) / .05); --fill-press: oklch(0.3 0.03 var(--h) / .11);
+  --line: oklch(0.3 0.03 var(--h) / .1); --line-strong: oklch(0.3 0.03 var(--h) / .26);
+  --tile: oklch(1 0 0 / .5); --tile-hover: oklch(1 0 0 / .72); --tile-edge: inset 0 0 0 .5px oklch(0.3 0.03 var(--h) / .1);
+  --raised: #fff; --raised-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .08), 0 1px 3px oklch(0.3 0.03 var(--h) / .12);
+  --drag-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .1), 0 10px 24px oklch(0.25 0.04 var(--h) / .22);
+  --accent: oklch(0.57 0.15 var(--ha)); --accent-ink: oklch(0.47 0.14 var(--ha)); --accent-fill: oklch(0.57 0.15 var(--ha) / .14); --on-accent: #fff;
+  --danger: oklch(0.56 0.19 27); --ok: oklch(0.6 0.13 155);
+  --f-amber: oklch(0.78 0.14 75); --f-blue: oklch(0.64 0.14 250); --f-violet: oklch(0.62 0.16 295); --f-green: oklch(0.68 0.13 155); --f-coral: oklch(0.68 0.15 30); --f-gray: oklch(0.66 0.01 var(--h));
+  --glass: oklch(0.985 0.006 var(--h) / .88);
+  --glass-shadow: 0 0 0 .5px oklch(0.25 0.03 var(--h) / .2), 0 2px 6px oklch(0.25 0.03 var(--h) / .06), 0 18px 44px oklch(0.25 0.03 var(--h) / .22);
+  --card-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .14), 0 1px 4px oklch(0.3 0.03 var(--h) / .08);
+  --win-shadow: 0 0 0 .5px oklch(0.2 0.03 var(--h) / .3), 0 24px 60px oklch(0.25 0.05 var(--h) / .26);
+  --tip: oklch(0.24 0.012 var(--h)); --on-tip: oklch(0.97 0.005 var(--h));
+  --mark: oklch(0.92 0.12 98);
+}
+.lk[data-os="win"] { --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+.lk[data-theme="dark"], .lk .win[data-chrome="dark"] {
+  --chrome-solid: oklch(0.205 calc(0.02 * var(--tint)) var(--h));
+  --ink: oklch(0.95 0.006 var(--h)); --ink-2: oklch(0.8 0.012 var(--h)); --ink-3: oklch(0.62 0.016 var(--h)); --ink-4: oklch(0.48 0.016 var(--h));
+  --fill: oklch(1 0 0 / .075); --fill-hover: oklch(1 0 0 / .05); --fill-press: oklch(1 0 0 / .11);
+  --line: oklch(1 0 0 / .085); --line-strong: oklch(1 0 0 / .22);
+  --tile: oklch(1 0 0 / .06); --tile-hover: oklch(1 0 0 / .1); --tile-edge: inset 0 0 0 .5px oklch(1 0 0 / .08);
+  --raised: oklch(1 0 0 / .12); --raised-shadow: inset 0 .5px 0 oklch(1 0 0 / .14), 0 0 0 .5px oklch(1 0 0 / .06), 0 1px 3px oklch(0 0 0 / .3);
+  --drag-shadow: inset 0 .5px 0 oklch(1 0 0 / .14), 0 10px 24px oklch(0 0 0 / .45);
+  --accent: oklch(0.74 0.13 var(--ha)); --accent-ink: oklch(0.82 0.11 var(--ha)); --accent-fill: oklch(0.74 0.13 var(--ha) / .2); --on-accent: oklch(0.2 0.04 var(--ha));
+  --danger: oklch(0.72 0.16 27); --ok: oklch(0.74 0.13 155);
+  --f-amber: oklch(0.8 0.13 75); --f-blue: oklch(0.72 0.12 245); --f-violet: oklch(0.72 0.14 300); --f-green: oklch(0.76 0.12 160); --f-coral: oklch(0.74 0.13 30); --f-gray: oklch(0.6 0.01 var(--h));
+  --glass: oklch(0.25 0.012 var(--h) / .9);
+  --glass-shadow: 0 0 0 .5px oklch(1 0 0 / .14), 0 18px 44px oklch(0 0 0 / .5);
+  --card-shadow: 0 0 0 .5px oklch(1 0 0 / .09), 0 2px 10px oklch(0 0 0 / .35);
+  --win-shadow: 0 0 0 .5px oklch(0 0 0 / .7), inset 0 .5px 0 oklch(1 0 0 / .1), 0 24px 60px oklch(0 0 0 / .45);
+  --tip: oklch(0.93 0.006 var(--h)); --on-tip: oklch(0.2 0.01 var(--h));
+  --mark: oklch(0.55 0.1 98);
+}
+/* The page and the desktop follow the theme only; a galaxy chrome doesn't darken the site. */
+.lk[data-theme="dark"] {
+  --pg-bg: oklch(0.17 0.006 var(--h)); --pg-fg: oklch(0.95 0.004 var(--h)); --pg-fg2: oklch(0.82 0.006 var(--h)); --pg-mut: oklch(0.62 0.01 var(--h)); --pg-sunk: oklch(0.22 0.008 var(--h)); --pg-line: oklch(1 0 0 / .08); --pg-line2: oklch(1 0 0 / .22);
+  --desk: radial-gradient(50% 60% at 10% 85%, oklch(0.36 0.09 330), transparent 70%), radial-gradient(60% 70% at 95% 10%, oklch(0.34 0.08 245), transparent 70%), radial-gradient(70% 60% at 50% 50%, oklch(0.24 0.05 285), transparent 80%), oklch(0.16 0.03 275);
+}
+
+
+/* ================= Shared pieces ================= */
+.lk button, .lk input { font: inherit; color: inherit; }
+.lk :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ic { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ic.solid { fill: currentColor; stroke: none; }
+.fv { width: 16px; height: 16px; flex: none; display: block; }
+.t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.grow { flex: 1; }
+kbd { font: inherit; }
+
+/* Icon button: a 28px target around a 16px icon. */
+.ib { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; padding: 0; border-radius: 8px; background: transparent; color: var(--ink-3); cursor: pointer; }
+.ib:hover, .ib.is-hover { background: var(--fill); color: var(--ink); }
+.ib:active { background: var(--fill-press); }
+.ib.off { opacity: .4; pointer-events: none; }
+.ib.on { background: var(--fill); color: var(--ink); }
+.ib.sm { width: 22px; height: 22px; border-radius: 6px; }
+.ib.sm .ic { width: 14px; height: 14px; }
+
+/* Window buttons on Windows: wider, square-ish, red close. */
+.wb { width: 30px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--ink-2); }
+.wb:hover { background: var(--fill); }
+.wb.close:hover { background: #c42b1c; color: #fff; }
+.wb svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.lights { display: flex; gap: 8px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgb(0 0 0 / .14); }
+.lights i:nth-child(1) { background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+
+/* ---------- Sidebar parts ---------- */
+.top { display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 0 0 6px; color: var(--ink-3); }
+.lk[data-os="win"] .top { padding: 0; }
+.url { position: relative; display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 4px 0 11px; border-radius: 10px; background: var(--fill); font-size: 13px; color: var(--ink-3); white-space: nowrap; overflow: hidden; cursor: text; }
+.url .addr { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.url b { font-weight: 500; color: var(--ink); }
+/* The address's buttons only show on hover, so the field stays quiet. */
+.url .acts { display: none; gap: 0; }
+.url:hover .acts, .url.is-hover .acts { display: flex; }
+.url:hover, .url.is-hover { background: var(--fill-press); }
+.url.edit { background: var(--raised); box-shadow: 0 0 0 2px var(--accent); color: var(--ink); }
+.url.edit .sel { background: var(--accent-fill); border-radius: 2px; }
+.url.loading::after { content: ""; position: absolute; left: 0; bottom: 0; width: 58%; height: 2px; border-radius: 0 1px 1px 0; background: var(--accent); }
+.favs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 10px 0 8px; }
+.tile { position: relative; height: 44px; border-radius: 11px; display: grid; place-items: center; background: var(--tile); box-shadow: var(--tile-edge); cursor: pointer; }
+.tile .fv { width: 20px; height: 20px; }
+.tile:hover, .tile.is-hover { background: var(--tile-hover); }
+.tile.on { background: var(--raised); box-shadow: var(--raised-shadow); }
+.tile.badge::after { content: ""; position: absolute; top: 7px; right: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px var(--raised); }
+.dropzone { height: 44px; margin: 10px 0 8px; border-radius: 11px; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px var(--line-strong); color: var(--ink-3); background-image: none; }
+.dropzone { box-shadow: none; outline: 1.5px dashed var(--line-strong); outline-offset: -1.5px; }
+.list { flex: 1; min-height: 0; overflow: hidden; }
+.row { position: relative; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 6px 0 10px; border-radius: 10px; font-size: 13px; color: var(--ink-2); cursor: default; }
+.row:hover, .row.is-hover { background: var(--fill-hover); }
+.row .x { display: none; }
+.row:hover .x, .row.is-hover .x, .row.on .x { display: grid; }
+.row:hover .tail, .row.is-hover .tail, .row.on .tail { display: none; }
+.row.on { background: var(--raised); box-shadow: var(--raised-shadow); color: var(--ink); }
+.row.asleep { color: var(--ink-3); }
+.row.asleep .fv { opacity: .5; }
+.row .tail { display: flex; align-items: center; color: var(--ink-3); padding-right: 4px; }
+.row .tail .ic { width: 14px; height: 14px; }
+.row.drag { background: var(--raised); box-shadow: var(--drag-shadow); color: var(--ink); transform: translateX(6px) rotate(-1.2deg); }
+.drop { height: 2px; margin: 1px 8px; border-radius: 1px; background: var(--accent); }
+.row.folder { color: var(--ink); font-weight: 500; }
+.row.folder .n { font-size: 11.5px; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; padding-right: 4px; }
+.row.folder.target { background: var(--accent-fill); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.row.new { color: var(--ink-3); }
+.row.empty { color: var(--ink-4); font-style: italic; }
+.kids { margin-left: 16px; }
+.spin { width: 14px; height: 14px; margin: 1px; flex: none; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.divider { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px 0 10px; font-size: 11.5px; color: var(--ink-3); }
+.divider hr { flex: 1; height: 1px; margin: 0; border: 0; background: var(--line); }
+.divider span { padding: 2px 4px; border-radius: 5px; cursor: pointer; }
+.divider span:hover { background: var(--fill); color: var(--ink-2); }
+.media { display: flex; align-items: center; gap: 8px; height: 44px; margin: 6px 0 0; padding: 0 4px 0 10px; border-radius: 12px; background: var(--tile); box-shadow: var(--tile-edge); }
+.media .txt { flex: 1; min-width: 0; line-height: 1.25; }
+.media .txt b { display: block; font-size: 12.5px; font-weight: 500; color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.media .txt small { display: block; font-size: 11px; color: var(--ink-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.media .ib { width: 26px; height: 26px; color: var(--ink-2); }
+.media .prog { position: absolute; }
+.foot { display: flex; align-items: center; height: 44px; padding: 0 0; color: var(--ink-3); }
+.spaces { display: flex; align-items: center; gap: 2px; }
+.sp { position: relative; width: 30px; height: 28px; display: grid; place-items: center; border-radius: 8px; cursor: pointer; }
+.sp:hover, .sp.is-hover { background: var(--fill-hover); }
+.sp.on { background: var(--fill); }
+.sp svg { width: 20px; height: 20px; display: block; }
+.sp .fv { width: 16px; height: 16px; }
+.emo { font: 15px/1 "Apple Color Emoji", "Segoe UI Emoji", sans-serif; }
+.sp .tip { position: absolute; bottom: 34px; left: 50%; transform: translateX(-50%); }
+
+/* ---------- Glass: menus, popovers, command bar, find, coach marks, toasts ---------- */
+.glass { background: var(--glass); -webkit-backdrop-filter: blur(28px) saturate(1.6); backdrop-filter: blur(28px) saturate(1.6); box-shadow: var(--glass-shadow); color: var(--ink); }
+.menu { width: 236px; box-sizing: border-box; padding: 5px; border-radius: 12px; font-size: 13px; }
+.mi { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 9px; border-radius: 7px; white-space: nowrap; cursor: default; }
+.mi .ic { color: var(--ink-2); }
+.mi small { margin-left: auto; padding-left: 16px; font-size: 12px; color: var(--ink-3); }
+.mi .chev { margin-left: auto; color: var(--ink-3); width: 14px; height: 14px; }
+.mi:hover, .mi.hot { background: var(--fill); }
+.mi.danger, .mi.danger .ic { color: var(--danger); }
+.msep { height: 1px; margin: 5px 9px; background: var(--line); }
+.tip { display: inline-flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--tip); color: var(--on-tip); font-size: 12px; white-space: nowrap; }
+.tip kbd { opacity: .6; }
+.coach { width: 250px; box-sizing: border-box; padding: 12px 12px 10px; border-radius: 14px; font-size: 12.5px; }
+.coach b { display: block; font-size: 13px; font-weight: 600; margin-bottom: 3px; }
+.coach p { margin: 0 0 10px; color: var(--ink-2); line-height: 1.4; }
+.toast { display: inline-flex; align-items: center; gap: 10px; height: 36px; padding: 0 6px 0 12px; border-radius: 18px; font-size: 13px; }
+.toast .ic { color: var(--ink-2); }
+.toast .btn { height: 26px; border-radius: 13px; }
+
+/* ---------- Controls ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--fill); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.btn:hover, .btn.is-hover { background: var(--fill-press); }
+.btn:active { transform: scale(.97); }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { filter: brightness(1.07); background: var(--accent); }
+.btn.ghost { background: transparent; color: var(--ink-2); }
+.btn.ghost:hover { background: var(--fill); color: var(--ink); }
+.btn.danger { color: var(--danger); }
+.btn.wide { width: 100%; }
+.btn:disabled { opacity: .45; pointer-events: none; }
+.toggle { position: relative; width: 30px; height: 18px; flex: none; padding: 0; border: 0; border-radius: 9px; background: var(--line-strong); cursor: pointer; transition: background .15s cubic-bezier(.2, 0, 0, 1); }
+.toggle::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px oklch(0 0 0 / .25); transition: transform .32s cubic-bezier(.34, 1.36, .5, 1); }
+.toggle[aria-checked="true"] { background: var(--accent); }
+.toggle[aria-checked="true"]::after { transform: translateX(12px); }
+.check, .radio { width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: 4.5px; box-shadow: inset 0 0 0 1.5px var(--line-strong); color: var(--on-accent); }
+.radio { border-radius: 50%; }
+.check.on, .radio.on { background: var(--accent); box-shadow: none; }
+.check .ic { width: 12px; height: 12px; stroke-width: 2; }
+.radio.on::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--on-accent); }
+.choice { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; }
+.segc { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--fill); }
+.segc button { height: 24px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-2); font-size: 12.5px; cursor: pointer; }
+.segc button[aria-pressed="true"] { background: var(--raised); box-shadow: var(--raised-shadow); color: var(--ink); font-weight: 500; }
+.field { width: 220px; height: 30px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: 8px; background: var(--fill); font-size: 13px; outline: 0; }
+.field::placeholder { color: var(--ink-3); }
+.field:focus, .field.focus { background: var(--raised); box-shadow: 0 0 0 2px var(--accent); }
+.select { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 6px 0 10px; border-radius: 8px; background: var(--fill); font-size: 13px; white-space: nowrap; cursor: pointer; }
+.select .ic { width: 14px; height: 14px; color: var(--ink-3); }
+.lk input[type="range"] { width: 150px; accent-color: var(--accent); }
+.key { display: inline-grid; place-items: center; min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 5px; border-radius: 5px; background: var(--fill); font-size: 11.5px; color: var(--ink-2); }
+
+/* ================= Window ================= */
+.desk { position: absolute; left: 0; top: 0; width: 1176px; height: 756px; transform-origin: 0 0; border-radius: 16px; overflow: hidden; background: var(--desk); isolation: isolate; }
+.win { position: absolute; left: 28px; top: 28px; width: 1120px; height: 700px; border-radius: 12px; overflow: hidden; background: transparent; -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8); box-shadow: var(--win-shadow); user-select: none; cursor: default; -webkit-font-smoothing: antialiased; }
+.lk[data-os="win"] .win { border-radius: 8px; }
+/* The chrome's paint and grain sit under the sidebar and the page. */
+.win::before, .win::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+.win::before { background: var(--paint); opacity: var(--op); }
+.win::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); opacity: calc(var(--grain) * .4); mix-blend-mode: overlay; }
+/* A right-hand sidebar mirrors the layout. On Mac the traffic lights move with it, as in Zen. */
+.win[data-side="right"] .side { inset: 0 0 0 auto; }
+.win[data-side="right"] .page { left: 8px; right: 252px; }
+.win[data-side="right"][data-view="compact"] .page { right: 8px; }
+.win[data-side="right"][data-view="compact"] .side { inset: 8px 8px 8px auto; }
+.side { position: absolute; z-index: 2; inset: 0 auto 0 0; width: 252px; padding: 0 10px; box-sizing: border-box; display: flex; flex-direction: column; }
+.page { position: absolute; z-index: 1; left: 252px; top: 8px; right: 8px; bottom: 8px; border-radius: 10px; overflow: hidden; background: var(--pg-bg); color: var(--pg-fg); box-shadow: var(--card-shadow); container-type: inline-size; }
+.lk[data-os="win"] .page { border-radius: 8px; }
+/* Compact: the page takes the window inside an 8px frame. The sidebar floats back over it from the left edge. */
+.win[data-view="compact"] .page { left: 8px; }
+.win[data-view="compact"] .side { inset: 8px auto 8px 8px; height: auto; border-radius: 12px; background: var(--glass); -webkit-backdrop-filter: blur(28px) saturate(1.6); backdrop-filter: blur(28px) saturate(1.6); box-shadow: var(--glass-shadow); z-index: 4; }
+.lk[data-os="win"] .win[data-view="compact"] .side { border-radius: 8px; }
+.ov { position: absolute; z-index: 6; }
+
+/* The sites inside the page. They follow the theme, as most sites do. */
+.site { max-width: 620px; margin: 0 auto; padding: 0 44px; font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.site-nav { display: flex; align-items: center; gap: 22px; height: 54px; font-size: 13px; color: var(--pg-mut); border-bottom: 1px solid var(--pg-line); margin-bottom: 40px; white-space: nowrap; }
+.site-nav b { color: var(--pg-fg); font-size: 14px; font-weight: 600; }
+.crumb { font-size: 12.5px; color: var(--pg-mut); margin-bottom: 14px; }
+.site h1 { margin: 0 0 8px; font-size: 34px; line-height: 1.1; font-weight: 650; letter-spacing: -0.022em; text-wrap: balance; }
+.site h1.serif { font: 600 40px/1.08 ui-serif, "New York", Georgia, serif; letter-spacing: -0.02em; }
+.site h2 { margin: 26px 0 8px; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.meta { font-size: 13px; color: var(--pg-mut); margin-bottom: 26px; }
+.site p { margin: 0 0 16px; color: var(--pg-fg2); }
+.site .lede { font-size: 18px; line-height: 1.5; color: var(--pg-mut); }
+.site pre { margin: 0 0 16px; padding: 14px 16px; border-radius: 10px; background: var(--pg-sunk); font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--pg-fg2); }
+.site .art { height: 170px; margin: 6px 0 22px; border-radius: 10px; background: radial-gradient(80% 90% at 20% 100%, oklch(0.62 0.09 150), transparent 70%), radial-gradient(70% 80% at 90% 10%, oklch(0.85 0.07 70), transparent 70%), linear-gradient(180deg, oklch(0.8 0.06 230), oklch(0.72 0.08 160)); box-shadow: inset 0 0 0 1px oklch(0 0 0 / .06); }
+.todo { display: grid; gap: 11px; margin: 6px 0 0; font-size: 15px; }
+.todo div { display: flex; align-items: center; gap: 11px; }
+.todo i { width: 16px; height: 16px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--pg-line2); }
+.todo .done i { background: oklch(0.57 0.15 252); box-shadow: none; display: grid; place-items: center; }
+.todo .done i::after { content: ""; width: 7px; height: 4px; margin-top: -2px; border: solid #fff; border-width: 0 0 1.8px 1.8px; transform: rotate(-45deg); }
+.todo .done span { color: var(--pg-mut); text-decoration: line-through; text-decoration-color: var(--pg-line2); }
+/* Find matches. Plain words until Find is open. */
+.win[data-view="find"] m { background: var(--mark); border-radius: 2px; }
+.win[data-view="find"] m.cur { background: var(--accent); color: var(--on-accent); }
+
+/* Command bar */
+.cmd { left: calc(252px + (100% - 260px - 620px) / 2); }
+.win[data-side="right"] .cmd { left: calc(8px + (100% - 260px - 620px) / 2); }
+.cmd { top: 112px; width: 620px; box-sizing: border-box; padding: 0 8px 8px; border-radius: 16px; }
+.lk[data-os="win"] .cmd { border-radius: 12px; }
+.cmd-in { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 17px; }
+.cmd-in > .ic { width: 18px; height: 18px; color: var(--ink-3); }
+.cmd-in .done { background: var(--accent-fill); }
+.caret { display: inline-block; width: 1.5px; height: 1.15em; vertical-align: -0.18em; background: var(--accent); }
+.res { display: flex; align-items: center; gap: 11px; height: 40px; padding: 0 10px; border-radius: 10px; font-size: 13.5px; }
+.res .ic { color: var(--ink-2); }
+.res small { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+.res .kind { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.res.on { background: var(--fill); }
+.res.on .kind { color: var(--ink-2); }
+.cmd-foot { display: flex; gap: 16px; padding: 10px 10px 2px; margin-top: 6px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }
+.cmd-foot .key { margin-right: 5px; }
+
+
+/* ---------- The sheet around the mocks ---------- */
+body { margin: 0; background: #f4f3f1; font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #1d1d1f; -webkit-font-smoothing: antialiased; }
+.doc { width: 1200px; margin: 0 auto; padding: 36px 0 60px; }
+.doc > header h1 { margin: 0 0 6px; font-size: 28px; font-weight: 650; letter-spacing: -0.02em; }
+.doc > header p { margin: 0 0 10px; max-width: 78ch; color: #55555b; }
+.doc h2.opt { display: flex; align-items: baseline; gap: 12px; margin: 44px 0 4px; font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
+.doc h2.opt .letter { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: #1d1d1f; color: #fff; font-size: 16px; }
+.doc .pitch { margin: 0 0 16px; max-width: 86ch; color: #55555b; }
+.doc h3 { margin: 26px 0 10px; font-size: 15px; font-weight: 600; }
+.notes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 28px; margin: 14px 0 0; padding: 18px 20px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 .5px rgb(0 0 0 / .1); font-size: 13.5px; }
+.notes h4 { margin: 0 0 4px; font-size: 13.5px; font-weight: 600; }
+.notes p, .notes ul { margin: 0; color: #4a4a50; }
+.notes ul { padding-left: 18px; }
+.notes li { margin: 2px 0; }
+.compare { width: 100%; border-collapse: collapse; margin-top: 10px; background: #fff; border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 .5px rgb(0 0 0 / .1); font-size: 13.5px; }
+.compare th, .compare td { text-align: left; vertical-align: top; padding: 10px 14px; border-top: 1px solid #ececee; }
+.compare tr:first-child th { border-top: 0; background: #fafaf9; }
+.compare td:first-child { width: 170px; color: #55555b; font-weight: 500; }
+
+.fig { margin: 0; }
+.fig figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 8px; font-size: 13px; color: #55555b; }
+.fig figcaption b { color: #1d1d1f; font-weight: 600; font-size: 14px; }
+.fig figcaption .tag { font: 600 11px/1 ui-monospace, Consolas, monospace; padding: 4px 6px; border-radius: 5px; background: #e6e4e0; color: #3a3a3c; }
+.fig figcaption > span:last-child { flex-basis: 100%; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 24px; }
+.shot { position: relative; overflow: hidden; border-radius: 14px; box-shadow: 0 0 0 .5px rgb(0 0 0 / .12); background: #ddd; }
+.shot .move { width: 1176px; height: 756px; }
+.lk { position: relative; width: 1176px; height: 756px; }
+
+/* ---------- Additions to the sidebar ---------- */
+/* What an import or a new tab would add, shown before it happens. */
+.row.ghost { color: var(--ink-3); opacity: .75; outline: 1px dashed var(--line-strong); outline-offset: -1px; }
+.row.ghost .fv { opacity: .7; }
+.row.pending { background: var(--accent-fill); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.row.pending .x { display: none !important; }
+.row.pending small, .row .tail small { font-size: 11.5px; color: var(--ink-3); }
+.url .ph { color: var(--ink-3); }
+.url .sel { background: var(--accent-fill); border-radius: 2px; color: var(--ink); }
+.badge-new { margin-left: auto; font-size: 10.5px; font-weight: 600; padding: 2px 6px; border-radius: 6px; background: var(--accent-fill); color: var(--accent-ink); }
+
+/* jaal's own pages in the page card use the chrome's ink, as in jaal.html. */
+.page.app { color: var(--ink); background: var(--pg-bg); }
+.ib.on { background: var(--fill); color: var(--ink); }
+
+
+/* ================= Address bar ================= */
+.lk .key { font-family: var(--font); }
+.cmd-in .ph { color: var(--ink-3); }
+.cmd-in .sel { background: var(--accent-fill); border-radius: 2px; }
+.cmd-in .caret { margin-right: 1px; }
+.cmd-in .grow { flex: 1; }
+.where { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 7px; border-radius: 13px; background: var(--fill); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.where svg { width: 16px; height: 16px; }
+.where .emo { font-size: 13px; }
+.where .ic { width: 14px; height: 14px; }
+.pfx { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 8px; background: var(--accent-fill); color: var(--accent-ink); font-size: 13px; font-weight: 600; }
+.pfx .ic { width: 14px !important; height: 14px !important; color: var(--accent-ink) !important; }
+.sec { display: flex; align-items: center; gap: 8px; height: 24px; padding: 6px 10px 2px; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.sec small { margin-left: auto; font-weight: 400; }
+.res .t2 { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.res .t2 b { font-weight: 500; }
+.res mark { background: none; color: var(--ink); font-weight: 650; }
+.res { color: var(--ink); }
+.res .kind .key { min-width: 20px; }
+.res.on { background: var(--fill-press); }
+.res.on .kind { color: var(--ink); }
+.qchips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 6px 6px; }
+.qc { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px 0 9px; border-radius: 9px; background: var(--fill-hover); box-shadow: var(--tile-edge); font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+.qc .ic { width: 14px; height: 14px; color: var(--ink-3); }
+.ans { display: flex; align-items: center; gap: 12px; height: 58px; padding: 0 12px; border-radius: 10px; }
+.ans.on { background: var(--fill-press); }
+.ans .eq { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--accent-fill); color: var(--accent-ink); font-size: 16px; font-weight: 600; }
+.ans b { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.ans small { display: block; font-size: 12px; color: var(--ink-3); }
+.ans .kind { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); }
+
+/* A: Ctrl+L grows a dropdown out of the sidebar's address field. */
+.dropl { position: absolute; z-index: 6; left: 10px; top: 84px; width: 520px; box-sizing: border-box; padding: 6px; border-radius: 12px; font-size: 13px; }
+.dropl .res { height: 36px; }
+.acts5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 2px 4px 6px; }
+.act2 { display: grid; justify-items: center; gap: 4px; padding: 8px 0 6px; border-radius: 10px; background: var(--fill-hover); font-size: 11.5px; color: var(--ink-2); }
+.act2 .ic { color: var(--ink); }
+.act2 .key { font-size: 10.5px; height: 17px; }
+
+/* B: one ranked list, a big top hit, tiles when empty, the address lifted out of the sidebar. */
+.res.top { height: 60px; gap: 13px; }
+.res.top .fv, .res.top .big { width: 26px; height: 26px; }
+.res.top .big { display: grid; place-items: center; border-radius: 7px; background: var(--fill); }
+.res.top .t2 b { display: block; font-size: 15px; font-weight: 600; }
+.res.top .t2 small { display: block; font-size: 12px; color: var(--ink-3); }
+.kindtag { font-size: 11.5px; color: var(--ink-3); }
+.tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; padding: 6px 2px 4px; }
+.tl { height: 72px; display: grid; place-items: center; align-content: center; gap: 7px; border-radius: 12px; background: var(--tile); box-shadow: var(--tile-edge); font-size: 11.5px; color: var(--ink-2); }
+.tl .fv { width: 22px; height: 22px; }
+.tl.on { background: var(--fill-press); box-shadow: 0 0 0 1.5px var(--accent); }
+.hero { display: flex; align-items: center; gap: 18px; margin: 2px 0 6px; padding: 16px 16px; border-radius: 12px; background: var(--fill-press); }
+.hero b { display: block; font-size: 34px; line-height: 1.05; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.hero small { display: block; margin-top: 3px; font-size: 12.5px; color: var(--ink-3); }
+.hero .btns { margin-left: auto; display: flex; gap: 6px; }
+.sline { display: flex; align-items: center; gap: 11px; min-height: 40px; padding: 0 10px; border-radius: 10px; font-size: 13.5px; }
+.sline > .ic { color: var(--ink-2); }
+.sline .qchips { padding: 0; }
+.sline .qc { height: 28px; }
+.sline .kind { margin-left: auto; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.url.lifted { background: transparent; outline: 1.5px dashed var(--line-strong); outline-offset: -1.5px; color: var(--ink-4); }
+.url.lifted b { color: var(--ink-4); font-weight: 400; }
+.lift-arrow { position: absolute; z-index: 5; left: 262px; top: 64px; width: 120px; height: 70px; color: var(--accent); }
+.thistab { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 7px; border-radius: 13px; background: var(--fill); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.thistab .fv { width: 14px; height: 14px; }
+.chiprow { display: flex; gap: 6px; padding: 4px 4px 6px; }
+.chiprow .qc { height: 28px; }
+.row.pending .tail { display: flex !important; }
+
+
+/* ================= The try-it page ================= */
+/* Everything above is copied from 2026-12-03-address-bar.html (which took it from lokha.html), so both options
+   are drawn with the same tokens and parts as the static proposal. Below: the page around the window, and what
+   a live bar needs (a real text field, selection, the pop-in). */
+body { margin: 0; background: #f4f3f1; color: #1d1d1f; font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+body[data-theme="dark"] { background: #131315; color: #ececef; }
+.chrome-top { display: flex; align-items: center; gap: 18px; padding: 16px 24px 14px; flex-wrap: wrap; }
+.chrome-top h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; }
+.chrome-top h1 small { display: block; font-size: 12.5px; font-weight: 400; color: #6e6e73; }
+body[data-theme="dark"] .chrome-top h1 small { color: #9a9aa0; }
+.opt-toggle { display: inline-flex; gap: 4px; padding: 4px; border-radius: 15px; background: rgb(0 0 0 / .06); }
+body[data-theme="dark"] .opt-toggle { background: rgb(255 255 255 / .07); }
+.opt-toggle button { display: flex; align-items: center; gap: 11px; height: 48px; padding: 0 16px 0 8px; border: 0; border-radius: 11px; background: transparent; font: inherit; color: #6e6e73; cursor: pointer; text-align: left; }
+.opt-toggle button .letter { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: rgb(0 0 0 / .08); color: #3a3a3c; font-size: 17px; font-weight: 650; }
+.opt-toggle button b { display: block; font-size: 14.5px; font-weight: 600; line-height: 1.2; }
+.opt-toggle button small { display: block; font-size: 12px; line-height: 1.3; }
+.opt-toggle button .hk { margin-left: 6px; font-size: 11.5px; padding: 1px 6px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .14); color: #86868b; }
+.opt-toggle button[aria-pressed="true"] { background: #fff; color: #1d1d1f; box-shadow: 0 0 0 .5px rgb(0 0 0 / .1), 0 1px 3px rgb(0 0 0 / .14); }
+.opt-toggle button[aria-pressed="true"] .letter { background: #1d1d1f; color: #fff; }
+body[data-theme="dark"] .opt-toggle button { color: #9a9aa0; }
+body[data-theme="dark"] .opt-toggle button .letter { background: rgb(255 255 255 / .1); color: #d0d0d4; }
+body[data-theme="dark"] .opt-toggle button .hk { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .18); color: #9a9aa0; }
+body[data-theme="dark"] .opt-toggle button[aria-pressed="true"] { background: #2c2c30; color: #f2f2f4; box-shadow: 0 0 0 .5px rgb(255 255 255 / .12), 0 1px 3px rgb(0 0 0 / .5); }
+body[data-theme="dark"] .opt-toggle button[aria-pressed="true"] .letter { background: #f2f2f4; color: #1d1d1f; }
+.seg2 { display: inline-flex; padding: 3px; border-radius: 10px; background: rgb(0 0 0 / .06); }
+body[data-theme="dark"] .seg2 { background: rgb(255 255 255 / .07); }
+.seg2 button { height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; color: #6e6e73; cursor: pointer; }
+.seg2 button[aria-pressed="true"] { background: #fff; color: #1d1d1f; font-weight: 600; box-shadow: 0 0 0 .5px rgb(0 0 0 / .1), 0 1px 2px rgb(0 0 0 / .12); }
+body[data-theme="dark"] .seg2 button { color: #9a9aa0; }
+body[data-theme="dark"] .seg2 button[aria-pressed="true"] { background: #2c2c30; color: #f2f2f4; }
+.plain-btn { height: 34px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-size: 13px; color: #6e6e73; cursor: pointer; }
+.plain-btn:hover { background: rgb(0 0 0 / .06); color: #1d1d1f; }
+body[data-theme="dark"] .plain-btn { color: #9a9aa0; }
+body[data-theme="dark"] .plain-btn:hover { background: rgb(255 255 255 / .08); color: #f2f2f4; }
+.focus-hint { display: none; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 16px; background: oklch(0.93 0.07 85); color: oklch(0.36 0.07 70); font-size: 13px; font-weight: 500; }
+body.no-focus .focus-hint { display: inline-flex; }
+body[data-theme="dark"] .focus-hint { background: oklch(0.36 0.06 80); color: oklch(0.94 0.04 85); }
+.spacer { flex: 1; }
+.layout { display: flex; align-items: flex-start; gap: 22px; padding: 0 24px 32px; }
+.stage { flex: none; width: 1176px; height: 756px; }
+.stage .lk { width: 1176px; height: 756px; }
+
+/* The side panel: small and quiet. */
+.aside { width: 300px; flex: none; font-size: 13px; line-height: 1.5; color: #4a4a50; }
+.aside section { margin: 0 0 12px; padding: 14px 16px 12px; border-radius: 13px; background: #fff; box-shadow: 0 0 0 .5px rgb(0 0 0 / .09); }
+.aside h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: #1d1d1f; }
+.aside dl { display: grid; grid-template-columns: 74px 1fr; gap: 6px 10px; margin: 0; }
+.aside dt { color: #86868b; font-size: 12px; padding-top: 1px; }
+.aside dd { margin: 0; }
+.aside dd i { font-style: normal; display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 4px; border-radius: 4px; background: rgb(0 0 0 / .07); font-size: 10.5px; font-weight: 650; color: #3a3a3c; vertical-align: 1px; }
+.aside ol { margin: 0; padding-left: 18px; }
+.aside li { margin: 0 0 7px; }
+.aside li::marker { color: #86868b; }
+.aside kbd { display: inline-block; padding: 0 5px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .16); font: 500 11.5px/18px "Segoe UI", system-ui, sans-serif; color: #1d1d1f; white-space: nowrap; }
+.aside code { font: 12px ui-monospace, Consolas, monospace; padding: 0 4px; border-radius: 4px; background: rgb(0 0 0 / .06); color: #1d1d1f; }
+.aside p { margin: 0 0 6px; }
+.aside .quiet { color: #86868b; font-size: 12px; }
+body[data-theme="dark"] .aside { color: #b4b4ba; }
+body[data-theme="dark"] .aside section { background: #1d1d20; box-shadow: 0 0 0 .5px rgb(255 255 255 / .09); }
+body[data-theme="dark"] .aside h2, body[data-theme="dark"] .aside kbd, body[data-theme="dark"] .aside code { color: #f2f2f4; }
+body[data-theme="dark"] .aside kbd { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .2); }
+body[data-theme="dark"] .aside code, body[data-theme="dark"] .aside dd i { background: rgb(255 255 255 / .09); color: #e4e4e8; }
+
+/* ---------- The live window ---------- */
+.win { user-select: none; }
+.side .row, .side .tile, .side .sp, .side .url, .side .divider span { cursor: pointer; }
+.list { overflow-y: auto; scrollbar-width: none; }
+.list::-webkit-scrollbar { display: none; }
+.win[data-view="compact"]:not(.peek) .side { display: none; }
+.win[data-view="compact"] .cmd { left: calc((100% - 620px) / 2); }
+.win[data-view="compact"] .dropl { left: 18px; top: 92px; }
+.foot .ib, .top .ib { cursor: pointer; }
+.row.fresh { animation: arrive .32s cubic-bezier(.34, 1.36, .5, 1); }
+@keyframes arrive { from { opacity: 0; transform: translateX(-12px); } }
+.ov.pop { animation: pop .26s cubic-bezier(.34, 1.56, .5, 1); transform-origin: 50% 0; }
+.dropl.pop { transform-origin: 0 0; }
+@keyframes pop { from { opacity: 0; transform: scale(.965) translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .row.fresh, .ov.pop, .toast { animation: none !important; } }
+
+/* The text field the bar types into: a real input, so the caret, selection and inline completion are real. */
+.qin { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; padding: 0; margin: 0; background: transparent; font: inherit; color: var(--ink); caret-color: var(--accent); }
+.qin::placeholder { color: var(--ink-3); }
+.qin::selection { background: var(--accent-fill); color: var(--ink); }
+.lk .qin:focus-visible { outline: 0; }
+.cmd-in .slot { flex: 1; min-width: 0; display: flex; align-items: center; height: 100%; }
+.cmd-in .qin { font-size: 17px; }
+.url.edit { cursor: text; }
+.url.edit .qin { font-size: 13px; }
+.res, .ans, .qc, .tl, .act2 { cursor: default; }
+.res .kind .key { visibility: hidden; }
+.res.on .kind .key, .ans.on .kind .key, .res .kind .key.ck { visibility: visible; }
+.qc.on, .act2.on { background: var(--fill-press); box-shadow: 0 0 0 1.5px var(--accent); color: var(--ink); }
+.tl.on { background: var(--fill-press); box-shadow: 0 0 0 1.5px var(--accent); }
+.hero.on .btn { box-shadow: 0 0 0 1.5px var(--accent); }
+.sline.on { background: var(--fill-hover); }
+.qc mark { background: none; color: var(--ink); font-weight: 650; }
+.res.top .t2 small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmd-in .pfx { flex: none; }
+.cmd-in > .lead { display: grid; place-items: center; width: 18px; height: 18px; flex: none; color: var(--ink-3); }
+.cmd-in > .lead .ic { width: 18px; height: 18px; }
+.cmd-in > .lead .fv { width: 18px; height: 18px; }
+.none { padding: 14px 10px 10px; font-size: 13px; color: var(--ink-3); }
+.divider.note span { cursor: default; padding-left: 0; }
+.divider.note span:hover { background: none; color: var(--ink-3); }
+
+/* Toasts float over the page card. */
+.toastbox { position: absolute; z-index: 9; bottom: 26px; left: calc(252px + (100% - 260px) / 2); transform: translateX(-50%); pointer-events: none; }
+.win[data-view="compact"] .toastbox { left: 50%; }
+.toastbox .toast { padding: 0 14px; animation: pop .26s cubic-bezier(.34, 1.56, .5, 1); }
+
+/* Pages inside the card. */
+.addrline { font: 12px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--pg-mut); word-break: break-all; }
+.skel { height: 10px; margin: 0 0 10px; border-radius: 5px; background: var(--pg-sunk); }
+.serp { display: grid; gap: 18px; margin-top: 8px; }
+.serp div small { display: block; font-size: 12.5px; color: var(--pg-mut); }
+.serp div b { display: block; font-size: 16.5px; font-weight: 500; color: oklch(0.5 0.15 262); }
+.lk[data-theme="dark"] .serp div b { color: oklch(0.78 0.11 262); }
+.serp div span { display: block; font-size: 14px; color: var(--pg-fg2); }
+.blank { display: grid; place-items: center; height: 100%; text-align: center; color: var(--pg-mut); font-size: 14px; }
+.blank b { display: block; font-size: 17px; font-weight: 600; color: var(--pg-fg); margin-bottom: 4px; }
+</style>
+</head>
+<body data-theme="light">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="g-mail" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6b5b"/><stop offset="1" stop-color="#e8402f"/></linearGradient>
+    <linearGradient id="g-chat" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b6cf6"/><stop offset="1" stop-color="#6a45e6"/></linearGradient>
+    <linearGradient id="g-music" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3ddc84"/><stop offset="1" stop-color="#1fb866"/></linearGradient>
+    <linearGradient id="g-track" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f7bf7"/><stop offset="1" stop-color="#4f5be0"/></linearGradient>
+    <linearGradient id="g-video" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff4a3d"/><stop offset="1" stop-color="#e3241b"/></linearGradient>
+    <linearGradient id="g-shop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb340"/><stop offset="1" stop-color="#f08c00"/></linearGradient>
+    <clipPath id="front"><rect x="0" y="12" width="24" height="12"/></clipPath>
+  </defs>
+  <!-- Stand-in site icons, drawn so the mock reads like real favicons. -->
+  <symbol id="f-mail" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="url(#g-mail)"/><path d="M3.5 5.5h9v5.5h-9z" fill="none" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/><path d="m3.7 5.8 4.3 3.3 4.3-3.3" fill="none" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+  <symbol id="f-cal" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#fff"/><rect x=".5" y=".5" width="15" height="15" rx="3.2" fill="none" stroke="#000" stroke-opacity=".12"/><path d="M0 3.6A3.6 3.6 0 0 1 3.6 0h8.8A3.6 3.6 0 0 1 16 3.6V5H0z" fill="#ea4b3c"/><text x="8" y="13.3" text-anchor="middle" font-family="system-ui,Segoe UI,sans-serif" font-size="7.4" font-weight="600" fill="#1c1c1e">12</text></symbol>
+  <symbol id="f-chat" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="url(#g-chat)"/><path d="M4 5.2c0-.9.7-1.5 1.5-1.5h5c.9 0 1.5.6 1.5 1.5v3.4c0 .8-.6 1.5-1.5 1.5H7.4L5.2 12V10H5.5C4.7 10 4 9.4 4 8.6z" fill="#fff"/></symbol>
+  <symbol id="f-code" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#1f2328"/><path d="M6 5.2 3.4 8 6 10.8M10 5.2 12.6 8 10 10.8" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-design" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#fff"/><rect x=".5" y=".5" width="15" height="15" rx="3.2" fill="none" stroke="#000" stroke-opacity=".12"/><circle cx="6" cy="6" r="2.6" fill="#ff7262"/><circle cx="10.2" cy="6" r="2.6" fill="#a259ff"/><circle cx="6" cy="10.2" r="2.6" fill="#1abcfe"/><circle cx="10.2" cy="10.2" r="2.6" fill="#0acf83"/></symbol>
+  <symbol id="f-music" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="url(#g-music)"/><path d="M4.3 6.2c2.6-.8 5.2-.6 7.4.6M4.8 8.4c2.2-.6 4.4-.4 6.2.5M5.3 10.4c1.8-.4 3.4-.3 4.8.4" fill="none" stroke="#0b3d22" stroke-width="1.2" stroke-linecap="round"/></symbol>
+  <symbol id="f-track" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="url(#g-track)"/><path d="M4 11.5 11.5 4M4 8.3 8.3 4M7.7 12 12 7.7" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></symbol>
+  <symbol id="f-doc" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#fff"/><rect x=".5" y=".5" width="15" height="15" rx="3.2" fill="none" stroke="#000" stroke-opacity=".14"/><path d="M5 4.5h6M5 7h6M5 9.5h4" stroke="#1c1c1e" stroke-width="1.2" stroke-linecap="round"/></symbol>
+  <symbol id="f-trace" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#f2b233"/><path d="M3.5 10.5 6 7l2 2.4L10.5 5l2 3" fill="none" stroke="#3b2600" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-video" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="url(#g-video)"/><path d="M6.4 5.2v5.6L11 8z" fill="#fff"/></symbol>
+  <symbol id="f-news" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#111"/><path d="M5.2 11V5l5.6 6V5" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-read" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#e9762b"/><path d="M8 5.2C7 4.4 5.6 4.1 4 4.3v6.8c1.6-.2 3 .1 4 .9 1-.8 2.4-1.1 4-.9V4.3c-1.6-.2-3 .1-4 .9z" fill="#fff"/></symbol>
+  <symbol id="f-map" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#2fa36b"/><path d="M8 12.6s3.4-3.2 3.4-5.6a3.4 3.4 0 0 0-6.8 0c0 2.4 3.4 5.6 3.4 5.6z" fill="#fff"/><circle cx="8" cy="7" r="1.3" fill="#2fa36b"/></symbol>
+  <symbol id="f-shop" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="url(#g-shop)"/><path d="M4.4 6h7.2l-.6 6H5z" fill="#fff"/><path d="M6.3 6V5a1.7 1.7 0 0 1 3.4 0v1" fill="none" stroke="#fff" stroke-width="1.1"/></symbol>
+  <symbol id="f-shield" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#a8201a"/><path d="M8 3.4 4.6 4.7v2.8c0 2.2 1.4 3.7 3.4 4.4 2-.7 3.4-2.2 3.4-4.4V4.7z" fill="#fff"/></symbol>
+  <symbol id="f-key" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#1a6fd6"/><circle cx="6" cy="9.6" r="2.2" fill="none" stroke="#fff" stroke-width="1.4"/><path d="M7.6 8 11.6 4M10.2 5.4l1.4 1.4" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="f-moon" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#2b2b30"/><path d="M11.4 9.4A4 4 0 0 1 6.6 4.6a4 4 0 1 0 4.8 4.8z" fill="#fff"/></symbol>
+
+  <!-- UI icons: 16px grid, 1.5px stroke, round joins. -->
+  <symbol id="i-side" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2.2"/><path d="M6.2 3v10"/></symbol>
+  <symbol id="i-back" viewBox="0 0 16 16"><path d="M9.8 3.5 5.3 8l4.5 4.5"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 16 16"><path d="M12.6 8.4A4.7 4.7 0 1 1 11.2 4.6M12.4 2.6v2.6H9.8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></symbol>
+  <symbol id="i-library" viewBox="0 0 16 16"><rect x="2.4" y="3" width="3" height="10" rx=".9"/><rect x="6.4" y="3" width="3" height="10" rx=".9"/><path d="m10.6 4.3 2.2-.6c.4-.1.8.1.9.5l2 7.3c.1.4-.1.8-.5.9l-2.2.6c-.4.1-.8-.1-.9-.5l-2-7.3c-.1-.4.1-.8.5-.9z" transform="translate(-1.4 .4)"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7.2" cy="7.2" r="4.3"/><path d="m10.4 10.4 3 3"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.8" y="7" width="8.4" height="6.2" rx="1.6"/><path d="M5.7 7V5.5a2.3 2.3 0 0 1 4.6 0V7"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2.8 5h5.6M11.6 5h1.6M2.8 11h1.6M7.6 11h5.6"/><circle cx="10" cy="5" r="1.6"/><circle cx="6" cy="11" r="1.6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 16 16"><path d="M7 9a2.5 2.5 0 0 0 3.5 0l2-2A2.5 2.5 0 0 0 9 3.5l-.6.6M9 7a2.5 2.5 0 0 0-3.5 0l-2 2A2.5 2.5 0 0 0 7 12.5l.6-.6"/></symbol>
+  <symbol id="i-share" viewBox="0 0 16 16"><path d="M8 2.8v7.2M5.4 5.2 8 2.6l2.6 2.6M5 7.4h-.8c-.7 0-1.2.5-1.2 1.2v3.6c0 .7.5 1.2 1.2 1.2h7.6c.7 0 1.2-.5 1.2-1.2V8.6c0-.7-.5-1.2-1.2-1.2H11"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 16 16"><rect x="2.3" y="4.6" width="11.4" height="8.2" rx="2"/><circle cx="8" cy="8.7" r="2.2"/><path d="m6 4.6.8-1.5h2.4l.8 1.5"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 16 16"><path d="M4.6 3.4c0-.5.4-.9.9-.9h5c.5 0 .9.4.9.9v9.8L8 10.9l-3.4 2.3z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 16 16"><path d="M5.2 3.6c0-.5.5-.8 1-.5l6.2 4.3c.4.3.4.9 0 1.2l-6.2 4.3c-.5.3-1-.0-1-.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 16 16"><path d="M5.6 3.8v8.4M10.4 3.8v8.4"/></symbol>
+  <symbol id="i-next" viewBox="0 0 16 16"><path d="M11.8 3.8v8.4M3.8 4.4c0-.4.4-.6.7-.4l5.4 3.6c.3.2.3.6 0 .8l-5.4 3.6c-.3.2-.7 0-.7-.4z"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 16 16"><path d="M4.2 3.8v8.4M12.2 4.4c0-.4-.4-.6-.7-.4L6.1 7.6c-.3.2-.3.6 0 .8l5.4 3.6c.3.2.7 0 .7-.4z"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 16 16"><path d="M2.8 6.3h2.3l3.1-2.6v8.6L5.1 9.7H2.8zM10.6 6a2.8 2.8 0 0 1 0 4M12.3 4.3a5.2 5.2 0 0 1 0 7.4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="m4.6 4.6 6.8 6.8M11.4 4.6l-6.8 6.8"/></symbol>
+  <symbol id="i-chevr" viewBox="0 0 16 16"><path d="M6.4 4 10.4 8l-4 4"/></symbol>
+  <symbol id="i-chevd" viewBox="0 0 16 16"><path d="M4 6.4 8 10.4l4-4"/></symbol>
+  <symbol id="i-chevu" viewBox="0 0 16 16"><path d="M4 9.6 8 5.6l4 4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.8" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.2" cy="8" r=".6"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 16 16"><path d="M9.8 2.6 13.4 6.2M10.4 3.2 7.6 6 5 6.2 9.8 11l.2-2.6 2.8-2.8M7.4 8.6 3 13"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 16 16"><rect x="2.4" y="3" width="11.2" height="3.2" rx="1"/><path d="M3.4 6.2v5.9c0 .6.4 1 1 1h7.2c.6 0 1-.4 1-1V6.2M6.4 8.8h3.2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.4" y="5.4" width="7.6" height="7.6" rx="1.6"/><path d="M3 10.4V4.2C3 3.5 3.5 3 4.2 3h6.2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M2.4 8h11.2M8 2.4c1.5 1.6 2.3 3.6 2.3 5.6s-.8 4-2.3 5.6M8 2.4C6.5 4 5.7 6 5.7 8s.8 4 2.3 5.6"/></symbol>
+  <symbol id="i-video" viewBox="0 0 16 16"><rect x="2" y="4.4" width="8.6" height="7.2" rx="1.6"/><path d="m10.6 7.2 3.4-1.8v5.2l-3.4-1.8"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 16 16"><path d="M4.2 11V7.4a3.8 3.8 0 0 1 7.6 0V11l1 1.2H3.2zM6.7 13.6a1.4 1.4 0 0 0 2.6 0"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 2.5 3.6 4.2v3.5c0 2.9 1.8 4.8 4.4 5.8 2.6-1 4.4-2.9 4.4-5.8V4.2z"/></symbol>
+  <symbol id="i-note" viewBox="0 0 16 16"><path d="M6.2 11.4V4l6-1.3v7.4"/><circle cx="4.6" cy="11.4" r="1.6"/><circle cx="10.6" cy="10.1" r="1.6"/></symbol>
+  <symbol id="i-arrowr" viewBox="0 0 16 16"><path d="M3.4 8h9.2M9 4.4 12.6 8 9 11.6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.3"/></symbol>
+  <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.8v7.4M5 7.4 8 10.4l3-3M3.2 13h9.6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.6 8.4 2.8 2.8 6-6.4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3.2 4.6h9.6M6.4 4.6V3.4h3.2v1.2M4.6 4.6l.6 8.1c0 .5.4.9.9.9h3.8c.5 0 .9-.4.9-.9l.6-8.1"/></symbol>
+  <symbol id="i-dup" viewBox="0 0 16 16"><rect x="2.6" y="2.6" width="8" height="8" rx="1.8"/><path d="M13.4 5.6v6c0 1-.8 1.8-1.8 1.8h-6"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 16 16"><path d="M12.8 9.8A5.2 5.2 0 0 1 6.2 3.2a5.2 5.2 0 1 0 6.6 6.6z"/></symbol>
+  <symbol id="i-puzzle" viewBox="0 0 16 16"><path d="M3 5.4c0-.7.5-1.2 1.2-1.2h2.2a1.6 1.6 0 1 1 3.2 0h2.2c.7 0 1.2.5 1.2 1.2v2.2a1.6 1.6 0 1 1 0 3.2v1.8c0 .7-.5 1.2-1.2 1.2H4.2c-.7 0-1.2-.5-1.2-1.2z"/></symbol>
+  <symbol id="i-briefcase" viewBox="0 0 16 16"><rect x="2.4" y="5" width="11.2" height="8" rx="2"/><path d="M6 5V3.8c0-.5.4-.9.9-.9h2.2c.5 0 .9.4.9.9V5"/></symbol>
+  <symbol id="i-home" viewBox="0 0 16 16"><path d="M3 7.2 8 3l5 4.2v5.3a.8.8 0 0 1-.8.8H3.8a.8.8 0 0 1-.8-.8z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 16 16"><path d="M8 4.6C6.8 3.6 5 3.2 2.8 3.4v8.8C5 12 6.8 12.4 8 13.4c1.2-1 3-1.4 5.2-1.2V3.4C11 3.2 9.2 3.6 8 4.6zM8 4.6v8.8"/></symbol>
+  <symbol id="i-code" viewBox="0 0 16 16"><path d="M5.8 4.6 2.6 8l3.2 3.4M10.2 4.6 13.4 8l-3.2 3.4"/></symbol>
+  <symbol id="i-plane" viewBox="0 0 16 16"><path d="M13.4 2.6 2.6 7l4.2 1.6 1.6 4.2zM6.8 8.6l2.6-2.6"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 16 16"><path d="M8 13s-5-3-5-6.6A2.6 2.6 0 0 1 8 5a2.6 2.6 0 0 1 5 1.4C13 10 8 13 8 13z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 16 16"><path d="m8 2.6 1.6 3.4 3.7.5-2.7 2.6.7 3.7L8 11l-3.3 1.8.7-3.7-2.7-2.6 3.7-.5z"/></symbol>
+  <symbol id="i-leaf" viewBox="0 0 16 16"><path d="M13 3c-6 0-9.5 2.8-9.5 7 0 1.3.4 2.4 1 3.2C5.6 10 7.8 7.8 10.2 6.6M13 3c0 6.6-2.2 10.5-6.4 10.5-1 0-1.8-.2-2.6-.6"/></symbol>
+  <symbol id="i-flask" viewBox="0 0 16 16"><path d="M6.3 2.8h3.4M7 2.8v3.6L3.4 12.2c-.4.7.1 1.4.9 1.4h7.4c.8 0 1.3-.7.9-1.4L9 6.4V2.8M4.9 10h6.2"/></symbol>
+  <symbol id="i-cup" viewBox="0 0 16 16"><path d="M3 6h8v3.6a3.6 3.6 0 0 1-3.6 3.6h-.8A3.6 3.6 0 0 1 3 9.6zM11 7h1a1.8 1.8 0 0 1 0 3.6h-1.3M5.6 2.8v1.4M8.2 2.8v1.4"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 16 16"><path d="M9 2.4 3.8 9h4l-1 4.6L12.2 7h-4z"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 16 16"><path d="M3.6 13.6V3M3.6 3.4h8.2l-1.6 2.8 1.6 2.8H3.6"/></symbol>
+  <symbol id="i-game" viewBox="0 0 16 16"><rect x="1.8" y="5" width="12.4" height="7" rx="3.5"/><path d="M5 7.4v2.2M3.9 8.5h2.2M10.5 8.1v.1M11.9 9.5v.1"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 16 16"><path d="M6 11.4h4M6.6 13.4h2.8M8 2.4a4 4 0 0 0-2.4 7.2c.3.3.4.6.4 1v.8h4v-.8c0-.4.2-.7.4-1A4 4 0 0 0 8 2.4z"/></symbol>
+  <symbol id="i-key" viewBox="0 0 16 16"><circle cx="5.6" cy="10.4" r="2.6"/><path d="m7.5 8.5 5-5M10.8 5.2l1.7 1.7"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.6"/><path d="M8 2v1.4M8 12.6V14M2 8h1.4M12.6 8H14M3.8 3.8l1 1M11.2 11.2l1 1M3.8 12.2l1-1M11.2 4.8l1-1"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 16 16"><path d="M8 2.6a5.4 5.4 0 0 0 0 10.8c.9 0 1.3-.6 1.3-1.2 0-.8-.6-1-.6-1.7 0-.6.5-1 1.1-1h1.4a2.4 2.4 0 0 0 2.4-2.4C13.6 4.5 11.1 2.6 8 2.6z"/><path d="M5.3 7.2v.1M7.2 5v.1M10.2 5.4v.1"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 16 16"><path d="M3 4.6c0-.9.7-1.6 1.6-1.6h6.8c.9 0 1.6.7 1.6 1.6v4.6c0 .9-.7 1.6-1.6 1.6H7l-3 2.4v-2.4c-.6-.1-1-.7-1-1.3z"/></symbol>
+  <symbol id="i-mappin" viewBox="0 0 16 16"><path d="M8 13.6s4.2-3.8 4.2-7a4.2 4.2 0 0 0-8.4 0c0 3.2 4.2 7 4.2 7z"/><circle cx="8" cy="6.6" r="1.5"/></symbol>
+  <symbol id="i-gift" viewBox="0 0 16 16"><rect x="2.6" y="5.6" width="10.8" height="3" rx=".8"/><path d="M3.6 8.6v4.2c0 .4.3.8.8.8h7.2c.5 0 .8-.4.8-.8V8.6M8 5.6v8M8 5.6S6.6 2.4 5.2 3.2C4 3.9 5 5.6 8 5.6zM8 5.6s1.4-3.2 2.8-2.4c1.2.7.2 2.4-2.8 2.4z"/></symbol>
+  <symbol id="i-dollar" viewBox="0 0 16 16"><path d="M10.6 5.2c-.4-.9-1.4-1.5-2.6-1.5-1.5 0-2.6.8-2.6 2s1.1 1.7 2.6 2 2.6.8 2.6 2.1-1.1 2-2.6 2c-1.3 0-2.3-.6-2.7-1.6M8 2.4v1.3M8 12.3v1.3"/></symbol>
+  <symbol id="i-cap" viewBox="0 0 16 16"><path d="M8 3.4 1.8 6.4 8 9.4l6.2-3zM4.4 7.7v3c1 .9 2.2 1.4 3.6 1.4s2.6-.5 3.6-1.4v-3M14.2 6.4v3.4"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 16 16"><path d="M3.2 8h9.6"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 16 16"><path d="M7 2.6c.4 2.4 1.6 3.6 4 4-2.4.4-3.6 1.6-4 4-.4-2.4-1.6-3.6-4-4 2.4-.4 3.6-1.6 4-4zM12 9.6c.2 1.2.8 1.8 2 2-1.2.2-1.8.8-2 2-.2-1.2-.8-1.8-2-2 1.2-.2 1.8-.8 2-2z"/></symbol>
+  <symbol id="i-harmony" viewBox="0 0 16 16"><circle cx="8" cy="4.6" r="2"/><circle cx="4.6" cy="10.8" r="2"/><circle cx="11.4" cy="10.8" r="2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5v6.6c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="currentColor" stroke="none"/><path d="M1.5 6.4c0-.5.4-.9.9-.9h11.2c.5 0 .9.4.9.9v5.7c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="#fff" fill-opacity=".26" stroke="none"/></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 16 16"><path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5V7H1.5z" fill="currentColor" fill-opacity=".75" stroke="none"/><path d="M1.5 4v8.1c0 .8.7 1.5 1.5 1.5h9.8c.7 0 1.2-.4 1.4-1l1.4-4.3c.2-.6-.3-1.3-1-1.3H4.4c-.6 0-1.2.4-1.4 1L1.5 12" fill="currentColor" stroke="none"/><path d="M3 13.6h9.8c.7 0 1.2-.4 1.4-1l1.4-4.3c.2-.6-.3-1.3-1-1.3H4.4c-.6 0-1.2.4-1.4 1z" fill="#fff" fill-opacity=".26" stroke="none"/></symbol>
+</svg>
+<header class="chrome-top">
+  <h1>Smart address bar: try A and B<small>Proposal 2026-12-04. Same data in both; only the design differs.</small></h1>
+  <div class="opt-toggle" role="group" aria-label="Option">
+    <button type="button" id="optA" data-opt="A" aria-pressed="true"><span class="letter">A</span><span><b>Sections<span class="hk">1</span></b><small>Labelled groups · Ctrl+L edits in the sidebar</small></span></button>
+    <button type="button" id="optB" data-opt="B" aria-pressed="false"><span class="letter">B</span><span><b>One ranked list<span class="hk">2</span></b><small>Big top hit, &gt; for commands · Ctrl+L lifts to the bar</small></span></button>
+  </div>
+  <div class="seg2" role="group" aria-label="Theme"><button type="button" data-set-theme="light" aria-pressed="true">Light</button><button type="button" data-set-theme="dark" aria-pressed="false">Dark</button></div>
+  <button type="button" class="plain-btn" id="reset">Start over</button>
+  <span class="spacer"></span>
+  <span class="focus-hint" id="focusHint">Click the window to use the keyboard</span>
+</header>
+<div class="layout">
+  <div class="stage" id="stage">
+    <div class="lk" id="lk" data-os="win" data-theme="light">
+      <div class="desk"><div class="win" id="win">
+        <div class="side" id="side"></div>
+        <div class="page" id="page"></div>
+        <div id="over"></div>
+        <div class="toastbox" id="toasts"></div>
+      </div></div>
+    </div>
+  </div>
+  <aside class="aside">
+    <section>
+      <h2>How A and B differ</h2>
+      <dl>
+        <dt>Results</dt><dd><i>A</i>Labelled groups in a fixed order: top match, open tabs, bookmarks and history, commands, Google.<br><i>B</i>One list ranked by score with a big top hit; a kind word on each row; searches are one line of chips.</dd>
+        <dt>Nothing typed</dt><dd><i>A</i>Copied link, last stops from the Library, most visited as chips.<br><i>B</i>The space's sites as tiles, then Continue.</dd>
+        <dt>Commands</dt><dd><i>A</i>A Commands group shows up when your words match.<br><i>B</i>Type <code>&gt;</code> to turn the bar into the command list.</dd>
+        <dt>Answers</dt><dd><i>A</i>A taller first row.<br><i>B</i>A card at the top.</dd>
+        <dt>Ctrl+L</dt><dd><i>A</i>Edit in the sidebar; a dropdown hangs under the field.<br><i>B</i>The address lifts into the same bar in the middle.</dd>
+      </dl>
+    </section>
+    <section>
+      <h2>Try this</h2>
+      <ol>
+        <li>Press <kbd>Ctrl T</kbd>, type <code>gith</code>, press <kbd>Enter</kbd>. A new tab lands in Today. Now press <kbd>2</kbd> and do the same.</li>
+        <li><kbd>Ctrl T</kbd>, type <code>lis</code>: the pinned folder completes inline. <kbd>Tab</kbd> or <kbd>→</kbd> takes it; <kbd>Backspace</kbd> drops it.</li>
+        <li>Type <code>5 km in mi</code> or <code>1499*0.82</code>. Enter copies.</li>
+        <li>Commands: in A type <code>dark</code>, press <kbd>↓</kbd> to the Commands group, <kbd>Enter</kbd>. In B type <code>&gt;</code> then <code>dark</code>, <kbd>Enter</kbd>. Also <code>clear</code>, <code>sidebar</code>, <code>new space</code>.</li>
+        <li>In Work, type <code>alfa</code>: that tab is open in Personal, so Enter switches to it instead of opening a second copy.</li>
+        <li><kbd>Ctrl T</kbd> with nothing typed, in A, then in B. Arrows move; in B they cross the tiles.</li>
+        <li><kbd>Ctrl L</kbd> (or click the address), type <code>caniuse</code>, <kbd>Enter</kbd>: this tab changes, no new tab. Watch where each option puts the field.</li>
+      </ol>
+    </section>
+    <section>
+      <h2>Keys</h2>
+      <p><kbd>1</kbd> <kbd>2</kbd> option · <kbd>T</kbd> or <kbd>Ctrl T</kbd> new tab · <kbd>L</kbd> or <kbd>Ctrl L</kbd> this tab's address · <kbd>Ctrl S</kbd> sidebar · <kbd>D</kbd> dark · <kbd>Esc</kbd> close</p>
+      <p class="quiet">Chrome and Edge keep Ctrl+T for their own new tab, so press T there; Ctrl+L works. If keys do nothing, click the window first.</p>
+    </section>
+  </aside>
+</div>
+<script>
+// ================= Mock kit, as in 2026-12-03-address-bar.html =================
+const I = (name, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}"><use href="#i-${name}"/></svg>`;
+const F = (name) => `<svg class="fv"><use href="#f-${name}"/></svg>`;
+const folderIcon = (color, open) => `<svg class="fv" style="color:var(--f-${color})"><use href="#i-folder${open ? '-open' : ''}"/></svg>`;
+const K = (k) => `<span class="key">${k}</span>`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+let planetN = 0;
+function planet(ha, kind = 'plain') {
+  const id = 'pl' + (planetN++);
+  const r = 6.6, cx = 12, cy = 12;
+  const grad = `<radialGradient id="${id}" cx=".35" cy=".3" r=".85"><stop offset="0" stop-color="oklch(0.94 0.05 ${ha})"/><stop offset=".5" stop-color="oklch(0.68 0.14 ${ha})"/><stop offset="1" stop-color="oklch(0.38 0.1 ${ha})"/></radialGradient><clipPath id="${id}c"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath>`;
+  const sphere = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#${id})"/>`;
+  const ring = (front) => `<g transform="rotate(-22 12 12)"><ellipse cx="12" cy="12" rx="10.8" ry="3.1" fill="none" stroke="oklch(${front ? '0.74 0.12' : '0.7 0.1'} ${ha})" stroke-opacity="${front ? 1 : .6}" stroke-width="1.2"${front ? ' clip-path="url(#front)"' : ''}/></g>`;
+  let extra = '';
+  if (kind === 'craters') extra = `<g fill="oklch(0.42 0.1 ${ha})" fill-opacity=".45"><circle cx="10" cy="10.2" r="1.4"/><circle cx="14.4" cy="13.4" r="1"/><circle cx="10.8" cy="15" r=".8"/></g>`;
+  if (kind === 'bands') extra = `<g clip-path="url(#${id}c)" stroke="oklch(0.42 0.1 ${ha})" stroke-opacity=".55" stroke-width="1.3" fill="none"><path d="M4 10.2c3 1 13 1 16 0M4 13.6c3 1 13 1 16 0"/></g>`;
+  return `<svg viewBox="0 0 24 24"><defs>${grad}</defs>${kind === 'ring' ? ring(false) : ''}${sphere}${extra}${kind === 'ring' ? ring(true) : ''}</svg>`;
+}
+const hueOf = ([x]) => Math.round(x * 360);
+const chromaOf = ([, y]) => +(0.17 * (1 - y)).toFixed(3);
+function paintOf(sp, dark) {
+  const c = sp.colors.map((p) => dark ? `oklch(0.27 ${(chromaOf(p) * 0.6).toFixed(3)} ${hueOf(p)})` : `oklch(0.93 ${(chromaOf(p) * 0.55).toFixed(3)} ${hueOf(p)})`);
+  if (c.length === 1) return c[0];
+  if (c.length === 2) return `linear-gradient(165deg, ${c[0]}, ${c[1]})`;
+  return `radial-gradient(90% 55% at 0% 100%, ${c[2]}, transparent 75%), linear-gradient(165deg, ${c[0]}, ${c[1]})`;
+}
+function looks(sp, theme) {
+  const h = hueOf(sp.colors[0]);
+  const ha = chromaOf(sp.colors[0]) < 0.03 ? 252 : h;
+  const dark = theme === 'dark';
+  return { h, ha, dark, paint: paintOf(sp, dark) };
+}
+function spaceIcon(sp) {
+  const [kind, v] = sp.icon;
+  if (kind === 'emoji') return `<span class="emo">${v}</span>`;
+  if (kind === 'glyph') return I(v);
+  return planet(looks(sp, 'light').ha, v);
+}
+
+// ================= The fake data. Both options read exactly this. =================
+const strip = (u) => u.replace(/^https?:\/\//, '').replace(/^www\./, '');
+const hostOf = (u) => strip(u).split(/[/?#]/)[0];
+function favFor(url) {
+  const h = hostOf(url);
+  const map = [[/github|gitlab|crates|docs\.rs|rust-lang|googlesource|source\.chromium|stackoverflow/, 'code'], [/linear/, 'track'], [/figma|excalidraw/, 'design'], [/mail\./, 'mail'], [/calendar/, 'cal'],
+    [/discord|reddit|slack/, 'chat'], [/youtube|video/, 'video'], [/spotify|music/, 'music'], [/maps\.|booking|airbnb|visitlisboa|carris|cp\.pt|weather/, 'map'], [/rei\.com|amazon|shop/, 'shop'],
+    [/ycombinator|nytimes|news|developer\.chrome|chromiumdash|zen-browser|arc\.net/, 'news'], [/perfetto/, 'trace'], [/slowweb|blog|goodreads|wikipedia|timeout|craftinginterpreters|web\.dev|seriouseats|theperfectloaf|runnersworld/, 'read'],
+    [/google\.com\/search/, null], [/docs\.|lokha|mozilla|microsoft|caniuse/, 'doc'], [/strava/, 'track'], [/kagi/, 'shield']];
+  for (const [re, f] of map) if (re.test(h)) return f;
+  return null;
+}
+const iconFor = (url) => { const f = favFor(url); return f ? F(f) : I('globe'); };
+
+const SPACES = {};
+function baseSpaces() {
+  return {
+    work: { name: 'Work', icon: ['planet', 'ring'], colors: [[.7, .55]], op: .5, grain: .3,
+      favs: [
+        { fav: 'mail', name: 'Mail', url: 'mail.google.com/mail/u/0/#inbox', title: 'Inbox (3)' },
+        { fav: 'cal', name: 'Calendar', url: 'calendar.google.com/calendar/r/week', title: 'Calendar · Week of December 1' },
+        { fav: 'chat', name: 'Chat', url: 'discord.com/channels/jaal', title: 'jaal · Discord' },
+        { fav: 'code', name: 'GitHub', url: 'github.com/jaal-browser/jaal', title: 'jaal on GitHub' },
+        { fav: 'design', name: 'Figma', url: 'figma.com/files/team/jaal', title: 'jaal · Figma' },
+        { fav: 'track', name: 'Linear', url: 'linear.app/jaal/view/m3', title: 'M3 · Linear' },
+      ],
+      library: [
+        { fav: 'code', title: 'Flaky test: tab_strip_unittest', url: 'ci.chromium.org/ui/p/chromium/builders/try/win-rel/88213', sub: 'closed 1 hour ago, halfway down', act: 'Reopen' },
+        { fav: 'news', title: 'Chrome 147 beta notes', url: 'developer.chrome.com/blog/chrome-147-beta', sub: 'in Later, back at 6:00 PM', act: 'Open now' },
+      ] },
+    personal: { name: 'Personal', icon: ['emoji', '🌿'], colors: [[.09, .3], [.9, .42]], op: .55, grain: .6,
+      favs: [
+        { fav: 'mail', name: 'Mail', url: 'mail.google.com/mail/u/1/#inbox', title: 'Inbox' },
+        { fav: 'video', name: 'YouTube', url: 'youtube.com', title: 'YouTube' },
+        { fav: 'music', name: 'Spotify', url: 'open.spotify.com', title: 'Spotify' },
+        { fav: 'map', name: 'Maps', url: 'maps.google.com', title: 'Maps' },
+        { fav: 'shop', name: 'REI', url: 'rei.com', title: 'REI' },
+        { fav: 'chat', name: 'Reddit', url: 'reddit.com', title: 'Reddit' },
+      ],
+      library: [
+        { fav: 'map', title: 'Lisbon tram 28 timetable', url: 'carris.pt/en/tram-28', sub: 'closed yesterday', act: 'Reopen' },
+        { fav: 'read', title: 'Pastéis de nata (Portuguese custard tarts)', url: 'seriouseats.com/pasteis-de-nata-recipe', sub: 'in Later, back Saturday at 9:00 AM', act: 'Open now' },
+      ] },
+  };
+}
+
+// [url, title, visits, when it was last visited]
+const HISTORY = [
+  ['github.com/zen-browser/desktop', 'zen-browser/desktop: Welcome to a calmer internet', 14, 'yesterday at 4:12 PM'],
+  ['github.com/zen-browser/desktop/issues', 'Issues · zen-browser/desktop', 6, '2 days ago'],
+  ['github.com/zen-browser/desktop/pull/8812', 'Compact mode hides the toolbar · Pull request #8812', 3, '3 days ago'],
+  ['github.com/jaal-browser/jaal/pull/31', 'Address bar: ranked results · Pull request #31', 5, '1 hour ago'],
+  ['github.com/zed-industries/zed/tree/main/crates/gpui', 'zed/crates/gpui at main · zed-industries/zed', 9, 'today at 10:02 AM'],
+  ['github.com/tauri-apps/cef-rs', 'tauri-apps/cef-rs: Rust bindings for CEF', 7, 'yesterday at 11:20 AM'],
+  ['docs.rs/gpui/latest/gpui', 'gpui - Rust', 11, 'today at 9:40 AM'],
+  ['doc.rust-lang.org/std/sync/mpsc/index.html', 'std::sync::mpsc - Rust', 4, '4 days ago'],
+  ['doc.rust-lang.org/book/ch16-02-message-passing.html', 'Using message passing to transfer data between threads - The Rust Book', 2, 'last week'],
+  ['chromium.googlesource.com/chromium/src/+/main/docs/windows_build_instructions.md', 'Checking out and building Chromium for Windows', 8, 'yesterday at 9:15 PM'],
+  ['chromiumdash.appspot.com/schedule', 'Chromium Dash: release schedule', 3, '5 days ago'],
+  ['source.chromium.org/chromium/chromium/src/+/main:chrome/browser/ui/omnibox/', 'omnibox - Chromium Code Search', 6, 'today at 11:30 AM'],
+  ['developer.chrome.com/docs/extensions/reference/api/omnibox', 'chrome.omnibox | API | Chrome for Developers', 2, '3 days ago'],
+  ['developer.mozilla.org/en-US/docs/Web/API/KeyboardEvent/key', 'KeyboardEvent: key property - Web APIs | MDN', 5, '2 days ago'],
+  ['developer.mozilla.org/en-US/docs/Web/CSS/backdrop-filter', 'backdrop-filter - CSS | MDN', 3, 'last week'],
+  ['learn.microsoft.com/en-us/windows/win32/dwm/blur-ovw', 'DWM blur behind overview - Win32 apps', 4, '4 days ago'],
+  ['learn.microsoft.com/en-us/windows-server/administration/windows-commands/ipconfig', 'How to clear the DNS cache on Windows', 1, '2 weeks ago'],
+  ['figma.com/files/team/jaal', 'jaal · Figma', 12, 'today at 8:55 AM'],
+  ['linear.app/jaal/issue/JAA-212', 'JAA-212 Swap CEF for the engine', 9, 'today at 12:10 PM'],
+  ['linear.app/jaal/view/m3', 'M3 · Linear', 6, 'yesterday at 5:40 PM'],
+  ['docs.lokha.dev/roadmap/q1', 'Lokha: Q1 roadmap', 22, '2 hours ago'],
+  ['docs.lokha.dev/engine/m3', 'Engine M3 plan', 8, 'yesterday at 3:02 PM'],
+  ['docs.lokha.dev/design/tokens', 'Design tokens', 6, '3 days ago'],
+  ['docs.lokha.dev/design/motion', 'Motion: springy, 320 ms', 3, '2 days ago'],
+  ['ui.perfetto.dev', 'Perfetto UI', 10, 'today at 9:05 AM'],
+  ['news.ycombinator.com', 'Hacker News', 31, '40 minutes ago'],
+  ['news.ycombinator.com/item?id=42113', 'Show HN: A browser that stays out of the way', 1, 'yesterday at 8:30 PM'],
+  ['arc.net/blog/new-tab', 'Arc: rethinking the new tab', 2, 'last week'],
+  ['zen-browser.app/release-notes', 'Release notes · Zen Browser', 4, '5 days ago'],
+  ['stackoverflow.com/questions/4878452/disable-ctrl-t-in-chrome', 'Can a page intercept Ctrl+T in Chrome? - Stack Overflow', 1, 'last month'],
+  ['crates.io/crates/cef', 'cef - crates.io', 5, '3 days ago'],
+  ['mail.google.com/mail/u/0/#inbox', 'Inbox (3)', 48, '10 minutes ago'],
+  ['calendar.google.com/calendar/r/week', 'Calendar · Week of December 1', 20, '1 hour ago'],
+  ['carris.pt/en/tram-28', 'Lisbon tram 28 timetable', 3, 'yesterday at 7:50 PM'],
+  ['timeout.com/lisbon/restaurants/best-pasteis-de-nata', 'Time Out Lisbon: the best pastéis de nata', 2, '2 days ago'],
+  ['visitlisboa.com/en/lisboa-card', 'Lisboa Card: museums and transport', 2, '4 days ago'],
+  ['cp.pt/passageiros/en/train-times', 'CP: Lisbon to Porto train times', 2, '3 days ago'],
+  ['booking.com/hotel/pt/alfama-house', 'Alfama House, Lisbon · Booking', 4, '2 days ago'],
+  ['maps.google.com/?q=alfama', 'Alfama walking route · Maps', 5, 'yesterday at 6:05 PM'],
+  ['weather.com/weather/tenday/l/Lisbon', 'Lisbon 10-day weather', 6, 'today at 7:30 AM'],
+  ['theperfectloaf.com/beginners-sourdough-bread', "A beginner's sourdough bread", 7, '3 days ago'],
+  ['theperfectloaf.com/sourdough-starter', 'How to make a sourdough starter', 4, 'last week'],
+  ['seriouseats.com/pasteis-de-nata-recipe', 'Pastéis de nata (Portuguese custard tarts)', 2, '5 days ago'],
+  ['nytimes.com/cooking/shakshuka', 'Shakshuka with feta', 3, 'last week'],
+  ['rei.com/c/trail-running-shoes', 'Trail running shoes · REI', 5, 'yesterday at 9:00 PM'],
+  ['runnersworld.com/gear/best-trail-running-shoes', 'The best trail running shoes of 2026', 2, '2 days ago'],
+  ['youtube.com/watch?v=rain-tin-roof', 'Rain on a tin roof, 3 hours', 9, 'today at 1:00 PM'],
+  ['youtube.com/@slowtv', 'Slow TV · YouTube', 3, 'last week'],
+  ['open.spotify.com/playlist/lisbon-fado', 'Fado for a slow morning · Spotify', 6, 'yesterday at 8:10 AM'],
+  ['slowweb.blog/2026/a-slower-web', 'A slower web', 4, '30 minutes ago'],
+  ['slowweb.blog/archive', 'Archive · Slow Web', 2, '2 days ago'],
+  ['en.wikipedia.org/wiki/Lisbon', 'Lisbon - Wikipedia', 3, '4 days ago'],
+  ['en.wikipedia.org/wiki/Fado', 'Fado - Wikipedia', 1, '4 days ago'],
+  ['en.wikipedia.org/wiki/Translation_lookaside_buffer', 'Translation lookaside buffer - Wikipedia', 2, 'last week'],
+  ['reddit.com/r/lisbon/comments/where_to_eat_near_alfama', 'Where to eat near Alfama? : r/lisbon', 2, '3 days ago'],
+  ['reddit.com/r/running', 'r/running', 8, 'yesterday at 7:00 AM'],
+  ['amazon.com/dp/packing-cubes', 'Packing cubes, set of 6', 2, '5 days ago'],
+  ['goodreads.com/book/show/the-slow-web', 'The Slow Web · Goodreads', 1, 'last month'],
+  ['strava.com/dashboard', 'Dashboard · Strava', 11, 'today at 6:45 AM'],
+  ['airbnb.com/rooms/lisbon-graca', 'Sunny flat in Graça · Airbnb', 3, '6 days ago'],
+].map(([url, title, visits, when]) => ({ url, title, visits, when }));
+
+const BOOKMARKS = [
+  ['github.com/jaal-browser/jaal', 'jaal on GitHub'], ['doc.rust-lang.org/book', 'The Rust Programming Language'],
+  ['developer.chrome.com/docs/extensions', 'Chrome extensions docs'], ['caniuse.com', 'Can I use… support tables for HTML, CSS and JS'],
+  ['docs.lokha.dev', 'Lokha docs'], ['excalidraw.com', 'Excalidraw'], ['arc.net', 'Arc'], ['zen-browser.app', 'Zen Browser'],
+  ['kagi.com', 'Kagi Search'], ['timeout.com/lisbon', 'Time Out Lisbon'], ['visitlisboa.com', 'Visit Lisboa'],
+  ['theperfectloaf.com', 'The Perfect Loaf'], ['seriouseats.com', 'Serious Eats'], ['strava.com/dashboard', 'Strava'],
+].map(([url, title]) => ({ url, title }));
+
+// Search suggestions the engine would send back. Typed text that matches none gets generic ones.
+const QUERIES = ['github copilot', 'github actions', 'github desktop', 'github pages', 'gpui tutorial', 'gpui vs egui', 'lisbon weather may', 'lisbon to porto train', 'lisbon card',
+  'lisbon tram 28', 'lisbon in may', 'rust async', 'rust book', 'rust mpsc channel', 'chromium build windows', 'chromium release schedule', 'chrome 147 release date', 'clear vs clean',
+  'clear dns cache windows', 'clear chrome cache', 'weather tomorrow', 'weather lisbon', 'sourdough starter', 'sourdough discard recipes', 'trail running shoes', 'trail running shoes women',
+  'figma variables', 'linear keyboard shortcuts', 'zen browser', 'zen browser windows', 'arc browser', 'arc browser windows', 'cef rust', 'caniuse backdrop-filter', 'pasteis de nata recipe',
+  'packing list for lisbon', 'perfetto trace', 'how to center a div', 'how browsers work', 'alfama restaurants', 'fado lisbon tonight', 'tlb miss', 'the slow web movement'];
+function suggestions(q) {
+  const ql = q.toLowerCase();
+  const out = [ql, ...QUERIES.filter((s) => s.startsWith(ql) && s !== ql)].slice(0, 3);
+  for (const g of [`${ql} meaning`, `${ql} reddit`]) if (out.length < 3) out.push(g);
+  return out;
+}
+
+// ================= State =================
+let S, nextId;
+function mkTab(space, t, folder) {
+  const id = 't' + (nextId++);
+  S.tabs[id] = { id, space, title: t.title, url: t.url, fav: t.fav ?? favFor(t.url), asleep: !!t.asleep, audio: !!t.audio, folder: folder || null };
+  return id;
+}
+function mkFolder(space, f) {
+  const id = 'f' + (nextId++);
+  S.folders[id] = { id, space, title: f.title, color: f.color, open: !!f.open, kids: [] };
+  for (const k of f.kids) S.folders[id].kids.push(mkTab(space, { asleep: !f.open, ...k }, id));
+  return id;
+}
+function seed() {
+  Object.keys(SPACES).forEach((k) => delete SPACES[k]);
+  Object.assign(SPACES, baseSpaces());
+  nextId = 1;
+  S = { opt: S?.opt ?? 'A', theme: S?.theme ?? 'light', space: 'work', sidebarHidden: false, tabs: {}, folders: {},
+    pinned: { work: [], personal: [] }, today: { work: [], personal: [] }, active: {}, cleared: {}, fresh: null, spaceN: 3 };
+  const P = (space, f) => S.pinned[space].push({ folder: mkFolder(space, f) });
+  P('work', { title: 'Standups', color: 'amber', kids: [
+    { title: 'Monday standup · notes', url: 'docs.lokha.dev/standups/mon' }, { title: 'Tuesday standup · notes', url: 'docs.lokha.dev/standups/tue' },
+    { title: 'Wednesday standup · notes', url: 'docs.lokha.dev/standups/wed' }] });
+  P('work', { title: 'Engine M3', color: 'blue', open: true, kids: [
+    { fav: 'track', title: 'Swap CEF for the engine', url: 'linear.app/jaal/issue/JAA-212' }, { fav: 'code', title: 'jaal · Pull requests', url: 'github.com/jaal-browser/jaal/pulls' }] });
+  P('work', { title: 'Reading', color: 'green', kids: [
+    { title: 'The Rust Programming Language', url: 'doc.rust-lang.org/book' }, { title: 'Crafting Interpreters', url: 'craftinginterpreters.com' },
+    { title: 'How browsers work', url: 'web.dev/articles/howbrowserswork' }, { title: 'Inside look at a modern web browser', url: 'developer.chrome.com/blog/inside-browser-part1' }] });
+  P('personal', { title: 'Lisbon in May', color: 'coral', open: true, kids: [
+    { fav: 'map', title: 'Alfama walking route', url: 'maps.google.com/?q=alfama' }, { fav: 'doc', title: 'Packing list', url: 'docs.google.com/document/d/packing-lisbon' }] });
+  P('personal', { title: 'Recipes', color: 'amber', kids: [
+    { title: "A beginner's sourdough bread", url: 'theperfectloaf.com/beginners-sourdough-bread' }, { title: 'Pastéis de nata (Portuguese custard tarts)', url: 'seriouseats.com/pasteis-de-nata-recipe' },
+    { title: 'Shakshuka with feta', url: 'nytimes.com/cooking/shakshuka' }] });
+  P('personal', { title: 'Later', color: 'gray', kids: [
+    { title: 'The Slow Web · Goodreads', url: 'goodreads.com/book/show/the-slow-web' }, { title: 'Packing cubes, set of 6', url: 'amazon.com/dp/packing-cubes' },
+    { title: 'Sunny flat in Graça · Airbnb', url: 'airbnb.com/rooms/lisbon-graca' }] });
+  const T = (space, t) => { const id = mkTab(space, t); S.today[space].push(id); return id; };
+  S.active.work = T('work', { fav: 'doc', title: 'Lokha: Q1 roadmap', url: 'docs.lokha.dev/roadmap/q1' });
+  T('work', { fav: 'trace', title: 'Startup trace, cold', url: 'ui.perfetto.dev/#!/viewer?trace=cold-start' });
+  T('work', { fav: 'news', title: 'Chromium 146 release notes', url: 'developer.chrome.com/release-notes/146', asleep: true });
+  T('work', { title: 'gpui - Rust', url: 'docs.rs/gpui/latest/gpui' });
+  T('work', { title: 'KeyboardEvent: key property - Web APIs | MDN', url: 'developer.mozilla.org/en-US/docs/Web/API/KeyboardEvent/key' });
+  T('work', { title: 'Hacker News', url: 'news.ycombinator.com' });
+  S.active.personal = T('personal', { fav: 'read', title: 'A slower web', url: 'slowweb.blog/2026/a-slower-web' });
+  T('personal', { fav: 'video', title: 'Rain on a tin roof, 3 hours', url: 'youtube.com/watch?v=rain-tin-roof', audio: true });
+  T('personal', { fav: 'shop', title: 'Trail running shoes · REI', url: 'rei.com/c/trail-running-shoes', asleep: true });
+  T('personal', { title: 'Lisbon 10-day weather', url: 'weather.com/weather/tenday/l/Lisbon' });
+  T('personal', { title: 'r/running', url: 'reddit.com/r/running' });
+}
+const CLIP = 'github.com/zen-browser/desktop/issues/4821';
+const curTab = () => S.tabs[S.active[S.space]] || null;
+const isOpenTab = (t) => !t.folder || S.folders[t.folder].open || !t.asleep;
+
+// ================= Quick answers: arithmetic and units, worked out locally =================
+function calcOf(q) {
+  const s = q.replace(/×|x(?=\s*[\d(])/g, '*').replace(/÷/g, '/').replace(/,/g, '').trim();
+  if (!/^[\d\s.+\-*/^()%]+$/.test(s) || !/\d/.test(s) || !/[+\-*/^%]/.test(s.replace(/^\s*-/, ''))) return unitOf(q);
+  let i = 0;
+  const peek = () => { while (s[i] === ' ') i++; return s[i]; };
+  const num = () => { peek(); const m = /^\d*\.?\d+/.exec(s.slice(i)); if (!m) throw 0; i += m[0].length; return parseFloat(m[0]); };
+  const atom = () => { const c = peek(); if (c === '(') { i++; const v = expr(); if (peek() !== ')') throw 0; i++; return v; } if (c === '-') { i++; return -atom(); } return num(); };
+  const post = () => { let v = atom(); while (peek() === '%') { i++; v /= 100; } return v; };
+  const pow = () => { const b = post(); if (peek() === '^') { i++; return Math.pow(b, pow()); } return b; };
+  const term = () => { let v = pow(); for (;;) { const c = peek(); if (c === '*') { i++; v *= pow(); } else if (c === '/') { i++; v /= pow(); } else return v; } };
+  const expr = () => { let v = term(); for (;;) { const c = peek(); if (c === '+') { i++; v += term(); } else if (c === '-') { i++; v -= term(); } else return v; } };
+  try { const v = expr(); if (peek() !== undefined || !isFinite(v)) return null;
+    return { value: fmt(v), text: fmt(v).replace(/,/g, ''), expr: q.trim().replace(/\*/g, '×') };
+  } catch { return null; }
+}
+const fmt = (v) => v.toLocaleString('en-US', { maximumFractionDigits: 6 });
+const UNITS = {
+  m: ['length', 1, 'm'], meter: ['length', 1, 'm'], meters: ['length', 1, 'm'], km: ['length', 1000, 'km'], kilometers: ['length', 1000, 'km'], kilometres: ['length', 1000, 'km'],
+  cm: ['length', .01, 'cm'], mm: ['length', .001, 'mm'], mi: ['length', 1609.344, 'mi'], mile: ['length', 1609.344, 'mi'], miles: ['length', 1609.344, 'mi'],
+  ft: ['length', .3048, 'ft'], feet: ['length', .3048, 'ft'], foot: ['length', .3048, 'ft'], in: ['length', .0254, 'in'], inch: ['length', .0254, 'in'], inches: ['length', .0254, 'in'], yd: ['length', .9144, 'yd'],
+  g: ['mass', 1, 'g'], grams: ['mass', 1, 'g'], kg: ['mass', 1000, 'kg'], lb: ['mass', 453.59237, 'lb'], lbs: ['mass', 453.59237, 'lb'], pounds: ['mass', 453.59237, 'lb'], oz: ['mass', 28.349523, 'oz'], ounces: ['mass', 28.349523, 'oz'],
+  l: ['vol', 1, 'L'], liters: ['vol', 1, 'L'], litres: ['vol', 1, 'L'], ml: ['vol', .001, 'mL'], gal: ['vol', 3.785411784, 'gal'], gallons: ['vol', 3.785411784, 'gal'], cup: ['vol', .2365882, 'cups'], cups: ['vol', .2365882, 'cups'],
+  c: ['temp', 'C', '°C'], '°c': ['temp', 'C', '°C'], celsius: ['temp', 'C', '°C'], f: ['temp', 'F', '°F'], '°f': ['temp', 'F', '°F'], fahrenheit: ['temp', 'F', '°F'],
+};
+function unitOf(q) {
+  const m = /^\s*(-?\d*\.?\d+)\s*([a-z°]+)\s+(?:in|to)\s+([a-z°]+)\s*$/i.exec(q);
+  if (!m) return null;
+  const a = UNITS[m[2].toLowerCase()], b = UNITS[m[3].toLowerCase()];
+  if (!a || !b || a[0] !== b[0]) return null;
+  const n = parseFloat(m[1]);
+  let v;
+  if (a[0] === 'temp') { const c = a[1] === 'C' ? n : (n - 32) * 5 / 9; v = b[1] === 'C' ? c : c * 9 / 5 + 32; }
+  else v = n * a[1] / b[1];
+  const r = +v.toPrecision(5);
+  return { value: `${fmt(r)} ${b[2]}`, text: String(r), expr: `${fmt(n)} ${a[2]} in ${b[2]}` };
+}
+
+// ================= Ranking: one scorer for both options =================
+const WORD = /[^a-z0-9à-ÿ]+/;
+function textScore(text, q) {
+  const t = text.toLowerCase();
+  if (t.startsWith(q)) return 100;
+  const words = t.split(WORD).filter(Boolean);
+  const qw = q.split(/\s+/).filter(Boolean);
+  if (qw.every((w) => words.some((x) => x.startsWith(w)))) return qw.length > 1 ? 72 : 70;
+  if (q.length >= 3 && t.includes(q)) return 40;
+  return 0;
+}
+function urlScore(url, q) { const u = strip(url).toLowerCase(); if (u.startsWith(q)) return 110; if (q.length >= 3 && u.includes(q)) return 45; return 0; }
+function hl(text, q) {
+  const t = text.toLowerCase();
+  let at = t.startsWith(q) ? 0 : -1;
+  if (at < 0) { const m = new RegExp(`(^|[^a-z0-9à-ÿ])(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`).exec(t); if (m) at = m.index + m[1].length; }
+  if (at < 0 || !q) return esc(text);
+  return esc(text.slice(0, at)) + '<mark>' + esc(text.slice(at, at + q.length)) + '</mark>' + esc(text.slice(at + q.length));
+}
+
+function commands() {
+  const sp = SPACES[S.space], t = curTab();
+  const list = [
+    { id: 'sidebar', title: S.sidebarHidden ? 'Show sidebar' : 'Hide sidebar', words: 'toggle sidebar hide show', icon: 'side', keys: 'Ctrl S' },
+    { id: 'theme', title: `Switch to ${S.theme === 'dark' ? 'light' : 'dark'} theme`, words: 'theme dark light mode appearance', icon: S.theme === 'dark' ? 'sun' : 'moon' },
+    { id: 'newspace', title: 'New space', words: 'new space add create', icon: 'plus' },
+    { id: 'clear', title: `Clear Today in ${sp.name}`, sub: `${S.today[S.space].length} tabs go to the Library`, words: 'clear today archive close tabs', icon: 'archive', off: !S.today[S.space].length },
+    { id: 'pin', title: 'Pin this tab', words: 'pin tab', icon: 'pin', off: !t || !!t.folder || t.pinned },
+    { id: 'copy', title: 'Copy link', words: 'copy link url', icon: 'link', keys: 'Ctrl Shift C', off: !t },
+  ];
+  for (const k of Object.keys(SPACES)) if (k !== S.space) {
+    list.push({ id: 'switch:' + k, title: `Switch to ${SPACES[k].name}`, words: 'switch go space', icon: 'arrowr' });
+    if (t) list.push({ id: 'move:' + k, title: `Move this tab to ${SPACES[k].name}`, words: 'move tab space', icon: 'arrowr' });
+  }
+  return list.filter((c) => !c.off);
+}
+function cmdScore(c, q) {
+  if (!q) return 1;
+  const words = (c.title + ' ' + c.words).toLowerCase().split(WORD).filter(Boolean);
+  return q.split(/\s+/).filter(Boolean).every((w) => words.some((x) => x.startsWith(w))) ? 60 : 0;
+}
+
+// Everything the bar can show for typed text, scored. Each kind of thing is listed once: an open tab hides
+// the history row for the same page, a bookmark hides its history row.
+function navEntries(q) {
+  const out = [];
+  const seen = new Set();
+  for (const t of Object.values(S.tabs)) {
+    const s = Math.max(textScore(t.title, q), urlScore(t.url, q));
+    if (!s) continue;
+    const open = isOpenTab(t);
+    seen.add(strip(t.url));
+    out.push({ type: 'tab', id: t.id, title: t.title, url: t.url, icon: iconFor(t.url), fav: t.fav, score: s + (open ? 28 : 18), open,
+      titleHit: t.title.toLowerCase().startsWith(q), urlHit: strip(t.url).toLowerCase().startsWith(q) });
+  }
+  for (const f of Object.values(S.folders)) {
+    const s = textScore(f.title, q);
+    if (s) out.push({ type: 'folder', id: f.id, title: f.title, icon: folderIcon(f.color), score: s + 30, titleHit: f.title.toLowerCase().startsWith(q) });
+  }
+  for (const b of BOOKMARKS) {
+    if (seen.has(strip(b.url))) continue;
+    const s = Math.max(textScore(b.title, q), urlScore(b.url, q));
+    if (!s) continue;
+    seen.add(strip(b.url));
+    out.push({ type: 'bookmark', title: b.title, url: b.url, icon: I('bookmark'), score: s + 18, titleHit: b.title.toLowerCase().startsWith(q), urlHit: strip(b.url).toLowerCase().startsWith(q) });
+  }
+  for (const h of HISTORY) {
+    if (seen.has(strip(h.url))) continue;
+    const s = Math.max(textScore(h.title, q), urlScore(h.url, q));
+    if (!s) continue;
+    out.push({ type: 'history', title: h.title, url: h.url, visits: h.visits, when: h.when, icon: I('clock'), score: s + Math.min(36, h.visits * 2.5),
+      titleHit: h.title.toLowerCase().startsWith(q), urlHit: strip(h.url).toLowerCase().startsWith(q) });
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+const looksLikeUrl = (q) => /^(https?:\/\/)?(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?(\/\S*)?$/i.test(q.trim()) && !/\s/.test(q.trim());
+const searchUrl = (q) => `google.com/search?q=${encodeURIComponent(q).replace(/%20/g, '+')}`;
+const titleForUrl = (url) => {
+  const u = strip(url);
+  const hit = Object.values(S.tabs).find((t) => strip(t.url) === u) || BOOKMARKS.find((b) => strip(b.url) === u) || HISTORY.find((h) => strip(h.url) === u);
+  return hit ? hit.title : hostOf(u);
+};
+
+// ================= The bar =================
+const bar = { open: false, mode: 'new', typed: '', suppress: false, sel: 0, items: [], untouched: false, cmdMode: false };
+const input = document.createElement('input');
+input.className = 'qin';
+input.id = 'q';
+input.setAttribute('autocomplete', 'off');
+input.setAttribute('spellcheck', 'false');
+input.setAttribute('aria-label', 'Search or enter an address');
+
+function openBar(mode, keep) {
+  if (mode === 'edit' && !curTab()) mode = 'new';
+  const prev = keep ? { typed: bar.typed, untouched: bar.untouched, cmdMode: bar.cmdMode, suppress: bar.suppress } : null;
+  Object.assign(bar, { open: true, mode, typed: '', suppress: false, sel: 0, untouched: mode === 'edit', cmdMode: false });
+  if (prev && prev.typed !== undefined) {
+    bar.typed = prev.typed; bar.untouched = prev.untouched; bar.suppress = prev.suppress;
+    // A's > is part of the text; B's is the Commands chip.
+    if (S.opt === 'B' && bar.typed.startsWith('>')) { bar.cmdMode = true; bar.typed = bar.typed.slice(1); }
+  }
+  if (bar.mode === 'edit' && bar.untouched) { bar.typed = strip(curTab().url); bar.sel = -1; }
+  input.value = bar.typed;
+  render();
+  input.focus();
+  if (bar.mode === 'edit' && bar.untouched) input.select();
+  update();
+}
+function closeBar() {
+  if (!bar.open) return;
+  bar.open = false;
+  input.remove();
+  render();
+}
+
+// What the results are, before either design lays them out.
+function model() {
+  const q = bar.typed.trim(), ql = q.toLowerCase();
+  if (S.opt === 'B' && bar.cmdMode) {
+    const cmds = commands().map((c) => ({ c, s: cmdScore(c, ql) })).filter((x) => x.s).map((x) => x.c);
+    return { kind: 'cmds', q: ql, cmds };
+  }
+  if (bar.mode === 'edit' && bar.untouched) return { kind: 'page' };
+  if (!q) return { kind: 'empty' };
+  if (S.opt === 'A' && ql.startsWith('>')) {
+    const rest = ql.slice(1).trim();
+    return { kind: 'acmds', q: rest, cmds: commands().filter((c) => cmdScore(c, rest)) };
+  }
+  const calc = calcOf(q);
+  const nav = navEntries(ql);
+  const cmds = ql.length >= 2 ? commands().filter((c) => cmdScore(c, ql)) : [];
+  // Inline completion: the best thing whose address or title starts with what was typed. As the top hit it shows the site's icon.
+  let top = null, completion = '';
+  if (!calc && !bar.suppress && !/\s$/.test(bar.typed)) {
+    top = nav.find((e) => e.urlHit || e.titleHit) || null;
+    if (top) {
+      const full = top.urlHit ? strip(top.url) : top.title;
+      completion = full.slice(bar.typed.length);
+      top.completedBy = top.urlHit ? 'url' : 'title';
+      if (top.url && (top.type === 'history' || top.type === 'bookmark')) top = { ...top, icon: iconFor(top.url) };
+    }
+  }
+  const typedRow = looksLikeUrl(q) ? { type: 'url', title: q, url: q, icon: I('globe') } : { type: 'search', title: q, icon: I('search') };
+  const rest = nav.filter((e) => !top || e.type !== top.type || e.title !== top.title || e.url !== top.url);
+  const sugg = (calc ? [q] : suggestions(q)).map((s) => ({ type: 'search', title: s, icon: I('search') }));
+  return { kind: 'typed', q: ql, calc, top: calc ? null : (top || typedRow), typedRow, completion, rest, cmds, sugg };
+}
+
+function update() {
+  if (!bar.open) return;
+  const m = model();
+  if (m.kind === 'typed' && m.completion && input.value.length >= bar.typed.length) {
+    input.value = bar.typed + m.completion;
+    input.setSelectionRange(bar.typed.length, input.value.length, 'forward');
+  }
+  bar.model = m;
+  drawResults(m);
+}
+
+// ---------- Rows ----------
+const kind = (text, keys) => `<span class="kind">${text}${keys ? ` ${K(keys)}` : ''}</span>`;
+const sec = (title, right = '') => `<div class="sec">${title}${right ? `<small>${right}</small>` : ''}</div>`;
+const footer = (items, right = `${K('Esc')}Close`) => `<div class="cmd-foot">${items.map(([k, t]) => `<span>${K(k)}${t}</span>`).join('')}<span class="grow"></span><span>${right}</span></div>`;
+const qc = (icon, text, i) => `<span class="qc" data-i="${i}">${icon}<span>${text}</span></span>`;
+const otherSpace = (t) => (t.space !== S.space ? `, in ${SPACES[t.space].name}` : '');
+function subOf(e, opt) {
+  if (e.type === 'tab') { const t = S.tabs[e.id]; return (t.folder ? `in ${S.folders[t.folder].title}` : hostOf(t.url)) + otherSpace(t); }
+  if (e.type === 'folder') { const f = S.folders[e.id]; return `pinned folder, ${f.kids.length} tabs` + otherSpace(f); }
+  if (e.type === 'history' || e.type === 'bookmark') return opt === 'A' && e.type === 'history' ? strip(e.url) : hostOf(e.url);
+  return '';
+}
+function kindWord(e, opt) {
+  if (e.type === 'tab') return opt === 'A' ? 'Switch to tab' : (S.tabs[e.id].folder ? 'Pinned' : 'Tab');
+  if (e.type === 'folder') return opt === 'A' ? 'Open' : 'Pinned folder';
+  if (e.type === 'bookmark') return 'Bookmark';
+  if (e.type === 'history') return opt === 'A' ? `Visited ${e.visits} time${e.visits > 1 ? 's' : ''}` : 'History';
+  if (e.type === 'search') return opt === 'A' ? 'Search' : 'Search Google';
+  if (e.type === 'url') return 'Go';
+  if (e.type === 'command') return 'Command';
+  return '';
+}
+const titleHtml = (e, q) => hl(e.title, q);
+
+// Every selectable thing gets an index in bar.items, in reading order.
+function drawResults(m) {
+  const items = [];
+  const add = (it) => { items.push(it); return items.length - 1; };
+  const res = (e, q, opts = {}) => {
+    const i = add(e);
+    const sub = opts.sub ?? subOf(e, S.opt);
+    return `<div class="res" data-i="${i}">${e.icon}<span class="t2">${opts.title ?? titleHtml(e, q)}${sub ? ` <small>— ${esc(sub)}</small>` : ''}</span>${kind(opts.kind ?? kindWord(e, S.opt), 'Enter')}</div>`;
+  };
+  const cmdItem = (c) => ({ type: 'command', id: c.id, title: c.title, icon: I(c.icon), sub: c.sub, keys: c.keys });
+  const cmdRow = (c, q, kindText) => { const i = add(cmdItem(c)); return `<div class="res" data-i="${i}">${I(c.icon)}<span class="t2">${hl(c.title, q)}${c.sub ? ` <small>— ${esc(c.sub)}</small>` : ''}</span><span class="kind">${kindText ?? ''}${c.keys ? ` <span class="key ck">${c.keys}</span>` : ` ${K('Enter')}`}</span></div>`; };
+  const sp = SPACES[S.space];
+  const t = curTab();
+  let html = '', foot = '', lead = I('search'), pfx = '';
+  const edit = bar.mode === 'edit';
+  const enterWord = edit ? 'Load in this tab' : 'Open';
+
+  if (m.kind === 'page') {
+    // Ctrl+L, nothing typed yet: this page's actions, then more from the same site.
+    lead = t.fav ? F(t.fav) : I('globe');
+    const acts = [['link', 'Copy link', 'copy'], ['share', 'Share', 'share'], ['sliders', 'Site controls', 'site'], ['pin', 'Pin', 'pin'], ['star', 'Favorite', 'favorite']];
+    const host = hostOf(t.url);
+    const more = HISTORY.filter((h) => hostOf(h.url) === host && strip(h.url) !== strip(t.url)).slice(0, 3)
+      .map((h) => ({ type: 'history', title: h.title, url: h.url, visits: h.visits, icon: I('clock') }));
+    const tabsHere = Object.values(S.tabs).filter((x) => x.id !== t.id && hostOf(x.url) === host && isOpenTab(x)).slice(0, 1)
+      .map((x) => ({ type: 'tab', id: x.id, title: x.title, url: x.url, icon: iconFor(x.url) }));
+    if (S.opt === 'A') {
+      html += sec('This page') + `<div class="acts5">${acts.map(([ic, label, id]) => `<div class="act2" data-i="${add({ type: 'action', id, title: label })}">${I(ic)}${label}</div>`).join('')}</div>`;
+      if (more.length || tabsHere.length) html += sec(`More from ${host}`) + more.map((e) => res(e, '', { sub: strip(e.url), kind: 'History' })).join('') + tabsHere.map((e) => res(e, '', { kind: 'Switch to tab' })).join('');
+      foot = footer([['↵', 'Load in this tab'], ['↑↓', 'Move'], ['Alt ↵', 'New tab']]);
+    } else {
+      html += `<div class="chiprow">${acts.map(([ic, label, id]) => qc(I(ic), label, add({ type: 'action', id, title: label }))).join('')}</div>`;
+      html += more.map((e) => res(e, '', { sub: strip(e.url), kind: 'History' })).join('') + tabsHere.map((e) => res(e, '', { sub: strip(e.url), kind: 'Tab' })).join('');
+      foot = footer([['↵', 'Load in this tab'], ['Alt ↵', 'New tab'], ['Ctrl C', 'Copy link']]);
+    }
+  } else if (m.kind === 'empty') {
+    const lib = sp.library || [];
+    const libItem = (l) => ({ type: 'open', title: l.title, url: l.url, icon: F(l.fav) });
+    const favItem = (f) => ({ type: 'fav', title: f.name, url: f.url, pageTitle: f.title, icon: F(f.fav) });
+    if (S.opt === 'A') {
+      html += sec('Copied', '2 min ago') + res({ type: 'open', title: CLIP, url: CLIP, icon: I('link') }, '', { sub: '', kind: 'Paste and go' });
+      if (lib.length) html += sec('Pick up where you left off', 'From the Library') + lib.map((l) => res(libItem(l), '', { sub: l.sub, kind: l.act })).join('');
+      if (sp.favs.length) html += sec(`Most visited in ${esc(sp.name)}`) + `<div class="qchips">${sp.favs.map((f) => qc(F(f.fav), f.name, add(favItem(f)))).join('')}</div>`;
+      foot = footer([['↵', enterWord], ['↑↓', 'Move'], ['Tab', 'Fill in'], ['>', 'Commands']]);
+    } else {
+      if (sp.favs.length) html += `<div class="tiles">${sp.favs.map((f) => `<div class="tl" data-i="${add({ ...favItem(f), tile: true })}">${F(f.fav)}${esc(f.name)}</div>`).join('')}</div>`;
+      html += sec('Continue') + lib.map((l) => res(libItem(l), '', { sub: l.sub, kind: l.act })).join('') + res({ type: 'open', title: CLIP, url: CLIP, icon: I('link') }, '', { sub: 'copied 2 min ago', kind: 'Paste and go' });
+      foot = footer([['↵', enterWord], ['←→↑↓', 'Move'], ['>', 'Commands'], ['Ctrl L', "This tab's address"]]);
+    }
+  } else if (m.kind === 'cmds') {
+    pfx = `<span class="pfx">${I('bolt')}Commands</span>`;
+    lead = '';
+    html += m.cmds.length ? m.cmds.map((c) => cmdRow(c, m.q, '')).join('') : `<div class="none">No command matches “${esc(m.q)}”.</div>`;
+    foot = footer([['↵', 'Run'], ['↑↓', 'Move'], ['⌫', 'Leave commands']], `${m.cmds.length} commands`);
+  } else if (m.kind === 'acmds') {
+    html += sec('Commands') + (m.cmds.length ? m.cmds.map((c) => cmdRow(c, m.q, 'Command')).join('') : `<div class="none">No command matches.</div>`);
+    foot = footer([['↵', 'Run'], ['↑↓', 'Move']]);
+  } else {
+    // Typed text.
+    const q = m.q;
+    if (looksLikeUrl(bar.typed) || (m.top && m.top.completedBy === 'url')) lead = I('globe');
+    const sugg = m.sugg.filter((s) => !(m.top && m.top.type === 'search' && s.title.toLowerCase() === q));
+    if (S.opt === 'A') {
+      // A: the best match first, then labelled groups in a fixed order, eight rows at most.
+      let budget = 8;
+      if (m.calc) {
+        html += `<div class="ans" data-i="${add({ type: 'calc', calc: m.calc })}"><span class="eq">=</span><span><b>${esc(m.calc.value)}</b><small>${esc(m.calc.expr)}</small></span>${kind('Copy', 'Enter')}</div>`;
+        budget -= 2;
+      } else {
+        const e = m.top;
+        const topTitle = e.completedBy === 'url' ? `<b>${esc(strip(e.url))}</b>` : `<b>${esc(e.title)}</b>`;
+        const topSub = e.type === 'history' ? `visited ${e.visits} times, last ${e.when}` : e.type === 'search' || e.type === 'url' ? '' : e.completedBy === 'url' ? e.title : subOf(e, 'A');
+        const topKind = e.type === 'tab' ? 'Switch to tab' : e.type === 'folder' ? 'Open' : e.type === 'search' ? 'Search Google' : edit ? 'Load here' : 'Go';
+        html += res(e, q, { title: topTitle, sub: topSub, kind: topKind });
+        budget -= 1;
+      }
+      const groups = [
+        ['Open tabs', m.rest.filter((e) => e.type === 'tab' || e.type === 'folder'), 2],
+        ['Bookmarks and history', m.rest.filter((e) => e.type === 'bookmark' || e.type === 'history'), 3],
+        ['Commands', m.cmds, 2],
+        ['Google suggestions', sugg, 3],
+      ];
+      for (const [name, list, cap] of groups) {
+        const n = Math.min(cap, list.length, budget);
+        if (n <= 0) continue;
+        budget -= n;
+        html += sec(name) + list.slice(0, n).map((e) => (name === 'Commands' ? cmdRow(e, q, 'Command') : res(e, q))).join('');
+      }
+      foot = footer([['↵', enterWord], ['↑↓', 'Move'], ['Tab', m.completion ? 'Accept' : 'Fill in'], ...(edit ? [['Alt ↵', 'New tab']] : [])]);
+    } else {
+      // B: one ranked list with a big top hit; commands mix in by score; searches as one line of chips.
+      if (m.calc) {
+        html += `<div class="hero on" data-i="${add({ type: 'calc', calc: m.calc })}"><span><b>${esc(m.calc.value)}</b><small>${esc(m.calc.expr)}</small></span><span class="btns"><button class="btn" tabindex="-1">${I('copy')}Copy</button></span></div>`;
+      } else {
+        const e = m.top;
+        const big = e.type === 'search' || e.type === 'url' ? `<span class="big">${e.icon}</span>` : e.icon;
+        const topTitle = e.completedBy === 'url' ? strip(e.url) : e.title;
+        const topSub = e.type === 'history' ? `Visited ${e.visits} times · last ${e.when}`
+          : e.type === 'folder' ? `Pinned folder · ${S.folders[e.id].kids.map((k) => S.tabs[k].title).join(', ')}`
+          : e.type === 'tab' ? `${S.tabs[e.id].folder ? 'Pinned tab' : 'Open tab'}${otherSpace(S.tabs[e.id])} · ${hostOf(e.url)}`
+          : e.type === 'bookmark' ? `Bookmark · ${e.completedBy === 'url' ? e.title : strip(e.url)}`
+          : e.type === 'search' ? 'Search Google' : 'Go to this address';
+        const topKind = e.type === 'tab' ? 'Switch' : e.type === 'folder' ? 'Open' : e.type === 'search' ? 'Search' : edit ? 'Load here' : 'Go';
+        const i = add(e);
+        html += `<div class="res top" data-i="${i}">${big}<span class="t2"><b>${esc(topTitle)}</b><small>${esc(topSub)}</small></span>${kind(topKind, 'Enter')}</div>`;
+      }
+      const ranked = [...m.rest, ...m.cmds.map((c) => ({ ...cmdItem(c), score: 60 + 0.5 }))].sort((a, b) => b.score - a.score).slice(0, 5);
+      html += ranked.map((e) => (e.type === 'command' ? res(e, q, { sub: e.sub || '', kind: 'Command' }) : res(e, q))).join('');
+      html += `<div class="sline">${I('search')}<div class="qchips">${sugg.map((s) => qc('', titleHtml(s, q), add(s))).join('')}</div><span class="kind">Google</span></div>`;
+      foot = footer([['↵', enterWord], ['↑↓', 'Move'], ['Tab', m.completion ? 'Accept' : 'Fill in'], ...(edit ? [['Alt ↵', 'New tab']] : [])]);
+    }
+  }
+  bar.items = items;
+  if (bar.sel >= items.length) bar.sel = items.length - 1;
+  const box = document.getElementById('results');
+  box.innerHTML = html;
+  document.getElementById('bfoot').innerHTML = foot;
+  const leadEl = document.getElementById('lead');
+  if (leadEl) { leadEl.innerHTML = lead; leadEl.style.display = lead ? '' : 'none'; }
+  const pfxEl = document.getElementById('pfx');
+  if (pfxEl) pfxEl.innerHTML = pfx;
+  input.placeholder = bar.cmdMode ? 'Type a command' : 'Search or enter an address';
+  markSel();
+}
+function markSel() {
+  document.querySelectorAll('#bar [data-i]').forEach((el) => el.classList.toggle('on', +el.dataset.i === bar.sel));
+}
+
+// ---------- Acting on a row ----------
+function act(i, alt) {
+  const e = i >= 0 ? bar.items[i] : null;
+  const edit = bar.mode === 'edit';
+  const how = edit && !alt ? 'here' : 'new';
+  if (!e) {
+    // Ctrl+L, Enter on the untouched address: load it again.
+    closeBar();
+    if (edit && curTab()) toast(`Reloaded ${hostOf(curTab().url)}`);
+    return;
+  }
+  closeBar();
+  switch (e.type) {
+    case 'tab': return switchTo(e.id);
+    case 'folder': return openFolder(e.id);
+    case 'history': case 'bookmark': case 'open': return go(e.url, e.title, how);
+    case 'fav': {
+      const open = Object.values(S.tabs).find((t) => t.space === S.space && strip(t.url) === strip(e.url));
+      return open && how === 'new' ? switchTo(open.id) : go(e.url, e.pageTitle, how);
+    }
+    case 'url': return go(e.url.replace(/^https?:\/\//, ''), titleForUrl(e.url), how);
+    case 'search': return go(searchUrl(e.title), `${e.title} - Google Search`, how);
+    case 'calc': copyText(e.calc.text); return toast(`Copied ${e.calc.value}`);
+    case 'command': return runCommand(e.id);
+    case 'action': return runAction(e.id);
+  }
+}
+function go(url, title, how) {
+  const fav = favFor(url);
+  if (how === 'here' && curTab()) {
+    const t = curTab();
+    Object.assign(t, { url, title, fav, asleep: false });
+    S.fresh = null;
+  } else {
+    const id = mkTab(S.space, { url, title, fav });
+    S.today[S.space].unshift(id);
+    S.active[S.space] = id;
+    S.cleared[S.space] = 0;
+    S.fresh = id;
+  }
+  render();
+}
+function switchTo(id) {
+  const t = S.tabs[id];
+  S.space = t.space;
+  if (t.folder) S.folders[t.folder].open = true;
+  t.asleep = false;
+  S.active[t.space] = id;
+  S.fresh = null;
+  render();
+}
+function openFolder(fid) {
+  const f = S.folders[fid];
+  S.space = f.space;
+  f.open = true;
+  if (f.kids.length) { S.active[f.space] = f.kids[0]; S.tabs[f.kids[0]].asleep = false; }
+  S.fresh = null;
+  render();
+}
+function runCommand(id) {
+  const sp = S.space;
+  if (id === 'sidebar') { S.sidebarHidden = !S.sidebarHidden; render(); return toast(S.sidebarHidden ? 'Sidebar hidden · Ctrl+S brings it back' : 'Sidebar shown'); }
+  if (id === 'theme') return setTheme(S.theme === 'dark' ? 'light' : 'dark');
+  if (id === 'newspace') {
+    const key = 'space' + S.spaceN;
+    const hues = [.42, .9, .15, .55, .3];
+    SPACES[key] = { name: `Space ${S.spaceN}`, icon: ['planet', 'craters'], colors: [[hues[(S.spaceN - 3) % hues.length], .5]], op: .5, grain: .3, favs: [], library: [] };
+    S.spaceN++;
+    S.pinned[key] = []; S.today[key] = []; S.active[key] = null;
+    S.space = key;
+    render();
+    return toast(`Made ${SPACES[key].name}`);
+  }
+  if (id === 'clear') {
+    const n = S.today[sp].length;
+    for (const tid of S.today[sp]) delete S.tabs[tid];
+    S.today[sp] = [];
+    if (!S.tabs[S.active[sp]]) S.active[sp] = null;
+    S.cleared[sp] = n;
+    render();
+    return;
+  }
+  if (id === 'pin') return runAction('pin');
+  if (id === 'copy') return runAction('copy');
+  if (id.startsWith('switch:')) { S.space = id.slice(7); render(); return; }
+  if (id.startsWith('move:')) {
+    const to = id.slice(5), t = curTab();
+    if (!t) return;
+    S.today[sp] = S.today[sp].filter((x) => x !== t.id);
+    S.pinned[sp] = S.pinned[sp].filter((p) => p.tab !== t.id);
+    if (t.folder) { const f = S.folders[t.folder]; f.kids = f.kids.filter((x) => x !== t.id); t.folder = null; }
+    t.space = to; t.pinned = false;
+    S.today[to].unshift(t.id);
+    S.active[sp] = S.today[sp][0] || null;
+    S.active[to] = t.id;
+    S.space = to; S.fresh = t.id;
+    render();
+    return toast(`Moved to ${SPACES[to].name}`);
+  }
+}
+function runAction(id) {
+  const t = curTab();
+  if (!t) return;
+  if (id === 'copy') { copyText('https://' + strip(t.url)); return toast(`Copied ${strip(t.url)}`); }
+  if (id === 'share') return toast("Windows' share sheet opens here");
+  if (id === 'site') return toast('The site panel opens here, at the address’s right end');
+  if (id === 'pin') {
+    if (t.folder || t.pinned) return toast('Already pinned');
+    S.today[S.space] = S.today[S.space].filter((x) => x !== t.id);
+    t.pinned = true;
+    S.pinned[S.space].unshift({ tab: t.id });
+    render();
+    return toast(`Pinned in ${SPACES[S.space].name}`);
+  }
+  if (id === 'favorite') {
+    const sp = SPACES[S.space];
+    if (sp.favs.some((f) => strip(f.url) === strip(t.url))) return toast('Already a favorite');
+    if (sp.favs.length >= 9) return toast('Favorites are full in this mock');
+    sp.favs.push({ fav: t.fav || 'doc', name: t.title.split(/[:·|-]/)[0].trim().slice(0, 14), url: t.url, title: t.title });
+    render();
+    return toast('Added to favorites');
+  }
+}
+function copyText(text) { try { navigator.clipboard?.writeText(text).catch(() => {}); } catch { /* file:// pages may not get the clipboard; the toast still says what would be copied. */ } }
+let toastTimer;
+function toast(text) {
+  const box = document.getElementById('toasts');
+  box.innerHTML = `<div class="toast glass" role="status">${I('check')}<span>${esc(text)}</span></div>`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.innerHTML = ''; }, 2200);
+}
+
+// ================= Drawing the window =================
+function addrHtml(t) { const u = strip(t.url); const h = hostOf(u); return `<b>${esc(h)}</b>${esc(u.slice(h.length))}`; }
+function tabRow(id, o = {}) {
+  const t = S.tabs[id];
+  const on = id === S.active[S.space] && !(bar.open && bar.mode === 'new');
+  const cls = ['row', on && 'on', t.asleep && !on && 'asleep', S.fresh === id && 'fresh'].filter(Boolean).join(' ');
+  const tail = t.audio ? `<span class="tail">${I('vol')}</span>` : '';
+  return `<div class="${cls}" data-tab="${id}"${o.attr || ''}>${t.fav ? F(t.fav) : I('globe')}<span class="t">${esc(t.title)}</span>${tail}<button class="ib sm x" data-close="${id}" aria-label="Close tab" tabindex="-1">${I('x')}</button></div>`;
+}
+function sidebarHtml() {
+  const key = S.space, sp = SPACES[key], t = curTab();
+  const editA = bar.open && bar.mode === 'edit' && S.opt === 'A';
+  const lifted = bar.open && bar.mode === 'edit' && S.opt === 'B';
+  const url = editA ? `<div class="url edit" id="urlslot"></div>`
+    : lifted ? `<div class="url lifted"><span class="addr">${addrHtml(t)}</span></div>`
+    : `<div class="url" data-act="edit" title="Edit the address (Ctrl+L)"><span class="addr">${t ? addrHtml(t) : '<span class="ph">Search or enter an address</span>'}</span></div>`;
+  const favs = sp.favs.length ? `<div class="favs">${sp.favs.map((f, i) => `<div class="tile${t && strip(t.url) === strip(f.url) ? ' on' : ''}" data-fav="${i}" title="${esc(f.name)}">${F(f.fav)}</div>`).join('')}</div>` : '<div style="height:10px"></div>';
+  const pinned = S.pinned[key].map((p) => {
+    if (p.tab) return tabRow(p.tab);
+    const f = S.folders[p.folder];
+    const head = `<div class="row folder" data-folder="${f.id}">${folderIcon(f.color, f.open)}<span class="t">${esc(f.title)}</span>${!f.open ? `<span class="n">${f.kids.length}</span>` : ''}</div>`;
+    return head + (f.open ? `<div class="kids">${f.kids.map((k) => tabRow(k)).join('')}</div>` : '');
+  }).join('');
+  const divider = S.cleared[key] ? `<div class="divider note"><span>${S.cleared[key]} tabs went to the Library</span><hr></div>` : `<div class="divider"><hr><span data-act="clear">Clear</span></div>`;
+  const pending = bar.open && bar.mode === 'new';
+  const newTab = pending ? `<div class="row pending">${I('plus')}<span class="t">New Tab</span><span class="tail"><small>Ctrl T</small></span></div>`
+    : `<div class="row new" data-act="newtab">${I('plus')}<span class="t">New Tab</span></div>`;
+  const sw = Object.keys(SPACES).map((k) => `<span class="sp${k === key ? ' on' : ''}" data-space="${k}" title="${esc(SPACES[k].name)}">${spaceIcon(SPACES[k])}</span>`).join('');
+  const top = `<div class="top"><button class="ib" data-act="sidebar" title="Hide sidebar (Ctrl+S)" tabindex="-1">${I('side')}</button><button class="ib" tabindex="-1">${I('back')}</button><button class="ib off" tabindex="-1">${I('fwd')}</button><button class="ib" data-act="reload" tabindex="-1">${I('reload')}</button><span class="grow"></span>
+    <span class="wb"><svg viewBox="0 0 10 10"><path d="M1 5h8"/></svg></span><span class="wb"><svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" rx="1"/></svg></span><span class="wb close"><svg viewBox="0 0 10 10"><path d="m1.5 1.5 7 7M8.5 1.5l-7 7"/></svg></span></div>`;
+  return `${top}${url}${favs}<div class="list" id="list">${pinned}${divider}${newTab}${S.today[key].map((id) => tabRow(id)).join('')}</div>
+    <div class="foot"><button class="ib" data-act="library" aria-label="Library" tabindex="-1">${I('library')}</button><span class="grow"></span><div class="spaces">${sw}</div><span class="grow"></span><button class="ib" data-act="newspace" aria-label="New space" title="New space" tabindex="-1">${I('plus')}</button></div>`;
+}
+
+const PARA = 'In jaal the engine draws the real site here. This card only shows which page the tab holds, so the address bar has something to change.';
+function pageHtml() {
+  const t = curTab();
+  if (!t) return `<div class="blank"><div><b>Nothing open in ${esc(SPACES[S.space].name)}</b>Press Ctrl+T (or T) to find something.</div></div>`;
+  const u = strip(t.url), h = hostOf(u);
+  const line = `<div class="crumb addrline" id="pageUrl">${esc(u)}</div>`;
+  if (u === 'docs.lokha.dev/roadmap/q1') return `<div class="site"><div class="site-nav"><b>Lokha docs</b><span>Roadmap</span><span>Engine</span><span>Design</span></div>${line}<h1 id="pageTitle">Q1 roadmap</h1><div class="meta">Edited 2 hours ago</div>
+      <p>Ship the engine on Windows first, then the Mac port. Everything a user does in Chrome must work on day one. This roadmap lists what has to land before the first public build.</p>
+      <div class="todo"><div class="done"><i></i><span>M2: sidebar and command bar</span></div><div><i></i><span>M3: replace CEF with the engine</span></div><div><i></i><span>Import from Arc and Chrome</span></div><div><i></i><span>Publish the roadmap to the site</span></div></div></div>`;
+  if (u === 'slowweb.blog/2026/a-slower-web') return `<div class="site"><div class="site-nav"><b>Slow Web</b><span>Essays</span><span>Archive</span><span>About</span></div>${line}<h1 class="serif" id="pageTitle">A slower web</h1>
+      <p class="lede">What we lost when every page learned to shout, and how to get it back.</p><div class="art"></div>
+      <p>The best pages on the web still feel like a quiet room. Nothing moves until you ask it to, and the words sit still while you read them.</p></div>`;
+  const sq = /^google\.com\/search\?q=(.*)$/.exec(u);
+  if (sq) {
+    const q = decodeURIComponent(sq[1].replace(/\+/g, ' '));
+    const hits = [...navEntries(q.toLowerCase()).filter((e) => e.url).slice(0, 3).map((e) => [strip(e.url), e.title]),
+      [`en.wikipedia.org/wiki/${encodeURIComponent(q.replace(/\s+/g, '_'))}`, `${q} - Wikipedia`], [`reddit.com/search?q=${encodeURIComponent(q)}`, `${q} : Reddit`]].slice(0, 4);
+    return `<div class="site"><div class="site-nav"><b>Google</b><span>All</span><span>Images</span><span>News</span></div>${line}<h1 id="pageTitle">${esc(q)}</h1><div class="meta">About 2,140,000 results (0.31 seconds)</div>
+      <div class="serp">${hits.map(([url, title]) => `<div><small>${esc(url)}</small><b>${esc(title)}</b><span>${esc(PARA.slice(0, 90))}…</span></div>`).join('')}</div></div>`;
+  }
+  const name = h.replace(/^(en|docs|developer|open|ui|news|learn|source|maps|mail|calendar)\./, '').split('.')[0];
+  return `<div class="site"><div class="site-nav"><b>${esc(name.charAt(0).toUpperCase() + name.slice(1))}</b><span>${esc(h)}</span></div>${line}<h1 id="pageTitle">${esc(t.title)}</h1><div class="meta">A stand-in for ${esc(h)}</div>
+    <p>${PARA}</p><div class="skel" style="width:92%"></div><div class="skel" style="width:86%"></div><div class="skel" style="width:64%"></div><div class="skel" style="width:0;height:6px"></div><div class="skel" style="width:90%"></div><div class="skel" style="width:78%"></div></div>`;
+}
+
+function barShell() {
+  if (!bar.open) return '';
+  if (bar.mode === 'edit' && S.opt === 'A') return `<div class="ov glass dropl pop" id="bar"><div id="results"></div><div id="bfoot"></div></div>`;
+  const chip = bar.mode === 'edit'
+    ? `<span class="thistab">${I('arrowr')}This tab</span>`
+    : `<span class="where">${I('plus')}New tab in ${spaceIcon(SPACES[S.space])}${esc(SPACES[S.space].name)}</span>`;
+  return `<div class="ov glass cmd pop" id="bar"><div class="cmd-in"><span class="lead" id="lead">${I('search')}</span><span id="pfx"></span><span class="slot" id="cmdslot"></span>${chip}</div><div id="results"></div><div id="bfoot"></div></div>`;
+}
+
+const lk = document.getElementById('lk'), win = document.getElementById('win');
+function render() {
+  const sp = SPACES[S.space];
+  const l = looks(sp, S.theme);
+  lk.dataset.theme = S.theme;
+  document.body.dataset.theme = S.theme;
+  lk.style.cssText = `--h:${l.h};--ha:${l.ha};--op:${sp.op};--grain:${sp.grain}`;
+  win.dataset.chrome = l.dark ? 'dark' : 'light';
+  win.style.setProperty('--paint', l.paint);
+  win.dataset.view = S.sidebarHidden ? 'compact' : '';
+  // A's Ctrl+L needs the address field, so a hidden sidebar comes back over the page while it is in use.
+  win.classList.toggle('peek', S.sidebarHidden && bar.open && bar.mode === 'edit' && S.opt === 'A');
+  win.dataset.opt = S.opt;
+  const hadFocus = document.activeElement === input;
+  const selA = input.selectionStart, selB = input.selectionEnd;
+  document.getElementById('side').innerHTML = sidebarHtml();
+  document.getElementById('page').innerHTML = pageHtml();
+  const wasOpen = !!document.getElementById('bar');
+  document.getElementById('over').innerHTML = barShell();
+  if (wasOpen) document.getElementById('bar')?.classList.remove('pop');
+  const slot = document.getElementById('urlslot') || document.getElementById('cmdslot');
+  if (slot) { slot.appendChild(input); if (hadFocus) { input.focus(); input.setSelectionRange(selA, selB); } }
+  document.querySelectorAll('[data-opt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.opt === S.opt)));
+  document.querySelectorAll('[data-set-theme]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.setTheme === S.theme)));
+  const freshEl = document.querySelector('.row.fresh');
+  if (freshEl) freshEl.scrollIntoView({ block: 'nearest' });
+  S.fresh = null;
+}
+function setTheme(theme) { S.theme = theme; render(); if (bar.open) update(); }
+// Switching option keeps the bar open with the same text, so the two can be compared mid-typing.
+function setOpt(opt) {
+  if (S.opt === opt) return;
+  const keep = bar.open, mode = bar.mode;
+  if (keep) { bar.typed = (bar.cmdMode ? '>' : '') + bar.typed; bar.cmdMode = false; bar.open = false; input.remove(); }
+  S.opt = opt;
+  if (keep) openBar(mode, true); else render();
+}
+
+// ================= Input =================
+input.addEventListener('input', (e) => {
+  if (S.opt === 'B' && !bar.cmdMode && input.value.startsWith('>')) { bar.cmdMode = true; input.value = input.value.slice(1); }
+  bar.untouched = false;
+  bar.typed = input.value;
+  bar.suppress = /^delete/.test(e.inputType || '');
+  bar.sel = 0;
+  update();
+});
+// Up and Down. B's tiles are one row: Down from any tile goes to the first row under them, Up comes back to the first tile.
+function moveSel(d) {
+  const n = bar.items.length;
+  if (!n) return;
+  const cur = bar.items[bar.sel];
+  if (d === 1 && cur?.tile) { const next = bar.items.findIndex((x) => !x.tile); if (next >= 0) bar.sel = next; }
+  else if (d === -1 && cur && !cur.tile && bar.items[bar.sel - 1]?.tile) bar.sel = 0;
+  else bar.sel = Math.max(bar.mode === 'edit' && bar.untouched ? -1 : 0, Math.min(n - 1, bar.sel + d));
+  markSel();
+}
+input.addEventListener('keydown', (e) => {
+  const k = e.key;
+  const hasCompletion = input.selectionStart !== input.selectionEnd && input.selectionEnd === input.value.length && !bar.untouched;
+  if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); moveSel(k === 'ArrowDown' ? 1 : -1); return; }
+  if ((k === 'ArrowLeft' || k === 'ArrowRight') && bar.items[bar.sel]?.tile && !bar.typed) {
+    e.preventDefault(); const n = bar.items.filter((x) => x.tile).length; bar.sel = Math.max(0, Math.min(n - 1, bar.sel + (k === 'ArrowRight' ? 1 : -1))); markSel(); return;
+  }
+  if (k === 'ArrowRight' && hasCompletion) { e.preventDefault(); accept(); return; }
+  if (k === 'Tab') {
+    e.preventDefault();
+    if (hasCompletion) return accept();
+    const it = bar.items[bar.sel];
+    if (!it || it.type === 'command' || it.type === 'action' || it.type === 'calc') return;
+    const fill = it.url && it.type !== 'search' ? strip(it.url) : it.title;
+    input.value = fill; bar.typed = fill; bar.suppress = true; bar.untouched = false; bar.sel = 0; update();
+    return;
+  }
+  if (k === 'Enter') { e.preventDefault(); act(bar.sel, e.altKey); return; }
+  if (k === 'Escape') { e.preventDefault(); closeBar(); return; }
+  if (k === 'Backspace' && bar.cmdMode && input.value === '') { e.preventDefault(); bar.cmdMode = false; bar.sel = 0; update(); return; }
+  if ((e.ctrlKey || e.metaKey) && (k === 't' || k === 'T')) { e.preventDefault(); if (bar.mode !== 'new') { closeBar(); openBar('new'); } return; }
+  if ((e.ctrlKey || e.metaKey) && (k === 'l' || k === 'L')) { e.preventDefault(); if (bar.mode !== 'edit') { closeBar(); openBar('edit'); } else input.select(); return; }
+});
+function accept() {
+  bar.typed = input.value;
+  input.setSelectionRange(input.value.length, input.value.length);
+  bar.suppress = false;
+  update();
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.target === input) return;
+  const k = e.key;
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && (k === 't' || k === 'T')) { e.preventDefault(); return openBar('new'); }
+  if (ctrl && (k === 'l' || k === 'L')) { e.preventDefault(); return openBar('edit'); }
+  if (ctrl && (k === 's' || k === 'S')) { e.preventDefault(); return runCommand('sidebar'); }
+  if (ctrl || e.altKey) return;
+  if (e.target.closest && e.target.closest('input, textarea')) return;
+  if (k === '1') return setOpt('A');
+  if (k === '2') return setOpt('B');
+  if (k === 't' || k === 'T') { e.preventDefault(); return openBar('new'); }
+  if (k === 'l' || k === 'L') { e.preventDefault(); return openBar('edit'); }
+  if (k === 'd' || k === 'D') return setTheme(S.theme === 'dark' ? 'light' : 'dark');
+  if (k === 'Escape') return closeBar();
+});
+// Ctrl+S, Ctrl+T and Ctrl+L also while typing.
+input.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) { e.preventDefault(); closeBar(); runCommand('sidebar'); } });
+
+// ================= Pointer =================
+document.getElementById('over').addEventListener('mousedown', (e) => {
+  if (e.target === input) return;
+  e.preventDefault(); // keep the caret in the bar
+  const el = e.target.closest('[data-i]');
+  if (el) { bar.sel = +el.dataset.i; markSel(); act(bar.sel, e.altKey); }
+});
+document.getElementById('side').addEventListener('click', (e) => {
+  if (e.target === input) return;
+  const el = e.target.closest('[data-close],[data-tab],[data-folder],[data-act],[data-space],[data-fav]');
+  if (!el) { if (bar.open) closeBar(); return; }
+  if (el.dataset.close) {
+    e.stopPropagation();
+    const id = el.dataset.close, t = S.tabs[id];
+    if (t.folder) { t.asleep = true; if (S.active[S.space] === id) S.active[S.space] = null; render(); return; }
+    S.today[t.space] = S.today[t.space].filter((x) => x !== id);
+    S.pinned[t.space] = S.pinned[t.space].filter((p) => p.tab !== id);
+    delete S.tabs[id];
+    if (S.active[S.space] === id) S.active[S.space] = S.today[S.space][0] || null;
+    render(); return;
+  }
+  if (el.dataset.act === 'edit') return openBar('edit');
+  if (el.dataset.act === 'newtab') return openBar('new');
+  if (bar.open) closeBar();
+  if (el.dataset.tab) return switchTo(el.dataset.tab);
+  if (el.dataset.folder) { const f = S.folders[el.dataset.folder]; f.open = !f.open; return render(); }
+  if (el.dataset.space) { S.space = el.dataset.space; return render(); }
+  if (el.dataset.fav) {
+    const f = SPACES[S.space].favs[+el.dataset.fav];
+    const open = Object.values(S.tabs).find((t) => t.space === S.space && strip(t.url) === strip(f.url));
+    return open ? switchTo(open.id) : go(f.url, f.title, 'new');
+  }
+  const a = el.dataset.act;
+  if (a === 'sidebar') return runCommand('sidebar');
+  if (a === 'newspace') return runCommand('newspace');
+  if (a === 'clear') return runCommand('clear');
+  if (a === 'library') return toast('The Library opens over the page; not part of this mock');
+  if (a === 'reload') return toast('Reloaded');
+});
+document.getElementById('page').addEventListener('mousedown', () => { if (bar.open) closeBar(); });
+win.addEventListener('mousedown', (e) => { if (!bar.open || e.target === input) return; if (!e.target.closest('#over') && !e.target.closest('#side')) closeBar(); });
+
+document.querySelectorAll('[data-opt]').forEach((b) => b.addEventListener('click', () => { setOpt(b.dataset.opt); b.blur(); if (bar.open) input.focus(); }));
+document.querySelectorAll('[data-set-theme]').forEach((b) => b.addEventListener('click', () => { setTheme(b.dataset.setTheme); b.blur(); if (bar.open) input.focus(); }));
+document.getElementById('reset').addEventListener('click', (e) => { closeBar(); seed(); render(); e.currentTarget.blur(); });
+
+// Keyboard focus: say so when the page doesn't have it.
+const focusState = () => document.body.classList.toggle('no-focus', !document.hasFocus());
+window.addEventListener('focus', focusState);
+window.addEventListener('blur', focusState);
+setInterval(focusState, 1000);
+
+// Fit the window to narrower screens; the side panel keeps its size.
+function fit() {
+  const z = Math.max(0.55, Math.min(1, (window.innerWidth - 300 - 22 - 48) / 1176));
+  const stage = document.getElementById('stage');
+  stage.style.zoom = z;
+}
+window.addEventListener('resize', fit);
+
+seed();
+const params = new URLSearchParams(location.hash.slice(1));
+if (params.get('opt') === 'B') S.opt = 'B';
+if (params.get('theme') === 'dark') S.theme = 'dark';
+fit();
+render();
+focusState();
+window.focus();
+window.__jaal = { get S() { return S; }, bar };
+</script>
+</body>
+</html>

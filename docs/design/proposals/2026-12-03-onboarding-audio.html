@@ -5,97 +5,103 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>jaal: first-run setup window with sound, two options</title>
 <style>
-@property --h { syntax: "<number>"; inherits: true; initial-value: 252; }
-@property --ha { syntax: "<number>"; inherits: true; initial-value: 252; }
+@property --h { syntax: "<number>"; inherits: true; initial-value: 62; }
+@property --ha { syntax: "<number>"; inherits: true; initial-value: 38; }
 @property --tint { syntax: "<number>"; inherits: true; initial-value: 1; }
 
 * { box-sizing: border-box; }
 html { color-scheme: light; }
-body { margin: 0; background: #f3f2f0; color: #1d1d1f; font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+body { margin: 0; background: #f6f1ea; color: #2a1d16; font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .32s; }
 
 /* ---------- The document around the mock ---------- */
 .doc { max-width: 1320px; margin: 0 auto; padding: 22px 20px 60px; }
 .doc h1 { font: 600 20px/1.3 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; margin: 0; letter-spacing: -.01em; }
-.doc .lede { margin: 4px 0 14px; color: #55555a; max-width: 900px; }
+.doc .lede { margin: 4px 0 14px; color: #6a5a4f; max-width: 900px; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 12px; }
-.seg { display: inline-flex; padding: 3px; border-radius: 10px; background: #e6e5e2; gap: 2px; }
-.seg button { border: 0; background: transparent; padding: 5px 12px; border-radius: 8px; cursor: pointer; color: #4a4a4f; font-size: 13px; }
-.seg button.on { background: #fff; color: #1d1d1f; box-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 1px 3px rgba(0,0,0,.1); font-weight: 600; }
+.seg { display: inline-flex; padding: 3px; border-radius: 10px; background: #ebe3d8; gap: 2px; }
+.seg button { border: 0; background: transparent; padding: 5px 12px; border-radius: 8px; cursor: pointer; color: #5a4a40; font-size: 13px; }
+.seg button.on { background: #fffcf7; color: #2a1d16; box-shadow: 0 0 0 .5px rgba(42,29,22,.1), 0 1px 3px rgba(42,29,22,.1); font-weight: 600; }
 .seg .k { font-weight: 700; margin-right: 6px; }
-.bar label.lbl { font-size: 12px; color: #6e6e73; margin-right: -10px; }
-.sound { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 4px; border-radius: 10px; background: #e6e5e2; }
-.sound button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: #fff; border-radius: 8px; padding: 5px 10px; cursor: pointer; font-size: 13px; box-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 1px 3px rgba(0,0,0,.1); }
+.bar label.lbl { font-size: 12px; color: #8a7a6e; margin-right: -10px; }
+.sound { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 4px; border-radius: 10px; background: #ebe3d8; }
+.sound button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: #fffcf7; border-radius: 8px; padding: 5px 10px; cursor: pointer; font-size: 13px; box-shadow: 0 0 0 .5px rgba(42,29,22,.1), 0 1px 3px rgba(42,29,22,.1); }
 .sound button svg { width: 16px; height: 16px; }
-.sound input { width: 96px; accent-color: #3d6fd6; }
-.sound .st { font-size: 12px; color: #6e6e73; min-width: 160px; }
-.replay { border: 0; background: #1d1d1f; color: #fff; border-radius: 8px; padding: 6px 12px; cursor: pointer; font-size: 13px; }
+.sound input { width: 96px; accent-color: #c4502a; }
+.sound .st { font-size: 12px; color: #8a7a6e; min-width: 160px; }
+.replay { border: 0; background: #2a1d16; color: #f6eee3; border-radius: 8px; padding: 6px 12px; cursor: pointer; font-size: 13px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; align-items: center; }
-.chips span { font-size: 12px; color: #6e6e73; margin-right: 4px; }
-.chips button { border: 0; background: #e6e5e2; border-radius: 999px; padding: 4px 11px; font-size: 12.5px; cursor: pointer; color: #3a3a3f; }
-.chips button.on { background: #1d1d1f; color: #fff; }
+.chips span { font-size: 12px; color: #8a7a6e; margin-right: 4px; }
+.chips button { border: 0; background: #ebe3d8; border-radius: 999px; padding: 4px 11px; font-size: 12.5px; cursor: pointer; color: #4a3b32; }
+.chips button.on { background: #2a1d16; color: #f6eee3; }
 .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 36px; margin-top: 26px; max-width: 1280px; }
 .notes h2 { font: 600 15px/1.3 "Segoe UI Variable Display", "Segoe UI", sans-serif; margin: 0 0 6px; }
-.notes p, .notes li { color: #3f3f44; font-size: 13.5px; }
+.notes p, .notes li { color: #4a3b32; font-size: 13.5px; }
 .notes ul { margin: 0; padding-left: 18px; }
 .notes li { margin: 3px 0; }
 .notes table { border-collapse: collapse; width: 100%; font-size: 13px; }
-.notes td, .notes th { text-align: left; vertical-align: top; padding: 5px 10px 5px 0; border-top: 1px solid #e1e0dd; color: #3f3f44; }
-.notes th { color: #1d1d1f; font-weight: 600; }
+.notes td, .notes th { text-align: left; vertical-align: top; padding: 5px 10px 5px 0; border-top: 1px solid #e6ddd1; color: #4a3b32; }
+.notes th { color: #2a1d16; font-weight: 600; }
 
 /* ---------- Stage: a Windows desktop ---------- */
 .stage-wrap { position: relative; width: 100%; max-width: 1280px; }
-.stage { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; transform-origin: 0 0; transform: scale(var(--s, 1)); border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 12px 40px rgba(0,0,0,.14); }
+.stage { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; transform-origin: 0 0; transform: scale(var(--s, 1)); border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 .5px rgba(42,29,22,.18), 0 12px 40px rgba(42,29,22,.14); }
 .desk { position: absolute; inset: 0; background:
-  radial-gradient(45% 60% at 8% 20%, oklch(0.88 0.08 55), transparent 70%),
-  radial-gradient(55% 65% at 30% 95%, oklch(0.8 0.09 330), transparent 70%),
-  radial-gradient(60% 70% at 92% 15%, oklch(0.8 0.09 240), transparent 70%),
-  radial-gradient(60% 60% at 75% 90%, oklch(0.74 0.1 275), transparent 70%), oklch(0.84 0.06 270); transition: filter .4s; }
+  radial-gradient(50% 60% at 8% 18%, oklch(0.93 0.035 80), transparent 70%),
+  radial-gradient(55% 65% at 28% 98%, oklch(0.855 0.04 45), transparent 70%),
+  radial-gradient(60% 70% at 94% 12%, oklch(0.9 0.03 60), transparent 70%),
+  radial-gradient(60% 60% at 78% 92%, oklch(0.82 0.035 55), transparent 70%), oklch(0.88 0.026 68); transition: filter .4s; }
 .stage[data-desk="dark"] .desk { background:
-  radial-gradient(50% 60% at 10% 85%, oklch(0.36 0.09 330), transparent 70%),
-  radial-gradient(60% 70% at 95% 10%, oklch(0.34 0.08 245), transparent 70%),
-  radial-gradient(70% 60% at 50% 50%, oklch(0.24 0.05 285), transparent 80%), oklch(0.16 0.03 275); }
-.taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 48px; background: rgba(238,238,240,.82); backdrop-filter: blur(30px) saturate(1.4); border-top: .5px solid rgba(0,0,0,.08); display: flex; align-items: center; justify-content: center; gap: 6px; }
-.stage[data-desk="dark"] .taskbar { background: rgba(28,28,32,.82); border-top-color: rgba(255,255,255,.08); color: #fff; }
+  radial-gradient(50% 60% at 10% 88%, oklch(0.32 0.06 40), transparent 70%),
+  radial-gradient(60% 70% at 95% 8%, oklch(0.28 0.03 70), transparent 70%),
+  radial-gradient(70% 60% at 50% 50%, oklch(0.22 0.018 55), transparent 80%), oklch(0.165 0.01 60); }
+.taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 48px; background: rgba(246,240,232,.82); backdrop-filter: blur(30px) saturate(1.2); border-top: .5px solid rgba(42,29,22,.08); display: flex; align-items: center; justify-content: center; gap: 6px; }
+.taskbar { --tb-ico: #6f5f54; --tb-ico-on: #f6eee3; }
+.stage[data-desk="dark"] .taskbar { --tb-ico: #b9ada2; --tb-ico-on: #241f1c; background: rgba(30,27,25,.84); border-top-color: rgba(255,255,255,.08); color: #f2ece4; }
 .tbi { position: relative; width: 40px; height: 40px; border-radius: 6px; display: grid; place-items: center; }
-.tbi.run::after { content: ""; position: absolute; bottom: 2px; left: 50%; width: 16px; height: 3px; margin-left: -8px; border-radius: 2px; background: oklch(0.57 0.15 252); }
-.tbi.run { background: rgba(255,255,255,.55); }
+.tbi.run::after { content: ""; position: absolute; bottom: 2px; left: 50%; width: 16px; height: 3px; margin-left: -8px; border-radius: 2px; background: #c4502a; }
+.tbi.run { background: rgba(255,252,247,.6); }
 .stage[data-desk="dark"] .tbi.run { background: rgba(255,255,255,.08); }
-.tb-search { width: 150px; height: 32px; border-radius: 16px; background: rgba(255,255,255,.7); display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 12px; color: #555; }
-.stage[data-desk="dark"] .tb-search { background: rgba(255,255,255,.08); color: #bbb; }
+.tb-search { width: 150px; height: 32px; border-radius: 16px; background: rgba(255,252,247,.7); display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 12px; color: #6a5a4f; }
+.stage[data-desk="dark"] .tb-search { background: rgba(255,255,255,.08); color: #b8aea3; }
 .clock { position: absolute; right: 14px; top: 7px; text-align: right; font-size: 11.5px; line-height: 17px; }
 
-/* ---------- Tokens (from lokha.html) ---------- */
+/* ---------- Tokens: lokha.html's names, colored from the app icon ----------
+   Clay icon: paper #f6eee3, clay #c4502a, ink #2a1d16. Ink icon: #111114, #f2ece4 line, ember #ff8a5c.
+   --h tints the neutrals and the window paper, --ha is the space's accent (Clay: 38, which is #c4502a).
+   Primary buttons are ink on paper (light) and paper on ink (dark); the accent marks what is picked. */
 .tk {
   --tint: 1;
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --ink: oklch(0.24 0.012 var(--h)); --ink-2: oklch(0.38 0.014 var(--h)); --ink-3: oklch(0.55 0.018 var(--h)); --ink-4: oklch(0.7 0.016 var(--h));
+  --ink: oklch(0.24 0.022 var(--h)); --ink-2: oklch(0.4 0.02 var(--h)); --ink-3: oklch(0.52 0.02 var(--h)); --ink-4: oklch(0.7 0.018 var(--h));
   --fill: oklch(0.3 0.03 var(--h) / .075); --fill-hover: oklch(0.3 0.03 var(--h) / .05); --fill-press: oklch(0.3 0.03 var(--h) / .11);
   --line: oklch(0.3 0.03 var(--h) / .1); --line-strong: oklch(0.3 0.03 var(--h) / .26);
-  --tile: oklch(1 0 0 / .55); --tile-hover: oklch(1 0 0 / .8); --tile-edge: inset 0 0 0 .5px oklch(0.3 0.03 var(--h) / .12);
-  --raised: #fff; --raised-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .08), 0 1px 3px oklch(0.3 0.03 var(--h) / .12);
-  --accent: oklch(0.57 0.15 var(--ha)); --accent-ink: oklch(0.47 0.14 var(--ha)); --accent-fill: oklch(0.57 0.15 var(--ha) / .12); --on-accent: #fff;
-  --ok: oklch(0.6 0.13 155);
-  --glass: oklch(0.985 0.006 var(--h) / .9);
+  --tile: oklch(0.995 0.004 80 / .6); --tile-hover: oklch(0.995 0.004 80 / .85); --tile-edge: inset 0 0 0 .5px oklch(0.3 0.03 var(--h) / .12);
+  --raised: #fffcf7; --raised-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .08), 0 1px 3px oklch(0.3 0.03 var(--h) / .12);
+  --accent: oklch(0.57 0.15 var(--ha)); --accent-ink: oklch(0.47 0.14 var(--ha)); --accent-fill: oklch(0.57 0.15 var(--ha) / .11); --on-accent: #fff;
+  --pri: oklch(0.25 0.022 var(--h)); --on-pri: #f6eee3;
+  --ok: oklch(0.56 0.09 140);
+  --glass: oklch(0.985 0.008 var(--h) / .92);
   --glass-shadow: 0 0 0 .5px oklch(0.25 0.03 var(--h) / .2), 0 2px 6px oklch(0.25 0.03 var(--h) / .06), 0 18px 44px oklch(0.25 0.03 var(--h) / .22);
   --card-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .14), 0 1px 4px oklch(0.3 0.03 var(--h) / .08);
   --win-shadow: 0 0 0 .5px oklch(0.2 0.03 var(--h) / .3), 0 24px 60px oklch(0.25 0.05 var(--h) / .26);
   --paint: linear-gradient(172deg, oklch(0.972 calc(0.022 * var(--tint)) var(--h)), oklch(0.942 calc(0.04 * var(--tint)) var(--h)));
   --deep: oklch(0.915 calc(0.05 * var(--tint)) var(--h));
-  --pg-bg: #fff; --pg-fg: #1c1c1e; --pg-fg2: #3a3a3c; --pg-mut: #86868b; --pg-line: #ececee;
+  --pg-bg: #fffdf9; --pg-fg: #2a1d16; --pg-fg2: #4a3b32; --pg-mut: #8a7a6e; --pg-line: #efe8de;
   color: var(--ink); font-family: var(--font);
   transition: --h .5s ease-out, --ha .5s ease-out, --tint .5s ease-out;
 }
 .tk[data-theme="dark"] {
-  --ink: oklch(0.95 0.006 var(--h)); --ink-2: oklch(0.8 0.012 var(--h)); --ink-3: oklch(0.64 0.016 var(--h)); --ink-4: oklch(0.48 0.016 var(--h));
+  --ink: oklch(0.95 0.01 var(--h)); --ink-2: oklch(0.8 0.014 var(--h)); --ink-3: oklch(0.66 0.016 var(--h)); --ink-4: oklch(0.48 0.016 var(--h));
   --fill: oklch(1 0 0 / .075); --fill-hover: oklch(1 0 0 / .05); --fill-press: oklch(1 0 0 / .11);
   --line: oklch(1 0 0 / .085); --line-strong: oklch(1 0 0 / .22);
   --tile: oklch(1 0 0 / .06); --tile-hover: oklch(1 0 0 / .1); --tile-edge: inset 0 0 0 .5px oklch(1 0 0 / .09);
   --raised: oklch(1 0 0 / .12); --raised-shadow: inset 0 .5px 0 oklch(1 0 0 / .14), 0 0 0 .5px oklch(1 0 0 / .06), 0 1px 3px oklch(0 0 0 / .3);
-  --accent: oklch(0.74 0.13 var(--ha)); --accent-ink: oklch(0.82 0.11 var(--ha)); --accent-fill: oklch(0.74 0.13 var(--ha) / .18); --on-accent: oklch(0.2 0.04 var(--ha));
-  --ok: oklch(0.74 0.13 155);
+  --accent: oklch(0.75 0.14 var(--ha)); --accent-ink: oklch(0.8 0.12 var(--ha)); --accent-fill: oklch(0.75 0.14 var(--ha) / .16); --on-accent: oklch(0.22 0.03 var(--ha));
+  --pri: oklch(0.94 0.014 75); --on-pri: oklch(0.21 0.015 var(--h));
+  --ok: oklch(0.74 0.09 140);
   --glass: oklch(0.25 0.012 var(--h) / .92);
   --glass-shadow: 0 0 0 .5px oklch(1 0 0 / .14), 0 18px 44px oklch(0 0 0 / .5);
   --card-shadow: 0 0 0 .5px oklch(1 0 0 / .09), 0 2px 10px oklch(0 0 0 / .35);
@@ -104,8 +110,8 @@ button { font: inherit; color: inherit; }
   --deep: oklch(0.17 calc(0.03 * var(--tint)) var(--h));
   --pg-bg: oklch(0.17 0.006 var(--h)); --pg-fg: oklch(0.95 0.004 var(--h)); --pg-fg2: oklch(0.82 0.006 var(--h)); --pg-mut: oklch(0.62 0.01 var(--h)); --pg-line: oklch(1 0 0 / .08);
 }
-.tk[data-look="galaxy"] { --paint: radial-gradient(70% 60% at 15% 10%, oklch(0.9 0.06 300 / .9), transparent 70%), radial-gradient(60% 70% at 95% 95%, oklch(0.88 0.07 230 / .9), transparent 70%), radial-gradient(50% 50% at 80% 20%, oklch(0.93 0.05 20 / .8), transparent 70%), oklch(0.95 0.02 285); }
-.tk[data-look="galaxy"][data-theme="dark"] { --paint: radial-gradient(1px 1px at 22% 30%, #fff, transparent), radial-gradient(1px 1px at 70% 18%, #fff, transparent), radial-gradient(1.2px 1.2px at 46% 72%, #fff, transparent), radial-gradient(1px 1px at 88% 60%, #fff, transparent), radial-gradient(60% 60% at 18% 20%, oklch(0.38 0.14 300 / .9), transparent 70%), radial-gradient(60% 70% at 90% 90%, oklch(0.34 0.12 235 / .9), transparent 70%), oklch(0.16 0.04 280); }
+.tk[data-look="galaxy"] { --paint: radial-gradient(70% 60% at 15% 10%, oklch(0.9 0.05 330 / .9), transparent 70%), radial-gradient(60% 70% at 95% 95%, oklch(0.9 0.06 60 / .9), transparent 70%), radial-gradient(50% 50% at 80% 20%, oklch(0.93 0.045 20 / .8), transparent 70%), oklch(0.95 0.02 340); }
+.tk[data-look="galaxy"][data-theme="dark"] { --paint: radial-gradient(1px 1px at 22% 30%, #fff, transparent), radial-gradient(1px 1px at 70% 18%, #fff, transparent), radial-gradient(1.2px 1.2px at 46% 72%, #fff, transparent), radial-gradient(1px 1px at 88% 60%, #fff, transparent), radial-gradient(60% 60% at 18% 20%, oklch(0.36 0.12 330 / .9), transparent 70%), radial-gradient(60% 70% at 90% 90%, oklch(0.36 0.1 40 / .9), transparent 70%), oklch(0.16 0.03 340); }
 
 /* ---------- Shared window parts ---------- */
 .sw { position: absolute; border-radius: 8px; overflow: hidden; background: var(--paint); box-shadow: var(--win-shadow); }
@@ -125,8 +131,9 @@ h2.t, h1.t { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 
 .btn { white-space: nowrap; height: 36px; padding: 0 18px; border-radius: 9px; border: 0; cursor: pointer; font-size: 13.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; transition: transform .14s cubic-bezier(.34,1.36,.5,1), filter .15s, background .15s, opacity .2s; }
 .btn:active { transform: scale(.96); }
-.btn.pri { background: var(--accent); color: var(--on-accent); box-shadow: inset 0 .5px 0 oklch(1 0 0 / .25), 0 1px 2px oklch(0.3 0.06 var(--ha) / .35); }
-.btn.pri:hover { filter: brightness(1.07); }
+.btn.pri { background: var(--pri); color: var(--on-pri); box-shadow: inset 0 .5px 0 oklch(1 0 0 / .18), 0 1px 2px oklch(0.2 0.03 var(--h) / .3); }
+.btn.pri:hover { filter: brightness(1.15); }
+.tk[data-theme="dark"] .btn.pri:hover { filter: brightness(.94); }
 .btn.ghost { background: transparent; color: var(--ink-2); font-weight: 500; }
 .btn.ghost:hover { background: var(--fill); }
 .btn.soft { background: var(--raised); box-shadow: var(--raised-shadow); color: var(--ink); font-weight: 500; height: 30px; padding: 0 12px; font-size: 12.5px; }
@@ -176,15 +183,15 @@ h2.t, h1.t { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 .th { border: 0; background: none; padding: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12.5px; color: var(--ink-2); }
 .th .mini { width: 118px; height: 78px; border-radius: 9px; position: relative; overflow: hidden; box-shadow: 0 0 0 .5px rgba(0,0,0,.18); transition: box-shadow .2s, transform .26s cubic-bezier(.34,1.36,.5,1); }
 .th:hover .mini { transform: translateY(-2px); }
-.th.on .mini { box-shadow: 0 0 0 2px var(--accent), 0 4px 14px oklch(0.3 0.06 var(--ha) / .2); }
+.th.on .mini { box-shadow: 0 0 0 2px var(--accent), 0 4px 14px oklch(0.3 0.05 var(--ha) / .18); }
 .th.on { color: var(--ink); font-weight: 600; }
 .mini .ms { position: absolute; left: 0; top: 0; bottom: 0; width: 34%; }
 .mini .mp { position: absolute; right: 5px; top: 5px; bottom: 5px; left: 37%; border-radius: 5px; }
 .mini .ml { position: absolute; left: 6px; height: 4px; border-radius: 2px; }
-.mini.light { background: oklch(0.95 0.03 var(--h)); } .mini.light .mp { background: #fff; } .mini.light .ml { background: oklch(0.3 0.03 var(--h) / .18); }
+.mini.light { background: oklch(0.95 0.03 var(--h)); } .mini.light .mp { background: #fffdf9; } .mini.light .ml { background: oklch(0.3 0.03 var(--h) / .18); }
 .mini.dark { background: oklch(0.23 0.03 var(--h)); } .mini.dark .mp { background: oklch(0.17 0.006 var(--h)); } .mini.dark .ml { background: oklch(1 0 0 / .2); }
 .mini.sys { background: linear-gradient(135deg, oklch(0.95 0.03 var(--h)) 50%, oklch(0.23 0.03 var(--h)) 50%); }
-.mini.sys .mp { background: linear-gradient(135deg, #fff 50%, oklch(0.17 0.006 var(--h)) 50%); left: 37%; }
+.mini.sys .mp { background: linear-gradient(135deg, #fffdf9 50%, oklch(0.17 0.006 var(--h)) 50%); left: 37%; }
 .mini.sys .ml { background: oklch(0.5 0.02 var(--h) / .4); }
 
 .kc { display: inline-flex; gap: 3px; }
@@ -257,7 +264,7 @@ h2.t, h1.t { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 .drop { margin-top: 6px; width: 100%; height: 50px; border-radius: 9px; border: 1.5px dashed var(--line-strong); background: transparent; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--ink-3); cursor: pointer; font-size: 12.5px; transition: border-color .2s, background .2s; }
 .drop:hover { border-color: var(--accent); background: var(--accent-fill); color: var(--accent-ink); }
 .file { margin-top: 6px; display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 12px; border-radius: 9px; background: var(--raised); box-shadow: var(--raised-shadow); animation: a-in .36s cubic-bezier(.34,1.36,.5,1) both; }
-.file .csv { width: 28px; height: 32px; border-radius: 4px; background: oklch(0.62 0.13 155); color: #fff; font: 700 8.5px/32px var(--font); text-align: center; }
+.file .csv { width: 28px; height: 32px; border-radius: 4px; background: oklch(0.56 0.09 140); color: #fff; font: 700 8.5px/32px var(--font); text-align: center; }
 .file .tx { flex: 1; display: flex; flex-direction: column; font-size: 12.5px; line-height: 1.3; }
 .file .tx span { color: var(--ink-3); font-size: 11.5px; }
 
@@ -278,11 +285,11 @@ h2.t, h1.t { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 @keyframes flow { 0%, 100% { opacity: .25; } 40% { opacity: 1; color: var(--accent); } }
 .winset { border-radius: 10px; background: var(--raised); box-shadow: var(--raised-shadow); padding: 12px 14px; font-size: 12px; text-align: left; animation: a-in .36s cubic-bezier(.34,1.36,.5,1) both; }
 .winset .crumb { color: var(--ink-3); font-size: 11.5px; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
-.winset .crumb .gear { width: 16px; height: 16px; border-radius: 4px; background: #5b6b80; }
+.winset .crumb .gear { width: 16px; height: 16px; border-radius: 4px; background: #7a6e66; }
 .winset .line { display: flex; align-items: center; gap: 10px; }
 .winset .line b { flex: 1; font-weight: 600; font-size: 12.5px; }
-.winbtn { height: 28px; padding: 0 12px; border-radius: 5px; border: 0; background: #0067c0; color: #fff; font-size: 12px; cursor: pointer; }
-.winbtn:hover { background: #1975c5; }
+.winbtn { height: 28px; padding: 0 12px; border-radius: 5px; border: 0; background: var(--pri); color: var(--on-pri); font-size: 12px; cursor: pointer; }
+.winbtn:hover { filter: brightness(1.15); }
 .winbtn:disabled { background: transparent; color: var(--ok); font-weight: 600; }
 .okline { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--ok); font-weight: 600; font-size: 13px; margin-top: 12px; }
 .okline svg { width: 16px; height: 16px; stroke-width: 2.2; }
@@ -373,7 +380,7 @@ h2.t, h1.t { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 .b-right::before { content: ""; position: absolute; inset: 0; background: radial-gradient(60% 50% at 30% 20%, oklch(0.8 calc(0.08 * var(--tint)) var(--ha) / .35), transparent 70%), radial-gradient(50% 50% at 90% 90%, oklch(0.75 calc(0.08 * var(--tint)) calc(var(--ha) + 40) / .3), transparent 70%); }
 .tk[data-theme="dark"] .b-right::before { opacity: .45; }
 .pv-label { position: absolute; left: 22px; top: 46px; font-size: 11.5px; color: var(--ink-3); display: flex; align-items: center; gap: 6px; }
-.pv-label i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px oklch(0.6 0.13 155 / .2); }
+.pv-label i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px oklch(0.6 0.09 140 / .2); }
 .pv-win { position: absolute; left: 22px; top: 80px; width: 472px; height: 287px; border-radius: 8px; }
 .pv-win .bw { transform: scale(.4214); transform-origin: 0 0; position: absolute; left: 0; top: 0; }
 .pv-cap { position: absolute; left: 22px; right: 22px; top: 392px; font-size: 13px; color: var(--ink-2); }
@@ -456,10 +463,10 @@ h2.t, h1.t { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 .sw.leaving { animation: swout .24s cubic-bezier(.5,0,.75,0) both; pointer-events: none; }
 @keyframes swout { to { opacity: 0; transform: scale(.95); } }
 .sw.fadeframe { transition: opacity .3s ease-in; opacity: 0; pointer-events: none; }
-.again { position: absolute; left: 16px; top: 14px; z-index: 20; border: 0; border-radius: 9px; background: rgba(255,255,255,.75); backdrop-filter: blur(12px); padding: 6px 12px; cursor: pointer; font-size: 12.5px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
-.stage[data-desk="dark"] .again { background: rgba(40,40,46,.8); color: #fff; }
-.hint { position: absolute; right: 16px; top: 14px; z-index: 20; font-size: 12px; color: rgba(0,0,0,.6); background: rgba(255,255,255,.6); backdrop-filter: blur(12px); padding: 5px 10px; border-radius: 8px; transition: opacity .4s; }
-.stage[data-desk="dark"] .hint { background: rgba(30,30,36,.7); color: rgba(255,255,255,.75); }
+.again { position: absolute; left: 16px; top: 14px; z-index: 20; border: 0; border-radius: 9px; background: rgba(255,252,247,.8); color: #2a1d16; backdrop-filter: blur(12px); padding: 6px 12px; cursor: pointer; font-size: 12.5px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.stage[data-desk="dark"] .again { background: rgba(40,36,33,.85); color: #f2ece4; }
+.hint { position: absolute; right: 16px; top: 14px; z-index: 20; font-size: 12px; color: rgba(42,29,22,.7); background: rgba(255,252,247,.65); backdrop-filter: blur(12px); padding: 5px 10px; border-radius: 8px; transition: opacity .4s; }
+.stage[data-desk="dark"] .hint { background: rgba(34,31,29,.75); color: rgba(242,236,228,.8); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001s !important; animation-delay: 0s !important; transition-duration: .001s !important; transition-delay: 0s !important; }
@@ -517,10 +524,12 @@ h2.t, h1.t { font-family: var(--display); font-weight: 600; letter-spacing: -.01
         <tr><td>Finish</td><td>The chord rises as a bell arpeggio over two octaves while the music fades</td><td>The music's filter opens wide, a pluck arpeggio rises over a low swell, then the music fades</td></tr>
         <tr><td>Welcome</td><td>Each of the kolam's four dots rings as it lands (click the mark to replay)</td><td>None; the preview builds quietly</td></tr>
       </table>
+      <h2 style="margin-top:20px">Colors</h2>
+      <p>Every color comes from the app icon. Light is the Clay icon: paper <code>#f6eee3</code> for the window and desktop, ink <code>#2a1d16</code> for text and the main button, clay <code>#c4502a</code> for what is picked (checks, the progress line, the selected row). Dark is the Ink icon: a warm near-black window, paper <code>#f2ece4</code> for text and the main button, ember <code>#ff8a5c</code> for what is picked. Blue shows up only in other companies' logos.</p>
       <h2 style="margin-top:20px">Defaults picked without asking</h2>
       <ul>
         <li>The browser used last (Chrome here) is checked; the others wait to be picked. Brave and Opera show as not found.</li>
-        <li>The first space is called Personal. Its color starts as Sky, lokha's blue, with the galaxy first in the list.</li>
+        <li>The first space is called Personal. Its color starts as Clay, the line of jaal's icon, with the galaxy first in the list.</li>
         <li>The theme starts on System, which follows the desktop switch above.</li>
         <li>Search starts on the engine the imported browser used (Google). In the EU and UK the list is shuffled and nothing is picked.</li>
         <li>Deleting the password CSV after import is on.</li>
@@ -582,15 +591,16 @@ const ENGINES = [
   { k: 'startpage', n: 'Startpage', bg: '#5b6ee1', l: 'S' },
 ];
 const COLORS = [
-  { k: 'galaxy', n: 'Galaxy', h: 285, ha: 300, c: 'radial-gradient(circle at 30% 30%, oklch(0.75 0.15 320), transparent 60%), radial-gradient(circle at 70% 75%, oklch(0.6 0.15 230), transparent 60%), oklch(0.3 0.08 285)' },
-  { k: 'sky', n: 'Sky', h: 252, ha: 252 },
-  { k: 'iris', n: 'Iris', h: 292, ha: 296 },
-  { k: 'rose', n: 'Rose', h: 355, ha: 8 },
-  { k: 'clay', n: 'Clay', h: 48, ha: 38 },
-  { k: 'moss', n: 'Moss', h: 140, ha: 150 },
-  { k: 'slate', n: 'Graphite', h: 260, ha: 255, tint: 0.15 },
+  { k: 'galaxy', n: 'Galaxy', h: 340, ha: 345, c: 'radial-gradient(circle at 30% 30%, oklch(0.78 0.12 50), transparent 60%), radial-gradient(circle at 70% 75%, oklch(0.6 0.14 330), transparent 60%), oklch(0.3 0.06 340)' },
+  // Clay is jaal's own color, the icon's line: oklch(0.57 0.15 38) is #c4502a. Its paper is kept quiet (tint .55).
+  { k: 'clay', n: 'Clay', h: 62, ha: 38, tint: 0.55, c: '#c4502a' },
+  { k: 'sand', n: 'Sand', h: 78, ha: 70, tint: 0.6 },
+  { k: 'rose', n: 'Rose', h: 10, ha: 8, tint: 0.7 },
+  { k: 'plum', n: 'Plum', h: 335, ha: 330, tint: 0.6 },
+  { k: 'moss', n: 'Moss', h: 120, ha: 135, tint: 0.6 },
+  { k: 'graphite', n: 'Graphite', h: 60, ha: 38, tint: 0.12, mute: true },
 ];
-COLORS.forEach((c) => { c.c = c.c || `oklch(0.68 ${c.tint === undefined ? 0.13 : 0.02} ${c.ha})`; });
+COLORS.forEach((c) => { c.c = c.c || `oklch(${c.mute ? '0.5 0.012' : '0.66 0.11'} ${c.ha})`; });
 const TIPS = [
   { k: 'tabs', t: 'Tabs live in the sidebar', d: "Pin the ones you keep. Today's tabs go to the Library after 12 hours." },
   { k: 'spaces', t: 'Spaces', d: 'One for work, one for home, each with its own tabs and color. Switch at the bottom, or swipe sideways.' },
@@ -606,7 +616,7 @@ let S;
 function fresh(opt) {
   return { opt, i: 0, seen: 0, sources: { chrome: true, arc: false, zen: false, edge: false, firefox: false }, freshStart: false,
     importing: false, pct: 0, imported: false, pwOpened: false, pwFile: false, pwDel: true, pwDone: false, pwHow: false,
-    theme: 'system', color: 'sky', engine: 'google', def: 'ask', tip: 0, ended: false };
+    theme: 'system', color: 'clay', engine: 'google', def: 'ask', tip: 0, ended: false };
 }
 const srcList = () => Object.keys(S.sources).filter((k) => S.sources[k]);
 const lockedSrc = () => srcList().filter((k) => BROWSERS[k].kind === 'chromium' && BROWSERS[k].pw);
@@ -859,9 +869,9 @@ function planRows() {
   const has = (k) => S.sources[k] && !S.freshStart && !(S.opt === 'B' && S.i === 0 && !S.ended);
   const solid = S.imported;
   const pinned = [], today = [], favs = [];
-  if (has('chrome')) { pinned.push({ k: 'p-chrome', fc: 'var(--f-blue, oklch(0.64 0.14 250))', t: 'Bookmarks bar', ct: 38 }); today.push({ k: 't-c1', fh: 25, l: 'M', t: 'Inbox (12)' }, { k: 't-c2', fh: 250, l: 'C', t: 'Week of Dec 1' }, { k: 't-c3', fh: 290, l: 'G', t: 'Pull requests · jaal' }); favs.push({ fh: 25, l: 'M' }, { fh: 250, l: 'C' }, { fh: 140, l: 'D' }); }
+  if (has('chrome')) { pinned.push({ k: 'p-chrome', fc: 'oklch(0.7 0.08 70)', t: 'Bookmarks bar', ct: 38 }); today.push({ k: 't-c1', fh: 25, l: 'M', t: 'Inbox (12)' }, { k: 't-c2', fh: 150, l: 'C', t: 'Week of Dec 1' }, { k: 't-c3', fh: 290, l: 'G', t: 'Pull requests · jaal' }); favs.push({ fh: 25, l: 'M' }, { fh: 150, l: 'C' }, { fh: 75, l: 'D' }); }
   if (has('arc')) { pinned.push({ k: 'p-arc', fc: 'oklch(0.62 0.16 295)', t: 'From Arc · Work', ct: 14 }); today.push({ k: 't-a1', fh: 330, l: 'F', t: 'Onboarding · Figma' }); }
-  if (has('zen')) { pinned.push({ k: 'p-zen', fc: 'oklch(0.66 0.01 260)', t: 'Zen essentials', ct: 5 }); today.push({ k: 't-z1', fh: 200, l: 'Z', t: 'Zen docs' }); }
+  if (has('zen')) { pinned.push({ k: 'p-zen', fc: 'oklch(0.66 0.012 60)', t: 'Zen essentials', ct: 5 }); today.push({ k: 't-z1', fh: 200, l: 'Z', t: 'Zen docs' }); }
   if (has('edge')) { pinned.push({ k: 'p-edge', fc: 'oklch(0.68 0.13 155)', t: 'Edge favorites', ct: 12 }); today.push({ k: 't-e1', fh: 230, l: 'O', t: 'Outlook' }); }
   if (has('firefox')) { pinned.push({ k: 'p-ff', fc: 'oklch(0.78 0.14 75)', t: 'Firefox toolbar', ct: 20 }); today.push({ k: 't-f1', fh: 60, l: 'W', t: 'Web Audio API · MDN' }); }
   const more = sum('tabs') + sum('pinned') - today.length;
@@ -880,14 +890,14 @@ function browserHTML(o = {}) {
   const rowFx = (k) => { const isNew = o.animate && !seenRows.has(k); seenRows.add(k); return isNew ? ' new' : ''; };
   let delay = 0; const st = () => o.final ? ` style="animation-delay:${(delay += 38) + 160}ms"` : '';
   const spacesN = 1 + (S.sources.arc && !S.freshStart ? 3 : 0) + (S.sources.zen && !S.freshStart ? 2 : 0);
-  const planets = [c.ha, 30, 150, 200, 330, 60].slice(0, spacesN).map((h, i) => `<span class="pl${i === 0 ? ' on' : ''}" style="--ph:${h}"></span>`).join('');
+  const planets = [c.ha, 330, 135, 75, 10, 300].slice(0, spacesN).map((h, i) => `<span class="pl${i === 0 ? ' on' : ''}" style="--ph:${h}"></span>`).join('');
   const page = o.page === 'link'
     ? `<div class="art"><div class="site"><span>LOKHA DOCS</span><span style="font-weight:400">Roadmap</span></div><div class="meta">Shared by Maya · Edited 2 hours ago</div><h3>Q1 roadmap</h3><p class="dek">Ship the engine on Windows first, then the Mac port.</p><p>Everything a user does in Chrome must work on day one. This roadmap lists what has to land before the first public build.</p></div>`
     : `<div class="art"><div class="site"><span>FIELD NOTES</span><span style="font-weight:400">Essays</span><span style="font-weight:400">About</span></div><div class="meta">Essay · 9 min read</div><h3>A slower web</h3><p class="dek">What we lost when every page learned to shout, and how to get it back.</p><p>The best pages on the web still feel like a quiet room. Nothing moves until you ask it to, and the words sit still while you read them.</p><p>A browser can help. It can keep the tabs out of the way, put the page in the middle, and let the rest of the window go quiet.</p></div>`;
   let cmd = '';
   if (o.cmd === 'search') cmd = `<div class="cmd"><div class="q">${I('search')}<span>weather tomorrow</span><span class="caret"></span></div>${engineRow('weather tomorrow')}<div class="r">${I('clock')}weather.com<span class="k" style="margin-left:auto"></span></div><div class="r">${I('search')}weather tomorrow rain</div></div>`;
   if (o.cmd === 'newtab') cmd = `<div class="cmd"><div class="q"><span class="caret" style="margin-left:0"></span><span class="ph">Search or enter address</span></div><div class="r on">${I('fwd')}Open a site or search<span class="k">Enter</span></div><div class="r">${I('tabs')}Switch to a tab</div><div class="r">${I('planet')}Go to a space</div></div>`;
-  if (o.cmd === 'find') cmd = `<div class="cmd"><div class="q">${I('search')}<span>road</span><span class="caret"></span></div><div class="r on"><span class="fv" style="--fh:250">L</span>Q1 roadmap<span class="k">Open tab</span></div><div class="r">${I('clock')}Roadmap · Linear<span class="k">History</span></div><div class="r">${I('side')}Hide the sidebar<span class="k">Ctrl S</span></div></div>`;
+  if (o.cmd === 'find') cmd = `<div class="cmd"><div class="q">${I('search')}<span>road</span><span class="caret"></span></div><div class="r on"><span class="fv" style="--fh:38">L</span>Q1 roadmap<span class="k">Open tab</span></div><div class="r">${I('clock')}Roadmap · Linear<span class="k">History</span></div><div class="r">${I('side')}Hide the sidebar<span class="k">Ctrl S</span></div></div>`;
   const zone = o.zone;
   const hl = (z) => zone === z ? ' hl' : '';
   const rows = [];
@@ -1093,7 +1103,7 @@ function syncB() {
   const o = { animate: true };
   if (k === 'search') { o.cmd = 'search'; o.zone = 'cmd'; }
   if (k === 'tour') { o.zone = t.k === 'newtab' || t.k === 'find' ? 'cmd' : t.k; o.cmd = t.k === 'newtab' || t.k === 'find' ? t.k : null; }
-  if (k === 'default' && S.def === 'done') { o.page = 'link'; o.extraToday = '<div class="brow cur mark new"><span class="fv" style="--fh:250">L</span><span class="tl">Q1 roadmap</span></div>'; }
+  if (k === 'default' && S.def === 'done') { o.page = 'link'; o.extraToday = '<div class="brow cur mark new"><span class="fv" style="--fh:38">L</span><span class="tl">Q1 roadmap</span></div>'; }
   $('#pvWin').innerHTML = browserHTML(o);
   const over = $('#pvOver');
   const wantMail = k === 'default' && S.def !== 'done';
@@ -1107,10 +1117,10 @@ function renderStage(keepFinal) {
     <div class="hint" id="hint">${AU.ctx ? '' : 'Click anywhere to turn on sound'}</div>
     ${S.opt === 'A' ? renderA() : renderB()}
     <div class="taskbar">
-      <span class="tbi"><svg width="20" height="20" viewBox="0 0 20 20"><rect x="1" y="1" width="8.5" height="8.5" rx="1" fill="#2f7be6"/><rect x="10.5" y="1" width="8.5" height="8.5" rx="1" fill="#2f7be6"/><rect x="1" y="10.5" width="8.5" height="8.5" rx="1" fill="#2f7be6"/><rect x="10.5" y="10.5" width="8.5" height="8.5" rx="1" fill="#2f7be6"/></svg></span>
+      <span class="tbi"><svg width="20" height="20" viewBox="0 0 20 20"><rect x="1" y="1" width="8.5" height="8.5" rx="1" fill="var(--tb-ico)"/><rect x="10.5" y="1" width="8.5" height="8.5" rx="1" fill="var(--tb-ico)"/><rect x="1" y="10.5" width="8.5" height="8.5" rx="1" fill="var(--tb-ico)"/><rect x="10.5" y="10.5" width="8.5" height="8.5" rx="1" fill="var(--tb-ico)"/></svg></span>
       <span class="tb-search">${I('search')}Search</span>
       <span class="tbi"><svg width="22" height="18" viewBox="0 0 22 18"><path d="M1 3a2 2 0 012-2h5l2 2h9a2 2 0 012 2v10a2 2 0 01-2 2H3a2 2 0 01-2-2z" fill="#f2c14e"/><path d="M1 6h20v9a2 2 0 01-2 2H3a2 2 0 01-2-2z" fill="#f7d36b"/></svg></span>
-      <span class="tbi"><svg width="22" height="16" viewBox="0 0 22 16"><rect x="1" y="1" width="20" height="14" rx="2" fill="#2a7de1"/><path d="M2 2.5l9 6.5 9-6.5" fill="none" stroke="#fff" stroke-width="1.4"/></svg></span>
+      <span class="tbi"><svg width="22" height="16" viewBox="0 0 22 16"><rect x="1" y="1" width="20" height="14" rx="2" fill="var(--tb-ico)"/><path d="M2 2.5l9 6.5 9-6.5" fill="none" stroke="var(--tb-ico-on)" stroke-width="1.4"/></svg></span>
       <span class="tbi run" title="jaal"><span class="tile-k" style="width:24px;height:24px">${kolam('', 8).replace('class="kolam ', 'style="width:18px;height:18px" class="kolam ')}</span></span>
       <div class="clock">9:41 AM<br>12/3/2026</div>
     </div>`;
@@ -1352,6 +1362,8 @@ fit();
 
 // #A, #B3, #B3:dark open one screen directly.
 const m = /^#?([AB])(\d+)?(?::(dark))?$/.exec(location.hash);
+// :dark shows the dark desktop too, so the whole picture is dark.
+if (m && m[3] === 'dark') { stage.dataset.desk = 'dark'; $$('#deskSeg button').forEach((x) => x.classList.toggle('on', x.dataset.desk === 'dark')); }
 reset(m ? m[1] : 'A', m && m[2] ? +m[2] : 1, m && m[3] === 'dark');
 window.__jaalAudio = () => ({ created: !!AU.ctx, state: AU.ctx && AU.ctx.state, bed: AU.bed && AU.bed.opt, muted: AU.muted });
 </script>

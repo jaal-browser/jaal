@@ -16,6 +16,7 @@
 //!   bake-off's bench marks and its scroll run (bakeoff/shared), which
 //!   engine/scripts/bench.ts reads.
 
+mod bar_model;
 mod close_prompt;
 pub mod command_bar;
 mod crash_view;

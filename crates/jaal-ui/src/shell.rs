@@ -12,8 +12,9 @@ mod media_view;
 mod sidebar_view;
 mod site_panel;
 
+use crate::bar_model::{self, CommandState, OpenTab, Resume, Run, Site};
 use crate::close_prompt::{self, ClosePrompt};
-use crate::command_bar::{BarMode, CommandBar};
+use crate::command_bar::{BarContext, BarMode, CommandBar, ThisTab};
 use crate::crash_view::CrashView;
 use crate::find_bar::{self, FindBar};
 use crate::icons;
@@ -23,7 +24,7 @@ use crate::menu::OpenMenu;
 use crate::motion;
 use crate::sidebar::{Id, Layout, Place};
 use crate::space_editor::SpaceEditor;
-use crate::text_input::{TextInput, TextInputEvent};
+use crate::text_input::TextInput;
 use crate::theme::{
     self, PAGE_FRAME, PAGE_RADIUS, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH, Theme,
 };
@@ -444,8 +445,9 @@ pub struct Shell {
     rows: Rc<[SharedString]>,
     scroll: UniformListScrollHandle,
     last_logged_scroll: usize,
-    address: Entity<TextInput>,
-    editing_address: bool,
+    /// This sidebar's GPUI window, for what runs after the command bar
+    /// closes and needs it.
+    window_handle: gpui::AnyWindowHandle,
     command_bar: Option<(WindowHandle<CommandBar>, NativeView)>,
     /// The find bar, its view and the tab it searches.
     find_bar: Option<(WindowHandle<FindBar>, NativeView, Tab)>,
@@ -602,15 +604,6 @@ impl Shell {
         let restoring = config.restore.then(|| layout.tabs.clone());
         let view = crate::native_view(window);
 
-        let address = cx.new(|cx| {
-            TextInput::new(
-                "Search or enter address",
-                theme.ink.into(),
-                theme.ink_3.into(),
-                theme.accent.into(),
-                cx,
-            )
-        });
         let subscriptions = vec![
             // A click on the page takes the keyboard from the sidebar: what
             // floats over the sidebar closes, as a menu does on a click
@@ -620,28 +613,6 @@ impl Shell {
                     this.close_site_panel(cx);
                     this.close_menu(cx);
                     this.close_downloads(cx);
-                }
-            }),
-            cx.subscribe_in(
-                &address,
-                window,
-                |this, _, event: &TextInputEvent, window, cx| match event {
-                    TextInputEvent::Submit(text) => {
-                        let text = text.clone();
-                        this.navigate(&text, cx);
-                        this.stop_editing_address(window, cx);
-                    }
-                    TextInputEvent::Cancel => this.stop_editing_address(window, cx),
-                    TextInputEvent::Changed(_) => {}
-                },
-            ),
-            // The sidebar is "active" while it has keyboard focus. When the
-            // user clicks the page, the address stops being edited.
-            cx.observe_window_activation(window, |this, window, cx| {
-                if !window.is_window_active() && this.editing_address {
-                    this.editing_address = false;
-                    this.show_active_url(cx);
-                    cx.notify();
                 }
             }),
         ];
@@ -673,8 +644,7 @@ impl Shell {
                 .collect(),
             scroll: UniformListScrollHandle::new(),
             last_logged_scroll: 0,
-            address,
-            editing_address: false,
+            window_handle: window.window_handle(),
             command_bar: None,
             find_bar: None,
             crash_view: None,
@@ -938,9 +908,6 @@ impl Shell {
             self.on_active_changed(state.tab, cx);
             // Badges and icons are per tab.
             self.refresh_extensions(cx);
-        }
-        if !self.editing_address {
-            self.show_active_url(cx);
         }
         self.sync_crash_view(cx);
         cx.notify();
@@ -1239,14 +1206,6 @@ impl Shell {
         }
     }
 
-    fn show_active_url(&mut self, cx: &mut Context<Self>) {
-        let url = self
-            .active_row()
-            .map(|row| row.url.clone())
-            .unwrap_or_default();
-        self.address.update(cx, |input, cx| input.set_text(url, cx));
-    }
-
     /// What the engine paints around the page, in the active space's colors.
     fn apply_window_style(&self) {
         let _ = self
@@ -1542,7 +1501,6 @@ impl Shell {
                     || this.menu.is_some()
                     || this.space_editor.is_some()
                     || this.renaming.is_some()
-                    || this.editing_address
                     || cx.has_active_drag();
                 if this.sidebar_out && !in_use {
                     this.slide_sidebar_away(cx);
@@ -1664,7 +1622,7 @@ impl Shell {
         }
     }
 
-    fn run_shortcut(&mut self, shortcut: Shortcut, window: &mut Window, cx: &mut Context<Self>) {
+    fn run_shortcut(&mut self, shortcut: Shortcut, _window: &mut Window, cx: &mut Context<Self>) {
         log(&format!("ui: shortcut {shortcut:?}"));
         match shortcut {
             Shortcut::NewTab => self.open_command_bar(BarMode::NewTab, cx),
@@ -1688,7 +1646,7 @@ impl Shell {
                     None => self.open_find_bar(cx),
                 }
             }
-            Shortcut::FocusAddress => self.edit_address(window, cx),
+            Shortcut::FocusAddress => self.edit_address(cx),
             Shortcut::Reload => self.navigate_active(NavAction::Reload),
             Shortcut::GoBack => self.navigate_active(NavAction::Back),
             Shortcut::GoForward => self.navigate_active(NavAction::Forward),
@@ -1780,6 +1738,17 @@ impl Shell {
         }
     }
 
+    /// Loads what was typed in `tab`, or in a new tab if it has closed.
+    pub fn navigate_in(&mut self, tab: Tab, text: &str) {
+        let Some(url) = jaal_bakeoff_shared::normalize_url(text) else {
+            return;
+        };
+        log(&format!("ui: navigate {url}"));
+        if self.engine.load(tab, &url).is_err() {
+            let _ = self.engine.open_tab(self.engine_window, &url, true);
+        }
+    }
+
     pub fn open_in_new_tab(&mut self, text: &str) {
         if let Some(url) = jaal_bakeoff_shared::normalize_url(text) {
             log(&format!("ui: new tab {url}"));
@@ -1794,30 +1763,13 @@ impl Shell {
         }
     }
 
-    fn edit_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_command_bar(false, cx);
-        self.slide_sidebar_out(false, cx);
-        self.editing_address = true;
-        self.show_active_url(cx);
-        self.address
-            .update(cx, |input, cx| input.select_all_text(cx));
-        // Keyboard focus moves from the page to this sidebar's view, then to
-        // the field inside it.
-        crate::activate(window);
-        window.focus(&self.address.read(cx).focus_handle(cx));
+    /// Ctrl+L, or a click on the address: the tab's address lifts into the
+    /// command bar in the middle, selected, and loads in this tab.
+    fn edit_address(&mut self, cx: &mut Context<Self>) {
+        self.open_command_bar(BarMode::ThisTab, cx);
+        // The acceptance runs wait for this line, as when the address was
+        // edited in the sidebar.
         log("ui: address focused");
-        cx.notify();
-    }
-
-    fn stop_editing_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.editing_address = false;
-        if self.sidebar_out {
-            self.hide_sidebar_soon(cx);
-        }
-        self.show_active_url(cx);
-        window.focus(&self.focus_handle);
-        let _ = self.engine.focus_page(self.engine_window);
-        cx.notify();
     }
 
     fn open_command_bar(&mut self, mode: BarMode, cx: &mut Context<Self>) {
@@ -1826,23 +1778,12 @@ impl Shell {
         }
         self.close_command_bar(false, cx);
         let shell = cx.entity().downgrade();
-        let tabs = self
-            .tabs
-            .iter()
-            .map(|row| (row.tab, row.title.clone(), row.url.clone()))
-            .collect();
-        let icons = self
-            .tabs
-            .iter()
-            .filter_map(|row| Some((row.tab, row.favicon.as_ref()?.1.clone())))
-            .collect();
+        let context = self.bar_context(mode);
         match CommandBar::open(
             shell,
             self.engine,
             self.engine_window,
-            mode,
-            tabs,
-            icons,
+            context,
             self.theme.clone(),
             (self.page_left(), self.page_right()),
             cx,
@@ -1853,6 +1794,159 @@ impl Shell {
             }
             None => log("ui: could not open the command bar"),
         }
+    }
+
+    /// What the command bar lists from this window: its tabs, the active
+    /// space's sites, the Library's last tasks in it, and the commands.
+    fn bar_context(&self, mode: BarMode) -> BarContext {
+        let place_of = |tab: Tab| self.places.get(&tab).copied();
+        let is_today = |tab: Tab| matches!(place_of(tab), Some(Place::Today(_)));
+        // Loading into this tab, the tab itself is no place to switch to.
+        let loads_here = mode != BarMode::NewTab;
+        let tabs = self
+            .tabs
+            .iter()
+            .filter(|row| !(loads_here && Some(row.tab) == self.active))
+            .map(|row| OpenTab {
+                tab: row.tab,
+                title: row.title.to_string(),
+                url: row.url.clone(),
+                pinned: matches!(
+                    place_of(row.tab),
+                    Some(Place::Pinned(_) | Place::Favorite(_))
+                ),
+            })
+            .collect();
+        let icons = self
+            .tabs
+            .iter()
+            .filter_map(|row| Some((row.tab, row.favicon.as_ref()?.1.clone())))
+            .collect();
+
+        let space = self.layout.active();
+        let site = |place: Place, saved: &crate::sidebar::Saved| Site {
+            place,
+            title: saved.title.clone(),
+            url: saved.url.clone(),
+            tab: self.tab_for(place),
+        };
+        let mut sites: Vec<Site> = self
+            .layout
+            .favorites
+            .iter()
+            .map(|saved| site(Place::Favorite(saved.id), saved))
+            .collect();
+        fn pinned_items<'a>(
+            nodes: &'a [crate::sidebar::Node],
+            out: &mut Vec<&'a crate::sidebar::Saved>,
+        ) {
+            for node in nodes {
+                match node {
+                    crate::sidebar::Node::Item(saved) => out.push(saved),
+                    crate::sidebar::Node::Folder { children, .. } => pinned_items(children, out),
+                }
+            }
+        }
+        let mut pinned = Vec::new();
+        pinned_items(&space.pinned, &mut pinned);
+        sites.extend(
+            pinned
+                .into_iter()
+                .map(|saved| site(Place::Pinned(saved.id), saved)),
+        );
+
+        let resume = self
+            .library
+            .tasks
+            .iter()
+            .rev()
+            .filter(|task| task.space == space.id)
+            .filter_map(|task| {
+                // Reopen opens where the tab stopped, so the row is named
+                // after that page, not after the task.
+                let last = task.last_page()?;
+                Some(Resume {
+                    task: task.id,
+                    title: if last.title.is_empty() {
+                        task.title.clone()
+                    } else {
+                        last.title.clone()
+                    },
+                    url: last.url.clone(),
+                    kind: match (&task.later, task.how) {
+                        (Some(later), _) => format!("Later \u{b7} {}", later.label),
+                        (None, crate::library::How::Archived) => "Archived".into(),
+                        (None, _) => "Closed".into(),
+                    },
+                })
+            })
+            .take(bar_model::MAX_CONTINUE)
+            .collect();
+
+        let active = self
+            .active_row()
+            .map(|row| (row.tab, row.url.clone(), is_today(row.tab)));
+        let commands = bar_model::commands(&CommandState {
+            sidebar_hidden: self.layout.compact,
+            space_name: space.name.clone(),
+            today: self.today_tabs(space.id).len(),
+            other_spaces: self
+                .layout
+                .spaces
+                .iter()
+                .filter(|other| other.id != space.id)
+                .map(|other| (other.id, other.name.clone()))
+                .collect(),
+            tab: active.clone(),
+        });
+        BarContext {
+            mode,
+            tabs,
+            icons,
+            sites,
+            resume,
+            commands,
+            space_name: space.name.clone(),
+            space_icon: space.icon.clone(),
+            space_hue: space.look.accent_hue(),
+            this_tab: active.map(|(tab, url, today)| ThisTab { tab, url, today }),
+        }
+    }
+
+    /// Runs a command the bar picked, once the bar's own update is over:
+    /// some need this window, which only the shell's window update has.
+    pub fn run_bar_command(&mut self, run: Run, cx: &mut Context<Self>) {
+        self.later_in_window(cx, move |this, window, cx| {
+            log(&format!("ui: bar runs {run:?}"));
+            match run {
+                Run::Shortcut(shortcut) => this.run_shortcut(shortcut, window, cx),
+                Run::Menu(action) => this.run_menu_action(action, window, cx),
+                Run::ClearToday => this.clear_today(cx),
+                Run::OpenPage(url) => this.open_tab(url, cx),
+                Run::SwitchSpace(id) => this.set_active_space(id, true, cx),
+            }
+        });
+    }
+
+    /// A shortcut pressed while the command bar has the keyboard.
+    pub fn run_shortcut_later(&mut self, shortcut: Shortcut, cx: &mut Context<Self>) {
+        self.later_in_window(cx, move |this, window, cx| {
+            this.run_shortcut(shortcut, window, cx)
+        });
+    }
+
+    fn later_in_window(
+        &mut self,
+        cx: &mut Context<Self>,
+        run: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let this = cx.entity().downgrade();
+        let handle = self.window_handle;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |this, cx| run(this, window, cx));
+            });
+        });
     }
 
     /// Closes the command bar. `refocus_page` hands keyboard focus back to
@@ -2138,15 +2232,6 @@ impl Shell {
             .text_size(px(12.5))
             .line_height(px(18.))
             .overflow_hidden();
-        if self.editing_address {
-            // The focused field is raised, with the accent as its ring.
-            return field
-                .bg(theme.raised)
-                .border_2()
-                .border_color(theme.accent)
-                .px(px(7.))
-                .child(self.address.clone());
-        }
         let (host, path) = self
             .active_row()
             .map(|row| split_url(&row.url))
@@ -2169,7 +2254,7 @@ impl Shell {
             })
             .bg(theme.fill)
             .hover(|style| style.bg(theme.line))
-            .on_click(cx.listener(|this, _, window, cx| this.edit_address(window, cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.edit_address(cx)))
             .child(if host.is_empty() {
                 div()
                     .flex_1()
@@ -2289,11 +2374,21 @@ pub(crate) fn favicon(
     image: Option<&Arc<RenderImage>>,
     theme: &Theme,
 ) -> gpui::AnyElement {
+    favicon_sized(host, image, theme, 16.)
+}
+
+/// [`favicon`] at another size, such as the command bar's top hit's.
+pub(crate) fn favicon_sized(
+    host: &str,
+    image: Option<&Arc<RenderImage>>,
+    theme: &Theme,
+    size: f32,
+) -> gpui::AnyElement {
     if let Some(image) = image {
         // The engine sends the pixels for the window's scale; GPUI draws them
         // into the 16 px box without resampling on a matching display.
         return img(image.clone())
-            .size(px(16.))
+            .size(px(size))
             .flex_none()
             .into_any_element();
     }
@@ -2306,19 +2401,19 @@ pub(crate) fn favicon(
         hash.wrapping_mul(31).wrapping_add(byte as u32)
     }) % 360;
     div()
-        .size(px(16.))
+        .size(px(size))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(4.))
+        .rounded(px(size / 4.))
         .bg(theme::oklch(
             if theme.dark { 0.62 } else { 0.56 },
             0.13,
             hue as f32,
             1.,
         ))
-        .text_size(px(9.))
+        .text_size(px(size * 9. / 16.))
         .font_weight(FontWeight::BOLD)
         .text_color(gpui::white())
         .child(letter)

@@ -1,0 +1,296 @@
+// `bun engine/scripts/check-address-bar.ts`: the address bar, option B (one
+// ranked list), in the real browser.
+//
+// A local site has two pages. The browser opens on "Garden notes", then:
+//   - Ctrl+L lifts the tab's address into the centered bar, selected; typing
+//     its address and Enter loads it again, and then typing the other
+//     page's address and Enter loads that in the same tab. Chrome inlines
+//     only pages it saw typed: the engine's load in a tab is typed, a new
+//     tab's is not, so the garden page is typed here first.
+//   - Ctrl+T, then the start of the garden page's address: the top hit is
+//     that page, completed inline in the field; Enter opens it in a new tab.
+//   - `>` lists commands; "pin" and Enter pins the tab.
+//   - With the other tab closed, Ctrl+T with nothing typed shows the pinned
+//     page as a tile and the closed one under Continue. Esc closes the bar.
+//   - `>` and "toggle sid", Enter: the sidebar hides.
+// Screenshots: mid-typing, the command list, the empty bar.
+//
+// Ctrl+L and Ctrl+T go to the page as keys (DevTools sends them with a
+// native key code, so they take the browser's key path, as in
+// check-find.ts); text and Enter are posted to the bar's window. Needs a
+// built engine and the UI library in out/Release (or JAAL_ENGINE_OUT). It
+// never moves the pointer or takes the foreground.
+
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import {
+  EXE,
+  children,
+  finish,
+  inBackground,
+  profileDir,
+  ps,
+  readLog,
+  record,
+  sleep,
+  stopTree,
+  topLevel,
+  waitFor,
+  watchForeground,
+} from "./accept";
+
+const PORT = 9349;
+const SITE = 9350;
+const profile = profileDir("engine-address-bar", "check");
+const log = join(profile, "..", "check-ui.log");
+const shots = {
+  typing: join(profile, "..", "address-bar-typing.png"),
+  commands: join(profile, "..", "address-bar-commands.png"),
+  empty: join(profile, "..", "address-bar-empty.png"),
+  thisTab: join(profile, "..", "address-bar-this-tab.png"),
+};
+rmSync(log, { force: true });
+
+const pages: Record<string, string> = { "/garden-notes": "Garden notes", "/other-page": "Other page" };
+const server = Bun.serve({
+  port: SITE,
+  fetch(request) {
+    const path = new URL(request.url).pathname;
+    const title = pages[path] ?? "Not here";
+    return new Response(`<!doctype html><title>${title}</title><p style='font:20px sans-serif'>${title}</p>`, {
+      headers: { "content-type": "text/html" },
+    });
+  },
+});
+const HOST = `127.0.0.1:${SITE}`;
+const GARDEN = `http://${HOST}/garden-notes`;
+const OTHER = `http://${HOST}/other-page`;
+
+type Target = { id: string; type: string; url: string; webSocketDebuggerUrl: string };
+function targets(): Target[] {
+  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
+  try {
+    return (JSON.parse(r.stdout.toString()) as Target[]).filter((t) => t.type === "page");
+  } catch {
+    return [];
+  }
+}
+
+/// Ctrl and a key in the page at `url`, as a user's would reach it.
+async function ctrlKey(url: string, code: number) {
+  const target = targets().find((t) => t.url.startsWith(url));
+  if (!target) throw new Error(`no page at ${url}`);
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve) => (socket.onopen = resolve));
+  const commands = [
+    { method: "Emulation.setFocusEmulationEnabled", params: { enabled: true } },
+    ...["rawKeyDown", "keyUp"].map((type) => ({
+      method: "Input.dispatchKeyEvent",
+      params: { type, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, modifiers: 2 },
+    })),
+  ];
+  for (const [index, command] of commands.entries()) {
+    const answer = new Promise((resolve) => {
+      socket.onmessage = (message) => {
+        if (JSON.parse(String(message.data)).id === index + 1) resolve(undefined);
+      };
+    });
+    socket.send(JSON.stringify({ id: index + 1, ...command }));
+    await answer;
+  }
+  socket.close();
+}
+const VK_L = 0x4c;
+const VK_T = 0x54;
+
+let mark = 0;
+/// What the UI logged since the last `since()`.
+const fresh = () => readLog(log).slice(mark);
+const since = () => {
+  mark = readLog(log).length;
+};
+
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
+  env: { ...process.env, JAAL_UI_URL: GARDEN, JAAL_UI_LOG: log },
+  stdout: "ignore",
+  stderr: "ignore",
+});
+
+const foreground = watchForeground(browser.pid, "address bar");
+try {
+  const scale = Number((await waitFor("the window's size", 30_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
+  const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
+  await waitFor("the page", 20_000, () => targets().find((t) => t.url === GARDEN));
+  // History writes the visit a moment after the page loads.
+  await sleep(3000);
+
+  /// The bar's window: 620 DIPs wide plus 128 on each side for its shadow.
+  const openBar = (what: string) =>
+    waitFor(what, 5_000, () =>
+      children(main.hwnd).find(
+        (c) => c.visible && c.className === "Zed::Window" && Math.abs(c.rect.right - c.rect.left - (620 + 256) * scale) < 4,
+      ),
+    );
+  const closed = (hwnd: string) =>
+    waitFor("the bar to close", 5_000, () => !children(main.hwnd).some((c) => c.hwnd === hwnd && c.visible)).catch(
+      () => false,
+    );
+  /// Waits until Chrome has answered for `text` and the bar has shown it.
+  const answered = (text: string) =>
+    waitFor(`Chrome's suggestions for ${text}`, 15_000, () =>
+      fresh().match(new RegExp(`ui: bar top hit [^\\n]*completion "[^"\\n]*"`)) &&
+      fresh().includes(`ui: suggestions for "${text}"`)
+        ? fresh()
+        : undefined,
+    );
+
+  // Ctrl+L: this tab's address, selected, in the centered bar.
+  since();
+  const garden = targets().find((t) => t.url === GARDEN)!;
+  await ctrlKey(GARDEN, VK_L);
+  const lifted = await openBar("the bar with this tab's address");
+  const selected = await waitFor("the address selected", 3_000, () =>
+    fresh().match(/ui: bar field "([^"]*)" selected (\d+)\.\.(\d+)/),
+  ).catch(() => null);
+  await sleep(400);
+  ps("print", main.hwnd, shots.thisTab);
+  record(
+    "address bar: Ctrl+L lifts this tab's address into the centered bar, selected",
+    fresh().includes("ui: command bar opened (ThisTab)") &&
+      selected !== null &&
+      selected[1] === GARDEN &&
+      Number(selected[2]) === 0 &&
+      Number(selected[3]) === GARDEN.length,
+    selected ? `field "${selected[1]}" selected ${selected[2]}..${selected[3]}; ${shots.thisTab}` : "no field logged",
+  );
+  ps("postchars", lifted.hwnd, `${HOST}/garden-notes`);
+  await answered(`${HOST}/garden-notes`).catch(() => undefined);
+  ps("postkey", lifted.hwnd, "enter");
+  const reloaded = await waitFor("the garden page loaded again", 5_000, () =>
+    fresh().includes(`ui: bar picked Go("${GARDEN}")`),
+  ).catch(() => false);
+  record(
+    "address bar: Enter on this tab's own address loads it again",
+    reloaded === true,
+    reloaded ? `picked ${GARDEN}` : "the bar picked nothing: Enter did not reach it",
+  );
+  await closed(lifted.hwnd);
+  await sleep(1500);
+  since();
+  await ctrlKey(GARDEN, VK_L);
+  const again = await openBar("the bar with this tab's address again");
+  ps("postchars", again.hwnd, `${HOST}/other-page`);
+  await answered(`${HOST}/other-page`).catch(() => undefined);
+  ps("postkey", again.hwnd, "enter");
+  const sameTab = await waitFor("the other page in the same tab", 10_000, () =>
+    targets().find((t) => t.id === garden.id && t.url === OTHER),
+  ).catch(() => undefined);
+  record(
+    "address bar: Enter on a new address loads it in the same tab",
+    sameTab !== undefined && targets().length === 1,
+    `tab ${garden.id} shows ${targets().find((t) => t.id === garden.id)?.url}; ${targets().length} tabs; picked ${fresh().match(/ui: bar picked (.*)/)?.[1]}`,
+  );
+  await closed(again.hwnd);
+  await sleep(1500);
+
+  // Ctrl+T and the start of the garden page's address: it is the top hit,
+  // completed inline.
+  since();
+  await ctrlKey(OTHER, VK_T);
+  const bar = await openBar("the bar for a new tab");
+  const typed = `${HOST}/gar`;
+  ps("postchars", bar.hwnd, typed);
+  const shown = await answered(typed).catch(() => undefined);
+  const top = shown?.match(/ui: bar top hit (\S+) "([^"]*)" \(([^\n]*)\), completion "([^"]*)"/g)?.pop();
+  const completion = fresh().match(/ui: bar field "([^"]*)" selected (\d+)\.\.(\d+)/g)?.pop();
+  await sleep(500);
+  ps("print", main.hwnd, shots.typing);
+  record(
+    "address bar: typing shows the garden page as the top hit",
+    top !== undefined && top.includes("garden-notes"),
+    `${top ?? "no top hit logged"}; ${shots.typing}`,
+  );
+  record(
+    "address bar: and completes it inline, selected after the typed text",
+    completion !== undefined && completion.includes("garden-notes") && completion.includes(`selected ${typed.length}..`),
+    completion ?? "no completion shown",
+  );
+  ps("postkey", bar.hwnd, "enter");
+  const opened = await waitFor("the garden page in a new tab", 10_000, () =>
+    targets().length === 2 && targets().find((t) => t.url === GARDEN),
+  ).catch(() => undefined);
+  record(
+    "address bar: Enter opens the top hit in a new tab",
+    opened !== undefined && targets().some((t) => t.url === OTHER),
+    `${targets().length} tabs: ${targets().map((t) => t.url).join(", ")}`,
+  );
+  await closed(bar.hwnd);
+  await sleep(1000);
+
+  // `>`: the command list. "pin", Enter: the garden tab is pinned.
+  since();
+  await ctrlKey(GARDEN, VK_T);
+  const commandBar = await openBar("the bar for commands");
+  ps("postchars", commandBar.hwnd, ">");
+  const listed = await waitFor("the command list", 5_000, () => fresh().match(/ui: bar commands: ([^\n]*)/)).catch(
+    () => null,
+  );
+  await sleep(500);
+  ps("print", main.hwnd, shots.commands);
+  record(
+    "address bar: > lists commands",
+    listed !== null && listed[1].includes("Hide sidebar") && listed[1].includes("Open history"),
+    `${listed?.[1] ?? "none logged"}; ${shots.commands}`,
+  );
+  // However many there are, the list scrolls past eight rows: the field,
+  // eight rows and the footer, 100 + 6 + 320 DIPs.
+  const tall = children(main.hwnd).find((c) => c.hwnd === commandBar.hwnd);
+  const barHeight = tall ? Math.round((tall.rect.bottom - tall.rect.top) / scale) - 256 : -1;
+  record("address bar: the command list scrolls instead of growing past eight rows", barHeight > 0 && barHeight <= 426, `bar ${barHeight} DIPs tall`);
+  ps("postchars", commandBar.hwnd, "pin");
+  await waitFor("the pin command", 5_000, () => fresh().match(/ui: bar commands: Pin this tab\r?\n/)).catch(() => null);
+  ps("postkey", commandBar.hwnd, "enter");
+  const pinned = await waitFor("the tab pinned", 5_000, () => fresh().includes("ui: bar runs Menu(PinTab")).catch(() => false);
+  record("address bar: Enter on a command runs it (Pin this tab)", pinned === true, pinned ? "pinned" : "not run");
+  await closed(commandBar.hwnd);
+
+  // The other tab closes; the empty bar shows the pinned page as a tile and
+  // the closed one under Continue.
+  const other = targets().find((t) => t.url === OTHER);
+  if (other) Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json/close/${other.id}`], { stdout: "ignore" });
+  await waitFor("the other tab to close", 5_000, () => targets().length === 1).catch(() => undefined);
+  await sleep(1000);
+  since();
+  await ctrlKey(GARDEN, VK_T);
+  const empty = await openBar("the empty bar");
+  const lists = await waitFor("the empty bar's list", 5_000, () => fresh().match(/ui: bar empty: tiles \[([^\]]*)\], continue \[([^\]]*)\]/)).catch(
+    () => null,
+  );
+  await sleep(500);
+  ps("print", main.hwnd, shots.empty);
+  record(
+    "address bar: with nothing typed, the space's sites are tiles and the closed tab is under Continue",
+    lists !== null && lists[1].includes("Garden notes") && lists[2].includes("Other page"),
+    `tiles [${lists?.[1]}], continue [${lists?.[2]}]; ${shots.empty}`,
+  );
+  ps("postkey", empty.hwnd, "esc");
+  const escaped = await closed(empty.hwnd);
+  record("address bar: Esc closes the bar", escaped === true, escaped ? "closed" : "still open");
+
+  // `>`, "toggle sid", Enter: the sidebar hides.
+  since();
+  await ctrlKey(GARDEN, VK_T);
+  const toggle = await openBar("the bar for the sidebar command");
+  ps("postchars", toggle.hwnd, ">toggle sid");
+  await waitFor("the sidebar command", 5_000, () => fresh().match(/ui: bar commands: Hide sidebar\r?\n/)).catch(() => null);
+  ps("postkey", toggle.hwnd, "enter");
+  const hidden = await waitFor("the sidebar to hide", 5_000, () => fresh().includes("ui: sidebar hidden")).catch(() => false);
+  record("address bar: Enter on Hide sidebar hides it", hidden === true, hidden ? "hidden" : "still shown");
+} catch (error) {
+  record("address bar", false, String(error instanceof Error ? error.message : error));
+} finally {
+  stopTree(browser.pid);
+  server.stop(true);
+}
+foreground();
+process.exit(finish());

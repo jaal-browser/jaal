@@ -5,7 +5,10 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ENGINE, REPO, chromiumSrc } from "./lib";
 
-export const OUT = join(chromiumSrc(), "out", "Release");
+/// The engine build the checks run. JAAL_ENGINE_OUT points them at another
+/// folder, such as a hardlinked copy of out/Release with this branch's
+/// jaal_ui.dll, while someone else rebuilds the checkout's own.
+export const OUT = process.env.JAAL_ENGINE_OUT || join(chromiumSrc(), "out", "Release");
 export const EXE = join(OUT, "chrome.exe");
 /// Where the engine looks for the UI library.
 export const UI_LIBRARY = join(OUT, "jaal_ui.dll");

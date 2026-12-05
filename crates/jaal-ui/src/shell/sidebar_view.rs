@@ -242,7 +242,6 @@ impl Shell {
         order
     }
 
-    /// A space's Today tabs, in the window's tab order.
     /// The Today list's Clear: its tabs close and go to the Library.
     pub(super) fn clear_today(&mut self, cx: &mut Context<Self>) {
         let space = self.layout.active_space;
@@ -254,6 +253,7 @@ impl Shell {
         cx.notify();
     }
 
+    /// A space's Today tabs, in the window's tab order.
     pub(super) fn today_tabs(&self, space: Id) -> Vec<Tab> {
         self.strip
             .iter()

@@ -1738,6 +1738,17 @@ impl Shell {
         }
     }
 
+    /// Loads what was typed in `tab`, or in a new tab if it has closed.
+    pub fn navigate_in(&mut self, tab: Tab, text: &str) {
+        let Some(url) = jaal_bakeoff_shared::normalize_url(text) else {
+            return;
+        };
+        log(&format!("ui: navigate {url}"));
+        if self.engine.load(tab, &url).is_err() {
+            let _ = self.engine.open_tab(self.engine_window, &url, true);
+        }
+    }
+
     pub fn open_in_new_tab(&mut self, text: &str) {
         if let Some(url) = jaal_bakeoff_shared::normalize_url(text) {
             log(&format!("ui: new tab {url}"));

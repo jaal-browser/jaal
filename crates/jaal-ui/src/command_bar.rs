@@ -377,6 +377,12 @@ impl CommandBar {
             self.commands_mode = false;
             log("ui: bar left commands mode");
         }
+        if deleted && self.suggestions.text == text {
+            // Chrome's answer for this text was asked with inline
+            // completion; until it answers again without, its top hit is
+            // the page just deleted from the field.
+            self.suggestions = Suggestions::default();
+        }
         let carried = if deleted || self.commands_mode {
             String::new()
         } else {
@@ -508,12 +514,21 @@ impl CommandBar {
 
     fn show_results(&mut self, cx: &mut Context<Self>) {
         let before = self.list_height();
-        self.results = self.list();
-        let count = self.results.picks().len();
-        self.selected = self
+        let was_selected = self
             .selected
-            .filter(|_| count > 0)
-            .map(|index| index.min(count - 1));
+            .filter(|index| *index > 0)
+            .and_then(|index| self.results.picks().get(index).map(|pick| (*pick).clone()));
+        self.results = self.list();
+        let picks = self.results.picks();
+        // A row below the top hit stays selected as Chrome's answers reorder
+        // the list, so Enter opens what the user moved to.
+        self.selected = match was_selected {
+            Some(pick) => Some(picks.iter().position(|p| **p == pick).unwrap_or(0)),
+            None => self
+                .selected
+                .filter(|_| !picks.is_empty())
+                .map(|index| index.min(picks.len() - 1)),
+        };
         if self.commands_mode {
             let titles: Vec<String> = self
                 .results
@@ -575,7 +590,19 @@ impl CommandBar {
             .selected
             .and_then(|index| self.results.picks().get(index).map(|pick| (*pick).clone()));
         let pick = match (picked, &self.context.this_tab) {
+            // The top hit is still the typed text while Chrome answers for
+            // the latest key, but the field shows a completion: Enter goes
+            // where the field says, as Chrome's own field does.
+            (Some(Pick::Go(text)), _)
+                if self.selected == Some(0)
+                    && !self.completion.is_empty()
+                    && text == self.typed.trim() =>
+            {
+                Pick::Go(format!("{}{}", self.typed, self.completion))
+            }
             (Some(pick), _) => pick,
+            // No command matches: Enter does nothing rather than search.
+            (None, _) if self.commands_mode => return,
             // Ctrl+L's address as it was: load it again.
             (None, Some(this_tab)) if self.untouched => Pick::Go(this_tab.url.clone()),
             (None, _) if !self.typed.trim().is_empty() => Pick::Go(self.typed.clone()),
@@ -583,13 +610,20 @@ impl CommandBar {
         };
         log(&format!("ui: bar picked {pick:?}"));
         let mode = self.context.mode;
+        let this_tab = self.context.this_tab.as_ref().map(|this_tab| this_tab.tab);
         let _ = self.engine.stop_suggesting(self.engine_window);
         let _ = self.shell.update(cx, |shell, cx| {
             match pick {
                 Pick::SwitchTo(tab) => shell.activate_tab(tab, cx),
                 Pick::Go(text) => match mode {
                     BarMode::NewTab => shell.open_in_new_tab(&text),
-                    BarMode::ThisTab | BarMode::Navigate => shell.navigate(&text, cx),
+                    // The tab Ctrl+L was pressed in, even if another became
+                    // active while the bar was open.
+                    BarMode::ThisTab => match this_tab {
+                        Some(tab) => shell.navigate_in(tab, &text),
+                        None => shell.navigate(&text, cx),
+                    },
+                    BarMode::Navigate => shell.navigate(&text, cx),
                 },
                 Pick::OpenSite(place, url) => shell.open_place(place, &url, cx),
                 Pick::Reopen(task) => shell.open_task(task, cx),

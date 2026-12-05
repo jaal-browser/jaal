@@ -420,7 +420,7 @@ pub struct Extension {
 
 /// Chrome's address-bar suggestions for what was typed in a window, as
 /// [`Engine::suggestions`] reports them (ABI 1.11).
-#[derive(Debug, Clone, PartialEq, Default, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Deserialize, serde::Serialize)]
 pub struct Suggestions {
     /// The text they are for.
     pub text: String,
@@ -431,7 +431,7 @@ pub struct Suggestions {
 }
 
 /// One suggestion.
-#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Suggestion {
     /// What the app draws it as: "address", "history", "bookmark",
     /// "open_tab", "search", "answer" or "other".
@@ -452,6 +452,210 @@ pub struct Suggestion {
     pub relevance: i32,
     /// The page is already open in a tab.
     pub open_tab: bool,
+}
+
+/// Other browsers' data on this computer, as [`Engine::import_sources`]
+/// reports it after [`Engine::scan_imports`] (ABI 1.12).
+#[derive(Debug, Clone, PartialEq, Default, serde::Deserialize, serde::Serialize)]
+pub struct ImportSources {
+    /// The id of the browser Windows opens links in, or "" when it isn't
+    /// one jaal can import from.
+    pub default_browser: String,
+    /// The id of the browser whose profile was active last.
+    pub last_used_browser: String,
+    pub browsers: Vec<ImportBrowser>,
+}
+
+/// One browser with data to import.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct ImportBrowser {
+    /// "chrome", "edge", "brave", "arc", "firefox", "zen" and so on.
+    pub id: String,
+    /// What to call it: "Chrome", "Arc".
+    pub name: String,
+    pub data_dir: String,
+    /// It is the default browser.
+    pub default: bool,
+    /// Seconds since 1970 when one of its profiles was last active.
+    pub last_active: f64,
+    /// What [`Engine::start_import`] can bring from it.
+    pub items: Vec<ImportWhat>,
+    pub profiles: Vec<ImportProfile>,
+}
+
+/// One profile of a browser.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct ImportProfile {
+    /// What [`Engine::start_import`] names it by: "Default", "Profile 1",
+    /// or Firefox's "Profiles/abcd.default-release".
+    pub dir: String,
+    /// Its folder.
+    pub path: String,
+    pub name: String,
+    /// The account it is signed in to, or "".
+    pub email: String,
+    /// A picture of the account, or "".
+    pub avatar_file: String,
+    /// Chrome's built-in avatar number, or -1.
+    pub avatar_index: i32,
+    /// The browser opens this profile first.
+    pub last_used: bool,
+    /// Seconds since 1970.
+    pub last_active: f64,
+    /// Rough counts, -1 when unknown.
+    pub bookmarks: i64,
+    pub history: i64,
+    /// "none", "readable", "locked" (only a CSV export brings them over) or
+    /// "unknown".
+    pub passwords: String,
+    /// "locked" while the browser runs and holds its files shut, else "".
+    #[serde(default)]
+    pub problem: String,
+}
+
+/// What an import brings over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportWhat {
+    /// Into Chrome's bookmarks, under "Imported from <name>".
+    Bookmarks,
+    History,
+    /// Makes the browser's search engine the default.
+    SearchEngine,
+    /// Arc's spaces, folders, pinned tabs and favorites, handed to the app
+    /// in [`ImportStatus::sidebar`].
+    Sidebar,
+}
+
+impl ImportWhat {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ImportWhat::Bookmarks => "bookmarks",
+            ImportWhat::History => "history",
+            ImportWhat::SearchEngine => "search_engine",
+            ImportWhat::Sidebar => "sidebar",
+        }
+    }
+}
+
+/// The last import, running or done, as [`Engine::import_status`] reports
+/// it.
+#[derive(Debug, Clone, PartialEq, Default, serde::Deserialize, serde::Serialize)]
+pub struct ImportStatus {
+    /// "idle" before any import, then "running" or "done".
+    pub state: String,
+    /// Why the whole import failed, or "".
+    #[serde(default)]
+    pub error: String,
+    #[serde(default)]
+    pub browser: String,
+    #[serde(default)]
+    pub profile: String,
+    #[serde(default)]
+    pub items: Vec<ImportItem>,
+    /// The search engine made default, once it is.
+    #[serde(default)]
+    pub search_engine: String,
+    /// After an Arc import with [`ImportWhat::Sidebar`].
+    #[serde(default)]
+    pub sidebar: Option<ArcSidebar>,
+    /// Set for a password CSV import.
+    #[serde(default)]
+    pub passwords_csv: Option<String>,
+    #[serde(default)]
+    pub passwords: Option<PasswordImport>,
+}
+
+impl ImportStatus {
+    pub fn running(&self) -> bool {
+        self.state == "running"
+    }
+}
+
+/// How one item of an import is going.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct ImportItem {
+    pub item: ImportWhat,
+    /// "waiting", "running", "done" or "failed".
+    pub state: String,
+    pub done: u32,
+    /// -1 while unknown.
+    pub total: i64,
+    /// Already brought by an earlier import, so not added again.
+    #[serde(default)]
+    pub skipped: u32,
+    /// Why it failed: "missing", "locked", "unreadable", "managed",
+    /// "not_added" or "profile_closed"; "" otherwise.
+    pub error: String,
+}
+
+/// Arc's sidebar, for the app to turn into its own spaces.
+#[derive(Debug, Clone, PartialEq, Default, serde::Deserialize, serde::Serialize)]
+pub struct ArcSidebar {
+    pub favorites: Vec<ArcFavorite>,
+    pub spaces: Vec<ArcSpace>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct ArcFavorite {
+    pub title: String,
+    pub url: String,
+    /// The Arc profile it belongs to: "Default", "Profile 1".
+    pub profile: String,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct ArcSpace {
+    pub id: String,
+    pub title: String,
+    /// "" when the space has none.
+    pub emoji: String,
+    pub profile: String,
+    /// Up to three "#rrggbb" colors, the first the main one.
+    pub colors: Vec<String>,
+    /// Arc's intensity and noise, 0 to 1, and its grain style ("grain",
+    /// "sand", "denim" or "tweed").
+    pub intensity: Option<f64>,
+    pub noise: Option<f64>,
+    pub overlay: Option<String>,
+    /// The pinned tabs and folders, in Arc's order.
+    pub items: Vec<ArcItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ArcItem {
+    Tab {
+        title: String,
+        url: String,
+        /// The user renamed it in Arc.
+        renamed: bool,
+    },
+    Folder {
+        title: String,
+        items: Vec<ArcItem>,
+    },
+}
+
+/// What a password CSV import did.
+#[derive(Debug, Clone, PartialEq, Default, serde::Deserialize, serde::Serialize)]
+pub struct PasswordImport {
+    /// Rows Chrome now has, counting ones it already had with the same
+    /// password, as Chrome's importer counts them.
+    pub added: u32,
+    /// Rows whose site and username were saved with another password,
+    /// which stays.
+    pub kept: u32,
+    pub errors: Vec<PasswordImportError>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct PasswordImportError {
+    pub url: String,
+    pub username: String,
+    /// "missing_password", "missing_url", "invalid_url", "long_url",
+    /// "long_password", "long_username", "long_note" or "unknown".
+    pub reason: String,
 }
 
 /// One download, as [`Engine::downloads`] lists it.
@@ -595,8 +799,47 @@ pub enum Event {
         window: Window,
         downloads: u32,
     },
+    /// The scan [`Engine::scan_imports`] started is done (ABI 1.12).
+    ImportSourcesReady,
+    /// What [`Engine::import_status`] reports changed (ABI 1.12). Changes
+    /// close together arrive as one event.
+    ImportProgress,
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
+}
+
+fn raw_window(window: Option<Window>) -> sys::jaal_handle {
+    window.map_or(
+        sys::jaal_handle {
+            slot: 0,
+            generation: 0,
+        },
+        |window| window.0,
+    )
+}
+
+/// Reads JSON from an engine-wide call that sizes and copies it as
+/// extensions_list does.
+fn read_json<T: serde::de::DeserializeOwned>(
+    list: unsafe extern "C" fn(*mut c_char, u32, *mut u32) -> sys::jaal_status,
+) -> Result<T, Error> {
+    // The answer can change between asking for its size and copying it;
+    // then ask again.
+    for _ in 0..3 {
+        let mut size = 0u32;
+        // SAFETY: a null buffer asks only for the size.
+        check(unsafe { list(std::ptr::null_mut(), 0, &mut size) })?;
+        let mut json = vec![0u8; size as usize];
+        let mut copied = 0u32;
+        // SAFETY: json holds `size` writable bytes for the call.
+        match check(unsafe { list(json.as_mut_ptr() as *mut c_char, size, &mut copied) }) {
+            Err(Error::Invalid) => continue,
+            other => other?,
+        }
+        json.truncate(copied as usize);
+        return serde_json::from_slice(&json).map_err(|_| Error::Internal);
+    }
+    Err(Error::Internal)
 }
 
 fn handle_or_none(handle: sys::jaal_handle) -> Option<sys::jaal_handle> {
@@ -707,6 +950,8 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
                 downloads: field!(download_count).max(0) as u32,
             }
         }
+        sys::jaal_event_kind::JAAL_EVENT_IMPORT_SOURCES => Event::ImportSourcesReady,
+        sys::jaal_event_kind::JAAL_EVENT_IMPORT_PROGRESS => Event::ImportProgress,
         sys::jaal_event_kind::JAAL_EVENT_SUGGESTIONS => {
             Event::SuggestionsChanged(Window(field!(window)))
         }
@@ -1192,6 +1437,66 @@ impl Engine {
             return serde_json::from_slice(&json).map_err(|_| Error::Internal);
         }
         Err(Error::Internal)
+    }
+
+    /// Starts looking for other browsers' data on this computer (ABI
+    /// 1.12). [`Event::ImportSourcesReady`] says when
+    /// [`Engine::import_sources`] has the answer. With the environment
+    /// variable `JAAL_IMPORT_ROOTS` set, the engine looks only in that
+    /// folder (`Local` and `Roaming` under it), never at the user's own.
+    pub fn scan_imports(&self) -> Result<(), Error> {
+        let scan = self.api.import_scan.ok_or(Error::Unsupported)?;
+        // SAFETY: no arguments.
+        check(unsafe { scan() })
+    }
+
+    /// What the last [`Engine::scan_imports`] found. [`Error::Cancelled`]
+    /// before a scan has finished.
+    pub fn import_sources(&self) -> Result<ImportSources, Error> {
+        read_json(self.api.import_sources.ok_or(Error::Unsupported)?)
+    }
+
+    /// Imports `what` from one browser profile the scan listed into the
+    /// profile of `window`, or of new windows for `None`. Progress arrives
+    /// as [`Event::ImportProgress`]; read it with [`Engine::import_status`].
+    /// [`Error::Invalid`] for a browser, profile or item the scan didn't
+    /// list, [`Error::Denied`] while another import runs.
+    pub fn start_import(
+        &self,
+        window: Option<Window>,
+        browser: &str,
+        profile: &str,
+        what: &[ImportWhat],
+    ) -> Result<(), Error> {
+        let start = self.api.import_start.ok_or(Error::Unsupported)?;
+        let request = serde_json::json!({
+            "browser": browser,
+            "profile": profile,
+            "items": what.iter().map(|item| item.as_str()).collect::<Vec<_>>(),
+        });
+        let request = CString::new(request.to_string()).map_err(|_| Error::Invalid)?;
+        // SAFETY: request is NUL-terminated and lives for the call.
+        check(unsafe { start(raw_window(window), request.as_ptr()) })
+    }
+
+    /// Imports a password CSV the user exported from another browser,
+    /// through Chrome's own importer, into the profile of `window` (or new
+    /// windows'). The file stays; deleting it is the app's job.
+    pub fn import_passwords_csv(
+        &self,
+        window: Option<Window>,
+        path: &std::path::Path,
+    ) -> Result<(), Error> {
+        let import = self.api.import_passwords_csv.ok_or(Error::Unsupported)?;
+        let path = path.to_str().ok_or(Error::Invalid)?;
+        let path = CString::new(path).map_err(|_| Error::Invalid)?;
+        // SAFETY: path is NUL-terminated and lives for the call.
+        check(unsafe { import(raw_window(window), path.as_ptr()) })
+    }
+
+    /// The last import, running or done.
+    pub fn import_status(&self) -> Result<ImportStatus, Error> {
+        read_json(self.api.import_status.ok_or(Error::Unsupported)?)
     }
 
     /// The recent downloads of the window's profile, newest first.

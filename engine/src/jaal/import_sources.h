@@ -1,0 +1,114 @@
+#ifndef JAAL_IMPORT_SOURCES_H_
+#define JAAL_IMPORT_SOURCES_H_
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "base/files/file_path.h"
+#include "base/time/time.h"
+#include "base/types/expected.h"
+#include "base/values.h"
+#include "components/history/core/browser/url_row.h"
+#include "url/gurl.h"
+
+struct TemplateURLData;
+
+// Reading other browsers' data on this computer, for import_scan and
+// import_start (jaal_engine.h, ABI 1.12). Everything here blocks on files and
+// runs on the thread pool, never on the UI thread. Nothing here writes to
+// another browser's folder: a database is copied to a temporary folder and
+// the copy is opened.
+namespace jaal::import {
+
+// Why a read failed, as import_status names it for each item.
+inline constexpr char kMissing[] = "missing";
+// The other browser holds the file shut, as Firefox does while it runs.
+inline constexpr char kLocked[] = "locked";
+inline constexpr char kUnreadable[] = "unreadable";
+
+// Where to look. JAAL_IMPORT_ROOTS replaces the user's AppData, so checks
+// never read the developer's own browsers.
+struct Roots {
+  base::FilePath local;    // %LOCALAPPDATA%
+  base::FilePath roaming;  // %APPDATA%
+  // With JAAL_IMPORT_ROOTS: the contents of its UserChoice.txt. Otherwise
+  // the registry's https ProgId.
+  std::string default_prog_id;
+  bool overridden = false;
+};
+Roots RootsFromEnvironment();
+
+// The JSON import_sources answers. Each profile also carries "path", its
+// absolute folder, which FindSource reads.
+base::DictValue Scan(const Roots& roots);
+
+// A profile listed by a scan, as import_start needs it.
+struct Source {
+  std::string browser;  // "chrome", "firefox", ...
+  std::string name;     // "Chrome"
+  bool firefox = false;
+  std::string profile;  // the scan's "dir"
+  base::FilePath profile_dir;
+  // Arc only: StorableSidebar.json, next to User Data.
+  base::FilePath sidebar_file;
+  std::vector<std::string> items;
+};
+std::optional<Source> FindSource(const base::DictValue& scan,
+                                 const std::string& browser,
+                                 const std::string& profile);
+
+// A bookmark or folder read from a Chromium Bookmarks file.
+struct Bookmark {
+  Bookmark();
+  Bookmark(const Bookmark&);
+  Bookmark(Bookmark&&);
+  Bookmark& operator=(Bookmark&&);
+  ~Bookmark();
+
+  std::u16string title;
+  GURL url;  // Empty for a folder.
+  base::Time added;
+  std::vector<Bookmark> children;
+};
+
+// What goes into the "Imported from" folder: the bookmarks bar's contents,
+// then the other and mobile bookmarks each as a folder, when not empty.
+// Fails with kMissing, kLocked or kUnreadable, as the readers below do.
+base::expected<std::vector<Bookmark>, std::string> ReadChromiumBookmarks(
+    const base::FilePath& profile_dir);
+int CountBookmarks(const std::vector<Bookmark>& bookmarks);
+
+// One row per page (Chromium's `urls` table), http, https, ftp and file
+// only, from a copy of the History file.
+base::expected<history::URLRows, std::string> ReadChromiumHistory(
+    const base::FilePath& profile_dir);
+
+// The profile's default search engine, from Preferences, or from its Web
+// Data when Preferences names it only by GUID. Null when the profile never
+// chose one.
+base::expected<std::unique_ptr<TemplateURLData>, std::string>
+ReadChromiumSearchEngine(const base::FilePath& profile_dir);
+
+// Arc's spaces, folders, pinned tabs and favorites, in the "sidebar" shape
+// jaal_engine.h describes for import_status.
+base::expected<base::DictValue, std::string> ReadArcSidebar(
+    const base::FilePath& file);
+// The same, from the file's contents. Exposed for the parser's own sake:
+// the shape is Arc's, so it is kept in one place.
+std::optional<base::DictValue> ParseArcSidebar(const base::Value& sidebar);
+
+// Copies a Firefox profile's places and favicons databases into `into`, for
+// Chromium's FirefoxImporter to read, and counts what it will bring.
+struct FirefoxCounts {
+  int bookmarks = -1;
+  int history = -1;
+};
+base::expected<FirefoxCounts, std::string> CopyFirefoxPlaces(
+    const base::FilePath& profile_dir,
+    const base::FilePath& into);
+
+}  // namespace jaal::import
+
+#endif  // JAAL_IMPORT_SOURCES_H_

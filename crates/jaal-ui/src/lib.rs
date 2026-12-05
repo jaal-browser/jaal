@@ -18,6 +18,8 @@
 //!   one takes), `JAAL_UI_DOWNLOADS` is the folder watched for a password
 //!   file, `JAAL_UI_SETUP_SHUFFLE=0` keeps the search engines in the
 //!   design's order, and `JAAL_UI_SOUND=off` silences it.
+//! - `JAAL_UI_IMPORT`, with `JAAL_IMPORT_ROOTS`: import steps to run at
+//!   start, for engine/scripts/check-import.ts (import_hook.rs).
 //! - `JAAL_BENCH_LOG`, `JAAL_BENCH_FRAMES`, `JAAL_BENCH_SCROLL`: the
 //!   bake-off's bench marks and its scroll run (bakeoff/shared), which
 //!   engine/scripts/bench.ts reads.
@@ -29,6 +31,7 @@ mod crash_view;
 pub mod downloads;
 mod find_bar;
 pub mod icons;
+mod import_hook;
 pub mod library;
 pub mod library_view;
 pub mod look;
@@ -182,9 +185,13 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
     let (sender, receiver) = futures::channel::mpsc::unbounded();
     let browser_window = std::rc::Rc::new(std::cell::Cell::new(None));
     let closed_window = browser_window.clone();
+    let mut import_hook = import_hook::ImportHook::from_env(engine, browser_window.clone());
     engine
         .on_event(move |event| {
             log(&format!("{event:?}"));
+            if let Some(hook) = import_hook.as_mut() {
+                hook.on_event(&event);
+            }
             // Handled here, not in the sidebar: the sidebar is a child of
             // the window and is gone by the time the window has closed.
             if let Some(window) = closed_window.get()

@@ -36,6 +36,7 @@ class TabInterface;
 
 namespace jaal {
 
+class Importer;
 class JaalBrowserWindow;
 class ProfileDownloads;
 class ProfileExtensions;
@@ -204,6 +205,11 @@ class Engine : public TabStripModelObserver,
                               char* json,
                               uint32_t json_size,
                               uint32_t* out_size);
+  jaal_status ImportScan();
+  jaal_status ImportSources(char* json, uint32_t json_size, uint32_t* out_size);
+  jaal_status ImportStart(jaal_handle window, const char* request);
+  jaal_status ImportPasswordsCsv(jaal_handle window, const char* path);
+  jaal_status ImportStatus(char* json, uint32_t json_size, uint32_t* out_size);
   jaal_status WindowSetPaint(jaal_handle window,
                              const jaal_window_paint* paint);
   jaal_status WindowSetStyle(jaal_handle window,
@@ -398,6 +404,14 @@ class Engine : public TabStripModelObserver,
   // providers can report many times while one query runs.
   std::set<JaalBrowserWindow*> suggestions_event_pending_;
   void OnSuggestionsChanged(JaalBrowserWindow* window);
+  // Other browsers' data, from the first import_scan on.
+  std::unique_ptr<Importer> importer_;
+  Importer& ImporterInstance();
+  // The profile an import goes into: `window`'s, or the one new windows
+  // open in for the zero handle. Null for a stale handle.
+  Profile* ImportProfile(jaal_handle window);
+  void OnImportProgress();
+  bool import_event_pending_ = false;
   bool downloads_event_pending_ = false;
   base::ScopedMultiSourceObservation<Profile, ProfileObserver>
       profile_observations_{this};

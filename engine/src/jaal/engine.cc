@@ -6,6 +6,7 @@
 
 #include "base/check.h"
 #include "base/json/json_writer.h"
+#include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
@@ -64,6 +65,7 @@
 #include "jaal/browser_window.h"
 #include "jaal/downloads.h"
 #include "jaal/extensions.h"
+#include "jaal/importer.h"
 #include "jaal/suggestions.h"
 #include "third_party/skia/include/core/SkImageInfo.h"
 #include "ui/base/page_transition_types.h"
@@ -130,6 +132,7 @@ void Engine::OnMainLoopEnded() {
   browser_collection_observation_.Reset();
   extensions_.clear();
   downloads_.clear();
+  importer_.reset();
   profile_observations_.RemoveAllObservations();
   waiting_for_closed_tabs_.clear();
   tab_restore_observations_.RemoveAllObservations();
@@ -374,6 +377,11 @@ void Engine::PostEvent(PendingEvent event) {
 void Engine::DeliverEvent(PendingEvent event) {
   if (event.kind == JAAL_EVENT_DOWNLOADS_CHANGED) {
     downloads_event_pending_ = false;
+  }
+  if (event.kind == JAAL_EVENT_IMPORT_PROGRESS) {
+    // Changes from here on need a new event; the app reads the status after
+    // this one.
+    import_event_pending_ = false;
   }
   if (event.kind == JAAL_EVENT_SUGGESTIONS) {
     // Changes from here on need a new event; the app reads the list after
@@ -897,6 +905,124 @@ jaal_status Engine::SuggestionsList(jaal_handle handle,
   return JAAL_OK;
 }
 
+// Import ----------------------------------------------------------------
+
+namespace {
+
+// Copies `text` out as extensions_list describes: the size always, the bytes
+// when the buffer is there and big enough.
+jaal_status CopyJson(const std::string& text,
+                     char* json,
+                     uint32_t json_size,
+                     uint32_t* out_size) {
+  if (!out_size) {
+    return JAAL_ERR_INVALID;
+  }
+  *out_size = static_cast<uint32_t>(text.size());
+  if (!json) {
+    return JAAL_OK;
+  }
+  if (json_size < text.size()) {
+    return JAAL_ERR_INVALID;
+  }
+  std::copy(text.begin(), text.end(), json);
+  return JAAL_OK;
+}
+
+}  // namespace
+
+Importer& Engine::ImporterInstance() {
+  if (!importer_) {
+    importer_ = std::make_unique<Importer>(
+        base::BindRepeating(
+            [](base::WeakPtr<Engine> engine) {
+              if (engine) {
+                engine->PostEvent({.kind = JAAL_EVENT_IMPORT_SOURCES});
+              }
+            },
+            weak_factory_.GetWeakPtr()),
+        base::BindRepeating(&Engine::OnImportProgress,
+                            weak_factory_.GetWeakPtr()));
+  }
+  return *importer_;
+}
+
+void Engine::OnImportProgress() {
+  if (import_event_pending_) {
+    return;
+  }
+  import_event_pending_ = true;
+  PostEvent({.kind = JAAL_EVENT_IMPORT_PROGRESS});
+}
+
+Profile* Engine::ImportProfile(jaal_handle handle) {
+  Profile* profile = nullptr;
+  if (handle.slot == 0 && handle.generation == 0) {
+    profile = ProfileManager::GetLastUsedProfileAllowedByPolicy();
+  } else if (JaalBrowserWindow* window = windows_.Get(handle)) {
+    profile = window->browser()->GetProfile();
+  }
+  // So an import stops when its profile goes away.
+  if (profile && !profile_observations_.IsObservingSource(profile)) {
+    profile_observations_.AddObservation(profile);
+  }
+  return profile;
+}
+
+jaal_status Engine::ImportScan() {
+  JAAL_CHECK_UI_THREAD();
+  ImporterInstance().Scan();
+  return JAAL_OK;
+}
+
+jaal_status Engine::ImportSources(char* json,
+                                  uint32_t json_size,
+                                  uint32_t* out_size) {
+  JAAL_CHECK_UI_THREAD();
+  const base::DictValue* sources =
+      importer_ ? importer_->sources() : nullptr;
+  if (!sources) {
+    return out_size ? JAAL_ERR_CANCELLED : JAAL_ERR_INVALID;
+  }
+  return CopyJson(base::WriteJson(*sources).value_or("{}"), json, json_size,
+                  out_size);
+}
+
+jaal_status Engine::ImportStart(jaal_handle window, const char* request) {
+  JAAL_CHECK_UI_THREAD();
+  if (!request) {
+    return JAAL_ERR_INVALID;
+  }
+  Profile* profile = ImportProfile(window);
+  if (!profile) {
+    return JAAL_ERR_GONE;
+  }
+  return ImporterInstance().Start(profile, request);
+}
+
+jaal_status Engine::ImportPasswordsCsv(jaal_handle window, const char* path) {
+  JAAL_CHECK_UI_THREAD();
+  if (!path || !*path) {
+    return JAAL_ERR_INVALID;
+  }
+  Profile* profile = ImportProfile(window);
+  if (!profile) {
+    return JAAL_ERR_GONE;
+  }
+  return ImporterInstance().StartPasswordsCsv(
+      profile, base::FilePath::FromUTF8Unsafe(path));
+}
+
+jaal_status Engine::ImportStatus(char* json,
+                                 uint32_t json_size,
+                                 uint32_t* out_size) {
+  JAAL_CHECK_UI_THREAD();
+  const std::string text =
+      importer_ ? base::WriteJson(importer_->Status()).value_or("{}")
+                : std::string(R"({"state":"idle"})");
+  return CopyJson(text, json, json_size, out_size);
+}
+
 void Engine::OnSuggestionsChanged(JaalBrowserWindow* window) {
   if (!suggestions_event_pending_.insert(window).second) {
     return;
@@ -1314,6 +1440,9 @@ ProfileExtensions& Engine::ExtensionsFor(Profile* profile) {
 void Engine::OnProfileWillBeDestroyed(Profile* profile) {
   extensions_.erase(profile);
   downloads_.erase(profile);
+  if (importer_) {
+    importer_->OnProfileWillBeDestroyed(profile);
+  }
   restoring_sessions_.erase(profile);
   profile_observations_.RemoveObservation(profile);
 }
@@ -1812,6 +1941,31 @@ jaal_status ApiSuggestionsList(jaal_handle window,
   return Engine::Get().SuggestionsList(window, json, json_size, out_size);
 }
 
+jaal_status ApiImportScan() {
+  ScopedApiCall call;
+  return Engine::Get().ImportScan();
+}
+
+jaal_status ApiImportSources(char* json, uint32_t json_size, uint32_t* out_size) {
+  ScopedApiCall call;
+  return Engine::Get().ImportSources(json, json_size, out_size);
+}
+
+jaal_status ApiImportStart(jaal_handle window, const char* request) {
+  ScopedApiCall call;
+  return Engine::Get().ImportStart(window, request);
+}
+
+jaal_status ApiImportPasswordsCsv(jaal_handle window, const char* path) {
+  ScopedApiCall call;
+  return Engine::Get().ImportPasswordsCsv(window, path);
+}
+
+jaal_status ApiImportStatus(char* json, uint32_t json_size, uint32_t* out_size) {
+  ScopedApiCall call;
+  return Engine::Get().ImportStatus(json, json_size, out_size);
+}
+
 constexpr jaal_engine_api kApi = {
     .struct_size = sizeof(jaal_engine_api),
     .abi_major = JAAL_ENGINE_ABI_MAJOR,
@@ -1857,6 +2011,11 @@ constexpr jaal_engine_api kApi = {
     .suggest_start = &ApiSuggestStart,
     .suggest_stop = &ApiSuggestStop,
     .suggestions_list = &ApiSuggestionsList,
+    .import_scan = &ApiImportScan,
+    .import_sources = &ApiImportSources,
+    .import_start = &ApiImportStart,
+    .import_passwords_csv = &ApiImportPasswordsCsv,
+    .import_status = &ApiImportStatus,
 };
 
 // The size of the first table version (1.0), which ends before the first

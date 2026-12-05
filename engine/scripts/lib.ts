@@ -25,6 +25,27 @@ export function lock(): { version: string; commit: string } {
   return { version: value("version"), commit: value("commit") };
 }
 
+// jaal's own version, from VERSION at the repo's root: MAJOR.MINOR.PATCH,
+// with "-alpha.N" or "-beta.N" before 1.0 or a release. Chromium's version
+// stays separate, in chromium.lock.
+export function jaalVersion(): string {
+  const version = readFileSync(join(REPO, "VERSION"), "utf8").trim();
+  if (!/^\d+\.\d+\.\d+(-(alpha|beta)\.\d+)?$/.test(version)) {
+    throw new Error(`VERSION holds "${version}", not MAJOR.MINOR.PATCH with an optional -alpha.N or -beta.N`);
+  }
+  return version;
+}
+
+// The version as people read it: "0.1 Alpha 1", "0.2.1 Beta 3", "1.0".
+export function displayVersion(version: string): string {
+  const [numbers, label] = version.split("-");
+  const [major, minor, patch] = numbers.split(".");
+  const base = patch === "0" ? `${major}.${minor}` : numbers;
+  if (!label) return base;
+  const [stage, n] = label.split(".");
+  return `${base} ${stage[0].toUpperCase()}${stage.slice(1)} ${n}`;
+}
+
 // Patch paths relative to engine/patches, in application order.
 export function series(): string[] {
   return readFileSync(join(ENGINE, "patches", "series"), "utf8")

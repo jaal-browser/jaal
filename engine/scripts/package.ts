@@ -11,14 +11,28 @@
 //   <name>.tar.gz.sha256
 //   <name>-symbols.tar.gz    Windows: the PDBs, kept out of the engine archive
 //
-// The UI library is not in the archive: the UI side drops its own build into
-// the slot the manifest names. --out is the build folder under the
-// checkout's out/ (as build.ts --out). The Depot workflows run this.
+// The UI library is not in the engine archive: the UI side drops its own
+// build into the slot the manifest names. With --ui <jaal_ui.dll> (Windows),
+// it also packs the app people install, `jaal-<VERSION>-windows-<arch>.zip`:
+// the engine, the UI library and install.ps1 (install-app.ps1).
+//
+// --out is the build folder under the checkout's out/ (as build.ts --out).
+// The Depot workflows run this.
 
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { ENGINE, REPO, WINDOWS_APP_FILES, WINDOWS_APP_FOLDERS, chromiumSrc, lock, run } from "./lib";
+import {
+  ENGINE,
+  REPO,
+  WINDOWS_APP_FILES,
+  WINDOWS_APP_FOLDERS,
+  chromiumSrc,
+  displayVersion,
+  jaalVersion,
+  lock,
+  run,
+} from "./lib";
 
 export type ManifestFile = { path: string; size: number; sha256: string } | { path: string; symlink: string };
 
@@ -40,6 +54,10 @@ export function listFiles(dir: string): ManifestFile[] {
   }
   walk(dir);
   return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+export function appName(jaal: string, os: string, arch: string): string {
+  return `jaal-${jaal}-${os}-${arch}`;
 }
 
 export function archiveName(version: string, n: string, os: string, arch: string): string {
@@ -121,7 +139,7 @@ if (import.meta.main) {
     arch,
     build: n,
     chromium: { version, commit },
-    jaal: { commit: run(["git", "rev-parse", "HEAD"], REPO).out.trim() },
+    jaal: { version: jaalVersion(), commit: run(["git", "rev-parse", "HEAD"], REPO).out.trim() },
     abi: abi(),
     gn_args: readFileSync(join(out, "args.gn"), "utf8"),
     ui_library: uiLibrary,
@@ -140,5 +158,33 @@ if (import.meta.main) {
     for (const pdb of pdbs) cpSync(join(out, pdb), join(dest, symbols, pdb));
     tar(dest, `${symbols}.tar.gz`, symbols);
     console.log(`${symbols}.tar.gz: ${pdbs.join(", ") || "no PDBs"}`);
+  }
+
+  const uiAt = process.argv.indexOf("--ui");
+  if (uiAt > 0) {
+    const ui = process.argv[uiAt + 1];
+    if (os !== "windows") throw new Error("--ui packs the Windows app; the Mac app waits for the Mac port");
+    if (!ui || !existsSync(ui)) throw new Error(`--ui needs the built jaal_ui.dll, not ${ui}`);
+    const app = appName(jaalVersion(), os, arch);
+    const appFolder = join(dest, app);
+    rmSync(appFolder, { recursive: true, force: true });
+    cpSync(folder, appFolder, { recursive: true });
+    rmSync(join(appFolder, "include"), { recursive: true, force: true });
+    cpSync(ui, join(appFolder, "jaal_ui.dll"));
+    cpSync(join(ENGINE, "scripts", "install-app.ps1"), join(appFolder, "install.ps1"));
+    const appManifest = {
+      ...manifest,
+      name: app,
+      display_version: displayVersion(jaalVersion()),
+      engine_archive: name,
+      files: listFiles(appFolder).filter((file) => file.path !== "manifest.json"),
+    };
+    writeFileSync(join(appFolder, "manifest.json"), `${JSON.stringify(appManifest, null, 2)}
+`);
+    // A zip, since this one is for people: Windows opens it without tools.
+    run(["tar", "-a", "-cf", `${app}.zip`, app], dest);
+    writeFileSync(join(dest, `${app}.zip.sha256`), `${sha256File(join(dest, `${app}.zip`))}  ${app}.zip
+`);
+    console.log(`${app}.zip: jaal ${displayVersion(jaalVersion())}, ready to install with install.ps1`);
   }
 }

@@ -5,10 +5,25 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { archiveName, listFiles } from "./package";
+import { displayVersion, jaalVersion } from "./lib";
+import { appName, archiveName, listFiles } from "./package";
 
 test("the archive name follows docs/engine.md", () => {
   expect(archiveName("156.0.8078.88", "3", "windows", "x64")).toBe("jaal-engine-156.0.8078.88-3-windows-x64");
+});
+
+test("the app's name carries jaal's own version", () => {
+  expect(appName("0.1.0-alpha.1", "windows", "x64")).toBe("jaal-0.1.0-alpha.1-windows-x64");
+});
+
+test("versions read as people say them", () => {
+  expect(displayVersion("0.1.0-alpha.1")).toBe("0.1 Alpha 1");
+  expect(displayVersion("0.2.1-beta.3")).toBe("0.2.1 Beta 3");
+  expect(displayVersion("1.0.0")).toBe("1.0");
+});
+
+test("VERSION holds a version jaal can ship", () => {
+  expect(jaalVersion()).toMatch(/^\d+\.\d+\.\d+(-(alpha|beta)\.\d+)?$/);
 });
 
 test("every file is listed once, sorted, with forward slashes and its SHA-256", () => {

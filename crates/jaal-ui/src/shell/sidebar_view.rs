@@ -243,6 +243,17 @@ impl Shell {
     }
 
     /// A space's Today tabs, in the window's tab order.
+    /// The Today list's Clear: its tabs close and go to the Library.
+    pub(super) fn clear_today(&mut self, cx: &mut Context<Self>) {
+        let space = self.layout.active_space;
+        let tabs = self.today_tabs(space);
+        log(&format!("ui: clear {} tabs", tabs.len()));
+        for tab in tabs {
+            self.close_tab_in_place(tab);
+        }
+        cx.notify();
+    }
+
     pub(super) fn today_tabs(&self, space: Id) -> Vec<Tab> {
         self.strip
             .iter()
@@ -999,7 +1010,7 @@ impl Shell {
     }
 
     /// Opens an item's page, or shows it when it is open.
-    fn open_place(&mut self, place: Place, url: &str, cx: &mut Context<Self>) {
+    pub(crate) fn open_place(&mut self, place: Place, url: &str, cx: &mut Context<Self>) {
         if let Some(tab) = self.tab_for(place) {
             self.activate_tab(tab, cx);
             return;
@@ -1410,15 +1421,7 @@ impl Shell {
                     .px(px(4.))
                     .rounded(px(4.))
                     .hover(|style| style.text_color(theme.ink_2))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let space = this.layout.active_space;
-                        let tabs = this.today_tabs(space);
-                        log(&format!("ui: clear {} tabs", tabs.len()));
-                        for tab in tabs {
-                            this.close_tab_in_place(tab);
-                        }
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(|this, _, _, cx| this.clear_today(cx)))
                     .child("Clear"),
             )
     }

@@ -75,6 +75,10 @@ pub struct TextInput {
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
+    /// Whether the last edit only took text away (Backspace, Delete, Cut).
+    /// The command bar asks Chrome for no inline completion after one, as
+    /// Chrome's own field does.
+    last_edit_deleted: bool,
 }
 
 impl EventEmitter<TextInputEvent> for TextInput {}
@@ -100,6 +104,7 @@ impl TextInput {
             last_layout: None,
             last_bounds: None,
             is_selecting: false,
+            last_edit_deleted: false,
         }
     }
 
@@ -115,6 +120,30 @@ impl TextInput {
         cx.notify();
     }
 
+    /// Shows `text` with `selected` selected, without a `Changed` event: the
+    /// command bar's inline completion, selected after what was typed.
+    pub fn set_text_selecting(
+        &mut self,
+        text: impl Into<SharedString>,
+        selected: Range<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        self.content = text.into();
+        let end = selected.end.min(self.content.len());
+        self.selected_range = selected.start.min(end)..end;
+        self.selection_reversed = false;
+        self.marked_range = None;
+        cx.notify();
+    }
+
+    pub fn selected_range(&self) -> Range<usize> {
+        self.selected_range.clone()
+    }
+
+    pub fn last_edit_deleted(&self) -> bool {
+        self.last_edit_deleted
+    }
+
     pub fn select_all_text(&mut self, cx: &mut Context<Self>) {
         self.selected_range = 0..self.content.len();
         self.selection_reversed = false;
@@ -122,6 +151,11 @@ impl TextInput {
     }
 
     fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
+        // In an empty field the arrow has nothing to move: whatever holds
+        // the field may use it, as the command bar's tiles do.
+        if self.content.is_empty() {
+            return cx.propagate();
+        }
         if self.selected_range.is_empty() {
             self.move_to(self.previous_boundary(self.cursor_offset()), cx);
         } else {
@@ -130,6 +164,9 @@ impl TextInput {
     }
 
     fn right(&mut self, _: &Right, _: &mut Window, cx: &mut Context<Self>) {
+        if self.content.is_empty() {
+            return cx.propagate();
+        }
         if self.selected_range.is_empty() {
             self.move_to(self.next_boundary(self.selected_range.end), cx);
         } else {
@@ -366,6 +403,7 @@ impl EntityInputHandler for TextInput {
                 .into();
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
         self.marked_range.take();
+        self.last_edit_deleted = new_text.is_empty();
         cx.emit(TextInputEvent::Changed(self.content.to_string()));
         cx.notify();
     }

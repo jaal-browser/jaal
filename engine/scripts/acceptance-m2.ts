@@ -61,13 +61,13 @@ const testPage = (name: string) => pathToFileURL(join(ENGINE, "test", name)).hre
 // The UI's layout, in DIPs (crates/jaal-ui/src/theme.rs and command_bar.rs).
 const SIDEBAR = 236;
 const FRAME = 8;
-const BAR_WIDTH = 540;
+const BAR_WIDTH = 620;
 const BAR_TOP = 104;
-// An empty bar lists the open tabs, and three are open whenever these checks
-// measure it: the test page, the striped page and chrome://webui-browser.
-// The sum is command_bar.rs's bar_height(3): the input row, the list's
-// padding and three rows, the footer, the bottom padding.
-const BAR_HEIGHT_THREE_TABS = 54 + (8 + 3 * 40) + 36 + 8;
+// An empty bar lists the space's favorites and pinned pages as tiles and
+// the Library's closed tabs; a fresh profile has none, so it is the field
+// and the footer: command_bar.rs's bar_height(0), the input row, the footer
+// and the bottom padding.
+const BAR_HEIGHT_EMPTY = 56 + 36 + 8;
 
 mkdirSync(results, { recursive: true });
 const logPath = join(results, "ui.log");
@@ -138,7 +138,7 @@ const pageRect = (c: Rect): Rect => ({
 });
 const sidebarRect = (c: Rect): Rect => ({ left: c.left, top: c.top, right: c.left + dip(SIDEBAR), bottom: c.bottom });
 /// Where the command bar is: centered over the page, BAR_TOP below the top.
-function barRect(c: Rect, barHeight = BAR_HEIGHT_THREE_TABS): Rect {
+function barRect(c: Rect, barHeight = BAR_HEIGHT_EMPTY): Rect {
   const page = pageRect(c);
   const left = Math.round(page.left + (width(page) - dip(BAR_WIDTH)) / 2);
   return { left, top: c.top + dip(BAR_TOP), right: left + dip(BAR_WIDTH), bottom: c.top + dip(BAR_TOP + barHeight) };

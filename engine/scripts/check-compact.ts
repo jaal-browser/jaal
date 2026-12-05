@@ -130,8 +130,9 @@ try {
     `out: ${out === true} at ${outWidth} DIPs; hidden again: ${hiddenAgain === true} at ${side.width()} DIPs`,
   );
 
-  // Ctrl+L in the page: the address field is in the sidebar, so the sidebar
-  // slides out and stays while the field is in use.
+  // Ctrl+L in the page: the address lifts into the command bar in the
+  // middle of the page (the address bar's option B), so the hidden sidebar
+  // stays hidden.
   await devtools(
     { method: "Emulation.setFocusEmulationEnabled", params: { enabled: true } },
     ...["rawKeyDown", "keyUp"].map((type) => ({
@@ -139,23 +140,34 @@ try {
       params: { type, windowsVirtualKeyCode: 0x4c, nativeVirtualKeyCode: 0x4c, modifiers: 2 },
     })),
   );
-  const editing = await waitFor("the address field", 5_000, () =>
-    lastLayout() === "SidebarOut" && readLog(log).includes("ui: address focused"),
-  ).catch(() => false);
+  // The bar's window: 620 DIPs wide plus 128 on each side for its shadow.
+  const bar = await waitFor("the command bar with the address", 5_000, () =>
+    readLog(log).includes("ui: command bar opened (ThisTab)") &&
+    children(side.main.hwnd).find(
+      (c) => c.visible && c.className === "Zed::Window" && Math.abs(c.rect.right - c.rect.left - (620 + 256) * side.scale) < 4,
+    ),
+  ).catch(() => undefined);
   await sleep(800);
   ps("print", side.main.hwnd, shot);
-  record(
-    "compact: Ctrl+L slides the sidebar out with the address field ready",
-    editing === true && side.width() === 236 + 24 && lastLayout() === "SidebarOut",
-    `layout ${lastLayout()}; sidebar window ${side.width()} DIPs wide; ${shot}`,
+  // With the bar open there are two GPUI windows: the sidebar is the other.
+  const sidebar = children(side.main.hwnd).find(
+    (c) => c.visible && c.className === "Zed::Window" && c.hwnd !== (bar ? bar.hwnd : ""),
   );
-  ps("postkey", side.view()!.hwnd, "esc");
-  const back = await waitFor("the sidebar to hide again", 5_000, () => lastLayout() === "SidebarHidden").catch(() => false);
+  const sidebarWidth = sidebar ? Math.round((sidebar.rect.right - sidebar.rect.left) / side.scale) : 0;
+  record(
+    "compact: Ctrl+L lifts the address into the centered bar and the sidebar stays hidden",
+    bar !== undefined && sidebarWidth === 8 && lastLayout() === "SidebarHidden",
+    `bar ${bar ? "open" : "not found"}; layout ${lastLayout()}; sidebar window ${sidebarWidth} DIPs wide; ${shot}`,
+  );
+  if (bar) ps("postkey", bar.hwnd, "esc");
+  const closed = await waitFor("the bar to close", 5_000, () => readLog(log).includes("ui: command bar closed")).catch(
+    () => false,
+  );
   await sleep(300);
   record(
-    "compact: Esc in the address field hides the sidebar again",
-    back === true && side.width() === 8,
-    `layout ${lastLayout()}; sidebar window ${side.width()} DIPs wide`,
+    "compact: Esc closes the bar and the sidebar is still hidden",
+    closed === true && side.width() === 8 && lastLayout() === "SidebarHidden",
+    `closed: ${closed === true}; layout ${lastLayout()}; sidebar window ${side.width()} DIPs wide`,
   );
 
   ps("close", side.main.hwnd);

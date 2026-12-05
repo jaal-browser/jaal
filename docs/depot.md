@@ -39,6 +39,7 @@ Inputs:
 
 A run uploads these artifacts:
 
+- Windows: `jaal-<VERSION>-windows-x64`, the app to install: a `.zip` and its `.sha256`. Unzip it and run `install.ps1` (right-click › Run with PowerShell). It copies jaal to `%LOCALAPPDATA%\jaal\Application` and adds Start menu and desktop shortcuts that use jaal's own profile, `%LOCALAPPDATA%\jaal\User Data`. `VERSION` at the repo's root names it.
 - `jaal-engine-<chromium>-<n>-<os>-<arch>`: the `.tar.gz`, its `.sha256`, and `manifest.json` (Chromium version and commit, jaal commit, ABI, GN args, the UI library's slot, files the build didn't make, and a SHA-256 per file). The archive leaves the UI library out, as the plan says; the manifest names its slot.
 - Windows also uploads `...-symbols`: the PDBs. At `symbol_level = 0` they hold public symbols only.
 - `jaal-ui-<n>-<os>-<arch>`: `jaal_ui.dll` or `libjaal_ui.dylib` from the same commit.

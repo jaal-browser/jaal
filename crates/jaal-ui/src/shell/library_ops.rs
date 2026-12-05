@@ -503,7 +503,8 @@ impl Shell {
                 .bg(if theme.dark { theme.raised } else { theme.ink })
                 .text_color(if theme.dark { theme.ink } else { theme.raised })
                 .text_size(px(12.5))
-                .child(div().flex_1().child(toast.text.clone()))
+                // min_w_0 lets a long line wrap inside the sidebar.
+                .child(div().flex_1().min_w_0().child(toast.text.clone()))
                 .children(toast.action.map(|(label, action)| {
                     div()
                         .id("toast-action")

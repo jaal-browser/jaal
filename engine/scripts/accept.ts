@@ -66,6 +66,10 @@ export function profileDir(group: string, name: string): string {
   return freshDir(join(REPO, "target", "profiles", group, name));
 }
 
+/// A fresh profile opens the browser window directly instead of jaal's
+/// setup window. check-onboarding takes it out of inBackground()'s flags.
+export const SKIP_SETUP = "--jaal-skip-setup";
+
 /// Flags for a check that runs while someone is using the machine: jaal's
 /// windows open behind theirs and never take focus (--jaal-background), it
 /// plays no sound (--mute-audio, and the UI's own sounds stay off under
@@ -75,6 +79,7 @@ export function profileDir(group: string, name: string): string {
 export function inBackground(...disabled: string[]): string[] {
   return [
     "--jaal-background",
+    SKIP_SETUP,
     "--mute-audio",
     `--disable-features=${["CalculateNativeWinOcclusion", ...disabled].join(",")}`,
   ];
@@ -110,7 +115,7 @@ export function watchForeground(pid: number, name: string): () => void {
 }
 
 export function launch(profile: string, env: Record<string, string>) {
-  return Bun.spawn([EXE, `--user-data-dir=${profile}`], {
+  return Bun.spawn([EXE, `--user-data-dir=${profile}`, SKIP_SETUP], {
     env: { ...process.env, ...env },
     stdout: "ignore",
     stderr: "ignore",

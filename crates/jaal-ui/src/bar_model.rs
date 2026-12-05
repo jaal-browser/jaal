@@ -81,6 +81,10 @@ pub enum Run {
     /// A browser page in a new tab, such as chrome://settings.
     OpenPage(&'static str),
     SwitchSpace(Id),
+    /// jaal's setup window, every step again (onboarding/).
+    SetUpAgain,
+    /// Setup's import screens only.
+    ImportFromBrowser,
 }
 
 /// One entry of the `>` list.
@@ -760,6 +764,20 @@ pub fn commands(state: &CommandState) -> Vec<Command> {
             icons::SITE,
         ),
         command(
+            Run::ImportFromBrowser,
+            "Import from another browser",
+            "bring bookmarks history passwords arc chrome edge firefox zen",
+            "",
+            icons::DOWNLOAD,
+        ),
+        command(
+            Run::SetUpAgain,
+            "Set up jaal again",
+            "setup onboarding welcome first run",
+            "",
+            icons::SPARKLE,
+        ),
+        command(
             Run::OpenPage("chrome://extensions"),
             "Extensions",
             "add-ons manage",
@@ -1298,6 +1316,11 @@ mod tests {
             Run::Shortcut(Shortcut::ShowDownloads)
         );
         assert_eq!(find("Settings").run, Run::OpenPage("chrome://settings"));
+        assert_eq!(find("Set up jaal again").run, Run::SetUpAgain);
+        assert_eq!(
+            find("Import from another browser").run,
+            Run::ImportFromBrowser
+        );
         assert_eq!(
             find("Zoom in").run,
             Run::Shortcut(Shortcut::Command(TabCommand::ZoomIn))

@@ -1,5 +1,5 @@
-//! A space's look, from docs/design/lokha.html (the Calm design): up to
-//! three colors, light, dark or auto, a color or galaxy paint, how opaque
+//! A space's look has up to three colors, a light, dark or auto appearance,
+//! a color or galaxy paint, a setting for how opaque
 //! the chrome is over the blurred desktop, and film grain. Every color the
 //! UI uses is computed from it (theme.rs).
 //!

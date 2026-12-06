@@ -1,4 +1,4 @@
-//! The Library's records (docs/design/README.md › Library): the Journal of
+//! The Library's records include the Journal of
 //! closed and archived tabs, Later (snoozed tabs) and Saved. Saved as JSON
 //! in the profile's folder, next to the sidebar's file.
 //!

@@ -91,7 +91,7 @@ pub(super) const ROW: f32 = 34.;
 /// Their titles.
 pub(super) const ROW_TEXT: f32 = 13.5;
 
-/// Favorites are big tiles, three to a row (docs/design/lokha.html).
+/// Favorites are big tiles, three to a row.
 const FAVORITE_COLUMNS: usize = 3;
 const FAVORITE_GAP: f32 = 7.;
 const FAVORITE_HEIGHT: f32 = 44.;

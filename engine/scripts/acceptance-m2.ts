@@ -1,6 +1,5 @@
 // `bun engine/scripts/acceptance-m2.ts [--save-screens]`: milestone M2's
-// checks against the real engine on Windows (docs/engine.md › Milestones):
-// GPUI inside the engine's window.
+// checks against the real engine on Windows. See the browser checks in docs/engine.md.
 //
 // Needs a built engine (build.ts) and the UI library:
 //   cargo build -p jaal-ui --release
@@ -12,12 +11,9 @@
 //
 // It drives the real window with real mouse and key input, so it takes the
 // foreground for about three minutes. Every process it starts is stopped by
-// its PID. Screenshots and logs go to target/acceptance/m2/; --save-screens
-// also copies the screenshots the results note shows to
-// bakeoff/results/screens/.
-//
-// What it can't check is in the results note under "Not checked": an IME and
-// a second monitor with another DPI both need a person.
+// its PID. Screenshots and logs go to target/acceptance/m2/. With
+// --save-screens, named screenshots are also copied into its screens/ folder.
+// An IME and a second monitor with another DPI need a separate manual check.
 
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -52,7 +48,7 @@ import {
 import { ENGINE, REPO } from "./lib";
 
 const results = join(REPO, "target", "acceptance", "m2");
-const screens = join(REPO, "bakeoff", "results", "screens");
+const screens = join(results, "screens");
 const saveScreens = process.argv.includes("--save-screens");
 const shared = sharedOverlayRequested();
 const symbolsUi = join(REPO, "target", "symbols", "release", "jaal_ui.dll");
@@ -72,7 +68,7 @@ const BAR_TOP = 104;
 // and the bottom padding.
 const BAR_HEIGHT_EMPTY = 56 + 36 + 8;
 
-mkdirSync(results, { recursive: true });
+mkdirSync(saveScreens ? screens : results, { recursive: true });
 const logPath = join(results, "ui.log");
 const log = () => readLog(logPath);
 let mark = 0;

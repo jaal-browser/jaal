@@ -136,9 +136,7 @@ gfx::Rect ResolvePlacement(const jaal_placement& placement,
   return gfx::Rect(client.x() + x, client.y() + y, width, height);
 }
 
-// A fixed scatter of stars, so the paint looks the same on every launch:
-// the design's galaxy (docs/design/lokha.html), one 520 by 700 DIP field
-// repeated.
+// Repeat one fixed field of stars so the galaxy looks the same on every launch.
 constexpr float kStarFieldWidth = 520.f;
 constexpr float kStarFieldHeight = 700.f;
 
@@ -246,7 +244,7 @@ void PaintLayer(gfx::Canvas* canvas,
 //
 // The app's views are child HWNDs. GPUI draws through DirectComposition, and
 // a child HWND's DirectComposition surface shows above Chrome's own
-// compositor window, with per-pixel alpha (bakeoff/results, M2 layout test).
+// compositor window with per-pixel alpha (docs/engine.md › Windows overlays).
 class PageAreaView : public views::View {
  public:
   explicit PageAreaView(Profile* profile) {

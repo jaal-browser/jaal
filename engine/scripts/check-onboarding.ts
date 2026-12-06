@@ -1,5 +1,5 @@
 // `bun engine/scripts/check-onboarding.ts`: jaal's setup window on a first
-// run (docs/design/proposals/2026-12-04-onboarding-a.html).
+// run. The setup flow is option A in docs/plan.md.
 //
 // A fresh profile shows the setup window and no browser window. Each step
 // moves on by posted keys and clicks; the import runs with progress; the

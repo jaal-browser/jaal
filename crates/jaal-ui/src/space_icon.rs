@@ -1,4 +1,4 @@
-//! A space's icon (docs/design/lokha.html › Space icon): a planet in the
+//! A space's icon is a planet in the
 //! space's accent hue, an emoji, or one of the line icons. Never a site's
 //! icon. Saved in the space's `icon` as `planet:<kind>`, `emoji:<emoji>`, or
 //! a line icon's name, which is what spaces held before planets.

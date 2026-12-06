@@ -1,5 +1,4 @@
-//! What the command bar lists: option B of the address bar
-//! (docs/design/proposals/2026-12-04-address-bar-try.html). One list ranked
+//! The address bar uses option B from docs/plan.md, one list ranked
 //! best first under a big top hit, Chrome's search suggestions as one line
 //! of chips, `>` for a list of commands, and with nothing typed the active
 //! space's sites as tiles, then Continue from the Library.

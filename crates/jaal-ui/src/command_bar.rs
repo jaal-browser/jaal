@@ -1,14 +1,9 @@
-//! The command bar: a see-through GPUI window the engine keeps over the
-//! page, as a child of its own window. It is also the address bar: Ctrl+T
-//! opens it for a new tab, Ctrl+L (or a click on the sidebar's address)
-//! lifts the tab's address into it. What it lists is bar_model.rs's.
+//! Ctrl+T opens the command bar for a new tab. Ctrl+L and the sidebar's
+//! address button open it with the active tab's address. `bar_model.rs`
+//! builds its results.
 //!
-//! GPUI can't draw over the page inside the sidebar's window, and it can't
-//! read the page's pixels to blur them. So this is a second window, larger
-//! than the bar by `MARGIN` on every side for its shadow, and the engine
-//! blurs the page under the bar itself with a layer in Chrome's compositor.
-//! Windows' own blur was tried first: it does nothing on current Windows 11
-//! (bakeoff/results, M2).
+//! GPUI draws the bar and its shadow in a dedicated child or in the shared
+//! overlay. Chromium blurs the page underneath (docs/engine.md › Windows overlays).
 
 use crate::bar_model::{
     self, Block, Chip, Command, Lead, OpenTab, Pick, Results, Resume, Row, Site, Tile,

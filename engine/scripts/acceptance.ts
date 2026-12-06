@@ -1,5 +1,5 @@
 // `bun engine/scripts/acceptance.ts`: milestone M1's checks against the real
-// engine on Windows (docs/engine.md › Milestones).
+// engine on Windows. See the browser checks in docs/engine.md.
 //
 // Needs a built engine (build.ts) and the hello UI library
 // (`cargo build -p jaal-ui-hello --release`, plus `--features wrong-abi

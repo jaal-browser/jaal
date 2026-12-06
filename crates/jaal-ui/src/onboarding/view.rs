@@ -1,5 +1,4 @@
-//! How setup looks: each screen of option A, drawn from the design's CSS
-//! (2026-12-04-onboarding-a.html). Sizes are the design's, in DIPs.
+//! The layout for each setup screen in option A (docs/plan.md). Sizes are in DIPs.
 
 use std::time::{Duration, Instant};
 

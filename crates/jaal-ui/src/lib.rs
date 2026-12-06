@@ -1,6 +1,6 @@
 //! jaal's UI library. The engine loads it in the browser process and calls
 //! `jaal_ui_main` on Chromium's UI thread. GPUI then runs inside Chromium's
-//! message loop (docs/engine.md › Process and startup): the engine owns each
+//! message loop (docs/engine.md). The engine owns each
 //! window and its page, and GPUI draws the sidebar and the command bar in
 //! child windows the engine keeps placed.
 //!

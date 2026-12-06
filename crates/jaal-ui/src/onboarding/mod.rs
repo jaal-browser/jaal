@@ -1,5 +1,4 @@
-//! jaal's setup window: option A of
-//! docs/design/proposals/2026-12-04-onboarding-a.html, "the quiet column".
+//! jaal's setup window uses option A from docs/plan.md, the quiet column.
 //! A top-level window of its own, 520 by 680, in the icon's Clay and Ink
 //! colors, one choice per screen, with music and sound. On a first run it
 //! shows before the browser window exists and hands over to it at the end;

@@ -1,4 +1,4 @@
-//! jaal's colors and sizes, from docs/design/lokha.html (the Calm design).
+//! jaal's colors and sizes.
 //!
 //! A space's look (look.rs) sets a hue for the chrome and one for the
 //! accent, and whether the chrome is light or dark. Every other color is
@@ -177,9 +177,7 @@ fn shadow(color: Rgba, y: f32, blur: f32, spread: f32) -> BoxShadow {
 }
 
 impl Theme {
-    /// The colors of a space with `look`, given whether the system is dark:
-    /// the design's tokens (docs/design/lokha.html › Tokens), in the
-    /// space's own light or dark.
+    /// Resolve the space palette against the current system appearance.
     pub fn from_look(look: &Look, system_dark: bool) -> Self {
         let h = look.hue();
         let ha = look.accent_hue();
@@ -314,7 +312,7 @@ mod tests {
 
     #[test]
     fn the_work_space_has_the_designs_ink_and_accent() {
-        // docs/design/lokha.html's Work space: hue 252.
+        // The Work space uses hue 252.
         let light = Theme::from_look(&Look::new(Dot(0.7, 0.55)), false);
         assert_eq!(hex(light.ink), hex(oklch(0.24, 0.012, 252., 1.)));
         assert_eq!(hex(light.accent), hex(oklch(0.57, 0.15, 252., 1.)));

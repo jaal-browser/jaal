@@ -1040,6 +1040,7 @@ impl Engine {
         }
     }
 
+    #[inline]
     pub fn is_mock(&self) -> bool {
         match self.backend {
             Backend::Real(_) => false,

@@ -1,6 +1,5 @@
 // `bun engine/scripts/bench.ts [--runs 5] [--tests start,memory,idle,scroll] [--compare-overlays]`:
-// the bake-off's tests (docs/bakeoff.md) that jaal on the engine can run
-// today, on Windows. It prints one line per run and a median and range per
+// benchmarks jaal on the Windows engine. It prints one line per run and a median and range per
 // number, and writes them to target/bench/engine-windows.json.
 // --compare-overlays alternates modes and writes one result file per mode.
 //
@@ -9,16 +8,14 @@
 // What each test measures:
 // - start: from just before the process is created to the first tab's load
 //   finishing (the engine's event), with bakeoff page 1 and the 5,000-row
-//   sidebar. The bake-off's own start is `main` to `first_paint`, measured
-//   inside the process; this one also counts process creation, and ends at
-//   the load event because the engine has no first-paint event yet.
+//   sidebar. The engine has no first-paint event yet.
 // - memory: 10 s after that, the private working set of the browser and
 //   every process under it, added up. Private pages are counted once each;
 //   shared ones not at all.
 // - idle: CPU time the same processes use over the next 60 s, as a share of
 //   one core.
 // - scroll: the UI scrolls its 5,000 rows by 40 px a frame for 5 s and marks
-//   every frame it draws (the bake-off's scroll run). Dropped frames are the
+//   every frame it draws. Dropped frames are the
 //   gaps longer than a frame at the display's refresh rate.
 //
 // Not here: tab switch (needs a page-shown event from the engine) and resize

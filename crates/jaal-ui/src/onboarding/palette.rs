@@ -1,7 +1,5 @@
-//! The setup window's colors: the design's `.tk` tokens
-//! (2026-12-04-onboarding-a.html), named as lokha.html names them and
-//! colored from the app icon. Light is the Clay icon (paper, clay, ink),
-//! dark the Ink icon (warm near-black, paper line, ember). `h` tints the
+//! The setup palette comes from the app icon. Light uses Clay (paper,
+//! clay, ink) and dark uses Ink (near-black, paper, ember). `h` tints the
 //! greys and the window's paper, `ha` is the accent.
 
 use gpui::Rgba;

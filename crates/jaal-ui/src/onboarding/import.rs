@@ -1,5 +1,4 @@
-//! Bringing things over from other browsers, as setup's import screens see
-//! it (docs/research/2026-12-04-browser-import.md).
+//! Browser import in the setup screens.
 //!
 //! The types mirror the engine's import JSON (`import_sources` and
 //! `import_status` in jaal_engine.h, ABI 1.12), so the engine's answers
@@ -463,7 +462,7 @@ impl Importer for NoImporter {
     }
 }
 
-/// The design's browsers (docs/design/proposals/2026-12-04-onboarding-a.html),
+/// The sample browsers in setup,
 /// with an import that takes a few seconds. For working on the screens
 /// before the engine imports; `JAAL_UI_FAKE_IMPORT=1` turns it on.
 pub struct FakeImporter {

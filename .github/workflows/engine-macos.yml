@@ -1,7 +1,7 @@
 # Builds jaal's engine (Chromium at engine/chromium.lock plus engine/src and
 # engine/patches) for macos-arm64 on a Depot runner, and the UI library, and
 # uploads the engine archive docs/engine.md describes. docs/depot.md has the
-# setup, the cost and what is known to fail: until the Mac port, //jaal
+# setup and the Mac port dependency: until the port, //jaal
 # doesn't compile on the Mac, so this build fails there.
 #
 # Cloud builds cost money and need the developer's go (AGENTS.md › Safety):

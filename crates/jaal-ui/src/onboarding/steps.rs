@@ -1,7 +1,7 @@
 //! Setup's steps and choices, apart from drawing them: which screen shows,
 //! where Continue and Back go, what is picked, and what the import asks
-//! for. The order is the design's (2026-12-04-onboarding-a.html › The
-//! steps): A1 welcome, A2 bring your things, A3 what comes over (only by
+//! for. Option A in docs/plan.md starts with A1 welcome, A2 bring your
+//! things, A3 what comes over (only by
 //! its link), A4 coming over, A5 passwords (only for a browser that locks
 //! them), A6 look, A7 search, A8 default browser, A9 how jaal works.
 

@@ -1,5 +1,4 @@
-//! The popover that edits a space's look (docs/design/lokha.html › Edit
-//! space, after Arc's and Zen's theme pickers): its icon and name, a pad
+//! The space editor has an icon picker, a name field and a pad
 //! where up to three colors are dragged (left to right is the hue, top to
 //! bottom how strong), auto, light or dark, presets with the galaxy first,
 //! a wavy slider for grain and a dial for how opaque the chrome is over the

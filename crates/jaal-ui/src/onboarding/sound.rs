@@ -1,5 +1,4 @@
-//! Setup's music and sound effects, synthesized as the design's Web Audio
-//! code makes them (2026-12-04-onboarding-a.html › audio): "Glass", sine
+//! Setup synthesizes its own music and sound effects. "Glass" uses sine
 //! and triangle pads in D major, eight chords of eight seconds with a bell
 //! arpeggio and a soft pulse, through a low-pass, an echo and a reverb; and
 //! the effects (hover blip, select chime, step breath and bell, a bell per

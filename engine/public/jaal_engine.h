@@ -662,7 +662,7 @@ typedef struct jaal_engine_api {
   // this computer. Reading another browser's files never writes to them:
   // the engine copies a database before it opens it. Nothing here asks for
   // elevation or reads what the other browser locked with app-bound
-  // encryption (docs/research/2026-12-04-browser-import.md).
+  // encryption.
   //
   // Starts looking for other browsers' data, off the UI thread. A
   // JAAL_EVENT_IMPORT_SOURCES follows when import_sources has the answer.

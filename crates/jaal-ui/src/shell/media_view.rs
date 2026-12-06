@@ -1,6 +1,5 @@
-//! The media player above the sidebar's foot (docs/design/lokha.html ›
-//! Components): while a tab plays sound, its icon, title and site, with a
-//! pause and a next button. It stays after the player pauses it, with a
+//! The media player above the sidebar's foot shows the playing tab's icon,
+//! title and site with pause and next buttons. It stays after pausing, with a
 //! play button, until the tab closes or its sound starts elsewhere. A click
 //! on it shows the tab.
 

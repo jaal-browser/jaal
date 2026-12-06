@@ -17,7 +17,7 @@ namespace jaal {
 // app's, so this answers "nothing here". Copied from WebUIStubLocationBar
 // without its WebUI permission chip. Permission prompts are Chrome's own
 // bubble, hung from the anchor the window places at the app's address
-// field; they become the app's later (docs/engine.md › Who draws what).
+// field.
 class JaalLocationBar : public LocationBar {
  public:
   explicit JaalLocationBar(BrowserWindowInterface* browser);

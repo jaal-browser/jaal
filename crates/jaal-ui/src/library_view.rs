@@ -1,7 +1,5 @@
-//! The Library: its own page over the page area, with the sidebar beside it
-//! (docs/design/README.md › Library, from the Tab Management UX thread's
-//! prototype). Journal, Later, Saved and Downloads, a search over all of
-//! them, and a task's detail on the right.
+//! The Library covers the page area beside the sidebar. It searches Journal,
+//! Later, Saved and Downloads, and shows the selected task on the right.
 //!
 //! It is a GPUI window of its own that the engine keeps over the page, as
 //! the command bar is. The shell owns the records (library.rs) and sends a

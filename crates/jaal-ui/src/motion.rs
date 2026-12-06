@@ -1,5 +1,4 @@
-//! How things move: the "springy" motion picked on 2026-12-02 from
-//! docs/design/proposals/2026-12-02-motion.html. Things that arrive overshoot
+//! Things that arrive overshoot
 //! a little and settle (about 320 ms); things that leave speed up and go
 //! (about 220 ms). With Windows' "Animation effects" off, everything jumps
 //! straight to where it ends.

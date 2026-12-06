@@ -3,6 +3,7 @@ resolver = "3"
 members = [
   "crates/jaal-engine-sys",
   "crates/jaal-engine",
+  "crates/jaal-launcher",
   "crates/jaal-shared",
   "crates/jaal-ui-hello",
   "crates/jaal-ui",
@@ -14,6 +15,9 @@ exclude = ["third_party/gpui"]
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
+
+[workspace.dependencies]
+velopack = "=1.2.161"
 
 # See third_party/gpui/JAAL.md for the patches jaal-ui builds against.
 [patch.crates-io]

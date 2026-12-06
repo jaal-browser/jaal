@@ -49,6 +49,8 @@ pub mod space_icon;
 mod swipe;
 pub mod text_input;
 pub mod theme;
+#[cfg(windows)]
+mod updates;
 
 #[cfg(target_os = "windows")]
 use jaal_engine::{ABI_MAJOR, sys};
@@ -206,6 +208,10 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
     let config = launch_config(&args);
     let profile = onboarding::first_run::profile_dir(&args);
     let first_run = onboarding::first_run::shows_setup(&args, profile.as_deref());
+    #[cfg(windows)]
+    let restart = updates::Restart::default();
+    #[cfg(windows)]
+    let restart_on_quit = restart.clone();
 
     // Engine events arrive from Chromium's loop, outside any GPUI update.
     // The sidebar reads them from this channel. On a first run the browser
@@ -217,6 +223,8 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
     engine
         .on_event(move |event| {
             log(&format!("{event:?}"));
+            #[cfg(windows)]
+            restart_on_quit.on_event(&event);
             if let Some(hook) = import_hook.as_mut() {
                 hook.on_event(&event);
             }
@@ -239,7 +247,10 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
         .run_embedded(move |cx| {
             bind_keys(cx);
             if !first_run {
-                if start_browser(engine, config, receiver, browser_window, cx).is_none() {
+                if let Some(_shell) = start_browser(engine, config, receiver, browser_window, cx) {
+                    #[cfg(windows)]
+                    updates::watch(_shell, &args, first_run, restart, cx);
+                } else {
                     let _ = engine.quit();
                 }
                 return;

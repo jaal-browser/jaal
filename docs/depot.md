@@ -16,7 +16,7 @@ The Mac build fails today. The Mac port of `//jaal` isn't done; see [What fails]
 6. **Cap the cache.** In Depot's organization settings, set the cache retention (7, 14 or 30 days) and a size limit (25 to 500 GB). The default is 14 days and no limit ([cache integration][depot-cache-gha]). Each build saves a new build-folder entry of tens of GB, so a cap of 200 to 300 GB keeps storage bounded.
 7. **Merge the workflows to `main`.** GitHub only lists and starts a `workflow_dispatch` workflow that exists on the default branch.
 
-No secrets are needed. The workflows use only the job's own `GITHUB_TOKEN` for caching and artifacts; Depot's GitHub app handles the runners.
+No extra secrets are needed. GitHub provides the default `GITHUB_TOKEN` for each job. The Windows release job can create drafts, and Depot's GitHub app handles the runners.
 
 ## Start a build
 
@@ -36,14 +36,30 @@ Inputs:
 | `xcode` | | `26.6` | Xcode on the runner. Chromium 156 wants the macOS 26.5 SDK (`build/config/mac/mac_sdk.gni:51`), which Xcode 26.5 and 26.6 have |
 | `n` | | | The build number in the archive name. Empty means the run number |
 | `reuse_out` | on | on | Start from the last cached build folder for this Chromium commit and args file |
+| `delta_from_run` | optional | | Earlier Windows workflow run whose update artifact provides the base package for a delta |
 
 A run uploads these artifacts:
 
 - Windows: `jaal-<VERSION>-windows-x64`, the app to install: a `.zip` and its `.sha256`. Unzip it and run `install.ps1` (right-click › Run with PowerShell). It copies jaal to `%LOCALAPPDATA%\jaal\Application` and adds Start menu and desktop shortcuts that use jaal's own profile, `%LOCALAPPDATA%\jaal\User Data`. `VERSION` at the repo's root names it.
+- Windows: `jaal-updates-windows-x64`, the Velopack installer and feed. The ZIP above is available as a manual-install fallback.
 - `jaal-engine-<chromium>-<n>-<os>-<arch>`: the `.tar.gz`, its `.sha256`, and `manifest.json` (Chromium version and commit, jaal commit, ABI, GN args, the UI library's slot, files the build didn't make, and a SHA-256 per file). The archive leaves the UI library out, as the plan says; the manifest names its slot.
 - Windows also uploads `...-symbols`: the PDBs. At `symbol_level = 0` they hold public symbols only.
 - `jaal-ui-<n>-<os>-<arch>`: `jaal_ui.dll` or `libjaal_ui.dylib` from the same commit.
 - `build-log-<n>-<os>-<arch>`: `build.ts`'s log, uploaded even when the build fails.
+
+## Windows update feed
+
+The installer puts the app under `%LOCALAPPDATA%\jaal-browser`. It opens the same profile as the ZIP install, `%LOCALAPPDATA%\jaal\User Data`. To remove an older ZIP installation, run its `install.ps1 -Uninstall` before running the new Setup.exe. Both installers keep the profile.
+
+Velopack creates the Desktop and Start menu shortcuts. Its hooks run in `jaal-launcher.exe`, which registers the browser in Windows Default Apps and starts Chromium with the jaal profile. Registered file and URL handlers use the launcher in the install root, so they keep working when an update replaces the app files.
+
+`pack-update.ts` reads `VERSION` and writes the installer, full package and release index. Prereleases use the `alpha` feed. Final versions use `stable`. Reuse the previous release's feed folder to generate a delta, or set `delta_from_run` in Depot to seed it from a previous run on the same channel.
+
+The default feed is [jaal's GitHub Releases](https://github.com/kausthubh-coder/jaal/releases). Installed copies read public releases without a token. The repository variable `JAAL_UPDATE_URL` can bake a different HTTPS feed into a build. A process environment value takes precedence. Set it to an absolute folder for local testing or to an empty string to disable remote checks.
+
+After a successful Windows build, the workflow creates a draft release named for `VERSION` with the Velopack assets, fallback ZIP, and ZIP checksum. Review the draft in GitHub Releases and publish it there. If a release already exists for that version, the build artifacts stay available for review in Actions.
+
+Windows installers are unsigned for now. Microsoft Defender SmartScreen may warn that the installer is unrecognized or show an unknown publisher. [Microsoft's SmartScreen documentation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
 
 ## What a run does
 

@@ -74,7 +74,7 @@ writeJson(join(arcData, "Local State"), { profile: { last_used: "Default", info_
 } } });
 
 function chromiumProfile(dir: string, title: string, bookmark: string, history?: [string, string]) {
-  writeJson(join(dir, "Bookmarks"), { roots: { bookmark_bar: { children: [
+  writeJson(join(dir, "Bookmarks"), { roots: { bookmark_bar: { type: "folder", children: [
     { type: "url", name: title, url: bookmark, date_added: chromiumTime },
   ] } } });
   writeJson(join(dir, "Preferences"), { default_search_provider_data: { template_url_data: {

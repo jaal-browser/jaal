@@ -690,7 +690,9 @@ impl Setup {
         let Some(browser) = self.flow.password_browser().map(|b| b.id.clone()) else {
             return;
         };
-        if let Some((_, page)) = system::password_page(&browser) {
+        if !background()
+            && let Some((_, page)) = system::password_page(&browser)
+        {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(page.to_string()));
         }
         if let Err(error) = system::open_password_page(&browser) {

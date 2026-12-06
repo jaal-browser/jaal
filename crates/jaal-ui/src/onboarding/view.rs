@@ -2299,7 +2299,7 @@ impl Setup {
                 format!(
                     "Closed tabs, Later, Saved and Downloads, with one search.{}",
                     if bookmarks > 0 {
-                        " Your bookmarks are in Saved."
+                        " Use the command bar to find your imported bookmarks."
                     } else {
                         ""
                     }

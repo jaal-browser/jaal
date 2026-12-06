@@ -236,7 +236,7 @@ impl EngineImporter {
     pub fn new(engine: Engine, window: Option<Window>) -> Self {
         let scanning = engine
             .scan_imports()
-            .map_err(|error| {
+            .inspect_err(|error| {
                 crate::log(&format!("ui: setup could not scan for browsers: {error}"));
             })
             .is_ok();

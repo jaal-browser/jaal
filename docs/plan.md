@@ -49,7 +49,7 @@ Some Chrome features only work with Google's permission, so a small browser need
 | Chrome feature | Why we can't just turn it on | Plan |
 |---|---|---|
 | Sync with a Google account | Google closed Chromium sync to other browsers in 2021 | Our own sync. Ardia uses encrypted files in your own iCloud Drive folder |
-| Netflix and other DRM video (Widevine) | Google licenses it per browser | Apply for the license; until then, Ardia's trick on the Mac: open those sites in Safari's engine |
+| Netflix and other DRM video (Widevine) | Google licenses it per browser | Apply for the license. Until we have it, play those sites in the system's own web engine, which has its own DRM: WebKit (WKWebView, FairPlay) on the Mac and WebView2 (Edge's engine, with PlayReady) on Windows, in a tab of its own. Check which services play there before relying on it. Ardia does this on the Mac; its WebKit tabs are in `crates/ardia-app/src/webkit` |
 | Safe Browsing, Translate, Cast | Need Google API keys or deals | Look at what Brave and Vivaldi do |
 
 ## Research

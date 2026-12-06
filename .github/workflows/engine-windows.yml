@@ -236,3 +236,8 @@ jobs:
           & $python engine/scripts/ci-windows-toolchain-probe.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           bun engine/scripts/build.ts --args $env:ARGS --out $env:ARGS --jobs ([Environment]::ProcessorCount) --gn-only
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($file in 'environment.x86', 'environment.x64', 'build.ninja') {
+            if (-not (Test-Path -LiteralPath "$env:JAAL_CHROMIUM_SRC\out\$env:ARGS\$file")) { throw "GN did not create $file" }
+            "Verified $file"
+          }

@@ -70,8 +70,8 @@ def _JaalToolchainProbe(args, code, data):
         _JaalToolchainResult('modern batch', probe.returncode, probe.stdout)
     env = dict(os.environ)
     env['PATH'] = os.pathsep.join((
-        os.path.join(env['SystemRoot'], 'System32'), env['SystemRoot'],
-        os.path.join(env['ProgramFiles(x86)'], 'Microsoft Visual Studio', 'Installer'),
+        os.path.join(env['SYSTEMROOT'], 'System32'), env['SYSTEMROOT'],
+        os.path.join(env['PROGRAMFILES(X86)'], 'Microsoft Visual Studio', 'Installer'),
         os.path.dirname(sys.executable), env['DEPOT_TOOLS'],
     ))
     probe = subprocess.run(args, shell=True, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

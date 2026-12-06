@@ -104,6 +104,7 @@ pub struct Command {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pick {
     SwitchTo(Tab),
+    CopyAnswer(String),
     /// A page or a search to load: in a new tab or in this one, by the bar's
     /// mode. The text may be an address or a raw search query.
     Go(String),
@@ -158,6 +159,7 @@ pub struct Tile {
 pub enum Block {
     /// The best result, taller, with a line under its title.
     TopHit(Row),
+    Answer(Row),
     Row(Row),
     /// Chrome's search suggestions, one line.
     Chips(Vec<Chip>),
@@ -171,6 +173,7 @@ impl Block {
     pub fn height(&self) -> i32 {
         match self {
             Block::TopHit(_) => TOP_HIT_HEIGHT,
+            Block::Answer(_) => 96,
             Block::Row(_) | Block::Note(_) => ROW_HEIGHT,
             Block::Chips(_) => CHIPS_HEIGHT,
             Block::Tiles(_) => TILES_HEIGHT,
@@ -181,7 +184,7 @@ impl Block {
     /// The entries the arrows move between, in reading order.
     fn picks(&self) -> Vec<&Pick> {
         match self {
-            Block::TopHit(row) | Block::Row(row) => vec![&row.pick],
+            Block::Answer(row) | Block::TopHit(row) | Block::Row(row) => vec![&row.pick],
             Block::Chips(chips) => chips.iter().map(|chip| &chip.pick).collect(),
             Block::Tiles(tiles) => tiles.iter().map(|tile| &tile.pick).collect(),
             Block::Section(_) | Block::Note(_) => Vec::new(),
@@ -235,7 +238,9 @@ impl Results {
         let mut at = 0;
         for block in &self.blocks {
             let fills: Vec<&str> = match block {
-                Block::TopHit(row) | Block::Row(row) => vec![row.fill.as_str()],
+                Block::Answer(row) | Block::TopHit(row) | Block::Row(row) => {
+                    vec![row.fill.as_str()]
+                }
                 Block::Chips(chips) => chips.iter().map(|chip| chip.fill.as_str()).collect(),
                 Block::Tiles(tiles) => tiles.iter().map(|_| "").collect(),
                 Block::Section(_) | Block::Note(_) => Vec::new(),
@@ -271,6 +276,26 @@ impl Results {
             }
             selected.saturating_sub(1)
         }
+    }
+}
+
+pub fn placeholder(commands: bool) -> &'static str {
+    if commands {
+        "Type a command"
+    } else {
+        "Search or enter address"
+    }
+}
+
+/// Alt+Enter duplicates even an already-open hit in the current space.
+pub fn new_tab_address(pick: Pick, tabs: &[OpenTab]) -> Option<String> {
+    match pick {
+        Pick::Go(url) => Some(url),
+        Pick::SwitchTo(tab) => tabs
+            .iter()
+            .find(|hit| hit.tab == tab)
+            .map(|hit| hit.url.clone()),
+        _ => None,
     }
 }
 
@@ -470,8 +495,13 @@ pub fn for_typed(
     let default = suggestions
         .matches
         .iter()
-        .position(|found| found.default)
-        .unwrap_or(0);
+        .position(|found| found.default && found.kind != "answer")
+        .or_else(|| {
+            suggestions
+                .matches
+                .iter()
+                .position(|found| found.kind != "answer")
+        });
     let open_tab_for = |url: &str| tab_hits.iter().find(|(tab, _)| same_page(&tab.url, url));
 
     // Every page Chrome suggests, as a row; an open tab takes its page's
@@ -479,12 +509,39 @@ pub fn for_typed(
     let mut ranked: Vec<(i32, Row)> = Vec::new();
     let mut chips: Vec<Chip> = Vec::new();
     let mut top: Option<Row> = None;
+    let mut card = None;
     for (index, found) in suggestions.matches.iter().enumerate() {
+        if found.kind == "answer" {
+            // Desktop Chromium sends "expression = result". A cached answer
+            // can belong to a different expression than the current query.
+            let (expression, value) = found.contents.rsplit_once('=').map_or(
+                (query, found.contents.as_str()),
+                |(expression, value)| {
+                    (
+                        if expression.trim().is_empty() {
+                            query
+                        } else {
+                            expression.trim()
+                        },
+                        value,
+                    )
+                },
+            );
+            let value = value.trim();
+            if !value.is_empty() && card.is_none() {
+                let mut row = suggestion_row(found);
+                row.title = value.to_owned();
+                row.detail = expression.to_owned();
+                row.pick = Pick::CopyAnswer(row.title.clone());
+                card = Some(row);
+            }
+            continue;
+        }
         let (relevance, row) = match open_tab_for(&found.url) {
             Some((tab, _)) => (found.relevance + TAB_BOOST, tab_row(tab)),
             None => (found.relevance, suggestion_row(found)),
         };
-        if index == default {
+        if Some(index) == default {
             top = Some(row);
         } else if found.kind == "search" {
             chips.push(Chip {
@@ -545,6 +602,26 @@ pub fn for_typed(
             rows.push(row);
         }
     }
+    let mut blocks = Vec::new();
+    if let Some(answer) = card {
+        blocks.push(Block::Answer(answer));
+        if top.kind == "Search"
+            && let Pick::Go(url) = &top.pick
+        {
+            chips.insert(
+                0,
+                Chip {
+                    pick: Pick::Go(url.clone()),
+                    text: top.title,
+                    fill: top.fill,
+                },
+            );
+        } else {
+            blocks.push(Block::Row(top));
+        }
+    } else {
+        blocks.push(Block::TopHit(top_hit(top, completed, this_tab)));
+    }
     let mut seen = Vec::new();
     chips.retain(|chip| {
         let text = chip.text.to_lowercase();
@@ -554,7 +631,6 @@ pub fn for_typed(
     });
     chips.truncate(MAX_CHIPS);
 
-    let mut blocks = vec![Block::TopHit(top_hit(top, completed, this_tab))];
     blocks.extend(rows.into_iter().map(Block::Row));
     if !chips.is_empty() {
         blocks.push(Block::Chips(chips));
@@ -980,7 +1056,7 @@ mod tests {
             .blocks
             .iter()
             .filter_map(|block| match block {
-                Block::TopHit(row) | Block::Row(row) => {
+                Block::Answer(row) | Block::TopHit(row) | Block::Row(row) => {
                     Some((row.title.clone(), row.kind.clone(), row.pick.clone()))
                 }
                 _ => None,
@@ -997,6 +1073,45 @@ mod tests {
                 _ => Vec::new(),
             })
             .collect()
+    }
+
+    #[test]
+    fn alt_enter_opens_the_typed_or_selected_address_even_for_an_open_tab() {
+        let tabs = tabs();
+        let pick = Pick::Go("example.org".into());
+        assert_eq!(new_tab_address(pick, &tabs).as_deref(), Some("example.org"));
+        assert_eq!(new_tab_address(Pick::CopyAnswer("42".into()), &tabs), None);
+        assert_eq!(
+            new_tab_address(Pick::SwitchTo(tabs[0].tab), &tabs),
+            Some(tabs[0].url.clone())
+        );
+    }
+
+    #[test]
+    fn command_mode_changes_the_empty_fields_prompt() {
+        assert_eq!(placeholder(true), "Type a command");
+        assert_eq!(placeholder(false), "Search or enter address");
+    }
+
+    #[test]
+    fn a_calculator_answer_leads_the_list_and_copies_only_the_result() {
+        let search = found("search", "7*6", "", "https://search.test/?q=7*6", 1500);
+        let calc = found("answer", "7*6 = 42", "", "https://search.test/?q=42", 900);
+        for matches in [
+            vec![search.clone(), calc.clone()],
+            vec![calc.clone(), search.clone()],
+        ] {
+            let results = for_typed("7*6", &[], &answer("7*6", matches), false, true);
+            assert!(
+                matches!(&results.blocks[0], Block::Answer(row) if row.title == "42" && row.detail == "7*6")
+            );
+            assert_eq!(results.picks()[0], &Pick::CopyAnswer("42".into()));
+            assert!(
+                results
+                    .picks()
+                    .contains(&&Pick::Go("https://search.test/?q=7*6".into()))
+            );
+        }
     }
 
     #[test]

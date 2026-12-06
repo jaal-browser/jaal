@@ -19,10 +19,8 @@
 
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, finish, inBackground, owned, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
+import { EXE, devToolsFlag, devToolsHttp, finish, inBackground, owned, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 
-const PORT = 9339;
-const SITE = 9340;
 const profile = profileDir("engine-prompts", "check");
 const log = join(profile, "..", "check-ui.log");
 const shot = (name: string) => join(profile, "..", `${name}.png`);
@@ -40,7 +38,8 @@ const PAGES: Record<string, string> = {
   "/welcome": `<!doctype html><title>welcome</title><p>Signed in.</p>`,
 };
 const server = Bun.serve({
-  port: SITE,
+  hostname: "127.0.0.1",
+  port: 0,
   fetch: (request) => {
     const page = PAGES[new URL(request.url).pathname];
     return page ? new Response(page, { headers: { "content-type": "text/html" } }) : new Response("", { status: 404 });
@@ -49,9 +48,9 @@ const server = Bun.serve({
 
 type Target = { type: string; url: string; webSocketDebuggerUrl: string };
 function pageAt(path: string): Target | undefined {
-  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
+  const r = devToolsHttp(profile, `/json`);
   try {
-    return (JSON.parse(r.stdout.toString()) as Target[]).find((t) => t.type === "page" && t.url.endsWith(path));
+    return (JSON.parse(r) as Target[]).find((t) => t.type === "page" && t.url.endsWith(path));
   } catch {
     return undefined;
   }
@@ -104,8 +103,8 @@ async function type(path: string, id: string, text: string) {
   await devtools(path, focused, { method: "Input.insertText", params: { text } });
 }
 
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
-  env: { ...process.env, JAAL_UI_URL: `http://127.0.0.1:${SITE}/notify`, JAAL_UI_LOG: log },
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
+  env: { ...process.env, JAAL_UI_URL: `http://127.0.0.1:${server.port}/notify`, JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",
 });
@@ -150,7 +149,7 @@ try {
   );
   if (!alive()) throw new Error("the browser stopped");
 
-  Bun.spawnSync(["curl", "-s", "-X", "PUT", `http://127.0.0.1:${PORT}/json/new?http://127.0.0.1:${SITE}/login`]);
+  devToolsHttp(profile, `/json/new?http://127.0.0.1:${server.port}/login`, "PUT");
   await waitFor("the sign-in page", 10_000, () => pageAt("/login"));
   await sleep(1500);
   await type("/login", "user", "someone@example.com");

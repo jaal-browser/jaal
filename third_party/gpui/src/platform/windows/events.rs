@@ -368,7 +368,13 @@ impl WindowsWindowInner {
 
     fn handle_syskeydown_msg(&self, handle: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
         let mut lock = self.state.borrow_mut();
-        let input = handle_key_event(handle, wparam, lparam, &mut lock, |keystroke| {
+        let input = handle_key_event(handle, wparam, lparam, &mut lock, |mut keystroke| {
+            // WM_SYSKEYDOWN carries Alt in its context bit, including keys
+            // posted to a background window. Keep the AltGr mapping when
+            // the keyboard reports right Alt.
+            if lparam.0 & (1 << 29) != 0 && !is_virtual_key_pressed(VK_RMENU) {
+                keystroke.modifiers.alt = true;
+            }
             PlatformInput::KeyDown(KeyDownEvent {
                 keystroke,
                 is_held: lparam.0 & (0x1 << 30) > 0,

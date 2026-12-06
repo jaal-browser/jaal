@@ -46,6 +46,7 @@
 #                                          no foreground change
 param([string]$Command, [string]$A, [string]$B, [string]$C, [string]$D, [string]$E, [string]$F)
 $ErrorActionPreference = "Stop"
+if (-not ('JaalWin' -as [type])) {
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
 using System;
@@ -161,6 +162,7 @@ public static class JaalWin {
 # Physical pixels everywhere, so window rects, clicks and screenshots agree on
 # a scaled display.
 [void][JaalWin]::SetProcessDPIAware()
+}
 $keys = @{
   esc = 0x1B; enter = 0x0D; tab = 0x09; space = 0x20; backspace = 0x08; delete = 0x2E
   up = 0x26; down = 0x28; left = 0x25; right = 0x27; home = 0x24; end = 0x23

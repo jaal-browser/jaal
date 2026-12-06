@@ -149,6 +149,7 @@ pub fn recycle(path: &Path) -> Result<(), String> {
     std::fs::remove_file(path).map_err(|error| error.to_string())
 }
 
+#[cfg(target_os = "windows")]
 fn background() -> bool {
     std::env::args().any(|arg| arg == "--jaal-background")
 }

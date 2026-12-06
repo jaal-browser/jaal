@@ -55,7 +55,10 @@ const PADDING: i32 = 8;
 /// in six columns 6 DIPs apart.
 const TILE_WIDTH: f32 = (BAR_WIDTH - 2 - 2 * PADDING - 4 - 5 * 6) as f32 / 6.;
 
-actions!(command_bar, [SelectNext, SelectPrevious, AcceptCompletion]);
+actions!(
+    command_bar,
+    [SelectNext, SelectPrevious, AcceptCompletion, OpenInNewTab]
+);
 
 const CONTEXT: &str = "CommandBar";
 
@@ -63,6 +66,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("down", SelectNext, Some(CONTEXT)),
         KeyBinding::new("up", SelectPrevious, Some(CONTEXT)),
+        KeyBinding::new("alt-enter", OpenInNewTab, Some(CONTEXT)),
         // The field has no Tab of its own, so it reaches the bar.
         KeyBinding::new("tab", AcceptCompletion, Some(CONTEXT)),
     ]);
@@ -212,6 +216,35 @@ impl CommandBar {
         Some((bar, view))
     }
 
+    #[cfg(feature = "mock")]
+    pub(crate) fn inline(
+        shell: WeakEntity<Shell>,
+        engine: Engine,
+        engine_window: jaal_engine::Window,
+        context: BarContext,
+        theme: Theme,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        cx.new(|cx| {
+            Self::new(
+                shell,
+                engine,
+                engine_window,
+                context,
+                theme,
+                (0, 0),
+                window,
+                cx,
+            )
+        })
+    }
+
+    #[cfg(feature = "mock")]
+    pub(crate) fn inline_bounds() -> (i32, i32) {
+        (BAR_WIDTH + 2 * MARGIN, BAR_TOP - MARGIN)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn new(
         shell: WeakEntity<Shell>,
@@ -225,7 +258,7 @@ impl CommandBar {
     ) -> Self {
         let input = cx.new(|cx| {
             TextInput::new(
-                "Search or enter address",
+                bar_model::placeholder(false),
                 theme.ink.into(),
                 theme.ink_3.into(),
                 theme.accent.into(),
@@ -255,7 +288,7 @@ impl CommandBar {
                         let deleted = input.read(cx).last_edit_deleted();
                         this.on_typed(text, deleted, cx)
                     }
-                    TextInputEvent::Submit(_) => this.accept(cx),
+                    TextInputEvent::Submit(_) => this.accept(false, cx),
                     TextInputEvent::Cancel => this.close(true, cx),
                 },
             ),
@@ -283,7 +316,11 @@ impl CommandBar {
             shell,
             engine,
             engine_window,
-            view: crate::native_view(window),
+            view: if engine.is_mock() {
+                NativeView::from_raw(std::ptr::null_mut())
+            } else {
+                crate::native_view(window)
+            },
             context,
             input,
             typed: String::new(),
@@ -371,10 +408,12 @@ impl CommandBar {
             text.remove(0);
             let rest = text.clone();
             self.input.update(cx, |input, cx| input.set_text(rest, cx));
+            self.update_placeholder(cx);
             log("ui: bar commands mode");
         } else if self.commands_mode && deleted && text.is_empty() && self.typed.is_empty() {
             // Backspace in the empty field leaves the commands.
             self.commands_mode = false;
+            self.update_placeholder(cx);
             log("ui: bar left commands mode");
         }
         if deleted && self.suggestions.text == text {
@@ -396,6 +435,13 @@ impl CommandBar {
         self.ask_chrome();
         self.selected = Some(0);
         self.show_results(cx);
+    }
+
+    fn update_placeholder(&self, cx: &mut Context<Self>) {
+        let prompt = bar_model::placeholder(self.commands_mode);
+        self.input
+            .update(cx, |input, cx| input.set_placeholder(prompt, cx));
+        log(&format!("ui: bar placeholder {prompt}"));
     }
 
     /// Asks Chrome for suggestions for the typed text, or stops it.
@@ -503,6 +549,15 @@ impl CommandBar {
         self.show_results(cx);
         if fresh
             && self.suggestions.done
+            && let Some(Block::Answer(row)) = self.results.blocks.first()
+        {
+            log(&format!(
+                "ui: bar answer card {} = {}",
+                row.detail, row.title
+            ));
+        }
+        if fresh
+            && self.suggestions.done
             && let Some(top) = self.results.top_hit()
         {
             log(&format!(
@@ -546,7 +601,7 @@ impl CommandBar {
             }
         }
         self.reveal_selected();
-        if self.list_height() != before {
+        if self.list_height() != before && !self.engine.is_mock() {
             // The engine resizes the window and the blur under it together.
             let _ = self.engine.update_view(
                 self.engine_window,
@@ -585,7 +640,10 @@ impl CommandBar {
         }
     }
 
-    fn accept(&mut self, cx: &mut Context<Self>) {
+    fn accept(&mut self, new_tab: bool, cx: &mut Context<Self>) {
+        if new_tab && !self.untouched && self.typed.trim().is_empty() {
+            return;
+        }
         let picked = self
             .selected
             .and_then(|index| self.results.picks().get(index).map(|pick| (*pick).clone()));
@@ -609,11 +667,21 @@ impl CommandBar {
             (None, _) => return self.close(true, cx),
         };
         log(&format!("ui: bar picked {pick:?}"));
-        let mode = self.context.mode;
+        let (pick, mode) = if new_tab {
+            let Some(url) = bar_model::new_tab_address(pick, &self.context.tabs) else {
+                return;
+            };
+            (Pick::Go(url), BarMode::NewTab)
+        } else {
+            (pick, self.context.mode)
+        };
         let this_tab = self.context.this_tab.as_ref().map(|this_tab| this_tab.tab);
         let _ = self.engine.stop_suggesting(self.engine_window);
         let _ = self.shell.update(cx, |shell, cx| {
             match pick {
+                Pick::CopyAnswer(value) => {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(value))
+                }
                 Pick::SwitchTo(tab) => shell.activate_tab(tab, cx),
                 Pick::Go(text) => match mode {
                     BarMode::NewTab => shell.open_in_new_tab(&text),
@@ -897,6 +965,15 @@ impl CommandBar {
             BarMode::NewTab => "Open",
             BarMode::ThisTab | BarMode::Navigate => "Load in this tab",
         };
+        let enter = if self
+            .selected
+            .and_then(|at| self.results.picks().get(at).copied())
+            .is_some_and(|pick| matches!(pick, Pick::CopyAnswer(_)))
+        {
+            "Copy"
+        } else {
+            enter
+        };
         let close = "Close".to_string();
         if self.commands_mode {
             let count = self.results.picks().len();
@@ -1066,13 +1143,64 @@ impl CommandBar {
                 .id(("pick", at))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.selected = Some(at);
-                    this.accept(cx);
+                    this.accept(false, cx);
                 }))
                 .into_any_element()
         };
         let mut list = Vec::new();
         for block in &self.results.blocks {
             match block {
+                Block::Answer(row) => {
+                    let at = next();
+                    let card = div().h(px(96.)).py(px(4.)).flex_none().child(
+                        div()
+                            .size_full()
+                            .px(px(16.))
+                            .flex()
+                            .items_center()
+                            .gap(px(18.))
+                            .rounded(px(12.))
+                            .bg(theme.fill_press)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .overflow_hidden()
+                                    .child(
+                                        div()
+                                            .text_size(px(34.))
+                                            .line_height(px(36.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .truncate()
+                                            .child(row.title.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(12.5))
+                                            .text_color(theme.ink_3)
+                                            .truncate()
+                                            .child(row.detail.clone()),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .px(px(10.))
+                                    .py(px(4.))
+                                    .rounded(px(7.))
+                                    .bg(theme.fill)
+                                    .border_1()
+                                    .border_color(if self.selected == Some(at) {
+                                        theme.accent
+                                    } else {
+                                        theme.line
+                                    })
+                                    .child("Copy"),
+                            ),
+                    );
+                    list.push(clickable(card, at, cx));
+                }
                 Block::TopHit(row) | Block::Row(row) => {
                     let at = next();
                     let top = matches!(block, Block::TopHit(_));
@@ -1213,6 +1341,9 @@ impl Render for CommandBar {
 
         div()
             .size_full()
+            .when(self.engine.is_mock(), |bar| {
+                bar.h(px((bar_height(self.list_height()) + 2 * MARGIN) as f32))
+            })
             .relative()
             // Room for the shadow. A click here is a click outside the bar.
             .p(px(MARGIN as f32))
@@ -1238,6 +1369,7 @@ impl Render for CommandBar {
                     .on_action(
                         cx.listener(|this, _: &SelectPrevious, _, cx| this.select(false, cx)),
                     )
+                    .on_action(cx.listener(|this, _: &OpenInNewTab, _, cx| this.accept(true, cx)))
                     .on_action(cx.listener(|this, _: &AcceptCompletion, _, cx| this.on_tab(cx)))
                     // The field lets these through only while it is empty.
                     .on_action(cx.listener(|this, _: &text_input::Left, _, cx| {
@@ -1270,7 +1402,11 @@ impl Render for CommandBar {
                     .rounded(px(BAR_RADIUS))
                     // The glass: a tint over the page the engine blurred, with
                     // the design's hairline as its edge.
-                    .bg(theme.glass)
+                    .bg(if self.engine.is_mock() {
+                        theme.menu
+                    } else {
+                        theme.glass
+                    })
                     .border_1()
                     .border_color(theme.glass_edge)
                     .child(

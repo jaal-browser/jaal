@@ -11,8 +11,10 @@ use crate::command_bar::{child_window_options, glass_shadow};
 use crate::log;
 use crate::shell::Shell;
 use crate::theme::{self, Theme};
+#[cfg(any(target_os = "windows", feature = "mock"))]
+use gpui::KeyBinding;
 use gpui::{
-    App, Context, FocusHandle, Focusable, FontWeight, KeyBinding, SharedString, WeakEntity, Window,
+    App, Context, FocusHandle, Focusable, FontWeight, SharedString, WeakEntity, Window,
     WindowHandle, actions, div, prelude::*, px,
 };
 use jaal_engine::{Engine, NativeView, Placement, ViewOptions};
@@ -28,6 +30,7 @@ actions!(close_prompt, [KeepDownloading]);
 
 const CONTEXT: &str = "ClosePrompt";
 
+#[cfg(any(target_os = "windows", feature = "mock"))]
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("escape", KeepDownloading, Some(CONTEXT))]);
 }

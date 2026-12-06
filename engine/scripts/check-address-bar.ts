@@ -21,10 +21,14 @@
 // never moves the pointer or takes the foreground.
 
 import { Database } from "bun:sqlite";
+import { dlopen } from "bun:ffi";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE,
+  devToolsFlag,
+  devToolsHttp,
+  devToolsPort,
   children,
   finish,
   inBackground,
@@ -39,8 +43,6 @@ import {
   watchForeground,
 } from "./accept";
 
-const PORT = 9349;
-const SITE = 9350;
 const profile = profileDir("engine-address-bar", "check");
 const log = join(profile, "..", "check-ui.log");
 const shots = {
@@ -56,28 +58,38 @@ const pages: Record<string, string> = {
   "/other-page": "Other page",
   "/": "Unvisited start page",
 };
+let servedAnswer = false;
 const server = Bun.serve({
-  port: SITE,
+  hostname: "127.0.0.1",
+  port: 0,
   fetch(request) {
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const path = url.pathname;
+    if (path.startsWith("/complete/")) {
+      const q = url.searchParams.get("q");
+      if (q === "7*6") servedAnswer = true;
+      return Response.json(q === "7*6"
+        ? [q, ["= 42"], [], [], { "google:suggesttype": ["CALCULATOR"] }]
+        : [q, []]);
+    }
     const title = pages[path] ?? "Not here";
     return new Response(`<!doctype html><title>${title}</title><p style='font:20px sans-serif'>${title}</p>`, {
       headers: { "content-type": "text/html" },
     });
   },
 });
-const HOST = `127.0.0.1:${SITE}`;
+const HOST = `127.0.0.1:${server.port}`;
 const GARDEN = `http://${HOST}/garden-notes`;
 const OTHER = `http://${HOST}/other-page`;
 // Chrome can inline a host-only URL after one typed visit. A URL with a path
 // needs two, so use a different host at the root for this first-visit case.
-const UNVISITED = `http://localhost:${SITE}/`;
+const UNVISITED = `http://localhost:${server.port}/`;
 
 type Target = { id: string; type: string; url: string; webSocketDebuggerUrl: string };
 function targets(): Target[] {
-  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
+  const r = devToolsHttp(profile, `/json`);
   try {
-    return (JSON.parse(r.stdout.toString()) as Target[]).filter((t) => t.type === "page");
+    return (JSON.parse(r) as Target[]).filter((t) => t.type === "page");
   } catch {
     return [];
   }
@@ -110,6 +122,21 @@ async function ctrlKey(url: string, code: number) {
 const VK_L = 0x4c;
 const VK_T = 0x54;
 
+// WM_SYSKEYDOWN's context bit says Alt was down when Enter was pressed.
+// Posting to the bar leaves the developer's keyboard and foreground alone.
+function altEnter(hwnd: string) {
+  const user32 = dlopen("user32.dll", {
+    PostMessageW: { args: ["u64", "u32", "u64", "i64"], returns: "i32" },
+  });
+  try {
+    for (const [message, bits] of [[0x104, 0x201c0001], [0x105, 0xe01c0001]]) {
+      if (!user32.symbols.PostMessageW(BigInt(hwnd), message, 13n, BigInt(bits))) throw Error("could not post Alt+Enter");
+    }
+  } finally {
+    user32.close();
+  }
+}
+
 let mark = 0;
 /// What the UI logged since the last `since()`.
 const fresh = () => readLog(log).slice(mark);
@@ -117,7 +144,7 @@ const since = () => {
   mark = readLog(log).length;
 };
 
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), `--google-base-url=http://${HOST}/`, ...inBackground()], {
   env: { ...process.env, JAAL_UI_URL: GARDEN, JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",
@@ -125,6 +152,7 @@ const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debuggin
 
 const foreground = watchForeground(browser.pid, "address bar");
 try {
+  await waitFor("this browser's debugging port", 30_000, () => devToolsPort(profile));
   const scale = Number((await waitFor("the window's size", 30_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
   const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
   await waitFor("the page", 20_000, () => targets().find((t) => t.url === GARDEN));
@@ -254,6 +282,7 @@ try {
   const tall = children(main.hwnd).find((c) => c.hwnd === commandBar.hwnd);
   const barHeight = tall ? Math.round((tall.rect.bottom - tall.rect.top) / scale) - 256 : -1;
   record("address bar: the command list scrolls instead of growing past eight rows", barHeight > 0 && barHeight <= 426, `bar ${barHeight} DIPs tall`);
+  record("address bar: command mode prompts for a command", fresh().includes("ui: bar placeholder Type a command"), shots.commands);
   ps("postchars", commandBar.hwnd, "pin");
   await waitFor("the pin command", 5_000, () => fresh().match(/ui: bar commands: Pin this tab\r?\n/)).catch(() => null);
   ps("postkey", commandBar.hwnd, "enter");
@@ -264,7 +293,7 @@ try {
   // The other tab closes; the empty bar shows the pinned page as a tile and
   // the closed one under Continue.
   const other = targets().find((t) => t.url === OTHER);
-  if (other) Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json/close/${other.id}`], { stdout: "ignore" });
+  if (other) devToolsHttp(profile, `/json/close/${other.id}`);
   await waitFor("the other tab to close", 5_000, () => targets().length === 1).catch(() => undefined);
   await sleep(1000);
   since();
@@ -294,7 +323,7 @@ try {
   const visited = await waitFor("the newly typed page", 15_000, () => targets().find((tab) => tab.url === UNVISITED));
   // Once the page has loaded, close it so its next appearance comes from history.
   await waitFor("the unvisited page to load", 15_000, () => fresh().includes('title: "Unvisited start page", loading: false'));
-  Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json/close/${visited.id}`], { stdout: "ignore" });
+  devToolsHttp(profile, `/json/close/${visited.id}`);
   await waitFor("the newly typed tab to close", 5_000, () => !targets().some((tab) => tab.id === visited.id));
 
   since();
@@ -321,10 +350,42 @@ try {
   ps("postkey", toggle.hwnd, "enter");
   const hidden = await waitFor("the sidebar to hide", 5_000, () => fresh().includes("ui: sidebar hidden")).catch(() => false);
   record("address bar: Enter on Hide sidebar hides it", hidden === true, hidden ? "hidden" : "still shown");
+
+  for (const [shortcut, key, input, expected] of [
+    ["Ctrl+L", VK_L, `${HOST}/new-address`, `http://${HOST}/new-address`],
+    ["Ctrl+K", 0x4b, `${HOST}/gar`, GARDEN],
+  ] as const) {
+    const before = targets();
+    const active = shortcut === "Ctrl+L" ? GARDEN : `http://${HOST}/new-address`;
+    since();
+    await ctrlKey(active, key);
+    const bar = await openBar(shortcut);
+    ps("postchars", bar.hwnd, input);
+    await answered(input);
+    altEnter(bar.hwnd);
+    const tab = await waitFor("another tab", 8000, () =>
+      targets().find(t => t.url === expected && !before.some(old => old.id === t.id)),
+    ).catch(() => undefined);
+    record(`address bar: Alt+Enter from ${shortcut} opens a new tab`,
+      !!tab && before.every(old => targets().some(t => t.id === old.id && t.url === old.url)), expected);
+    await closed(bar.hwnd);
+  }
+
+  since();
+  await ctrlKey(GARDEN, VK_T);
+  const calculator = await openBar("the calculator");
+  ps("postchars", calculator.hwnd, "7*6");
+  const answer = await waitFor("the calculator answer card", 12000, () =>
+    fresh().includes("ui: bar answer card 7*6 = 42"),
+  ).catch(() => false);
+  const shot = join(profile, "..", "address-bar-answer.png");
+  ps("print", main.hwnd, shot);
+  record("address bar: Chromium's calculator answer appears in a card", servedAnswer && answer === true, shot);
+  ps("postkey", calculator.hwnd, "esc");
+
   // Chrome keeps DevTools running after the last window closes. Ask it to
   // quit so it flushes history and releases its exclusive database lock.
-  const version = await fetch(`http://127.0.0.1:${PORT}/json/version`, { signal: AbortSignal.timeout(5_000) });
-  const { webSocketDebuggerUrl } = (await version.json()) as { webSocketDebuggerUrl: string };
+  const { webSocketDebuggerUrl } = JSON.parse(devToolsHttp(profile, "/json/version")) as { webSocketDebuggerUrl: string };
   const devtools = new WebSocket(webSocketDebuggerUrl);
   try {
     await waitFor("the browser DevTools connection", 5_000, () => devtools.readyState === WebSocket.OPEN);

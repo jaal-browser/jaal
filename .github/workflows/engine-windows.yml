@@ -34,9 +34,14 @@ on:
         description: Start from the last build folder cached for this Chromium and args file
         type: boolean
         default: true
+      delta_from_run:
+        description: Previous Windows build run ID to use as the base for delta packages
+        type: string
+        required: false
 
 permissions:
   contents: read
+  actions: read
 
 # One engine build at a time: two would pay twice for the same cache.
 concurrency:
@@ -47,6 +52,9 @@ jobs:
   build:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 720
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      app: ${{ steps.package.outputs.app }}
     defaults:
       run:
         shell: pwsh
@@ -58,6 +66,15 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install Velopack CLI
+        run: |
+          dotnet tool install vpk --version 1.2.161 --tool-path "$env:RUNNER_TEMP\vpk"
+          "$env:RUNNER_TEMP\vpk" >> $env:GITHUB_PATH
 
       - name: Read chromium.lock
         id: lock
@@ -142,8 +159,10 @@ jobs:
           cmd /c gclient --version
 
       # The UI library first: it takes minutes and fails fast.
-      - name: Build the UI library
-        run: cargo build -p jaal-ui --release
+      - name: Build the UI library and launcher
+        env:
+          JAAL_UPDATE_URL: ${{ vars.JAAL_UPDATE_URL }}
+        run: cargo build --locked -p jaal-ui -p jaal-launcher --release
 
       # The checkout is keyed by Chromium commit only and saved before
       # apply.ts touches it, so every jaal change reuses it.
@@ -199,7 +218,29 @@ jobs:
           bun engine/scripts/package.ts --out $env:ARGS --os windows --arch x64 --n $env:N --dest "$env:RUNNER_TEMP\dist" --ui target\release\jaal_ui.dll
           "name=jaal-engine-${{ steps.lock.outputs.version }}-$env:N-windows-x64" >> $env:GITHUB_OUTPUT
           $jaal = (Get-Content VERSION -Raw).Trim()
+          "version=$jaal" >> $env:GITHUB_OUTPUT
           "app=jaal-$jaal-windows-x64" >> $env:GITHUB_OUTPUT
+
+      - name: Fetch a previous update feed for deltas
+        if: inputs.delta_from_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: jaal-updates-windows-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.delta_from_run }}
+          path: ${{ runner.temp }}\updates
+
+      - name: Pack the Windows installer and update feed
+        run: |
+          bun engine/scripts/pack-update.ts --engine "$env:JAAL_CHROMIUM_SRC\out\$env:ARGS" --ui target\release\jaal_ui.dll --launcher target\release\jaal-launcher.exe --dest "$env:RUNNER_TEMP\updates"
+
+      - name: Upload the Windows installer and update feed
+        uses: actions/upload-artifact@v4
+        with:
+          name: jaal-updates-windows-x64
+          path: ${{ runner.temp }}\updates
+          compression-level: 0
+          if-no-files-found: error
 
       - name: Upload the app
         uses: actions/upload-artifact@v4
@@ -246,3 +287,58 @@ jobs:
           name: build-log-${{ env.N }}-windows-x64
           path: ${{ env.CHROMIUM_ROOT }}\build-${{ inputs.args }}.log
           if-no-files-found: ignore
+
+  draft-release:
+    name: Create draft Windows release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: jaal-updates-windows-x64
+          path: updates
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.app }}
+          path: zip
+
+      - name: Draft the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          APP: ${{ needs.build.outputs.app }}
+        run: |
+          channel=stable
+          release_flags=()
+          if [[ "$VERSION" == *-* ]]; then
+            channel=alpha
+            release_flags+=(--prerelease)
+          fi
+
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "A release already exists for $VERSION. Review it and the artifacts from this run."
+            exit 1
+          fi
+
+          # Velopack lists the newly built files here. Earlier packages kept
+          # in updates/ for delta generation belong to their own releases.
+          manifest="assets.$channel.json"
+          filenames=$(jq -er '.[].RelativeFileName' "updates/$manifest")
+          assets=("updates/$manifest" "zip/$APP.zip" "zip/$APP.zip.sha256")
+          while IFS= read -r filename; do
+            assets+=("updates/$filename")
+          done <<< "$filenames"
+
+          index="releases.$channel.json"
+          # GithubSource merges the feeds from individual published releases.
+          jq -e --arg version "$VERSION" \
+            '{Assets: [.Assets[] | select(.Version == $version)]} | select(any(.Assets[]; .Type == "Full"))' \
+            "updates/$index" > "$index"
+          assets+=("$index")
+
+          gh release create "$VERSION" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
+            --draft --title "$VERSION" --target "$GITHUB_SHA" --generate-notes "${release_flags[@]}"

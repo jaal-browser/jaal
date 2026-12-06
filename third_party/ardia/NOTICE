@@ -1,0 +1,10 @@
+Ardia
+Copyright 2026 Mantra Patel
+
+Ardia's own source code is available under the Apache License, Version 2.0.
+jaal's mock engine follows the window and tab maps and per-tab history
+cursor in crates/ardia-engine/src/mock.rs at Ardia commit
+d07d1aeebe55a76d4e3f9253786d4979c6f70fcb. The implementation uses jaal's
+own engine API and GPUI host.
+
+https://github.com/ardia-browser/ardia/tree/d07d1aeebe55a76d4e3f9253786d4979c6f70fcb

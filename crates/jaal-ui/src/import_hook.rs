@@ -14,10 +14,15 @@
 //! It runs only with `JAAL_IMPORT_ROOTS` set: a check must never read the
 //! developer's own browsers.
 
+#[cfg(target_os = "windows")]
 use crate::log;
-use jaal_engine::{Engine, Event, ImportWhat, Window};
+use jaal_engine::ImportWhat;
+#[cfg(target_os = "windows")]
+use jaal_engine::{Engine, Event, Window};
+#[cfg(target_os = "windows")]
 use std::cell::Cell;
 use std::collections::VecDeque;
+#[cfg(target_os = "windows")]
 use std::rc::Rc;
 
 enum Step {
@@ -31,6 +36,7 @@ enum Step {
     Quit,
 }
 
+#[cfg(target_os = "windows")]
 #[derive(PartialEq)]
 enum Waiting {
     Nothing,
@@ -39,6 +45,7 @@ enum Waiting {
     Suggestions(String),
 }
 
+#[cfg(target_os = "windows")]
 pub(crate) struct ImportHook {
     engine: Engine,
     // The browser window, once it exists: after setup on a first run.
@@ -75,6 +82,7 @@ fn parse_steps(text: &str) -> Result<VecDeque<Step>, String> {
         .collect()
 }
 
+#[cfg(target_os = "windows")]
 impl ImportHook {
     /// The hook, when the environment asks for it.
     pub(crate) fn from_env(engine: Engine, window: Rc<Cell<Option<Window>>>) -> Option<Self> {

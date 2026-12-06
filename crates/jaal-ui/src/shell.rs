@@ -9,6 +9,8 @@
 mod downloads_view;
 mod library_ops;
 mod media_view;
+#[cfg(feature = "mock")]
+mod mock_view;
 mod setup;
 mod sidebar_view;
 mod site_panel;
@@ -440,6 +442,8 @@ pub struct Shell {
     engine_window: jaal_engine::Window,
     /// The latest setup choice, while its import may still apply another engine.
     setup_search_engine: Option<&'static str>,
+    #[cfg(windows)]
+    pub(crate) pending_update: Option<crate::updates::PendingUpdate>,
     /// This sidebar's own native view.
     view: NativeView,
     tabs: Vec<TabRow>,
@@ -450,7 +454,7 @@ pub struct Shell {
     /// This sidebar's GPUI window, for what runs after the command bar
     /// closes and needs it.
     window_handle: gpui::AnyWindowHandle,
-    command_bar: Option<(WindowHandle<CommandBar>, NativeView)>,
+    command_bar: Option<CommandBarHost>,
     /// The find bar, its view and the tab it searches.
     find_bar: Option<(WindowHandle<FindBar>, NativeView, Tab)>,
     /// The crash page over a crashed active tab.
@@ -568,10 +572,18 @@ pub struct Shell {
     bench: BenchConfig,
     /// The first tab has finished loading once.
     first_load_marked: bool,
+    #[cfg(feature = "mock")]
+    mock_loads: Option<Task<()>>,
     /// A scroll run is going: `render` marks frames.
     bench_running: bool,
     focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
+}
+
+enum CommandBarHost {
+    Attached(WindowHandle<CommandBar>, NativeView),
+    #[cfg(feature = "mock")]
+    Inline(Entity<CommandBar>),
 }
 
 impl Shell {
@@ -604,7 +616,11 @@ impl Shell {
         let space = layout.active();
         let theme = Theme::of_space(space, dark);
         let restoring = config.restore.then(|| layout.tabs.clone());
-        let view = crate::native_view(window);
+        let view = if engine.is_mock() {
+            NativeView::from_raw(std::ptr::null_mut())
+        } else {
+            crate::native_view(window)
+        };
 
         let subscriptions = vec![
             // A click on the page takes the keyboard from the sidebar: what
@@ -618,6 +634,17 @@ impl Shell {
                 }
             }),
         ];
+
+        #[cfg(feature = "mock")]
+        let subscriptions = if engine.is_mock() {
+            let mut subscriptions = subscriptions;
+            subscriptions.push(cx.observe_window_bounds(window, |this, window, cx| {
+                this.mock_window_changed(window, cx);
+            }));
+            subscriptions
+        } else {
+            subscriptions
+        };
 
         // Engine events arrive from Chromium's loop, outside any GPUI update,
         // so they cross over on a channel.
@@ -638,6 +665,8 @@ impl Shell {
             engine,
             engine_window,
             setup_search_engine: None,
+            #[cfg(windows)]
+            pending_update: None,
             view,
             tabs: Vec::new(),
             active: None,
@@ -709,37 +738,44 @@ impl Shell {
             theme,
             bench: config.bench.clone(),
             first_load_marked: false,
+            #[cfg(feature = "mock")]
+            mock_loads: None,
             bench_running: false,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
         };
-        this.engine
-            .attach_view(
-                engine_window,
-                view,
-                ViewOptions::opaque(Placement {
-                    left: Some(0),
-                    top: Some(0),
-                    bottom: Some(0),
-                    width: Some(SIDEBAR_WIDTH),
-                    ..Placement::default()
-                }),
-            )
-            .expect("attach the sidebar");
-        this.engine
-            .set_window_style(
-                engine_window,
-                WindowStyle {
-                    background_top: theme::argb(this.theme.chrome_top),
-                    background_bottom: theme::argb(this.theme.chrome_bottom),
-                    page_corner_radius: PAGE_RADIUS,
-                    page_shadow_color: theme::argb(this.theme.card_shadow),
-                    page_shadow_blur: 10.,
-                    page_shadow_offset_y: 2.,
-                    page_outline_color: theme::argb(this.theme.card_outline),
-                },
-            )
-            .expect("style the window");
+        if engine.is_mock() {
+            #[cfg(feature = "mock")]
+            this.prepare_mock_window(window, cx);
+        } else {
+            this.engine
+                .attach_view(
+                    engine_window,
+                    view,
+                    ViewOptions::opaque(Placement {
+                        left: Some(0),
+                        top: Some(0),
+                        bottom: Some(0),
+                        width: Some(SIDEBAR_WIDTH),
+                        ..Placement::default()
+                    }),
+                )
+                .expect("attach the sidebar");
+            this.engine
+                .set_window_style(
+                    engine_window,
+                    WindowStyle {
+                        background_top: theme::argb(this.theme.chrome_top),
+                        background_bottom: theme::argb(this.theme.chrome_bottom),
+                        page_corner_radius: PAGE_RADIUS,
+                        page_shadow_color: theme::argb(this.theme.card_shadow),
+                        page_shadow_blur: 10.,
+                        page_shadow_offset_y: 2.,
+                        page_outline_color: theme::argb(this.theme.card_outline),
+                    },
+                )
+                .expect("style the window");
+        }
         this.start_library_clock(cx);
         this
     }
@@ -762,11 +798,22 @@ impl Shell {
             _ => EventKind::Other,
         };
         match event {
+            #[cfg(feature = "mock")]
+            Event::WindowClosed(closed)
+                if self.engine.is_mock() && closed == self.engine_window =>
+            {
+                window.remove_window();
+                cx.quit();
+            }
             Event::TabInserted(state) | Event::TabState(state) => {
                 if matches!(event_kind, EventKind::Inserted) {
                     self.on_tab_inserted(state.tab, state.index);
                 }
                 let loaded = !state.loading && !state.url.is_empty();
+                #[cfg(feature = "mock")]
+                if self.engine.is_mock() && state.loading {
+                    self.schedule_mock_loads(cx);
+                }
                 self.on_tab_state(state, cx);
                 if loaded && !self.first_load_marked {
                     self.first_load_marked = true;
@@ -799,12 +846,19 @@ impl Shell {
             }
             Event::ExtensionsChanged => self.refresh_extensions(cx),
             Event::SuggestionsChanged(changed) if changed == self.engine_window => {
-                if let Some((bar, _)) = &self.command_bar {
+                if let Some(bar) = &self.command_bar {
                     match self.engine.suggestions(changed) {
-                        Ok(suggestions) => {
-                            let _ =
-                                bar.update(cx, |bar, _, cx| bar.set_suggestions(suggestions, cx));
-                        }
+                        Ok(suggestions) => match bar {
+                            CommandBarHost::Attached(bar, _) => {
+                                let _ = bar.update(cx, |bar, _, cx| {
+                                    bar.set_suggestions(suggestions, cx);
+                                });
+                            }
+                            #[cfg(feature = "mock")]
+                            CommandBarHost::Inline(bar) => {
+                                bar.update(cx, |bar, cx| bar.set_suggestions(suggestions, cx));
+                            }
+                        },
                         Err(error) => log(&format!("ui: could not read suggestions: {error}")),
                     }
                 }
@@ -1437,16 +1491,23 @@ impl Shell {
     /// A press on a part of the sidebar with nothing on it (the top row's
     /// gaps, the room under Today, the foot's gaps): it moves the window,
     /// as a title bar does, and a double click maximizes it or puts it back.
-    pub(crate) fn grab_window(&mut self, event: &MouseDownEvent) {
+    pub(crate) fn grab_window(&mut self, event: &MouseDownEvent, window: &mut Window) {
+        if self.engine.is_mock() && event.click_count != 2 {
+            window.start_window_move();
+            return;
+        }
         if event.click_count == 2 {
             let maximized = self
                 .info
                 .is_some_and(|info| info.state == WindowState::Maximized);
-            self.set_window_state(if maximized {
-                WindowState::Normal
-            } else {
-                WindowState::Maximized
-            });
+            self.set_window_state(
+                if maximized {
+                    WindowState::Normal
+                } else {
+                    WindowState::Maximized
+                },
+                window,
+            );
         } else {
             log("ui: window drag");
             let _ = self.engine.begin_window_drag(self.engine_window);
@@ -1625,7 +1686,7 @@ impl Shell {
         }
     }
 
-    fn run_shortcut(&mut self, shortcut: Shortcut, _window: &mut Window, cx: &mut Context<Self>) {
+    fn run_shortcut(&mut self, shortcut: Shortcut, window: &mut Window, cx: &mut Context<Self>) {
         log(&format!("ui: shortcut {shortcut:?}"));
         match shortcut {
             Shortcut::NewTab => self.open_command_bar(BarMode::NewTab, cx),
@@ -1695,13 +1756,13 @@ impl Shell {
                 let fullscreen = self
                     .info
                     .is_some_and(|info| info.state == WindowState::Fullscreen);
-                let _ = self.engine.set_window_state(
-                    self.engine_window,
+                self.set_window_state(
                     if fullscreen {
                         WindowState::Normal
                     } else {
                         WindowState::Fullscreen
                     },
+                    window,
                 );
             }
         }
@@ -1769,7 +1830,9 @@ impl Shell {
         }
         match self.engine.search_url(self.engine_window, text) {
             Ok(url) => Some(url),
-            Err(jaal_engine::Error::Unsupported) => jaal_shared::normalize_url(text),
+            Err(jaal_engine::Error::Unsupported | jaal_engine::Error::NotInMock) => {
+                jaal_shared::normalize_url(text)
+            }
             Err(error) => {
                 log(&format!("ui: could not build a search URL: {error}"));
                 None
@@ -1780,7 +1843,7 @@ impl Shell {
     fn open_typed_url(&self, url: &str) {
         if matches!(
             self.engine.open_typed_tab(self.engine_window, url, true),
-            Err(jaal_engine::Error::Unsupported)
+            Err(jaal_engine::Error::Unsupported | jaal_engine::Error::NotInMock)
         ) {
             let _ = self.engine.open_tab(self.engine_window, url, true);
         }
@@ -1807,6 +1870,24 @@ impl Shell {
             return;
         }
         self.close_command_bar(false, cx);
+        #[cfg(feature = "mock")]
+        if self.engine.is_mock() {
+            self.later_in_window(cx, move |this, window, cx| {
+                let bar = CommandBar::inline(
+                    cx.entity().downgrade(),
+                    this.engine,
+                    this.engine_window,
+                    this.bar_context(mode),
+                    this.theme.clone(),
+                    window,
+                    cx,
+                );
+                this.command_bar = Some(CommandBarHost::Inline(bar));
+                log(&format!("ui: command bar opened ({mode:?})"));
+                cx.notify();
+            });
+            return;
+        }
         let shell = cx.entity().downgrade();
         let context = self.bar_context(mode);
         match CommandBar::open(
@@ -1818,9 +1899,9 @@ impl Shell {
             (self.page_left(), self.page_right()),
             cx,
         ) {
-            Some(bar) => {
+            Some((bar, view)) => {
                 log(&format!("ui: command bar opened ({mode:?})"));
-                self.command_bar = Some(bar);
+                self.command_bar = Some(CommandBarHost::Attached(bar, view));
             }
             None => log("ui: could not open the command bar"),
         }
@@ -1986,10 +2067,22 @@ impl Shell {
     /// Closes the command bar. `refocus_page` hands keyboard focus back to
     /// the page; pass false when focus already went somewhere on purpose.
     pub fn close_command_bar(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
-        let Some((bar, view)) = self.command_bar.take() else {
+        let Some(host) = self.command_bar.take() else {
             return;
         };
         log("ui: command bar closed");
+        let (bar, view) = match host {
+            CommandBarHost::Attached(bar, view) => (bar, view),
+            #[cfg(feature = "mock")]
+            CommandBarHost::Inline(_) => {
+                if refocus_page {
+                    let focus = self.focus_handle.clone();
+                    self.later_in_window(cx, move |_, window, _| window.focus(&focus));
+                }
+                cx.notify();
+                return;
+            }
+        };
         let _ = self.engine.detach_view(self.engine_window, view);
         // Closing usually starts inside the bar's own window update (Esc,
         // Enter, a click on a result). GPUI takes a window out of its map
@@ -2104,8 +2197,17 @@ impl Shell {
         }
     }
 
-    fn set_window_state(&mut self, state: WindowState) {
-        let _ = self.engine.set_window_state(self.engine_window, state);
+    fn set_window_state(&mut self, state: WindowState, window: &mut Window) {
+        if self.engine.is_mock() {
+            match state {
+                WindowState::Minimized => window.minimize_window(),
+                WindowState::Fullscreen => window.toggle_fullscreen(),
+                WindowState::Normal if window.is_fullscreen() => window.toggle_fullscreen(),
+                WindowState::Normal | WindowState::Maximized => window.zoom_window(),
+            }
+        } else {
+            let _ = self.engine.set_window_state(self.engine_window, state);
+        }
     }
 
     fn render_top_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2166,7 +2268,9 @@ impl Shell {
             // it to move the window, double-click it to maximize.
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, _| this.grab_window(event)),
+                cx.listener(|this, event: &MouseDownEvent, window, _| {
+                    this.grab_window(event, window)
+                }),
             )
             .child(
                 nav_button("sidebar", icons::SIDEBAR, true)
@@ -2216,38 +2320,47 @@ impl Shell {
                 })),
             )
             .child(div().flex_1())
-            .child(
-                div()
-                    .flex()
-                    .mr(px(-4.))
-                    .child(caption_button("minimize", icons::WINDOW_MINIMIZE).on_click(
-                        cx.listener(|this, _, _, _| this.set_window_state(WindowState::Minimized)),
-                    ))
-                    .child(
-                        caption_button(
-                            "maximize",
-                            if maximized {
-                                icons::WINDOW_RESTORE
-                            } else {
-                                icons::WINDOW_MAXIMIZE
-                            },
+            .when(!self.engine.is_mock(), |row| {
+                row.child(
+                    div()
+                        .flex()
+                        .mr(px(-4.))
+                        .child(caption_button("minimize", icons::WINDOW_MINIMIZE).on_click(
+                            cx.listener(|this, _, window, _| {
+                                this.set_window_state(WindowState::Minimized, window)
+                            }),
+                        ))
+                        .child(
+                            caption_button(
+                                "maximize",
+                                if maximized {
+                                    icons::WINDOW_RESTORE
+                                } else {
+                                    icons::WINDOW_MAXIMIZE
+                                },
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, window, _| {
+                                    this.set_window_state(
+                                        if maximized {
+                                            WindowState::Normal
+                                        } else {
+                                            WindowState::Maximized
+                                        },
+                                        window,
+                                    )
+                                },
+                            )),
                         )
-                        .on_click(cx.listener(move |this, _, _, _| {
-                            this.set_window_state(if maximized {
-                                WindowState::Normal
-                            } else {
-                                WindowState::Maximized
-                            })
-                        })),
-                    )
-                    .child(
-                        caption_button("close", icons::WINDOW_CLOSE).on_click(cx.listener(
-                            |this, _, _, _| {
-                                let _ = this.engine.close_window(this.engine_window);
-                            },
-                        )),
-                    ),
-            )
+                        .child(
+                            caption_button("close", icons::WINDOW_CLOSE).on_click(cx.listener(
+                                |this, _, _, _| {
+                                    let _ = this.engine.close_window(this.engine_window);
+                                },
+                            )),
+                        ),
+                )
+            })
     }
 
     fn render_address(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2486,7 +2599,7 @@ impl Render for Shell {
             linear_color_stop(theme.chrome_bottom, 1.),
         );
 
-        if self.layout_mode == Some(LayoutMode::SidebarHidden) {
+        if self.layout_mode == Some(LayoutMode::SidebarHidden) && !self.engine.is_mock() {
             // Only the strip of frame at the window's left edge. Touching it
             // brings the sidebar back.
             // The strip is this whole window, so any move in it counts.
@@ -2726,6 +2839,32 @@ impl Render for Shell {
             })
             .children(self.render_toast(cx))
             .children(self.render_media(cx))
+            .children({
+                #[cfg(windows)]
+                let pending = self.pending_update.is_some();
+                #[cfg(not(windows))]
+                let pending = false;
+                pending.then(|| {
+                    div()
+                        .id("restart-to-update")
+                        .h(px(ROW_HEIGHT))
+                        .flex_none()
+                        .px(px(9.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(8.))
+                        .text_color(row_ink)
+                        .hover(|style| style.bg(row_hover))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|_this, _, _, _| {
+                            #[cfg(windows)]
+                            if let Some(update) = &_this.pending_update {
+                                update.restart(_this.engine);
+                            }
+                        }))
+                        .child("Restart to update")
+                })
+            })
             .child(self.render_foot(cx))
             .children(self.render_favorite_drop(cx))
             .children(self.render_overlay(window, cx))
@@ -2813,6 +2952,10 @@ impl Render for Shell {
                     .size_full(),
                 )
             });
+        #[cfg(feature = "mock")]
+        if self.engine.is_mock() {
+            return self.render_mock(sidebar.into_any_element(), chrome, cx);
+        }
         if out {
             // The rest of the view is clear, over the page, for the shadow.
             // Whether the pointer is over the sidebar comes from the

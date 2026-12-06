@@ -7,7 +7,8 @@
     "icons": "bun scripts/make-icons.ts",
     "lint": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings",
     "test": "cargo test --workspace && bun test ./engine/scripts",
-    "check": "bun run lint && bun run test"
+    "test:mock": "cargo test --locked -p jaal-engine --features mock && cargo test --locked -p jaal-ui --features mock-test mock::tests",
+    "check": "bun scripts/check.ts"
   },
   "devDependencies": {
     "@resvg/resvg-js": "2.6.2"

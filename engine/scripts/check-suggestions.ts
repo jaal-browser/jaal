@@ -15,6 +15,8 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE,
+  devToolsFlag,
+  devToolsHttp,
   children,
   finish,
   inBackground,
@@ -29,28 +31,27 @@ import {
   watchForeground,
 } from "./accept";
 
-const PORT = 9347;
-const SITE = 9348;
 const profile = profileDir("engine-suggestions", "check");
 const log = join(profile, "..", "check-ui.log");
 const shot = join(profile, "..", "suggestions.png");
 rmSync(log, { force: true });
 
 const server = Bun.serve({
-  port: SITE,
+  hostname: "127.0.0.1",
+  port: 0,
   fetch() {
     return new Response("<!doctype html><title>Garden notes</title><p style='font:20px sans-serif'>tomatoes</p>", {
       headers: { "content-type": "text/html" },
     });
   },
 });
-const PAGE = `http://127.0.0.1:${SITE}/garden-notes`;
+const PAGE = `http://127.0.0.1:${server.port}/garden-notes`;
 
 type Target = { type: string; url: string; webSocketDebuggerUrl: string };
 function page(): Target | undefined {
-  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
+  const r = devToolsHttp(profile, `/json`);
   try {
-    return (JSON.parse(r.stdout.toString()) as Target[]).find((t) => t.type === "page" && t.url.startsWith(PAGE));
+    return (JSON.parse(r) as Target[]).find((t) => t.type === "page" && t.url.startsWith(PAGE));
   } catch {
     return undefined;
   }
@@ -84,7 +85,7 @@ async function ctrlK() {
 const suggestionsFor = (text: string) =>
   [...readLog(log).matchAll(/ui: suggestions for "([^"]*)": (.*)/g)].filter((m) => m[1] === text).pop()?.[2];
 
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
   env: { ...process.env, JAAL_UI_URL: PAGE, JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",

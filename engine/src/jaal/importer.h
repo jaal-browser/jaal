@@ -129,6 +129,8 @@ class Importer : public bookmarks::BaseBookmarkModelObserver,
   void SetSearchEngine();
 
   void OnSidebarRead(base::expected<base::DictValue, std::string> sidebar);
+  void InstallNextExtension();
+  void OnExtensionInstalled(bool success);
 
   void StartFirefox();
   void OnFirefoxCopied(
@@ -165,6 +167,7 @@ class Importer : public bookmarks::BaseBookmarkModelObserver,
   std::string error_;
   std::string search_engine_;
   std::optional<base::DictValue> sidebar_;
+  base::ListValue extensions_;
   base::FilePath passwords_csv_;
   int passwords_added_ = 0;
   int passwords_kept_ = 0;

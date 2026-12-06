@@ -51,8 +51,10 @@ struct Source {
   bool firefox = false;
   std::string profile;  // the scan's "dir"
   base::FilePath profile_dir;
-  // Arc only: StorableSidebar.json, next to User Data.
+  // Arc's StorableSidebar.json or the selected Zen profile's session.
   base::FilePath sidebar_file;
+  // The Web Store items the scan showed for this profile.
+  base::ListValue extensions;
   std::vector<std::string> items;
 };
 std::optional<Source> FindSource(const base::DictValue& scan,
@@ -98,6 +100,10 @@ base::expected<base::DictValue, std::string> ReadArcSidebar(
 // The same, from the file's contents. Exposed for the parser's own sake:
 // the shape is Arc's, so it is kept in one place.
 std::optional<base::DictValue> ParseArcSidebar(const base::Value& sidebar);
+
+base::FilePath ZenSessionFile(const base::FilePath& profile_dir);
+base::expected<base::DictValue, std::string> ReadZenSidebar(
+    const base::FilePath& file);
 
 // Copies a Firefox profile's places and favicons databases into `into`, for
 // Chromium's FirefoxImporter to read, and counts what it will bring.

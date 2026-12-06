@@ -205,7 +205,10 @@ impl Flow {
             sources: Sources::default(),
             picked: BTreeSet::new(),
             profiles: BTreeSet::new(),
-            items: Kind::ALL.iter().map(|kind| (*kind, true)).collect(),
+            items: Kind::ALL
+                .iter()
+                .map(|kind| (*kind, *kind != Kind::Extensions))
+                .collect(),
             fresh_start: false,
             show_files: false,
             importing: false,
@@ -228,6 +231,7 @@ impl Flow {
     /// The scan's answer: the browser used last and all its profiles are
     /// picked, and its search engine leads.
     pub fn set_sources(&mut self, sources: Sources) {
+        self.items.insert(Kind::Extensions, false);
         self.picked.clear();
         self.profiles.clear();
         let first = sources
@@ -290,6 +294,7 @@ impl Flow {
     }
 
     pub fn toggle_browser(&mut self, id: &str) -> bool {
+        self.items.insert(Kind::Extensions, false);
         self.fresh_start = false;
         if self.picked.remove(id) {
             return false;
@@ -305,6 +310,7 @@ impl Flow {
     }
 
     pub fn toggle_profile(&mut self, browser: &str, dir: &str) -> bool {
+        self.items.insert(Kind::Extensions, false);
         let key = (browser.to_string(), dir.to_string());
         let on = if self.profiles.remove(&key) {
             false
@@ -367,7 +373,12 @@ impl Flow {
         let mut out = Vec::new();
         for browser in self.chosen() {
             if browser.can("sidebar") {
-                let count = browser.spaces.unwrap_or(0);
+                let count = browser.spaces.map(i64::from).unwrap_or_else(|| {
+                    self.chosen_profiles(browser)
+                        .into_iter()
+                        .filter_map(|profile| profile.spaces)
+                        .sum()
+                });
                 for index in 0..count {
                     out.push((format!("{} space {}", browser.name, index + 1), 0., false));
                 }
@@ -397,10 +408,17 @@ impl Flow {
                 items.push("search_engine".into());
             }
             for (index, profile) in self.chosen_profiles(browser).into_iter().enumerate() {
-                // Arc keeps one sidebar for all its profiles: read it once.
                 let items: Vec<_> = items
                     .iter()
-                    .filter(|item| *item != "sidebar" || index == 0)
+                    .filter(|item| match item.as_str() {
+                        // Arc keeps one sidebar for all of its profiles.
+                        "sidebar" if browser.id == "arc" => index == 0,
+                        "sidebar" if browser.id == "zen" => {
+                            browser.spaces.is_some() || profile.has_sidebar
+                        }
+                        "extensions" => profile.extensions.unwrap_or(0) > 0,
+                        _ => true,
+                    })
                     .cloned()
                     .collect();
                 if items.is_empty() {
@@ -621,6 +639,25 @@ mod tests {
         let arc = requests.iter().find(|r| r.browser == "arc").unwrap();
         assert!(arc.items.contains(&"sidebar".to_string()));
         assert!(arc.items.contains(&"search_engine".to_string()));
+    }
+
+    #[test]
+    fn changing_the_profiles_requires_extension_consent_again() {
+        let mut flow = flow();
+        let extension_profiles = |flow: &Flow| {
+            flow.requests()
+                .into_iter()
+                .filter(|request| request.items.iter().any(|item| item == "extensions"))
+                .map(|request| request.profile)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(extension_profiles(&flow), Vec::<String>::new());
+        flow.toggle_item(Kind::Extensions);
+        assert_eq!(extension_profiles(&flow), ["Default", "Profile 1"]);
+        flow.toggle_profile("chrome", "Profile 1");
+        assert_eq!(extension_profiles(&flow), Vec::<String>::new());
+        flow.toggle_item(Kind::Extensions);
+        assert_eq!(extension_profiles(&flow), ["Default"]);
     }
 
     #[test]

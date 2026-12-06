@@ -13,6 +13,7 @@
 #include "base/task/thread_pool.h"
 #include "chrome/browser/affiliations/affiliation_service_factory.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
+#include "chrome/browser/extensions/webstore_install_with_prompt.h"
 #include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/importer/external_process_importer_host.h"
 #include "chrome/browser/importer/profile_writer.h"
@@ -35,6 +36,7 @@
 #include "components/search_engines/template_url_service.h"
 #include "components/user_data_importer/common/imported_bookmark_entry.h"
 #include "components/user_data_importer/common/importer_data_types.h"
+#include "extensions/browser/extension_registry.h"
 
 namespace jaal {
 
@@ -47,11 +49,31 @@ constexpr int kBookmarkBatch = 100;
 
 // The order items run in, whatever order the request names them.
 constexpr const char* kItemOrder[] = {"bookmarks", "history", "search_engine",
-                                      "sidebar"};
+                                      "sidebar", "extensions"};
 
 constexpr base::TaskTraits kFileTraits = {
     base::MayBlock(), base::TaskPriority::USER_VISIBLE,
     base::TaskShutdownBehavior::CONTINUE_ON_SHUTDOWN};
+
+// Setup asks for consent once, for the list from the scan. Chrome still
+// fetches the store's manifest and installs and verifies its own CRX.
+class ApprovedWebStoreInstall final
+    : public extensions::WebstoreInstallWithPrompt {
+ public:
+  ApprovedWebStoreInstall(const std::string& id,
+                          Profile* profile,
+                          Callback callback)
+      : WebstoreInstallWithPrompt(id, profile, nullptr, std::move(callback)) {
+    set_show_post_install_ui(false);
+  }
+
+ private:
+  ~ApprovedWebStoreInstall() override = default;
+  std::unique_ptr<extensions::InstallPromptData> CreateInstallPrompt()
+      const override {
+    return nullptr;
+  }
+};
 
 // Writes one batch of pages on the history thread, leaving out each page
 // whose last visit the profile already has at that time or later: a page an
@@ -226,6 +248,7 @@ void Importer::Reset() {
   error_.clear();
   search_engine_.clear();
   sidebar_.reset();
+  extensions_.clear();
   passwords_csv_.clear();
   passwords_added_ = 0;
   passwords_kept_ = 0;
@@ -312,7 +335,7 @@ void Importer::RunNextItem() {
   const std::string& name = next->name;
   const base::FilePath& dir = source_.profile_dir;
   auto weak = weak_factory_.GetWeakPtr();
-  if (source_.firefox) {
+  if (source_.firefox && (name == "bookmarks" || name == "history")) {
     // Chromium's FirefoxImporter brings both, in one run.
     StartFirefox();
   } else if (name == "bookmarks") {
@@ -331,10 +354,14 @@ void Importer::RunNextItem() {
         base::BindOnce(&import::ReadChromiumSearchEngine, dir),
         base::BindOnce(&Importer::OnSearchEngineRead, weak));
   } else if (name == "sidebar") {
+    auto read = source_.browser == "zen" ? import::ReadZenSidebar
+                                         : import::ReadArcSidebar;
     base::ThreadPool::PostTaskAndReplyWithResult(
-        FROM_HERE, kFileTraits,
-        base::BindOnce(&import::ReadArcSidebar, source_.sidebar_file),
+        FROM_HERE, kFileTraits, base::BindOnce(read, source_.sidebar_file),
         base::BindOnce(&Importer::OnSidebarRead, weak));
+  } else if (name == "extensions") {
+    next->total = static_cast<int>(source_.extensions.size());
+    InstallNextExtension();
   }
 }
 
@@ -712,9 +739,12 @@ void Importer::OnSidebarRead(
 // Firefox and Zen --------------------------------------------------------------
 
 void Importer::StartFirefox() {
-  // Every Firefox item runs in the one import; the rest wait for it.
+  // Bookmarks and history share the utility process. A session file is
+  // independent and can still be read if places.sqlite is locked or missing.
   for (Item& item : items_) {
-    item.state = "running";
+    if (item.name == "bookmarks" || item.name == "history") {
+      item.state = "running";
+    }
   }
   Changed();
   base::ThreadPool::PostTaskAndReplyWithResult(
@@ -734,10 +764,13 @@ void Importer::OnFirefoxCopied(
   if (!counts.has_value()) {
     DeleteSoon(std::move(dir));
     for (Item& item : items_) {
-      item.state = "failed";
-      item.error = counts.error();
+      if (item.state == "running") {
+        item.state = "failed";
+        item.error = counts.error();
+      }
     }
-    Finish();
+    Changed();
+    RunNextItem();
     return;
   }
   firefox_copy_ = std::move(dir);
@@ -786,7 +819,66 @@ void Importer::MaybeFinishFirefox() {
       item.total = item.done;
     }
   }
-  Finish();
+  Changed();
+  RunNextItem();
+}
+
+// Extensions ---------------------------------------------------------------
+
+void Importer::InstallNextExtension() {
+  Item* item = FindItem("extensions");
+  if (!running_ || !item || !profile_) {
+    return;
+  }
+  if (extensions_.size() == source_.extensions.size()) {
+    const bool failed = item->done + item->skipped != item->total;
+    item->state = failed ? "failed" : "done";
+    item->error = failed ? "extension_install_failed" : "";
+    Changed();
+    RunNextItem();
+    return;
+  }
+  auto entry = source_.extensions[extensions_.size()].GetDict().Clone();
+  const std::string id = *entry.FindString("id");
+  if (extensions::ExtensionRegistry::Get(profile_)->GetInstalledExtension(id)) {
+    extensions_.Append(std::move(entry).Set("state", "already_installed"));
+    ++item->skipped;
+    Changed();
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&Importer::InstallNextExtension,
+                                  weak_factory_.GetWeakPtr()));
+    return;
+  }
+  auto install = base::MakeRefCounted<ApprovedWebStoreInstall>(
+      id, profile_,
+      base::BindOnce(
+          [](base::WeakPtr<Importer> importer, bool success, const std::string&,
+             extensions::webstore_install::Result) {
+            if (importer) {
+              importer->OnExtensionInstalled(success);
+            }
+          },
+          weak_factory_.GetWeakPtr()));
+  install->BeginInstall();
+}
+
+void Importer::OnExtensionInstalled(bool success) {
+  Item* item = FindItem("extensions");
+  if (!running_ || !item) {
+    return;
+  }
+  auto entry = source_.extensions[extensions_.size()].GetDict().Clone();
+  extensions_.Append(
+      std::move(entry).Set("state", success ? "installed" : "failed"));
+  if (success) {
+    ++item->done;
+  }
+  Changed();
+  // A Web Store request can fail synchronously. Start the next item on a
+  // fresh task so a long list never nests calls to the installer.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(&Importer::InstallNextExtension,
+                                weak_factory_.GetWeakPtr()));
 }
 
 // Passwords ----------------------------------------------------------------
@@ -903,6 +995,9 @@ base::DictValue Importer::Status() const {
   status.Set("search_engine", search_engine_);
   if (sidebar_) {
     status.Set("sidebar", sidebar_->Clone());
+  }
+  if (!extensions_.empty()) {
+    status.Set("extensions", extensions_.Clone());
   }
   return status;
 }

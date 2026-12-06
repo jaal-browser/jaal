@@ -125,6 +125,7 @@ impl Shell {
         let index = index.unwrap_or(self.strip.len()).min(self.strip.len());
         self.strip.insert(index, tab);
         if self.places.contains_key(&tab) {
+            self.save_layout();
             return;
         }
         let restored = self

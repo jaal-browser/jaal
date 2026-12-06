@@ -23,9 +23,12 @@
 #include "base/types/expected.h"
 #include "base/types/expected_macros.h"
 #include "base/uuid.h"
+#include "base/version.h"
 #include "build/build_config.h"
+#include "components/crx_file/id_util.h"
 #include "components/search_engines/template_url_data.h"
 #include "components/search_engines/template_url_data_util.h"
+#include "extensions/common/extension_urls.h"
 #include "sql/database.h"
 #include "sql/statement.h"
 
@@ -277,6 +280,84 @@ int AvatarIndex(const std::string* icon) {
   return index;
 }
 
+base::ListValue WebStoreExtensions(const base::FilePath& profile_dir) {
+  const base::FilePath root = profile_dir.AppendASCII("Extensions");
+  base::FileEnumerator ids(root, false, base::FileEnumerator::DIRECTORIES);
+  // File enumeration order varies. Keep the list stable for setup.
+  std::map<std::string, std::string> listed;
+  for (base::FilePath dir = ids.Next(); !dir.empty(); dir = ids.Next()) {
+    const std::string id = dir.BaseName().AsUTF8Unsafe();
+    if (!crx_file::id_util::IdIsValid(id)) {
+      continue;
+    }
+    base::FileEnumerator versions(dir, false,
+                                  base::FileEnumerator::DIRECTORIES);
+    base::Version newest;
+    base::FilePath newest_path;
+    for (base::FilePath version_dir = versions.Next(); !version_dir.empty();
+         version_dir = versions.Next()) {
+      // Chromium places revisions in folders such as 1.2.3_0.
+      const std::string basename = version_dir.BaseName().AsUTF8Unsafe();
+      const base::Version version(basename.substr(0, basename.find('_')));
+      if (version.IsValid() &&
+          (!newest.IsValid() || newest < version ||
+           (newest == version && newest_path < version_dir))) {
+        newest = version;
+        newest_path = version_dir;
+      }
+    }
+    if (!newest.IsValid()) {
+      continue;
+    }
+    std::string json;
+    if (!base::ReadFileToStringWithMaxSize(
+            newest_path.AppendASCII("manifest.json"), &json, 1024 * 1024)) {
+      continue;
+    }
+    auto manifest = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+    const std::string* update =
+        manifest ? manifest->FindString("update_url") : nullptr;
+    if (!update ||
+        GURL(*update) != extension_urls::GetDefaultWebstoreUpdateUrl()) {
+      continue;
+    }
+    const std::string* name = manifest->FindString("name");
+    std::string display_name = name && !name->empty() ? *name : id;
+    if (name && base::StartsWith(*name, "__MSG_") &&
+        base::EndsWith(*name, "__") && name->size() > 8) {
+      const auto* locale = manifest->FindString("default_locale");
+      if (locale && !locale->empty() &&
+          locale->find_first_not_of(
+              "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+              "-") == std::string::npos &&
+          base::ReadFileToStringWithMaxSize(newest_path.AppendASCII("_locales")
+                                                .AppendASCII(*locale)
+                                                .AppendASCII("messages.json"),
+                                            &json, 1024 * 1024)) {
+        const auto messages =
+            base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+        const auto* message =
+            messages ? messages->FindDict(name->substr(6, name->size() - 8))
+                     : nullptr;
+        if (const auto* label =
+                message ? message->FindString("message") : nullptr;
+            label && !label->empty()) {
+          display_name = *label;
+        }
+      }
+      if (display_name == *name) {
+        display_name = id;
+      }
+    }
+    listed.emplace(id, std::move(display_name));
+  }
+  base::ListValue result;
+  for (const auto& [id, name] : listed) {
+    result.Append(base::DictValue().Set("id", id).Set("name", name));
+  }
+  return result;
+}
+
 base::DictValue ChromiumProfile(const std::string& dir,
                                 const base::FilePath& path,
                                 const base::DictValue* info,
@@ -314,6 +395,7 @@ base::DictValue ChromiumProfile(const std::string& dir,
       .Set("bookmarks", bookmarks)
       .Set("history", static_cast<int>(history))
       .Set("passwords", ChromiumPasswordsState(path))
+      .Set("webstore_extensions", WebStoreExtensions(path))
       .Set("problem", ProfileProblem({history_failure, bookmarks_failure}));
 }
 
@@ -379,7 +461,7 @@ std::map<std::string, std::map<std::string, std::string>> ReadIni(
   return sections;
 }
 
-base::ListValue FirefoxProfiles(const base::FilePath& data_dir) {
+base::ListValue FirefoxProfiles(const base::FilePath& data_dir, bool fixture) {
   base::ListValue profiles;
   const auto ini = ReadIni(data_dir.AppendASCII("profiles.ini"));
   // Since Firefox 67 each install picks its own profile, in installs.ini;
@@ -402,11 +484,14 @@ base::ListValue FirefoxProfiles(const base::FilePath& data_dir) {
     if (dir.empty()) {
       continue;
     }
-    base::FilePath path = value("IsRelative") == "0"
-                              ? base::FilePath::FromUTF8Unsafe(dir)
-                              : data_dir.Append(base::FilePath::FromUTF8Unsafe(
-                                                    dir)
-                                                    .NormalizePathSeparators());
+    const base::FilePath profile =
+        base::FilePath::FromUTF8Unsafe(dir).NormalizePathSeparators();
+    const bool relative = value("IsRelative") != "0";
+    if ((fixture && !relative) ||
+        (relative && (profile.IsAbsolute() || profile.ReferencesParent()))) {
+      continue;
+    }
+    const base::FilePath path = relative ? data_dir.Append(profile) : profile;
     if (!base::DirectoryExists(path)) {
       continue;
     }
@@ -581,8 +666,9 @@ base::DictValue Scan(const Roots& roots) {
   double latest = 0;
   for (const Browser& browser : kBrowsers) {
     for (const base::FilePath& data_dir : DataDirs(browser, roots)) {
-      base::ListValue profiles = browser.firefox ? FirefoxProfiles(data_dir)
-                                                 : ChromiumProfiles(data_dir);
+      base::ListValue profiles =
+          browser.firefox ? FirefoxProfiles(data_dir, roots.overridden)
+                          : ChromiumProfiles(data_dir);
       if (profiles.empty()) {
         continue;
       }
@@ -605,6 +691,26 @@ base::DictValue Scan(const Roots& roots) {
       if (std::string_view(browser.id) == "arc") {
         sidebar = data_dir.DirName().AppendASCII("StorableSidebar.json");
         if (base::PathExists(sidebar)) {
+          items.Append("sidebar");
+        }
+      }
+      if (std::string_view(browser.id) == "zen") {
+        bool has_sidebar = false;
+        for (base::Value& profile : profiles) {
+          auto& dict = profile.GetDict();
+          const auto session = ZenSessionFile(
+              base::FilePath::FromUTF8Unsafe(*dict.FindString("path")));
+          if (!base::PathExists(session)) {
+            continue;
+          }
+          has_sidebar = true;
+          dict.Set("has_sidebar", true);
+          if (const auto parsed = ReadZenSidebar(session); parsed.has_value()) {
+            dict.Set("spaces",
+                     static_cast<int>(parsed->FindList("spaces")->size()));
+          }
+        }
+        if (has_sidebar) {
           items.Append("sidebar");
         }
       }
@@ -661,8 +767,21 @@ std::optional<Source> FindSource(const base::DictValue& scan,
       source.profile_dir = base::FilePath::FromUTF8Unsafe(*path);
       if (const std::string* sidebar = dict.FindString("sidebar_file")) {
         source.sidebar_file = base::FilePath::FromUTF8Unsafe(*sidebar);
+      } else if (browser == "zen") {
+        source.sidebar_file = ZenSessionFile(source.profile_dir);
+      }
+      if (const auto* extensions =
+              candidate.GetDict().FindList("webstore_extensions")) {
+        source.extensions = extensions->Clone();
+        if (!extensions->empty()) {
+          source.items.push_back("extensions");
+        }
       }
       for (const base::Value& item : *dict.FindList("items")) {
+        if (browser == "zen" && item.GetString() == "sidebar" &&
+            !candidate.GetDict().FindBool("has_sidebar").value_or(false)) {
+          continue;
+        }
         source.items.push_back(item.GetString());
       }
       return source;

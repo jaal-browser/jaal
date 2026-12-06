@@ -668,6 +668,35 @@ fn setup_selects_a_search_engine_and_the_address_bar_uses_it() {
 }
 
 #[test]
+fn abi_1_13_keeps_address_bar_calls_without_the_restored_tab_call() {
+    let _guard = reset();
+    let prefix = std::mem::offset_of!(sys::jaal_engine_api, tab_open_restored);
+    let mut table = *fake_table(ABI_MAJOR);
+    table.struct_size = prefix as u32;
+    table.abi_minor = 13;
+    let mut old_table = vec![0_usize; prefix / std::mem::size_of::<usize>()];
+    // SAFETY: the allocation has room for the full, pointer-aligned 1.13 table.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            (&raw const table).cast::<u8>(),
+            old_table.as_mut_ptr().cast::<u8>(),
+            prefix,
+        );
+    }
+    let engine = engine_with(old_table.as_ptr().cast()).unwrap();
+    let window = engine.create_window().unwrap();
+    engine.set_default_search(window, "ddg").unwrap();
+    assert_eq!(
+        engine.search_url(window, "space jam").unwrap(),
+        "https://duckduckgo.com/?q=space+jam"
+    );
+    assert_eq!(
+        engine.open_restored_tab(window, "https://example.test/", "Example"),
+        Err(Error::Unsupported)
+    );
+}
+
+#[test]
 fn abi_1_12_keeps_import_and_reports_the_new_address_calls_unavailable() {
     let _guard = reset();
     let prefix = std::mem::offset_of!(sys::jaal_engine_api, set_default_search);

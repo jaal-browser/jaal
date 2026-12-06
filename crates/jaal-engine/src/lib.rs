@@ -511,6 +511,20 @@ pub struct ImportProfile {
     /// "locked" while the browser runs and holds its files shut, else "".
     #[serde(default)]
     pub problem: String,
+    #[serde(default)]
+    pub has_sidebar: bool,
+    #[serde(default)]
+    pub spaces: Option<i64>,
+    #[serde(default)]
+    pub webstore_extensions: Vec<ImportExtension>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct ImportExtension {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub state: String,
 }
 
 /// What an import brings over.
@@ -522,9 +536,11 @@ pub enum ImportWhat {
     History,
     /// Makes the browser's search engine the default.
     SearchEngine,
-    /// Arc's spaces, folders, pinned tabs and favorites, handed to the app
+    /// Arc or Zen's spaces and tabs, handed to the app
     /// in [`ImportStatus::sidebar`].
     Sidebar,
+    /// Install the scanned Web Store list after the user has approved it.
+    Extensions,
 }
 
 impl ImportWhat {
@@ -534,6 +550,7 @@ impl ImportWhat {
             ImportWhat::History => "history",
             ImportWhat::SearchEngine => "search_engine",
             ImportWhat::Sidebar => "sidebar",
+            ImportWhat::Extensions => "extensions",
         }
     }
 }
@@ -556,9 +573,11 @@ pub struct ImportStatus {
     /// The search engine made default, once it is.
     #[serde(default)]
     pub search_engine: String,
-    /// After an Arc import with [`ImportWhat::Sidebar`].
+    /// After an Arc or Zen import with [`ImportWhat::Sidebar`].
     #[serde(default)]
     pub sidebar: Option<ArcSidebar>,
+    #[serde(default)]
+    pub extensions: Vec<ImportExtension>,
     /// Set for a password CSV import.
     #[serde(default)]
     pub passwords_csv: Option<String>,
@@ -620,6 +639,15 @@ pub struct ArcSpace {
     pub overlay: Option<String>,
     /// The pinned tabs and folders, in Arc's order.
     pub items: Vec<ArcItem>,
+    /// The open pages in a Zen space.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub today: Vec<ImportPage>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct ImportPage {
+    pub title: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -1032,6 +1060,7 @@ impl Engine {
         };
         let before_imports = std::mem::offset_of!(sys::jaal_engine_api, import_scan);
         let before_defaults = std::mem::offset_of!(sys::jaal_engine_api, set_default_search);
+        let before_restored_tab = std::mem::offset_of!(sys::jaal_engine_api, tab_open_restored);
         if major != ABI_MAJOR || table_size < before_imports {
             return Err(Error::Unsupported);
         }
@@ -1042,7 +1071,9 @@ impl Engine {
             // Preserve the complete older prefix and leave new calls absent. Engine
             // handles share the resulting table for the lifetime of the process.
             let mut old = Box::<sys::jaal_engine_api>::default();
-            let prefix = if table_size >= before_defaults {
+            let prefix = if table_size >= before_restored_tab {
+                before_restored_tab
+            } else if table_size >= before_defaults {
                 before_defaults
             } else {
                 before_imports
@@ -1318,6 +1349,18 @@ impl Engine {
             // SAFETY: query is NUL-terminated and read_json supplies the output buffer.
             unsafe { search(window.0, query.as_ptr(), out, size, written) }
         })
+    }
+
+    /// Adds a restored HTTP(S) page in the background. It stays unloaded
+    /// until selected. This call is available starting with ABI 1.14.
+    pub fn open_restored_tab(&self, window: Window, url: &str, title: &str) -> Result<Tab, Error> {
+        let restore = self.api.tab_open_restored.ok_or(Error::Unsupported)?;
+        let url = CString::new(url).map_err(|_| Error::Invalid)?;
+        let title = CString::new(title).map_err(|_| Error::Invalid)?;
+        let mut out = sys::jaal_handle::default();
+        // SAFETY: both strings are NUL-terminated and out is writable.
+        check(unsafe { restore(window.0, url.as_ptr(), title.as_ptr(), &mut out) })?;
+        Ok(Tab(out))
     }
 
     pub fn close_tab(&self, tab: Tab) -> Result<(), Error> {

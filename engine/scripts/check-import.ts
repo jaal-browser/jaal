@@ -27,10 +27,11 @@
 // pointer or takes the foreground.
 
 import { Database } from "bun:sqlite";
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join, relative } from "node:path";
 import { REPO } from "./lib";
+import { mockImportStore, storeExtension, writeStoreExtensions, writeZenSession, zenProfile, zenSecondSpace, zenSpace, zenToday } from "./import-fixtures";
 import {
   EXE,
   SKIP_SETUP,
@@ -327,14 +328,16 @@ firefoxLike(
     ["https://nests.example/", "Nest boxes"],
   ],
 );
-const ZEN_PROFILE = "Profiles/zen1.Default (release)";
 firefoxLike(
   join(roaming, "zen"),
-  ZEN_PROFILE,
+  zenProfile,
   "Default (release)",
   [{ title: "Zen garden", href: "https://zengarden.example/", in: "toolbar" }],
   [["https://zen-history.example/", "Raked sand patterns"]],
 );
+writeZenSession(roaming);
+writeStoreExtensions(join(chrome, "Profile 1"));
+const store = mockImportStore(join(profile, ".."));
 
 // Password exports ---------------------------------------------------------
 
@@ -397,6 +400,7 @@ await waitFor("the file lock", 15_000, () => {
 
 const chromeWork = { browser: "chrome", profile: "Profile 1", items: ["bookmarks", "history", "search_engine"] };
 const firefoxStep = { browser: "firefox", profile: FIREFOX_PROFILE, items: ["bookmarks", "history"] };
+const extensionStep = { browser: "chrome", profile: "Profile 1", items: ["extensions"] };
 const steps = [
   chromeWork,
   chromeWork,
@@ -405,11 +409,13 @@ const steps = [
   { browser: "brave", profile: "Default", items: ["bookmarks", "history"] },
   { browser: "arc", profile: "Default", items: ["bookmarks", "sidebar"] },
   firefoxStep,
-  { browser: "zen", profile: ZEN_PROFILE, items: ["bookmarks", "history"] },
+  { browser: "zen", profile: zenProfile, items: ["bookmarks", "history", "sidebar"] },
   firefoxStep,
   { passwords_csv: passwords },
   { passwords_csv: conflicting },
   ...otherChromium.map(([browser, , , profile]) => ({ browser, profile, items: ["bookmarks", "history"] })),
+  extensionStep,
+  extensionStep,
   { suggest: "compost" },
   { suggest: "tomato soup" },
   { suggest: "owl calls" },
@@ -419,7 +425,7 @@ const steps = [
   { quit: true },
 ];
 
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, SKIP_SETUP, ...inBackground()], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, SKIP_SETUP, ...inBackground(), ...store.flags], {
   env: {
     ...process.env,
     JAAL_UI_URL: "about:blank",
@@ -480,7 +486,7 @@ try {
     { id: "arc", default: false, items: [...chromiumItems, "sidebar"], profiles: [["Default", "Arc", "", -1, true, 1, -1, "none", ""]] },
     otherSources[8],
     { id: "firefox", default: false, items: firefoxItems, profiles: [[FIREFOX_PROFILE, "default-release", "", -1, true, 2, 2, "none", ""]] },
-    { id: "zen", default: false, items: firefoxItems, profiles: [[ZEN_PROFILE, "Default (release)", "", -1, true, 1, 1, "none", ""]] },
+    { id: "zen", default: false, items: [...firefoxItems, "sidebar"], profiles: [[zenProfile, "Default (release)", "", -1, true, 1, 1, "none", ""]] },
   ];
   record(
     "import: the scan lists each fake browser, its profiles, counts and problems",
@@ -517,11 +523,35 @@ try {
     "bookmarks done 2/2",
     "history done 2/2",
   ]);
-  result("import: Zen's bookmark and history come over", fromZen, ["bookmarks done 1/1", "history done 1/1"]);
+  result("import: Zen's bookmark and history come over with its sidebar", fromZen, [
+    "bookmarks done 1/1", "history done 1/1", "sidebar done 2/2",
+  ]);
   result("import: importing Firefox again adds nothing twice", firefoxAgain, ["bookmarks done 2/2 skipped 2", "history done 2/2 skipped 2"]);
   for (const [i, [id, name]] of otherChromium.entries()) {
     result(`import: ${name}'s bookmark and history come over`, otherImports[i], ["bookmarks done 1/1", "history done 1/1"], otherImports[i]?.browser === id);
   }
+  const chromeProfile = sources?.browsers.find((b: any) => b.id === "chrome")?.profiles.find((p: any) => p.dir === "Profile 1");
+  const zenSource = sources?.browsers.find((b: any) => b.id === "zen")?.profiles[0];
+  record(
+    "import: only valid Web Store IDs are listed with their latest localized names",
+    same(chromeProfile?.webstore_extensions, [storeExtension]) && same(zenSource?.webstore_extensions, []),
+    JSON.stringify(chromeProfile?.webstore_extensions),
+  );
+  record("import: Zen's profile reports two spaces", zenSource?.has_sidebar === true && zenSource.spaces === 2, JSON.stringify(zenSource));
+  const [extension, extensionAgain] = otherImports.slice(otherChromium.length);
+  result(
+    "import: Chrome installs exactly the selected signed fixture from the mocked Web Store",
+    extension,
+    ["extensions done 1/1"],
+    same(extension?.extensions, [{ ...storeExtension, state: "installed" }]) &&
+      existsSync(join(profile, "Default", "Extensions", storeExtension.id, "3.0_0", "manifest.json")),
+  );
+  result(
+    "import: a second extension import recognizes the installed ID without downloading again",
+    extensionAgain,
+    ["extensions done 0/1 skipped 1"],
+    same(extensionAgain?.extensions, [{ ...storeExtension, state: "already_installed" }]) && store.downloads() === 1,
+  );
 
   // Progress moves in steps on a big profile, never in one jump.
   const progress = lines("progress");
@@ -562,6 +592,19 @@ try {
     ],
   };
   record("import: Arc's spaces, folders, pinned tabs and favorites are returned", same(sidebar, expectedSidebar), JSON.stringify(sidebar));
+  const zenSidebar = fromZen?.sidebar;
+  const zenProps = { profile: "Default", colors: [], intensity: null, noise: null, overlay: null };
+  record(
+    "import: Zen keeps space order, pins, renamed tabs, Essentials and the current open page",
+    same(zenSidebar, {
+      favorites: [{ title: "Inbox", url: "https://essential.example/", profile: "Default" }],
+      spaces: [
+        { id: zenSpace, title: "Zen Research", emoji: "🔬", ...zenProps, items: [tabItem("Renamed pin", "https://zen-pin.example/", true)] },
+        { id: zenSecondSpace, title: "Zen Personal", emoji: "", ...zenProps, items: [], today: [{ title: "Reading today", url: zenToday }] },
+      ],
+    }),
+    JSON.stringify(zenSidebar),
+  );
   record(
     "import: the password CSV adds its rows and reports the bad one",
     csv?.passwords?.added === 3 &&
@@ -680,6 +723,7 @@ try {
 } finally {
   stopTree(browser.pid);
   stopTree(holder.pid);
+  store.stop();
 }
 
 await holder.exited;

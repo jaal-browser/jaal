@@ -19,6 +19,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { writeZenSession, zenToday } from "./import-fixtures";
 import {
   EXE,
   SKIP_SETUP,
@@ -110,10 +111,10 @@ writeJson(join(arc, "StorableSidebar.json"), { sidebar: { containers: [{ global:
   ],
 }] } });
 
-function start(debug = false) {
+function start(debug = false, runProfile = profile, importRoots = fixtures) {
   rmSync(log, { force: true });
   rmSync(devToolsPort, { force: true });
-  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...(debug ? ["--remote-debugging-port=0"] : []), ...inBackground().filter((flag) => flag !== SKIP_SETUP)], {
+  const browser = Bun.spawn([EXE, `--user-data-dir=${runProfile}`, ...(debug ? ["--remote-debugging-port=0"] : []), ...inBackground().filter((flag) => flag !== SKIP_SETUP)], {
     env: {
       ...process.env,
       JAAL_UI_LOG: log,
@@ -122,7 +123,7 @@ function start(debug = false) {
       JAAL_UI_SETUP_SHUFFLE: "0",
       // The design's screenshots are light; the look step then picks dark.
       JAAL_UI_THEME: "light",
-      JAAL_IMPORT_ROOTS: fixtures,
+      JAAL_IMPORT_ROOTS: importRoots,
     },
     stdout: "ignore",
     stderr: "ignore",
@@ -389,6 +390,74 @@ try {
   record("onboarding: second start", false, String(error instanceof Error ? error.message : error));
 } finally {
   stopTree(run.browser.pid);
+  await run.browser.exited;
+}
+run.foreground();
+
+// A fresh Zen user brings the sidebar over through the regular setup.
+const zenTarget = profileDir("engine-onboarding", "zen-check");
+const zenRoots = freshDir(join(root, "zen-import-roots"));
+const roaming = join(zenRoots, "Roaming");
+const session = writeZenSession(roaming);
+writeFileSync(join(roaming, "zen", "profiles.ini"),
+  "[Profile0]\nName=Default (release)\nIsRelative=1\nPath=Profiles/zen1.Default (release)\nDefault=1\n");
+const places = new Database(join(dirname(session), "places.sqlite"), { create: true });
+places.run("CREATE TABLE moz_places(id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, hidden INTEGER, typed INTEGER)");
+places.run("CREATE TABLE moz_historyvisits(id INTEGER PRIMARY KEY, place_id INTEGER, visit_date INTEGER, visit_type INTEGER)");
+places.run("CREATE TABLE moz_bookmarks(id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, position INTEGER, title TEXT, dateAdded INTEGER, guid TEXT)");
+places.close();
+run = start(false, zenTarget, zenRoots);
+try {
+  const setup = await waitFor("Zen setup's window", 40_000, () => setupWindow(run.browser.pid));
+  await waitFor("the Zen source", 20_000, () => logHas("ui: setup found 1 browser sources"));
+  const enter = () => ps("postkey", setup.hwnd, "enter");
+  const advance = async (screen: string) => {
+    enter();
+    await waitFor(screen, 10_000, () => logHas(`ui: setup screen ${screen}`));
+  };
+  await advance("Import");
+  await advance("Coming");
+  await waitFor("two Zen spaces in setup's results", 20_000, () =>
+    logHas("ui: setup import done: 0 bookmarks, 0 history, 2 spaces"),
+  );
+  ps("print", setup.hwnd, join(shots, "A4-zen.png"));
+  await advance("Look");
+  await advance("Search");
+  await advance("Default");
+  enter();
+  await waitFor("Windows Settings action", 10_000, () => logHas("ui: setup would open ms-settings:defaultapps"));
+  await advance("Tour");
+  for (const tip of [2, 3, 4]) {
+    enter();
+    await waitFor(`tip ${tip}`, 5_000, () => logHas(`ui: setup tip ${tip}`));
+  }
+  enter();
+  const main = await waitFor("the browser with the imported Zen sidebar", 30_000, () => browserWindow(run.browser.pid));
+  const zenLayoutFile = join(zenTarget, "Default", "jaal-sidebar.json");
+  const layout = await waitFor("Zen's Today tab in the persisted layout", 10_000, () => {
+    if (!existsSync(zenLayoutFile)) return;
+    const layout = JSON.parse(readFileSync(zenLayoutFile, "utf8"));
+    const personal = layout.spaces.find((space: any) => space.name === "Zen Personal");
+    if (personal && layout.tabs.some((place: any) => place.kind === "today" && place.id === personal.id)) return layout;
+  });
+  const research = layout.spaces.find((space: any) => space.name === "Zen Research");
+  record("onboarding: Zen's space, renamed pin and Essential are saved in the sidebar",
+    research?.icon === "emoji:🔬" &&
+      research.pinned.length === 1 &&
+      research.pinned[0].title === "Renamed pin" &&
+      research.pinned[0].url === "https://zen-pin.example/" &&
+      layout.favorites.some((item: any) => item.title === "Inbox" && item.url === "https://essential.example/"),
+    JSON.stringify({ research, favorites: layout.favorites }));
+  const openTab = readLog(log).split(/\r?\n/).find((line) =>
+    line.includes("TabInserted(") && line.includes(zenToday) && line.includes("Reading today"));
+  record("onboarding: Zen's open page starts in the background",
+    !!openTab?.includes("active: false") && !!openTab?.includes("loading: false"), openTab ?? "no tab inserted");
+  ps("print", main.hwnd, join(shots, "A10-zen.png"));
+} catch (error) {
+  record("onboarding: Zen sidebar", false, String(error instanceof Error ? error.message : error));
+} finally {
+  stopTree(run.browser.pid);
+  await run.browser.exited;
 }
 run.foreground();
 console.log(`screenshots in ${shots}`);

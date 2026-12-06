@@ -536,6 +536,14 @@ impl Setup {
             Screen::Import if self.flow.chosen().is_empty() => self.start_fresh(cx),
             Screen::Import | Screen::Choose => self.start_import(cx),
             Screen::Passwords => match self.flow.password_stage {
+                PasswordStage::Start
+                    if self
+                        .flow
+                        .password_browser()
+                        .is_some_and(import::Browser::is_gecko) =>
+                {
+                    self.choose_csv(cx);
+                }
                 PasswordStage::Start => self.open_password_page(cx),
                 PasswordStage::Found => self.import_csv(cx),
                 PasswordStage::Done => self.password_continue(cx),

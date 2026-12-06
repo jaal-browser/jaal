@@ -42,7 +42,7 @@ async function main() {
   for (const name of names) {
     if (!scripts.includes(name)) throw new Error(`unknown check ${JSON.stringify(name)}. Run with --help to list the checks.`);
   }
-  const jobs = Math.min(names.length, positiveInteger(values.jobs, "--jobs"), Math.max(1, Math.floor(availableParallelism() / 4)));
+  const jobs = Math.min(names.length, positiveInteger(values.jobs, "--jobs"), 3, Math.max(1, Math.floor(availableParallelism() / 4)));
   const timeout = positiveInteger(values.timeout, "--timeout") * 1000;
   if (process.platform !== "win32") throw new Error("the native browser checks run on Windows");
   for (const path of [EXE, UI_LIBRARY]) {
@@ -97,7 +97,7 @@ async function main() {
       }, timeout);
       try {
         const code = await child.exited;
-        status = timedOut ? "timeout" : code === 0 ? "pass" : `exit ${code}`;
+        status = timedOut ? "timeout" : code === 0 ? "pass" : code === 75 ? "host busy" : `exit ${code}`;
       } finally {
         clearTimeout(timer);
         active.delete(child);

@@ -6,8 +6,10 @@ $ErrorActionPreference = 'Stop'
 Add-Type @"
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 public static class JaalCheckDesktop {
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -42,6 +44,12 @@ public static class JaalCheckDesktop {
         public UIntPtr ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatus {
+        public uint Length, Load;
+        public ulong TotalPhysical, AvailablePhysical, TotalCommit, AvailableCommit, TotalVirtual, AvailableVirtual, ExtendedVirtual;
+    }
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr mode, uint flags, uint access, IntPtr security);
     [DllImport("user32.dll")]
@@ -69,8 +77,35 @@ public static class JaalCheckDesktop {
     private static extern bool TerminateProcess(IntPtr process, uint code);
     [DllImport("kernel32.dll")]
     private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
 
     public static int Run(string executable, string script) {
+        // Other worktrees use these slots too. Windows releases the slot if
+        // its launcher exits, including when the runner kills a timed-out check.
+        int capacity = Math.Min(3, Math.Max(1, Environment.ProcessorCount / 4));
+        var waited = Stopwatch.StartNew();
+        while (waited.Elapsed < TimeSpan.FromMinutes(1)) {
+            var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(MemoryStatus)) };
+            if (!GlobalMemoryStatusEx(ref memory))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "GlobalMemoryStatusEx");
+            for (int i = 0; i < capacity && memory.AvailablePhysical >= (ulong)(3 + i) * 1024 * 1024 * 1024; i++) {
+                using (var slot = new Mutex(false, @"Local\jaal-browser-check-" + i)) {
+                    bool acquired;
+                    try { acquired = slot.WaitOne(0); }
+                    catch (AbandonedMutexException) { acquired = true; }
+                    if (!acquired) continue;
+                    try { return RunOnDesktop(executable, script); }
+                    finally { slot.ReleaseMutex(); }
+                }
+            }
+            Thread.Sleep(1000);
+        }
+        Console.Error.WriteLine("No browser-check slot with enough available memory opened in one minute.");
+        return 75;
+    }
+
+    private static int RunOnDesktop(string executable, string script) {
         string name = "jaal-check-" + Guid.NewGuid().ToString("N");
         IntPtr desktop = CreateDesktop(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero); // GENERIC_ALL
         if (desktop == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateDesktop");

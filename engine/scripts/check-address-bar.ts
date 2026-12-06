@@ -72,7 +72,7 @@ const GARDEN = `http://${HOST}/garden-notes`;
 const OTHER = `http://${HOST}/other-page`;
 // Chrome can inline a host-only URL after one typed visit. A URL with a path
 // needs two, so use a different host at the root for this first-visit case.
-const UNVISITED = `http://localhost:${SITE}/`;
+const UNVISITED = `http://localhost:${server.port}/`;
 
 type Target = { id: string; type: string; url: string; webSocketDebuggerUrl: string };
 function targets(): Target[] {
@@ -295,7 +295,7 @@ try {
   const visited = await waitFor("the newly typed page", 15_000, () => targets().find((tab) => tab.url === UNVISITED));
   // Once the page has loaded, close it so its next appearance comes from history.
   await waitFor("the unvisited page to load", 15_000, () => fresh().includes('title: "Unvisited start page", loading: false'));
-  Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json/close/${visited.id}`], { stdout: "ignore" });
+  devToolsHttp(profile, `/json/close/${visited.id}`);
   await waitFor("the newly typed tab to close", 5_000, () => !targets().some((tab) => tab.id === visited.id));
 
   since();
@@ -324,8 +324,7 @@ try {
   record("address bar: Enter on Hide sidebar hides it", hidden === true, hidden ? "hidden" : "still shown");
   // Chrome keeps DevTools running after the last window closes. Ask it to
   // quit so it flushes history and releases its exclusive database lock.
-  const version = await fetch(`http://127.0.0.1:${PORT}/json/version`, { signal: AbortSignal.timeout(5_000) });
-  const { webSocketDebuggerUrl } = (await version.json()) as { webSocketDebuggerUrl: string };
+  const { webSocketDebuggerUrl } = JSON.parse(devToolsHttp(profile, "/json/version")) as { webSocketDebuggerUrl: string };
   const devtools = new WebSocket(webSocketDebuggerUrl);
   try {
     await waitFor("the browser DevTools connection", 5_000, () => devtools.readyState === WebSocket.OPEN);

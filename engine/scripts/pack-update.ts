@@ -19,7 +19,7 @@ export function packWindowsUpdate({ engine, ui, launcher, dest, test }: WindowsU
   if (test && !/^jaal-update-test-[a-f0-9]+$/.test(test.appId)) throw new Error("invalid test app ID");
   const id = test?.appId ?? "jaal-browser";
   const version = test?.version ?? jaalVersion();
-  const channel = version.split("-")[1]?.split(".")[0] ?? "stable";
+  const channel = version.includes("-") ? "alpha" : "stable";
   const app = "jaal-launcher.exe";
   const output = resolve(dest);
   mkdirSync(output, { recursive: true });

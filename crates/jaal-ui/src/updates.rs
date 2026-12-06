@@ -5,6 +5,8 @@ use velopack::locator::{LocationContext, auto_locate_app_manifest};
 use velopack::sources::{FileSource, GithubSource, HttpSource, NoneSource};
 use velopack::{UpdateCheck, UpdateManager, VelopackAsset};
 
+const DEFAULT_UPDATE_URL: &str = "https://github.com/kausthubh-coder/jaal";
+
 #[derive(Clone)]
 struct Ready {
     manager: UpdateManager,
@@ -72,8 +74,8 @@ fn manager() -> Option<UpdateManager> {
     let override_url = std::env::var("JAAL_UPDATE_URL").ok();
     let url = override_url
         .as_deref()
-        .or(option_env!("JAAL_UPDATE_URL"))
-        .unwrap_or_default()
+        .or(option_env!("JAAL_UPDATE_URL").filter(|url| !url.trim().is_empty()))
+        .unwrap_or(DEFAULT_UPDATE_URL)
         .trim();
     let manager = if url.is_empty() {
         // An already downloaded update remains available when the feed is disabled.

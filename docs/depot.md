@@ -16,7 +16,7 @@ The Mac build fails today. The Mac port of `//jaal` isn't done; see [What fails]
 6. **Cap the cache.** In Depot's organization settings, set the cache retention (7, 14 or 30 days) and a size limit (25 to 500 GB). The default is 14 days and no limit ([cache integration][depot-cache-gha]). Each build saves a new build-folder entry of tens of GB, so a cap of 200 to 300 GB keeps storage bounded.
 7. **Merge the workflows to `main`.** GitHub only lists and starts a `workflow_dispatch` workflow that exists on the default branch.
 
-No secrets are needed. The workflows use only the job's own `GITHUB_TOKEN` for caching and artifacts; Depot's GitHub app handles the runners.
+No extra secrets are needed. GitHub provides the default `GITHUB_TOKEN` for each job. The Windows release job can create drafts, and Depot's GitHub app handles the runners.
 
 ## Start a build
 
@@ -53,11 +53,13 @@ The installer puts the app under `%LOCALAPPDATA%\jaal-browser`. It opens the sam
 
 Velopack creates the Desktop and Start menu shortcuts. Its hooks run in `jaal-launcher.exe`, which registers the browser in Windows Default Apps and starts Chromium with the jaal profile. Registered file and URL handlers use the launcher in the install root, so they keep working when an update replaces the app files.
 
-`pack-update.ts` reads `VERSION` and writes the installer, full package and release index to its output folder. An `-alpha.N` version uses the `alpha` feed, `-beta.N` uses `beta`, and a final version uses `stable`. Reuse the previous release's feed folder to generate a delta, or set `delta_from_run` in Depot to seed it from a previous run on the same channel.
+`pack-update.ts` reads `VERSION` and writes the installer, full package and release index. Prereleases use the `alpha` feed. Final versions use `stable`. Reuse the previous release's feed folder to generate a delta, or set `delta_from_run` in Depot to seed it from a previous run on the same channel.
 
-Set the repository variable `JAAL_UPDATE_URL` to bake an HTTPS feed URL into the next Windows build. This can be a folder URL on a static host or a public GitHub repository URL when the feed lives in its release assets. A process environment value overrides the build default, and an absolute local folder works for tests. With an empty value, jaal can apply a staged update and skips remote checks.
+The default feed is [jaal's GitHub Releases](https://github.com/kausthubh-coder/jaal/releases). Installed copies read public releases without a token. The repository variable `JAAL_UPDATE_URL` can bake a different HTTPS feed into a build. A process environment value takes precedence. Set it to an absolute folder for local testing or to an empty string to disable remote checks.
 
-Choose a host and a Windows code signing method before distributing releases. The workflow creates artifacts only.
+After a successful Windows build, the workflow creates a draft release named for `VERSION` with the Velopack assets, fallback ZIP, and ZIP checksum. Review the draft in GitHub Releases and publish it there. If a release already exists for that version, the build artifacts stay available for review in Actions.
+
+Windows installers are unsigned for now. Microsoft Defender SmartScreen may warn that the installer is unrecognized or show an unknown publisher. [Microsoft's SmartScreen documentation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
 
 ## What a run does
 

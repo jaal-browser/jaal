@@ -28,6 +28,11 @@ foreach ($path in $unused) {
 }
 if (Get-Command docker -ErrorAction SilentlyContinue) {
   docker system prune --all --force | Out-Null
+  if ($LASTEXITCODE -ne 0) {
+    Write-Warning "Docker cleanup exited with code $LASTEXITCODE."
+  }
 }
 $after = (Get-PSDrive C).Free
 Write-Output ("freed {0:N1} GiB on C: ({1:N1} GiB free now)" -f (($after - $before) / 1GB), ($after / 1GB))
+# This step is best-effort. Let the next step report the available build disk.
+exit 0

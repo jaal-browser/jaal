@@ -476,12 +476,12 @@ impl Flow {
 
     /// The progress line: which of its five parts the screen is in, and how
     /// far through the first part the import's screens are.
-    pub fn progress(&self) -> Option<(usize, f32)> {
+    pub fn progress(&self, screen: Screen) -> Option<(usize, f32)> {
         use Screen::*;
         if self.mode == Mode::ImportOnly {
             return None;
         }
-        match self.screen {
+        match screen {
             Welcome => None,
             Import => Some((0, 0.25)),
             Choose => Some((0, 0.45)),
@@ -495,8 +495,8 @@ impl Flow {
     }
 
     /// The step caption: "1 of 5".
-    pub fn caption(&self) -> Option<String> {
-        self.progress()
+    pub fn caption(&self, screen: Screen) -> Option<String> {
+        self.progress(screen)
             .map(|(part, _)| format!("{} of 5", part + 1))
     }
 
@@ -644,7 +644,7 @@ mod tests {
         assert_eq!(flow.back(), None);
         flow.screen = Screen::Passwords;
         assert_eq!(flow.next(), None);
-        assert_eq!(flow.progress(), None);
+        assert_eq!(flow.progress(flow.screen), None);
     }
 
     #[test]
@@ -693,10 +693,10 @@ mod tests {
     #[test]
     fn the_caption_counts_five_steps() {
         let mut flow = flow();
-        assert_eq!(flow.caption(), None);
+        assert_eq!(flow.caption(flow.screen), None);
         flow.screen = Screen::Passwords;
-        assert_eq!(flow.caption().as_deref(), Some("1 of 5"));
+        assert_eq!(flow.caption(flow.screen).as_deref(), Some("1 of 5"));
         flow.screen = Screen::Tour;
-        assert_eq!(flow.caption().as_deref(), Some("5 of 5"));
+        assert_eq!(flow.caption(flow.screen).as_deref(), Some("5 of 5"));
     }
 }

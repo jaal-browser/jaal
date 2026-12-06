@@ -208,6 +208,8 @@ pub struct Setup {
     /// When the screen came in, and from which side.
     entered: Instant,
     direction: i8,
+    leaving: Option<(Screen, Instant)>,
+    painting_leaving: bool,
     watch: Option<CsvWatch>,
     csv: Option<(PathBuf, i64)>,
     csv_importing: bool,
@@ -273,7 +275,7 @@ pub fn open(
             window.activate_window();
         }
         window.focus(&setup.focus);
-        setup.enter(Screen::Welcome, 1, cx);
+        setup.enter(setup.flow.screen, 1, cx);
         (
             crate::native_view(window).as_ptr() as isize,
             window.scale_factor(),
@@ -383,6 +385,8 @@ impl Setup {
             muted: false,
             focus: cx.focus_handle(),
             entered: Instant::now(),
+            leaving: None,
+            painting_leaving: false,
             direction: 1,
             watch: None,
             csv: None,
@@ -451,6 +455,7 @@ impl Setup {
     }
 
     fn enter(&mut self, screen: Screen, direction: i8, cx: &mut Context<Self>) {
+        self.leaving = (self.flow.screen != screen).then_some((self.flow.screen, self.entered));
         self.flow.screen = screen;
         self.entered = Instant::now();
         self.direction = direction;

@@ -43,6 +43,9 @@ Changes from upstream, each marked `jaal:` in the code:
     key down itself when nothing handled it. Embedded mode never translates,
     and removes the queued `WM_CHAR` (or `WM_SYSCHAR`) when GPUI handled the
     key. Without this every typed character arrives twice.
+    For system keys, GPUI also reads the Alt bit carried by Windows in the
+    key message. This preserves Alt+Enter in a background window while
+    keeping the keyboard layout's AltGr handling.
   - `events.rs`, child windows: the engine makes a GPUI window a `WS_CHILD`
     of its own window. A child never gets `WM_ACTIVATE` or `WM_DPICHANGED`,
     so `WM_SETFOCUS` and `WM_KILLFOCUS` drive the window's active state and

@@ -111,6 +111,11 @@ impl TextInput {
         &self.content
     }
 
+    pub fn set_placeholder(&mut self, prompt: &'static str, cx: &mut Context<Self>) {
+        self.placeholder = prompt.into();
+        cx.notify();
+    }
+
     pub fn set_text(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.content = text.into();
         self.selected_range = self.content.len()..self.content.len();

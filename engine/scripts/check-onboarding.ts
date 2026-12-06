@@ -8,21 +8,23 @@
 // finishing opens the browser window with the imported spaces. A second
 // start opens the browser directly.
 //
-// The import runs on the UI's fake importer (the design's browsers) until the
-// engine's import lands; JAAL_IMPORT_ROOTS already points at fixtures under
-// target/ so the real one will never read this laptop's browsers.
+// Chrome and Arc live under JAAL_IMPORT_ROOTS, so setup exercises the real
+// import without reading the laptop's browser profiles.
 //
 // Needs a built engine and the UI library (JAAL_ENGINE_OUT for a mirror). It
 // never moves the pointer, takes the foreground or makes a sound: the window
 // opens behind the others, clicks and keys are posted, and the UI plays
 // nothing under --jaal-background.
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import {
   EXE,
   SKIP_SETUP,
+  children,
   finish,
+  freshDir,
   inBackground,
   profileDir,
   ps,
@@ -40,8 +42,11 @@ const root = join(profile, "..");
 const log = join(root, "check-ui.log");
 const shots = join(root, "shots");
 const downloads = join(root, "Downloads");
-const fixtures = join(root, "import-roots");
+const fixtures = freshDir(join(root, "import-roots"));
 const layoutFile = join(profile, "Default", "jaal-sidebar.json");
+const bookmarkUrl = "https://orchard.example/ledger";
+const historyUrl = "https://aviary.example/census";
+const devToolsPort = join(profile, "DevToolsActivePort");
 rmSync(shots, { recursive: true, force: true });
 rmSync(downloads, { recursive: true, force: true });
 mkdirSync(shots, { recursive: true });
@@ -49,14 +54,70 @@ mkdirSync(downloads, { recursive: true });
 mkdirSync(join(fixtures, "Local"), { recursive: true });
 mkdirSync(join(fixtures, "Roaming"), { recursive: true });
 
+function writeJson(path: string, value: unknown) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(value));
+}
+
+const now = Date.now();
+const chromiumTime = String(BigInt(now) * 1000n + 11_644_473_600_000_000n);
+const chrome = join(fixtures, "Local", "Google", "Chrome", "User Data");
+const arc = join(fixtures, "Local", "Packages", "TheBrowserCompany.Arc_ttt1ap7aakyb4", "LocalCache", "Local", "Arc");
+const arcData = join(arc, "User Data");
+writeFileSync(join(fixtures, "UserChoice.txt"), "ChromeHTML");
+writeJson(join(chrome, "Local State"), { profile: { last_used: "Default", info_cache: {
+  Default: { name: "Personal", active_time: now / 1000 },
+  "Profile 1": { name: "Work", active_time: now / 1000 - 60 },
+} } });
+writeJson(join(arcData, "Local State"), { profile: { last_used: "Default", info_cache: {
+  Default: { name: "Arc", active_time: now / 1000 - 60 },
+} } });
+
+function chromiumProfile(dir: string, title: string, bookmark: string, history?: [string, string]) {
+  writeJson(join(dir, "Bookmarks"), { roots: { bookmark_bar: { children: [
+    { type: "url", name: title, url: bookmark, date_added: chromiumTime },
+  ] } } });
+  writeJson(join(dir, "Preferences"), { default_search_provider_data: { template_url_data: {
+    short_name: "Kagi", keyword: "kagi.com", url: "https://kagi.com/search?q={searchTerms}",
+  } } });
+  const path = join(dir, "History");
+  const db = new Database(path, { create: true });
+  db.run("CREATE TABLE urls (url TEXT, title TEXT, visit_count INTEGER, typed_count INTEGER, last_visit_time INTEGER, hidden INTEGER)");
+  if (history) db.run("INSERT INTO urls VALUES (?, ?, 5, 3, ?, 0)", [...history, chromiumTime]);
+  db.close();
+  utimesSync(path, new Date(now - 120_000), new Date(now - 120_000));
+}
+
+chromiumProfile(join(chrome, "Default"), "Orchard ledger", bookmarkUrl, [historyUrl, "Aviary census"]);
+chromiumProfile(join(chrome, "Profile 1"), "Work calendar", "https://work.example/calendar");
+chromiumProfile(join(arcData, "Default"), "Arc notes", "https://arc-notes.example/", ["https://studio.example/visits", "Studio visits"]);
+const logins = new Database(join(chrome, "Default", "Login Data"), { create: true });
+logins.run("CREATE TABLE logins (password_value BLOB, blacklisted_by_user INTEGER)");
+logins.run("INSERT INTO logins VALUES (?, 0)", [Buffer.from("v20fixture")]);
+logins.close();
+
+const spaceNames = ["Studio", "Side projects", "Reading", "Home"];
+writeJson(join(arc, "StorableSidebar.json"), { sidebar: { containers: [{ global: {} }, {
+  spaces: spaceNames.flatMap((title, i) => [`s${i}`, {
+    id: `s${i}`, title, profile: { default: {} }, containerIDs: ["pinned", `p${i}`],
+    ...(i === 0 ? { customInfo: { iconType: { emoji_v2: "🎨" } } } : {}),
+  }]),
+  items: [
+    "p0", { id: "p0", childrenIds: ["pin"], data: { itemContainer: {} } },
+    "pin", { id: "pin", parentID: "p0", childrenIds: [], data: { tab: {
+      savedURL: "https://studio.example/pinned", savedTitle: "Studio board",
+    } } },
+  ],
+}] } });
+
 function start() {
   rmSync(log, { force: true });
-  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground().filter((flag) => flag !== SKIP_SETUP)], {
+  rmSync(devToolsPort, { force: true });
+  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, "--remote-debugging-port=0", ...inBackground().filter((flag) => flag !== SKIP_SETUP)], {
     env: {
       ...process.env,
       JAAL_UI_LOG: log,
-      JAAL_UI_FAKE_IMPORT: "1",
-      JAAL_UI_FAKE_IMPORT_MS: "2500",
+      JAAL_UI_URL: "about:blank",
       JAAL_UI_DOWNLOADS: downloads,
       JAAL_UI_SETUP_SHUFFLE: "0",
       // The design's screenshots are light; the look step then picks dark.
@@ -76,6 +137,43 @@ const logHas = (text: string | RegExp) => {
 const waitLog = (what: string, text: string | RegExp, ms = 10_000) => waitFor(what, ms, () => logHas(text)).catch(() => false);
 const setupWindow = (pid: number) => topLevel(pid).find((w) => w.className === "Zed::Window" && w.owner === "0");
 const browserWindow = (pid: number) => topLevel(pid).find((w) => w.className.startsWith("Chrome_WidgetWin") && w.owner === "0");
+
+async function openCommandBar() {
+  const port = await waitFor("DevTools", 10_000, () => existsSync(devToolsPort) && readFileSync(devToolsPort, "utf8").split(/\r?\n/)[0]);
+  const target = await waitFor("a browser page", 15_000, () => {
+    const r = Bun.spawnSync(["curl", "-s", "--max-time", "2", `http://127.0.0.1:${port}/json`], { stdout: "pipe" });
+    if (r.exitCode !== 0) return;
+    return (JSON.parse(r.stdout.toString()) as { type: string; webSocketDebuggerUrl: string }[])
+      .find((tab) => tab.type === "page");
+  });
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise<void>((resolve, reject) => {
+    socket.onopen = () => resolve();
+    socket.onerror = () => reject(new Error("could not connect to the first-run tab"));
+  });
+  try {
+    let id = 0;
+    const send = (method: string, params: object) => new Promise<void>((resolve, reject) => {
+      id++;
+      const timeout = setTimeout(() => reject(new Error(`no reply to ${method}`)), 5_000);
+      socket.onmessage = (message) => {
+        const reply = JSON.parse(String(message.data));
+        if (reply.id === id) {
+          clearTimeout(timeout);
+          if (reply.error) reject(new Error(reply.error.message));
+          else resolve();
+        }
+      };
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    for (const type of ["rawKeyDown", "keyUp"]) {
+      await send("Input.dispatchKeyEvent", { type, windowsVirtualKeyCode: 0x4b, nativeVirtualKeyCode: 0x4b, modifiers: 2 });
+    }
+  } finally {
+    socket.close();
+  }
+}
 
 let run = start();
 try {
@@ -97,6 +195,7 @@ try {
 
   key("enter");
   const bring = await waitLog("the import step", "ui: setup screen Import");
+  const scanned = await waitLog("the fixture sources", "ui: setup found 2 browser sources", 20_000);
   await sleep(600);
   shot("A2-bring");
   // Arc's card, under Chrome's (with its two profiles).
@@ -114,7 +213,7 @@ try {
   const done = readLog(log).match(/setup import done: (\d+) bookmarks, (\d+) history, (\d+) spaces/);
   record(
     "onboarding: the import runs with progress and brings Chrome's and Arc's things",
-    coming === true && imported === true && !!done && Number(done[1]) > 0 && Number(done[3]) === 4,
+    scanned === true && coming === true && imported === true && !!done && done.slice(1).join(",") === "3,2,4",
     done ? done[0] : "no import line",
   );
 
@@ -206,6 +305,7 @@ try {
   );
   const layout = existsSync(layoutFile) ? JSON.parse(readFileSync(layoutFile, "utf8")) : null;
   const names: string[] = layout?.spaces?.map((space: { name: string }) => space.name) ?? [];
+  const studio = layout?.spaces?.find((space: { name: string }) => space.name === "Studio");
   const first = layout?.spaces?.[0]?.look;
   const hue = first ? first.colors[0][0] * 360 : -1;
   record(
@@ -215,7 +315,8 @@ try {
   );
   record(
     "onboarding: Arc's spaces and Chrome's second profile become jaal spaces",
-    ["Work", "Studio", "Side projects", "Reading", "Home"].every((name) => names.includes(name)),
+    ["Work", ...spaceNames].every((name) => names.includes(name)) &&
+      studio?.icon === "emoji:🎨" && studio.pinned?.[0]?.url === "https://studio.example/pinned",
     names.join(", "),
   );
   record(
@@ -223,6 +324,23 @@ try {
     existsSync(join(profile, "Default", "jaal-setup-done")),
     "",
   );
+  if (main) {
+    const scale = Number((await waitFor("the browser's scale", 10_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
+    for (const [text, kind, url] of [["orchard", "bookmark", bookmarkUrl], ["aviary", "history", historyUrl]]) {
+      await openCommandBar();
+      const bar = await waitFor("the command bar", 5_000, () => children(main.hwnd).find((child) =>
+        child.visible && child.className === "Zed::Window" && Math.abs(child.rect.right - child.rect.left - (620 + 256) * scale) < 4,
+      ));
+      ps("postchars", bar.hwnd, text);
+      const suggestion = await waitFor(`the ${kind} suggestion`, 15_000, () =>
+        readLog(log).split(/\r?\n/).find((line) => line.includes(`ui: suggestions for "${text}"`) && line.includes(`${kind} ${url}`)),
+      ).catch(() => undefined);
+      record(`onboarding: the browser suggests the imported ${kind}`, !!suggestion, suggestion ?? `missing ${url}`);
+      ps("print", main.hwnd, join(shots, `A10-${kind}.png`));
+      ps("postkey", bar.hwnd, "esc");
+      await waitFor("the command bar to close", 5_000, () => !children(main.hwnd).some((child) => child.hwnd === bar.hwnd && child.visible));
+    }
+  }
 } catch (error) {
   record("onboarding", false, String(error instanceof Error ? error.message : error));
 } finally {

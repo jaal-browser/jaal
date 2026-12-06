@@ -1,0 +1,9 @@
+jaal's provider driver, instance, thread, run and runtime request model follows
+T3 Code at 645ab08c53204f41c628ccfcb7339aef2de80fa7.
+
+ai/jsonl.ts and ai/codex.ts adapt JSON Lines framing, request dispatch and
+Codex event mapping from these T3 Code sources:
+https://github.com/pingdotgg/t3code/blob/645ab08c53204f41c628ccfcb7339aef2de80fa7/packages/effect-codex-app-server/src/protocol.ts
+https://github.com/pingdotgg/t3code/blob/645ab08c53204f41c628ccfcb7339aef2de80fa7/apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts
+
+Copyright (c) 2026 T3 Tools Inc. See LICENSE in this directory.

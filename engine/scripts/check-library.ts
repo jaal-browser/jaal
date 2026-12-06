@@ -14,6 +14,8 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE,
+  devToolsFlag,
+  devToolsHttp,
   children,
   finish,
   inBackground,
@@ -28,7 +30,6 @@ import {
   watchForeground,
 } from "./accept";
 
-const PORT = 9346;
 const profile = profileDir("engine-library", "check");
 rmSync(profile, { recursive: true, force: true });
 const log = join(profile, "..", "check-ui.log");
@@ -36,7 +37,7 @@ rmSync(log, { force: true });
 const libraryFile = join(profile, "Default", "jaal-library.json");
 
 const browser = Bun.spawn(
-  [EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()],
+  [EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()],
   {
     env: { ...process.env, JAAL_UI_URL: "https://example.com/|https://example.org/|https://example.net/", JAAL_UI_LOG: log },
     stdout: "ignore",
@@ -46,9 +47,9 @@ const browser = Bun.spawn(
 const foreground = watchForeground(browser.pid, "library");
 
 const targets = (): { id: string; url: string; type: string }[] => {
-  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
+  const r = devToolsHttp(profile, `/json`);
   try {
-    return JSON.parse(r.stdout.toString());
+    return JSON.parse(r);
   } catch {
     return [];
   }
@@ -76,7 +77,7 @@ try {
   const org = await waitFor("example.org's target", 10_000, () =>
     targets().find((t) => t.type === "page" && t.url.includes("example.org")),
   );
-  Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json/close/${org.id}`]);
+  devToolsHttp(profile, `/json/close/${org.id}`);
   const task = await waitFor("its task", 10_000, () =>
     tasks().find((t) => t.pages.some((p) => p.url.includes("example.org"))),
   ).catch(() => undefined);
@@ -92,8 +93,9 @@ try {
   const side = sidebar();
   ps("postclick", side.hwnd, px(10 + 6 + 14), px(height - 21));
   const opened = await waitFor("the library", 5_000, () => readLog(log).includes("ui: library opened")).catch(() => false);
-  await sleep(1000);
-  const library = views().find((v) => v.hwnd !== side.hwnd && v.rect.left >= side.rect.right - 2);
+  const library = await waitFor("the Library window beside the sidebar", 5_000, () =>
+    views().find((v) => v.hwnd !== side.hwnd && v.rect.left >= side.rect.right - 2),
+  ).catch(() => undefined);
   record(
     "library: its button opens the Library as a window over the page, beside the sidebar",
     opened === true && library !== undefined && views().length === before + 1,
@@ -104,7 +106,7 @@ try {
   if (library) {
     ps("postkey", library.hwnd, "esc");
     const closed = await waitFor("the close", 5_000, () => readLog(log).includes("ui: library closed")).catch(() => false);
-    await sleep(500);
+    await waitFor("the Library window to close", 5_000, () => !views().some((view) => view.hwnd === library.hwnd)).catch(() => false);
     record("library: Esc closes it", closed === true && views().length === before, `${views().length} views`);
   }
 
@@ -136,7 +138,7 @@ try {
   // Undo, at the toast's right end above the foot.
   ps("postclick", sidebar().hwnd, px(10 + 216 - 12 - 14), px(height - 42 - 6 - 19));
   const back = await waitFor("the tab back", 10_000, () => readLog(log).includes("ui: library opened task")).catch(() => false);
-  await sleep(1500);
+  await waitFor("the reopened tab's target", 5_000, () => targets().some((t) => t.type === "page" && t.url.includes("example.com"))).catch(() => false);
   const waiting = tasks().filter((t) => (t as { later?: unknown }).later).length;
   record(
     "library: Undo brings the tab back and takes it out of Later",

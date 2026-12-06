@@ -22,6 +22,8 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE,
+  devToolsFlag,
+  devToolsHttp,
   children,
   finish,
   inBackground,
@@ -36,8 +38,6 @@ import {
   watchForeground,
 } from "./accept";
 
-const PORT = 9345;
-const SITE = 9346;
 const profile = profileDir("engine-tools", "check");
 const log = join(profile, "..", "check-ui.log");
 rmSync(log, { force: true });
@@ -54,7 +54,8 @@ writeFileSync(
 );
 
 const server = Bun.serve({
-  port: SITE,
+  hostname: "127.0.0.1",
+  port: 0,
   fetch(request) {
     if (new URL(request.url).pathname === "/slow.bin") {
       // 1 MB promised, a few bytes sent, the rest never in time.
@@ -74,13 +75,13 @@ const server = Bun.serve({
     });
   },
 });
-const PAGE = `http://127.0.0.1:${SITE}/`;
+const PAGE = `http://127.0.0.1:${server.port}/`;
 
 type Target = { type: string; url: string; webSocketDebuggerUrl: string };
 function targets(): Target[] {
-  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
+  const r = devToolsHttp(profile, `/json`);
   try {
-    return JSON.parse(r.stdout.toString()) as Target[];
+    return JSON.parse(r) as Target[];
   } catch {
     return [];
   }
@@ -129,7 +130,7 @@ const key = (code: number, modifiers = 0) =>
 
 const zooms = () => [...readLog(log).matchAll(/zoom_percent: (\d+)/g)].map((m) => Number(m[1]));
 
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
   env: { ...process.env, JAAL_UI_URL: PAGE, JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",

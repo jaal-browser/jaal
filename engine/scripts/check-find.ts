@@ -12,9 +12,8 @@
 
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, children, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
+import { EXE, devToolsFlag, devToolsHttp, children, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 
-const PORT = 9338;
 const profile = profileDir("engine-find", "check");
 const log = join(profile, "..", "check-ui.log");
 const shot = join(profile, "..", "find-bar.png");
@@ -26,9 +25,9 @@ rmSync(log, { force: true });
 
 type Target = { type: string; url: string; webSocketDebuggerUrl: string };
 function page(): Target | undefined {
-  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
+  const r = devToolsHttp(profile, `/json`);
   try {
-    return (JSON.parse(r.stdout.toString()) as Target[]).find((t) => t.type === "page" && t.url.startsWith("data:"));
+    return (JSON.parse(r) as Target[]).find((t) => t.type === "page" && t.url.startsWith("data:"));
   } catch {
     return undefined;
   }
@@ -73,7 +72,7 @@ const ctrlF = () =>
 
 const lastFound = () => [...readLog(log).matchAll(/ui: found (\d+) of (\d+)/g)].pop()?.slice(1).join(" of ");
 
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
   env: { ...process.env, JAAL_UI_URL: PAGE, JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",

@@ -22,10 +22,13 @@
 
 import { Database } from "bun:sqlite";
 import { dlopen } from "bun:ffi";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE,
+  devToolsFlag,
+  devToolsHttp,
+  devToolsPort,
   children,
   finish,
   inBackground,
@@ -82,12 +85,11 @@ const OTHER = `http://${HOST}/other-page`;
 // needs two, so use a different host at the root for this first-visit case.
 const UNVISITED = `http://localhost:${server.port}/`;
 
-let debugPort: number;
 type Target = { id: string; type: string; url: string; webSocketDebuggerUrl: string };
 function targets(): Target[] {
-  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${debugPort}/json`], { stdout: "pipe" });
+  const r = devToolsHttp(profile, `/json`);
   try {
-    return (JSON.parse(r.stdout.toString()) as Target[]).filter((t) => t.type === "page");
+    return (JSON.parse(r) as Target[]).filter((t) => t.type === "page");
   } catch {
     return [];
   }
@@ -142,7 +144,7 @@ const since = () => {
   mark = readLog(log).length;
 };
 
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, "--remote-debugging-port=0", `--google-base-url=http://${HOST}/`, ...inBackground()], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), `--google-base-url=http://${HOST}/`, ...inBackground()], {
   env: { ...process.env, JAAL_UI_URL: GARDEN, JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",
@@ -150,10 +152,7 @@ const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, "--remote-debuggin
 
 const foreground = watchForeground(browser.pid, "address bar");
 try {
-  const portFile = join(profile, "DevToolsActivePort");
-  debugPort = await waitFor("this browser's debugging port", 30000, () =>
-    existsSync(portFile) && Number(readFileSync(portFile, "utf8").split("\n")[0]),
-  );
+  await waitFor("this browser's debugging port", 30_000, () => devToolsPort(profile));
   const scale = Number((await waitFor("the window's size", 30_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
   const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
   await waitFor("the page", 20_000, () => targets().find((t) => t.url === GARDEN));
@@ -294,7 +293,7 @@ try {
   // The other tab closes; the empty bar shows the pinned page as a tile and
   // the closed one under Continue.
   const other = targets().find((t) => t.url === OTHER);
-  if (other) Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${debugPort}/json/close/${other.id}`], { stdout: "ignore" });
+  if (other) devToolsHttp(profile, `/json/close/${other.id}`);
   await waitFor("the other tab to close", 5_000, () => targets().length === 1).catch(() => undefined);
   await sleep(1000);
   since();
@@ -324,7 +323,7 @@ try {
   const visited = await waitFor("the newly typed page", 15_000, () => targets().find((tab) => tab.url === UNVISITED));
   // Once the page has loaded, close it so its next appearance comes from history.
   await waitFor("the unvisited page to load", 15_000, () => fresh().includes('title: "Unvisited start page", loading: false'));
-  Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${debugPort}/json/close/${visited.id}`], { stdout: "ignore" });
+  devToolsHttp(profile, `/json/close/${visited.id}`);
   await waitFor("the newly typed tab to close", 5_000, () => !targets().some((tab) => tab.id === visited.id));
 
   since();
@@ -386,8 +385,7 @@ try {
 
   // Chrome keeps DevTools running after the last window closes. Ask it to
   // quit so it flushes history and releases its exclusive database lock.
-  const version = await fetch(`http://127.0.0.1:${debugPort}/json/version`, { signal: AbortSignal.timeout(5_000) });
-  const { webSocketDebuggerUrl } = (await version.json()) as { webSocketDebuggerUrl: string };
+  const { webSocketDebuggerUrl } = JSON.parse(devToolsHttp(profile, "/json/version")) as { webSocketDebuggerUrl: string };
   const devtools = new WebSocket(webSocketDebuggerUrl);
   try {
     await waitFor("the browser DevTools connection", 5_000, () => devtools.readyState === WebSocket.OPEN);

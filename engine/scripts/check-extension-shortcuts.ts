@@ -16,6 +16,8 @@ import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE,
+  devToolsFlag,
+  devToolsHttp,
   finish,
   inBackground,
   owned,
@@ -29,7 +31,6 @@ import {
   watchForeground,
 } from "./accept";
 
-const PORT = 9342;
 const profile = profileDir("engine-extension-shortcuts", "check");
 const log = join(profile, "..", "check-ui.log");
 // A log left from the last run would answer every wait at once.
@@ -61,9 +62,9 @@ writeFileSync(join(extension, "popup.html"), "<!doctype html><body style='width:
 
 type Target = { type: string; url: string; title: string; webSocketDebuggerUrl: string };
 function targets(): Target[] {
-  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
+  const r = devToolsHttp(profile, `/json`);
   try {
-    return JSON.parse(r.stdout.toString()) as Target[];
+    return JSON.parse(r) as Target[];
   } catch {
     return [];
   }
@@ -99,7 +100,7 @@ const browser = Bun.spawn(
   [
     EXE,
     `--user-data-dir=${profile}`,
-    `--remote-debugging-port=${PORT}`,
+    devToolsFlag(profile),
     `--load-extension=${extension}`,
     ...inBackground("DisableLoadExtensionCommandLineSwitch"),
   ],

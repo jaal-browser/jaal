@@ -14,7 +14,6 @@ pub use jaal_engine_sys as sys;
 #[cfg(feature = "mock")]
 pub mod mock;
 
-/// The engine ABI this crate was built against.
 pub const ABI_MAJOR: u32 = sys::JAAL_ENGINE_ABI_MAJOR;
 const OVERLAY_ABI_MINOR: u32 = 15;
 
@@ -1111,7 +1110,6 @@ impl Engine {
         }
     }
 
-    /// The standalone host calls this after its simulated load delay.
     #[cfg(feature = "mock")]
     pub fn finish_mock_loads(&self) -> Result<(), Error> {
         mock_call!(self, finish_loads());
@@ -1294,7 +1292,6 @@ impl Engine {
         check(unsafe { confirm(window.0, close as u8) })
     }
 
-    /// Paints the window's chrome with `paint` from now on (ABI 1.9).
     pub fn set_window_paint(&self, window: Window, paint: &WindowPaint) -> Result<(), Error> {
         let set = self.api()?.window_set_paint.ok_or(Error::Unsupported)?;
         if paint.layers.len() > sys::JAAL_PAINT_MAX_LAYERS as usize {
@@ -1433,7 +1430,6 @@ impl Engine {
         check(unsafe { set(window.0, engine_id.as_ptr()) })
     }
 
-    /// Whether the engine can host a shared overlay and its backdrop filters.
     pub fn supports_overlay(&self) -> bool {
         self.overlay_api().is_ok_and(|api| {
             api.window_attach_overlay.is_some()
@@ -1915,6 +1911,7 @@ impl Engine {
     /// Results arrive as [`Event::FindResult`]. Empty text clears the
     /// highlights.
     pub fn find(&self, tab: Tab, text: &str, forward: bool, match_case: bool) -> Result<(), Error> {
+        mock_call!(self, find(tab, text, forward, match_case));
         let find = self.api()?.tab_find.ok_or(Error::Unsupported)?;
         let text = CString::new(text).map_err(|_| Error::Invalid)?;
         // SAFETY: text is NUL-terminated and borrowed for the call only.
@@ -1924,6 +1921,7 @@ impl Engine {
     /// Ends finding in the tab: the highlights go and the selected match
     /// stays selected.
     pub fn stop_finding(&self, tab: Tab) -> Result<(), Error> {
+        mock_call!(self, stop_finding(tab));
         let stop = self.api()?.tab_find_stop.ok_or(Error::Unsupported)?;
         // SAFETY: plain values only.
         check(unsafe { stop(tab.0) })

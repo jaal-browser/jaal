@@ -30,12 +30,14 @@
 #include "url/gurl.h"
 #include "url/url_constants.h"
 
+#if BUILDFLAG(IS_MAC)
+#include "base/apple/bundle_locations.h"
+#endif
+
 namespace jaal {
 
 namespace {
 
-// The UI library sits next to the engine library (chrome.dll on Windows). The
-// Mac path inside the framework comes with the Mac build.
 #if BUILDFLAG(IS_WIN)
 constexpr base::FilePath::CharType kUiLibraryName[] =
     FILE_PATH_LITERAL("jaal_ui.dll");
@@ -170,8 +172,14 @@ std::optional<int> JaalMainDelegate::PreBrowserMain() {
   }
 
   // Before any profile opens, so a wrong UI library never touches user data.
+#if BUILDFLAG(IS_MAC)
+  const base::FilePath dir = base::apple::OuterBundlePath()
+                                 .AppendASCII("Contents")
+                                 .AppendASCII("Frameworks");
+#else
   base::FilePath dir;
   CHECK(base::PathService::Get(base::DIR_MODULE, &dir));
+#endif
   const base::FilePath path = dir.Append(kUiLibraryName);
   base::NativeLibraryLoadError error;
   g_ui_library = base::LoadNativeLibrary(path, &error);

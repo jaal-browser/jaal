@@ -16,7 +16,7 @@ jaal-engine = { path = "../jaal-engine" }
 jaal-shared = { path = "../jaal-shared" }
 gpui = { version = "=0.2.2", default-features = false, features = ["runtime_shaders", "font-kit"] }
 # GPUI's own image types: a favicon from the engine becomes an image::Frame
-# inside a gpui::RenderImage. Same version as gpui's, no codecs needed.
+# inside a gpui::RenderImage. Use the same version as GPUI.
 image = { version = "0.25", default-features = false }
 raw-window-handle = "0.6"
 futures = "0.3"
@@ -27,6 +27,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Setup's music and sound effects, synthesized at runtime (onboarding/sound.rs).
 cpal = "0.18"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSBitmapImageRep", "NSImage", "NSImageRep", "NSResponder", "NSView", "NSWindow", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSPathUtilities", "NSTimeZone"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 velopack.workspace = true

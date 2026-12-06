@@ -21,6 +21,35 @@ fn states(events: &mut UnboundedReceiver<Event>) -> Vec<TabState> {
 use futures::FutureExt;
 
 #[test]
+fn find_in_the_mock_page_counts_and_cycles_through_its_title_and_url() {
+    let (mock, mut events) = MockEngine::new();
+    let engine = mock.engine();
+    let window = engine.create_window().unwrap();
+    let tab = engine.open_tab(window, START_PAGES[0], true).unwrap();
+    states(&mut events);
+
+    let mut find = |text, forward, matches, active| {
+        engine.find(tab, text, forward, false).unwrap();
+        assert_eq!(
+            next(&mut events),
+            Event::FindResult {
+                tab,
+                matches,
+                active,
+                last: true
+            }
+        );
+    };
+    find("RUST", true, 2, 1);
+    find("rust", true, 2, 2);
+    find("rust", true, 2, 1);
+    find("rust", false, 2, 2);
+    engine.stop_finding(tab).unwrap();
+    find("rust", true, 2, 1);
+    find("unmatched query", true, 0, 0);
+}
+
+#[test]
 fn foreground_tabs_load_close_and_reopen_with_their_history() {
     let (mock, mut events) = MockEngine::new();
     let engine = mock.engine();

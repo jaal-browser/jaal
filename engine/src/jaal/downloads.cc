@@ -16,9 +16,7 @@ namespace jaal {
 
 namespace {
 
-// How many the list holds: the popover shows the last few, and the app
-// opens chrome://downloads for the rest.
-constexpr size_t kListedDownloads = 30;
+constexpr size_t kMaxRecentDownloads = 30;
 
 const char* StateName(download::DownloadItem::DownloadState state) {
   switch (state) {
@@ -36,9 +34,8 @@ const char* StateName(download::DownloadItem::DownloadState state) {
   return "cancelled";
 }
 
-// Downloads a person would recognise as theirs: not the files Chrome saves
-// for itself, and not one whose name isn't chosen yet.
-bool Listed(const download::DownloadItem& item) {
+// Chrome's temporary and transient downloads include its own internal files.
+bool IsUserDownloadWithName(const download::DownloadItem& item) {
   return !item.IsTemporary() && !item.IsTransient() &&
          !item.GetFileNameToReportUser().empty();
 }
@@ -60,12 +57,13 @@ ProfileDownloads::~ProfileDownloads() = default;
 base::ListValue ProfileDownloads::List() {
   download::SimpleDownloadManager::DownloadVector items;
   profile_->GetDownloadManager()->GetAllDownloads(&items);
-  std::erase_if(items, [](const auto& item) { return !Listed(*item); });
+  std::erase_if(items,
+                [](const auto& item) { return !IsUserDownloadWithName(*item); });
   std::sort(items.begin(), items.end(), [](const auto& a, const auto& b) {
     return a->GetStartTime() > b->GetStartTime();
   });
-  if (items.size() > kListedDownloads) {
-    items.resize(kListedDownloads);
+  if (items.size() > kMaxRecentDownloads) {
+    items.resize(kMaxRecentDownloads);
   }
   base::ListValue list;
   for (download::DownloadItem* item : items) {
@@ -87,8 +85,6 @@ base::ListValue ProfileDownloads::List() {
                  in_progress && knows_remaining
                      ? static_cast<int>(remaining.InSeconds())
                      : -1)
-            // Waiting for the user to keep or discard it: Chrome holds a
-            // dangerous or insecure file until then.
             .Set("dangerous",
                  in_progress && (item->IsDangerous() || item->IsInsecure()))
             .Set("can_resume", item->CanResume())
@@ -99,7 +95,7 @@ base::ListValue ProfileDownloads::List() {
 
 bool ProfileDownloads::Act(uint32_t id, jaal_download_action action) {
   download::DownloadItem* item = profile_->GetDownloadManager()->GetDownload(id);
-  if (!item || !Listed(*item)) {
+  if (!item || !IsUserDownloadWithName(*item)) {
     return false;
   }
   // Chrome's own commands, as its download bubble runs them: keeping or

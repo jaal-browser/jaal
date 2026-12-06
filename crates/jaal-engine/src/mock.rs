@@ -9,7 +9,6 @@ use crate::{
     TabState, Window,
 };
 
-/// Pages that make a fresh window useful for UI work.
 pub const START_PAGES: &[&str] = &[
     "https://www.rust-lang.org/",
     "https://gpui.rs/",
@@ -99,8 +98,6 @@ impl Page {
     }
 }
 
-// The window/tab maps and each tab's history cursor follow Ardia's mock
-// engine. jaal uses its own handles, event stream and navigation rules.
 #[derive(Default)]
 struct MockWindow {
     tabs: Vec<Tab>,
@@ -114,6 +111,7 @@ struct MockTab {
     history: Vec<Page>,
     index: usize,
     loading: bool,
+    find: Option<(String, bool, u32)>,
 }
 
 impl MockTab {
@@ -249,6 +247,7 @@ impl State {
                 history: vec![page],
                 index: 0,
                 loading: true,
+                find: None,
             },
             index,
             foreground,
@@ -269,6 +268,10 @@ impl State {
 
     pub(super) fn close_tab(&mut self, tab: Tab) -> Result<(), Error> {
         let state = self.tabs.remove(&tab).ok_or(Error::Gone)?;
+        let state = MockTab {
+            find: None,
+            ..state
+        };
         let window = self.window(state.window)?;
         let index = window
             .tabs
@@ -345,6 +348,9 @@ impl State {
             NavAction::Reload | NavAction::Stop => {}
         }
         state.loading = action != NavAction::Stop;
+        if state.loading {
+            state.find = None;
+        }
         self.emit(Event::TabState(self.tab_state(tab, None)));
         Ok(())
     }
@@ -354,6 +360,64 @@ impl State {
             TabCommand::ReloadHard => self.navigate(tab, NavAction::Reload),
             _ => Err(Error::NotInMock),
         }
+    }
+
+    /// The mock page displays its title and URL as text.
+    pub(super) fn find(
+        &mut self,
+        tab: Tab,
+        text: &str,
+        forward: bool,
+        match_case: bool,
+    ) -> Result<(), Error> {
+        if text.contains('\0') {
+            return Err(Error::Invalid);
+        }
+        let state = self.tab(tab)?;
+        let normalize = |text: &str| {
+            if match_case {
+                text.to_owned()
+            } else {
+                text.to_lowercase()
+            }
+        };
+        let query = normalize(text);
+        let page = state.page();
+        let matches = if query.is_empty() {
+            0
+        } else {
+            [&page.title, &page.url]
+                .into_iter()
+                .map(|line| normalize(line).matches(&query).count() as u32)
+                .sum()
+        };
+        let previous = state
+            .find
+            .take()
+            .filter(|(last, case, _)| last == &query && *case == match_case)
+            .map(|(_, _, active)| active);
+        let active = match (matches, forward, previous) {
+            (0, _, _) => 0,
+            (_, true, Some(previous)) if previous < matches => previous + 1,
+            (_, false, Some(previous)) if previous > 1 => previous - 1,
+            (_, true, _) => 1,
+            (_, false, _) => matches,
+        };
+        if matches > 0 {
+            state.find = Some((query, match_case, active));
+        }
+        self.emit(Event::FindResult {
+            tab,
+            matches,
+            active,
+            last: true,
+        });
+        Ok(())
+    }
+
+    pub(super) fn stop_finding(&mut self, tab: Tab) -> Result<(), Error> {
+        self.tab(tab)?.find = None;
+        Ok(())
     }
 
     pub(super) fn finish_loads(&mut self) -> Result<(), Error> {

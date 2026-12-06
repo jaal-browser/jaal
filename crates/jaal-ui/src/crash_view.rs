@@ -230,7 +230,7 @@ impl Render for CrashView {
                 div()
                     .text_size(px(12.))
                     .text_color(theme.ink_4)
-                    .child("Ctrl+R"),
+                    .child(crate::shortcut_label("Ctrl+R")),
             )
     }
 }

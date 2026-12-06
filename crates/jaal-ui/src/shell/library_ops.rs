@@ -389,7 +389,7 @@ impl Shell {
         self.close_menu(cx);
         self.refresh_downloads(cx);
         let shell = cx.entity().downgrade();
-        if self.shared_overlay {
+        if self.shared_overlay || self.engine.is_mock() {
             self.later_in_window(cx, move |this, window, cx| {
                 let data = this.snapshot();
                 let library = cx.new(|cx| {
@@ -442,7 +442,7 @@ impl Shell {
         log("ui: library closed");
         library.close(self.engine, self.engine_window, cx);
         if refocus_page {
-            let _ = self.engine.focus_page(self.engine_window);
+            self.refocus_page(cx);
         }
         cx.notify();
     }

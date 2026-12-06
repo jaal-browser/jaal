@@ -1,22 +1,18 @@
 //! Things that arrive overshoot
 //! a little and settle (about 320 ms); things that leave speed up and go
-//! (about 220 ms). With Windows' "Animation effects" off, everything jumps
-//! straight to where it ends.
+//! (about 220 ms). When the system reduces motion, animations jump to the end.
 
 use gpui::Animation;
 use std::time::Duration;
 
-/// The proposal's spring: cubic-bezier(.34, 1.36, .5, 1).
 pub fn spring(t: f32) -> f32 {
     cubic_bezier(0.34, 1.36, 0.5, 1.0, t)
 }
 
-/// A popover's own, a little bouncier: cubic-bezier(.34, 1.5, .5, 1).
 pub fn pop(t: f32) -> f32 {
     cubic_bezier(0.34, 1.5, 0.5, 1.0, t)
 }
 
-/// Leaving: cubic-bezier(.5, 0, .75, 0), slow then fast.
 pub fn leave(t: f32) -> f32 {
     cubic_bezier(0.5, 0.0, 0.75, 0.0, t)
 }
@@ -40,7 +36,6 @@ pub fn duration(duration: Duration) -> Duration {
     }
 }
 
-/// A menu or popover opening.
 pub fn pop_in() -> Animation {
     // GPUI requires easing values in 0..=1. Apply pop in the animator.
     Animation::new(duration(POP))
@@ -92,7 +87,16 @@ pub fn reduced() -> bool {
     })
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+pub fn reduced() -> bool {
+    use objc2::msg_send;
+    use objc2_app_kit::NSWorkspace;
+    let workspace = NSWorkspace::sharedWorkspace();
+    // SAFETY: AppKit exposes this BOOL property on NSWorkspace since macOS 10.12.
+    unsafe { msg_send![&*workspace, accessibilityDisplayShouldReduceMotion] }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn reduced() -> bool {
     false
 }

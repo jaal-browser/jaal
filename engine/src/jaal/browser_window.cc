@@ -44,7 +44,6 @@
 #include "jaal/modal_dialog_host.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "third_party/skia/include/core/SkColor.h"
-#include "ui/aura/window.h"
 #include "ui/base/ime/input_method.h"
 #include "ui/base/mojom/window_show_state.mojom.h"
 #include "ui/compositor/compositor.h"
@@ -89,6 +88,7 @@
 
 #include <dwmapi.h>
 
+#include "ui/aura/window.h"
 #include "ui/views/win/hwnd_util.h"
 #endif
 
@@ -846,10 +846,10 @@ JaalBrowserWindow::JaalBrowserWindow(BrowserWindowInterface* browser)
       widget_->RegisterPaintAsActiveChangedCallback(base::BindRepeating(
           &JaalBrowserWindow::PaintAsActiveChanged, base::Unretained(this)));
 
+#if BUILDFLAG(IS_WIN)
   // Sees a mouse press on the page before the page does, to take keyboard
   // focus back from the app's views.
   widget_->GetNativeWindow()->AddPreTargetHandler(this);
-#if BUILDFLAG(IS_WIN)
   ui::HWNDSubclass::AddFilterToTarget(views::HWNDForWidget(widget_.get()),
                                       this);
   if (frameless_) {

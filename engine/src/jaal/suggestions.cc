@@ -19,8 +19,7 @@ namespace jaal {
 
 namespace {
 
-// The kind the app draws each match as, from Chrome's match type.
-const char* KindOf(const AutocompleteMatch& match) {
+const char* SuggestionKind(const AutocompleteMatch& match) {
   using Type = omnibox::AutocompleteMatchType;
   switch (match.type) {
     case Type::kUrlWhatYouTyped:
@@ -92,7 +91,7 @@ base::DictValue WindowSuggestions::List() const {
   for (const AutocompleteMatch& match : controller_->result()) {
     matches.Append(
         base::DictValue()
-            .Set("kind", KindOf(match))
+            .Set("kind", SuggestionKind(match))
             .Set("type", omnibox::AutocompleteMatchTypeToString(match.type))
             .Set("contents", base::UTF16ToUTF8(match.contents))
             .Set("description", base::UTF16ToUTF8(match.description))

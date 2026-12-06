@@ -21,10 +21,8 @@ use gpui::{
 };
 use jaal_engine::{Engine, NativeView, Placement, Tab, ViewOptions};
 
-/// The bar, in DIPs, from docs/design/jaal.html's `.find`.
 pub const WIDTH: i32 = 300;
 pub const HEIGHT: i32 = 38;
-/// From the page card's top and right edges.
 const INSET: i32 = 10;
 const RADIUS: f32 = 12.;
 /// Room around the bar for its shadow (theme.pop_shadow). The window covers
@@ -43,9 +41,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-enter", FindPrevious, Some(CONTEXT)),
         KeyBinding::new("f3", FindNext, Some(CONTEXT)),
         KeyBinding::new("shift-f3", FindPrevious, Some(CONTEXT)),
-        KeyBinding::new("ctrl-g", FindNext, Some(CONTEXT)),
-        KeyBinding::new("ctrl-shift-g", FindPrevious, Some(CONTEXT)),
-        KeyBinding::new("ctrl-f", FindAgain, Some(CONTEXT)),
+        KeyBinding::new("secondary-g", FindNext, Some(CONTEXT)),
+        KeyBinding::new("secondary-shift-g", FindPrevious, Some(CONTEXT)),
+        KeyBinding::new("secondary-f", FindAgain, Some(CONTEXT)),
     ]);
 }
 
@@ -191,7 +189,6 @@ impl FindBar {
         cx.notify();
     }
 
-    /// The engine's count for this bar's search.
     pub fn set_result(&mut self, matches: u32, active: u32, cx: &mut Context<Self>) {
         self.result = Some((matches, active));
         cx.notify();

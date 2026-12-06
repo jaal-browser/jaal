@@ -89,6 +89,26 @@ pub(crate) fn activate(window: &mut gpui::Window) {
     }
 }
 
+fn shortcut_label(label: &'static str) -> gpui::SharedString {
+    if cfg!(target_os = "macos")
+        && let Some(keys) = label.strip_prefix("Ctrl")
+    {
+        return format!("Cmd{keys}").into();
+    }
+    label.into()
+}
+
+/// Presents a mock or setup window without making it key.
+#[cfg(target_os = "macos")]
+fn show_behind(window: &gpui::Window) {
+    use objc2_app_kit::NSView;
+    // SAFETY: the GPUI window owns this AppKit view and this runs on its thread.
+    let view = unsafe { &*native_view(window).as_ptr().cast::<NSView>() };
+    if let Some(window) = view.window() {
+        window.orderBack(None);
+    }
+}
+
 /// The HWND or NSView the engine takes in `attach_view`.
 pub(crate) fn native_view(window: &gpui::Window) -> jaal_engine::NativeView {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};

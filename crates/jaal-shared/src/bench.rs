@@ -20,11 +20,10 @@ fn log_path() -> Option<&'static PathBuf> {
         .as_ref()
 }
 
-/// True when frame marks are wanted. Off by default because writing a line
-/// per frame is itself work.
+/// Frame marks are opt-in because a write per frame affects the benchmark.
 pub fn frames_enabled() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("JAAL_BENCH_FRAMES").is_ok_and(|v| v == "1"))
+    static RECORD_FRAMES: OnceLock<bool> = OnceLock::new();
+    *RECORD_FRAMES.get_or_init(|| std::env::var("JAAL_BENCH_FRAMES").is_ok_and(|v| v == "1"))
 }
 
 pub fn now_ms() -> f64 {
@@ -33,13 +32,10 @@ pub fn now_ms() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
 }
 
-/// Appends a mark to the log. Does nothing when `JAAL_BENCH_LOG` is unset.
 pub fn mark(name: &str) {
     mark_at(name, now_ms());
 }
 
-/// Same as `mark`, with a time taken earlier (for example a frame's
-/// presentation time reported by the renderer).
 pub fn mark_at(name: &str, ms: f64) {
     let Some(path) = log_path() else { return };
     let line = format_mark(name, ms, std::process::id());

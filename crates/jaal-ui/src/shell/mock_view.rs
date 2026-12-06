@@ -3,7 +3,7 @@ use std::time::Duration;
 use gpui::{AnyElement, Background, Styled, div, prelude::*, px};
 use jaal_engine::WindowState;
 
-use super::{CommandBar, LayoutMode, Shell, Window, WindowInfo, theme};
+use super::{LayoutMode, Shell, Window, WindowInfo, theme};
 
 impl Shell {
     pub(super) fn prepare_mock_window(
@@ -124,7 +124,9 @@ impl Shell {
                     .w(px(super::EDGE as f32))
                     .when(self.layout.sidebar_right, |edge| edge.right_0())
                     .when(!self.layout.sidebar_right, |edge| edge.left_0())
-                    .on_mouse_move(cx.listener(|this, _, _, cx| this.slide_sidebar_out(true, cx)))
+                    .on_mouse_move(cx.listener(|this, _, _, cx| {
+                        this.slide_sidebar_out(super::window_layout::SidebarReveal::Pointer, cx)
+                    }))
                     .into_any_element(),
             ),
             _ => Some(
@@ -139,29 +141,12 @@ impl Shell {
                     .into_any_element(),
             ),
         };
-        let bar = self.command_bar.as_ref().map(|bar| {
-            let (width, top) = CommandBar::inline_bounds();
-            div()
-                .absolute()
-                .top(px(top as f32))
-                .left(px(left))
-                .right(px(right))
-                .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .w(px(width as f32))
-                        .flex_none()
-                        .child(bar.entity.clone()),
-                )
-        });
         div()
             .relative()
             .size_full()
             .bg(chrome)
             .child(page)
             .children(sidebar)
-            .children(bar)
             .into_any_element()
     }
 }

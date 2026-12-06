@@ -26,6 +26,9 @@
 #include "jaal/engine.h"
 #include "jaal/hooks.h"
 #include "jaal/public/jaal_engine.h"
+#include "net/base/filename_util.h"
+#include "url/gurl.h"
+#include "url/url_constants.h"
 
 namespace jaal {
 
@@ -108,6 +111,28 @@ void AddBrowserMainParts(ChromeBrowserMainParts* parts) {
   parts->AddParts(std::make_unique<JaalBrowserMainParts>());
 }
 
+#if BUILDFLAG(IS_WIN)
+bool ProcessShellLaunch(const base::CommandLine& command_line) {
+  const auto& argv = command_line.argv();
+  if (argv.size() < 3 || argv[argv.size() - 2] != FILE_PATH_LITERAL("--")) {
+    return false;
+  }
+  const auto args = command_line.GetArgs();
+  if (args.size() != 1) {
+    return false;
+  }
+  const base::FilePath path(args.front());
+  const GURL target = path.IsAbsolute() ? net::FilePathToFileURL(path)
+                                       : GURL(path.AsUTF8Unsafe());
+  if (!target.is_valid() ||
+      !(target.SchemeIsHTTPOrHTTPS() || target.SchemeIs(url::kFileScheme))) {
+    return false;
+  }
+  Engine::Get().OpenShellUrl(target.spec());
+  return true;
+}
+#endif
+
 }  // namespace
 
 JaalMainDelegate::JaalMainDelegate(const StartupTimestamps& timestamps)
@@ -129,6 +154,9 @@ std::optional<int> JaalMainDelegate::BasicStartupComplete() {
     g_jaal_webui_browser_enabled = true;
     g_jaal_create_browser_window = &CreateJaalBrowserWindow;
     g_jaal_add_browser_main_parts = &AddBrowserMainParts;
+#if BUILDFLAG(IS_WIN)
+    g_jaal_process_shell_launch = &ProcessShellLaunch;
+#endif
     g_jaal_skip_extension_post_install_dialog = true;
     g_jaal_should_record_closed_window = &ShouldRecordClosedWindow;
   }

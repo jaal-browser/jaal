@@ -11,6 +11,10 @@
 
 #include <memory>
 
+namespace base {
+class CommandLine;
+}
+
 class BrowserWindow;
 class BrowserWindowInterface;
 class ChromeBrowserMainParts;
@@ -35,6 +39,11 @@ extern JaalCreateBrowserWindowHook g_jaal_create_browser_window;
 // to the browser process.
 using JaalAddBrowserMainPartsHook = void (*)(ChromeBrowserMainParts* parts);
 extern JaalAddBrowserMainPartsHook g_jaal_add_browser_main_parts;
+
+// Lets jaal receive Windows shell launches in the process that owns the UI.
+// False leaves the command line with Chromium's startup handler.
+using JaalProcessShellLaunchHook = bool (*)(const base::CommandLine&);
+extern JaalProcessShellLaunchHook g_jaal_process_shell_launch;
 
 // chrome/browser/ui/extensions/extension_install_ui_desktop.cc: when true,
 // Chrome shows nothing after an extension installs. Its "has been added"

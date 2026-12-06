@@ -1,13 +1,9 @@
 [workspace]
 resolver = "3"
 members = [
-  "bakeoff/shared",
-  "bakeoff/web-ui",
-  "bakeoff/gpui-cef",
-  "bakeoff/gpui-a",
-  "bakeoff/gpui-b",
   "crates/jaal-engine-sys",
   "crates/jaal-engine",
+  "crates/jaal-shared",
   "crates/jaal-ui-hello",
   "crates/jaal-ui",
 ]
@@ -19,11 +15,6 @@ edition = "2024"
 license = "GPL-3.0-only"
 publish = false
 
-[workspace.dependencies]
-cef = "=156.4.0"
-jaal-bakeoff-shared = { path = "bakeoff/shared" }
-
-# Both GPUI variants build against the same patched gpui; see
-# third_party/gpui/JAAL.md for what changed.
+# See third_party/gpui/JAAL.md for the patches jaal-ui builds against.
 [patch.crates-io]
 gpui = { path = "third_party/gpui" }

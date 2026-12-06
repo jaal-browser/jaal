@@ -2,17 +2,17 @@
 
 An Arc-style browser on Chromium for Mac and Windows, with full Chrome extensions and optional AI.
 
-It's early. This repo holds the UI bake-off: the same tiny browser built three ways on prebuilt CEF, measured against Helium. The winner becomes jaal's UI. See [docs/plan.md](docs/plan.md) and [docs/bakeoff.md](docs/bakeoff.md).
+The Windows browser runs GPUI inside jaal's Chromium engine. The Mac port follows the Windows milestones. See the [project plan](docs/plan.md) and [engine build instructions](docs/engine.md).
 
 ## Build
 
-You need Rust, cmake, ninja and bun.
+Use Rust and Bun to check the workspace and build the Windows UI library.
 
 ```sh
-bun run doctor
-cargo test --workspace
+bun run check
+cargo build -p jaal-ui --release
 ```
 
 ## License
 
-GPL-3.0. jaal will build on Helium, which is GPL-3.0.
+jaal is licensed under GPL-3.0.

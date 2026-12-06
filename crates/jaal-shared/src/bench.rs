@@ -1,18 +1,12 @@
-//! Benchmark marks. Every variant calls `mark` at the same moments, and the
-//! bench scripts read the log, so all three are timed the same way.
+//! Benchmark marks written by the UI and read by `engine/scripts/bench.ts`.
 //!
 //! Marking is off unless `JAAL_BENCH_LOG` names a file. Each mark appends one
 //! JSON line: `{"name":"first_paint","ms":1234.5,"pid":42}`, where `ms` is
 //! milliseconds since the Unix epoch, so marks from different processes line
 //! up.
 //!
-//! The marks every variant writes:
-//! - `main`: first line of `main` in the browser process.
-//! - `first_paint`: the first frame that shows the first tab's page.
-//! - `tab_switch_start` / `tab_switch_done`: a sidebar click, and the first
-//!   frame that shows the newly active page.
-//! - `frame`: one per frame the UI draws while `JAAL_BENCH_FRAMES=1`, used by
-//!   the scroll and resize tests to count dropped frames.
+//! `ui_main` marks entry into the UI library. `frame` marks each frame the
+//! sidebar draws with `JAAL_BENCH_FRAMES=1`.
 
 use std::fs::OpenOptions;
 use std::io::Write;

@@ -38,13 +38,13 @@ use gpui::{
     WindowHandle, actions, canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px,
     rgb, svg, uniform_list,
 };
-use jaal_bakeoff_shared::bench::{frames_enabled, mark};
-use jaal_bakeoff_shared::bench_modes::{self as bench, BenchConfig};
 use jaal_engine::NativeView;
 use jaal_engine::{
     Crash, Engine, Event, ImageId, Key, NavAction, Placement, Rect, Tab, TabCommand, TabState,
     ViewOptions, WindowInfo, WindowState, WindowStyle,
 };
+use jaal_shared::bench::{frames_enabled, mark};
+use jaal_shared::bench_modes::{self as bench, BenchConfig};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -427,12 +427,11 @@ pub struct Config {
     /// The engine is bringing the last session back: restored tabs take
     /// their places from the sidebar's file.
     pub restore: bool,
-    /// How many of the bake-off's fake rows to list under the tabs. The
-    /// scroll test uses 5,000; a normal launch shows none.
+    /// How many fixture rows to show beneath the tabs for the scroll benchmark.
     pub fake_rows: usize,
     pub dark: Option<bool>,
     pub frameless: bool,
-    /// The bake-off's bench modes (`JAAL_BENCH_*`), for engine/scripts/bench.ts.
+    /// UI benchmark settings from `JAAL_BENCH_*`.
     pub bench: BenchConfig,
 }
 
@@ -639,7 +638,7 @@ impl Shell {
             view,
             tabs: Vec::new(),
             active: None,
-            rows: jaal_bakeoff_shared::fake_rows(config.fake_rows)
+            rows: jaal_shared::fake_rows(config.fake_rows)
                 .into_iter()
                 .map(|row| row.title.into())
                 .collect(),
@@ -1725,7 +1724,7 @@ impl Shell {
     /// Loads what was typed in the active tab: a URL, a bare host, or a
     /// search.
     pub fn navigate(&mut self, text: &str, _cx: &mut Context<Self>) {
-        let Some(url) = jaal_bakeoff_shared::normalize_url(text) else {
+        let Some(url) = jaal_shared::normalize_url(text) else {
             return;
         };
         log(&format!("ui: navigate {url}"));
@@ -1741,7 +1740,7 @@ impl Shell {
 
     /// Loads what was typed in `tab`, or in a new tab if it has closed.
     pub fn navigate_in(&mut self, tab: Tab, text: &str) {
-        let Some(url) = jaal_bakeoff_shared::normalize_url(text) else {
+        let Some(url) = jaal_shared::normalize_url(text) else {
             return;
         };
         log(&format!("ui: navigate {url}"));
@@ -1751,7 +1750,7 @@ impl Shell {
     }
 
     pub fn open_in_new_tab(&mut self, text: &str) {
-        if let Some(url) = jaal_bakeoff_shared::normalize_url(text) {
+        if let Some(url) = jaal_shared::normalize_url(text) {
             log(&format!("ui: new tab {url}"));
             let _ = self.engine.open_tab(self.engine_window, &url, true);
         }
@@ -2041,9 +2040,7 @@ impl Shell {
         }
     }
 
-    /// One frame of the bake-off's scroll run: move the list, then ask for
-    /// the next frame. `render` writes the `frame` marks. The same steps as
-    /// gpui-a's, so the two compare.
+    /// Scroll one frame at a time so `render` can mark the actual frame gaps.
     fn bench_tick(
         &mut self,
         started: std::time::Instant,

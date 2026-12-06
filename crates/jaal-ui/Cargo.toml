@@ -13,9 +13,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 jaal-engine = { path = "../jaal-engine" }
-jaal-bakeoff-shared.workspace = true
-# The same features as the bake-off's GPUI variants, so the workspace builds
-# one gpui.
+jaal-shared = { path = "../jaal-shared" }
 gpui = { version = "=0.2.2", default-features = false, features = ["runtime_shaders", "font-kit"] }
 # GPUI's own image types: a favicon from the engine becomes an image::Frame
 # inside a gpui::RenderImage. Same version as gpui's, no codecs needed.

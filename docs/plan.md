@@ -4,7 +4,7 @@ jaal is an Arc-style browser on Chromium with full Chrome extensions and the Web
 
 ## How it's built
 
-- **UI: gpui-a.** Zed's GPUI draws the window. Each page is Chrome's own native view on top of it, so input, menus and popups work as in Chrome. Anything over the page (command bar, extension popups, prompts) is a see-through child window glued to the main one. The bake-off picked it: least memory, real OS blur, no input forwarding ([bakeoff.md](bakeoff.md), [results](../bakeoff/results/2026-11-09-Mac.md)).
+- **UI.** `crates/jaal-ui` uses Zed's GPUI for the sidebar and command bar. Chromium owns the window and places the page's native view and GPUI's child windows. The [bake-off](bakeoff.md) chose this approach ([results](../bakeoff/results/2026-11-09-Mac.md)).
 - **Engine.** Chromium plus our own patches, which turn it into a library: no Chrome window UI, each tab's page handed to our app, and commands like `tabs.open`. Ardia does the same on the Mac, and its docs are the best map we have. It starts from plain Chromium (see below). The full plan is [engine.md](engine.md).
 - **Builds.** Each engine build is published as a download. The laptop builds Windows; Depot builds Mac and the official builds. How often we move to a new Chrome version is decided when jaal is first published. Everyday UI work only downloads it. Engine changes are made in a local copy, which rebuilds in minutes after its first long build.
 
@@ -21,9 +21,9 @@ Decided on 2026-11-09: plain Chromium plus picked patches. jaal's own license ca
 
 ## Order
 
-1. **Bake-off** on prebuilt CEF. Done on the Mac; gpui-a is being ported to Windows so it can be tried there.
+1. **UI bake-off.** Done. GPUI won with native page views and child windows for overlays.
 2. **Engine**: plain Chromium plus picked privacy patches and the library patches ([engine.md](engine.md)). Decided on 2026-11-09: the whole app is built on Windows first, on the laptop. Every engine milestone passes on Windows, and the Mac is one port milestone after them, built by Depot.
-3. **gpui-a on the engine**: replace CEF.
+3. **GPUI on the Chromium engine.** Done on Windows. The engine loads `jaal_ui.dll` and runs GPUI inside Chromium's message loop.
 4. **Essentials, at least as good as Chrome and Helium** (checklist below).
 5. **Good UX**: sidebar, tab management, profiles, spaces, pinned tabs, folders.
 6. **Ship**: signed builds, auto-update, Windows installer.

@@ -7,8 +7,8 @@
 //! What a launch can ask for, through the environment:
 //! - `JAAL_UI_URL`: the tabs to open, separated by `|`. Without it, the
 //!   profile's last session comes back, or about:blank on a first start.
-//! - `JAAL_UI_FAKE_ROWS`: how many of the bake-off's fake rows to list in the
-//!   sidebar, for the scroll test (default none).
+//! - `JAAL_UI_FAKE_ROWS`: how many fixture rows to show in the sidebar
+//!   for the scroll benchmark (default none).
 //! - `JAAL_UI_THEME`: `light` or `dark` (default: the system's).
 //! - `JAAL_UI_FRAME=system`: keep the system title bar.
 //! - `JAAL_UI_LOG`: a file that gets one line per engine event and UI action.
@@ -19,8 +19,7 @@
 //!   file, `JAAL_UI_SETUP_SHUFFLE=0` keeps the search engines in the
 //!   design's order, and `JAAL_UI_SOUND=off` silences it.
 //! - `JAAL_BENCH_LOG`, `JAAL_BENCH_FRAMES`, `JAAL_BENCH_SCROLL`: the
-//!   bake-off's bench marks and its scroll run (bakeoff/shared), which
-//!   engine/scripts/bench.ts reads.
+//!   UI settings used by `engine/scripts/bench.ts`.
 
 mod bar_model;
 mod close_prompt;
@@ -110,7 +109,7 @@ fn config_from_env() -> shell::Config {
             _ => None,
         },
         frameless: std::env::var("JAAL_UI_FRAME").as_deref() != Ok("system"),
-        bench: jaal_bakeoff_shared::bench_modes::BenchConfig::from_env(),
+        bench: jaal_shared::bench_modes::BenchConfig::from_env(),
     }
 }
 
@@ -164,7 +163,7 @@ fn start_browser(
 pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
     use jaal_engine::Engine;
 
-    jaal_bakeoff_shared::bench::mark("ui_main");
+    jaal_shared::bench::mark("ui_main");
 
     // SAFETY: the engine passes its own get_api, on its UI thread.
     let engine = match unsafe { Engine::from_get_api(get_api) } {

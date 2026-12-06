@@ -1,6 +1,6 @@
 # Engine plan
 
-The engine is Chromium plus our patches, built as a library that gpui-a hosts instead of CEF. This is the plan for it. M0, M1 and M2 have passed on Windows; the rest isn't built yet.
+The engine is Chromium plus jaal's patches. On Windows it loads the GPUI UI library in the browser process. The milestones below track the Windows work and the Mac port.
 
 It merges two plans written separately on 2026-11-09 from the same brief, one by Claude Fable and one by GPT Astra: [Fable's](research/2026-11-09-engine-plan-fable.md) and [Astra's](research/2026-11-09-engine-plan-astra.md). Those two files carry the file and line citations behind each choice. Where the two plans disagreed, the last section says what we picked and why. Chromium paths below are from 156.0.8078.88.
 
@@ -20,7 +20,7 @@ It merges two plans written separately on 2026-11-09 from the same brief, one by
 |---|---|---|---|
 | Layer inside `chrome/`, starting from `WebUIBrowserWindow` | Yes, it is Chrome's own extension code | Our hooks and our folder. Google maintains the toolbar-less window and the guards around it | **Pick** |
 | Layer inside `chrome/`, our own window from scratch (Ardia) | Yes | Ardia carries about 40 hooked files and 77 patches, many for spots Webium already guards | Fallback if Webium changes shape |
-| CEF in Chrome style, plus our patches | CEF says Chrome style has full Chrome features. Not proven for our window layout | Three layers to rebase each release: Chromium, CEF's own patches to Chrome, ours | Keep only as the comparison build |
+| CEF in Chrome style, plus our patches | CEF says Chrome style has full Chrome features. Our window layout was unproven in Chrome style | Three layers to rebase each release: Chromium, CEF's own patches to Chrome, ours | Retired with the UI bake-off |
 | Content-layer embedder (Electron) | No. Electron loads unpacked extensions and supports a subset of the APIs | We would rebuild passwords, autofill, permissions, PDF and the rest | No |
 | WebView2 | Edge extensions only, and Windows only | Not ours to change | No |
 
@@ -259,12 +259,12 @@ Features that need someone else's permission are tracked one by one, and each bl
 | M0 | Plain Chromium builds | **Windows passed 2026-11-09** ([results](../bakeoff/results/2026-11-09-m0-windows.md)): the laptop's `chrome` build opens a local test page with the sandbox on and exits cleanly, with a screenshot. Still open: Depot builds the same for Mac, and it runs on the Mac mini |
 | M1 | Library bootstrap, on Windows | **Windows passed 2026-11-09** ([results](../bakeoff/results/2026-11-09-m1-windows.md)), with Chrome's file names kept for now. `JaalMainDelegate`, the `IsWebUIBrowserEnabled()` hook, the exe and engine and UI library layout, and a 50-line Rust UI library that opens one window and one tab through the C API. The window has no Chrome toolbar or tab strip, helper processes never load the UI library, a wrong ABI is refused before any profile opens, and quit and cancelled quit both work |
 | M2 | GPUI inside the engine, on Windows | **Windows passed 2026-11-10** ([results](../bakeoff/results/2026-11-10-m2-windows.md)); IME and mixed DPI are not checked, since the laptop has neither an IME nor a second monitor. The 5,000-row sidebar renders in our window. Page input, shortcuts, a file picker and a tab-modal dialog work. The command bar draws over the page with blur and shadow. Moving, resizing, minimizing, maximizing and fullscreen keep everything in place. A stack sample shows Chromium's pump, not GPUI's loop. The child-HWND layout held, so the fallback is not needed |
-| M3 | gpui-a on the engine | Every bake-off feature works on Windows. Over 5 runs on the same machine, medians are within 10% of gpui-a on CEF. Windows has no CEF numbers yet, so the laptop measures gpui-a on CEF first. The CEF build stays as a comparison. (The Mac's bar, for its port: start ≤ 416 ms, footprint ≤ 576 MB, switch ≤ 30 ms, scroll dropped ≤ 1, resize dropped ≤ 7, idle CPU ≤ 2.3%, from `bakeoff/results/2026-11-09-Mac.md`. Its resize row ran a faster sweep than web-ui's and needs a rerun) |
+| M3 | GPUI on the engine | The Windows browser runs GPUI and native page views on jaal's Chromium engine. The CEF comparison ended with the [UI bake-off](bakeoff.md). M8 tracks browser performance. |
 | M4 | Lifecycle | `window.open`, `target=_blank`, Cmd-click and a POST form all arrive as tabs with their opener. Beforeunload cancels a close and a quit. A renderer crash leaves the browser up. Session restore and private windows work, and an extension's `chrome.windows.getAll` lists exactly our windows and tabs |
 | M5 | Extensions | See "Extensions that must work" below. Every check passes on Windows |
 | M6 | Essentials | Every row of the essentials checklist in `plan.md` has a check and a screenshot, or a written reason it waits |
 | M7 | Privacy and content blocking | The privacy series replays without fuzz. An idle profile sends no unwanted Google traffic. uBlock Origin matches Helium on a blocking test set |
-| M8 | Performance | jaal beats Chrome, Helium, Arc and Dia on start, memory, idle CPU, tab switch, scroll and resize, and gpui-a on CEF stays as the toolkit's reference. Release builds, 5 runs each, median and spread, same machine, nothing else heavy running, each browser on a fresh profile. On the Mac, Ardia joins the list |
+| M8 | Performance | jaal beats Chrome, Helium, Arc and Dia on start, memory, idle CPU, tab switch, scroll and resize. Release builds, 5 runs each, median and spread, same machine, nothing else heavy running, each browser on a fresh profile. On the Mac, Ardia joins the list |
 | M9 | Rebase rehearsal | Move to the next Chrome milestone using only committed scripts, and record the hours it took |
 | Mac | The Mac port | After the Windows milestones. Depot builds the engine for `macos-arm64`, GPUI's embedded mode gets its Mac half (see "Process and startup"), and every milestone's checks above run again on the Mac mini |
 
@@ -316,5 +316,5 @@ uBlock Origin and 1Password must work exactly as they do in Chrome, and so must 
 
 ## Decided by the developer (2026-11-10)
 
-- The performance goal is to beat Arc, Dia and Chrome, not only to match gpui-a on CEF. M8 measures all of them. All four are installed on the laptop (Chrome 157, Helium 157, Arc 1.128, Dia 1.3). Chrome and Helium take a throwaway `--user-data-dir`. Arc and Dia are Store apps that may not, and measuring them on the developer's own profile needs the developer's go.
+- The M8 performance targets are Chrome, Helium, Arc and Dia. Chrome and Helium take a throwaway `--user-data-dir`. Get the developer's go before measuring Arc or Dia on their own profile.
 - A fair comparison needs an optimized engine build (official build flags, PGO, ThinLTO). The dev build's numbers are a baseline, not a result.

@@ -1,5 +1,4 @@
-//! Code every bake-off variant shares, so the three browsers show the same
-//! tabs and the same sidebar rows and their numbers compare like for like.
+//! Address parsing and helpers for jaal's browser benchmarks.
 
 use std::path::{Path, PathBuf};
 
@@ -13,8 +12,7 @@ pub struct Row {
     pub url: String,
 }
 
-/// The fake sidebar rows used by the scroll test. The same `n` always gives
-/// the same rows, in every variant.
+/// The scroll benchmark uses the same sidebar rows at every launch.
 pub fn fake_rows(n: usize) -> Vec<Row> {
     const SITES: [&str; 8] = [
         "github.com",
@@ -45,8 +43,7 @@ pub struct Tab {
     pub url: String,
 }
 
-/// The open tabs and which one is showing. Variants keep their own browser
-/// objects keyed by `TabId`.
+/// The tab model used by the UI prototypes.
 #[derive(Debug, Default)]
 pub struct Tabs {
     tabs: Vec<Tab>,
@@ -118,7 +115,7 @@ impl Tabs {
 /// `bakeoff/pages`, the local test pages. Benchmarks load only these, so
 /// network speed never shows up in the numbers.
 pub fn pages_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../pages")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bakeoff/pages")
 }
 
 /// `file://` URL of test page `n` (1 to 10).
@@ -141,7 +138,7 @@ fn file_url(path: &Path) -> String {
 }
 
 /// What the URL field and command bar do with typed text: URLs and bare
-/// hosts load, anything else is a search. Every variant uses it.
+/// hosts load, anything else is a search.
 pub fn normalize_url(text: &str) -> Option<String> {
     let text = text.trim();
     if text.is_empty() {

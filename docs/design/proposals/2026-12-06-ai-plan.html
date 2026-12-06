@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>jaal: the AI plan</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --fg: var(--foreground, #1d1b18);
+    --muted: var(--muted-foreground, #6f6a63);
+    --line: var(--border, #e4dfd8);
+    --panel: var(--card, #fbf9f6);
+    --accent: var(--primary, #b4583a);
+    --c1: var(--chart-1, #b4583a);
+    --c2: var(--chart-2, #3f7d74);
+    --c3: var(--chart-3, #5b6fb8);
+    --c4: var(--chart-4, #b8892e);
+    --c5: var(--chart-5, #8a5aa8);
+    --r: var(--radius, 10px);
+    --sans: var(--font-sans, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif);
+    --mono: var(--font-mono, "Cascadia Code", Consolas, monospace);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fg: var(--foreground, #eeeae4);
+      --muted: var(--muted-foreground, #a39d95);
+      --line: var(--border, #3a3632);
+      --panel: var(--card, #23201d);
+      --accent: var(--primary, #e0896a);
+      --c1: var(--chart-1, #e0896a);
+      --c2: var(--chart-2, #6fb6aa);
+      --c3: var(--chart-3, #8ea0e6);
+      --c4: var(--chart-4, #e2b65c);
+      --c5: var(--chart-5, #bf93dc);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--fg); font: 14.5px/1.55 var(--sans); }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 8px 20px 48px; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 18px 0 6px; letter-spacing: -0.01em; }
+  h2 { font-size: 19px; margin: 0 0 4px; letter-spacing: -0.005em; }
+  h3 { font-size: 14.5px; margin: 14px 0 4px; }
+  p { margin: 6px 0; }
+  .lede { font-size: 16px; color: var(--fg); max-width: 760px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12.5px; }
+  code { font: 12.5px var(--mono); background: color-mix(in srgb, var(--line) 55%, transparent); padding: 1px 5px; border-radius: 5px; }
+  a { color: var(--accent); }
+  section { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--line); }
+  .kicker { font: 600 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 2px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  @media (max-width: 560px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+  ul.tight { margin: 6px 0; padding-left: 18px; }
+  ul.tight li { margin: 3px 0; }
+  .pill { display: inline-block; font: 600 11.5px var(--sans); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .pill.on { color: var(--accent); border-color: var(--accent); }
+  .decided { display: flex; gap: 10px; align-items: flex-start; }
+  .decided .tick { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--c2); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 12px; margin-top: 2px; }
+  .decided .q { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--accent); color: var(--accent); display: grid; place-items: center; font-weight: 700; font-size: 12px; margin-top: 2px; }
+  button { font: 600 12.5px var(--sans); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 11px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* Architecture */
+  .arch { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 10px; align-items: stretch; margin-top: 12px; }
+  .box { border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; background: var(--panel); }
+  .box b { display: block; font-size: 13.5px; }
+  .box .small { margin-top: 2px; }
+  .box.hot { border: 2px solid var(--accent); }
+  .col { display: flex; flex-direction: column; gap: 10px; }
+  .arrow { font: 11.5px var(--sans); color: var(--muted); text-align: center; padding: 2px 0; }
+  .arrow::before { content: "\2195  "; color: var(--accent); }
+  .harrow { font: 11.5px var(--sans); color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .harrow::before { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .harrow::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+  /* Lanes */
+  .lane { display: grid; grid-template-columns: 150px 1fr 1fr 1fr; gap: 8px; align-items: center; margin: 8px 0; }
+  .lane .who { font-weight: 700; }
+  .lane .step { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; background: var(--panel); font-size: 13px; position: relative; }
+  .lane .step + .step::before { content: "\2192"; position: absolute; left: -15px; top: 50%; transform: translateY(-50%); color: var(--accent); }
+  @media (max-width: 560px) { .lane { grid-template-columns: 1fr; } .lane .step + .step::before { content: none; } }
+
+  /* Composer demo */
+  .composer { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 12px; max-width: 620px; box-shadow: 0 8px 28px rgba(0,0,0,.08); }
+  .composer input { width: 100%; font: 17px var(--sans); color: var(--fg); background: transparent; border: none; outline: none; padding: 6px 4px 10px; border-bottom: 1px solid var(--line); }
+  .route { display: flex; align-items: center; gap: 10px; padding: 8px 8px; border-radius: 9px; margin-top: 4px; font-size: 14px; }
+  .route .kind { font: 600 11px var(--sans); color: var(--muted); width: 54px; text-transform: uppercase; letter-spacing: .05em; }
+  .route.sel { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .route.sel .kind { color: var(--accent); }
+  .route .enter { margin-left: auto; font: 11px var(--mono); color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+  .chips button { font-weight: 500; }
+
+  /* Steppers */
+  .stepper { display: grid; grid-template-columns: 1.1fr 1fr; gap: 14px; align-items: start; }
+  @media (max-width: 560px) { .stepper { grid-template-columns: 1fr; } }
+  .stage { border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); min-height: 250px; padding: 12px; position: relative; overflow: hidden; }
+  .controls { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
+  .dots { display: flex; gap: 5px; margin-left: 8px; }
+  .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); display: block; }
+  .dots i.on { background: var(--accent); }
+  .caption { font-size: 14px; min-height: 66px; }
+  .caption b { display: block; margin-bottom: 2px; }
+  .lanes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .actor { text-align: center; font: 600 12px var(--sans); color: var(--muted); padding-bottom: 6px; border-bottom: 1px dashed var(--line); }
+  .msg { margin-top: 8px; font: 12.5px var(--mono); border-radius: 8px; padding: 6px 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 70%, transparent); transition: opacity .25s, transform .3s cubic-bezier(.34,1.36,.5,1); }
+  .msg.hide { opacity: 0; transform: translateY(6px); }
+  .msg.warn { border-color: var(--accent); }
+  .msg.ok { border-color: var(--c2); }
+  .msg.block { border-color: var(--c1); text-decoration: line-through; color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { .msg { transition: none; } }
+
+  /* Cleanup */
+  .side { border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--panel); font-size: 13px; }
+  .side .sp { font: 600 11px var(--sans); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin: 8px 0 4px; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 7px; }
+  .fav { width: 16px; height: 16px; border-radius: 4px; flex: none; display: grid; place-items: center; font: 700 9px var(--sans); color: #fff; }
+  .row .why { margin-left: auto; font-size: 11.5px; color: var(--muted); }
+  .row.moved { background: color-mix(in srgb, var(--c2) 14%, transparent); }
+  .folder { font-weight: 600; }
+
+  /* Rewind */
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .ticks { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); }
+
+  /* Chart */
+  .bars { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+  .bar { display: grid; grid-template-columns: 220px 1fr 70px; align-items: center; gap: 10px; font-size: 13px; }
+  .bar .track { height: 18px; position: relative; }
+  .bar .fill { height: 18px; background: var(--c3); border-radius: 0 4px 4px 0; }
+  .bar .val { font: 600 13px var(--mono); text-align: right; }
+  @media (max-width: 560px) { .bar { grid-template-columns: 1fr; } }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 12px; }
+
+  /* Gallery */
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .tabs button.on { border-color: var(--accent); color: var(--accent); }
+  .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 560px) { .shots { grid-template-columns: 1fr; } }
+  .shot { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--panel); }
+  .shot img { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--line); cursor: zoom-in; }
+  .shot .cap { padding: 10px 12px; font-size: 13px; }
+  .shot .cap b { font-size: 13.5px; }
+  .shot.pick { border: 2px solid var(--accent); }
+  .missing { padding: 40px 12px; text-align: center; color: var(--muted); font-size: 13px; }
+  dialog { border: none; padding: 0; background: transparent; max-width: 1400px; }
+  dialog img { max-width: 1400px; max-height: 900px; border-radius: 10px; display: block; }
+  dialog::backdrop { background: rgba(0,0,0,.7); }
+
+  /* Timeline */
+  .tl { display: grid; grid-template-columns: 52px 1fr; gap: 0; }
+  .tl .n { font: 700 13px var(--mono); color: var(--accent); padding: 9px 0; border-right: 2px solid var(--line); }
+  .tl .t { padding: 8px 0 8px 14px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+  .tl .t .done { color: var(--muted); font-size: 12.5px; display: block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="kicker">jaal · planning · 6 Dec 2026</div>
+<h1>How AI fits into jaal</h1>
+<p class="lede">jaal gets its own small AI process, built from T3 Code's code, that runs threads on your ChatGPT or Claude plan. Agents work in jaal's own tabs through a browser service the browser controls. Outside agents use the same service through one <code>jaal</code> command that is also an MCP server.</p>
+<p class="muted small">Nothing is built yet. The written plan is <code>docs/ai.md</code>. The four research reports behind it are in <code>docs/research/2026-12-06-*.md</code>.</p>
+
+<!-- Decisions -->
+<section>
+  <div class="kicker">Decisions</div>
+  <h2>What you decided, and what is left</h2>
+  <div class="grid2" style="margin-top:10px">
+    <div class="card decided"><div class="tick">✓</div><div><b>The AI core is jaal's own, built from T3 Code's code.</b><p class="small muted">A small Bun process copies T3's provider design and its MIT-licensed adapters. jaal doesn't run T3's server: it is heavy, its internal messages change, and its threads can't own tabs.</p></div></div>
+    <div class="card decided"><div class="tick">✓</div><div><b>Your existing subscriptions, no API keys.</b><p class="small muted">ChatGPT through OpenAI's "Sign in with ChatGPT". Claude through your own Claude Code, as T3 Code does it.</p></div></div>
+    <div class="card decided"><div class="tick">✓</div><div><b>Timing waits.</b><p class="small muted">This is all planning for now.</p></div></div>
+    <div class="card decided"><div class="q">?</div><div><b>Pick one of two screens for each of six surfaces.</b><p class="small muted">The mockups are at the bottom of this page.</p></div></div>
+  </div>
+</section>
+
+<!-- Architecture -->
+<section>
+  <div class="kicker">The shape</div>
+  <h2>Three parts, and who talks to whom</h2>
+  <p class="muted">The browser process is the boss of every tab. Models never get raw access to a page.</p>
+  <div class="arch">
+    <div class="col">
+      <div class="box"><b>GPUI</b><span class="small muted">Sidebar, command bar, thread view, approval cards</span></div>
+      <div class="arrow">C API: draw, events</div>
+      <div class="box"><b>You</b><span class="small muted">Approve, take over, give back, pick an account with Windows Hello</span></div>
+    </div>
+    <div class="col">
+      <div class="box hot"><b>Browser service, inside jaal's browser process</b>
+        <ul class="tight small">
+          <li>Tabs and leases: which agent may touch which tab</li>
+          <li>Page as a numbered element list, a diff after each action</li>
+          <li>Approvals for pay, send and submit, and a receipt</li>
+          <li>Sign-in: fills the password, the agent never sees it</li>
+          <li>Only allowed DevTools commands. No debugging port</li>
+        </ul>
+      </div>
+      <div class="arrow">named pipe, only paired clients</div>
+      <div class="box"><b>jaal-ai</b> <span class="pill on">starts when you use AI</span><span class="small muted" style="display:block">Threads, providers, tab cleanup, Rewind search. Data in your profile folder.</span></div>
+    </div>
+    <div class="col">
+      <div class="box"><b>jaal command</b><span class="small muted"><code>jaal exec</code>, <code>jaal run</code>, <code>jaal mcp</code>, <code>jaal skills install</code></span></div>
+      <div class="arrow">CLI or MCP</div>
+      <div class="box"><b>Outside agents</b><span class="small muted">Claude Code, Codex, Muse Code on this laptop. Chitti on the Mac mini over Tailscale. Grok Bot through an HTTP MCP connector.</span></div>
+    </div>
+  </div>
+  <div class="harrow" style="margin-top:12px">jaal-ai runs codex app-server and your Claude Code, later Grok Build, Muse Code and ACP agents</div>
+</section>
+
+<!-- Subscriptions -->
+<section>
+  <div class="kicker">Your subscriptions</div>
+  <h2>How your plans pay for it, with no API key</h2>
+  <div class="lane"><div class="who">ChatGPT plan</div>
+    <div class="step">You click <b>Sign in with ChatGPT</b> in jaal and approve plan use</div>
+    <div class="step">jaal-ai starts <code>codex app-server</code> with your token</div>
+    <div class="step">Threads and small jobs bill to your plan's limits</div></div>
+  <div class="lane"><div class="who">Claude plan</div>
+    <div class="step">You sign in to your own Claude Code with <code>claude auth login</code></div>
+    <div class="step">jaal-ai drives it with the Agent SDK. jaal never reads the token</div>
+    <div class="step">Threads use Claude Code. Small jobs use a one-turn Haiku session</div></div>
+  <div class="lane"><div class="who">Later</div>
+    <div class="step">Gemini with your Google account (Antigravity)</div>
+    <div class="step">Grok Build, Muse Code, OpenCode</div>
+    <div class="step">Any ACP agent. All copied from T3 Code's adapters</div></div>
+  <p class="small muted">Aside does the same: "Use your ChatGPT or Claude subscription, or your own API key. Your data goes only to the provider you choose." jaal starts with subscriptions only.</p>
+  <div class="grid2" style="margin-top:10px">
+    <div class="card small"><b>What OpenAI allows.</b> Sign in with ChatGPT is for "open-source and locally hosted apps". jaal's repo is public. It is a preview: no hosted computer use, and jaal must refresh the token itself.</div>
+    <div class="card small"><b>What Anthropic allows.</b> You may sign in to "the unmodified Claude Code binary with their own Claude subscription", which is what T3 Code does. Anthropic does not let apps route their own calls through a plan, so jaal keeps every Claude call inside your Claude Code. Ask Anthropic in writing before a public release.</div>
+  </div>
+</section>
+
+<!-- Composer -->
+<section>
+  <div class="kicker">1 · New tab composer</div>
+  <h2>The command bar says what Enter will do</h2>
+  <p class="muted">Type or pick an example. The top row is where Enter goes. Click another row, or use arrow keys, to switch. Nothing leaves your laptop until you press Enter on <b>Ask</b>.</p>
+  <div class="chips" id="chips"></div>
+  <div class="composer" role="group" aria-label="Composer demo">
+    <input id="cin" value="compare Depot and laptop build cost for jaal" aria-label="Type here" autocomplete="off">
+    <div id="routes"></div>
+  </div>
+  <div class="grid3" style="margin-top:12px">
+    <div class="card small"><b>Ask makes a thread.</b> It sits in the space's Today like a tab. Pages it opens nest under it, so you can see what the AI brought you.</div>
+    <div class="card small"><b>Context chips.</b> Attach this tab, a selection, a folder or a Journal task. Only what you attach goes to the model.</div>
+    <div class="card small"><b>Threads stay.</b> Closed threads go to the Library with their tabs, like the Journal's tasks.</div>
+  </div>
+</section>
+
+<!-- Browser use -->
+<section>
+  <div class="kicker">2 · Browser use</div>
+  <h2>An agent fills a form, you step in, the browser asks before it submits</h2>
+  <div class="stepper" id="bu">
+    <div class="stage"><div class="lanes"><div class="actor">Agent</div><div class="actor">Browser service</div><div class="actor">You</div></div><div class="lanes" id="bu-msgs"></div></div>
+    <div><div class="caption" id="bu-cap"></div>
+      <div class="controls"><button data-act="back">Back</button><button class="primary" data-act="next">Next</button><button data-act="play">Play</button><div class="dots" id="bu-dots"></div></div>
+      <h3>What's new here</h3>
+      <ul class="tight small">
+        <li><b>Click in to take over.</b> Typing or clicking in an agent's tab pauses the agent. No button to find.</li>
+        <li><b>Teach by doing.</b> What you do while you hold the tab goes back to the agent, and jaal offers to save it as a recipe for that site.</li>
+        <li><b>The browser approves the effect.</b> You see the site, account, recipient, amount and fields, not the model's summary.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- Tab cleanup -->
+<section>
+  <div class="kicker">3 · Tab cleanup</div>
+  <h2>Clean up shows each move and why, then one Undo puts it all back</h2>
+  <div class="grid2" style="margin-top:10px">
+    <div class="side" id="cleanup"></div>
+    <div>
+      <div class="card"><b>Your rule for the Dev space, in your words</b>
+        <p style="font-style:italic;margin:6px 0">"GitHub, Vercel, localhost and docs for my projects go here. Invoices don't."</p>
+        <p class="small muted">jaal turns it into domain matchers (move at once, no model) plus the part only a model can judge. The editor shows which open tabs match before you save.</p></div>
+      <div class="card" style="margin-top:10px"><b>Rules it learns</b><p class="small muted">After you move similar tabs by hand three times, jaal asks "Remember this?" and shows the three moves.</p></div>
+      <div class="controls"><button class="primary" id="cl-go">Clean up</button><button id="cl-undo" disabled>Undo</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- Rewind -->
+<section>
+  <div class="kicker">4 · Rewind</div>
+  <h2>Drag back in time to see the sidebar as it was</h2>
+  <p class="muted">Opt-in and kept on this laptop. jaal saves your spaces, folders and Today every 15 minutes and after big changes. Page text is off unless you turn it on.</p>
+  <div class="grid2" style="margin-top:8px">
+    <div>
+      <input type="range" id="rw" min="0" max="3" step="1" value="3" aria-label="Time">
+      <div class="ticks"><span>Tue 10:15</span><span>Tue 16:40</span><span>Thu 21:05</span><span>Now</span></div>
+      <div class="side" id="rw-side" style="margin-top:10px"></div>
+      <div class="controls"><button id="rw-restore">Restore these tabs into a new folder</button></div>
+    </div>
+    <div>
+      <div class="card"><b>Ask it</b><p class="small" style="font-style:italic">"What was I reading Tuesday about PGO?"</p><p class="small muted">This starts a thread that searches the local index. The model sees only the results, not your whole history.</p></div>
+      <div class="card" style="margin-top:10px"><b>Privacy</b><ul class="tight small"><li>Pause, and Exclude this site</li><li>Delete by day, site or task</li><li>No private windows. Agent tabs marked</li><li>Settings show what is recorded and where</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<!-- Sign-in -->
+<section>
+  <div class="kicker">5 · Agent sign-in</div>
+  <h2>The agent asks to sign in, you pick the account, the browser fills it</h2>
+  <div class="stepper" id="si">
+    <div class="stage"><div class="lanes"><div class="actor">Agent</div><div class="actor">Browser service</div><div class="actor">You</div></div><div class="lanes" id="si-msgs"></div></div>
+    <div><div class="caption" id="si-cap"></div>
+      <div class="controls"><button data-act="back">Back</button><button class="primary" data-act="next">Next</button><button data-act="play">Play</button><div class="dots" id="si-dots"></div></div>
+      <h3>Built on Chrome's own code</h3>
+      <p class="small muted">Chromium 156 has "actor login" for Gemini's agent: <code>GetCredentials</code> returns accounts with no passwords, and <code>AttemptLogin</code> fills only on the right site, never a lookalike. jaal adds its own picker, Windows Hello, and a <b>Sign-ins</b> log in the Library.</p>
+      <h3>1Password</h3>
+      <p class="small muted">First, import its CSV export, which works today. Then apply for 1Password's partner autofill API, so you approve in the 1Password app and it fills for the agent.</p>
+    </div>
+  </div>
+</section>
+
+<!-- MCP vs CLI -->
+<section>
+  <div class="kicker">6 · MCP or CLI</div>
+  <h2>Both, from one program. The CLI is the default for coding agents</h2>
+  <p class="muted">The page costs the same tokens either way. The difference is the tool list an MCP host loads before the agent does anything.</p>
+  <div class="card" style="margin-top:10px">
+    <b>Tokens in a Playwright test on one page, 5 runs each</b>
+    <div class="bars" id="bars"></div>
+    <p class="small muted" style="margin-top:8px">Measured on this laptop with Playwright CLI 0.1.25 and MCP 0.0.86. Both returned the identical snapshot. jaal's own numbers come after it is built.</p>
+  </div>
+  <table style="margin-top:12px">
+    <tr><th>Who calls</th><th>Uses</th><th>How it connects</th></tr>
+    <tr><td>jaal's own agents</td><td>Direct calls</td><td>Inside jaal-ai</td></tr>
+    <tr><td>Claude Code, Codex, Muse Code</td><td><code>jaal</code> CLI and a skill file. <code>jaal mcp</code> if you want it</td><td>Named pipe, paired once</td></tr>
+    <tr><td>Chitti on the Mac mini</td><td>Task calls</td><td>Tailscale to a worker endpoint that only takes tasks</td></tr>
+    <tr><td>Grok Bot</td><td>HTTP MCP task connector</td><td>OAuth. It runs on its own cloud computer</td></tr>
+  </table>
+  <p class="small muted" style="margin-top:8px">Every new caller shows a card in jaal: who asks, which profile and space, which sites, read-only or may change, and when it ends. Outside agents get a separate agent profile unless you lend a tab.</p>
+</section>
+
+<!-- Mockups -->
+<section>
+  <div class="kicker">Pick one of each</div>
+  <h2>Two first screens for each surface</h2>
+  <p class="muted">Click a screenshot to open it full size. My pick for each is outlined, and it often borrows one piece from the other option. The clickable mockup is <code>docs/design/proposals/2026-12-06-ai.html</code>.</p>
+  <div id="gshots"><h3 style="margin-top:18px">1 · Composer and threads</h3><div class="shots"><div class="shot pick"><img src="2026-12-06-ai-shots/1A.png" alt="Composer and threads, option A"><div class="cap"><b>A: The thread is a page</b> <span class="pill on">my pick</span><p class="muted" style="margin:4px 0 0">Ask turns the new tab into a thread page. Its source pages nest under it in Today, with how far each was read. Follow-ups and new addresses go in the same box at the bottom.</p></div></div><div class="shot"><img src="2026-12-06-ai-shots/1B.png" alt="Composer and threads, option B"><div class="cap"><b>B: The thread sits beside the page</b><p class="muted" style="margin:4px 0 0">The thread opens as a column next to the page you started from, here the Google results. Ask about these tabs works on what&#x27;s open. Better for asking about a page than for a fresh question.</p></div></div></div><h3 style="margin-top:18px">2 · Browser use</h3><div class="shots"><div class="shot pick"><img src="2026-12-06-ai-shots/2A.png" alt="Browser use, option A"><div class="cap"><b>A: Approve at the button</b> <span class="pill on">my pick</span><p class="muted" style="margin:4px 0 0">The run&#x27;s pill sits at the top of its tab with Take over and Stop. When the agent presses Submit, the card opens at that button with the site, account, file and comment. A finished run leaves a receipt toast.</p></div></div><div class="shot"><img src="2026-12-06-ai-shots/2B.png" alt="Browser use, option B"><div class="cap"><b>B: A Runs page</b><p class="muted" style="margin:4px 0 0">Every run as a live card, with a Needs you queue and the Receipts list on the right. Better once several runs go at once. It can come later as the place the sidebar&#x27;s Runs row opens.</p></div></div></div><h3 style="margin-top:18px">3 · Tab cleanup</h3><div class="shots"><div class="shot pick"><img src="2026-12-06-ai-shots/3A.png" alt="Tab cleanup, option A"><div class="cap"><b>A: Cleanup in the sidebar</b> <span class="pill on">my pick</span><p class="muted" style="margin:4px 0 0">The sidebar becomes the preview: each tab under its new space and folder, a checkbox, Why here with the rule it matched, drag to correct. A learned-rule card and one button: Move 12, close 3.</p></div></div><div class="shot"><img src="2026-12-06-ai-shots/3B.png" alt="Tab cleanup, option B"><div class="cap"><b>B: Cleanup as a board</b><p class="muted" style="margin:4px 0 0">Rules in your words on the left, each with Ask first or On its own. Columns show where every tab lands. Good as the rule editor. Heavier for a daily tidy.</p></div></div></div><h3 style="margin-top:18px">4 · Rewind</h3><div class="shots"><div class="shot pick"><img src="2026-12-06-ai-shots/4A.png" alt="Rewind, option A"><div class="cap"><b>A: A day you can scrub</b> <span class="pill on">my pick</span><p class="muted" style="margin:4px 0 0">Days across the top, a lane per space, a line you drag. Below: your sidebar at that moment, the page you were on and where you stopped, and three ways to bring it back.</p></div></div><div class="shot"><img src="2026-12-06-ai-shots/4B.png" alt="Rewind, option B"><div class="cap"><b>B: Ask first</b><p class="muted" style="margin:4px 0 0">Type the question. The answer lists the pages with times and how far you read, then the task to restore. The right column shows what Rewind keeps and exactly what the answer sent to the model.</p></div></div></div><h3 style="margin-top:18px">5 · Agent sign-in</h3><div class="shots"><div class="shot pick"><img src="2026-12-06-ai-shots/5A.png" alt="Agent sign-in, option A"><div class="cap"><b>A: The picker in the login field</b> <span class="pill on">my pick</span><p class="muted" style="margin:4px 0 0">The agent pauses on the field. jaal&#x27;s picker lists accounts from 1Password and jaal with labels, and Windows Hello confirms the one you pick. A note says the agent only gets signed in as. The run&#x27;s record sits at the bottom.</p></div></div><div class="shot"><img src="2026-12-06-ai-shots/5B.png" alt="Agent sign-in, option B"><div class="cap"><b>B: The Access log</b><p class="muted" style="margin:4px 0 0">Library, Access: every sign-in by site, account, who asked, thread, what was filled, when and the result. An outside agent&#x27;s request (Codex here) opens a small approval card. This log ships with either option.</p></div></div></div><h3 style="margin-top:18px">6 · Outside agents</h3><div class="shots"><div class="shot pick"><img src="2026-12-06-ai-shots/6A.png" alt="Outside agents, option A"><div class="cap"><b>A: Connections, set once</b> <span class="pill on">my pick</span><p class="muted" style="margin:4px 0 0">Settings, Connections lists Claude Code, Codex, Chitti, Grok Bot and Muse. Each gets a standing grant: space, sites, read only or may change, sign-in, what may leave, when tasks end. A task inside the grant just starts, with a toast you can stop.</p></div></div><div class="shot"><img src="2026-12-06-ai-shots/6B.png" alt="Outside agents, option B"><div class="cap"><b>B: A card for each task</b><p class="muted" style="margin:4px 0 0">Chitti&#x27;s request opens a card over the page: the task in its words, space, sites, read only or may change, account, and what goes back. Approve with Windows Hello. Best for tasks outside a standing grant.</p></div></div></div></div>
+</section>
+
+<!-- Build order -->
+<section>
+  <div class="kicker">Build order</div>
+  <h2>Each step ends with a check that passes or fails</h2>
+  <div class="tl" style="margin-top:10px" id="tl"></div>
+</section>
+
+<!-- Risks -->
+<section>
+  <div class="kicker">Risks</div>
+  <h2>What could go wrong</h2>
+  <ul class="tight">
+    <li><b>Policy.</b> Anthropic's or OpenAI's rules could change. Sign in with ChatGPT is a preview.</li>
+    <li><b>Chrome's sign-in code</b> may need parts of Chrome's own agent that jaal doesn't build. The fallback is a small filler with the same site checks.</li>
+    <li><b>Pages lie.</b> A page can tell an agent to do anything. The defense is in the browser: site grants, approvals and blocked read paths. Instructions in a prompt are not a defense.</li>
+    <li><b>Weight.</b> jaal-ai adds a Bun runtime, about 90 MB on disk. Measure its memory before calling it light.</li>
+  </ul>
+</section>
+
+</div>
+<dialog id="zoom"><img alt=""></dialog>
+
+<script>
+// Composer demo
+const examples = ["github.com/kausthubh-coder/jaal", "pgo profile chromium", "compare Depot and laptop build cost for jaal", "canvas.ncsu.edu", "why does my Velopack update fail on Windows?"];
+const cin = document.getElementById("cin");
+const routesEl = document.getElementById("routes");
+let locked = null;
+function classify(t) {
+  const s = t.trim();
+  if (/^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(s) && !/\s/.test(s)) return "open";
+  if (/\?$/.test(s) || /^(why|how|what|compare|summarize|explain|find|write|plan|help|can|should)\b/i.test(s) || s.split(/\s+/).length >= 6) return "ask";
+  return "search";
+}
+function renderRoutes() {
+  const t = cin.value.trim() || "…";
+  const auto = classify(t);
+  const sel = locked || auto;
+  const rows = [
+    { k: "open", label: /\./.test(t) && !/\s/.test(t) ? `Open ${t.replace(/^https?:\/\//, "")}` : `Open as an address`, note: "site" },
+    { k: "search", label: `Search the web for "${t}"`, note: "Google" },
+    { k: "ask", label: `Ask: "${t}"`, note: "new thread in Today" },
+  ];
+  rows.sort((a, b) => (a.k === sel ? -1 : b.k === sel ? 1 : 0));
+  routesEl.innerHTML = rows.map(r => `<div class="route ${r.k === sel ? "sel" : ""}" data-k="${r.k}" role="button" tabindex="0"><span class="kind">${r.k}</span><span>${r.label.replace(/</g, "&lt;")}</span><span class="enter">${r.k === sel ? "Enter" : r.note}</span></div>`).join("");
+}
+cin.addEventListener("input", () => { locked = null; renderRoutes(); });
+cin.addEventListener("keydown", e => {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  e.preventDefault();
+  const order = [...routesEl.querySelectorAll(".route")].map(r => r.dataset.k);
+  locked = order[e.key === "ArrowDown" ? 1 : order.length - 1];
+  renderRoutes();
+});
+routesEl.addEventListener("click", e => { const r = e.target.closest(".route"); if (r) { locked = r.dataset.k; renderRoutes(); } });
+document.getElementById("chips").innerHTML = examples.map(x => `<button>${x}</button>`).join("");
+document.getElementById("chips").addEventListener("click", e => { if (e.target.tagName === "BUTTON") { cin.value = e.target.textContent; locked = null; renderRoutes(); } });
+renderRoutes();
+
+// Steppers
+function stepper(id, steps) {
+  const root = document.getElementById(id);
+  const msgs = document.getElementById(id + "-msgs");
+  const cap = document.getElementById(id + "-cap");
+  const dots = document.getElementById(id + "-dots");
+  let i = 0, timer = null;
+  dots.innerHTML = steps.map(() => "<i></i>").join("");
+  msgs.innerHTML = steps.map((s, n) => `<div style="grid-column:${s.col}"><div class="msg ${s.cls || ""}" data-n="${n}">${s.msg}</div></div>`).join("");
+  function show() {
+    msgs.querySelectorAll(".msg").forEach(m => m.classList.toggle("hide", +m.dataset.n > i));
+    cap.innerHTML = `<b>${i + 1}. ${steps[i].title}</b>${steps[i].text}`;
+    [...dots.children].forEach((d, n) => d.classList.toggle("on", n === i));
+  }
+  root.addEventListener("click", e => {
+    const a = e.target.dataset && e.target.dataset.act; if (!a) return;
+    if (a === "next") i = Math.min(steps.length - 1, i + 1);
+    if (a === "back") i = Math.max(0, i - 1);
+    if (a === "play") { clearInterval(timer); i = 0; show(); timer = setInterval(() => { if (i >= steps.length - 1) return clearInterval(timer); i++; show(); }, 1600); return; }
+    clearInterval(timer); show();
+  });
+  show();
+}
+stepper("bu", [
+  { col: 1, msg: "lease(tab 41)", title: "The agent claims a tab", text: "The tab nests under the thread in the sidebar, with the agent's name and a live status." },
+  { col: 2, msg: "e12 textbox \"Amount\"<br>e14 textbox \"Note\"<br>e20 button \"Send\"", title: "It reads the page as a numbered list", text: "Each number belongs to this tab, this page and this lease. If the page changes, an old number fails instead of clicking the wrong thing." },
+  { col: 1, msg: "fill {e12: \"42.00\", e14: \"rent split\"}", title: "It fills the form in one call", text: "The browser waits for the page to settle and sends back only what changed." },
+  { col: 3, msg: "clicks into the tab", cls: "warn", title: "You click into the tab: that is a takeover", text: "The agent pauses at once. You fix the note yourself. The tab shows Give back." },
+  { col: 3, msg: "Give back", title: "You give it back", text: "jaal hands your steps to the agent and offers to save them as a recipe for this site." },
+  { col: 2, msg: "Approve? venmo.com · you@… · $42.00 to Ravi · note \"rent split, Dec\"", cls: "warn", title: "The agent clicks Send. The browser stops and asks", text: "You see the exact site, account, recipient, amount and fields. Approve once, Take over, or Deny. If anything changes, it asks again." },
+  { col: 2, msg: "receipt: sent · confirmation #A81F", cls: "ok", title: "A receipt goes into the thread", text: "Pages, the approved action and the site's confirmation, marked confirmed, failed or uncertain." },
+]);
+stepper("si", [
+  { col: 1, msg: "list_accounts(tab 41)", title: "The agent reaches a login page", text: "It asks which accounts exist for this site." },
+  { col: 2, msg: "[{id: 7, user: \"kv@ncsu.edu\", label: \"School\"}, {id: 9, user: \"kausthubh@…\", label: \"Personal\"}]", title: "It gets names, never passwords", text: "This is Chrome's actor login list: username, site and an ID." },
+  { col: 1, msg: "sign_in(tab 41, account 7)", title: "It picks one", text: "The agent can only point at an account. It can't type a password because it never has one." },
+  { col: 3, msg: "Windows Hello ✓ · This task", cls: "warn", title: "You approve with Windows Hello", text: "Once, This task (ends with the task or after 30 idle minutes), or Always for this site (lapses after 30 days unused)." },
+  { col: 2, msg: "fills on canvas.ncsu.edu only", title: "The browser fills the form", text: "Only on the exact site or one Chrome knows is affiliated. Never on a lookalike domain." },
+  { col: 1, msg: "DOMSnapshot.captureSnapshot", cls: "block", title: "Reading the password back is blocked", text: "The page list masks passwords, but some DevTools commands don't. jaal blocks those, and a test proves the password never reaches the agent." },
+  { col: 2, msg: "status: signed in as kv@ncsu.edu", cls: "ok", title: "The agent learns one line", text: "The Library's Sign-ins log records who, which site, which account and when, with no secret in it." },
+]);
+
+// Cleanup
+const before = [
+  { sp: "Today", rows: [["GH", "#24292f", "jaal PR #61 · Prune docs"], ["V", "#000", "Vercel · chitti deploys"], ["C", "#c8102e", "Canvas · CSC 316 HW 7"], ["G", "#ea4335", "Gmail · Inbox"], ["d", "#5b6fb8", "docs.rs · gpui"], ["$", "#2e7d32", "Invoice · Depot Nov"], ["C", "#c8102e", "Canvas · MA 341 quiz"]] },
+];
+const after = [
+  { sp: "Dev space", rows: [["GH", "#24292f", "jaal PR #61 · Prune docs", "your rule: GitHub"], ["V", "#000", "Vercel · chitti deploys", "your rule: Vercel"], ["d", "#5b6fb8", "docs.rs · gpui", "docs for jaal"]] },
+  { sp: "School space › folder \"This week\"", rows: [["C", "#c8102e", "Canvas · CSC 316 HW 7", "Canvas, due Fri"], ["C", "#c8102e", "Canvas · MA 341 quiz", "Canvas, due Fri"]] },
+  { sp: "Today (stays)", rows: [["G", "#ea4335", "Gmail · Inbox", "no rule"], ["$", "#2e7d32", "Invoice · Depot Nov", "rule says: not invoices"]] },
+];
+function side(groups, moved) {
+  return groups.map(g => `<div class="sp">${g.sp}</div>` + g.rows.map(r => `<div class="row ${moved && !/stays/.test(g.sp) ? "moved" : ""}"><span class="fav" style="background:${r[1]}">${r[0]}</span><span>${r[2]}</span>${r[3] ? `<span class="why">${r[3]}</span>` : ""}</div>`).join("")).join("");
+}
+const cl = document.getElementById("cleanup"), go = document.getElementById("cl-go"), undo = document.getElementById("cl-undo");
+cl.innerHTML = side(before);
+go.onclick = () => { cl.innerHTML = side(after, true); go.disabled = true; undo.disabled = false; };
+undo.onclick = () => { cl.innerHTML = side(before); go.disabled = false; undo.disabled = true; };
+
+// Rewind
+const snaps = [
+  [{ sp: "Today · Tue 10:15", rows: [["P", "#5b6fb8", "Profile-guided optimization · Chromium docs"], ["GH", "#24292f", "chromium/src · pgo_profiles"], ["Y", "#ff0000", "PGO in 10 minutes · YouTube"]] }],
+  [{ sp: "Today · Tue 16:40", rows: [["D", "#3f7d74", "Depot · pricing"], ["GH", "#24292f", "jaal · engine-windows.yml"], ["C", "#c8102e", "Canvas · CSC 316"]] }],
+  [{ sp: "Today · Thu 21:05", rows: [["V", "#000", "Velopack · docs"], ["GH", "#24292f", "jaal PR #58 · overlays"], ["G", "#ea4335", "Gmail · Inbox"]] }],
+  [{ sp: "Today · now", rows: [["GH", "#24292f", "jaal PR #61 · Prune docs"], ["T3", "#8a5aa8", "T3 Code · AGENTS.md"], ["A", "#b4583a", "Aside · Vault"]] }],
+];
+const rw = document.getElementById("rw"), rws = document.getElementById("rw-side");
+const drawRw = () => { rws.innerHTML = side(snaps[+rw.value]); };
+rw.addEventListener("input", drawRw); drawRw();
+document.getElementById("rw-restore").onclick = e => { e.target.textContent = "Restored into folder \"" + snaps[+rw.value][0].sp.split("· ")[1] + "\""; };
+
+// Chart
+const data = [["Playwright MCP tool list, loaded once", 4589], ["One click and look, MCP", 480], ["One click and look, CLI", 479], ["The page snapshot itself, either way", 389]];
+const max = Math.max(...data.map(d => d[1]));
+document.getElementById("bars").innerHTML = data.map(d => `<div class="bar" title="${d[0]}: ${d[1].toLocaleString()} tokens"><span>${d[0]}</span><div class="track"><div class="fill" style="width:${(d[1] / max * 100).toFixed(1)}%"></div></div><span class="val">${d[1].toLocaleString()}</span></div>`).join("");
+
+const gs = document.getElementById("gshots");
+const zoom = document.getElementById("zoom");
+gs.addEventListener("click", e => { if (e.target.tagName === "IMG") { zoom.querySelector("img").src = e.target.src; zoom.showModal(); } });
+zoom.addEventListener("click", () => zoom.close());
+
+// Timeline
+const steps = [
+  ["A0", "A verify-jaal skill and a quick check for changed code", "An agent proves a sidebar change with the skill alone"],
+  ["A1", "jaal-ai with a fake provider and Codex. Composer routes. Threads in Today", "Ask streams a Codex reply into a thread that survives a restart"],
+  ["A2", "Tab cleanup and plain-word rules", "20 test tabs: moves with reasons, applied, and one Undo restores the sidebar"],
+  ["A3", "Browser service in the engine: DevTools session, allow-list, page list, actions, leases", "A script clicks by number and gets a diff. A raw DOMSnapshot call is refused"],
+  ["A4", "Browser use from threads: agent tabs, takeover, approvals, receipts", "A thread fills a test form, you take over and give back, and the submit waits for approval"],
+  ["A5", "jaal CLI, jaal mcp, skill install, pairing", "Claude Code and Codex finish the same test task through the CLI and through MCP"],
+  ["A6", "Agent sign-in on Chrome's actor login, Windows Hello, the Sign-ins log", "An agent signs in to a test site and a test asserts the password is in no tool output"],
+  ["A7", "Rewind", "Restoring Tuesday's checkpoint brings back its tabs in a new folder without touching Today"],
+  ["A8", "Claude Code, remote callers, more providers", "Chitti on the Mac mini runs a task in the laptop's jaal over Tailscale, and a Claude Code thread runs"],
+];
+document.getElementById("tl").innerHTML = steps.map(s => `<div class="n">${s[0]}</div><div class="t">${s[1]}<span class="done">Done when: ${s[2]}</span></div>`).join("");
+</script>
+</body>
+</html>

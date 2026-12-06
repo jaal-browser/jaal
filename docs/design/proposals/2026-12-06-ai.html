@@ -1,0 +1,1223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jaal AI: first screens</title>
+<style>
+/* The sheet around the mock. */
+body { margin: 0; background: #f4f3f1; color: #1d1d1f; font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+body[data-theme="dark"] { background: #131315; color: #ececef; }
+.wrap { max-width: 1480px; margin: 0 auto; padding: 14px 20px 40px; }
+.head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 10px; }
+.head h1 { margin: 0; font-size: 15px; font-weight: 600; }
+.head small { color: #6e6e73; font-size: 12.5px; }
+body[data-theme="dark"] .head small { color: #9a9aa0; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 8px; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid #d9d9d9; border-radius: 8px; }
+body[data-theme="dark"] .seg { border-color: #333; }
+.seg button { font: inherit; font-size: 12.5px; padding: 3px 9px; border: 0; border-radius: 6px; background: transparent; color: #6b6b6b; cursor: pointer; }
+body[data-theme="dark"] .seg button { color: #9a9aa0; }
+.seg button[aria-pressed="true"] { background: #e6e4e0; color: #1c1c1c; font-weight: 600; }
+body[data-theme="dark"] .seg button[aria-pressed="true"] { background: #2c2c30; color: #f2f2f4; }
+.cap { margin: 4px 0 12px; max-width: 120ch; min-height: 4.4em; color: #4a4a4f; font-size: 13.5px; line-height: 1.5; }
+body[data-theme="dark"] .cap { color: #b8b8be; }
+.cap b { color: inherit; }
+.fit { position: relative; width: 100%; }
+.stage { position: relative; transform-origin: 0 0; }
+/* Screenshot mode: only the window, at its real size. */
+body.shot { background: #000; }
+body.shot .wrap { max-width: none; padding: 0; }
+body.shot .head, body.shot .controls, body.shot .cap { display: none; }
+
+/* ================= Tokens (Calm / Lokha) ================= */
+.lk {
+  --h: 38; --ha: 38; --tint: .55; --op: .5; --grain: .3;
+  --paint: oklch(0.955 calc(0.03 * var(--tint)) var(--h));
+  --pg-bg: #fff; --pg-fg: #1c1c1e; --pg-fg2: #3a3a3c; --pg-mut: #86868b; --pg-sunk: #f5f5f4; --pg-line: #ececee; --pg-line2: #c9c9ce;
+  --desk: radial-gradient(45% 60% at 8% 20%, oklch(0.88 0.08 55), transparent 70%), radial-gradient(55% 65% at 30% 95%, oklch(0.8 0.09 330), transparent 70%), radial-gradient(60% 70% at 92% 15%, oklch(0.8 0.09 240), transparent 70%), radial-gradient(60% 60% at 75% 90%, oklch(0.74 0.1 275), transparent 70%), oklch(0.84 0.06 270);
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-family: var(--font); color: var(--ink);
+}
+.lk {
+  --chrome-solid: oklch(0.945 calc(0.022 * var(--tint)) var(--h));
+  --ink: oklch(0.24 0.012 var(--h)); --ink-2: oklch(0.38 0.014 var(--h)); --ink-3: oklch(0.57 0.018 var(--h)); --ink-4: oklch(0.7 0.016 var(--h));
+  --fill: oklch(0.3 0.03 var(--h) / .075); --fill-hover: oklch(0.3 0.03 var(--h) / .05); --fill-press: oklch(0.3 0.03 var(--h) / .11);
+  --line: oklch(0.3 0.03 var(--h) / .1); --line-strong: oklch(0.3 0.03 var(--h) / .26);
+  --tile: oklch(1 0 0 / .5); --tile-hover: oklch(1 0 0 / .72); --tile-edge: inset 0 0 0 .5px oklch(0.3 0.03 var(--h) / .1);
+  --raised: #fff; --raised-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .08), 0 1px 3px oklch(0.3 0.03 var(--h) / .12);
+  --drag-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .1), 0 10px 24px oklch(0.25 0.04 var(--h) / .22);
+  --accent: oklch(0.57 0.15 var(--ha)); --accent-ink: oklch(0.47 0.14 var(--ha)); --accent-fill: oklch(0.57 0.15 var(--ha) / .14); --on-accent: #fff;
+  --danger: oklch(0.56 0.19 27); --ok: oklch(0.6 0.13 155); --warn: oklch(0.7 0.14 75); --warn-ink: oklch(0.5 0.12 70); --warn-fill: oklch(0.78 0.14 75 / .2);
+  --f-amber: oklch(0.78 0.14 75); --f-blue: oklch(0.64 0.14 250); --f-violet: oklch(0.62 0.16 295); --f-green: oklch(0.68 0.13 155); --f-coral: oklch(0.68 0.15 30); --f-gray: oklch(0.66 0.01 var(--h));
+  --glass: oklch(0.985 0.006 var(--h) / .88);
+  --glass-shadow: 0 0 0 .5px oklch(0.25 0.03 var(--h) / .2), 0 2px 6px oklch(0.25 0.03 var(--h) / .06), 0 18px 44px oklch(0.25 0.03 var(--h) / .22);
+  --card-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .14), 0 1px 4px oklch(0.3 0.03 var(--h) / .08);
+  --win-shadow: 0 0 0 .5px oklch(0.2 0.03 var(--h) / .3);
+  --tip: oklch(0.24 0.012 var(--h)); --on-tip: oklch(0.97 0.005 var(--h));
+}
+.lk[data-theme="dark"] {
+  --chrome-solid: oklch(0.205 calc(0.02 * var(--tint)) var(--h));
+  --paint: oklch(0.22 calc(0.03 * var(--tint)) var(--h));
+  --ink: oklch(0.95 0.006 var(--h)); --ink-2: oklch(0.8 0.012 var(--h)); --ink-3: oklch(0.62 0.016 var(--h)); --ink-4: oklch(0.48 0.016 var(--h));
+  --fill: oklch(1 0 0 / .075); --fill-hover: oklch(1 0 0 / .05); --fill-press: oklch(1 0 0 / .11);
+  --line: oklch(1 0 0 / .085); --line-strong: oklch(1 0 0 / .22);
+  --tile: oklch(1 0 0 / .06); --tile-hover: oklch(1 0 0 / .1); --tile-edge: inset 0 0 0 .5px oklch(1 0 0 / .08);
+  --raised: oklch(1 0 0 / .12); --raised-shadow: inset 0 .5px 0 oklch(1 0 0 / .14), 0 0 0 .5px oklch(1 0 0 / .06), 0 1px 3px oklch(0 0 0 / .3);
+  --drag-shadow: inset 0 .5px 0 oklch(1 0 0 / .14), 0 10px 24px oklch(0 0 0 / .45);
+  --accent: oklch(0.74 0.13 var(--ha)); --accent-ink: oklch(0.82 0.11 var(--ha)); --accent-fill: oklch(0.74 0.13 var(--ha) / .2); --on-accent: oklch(0.2 0.04 var(--ha));
+  --danger: oklch(0.72 0.16 27); --ok: oklch(0.74 0.13 155); --warn: oklch(0.8 0.13 75); --warn-ink: oklch(0.85 0.11 80); --warn-fill: oklch(0.8 0.13 75 / .18);
+  --f-amber: oklch(0.8 0.13 75); --f-blue: oklch(0.72 0.12 245); --f-violet: oklch(0.72 0.14 300); --f-green: oklch(0.76 0.12 160); --f-coral: oklch(0.74 0.13 30); --f-gray: oklch(0.6 0.01 var(--h));
+  --glass: oklch(0.25 0.012 var(--h) / .9);
+  --glass-shadow: 0 0 0 .5px oklch(1 0 0 / .14), 0 18px 44px oklch(0 0 0 / .5);
+  --card-shadow: 0 0 0 .5px oklch(1 0 0 / .09), 0 2px 10px oklch(0 0 0 / .35);
+  --win-shadow: 0 0 0 .5px oklch(0 0 0 / .7), inset 0 .5px 0 oklch(1 0 0 / .1);
+  --tip: oklch(0.93 0.006 var(--h)); --on-tip: oklch(0.2 0.01 var(--h));
+  --pg-bg: oklch(0.17 0.006 var(--h)); --pg-fg: oklch(0.95 0.004 var(--h)); --pg-fg2: oklch(0.82 0.006 var(--h)); --pg-mut: oklch(0.62 0.01 var(--h)); --pg-sunk: oklch(0.22 0.008 var(--h)); --pg-line: oklch(1 0 0 / .08); --pg-line2: oklch(1 0 0 / .22);
+  --desk: radial-gradient(50% 60% at 10% 85%, oklch(0.36 0.09 330), transparent 70%), radial-gradient(60% 70% at 95% 10%, oklch(0.34 0.08 245), transparent 70%), radial-gradient(70% 60% at 50% 50%, oklch(0.24 0.05 285), transparent 80%), oklch(0.16 0.03 275);
+}
+
+/* ================= Shared pieces (from lokha.html) ================= */
+.lk button, .lk input { font: inherit; color: inherit; }
+.ic { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.fv { width: 16px; height: 16px; flex: none; display: block; }
+.t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.grow { flex: 1; }
+.ib { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; padding: 0; border-radius: 8px; background: transparent; color: var(--ink-3); cursor: pointer; }
+.ib.off { opacity: .4; }
+.ib.on { background: var(--fill); color: var(--ink); }
+.ib.sm { width: 22px; height: 22px; border-radius: 6px; }
+.ib.sm .ic { width: 14px; height: 14px; }
+.wb { width: 30px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--ink-2); }
+.wb svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.top { display: flex; align-items: center; gap: 2px; height: 44px; color: var(--ink-3); }
+.url { position: relative; display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 4px 0 11px; border-radius: 10px; background: var(--fill); font-size: 13px; color: var(--ink-3); white-space: nowrap; overflow: hidden; }
+.url .addr { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.url b { font-weight: 500; color: var(--ink); }
+.url.lifted { background: transparent; outline: 1.5px dashed var(--line-strong); outline-offset: -1.5px; color: var(--ink-4); }
+.url.lifted b { color: var(--ink-4); font-weight: 400; }
+.url.ask { box-shadow: 0 0 0 2px var(--accent); background: var(--raised); }
+.favs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 10px 0 8px; }
+.tile { position: relative; height: 44px; border-radius: 11px; display: grid; place-items: center; background: var(--tile); box-shadow: var(--tile-edge); }
+.tile .fv { width: 20px; height: 20px; }
+.tile.on { background: var(--raised); box-shadow: var(--raised-shadow); }
+.list { flex: 1; min-height: 0; overflow: hidden; }
+.row { position: relative; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 6px 0 10px; border-radius: 10px; font-size: 13.5px; color: var(--ink-2); }
+.row.on { background: var(--raised); box-shadow: var(--raised-shadow); color: var(--ink); }
+.row.asleep { color: var(--ink-3); }
+.row.asleep .fv { opacity: .5; }
+.row .tail { display: flex; align-items: center; gap: 6px; color: var(--ink-3); padding-right: 4px; font-size: 11.5px; white-space: nowrap; }
+.row .tail .ic { width: 14px; height: 14px; }
+.row.folder { color: var(--ink); font-weight: 500; }
+.row.folder .n { font-size: 11.5px; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; padding-right: 4px; }
+.row.new { color: var(--ink-3); }
+.kids { margin-left: 16px; }
+.spin { width: 14px; height: 14px; margin: 1px; flex: none; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.divider { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px 0 10px; font-size: 11.5px; color: var(--ink-3); }
+.divider hr { flex: 1; height: 1px; margin: 0 4px 0 0; border: 0; background: var(--line); }
+.divider span { display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; border-radius: 5px; }
+.divider span .ic { width: 12px; height: 12px; }
+.divider span.on { background: var(--accent-fill); color: var(--accent-ink); font-weight: 500; }
+.foot { display: flex; align-items: center; height: 44px; color: var(--ink-3); }
+.spaces { display: flex; align-items: center; gap: 2px; }
+.sp { position: relative; width: 30px; height: 28px; display: grid; place-items: center; border-radius: 8px; }
+.sp.on { background: var(--fill); }
+.sp svg { width: 20px; height: 20px; display: block; }
+.sp .dot { position: absolute; top: 3px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 1.5px var(--chrome-solid); }
+.glass.solid { background: oklch(0.985 0.006 var(--h) / .98); }
+.lk[data-theme="dark"] .glass.solid { background: oklch(0.25 0.012 var(--h) / .98); }
+.glass { background: var(--glass); -webkit-backdrop-filter: blur(28px) saturate(1.6); backdrop-filter: blur(28px) saturate(1.6); box-shadow: var(--glass-shadow); color: var(--ink); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--fill); font-size: 13px; font-weight: 500; white-space: nowrap; color: var(--ink); }
+.btn .ic { width: 14px; height: 14px; }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.ghost { background: transparent; color: var(--ink-2); }
+.btn.danger { color: var(--danger); }
+.btn.sm { height: 24px; padding: 0 9px; font-size: 12px; border-radius: 7px; }
+.toggle { position: relative; width: 30px; height: 18px; flex: none; border-radius: 9px; background: var(--line-strong); }
+.toggle::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px oklch(0 0 0 / .25); }
+.toggle.on { background: var(--accent); }
+.toggle.on::after { transform: translateX(12px); }
+.check { width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: 4.5px; box-shadow: inset 0 0 0 1.5px var(--line-strong); color: var(--on-accent); }
+.check.on { background: var(--accent); box-shadow: none; }
+.check .ic { width: 12px; height: 12px; stroke-width: 2; }
+.segc { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--fill); }
+.segc span { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 7px; color: var(--ink-2); font-size: 12.5px; white-space: nowrap; }
+.segc span.on { background: var(--raised); box-shadow: var(--raised-shadow); color: var(--ink); font-weight: 500; }
+.key { display: inline-grid; place-items: center; min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 5px; border-radius: 5px; background: var(--fill); font-size: 11.5px; color: var(--ink-2); }
+.select { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 9px; border-radius: 8px; background: var(--fill); font-size: 13px; white-space: nowrap; }
+.select svg:not(.ic) { width: 16px; height: 16px; }
+.select .ic { width: 14px; height: 14px; color: var(--ink-3); }
+.tip { display: inline-flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--tip); color: var(--on-tip); font-size: 12px; white-space: nowrap; }
+
+/* ================= Window ================= */
+.desk { position: relative; width: 1440px; height: 900px; overflow: hidden; background: var(--desk); isolation: isolate; border-radius: 10px; }
+body.shot .desk { border-radius: 0; }
+.win { position: absolute; inset: 0; border-radius: 8px; overflow: hidden; -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8); box-shadow: var(--win-shadow); user-select: none; cursor: default; -webkit-font-smoothing: antialiased; }
+body.shot .win { border-radius: 0; }
+.win::before, .win::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+.win::before { background: var(--paint); opacity: var(--op); }
+.win::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); opacity: calc(var(--grain) * .4); mix-blend-mode: overlay; }
+.side { position: absolute; z-index: 2; inset: 0 auto 0 0; width: var(--sw, 252px); padding: 0 10px; box-sizing: border-box; display: flex; flex-direction: column; transition: width .32s cubic-bezier(.34, 1.36, .5, 1); }
+.page { position: absolute; z-index: 1; left: var(--sw, 252px); top: 8px; right: 8px; bottom: 8px; border-radius: 8px; overflow: hidden; background: var(--pg-bg); color: var(--pg-fg); box-shadow: var(--card-shadow); }
+/* An agent is driving this tab: a thin accent edge on the card. You driving: no edge. */
+.page.driven { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-fill); }
+.ov { position: absolute; z-index: 6; }
+
+/* Motion: only where it explains a state change. Springy arrive, quick pop for glass. */
+@keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
+@keyframes pop { from { opacity: 0; transform: scale(.94); } }
+@keyframes slidein { from { opacity: 0; transform: translateX(-14px); } }
+.arrive { animation: arrive .32s cubic-bezier(.34, 1.36, .5, 1) both; }
+.pop { animation: pop .26s cubic-bezier(.34, 1.56, .5, 1) both; transform-origin: var(--from, 50% 0); }
+.slidein { animation: slidein .32s cubic-bezier(.34, 1.36, .5, 1) both; }
+@media (prefers-reduced-motion: reduce) { .arrive, .pop, .slidein, .spin { animation: none !important; } .side { transition: none; } }
+
+/* ================= New pieces ================= */
+/* Threads in Today: a first-class row that owns tabs. */
+.row.thread { color: var(--ink); font-weight: 500; }
+.row.thread .tg { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border-radius: 5px; background: var(--accent-fill); color: var(--accent-ink); }
+.row.thread .tg .ic { width: 12px; height: 12px; stroke-width: 1.7; }
+.row.thread .tg.ext { background: none; }
+.row.thread .tg.ext .fv { width: 16px; height: 16px; }
+.kids.own { position: relative; }
+.kids.own::before { content: ""; position: absolute; left: -7px; top: 4px; bottom: 6px; width: 1.5px; border-radius: 1px; background: var(--accent); opacity: .45; }
+.fvw { position: relative; width: 16px; height: 16px; flex: none; }
+.fvw .own { position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px var(--chrome-solid); }
+.fvw .own.you { background: var(--ink-3); }
+.st { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 10px; font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+.st.need { background: var(--warn-fill); color: var(--warn-ink); }
+.st.need::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+.st.run { color: var(--ink-3); font-weight: 400; padding: 0 2px; }
+.st.done { color: var(--ok); font-weight: 400; padding: 0 2px; }
+.st.done .ic, .st.bad .ic { width: 13px; height: 13px; stroke-width: 2; }
+.st.bad { color: var(--danger); font-weight: 400; padding: 0 2px; }
+.st.you { background: var(--fill); color: var(--ink-2); }
+.st.acc { background: var(--accent-fill); color: var(--accent-ink); }
+.st.mut { background: var(--fill); color: var(--ink-3); font-weight: 400; }
+.row .spin { width: 12px; height: 12px; }
+
+/* Command bar (option B of the address bar) with routes. */
+.cmd { width: 680px; box-sizing: border-box; padding: 0 8px 8px; border-radius: 12px; }
+.cmd-in { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 17px; }
+.cmd-in > .ic { width: 18px; height: 18px; color: var(--ink-3); }
+.cmd-in .q { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
+.caret { display: inline-block; width: 1.5px; height: 1.15em; vertical-align: -0.18em; background: var(--accent); }
+.chipx { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 7px; border-radius: 13px; background: var(--fill); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.chipx .fv { width: 14px; height: 14px; }
+.chipx svg:not(.fv):not(.ic) { width: 16px; height: 16px; }
+.chipx .ic { width: 13px; height: 13px; }
+.chipx.acc { background: var(--accent-fill); color: var(--accent-ink); }
+.res { display: flex; align-items: center; gap: 11px; height: 40px; padding: 0 10px; border-radius: 10px; font-size: 13.5px; color: var(--ink); }
+.res .ic { color: var(--ink-2); }
+.res .t2 { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.res .t2 small { font-size: 12.5px; color: var(--ink-3); margin-left: 6px; }
+.res .kind { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.res.on { background: var(--fill-press); }
+.res.on .kind { color: var(--ink); }
+.res.top { height: 62px; gap: 13px; }
+.res.top .big { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 8px; background: var(--fill); }
+.res.top .big.acc { background: var(--accent); color: var(--on-accent); }
+.res.top .big.acc .ic { color: var(--on-accent); width: 16px; height: 16px; }
+.res.top .t2 b { display: block; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.res.top .t2 small { display: block; margin: 1px 0 0; font-size: 12px; }
+.routes { display: flex; align-items: center; gap: 8px; padding: 4px 10px 8px; font-size: 12px; color: var(--ink-3); }
+.routes .segc span { font-size: 12px; height: 22px; padding: 0 9px; }
+.routes .segc span .ic { width: 12px; height: 12px; }
+.sec { display: flex; align-items: center; gap: 8px; height: 24px; padding: 6px 10px 2px; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.qc { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px 0 9px; border-radius: 9px; background: var(--fill-hover); box-shadow: var(--tile-edge); font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+.sline { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; font-size: 13.5px; }
+.sline > .ic { color: var(--ink-2); margin-right: 3px; }
+.sline .kind { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+.cmd-foot { display: flex; gap: 16px; padding: 10px 10px 2px; margin-top: 6px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }
+.cmd-foot .key { margin-right: 5px; }
+.newtab { position: absolute; inset: 0; display: grid; place-items: center; color: var(--pg-mut); }
+
+/* Agent cursor on a page. */
+.acur { position: absolute; z-index: 5; display: flex; align-items: flex-start; gap: 2px; pointer-events: none; }
+.acur svg { width: 20px; height: 20px; filter: drop-shadow(0 1px 2px oklch(0 0 0 / .3)); }
+.acur span { margin-top: 14px; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 11.5px; font-weight: 500; line-height: 20px; white-space: nowrap; }
+
+/* Run bar at the top of an agent's tab. */
+.runbar { position: absolute; z-index: 6; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 6px 0 12px; border-radius: 20px; font-size: 13px; white-space: nowrap; }
+.runbar .tg { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; background: var(--accent); color: var(--on-accent); }
+.runbar .tg .ic { width: 13px; height: 13px; }
+.runbar b { font-weight: 600; }
+.runbar small { color: var(--ink-3); font-size: 12.5px; }
+.runbar .sepv { width: 1px; height: 18px; background: var(--line); }
+
+/* Panels and cards in glass. */
+.card { border-radius: 14px; padding: 14px; box-sizing: border-box; font-size: 13px; }
+.card h3 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -0.005em; }
+.card .sub { margin: 2px 0 0; color: var(--ink-3); font-size: 12.5px; }
+.kv { display: grid; grid-template-columns: 92px 1fr; gap: 7px 12px; margin: 12px 0; font-size: 13px; }
+.kv dt { color: var(--ink-3); }
+.kv dd { margin: 0; color: var(--ink); min-width: 0; }
+.kv dd small { color: var(--ink-3); font-size: 12px; }
+.kv dd .fv, .kv dd svg:not(.ic) { display: inline-block; vertical-align: -3px; width: 14px; height: 14px; margin-right: 5px; }
+.kv dd .ic { display: inline-block; vertical-align: -2px; width: 13px; height: 13px; margin-right: 4px; color: var(--ink-3); }
+.hl { padding: 1px 5px; border-radius: 4px; background: var(--accent-fill); color: var(--accent-ink); font-weight: 500; }
+.note { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; color: var(--ink-3); line-height: 1.4; }
+.note .ic { width: 14px; height: 14px; margin-top: 1px; }
+.actions { display: flex; gap: 6px; align-items: center; }
+.hsep { height: 1px; background: var(--line); margin: 12px 0; }
+.lbl { display: block; font-size: 11px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--ink-3); }
+.mono { font: 12px ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.pointer { position: absolute; width: 14px; height: 14px; background: inherit; transform: rotate(45deg); }
+
+/* ---------- Sites (follow the theme, as most sites do) ---------- */
+.site { font: 14px/1.55 system-ui, "Segoe UI", sans-serif; color: var(--pg-fg); }
+.pg-mut { color: var(--pg-mut); }
+.pbtn { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 16px; border-radius: 6px; font-size: 14px; font-weight: 600; background: var(--pg-sunk); color: var(--pg-fg); box-shadow: inset 0 0 0 1px var(--pg-line2); }
+
+/* Canvas-like LMS */
+.lms { display: flex; height: 100%; }
+.lms-rail { width: 64px; background: #394b58; display: flex; flex-direction: column; align-items: center; gap: 18px; padding-top: 16px; }
+.lms-rail i { width: 26px; height: 26px; border-radius: 6px; background: oklch(1 0 0 / .16); }
+.lms-rail i:first-child { width: 34px; height: 34px; border-radius: 50%; background: #c8102e; }
+.lms-nav { width: 170px; padding: 64px 0 0 22px; font-size: 13.5px; }
+.lms-nav div { padding: 6px 0; color: #2d6fb7; }
+.lms-nav div.on { color: var(--pg-fg); font-weight: 600; border-left: 3px solid var(--pg-fg); margin-left: -12px; padding-left: 9px; }
+.lms-main { flex: 1; padding: 0 40px; overflow: hidden; }
+.lms-crumb { height: 52px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--pg-line); font-size: 13.5px; color: #2d6fb7; }
+.lms h1 { font-size: 26px; font-weight: 600; margin: 24px 0 6px; letter-spacing: -0.01em; }
+.lms-meta { display: flex; gap: 22px; padding: 10px 0; border-top: 1px solid var(--pg-line); border-bottom: 1px solid var(--pg-line); font-size: 13.5px; color: var(--pg-fg2); }
+.lms-meta b { font-weight: 600; color: var(--pg-fg); }
+.lms-box { margin-top: 22px; max-width: 640px; padding: 18px 20px; border: 1px solid var(--pg-line); border-radius: 6px; background: var(--pg-sunk); }
+.lms-box h4 { margin: 0 0 12px; font-size: 15px; }
+.lms-file { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--pg-line2); border-radius: 6px; background: var(--pg-bg); font-size: 13.5px; }
+.lms-file .pdf { width: 26px; height: 30px; border-radius: 3px; background: #d93b2b; color: #fff; font-size: 8.5px; font-weight: 700; display: grid; place-items: end center; padding-bottom: 4px; box-sizing: border-box; }
+.lms-ta { height: 64px; margin-top: 12px; border: 1px solid var(--pg-line2); border-radius: 6px; background: var(--pg-bg); padding: 8px 10px; font-size: 13px; color: var(--pg-mut); box-sizing: border-box; }
+.lms-sub { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.lms-sub .go { background: #2d6fb7; color: #fff; box-shadow: none; }
+
+/* Search results page */
+.serp { padding: 0 0 0 0; height: 100%; }
+.serp-top { display: flex; align-items: center; gap: 22px; height: 70px; padding: 0 28px; border-bottom: 1px solid var(--pg-line); }
+.serp-logo { font: 600 22px/1 system-ui, sans-serif; letter-spacing: -0.02em; }
+.serp-logo span:nth-child(1) { color: #4285f4; } .serp-logo span:nth-child(2) { color: #ea4335; } .serp-logo span:nth-child(3) { color: #fbbc05; } .serp-logo span:nth-child(4) { color: #4285f4; } .serp-logo span:nth-child(5) { color: #34a853; } .serp-logo span:nth-child(6) { color: #ea4335; }
+.serp-box { flex: 1; max-width: 560px; height: 42px; border-radius: 21px; box-shadow: 0 0 0 1px var(--pg-line2); display: flex; align-items: center; padding: 0 18px; font-size: 15px; color: var(--pg-fg); }
+.serp-res { padding: 18px 28px 0 28px; max-width: 620px; }
+.serp-r { margin-bottom: 24px; }
+.serp-r .ssrc { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--pg-fg2); }
+.serp-r .ssrc .fv { width: 22px; height: 22px; padding: 4px; box-sizing: border-box; border-radius: 50%; background: var(--pg-sunk); }
+.serp-r .ssrc small { display: block; color: var(--pg-mut); font-size: 12px; }
+.serp-r a { display: block; margin: 4px 0 3px; font-size: 19px; color: #1a0dab; text-decoration: none; }
+.lk[data-theme="dark"] .serp-r a { color: #99c3ff; }
+.serp-r p { margin: 0; font-size: 13.5px; color: var(--pg-fg2); }
+
+/* Vercel-like login */
+.vlog { height: 100%; display: flex; flex-direction: column; }
+.vlog-top { height: 64px; display: flex; align-items: center; padding: 0 28px; border-bottom: 1px solid var(--pg-line); gap: 10px; font-weight: 600; }
+.vlog-top svg { width: 22px; height: 22px; }
+.vlog-body { flex: 1; display: grid; place-items: center; }
+.vlog-col { width: 360px; margin-top: -120px; }
+.vlog h1 { margin: 0 0 26px; font-size: 30px; font-weight: 700; letter-spacing: -0.03em; text-align: center; }
+.vbtn { height: 46px; border-radius: 8px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px; font-weight: 500; background: var(--pg-fg); color: var(--pg-bg); margin-bottom: 10px; }
+.vbtn.alt { background: transparent; color: var(--pg-fg); box-shadow: inset 0 0 0 1px var(--pg-line2); }
+.vor { display: flex; align-items: center; gap: 10px; margin: 16px 0; font-size: 12.5px; color: var(--pg-mut); }
+.vor hr { flex: 1; border: 0; height: 1px; background: var(--pg-line); }
+.vin { position: relative; height: 46px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--pg-line2); display: flex; align-items: center; padding: 0 14px; font-size: 15px; color: var(--pg-mut); margin-bottom: 10px; }
+.vin.focus { box-shadow: inset 0 0 0 1px var(--pg-fg), 0 0 0 3px oklch(0.6 0.15 250 / .25); }
+.vin.agent { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 4px var(--accent-fill); }
+.vin .jmark { position: absolute; right: 8px; top: 9px; width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
+.vin .jmark .ic { width: 15px; height: 15px; }
+
+/* jaal's own pages: Library, Settings, thread pages. They use the chrome's tokens on the page card. */
+.jp { height: 100%; display: flex; flex-direction: column; background: var(--pg-bg); color: var(--ink); }
+.jp-head { display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 20px; border-bottom: 1px solid var(--line); flex: none; }
+.jp-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.jp-tabs { display: flex; gap: 2px; }
+.jp-tabs span { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 8px; font-size: 13px; color: var(--ink-2); }
+.jp-tabs span .ic { width: 14px; height: 14px; color: var(--ink-3); }
+.jp-tabs span.on { background: var(--fill); color: var(--ink); font-weight: 500; }
+.jp-tabs span.on .ic { color: var(--ink); }
+.jp-search { display: flex; align-items: center; gap: 8px; width: 240px; height: 30px; padding: 0 10px; border-radius: 8px; background: var(--fill); font-size: 13px; color: var(--ink-3); }
+.jp-search .ic { width: 14px; height: 14px; }
+.jp-body { flex: 1; min-height: 0; overflow: hidden; }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--fill); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.pill .ic { width: 13px; height: 13px; }
+.pill.rec::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.panel { border-radius: 12px; background: var(--pg-sunk); padding: 14px; box-sizing: border-box; }
+.lk[data-theme="dark"] .panel { background: oklch(1 0 0 / .04); }
+
+/* Thread page */
+.th { height: 100%; display: flex; flex-direction: column; }
+.th-head { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 20px; border-bottom: 1px solid var(--line); flex: none; }
+.th-head .tg { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; background: var(--accent-fill); color: var(--accent-ink); }
+.th-head .tg .ic { width: 14px; height: 14px; }
+.th-head b { font-size: 14px; font-weight: 600; }
+.th-body { flex: 1; min-height: 0; overflow: hidden; padding: 26px 0 0; }
+.th-col { max-width: 700px; margin: 0 auto; padding: 0 24px; }
+.q-you { display: flex; justify-content: flex-end; margin-bottom: 20px; }
+.q-you div { max-width: 520px; padding: 10px 14px; border-radius: 14px 14px 4px 14px; background: var(--fill); font-size: 14.5px; color: var(--ink); }
+.ans { font-size: 14.5px; line-height: 1.62; color: var(--ink); }
+.ans p { margin: 0 0 12px; }
+.cite { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px 0 4px; margin: 0 1px; border-radius: 6px; background: var(--fill); font-size: 11.5px; color: var(--ink-2); vertical-align: 1px; font-weight: 500; }
+.cite .fv { width: 12px; height: 12px; }
+.cite.read { background: var(--accent-fill); color: var(--accent-ink); }
+.costtbl { width: 100%; border-collapse: collapse; margin: 6px 0 14px; font-size: 13px; }
+.costtbl th { text-align: left; font-weight: 500; color: var(--ink-3); font-size: 12px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.costtbl td { padding: 8px 10px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.costtbl td b { font-weight: 600; }
+.srcs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 16px; }
+.srcc { display: flex; flex-direction: column; gap: 6px; padding: 10px 11px; border-radius: 10px; background: var(--fill-hover); box-shadow: var(--tile-edge); font-size: 12.5px; }
+.srcc b { font-weight: 500; color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.srcc .s1 { display: flex; align-items: center; gap: 7px; color: var(--ink-3); font-size: 12px; }
+.srcc .s1 .fv { width: 14px; height: 14px; }
+.srcc .s2 { display: flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: 11.5px; }
+.bar { flex: 1; height: 4px; border-radius: 2px; background: var(--fill-press); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+.dock { flex: none; padding: 12px 24px 18px; }
+.dock-in { max-width: 700px; margin: 0 auto; display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 8px 0 16px; border-radius: 14px; background: var(--pg-bg); box-shadow: 0 0 0 1px var(--line-strong), 0 6px 20px oklch(0.3 0.03 var(--h) / .1); font-size: 14.5px; color: var(--ink-3); }
+.dock-in .rt { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
+
+/* Thread column (1B) */
+.tcol { position: absolute; left: 0; top: 0; bottom: 0; width: 400px; display: flex; flex-direction: column; background: var(--pg-bg); border-right: 1px solid var(--line); z-index: 2; }
+.tcol .th-head { padding: 0 14px; }
+.tcol .th-body { padding: 18px 0 0; }
+.tcol .th-col { padding: 0 18px; }
+.tcol .ans { font-size: 13.5px; }
+.tcol .q-you div { font-size: 13.5px; }
+.tcol .dock { padding: 10px 14px 14px; }
+.tcol .dock-in { height: 44px; font-size: 13.5px; }
+.tright { position: absolute; left: 400px; right: 0; top: 0; bottom: 0; }
+.tabhead { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-bottom: 1px solid var(--pg-line); font-size: 12.5px; color: var(--pg-mut); background: var(--pg-sunk); }
+.tabhead .fv { width: 14px; height: 14px; }
+
+/* Library */
+.week { display: flex; gap: 6px; }
+.week span { display: grid; justify-items: center; width: 46px; padding: 6px 0; border-radius: 9px; font-size: 11.5px; color: var(--ink-3); }
+.week span b { font-size: 15px; font-weight: 600; color: var(--ink-2); }
+.week span.on { background: var(--accent); color: var(--on-accent); }
+.week span.on b { color: var(--on-accent); }
+.lanes { position: relative; margin: 14px 0 0; }
+.lane { position: relative; display: flex; align-items: center; height: 38px; border-top: 1px solid var(--line); }
+.lane > em { width: 96px; flex: none; display: flex; align-items: center; gap: 7px; font-style: normal; font-size: 12.5px; color: var(--ink-2); }
+.lane > em svg { width: 16px; height: 16px; }
+.lane .trk { position: relative; flex: 1; height: 100%; }
+.band { position: absolute; top: 7px; height: 24px; border-radius: 6px; display: flex; align-items: center; padding: 0 8px; box-sizing: border-box; font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; }
+.hours { display: flex; margin-left: 96px; font-size: 11px; color: var(--ink-4); }
+.hours span { flex: 1; }
+.playhead { position: absolute; top: -8px; bottom: -4px; width: 2px; background: var(--ink); border-radius: 1px; }
+.playhead::before { content: attr(data-t); position: absolute; top: -20px; left: 50%; transform: translateX(-50%); height: 20px; padding: 0 7px; border-radius: 6px; background: var(--ink); color: var(--pg-bg); font-size: 11.5px; font-weight: 600; line-height: 20px; white-space: nowrap; }
+.snap { border-radius: 12px; box-shadow: 0 0 0 1px var(--line); padding: 8px; background: var(--chrome-solid); }
+.snap .row { height: 30px; font-size: 13px; }
+.optrow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; }
+.optrow.on { box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--accent-fill); }
+.optrow small { display: block; color: var(--ink-3); font-size: 12px; }
+.optrow .radio { width: 16px; height: 16px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line-strong); display: grid; place-items: center; }
+.optrow.on .radio { background: var(--accent); box-shadow: none; }
+.optrow.on .radio::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--on-accent); }
+.prow { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 13px; border-bottom: 1px solid var(--line); }
+.prow:last-child { border-bottom: 0; }
+.prow .t small { display: block; font-size: 12px; color: var(--ink-3); white-space: normal; }
+.prow > .ic { color: var(--ink-3); }
+
+/* Tables (access log, receipts) */
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tbl th { text-align: left; font-weight: 500; font-size: 12px; color: var(--ink-3); padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tbl td { padding: 0 10px; height: 44px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tbl td .cellf { display: flex; align-items: center; gap: 8px; }
+.tbl td small { color: var(--ink-3); font-size: 12px; }
+.tbl tr.sel td { background: var(--fill-hover); }
+
+/* Cleanup preview in the sidebar */
+.cu-head { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 4px 0 10px; }
+.cu-head b { font-size: 14px; font-weight: 600; }
+.cu-dest { display: flex; align-items: center; gap: 7px; height: 26px; padding: 4px 10px 0; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.cu-dest svg:not(.ic) { width: 15px; height: 15px; }
+.cu-dest .fv { width: 15px; height: 15px; }
+.cu-dest .ic { width: 12px; height: 12px; color: var(--ink-4); }
+.cu-dest small { margin-left: auto; font-weight: 400; color: var(--ink-3); }
+.cu-dest .newf { padding: 1px 6px; border-radius: 5px; background: var(--accent-fill); color: var(--accent-ink); font-weight: 500; font-size: 11px; }
+.cu-row { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px 0 10px; border-radius: 10px; }
+.cu-row .t b { display: block; font-size: 13.5px; font-weight: 400; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.cu-row .t small { display: block; font-size: 11.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; }
+.cu-row.off .t b, .cu-row.off .fv { opacity: .45; }
+.cu-row.drag { background: var(--raised); box-shadow: var(--drag-shadow); transform: translateX(8px) rotate(-1deg); }
+.cu-row.hot { background: var(--fill-hover); }
+.cu-drop { margin: 2px 6px; height: 34px; border-radius: 9px; outline: 1.5px dashed var(--accent); outline-offset: -1.5px; background: var(--accent-fill); }
+.cu-foot { padding: 10px 4px 10px; border-top: 1px solid var(--line); }
+
+/* Board (3B) */
+.board { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+.bcol { border-radius: 12px; background: var(--pg-sunk); padding: 10px; min-height: 0; }
+.lk[data-theme="dark"] .bcol { background: oklch(1 0 0 / .04); }
+.bcol-h { display: flex; align-items: center; gap: 8px; height: 26px; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+.bcol-h svg { width: 18px; height: 18px; }
+.bcol-h small { margin-left: auto; font-weight: 400; color: var(--ink-3); font-size: 12px; }
+.bf { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 4px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); }
+.bf .fv { width: 14px; height: 14px; }
+.bf small { margin-left: auto; color: var(--ink-3); font-weight: 400; }
+.bcard { display: flex; align-items: center; gap: 9px; padding: 7px 9px; margin: 3px 0 3px 14px; border-radius: 9px; background: var(--pg-bg); box-shadow: var(--card-shadow); font-size: 12.5px; }
+.bcard .fv { width: 14px; height: 14px; }
+.bcard .t small { display: block; color: var(--ink-3); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+.bcard.in { box-shadow: 0 0 0 1.5px var(--accent), var(--card-shadow); }
+.bcard.dim { opacity: .55; box-shadow: none; background: transparent; }
+.rule { padding: 12px; border-radius: 12px; background: var(--pg-bg); box-shadow: var(--card-shadow); margin-bottom: 10px; font-size: 13px; }
+.rule p { margin: 0 0 8px; font-size: 13.5px; line-height: 1.45; color: var(--ink); }
+.rule .parsed { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-3); }
+.tok { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border-radius: 6px; background: var(--fill); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.tok .fv, .tok svg:not(.ic) { width: 13px; height: 13px; }
+.tok .ic { width: 12px; height: 12px; }
+.tok.dst { background: var(--accent-fill); color: var(--accent-ink); font-weight: 500; }
+.rule .rf { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }
+.rule.editing { box-shadow: 0 0 0 2px var(--accent), var(--card-shadow); }
+
+/* Runs board (2B) */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.rtile { border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--line); background: var(--pg-bg); }
+.rtile.need { box-shadow: 0 0 0 2px var(--warn); }
+.rtile .shot { position: relative; height: 196px; overflow: hidden; background: var(--pg-sunk); border-bottom: 1px solid var(--line); }
+.rtile .shot .mini { position: absolute; left: 0; top: 0; width: 1180px; height: 884px; transform: scale(.287); transform-origin: 0 0; pointer-events: none; background: var(--pg-bg); }
+.rtile .meta { padding: 10px 12px; }
+.rtile .meta .l1 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.rtile .meta .l1 .tg { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 5px; background: var(--accent-fill); color: var(--accent-ink); }
+.rtile .meta .l1 .tg .ic { width: 11px; height: 11px; }
+.rtile .meta .l2 { margin-top: 4px; font-size: 12px; color: var(--ink-3); }
+.permit { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+
+/* Settings */
+.jp.set { display: flex; flex-direction: row; height: 100%; }
+.set-nav { width: 210px; padding: 16px 10px; border-right: 1px solid var(--line); box-sizing: border-box; }
+.set-nav div { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--ink-2); }
+.set-nav div .ic { width: 15px; height: 15px; color: var(--ink-3); }
+.set-nav div.on { background: var(--fill); color: var(--ink); font-weight: 500; }
+.set-main { flex: 1; padding: 22px 28px; overflow: hidden; }
+.set-main h2 { margin: 0 0 4px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.conn { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); margin-bottom: 8px; }
+.conn.on { box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--accent-fill); }
+.conn .logo { width: 34px; height: 34px; border-radius: 9px; flex: none; display: grid; place-items: center; }
+.conn .logo .fv { width: 34px; height: 34px; }
+.conn .t b { display: block; font-size: 13.5px; font-weight: 600; }
+.conn .t small { display: block; font-size: 12px; color: var(--ink-3); }
+
+/* Hello */
+.hello { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--fill); }
+.hello .face { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+.hello .face .ic { width: 20px; height: 20px; }
+.hello b { display: block; font-size: 13px; font-weight: 600; }
+.hello small { display: block; font-size: 12px; color: var(--ink-3); }
+
+/* Account picker */
+.acct { display: flex; align-items: center; gap: 11px; height: 50px; padding: 0 10px; border-radius: 10px; font-size: 13.5px; }
+.acct.on { background: var(--fill-press); }
+.acct .t b { display: block; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.acct .t small { display: block; font-size: 12px; color: var(--ink-3); }
+.acct .src { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink-3); }
+.acct .src .fv { width: 14px; height: 14px; }
+.avatar { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 12.5px; font-weight: 600; color: #fff; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="g-mail" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6b5b"/><stop offset="1" stop-color="#e8402f"/></linearGradient>
+    <linearGradient id="g-muse" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6a5cff"/><stop offset="1" stop-color="#1cb5e0"/></linearGradient>
+    <clipPath id="front"><rect x="0" y="12" width="24" height="12"/></clipPath>
+  </defs>
+  <!-- Stand-in site icons. Simple shapes, not the real marks. -->
+  <symbol id="f-gh" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#1f2328"/><rect x=".5" y=".5" width="15" height="15" rx="3.2" fill="none" stroke="#fff" stroke-opacity=".18"/><circle cx="8" cy="7.6" r="3.6" fill="none" stroke="#fff" stroke-width="1.4"/><path d="M6.6 11.2v1.8M9.4 11.2v1.8" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></symbol>
+  <symbol id="f-vercel" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#000"/><path d="M8 4.2 12.2 11.6H3.8z" fill="#fff"/></symbol>
+  <symbol id="f-mail" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="url(#g-mail)"/><path d="M3.5 5.5h9v5.5h-9z" fill="none" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/><path d="m3.7 5.8 4.3 3.3 4.3-3.3" fill="none" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+  <symbol id="f-canvas" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#d6402e"/><circle cx="8" cy="8" r="3.3" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="8" cy="2.9" r=".9" fill="#fff"/><circle cx="8" cy="13.1" r=".9" fill="#fff"/><circle cx="2.9" cy="8" r=".9" fill="#fff"/><circle cx="13.1" cy="8" r=".9" fill="#fff"/></symbol>
+  <symbol id="f-cal" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#fff"/><rect x=".5" y=".5" width="15" height="15" rx="3.2" fill="none" stroke="#000" stroke-opacity=".12"/><path d="M0 3.6A3.6 3.6 0 0 1 3.6 0h8.8A3.6 3.6 0 0 1 16 3.6V5H0z" fill="#3b78e7"/><text x="8" y="13.3" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="7.4" font-weight="600" fill="#1c1c1e">6</text></symbol>
+  <symbol id="f-claude" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#d97757"/><path d="M8 3.2v9.6M3.2 8h9.6M4.6 4.6l6.8 6.8M11.4 4.6l-6.8 6.8" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="f-codex" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#111"/><path d="m4.2 5.4 2.6 2.6-2.6 2.6M8.4 10.8h3.6" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-grok" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#0b0b0b"/><path d="M11.6 3.6 4.4 12.4" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="6.6" cy="6.4" r="2.2" fill="none" stroke="#fff" stroke-width="1.3"/></symbol>
+  <symbol id="f-chitti" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#f0b429"/><path d="M4 9.6c0-2.6 1.8-4.6 4.2-4.6 1.6 0 2.8.9 3.4 2.2l1.6.4-1.5.9c0 2.6-2 4.3-4.4 4.3-1.9 0-3.3-1.3-3.3-3.2z" fill="#3b2600"/><circle cx="9.6" cy="7.4" r=".75" fill="#f0b429"/></symbol>
+  <symbol id="f-muse" viewBox="0 0 16 16"><rect width="16" height="16" rx="8" fill="url(#g-muse)"/><path d="M4.6 10.8V5.6l3.4 3.6 3.4-3.6v5.2" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-1p" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="#1a6fd6"/><circle cx="8" cy="8" r="5.4" fill="none" stroke="#fff" stroke-width="1.2"/><rect x="7.1" y="4.6" width="1.8" height="6.8" rx=".9" fill="#fff"/></symbol>
+  <symbol id="f-key" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#5b6270"/><circle cx="6" cy="9.6" r="2.2" fill="none" stroke="#fff" stroke-width="1.4"/><path d="M7.6 8 11.6 4M10.2 5.4l1.4 1.4" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="f-google" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#fff"/><rect x=".5" y=".5" width="15" height="15" rx="3.2" fill="none" stroke="#000" stroke-opacity=".12"/><path d="M11.8 7.4H8.1v1.6h2.1c-.3 1-1.1 1.6-2.1 1.6a2.6 2.6 0 0 1 0-5.2c.6 0 1.2.2 1.6.6l1.2-1.2A4.3 4.3 0 1 0 8.1 12.3c2.4 0 4-1.7 4-4.1 0-.3 0-.5-.3-.8z" fill="#4285f4"/></symbol>
+  <symbol id="f-cf" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#f6821f"/><path d="M4 11h8.4a2 2 0 0 0-.4-3.9 3.2 3.2 0 0 0-6.1-.7A2.3 2.3 0 0 0 4 11z" fill="#fff"/></symbol>
+  <symbol id="f-doc" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#fff"/><rect x=".5" y=".5" width="15" height="15" rx="3.2" fill="none" stroke="#000" stroke-opacity=".14"/><path d="M5 4.5h6M5 7h6M5 9.5h4" stroke="#1c1c1e" stroke-width="1.2" stroke-linecap="round"/></symbol>
+  <symbol id="f-read" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#e9762b"/><path d="M8 5.2C7 4.4 5.6 4.1 4 4.3v6.8c1.6-.2 3 .1 4 .9 1-.8 2.4-1.1 4-.9V4.3c-1.6-.2-3 .1-4 .9z" fill="#fff"/></symbol>
+  <symbol id="f-plane" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#1f8fe5"/><path d="M12.6 3.4 3.6 7.2l3.4 1.3 1.3 3.4zM7 8.5l2.4-2.4" fill="#fff" stroke="#fff" stroke-width=".8" stroke-linejoin="round"/></symbol>
+  <symbol id="f-reddit" viewBox="0 0 16 16"><rect width="16" height="16" rx="8" fill="#ff4500"/><ellipse cx="8" cy="9.2" rx="4" ry="2.8" fill="#fff"/><circle cx="6.5" cy="9" r=".7" fill="#ff4500"/><circle cx="9.5" cy="9" r=".7" fill="#ff4500"/><circle cx="11" cy="4.6" r=".9" fill="#fff"/></symbol>
+  <symbol id="f-yt" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#ff1f1f"/><path d="M6.4 5.2v5.6L11 8z" fill="#fff"/></symbol>
+  <symbol id="f-news" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#4c8bf5"/><circle cx="8" cy="8" r="4.4" fill="none" stroke="#fff" stroke-width="1.3"/><circle cx="8" cy="8" r="1.7" fill="#fff"/></symbol>
+  <symbol id="f-shop" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#f08c00"/><path d="M4.4 6h7.2l-.6 6H5z" fill="#fff"/><path d="M6.3 6V5a1.7 1.7 0 0 1 3.4 0v1" fill="none" stroke="#fff" stroke-width="1.1"/></symbol>
+  <symbol id="f-ets" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#0a5a8a"/><text x="8" y="11" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="6.5" font-weight="700" fill="#fff">GRE</text></symbol>
+  <symbol id="f-stateu" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#7a1f2b"/><text x="8" y="11.6" text-anchor="middle" font-family="Georgia,serif" font-size="9.5" font-weight="700" fill="#fff">S</text></symbol>
+  <symbol id="f-studi" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#2f9e6e"/><path d="M5 10.4c.6.8 1.6 1.2 3 1.2 1.6 0 2.8-.7 2.8-1.9 0-2.6-5.4-1.4-5.4-3.9 0-1.1 1-1.9 2.6-1.9 1.2 0 2.1.4 2.6 1.1" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="f-linear" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#5e6ad2"/><path d="M4 9.6 6.4 12M4 7l5 5M4.6 4.6l6.8 6.8M7 4l5 5M9.6 4 12 6.4" stroke="#fff" stroke-width="1" stroke-linecap="round"/></symbol>
+  <symbol id="f-mdn" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#15141a"/><path d="M4 11.6 6.6 4.4M7.2 11.6 9.8 4.4M10.6 4.4v7.2" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></symbol>
+  <symbol id="f-spotify" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="#1fb866"/><path d="M4.3 6.2c2.6-.8 5.2-.6 7.4.6M4.8 8.4c2.2-.6 4.4-.4 6.2.5M5.3 10.4c1.8-.4 3.4-.3 4.8.4" fill="none" stroke="#0b3d22" stroke-width="1.2" stroke-linecap="round"/></symbol>
+
+  <!-- UI icons: 16px grid, 1.5px stroke. -->
+  <symbol id="i-side" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2.2"/><path d="M6.2 3v10"/></symbol>
+  <symbol id="i-back" viewBox="0 0 16 16"><path d="M9.8 3.5 5.3 8l4.5 4.5"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 16 16"><path d="M12.6 8.4A4.7 4.7 0 1 1 11.2 4.6M12.4 2.6v2.6H9.8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></symbol>
+  <symbol id="i-library" viewBox="0 0 16 16"><rect x="2.4" y="3" width="3" height="10" rx=".9"/><rect x="6.4" y="3" width="3" height="10" rx=".9"/><path d="m10.6 4.3 2.2-.6c.4-.1.8.1.9.5l2 7.3c.1.4-.1.8-.5.9l-2.2.6c-.4.1-.8-.1-.9-.5l-2-7.3c-.1-.4.1-.8.5-.9z" transform="translate(-1.4 .4)"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7.2" cy="7.2" r="4.3"/><path d="m10.4 10.4 3 3"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.8" y="7" width="8.4" height="6.2" rx="1.6"/><path d="M5.7 7V5.5a2.3 2.3 0 0 1 4.6 0V7"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2.8 5h5.6M11.6 5h1.6M2.8 11h1.6M7.6 11h5.6"/><circle cx="10" cy="5" r="1.6"/><circle cx="6" cy="11" r="1.6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 16 16"><path d="M7 9a2.5 2.5 0 0 0 3.5 0l2-2A2.5 2.5 0 0 0 9 3.5l-.6.6M9 7a2.5 2.5 0 0 0-3.5 0l-2 2A2.5 2.5 0 0 0 7 12.5l.6-.6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="m4.6 4.6 6.8 6.8M11.4 4.6l-6.8 6.8"/></symbol>
+  <symbol id="i-chevr" viewBox="0 0 16 16"><path d="M6.4 4 10.4 8l-4 4"/></symbol>
+  <symbol id="i-chevd" viewBox="0 0 16 16"><path d="M4 6.4 8 10.4l4-4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.8" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.2" cy="8" r=".6"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 16 16"><rect x="2.4" y="3" width="11.2" height="3.2" rx="1"/><path d="M3.4 6.2v5.9c0 .6.4 1 1 1h7.2c.6 0 1-.4 1-1V6.2M6.4 8.8h3.2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.4" y="5.4" width="7.6" height="7.6" rx="1.6"/><path d="M3 10.4V4.2C3 3.5 3.5 3 4.2 3h6.2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M2.4 8h11.2M8 2.4c1.5 1.6 2.3 3.6 2.3 5.6s-.8 4-2.3 5.6M8 2.4C6.5 4 5.7 6 5.7 8s.8 4 2.3 5.6"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 16 16"><path d="M4.2 11V7.4a3.8 3.8 0 0 1 7.6 0V11l1 1.2H3.2zM6.7 13.6a1.4 1.4 0 0 0 2.6 0"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 2.5 3.6 4.2v3.5c0 2.9 1.8 4.8 4.4 5.8 2.6-1 4.4-2.9 4.4-5.8V4.2z"/></symbol>
+  <symbol id="i-arrowr" viewBox="0 0 16 16"><path d="M3.4 8h9.2M9 4.4 12.6 8 9 11.6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.3"/></symbol>
+  <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.8v7.4M5 7.4 8 10.4l3-3M3.2 13h9.6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.6 8.4 2.8 2.8 6-6.4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3.2 4.6h9.6M6.4 4.6V3.4h3.2v1.2M4.6 4.6l.6 8.1c0 .5.4.9.9.9h3.8c.5 0 .9-.4.9-.9l.6-8.1"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 16 16"><path d="M5.6 3.8v8.4M10.4 3.8v8.4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 16 16"><path d="M5.2 3.6c0-.5.5-.8 1-.5l6.2 4.3c.4.3.4.9 0 1.2l-6.2 4.3c-.5.3-1 0-1-.5z"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 16 16"><path d="M5.4 8.4V4.2a1 1 0 0 1 2 0v3.4M7.4 7.2V3.4a1 1 0 0 1 2 0v3.8M9.4 7.4V4.4a1 1 0 0 1 2 0v4.8c0 2.6-1.6 4.4-4 4.4-1.6 0-2.6-.8-3.4-2L2.6 9c-.4-.6-.2-1.2.4-1.4.4-.2.9 0 1.2.4l1.2 1.4"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.6"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8z"/><circle cx="8" cy="8" r="2"/></symbol>
+  <symbol id="i-eyeoff" viewBox="0 0 16 16"><path d="M6.4 4c.5-.1 1-.2 1.6-.2 4 0 6.2 4.2 6.2 4.2s-.6 1.2-1.8 2.4M9.6 11.9c-.5.2-1 .3-1.6.3C4 12.2 1.8 8 1.8 8s.8-1.5 2.4-2.8M2.6 2.6l10.8 10.8"/></symbol>
+  <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 2.6h5l3 3v7.6c0 .3-.3.6-.6.6H4.6c-.3 0-.6-.3-.6-.6z"/><path d="M9 2.6v3h3"/></symbol>
+  <symbol id="i-face" viewBox="0 0 16 16"><path d="M2.6 5.4V4c0-.8.6-1.4 1.4-1.4h1.4M10.6 2.6H12c.8 0 1.4.6 1.4 1.4v1.4M13.4 10.6V12c0 .8-.6 1.4-1.4 1.4h-1.4M5.4 13.4H4c-.8 0-1.4-.6-1.4-1.4v-1.4M6 6.4v.8M10 6.4v.8M8 6.6v2.2h-.6M6.2 10.6c1 .8 2.6.8 3.6 0"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 16 16"><path d="M6 2.6v3M10 2.6v3M4.4 5.6h7.2v2.2a3.6 3.6 0 0 1-7.2 0zM8 11.4v2.2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M8 2.2v1.4M8 12.4v1.4M2.2 8h1.4M12.4 8h1.4M3.9 3.9l1 1M11.1 11.1l1 1M3.9 12.1l1-1M11.1 4.9l1-1"/></symbol>
+  <symbol id="i-key" viewBox="0 0 16 16"><circle cx="5.6" cy="10.4" r="2.6"/><path d="m7.5 8.5 5-5M10.8 5.2l1.7 1.7"/></symbol>
+  <symbol id="i-rewind" viewBox="0 0 16 16"><path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8M2.6 2.8v2.6h2.6M8 5.2V8l2 1.2"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 16 16"><path d="M2.8 4.2h6.4M2.8 8h4.4M2.8 11.8h2.6M11.4 3.6v8.8M9.4 10.4l2 2 2-2"/></symbol>
+  <symbol id="i-thread" viewBox="0 0 16 16"><path d="M2.8 4.4c0-.9.7-1.6 1.6-1.6h7.2c.9 0 1.6.7 1.6 1.6v4.8c0 .9-.7 1.6-1.6 1.6H7.2L4.4 13v-2.2c-.9 0-1.6-.7-1.6-1.6z"/><path d="M5.6 5.6h4.8M5.6 8h3"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 16 16"><path d="M4.6 3.4c0-.5.4-.9.9-.9h5c.5 0 .9.4.9.9v9.8L8 10.9l-3.4 2.3z"/></symbol>
+  <symbol id="i-cap" viewBox="0 0 16 16"><path d="M8 3.4 1.8 6.4 8 9.4l6.2-3zM4.4 7.7v3c1 .9 2.2 1.4 3.6 1.4s2.6-.5 3.6-1.4v-3M14.2 6.4v3.4"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 16 16"><path d="M5.4 3.6 2.6 6.4l2.8 2.8M2.8 6.4h6.4a3.8 3.8 0 0 1 0 7.6H7"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 16 16"><path d="M10.4 3.2 12.8 5.6 6 12.4l-3 .6.6-3z"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 16 16"><path d="M4 2.6h8v10.8l-1.4-1-1.3 1-1.3-1-1.3 1-1.3-1-1.4 1z"/><path d="M6 5.6h4M6 8h4"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.6"/><path d="M6.4 2.4V4M9.6 2.4V4M6.4 12v1.6M9.6 12v1.6M2.4 6.4H4M2.4 9.6H4M12 6.4h1.6M12 9.6h1.6"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 16 16"><path d="M4.4 12.4h7.4a2.6 2.6 0 0 0 .2-5.2 3.8 3.8 0 0 0-7.2-.8 3 3 0 0 0-.4 6z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5v6.6c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="currentColor" stroke="none"/><path d="M1.5 6.4c0-.5.4-.9.9-.9h11.2c.5 0 .9.4.9.9v5.7c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="#fff" fill-opacity=".26" stroke="none"/></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 16 16"><path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5V7H1.5z" fill="currentColor" fill-opacity=".75" stroke="none"/><path d="M1.5 4v8.1c0 .8.7 1.5 1.5 1.5h9.8c.7 0 1.2-.4 1.4-1l1.4-4.3c.2-.6-.3-1.3-1-1.3H4.4c-.6 0-1.2.4-1.4 1L1.5 12" fill="currentColor" stroke="none"/><path d="M3 13.6h9.8c.7 0 1.2-.4 1.4-1l1.4-4.3c.2-.6-.3-1.3-1-1.3H4.4c-.6 0-1.2.4-1.4 1z" fill="#fff" fill-opacity=".26" stroke="none"/></symbol>
+  <symbol id="i-cursor" viewBox="0 0 20 20"><path d="M3.5 2.5 16 9.2l-5.6 1.6-2.6 5.2z" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+</svg>
+
+<div class="wrap">
+  <div class="head"><h1>jaal · AI, first screens</h1><small>Proposal, 2026-12-06. Six surfaces, two options each. Windows, 1440 × 900.</small></div>
+  <div class="controls" id="controls"></div>
+  <p class="cap" id="cap"></p>
+  <div class="fit" id="fit"><div class="stage" id="stage"></div></div>
+</div>
+
+<script>
+// ---------- Helpers ----------
+const I = (n, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}"><use href="#i-${n}"/></svg>`;
+const F = (n) => `<svg class="fv"><use href="#f-${n}"/></svg>`;
+const folderIcon = (c, open) => `<svg class="fv" style="color:var(--f-${c})"><use href="#i-folder${open ? '-open' : ''}"/></svg>`;
+let planetN = 0;
+function planet(ha, kind = 'plain') {
+  const id = 'pl' + (planetN++);
+  const r = kind === 'moon' ? 5.6 : 6.6, cx = kind === 'moon' ? 11 : 12, cy = kind === 'moon' ? 13 : 12;
+  const grad = `<radialGradient id="${id}" cx=".35" cy=".3" r=".85"><stop offset="0" stop-color="oklch(0.94 0.05 ${ha})"/><stop offset=".5" stop-color="oklch(0.68 0.14 ${ha})"/><stop offset="1" stop-color="oklch(0.38 0.1 ${ha})"/></radialGradient><clipPath id="${id}c"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath>`;
+  const ring = (front) => `<g transform="rotate(-22 12 12)"><ellipse cx="12" cy="12" rx="10.8" ry="3.1" fill="none" stroke="oklch(${front ? '0.74 0.12' : '0.7 0.1'} ${ha})" stroke-opacity="${front ? 1 : .6}" stroke-width="1.2"${front ? ' clip-path="url(#front)"' : ''}/></g>`;
+  let extra = '';
+  if (kind === 'bands') extra = `<g clip-path="url(#${id}c)" stroke="oklch(0.42 0.1 ${ha})" stroke-opacity=".55" stroke-width="1.3" fill="none"><path d="M4 10.2c3 1 13 1 16 0M4 13.6c3 1 13 1 16 0"/></g>`;
+  if (kind === 'moon') extra = `<circle cx="19" cy="5.4" r="2" fill="oklch(0.86 0.04 ${ha})"/>`;
+  return `<svg viewBox="0 0 24 24"><defs>${grad}</defs>${kind === 'ring' ? ring(false) : ''}<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#${id})"/>${extra}${kind === 'ring' ? ring(true) : ''}</svg>`;
+}
+const SP = { dev: { name: 'Dev', ha: 38, kind: 'ring' }, school: { name: 'School', ha: 252, kind: 'bands' }, personal: { name: 'Personal', ha: 150, kind: 'moon' } };
+const P = (k) => planet(SP[k].ha, SP[k].kind);
+
+// ---------- Sidebar ----------
+const fvw = (fav, own) => own ? `<span class="fvw">${F(fav)}<i class="own${own === 'you' ? ' you' : ''}"></i></span>` : F(fav);
+function row(it) {
+  if (it.html) return it.html;
+  if (it.folder) {
+    const head = `<div class="row folder${it.cls ? ' ' + it.cls : ''}">${folderIcon(it.folder, it.open)}<span class="t">${it.title}</span>${it.n != null && !it.open ? `<span class="n">${it.n}</span>` : ''}${it.tail ? `<span class="tail">${it.tail}</span>` : ''}</div>`;
+    return head + (it.open ? `<div class="kids">${(it.kids || []).map(row).join('')}</div>` : '');
+  }
+  if (it.thread) {
+    const g = it.ext ? `<span class="tg ext">${F(it.ext)}</span>` : `<span class="tg">${I('thread')}</span>`;
+    const head = `<div class="row thread${it.on ? ' on' : ''}${it.cls ? ' ' + it.cls : ''}">${g}<span class="t">${it.title}</span><span class="tail">${it.tail || ''}</span></div>`;
+    return head + (it.kids ? `<div class="kids own">${it.kids.map(row).join('')}</div>` : '');
+  }
+  const cls = ['row', it.on && 'on', it.asleep && 'asleep', it.cls].filter(Boolean).join(' ');
+  const lead = it.spin ? '<span class="spin"></span>' : fvw(it.fav, it.own);
+  return `<div class="${cls}">${lead}<span class="t">${it.title}</span>${it.tail ? `<span class="tail">${it.tail}</span>` : ''}</div>`;
+}
+const topRow = () => `<div class="top"><button class="ib">${I('side')}</button><button class="ib">${I('back')}</button><button class="ib off">${I('fwd')}</button><button class="ib">${I('reload')}</button><span class="grow"></span>
+  <span class="wb"><svg viewBox="0 0 10 10"><path d="M1 5h8"/></svg></span><span class="wb"><svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" rx="1"/></svg></span><span class="wb"><svg viewBox="0 0 10 10"><path d="m1.5 1.5 7 7M8.5 1.5l-7 7"/></svg></span></div>`;
+const PINNED = [
+  { folder: 'blue', title: 'jaal', n: 6 },
+  { folder: 'amber', title: 'Chitti', n: 4 },
+  { folder: 'green', title: 'Studi', n: 3 },
+];
+function foot(cur = 'dev', dots = {}) {
+  return `<div class="foot"><button class="ib">${I('library')}</button><span class="grow"></span><div class="spaces">${Object.keys(SP).map((k) => `<span class="sp${k === cur ? ' on' : ''}">${P(k)}${dots[k] ? '<i class="dot"></i>' : ''}</span>`).join('')}</div><span class="grow"></span><button class="ib">${I('plus')}</button></div>`;
+}
+function sidebar(o) {
+  const url = o.url || ['github.com', '/kausthubh-coder/jaal'];
+  const favs = o.favs || ['gh', 'vercel', 'mail', 'canvas', 'cal', 'linear'];
+  const pinned = o.pinned || PINNED;
+  return `${topRow()}<div class="url${o.urlCls ? ' ' + o.urlCls : ''}"><span class="addr"><b>${url[0]}</b>${url[1]}</span></div>
+    <div class="favs">${favs.map((f, i) => `<div class="tile${o.favOn === i ? ' on' : ''}">${F(f)}</div>`).join('')}</div>
+    <div class="list">${pinned.map(row).join('')}
+      <div class="divider"><hr><span class="${o.cleanOn ? 'on' : ''}">${I('sort')}Clean up</span><span>Clear</span></div>
+      <div class="row new">${I('plus')}<span class="t">New Tab</span></div>
+      ${(o.today || []).map(row).join('')}</div>${o.beforeFoot || ''}${foot(o.space, o.dots)}`;
+}
+function windowHTML(o) {
+  return `<div class="desk"><div class="win" style="${o.sw ? `--sw:${o.sw}px` : ''}">
+    <div class="side">${o.side}</div>
+    <div class="page${o.driven ? ' driven' : ''}">${o.page}</div>
+    ${o.over || ''}</div></div>`;
+}
+// Page-area overlay coordinates are relative to the window.
+const PX = 252; // page card's left edge
+
+// ---------- Sites ----------
+function canvasPage(o = {}) {
+  return `<div class="site lms"><div class="lms-rail"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="lms-nav"><div>Home</div><div>Announcements</div><div class="on">Assignments</div><div>Discussions</div><div>Grades</div><div>Files</div><div>Syllabus</div></div>
+    <div class="lms-main"><div class="lms-crumb">CS 341 <span class="pg-mut">›</span> Assignments <span class="pg-mut">›</span> <span style="color:var(--pg-fg)">Problem Set 6</span></div>
+      <h1>Problem Set 6: Virtual memory</h1>
+      <div class="lms-meta"><span><b>Due</b> Dec 8 by 11:59pm</span><span><b>Points</b> 100</span><span><b>Submitting</b> a file upload</span><span><b>Attempts</b> 0 of 3</span></div>
+      <p style="max-width:640px;color:var(--pg-fg2);font-size:14px;margin:16px 0 0">Answer all five questions on paging, TLB reach and page replacement. Submit one PDF. Show your work for 3(b).</p>
+      <div class="lms-box"><h4>File Upload</h4>
+        <div class="lms-file"><span class="pdf">PDF</span><span style="flex:1"><b style="font-weight:600">ps6-final.pdf</b><br><span class="pg-mut" style="font-size:12.5px">2.1 MB · 6 pages</span></span><span class="pg-mut">Remove</span></div>
+        <div class="lms-ta">Comments…</div>
+        <div class="lms-sub"><span class="pbtn">Cancel</span><span class="pbtn go" id="submitbtn">Submit Assignment</span></div></div>
+      ${o.extra || ''}</div></div>`;
+}
+function serpPage() {
+  const r = (fav, site, url, title, p) => `<div class="serp-r"><div class="ssrc">${F(fav)}<span>${site}<small>${url}</small></span></div><a>${title}</a><p>${p}</p></div>`;
+  return `<div class="site serp"><div class="serp-top"><span class="serp-logo"><span>G</span><span>o</span><span>o</span><span>g</span><span>l</span><span>e</span></span><div class="serp-box">vercel vs cloudflare workers pricing</div></div>
+    <div class="serp-res">
+      ${r('vercel', 'Vercel', 'https://vercel.com › pricing', 'Pricing on Vercel', 'Start free, then pay as you grow. Pro is $20 per user per month and includes 1M function invocations and 4 hours of active CPU…')}
+      ${r('cf', 'Cloudflare Docs', 'https://developers.cloudflare.com › workers › pricing', 'Pricing · Cloudflare Workers docs', 'The Workers Paid plan is $5 per month and includes 10 million requests and 30 million CPU milliseconds…')}
+      ${r('reddit', 'Reddit · r/webdev', 'https://www.reddit.com › r › webdev', 'Moved my API from Vercel to Workers, here is what it cost', 'For a side project doing ~2M requests a month the bill went from about $20 to $5, but cold starts…')}
+      ${r('news', 'Hacker News', 'https://news.ycombinator.com › item', 'Ask HN: Serverless costs at small scale?', 'At under 10M requests both are cheap; the difference is egress and how CPU time is counted…')}</div></div>`;
+}
+function vercelLogin(o = {}) {
+  return `<div class="site vlog"><div class="vlog-top">${F('vercel')}<span>Vercel</span><span class="grow"></span><span class="pg-mut" style="font-weight:400;font-size:13.5px">Contact</span><span class="pbtn" style="height:30px;font-size:13px">Sign Up</span></div>
+    <div class="vlog-body"><div class="vlog-col"><h1>Log in to Vercel</h1>
+      <div class="vin agent" id="emailfield">${o.email || 'Email Address'}${o.email ? '' : `<span class="jmark">${I('key')}</span>`}</div>
+      ${o.pw ? `<div class="vin" style="justify-content:space-between"><span style="letter-spacing:3px;color:var(--pg-fg)">••••••••••••</span><span class="st mut">${I('eyeoff')}Hidden from the agent</span></div>` : ''}
+      <div class="vbtn">Continue with Email</div>
+      <div class="vor"><hr>or<hr></div>
+      <div class="vbtn alt">${F('gh')}Continue with GitHub</div><div class="vbtn alt">Continue with GitLab</div>
+      <p style="text-align:center;font-size:13px;margin-top:18px" class="pg-mut">Don't have an account? <u>Sign Up</u></p></div></div></div>`;
+}
+function vercelDash() {
+  return `<div class="site" style="height:100%"><div class="vlog-top">${F('vercel')}<span>kausthubh</span><span class="pg-mut" style="font-weight:400">/</span><span>studi-web</span><span class="grow"></span><span class="pg-mut" style="font-weight:400;font-size:13px">Deployments</span></div>
+    <div style="padding:26px 30px"><div style="font-size:24px;font-weight:700;letter-spacing:-.02em">Deployments</div>
+    ${['Ready · Production · main · 2m ago', 'Ready · Preview · fix/env · 1h ago', 'Error · Preview · feat/api · 3h ago', 'Ready · Production · main · yesterday'].map((d, i) => `<div style="display:flex;gap:14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--pg-line);font-size:14px"><span style="width:9px;height:9px;border-radius:50%;background:${i === 2 ? '#e5484d' : '#2fb36e'}"></span><b style="font-weight:600;width:120px">studi-web-${['8fk2', '3hq9', 'x71m', 'p0zt'][i]}</b><span class="pg-mut">${d}</span></div>`).join('')}</div></div>`;
+}
+function flightsPage() {
+  return `<div class="site" style="height:100%;background:var(--pg-sunk)"><div style="height:64px;display:flex;align-items:center;gap:12px;padding:0 28px;background:var(--pg-bg);border-bottom:1px solid var(--pg-line)">${F('plane')}<b>Flights</b></div>
+   <div style="padding:22px 28px"><div style="display:flex;gap:10px;margin-bottom:18px">${['Chicago (ORD)', 'Hyderabad (HYD)', 'Fri, Dec 19', 'Sun, Jan 11'].map((x) => `<span style="flex:1;height:48px;border-radius:8px;background:var(--pg-bg);box-shadow:inset 0 0 0 1px var(--pg-line2);display:flex;align-items:center;padding:0 14px;font-size:15px">${x}</span>`).join('')}</div>
+   ${[['$1,084', '1 stop · DOH · 22h 10m'], ['$1,126', '1 stop · DXB · 21h 45m'], ['$1,190', '1 stop · FRA · 20h 05m'], ['$1,312', '2 stops · 26h 30m']].map(([p, d]) => `<div style="display:flex;align-items:center;gap:16px;height:64px;padding:0 18px;margin-bottom:8px;border-radius:10px;background:var(--pg-bg)"><span style="width:38px;height:38px;border-radius:8px;background:var(--pg-line)"></span><span style="flex:1;font-size:15px">${d}</span><b style="font-size:19px">${p}</b></div>`).join('')}</div></div>`;
+}
+
+// ---------- Common sidebar contents ----------
+const T = {
+  pr: { fav: 'gh', title: 'jaal #62 · Thread rows in Today' },
+  ps6: { fav: 'canvas', title: 'PS6: Virtual memory · CS 341' },
+  tlb: { fav: 'doc', title: 'Lecture 14: Paging and TLBs' },
+  ostep: { fav: 'read', title: 'OSTEP: TLBs' },
+  mail: { fav: 'mail', title: 'Inbox (3) · Gmail' },
+  vpricing: { fav: 'vercel', title: 'Pricing on Vercel' },
+  cfpricing: { fav: 'cf', title: 'Pricing · Workers docs' },
+};
+
+// ================= Screens =================
+const S = {};
+
+// ---------- 1. Composer → thread ----------
+function composerTyping(o) {
+  return `<div class="ov glass cmd pop" style="left:${PX + (1180 - 680) / 2}px;top:${o.top || 150}px">
+    <div class="cmd-in">${o.lead || I('search')}<span class="q">${o.q}<span class="caret"></span></span>${o.chips || ''}</div>
+    <div class="routes"><span>Enter will</span><span class="segc">${o.routes.map((r) => `<span class="${r.on ? 'on' : ''}">${I(r.ic)}${r.label}</span>`).join('')}</span><span class="grow"></span><span><span class="key">↑</span> <span class="key">↓</span> change</span></div>
+    ${o.rows}
+    <div class="cmd-foot">${o.foot.map(([k, w]) => `<span><span class="key">${k}</span>${w}</span>`).join('')}</div></div>`;
+}
+S['1A'] = {
+  title: 'Composer → thread', opt: 'The thread is a page',
+  cap: '<b>A · The thread is a page.</b> On a new tab the bar says what Enter will do and changes as you type: an address opens, a few words search, a question asks. ↑↓ moves to another route and keeps it for this draft. Enter on Ask turns the new tab itself into the thread: the bar settles into the page as its composer, and the thread takes the tab\'s place in Today. Pages it reads open as real tabs nested under it, carrying its mark, so a source is already loaded when you click it and closes with the thread. <b>New:</b> the sources are the sidebar rows under the answer, not links in a chat, and the answer shows which ones you have read.',
+  states: { typing: 'Typing', after: 'After Enter' },
+  render(st) {
+    const todayBase = [T.pr, T.tlb, T.mail];
+    if (st === 'typing') {
+      const rows = `<div class="res top on"><span class="big acc">${I('thread')}</span><span class="t2"><b>Ask: is vercel or cloudflare cheaper for studi's api?</b><small>New thread in Dev · reads the Studi tab you have open · Claude, on your plan</small></span><span class="kind">Ask <span class="key">↵</span></span></div>
+        <div class="res">${I('search')}<span class="t2">is vercel or cloudflare cheaper for studi's api <small>Google</small></span><span class="kind">Search</span></div>
+        <div class="res">${F('vercel')}<span class="t2">vercel.com/pricing <small>Visited 4 times · last Tuesday</small></span><span class="kind">Open</span></div>
+        <div class="sec">In Dev</div>
+        <div class="res">${F('gh')}<span class="t2">studi · vercel.json <small>Open tab in the Studi folder</small></span><span class="kind">Switch</span></div>
+        <div class="sline">${I('search')}<span class="qc">cloudflare workers pricing</span><span class="qc">vercel pro limits</span><span class="qc">vercel vs netlify</span><span class="kind">Google</span></div>`;
+      return windowHTML({
+        side: sidebar({ url: ['New Tab', ''], urlCls: 'lifted', today: [{ html: `<div class="row on">${I('globe')}<span class="t">New Tab</span></div>` }, ...todayBase] }),
+        page: `<div class="newtab"></div>`,
+        over: composerTyping({
+          q: "is vercel or cloudflare cheaper for studi's api?",
+          chips: `<span class="chipx">${P('dev')}Dev</span>`,
+          routes: [{ ic: 'globe', label: 'Open site' }, { ic: 'search', label: 'Search' }, { ic: 'thread', label: 'Ask', on: true }],
+          rows, foot: [['↵', 'Ask'], ['↑↓', 'Route'], ['Tab', 'Add a tab as context'], ['Esc', 'Close']],
+        }),
+      });
+    }
+    const today = [
+      { thread: 1, on: true, title: "Vercel or Cloudflare for studi's api", tail: `<span class="st done">${I('check')}</span>`, kids: [
+        { fav: 'vercel', title: 'Pricing on Vercel', own: 1, cls: 'arrive' },
+        { fav: 'cf', title: 'Pricing · Workers docs', own: 1, cls: 'arrive' },
+        { fav: 'gh', title: 'studi · vercel.json', own: 'you', tail: 'yours' },
+      ] },
+      ...todayBase,
+    ];
+    const page = `<div class="jp th"><div class="th-head"><span class="tg">${I('thread')}</span><b>Vercel or Cloudflare for studi's api</b><span class="st mut">Dev</span><span class="grow"></span><span class="pill">${F('claude')}Claude · your plan</span><button class="ib">${I('more')}</button></div>
+      <div class="th-body"><div class="th-col">
+        <div class="q-you"><div>is vercel or cloudflare cheaper for studi's api?</div></div>
+        <div class="ans arrive"><p>For Studi's API at about 2M requests a month, <b>Cloudflare Workers is cheaper</b>: the $5 Paid plan covers 10M requests <span class="cite read">${F('cf')}Workers pricing</span>. Vercel Pro is $20 per seat and bills functions by active CPU past what's included <span class="cite read">${F('vercel')}Vercel pricing</span>.</p>
+          <table class="costtbl"><tr><th>At 2M requests a month</th><th>Vercel Pro</th><th>Workers Paid</th></tr>
+            <tr><td>Base</td><td>$20</td><td><b>$5</b></td></tr><tr><td>Requests</td><td>included</td><td>included</td></tr><tr><td>Moving cost</td><td>none, studi-web is already there</td><td>rewrite 3 routes off Next.js API</td></tr></table>
+          <p>Your <span class="cite">${F('gh')}vercel.json</span> pins the API to <span class="mono">iad1</span> with 1 GB memory, so CPU time is what would grow first. If you stay under 4 CPU-hours a month, the gap is the $15 base.</p></div>
+        <div class="sec" style="padding-left:0">Sources · under this thread in Today</div>
+        <div class="srcs">
+          <div class="srcc"><span class="s1">${F('vercel')}vercel.com</span><b>Pricing on Vercel</b><span class="s2"><span class="bar"><i style="width:100%"></i></span>read</span></div>
+          <div class="srcc"><span class="s1">${F('cf')}developers.cloudflare.com</span><b>Pricing · Workers docs</b><span class="s2"><span class="bar"><i style="width:64%"></i></span>64%</span></div>
+          <div class="srcc"><span class="s1">${F('gh')}github.com · your tab</span><b>studi · vercel.json</b><span class="s2"><span class="bar"><i style="width:0"></i></span>not opened</span></div></div>
+      </div></div>
+      <div class="dock"><div class="dock-in">Ask a follow-up, or type an address<span class="rt">${I('thread')}Ask <span class="key">↵</span></span></div></div></div>`;
+    return windowHTML({ side: sidebar({ url: ['jaal', '/thread/vercel-or-cloudflare'], today }), page });
+  },
+};
+S['1B'] = {
+  title: 'Composer → thread', opt: 'The thread sits beside its tabs',
+  cap: '<b>B · The thread sits beside its tabs.</b> Start anywhere. On a search or a site, Ctrl+L lifts the address into the bar, and a question switches the route to "Ask about this tab". Enter keeps the page and opens the thread as a column on its left, inside the same card. The tab you started from moves under the thread in Today, and the pages it opens join it. The column stays with the thread\'s tabs: click any tab under the thread and the column is still beside it; open a tab outside it and the column folds to a slim edge. <b>New:</b> a search or a site grows into a thread without leaving it, and the results you were reading stay on screen as the first source.',
+  states: { typing: 'Typing', after: 'After Enter' },
+  render(st) {
+    if (st === 'typing') {
+      const rows = `<div class="res top on"><span class="big acc">${I('thread')}</span><span class="t2"><b>Ask about this tab: which is cheaper at 2M requests a month?</b><small>New thread beside the results · the search becomes its first source</small></span><span class="kind">Ask <span class="key">↵</span></span></div>
+        <div class="res">${I('search')}<span class="t2">which is cheaper at 2M requests a month <small>Google, in this tab</small></span><span class="kind">Search</span></div>
+        <div class="res">${I('search')}<span class="t2">Find on page: "2M requests" <small>0 matches</small></span><span class="kind">Find</span></div>
+        <div class="sec">This tab</div>
+        <div class="res">${F('google')}<span class="t2">vercel vs cloudflare workers pricing <small>google.com</small></span><span class="kind">Copy link</span></div>`;
+      return windowHTML({
+        side: sidebar({ url: ['google.com', '/search?q=vercel+vs+cloudflare…'], urlCls: 'lifted', today: [{ fav: 'google', title: 'vercel vs cloudflare workers pricing', on: true }, T.pr, T.tlb, T.mail] }),
+        page: serpPage(),
+        over: composerTyping({
+          top: 120, lead: `<span class="chipx">${F('google')}This tab</span>`,
+          q: 'which is cheaper at 2M requests a month?',
+          routes: [{ ic: 'globe', label: 'Open site' }, { ic: 'search', label: 'Search' }, { ic: 'thread', label: 'Ask about this tab', on: true }],
+          rows, foot: [['↵', 'Ask'], ['↑↓', 'Route'], ['Tab', 'Add more tabs'], ['Esc', 'Back to the address']],
+        }),
+      });
+    }
+    const today = [
+      { thread: 1, title: 'Vercel or Workers at 2M requests', tail: `<span class="st done">${I('check')}</span>`, kids: [
+        { fav: 'google', title: 'vercel vs cloudflare workers pricing', own: 'you', on: true },
+        { fav: 'cf', title: 'Pricing · Workers docs', own: 1, cls: 'arrive' },
+        { fav: 'vercel', title: 'Pricing on Vercel', own: 1, cls: 'arrive' },
+      ] },
+      T.pr, T.tlb, T.mail,
+    ];
+    const page = `<div class="tcol slidein"><div class="th-head"><span class="tg">${I('thread')}</span><b class="t">Vercel or Workers at 2M requests</b><button class="ib sm">${I('chevr')}</button></div>
+        <div class="th-body"><div class="th-col">
+          <div class="q-you"><div>which is cheaper at 2M requests a month?</div></div>
+          <div class="ans"><p>Workers, by about $15 a month. The $5 Paid plan covers 10M requests <span class="cite read">${F('cf')}Workers</span>; Vercel Pro starts at $20 a seat <span class="cite read">${F('vercel')}Vercel</span>.</p>
+          <p>The Reddit post on this page reports the same move for a similar API <span class="cite">${F('reddit')}r/webdev</span>, with one catch: cold starts on routes that use Node APIs.</p>
+          <p style="color:var(--ink-3);font-size:12.5px">Read from: this results page, 2 pages it opened.</p></div>
+        </div></div>
+        <div class="dock"><div class="dock-in">Ask about these tabs<span class="rt">Ask <span class="key">↵</span></span></div></div></div>
+      <div class="tright"><div class="tabhead">${F('google')}google.com · the search you started from<span class="grow"></span>${I('thread')}</div><div style="position:absolute;inset:34px 0 0 0;overflow:hidden">${serpPage()}</div></div>`;
+    return windowHTML({ side: sidebar({ url: ['google.com', '/search?q=vercel+vs+cloudflare…'], today }), page });
+  },
+};
+
+// ---------- 2. Browser use ----------
+const runsToday = (need) => [
+  { thread: 1, title: 'Submit PS6 to Canvas', tail: need ? '<span class="st need">Needs you</span>' : '<span class="st run"><span class="spin"></span></span>', kids: [{ fav: 'canvas', title: 'PS6: Virtual memory · Canvas', own: 1, on: need }] },
+  { thread: 1, title: 'Flights to HYD, Dec 19', tail: '<span class="st run"><span class="spin"></span>3 of 5</span>', kids: [
+    { fav: 'plane', title: 'ORD → HYD · Flights', own: 1 }, { fav: 'google', title: 'air india ord hyd december', own: 1 }] },
+  { thread: 1, title: 'Redeploy studi-web', tail: `<span class="st done">${I('check')}</span>` },
+  T.pr, T.tlb,
+];
+S['2A'] = {
+  title: 'Browser use', opt: 'Watch it in place',
+  cap: '<b>A · Watch it in place.</b> An agent works in ordinary tabs under its thread. While it drives, the page card gets a thin accent edge and a run bar at the top: what it\'s doing, Take over, Stop. Take over gives you the tab (the edge goes away and the agent waits); Give back resumes from wherever you left the page, hands the agent the steps you took, and offers to keep them as a recipe for that site. Before a pay, send or submit, jaal holds the click and pins an effect card to that exact button: the site, the account, what goes out, the file. Approve once covers exactly that; if the file, the account or the site changes, it asks again. Finished runs leave a receipt with what the site confirmed. <b>New:</b> the approval is attached to the thing it approves, on the page, and the browser (not the model) writes the receipt.',
+  render() {
+    const over = `<div class="ov glass runbar pop" style="left:${PX + 590}px"><span class="tg">${I('thread')}</span><b>Submit PS6 to Canvas</b><small>Step 6 · waiting for you to approve</small><span class="sepv"></span><button class="btn sm">${I('hand')}Take over</button><button class="btn sm ghost">${I('stop')}Stop</button></div>
+      <div class="acur" style="left:${PX + 930}px;top:486px"><svg viewBox="0 0 20 20" style="color:var(--accent)" fill="currentColor"><use href="#i-cursor"/></svg><span>PS6 thread</span></div>
+      <div class="ov" style="left:${PX + 802}px;top:461px;width:156px;height:38px;border-radius:8px;box-shadow:0 0 0 2px var(--accent), 0 0 0 6px var(--accent-fill)"></div>
+      <div class="ov glass card pop" style="left:${PX + 556}px;top:510px;width:400px;--from:90% 0">
+        <span class="pointer" style="right:70px;top:-7px"></span>
+        <div style="display:flex;align-items:center;gap:10px"><span class="st need">Needs you</span><span style="font-size:12px;color:var(--ink-3)">The agent wants to press <b style="color:var(--ink)">Submit Assignment</b></span></div>
+        <h3 style="margin-top:10px">Submit ps6-final.pdf to CS 341?</h3>
+        <dl class="kv"><dt>Site</dt><dd>${I('lock')}canvas.stateu.edu</dd>
+          <dt>Signed in as</dt><dd>kn23@stateu.edu</dd>
+          <dt>Assignment</dt><dd>Problem Set 6: Virtual memory<br><small>Due Dec 8, 11:59 PM · attempt 1 of 3</small></dd>
+          <dt>File</dt><dd>${I('file')}ps6-final.pdf · 2.1 MB · 6 pages <u style="color:var(--accent-ink)">Preview</u><br><small>Same file you exported from Overleaf at 1:52 PM</small></dd>
+          <dt>Comment</dt><dd><small>none</small></dd></dl>
+        <div class="actions"><button class="btn primary">Approve once</button><button class="btn">${I('hand')}Take over</button><span class="grow"></span><button class="btn ghost danger">Deny</button></div>
+        <div class="hsep" style="margin:12px 0 10px"></div>
+        <div class="note">${I('shield')}If the file, the account or the page changes, jaal asks again. The click happens only after you approve.</div>
+      </div>
+      <div class="ov glass card arrive" style="left:${PX + 96}px;bottom:24px;width:340px;padding:11px 12px">
+        <div style="display:flex;align-items:center;gap:8px"><span class="st done" style="padding:0">${I('check')}</span><b style="font-size:13px">Redeploy studi-web · done</b><span class="grow"></span><span style="font-size:12px;color:var(--ink-3)">2:14 PM</span></div>
+        <div style="font-size:12.5px;color:var(--ink-2);margin:5px 0 8px 21px">Vercel confirmed: deployment <span class="mono">studi-web-8fk2</span> is Ready on Production.</div>
+        <div class="actions" style="margin-left:21px"><button class="btn sm">${I('receipt')}Receipt</button><button class="btn sm ghost">Open the tab</button></div></div>`;
+    return windowHTML({ side: sidebar({ url: ['canvas.stateu.edu', '/courses/341/assignments/6'], today: runsToday(true), dots: { school: 1 } }), page: canvasPage(), driven: true, over });
+  },
+};
+S['2B'] = {
+  title: 'Browser use', opt: 'Permits and a runs board',
+  cap: '<b>B · Permits and a runs board.</b> Before a run starts you see its permit: the sites it may use, read only or not, and the exact effects it may make, such as "submit once on canvas.stateu.edu". Inside the permit it runs without asking; anything outside lands in Needs you. The Runs page (from a thread\'s status or the space\'s dot) shows every run as a live tile you can click into to take over, one queue of decisions, and receipts that say whether the site confirmed, failed or left it uncertain (check before retrying). <b>New:</b> you approve effects before the run instead of interrupting it, and the permit is what jaal enforces, whatever the model says.',
+  render() {
+    const mini = (html) => `<div class="mini">${html}</div>`;
+    const tile = (o) => `<div class="rtile${o.need ? ' need' : ''}"><div class="shot">${mini(o.page)}${o.cur ? `<div class="acur" style="left:${o.cur[0]}px;top:${o.cur[1]}px"><svg viewBox="0 0 20 20" style="color:var(--accent)" fill="currentColor"><use href="#i-cursor"/></svg></div>` : ''}</div>
+      <div class="meta"><div class="l1"><span class="tg">${I('thread')}</span><span class="t">${o.title}</span>${o.st}</div><div class="l2">${o.l2}</div><div class="permit">${o.permit}</div></div></div>`;
+    const page = `<div class="jp"><div class="jp-head"><h2>Runs</h2><div class="jp-tabs"><span class="on">Now · 3</span><span>Today · 7</span><span>Receipts</span></div><span class="grow"></span><button class="btn sm">${I('plus')}New run</button></div>
+      <div class="jp-body" style="display:flex;gap:18px;padding:18px 20px">
+        <div style="flex:1;min-width:0"><div class="tiles">
+          ${tile({ title: 'Submit PS6 to Canvas', st: '<span class="st need">Needs you</span>', need: 1, page: canvasPage(), cur: [200, 168], l2: 'Wants to submit a different file than the permit names', permit: `<span class="tok">${F('canvas')}canvas.stateu.edu</span><span class="tok">May submit once: ps6-final.pdf</span>` })}
+          ${tile({ title: 'Flights to HYD, Dec 19', st: '<span class="st run"><span class="spin"></span>3 of 5 sites</span>', page: flightsPage(), cur: [150, 90], l2: 'Comparing fares, cheapest so far $1,084 via DOH', permit: `<span class="tok">${I('eye')}Read only</span><span class="tok">Any flight site</span>` })}
+          ${tile({ title: 'Redeploy studi-web', st: `<span class="st done">${I('check')}Confirmed</span>`, page: vercelDash(), l2: 'Finished 2:14 PM · 4 steps · 1 effect', permit: `<span class="tok">${F('vercel')}vercel.com</span><span class="tok">May redeploy studi-web</span>` })}
+          <div class="rtile" style="display:grid;place-items:center;box-shadow:inset 0 0 0 1.5px var(--line);background:none;color:var(--ink-3);font-size:13px;min-height:200px"><span style="display:grid;justify-items:center;gap:6px">${I('plus')}Start a run from a thread, or hand one over from Claude Code</span></div>
+        </div></div>
+        <div style="width:340px;flex:none">
+          <span class="lbl" style="margin:2px 0 8px">Needs you</span>
+          <div class="card pop" style="background:var(--pg-bg);box-shadow:0 0 0 1.5px var(--warn), var(--card-shadow)">
+            <h3>Outside the permit: different file</h3><p class="sub">Submit PS6 to Canvas</p>
+            <dl class="kv" style="grid-template-columns:78px 1fr"><dt>Permit says</dt><dd>${I('file')}ps6-final.pdf</dd><dt>Page has</dt><dd>${I('file')}<span class="hl">ps6-final (1).pdf</span><br><small>2.1 MB, downloaded 2:31 PM</small></dd><dt>Effect</dt><dd>Submit to CS 341 as kn23@stateu.edu</dd></dl>
+            <div class="actions"><button class="btn primary sm">Allow this file</button><button class="btn sm">${I('hand')}Take over</button><span class="grow"></span><button class="btn sm ghost danger">Stop run</button></div></div>
+          <span class="lbl" style="margin:20px 0 8px">Receipts</span>
+          <div class="panel" style="padding:4px 12px">
+            <div class="prow"><span class="st done" style="padding:0">${I('check')}</span><span class="t">Redeployed studi-web<small>Vercel: studi-web-8fk2 Ready · 2:14 PM</small></span></div>
+            <div class="prow"><span class="st done" style="padding:0">${I('check')}</span><span class="t">Paid Vercel invoice, $20.00<small>Vercel: receipt #2291-0434 · 11:02 AM</small></span></div>
+            <div class="prow"><span class="st" style="padding:0;color:var(--warn-ink)">?</span><span class="t">Sent RSVP to ACM social<small>Form showed no confirmation. Check before retrying.</small></span></div>
+            <div class="prow"><span class="st bad" style="padding:0">${I('x')}</span><span class="t">Renew library book<small>Site said: hold limit reached</small></span></div></div>
+        </div></div></div>`;
+    const today = runsToday(true).map((t, i) => i === 0 ? { ...t, kids: [{ fav: 'canvas', title: 'PS6: Virtual memory · Canvas', own: 1 }] } : t);
+    today.unshift({ html: `<div class="row on">${I('play')}<span class="t">Runs</span><span class="tail"><span class="st need">1</span></span></div>` });
+    return windowHTML({ side: sidebar({ url: ['jaal', '/runs'], today, dots: { school: 1 } }), page });
+  },
+};
+
+// ---------- 3. Cleanup ----------
+S['3A'] = {
+  title: 'AI tab cleanup', opt: 'Preview in the sidebar',
+  cap: '<b>A · Preview in the sidebar, rules learned from your corrections.</b> Clean up widens the sidebar into a preview: every Today tab shows where it will go and why, grouped by destination, across spaces and into folders, including folders the AI wants to make. Untick a row, or drag it to another destination. When you move the same kind of tab by hand three times, jaal offers the correction as a rule in plain words; "Why here?" on any row shows the rule that matched. Apply moves everything at once, and one Undo puts every tab back where it was, even after you switch spaces. <b>New:</b> you never write a rule from scratch; you fix a preview and jaal writes the sentence for you to keep or edit.',
+  render() {
+    const dest = (icon, label, n, extra = '') => `<div class="cu-dest">${icon}${label}${extra}<small>${n}</small></div>`;
+    const r = (fav, title, why, o = {}) => `<div class="cu-row${o.off ? ' off' : ''}${o.drag ? ' drag' : ''}${o.hot ? ' hot' : ''}"><span class="check${o.off ? '' : ' on'}">${o.off ? '' : I('check')}</span>${F(fav)}<span class="t"><b>${title}</b><small>${why}</small></span></div>`;
+    const preview = `${topRow()}
+      <div class="cu-head">${I('sort')}<b>Clean up Today</b><span class="grow"></span><span style="font-size:12px;color:var(--ink-3)">16 tabs</span></div>
+      <div class="list" style="overflow:hidden">
+        ${dest(P('dev'), `Dev ${I('chevr')} ${folderIcon('green')}&nbsp;Studi`, '3')}
+        ${r('vercel', 'studi-web · Deployments', 'Your Vercel project for Studi')}
+        ${r('gh', 'studi #41 · Fix env on preview', 'Pull request on kausthubh-coder/studi')}
+        ${dest(P('dev'), `Dev ${I('chevr')} ${folderIcon('blue')}&nbsp;jaal`, '2')}
+        ${r('gh', 'jaal #62 · Thread rows in Today', 'Pull request on kausthubh-coder/jaal', { hot: 1 })}
+        <div style="margin:2px 0 4px 36px" class="glass card pop" ><div style="font-size:12px;color:var(--ink-3);margin-bottom:4px">Why here</div><div style="font-size:12.5px;line-height:1.45">Rule: "<b>My own projects go to Dev, in that project's folder.</b>" Matched the repo <span class="mono">kausthubh-coder/jaal</span>.</div><div class="actions" style="margin-top:8px"><button class="btn sm">${I('pencil')}Edit rule</button><button class="btn sm ghost">Add an exception</button></div></div>
+        ${dest(P('school'), `School ${I('chevr')} ${folderIcon('violet')}&nbsp;GRE prep`, '3', '<span class="newf">new folder</span>')}
+        ${r('ets', 'GRE General Test · Register', 'Three GRE tabs, no folder yet')}
+        <div class="cu-drop"></div><div style="margin:-38px 0 8px;position:relative;z-index:3">${r('ets', 'GRE General Test · Score report', 'You are dragging it into GRE prep', { drag: 1 })}</div>
+        ${dest(P('school'), `School ${I('chevr')} ${folderIcon('blue')}&nbsp;CS 341`, '2')}
+        ${r('canvas', 'PS6: Virtual memory', 'Canvas course CS 341')}
+        ${dest(P('personal'), `Personal ${I('chevd')}`, '2')}
+        ${dest(I('x'), `Close: duplicates ${I('chevd')}`, '3')}
+      </div>
+      <div class="cu-foot">
+        <div class="glass card arrive" style="padding:10px 12px;margin:0 0 10px;box-shadow:0 0 0 1.5px var(--accent), var(--glass-shadow)"><div style="font-size:12.5px;line-height:1.45">You moved <b>ETS</b> tabs into <b>GRE prep</b> three times. Keep it as a rule?</div><div style="font-size:12.5px;margin:6px 0 8px;padding:7px 9px;border-radius:8px;background:var(--fill)">"GRE and test-prep sites go to School, in GRE prep."</div><div class="actions"><button class="btn sm primary">Keep rule</button><button class="btn sm ghost">Not now</button></div></div>
+        <div class="actions"><button class="btn primary" style="flex:1">Move 12 · close 3</button><button class="btn">Cancel</button></div>
+        <div style="font-size:11.5px;color:var(--ink-3);margin-top:7px;text-align:center">One Undo puts every tab back · 4 rules used</div></div>
+      ${foot('dev')}`;
+    return windowHTML({ sw: 384, side: preview, page: `<div style="opacity:.55;height:100%">${serpPage()}</div>` });
+  },
+};
+S['3B'] = {
+  title: 'AI tab cleanup', opt: 'Rules and a board',
+  cap: '<b>B · Write rules on a board.</b> Clean up opens a board over the page: your rules in plain words on the left, the spaces as columns on the right with their folders. Typing or editing a rule shows, before you keep it, which open tabs it would move; each rule can move tabs on its own or ask first. The proposed moves sit in the columns as highlighted cards with the reason, and you can drag any card to fix it. Apply, and one Undo reverts the batch. <b>New:</b> rules are written and tried against your real tabs in one place, and the same board is where you sort by hand.',
+  render() {
+    const card = (fav, title, why, cls = 'in') => `<div class="bcard ${cls}">${F(fav)}<span class="t">${title}${why ? `<small>${why}</small>` : ''}</span></div>`;
+    const page = `<div class="jp"><div class="jp-head"><h2>Clean up</h2><span class="pill">16 tabs in Today · 3 spaces</span><span class="grow"></span><button class="btn ghost">${I('undo')}Undo last cleanup</button><button class="btn">Cancel</button><button class="btn primary">Move 12 · close 3</button></div>
+      <div class="jp-body" style="display:flex;gap:16px;padding:16px 18px">
+        <div style="width:350px;flex:none">
+          <span class="lbl" style="margin:0 0 8px">Your rules</span>
+          <div class="rule editing"><p>GitHub, Vercel and anything dev goes to Dev. <b>My own projects get a folder each.</b><span class="caret"></span></p>
+            <div class="parsed"><span class="tok">${F('gh')}github.com</span><span class="tok">${F('vercel')}vercel.com</span><span class="tok">${I('cpu')}about code or deploys</span>${I('arrowr')}<span class="tok dst">${P('dev')}Dev</span><span class="tok dst">${I('folder')}one per project</span></div>
+            <div class="rf"><span>Would move <b style="color:var(--ink)">7 tabs</b> now</span><span class="grow"></span><span class="segc"><span>Ask first</span><span class="on">On its own</span></span></div></div>
+          <div class="rule"><p>Canvas and anything for a class goes to School, in the course's folder.</p>
+            <div class="parsed"><span class="tok">${F('canvas')}canvas.stateu.edu</span><span class="tok">${I('cap')}a course</span>${I('arrowr')}<span class="tok dst">${P('school')}School</span></div>
+            <div class="rf"><span>3 tabs now</span><span class="grow"></span><span class="segc"><span class="on">Ask first</span><span>On its own</span></span></div></div>
+          <div class="rule"><p>Keep Gmail where I opened it. Never move a tab I'm playing music in.</p>
+            <div class="rf"><span>Exceptions · 2 tabs stay</span></div></div>
+          <div class="rule" style="box-shadow:inset 0 0 0 1.5px var(--line);background:none;color:var(--ink-3)"><p style="color:var(--ink-3)">Add a rule, like "recipes go to Personal"</p></div>
+          <div class="note" style="margin-top:6px">${I('cpu')}Sorting runs on a small model through your own Claude Code. It sees titles and addresses, not page text.</div>
+        </div>
+        <div style="flex:1;min-width:0" class="board">
+          <div class="bcol"><div class="bcol-h">${P('dev')}Dev<small>+7</small></div>
+            <div class="bf">${folderIcon('blue', 1)}jaal<small>+2</small></div>${card('gh', 'jaal #62 · Thread rows in Today', 'repo kausthubh-coder/jaal')}${card('mdn', 'backdrop-filter · MDN', 'opened from jaal #62')}${card('gh', 'jaal · Pull requests', '', 'dim')}
+            <div class="bf">${folderIcon('green', 1)}Studi<small>+3</small></div>${card('vercel', 'studi-web · Deployments', 'your Vercel project')}${card('gh', 'studi #41 · Fix env on preview', 'repo kausthubh-coder/studi')}${card('cf', 'Pricing · Workers docs', 'thread about Studi\'s API')}
+            <div class="bf">${folderIcon('amber', 1)}Chitti<small>+1</small></div>${card('gh', 'chitti · lease.ts', 'repo kausthubh-coder/chitti')}
+            <div class="bf">${I('arrowr')}Today<small>+1</small></div>${card('google', 'rust gpui text input ime', 'a search, no project')}</div>
+          <div class="bcol"><div class="bcol-h">${P('school')}School<small>+5</small></div>
+            <div class="bf">${folderIcon('blue', 1)}CS 341<small>+2</small></div>${card('canvas', 'PS6: Virtual memory', 'Canvas · CS 341')}${card('read', 'OSTEP: TLBs', 'reading for PS6')}${card('doc', 'Lecture 14: Paging', '', 'dim')}
+            <div class="bf">${folderIcon('violet', 1)}GRE prep<small><span class="st acc" style="height:18px">new</span></small></div>${card('ets', 'GRE General Test · Register', '3 tabs about the GRE')}${card('yt', 'GRE quant in 30 minutes', 'same task')}${card('ets', 'GRE score report dates', 'same task')}</div>
+          <div class="bcol"><div class="bcol-h">${P('personal')}Personal<small>+1</small></div>
+            <div class="bf">${I('arrowr')}Today<small>+1</small></div>${card('shop', 'Trail running shoes', 'shopping')}
+            <div class="bf" style="margin-top:14px">Stays where it is</div>${card('spotify', 'Lo-fi for studying', 'playing music', 'dim')}${card('mail', 'Inbox (3) · Gmail', 'your rule: keep Gmail', 'dim')}
+            <div class="bf" style="margin-top:14px;color:var(--danger)">${I('x')}Close<small>3</small></div>${card('gh', 'jaal #62 (duplicate)', 'same page open twice', 'dim')}</div>
+        </div></div></div>`;
+    return windowHTML({ side: sidebar({ cleanOn: 1, url: ['jaal', '/clean-up'], today: [T.pr, { fav: 'vercel', title: 'studi-web · Deployments' }, { fav: 'canvas', title: 'PS6: Virtual memory' }, { fav: 'ets', title: 'GRE General Test · Register' }, { fav: 'gh', title: 'studi #41 · Fix env on preview' }, { fav: 'yt', title: 'GRE quant in 30 minutes' }, { fav: 'spotify', title: 'Lo-fi for studying', tail: '' }, { fav: 'shop', title: 'Trail running shoes' }, { fav: 'mail', title: 'Inbox (3) · Gmail' }, { fav: 'read', title: 'OSTEP: TLBs' }, { fav: 'cf', title: 'Pricing · Workers docs' }] }), page });
+  },
+};
+
+// ---------- 4. Rewind ----------
+function libHead(on) {
+  const tabs = [['archive', 'Journal'], ['rewind', 'Rewind'], ['clock', 'Later'], ['bookmark', 'Saved'], ['download', 'Downloads'], ['key', 'Sign-ins']];
+  return `<div class="jp-head"><h2>Library</h2><div class="jp-tabs">${tabs.map(([i, n]) => `<span class="${n === on ? 'on' : ''}">${I(i)}${n}</span>`).join('')}</div><span class="grow"></span><div class="jp-search">${I('search')}Search the Library</div></div>`;
+}
+const libSide = (extraToday = []) => sidebar({ url: ['jaal', '/library'], today: [...extraToday, T.pr, T.ps6, T.mail] }).replace(`<button class="ib">${I('library')}</button>`, `<button class="ib on">${I('library')}</button>`);
+S['4A'] = {
+  title: 'Rewind', opt: 'Scrub the day',
+  cap: '<b>A · Scrub the day.</b> Rewind sits in the Library. Pick a day, and each space gets a lane with your tasks as bands. Drag the playhead and the left side shows your sidebar as it was then (jaal keeps a checkpoint every 15 minutes and after big changes), with the page you were on. The right side restores it: the whole set as a folder in Today, only the tabs you no longer have open, or one task. Search answers "what was I reading Tuesday" by moving the playhead there. A line at the top always says what is being recorded and where, with Pause next to it. <b>New:</b> you get back the shape of your sidebar at a moment, not a list of history entries.',
+  render() {
+    const h0 = 8, h1 = 24, W = 640;
+    const x = (t) => ((t - h0) / (h1 - h0)) * 100;
+    const band = (a, b, label, hue, op = 1) => `<span class="band" style="left:${x(a)}%;width:${x(b) - x(a)}%;background:oklch(0.72 0.1 ${hue} / ${.22 * op});color:oklch(0.42 0.1 ${hue});box-shadow:inset 0 0 0 1px oklch(0.6 0.12 ${hue} / .35)">${label}</span>`;
+    const page = `<div class="jp">${libHead('Rewind')}
+      <div class="jp-body" style="padding:16px 22px">
+        <div style="display:flex;align-items:center;gap:14px"><div class="week">${[['Mon', 30], ['Tue', 1], ['Wed', 2], ['Thu', 3], ['Fri', 4], ['Sat', 5], ['Sun', 6]].map(([d, n], i) => `<span class="${i === 1 ? 'on' : ''}">${d}<b>${n}</b></span>`).join('')}</div>
+          <span class="grow"></span><span class="pill rec">Recording tabs, titles, addresses and scroll · on this PC</span><button class="btn sm">${I('pause')}Pause</button><button class="btn sm ghost">${I('gear')}</button></div>
+        <div class="lanes" style="margin-top:26px">
+          <div class="hours">${[8, 10, 12, 14, 16, 18, 20, 22].map((h) => `<span>${h > 12 ? h - 12 + ' PM' : h === 12 ? '12 PM' : h + ' AM'}</span>`).join('')}</div>
+          <div style="position:relative">
+            <div class="lane"><em>${P('dev')}Dev</em><div class="trk">${band(9.2, 11.4, 'jaal: thread rows', 38)}${band(12.5, 13.4, 'Studi env bug', 38)}${band(20.5, 23.2, 'jaal: Mac port notes', 38)}</div></div>
+            <div class="lane"><em>${P('school')}School</em><div class="trk">${band(11.2, 12.4, 'Lecture 14', 252)}${band(14, 16.6, 'PS6: paging and TLBs', 252)}${band(17, 17.8, 'GRE', 252, .6)}</div></div>
+            <div class="lane"><em>${P('personal')}Personal</em><div class="trk">${band(13.4, 14, 'Lunch', 150, .6)}${band(18, 20.2, 'Flights home', 150)}</div></div>
+            <div class="playhead" style="left:calc(96px + (100% - 96px) * ${x(15.67) / 100})" data-t="Tue 3:40 PM"></div>
+          </div></div>
+        <div style="display:flex;gap:18px;margin-top:22px">
+          <div style="width:300px;flex:none"><span class="lbl" style="margin-bottom:8px">Your sidebar at 3:40 PM · School</span>
+            <div class="snap" style="--h:252;--ha:252">
+              <div class="row folder">${folderIcon('blue', 1)}<span class="t">CS 341</span></div>
+              <div class="kids"><div class="row">${F('doc')}<span class="t">Lecture 14: Paging and TLBs</span></div><div class="row">${F('canvas')}<span class="t">PS6: Virtual memory</span></div></div>
+              <div class="divider"><hr></div>
+              <div class="row on">${F('read')}<span class="t">OSTEP: TLBs</span><span class="tail">read 70%</span></div>
+              <div class="row">${F('google')}<span class="t">tlb reach formula</span></div>
+              <div class="row">${F('reddit')}<span class="t">r/osdev · TLB shootdown, explained</span></div>
+              <div class="row">${F('doc')}<span class="t">ps6 draft · Overleaf</span></div>
+              <div class="row">${F('yt')}<span class="t">Page tables, visually</span><span class="tail">12:40</span></div></div></div>
+          <div style="flex:1;min-width:0"><span class="lbl" style="margin-bottom:8px">The page you were on</span>
+            <div style="height:254px;border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px var(--line);position:relative;background:var(--pg-bg)"><div style="padding:22px 28px" class="site"><div class="pg-mut" style="font-size:12.5px">OSTEP · Chapter 19</div><div style="font:600 24px/1.2 Georgia,serif;margin:6px 0 10px">Paging: Faster Translations (TLBs)</div><p style="color:var(--pg-fg2);margin:0 0 10px;font-size:14px">To speed address translation, we are going to add what is called (for historical reasons) a translation-lookaside buffer, or TLB…</p><p style="color:var(--pg-fg2);margin:0;font-size:14px;background:oklch(0.92 0.12 98 / .5);border-radius:3px">The TLB's reach is the number of entries times the page size. With 64 entries and 4 KB pages, it covers 256 KB.</p></div>
+              <span class="st acc" style="position:absolute;right:12px;bottom:12px">You stopped here · 70%</span></div></div>
+          <div style="width:280px;flex:none"><span class="lbl" style="margin-bottom:8px">Bring it back</span>
+            <div style="display:grid;gap:8px">
+              <div class="optrow on"><span class="radio"></span><span>As a folder in Today<small>"Tue 3:40 PM · PS6", 7 tabs, scroll kept</small></span></div>
+              <div class="optrow"><span class="radio"></span><span>Only what's not open now<small>5 tabs · 2 are still open</small></span></div>
+              <div class="optrow"><span class="radio"></span><span>Just this task<small>PS6: paging and TLBs, 2–4:35 PM</small></span></div>
+              <button class="btn primary" style="height:34px">${I('rewind')}Restore 7 tabs</button></div></div>
+        </div></div></div>`;
+    return windowHTML({ side: libSide(), page });
+  },
+};
+S['4B'] = {
+  title: 'Rewind', opt: 'Ask, then restore',
+  cap: '<b>B · Ask, then restore.</b> A question comes first. "What was I reading Tuesday about TLBs" returns the pages with the time you read each, how far you got and where you stopped, then the task they belong to, with Restore. The column on the right says exactly what Rewind keeps, where it lives, for how long, what is never recorded, and what this answer sent to the model. Without a model, the same search works on titles and addresses. <b>New:</b> the answer is a task you can reopen, and the privacy terms sit next to the answer they apply to.',
+  render() {
+    const pg = (time, fav, title, site, pct, stop) => `<div style="display:flex;align-items:center;gap:12px;height:48px;border-bottom:1px solid var(--line)"><span style="width:64px;font-size:12px;color:var(--ink-3);font-variant-numeric:tabular-nums">${time}</span>${F(fav)}<span class="t" style="font-size:13.5px">${title}<small style="display:block;color:var(--ink-3);font-size:12px">${site}${stop ? ` · <span style="color:var(--accent-ink)">stopped at "${stop}"</span>` : ''}</small></span><span style="width:90px;display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-3)"><span class="bar"><i style="width:${pct}%"></i></span>${pct}%</span></div>`;
+    const page = `<div class="jp">${libHead('Rewind')}
+      <div class="jp-body" style="display:flex">
+        <div style="flex:1;min-width:0;padding:20px 28px">
+          <div class="dock-in" style="max-width:none;margin:0 0 20px;height:48px">${I('rewind')}<span style="color:var(--ink)">what was I reading tuesday about TLBs<span class="caret"></span></span><span class="rt">Ask Rewind <span class="key">↵</span></span></div>
+          <div class="ans arrive" style="font-size:14px"><p>Tuesday afternoon, <b>2:05 to 3:50 PM</b>, you read five pages about TLBs while working on PS6. You got furthest in OSTEP's chapter, and stopped at the paragraph on TLB reach.</p></div>
+          <div style="margin:4px 0 18px">
+            ${pg('2:05 PM', 'doc', 'Lecture 14: Paging and TLBs', 'cs341 slides', 100)}
+            ${pg('2:31 PM', 'read', 'OSTEP: Paging: Faster Translations (TLBs)', 'ostep.org', 70, 'TLB reach…')}
+            ${pg('3:02 PM', 'google', 'tlb reach formula', 'Google search', 100)}
+            ${pg('3:10 PM', 'reddit', 'TLB shootdown, explained', 'r/osdev', 40)}
+            ${pg('3:41 PM', 'yt', 'Page tables, visually', 'YouTube · 12:40 of 18:02', 70)}</div>
+          <div class="panel" style="display:flex;align-items:center;gap:14px">
+            <span style="width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:oklch(0.72 0.1 252 / .2)">${folderIcon('blue', 1)}</span>
+            <span class="t"><b style="font-weight:600;font-size:13.5px">PS6: paging and TLBs</b><small style="display:block;color:var(--ink-3);font-size:12px">Tuesday 2:00–4:35 PM · School · 9 tabs · 2 still open</small></span>
+            <button class="btn">${I('eye')}Preview tabs</button><button class="btn primary">${I('rewind')}Restore 7 tabs</button></div>
+        </div>
+        <div style="width:330px;flex:none;border-left:1px solid var(--line);padding:20px 20px;box-sizing:border-box">
+          <span class="lbl" style="margin-bottom:8px">What Rewind keeps</span>
+          <div class="prow"><span class="t">Tabs, titles, addresses, scroll<small>So it can restore where you were</small></span><span class="toggle on"></span></div>
+          <div class="prow"><span class="t">Page text, for search<small>Off: answers use titles and addresses</small></span><span class="toggle"></span></div>
+          <div class="prow"><span class="t">Agent tabs<small>Kept with their thread</small></span><span class="toggle on"></span></div>
+          <div class="prow"><span class="t">Never<small>Screenshots, typed text, private windows, passwords</small></span></div>
+          <div class="prow"><span class="t">Skipped sites<small>bank, health portal, + 3</small></span><button class="btn sm">Edit</button></div>
+          <div class="prow"><span class="t">Where<small>On this PC, encrypted with your Windows account · 90 days</small></span></div>
+          <div class="actions" style="margin:12px 0 22px"><button class="btn sm">${I('pause')}Pause 1 hour</button><button class="btn sm ghost danger">${I('trash')}Delete…</button></div>
+          <span class="lbl" style="margin-bottom:8px">This answer sent</span>
+          <div class="panel" style="font-size:12.5px;line-height:1.5;color:var(--ink-2)">To a Haiku-class model through your Claude Code: the question, 5 titles with times and addresses. No page text.<div style="margin-top:8px"><u style="color:var(--accent-ink)">Show exactly what was sent</u></div></div>
+        </div></div></div>`;
+    return windowHTML({ side: libSide(), page });
+  },
+};
+
+// ---------- 5. Sign-in ----------
+S['5A'] = {
+  title: 'Agent sign-in', opt: 'Picker in the field',
+  cap: '<b>A · Picker in the field.</b> When an agent reaches a login, the run pauses and jaal draws an account picker over the field the agent pointed at, with jaal\'s saved passwords and 1Password items for this site. Pick one and confirm with Windows Hello; jaal fills the email, the password and the one-time code. The agent only learns "signed in as kausthubh.n@gmail.com". Each fill is added to the thread\'s record, shown at the bottom left, and to Sign-ins in the Library. <b>New:</b> the agent picks the field and you pick the account, and the secret goes from the vault into the page without ever passing through the model.',
+  render() {
+    const over = `<div class="ov glass runbar pop" style="left:${PX + 590}px"><span class="tg">${I('thread')}</span><b>Redeploy studi-web</b><small>Paused: needs a sign-in on vercel.com</small><span class="sepv"></span><button class="btn sm">${I('hand')}Take over</button><button class="btn sm ghost">${I('stop')}Stop</button></div>
+      <div class="ov glass pop" style="left:${PX + 410}px;top:352px;width:400px;padding:6px;border-radius:12px;--from:50% 0">
+        <div style="display:flex;align-items:center;gap:8px;padding:6px 8px 8px;font-size:12px;color:var(--ink-3)">${I('key')}Choose an account for vercel.com<span class="grow"></span>Filled by jaal</div>
+        <div class="acct on"><span class="avatar" style="background:#6b5bd6">KN</span><span class="t"><b>kausthubh.n@gmail.com</b><small>Personal · owner of studi-web</small></span><span class="src">${F('1p')}1Password</span></div>
+        <div style="margin:4px 6px 8px 51px" class="hello arrive"><span class="face">${I('face')}</span><span class="t"><b>Confirm with Windows Hello</b><small>Look at the camera, or use your PIN</small></span></div>
+        <div class="acct"><span class="avatar" style="background:#c8932a">K</span><span class="t"><b>k@chitti.dev</b><small>Chitti team</small></span><span class="src">${F('1p')}1Password</span></div>
+        <div class="acct"><span class="avatar" style="background:#7a1f2b">KN</span><span class="t"><b>kn23@stateu.edu</b><small>School · SSO</small></span><span class="src">${F('key')}jaal</span></div>
+        <div style="display:flex;align-items:center;gap:8px;padding:8px 8px 4px;border-top:1px solid var(--line);margin-top:4px;font-size:12px;color:var(--ink-3)">${I('eyeoff')}The agent gets "signed in as …", never the password or code.</div></div>
+      <div class="ov glass card arrive" style="left:${PX + 24}px;bottom:24px;width:360px;padding:11px 12px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">${I('receipt')}<b style="font-size:13px">Record · Redeploy studi-web</b><span class="grow"></span><u style="font-size:12px;color:var(--ink-3)">Sign-ins</u></div>
+        <div style="font-size:12.5px;color:var(--ink-2);display:grid;gap:4px">
+          <div style="display:flex;gap:8px"><span style="width:56px;color:var(--ink-3)">2:09 PM</span>Opened vercel.com/kausthubh/studi-web</div>
+          <div style="display:flex;gap:8px"><span style="width:56px;color:var(--ink-3)">2:09 PM</span>Asked for a sign-in on the email field</div>
+          <div style="display:flex;gap:8px;color:var(--ink-3)"><span style="width:56px">now</span>Waiting for you</div></div></div>`;
+    return windowHTML({ side: sidebar({ url: ['vercel.com', '/login'], today: [{ thread: 1, title: 'Redeploy studi-web', tail: '<span class="st need">Sign in</span>', kids: [{ fav: 'vercel', title: 'Log in to Vercel', own: 1, on: true }] }, T.pr, T.ps6, T.mail] }), page: vercelLogin(), driven: true, over });
+  },
+};
+S['5B'] = {
+  title: 'Agent sign-in', opt: 'Keyring in the chrome, and the log',
+  cap: '<b>B · The keyring lives in jaal\'s chrome, with the log behind it.</b> A sign-in request never appears inside the page: it hangs from the sidebar\'s address field, where no site can draw, so a page can\'t fake it or read it. It says which agent asks, for which thread and site, and why; you pick the account (jaal or 1Password), and Windows Hello approves it. A grant is Once, This task (ends with the task), or Always for this site (lapses after 30 days unused). Sign-ins in the Library lists every fill: site, account, which agent and thread, what was filled, and whether it worked. <b>New:</b> the prompt is in a place a page can\'t reach, and each grant has an end.',
+  render() {
+    const tr = (fav, site, acct, src, who, thread, what, when, res, sel) => `<tr class="${sel ? 'sel' : ''}"><td><span class="cellf">${F(fav)}${site}</span></td><td><span class="cellf">${acct}<small>${src}</small></span></td><td><span class="cellf">${F(who[0])}${who[1]}</span></td><td><small>${thread}</small></td><td><small>${what}</small></td><td><small>${when}</small></td><td>${res}</td></tr>`;
+    const ok = `<span class="st done">${I('check')}Signed in</span>`;
+    const page = `<div class="jp">${libHead('Sign-ins')}
+      <div class="jp-body" style="padding:16px 22px">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><span class="segc"><span class="on">All</span><span>jaal threads</span><span>Claude Code</span><span>Codex</span><span>Chitti</span><span>Grok Bot</span></span><span class="grow"></span><span class="pill">${F('1p')}1Password connected</span><span class="pill">${I('face')}Windows Hello for every fill</span></div>
+        <table class="tbl"><tr><th>Site</th><th>Account</th><th>Asked by</th><th>Thread</th><th>Filled</th><th>When</th><th>Result</th></tr>
+          ${tr('gh', 'github.com', 'kausthubh-coder', '1Password', ['codex', 'Codex'], 'Check jaal CI', 'password, code', 'now', '<span class="st need">Waiting</span>', 1)}
+          ${tr('vercel', 'vercel.com', 'kausthubh.n@gmail.com', '1Password', ['claude', 'jaal thread'], 'Redeploy studi-web', 'password, code', '2:10 PM', ok)}
+          ${tr('canvas', 'canvas.stateu.edu', 'kn23@stateu.edu', 'jaal', ['claude', 'jaal thread'], 'Submit PS6', 'SSO, passkey', '1:58 PM', ok)}
+          ${tr('mail', 'mail.google.com', 'kausthubh.n@gmail.com', '1Password', ['chitti', 'Chitti · mail-bot'], 'Find flight receipts', '—', '11:40 AM', `<span class="st bad">${I('x')}You declined</span>`)}
+          ${tr('vercel', 'vercel.com', 'kausthubh.n@gmail.com', '1Password', ['chitti', 'Chitti · invoice-bot'], 'November invoice', 'password, code', 'Yesterday', ok)}
+          ${tr('linear', 'linear.app', 'k@chitti.dev', '1Password', ['grok', 'Grok Bot'], 'Weekly triage', 'password', 'Thu', `<span class="st mut">Expired</span>`)}
+          ${tr('gh', 'github.com', 'kausthubh-coder', '1Password', ['claude', 'Claude Code'], 'Open PR for #58', 'passkey', 'Wed', ok)}</table>
+        <div class="note" style="margin-top:12px">${I('shield')}Agents never receive a password, code or passkey. This log stays on this PC; delete it from Settings › Privacy.</div></div></div>`;
+    const over = `<div class="ov glass solid card pop" style="left:10px;top:84px;width:232px;--from:20% 0;padding:10px;border-radius:12px">
+        <div style="display:flex;align-items:center;gap:9px">${F('codex')}<span class="t"><b style="font-size:13.5px">Codex wants to sign in</b><small style="display:block;font-size:12px;color:var(--ink-3)">to github.com · for "Check jaal CI"</small></span></div>
+        <div style="font-size:12.5px;color:var(--ink-2);margin:10px 0 8px;padding:8px 10px;border-radius:8px;background:var(--fill)">"The Actions log for run #1184 needs a signed-in session."</div>
+        <div class="acct on" style="height:46px">${F('gh')}<span class="t"><b>kausthubh-coder</b><small>Personal account</small></span><span class="src">${F('1p')}</span></div>
+        <div class="acct" style="height:46px">${F('gh')}<span class="t"><b>chitti-bot</b><small>Machine account</small></span><span class="src">${F('key')}</span></div>
+        <div style="margin:8px 0 10px"><span class="segc" style="display:flex"><span class="on" style="flex:1;justify-content:center;padding:0 4px">Once</span><span style="flex:1;justify-content:center;padding:0 4px">This task</span><span style="flex:1;justify-content:center;padding:0 4px">Always</span></span></div>
+        <button class="btn primary" style="width:100%;height:32px">${I('face')}Approve with Windows Hello</button><button class="btn ghost danger" style="width:100%;margin-top:4px">Decline</button></div>`;
+    const side = sidebar({ url: ['jaal', '/library/sign-ins'], urlCls: 'ask', today: [{ thread: 1, ext: 'codex', title: 'Check jaal CI', tail: '<span class="st need">Sign in</span>', kids: [{ fav: 'gh', title: 'Actions · run #1184', own: 1 }] }, T.pr, T.ps6, T.mail] }).replace(`<button class="ib">${I('library')}</button>`, `<button class="ib on">${I('library')}</button>`);
+    return windowHTML({ side, page, over });
+  },
+};
+
+// ---------- 6. Outside agents ----------
+S['6A'] = {
+  title: 'Outside agents', opt: 'Connections with standing grants',
+  cap: '<b>A · Connections with standing grants.</b> Settings › Connections pairs each outside agent once: Claude Code and Codex over a local connection on this PC, Chitti\'s bots from the Mac mini over Tailscale, Grok Bot through a task connector. Each gets a standing grant: which profile and space it works in, which sites, read only or allowed to change things, and what it may get back. A task inside its grant starts on its own as a thread in Today, marked with the agent\'s icon; anything outside asks with a small card. <b>New:</b> each agent has a written grant you can read and change in one place, so the cards only show up for the unusual request.',
+  render() {
+    const conn = (fav, name, sub, st, on) => `<div class="conn${on ? ' on' : ''}"><span class="logo">${F(fav)}</span><span class="t"><b>${name}</b><small>${sub}</small></span>${st}</div>`;
+    const page = `<div class="jp set"><div class="set-nav">${[['gear', 'General'], ['globe', 'Spaces'], ['thread', 'AI'], ['plug', 'Connections'], ['key', 'Passwords'], ['shield', 'Privacy'], ['search', 'Search'], ['library', 'Library']].map(([i, n]) => `<div class="${n === 'Connections' ? 'on' : ''}">${I(i)}${n}</div>`).join('')}</div>
+      <div class="set-main" style="display:flex;gap:24px">
+        <div style="width:400px;flex:none"><h2>Connections</h2><p style="margin:0 0 16px;color:var(--ink-3);font-size:13px">Agents outside jaal that can hand it browser tasks.</p>
+          ${conn('claude', 'Claude Code', 'This PC · local · 3 tasks today', '<span class="st done">' + I('check') + 'On</span>')}
+          ${conn('codex', 'Codex', 'This PC · local · last task 2 h ago', '<span class="st done">' + I('check') + 'On</span>')}
+          ${conn('chitti', 'Chitti', 'mac-mini · Tailscale · 3 bots', '<span class="st done">' + I('check') + 'On</span>', 1)}
+          ${conn('grok', 'Grok Bot', 'Cloud · task connector (OAuth) · paused by you', '<span class="st mut">Paused</span>')}
+          ${conn('muse', 'Muse', 'Muse Code · not connected', '<button class="btn sm">Connect</button>')}
+          <div class="note" style="margin-top:10px">${I('shield')}The first call from a new agent shows a card here. Nothing connects until you approve it.</div></div>
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;align-items:center;gap:12px;margin:2px 0 14px">${F('chitti')}<b style="font-size:16px">Chitti</b><span class="pill">${I('cpu')}invoice-bot, mail-bot, deploy-bot</span><span class="grow"></span><button class="btn sm ghost danger">Disconnect</button></div>
+          <span class="lbl" style="margin-bottom:6px">Without asking, Chitti may</span>
+          <div class="panel" style="padding:4px 14px;margin-bottom:16px">
+            <div class="prow"><span class="t">Work in<small>Its own tabs, in this space</small></span><span class="select">${P('dev')}Dev · Agent profile${I('chevd')}</span></div>
+            <div class="prow"><span class="t">Use these sites<small>Anything else asks first</small></span><span style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end"><span class="tok">${F('vercel')}vercel.com</span><span class="tok">${F('gh')}github.com</span><span class="tok">${F('linear')}linear.app</span><span class="tok">${I('plus')}</span></span></div>
+            <div class="prow"><span class="t">Do<small>Changes stop for your approval</small></span><span class="segc"><span class="on">Read only</span><span>Prepare changes</span><span>Make changes</span></span></div>
+            <div class="prow"><span class="t">Sign in<small>With accounts you pick, via Windows Hello</small></span><span class="toggle on"></span></div>
+            <div class="prow"><span class="t">Send back<small>What leaves jaal for Chitti</small></span><span style="font-size:12.5px;color:var(--ink-2)">Files you pick, page text · no screenshots</span></div>
+            <div class="prow"><span class="t">Each task ends<small>Its tabs close; they stay in the Journal</small></span><span class="select">after 30 min${I('chevd')}</span></div></div>
+          <span class="lbl" style="margin-bottom:6px">Recent</span>
+          <div class="panel" style="padding:4px 14px">
+            <div class="prow">${F('chitti')}<span class="t">invoice-bot · November invoice from Vercel<small>Yesterday · read only · sent back invoice-nov.pdf</small></span><span class="st done">${I('check')}</span></div>
+            <div class="prow">${F('chitti')}<span class="t">mail-bot · find flight receipts in Gmail<small>Today 11:40 · outside the grant (Gmail) · you declined</small></span><span class="st bad">${I('x')}</span></div></div>
+        </div></div></div>`;
+    const over = `<div class="ov glass card pop" style="right:20px;bottom:20px;width:360px;--from:100% 100%">
+        <div style="display:flex;align-items:center;gap:9px">${F('claude')}<span class="t"><b style="font-size:13.5px">Claude Code asks</b><small style="display:block;font-size:12px;color:var(--ink-3)">from jaal · terminal 2 · just now</small></span><span class="st acc">Inside grant</span></div>
+        <div style="font-size:13px;margin:10px 0">Check why CI failed on PR #62 and copy the error.</div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px"><span class="tok">${P('dev')}Dev</span><span class="tok">${F('gh')}github.com</span><span class="tok">${I('eye')}Read only</span><span class="tok">Sends back: log text</span></div>
+        <div class="actions"><span style="font-size:12px;color:var(--ink-3)">Starting in 5 s</span><span class="grow"></span><button class="btn sm ghost">Stop it</button><button class="btn sm">Watch</button></div></div>`;
+    return windowHTML({ side: sidebar({ url: ['jaal', '/settings/connections'], today: [{ thread: 1, ext: 'chitti', title: 'invoice-bot · Linear export', tail: '<span class="st run"><span class="spin"></span></span>', kids: [{ fav: 'linear', title: 'Linear · Export', own: 1 }] }, T.pr, T.ps6, T.mail] }), page, over });
+  },
+};
+S['6B'] = {
+  title: 'Outside agents', opt: 'Every task is a card',
+  cap: '<b>B · Every task is a card, scoped to a space.</b> No standing grants. Each request arrives as a card over whatever you are doing: who asked (agent, machine, the thread it came from), what for, and controls to set where it runs (a space, in the agent profile with its own logins unless you lend yours for this task), which sites, read only, prepare or make changes, what comes back and when it expires. Approve with Windows Hello and it becomes a thread row in that space\'s Today, marked with the agent\'s icon; the agent sees the same status (queued, running, needs you, done) and gets back only what you ticked. <b>New:</b> the space is the boundary, so an agent working in Dev never sees your Personal tabs or accounts.',
+  render() {
+    const over = `<div class="ov" style="left:${PX}px;top:8px;right:8px;bottom:8px;border-radius:8px;background:oklch(0.2 0.02 var(--h) / .28)"></div>
+      <div class="ov glass card pop" style="left:${PX + (1180 - 520) / 2}px;top:96px;width:520px;padding:18px;border-radius:16px;--from:50% 0">
+        <div style="display:flex;align-items:center;gap:12px">${F('chitti').replace('class="fv"', 'class="fv" style="width:36px;height:36px"')}<span class="t"><b style="font-size:15px">Chitti asks jaal for a browser task</b><small style="display:block;font-size:12.5px;color:var(--ink-3)">invoice-bot on mac-mini · from #billing · 2:44 PM</small></span><span class="st mut">expires in 9 min</span></div>
+        <div style="font-size:14px;margin:14px 0;padding:12px 14px;border-radius:10px;background:var(--fill);line-height:1.5">"Download Studi's November invoice from Vercel and send me the PDF."</div>
+        <dl class="kv" style="grid-template-columns:96px 1fr;gap:12px 14px;align-items:center">
+          <dt>Runs in</dt><dd><span class="select">${P('dev')}Dev${I('chevd')}</span> <small style="margin-left:6px">Agent profile, its own logins · its own tab</small></dd>
+          <dt>Sites</dt><dd><span class="tok">${F('vercel')}vercel.com</span> <span class="tok">${I('plus')}Add</span></dd>
+          <dt>May</dt><dd><span class="segc"><span class="on">Read only</span><span>Prepare changes</span><span>Make changes</span></span></dd>
+          <dt>Sign in</dt><dd><span class="tok">${F("vercel")}Agent profile login</span> <small>or lend yours for this task</small></dd>
+          <dt>Sends back</dt><dd style="display:flex;gap:14px;font-size:13px"><span style="display:inline-flex;gap:6px;align-items:center"><span class="check on">${I('check')}</span>The invoice PDF</span><span style="display:inline-flex;gap:6px;align-items:center"><span class="check"></span>Page text</span><span style="display:inline-flex;gap:6px;align-items:center"><span class="check"></span>Screenshots</span></dd></dl>
+        <div class="hsep"></div>
+        <div style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-3);margin-bottom:14px"><span style="white-space:nowrap">Chitti sees</span><span class="st mut">queued</span>${I('chevr')}<span class="st mut">running</span>${I('chevr')}<span class="st mut">needs you</span>${I('chevr')}<span class="st mut">done</span><span class="grow"></span><span style="white-space:nowrap">same as your thread</span></div>
+        <div class="actions"><button class="btn primary" style="height:34px;padding:0 16px">${I('face')}Approve with Windows Hello</button><button class="btn" style="height:34px">Narrow to one tab</button><span class="grow"></span><button class="btn ghost danger" style="height:34px">Decline</button></div></div>`;
+    const today = [{ thread: 1, ext: 'chitti', title: 'Chitti · November invoice', tail: '<span class="st need">Approve?</span>', cls: 'arrive' }, T.pr, { fav: 'gh', title: 'studi #41 · Fix env on preview', on: true }, T.ps6, T.mail];
+    return windowHTML({ side: sidebar({ url: ['github.com', '/kausthubh-coder/studi/pull/41'], today }), page: prPage(), over });
+  },
+};
+function prPage() {
+  return `<div class="site" style="height:100%"><div style="height:60px;display:flex;align-items:center;gap:12px;padding:0 28px;background:#1f2328;color:#fff">${F('gh')}<span style="font-size:14px">kausthubh-coder / <b>studi</b></span></div>
+    <div style="padding:22px 32px"><div style="font-size:26px;letter-spacing:-.01em">Fix env on preview <span class="pg-mut">#41</span></div>
+    <div style="display:flex;align-items:center;gap:10px;margin:10px 0 20px;font-size:14px"><span style="height:30px;padding:0 12px;border-radius:15px;background:#1f883d;color:#fff;display:inline-flex;align-items:center;font-weight:600">Open</span><span class="pg-mut">kausthubh-coder wants to merge 2 commits into main from fix/env</span></div>
+    ${['Preview deployments read NEXT_PUBLIC_API_URL from the production env. This moves it to a preview-only value and adds a check at build time.', 'Tested on studi-web-3hq9: the API calls go to the preview API.'].map((p) => `<p style="max-width:720px;color:var(--pg-fg2)">${p}</p>`).join('')}
+    <div style="max-width:720px;margin-top:20px;border:1px solid var(--pg-line2);border-radius:8px">${['Vercel – Preview: Ready', 'CI / test: passed', 'CI / lint: passed'].map((c) => `<div style="padding:12px 16px;border-bottom:1px solid var(--pg-line);font-size:14px">✓ ${c}</div>`).join('')}</div></div></div>`;
+}
+
+// ================= Switcher =================
+const SURFACES = [['1', 'Composer → thread'], ['2', 'Browser use'], ['3', 'Tab cleanup'], ['4', 'Rewind'], ['5', 'Sign-in'], ['6', 'Outside agents']];
+const params = new URLSearchParams(location.search);
+const state = { s: '1', o: 'A', st: 'after', theme: 'light' };
+(function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('s')) state.s = h.get('s'); if (h.get('o')) state.o = h.get('o'); if (h.get('st')) state.st = h.get('st'); if (h.get('theme')) state.theme = h.get('theme');
+})();
+if (params.get('shot')) document.body.classList.add('shot');
+function seg(name, items, cur) {
+  return `<span class="seg" data-k="${name}">${items.map(([v, l]) => `<button data-v="${v}" aria-pressed="${v === cur}">${l}</button>`).join('')}</span>`;
+}
+function render() {
+  const key = state.s + state.o;
+  const scr = S[key];
+  const states = scr.states;
+  if (states && !states[state.st]) state.st = 'after';
+  document.getElementById('controls').innerHTML = seg('s', SURFACES.map(([v, l]) => [v, `${v} · ${l}`]), state.s)
+    + seg('o', [['A', 'A · ' + S[state.s + 'A'].opt], ['B', 'B · ' + S[state.s + 'B'].opt]], state.o)
+    + (states ? seg('st', Object.entries(states), state.st) : '')
+    + seg('theme', [['light', 'Light'], ['dark', 'Dark']], state.theme);
+  document.getElementById('cap').innerHTML = scr.cap;
+  document.body.dataset.theme = state.theme;
+  planetN = 0;
+  document.getElementById('stage').innerHTML = `<div class="lk" data-os="win" data-theme="${state.theme}">${scr.render(states ? state.st : undefined)}</div>`;
+  history.replaceState(null, '', `${location.search}#s=${state.s}&o=${state.o}${states ? '&st=' + state.st : ''}&theme=${state.theme}`);
+  fit();
+}
+function fit() {
+  const stage = document.getElementById('stage');
+  if (document.body.classList.contains('shot')) { stage.style.transform = ''; document.getElementById('fit').style.height = ''; return; }
+  const w = document.getElementById('fit').clientWidth;
+  const k = Math.min(1, w / 1440);
+  stage.style.transform = `scale(${k})`;
+  document.getElementById('fit').style.height = 900 * k + 'px';
+}
+document.getElementById('controls').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-v]'); if (!b) return;
+  state[b.parentElement.dataset.k] = b.dataset.v; render();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key >= '1' && e.key <= '6') { state.s = e.key; render(); }
+  if (e.key === 'a' || e.key === 'b') { state.o = e.key.toUpperCase(); render(); }
+});
+addEventListener('resize', fit);
+render();
+</script>
+</body>
+</html>

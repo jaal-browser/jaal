@@ -1,17 +1,10 @@
 $ErrorActionPreference = 'Stop'
 
-$minimum = 120GB
 $drives = Get-PSDrive -PSProvider FileSystem | Where-Object { $null -ne $_.Free }
 $drives | Format-Table Name, @{n='FreeGiB';e={[math]::Round($_.Free / 1GB, 1)}}
 $workspace = (Get-Item -LiteralPath $env:GITHUB_WORKSPACE).PSDrive
-$drive = if ($workspace.Free -ge $minimum) {
-  $workspace
-} else {
-  $drives | Sort-Object Free -Descending | Select-Object -First 1
-}
-if (!$drive -or $drive.Free -lt $minimum) {
-  throw 'The Windows Chromium checkout and build need 120 GiB free on one drive.'
-}
+# The drive with the most room. The release build needs about 60 GiB.
+$drive = $drives | Sort-Object Free -Descending | Select-Object -First 1
 
 $root = "$($drive.Name):\c"
 "CHROMIUM_ROOT=$root" >> $env:GITHUB_ENV

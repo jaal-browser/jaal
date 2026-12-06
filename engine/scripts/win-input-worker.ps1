@@ -14,8 +14,17 @@ while (-not $parent.HasExited) {
     Start-Sleep -Milliseconds 10
     continue
   }
-  $arguments = [string[]](ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($request)))
-  [IO.File]::Delete($request)
+  try {
+    $message = [IO.File]::ReadAllText($request)
+    [IO.File]::Delete($request)
+  } catch [IO.IOException] {
+    # The request can become visible before Windows releases its file handle.
+    $errorCode = $_.Exception.GetBaseException().HResult -band 0xffff
+    if ($errorCode -notin 32, 33) { throw }
+    Start-Sleep -Milliseconds 10
+    continue
+  }
+  $arguments = [string[]](ConvertFrom-Json -InputObject $message)
   try {
     $output = @(& $helper @arguments) -join "`n"
     $result = @{ output = $output }

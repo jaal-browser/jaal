@@ -41,6 +41,11 @@ struct Record {
     confirmed_close: Option<(sys::jaal_handle, u8)>,
     suggested: Option<(sys::jaal_handle, String, u32, u8)>,
     suggest_stopped: Option<sys::jaal_handle>,
+    import_scans: u32,
+    import_started: Option<(sys::jaal_handle, String)>,
+    import_csv: Option<(sys::jaal_handle, String)>,
+    // What the fake import_sources answers: JAAL_ERR_CANCELLED until set.
+    import_sources_ready: bool,
 }
 
 thread_local! {
@@ -396,6 +401,86 @@ unsafe extern "C" fn fake_suggestions_list(
     sys::jaal_status::JAAL_OK
 }
 
+const FAKE_IMPORT_SOURCES: &str = r#"{"default_browser":"chrome","last_used_browser":"arc",
+ "browsers":[{"id":"chrome","name":"Chrome","data_dir":"C:\\fake\\User Data","default":true,
+   "last_active":1733300000.0,"items":["bookmarks","history","search_engine"],
+   "profiles":[{"dir":"Profile 1","path":"C:\\fake\\User Data\\Profile 1","name":"Work",
+     "email":"work@example.com","avatar_file":"","avatar_index":26,"last_used":true,
+     "last_active":1733300000.0,"bookmarks":12,"history":340,"passwords":"locked","problem":"locked"}]}]}"#;
+
+const FAKE_IMPORT_STATUS: &str = r##"{"state":"done","error":"","browser":"arc","profile":"Default",
+ "items":[{"item":"bookmarks","state":"done","done":2,"total":2,"skipped":1,"error":""},
+          {"item":"sidebar","state":"failed","done":0,"total":-1,"error":"unreadable"}],
+ "search_engine":"Kagi",
+ "sidebar":{"favorites":[{"title":"Mail","url":"https://mail.example/","profile":"Default"}],
+   "spaces":[{"id":"s1","title":"Work","emoji":"🌿","profile":"Default","colors":["#ff8800"],
+     "intensity":0.5,"noise":null,"overlay":"grain","items":[
+       {"kind":"tab","title":"Docs","url":"https://docs.example/","renamed":true},
+       {"kind":"folder","title":"Reading","items":[
+         {"kind":"tab","title":"Paper","url":"https://paper.example/","renamed":false}]}]}]}}"##;
+
+fn copy_out(text: &str, json: *mut c_char, json_size: u32, out_size: *mut u32) -> sys::jaal_status {
+    // SAFETY: the wrapper passes a valid out pointer.
+    unsafe { *out_size = text.len() as u32 };
+    if json.is_null() {
+        return sys::jaal_status::JAAL_OK;
+    }
+    if (json_size as usize) < text.len() {
+        return sys::jaal_status::JAAL_ERR_INVALID;
+    }
+    // SAFETY: the wrapper passes a buffer of json_size bytes.
+    unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), json as *mut u8, text.len()) };
+    sys::jaal_status::JAAL_OK
+}
+
+unsafe extern "C" fn fake_import_scan() -> sys::jaal_status {
+    RECORD.with_borrow_mut(|r| r.import_scans += 1);
+    sys::jaal_status::JAAL_OK
+}
+
+unsafe extern "C" fn fake_import_sources(
+    json: *mut c_char,
+    json_size: u32,
+    out_size: *mut u32,
+) -> sys::jaal_status {
+    if !RECORD.with_borrow(|r| r.import_sources_ready) {
+        return sys::jaal_status::JAAL_ERR_CANCELLED;
+    }
+    copy_out(FAKE_IMPORT_SOURCES, json, json_size, out_size)
+}
+
+unsafe extern "C" fn fake_import_start(
+    window: sys::jaal_handle,
+    request: *const c_char,
+) -> sys::jaal_status {
+    // SAFETY: the wrapper passes a NUL-terminated string.
+    let request = unsafe { CStr::from_ptr(request) }
+        .to_string_lossy()
+        .into_owned();
+    RECORD.with_borrow_mut(|r| r.import_started = Some((window, request)));
+    sys::jaal_status::JAAL_OK
+}
+
+unsafe extern "C" fn fake_import_passwords_csv(
+    window: sys::jaal_handle,
+    path: *const c_char,
+) -> sys::jaal_status {
+    // SAFETY: the wrapper passes a NUL-terminated string.
+    let path = unsafe { CStr::from_ptr(path) }
+        .to_string_lossy()
+        .into_owned();
+    RECORD.with_borrow_mut(|r| r.import_csv = Some((window, path)));
+    sys::jaal_status::JAAL_OK
+}
+
+unsafe extern "C" fn fake_import_status(
+    json: *mut c_char,
+    json_size: u32,
+    out_size: *mut u32,
+) -> sys::jaal_status {
+    copy_out(FAKE_IMPORT_STATUS, json, json_size, out_size)
+}
+
 unsafe extern "C" fn fake_download_act(
     window: sys::jaal_handle,
     id: u32,
@@ -462,6 +547,11 @@ fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
         suggest_start: Some(fake_suggest_start),
         suggest_stop: Some(fake_suggest_stop),
         suggestions_list: Some(fake_suggestions_list),
+        import_scan: Some(fake_import_scan),
+        import_sources: Some(fake_import_sources),
+        import_start: Some(fake_import_start),
+        import_passwords_csv: Some(fake_import_passwords_csv),
+        import_status: Some(fake_import_status),
         ..Default::default()
     }))
 }
@@ -508,6 +598,28 @@ fn engine_with_another_major_is_unsupported() {
         engine_with(fake_table(ABI_MAJOR + 1)).err(),
         Some(Error::Unsupported)
     );
+}
+
+#[test]
+fn abi_1_11_can_open_a_window_and_reports_import_unavailable() {
+    let _guard = reset();
+    let prefix = std::mem::offset_of!(sys::jaal_engine_api, import_scan);
+    let mut table = *fake_table(ABI_MAJOR);
+    table.struct_size = prefix as u32;
+    table.abi_minor = 11;
+    let mut old_table = vec![0_usize; prefix / std::mem::size_of::<usize>()];
+    // SAFETY: the old table has room for the full, pointer-aligned 1.11 prefix.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            (&raw const table).cast::<u8>(),
+            old_table.as_mut_ptr().cast::<u8>(),
+            prefix,
+        );
+    }
+    let engine = engine_with(old_table.as_ptr().cast()).unwrap();
+    assert!(engine.create_window().is_ok());
+    assert!(!engine.supports_import());
+    assert_eq!(engine.scan_imports(), Err(Error::Unsupported));
 }
 
 #[test]
@@ -1645,4 +1757,174 @@ fn a_suggestions_event_names_its_window() {
             generation: 7
         }))
     );
+}
+
+#[test]
+fn import_sources_are_cancelled_until_a_scan_finishes_then_decoded() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+
+    assert_eq!(engine.scan_imports(), Ok(()));
+    assert_eq!(RECORD.with_borrow(|r| r.import_scans), 1);
+    assert_eq!(engine.import_sources(), Err(Error::Cancelled));
+
+    RECORD.with_borrow_mut(|r| r.import_sources_ready = true);
+    let sources = engine.import_sources().unwrap();
+    assert_eq!(sources.default_browser, "chrome");
+    assert_eq!(sources.last_used_browser, "arc");
+    assert_eq!(sources.browsers.len(), 1);
+    let chrome = &sources.browsers[0];
+    assert_eq!(chrome.id, "chrome");
+    assert!(chrome.default);
+    assert_eq!(
+        chrome.items,
+        vec![
+            ImportWhat::Bookmarks,
+            ImportWhat::History,
+            ImportWhat::SearchEngine
+        ]
+    );
+    let profile = &chrome.profiles[0];
+    assert_eq!(profile.dir, "Profile 1");
+    assert_eq!(profile.path, "C:\\fake\\User Data\\Profile 1");
+    assert_eq!(profile.email, "work@example.com");
+    assert_eq!(profile.avatar_index, 26);
+    assert_eq!((profile.bookmarks, profile.history), (12, 340));
+    assert_eq!(profile.passwords, "locked");
+    assert_eq!(profile.problem, "locked");
+    assert_eq!(profile.last_active, 1_733_300_000.0);
+}
+
+#[test]
+fn start_import_sends_the_request_as_json_for_the_window_or_new_windows() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let window = engine.create_window().unwrap();
+
+    assert_eq!(
+        engine.start_import(
+            Some(window),
+            "chrome",
+            "Profile 1",
+            &[ImportWhat::Bookmarks, ImportWhat::SearchEngine]
+        ),
+        Ok(())
+    );
+    let (handle, request) = RECORD.with_borrow(|r| r.import_started.clone()).unwrap();
+    assert_eq!(handle, window.0);
+    let request: serde_json::Value = serde_json::from_str(&request).unwrap();
+    assert_eq!(
+        request,
+        serde_json::json!({"browser": "chrome", "profile": "Profile 1",
+                           "items": ["bookmarks", "search_engine"]})
+    );
+
+    // No window: the profile new windows open in, the zero handle.
+    engine
+        .start_import(None, "arc", "Default", &[ImportWhat::Sidebar])
+        .unwrap();
+    let (handle, _) = RECORD.with_borrow(|r| r.import_started.clone()).unwrap();
+    assert_eq!((handle.slot, handle.generation), (0, 0));
+}
+
+#[test]
+fn import_passwords_csv_passes_the_path() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let path = std::path::Path::new("C:\\exports\\Chrome Passwords.csv");
+    assert_eq!(engine.import_passwords_csv(None, path), Ok(()));
+    let (handle, sent) = RECORD.with_borrow(|r| r.import_csv.clone()).unwrap();
+    assert_eq!(handle.slot, 0);
+    assert_eq!(sent, "C:\\exports\\Chrome Passwords.csv");
+    // A path with a NUL can't reach the engine.
+    assert_eq!(
+        engine.import_passwords_csv(None, std::path::Path::new("a\u{0}b")),
+        Err(Error::Invalid)
+    );
+}
+
+#[test]
+fn import_status_decodes_items_and_arcs_sidebar() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let status = engine.import_status().unwrap();
+    assert!(!status.running());
+    assert_eq!(status.browser, "arc");
+    assert_eq!(status.search_engine, "Kagi");
+    assert_eq!(status.items[0].item, ImportWhat::Bookmarks);
+    assert_eq!((status.items[0].done, status.items[0].total), (2, 2));
+    assert_eq!(status.items[0].skipped, 1);
+    // An older engine's status has no `skipped`.
+    assert_eq!(status.items[1].skipped, 0);
+    assert_eq!(status.items[1].state, "failed");
+    assert_eq!(status.items[1].total, -1);
+    assert_eq!(status.items[1].error, "unreadable");
+    assert!(status.passwords.is_none());
+
+    let sidebar = status.sidebar.unwrap();
+    assert_eq!(sidebar.favorites[0].url, "https://mail.example/");
+    let space = &sidebar.spaces[0];
+    assert_eq!((space.title.as_str(), space.emoji.as_str()), ("Work", "🌿"));
+    assert_eq!(space.colors, vec!["#ff8800".to_string()]);
+    assert_eq!(space.intensity, Some(0.5));
+    assert_eq!(space.noise, None);
+    assert_eq!(space.overlay.as_deref(), Some("grain"));
+    assert_eq!(
+        space.items,
+        vec![
+            ArcItem::Tab {
+                title: "Docs".into(),
+                url: "https://docs.example/".into(),
+                renamed: true
+            },
+            ArcItem::Folder {
+                title: "Reading".into(),
+                items: vec![ArcItem::Tab {
+                    title: "Paper".into(),
+                    url: "https://paper.example/".into(),
+                    renamed: false
+                }]
+            }
+        ]
+    );
+}
+
+#[test]
+fn password_import_status_and_idle_status_decode() {
+    let idle: ImportStatus = serde_json::from_str(r#"{"state":"idle"}"#).unwrap();
+    assert_eq!(idle.state, "idle");
+    assert!(idle.items.is_empty() && idle.passwords.is_none());
+
+    let csv: ImportStatus = serde_json::from_str(
+        r#"{"state":"done","error":"","passwords_csv":"C:\\p.csv",
+            "passwords":{"added":3,"kept":1,"errors":[
+              {"url":"https://a.example/","username":"x","reason":"missing_password"}]}}"#,
+    )
+    .unwrap();
+    assert_eq!(csv.passwords_csv.as_deref(), Some("C:\\p.csv"));
+    let passwords = csv.passwords.unwrap();
+    assert_eq!((passwords.added, passwords.kept), (3, 1));
+    assert_eq!(passwords.errors[0].reason, "missing_password");
+}
+
+#[test]
+fn import_events_decode() {
+    for (kind, expected) in [
+        (
+            sys::jaal_event_kind::JAAL_EVENT_IMPORT_SOURCES,
+            Event::ImportSourcesReady,
+        ),
+        (
+            sys::jaal_event_kind::JAAL_EVENT_IMPORT_PROGRESS,
+            Event::ImportProgress,
+        ),
+    ] {
+        let event = sys::jaal_event {
+            struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
+            kind,
+            ..Default::default()
+        };
+        // SAFETY: the event is valid and has no strings.
+        assert_eq!(unsafe { event_from_raw(&event) }, expected);
+    }
 }

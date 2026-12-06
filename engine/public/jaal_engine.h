@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 11
+#define JAAL_ENGINE_ABI_MINOR 12
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -310,6 +310,13 @@ typedef enum jaal_event_kind {
   // suggestions arrived for the text suggest_start was given, or they are
   // done. Several changes close together arrive as one event.
   JAAL_EVENT_SUGGESTIONS = 16,
+  // Added in 1.12. The scan import_scan started is done: import_sources
+  // has its answer.
+  JAAL_EVENT_IMPORT_SOURCES = 17,
+  // Added in 1.12. What import_status reports changed: the import that
+  // import_start or import_passwords_csv started moved on or ended.
+  // Several changes close together arrive as one event.
+  JAAL_EVENT_IMPORT_PROGRESS = 18,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -633,6 +640,117 @@ typedef struct jaal_engine_api {
                                   char* json,
                                   uint32_t json_size,
                                   uint32_t* out_size);
+
+  // Added in 1.12: bringing the user's things over from other browsers on
+  // this computer. Reading another browser's files never writes to them:
+  // the engine copies a database before it opens it. Nothing here asks for
+  // elevation or reads what the other browser locked with app-bound
+  // encryption (docs/research/2026-12-04-browser-import.md).
+  //
+  // Starts looking for other browsers' data, off the UI thread. A
+  // JAAL_EVENT_IMPORT_SOURCES follows when import_sources has the answer.
+  // The JAAL_IMPORT_ROOTS environment variable, when set, names a folder
+  // laid out like the user's AppData (`Local` and `Roaming` under it, and
+  // an optional `UserChoice.txt` holding the default browser's ProgId);
+  // the engine then reads only there and not the registry. jaal's checks
+  // always set it.
+  jaal_status (*import_scan)(void);
+  // What the last import_scan found, as JSON (UTF-8, not NUL-terminated).
+  // Sizes work as in extensions_list. Answers JAAL_ERR_CANCELLED before a
+  // scan has finished.
+  //   {"default_browser": "chrome", "last_used_browser": "arc",
+  //    "browsers": [{"id": "chrome", "name": "Chrome",
+  //      "data_dir": "C:\\...\\User Data", "default": true,
+  //      "last_active": 1733300000,
+  //      "items": ["bookmarks", "history", "search_engine"],
+  //      "profiles": [{"dir": "Default", "name": "Work",
+  //        "email": "a@b.c", "avatar_file": "C:\\...png" or "",
+  //        "avatar_index": 26, "last_used": true,
+  //        "last_active": 1733300000, "bookmarks": 12, "history": 340,
+  //        "passwords": "locked", "problem": ""}]}]}
+  // `id` is one of chrome, chrome_beta, chrome_dev, chrome_canary,
+  // chromium, edge, brave, vivaldi, opera, opera_gx, helium, arc, dia,
+  // firefox or zen. Times are seconds since 1970; `last_active` is the
+  // latest of the profile's own last-active time and its history file's.
+  // `avatar_index` is Chrome's built-in avatar number, or -1. Counts are -1
+  // when unknown. `passwords` is "none" (nothing saved), "readable" (the
+  // older DPAPI encryption a program running as the user can open),
+  // "locked" (Chrome's app-bound encryption: only a CSV export from that
+  // browser brings them over) or "unknown" (Firefox and Zen for now).
+  // `problem` is "locked" when the browser holds its files shut, as Firefox
+  // does while it runs: the import would fail until the user closes it.
+  // `items` lists what import_start can bring from that browser:
+  // "bookmarks", "history", "search_engine" and, for Arc, "sidebar".
+  jaal_status (*import_sources)(char* json,
+                                uint32_t json_size,
+                                uint32_t* out_size);
+  // Imports from one source profile into the profile of `window`, or of
+  // the profile new windows open in when `window` is the zero handle.
+  // `request` is JSON naming a browser and profile from import_sources and
+  // what to bring:
+  //   {"browser": "chrome", "profile": "Default",
+  //    "items": ["bookmarks", "history", "search_engine"]}
+  // Bookmarks go into Chrome's bookmarks under a folder named "Imported
+  // from <name>", history into Chrome's history, and the search engine
+  // becomes the default. "sidebar" reads Arc's spaces, folders, pinned
+  // tabs and favorites and hands them to the app in import_status, since
+  // the app owns spaces. Files are read off the UI thread, and the import
+  // goes on after the window closes. Progress arrives as
+  // JAAL_EVENT_IMPORT_PROGRESS. Answers JAAL_ERR_CANCELLED before a scan
+  // has finished, JAAL_ERR_INVALID for a browser, profile or item the scan
+  // didn't list, and JAAL_ERR_DENIED while another import runs.
+  jaal_status (*import_start)(jaal_handle window, const char* request);
+  // Imports a password CSV the user exported from another browser (UTF-8
+  // path), through Chrome's own password CSV importer, into the profile
+  // of `window` (or new windows' profile, as above). A password saved for
+  // the same site and username with another password keeps the saved one.
+  // Deleting the file afterwards is the app's job. Results come through
+  // import_status. Answers JAAL_ERR_DENIED while another import runs.
+  jaal_status (*import_passwords_csv)(jaal_handle window, const char* path);
+  // The last import, running or done, as JSON (UTF-8, not NUL-terminated).
+  // Sizes work as in extensions_list. Before any:
+  //   {"state": "idle"}
+  // An import from a browser:
+  //   {"state": "running" or "done", "browser": "chrome",
+  //    "profile": "Default", "items": [{"item": "bookmarks",
+  //      "state": "waiting", "running", "done" or "failed",
+  //      "done": 3, "total": 12, "skipped": 0, "error": ""}],
+  //    "search_engine": "Kagi", "sidebar": {...}}
+  // `total` is -1 while unknown; `done` moves in steps of at most a few
+  // hundred, each with its own JAAL_EVENT_IMPORT_PROGRESS. Importing the
+  // same profile again adds nothing twice: `skipped` counts what an earlier
+  // import already brought (bookmarks already in the folder, pages whose
+  // last visit history already has, an engine already the default). A
+  // failed item's `error` is "missing" (the browser has no such file),
+  // "locked" (the browser holds it shut while it runs: close it and try
+  // again), "unreadable" (the file is damaged or of an unknown version),
+  // "managed" (a policy or an extension sets the search engine),
+  // "not_added" (Chrome refused the engine) or "profile_closed" (the profile
+  // being imported into closed). `search_engine` is the name of the engine
+  // made default, once it is. `sidebar`, after an Arc import with
+  // "sidebar", holds:
+  //   {"favorites": [{"title": "...", "url": "...", "profile": "Default"}],
+  //    "spaces": [{"id": "...", "title": "Work", "emoji": "...",
+  //      "profile": "Default", "colors": ["#ff8800"], "intensity": 0.5,
+  //      "noise": 0.2, "overlay": "grain", "items": [
+  //        {"kind": "tab", "title": "...", "url": "...", "renamed": false},
+  //        {"kind": "folder", "title": "...", "items": [...]}]}]}
+  // with `intensity`, `noise` and `overlay` null when Arc has none. Only
+  // http, https, file and ftp tabs are listed. A password CSV import:
+  //   {"state": "running" or "done", "passwords_csv": "C:\\...csv",
+  //    "passwords": {"added": 3, "kept": 1, "errors": [
+  //      {"url": "...", "username": "...", "reason": "missing_password"}]},
+  //    "error": ""}
+  // `added` counts rows Chrome now has, including ones it already had with
+  // the same password, as Chrome's importer counts them. `kept` counts
+  // rows whose site and username were saved with another password. A
+  // `reason` is one of missing_password, missing_url, invalid_url,
+  // long_url, long_password, long_username, long_note or unknown. `error`
+  // is set when the whole file failed: io_error, bad_format,
+  // too_big, too_many or unknown.
+  jaal_status (*import_status)(char* json,
+                               uint32_t json_size,
+                               uint32_t* out_size);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

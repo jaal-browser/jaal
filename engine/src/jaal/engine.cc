@@ -602,6 +602,9 @@ jaal_status Engine::WindowNativeHandle(jaal_handle handle, void** out_handle) {
 #if BUILDFLAG(IS_WIN)
   *out_handle = views::HWNDForNativeWindow(window->GetNativeWindow());
   return JAAL_OK;
+#elif BUILDFLAG(IS_MAC)
+  *out_handle = window->GetNativeNSWindowHandle();
+  return *out_handle ? JAAL_OK : JAAL_ERR_GONE;
 #else
   return JAAL_ERR_UNSUPPORTED;
 #endif

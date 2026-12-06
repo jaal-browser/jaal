@@ -500,6 +500,24 @@ impl Platform for MacPlatform {
         }
     }
 
+    fn run_embedded(&self, on_finish_launching: Box<dyn FnOnce()>) {
+        unsafe {
+            let on_main_thread: BOOL = msg_send![class!(NSThread), isMainThread];
+            assert!(
+                on_main_thread == YES,
+                "embedded GPUI must start on the main thread"
+            );
+
+            // Chromium owns NSApplication and its delegate. This observer lives
+            // for the process, just like the embedded GPUI application.
+            let observer: id = msg_send![APP_DELEGATE_CLASS, new];
+            let self_ptr = self as *const Self as *const c_void;
+            (*observer).set_ivar(MAC_PLATFORM_IVAR, self_ptr);
+            observe_keyboard_layout_changes(observer);
+        }
+        on_finish_launching();
+    }
+
     fn quit(&self) {
         // Quitting the app causes us to close windows, which invokes `Window::on_close` callbacks
         // synchronously before this method terminates. If we call `Platform::quit` while holding a
@@ -1388,21 +1406,25 @@ extern "C" fn did_finish_launching(this: &mut Object, _: Sel, _: id) {
     unsafe {
         let app: id = msg_send![APP_CLASS, sharedApplication];
         app.setActivationPolicy_(NSApplicationActivationPolicyRegular);
-
-        let notification_center: *mut Object =
-            msg_send![class!(NSNotificationCenter), defaultCenter];
-        let name = ns_string("NSTextInputContextKeyboardSelectionDidChangeNotification");
-        let _: () = msg_send![notification_center, addObserver: this as id
-            selector: sel!(onKeyboardLayoutChange:)
-            name: name
-            object: nil
-        ];
+        observe_keyboard_layout_changes(this as id);
 
         let platform = get_mac_platform(this);
         let callback = platform.0.lock().finish_launching.take();
         if let Some(callback) = callback {
             callback();
         }
+    }
+}
+
+unsafe fn observe_keyboard_layout_changes(observer: id) {
+    unsafe {
+        let notification_center: id = msg_send![class!(NSNotificationCenter), defaultCenter];
+        let name = ns_string("NSTextInputContextKeyboardSelectionDidChangeNotification");
+        let _: () = msg_send![notification_center, addObserver: observer
+            selector: sel!(onKeyboardLayoutChange:)
+            name: name
+            object: nil
+        ];
     }
 }
 

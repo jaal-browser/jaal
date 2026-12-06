@@ -34,6 +34,11 @@ https://github.com/ardia-browser/ardia/tree/40d77a2b050a7367ddbc5edd3743ee8c9907
 - crates/ardia-app/src/system_probe.rs supplied the NSWorkspace lookup
   for the app that opens HTTPS links. jaal compares bundle identifiers.
 - crates/ardia-app/src/system_contrast.rs supplied the Reduce Motion query.
+- engine/patches/chromium-window-hosted-mac.patch supplied the AppKit hit-test
+  hook for jaal's embedded sidebar. jaal adapted it to the pinned Chromium,
+  checks the sidebar's frame, and clears the weak view reference on teardown.
+  Ardia's changes use LICENSE.Apache-2.0. The surrounding Chromium source
+  retains its BSD-style license.
 
 Upstream notice
 https://github.com/ardia-browser/ardia/blob/40d77a2b050a7367ddbc5edd3743ee8c9907ae3f/NOTICE

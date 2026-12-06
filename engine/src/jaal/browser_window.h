@@ -72,6 +72,10 @@ class JaalBrowserWindow : public BrowserWindow,
   // Returns the jaal window for `browser`, or null when Chrome made its own.
   static JaalBrowserWindow* FromBrowser(BrowserWindowInterface* browser);
 
+#if BUILDFLAG(IS_MAC)
+  void* GetNativeNSWindowHandle() const;
+#endif
+
   BrowserWindowInterface* browser() { return browser_.get(); }
   views::Widget* widget() { return widget_.get(); }
 

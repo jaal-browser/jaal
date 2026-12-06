@@ -29,12 +29,11 @@ Changes from upstream, each marked `jaal:` in the code:
   DirectComposition target is created not topmost, so child windows of a GPUI
   window (gpui-a's CEF pages) show above GPUI's drawing instead of under it.
 
-- Embedded mode (`Application::run_embedded`, `Platform::run_embedded`,
-  Windows only so far): GPUI starts on a thread whose message loop belongs
-  to a host, here Chromium's message pump in the jaal engine, and returns
-  instead of running `GetMessageW`. The host's loop already dispatches this
-  thread's window messages. What changes with it, all in
-  `platform/windows`:
+- Embedded mode (`Application::run_embedded`, `Platform::run_embedded`): GPUI
+  starts on the host's UI thread and returns control to Chromium's event loop.
+  On macOS, `platform/mac/platform.rs` observes keyboard layout changes while
+  Chromium owns `NSApplication` and its delegate. On Windows, the changes
+  are in `platform/windows`:
   - `platform.rs`: `run_embedded` does what `run` does (the launch callback,
     the vsync thread) without the loop, and sets `EMBEDDED`. The
     `Application` is leaked, because nothing blocks to keep it alive.

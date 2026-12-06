@@ -167,10 +167,9 @@ pub(crate) trait Platform: 'static {
 
     fn run(&self, on_finish_launching: Box<dyn 'static + FnOnce()>);
     /// jaal: embedded mode. Starts the platform inside a host's message loop
-    /// and returns; see `Application::run_embedded` and JAAL.md. Only
-    /// Windows implements it so far.
+    /// and returns; see `Application::run_embedded` and JAAL.md.
     fn run_embedded(&self, _on_finish_launching: Box<dyn 'static + FnOnce()>) {
-        unimplemented!("gpui's embedded mode is only implemented on Windows")
+        unimplemented!("gpui's embedded mode is only implemented on Windows and macOS")
     }
     fn quit(&self);
     fn restart(&self, binary_path: Option<PathBuf>);

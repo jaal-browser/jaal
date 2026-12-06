@@ -881,22 +881,23 @@ impl Setup {
         let chips = self.source_chips(p);
         let tabs = flow.sum(|profile| profile.tabs.unwrap_or(0));
         let spaces = flow.new_spaces().len() as i64;
-        let gecko_ext: i64 = chosen
-            .iter()
-            .filter(|b| b.is_gecko())
-            .flat_map(|b| flow.chosen_profiles(b))
-            .map(|p| p.extensions.unwrap_or(0))
-            .sum();
+        let has_gecko = chosen.iter().any(|browser| browser.is_gecko());
+        let mut store_items = std::collections::BTreeMap::new();
         let chrome_ext: i64 = chosen
             .iter()
             .filter(|b| !b.is_gecko() && b.can("extensions"))
             .flat_map(|b| flow.chosen_profiles(b))
+            .inspect(|p| {
+                for extension in &p.webstore_extensions {
+                    store_items.insert(extension.id.as_str(), extension.name.as_str());
+                }
+            })
             .map(|p| p.extensions.unwrap_or(0))
             .sum();
         let locked: Vec<String> = flow.locked().iter().map(|b| b.name.clone()).collect();
         let open: Vec<String> = chosen
             .iter()
-            .filter(|b| !b.locks_passwords())
+            .filter(|b| b.can("passwords") && !locked.contains(&b.name))
             .map(|b| b.name.clone())
             .collect();
         let can = |kind: Kind| {
@@ -927,10 +928,7 @@ impl Setup {
             rows.push((
                 Kind::Spaces,
                 spaces,
-                format!(
-                    "{} become jaal spaces, with their names and colors.",
-                    and_list(&by)
-                ),
+                format!("{} become jaal spaces with their tabs.", and_list(&by)),
                 false,
             ));
         }
@@ -950,34 +948,26 @@ impl Setup {
                 false,
             ));
         }
-        if can(Kind::Extensions) {
-            let note = if chrome_ext > 0 {
-                format!(
-                    "Installed again from the Chrome Web Store, with their settings.{}",
-                    if gecko_ext > 0 {
-                        format!(
-                            " Firefox add-ons don't run here; jaal lists their {gecko_ext} names."
-                        )
-                    } else {
-                        String::new()
-                    }
-                )
+        if chrome_ext > 0 {
+            let note = if store_items.is_empty() {
+                "Install from the Chrome Web Store.".into()
             } else {
-                "Firefox add-ons don't run here. jaal lists their names.".into()
+                let names: Vec<_> = store_items.values().map(|name| name.to_string()).collect();
+                format!("Install {} from the Chrome Web Store.", and_list(&names))
             };
-            rows.push((Kind::Extensions, chrome_ext, note, false));
+            let count = if store_items.is_empty() {
+                chrome_ext
+            } else {
+                store_items.len() as i64
+            };
+            rows.push((Kind::Extensions, count, note, false));
         }
         if can(Kind::Passwords) {
             let count = flow.sum(|p| p.password_count.unwrap_or(0));
             let note = if !locked.is_empty() {
                 format!(
-                    "{} {}: you'll export a file next.{}",
+                    "Export a password CSV from {} to bring saved passwords over.{}",
                     and_list(&locked),
-                    if locked.len() > 1 {
-                        "lock them"
-                    } else {
-                        "locks them"
-                    },
                     if open.is_empty() {
                         String::new()
                     } else {
@@ -1148,6 +1138,16 @@ impl Setup {
                     .flex_col()
                     .gap(px(2.))
                     .children(row_elements)
+                    .when(has_gecko, |items| {
+                        items.child(
+                            div()
+                                .px(px(10.))
+                                .py(px(6.))
+                                .text_size(px(12.))
+                                .text_color(p.ink_3)
+                                .child("Firefox and Zen add-ons need Firefox and cannot be installed in jaal."),
+                        )
+                    })
                     .child(cookies),
             )
             .child(Self::buttons(vec![
@@ -1215,18 +1215,30 @@ impl Setup {
                     || (kind == Kind::Spaces
                         && !self.flow.chosen().iter().any(|b| b.can("sidebar"))
                         && !profile_spaces.is_empty());
-                let part = if count.total > 0 {
-                    count.done as f32 / count.total as f32
-                } else if done {
+                let part = if done {
                     1.
+                } else if count.total > 0 {
+                    let progress = if kind == Kind::Extensions {
+                        count.done + count.skipped
+                    } else {
+                        count.done
+                    };
+                    (progress as f32 / count.total as f32).min(1.)
                 } else {
                     0.
                 };
                 let value = match kind {
-                    Kind::Extensions if done => format!("{} installed", fmt(count.total)),
+                    Kind::Extensions if done && count.skipped > 0 => {
+                        format!(
+                            "{} installed, {} already here",
+                            fmt(count.done),
+                            fmt(count.skipped)
+                        )
+                    }
+                    Kind::Extensions if done => format!("{} installed", fmt(count.done)),
                     Kind::Extensions => format!(
                         "Installing {} of {}",
-                        fmt((count.done + 1).min(count.total.max(1))),
+                        fmt((count.done + count.skipped + 1).min(count.total.max(1))),
                         fmt(count.total)
                     ),
                     Kind::Spaces => {
@@ -1338,7 +1350,7 @@ impl Setup {
                 let text = if !open_from.is_empty() {
                     format!(
                         "{} from {}{}",
-                        fmt(open.done),
+                        plural(open.done, "password", "passwords"),
                         and_list(&open_from),
                         if locked.is_empty() {
                             String::new()
@@ -1409,6 +1421,7 @@ impl Setup {
                         match run.failure_reason(id) {
                             "locked" => format!("{name} is still using its files. Close {name}, then try again."),
                             "missing" | "Invalid" => format!("Some of {name}'s profile files could not be found."),
+                            "extension_install_failed" => format!("The Chrome Web Store couldn't install every extension from {name}."),
                             "primary_password" => format!("{name} protects its passwords with a Primary Password. Export a CSV from {name} to import them."),
                             _ => format!("jaal couldn't read some of {name}'s things."),
                         }
@@ -1496,9 +1509,33 @@ impl Setup {
 
     fn passwords_screen(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let flow = &self.flow;
-        let name = flow
-            .password_browser()
-            .map_or("Your browser".to_string(), |b| b.name.clone());
+        let browser = flow.password_browser();
+        let name = browser.map_or("Your browser".to_string(), |b| b.name.clone());
+        let gecko = browser.is_some_and(|browser| browser.is_gecko());
+        let app_bound = browser
+            .into_iter()
+            .flat_map(|browser| flow.chosen_profiles(browser))
+            .filter_map(|profile| profile.app_bound_password_count)
+            .map(|count| count.max(0))
+            .sum::<i64>();
+        let export_hint = if app_bound > 0 {
+            let saved = plural(app_bound, "saved password uses", "saved passwords use");
+            format!(
+                "{saved} app-bound encryption. Export a password CSV from {name} to bring them over."
+            )
+        } else {
+            format!("Export a password CSV from {name}, then import it here.")
+        };
+        let export_label = if gecko {
+            "Open the three-dot menu and export passwords."
+        } else {
+            "Click Download file, under Export passwords."
+        };
+        let export_detail = if gecko {
+            "Enter your Primary Password if the browser asks."
+        } else {
+            "Windows may ask for your PIN."
+        };
         let stage = flow.password_stage;
         let current = match stage {
             PasswordStage::Start => 1,
@@ -1567,7 +1604,7 @@ impl Setup {
                 .child(text)
                 .into_any_element()
         };
-        let open_button = (stage == PasswordStage::Start).then(|| {
+        let open_button = (stage == PasswordStage::Start && !gecko).then(|| {
             div()
                 .id("pw-open")
                 .h(px(28.))
@@ -1588,6 +1625,10 @@ impl Setup {
                 .into_any_element()
         });
         let third_detail: AnyElement = match stage {
+            PasswordStage::Start if gecko => self
+                .link("pw-file", p, "Choose the exported CSV", 12.)
+                .map(|el| self.act(el, false, cx, |this, cx| this.choose_csv(cx)))
+                .into_any_element(),
             PasswordStage::Start => small("From Downloads, by itself.".into()),
             PasswordStage::Opened => div()
                 .flex()
@@ -1751,7 +1792,7 @@ impl Setup {
             .child(self.head(
                 p,
                 format!("{name}'s passwords take one more step"),
-                Some(format!("{name} locks saved passwords so only it can read them. It can export them to a file, and jaal reads that file once.")),
+                Some(export_hint),
             ))
             .child(
                 div()
@@ -1759,9 +1800,11 @@ impl Setup {
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .child(step(1, format!("Open {name}'s password settings"), Some(small(format!("jaal opens {name} at Settings › Passwords."))), open_button))
-                    .child(step(2, "Click Download file, under Export passwords".into(), Some(small("Windows asks for your PIN first.".into())), None))
-                    .child(step(3, "jaal picks up the file".into(), Some(third_detail), None))
+                    .child(step(1, format!("Open {name}'s password settings"), Some(small(
+                        if gecko { format!("In {name}, go to about:logins.") } else { format!("jaal opens {name} at Settings › Passwords.") },
+                    )), open_button))
+                    .child(step(2, export_label.into(), Some(small(export_detail.into())), None))
+                    .child(step(3, "Import the exported file".into(), Some(third_detail), None))
                     .child(
                         div()
                             .id("pw-delete")

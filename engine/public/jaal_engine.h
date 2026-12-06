@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 13
+#define JAAL_ENGINE_ABI_MINOR 14
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -676,11 +676,27 @@ typedef struct jaal_engine_api {
   // when unknown. `passwords` is "none" (nothing saved), "readable" (the
   // older DPAPI encryption a program running as the user can open),
   // "locked" (Chrome's app-bound encryption: only a CSV export from that
-  // browser brings them over) or "unknown" (Firefox and Zen for now).
+  // browser brings them over), "primary_password" (Firefox or Zen with a
+  // Primary Password: a CSV too) or "unknown". Since 1.14 a Firefox or Zen
+  // profile is "readable" once Firefox's own NSS library (nss3.dll, from
+  // "nss_dir": the install folder the profile's compatibility.ini names,
+  // else the browser's App Paths entry; "" when not found) opened its
+  // key4.db without a Primary Password. The scan asks this in Chrome's
+  // profile import utility process; it decrypts nothing. Firefox and Zen
+  // profiles also report "password_count", the logins in logins.json.
+  // Chromium profiles also report "password_count" and
+  // "app_bound_password_count" (the number of v20 rows), or -1 on read
+  // failure. These are scan counts for the CSV step.
   // `problem` is "locked" when the browser holds its files shut, as Firefox
   // does while it runs: the import would fail until the user closes it.
   // `items` lists what import_start can bring from that browser:
-  // "bookmarks", "history", "search_engine" and, for Arc, "sidebar".
+  // "bookmarks", "history", "search_engine" and "sidebar", and since 1.14
+  // "passwords" for Firefox or Zen when one of its profiles is "readable";
+  // only such a profile can request it. Since 1.14,
+  // Zen profiles can carry "has_sidebar" and a "spaces" count.
+  // Chromium profiles can carry "webstore_extensions", a list of
+  // {"id": "...", "name": "..."} entries. A nonempty list supports
+  // the "extensions" item for that profile.
   jaal_status (*import_sources)(char* json,
                                 uint32_t json_size,
                                 uint32_t* out_size);
@@ -692,9 +708,12 @@ typedef struct jaal_engine_api {
   //    "items": ["bookmarks", "history", "search_engine"]}
   // Bookmarks go into Chrome's bookmarks under a folder named "Imported
   // from <name>", history into Chrome's history, and the search engine
-  // becomes the default. "sidebar" reads Arc's spaces, folders, pinned
-  // tabs and favorites and hands them to the app in import_status, since
-  // the app owns spaces. Files are read off the UI thread, and the import
+  // becomes the default. "sidebar" reads Arc or Zen's spaces and saved
+  // pages and hands them to the app in import_status. "passwords" brings
+  // Firefox or Zen's saved logins into the profile's password store
+  // through Chromium's own Firefox importer (NSSDecryptor). Requesting
+  // "extensions" means the app has obtained consent to install the
+  // scanned list. Files are read off the UI thread, and the import
   // goes on after the window closes. Progress arrives as
   // JAAL_EVENT_IMPORT_PROGRESS. Answers JAAL_ERR_CANCELLED before a scan
   // has finished, JAAL_ERR_INVALID for a browser, profile or item the scan
@@ -727,7 +746,11 @@ typedef struct jaal_engine_api {
   // "managed" (a policy or an extension sets the search engine),
   // "not_added" (Chrome refused the engine) or "profile_closed" (the profile
   // being imported into closed). `search_engine` is the name of the engine
-  // made default, once it is. `sidebar`, after an Arc import with
+  // made default, once it is. The "extensions" list gives the scanned id
+  // and name and a state of "installed", "already_installed" or "failed";
+  // a failed one also has Chrome's "error" message.
+  // A partially failed install has error "extension_install_failed".
+  // `sidebar`, after an import with
   // "sidebar", holds:
   //   {"favorites": [{"title": "...", "url": "...", "profile": "Default"}],
   //    "spaces": [{"id": "...", "title": "Work", "emoji": "...",
@@ -735,7 +758,8 @@ typedef struct jaal_engine_api {
   //      "noise": 0.2, "overlay": "grain", "items": [
   //        {"kind": "tab", "title": "...", "url": "...", "renamed": false},
   //        {"kind": "folder", "title": "...", "items": [...]}]}]}
-  // with `intensity`, `noise` and `overlay` null when Arc has none. Only
+  // with `intensity`, `noise` and `overlay` null when Arc has none. Zen
+  // spaces also have a "today" list of {title, url} for open tabs. Only
   // http, https, file and ftp tabs are listed. A password CSV import:
   //   {"state": "running" or "done", "passwords_csv": "C:\\...csv",
   //    "passwords": {"added": 3, "kept": 1, "errors": [
@@ -767,6 +791,13 @@ typedef struct jaal_engine_api {
                             char* json,
                             uint32_t json_size,
                             uint32_t* out_size);
+
+  // ABI 1.14. Adds a background tab for an imported HTTP(S) page with
+  // one history entry. Chrome loads the page when the tab is selected.
+  jaal_status (*tab_open_restored)(jaal_handle window,
+                                   const char* url,
+                                   const char* title,
+                                   jaal_handle* out_tab);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

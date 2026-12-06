@@ -6,9 +6,10 @@ use gpui::Context;
 
 use super::Shell;
 use crate::log;
-use crate::onboarding::import::{add_profile_spaces, add_sidebar};
+use crate::onboarding::import::{Sidebar, add_profile_spaces, add_sidebar};
 use crate::onboarding::steps::Mode;
 use crate::onboarding::{self, ImportJob, Outcome};
+use crate::sidebar::Place;
 
 impl Shell {
     /// Opens setup over the browser, from the command bar.
@@ -47,7 +48,7 @@ impl Shell {
             Some(job) => {
                 let sidebars = job.run.sidebars();
                 for (_, sidebar) in &sidebars {
-                    added += add_sidebar(&mut self.layout, sidebar).len();
+                    added += self.apply_imported_sidebar(sidebar);
                 }
                 sidebars.len()
             }
@@ -97,7 +98,7 @@ impl Shell {
                 let done = job.run.is_done();
                 let alive = this.update(cx, |this, cx| {
                     for (_, sidebar) in sidebars.iter().skip(applied) {
-                        let added = add_sidebar(&mut this.layout, sidebar).len();
+                        let added = this.apply_imported_sidebar(sidebar);
                         log(&format!("ui: setup's import added {added} spaces"));
                     }
                     if sidebars.len() > applied {
@@ -130,6 +131,42 @@ impl Shell {
             }
         })
         .detach();
+    }
+
+    fn apply_imported_sidebar(&mut self, sidebar: &Sidebar) -> usize {
+        let added = add_sidebar(&mut self.layout, sidebar);
+        for imported in &sidebar.spaces {
+            let Some(space) = self
+                .layout
+                .spaces
+                .iter()
+                .find(|space| space.name.eq_ignore_ascii_case(imported.title.trim()))
+                .map(|space| space.id)
+            else {
+                continue;
+            };
+            let mut existing: std::collections::HashSet<_> = self
+                .tabs
+                .iter()
+                .filter(|row| self.places.get(&row.tab) == Some(&Place::Today(space)))
+                .map(|row| row.url.clone())
+                .collect();
+            for page in &imported.today {
+                if !existing.insert(page.url.clone()) {
+                    continue;
+                }
+                match self
+                    .engine
+                    .open_restored_tab(self.engine_window, &page.url, &page.title)
+                {
+                    Ok(tab) => {
+                        self.places.insert(tab, Place::Today(space));
+                    }
+                    Err(error) => log(&format!("ui: setup could not restore a tab: {error}")),
+                }
+            }
+        }
+        added.len()
     }
 
     /// Saves the sidebar now, even while the last session is still coming

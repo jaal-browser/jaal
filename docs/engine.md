@@ -235,6 +235,8 @@ Built so far: the engine, window and tab calls of M1, and M2's page placement, t
 
 ABI 1.13 adds `set_default_search` for setup's built-in search engine choices. It selects the provider through Chromium's TemplateURLService for the window's profile. `search_url` expands typed queries with that provider, including an imported engine. `tab_open_typed` opens an address-bar URL in a new tab with Chromium's typed transition, so visiting it can contribute to inline history completion.
 
+In 1.14, Firefox and Zen passwords come over the way Chrome's own Firefox import brings them: the `passwords` item copies `logins.json`, `key4.db` and `cert9.db` with the rest of the profile and runs Chromium's `FirefoxImporter`, whose `NSSDecryptor` loads the browser's own `nss3.dll`. The scan finds that DLL in the folder the profile's `compatibility.ini` names (`LastPlatformDir`), or else through the browser's App Paths entry. Before setup sees the list, the scan asks the profile import utility process whether a Primary Password locks `key4.db`. The patch `firefox-primary-password-check.patch` adds that call to Chrome's `ProfileImport` service, and it uses Firefox's own test (`PK11_NeedLogin` and `PK11_NeedUserInit`), so it asks for no password and decrypts nothing. A locked profile reports `primary_password` and can't request `passwords`. Setup sends that user to a CSV export instead.
+
 ## Where the code lives
 
 The engine's source goes in this repo under `engine/`. The Chromium checkout stays outside the repo (`C:\src\chromium` on the laptop), and scripts recreate it from the lock file. One PR can change the C header and the Rust wrapper together, and UI agents never need the checkout.

@@ -23,9 +23,12 @@
 #include "base/types/expected.h"
 #include "base/types/expected_macros.h"
 #include "base/uuid.h"
+#include "base/version.h"
 #include "build/build_config.h"
+#include "components/crx_file/id_util.h"
 #include "components/search_engines/template_url_data.h"
 #include "components/search_engines/template_url_data_util.h"
+#include "extensions/common/extension_urls.h"
 #include "sql/database.h"
 #include "sql/statement.h"
 
@@ -213,40 +216,44 @@ base::Time ChromiumTime(int64_t microseconds) {
                                  base::Microseconds(microseconds));
 }
 
-// "none", "readable", "locked" or "unknown": what the first bytes of the
-// saved passwords say about how they are encrypted. v10 and v11 are DPAPI,
-// which a program running as the user can open; v20 is Chrome's app-bound
-// encryption, which only Chrome's own service opens.
-std::string ChromiumPasswordsState(const base::FilePath& profile_dir) {
+struct ChromiumPasswordCounts {
+  int total = 0;
+  int app_bound = 0;
+  int legacy = 0;
+
+  const char* State() const {
+    if (total == 0) {
+      return "none";
+    }
+    if (app_bound > 0) {
+      return "locked";
+    }
+    return legacy == total ? "readable" : "unknown";
+  }
+};
+
+// Setup can explain the CSV step using aggregate counts. No row data
+// leaves the copy of the database.
+std::optional<ChromiumPasswordCounts> CountChromiumPasswords(
+    const base::FilePath& profile_dir) {
   const base::FilePath logins = profile_dir.AppendASCII("Login Data");
   if (!base::PathExists(logins)) {
-    return "none";
+    return ChromiumPasswordCounts{};
   }
-  std::set<std::string> prefixes;
-  const std::string failure =
-      WithCopiedDatabase(logins, [&](sql::Database& db) {
-        sql::Statement statement(db.GetUniqueStatement(
-            "SELECT DISTINCT CAST(substr(password_value, 1, 3) AS TEXT) "
-            "FROM logins WHERE blacklisted_by_user = 0"));
-        while (statement.is_valid() && statement.Step()) {
-          prefixes.insert(statement.ColumnString(0));
-        }
-      });
-  if (!failure.empty()) {
-    return "unknown";
-  }
-  if (prefixes.empty()) {
-    return "none";
-  }
-  if (prefixes.contains("v20")) {
-    return "locked";
-  }
-  if (std::ranges::all_of(prefixes, [](const std::string& prefix) {
-        return prefix == "v10" || prefix == "v11";
-      })) {
-    return "readable";
-  }
-  return "unknown";
+  std::optional<ChromiumPasswordCounts> counts;
+  WithCopiedDatabase(logins, [&](sql::Database& db) {
+    sql::Statement statement(db.GetUniqueStatement(
+        "SELECT COUNT(*), COUNT(CASE WHEN prefix = 'v20' THEN 1 END), "
+        "COUNT(CASE WHEN prefix IN ('v10', 'v11') THEN 1 END) "
+        "FROM (SELECT CAST(substr(password_value, 1, 3) AS TEXT) AS prefix "
+        "FROM logins WHERE blacklisted_by_user = 0)"));
+    if (statement.is_valid() && statement.Step()) {
+      counts =
+          ChromiumPasswordCounts{statement.ColumnInt(0), statement.ColumnInt(1),
+                                 statement.ColumnInt(2)};
+    }
+  });
+  return counts;
 }
 
 int CountChromiumBookmarks(const base::FilePath& profile_dir,
@@ -277,6 +284,84 @@ int AvatarIndex(const std::string* icon) {
   return index;
 }
 
+base::ListValue WebStoreExtensions(const base::FilePath& profile_dir) {
+  const base::FilePath root = profile_dir.AppendASCII("Extensions");
+  base::FileEnumerator ids(root, false, base::FileEnumerator::DIRECTORIES);
+  // File enumeration order varies. Keep the list stable for setup.
+  std::map<std::string, std::string> listed;
+  for (base::FilePath dir = ids.Next(); !dir.empty(); dir = ids.Next()) {
+    const std::string id = dir.BaseName().AsUTF8Unsafe();
+    if (!crx_file::id_util::IdIsValid(id)) {
+      continue;
+    }
+    base::FileEnumerator versions(dir, false,
+                                  base::FileEnumerator::DIRECTORIES);
+    base::Version newest;
+    base::FilePath newest_path;
+    for (base::FilePath version_dir = versions.Next(); !version_dir.empty();
+         version_dir = versions.Next()) {
+      // Chromium places revisions in folders such as 1.2.3_0.
+      const std::string basename = version_dir.BaseName().AsUTF8Unsafe();
+      const base::Version version(basename.substr(0, basename.find('_')));
+      if (version.IsValid() &&
+          (!newest.IsValid() || newest < version ||
+           (newest == version && newest_path < version_dir))) {
+        newest = version;
+        newest_path = version_dir;
+      }
+    }
+    if (!newest.IsValid()) {
+      continue;
+    }
+    std::string json;
+    if (!base::ReadFileToStringWithMaxSize(
+            newest_path.AppendASCII("manifest.json"), &json, 1024 * 1024)) {
+      continue;
+    }
+    auto manifest = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+    const std::string* update =
+        manifest ? manifest->FindString("update_url") : nullptr;
+    if (!update ||
+        GURL(*update) != extension_urls::GetDefaultWebstoreUpdateUrl()) {
+      continue;
+    }
+    const std::string* name = manifest->FindString("name");
+    std::string display_name = name && !name->empty() ? *name : id;
+    if (name && base::StartsWith(*name, "__MSG_") &&
+        base::EndsWith(*name, "__") && name->size() > 8) {
+      const auto* locale = manifest->FindString("default_locale");
+      if (locale && !locale->empty() &&
+          locale->find_first_not_of(
+              "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+              "-") == std::string::npos &&
+          base::ReadFileToStringWithMaxSize(newest_path.AppendASCII("_locales")
+                                                .AppendASCII(*locale)
+                                                .AppendASCII("messages.json"),
+                                            &json, 1024 * 1024)) {
+        const auto messages =
+            base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+        const auto* message =
+            messages ? messages->FindDict(name->substr(6, name->size() - 8))
+                     : nullptr;
+        if (const auto* label =
+                message ? message->FindString("message") : nullptr;
+            label && !label->empty()) {
+          display_name = *label;
+        }
+      }
+      if (display_name == *name) {
+        display_name = id;
+      }
+    }
+    listed.emplace(id, std::move(display_name));
+  }
+  base::ListValue result;
+  for (const auto& [id, name] : listed) {
+    result.Append(base::DictValue().Set("id", id).Set("name", name));
+  }
+  return result;
+}
+
 base::DictValue ChromiumProfile(const std::string& dir,
                                 const base::FilePath& path,
                                 const base::DictValue* info,
@@ -300,6 +385,7 @@ base::DictValue ChromiumProfile(const std::string& dir,
                 "SELECT COUNT(*) FROM urls WHERE hidden = 0", &history_failure);
   std::string bookmarks_failure;
   const int bookmarks = CountChromiumBookmarks(path, &bookmarks_failure);
+  const auto passwords = CountChromiumPasswords(path);
   return base::DictValue()
       .Set("dir", dir)
       .Set("path", path.AsUTF8Unsafe())
@@ -313,7 +399,10 @@ base::DictValue ChromiumProfile(const std::string& dir,
            std::max(active_time, ModifiedTime(path.AppendASCII("History"))))
       .Set("bookmarks", bookmarks)
       .Set("history", static_cast<int>(history))
-      .Set("passwords", ChromiumPasswordsState(path))
+      .Set("passwords", passwords ? passwords->State() : "unknown")
+      .Set("password_count", passwords ? passwords->total : -1)
+      .Set("app_bound_password_count", passwords ? passwords->app_bound : -1)
+      .Set("webstore_extensions", WebStoreExtensions(path))
       .Set("problem", ProfileProblem({history_failure, bookmarks_failure}));
 }
 
@@ -379,7 +468,65 @@ std::map<std::string, std::map<std::string, std::string>> ReadIni(
   return sections;
 }
 
-base::ListValue FirefoxProfiles(const base::FilePath& data_dir) {
+#if BUILDFLAG(IS_WIN)
+std::wstring ReadRegistry(HKEY root, const wchar_t* key, const wchar_t* name);
+#endif
+
+// The install folder holding Firefox's NSS library (nss3.dll), which
+// Chromium's NSSDecryptor loads to read logins.json. First the install that
+// last ran the profile, from its compatibility.ini; then the browser's App
+// Paths entry. With JAAL_IMPORT_ROOTS only the profile's own file counts.
+base::FilePath FirefoxNssDir(const base::FilePath& profile,
+                             std::string_view browser,
+                             bool overridden) {
+#if BUILDFLAG(IS_WIN)
+  auto has_nss = [](const base::FilePath& dir) {
+    return !dir.empty() && dir.IsAbsolute() &&
+           base::PathExists(dir.AppendASCII("nss3.dll"));
+  };
+  const auto ini = ReadIni(profile.AppendASCII("compatibility.ini"));
+  if (auto section = ini.find("Compatibility"); section != ini.end()) {
+    if (auto dir = section->second.find("LastPlatformDir");
+        dir != section->second.end()) {
+      const base::FilePath path = base::FilePath::FromUTF8Unsafe(dir->second);
+      if (has_nss(path)) {
+        return path;
+      }
+    }
+  }
+  if (overridden) {
+    return base::FilePath();
+  }
+  const std::wstring key =
+      std::wstring(L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\") +
+      (browser == "zen" ? L"zen.exe" : L"firefox.exe");
+  for (HKEY root : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
+    const base::FilePath path(ReadRegistry(root, key.c_str(), L"Path"));
+    if (has_nss(path)) {
+      return path;
+    }
+  }
+#endif
+  return base::FilePath();
+}
+
+// The saved logins in logins.json; 0 without the file, -1 when it can't be
+// read. Only the list's length is read here, nothing is decrypted.
+int CountFirefoxLogins(const base::FilePath& profile) {
+  const base::FilePath file = profile.AppendASCII("logins.json");
+  if (!base::PathExists(file)) {
+    return 0;
+  }
+  base::expected<base::Value, std::string> json = ReadJson(file);
+  const base::ListValue* logins =
+      json.has_value() && json->is_dict() ? json->GetDict().FindList("logins")
+                                          : nullptr;
+  return logins ? static_cast<int>(logins->size()) : -1;
+}
+
+base::ListValue FirefoxProfiles(const base::FilePath& data_dir,
+                                std::string_view browser,
+                                bool fixture) {
   base::ListValue profiles;
   const auto ini = ReadIni(data_dir.AppendASCII("profiles.ini"));
   // Since Firefox 67 each install picks its own profile, in installs.ini;
@@ -402,11 +549,14 @@ base::ListValue FirefoxProfiles(const base::FilePath& data_dir) {
     if (dir.empty()) {
       continue;
     }
-    base::FilePath path = value("IsRelative") == "0"
-                              ? base::FilePath::FromUTF8Unsafe(dir)
-                              : data_dir.Append(base::FilePath::FromUTF8Unsafe(
-                                                    dir)
-                                                    .NormalizePathSeparators());
+    const base::FilePath profile =
+        base::FilePath::FromUTF8Unsafe(dir).NormalizePathSeparators();
+    const bool relative = value("IsRelative") != "0";
+    if ((fixture && !relative) ||
+        (relative && (profile.IsAbsolute() || profile.ReferencesParent()))) {
+      continue;
+    }
+    const base::FilePath path = relative ? data_dir.Append(profile) : profile;
     if (!base::DirectoryExists(path)) {
       continue;
     }
@@ -424,8 +574,9 @@ base::ListValue FirefoxProfiles(const base::FilePath& data_dir) {
         &failure);
     const int64_t history = CountRows(
         places, "SELECT COUNT(*) FROM moz_places WHERE visit_count > 0");
-    std::string logins;
-    base::ReadFileToString(path.AppendASCII("logins.json"), &logins);
+    const int logins = CountFirefoxLogins(path);
+    const base::FilePath nss_dir =
+        logins > 0 ? FirefoxNssDir(path, browser, fixture) : base::FilePath();
     profiles.Append(
         base::DictValue()
             .Set("dir", dir)
@@ -438,10 +589,11 @@ base::ListValue FirefoxProfiles(const base::FilePath& data_dir) {
             .Set("last_active", ModifiedTime(places))
             .Set("bookmarks", static_cast<int>(bookmarks))
             .Set("history", static_cast<int>(history))
-            // Reading them needs Firefox's own NSS library: not in part 1.
-            .Set("passwords",
-                 logins.find("\"hostname\"") == std::string::npos ? "none"
-                                                                 : "unknown")
+            // "unknown" until the Importer asks Firefox's NSS whether a
+            // Primary Password locks them (SetFirefoxPasswordState).
+            .Set("passwords", logins == 0 ? "none" : "unknown")
+            .Set("password_count", logins)
+            .Set("nss_dir", nss_dir.AsUTF8Unsafe())
             .Set("problem", ProfileProblem({failure})));
   }
   return profiles;
@@ -581,8 +733,10 @@ base::DictValue Scan(const Roots& roots) {
   double latest = 0;
   for (const Browser& browser : kBrowsers) {
     for (const base::FilePath& data_dir : DataDirs(browser, roots)) {
-      base::ListValue profiles = browser.firefox ? FirefoxProfiles(data_dir)
-                                                 : ChromiumProfiles(data_dir);
+      base::ListValue profiles =
+          browser.firefox
+              ? FirefoxProfiles(data_dir, browser.id, roots.overridden)
+              : ChromiumProfiles(data_dir);
       if (profiles.empty()) {
         continue;
       }
@@ -605,6 +759,26 @@ base::DictValue Scan(const Roots& roots) {
       if (std::string_view(browser.id) == "arc") {
         sidebar = data_dir.DirName().AppendASCII("StorableSidebar.json");
         if (base::PathExists(sidebar)) {
+          items.Append("sidebar");
+        }
+      }
+      if (std::string_view(browser.id) == "zen") {
+        bool has_sidebar = false;
+        for (base::Value& profile : profiles) {
+          auto& dict = profile.GetDict();
+          const auto session = ZenSessionFile(
+              base::FilePath::FromUTF8Unsafe(*dict.FindString("path")));
+          if (!base::PathExists(session)) {
+            continue;
+          }
+          has_sidebar = true;
+          dict.Set("has_sidebar", true);
+          if (const auto parsed = ReadZenSidebar(session); parsed.has_value()) {
+            dict.Set("spaces",
+                     static_cast<int>(parsed->FindList("spaces")->size()));
+          }
+        }
+        if (has_sidebar) {
           items.Append("sidebar");
         }
       }
@@ -661,9 +835,32 @@ std::optional<Source> FindSource(const base::DictValue& scan,
       source.profile_dir = base::FilePath::FromUTF8Unsafe(*path);
       if (const std::string* sidebar = dict.FindString("sidebar_file")) {
         source.sidebar_file = base::FilePath::FromUTF8Unsafe(*sidebar);
+      } else if (browser == "zen") {
+        source.sidebar_file = ZenSessionFile(source.profile_dir);
       }
+      if (const auto* extensions =
+              candidate.GetDict().FindList("webstore_extensions")) {
+        source.extensions = extensions->Clone();
+        if (!extensions->empty()) {
+          source.items.push_back("extensions");
+        }
+      }
+      const std::string* passwords = candidate.GetDict().FindString("passwords");
       for (const base::Value& item : *dict.FindList("items")) {
+        if (browser == "zen" && item.GetString() == "sidebar" &&
+            !candidate.GetDict().FindBool("has_sidebar").value_or(false)) {
+          continue;
+        }
+        // Only a profile whose passwords NSS can open without a Primary
+        // Password brings them directly; the others take a CSV.
+        if (item.GetString() == "passwords" &&
+            (!passwords || *passwords != kReadable)) {
+          continue;
+        }
         source.items.push_back(item.GetString());
+      }
+      if (const std::string* nss = candidate.GetDict().FindString("nss_dir")) {
+        source.nss_dir = base::FilePath::FromUTF8Unsafe(*nss);
       }
       return source;
     }
@@ -1179,16 +1376,76 @@ base::expected<base::DictValue, std::string> ReadArcSidebar(
   return std::move(*parsed);
 }
 
-base::expected<FirefoxCounts, std::string> CopyFirefoxPlaces(
+void SetFirefoxPasswordState(base::DictValue& scan,
+                             const std::string& browser,
+                             const std::string& profile,
+                             const char* state) {
+  base::ListValue* browsers = scan.FindList("browsers");
+  if (!browsers) {
+    return;
+  }
+  for (base::Value& entry : *browsers) {
+    base::DictValue& dict = entry.GetDict();
+    const std::string* id = dict.FindString("id");
+    base::ListValue* profiles = dict.FindList("profiles");
+    base::ListValue* items = dict.FindList("items");
+    if (!id || *id != browser || !profiles || !items) {
+      continue;
+    }
+    for (base::Value& candidate : *profiles) {
+      const std::string* dir = candidate.GetDict().FindString("dir");
+      if (dir && *dir == profile) {
+        candidate.GetDict().Set("passwords", state);
+      }
+    }
+    // The browser offers "passwords", after "history", once one of its
+    // profiles can bring them.
+    if (std::string_view(state) == kReadable &&
+        !std::ranges::contains(*items, base::Value("passwords"))) {
+      auto history = std::ranges::find(*items, base::Value("history"));
+      items->Insert(history == items->end() ? items->end() : history + 1,
+                    base::Value("passwords"));
+    }
+  }
+}
+
+base::expected<void, std::string> CopyFirefoxKeys(
     const base::FilePath& profile_dir,
     const base::FilePath& into) {
+  RETURN_IF_ERROR(CopyDatabase(profile_dir.AppendASCII("key4.db"), into));
+  // NSS opens the certificate database next to the keys; a profile always
+  // has one, but the keys are what matter.
+  (void)CopyDatabase(profile_dir.AppendASCII("cert9.db"), into);
+  return base::ok();
+}
+
+base::expected<FirefoxCounts, std::string> CopyFirefoxProfile(
+    const base::FilePath& profile_dir,
+    const base::FilePath& into,
+    bool places_wanted,
+    bool passwords_wanted) {
+  FirefoxCounts counts;
+  if (passwords_wanted) {
+    // logins.json and the keys that open it, for Chromium's NSSDecryptor.
+    const base::FilePath logins = profile_dir.AppendASCII("logins.json");
+    if (!base::PathExists(logins)) {
+      return base::unexpected(kMissing);
+    }
+    if (!base::CopyFile(logins, into.AppendASCII("logins.json"))) {
+      return base::unexpected(WhyUnreadable(logins));
+    }
+    RETURN_IF_ERROR(CopyFirefoxKeys(profile_dir, into));
+    counts.passwords = CountFirefoxLogins(into);
+  }
+  if (!places_wanted) {
+    return counts;
+  }
   ASSIGN_OR_RETURN(base::FilePath places,
                    CopyDatabase(profile_dir.AppendASCII("places.sqlite"), into));
   // Favicons are a nicety: the import goes on without them.
   (void)CopyDatabase(profile_dir.AppendASCII("favicons.sqlite"), into);
   // What Chromium's FirefoxImporter will send, so progress has a total:
   // one history row per visit it keeps, and the bookmarks it keeps.
-  FirefoxCounts counts;
   sql::Database db(kDatabaseTag);
   if (!db.Open(places)) {
     return base::unexpected(kUnreadable);

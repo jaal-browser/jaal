@@ -6,32 +6,35 @@
 #include <utility>
 
 #include "base/check.h"
-#include "base/json/json_writer.h"
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
+#include "base/json/json_writer.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
+#include "base/process/kill.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
-#include "base/values.h"
 #include "base/task/single_thread_task_runner.h"
+#include "base/values.h"
 #include "build/build_config.h"
+#include "chrome/app/chrome_command_ids.h"
+#include "chrome/browser/extensions/commands/command_service.h"
 #include "chrome/browser/extensions/extension_action_runner.h"
 #include "chrome/browser/extensions/extension_view_host.h"
 #include "chrome/browser/extensions/extension_view_host_factory.h"
-#include "chrome/app/chrome_command_ids.h"
+#include "chrome/browser/lifetime/application_lifetime_desktop.h"
 #include "chrome/browser/prefs/session_startup_pref.h"
 #include "chrome/browser/profiles/profile.h"
-#include "chrome/browser/tab_list/tab_removed_reason.h"
-#include "chrome/browser/lifetime/application_lifetime_desktop.h"
 #include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/search_engines/template_url_prepopulate_data_resolver_factory.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/sessions/session_restore.h"
 #include "chrome/browser/sessions/session_service_factory.h"
 #include "chrome/browser/sessions/tab_restore_service_factory.h"
+#include "chrome/browser/tab_list/tab_removed_reason.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_live_tab_context.h"
+#include "chrome/browser/ui/browser_tabrestore.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
@@ -42,6 +45,9 @@
 #include "chrome/browser/ui/startup/startup_tab.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "components/favicon/content/content_favicon_driver.h"
+#include "components/find_in_page/find_notification_details.h"
+#include "components/find_in_page/find_tab_helper.h"
+#include "components/find_in_page/find_types.h"
 #include "components/keep_alive_registry/keep_alive_types.h"
 #include "components/keep_alive_registry/scoped_keep_alive.h"
 #include "components/search_engines/template_url.h"
@@ -49,25 +55,21 @@
 #include "components/search_engines/template_url_service.h"
 #include "components/sessions/content/session_tab_helper.h"
 #include "components/sessions/core/live_tab_context.h"
+#include "components/sessions/core/serialized_navigation_entry.h"
+#include "components/sessions/core/serialized_user_agent_override.h"
 #include "components/sessions/core/tab_restore_service.h"
 #include "components/sessions/core/tab_restore_types.h"
-#include "components/find_in_page/find_notification_details.h"
-#include "components/find_in_page/find_tab_helper.h"
-#include "components/find_in_page/find_types.h"
 #include "components/tabs/public/tab_interface.h"
 #include "components/zoom/zoom_controller.h"
-#include "base/process/kill.h"
-#include "content/public/browser/media_session.h"
 #include "content/public/browser/browser_thread.h"
+#include "content/public/browser/media_session.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/reload_type.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/browser/extension_action.h"
 #include "extensions/browser/extension_action_manager.h"
-#include "chrome/browser/extensions/commands/command_service.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/common/api/extension_action/action_info.h"
-#include "ui/base/accelerators/accelerator.h"
 #include "extensions/common/command.h"
 #include "extensions/common/extension.h"
 #include "jaal/browser_window.h"
@@ -76,6 +78,7 @@
 #include "jaal/importer.h"
 #include "jaal/suggestions.h"
 #include "third_party/skia/include/core/SkImageInfo.h"
+#include "ui/base/accelerators/accelerator.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
 #include "ui/gfx/image/image.h"
@@ -638,6 +641,42 @@ jaal_status Engine::TabOpen(jaal_handle window_handle,
   }
   // Normally the insert already registered it; Add() returns that handle.
   *out_tab = tabs_.Add(tab);
+  return JAAL_OK;
+}
+
+jaal_status Engine::TabOpenRestored(jaal_handle handle,
+                                    const char* url,
+                                    const char* title,
+                                    jaal_handle* out_tab) {
+  JAAL_CHECK_UI_THREAD();
+  if (!url || !title || !out_tab) {
+    return JAAL_ERR_INVALID;
+  }
+  const GURL page(url);
+  if (!page.is_valid() || !page.SchemeIsHTTPOrHTTPS()) {
+    return JAAL_ERR_INVALID;
+  }
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  sessions::SerializedNavigationEntry entry;
+  entry.set_index(0);
+  entry.set_virtual_url(page);
+  entry.set_title(base::UTF8ToUTF16(title));
+  entry.set_transition_type(ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
+  BrowserWindowInterface* browser = window->browser();
+  content::WebContents* contents = chrome::AddRestoredTab(
+      browser, base::span_from_ref(entry), browser->tab_strip_model()->count(),
+      /*selected_navigation=*/0, /*extension_app_id=*/{}, /*group=*/{},
+      /*select=*/false, /*pin=*/false, base::TimeTicks(), base::Time(),
+      /*storage_namespace=*/nullptr, /*user_agent_override=*/{},
+      /*extra_data=*/{}, /*from_session_restore=*/false,
+      /*is_active_browser=*/std::nullopt);
+  if (!contents) {
+    return JAAL_ERR_INTERNAL;
+  }
+  *out_tab = tabs_.Add(tabs::TabInterface::GetFromContents(contents));
   return JAAL_OK;
 }
 
@@ -2116,6 +2155,14 @@ jaal_status ApiSearchUrl(jaal_handle window, const char* query, char* json,
   return Engine::Get().SearchUrl(window, query, json, json_size, out_size);
 }
 
+jaal_status ApiTabOpenRestored(jaal_handle window,
+                               const char* url,
+                               const char* title,
+                               jaal_handle* out_tab) {
+  ScopedApiCall call;
+  return Engine::Get().TabOpenRestored(window, url, title, out_tab);
+}
+
 constexpr jaal_engine_api kApi = {
     .struct_size = sizeof(jaal_engine_api),
     .abi_major = JAAL_ENGINE_ABI_MAJOR,
@@ -2169,6 +2216,7 @@ constexpr jaal_engine_api kApi = {
     .set_default_search = &ApiSetDefaultSearch,
     .tab_open_typed = &ApiTabOpenTyped,
     .search_url = &ApiSearchUrl,
+    .tab_open_restored = &ApiTabOpenRestored,
 };
 
 // The size of the first table version (1.0), which ends before the first

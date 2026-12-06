@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use jaal_engine::{ArcItem, Engine, Error, ImportWhat, Window};
+use jaal_engine::{ArcItem, Engine, Error, ImportExtension, ImportWhat, Window};
 
 use crate::look::{Dot, Look, NEW_SPACE_COLORS};
 use crate::sidebar::{Layout, Node, Saved, Space};
@@ -64,7 +64,7 @@ pub struct Profile {
     pub bookmarks: i64,
     #[serde(default = "unknown")]
     pub history: i64,
-    /// "none", "readable", "locked" or "unknown".
+    /// "none", "readable", "locked", "primary_password" or "unknown".
     #[serde(default)]
     pub passwords: String,
     /// Counts the engine doesn't give yet; the fake does.
@@ -74,6 +74,14 @@ pub struct Profile {
     pub extensions: Option<i64>,
     #[serde(default)]
     pub password_count: Option<i64>,
+    #[serde(default)]
+    pub app_bound_password_count: Option<i64>,
+    #[serde(default)]
+    pub has_sidebar: bool,
+    #[serde(default)]
+    pub spaces: Option<i64>,
+    #[serde(default)]
+    pub webstore_extensions: Vec<ImportExtension>,
 }
 
 fn unknown() -> i64 {
@@ -97,16 +105,21 @@ impl Browser {
             })
     }
 
-    /// Whether its saved passwords take a CSV the user exports.
-    pub fn locks_passwords(&self) -> bool {
-        !self.can("passwords")
-            && self
-                .profiles
-                .iter()
-                .any(|profile| profile.passwords != "none")
+    /// Whether `profile`'s saved passwords take a CSV the user exports:
+    /// it has some, and they can't come straight over (Chrome's app-bound
+    /// ones, or Zen's behind a Primary Password).
+    pub fn locks_passwords_of(&self, profile: &Profile) -> bool {
+        profile.passwords != "none" && !(self.can("passwords") && profile.passwords == "readable")
     }
 
-    /// Firefox and Zen: add-ons can't come over, only their names.
+    /// Whether any profile's saved passwords take a CSV.
+    pub fn locks_passwords(&self) -> bool {
+        self.profiles
+            .iter()
+            .any(|profile| self.locks_passwords_of(profile))
+    }
+
+    /// Firefox and Zen use Firefox add-ons.
     pub fn is_gecko(&self) -> bool {
         matches!(self.id.as_str(), "firefox" | "zen")
     }
@@ -152,6 +165,8 @@ pub struct ItemStatus {
     pub state: String,
     #[serde(default)]
     pub done: i64,
+    #[serde(default)]
+    pub skipped: i64,
     /// -1 while unknown.
     #[serde(default = "unknown")]
     pub total: i64,
@@ -198,6 +213,8 @@ pub struct SidebarSpace {
     pub noise: Option<f32>,
     #[serde(default)]
     pub items: Vec<SidebarItem>,
+    #[serde(default)]
+    pub today: Vec<SidebarTab>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -271,32 +288,48 @@ impl Importer for EngineImporter {
             browsers: sources
                 .browsers
                 .into_iter()
-                .map(|browser| Browser {
-                    id: browser.id,
-                    name: browser.name,
-                    default: browser.default,
-                    last_active: browser.last_active as i64,
-                    items: browser
+                .map(|browser| {
+                    let mut items: Vec<_> = browser
                         .items
                         .into_iter()
                         .map(|what| what.as_str().into())
-                        .collect(),
-                    profiles: browser
+                        .collect();
+                    if browser
                         .profiles
-                        .into_iter()
-                        .map(|profile| Profile {
-                            dir: profile.dir,
-                            name: profile.name,
-                            email: profile.email,
-                            last_used: profile.last_used,
-                            last_active: profile.last_active as i64,
-                            bookmarks: profile.bookmarks,
-                            history: profile.history,
-                            passwords: profile.passwords,
-                            ..Profile::default()
-                        })
-                        .collect(),
-                    spaces: None,
+                        .iter()
+                        .any(|profile| !profile.webstore_extensions.is_empty())
+                    {
+                        items.push("extensions".into());
+                    }
+                    Browser {
+                        id: browser.id,
+                        name: browser.name,
+                        default: browser.default,
+                        last_active: browser.last_active as i64,
+                        items,
+                        profiles: browser
+                            .profiles
+                            .into_iter()
+                            .map(|profile| Profile {
+                                dir: profile.dir,
+                                name: profile.name,
+                                email: profile.email,
+                                last_used: profile.last_used,
+                                last_active: profile.last_active as i64,
+                                bookmarks: profile.bookmarks,
+                                history: profile.history,
+                                passwords: profile.passwords,
+                                password_count: profile.password_count,
+                                app_bound_password_count: profile.app_bound_password_count,
+                                has_sidebar: profile.has_sidebar,
+                                spaces: profile.spaces,
+                                extensions: Some(profile.webstore_extensions.len() as i64),
+                                webstore_extensions: profile.webstore_extensions,
+                                tabs: None,
+                            })
+                            .collect(),
+                        spaces: None,
+                    }
                 })
                 .collect(),
         })
@@ -311,6 +344,8 @@ impl Importer for EngineImporter {
                 "history" => Ok(ImportWhat::History),
                 "search_engine" => Ok(ImportWhat::SearchEngine),
                 "sidebar" => Ok(ImportWhat::Sidebar),
+                "extensions" => Ok(ImportWhat::Extensions),
+                "passwords" => Ok(ImportWhat::Passwords),
                 _ => Err(format!("unsupported import item {what}")),
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -349,6 +384,7 @@ impl Importer for EngineImporter {
                     item: item.item.as_str().into(),
                     state: item.state,
                     done: item.done.into(),
+                    skipped: item.skipped.into(),
                     total: item.total,
                     error: item.error,
                 })
@@ -373,6 +409,14 @@ impl Importer for EngineImporter {
                         intensity: space.intensity.map(|n| n as f32),
                         noise: space.noise.map(|n| n as f32),
                         items: space.items.into_iter().map(SidebarItem::from).collect(),
+                        today: space
+                            .today
+                            .into_iter()
+                            .map(|page| SidebarTab {
+                                url: page.url,
+                                title: page.title,
+                            })
+                            .collect(),
                     })
                     .collect(),
             }),
@@ -533,6 +577,7 @@ impl Importer for FakeImporter {
                     item: item.clone(),
                     state: if part >= 1. { "done" } else { "running" }.into(),
                     done: (total as f32 * part).round() as i64,
+                    skipped: 0,
                     total,
                     error: String::new(),
                 }
@@ -610,6 +655,7 @@ fn profile(dir: &str, name: &str, email: &str, counts: [i64; 5], passwords: &str
         tabs: Some(tabs),
         extensions: Some(extensions),
         password_count: Some(password_count),
+        ..Profile::default()
     }
 }
 
@@ -693,7 +739,7 @@ pub fn fake_sources(now: i64) -> Sources {
                     "Default",
                     "",
                     [21, 40, 1_880, 4, 22],
-                    "unknown",
+                    "readable",
                 )],
                 spaces: Some(3),
             },
@@ -745,6 +791,7 @@ pub fn fake_sidebar(browser: &str) -> Sidebar {
             intensity: Some(0.5),
             noise: Some(0.2),
             items,
+            today: Vec::new(),
         };
     match browser {
         "zen" => Sidebar {
@@ -917,6 +964,7 @@ pub struct Run {
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Count {
     pub done: i64,
+    pub skipped: i64,
     pub total: i64,
     pub finished: bool,
 }
@@ -1048,6 +1096,7 @@ impl Run {
             for one in status.items.iter().filter(|one| one.item == item) {
                 seen = true;
                 count.done += one.done.max(0);
+                count.skipped += one.skipped.max(0);
                 count.total += one.total.max(0);
                 count.finished &= one.state == "done" || one.state == "failed";
             }

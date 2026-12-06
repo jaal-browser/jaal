@@ -409,7 +409,8 @@ const FAKE_IMPORT_SOURCES: &str = r#"{"default_browser":"chrome","last_used_brow
    "last_active":1733300000.0,"items":["bookmarks","history","search_engine"],
    "profiles":[{"dir":"Profile 1","path":"C:\\fake\\User Data\\Profile 1","name":"Work",
      "email":"work@example.com","avatar_file":"","avatar_index":26,"last_used":true,
-     "last_active":1733300000.0,"bookmarks":12,"history":340,"passwords":"locked","problem":"locked"}]}]}"#;
+     "last_active":1733300000.0,"bookmarks":12,"history":340,"passwords":"locked",
+     "password_count":3,"app_bound_password_count":2,"problem":"locked"}]}]}"#;
 
 const FAKE_IMPORT_STATUS: &str = r##"{"state":"done","error":"","browser":"arc","profile":"Default",
  "items":[{"item":"bookmarks","state":"done","done":2,"total":2,"skipped":1,"error":""},
@@ -665,6 +666,35 @@ fn setup_selects_a_search_engine_and_the_address_bar_uses_it() {
         assert_eq!(r.opened_url.as_deref(), Some(url));
         assert_eq!(r.opened_foreground, Some(1));
     });
+}
+
+#[test]
+fn abi_1_13_keeps_address_bar_calls_without_the_restored_tab_call() {
+    let _guard = reset();
+    let prefix = std::mem::offset_of!(sys::jaal_engine_api, tab_open_restored);
+    let mut table = *fake_table(ABI_MAJOR);
+    table.struct_size = prefix as u32;
+    table.abi_minor = 13;
+    let mut old_table = vec![0_usize; prefix / std::mem::size_of::<usize>()];
+    // SAFETY: the allocation has room for the full, pointer-aligned 1.13 table.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            (&raw const table).cast::<u8>(),
+            old_table.as_mut_ptr().cast::<u8>(),
+            prefix,
+        );
+    }
+    let engine = engine_with(old_table.as_ptr().cast()).unwrap();
+    let window = engine.create_window().unwrap();
+    engine.set_default_search(window, "ddg").unwrap();
+    assert_eq!(
+        engine.search_url(window, "space jam").unwrap(),
+        "https://duckduckgo.com/?q=space+jam"
+    );
+    assert_eq!(
+        engine.open_restored_tab(window, "https://example.test/", "Example"),
+        Err(Error::Unsupported)
+    );
 }
 
 #[test]
@@ -1892,6 +1922,8 @@ fn import_sources_are_cancelled_until_a_scan_finishes_then_decoded() {
     assert_eq!(profile.avatar_index, 26);
     assert_eq!((profile.bookmarks, profile.history), (12, 340));
     assert_eq!(profile.passwords, "locked");
+    assert_eq!(profile.password_count, Some(3));
+    assert_eq!(profile.app_bound_password_count, Some(2));
     assert_eq!(profile.problem, "locked");
     assert_eq!(profile.last_active, 1_733_300_000.0);
 }

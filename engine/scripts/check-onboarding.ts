@@ -9,7 +9,9 @@
 // start opens the browser directly.
 //
 // Chrome and Arc live under JAAL_IMPORT_ROOTS, so setup exercises the real
-// import without reading the laptop's browser profiles.
+// import without reading the laptop's browser profiles. A second run brings
+// a Zen profile's spaces and its two saved logins (made with the installed
+// Zen or Firefox's own nss3.dll), which come over without the CSV step.
 //
 // Needs a built engine and the UI library (JAAL_ENGINE_OUT for a mirror). It
 // never moves the pointer, takes the foreground or makes a sound: the window
@@ -19,6 +21,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { nssDir, writeFirefoxLogins, writeZenSession, zenToday } from "./import-fixtures";
 import {
   EXE,
   SKIP_SETUP,
@@ -111,9 +114,9 @@ writeJson(join(arc, "StorableSidebar.json"), { sidebar: { containers: [{ global:
   ],
 }] } });
 
-function start(debug = false) {
+function start(debug = false, runProfile = profile, importRoots = fixtures) {
   rmSync(log, { force: true });
-  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...(debug ? [devToolsFlag(profile)] : []), ...inBackground().filter((flag) => flag !== SKIP_SETUP)], {
+  const browser = Bun.spawn([EXE, `--user-data-dir=${runProfile}`, ...(debug ? [devToolsFlag(runProfile)] : []), ...inBackground().filter((flag) => flag !== SKIP_SETUP)], {
     env: {
       ...process.env,
       JAAL_UI_LOG: log,
@@ -122,7 +125,7 @@ function start(debug = false) {
       JAAL_UI_SETUP_SHUFFLE: "0",
       // The design's screenshots are light; the look step then picks dark.
       JAAL_UI_THEME: "light",
-      JAAL_IMPORT_ROOTS: fixtures,
+      JAAL_IMPORT_ROOTS: importRoots,
     },
     stdout: "ignore",
     stderr: "ignore",
@@ -388,7 +391,108 @@ try {
   record("onboarding: second start", false, String(error instanceof Error ? error.message : error));
 } finally {
   stopTree(run.browser.pid);
+  await run.browser.exited;
 }
 run.foreground();
+
+// A fresh Zen user brings the sidebar over through the regular setup.
+const zenTarget = profileDir("engine-onboarding", "zen-check");
+const zenRoots = freshDir(join(root, "zen-import-roots"));
+const roaming = join(zenRoots, "Roaming");
+const session = writeZenSession(roaming);
+writeFileSync(join(roaming, "zen", "profiles.ini"),
+  "[Profile0]\nName=Default (release)\nIsRelative=1\nPath=Profiles/zen1.Default (release)\nDefault=1\n");
+const places = new Database(join(dirname(session), "places.sqlite"), { create: true });
+places.run("CREATE TABLE moz_places(id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, hidden INTEGER, typed INTEGER)");
+places.run("CREATE TABLE moz_historyvisits(id INTEGER PRIMARY KEY, place_id INTEGER, visit_date INTEGER, visit_type INTEGER)");
+places.run("CREATE TABLE moz_bookmarks(id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, position INTEGER, title TEXT, dateAdded INTEGER, guid TEXT)");
+places.close();
+writeFirefoxLogins(dirname(session), nssDir(), [
+  { origin: "https://mail.zen.example", username: "maya", password: "zen-onboarding-1" },
+  { origin: "https://notes.zen.example", username: "maya@lokha.app", password: "zen-onboarding-2" },
+]);
+run = start(false, zenTarget, zenRoots);
+try {
+  const setup = await waitFor("Zen setup's window", 40_000, () => setupWindow(run.browser.pid));
+  await waitFor("the Zen source", 20_000, () => logHas("ui: setup found 1 browser sources"));
+  const enter = () => ps("postkey", setup.hwnd, "enter");
+  const advance = async (screen: string) => {
+    enter();
+    await waitFor(screen, 10_000, () => logHas(`ui: setup screen ${screen}`));
+  };
+  await advance("Import");
+  await advance("Coming");
+  const zenDone = await waitFor("two Zen spaces and two passwords in setup's results", 20_000, () =>
+    logHas("ui: setup import done: 0 bookmarks, 0 history, 2 spaces, 2 passwords"),
+  ).catch(() => false);
+  await sleep(600);
+  ps("print", setup.hwnd, join(shots, "A4-zen.png"));
+  record(
+    "onboarding: Zen's two saved passwords come straight over, shown as 2 passwords from Zen",
+    zenDone === true,
+    readLog(log).match(/ui: setup import done: .*/)?.[0] ?? "no import line",
+  );
+  await advance("Look");
+  record(
+    "onboarding: a browser whose passwords came over directly skips the CSV step",
+    !logHas("ui: setup screen Passwords"),
+    logHas("ui: setup screen Passwords") ? "the password step showed" : "Coming went straight to Look",
+  );
+  await advance("Search");
+  await advance("Default");
+  enter();
+  await waitFor("Windows Settings action", 10_000, () => logHas("ui: setup would open ms-settings:defaultapps"));
+  await advance("Tour");
+  for (const tip of [2, 3, 4]) {
+    enter();
+    await waitFor(`tip ${tip}`, 5_000, () => logHas(`ui: setup tip ${tip}`));
+  }
+  enter();
+  const main = await waitFor("the browser with the imported Zen sidebar", 30_000, () => browserWindow(run.browser.pid));
+  const zenLayoutFile = join(zenTarget, "Default", "jaal-sidebar.json");
+  const layout = await waitFor("Zen's Today tab in the persisted layout", 10_000, () => {
+    if (!existsSync(zenLayoutFile)) return;
+    const layout = JSON.parse(readFileSync(zenLayoutFile, "utf8"));
+    const personal = layout.spaces.find((space: any) => space.name === "Zen Personal");
+    if (personal && layout.tabs.some((place: any) => place.kind === "today" && place.id === personal.id)) return layout;
+  });
+  const research = layout.spaces.find((space: any) => space.name === "Zen Research");
+  record("onboarding: Zen's space, renamed pin and Essential are saved in the sidebar",
+    research?.icon === "emoji:🔬" &&
+      research.pinned.length === 1 &&
+      research.pinned[0].title === "Renamed pin" &&
+      research.pinned[0].url === "https://zen-pin.example/" &&
+      layout.favorites.some((item: any) => item.title === "Inbox" && item.url === "https://essential.example/"),
+    JSON.stringify({ research, favorites: layout.favorites }));
+  const openTab = readLog(log).split(/\r?\n/).find((line) =>
+    line.includes("TabInserted(") && line.includes(zenToday) && line.includes("Reading today"));
+  record("onboarding: Zen's open page starts in the background",
+    !!openTab?.includes("active: false") && !!openTab?.includes("loading: false"), openTab ?? "no tab inserted");
+  ps("print", main.hwnd, join(shots, "A10-zen.png"));
+  ps("close", main.hwnd);
+  await waitFor("the Zen browser to close", 15_000, () => run.browser.exitCode !== null).catch(() => false);
+} catch (error) {
+  record("onboarding: Zen sidebar", false, String(error instanceof Error ? error.message : error));
+} finally {
+  if (run.browser.exitCode === null) stopTree(run.browser.pid);
+  await run.browser.exited;
+}
+run.foreground();
+{
+  // Read after the browser closed, so the password store is written out.
+  const copy = join(root, "zen-login-data-copy");
+  let saved: string[] = [];
+  if (existsSync(join(zenTarget, "Default", "Login Data"))) {
+    writeFileSync(copy, readFileSync(join(zenTarget, "Default", "Login Data")));
+    const db = new Database(copy, { readonly: true });
+    saved = db.query("SELECT origin_url, username_value FROM logins ORDER BY origin_url").all().map((r: any) => `${r.origin_url} ${r.username_value}`);
+    db.close();
+  }
+  record(
+    "onboarding: Zen's passwords are in jaal's password store",
+    JSON.stringify(saved) === JSON.stringify(["https://mail.zen.example/ maya", "https://notes.zen.example/ maya@lokha.app"]),
+    saved.join(", ") || "no logins",
+  );
+}
 console.log(`screenshots in ${shots}`);
 process.exit(finish());

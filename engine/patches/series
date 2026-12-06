@@ -15,6 +15,7 @@ jaal/background-windows-never-activate.patch
 jaal/address-promo-without-browser-view.patch
 jaal/branding-jaal.patch
 jaal/app-icon-jaal.patch
+jaal/firefox-primary-password-check.patch
 # Upstream fixes that landed after our milestone, with their bug. Drop each
 # at the rebase that has it.
 upstream/webauthn-opaque-caller.patch

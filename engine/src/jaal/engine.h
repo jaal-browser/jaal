@@ -173,6 +173,10 @@ class Engine : public TabStripModelObserver,
   jaal_status WindowClose(jaal_handle window);
   jaal_status WindowNativeHandle(jaal_handle window, void** out_handle);
   jaal_status WindowSetPageRect(jaal_handle window, jaal_rect rect);
+  jaal_status TabOpenRestored(jaal_handle window,
+                              const char* url,
+                              const char* title,
+                              jaal_handle* out_tab);
   jaal_status TabOpen(jaal_handle window,
                       const char* url,
                       uint8_t foreground,

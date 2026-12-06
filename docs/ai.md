@@ -93,6 +93,7 @@ Aside's CLI shows two levels, and jaal copies them:
 ## 6. Agent sign-in
 
 - **Use Chrome's actor login.** Chromium 156 already has it for Gemini's agent. `ActorLoginService::GetCredentials` returns accounts with username, site and ID, and no password. `AttemptLogin` fills by ID, only on the exact or affiliated origin, never on a lookalike domain. jaal drives it from `//jaal` with its own GPUI account picker instead of writing a filler. (`components/password_manager/core/browser/actor_login/`)
+- **The picker lives in jaal's own UI**, the sidebar, never inside the page. A page can draw a fake picker. It can't draw in the sidebar.
 - **Approval.** Windows Hello through Chrome's device re-auth (`chrome/browser/device_reauth/win/authenticator_win.cc`), and Touch ID on the Mac. A grant covers one agent, site, account and time: Once, This task (ends with the task or after 30 idle minutes), or Always for this site (lapses after 30 days unused).
 - **Agent tools.** `list_accounts`, `sign_in` and `request_takeover`. They return "signed in as X" and a status, never a password, code or cookie.
 - **Block the read paths.** The fill is safe. The leak risk is what the agent can read afterwards. The accessibility tree masks passwords, but `DOMSnapshot.captureSnapshot` returns them unmasked. `Runtime.evaluate`, `Network.getRequestPostData`, `Network.getCookies` and `WebAuthn.getCredentials` leak too. The CDP allow-list blocks them, and a check proves a filled password never reaches the agent.

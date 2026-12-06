@@ -30,7 +30,9 @@
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_live_tab_context.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
+#include "chrome/browser/ui/browser_window/public/desktop_browser_window_capabilities.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
@@ -150,6 +152,32 @@ void Engine::OnWindowCreated(JaalBrowserWindow* window) {
   // Before any tab: a page may start a download as it loads.
   DownloadsFor(window->browser()->GetProfile());
   window->browser()->GetTabStripModel()->AddObserver(this);
+}
+
+void Engine::OpenShellUrl(const std::string& url) {
+  JAAL_CHECK_UI_THREAD();
+  if (quitting_) {
+    return;
+  }
+  std::optional<jaal_handle> target;
+  ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
+      [&](BrowserWindowInterface* browser) {
+        auto* window = JaalBrowserWindow::FromBrowser(browser);
+        if (window && !browser->GetProfile()->IsOffTheRecord() &&
+            !browser->capabilities()->IsAttemptingToCloseBrowser()) {
+          target = windows_.Find(window);
+        }
+        return !target.has_value();
+      });
+  if (!target) {
+    // Setup owns the first window. Keep links until it hands over to the UI.
+    pending_shell_urls_.push_back(url);
+    return;
+  }
+  jaal_handle tab;
+  if (TabOpen(*target, url.c_str(), true, &tab) == JAAL_OK) {
+    windows_.Get(*target)->Activate();
+  }
 }
 
 void Engine::OnWindowDestroyed(JaalBrowserWindow* window) {
@@ -522,6 +550,10 @@ jaal_status Engine::WindowCreateWith(const jaal_window_options* options,
   *out_window = windows_.Find(window).value();
   // The app lays its views out from this.
   OnWindowStateChanged(window);
+  for (const auto& url : std::exchange(pending_shell_urls_, {})) {
+    jaal_handle tab;
+    TabOpen(*out_window, url.c_str(), true, &tab);
+  }
   return JAAL_OK;
 }
 

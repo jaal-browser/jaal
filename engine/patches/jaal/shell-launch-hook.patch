@@ -1,0 +1,25 @@
+diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
+--- a/chrome/browser/chrome_browser_main.cc
++++ b/chrome/browser/chrome_browser_main.cc
+@@ -361,6 +361,7 @@
+ #include "jaal/hooks.h"  // nogncheck
+
+ JaalAddBrowserMainPartsHook g_jaal_add_browser_main_parts = nullptr;
++JaalProcessShellLaunchHook g_jaal_process_shell_launch = nullptr;
+
+ namespace {
+
+@@ -560,6 +561,13 @@ void ProcessSingletonNotificationCallbackImpl(
+   }
+ #endif
+
++  // jaal's second process forwards --no-startup-window with the target.
++  // Let jaal use its own window before Chromium treats this as a silent launch.
++  if (g_jaal_process_shell_launch &&
++      g_jaal_process_shell_launch(command_line)) {
++    return;
++  }
++
+   StartupProfilePathInfo startup_profile_path_info =
+       GetStartupProfilePath(current_directory, command_line,
+                             /*ignore_profile_picker=*/false);

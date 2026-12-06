@@ -4,6 +4,7 @@
 jaal/chrome-dll-links-jaal.patch
 jaal/chrome-main-jaal-delegate.patch
 jaal/browser-main-parts-hook.patch
+jaal/shell-launch-hook.patch
 jaal/webui-browser-enabled-hook.patch
 jaal/browser-window-factory-hook.patch
 jaal/webui-browser-page-flag-only.patch

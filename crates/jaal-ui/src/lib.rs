@@ -4,6 +4,8 @@
 //! window and its page, and GPUI draws the sidebar and the command bar in
 //! child windows the engine keeps placed.
 //!
+//! Windows passes a link or file to open as the single argument after `--`.
+//!
 //! What a launch can ask for, through the environment:
 //! - `JAAL_UI_URL`: the tabs to open, separated by `|`. Without it, the
 //!   profile's last session comes back, or about:blank on a first start.
@@ -91,14 +93,30 @@ pub(crate) fn native_view(window: &gpui::Window) -> jaal_engine::NativeView {
     )
 }
 
-fn config_from_env() -> shell::Config {
-    let urls: Vec<String> = std::env::var("JAAL_UI_URL")
-        .unwrap_or_default()
-        .split('|')
-        .map(str::trim)
-        .filter(|url| !url.is_empty())
-        .map(String::from)
-        .collect();
+fn shell_launch_url(args: &[String]) -> Option<String> {
+    let separator = args.iter().position(|arg| arg == "--")?;
+    let [target] = &args[separator + 1..] else {
+        return None;
+    };
+    if let Ok(url) = url::Url::parse(target)
+        && matches!(url.scheme(), "http" | "https" | "file")
+    {
+        return Some(url.into());
+    }
+    url::Url::from_file_path(target).ok().map(Into::into)
+}
+
+fn launch_config(args: &[String]) -> shell::Config {
+    let urls = match shell_launch_url(args) {
+        Some(url) => vec![url],
+        None => std::env::var("JAAL_UI_URL")
+            .unwrap_or_default()
+            .split('|')
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+            .map(String::from)
+            .collect(),
+    };
     shell::Config {
         restore: urls.is_empty(),
         urls,
@@ -173,8 +191,8 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
         Ok(engine) => engine,
         Err(error) => return log(&format!("no engine: {error}")),
     };
-    let config = config_from_env();
     let args: Vec<String> = std::env::args().collect();
+    let config = launch_config(&args);
     let profile = onboarding::first_run::profile_dir(&args);
     let first_run = onboarding::first_run::shows_setup(&args, profile.as_deref());
 

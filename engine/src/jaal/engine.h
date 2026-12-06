@@ -144,6 +144,7 @@ class Engine : public TabStripModelObserver,
 
   // Called by JaalBrowserWindow.
   void OnWindowCreated(JaalBrowserWindow* window);
+  void OpenShellUrl(const std::string& url);
   // Closing `window` would cancel `download_count` running downloads; the
   // window waits for the app's window_confirm_close.
   void OnCloseWithDownloads(JaalBrowserWindow* window, int download_count);
@@ -376,6 +377,7 @@ class Engine : public TabStripModelObserver,
   jaal_window_options creating_window_options_ = {};
 
   HandleRegistry<JaalBrowserWindow> windows_;
+  std::vector<std::string> pending_shell_urls_;
   HandleRegistry<tabs::TabInterface> tabs_;
 
   // Each tab's favicon as the app last heard of it. `generation` is the

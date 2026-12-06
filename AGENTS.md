@@ -25,6 +25,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 ## Checks
 
 - Run `bun run check` for formatting, Clippy, Rust tests, mock tests and engine script tests. The Windows runner lowers priority and limits Cargo jobs.
+- Run `bun run check:changed` for the affected crates and script tests. Use the [verify-jaal skill](.agents/skills/verify-jaal/SKILL.md) to drive the visible feature.
 - Use `cargo run -p jaal-ui --features mock --bin jaal-mock` for UI work without Chromium. On Windows, append `-- --jaal-background` to open behind other windows.
 - For live checks, build `cargo build -p jaal-ui --release` and follow [Running the browser checks](docs/engine.md#running-the-browser-checks). For visual changes, inspect screenshots from the real browser.
 - Use `inBackground()` from `engine/scripts/accept.ts` in every `check-*.ts` browser launch. Leave the developer's foreground alone. Keep foreground acceptance runs and benchmarks separate from the browser suite.

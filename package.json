@@ -8,7 +8,8 @@
     "lint": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings",
     "test": "cargo test --workspace && bun test ./engine/scripts",
     "test:mock": "cargo test --locked -p jaal-engine --features mock && cargo test --locked -p jaal-ui --features mock-test mock::tests",
-    "check": "bun scripts/check.ts"
+    "check": "bun scripts/check.ts",
+    "check:changed": "bun scripts/check.ts --changed"
   },
   "devDependencies": {
     "@resvg/resvg-js": "2.6.2"

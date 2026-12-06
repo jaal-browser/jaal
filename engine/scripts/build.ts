@@ -64,10 +64,12 @@ const shell = (cmd: string[]) => (windows ? ["cmd", "/c", ...cmd] : cmd);
 
 // A new output folder has no build files until GN makes them; after that
 // ninja runs GN itself whenever args.gn changes.
-if (!existsSync(join(out, "build.ninja"))) {
+const gnOnly = process.argv.includes("--gn-only");
+if (gnOnly || !existsSync(join(out, "build.ninja"))) {
   const gen = Bun.spawnSync(shell(["gn", "gen", out]), { cwd: src, env, stdout: "inherit", stderr: "inherit" });
   if (gen.exitCode !== 0) process.exit(gen.exitCode ?? 1);
 }
+if (gnOnly) process.exit(0);
 
 const proc = Bun.spawn(shell(["autoninja", "-C", out, "chrome", "-j", jobs, "-k", "0"]), {
   cwd: src,

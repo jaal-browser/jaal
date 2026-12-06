@@ -1,10 +1,5 @@
-//! What the downloads popover says about each download: the line under its
-//! name, and how far along it is. The popover itself is in
-//! `shell/downloads_view.rs`.
-
 use jaal_engine::{Download, DownloadState};
 
-/// How many downloads the popover lists; "Show all" opens the rest.
 pub const SHOWN: usize = 5;
 
 /// A size as Chrome's download bubble writes it: "18 KB", "1.2 MB",
@@ -40,7 +35,6 @@ fn time_left(seconds: u32) -> String {
     }
 }
 
-/// The line under the file's name.
 pub fn status(download: &Download) -> String {
     let so_far = if download.total > 0. {
         format!(
@@ -93,7 +87,6 @@ pub fn progress(download: &Download) -> Option<f32> {
     })
 }
 
-/// Whether anything is still downloading, for the button in the sidebar.
 pub fn any_running(downloads: &[Download]) -> bool {
     downloads
         .iter()

@@ -1,27 +1,25 @@
-//! The sidebar, and the state of one browser window.
-//!
-//! The engine owns the window and the page. This view is a GPUI window that
-//! the engine keeps as a child of its own, down the left edge. The command
-//! bar is a second GPUI window the engine keeps over the page
-//! (`command_bar.rs`). Tabs live in the engine: this view only mirrors what
-//! the engine's events say.
-
+mod bars;
 mod downloads_view;
 mod library_ops;
 mod media_view;
 #[cfg(feature = "mock")]
 mod mock_view;
 mod setup;
+mod shortcuts;
+mod sidebar_frame;
 mod sidebar_view;
 mod site_panel;
+mod window_layout;
+mod window_prompts;
+
+pub use shortcuts::{Shortcut, is_reserved_shortcut, shortcut_for};
 
 use crate::overlay::{self, Hosted};
 
-use crate::bar_model::{self, CommandState, OpenTab, Resume, Run, Site};
-use crate::close_prompt::{self, ClosePrompt};
-use crate::command_bar::{BarContext, BarMode, CommandBar, ThisTab};
+use crate::close_prompt::ClosePrompt;
+use crate::command_bar::{BarMode, CommandBar};
 use crate::crash_view::CrashView;
-use crate::find_bar::{self, FindBar};
+use crate::find_bar::FindBar;
 use crate::icons;
 use crate::log;
 use crate::look::Look;
@@ -30,23 +28,20 @@ use crate::motion;
 use crate::sidebar::{Id, Layout, Place};
 use crate::space_editor::SpaceEditor;
 use crate::text_input::TextInput;
-use crate::theme::{
-    self, PAGE_FRAME, PAGE_RADIUS, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH, Theme,
-};
+use crate::theme::{self, PAGE_FRAME, PAGE_RADIUS, SIDEBAR_WIDTH, Theme};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    App, Bounds, Context, DispatchPhase, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
-    MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, RenderImage,
-    ScrollWheelEvent, SharedString, Subscription, Task, UniformListScrollHandle, Window, actions,
-    canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, rgb, svg, uniform_list,
+    App, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, MouseButton,
+    MouseDownEvent, Pixels, RenderImage, SharedString, Subscription, Task, UniformListScrollHandle,
+    Window, actions, canvas, div, img, prelude::*, px, rgb, svg,
 };
 use jaal_engine::NativeView;
 use jaal_engine::{
-    Crash, Engine, Event, ImageId, Key, NavAction, Placement, Rect, Tab, TabCommand, TabState,
+    Crash, Engine, Event, ImageId, NavAction, Placement, Rect, Tab, TabCommand, TabState,
     ViewOptions, WindowInfo, WindowState, WindowStyle,
 };
-use jaal_shared::bench::{frames_enabled, mark};
+use jaal_shared::bench::mark;
 use jaal_shared::bench_modes::{self as bench, BenchConfig};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -161,219 +156,18 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 // Windows virtual-key codes, as the engine reports keys.
-/// The height of a tab row and of a test row, in DIPs.
 const ROW_HEIGHT: f32 = 30.;
-
-const VK_K: u32 = 0x4b;
-const VK_L: u32 = 0x4c;
-const VK_T: u32 = 0x54;
-const VK_W: u32 = 0x57;
-const VK_F11: u32 = 0x7a;
-const VK_H: u32 = 0x48;
-const VK_F: u32 = 0x46;
-const VK_G: u32 = 0x47;
-const VK_F3: u32 = 0x72;
-const VK_S: u32 = 0x53;
-const VK_R: u32 = 0x52;
-const VK_P: u32 = 0x50;
-const VK_I: u32 = 0x49;
-const VK_J: u32 = 0x4a;
-const VK_C: u32 = 0x43;
-const VK_U: u32 = 0x55;
-const VK_0: u32 = 0x30;
-const VK_1: u32 = 0x31;
-const VK_9: u32 = 0x39;
-const VK_F5: u32 = 0x74;
-const VK_F12: u32 = 0x7b;
-const VK_LEFT: u32 = 0x25;
-const VK_RIGHT: u32 = 0x27;
-const VK_TAB: u32 = 0x09;
-const VK_ESCAPE: u32 = 0x1b;
-const VK_DELETE: u32 = 0x2e;
-const VK_PRIOR: u32 = 0x21;
-const VK_NEXT: u32 = 0x22;
-const VK_ADD: u32 = 0x6b;
-const VK_SUBTRACT: u32 = 0x6d;
-const VK_NUMPAD0: u32 = 0x60;
-// The keys right of 0 on a US keyboard: =/+ and -/_. Ctrl and + is Ctrl,
-// Shift and = there.
-const VK_OEM_PLUS: u32 = 0xbb;
-const VK_OEM_MINUS: u32 = 0xbd;
 
 /// The strip at the window's left edge that brings a hidden sidebar back:
 /// the frame around the page, as wide as it is.
 const EDGE: i32 = PAGE_FRAME;
-/// Room right of a sliding sidebar for its shadow over the page.
 const SLIDE_SHADOW: i32 = 24;
 
-/// How long the pointer may be away before a slid-out sidebar hides again.
 const HIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(350);
 
-/// Chrome's history page, until jaal has its own.
 const HISTORY_URL: &str = "chrome://history";
-/// Chrome's "Delete browsing data", as Ctrl+Shift+Delete opens it.
 const CLEAR_DATA_URL: &str = "chrome://settings/clearBrowserData";
 
-fn ctrl(code: u32) -> Key {
-    Key {
-        code,
-        shift: false,
-        ctrl: true,
-        alt: false,
-        meta: false,
-    }
-}
-
-fn plain(code: u32) -> Key {
-    Key {
-        code,
-        shift: false,
-        ctrl: false,
-        alt: false,
-        meta: false,
-    }
-}
-
-fn alt(code: u32) -> Key {
-    Key {
-        alt: true,
-        ..plain(code)
-    }
-}
-
-fn shift(code: u32) -> Key {
-    Key {
-        shift: true,
-        ..plain(code)
-    }
-}
-
-fn ctrl_shift(code: u32) -> Key {
-    Key {
-        shift: true,
-        ..ctrl(code)
-    }
-}
-
-/// The shortcuts a page must never get, because the user expects them to
-/// work whatever the page does. The engine asks this from the middle of
-/// Chrome's key handling, so it only looks the key up.
-pub fn is_reserved_shortcut(key: Key) -> bool {
-    // Chrome reserves switching tabs too: a page never gets Ctrl+Tab.
-    key == ctrl(VK_T)
-        || key == ctrl(VK_W)
-        || key == ctrl(VK_L)
-        || key == ctrl_shift(VK_T)
-        || key == ctrl(VK_TAB)
-        || key == ctrl_shift(VK_TAB)
-        || key == ctrl(VK_NEXT)
-        || key == ctrl(VK_PRIOR)
-}
-
-/// What a key that came back from the engine does. Reserved keys arrive
-/// before the page saw them; the rest only after the page left them alone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shortcut {
-    NewTab,
-    CloseTab,
-    FocusAddress,
-    ToggleCommandBar,
-    ToggleFullscreen,
-    ReopenClosedTab,
-    ShowHistory,
-    Find,
-    FindNext,
-    FindPrevious,
-    ToggleSidebar,
-    Reload,
-    ReloadHard,
-    GoBack,
-    GoForward,
-    /// One of Chrome's own commands on the active tab: zoom, print,
-    /// DevTools, view source, the task manager.
-    Command(TabCommand),
-    /// The Library, on its downloads (Ctrl+J).
-    ShowDownloads,
-    /// Chrome's "Delete browsing data" (Ctrl+Shift+Delete).
-    ClearBrowsingData,
-    NextTab,
-    PreviousTab,
-    /// Ctrl+1 to Ctrl+8: that tab in the sidebar's order, from 1. Ctrl+9 is
-    /// [`Shortcut::LastTab`], as in Chrome.
-    SelectTab(usize),
-    LastTab,
-}
-
-pub fn shortcut_for(key: Key) -> Option<Shortcut> {
-    if key == ctrl(VK_T) {
-        Some(Shortcut::NewTab)
-    } else if key == ctrl_shift(VK_T) {
-        Some(Shortcut::ReopenClosedTab)
-    } else if key == ctrl(VK_H) {
-        Some(Shortcut::ShowHistory)
-    } else if key == ctrl(VK_W) {
-        Some(Shortcut::CloseTab)
-    } else if key == ctrl(VK_L) {
-        Some(Shortcut::FocusAddress)
-    } else if key == ctrl(VK_K) {
-        Some(Shortcut::ToggleCommandBar)
-    } else if key.code == VK_F11 && !key.ctrl && !key.alt && !key.shift && !key.meta {
-        Some(Shortcut::ToggleFullscreen)
-    } else if key == ctrl(VK_S) {
-        Some(Shortcut::ToggleSidebar)
-    } else if key == ctrl(VK_F) {
-        Some(Shortcut::Find)
-    } else if key == ctrl(VK_G) || key == plain(VK_F3) {
-        Some(Shortcut::FindNext)
-    } else if key == ctrl_shift(VK_G) || key == shift(VK_F3) {
-        Some(Shortcut::FindPrevious)
-    } else if key == ctrl(VK_R) || key == plain(VK_F5) {
-        Some(Shortcut::Reload)
-    } else if key == ctrl_shift(VK_R) || key == ctrl(VK_F5) || key == shift(VK_F5) {
-        Some(Shortcut::ReloadHard)
-    } else if key == alt(VK_LEFT) {
-        Some(Shortcut::GoBack)
-    } else if key == alt(VK_RIGHT) {
-        Some(Shortcut::GoForward)
-    } else if key == ctrl(VK_OEM_PLUS) || key == ctrl_shift(VK_OEM_PLUS) || key == ctrl(VK_ADD) {
-        Some(Shortcut::Command(TabCommand::ZoomIn))
-    } else if key == ctrl(VK_OEM_MINUS)
-        || key == ctrl_shift(VK_OEM_MINUS)
-        || key == ctrl(VK_SUBTRACT)
-    {
-        Some(Shortcut::Command(TabCommand::ZoomOut))
-    } else if key == ctrl(VK_0) || key == ctrl(VK_NUMPAD0) {
-        Some(Shortcut::Command(TabCommand::ZoomReset))
-    } else if key == ctrl(VK_P) {
-        Some(Shortcut::Command(TabCommand::Print))
-    } else if key == plain(VK_F12) || key == ctrl_shift(VK_I) {
-        Some(Shortcut::Command(TabCommand::DevTools))
-    } else if key == ctrl_shift(VK_J) {
-        Some(Shortcut::Command(TabCommand::DevToolsConsole))
-    } else if key == ctrl_shift(VK_C) {
-        Some(Shortcut::Command(TabCommand::DevToolsInspect))
-    } else if key == ctrl(VK_U) {
-        Some(Shortcut::Command(TabCommand::ViewSource))
-    } else if key == shift(VK_ESCAPE) {
-        Some(Shortcut::Command(TabCommand::TaskManager))
-    } else if key == ctrl(VK_J) {
-        Some(Shortcut::ShowDownloads)
-    } else if key == ctrl_shift(VK_DELETE) {
-        Some(Shortcut::ClearBrowsingData)
-    } else if key == ctrl(VK_TAB) || key == ctrl(VK_NEXT) {
-        Some(Shortcut::NextTab)
-    } else if key == ctrl_shift(VK_TAB) || key == ctrl(VK_PRIOR) {
-        Some(Shortcut::PreviousTab)
-    } else if key.ctrl && !key.shift && !key.alt && !key.meta && (VK_1..VK_9).contains(&key.code) {
-        Some(Shortcut::SelectTab((key.code - VK_1 + 1) as usize))
-    } else if key == ctrl(VK_9) {
-        Some(Shortcut::LastTab)
-    } else {
-        None
-    }
-}
-
-/// A URL as the address field shows it at rest: the host, then the rest.
 pub fn split_url(url: &str) -> (String, String) {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     if url.starts_with("file:") {
@@ -396,7 +190,6 @@ pub fn split_url(url: &str) -> (String, String) {
     )
 }
 
-/// A tab's row: its title, or the address while the page has none.
 pub fn tab_label(title: &str, url: &str) -> String {
     if !title.trim().is_empty() {
         return title.into();
@@ -419,23 +212,18 @@ pub struct TabRow {
     /// The page's favicon and the engine's ID for it, so a state event with
     /// the same ID doesn't copy the pixels again.
     pub favicon: Option<(ImageId, Arc<RenderImage>)>,
-    /// Whether the tab plays sound, and whether it is muted.
     pub audible: bool,
     pub muted: bool,
-    /// The page's zoom in percent, 100 when not zoomed.
     pub zoom_percent: u32,
-    /// Whether the page is gone, and why. The app draws the crash page.
     pub crash: Crash,
 }
 
-/// An extension as the active tab sees it, with its icon ready to draw.
 #[derive(Clone)]
 pub struct ExtensionRow {
     pub info: jaal_engine::Extension,
     pub icon: Option<Arc<RenderImage>>,
 }
 
-/// What a launch asked for, from the environment.
 pub struct Config {
     pub urls: Vec<String>,
     /// The engine is bringing the last session back: restored tabs take
@@ -446,7 +234,6 @@ pub struct Config {
     pub dark: Option<bool>,
     pub frameless: bool,
     pub shared_overlay: bool,
-    /// UI benchmark settings from `JAAL_BENCH_*`.
     pub bench: BenchConfig,
 }
 
@@ -457,7 +244,6 @@ pub struct Shell {
     setup_search_engine: Option<&'static str>,
     #[cfg(windows)]
     pub(crate) pending_update: Option<crate::updates::PendingUpdate>,
-    /// This sidebar's own native view.
     view: NativeView,
     tabs: Vec<TabRow>,
     active: Option<Tab>,
@@ -470,13 +256,10 @@ pub struct Shell {
     shared_overlay: bool,
     native_modal: bool,
     command_bar: Option<Hosted<CommandBar>>,
-    /// The find bar, its view and the tab it searches.
     find_bar: Option<(Hosted<FindBar>, Tab)>,
-    /// The crash page over a crashed active tab.
     crash_view: Option<Hosted<CrashView>>,
     /// "Downloads are still running", while Chrome waits for the answer.
     close_prompt: Option<Hosted<ClosePrompt>>,
-    /// The user chose "Quit when done": quit once no download runs.
     quit_when_downloads_done: bool,
     /// What the find bar looked for last, for the next Ctrl+F, as in Chrome.
     last_find: String,
@@ -485,9 +268,7 @@ pub struct Shell {
     site_panel_focus: FocusHandle,
     /// Where each extension's tile in the panel is.
     extension_tiles: site_panel::TileBounds,
-    /// The active tab's extensions, from the engine.
     extensions: Vec<ExtensionRow>,
-    /// Extension icons already copied out of the engine, by image ID.
     extension_icons: HashMap<ImageId, Arc<RenderImage>>,
     /// Where the site icon and the pinned extension buttons were drawn last,
     /// in client DIPs: popovers and popups open from there.
@@ -500,9 +281,7 @@ pub struct Shell {
     /// Favorites, spaces and pinned items, and where it is saved.
     layout: Layout,
     layout_path: Option<PathBuf>,
-    /// The window's tabs in the engine's order.
     strip: Vec<Tab>,
-    /// Where each open tab belongs.
     places: HashMap<Tab, Place>,
     /// The last session's places by position, until it is back.
     restoring: Option<Vec<Place>>,
@@ -514,7 +293,6 @@ pub struct Shell {
     /// The window is closing: nothing more is saved.
     closing: bool,
     menu: Option<OpenMenu>,
-    /// Holds the keyboard while a menu is open, for Esc.
     menu_focus: FocusHandle,
     space_editor: Option<Entity<SpaceEditor>>,
     /// Whether the space editor's icon picker is open: the window reaches
@@ -524,12 +302,9 @@ pub struct Shell {
     /// How wide the sidebar's window must be for an open submenu; 0 when
     /// none is.
     menu_reach: i32,
-    /// The tab the media player above the foot shows.
     media: Option<media_view::Media>,
-    /// The Library's records and its file.
     library: crate::library::Library,
     library_path: Option<PathBuf>,
-    /// The Library's window over the page, while it is open.
     library_view: Option<Hosted<crate::library_view::LibraryView>>,
     /// What each open tab showed, for the Journal.
     tracks: HashMap<Tab, library_ops::Track>,
@@ -545,7 +320,6 @@ pub struct Shell {
     pending_library_close: bool,
     /// The color the last new folder took; the next takes the one after.
     last_folder_color: crate::sidebar::FolderColor,
-    /// The folder being renamed, with its field.
     renaming: Option<(Id, Entity<TextInput>, Subscription)>,
     focus_rename: bool,
     dark: bool,
@@ -553,7 +327,6 @@ pub struct Shell {
     layout_mode: Option<LayoutMode>,
     applied_width: i32,
     applied_reach: i32,
-    /// The side the layout was last applied for.
     applied_right: bool,
     /// While the sidebar's edge is dragged: where the drag started, in
     /// DIPs, and the width then.
@@ -561,19 +334,13 @@ pub struct Shell {
     /// With the sidebar hidden: it is out over the page, after the pointer
     /// touched the window's left edge or the address field was asked for.
     sidebar_out: bool,
-    /// The pointer is over the slid-out sidebar.
     sidebar_hovered: bool,
-    /// The window's profile's recent downloads, newest first.
     downloads: Vec<jaal_engine::Download>,
-    /// The downloads popover is open, with this focus for Esc.
     downloads_open: bool,
     downloads_focus: FocusHandle,
     /// Hides a slid-out sidebar once the pointer has been away a moment.
     hide_task: Option<Task<()>>,
-    /// The slid-out sidebar moving: in (`true`) or away, since when, and
-    /// the frames drawn so far (logged, so a check can tell it moved).
-    slide: Option<(bool, std::time::Instant, u32)>,
-    /// A sideways swipe over the sidebar, as it goes (swipe.rs).
+    slide: Option<window_layout::SidebarSlide>,
     swipe: crate::swipe::Swipe,
     /// Which way the last space switch went: 1 to a space further right,
     /// -1 further left. Rows coming in start on that side.
@@ -582,7 +349,6 @@ pub struct Shell {
     color_change: Option<(Look, std::time::Instant)>,
     theme: Theme,
     bench: BenchConfig,
-    /// The first tab has finished loading once.
     first_load_marked: bool,
     #[cfg(feature = "mock")]
     mock_loads: Option<Task<()>>,
@@ -995,171 +761,6 @@ impl Shell {
         cx.notify();
     }
 
-    // Crashes, and closing with downloads --------------------------------------
-
-    /// Shows the crash page while the active tab's page is gone, and takes it
-    /// away once it isn't.
-    fn sync_crash_view(&mut self, cx: &mut Context<Self>) {
-        let crashed = self
-            .active_row()
-            .filter(|row| row.crash != Crash::None)
-            .map(|row| (row.tab, row.crash, split_url(&row.url).0));
-        match (crashed, &self.crash_view) {
-            (None, None) => {}
-            (None, Some(_)) => self.close_crash_view(cx),
-            // Another crashed tab became active, or this one crashed again.
-            (Some((tab, crash, host)), Some(page)) => {
-                page.entity
-                    .update(cx, |page, cx| page.show(tab, crash, host, cx));
-            }
-            (Some((tab, crash, host)), None) => {
-                if self.shared_overlay || self.engine.is_mock() {
-                    self.later_in_window(cx, move |this, window, cx| {
-                        let shell = cx.entity().downgrade();
-                        let active = this.info.is_some_and(|info| info.active);
-                        let page = cx.new(|cx| {
-                            CrashView::new(
-                                shell,
-                                tab,
-                                crash,
-                                host,
-                                this.theme.clone(),
-                                active,
-                                window,
-                                cx,
-                            )
-                        });
-                        this.crash_view = Some(Hosted::inline(page));
-                        log("ui: crash page shown");
-                        cx.notify();
-                    });
-                    return;
-                }
-                let page = CrashView::open(
-                    cx.entity().downgrade(),
-                    self.engine,
-                    self.engine_window,
-                    tab,
-                    crash,
-                    host,
-                    self.theme.clone(),
-                    self.page_placement,
-                    self.info.is_some_and(|info| info.active),
-                    cx,
-                )
-                .and_then(|(child, view)| Hosted::attached(child, view, cx));
-                match page {
-                    Some(opened) => {
-                        log("ui: crash page shown");
-                        self.crash_view = Some(opened);
-                    }
-                    None => log("ui: could not show the crash page"),
-                }
-            }
-        }
-    }
-
-    fn close_crash_view(&mut self, cx: &mut Context<Self>) {
-        let Some(page) = self.crash_view.take() else {
-            return;
-        };
-        log("ui: crash page gone");
-        page.close(self.engine, self.engine_window, cx);
-        cx.notify();
-    }
-
-    /// The crash page's Reload: loads the crashed page again, which brings
-    /// its renderer back.
-    pub fn reload_crashed(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        let _ = self.engine.navigate(tab, NavAction::Reload);
-        let _ = self.engine.focus_page(self.engine_window);
-        cx.notify();
-    }
-
-    fn open_close_prompt(&mut self, downloads: u32, cx: &mut Context<Self>) {
-        // A second question replaces the first; the engine already counted
-        // the first as "keep downloading".
-        self.close_close_prompt(cx);
-        self.close_command_bar(false, cx);
-        if self.shared_overlay || self.engine.is_mock() {
-            self.later_in_window(cx, move |this, window, cx| {
-                let shell = cx.entity().downgrade();
-                let prompt =
-                    cx.new(|cx| ClosePrompt::new(shell, downloads, this.theme.clone(), window, cx));
-                crate::activate(window);
-                this.close_prompt = Some(Hosted::inline(prompt));
-                log(&format!("ui: close prompt for {downloads} downloads"));
-                cx.notify();
-            });
-            return;
-        }
-        let prompt = ClosePrompt::open(
-            cx.entity().downgrade(),
-            self.engine,
-            self.engine_window,
-            downloads,
-            self.theme.clone(),
-            self.page_left(),
-            self.page_right(),
-            cx,
-        )
-        .and_then(|(child, view)| Hosted::attached(child, view, cx));
-        match prompt {
-            Some(opened) => {
-                log(&format!("ui: close prompt for {downloads} downloads"));
-                self.close_prompt = Some(opened);
-            }
-            None => {
-                // With no way to ask, keep the downloads: closing would lose
-                // them without the user knowing.
-                log("ui: could not ask about the downloads; keeping them");
-                let _ = self.engine.confirm_close(self.engine_window, false);
-            }
-        }
-    }
-
-    fn close_close_prompt(&mut self, cx: &mut Context<Self>) {
-        let Some(prompt) = self.close_prompt.take() else {
-            return;
-        };
-        prompt.close(self.engine, self.engine_window, cx);
-        cx.notify();
-    }
-
-    /// The user answered "Downloads are still running".
-    pub fn answer_close_prompt(&mut self, answer: close_prompt::Answer, cx: &mut Context<Self>) {
-        use close_prompt::Answer;
-        self.close_close_prompt(cx);
-        let close = answer == Answer::CloseNow;
-        self.quit_when_downloads_done = answer == Answer::QuitWhenDone;
-        if let Err(error) = self.engine.confirm_close(self.engine_window, close) {
-            log(&format!("ui: could not answer the close prompt: {error}"));
-        }
-        if !close {
-            let _ = self.engine.focus_page(self.engine_window);
-        }
-        cx.notify();
-    }
-
-    /// After "Quit when done": quits once the last running download ends,
-    /// however it ends.
-    fn quit_if_downloads_done(&mut self) {
-        if !self.quit_when_downloads_done {
-            return;
-        }
-        let running = self
-            .downloads
-            .iter()
-            .any(|download| download.state == jaal_engine::DownloadState::InProgress);
-        if !running {
-            log("ui: downloads done, quitting");
-            self.quit_when_downloads_done = false;
-            let _ = self.engine.quit();
-        }
-    }
-
-    /// Asks the engine for the active tab's extensions again, for the
-    /// address's pinned buttons and the site panel.
     fn refresh_extensions(&mut self, cx: &mut Context<Self>) {
         let Some(tab) = self.active else {
             return;
@@ -1222,8 +823,6 @@ impl Shell {
         }
     }
 
-    /// A pinned extension's button in the address: its icon, its badge, and
-    /// a click that runs it.
     fn render_extension_button(
         &self,
         row: &ExtensionRow,
@@ -1293,7 +892,6 @@ impl Shell {
             })
     }
 
-    /// The icon a tab shows after a state event that named `id`.
     fn favicon_for(
         &self,
         id: Option<ImageId>,
@@ -1321,377 +919,6 @@ impl Shell {
         }
     }
 
-    /// What the engine paints around the page, in the active space's colors.
-    fn apply_window_style(&self) {
-        let _ = self
-            .engine
-            .set_window_paint(self.engine_window, &self.theme.paint);
-        let page_alone = self.layout_mode == Some(LayoutMode::PageAlone);
-        let _ = self.engine.set_window_style(
-            self.engine_window,
-            WindowStyle {
-                background_top: theme::argb(self.theme.chrome_top),
-                background_bottom: theme::argb(self.theme.chrome_bottom),
-                page_corner_radius: if page_alone { 0. } else { PAGE_RADIUS },
-                page_shadow_color: theme::argb(self.theme.card_shadow),
-                page_shadow_blur: 10.,
-                page_shadow_offset_y: 2.,
-                page_outline_color: theme::argb(self.theme.card_outline),
-            },
-        );
-    }
-
-    /// With the sidebar: the page is a card inside a frame of chrome. In
-    /// fullscreen the page takes the whole window and the sidebar hides.
-    /// Hidden (compact), the page takes the window inside the frame, and the
-    /// sidebar is a strip at the left edge that slides back over the page.
-    fn apply_layout(&mut self, cx: &mut Context<Self>) {
-        let Some(info) = self.info else { return };
-        let mode = if info.state == WindowState::Fullscreen {
-            LayoutMode::PageAlone
-        } else if !self.layout.compact {
-            LayoutMode::SidebarAndPage
-        } else if self.sidebar_out {
-            LayoutMode::SidebarOut
-        } else {
-            LayoutMode::SidebarHidden
-        };
-        let width = self.sidebar_width();
-        // While the site panel is open the sidebar's window reaches over the
-        // page for it; outside the sidebar it is clear.
-        let reach = if self.site_panel_open {
-            site_panel::reach()
-        } else if self.space_editor.is_some() {
-            crate::space_editor::reach(self.space_editor_picker)
-        } else {
-            self.menu_reach
-        };
-        let right = self.layout.sidebar_right;
-        if self.layout_mode == Some(mode)
-            && self.applied_width == width
-            && self.applied_reach == reach
-            && self.applied_right == right
-        {
-            return;
-        }
-        self.applied_right = right;
-        self.applied_reach = reach;
-        if self.layout_mode != Some(mode) {
-            log(&format!("ui: layout {mode:?}"));
-        }
-        self.layout_mode = Some(mode);
-        self.applied_width = width;
-        let sidebar = |width: i32| Placement {
-            left: (!right).then_some(0),
-            right: right.then_some(0),
-            top: Some(0),
-            bottom: Some(0),
-            width: Some(width),
-            ..Placement::default()
-        };
-        let (view, page) = match mode {
-            LayoutMode::SidebarAndPage => (
-                ViewOptions::opaque(sidebar(width.max(reach))),
-                if right {
-                    Placement::inset(PAGE_FRAME, PAGE_FRAME, width, PAGE_FRAME)
-                } else {
-                    Placement::inset(width, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME)
-                },
-            ),
-            LayoutMode::PageAlone => (
-                ViewOptions {
-                    visible: false,
-                    ..ViewOptions::opaque(sidebar(width))
-                },
-                Placement::inset(0, 0, 0, 0),
-            ),
-            LayoutMode::SidebarHidden => (
-                ViewOptions::opaque(sidebar(EDGE)),
-                Placement::inset(PAGE_FRAME, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
-            ),
-            // Over the page, with room for its shadow: the view's clear
-            // pixels show the page through.
-            LayoutMode::SidebarOut => (
-                ViewOptions::opaque(sidebar((width + SLIDE_SHADOW).max(reach))),
-                Placement::inset(PAGE_FRAME, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
-            ),
-        };
-        if !self.shared_overlay {
-            let _ = self.engine.update_view(self.engine_window, self.view, view);
-        }
-        let _ = self.engine.set_page_placement(self.engine_window, page);
-        self.place_library(page);
-        if let Some((bar, _)) = &self.find_bar
-            && let Some((_, view)) = bar.child
-        {
-            let _ = self.engine.update_view(
-                self.engine_window,
-                view,
-                find_bar::view_options(self.page_right()),
-            );
-        }
-        self.apply_window_style();
-        if mode == LayoutMode::PageAlone {
-            self.close_command_bar(false, cx);
-        }
-        cx.notify();
-    }
-
-    /// Where the page's left edge is, for what centers over the page.
-    fn page_left(&self) -> i32 {
-        match self.layout_mode {
-            Some(LayoutMode::SidebarAndPage) | None if !self.layout.sidebar_right => {
-                self.sidebar_width()
-            }
-            Some(LayoutMode::PageAlone) => 0,
-            _ => PAGE_FRAME,
-        }
-    }
-
-    /// How far the page's right edge is from the window's.
-    fn page_right(&self) -> i32 {
-        match self.layout_mode {
-            Some(LayoutMode::SidebarAndPage) | None if self.layout.sidebar_right => {
-                self.sidebar_width()
-            }
-            Some(LayoutMode::PageAlone) => 0,
-            _ => PAGE_FRAME,
-        }
-    }
-
-    fn sidebar_origin_x(&self, window: &Window) -> i32 {
-        if self.shared_overlay {
-            return 0;
-        }
-        self.info.map_or(0, |info| {
-            sidebar_origin_x(
-                self.layout.sidebar_right,
-                info.client_width,
-                window.viewport_size().width,
-            )
-        })
-    }
-
-    /// Puts the sidebar at the window's other edge, and remembers it.
-    pub(super) fn set_sidebar_right(&mut self, right: bool, cx: &mut Context<Self>) {
-        if self.layout.sidebar_right == right {
-            return;
-        }
-        self.layout.sidebar_right = right;
-        log(&format!(
-            "ui: sidebar on the {}",
-            if right { "right" } else { "left" }
-        ));
-        self.close_command_bar(false, cx);
-        self.apply_layout(cx);
-        self.save_layout();
-    }
-
-    /// The sidebar's width in DIPs.
-    pub(crate) fn sidebar_width(&self) -> i32 {
-        self.layout
-            .sidebar_width
-            .clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
-    }
-
-    /// The sidebar's edge moved to `x` while dragged: the sidebar takes the
-    /// new width at once, and the page gives way.
-    fn resize_sidebar_to(&mut self, x: f32, cx: &mut Context<Self>) {
-        let Some((start_x, start_width)) = self.resizing else {
-            return;
-        };
-        let width = if self.layout.sidebar_right && (self.shared_overlay || self.engine.is_mock()) {
-            (start_width as f32 - (x - start_x)).round() as i32
-        } else if self.layout.sidebar_right {
-            // The sidebar's window grows to the left, so its own
-            // coordinates move with it: `start_x` is where in the edge the
-            // press was, and the edge follows the pointer.
-            (self.sidebar_width() as f32 - (x - start_x)).round() as i32
-        } else {
-            (start_width as f32 + x - start_x).round() as i32
-        };
-        let width = width.clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
-        if width != self.layout.sidebar_width {
-            self.layout.sidebar_width = width;
-            self.apply_layout(cx);
-        }
-    }
-
-    fn end_sidebar_resize(&mut self, cx: &mut Context<Self>) {
-        if self.resizing.take().is_some() {
-            log(&format!("ui: sidebar width {}", self.sidebar_width()));
-            self.save_layout();
-            cx.notify();
-        }
-    }
-
-    /// The strip along the sidebar's inner edge (toward the page) that
-    /// resizes it. A double click puts back the design's width.
-    fn render_resize_edge(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let right = self.layout.sidebar_right;
-        div()
-            .id("sidebar-resize")
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .when(right, |edge| edge.left_0())
-            .when(!right, |edge| edge.right_0())
-            .w(px(6.))
-            .cursor(gpui::CursorStyle::ResizeLeftRight)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    if event.click_count == 2 {
-                        this.resizing = None;
-                        this.layout.sidebar_width = SIDEBAR_WIDTH;
-                        this.apply_layout(cx);
-                        this.save_layout();
-                        log(&format!("ui: sidebar width {SIDEBAR_WIDTH}"));
-                    } else {
-                        this.resizing = Some((event.position.x.into(), this.sidebar_width()));
-                    }
-                }),
-            )
-    }
-
-    /// A press on a part of the sidebar with nothing on it (the top row's
-    /// gaps, the room under Today, the foot's gaps): it moves the window,
-    /// as a title bar does, and a double click maximizes it or puts it back.
-    pub(crate) fn grab_window(&mut self, event: &MouseDownEvent, window: &mut Window) {
-        if self.engine.is_mock() && event.click_count != 2 {
-            window.start_window_move();
-            return;
-        }
-        if event.click_count == 2 {
-            let maximized = self
-                .info
-                .is_some_and(|info| info.state == WindowState::Maximized);
-            self.set_window_state(
-                if maximized {
-                    WindowState::Normal
-                } else {
-                    WindowState::Maximized
-                },
-                window,
-            );
-        } else {
-            log("ui: window drag");
-            let _ = self.engine.begin_window_drag(self.engine_window);
-        }
-    }
-
-    /// Hides the sidebar, or brings it back, and remembers the choice.
-    fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
-        self.layout.compact = !self.layout.compact;
-        self.sidebar_out = false;
-        self.sidebar_hovered = false;
-        self.hide_task = None;
-        self.slide = None;
-        log(&format!(
-            "ui: sidebar {}",
-            if self.layout.compact {
-                "hidden"
-            } else {
-                "shown"
-            }
-        ));
-        self.save_layout();
-        self.apply_layout(cx);
-    }
-
-    /// The pointer touched the left edge (`pointer_inside`: it is now over
-    /// the sidebar), or something needs the sidebar, such as Ctrl+L: it
-    /// slides out over the page.
-    fn slide_sidebar_out(&mut self, pointer_inside: bool, cx: &mut Context<Self>) {
-        if !self.layout.compact || self.sidebar_out {
-            return;
-        }
-        self.sidebar_out = true;
-        self.sidebar_hovered = pointer_inside;
-        self.slide = Some((true, std::time::Instant::now(), 0));
-        self.apply_layout(cx);
-        if !pointer_inside {
-            self.hide_sidebar_soon(cx);
-        }
-    }
-
-    /// Hides a slid-out sidebar a moment after the pointer left it, unless
-    /// something in it is in use: a menu, the space editor, a rename, the
-    /// address field, a drag.
-    fn hide_sidebar_soon(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.slide, Some((false, ..))) {
-            return;
-        }
-        self.hide_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(HIDE_AFTER).await;
-            let _ = this.update(cx, |this, cx| {
-                let in_use = this.sidebar_hovered
-                    || this.downloads_open
-                    || this.site_panel_open
-                    || this.menu.is_some()
-                    || this.space_editor.is_some()
-                    || this.renaming.is_some()
-                    || cx.has_active_drag();
-                if this.sidebar_out && !in_use {
-                    this.slide_sidebar_away(cx);
-                }
-            });
-        }));
-    }
-
-    /// The slid-out sidebar leaves over the left edge; once it is gone the
-    /// window shrinks back to the strip.
-    fn slide_sidebar_away(&mut self, cx: &mut Context<Self>) {
-        self.slide = Some((false, std::time::Instant::now(), 0));
-        cx.notify();
-        self.hide_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(motion::duration(motion::GO))
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                if matches!(this.slide, Some((false, ..))) {
-                    this.end_slide();
-                    this.sidebar_out = false;
-                    this.apply_layout(cx);
-                }
-            });
-        }));
-    }
-
-    fn end_slide(&mut self) {
-        if let Some((inward, _, frames)) = self.slide.take() {
-            log(&format!(
-                "ui: sidebar slid {} in {frames} frames",
-                if inward { "out" } else { "away" }
-            ));
-        }
-    }
-
-    /// Where the slid-out sidebar is now, in DIPs from its resting place,
-    /// and whether it is still moving.
-    fn slide_offset(&mut self) -> (f32, bool) {
-        let width = self.sidebar_width() as f32;
-        let Some((inward, start, frames)) = self.slide.as_mut() else {
-            return (0., false);
-        };
-        *frames += 1;
-        let elapsed = start.elapsed();
-        if *inward {
-            let length = motion::duration(motion::ARRIVE);
-            if elapsed >= length {
-                self.end_slide();
-                return (0., false);
-            }
-            let t = elapsed.as_secs_f32() / length.as_secs_f32();
-            (motion::mix(-width, 0., motion::spring(t)), true)
-        } else {
-            let length = motion::duration(motion::GO);
-            let t = (elapsed.as_secs_f32() / length.as_secs_f32()).min(1.);
-            (motion::mix(0., -width, motion::leave(t)), elapsed < length)
-        }
-    }
-
     /// A scroll over the sidebar. Mostly sideways, it is a swipe between
     /// spaces: two fingers on a touchpad, or a mouse wheel tilted. Returns
     /// whether it was one, so the lists don't scroll with it.
@@ -1707,19 +934,16 @@ impl Shell {
         }
     }
 
-    /// The active space's look, which the window's colors come from.
     fn theme_hues(&self) -> Look {
         self.layout.active().look.clone()
     }
 
-    /// The window's colors fade from `from` to the active space's.
     fn start_color_change(&mut self, from: Look) {
         if from != self.theme_hues() {
             self.color_change = Some((from, std::time::Instant::now()));
         }
     }
 
-    /// Steps the colors one frame on; true while they are still changing.
     fn step_color_change(&mut self) -> bool {
         let Some((from, start)) = self.color_change.clone() else {
             return false;
@@ -1738,19 +962,6 @@ impl Shell {
         }
         self.apply_window_style();
         self.color_change.is_some()
-    }
-
-    fn on_sidebar_hover(&mut self, hovered: bool, cx: &mut Context<Self>) {
-        self.sidebar_hovered = hovered;
-        if hovered {
-            self.hide_task = None;
-            if matches!(self.slide, Some((false, ..))) {
-                self.slide = None;
-                cx.notify();
-            }
-        } else {
-            self.hide_sidebar_soon(cx);
-        }
     }
 
     fn run_shortcut(&mut self, shortcut: Shortcut, window: &mut Window, cx: &mut Context<Self>) {
@@ -1835,7 +1046,6 @@ impl Shell {
         }
     }
 
-    /// Runs one of Chrome's commands on the active tab.
     pub(super) fn run_tab_command(&mut self, command: TabCommand) {
         let Some(tab) = self.active else {
             return;
@@ -1852,8 +1062,6 @@ impl Shell {
         }
     }
 
-    /// Loads what was typed in the active tab: a URL, a bare host, or a
-    /// search.
     pub fn navigate(&mut self, text: &str, _cx: &mut Context<Self>) {
         let Some(url) = self.resolve_address(text) else {
             return;
@@ -1923,213 +1131,6 @@ impl Shell {
         }
     }
 
-    /// Ctrl+L, or a click on the address: the tab's address lifts into the
-    /// command bar in the middle, selected, and loads in this tab.
-    fn edit_address(&mut self, cx: &mut Context<Self>) {
-        self.open_command_bar(BarMode::ThisTab, cx);
-        // The acceptance runs wait for this line, as when the address was
-        // edited in the sidebar.
-        log("ui: address focused");
-    }
-
-    fn open_command_bar(&mut self, mode: BarMode, cx: &mut Context<Self>) {
-        if self.native_modal || self.layout_mode == Some(LayoutMode::PageAlone) {
-            return;
-        }
-        self.close_command_bar(false, cx);
-        let shell = cx.entity().downgrade();
-        let context = self.bar_context(mode);
-        let owned_popup = self.shared_overlay
-            && self
-                .info
-                .is_some_and(|info| info.client_width < crate::command_bar::BAR_WIDTH);
-        if self.engine.is_mock() || (self.shared_overlay && !owned_popup) {
-            self.later_in_window(cx, move |this, window, cx| {
-                let theme = this.theme.clone();
-                let insets = (this.page_left(), this.page_right());
-                let bar = cx.new(|cx| {
-                    CommandBar::new(
-                        shell,
-                        this.engine,
-                        this.engine_window,
-                        context,
-                        theme,
-                        insets,
-                        true,
-                        window,
-                        cx,
-                    )
-                });
-                crate::activate(window);
-                this.command_bar = Some(Hosted::inline(bar));
-                log(&format!("ui: command bar opened ({mode:?})"));
-                cx.notify();
-            });
-            return;
-        }
-        let bar = CommandBar::open(
-            shell,
-            self.engine,
-            self.engine_window,
-            context,
-            self.theme.clone(),
-            (self.page_left(), self.page_right()),
-            owned_popup,
-            cx,
-        )
-        .and_then(|(bar, view)| Hosted::attached(bar, view, cx));
-        match bar {
-            Some(bar) => {
-                log(&format!("ui: command bar opened ({mode:?})"));
-                self.command_bar = Some(bar);
-            }
-            None => log("ui: could not open the command bar"),
-        }
-    }
-
-    /// What the command bar lists from this window: its tabs, the active
-    /// space's sites, the Library's last tasks in it, and the commands.
-    fn bar_context(&self, mode: BarMode) -> BarContext {
-        let place_of = |tab: Tab| self.places.get(&tab).copied();
-        let is_today = |tab: Tab| matches!(place_of(tab), Some(Place::Today(_)));
-        // Loading into this tab, the tab itself is no place to switch to.
-        let loads_here = mode != BarMode::NewTab;
-        let tabs = self
-            .tabs
-            .iter()
-            .filter(|row| !(loads_here && Some(row.tab) == self.active))
-            .map(|row| OpenTab {
-                tab: row.tab,
-                title: row.title.to_string(),
-                url: row.url.clone(),
-                pinned: matches!(
-                    place_of(row.tab),
-                    Some(Place::Pinned(_) | Place::Favorite(_))
-                ),
-            })
-            .collect();
-        let icons = self
-            .tabs
-            .iter()
-            .filter_map(|row| Some((row.tab, row.favicon.as_ref()?.1.clone())))
-            .collect();
-
-        let space = self.layout.active();
-        let site = |place: Place, saved: &crate::sidebar::Saved| Site {
-            place,
-            title: saved.title.clone(),
-            url: saved.url.clone(),
-            tab: self.tab_for(place),
-        };
-        let mut sites: Vec<Site> = self
-            .layout
-            .favorites
-            .iter()
-            .map(|saved| site(Place::Favorite(saved.id), saved))
-            .collect();
-        fn pinned_items<'a>(
-            nodes: &'a [crate::sidebar::Node],
-            out: &mut Vec<&'a crate::sidebar::Saved>,
-        ) {
-            for node in nodes {
-                match node {
-                    crate::sidebar::Node::Item(saved) => out.push(saved),
-                    crate::sidebar::Node::Folder { children, .. } => pinned_items(children, out),
-                }
-            }
-        }
-        let mut pinned = Vec::new();
-        pinned_items(&space.pinned, &mut pinned);
-        sites.extend(
-            pinned
-                .into_iter()
-                .map(|saved| site(Place::Pinned(saved.id), saved)),
-        );
-
-        let resume = self
-            .library
-            .tasks
-            .iter()
-            .rev()
-            .filter(|task| task.space == space.id)
-            .filter_map(|task| {
-                // Reopen opens where the tab stopped, so the row is named
-                // after that page, not after the task.
-                let last = task.last_page()?;
-                Some(Resume {
-                    task: task.id,
-                    title: if last.title.is_empty() {
-                        task.title.clone()
-                    } else {
-                        last.title.clone()
-                    },
-                    url: last.url.clone(),
-                    kind: match (&task.later, task.how) {
-                        (Some(later), _) => format!("Later \u{b7} {}", later.label),
-                        (None, crate::library::How::Archived) => "Archived".into(),
-                        (None, _) => "Closed".into(),
-                    },
-                })
-            })
-            .take(bar_model::MAX_CONTINUE)
-            .collect();
-
-        let active = self
-            .active_row()
-            .map(|row| (row.tab, row.url.clone(), is_today(row.tab)));
-        let commands = bar_model::commands(&CommandState {
-            sidebar_hidden: self.layout.compact,
-            space_name: space.name.clone(),
-            today: self.today_tabs(space.id).len(),
-            other_spaces: self
-                .layout
-                .spaces
-                .iter()
-                .filter(|other| other.id != space.id)
-                .map(|other| (other.id, other.name.clone()))
-                .collect(),
-            tab: active.clone(),
-        });
-        BarContext {
-            mode,
-            tabs,
-            icons,
-            sites,
-            resume,
-            commands,
-            space_name: space.name.clone(),
-            space_icon: space.icon.clone(),
-            space_hue: space.look.accent_hue(),
-            this_tab: active.map(|(tab, url, today)| ThisTab { tab, url, today }),
-        }
-    }
-
-    /// Runs a command the bar picked, once the bar's own update is over:
-    /// some need this window, which only the shell's window update has.
-    pub fn run_bar_command(&mut self, run: Run, cx: &mut Context<Self>) {
-        self.later_in_window(cx, move |this, window, cx| {
-            log(&format!("ui: bar runs {run:?}"));
-            match run {
-                Run::Shortcut(shortcut) => this.run_shortcut(shortcut, window, cx),
-                Run::Menu(action) => this.run_menu_action(action, window, cx),
-                Run::ClearToday => this.clear_today(cx),
-                Run::OpenPage(url) => this.open_tab(url, cx),
-                Run::SwitchSpace(id) => this.set_active_space(id, true, cx),
-                Run::SetUpAgain => this.open_setup(crate::onboarding::steps::Mode::Again, cx),
-                Run::ImportFromBrowser => {
-                    this.open_setup(crate::onboarding::steps::Mode::ImportOnly, cx)
-                }
-            }
-        });
-    }
-
-    /// A shortcut pressed while the command bar has the keyboard.
-    pub fn run_shortcut_later(&mut self, shortcut: Shortcut, cx: &mut Context<Self>) {
-        self.later_in_window(cx, move |this, window, cx| {
-            this.run_shortcut(shortcut, window, cx)
-        });
-    }
-
     fn later_in_window(
         &mut self,
         cx: &mut Context<Self>,
@@ -2142,117 +1143,6 @@ impl Shell {
                 let _ = this.update(cx, |this, cx| run(this, window, cx));
             });
         });
-    }
-
-    /// Closes the command bar. `refocus_page` hands keyboard focus back to
-    /// the page; pass false when focus already went somewhere on purpose.
-    pub fn close_command_bar(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
-        let Some(bar) = self.command_bar.take() else {
-            return;
-        };
-        log("ui: command bar closed");
-        bar.close(self.engine, self.engine_window, cx);
-        if refocus_page {
-            self.refocus_page(cx);
-        }
-        cx.notify();
-    }
-
-    fn refocus_page(&mut self, cx: &mut Context<Self>) {
-        if self.engine.is_mock() {
-            let focus = self.focus_handle.clone();
-            self.later_in_window(cx, move |_, window, _| window.focus(&focus));
-        } else {
-            let _ = self.engine.focus_page(self.engine_window);
-        }
-    }
-
-    fn find_bar_tab(&self) -> Option<Tab> {
-        self.find_bar.as_ref().map(|(_, tab)| *tab)
-    }
-
-    /// The find bar's text as the user types it, for the next Ctrl+F.
-    pub fn set_last_find(&mut self, text: &str) {
-        self.last_find = text.to_string();
-    }
-
-    /// Opens find over the active tab, or focuses it when it is open.
-    fn open_find_bar(&mut self, cx: &mut Context<Self>) {
-        if self.native_modal {
-            return;
-        }
-        if let Some((bar, _)) = &self.find_bar {
-            if let Some((child, _)) = bar.child {
-                let _ = child.update(cx, |bar, window, cx| bar.refocus(window, cx));
-            } else {
-                let bar = bar.entity.clone();
-                self.later_in_window(cx, move |_, window, cx| {
-                    bar.update(cx, |bar, cx| bar.refocus(window, cx));
-                });
-            }
-            return;
-        }
-        let Some(tab) = self.active else {
-            return;
-        };
-        self.close_command_bar(false, cx);
-        if self.shared_overlay || self.engine.is_mock() {
-            self.later_in_window(cx, move |this, window, cx| {
-                let shell = cx.entity().downgrade();
-                let bar = cx.new(|cx| {
-                    FindBar::new(
-                        shell,
-                        this.engine,
-                        tab,
-                        this.last_find.clone(),
-                        this.theme.clone(),
-                        true,
-                        window,
-                        cx,
-                    )
-                });
-                crate::activate(window);
-                bar.update(cx, |bar, cx| bar.search(true, cx));
-                this.find_bar = Some((Hosted::inline(bar), tab));
-                log("ui: find bar opened");
-                cx.notify();
-            });
-            return;
-        }
-        let bar = FindBar::open(
-            cx.entity().downgrade(),
-            self.engine,
-            self.engine_window,
-            tab,
-            &self.last_find,
-            self.theme.clone(),
-            self.page_right(),
-            cx,
-        )
-        .and_then(|(bar, view)| Hosted::attached(bar, view, cx));
-        match bar {
-            Some(bar) => {
-                log("ui: find bar opened");
-                self.find_bar = Some((bar, tab));
-            }
-            None => log("ui: could not open the find bar"),
-        }
-    }
-
-    /// Closes find: the page's highlights go and its selected match stays
-    /// selected. `refocus_page` hands keyboard focus back to the page.
-    pub fn close_find_bar(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
-        let Some((bar, tab)) = self.find_bar.take() else {
-            return;
-        };
-        log("ui: find bar closed");
-        // A closed tab has nothing left to stop.
-        let _ = self.engine.stop_finding(tab);
-        bar.close(self.engine, self.engine_window, cx);
-        if refocus_page {
-            self.refocus_page(cx);
-        }
-        cx.notify();
     }
 
     fn start_frame_bench(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2594,7 +1484,6 @@ fn bounds_to_rect(bounds: Bounds<Pixels>, origin_x: i32) -> Rect {
     }
 }
 
-/// `#rrggbb` as a number for `gpui::rgb`.
 pub(crate) fn parse_hex_color(color: &str) -> Option<u32> {
     let hex = color.strip_prefix('#')?;
     (hex.len() == 6)
@@ -2620,7 +1509,6 @@ pub(crate) fn favicon(
     favicon_sized(host, image, theme, 16.)
 }
 
-/// [`favicon`] at another size, such as the command bar's top hit's.
 pub(crate) fn favicon_sized(
     host: &str,
     image: Option<&Arc<RenderImage>>,
@@ -2669,599 +1557,11 @@ impl Focusable for Shell {
     }
 }
 
-impl Shell {
-    fn render_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
-        if self.bench_running && frames_enabled() {
-            mark("frame");
-        }
-        // The acceptance run reads how far the list has scrolled.
-        // Rows have one height, so the offset tells which row is at the top.
-        let top = (-f32::from(self.scroll.0.borrow().base_handle.offset().y) / ROW_HEIGHT)
-            .round()
-            .max(0.) as usize;
-        if top != self.last_logged_scroll {
-            self.last_logged_scroll = top;
-            log(&format!("ui: list top row {top}"));
-        }
-
-        if self.step_color_change() {
-            window.request_animation_frame();
-        }
-        let theme = self.theme.clone();
-        let rows = self.rows.clone();
-        let row_ink = theme.ink_2;
-        let row_hover = theme.fill_hover;
-        let chrome = linear_gradient(
-            180.,
-            linear_color_stop(theme.chrome_top, 0.),
-            linear_color_stop(theme.chrome_bottom, 1.),
-        );
-
-        if self.layout_mode == Some(LayoutMode::SidebarHidden) && !self.engine.is_mock() {
-            // Only the strip of frame at the window's left edge. Touching it
-            // brings the sidebar back.
-            // The strip is this whole window, so any move in it counts.
-            return div()
-                .id("sidebar-edge")
-                .size_full()
-                .when(self.shared_overlay, |edge| {
-                    edge.w(px(EDGE as f32))
-                        .relative()
-                        .child(overlay::body("sidebar-edge", 0., 0.))
-                })
-                .on_mouse_move(
-                    cx.listener(|this, _: &MouseMoveEvent, _, cx| this.slide_sidebar_out(true, cx)),
-                )
-                .into_any_element();
-        }
-        let out = self.layout_mode == Some(LayoutMode::SidebarOut);
-        let (slide, sliding) = if out {
-            self.slide_offset()
-        } else {
-            (0., false)
-        };
-        if sliding {
-            window.request_animation_frame();
-        }
-
-        let sidebar = div()
-            .id("sidebar")
-            .when(out, |sidebar| {
-                sidebar
-                    .absolute()
-                    .top_0()
-                    .when(!self.layout.sidebar_right, |sidebar| {
-                        sidebar.left(px(slide))
-                    })
-                    .when(self.layout.sidebar_right, |sidebar| {
-                        sidebar.right(px(slide))
-                    })
-                    .w(px(self.sidebar_width() as f32))
-                    .h_full()
-                    .shadow(theme.pop_shadow.clone())
-            })
-            .when(
-                !out && self.applied_reach == 0 && !self.shared_overlay,
-                |sidebar| sidebar.size_full(),
-            )
-            .when(
-                !out && (self.applied_reach > 0 || self.shared_overlay),
-                |sidebar| sidebar.w(px(self.sidebar_width() as f32)).h_full(),
-            )
-            .relative()
-            .when(self.shared_overlay, |sidebar| {
-                sidebar.child(overlay::body("sidebar", 0., 0.))
-            })
-            .flex()
-            .flex_col()
-            .px(px(10.))
-            // Beside the page the sidebar is clear: the engine's paint, over
-            // the blurred desktop, shows through it and around the page as
-            // one surface. Slid out over the page, it carries the paint as
-            // solid colors, since the page under it isn't blurred.
-            .when(out, |sidebar| sidebar.bg(chrome))
-            .font_family(theme::FONT)
-            .text_size(px(13.))
-            .line_height(px(17.))
-            .text_color(theme.ink)
-            .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|this, _: &NewTab, window, cx| {
-                this.run_shortcut(Shortcut::NewTab, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
-                this.run_shortcut(Shortcut::CloseTab, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &FocusAddress, window, cx| {
-                this.run_shortcut(Shortcut::FocusAddress, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ToggleCommandBar, window, cx| {
-                this.run_shortcut(Shortcut::ToggleCommandBar, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ReopenClosedTab, window, cx| {
-                this.run_shortcut(Shortcut::ReopenClosedTab, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ShowHistory, window, cx| {
-                this.run_shortcut(Shortcut::ShowHistory, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &Find, window, cx| {
-                this.run_shortcut(Shortcut::Find, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &FindNext, window, cx| {
-                this.run_shortcut(Shortcut::FindNext, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &FindPrevious, window, cx| {
-                this.run_shortcut(Shortcut::FindPrevious, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ToggleFullscreen, window, cx| {
-                this.run_shortcut(Shortcut::ToggleFullscreen, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| {
-                this.run_shortcut(Shortcut::ToggleSidebar, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &Reload, window, cx| {
-                this.run_shortcut(Shortcut::Reload, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ReloadHard, window, cx| {
-                this.run_shortcut(Shortcut::ReloadHard, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &GoBack, window, cx| {
-                this.run_shortcut(Shortcut::GoBack, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &GoForward, window, cx| {
-                this.run_shortcut(Shortcut::GoForward, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ZoomIn, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::ZoomIn), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ZoomOut, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::ZoomOut), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ZoomReset, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::ZoomReset), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &Print, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::Print), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &DevTools, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::DevTools), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &DevToolsConsole, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::DevToolsConsole), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &DevToolsInspect, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::DevToolsInspect), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ViewSource, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::ViewSource), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &TaskManager, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::TaskManager), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ShowDownloads, window, cx| {
-                this.run_shortcut(Shortcut::ShowDownloads, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ClearBrowsingData, window, cx| {
-                this.run_shortcut(Shortcut::ClearBrowsingData, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &NextTab, window, cx| {
-                this.run_shortcut(Shortcut::NextTab, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
-                this.run_shortcut(Shortcut::PreviousTab, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab1, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(1), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab2, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(2), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab3, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(3), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab4, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(4), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab5, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(5), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab6, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(6), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab7, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(7), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab8, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(8), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectLastTab, window, cx| {
-                this.run_shortcut(Shortcut::LastTab, window, cx)
-            }))
-            .child(self.render_top_row(cx))
-            .child({
-                // Chrome's prompts ("Save password?", a site asking for
-                // notifications) hang from the address field, as they hang
-                // from Chrome's address bar.
-                let engine = self.engine;
-                let engine_window = self.engine_window;
-                let sent = self.prompt_anchor.clone();
-                let origin_x = self.sidebar_origin_x(window);
-                div()
-                    .relative()
-                    .flex_none()
-                    .child(match self.render_library_address(cx) {
-                        Some(library) => library,
-                        None => self.render_address(cx).into_any_element(),
-                    })
-                    .child(
-                        canvas(
-                            move |bounds, _, _| {
-                                let rect = bounds_to_rect(bounds, origin_x);
-                                if sent.get() != Some(rect)
-                                    && engine.set_prompt_anchor(engine_window, rect).is_ok()
-                                {
-                                    sent.set(Some(rect));
-                                }
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .size_full(),
-                    )
-            })
-            .child(self.render_lists(window, cx))
-            .when(!rows.is_empty(), |sidebar| {
-                sidebar
-                    .child(
-                        div()
-                            .h(px(28.))
-                            .flex_none()
-                            .px(px(9.))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .text_size(px(11.))
-                            .text_color(theme.ink_3)
-                            .child("Test rows")
-                            .child(div().flex_1().h(px(1.)).bg(theme.line)),
-                    )
-                    .child(
-                        uniform_list("rows", rows.len(), move |range, _window, _cx| {
-                            range
-                                .map(|ix| {
-                                    div()
-                                        .id(ix)
-                                        .h(px(ROW_HEIGHT))
-                                        .px(px(9.))
-                                        .flex()
-                                        .items_center()
-                                        .rounded(px(8.))
-                                        .text_color(row_ink)
-                                        .hover(|style| style.bg(row_hover))
-                                        .child(rows[ix].clone())
-                                })
-                                .collect()
-                        })
-                        .track_scroll(self.scroll.clone())
-                        .flex_1(),
-                    )
-            })
-            .children(self.render_toast(cx))
-            .children(self.render_media(cx))
-            .children({
-                #[cfg(windows)]
-                let pending = self.pending_update.is_some();
-                #[cfg(not(windows))]
-                let pending = false;
-                pending.then(|| {
-                    div()
-                        .id("restart-to-update")
-                        .h(px(ROW_HEIGHT))
-                        .flex_none()
-                        .px(px(9.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(8.))
-                        .text_color(row_ink)
-                        .hover(|style| style.bg(row_hover))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|_this, _, _, _| {
-                            #[cfg(windows)]
-                            if let Some(update) = &_this.pending_update {
-                                update.restart(_this.engine);
-                            }
-                        }))
-                        .child("Restart to update")
-                })
-            })
-            .child(self.render_foot(cx))
-            .children(self.render_favorite_drop(cx))
-            .when(!self.native_modal, |sidebar| {
-                sidebar.children(self.render_overlay(window, cx))
-            })
-            .child(self.render_resize_edge(cx))
-            // The mouse's back and forward buttons, over the sidebar, move
-            // between spaces; over the page they go back and forward.
-            .on_mouse_down(
-                MouseButton::Navigate(gpui::NavigationDirection::Back),
-                cx.listener(|this, _, _, cx| this.step_space(-1, cx)),
-            )
-            .on_mouse_down(
-                MouseButton::Navigate(gpui::NavigationDirection::Forward),
-                cx.listener(|this, _, _, cx| this.step_space(1, cx)),
-            )
-            .when(
-                !self.site_panel_open && self.space_editor.is_none(),
-                |sidebar| {
-                    // Heard before the lists scroll, so a sideways swipe doesn't
-                    // also move them.
-                    let shell = cx.entity().downgrade();
-                    let width = self.sidebar_width() as f32;
-                    let right = self.layout.sidebar_right;
-                    sidebar.child(
-                        canvas(
-                            |_, _, _| {},
-                            move |_, _, window, _| {
-                                let shell = shell.clone();
-                                window.on_mouse_event(
-                                    move |event: &ScrollWheelEvent, phase, window, cx| {
-                                        let x = f32::from(event.position.x);
-                                        // Over the sidebar only, not where its
-                                        // window reaches over the page.
-                                        let view_width = f32::from(window.viewport_size().width);
-                                        let over = if right {
-                                            x >= view_width - width
-                                        } else {
-                                            x <= width
-                                        };
-                                        if phase != DispatchPhase::Capture || !over {
-                                            return;
-                                        }
-                                        let delta = event.delta.pixel_delta(window.line_height());
-                                        let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
-                                        let swiped = shell
-                                            .update(cx, |this, cx| this.swipe_spaces(dx, dy, cx))
-                                            .unwrap_or(false);
-                                        if swiped {
-                                            cx.stop_propagation();
-                                        }
-                                    },
-                                );
-                            },
-                        )
-                        .absolute()
-                        .size_full(),
-                    )
-                },
-            )
-            .when(self.resizing.is_some(), |sidebar| {
-                // GPUI captures the pointer on a press, so the drag goes on
-                // over the page; these hear it anywhere in the window.
-                let shell = cx.entity().downgrade();
-                sidebar.child(
-                    canvas(
-                        |_, _, _| {},
-                        move |_, _, window, _| {
-                            let moved = shell.clone();
-                            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                                if phase == DispatchPhase::Capture {
-                                    let _ = moved.update(cx, |this, cx| {
-                                        if event.pressed_button == Some(MouseButton::Left) {
-                                            this.resize_sidebar_to(f32::from(event.position.x), cx);
-                                        } else {
-                                            this.end_sidebar_resize(cx);
-                                        }
-                                    });
-                                }
-                            });
-                            let released = shell.clone();
-                            window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
-                                if phase == DispatchPhase::Capture {
-                                    let _ =
-                                        released.update(cx, |this, cx| this.end_sidebar_resize(cx));
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_full(),
-                )
-            });
-        #[cfg(feature = "mock")]
-        if self.engine.is_mock() {
-            return self.render_mock(sidebar.into_any_element(), chrome, cx);
-        }
-        if out {
-            // The rest of the view is clear, over the page, for the shadow.
-            // Whether the pointer is over the sidebar comes from the
-            // window's own moves and its leaving: GPUI's hover listeners
-            // don't hear the pointer leave the window.
-            let shell = cx.entity().downgrade();
-            let width = self.sidebar_width() as f32;
-            let right = self.layout.sidebar_right;
-            div()
-                .size_full()
-                .when(self.shared_overlay && right, |view| {
-                    view.flex().justify_end()
-                })
-                .child(sidebar)
-                .child(
-                    canvas(
-                        |_, _, _| {},
-                        move |_, _, window, _| {
-                            let moved = shell.clone();
-                            window.on_mouse_event(
-                                move |event: &MouseMoveEvent, phase, window, cx| {
-                                    if phase == DispatchPhase::Bubble {
-                                        let x = f32::from(event.position.x);
-                                        let view_width = f32::from(window.viewport_size().width);
-                                        let over = if right {
-                                            x > view_width - width
-                                        } else {
-                                            x < width
-                                        };
-                                        let _ = moved.update(cx, |this, cx| {
-                                            if over != this.sidebar_hovered {
-                                                this.on_sidebar_hover(over, cx);
-                                            }
-                                        });
-                                    }
-                                },
-                            );
-                            let left = shell.clone();
-                            window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
-                                if phase == DispatchPhase::Bubble {
-                                    let _ = left
-                                        .update(cx, |this, cx| this.on_sidebar_hover(false, cx));
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_full(),
-                )
-                .into_any_element()
-        } else if self.applied_reach > 0 || self.shared_overlay {
-            // Clear over the page, where the site panel reaches. With the
-            // sidebar on the right the window reaches left of it.
-            div()
-                .size_full()
-                .flex()
-                .when(self.layout.sidebar_right, |view| view.justify_end())
-                .child(sidebar)
-                .into_any_element()
-        } else {
-            sidebar.into_any_element()
-        }
-    }
-}
-
-impl Render for Shell {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.shared_overlay && !self.engine.is_mock() {
-            return self.render_sidebar(window, cx);
-        }
-        let sidebar = if self.engine.is_mock() {
-            Some(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .child(self.render_sidebar(window, cx)),
-            )
-        } else {
-            let mode = self.layout_mode;
-            let hidden_at_right =
-                mode == Some(LayoutMode::SidebarHidden) && self.layout.sidebar_right;
-            (mode != Some(LayoutMode::PageAlone)).then(|| {
-                let sidebar = self.render_sidebar(window, cx);
-                div()
-                    .absolute()
-                    .inset_0()
-                    .when(hidden_at_right, |view| view.flex().justify_end())
-                    .child(sidebar)
-            })
-        };
-        if self.native_modal {
-            return div().size_full().children(sidebar).into_any_element();
-        }
-        let command_bar = self
-            .command_bar
-            .as_ref()
-            .filter(|bar| bar.child.is_none())
-            .map(|bar| {
-                let placement = bar
-                    .entity
-                    .read(cx)
-                    .placement((self.page_left(), self.page_right()));
-                gpui::deferred(overlay::place(window, placement).child(bar.entity.clone()))
-                    .with_priority(4)
-            });
-        let find_bar = self
-            .find_bar
-            .as_ref()
-            .filter(|(bar, _)| bar.child.is_none())
-            .map(|(bar, _)| {
-                let placement = find_bar::view_options(self.page_right()).placement;
-                gpui::deferred(overlay::place(window, placement).child(bar.entity.clone()))
-                    .with_priority(3)
-            });
-        let library = self
-            .library_view
-            .as_ref()
-            .filter(|view| view.child.is_none());
-        let crash = self.crash_view.as_ref().filter(|view| view.child.is_none());
-        let page_view = library
-            .map(|view| gpui::AnyView::from(view.entity.clone()))
-            .or_else(|| crash.map(|view| gpui::AnyView::from(view.entity.clone())))
-            .map(|view| overlay::place(window, self.page_placement).child(view));
-        let prompt = self
-            .close_prompt
-            .as_ref()
-            .filter(|view| view.child.is_none())
-            .map(|view| {
-                let placement =
-                    close_prompt::view_options(self.page_left(), self.page_right()).placement;
-                gpui::deferred(overlay::place(window, placement).child(view.entity.clone()))
-                    .with_priority(6)
-            });
-        let prompt_scrim = prompt.is_some().then(|| {
-            gpui::deferred(div().absolute().inset_0().occlude().child(overlay::body(
-                "modal-scrim",
-                0.,
-                0.,
-            )))
-            .with_priority(5)
-        });
-        let dismiss = command_bar.is_some()
-            || self.site_panel_open
-            || self.menu.is_some()
-            || self.downloads_open
-            || self.space_editor.is_some();
-        let outside = dismiss.then(|| {
-            let dismiss = cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                this.close_command_bar(true, cx);
-                this.close_menu(cx);
-                this.close_site_panel(cx);
-                this.close_downloads(cx);
-                this.close_space_editor(cx);
-            });
-            overlay::place(window, self.page_placement)
-                .id("overlay-dismiss")
-                .block_mouse_except_scroll()
-                .on_any_mouse_down(dismiss)
-                .child(overlay::dismiss_area())
-        });
-        let (mock_content, sidebar) = if self.engine.is_mock() {
-            (sidebar, None)
-        } else {
-            (None, sidebar)
-        };
-        div()
-            .size_full()
-            .relative()
-            .children(mock_content)
-            .children(page_view)
-            .children(outside)
-            .children(sidebar)
-            .children(find_bar)
-            .children(command_bar)
-            .children(prompt_scrim)
-            .children(prompt)
-            .into_any_element()
-    }
-}
-
-/// How the window is laid out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LayoutMode {
-    /// The sidebar, and the page as a card beside it.
     SidebarAndPage,
-    /// Fullscreen: the page alone, edge to edge.
     PageAlone,
-    /// The sidebar hidden: the page inside the frame, the sidebar a strip at
-    /// the left edge.
     SidebarHidden,
-    /// The hidden sidebar, slid out over the page.
     SidebarOut,
 }
 
@@ -3288,179 +1588,6 @@ mod tests {
         // The same address button shifts inside the expanded child view.
         assert_eq!(anchor(true, 312., 280.).x, 968);
         assert_eq!(anchor(true, 312., 60.).x, 748);
-    }
-
-    fn key(code: u32, ctrl: bool, shift: bool) -> Key {
-        Key {
-            code,
-            shift,
-            ctrl,
-            alt: false,
-            meta: false,
-        }
-    }
-
-    #[test]
-    fn chromes_own_shortcuts_reach_chromes_commands() {
-        let cases = [
-            (key(VK_R, true, false), Shortcut::Reload),
-            (key(VK_F5, false, false), Shortcut::Reload),
-            (key(VK_R, true, true), Shortcut::ReloadHard),
-            (key(VK_F5, true, false), Shortcut::ReloadHard),
-            (alt(VK_LEFT), Shortcut::GoBack),
-            (alt(VK_RIGHT), Shortcut::GoForward),
-            // Ctrl and + is Ctrl, Shift and = on a US keyboard.
-            (
-                key(VK_OEM_PLUS, true, false),
-                Shortcut::Command(TabCommand::ZoomIn),
-            ),
-            (
-                key(VK_OEM_PLUS, true, true),
-                Shortcut::Command(TabCommand::ZoomIn),
-            ),
-            (
-                key(VK_ADD, true, false),
-                Shortcut::Command(TabCommand::ZoomIn),
-            ),
-            (
-                key(VK_OEM_MINUS, true, false),
-                Shortcut::Command(TabCommand::ZoomOut),
-            ),
-            (
-                key(VK_0, true, false),
-                Shortcut::Command(TabCommand::ZoomReset),
-            ),
-            (key(VK_P, true, false), Shortcut::Command(TabCommand::Print)),
-            (
-                key(VK_F12, false, false),
-                Shortcut::Command(TabCommand::DevTools),
-            ),
-            (
-                key(VK_I, true, true),
-                Shortcut::Command(TabCommand::DevTools),
-            ),
-            (
-                key(VK_J, true, true),
-                Shortcut::Command(TabCommand::DevToolsConsole),
-            ),
-            (
-                key(VK_C, true, true),
-                Shortcut::Command(TabCommand::DevToolsInspect),
-            ),
-            (
-                key(VK_U, true, false),
-                Shortcut::Command(TabCommand::ViewSource),
-            ),
-            (
-                key(VK_ESCAPE, false, true),
-                Shortcut::Command(TabCommand::TaskManager),
-            ),
-            (key(VK_J, true, false), Shortcut::ShowDownloads),
-            (key(VK_DELETE, true, true), Shortcut::ClearBrowsingData),
-            (key(VK_TAB, true, false), Shortcut::NextTab),
-            (key(VK_NEXT, true, false), Shortcut::NextTab),
-            (key(VK_TAB, true, true), Shortcut::PreviousTab),
-            (key(VK_PRIOR, true, false), Shortcut::PreviousTab),
-            (key(VK_1, true, false), Shortcut::SelectTab(1)),
-            (key(VK_1 + 7, true, false), Shortcut::SelectTab(8)),
-            (key(VK_9, true, false), Shortcut::LastTab),
-        ];
-        for (pressed, expected) in cases {
-            assert_eq!(shortcut_for(pressed), Some(expected), "{pressed:?}");
-        }
-        // Plain keys stay the page's: Escape, a C, a 1, and C with Ctrl
-        // (copy).
-        assert_eq!(shortcut_for(key(VK_ESCAPE, false, false)), None);
-        assert_eq!(shortcut_for(key(VK_C, true, false)), None);
-        assert_eq!(shortcut_for(key(VK_1, false, false)), None);
-        assert_eq!(shortcut_for(key(VK_1, true, true)), None);
-    }
-
-    #[test]
-    fn switching_tabs_is_reserved_and_the_rest_go_to_the_page_first() {
-        assert!(is_reserved_shortcut(key(VK_TAB, true, false)));
-        assert!(is_reserved_shortcut(key(VK_TAB, true, true)));
-        assert!(is_reserved_shortcut(key(VK_NEXT, true, false)));
-        assert!(is_reserved_shortcut(key(VK_PRIOR, true, false)));
-        // A page may take these first, as in Chrome: a web app's own Ctrl+P
-        // or F12.
-        assert!(!is_reserved_shortcut(key(VK_P, true, false)));
-        assert!(!is_reserved_shortcut(key(VK_F12, false, false)));
-        assert!(!is_reserved_shortcut(key(VK_R, true, false)));
-        assert!(!is_reserved_shortcut(key(VK_1, true, false)));
-    }
-
-    #[test]
-    fn ctrl_f_f3_and_ctrl_g_find_and_pages_get_them_first() {
-        assert_eq!(shortcut_for(key(VK_F, true, false)), Some(Shortcut::Find));
-        assert_eq!(
-            shortcut_for(key(VK_F3, false, false)),
-            Some(Shortcut::FindNext)
-        );
-        assert_eq!(
-            shortcut_for(key(VK_F3, false, true)),
-            Some(Shortcut::FindPrevious)
-        );
-        assert_eq!(
-            shortcut_for(key(VK_G, true, false)),
-            Some(Shortcut::FindNext)
-        );
-        assert_eq!(
-            shortcut_for(key(VK_G, true, true)),
-            Some(Shortcut::FindPrevious)
-        );
-        assert_eq!(shortcut_for(key(VK_F, false, false)), None);
-        assert_eq!(shortcut_for(key(VK_F3, true, false)), None);
-        // As in Chrome, a page such as a document editor may take Ctrl+F.
-        assert!(!is_reserved_shortcut(key(VK_F, true, false)));
-        assert!(!is_reserved_shortcut(key(VK_F3, false, false)));
-    }
-
-    #[test]
-    fn ctrl_t_w_l_and_shift_t_are_reserved_and_nothing_else_is() {
-        assert!(is_reserved_shortcut(key(VK_T, true, false)));
-        assert!(is_reserved_shortcut(key(VK_W, true, false)));
-        assert!(is_reserved_shortcut(key(VK_L, true, false)));
-        // Reopening a closed tab works whatever the page does, as in Chrome.
-        assert!(is_reserved_shortcut(key(VK_T, true, true)));
-        // Ctrl+K and Ctrl+H act only after the page left them.
-        assert!(!is_reserved_shortcut(key(VK_K, true, false)));
-        assert!(!is_reserved_shortcut(key(VK_H, true, false)));
-        // A plain letter and a different chord belong to the page.
-        assert!(!is_reserved_shortcut(key(VK_T, false, false)));
-        assert!(!is_reserved_shortcut(key(VK_W, true, true)));
-        assert!(!is_reserved_shortcut(key(VK_F11, false, false)));
-    }
-
-    #[test]
-    fn keys_map_to_their_shortcuts() {
-        assert_eq!(shortcut_for(key(VK_T, true, false)), Some(Shortcut::NewTab));
-        assert_eq!(
-            shortcut_for(key(VK_W, true, false)),
-            Some(Shortcut::CloseTab)
-        );
-        assert_eq!(
-            shortcut_for(key(VK_L, true, false)),
-            Some(Shortcut::FocusAddress)
-        );
-        assert_eq!(
-            shortcut_for(key(VK_K, true, false)),
-            Some(Shortcut::ToggleCommandBar)
-        );
-        assert_eq!(
-            shortcut_for(key(VK_F11, false, false)),
-            Some(Shortcut::ToggleFullscreen)
-        );
-        assert_eq!(
-            shortcut_for(key(VK_T, true, true)),
-            Some(Shortcut::ReopenClosedTab)
-        );
-        assert_eq!(
-            shortcut_for(key(VK_H, true, false)),
-            Some(Shortcut::ShowHistory)
-        );
-        assert_eq!(shortcut_for(key(VK_K, false, false)), None);
-        assert_eq!(shortcut_for(key(0x42, true, false)), None);
     }
 
     #[test]

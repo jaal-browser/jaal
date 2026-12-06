@@ -47,7 +47,7 @@ impl Shell {
         self.refresh_downloads(cx);
         log("ui: download started");
         self.open_downloads(window, cx);
-        self.slide_sidebar_out(false, cx);
+        self.slide_sidebar_out(super::window_layout::SidebarReveal::Downloads, cx);
     }
 
     pub(super) fn open_downloads(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -1,54 +1,43 @@
-//! Ctrl+T opens the command bar for a new tab. Ctrl+L and the sidebar's
-//! address button open it with the active tab's address. `bar_model.rs`
-//! builds its results.
-//!
-//! GPUI draws the bar and its shadow in a dedicated child or in the shared
-//! overlay. Chromium blurs the page underneath (docs/engine.md › Windows overlays).
+//! The engine blurs the page in Chromium's compositor because GPUI cannot
+//! read the page's pixels.
 
-use crate::bar_model::{
-    self, Block, Chip, Command, Lead, OpenTab, Pick, Results, Resume, Row, Site, Tile,
-};
-use crate::icons;
+mod render;
+
+use crate::bar_model::{self, ActiveTab, Block, Command, OpenTab, Pick, Results, Resume, Site};
 use crate::log;
-use crate::motion;
 use crate::shell::Shell;
-use crate::text_input::{self, TextInput, TextInputEvent};
-use crate::theme::{self, Theme};
-use gpui::AnimationExt;
+use crate::text_input::{TextInput, TextInputEvent};
+use crate::theme::Theme;
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, Focusable, FontWeight, KeyBinding, RenderImage,
-    Subscription, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions, actions, div, point, prelude::*, px, size, svg,
+    App, Bounds, Context, Entity, Focusable, KeyBinding, RenderImage, Subscription, WeakEntity,
+    Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
+    actions, div, point, prelude::*, px, size,
 };
 use jaal_engine::NativeView;
 use jaal_engine::{Engine, Placement, Suggestions, Tab, ViewOptions};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// The bar's width, and the room around it for its shadow, in DIPs. The
-/// design's B bar is 620 wide, room for six tiles in a row.
 pub const BAR_WIDTH: i32 = 620;
 // The shadow is dropped 28 DIPs down and fades out over three deviations of
 // 32 DIPs, so it ends 124 DIPs below the bar. Anything less than this clips
 // it at the window's edge.
 const MARGIN: i32 = 128;
-/// Where the bar's top edge sits below the window's, as in the design.
 const BAR_TOP: i32 = 104;
 const BAR_RADIUS: f32 = 12.;
-/// The blur the design's glass uses: `backdrop-filter: blur(28px)`.
 const BLUR: f32 = 28.;
 
 const INPUT_HEIGHT: i32 = 56;
-/// Between the field's line and the list.
 const LIST_GAP: i32 = 6;
 const FOOTER_HEIGHT: i32 = 36;
-/// The list's tallest, eight rows: the `>` list scrolls past it instead of
-/// running off the window.
 const MAX_LIST_HEIGHT: i32 = 8 * bar_model::ROW_HEIGHT;
 const PADDING: i32 = 8;
-/// A tile's width: the bar less its edge, its padding and the tile row's,
-/// in six columns 6 DIPs apart.
-const TILE_WIDTH: f32 = (BAR_WIDTH - 2 - 2 * PADDING - 4 - 5 * 6) as f32 / 6.;
+const TILE_ROW_PADDING: i32 = 2;
+const TILE_GAP: i32 = 6;
+const TILE_COLUMNS: i32 = bar_model::MAX_TILES as i32;
+const TILE_ROW_WIDTH: i32 = BAR_WIDTH - 2 * (1 + PADDING + TILE_ROW_PADDING);
+const TILE_WIDTH: f32 =
+    (TILE_ROW_WIDTH - (TILE_COLUMNS - 1) * TILE_GAP) as f32 / TILE_COLUMNS as f32;
 
 actions!(
     command_bar,
@@ -67,7 +56,6 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// Where what is picked opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BarMode {
     /// Ctrl+T: in a new tab, in the active space.
@@ -79,41 +67,26 @@ pub enum BarMode {
     Navigate,
 }
 
-/// The active tab, for Ctrl+L.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ThisTab {
-    pub tab: Tab,
-    pub url: String,
-    /// A Today tab, which can be pinned or made a favorite.
-    pub today: bool,
-}
-
-/// What the shell gives the bar as it opens.
 pub(crate) struct BarContext {
     pub mode: BarMode,
     /// The window's open tabs, without the active one when the bar loads
     /// into it.
     pub tabs: Vec<OpenTab>,
-    /// The favicons of the tabs that have one.
     pub icons: HashMap<Tab, Arc<RenderImage>>,
     pub sites: Vec<Site>,
     pub resume: Vec<Resume>,
     pub commands: Vec<Command>,
-    /// The active space, for "New tab in".
     pub space_name: String,
     pub space_icon: String,
     pub space_hue: f32,
-    pub this_tab: Option<ThisTab>,
+    pub this_tab: Option<ActiveTab>,
 }
 
-/// The bar's height for a list `list` DIPs tall, in DIPs.
 pub fn bar_height(list: i32) -> i32 {
     let list = if list == 0 { 0 } else { LIST_GAP + list };
     INPUT_HEIGHT + list + FOOTER_HEIGHT + PADDING
 }
 
-/// Where the bar's window goes: centered over the page, `BAR_TOP` below the
-/// window's top, with room for the shadow all around.
 fn view_options(list: i32, (page_left, page_right): (i32, i32)) -> ViewOptions {
     ViewOptions {
         placement: Placement {
@@ -139,35 +112,27 @@ pub struct CommandBar {
     view: Option<NativeView>,
     context: BarContext,
     input: Entity<TextInput>,
-    /// What the user typed, and the completion shown selected after it.
     typed: String,
     completion: String,
     /// Ctrl+L's address, still as it was: Enter loads it again.
-    untouched: bool,
-    /// After `>`: the list is commands.
+    original_address_selected: bool,
     commands_mode: bool,
     /// The last edit took text away: Chrome is asked not to complete.
     prevent_inline: bool,
     /// Chrome's latest suggestions, which may be for text typed earlier.
     suggestions: Suggestions,
     results: Results,
-    /// The list's scrolling, when it is taller than MAX_LIST_HEIGHT.
     scroll: gpui::ScrollHandle,
-    /// The entry Enter takes; none while Ctrl+L's address is untouched.
     selected: Option<usize>,
-    /// The command list last logged, so it is logged once per change.
     logged_commands: String,
     theme: Theme,
-    /// The page's left and right insets, for centering the bar.
     page_insets: (i32, i32),
-    /// Whether this window has had keyboard focus yet. It opens without it.
-    was_active: bool,
+    // The engine shows the window before it receives focus.
+    was_window_active: bool,
     _subscriptions: Vec<Subscription>,
 }
 
 impl CommandBar {
-    /// Opens the bar and gives it keyboard focus. Returns its window and
-    /// native view.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn open(
         shell: WeakEntity<Shell>,
@@ -248,8 +213,9 @@ impl CommandBar {
                 cx,
             )
         });
-        let untouched = context.mode == BarMode::ThisTab && context.this_tab.is_some();
-        if let (true, Some(this_tab)) = (untouched, &context.this_tab) {
+        let original_address_selected =
+            context.mode == BarMode::ThisTab && context.this_tab.is_some();
+        if let (true, Some(this_tab)) = (original_address_selected, &context.this_tab) {
             let url = this_tab.url.clone();
             input.update(cx, |input, cx| {
                 let all = 0..url.len();
@@ -289,10 +255,10 @@ impl CommandBar {
             // Clicking anywhere else takes keyboard focus away, which closes
             // the bar. Focus is already where the user put it.
             cx.observe_window_activation(window, |this, window, cx| {
-                if this.was_active && !window.is_window_active() {
+                if this.was_window_active && !window.is_window_active() {
                     this.close(false, cx);
                 }
-                this.was_active = window.is_window_active();
+                this.was_window_active = window.is_window_active();
             }),
         ];
         let mut bar = Self {
@@ -310,7 +276,7 @@ impl CommandBar {
             input,
             typed: String::new(),
             completion: String::new(),
-            untouched,
+            original_address_selected,
             commands_mode: false,
             prevent_inline: false,
             suggestions: Suggestions::default(),
@@ -320,12 +286,12 @@ impl CommandBar {
             logged_commands: String::new(),
             theme,
             page_insets,
-            was_active: false,
+            was_window_active: false,
             _subscriptions: subscriptions,
         };
         bar.results = bar.list();
-        bar.selected = (!untouched && !bar.results.picks().is_empty()).then_some(0);
-        if !untouched {
+        bar.selected = (!original_address_selected && !bar.results.picks().is_empty()).then_some(0);
+        if !original_address_selected {
             let titles = |blocks: &[Block], tiles: bool| -> Vec<String> {
                 blocks
                     .iter()
@@ -347,7 +313,6 @@ impl CommandBar {
         bar
     }
 
-    /// How tall the list is drawn.
     fn list_height(&self) -> i32 {
         self.results.height().min(MAX_LIST_HEIGHT)
     }
@@ -356,7 +321,6 @@ impl CommandBar {
         view_options(self.list_height(), page_insets).placement
     }
 
-    /// Scrolls the list to the selected entry's block.
     fn reveal_selected(&self) {
         if let Some(index) = self.selected {
             self.scroll
@@ -364,15 +328,14 @@ impl CommandBar {
         }
     }
 
-    /// What the bar lists now.
     fn list(&self) -> Results {
         if self.commands_mode {
             return bar_model::for_commands(&self.typed, &self.context.commands);
         }
-        if self.untouched
+        if self.original_address_selected
             && let Some(this_tab) = &self.context.this_tab
         {
-            return bar_model::for_this_tab(this_tab.tab, &this_tab.url, this_tab.today);
+            return bar_model::for_this_tab(this_tab.tab, &this_tab.url, this_tab.in_today);
         }
         if self.typed.trim().is_empty() {
             return bar_model::for_nothing(&self.context.sites, &self.context.resume);
@@ -386,9 +349,8 @@ impl CommandBar {
         )
     }
 
-    /// The field changed by typing, pasting or deleting.
     fn on_typed(&mut self, text: &str, deleted: bool, cx: &mut Context<Self>) {
-        self.untouched = false;
+        self.original_address_selected = false;
         let mut text = text.to_string();
         if !self.commands_mode && text.starts_with('>') {
             // `>` turns the bar into the command list; the field keeps what
@@ -433,7 +395,6 @@ impl CommandBar {
         log(&format!("ui: bar placeholder {prompt}"));
     }
 
-    /// Asks Chrome for suggestions for the typed text, or stops it.
     fn ask_chrome(&mut self) {
         let asked = if self.commands_mode || self.typed.trim().is_empty() {
             self.engine.stop_suggesting(self.engine_window)
@@ -450,8 +411,6 @@ impl CommandBar {
         }
     }
 
-    /// Shows `completion` selected after the typed text, or takes the shown
-    /// one away.
     fn show_completion(&mut self, completion: String, cx: &mut Context<Self>) {
         if completion == self.completion {
             return;
@@ -499,7 +458,7 @@ impl CommandBar {
         else {
             return;
         };
-        self.untouched = false;
+        self.original_address_selected = false;
         self.typed = fill.clone();
         self.input.update(cx, |input, cx| input.set_text(fill, cx));
         self.prevent_inline = true;
@@ -508,7 +467,6 @@ impl CommandBar {
         self.show_results(cx);
     }
 
-    /// New suggestions from Chrome, for the text typed now or a moment ago.
     pub fn set_suggestions(&mut self, suggestions: Suggestions, cx: &mut Context<Self>) {
         if suggestions.done {
             let kinds: Vec<String> = suggestions
@@ -524,7 +482,7 @@ impl CommandBar {
         }
         let fresh = suggestions.text == self.typed;
         self.suggestions = suggestions;
-        if self.commands_mode || self.untouched {
+        if self.commands_mode || self.original_address_selected {
             return;
         }
         if fresh {
@@ -594,7 +552,6 @@ impl CommandBar {
             && !self.engine.is_mock()
             && let Some(view) = self.view
         {
-            // The engine resizes the window and the blur under it together.
             let _ = self.engine.update_view(
                 self.engine_window,
                 view,
@@ -616,7 +573,6 @@ impl CommandBar {
         cx.notify();
     }
 
-    /// Left or Right with nothing typed: along the tiles.
     fn move_along_tiles(&mut self, right: bool, cx: &mut Context<Self>) {
         let tiles = self.results.tiles();
         match self.selected {
@@ -633,7 +589,7 @@ impl CommandBar {
     }
 
     fn accept(&mut self, new_tab: bool, cx: &mut Context<Self>) {
-        if new_tab && !self.untouched && self.typed.trim().is_empty() {
+        if new_tab && !self.original_address_selected && self.typed.trim().is_empty() {
             return;
         }
         let picked = self
@@ -651,10 +607,11 @@ impl CommandBar {
                 Pick::Go(format!("{}{}", self.typed, self.completion))
             }
             (Some(pick), _) => pick,
-            // No command matches: Enter does nothing rather than search.
             (None, _) if self.commands_mode => return,
             // Ctrl+L's address as it was: load it again.
-            (None, Some(this_tab)) if self.untouched => Pick::Go(this_tab.url.clone()),
+            (None, Some(this_tab)) if self.original_address_selected => {
+                Pick::Go(this_tab.url.clone())
+            }
             (None, _) if !self.typed.trim().is_empty() => Pick::Go(self.typed.clone()),
             (None, _) => return self.close(true, cx),
         };
@@ -708,335 +665,8 @@ impl CommandBar {
             let _ = shell.update(cx, |shell, cx| shell.run_shortcut_later(shortcut, cx));
         });
     }
-
-    // Drawing ------------------------------------------------------------
-
-    /// A page's icon at `size`: its open tab's favicon, or its site's letter.
-    fn page_icon(&self, url: &str, tab: Option<Tab>, size: f32) -> AnyElement {
-        let image = tab
-            .and_then(|tab| self.context.icons.get(&tab))
-            .or_else(|| {
-                self.context
-                    .tabs
-                    .iter()
-                    .find(|open| {
-                        bar_model::plain_address(&open.url) == bar_model::plain_address(url)
-                    })
-                    .and_then(|open| self.context.icons.get(&open.tab))
-            });
-        crate::shell::favicon_sized(&crate::shell::split_url(url).0, image, &self.theme, size)
-    }
-
-    fn lead(&self, lead: &Lead, big: bool) -> AnyElement {
-        let theme = &self.theme;
-        match lead {
-            Lead::Page { url, tab } => self.page_icon(url, *tab, if big { 26. } else { 16. }),
-            Lead::Glyph(path) if big => div()
-                .size(px(26.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(7.))
-                .bg(theme.fill)
-                .child(svg().path(*path).size(px(16.)).text_color(theme.ink_2))
-                .into_any_element(),
-            Lead::Glyph(path) => svg()
-                .path(*path)
-                .size(px(16.))
-                .flex_none()
-                .text_color(theme.ink_2)
-                .into_any_element(),
-        }
-    }
-
-    /// The kind word at a row's end, and Enter's key while it is selected or
-    /// a command's shortcut.
-    fn kind(&self, row: &Row, selected: bool) -> impl IntoElement + use<> {
-        let theme = &self.theme;
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_size(px(12.))
-            .text_color(if selected { theme.ink } else { theme.ink_3 })
-            .when(!row.kind.is_empty(), |kind| kind.child(row.kind.clone()))
-            .when(!row.keys.is_empty(), |kind| {
-                kind.child(key_cap(row.keys, theme))
-            })
-            .when(row.keys.is_empty() && selected, |kind| {
-                kind.child(key_cap("\u{21b5}", theme))
-            })
-    }
-
-    fn render_row(&self, row: &Row, top: bool, selected: bool) -> gpui::Div {
-        let theme = &self.theme;
-        let text = if top {
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(15.))
-                        .line_height(px(20.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(row.title.clone()),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(12.))
-                        .text_color(theme.ink_3)
-                        .child(row.detail.clone()),
-                )
-        } else {
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_baseline()
-                .gap(px(6.))
-                .overflow_hidden()
-                .child(
-                    div()
-                        .flex_shrink()
-                        .min_w_0()
-                        .truncate()
-                        .child(row.title.clone()),
-                )
-                .when(!row.detail.is_empty(), |text| {
-                    text.child(
-                        div()
-                            .flex_shrink()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(12.5))
-                            .text_color(theme.ink_3)
-                            .child(format!("\u{2014} {}", row.detail)),
-                    )
-                })
-        };
-        div()
-            .h(px(if top {
-                bar_model::TOP_HIT_HEIGHT
-            } else {
-                bar_model::ROW_HEIGHT
-            } as f32))
-            .flex_none()
-            .px(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(if top { 13. } else { 11. }))
-            .rounded(px(10.))
-            .text_size(px(13.5))
-            .when(selected, |row| row.bg(theme.fill_press))
-            .when(!selected, |row| {
-                row.hover(|style| style.bg(theme.fill_hover))
-            })
-            .child(self.lead(&row.lead, top))
-            .child(text)
-            .child(self.kind(row, selected))
-    }
-
-    fn render_chip(&self, chip: &Chip, selected: bool) -> gpui::Div {
-        let theme = &self.theme;
-        div()
-            .h(px(28.))
-            .flex_none()
-            .px(px(11.))
-            .flex()
-            .items_center()
-            .rounded(px(9.))
-            .text_size(px(12.5))
-            .text_color(if selected { theme.ink } else { theme.ink_2 })
-            .bg(if selected {
-                theme.fill_press
-            } else {
-                theme.fill_hover
-            })
-            .border_1()
-            .border_color(if selected {
-                theme.accent
-            } else {
-                theme.tile_edge
-            })
-            .hover(|style| style.bg(theme.fill_press))
-            .child(chip.text.clone())
-    }
-
-    fn render_tile(&self, tile: &Tile, selected: bool) -> gpui::Div {
-        let theme = &self.theme;
-        let (url, tab) = match &tile.lead {
-            Lead::Page { url, tab } => (url.as_str(), *tab),
-            Lead::Glyph(_) => ("", None),
-        };
-        div()
-            .w(px(TILE_WIDTH))
-            .h(px(72.))
-            .flex_none()
-            .px(px(6.))
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(7.))
-            .rounded(px(12.))
-            .bg(if selected {
-                theme.fill_press
-            } else {
-                theme.tile
-            })
-            .border_1()
-            .border_color(if selected {
-                theme.accent
-            } else {
-                theme.tile_edge
-            })
-            .hover(|style| style.bg(theme.tile_hover))
-            .text_size(px(11.5))
-            .text_color(theme.ink_2)
-            .child(self.page_icon(url, tab, 22.))
-            .child(div().max_w_full().truncate().child(tile.title.clone()))
-    }
-
-    /// The pill at the field's end: where Enter opens things.
-    fn render_where(&self) -> AnyElement {
-        let theme = &self.theme;
-        let pill = div()
-            .h(px(26.))
-            .flex_none()
-            .pl(px(7.))
-            .pr(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .rounded(px(13.))
-            .bg(theme.fill)
-            .text_size(px(12.))
-            .text_color(theme.ink_2);
-        match (self.context.mode, &self.context.this_tab) {
-            (BarMode::NewTab, _) => pill
-                .child(
-                    svg()
-                        .path(icons::PLUS)
-                        .size(px(14.))
-                        .text_color(theme.ink_2),
-                )
-                .child("New tab in")
-                .child(crate::space_icon::render(
-                    &self.context.space_icon,
-                    self.context.space_hue,
-                    14.,
-                    theme.accent,
-                ))
-                .child(self.context.space_name.clone())
-                .into_any_element(),
-            (_, Some(this_tab)) => pill
-                .child(self.page_icon(&this_tab.url, Some(this_tab.tab), 14.))
-                .child("This tab")
-                .into_any_element(),
-            (_, None) => pill
-                .child(
-                    svg()
-                        .path(icons::FORWARD)
-                        .size(px(14.))
-                        .text_color(theme.ink_2),
-                )
-                .child("This tab")
-                .into_any_element(),
-        }
-    }
-
-    /// The footer's hints for what is shown.
-    fn hints(&self) -> (Vec<(&'static str, &'static str)>, String) {
-        let enter = match self.context.mode {
-            BarMode::NewTab => "Open",
-            BarMode::ThisTab | BarMode::Navigate => "Load in this tab",
-        };
-        let enter = if self
-            .selected
-            .and_then(|at| self.results.picks().get(at).copied())
-            .is_some_and(|pick| matches!(pick, Pick::CopyAnswer(_)))
-        {
-            "Copy"
-        } else {
-            enter
-        };
-        let close = "Close".to_string();
-        if self.commands_mode {
-            let count = self.results.picks().len();
-            return (
-                vec![
-                    ("\u{21b5}", "Run"),
-                    ("\u{2191}\u{2193}", "Move"),
-                    ("\u{232b}", "Leave commands"),
-                ],
-                format!("{count} command{}", if count == 1 { "" } else { "s" }),
-            );
-        }
-        if self.untouched {
-            return (
-                vec![
-                    ("\u{21b5}", "Load in this tab"),
-                    ("\u{2191}\u{2193}", "Move"),
-                ],
-                close,
-            );
-        }
-        if self.typed.trim().is_empty() {
-            let mut hints = vec![("\u{21b5}", enter)];
-            if self.results.tiles() > 0 {
-                hints.push(("\u{2190}\u{2192}\u{2191}\u{2193}", "Move"));
-            } else {
-                hints.push(("\u{2191}\u{2193}", "Move"));
-            }
-            hints.push((">", "Commands"));
-            if self.context.mode == BarMode::NewTab {
-                hints.push(("Ctrl L", "This tab's address"));
-            }
-            return (hints, close);
-        }
-        (
-            vec![
-                ("\u{21b5}", enter),
-                ("\u{2191}\u{2193}", "Move"),
-                (
-                    "Tab",
-                    if self.completion.is_empty() {
-                        "Fill in"
-                    } else {
-                        "Accept"
-                    },
-                ),
-            ],
-            close,
-        )
-    }
 }
 
-/// A key as the design draws it: a small rounded cap.
-fn key_cap(text: &'static str, theme: &Theme) -> gpui::Div {
-    div()
-        .min_w(px(20.))
-        .h(px(20.))
-        .px(px(5.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded(px(5.))
-        .bg(theme.fill)
-        .text_size(px(11.5))
-        .text_color(theme.ink_2)
-        .child(crate::shortcut_label(text))
-}
-
-/// Options for a GPUI window the engine will adopt as a child of its own.
-/// It starts hidden: the engine parents, places and shows it.
 pub fn child_window_options(width: i32, height: i32) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
@@ -1064,14 +694,8 @@ pub fn child_window_options(width: i32, height: i32) -> WindowOptions {
     }
 }
 
-/// The shadow of a see-through box `width` by `height`, `margin` in from its
-/// window's edges.
-///
-/// CSS draws a box's shadow only outside the box. GPUI draws it under the box
-/// as well, and glass is see-through, so the shadow would grey it. A twin of
-/// the box casts the shadow instead, and it shows only through four openings
-/// around the box. Each opening reaches a few DIPs under the box's edge, to
-/// cover the corners its rounding leaves open.
+/// GPUI draws shadows behind their boxes. Clip the shadow to the area
+/// outside the glass so it does not darken the fill.
 pub(crate) fn glass_shadow(
     margin: f32,
     width: f32,
@@ -1079,17 +703,13 @@ pub(crate) fn glass_shadow(
     radius: f32,
     shadow: Vec<gpui::BoxShadow>,
 ) -> [gpui::Div; 4] {
-    // The openings stop at the box's edge. Reaching under it (they once
-    // went 3 DIPs in, to fill the rounded corners) darkened the see-through
-    // glass along its edge into a heavy border.
-    let under = 0.;
-    let through = |left: f32, top: f32, opening_width: f32, opening_height: f32| {
+    let clip_shadow = |left: f32, top: f32, clip_width: f32, clip_height: f32| {
         div()
             .absolute()
             .left(px(left))
             .top(px(top))
-            .w(px(opening_width))
-            .h(px(opening_height))
+            .w(px(clip_width))
+            .h(px(clip_height))
             .overflow_hidden()
             .child(
                 div()
@@ -1102,373 +722,13 @@ pub(crate) fn glass_shadow(
                     .shadow(shadow.clone()),
             )
     };
+    let window_width = width + 2. * margin;
     [
-        through(0., 0., width + 2. * margin, margin + under),
-        through(
-            0.,
-            margin + height - under,
-            width + 2. * margin,
-            margin + under,
-        ),
-        through(0., margin + under, margin + under, height - 2. * under),
-        through(
-            margin + width - under,
-            margin + under,
-            margin + under,
-            height - 2. * under,
-        ),
+        clip_shadow(0., 0., window_width, margin),
+        clip_shadow(0., margin + height, window_width, margin),
+        clip_shadow(0., margin, margin, height),
+        clip_shadow(margin + width, margin, margin, height),
     ]
-}
-
-impl CommandBar {
-    /// The list: each block, its entries clickable by their place in
-    /// reading order.
-    fn render_list(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let theme = &self.theme;
-        let mut index = 0;
-        let mut next = || {
-            index += 1;
-            index - 1
-        };
-        let clickable = |element: gpui::Div, at: usize, cx: &mut Context<Self>| {
-            element
-                .id(("pick", at))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.selected = Some(at);
-                    this.accept(false, cx);
-                }))
-                .into_any_element()
-        };
-        let mut list = Vec::new();
-        for block in &self.results.blocks {
-            match block {
-                Block::Answer(row) => {
-                    let at = next();
-                    let card = div().h(px(96.)).py(px(4.)).flex_none().child(
-                        div()
-                            .size_full()
-                            .px(px(16.))
-                            .flex()
-                            .items_center()
-                            .gap(px(18.))
-                            .rounded(px(12.))
-                            .bg(theme.fill_press)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .overflow_hidden()
-                                    .child(
-                                        div()
-                                            .text_size(px(34.))
-                                            .line_height(px(36.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .truncate()
-                                            .child(row.title.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(12.5))
-                                            .text_color(theme.ink_3)
-                                            .truncate()
-                                            .child(row.detail.clone()),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .px(px(10.))
-                                    .py(px(4.))
-                                    .rounded(px(7.))
-                                    .bg(theme.fill)
-                                    .border_1()
-                                    .border_color(if self.selected == Some(at) {
-                                        theme.accent
-                                    } else {
-                                        theme.line
-                                    })
-                                    .child("Copy"),
-                            ),
-                    );
-                    list.push(clickable(card, at, cx));
-                }
-                Block::TopHit(row) | Block::Row(row) => {
-                    let at = next();
-                    let top = matches!(block, Block::TopHit(_));
-                    let element = self.render_row(row, top, self.selected == Some(at));
-                    list.push(clickable(element, at, cx));
-                }
-                Block::Chips(chips) => {
-                    let mut line = div()
-                        .h(px(bar_model::CHIPS_HEIGHT as f32))
-                        .flex_none()
-                        .px(px(10.))
-                        .flex()
-                        .items_center()
-                        .gap(px(11.))
-                        .text_size(px(13.5));
-                    let mut row = div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .gap(px(6.))
-                        .overflow_hidden();
-                    let searches = chips.iter().any(|chip| matches!(chip.pick, Pick::Go(_)));
-                    for chip in chips {
-                        let at = next();
-                        let element = self.render_chip(chip, self.selected == Some(at));
-                        row = row.child(clickable(element, at, cx));
-                    }
-                    if searches {
-                        line = line.child(
-                            svg()
-                                .path(icons::SEARCH)
-                                .size(px(16.))
-                                .flex_none()
-                                .text_color(theme.ink_2),
-                        );
-                    }
-                    line = line.child(row);
-                    if searches {
-                        line = line.child(
-                            div()
-                                .flex_none()
-                                .text_size(px(12.))
-                                .text_color(theme.ink_3)
-                                .child("Search"),
-                        );
-                    }
-                    list.push(line.into_any_element());
-                }
-                Block::Tiles(tiles) => {
-                    let mut row = div()
-                        .h(px(bar_model::TILES_HEIGHT as f32))
-                        .flex_none()
-                        .pt(px(6.))
-                        .px(px(2.))
-                        .flex()
-                        .gap(px(6.));
-                    for tile in tiles {
-                        let at = next();
-                        let element = self.render_tile(tile, self.selected == Some(at));
-                        row = row.child(clickable(element, at, cx));
-                    }
-                    list.push(row.into_any_element());
-                }
-                Block::Section(title) => list.push(
-                    div()
-                        .h(px(bar_model::SECTION_HEIGHT as f32))
-                        .flex_none()
-                        .px(px(10.))
-                        .pt(px(6.))
-                        .flex()
-                        .items_center()
-                        .text_size(px(11.5))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.ink_3)
-                        .child(*title)
-                        .into_any_element(),
-                ),
-                Block::Note(text) => list.push(
-                    div()
-                        .h(px(bar_model::ROW_HEIGHT as f32))
-                        .flex_none()
-                        .px(px(10.))
-                        .flex()
-                        .items_center()
-                        .text_size(px(13.))
-                        .text_color(theme.ink_3)
-                        .child(text.clone())
-                        .into_any_element(),
-                ),
-            }
-        }
-        list
-    }
-}
-
-impl Render for CommandBar {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme.clone();
-        let list = self.render_list(cx);
-        let (hints, right) = self.hints();
-        let hint = |key: &'static str, label: &'static str| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .child(key_cap(key, &theme))
-                .child(label)
-        };
-        let lead: AnyElement = if self.commands_mode {
-            div()
-                .h(px(26.))
-                .flex_none()
-                .px(px(9.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .rounded(px(8.))
-                .bg(theme.accent_fill)
-                .text_color(theme.accent_ink)
-                .text_size(px(13.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(
-                    svg()
-                        .path(icons::SPARKLE)
-                        .size(px(14.))
-                        .text_color(theme.accent_ink),
-                )
-                .child("Commands")
-                .into_any_element()
-        } else {
-            svg()
-                .path(icons::SEARCH)
-                .size(px(18.))
-                .flex_none()
-                .text_color(theme.ink_3)
-                .into_any_element()
-        };
-
-        div()
-            .size_full()
-            .when(self.engine.is_mock(), |bar| {
-                bar.h(px((bar_height(self.list_height()) + 2 * MARGIN) as f32))
-            })
-            .relative()
-            // Room for the shadow. A click here is a click outside the bar.
-            .p(px(MARGIN as f32))
-            .children(glass_shadow(
-                MARGIN as f32,
-                BAR_WIDTH as f32,
-                bar_height(self.list_height()) as f32,
-                BAR_RADIUS,
-                theme.glass_shadow.clone(),
-            ))
-            .font_family(theme::FONT)
-            .text_size(px(13.))
-            .line_height(px(17.))
-            .text_color(theme.ink)
-            .when(self.view.is_some(), |bar| {
-                bar.on_mouse_down(
-                    gpui::MouseButton::Left,
-                    cx.listener(|this, _, _, cx| this.close(true, cx)),
-                )
-            })
-            .child(
-                div()
-                    .key_context(CONTEXT)
-                    .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.select(true, cx)))
-                    .on_action(
-                        cx.listener(|this, _: &SelectPrevious, _, cx| this.select(false, cx)),
-                    )
-                    .on_action(cx.listener(|this, _: &OpenInNewTab, _, cx| this.accept(true, cx)))
-                    .on_action(cx.listener(|this, _: &AcceptCompletion, _, cx| this.on_tab(cx)))
-                    // The field lets these through only while it is empty.
-                    .on_action(cx.listener(|this, _: &text_input::Left, _, cx| {
-                        this.move_along_tiles(false, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &text_input::Right, _, cx| {
-                        this.move_along_tiles(true, cx)
-                    }))
-                    .on_action(
-                        cx.listener(|this, _: &crate::shell::ToggleCommandBar, _, cx| {
-                            this.close(true, cx)
-                        }),
-                    )
-                    .on_action(cx.listener(|this, _: &crate::shell::NewTab, _, cx| {
-                        this.hand_to_shell(crate::shell::Shortcut::NewTab, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &crate::shell::FocusAddress, _, cx| {
-                        this.hand_to_shell(crate::shell::Shortcut::FocusAddress, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &crate::shell::ToggleSidebar, _, cx| {
-                        this.close(true, cx);
-                        this.hand_to_shell(crate::shell::Shortcut::ToggleSidebar, cx)
-                    }))
-                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .px(px(PADDING as f32))
-                    .pb(px(PADDING as f32))
-                    .rounded(px(BAR_RADIUS))
-                    .when(self.view.is_none(), |bar| {
-                        bar.occlude().relative().child(crate::overlay::body(
-                            "command-bar",
-                            BAR_RADIUS,
-                            BLUR,
-                        ))
-                    })
-                    // The glass: a tint over the page the engine blurred, with
-                    // the design's hairline as its edge.
-                    .bg(if self.engine.is_mock() {
-                        theme.menu
-                    } else {
-                        theme.glass
-                    })
-                    .border_1()
-                    .border_color(theme.glass_edge)
-                    .child(
-                        div()
-                            .h(px(INPUT_HEIGHT as f32))
-                            .flex_none()
-                            .px(px(10.))
-                            .flex()
-                            .items_center()
-                            .gap(px(12.))
-                            .text_size(px(17.))
-                            .line_height(px(24.))
-                            .child(lead)
-                            .child(div().flex_1().min_w_0().child(self.input.clone()))
-                            .child(self.render_where()),
-                    )
-                    .when(!list.is_empty(), |bar| {
-                        bar.child(div().h(px(1.)).flex_none().bg(theme.line))
-                            .child(div().h(px(LIST_GAP as f32 - 1.)).flex_none())
-                            .child(
-                                div()
-                                    .id("list")
-                                    .h(px(self.list_height() as f32))
-                                    .flex_none()
-                                    .flex()
-                                    .flex_col()
-                                    .overflow_y_scroll()
-                                    .track_scroll(&self.scroll)
-                                    .children(list),
-                            )
-                    })
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .h(px(FOOTER_HEIGHT as f32))
-                            .flex_none()
-                            .px(px(10.))
-                            .pt(px(8.))
-                            .flex()
-                            .items_center()
-                            .gap(px(16.))
-                            .border_t_1()
-                            .border_color(theme.line)
-                            .text_size(px(11.5))
-                            .text_color(theme.ink_2)
-                            .children(hints.into_iter().map(|(key, label)| hint(key, label)))
-                            .child(div().flex_1())
-                            .child(if self.commands_mode {
-                                div().child(right)
-                            } else {
-                                hint("esc", "Close")
-                            }),
-                    ),
-            )
-            .with_animation("command-bar-in", motion::pop_in(), |bar, t| {
-                let t = motion::pop(t);
-                bar.opacity(t.clamp(0., 1.))
-                    .relative()
-                    .top(px(motion::mix(-8., 0., t)))
-            })
-    }
 }
 
 #[cfg(test)]

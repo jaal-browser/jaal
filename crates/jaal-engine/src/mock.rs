@@ -9,7 +9,6 @@ use crate::{
     TabState, Window,
 };
 
-/// Pages that make a fresh window useful for UI work.
 pub const START_PAGES: &[&str] = &[
     "https://www.rust-lang.org/",
     "https://gpui.rs/",
@@ -99,8 +98,6 @@ impl Page {
     }
 }
 
-// The window/tab maps and each tab's history cursor follow Ardia's mock
-// engine. jaal uses its own handles, event stream and navigation rules.
 #[derive(Default)]
 struct MockWindow {
     tabs: Vec<Tab>,

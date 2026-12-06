@@ -2,12 +2,8 @@
 // shortcuts work in jaal, as password managers need (1Password's
 // Ctrl+Shift+X opens its popup; Bitwarden's Ctrl+Shift+L fills a login).
 //
-// Chrome runs them from its toolbar and BrowserView, which jaal doesn't
-// have, so before this no extension shortcut did anything. A small
-// extension asks for two: a named command (Ctrl+Shift+Y), whose handler
-// opens a tab titled after it, and "_execute_action" (Ctrl+Shift+U), which
-// opens the extension's popup. Both keys go to a page through DevTools on
-// Chrome's real key path.
+// Chrome routes these shortcuts through BrowserView. Send both keys through
+// DevTools so they exercise Chromium's key handling in jaal.
 //
 // Needs a built engine and the UI library in out/Release. It never moves the
 // pointer or takes the foreground.

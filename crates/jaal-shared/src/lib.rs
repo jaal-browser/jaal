@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 pub mod bench;
 pub mod bench_modes;
 
-/// One row in the sidebar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub title: String,
@@ -88,15 +87,15 @@ impl Tabs {
         true
     }
 
-    /// Closes a tab. Closing the active tab activates the one below it, or
-    /// the one above when it was last, as Chrome does.
+    /// Closing the active tab follows Chrome's selection order.
     pub fn close(&mut self, id: TabId) -> bool {
-        let Some(i) = self.index_of(id) else {
+        let Some(closed_index) = self.index_of(id) else {
             return false;
         };
-        self.tabs.remove(i);
+        self.tabs.remove(closed_index);
         if self.active == Some(id) {
-            self.active = self.tabs.get(i).or_else(|| self.tabs.last()).map(|t| t.id);
+            let next_tab = self.tabs.get(closed_index).or_else(|| self.tabs.last());
+            self.active = next_tab.map(|tab| tab.id);
         }
         true
     }
@@ -118,7 +117,6 @@ pub fn pages_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bakeoff/pages")
 }
 
-/// `file://` URL of test page `n` (1 to 10).
 pub fn test_page_url(n: usize) -> String {
     let path = pages_dir().join(format!("page-{n}.html"));
     let path = path.canonicalize().unwrap_or(path);

@@ -135,7 +135,7 @@ export function inBackground(...disabled: string[]): string[] {
 /// Watches whether the browser `pid` ever has the foreground window, for
 /// as long as it runs. Call the returned function to record the check; a
 /// check started inBackground() must never take the developer's foreground.
-export function watchForeground(pid: number, name: string): () => void {
+export function watchForeground(pid: number, name: string, recordWatch = record): () => void {
   const file = join(REPO, "target", `foreground-${pid}.txt`);
   rmSync(file, { force: true });
   Bun.spawn(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", helper, "watchforeground", String(pid), file], {
@@ -149,7 +149,7 @@ export function watchForeground(pid: number, name: string): () => void {
     // window that comes forward on its own does so while they are idle.
     const idle = (sample: string) => Number(sample.match(/idle (\d+)$/)?.[1] ?? Infinity);
     const stolen = samples.filter((sample) => idle(sample) > 1500);
-    record(
+    recordWatch(
       `${name}: the browser never took the foreground`,
       stolen.length === 0,
       stolen.length

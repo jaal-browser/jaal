@@ -37,8 +37,12 @@ export class DevTools {
     }
   }
 
+  get connected() {
+    return this.socket.readyState === WebSocket.OPEN;
+  }
+
   async send<T = unknown>(method: string, params: Params = {}, sessionId?: string): Promise<T> {
-    if (this.socket.readyState !== WebSocket.OPEN) throw new Error("DevTools connection closed");
+    if (!this.connected) throw new Error("DevTools connection closed");
     const id = ++this.id;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {

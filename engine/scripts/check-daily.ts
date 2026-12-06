@@ -32,7 +32,7 @@ const spaces: Site[][] = [
     { name: "Google", url: "https://www.google.com/" },
     { name: "YouTube", url: "https://www.youtube.com/", redirects: ["consent.youtube.com"] },
     { name: "Sintel trailer", url: VIDEO },
-    { name: "Gmail sign-in", url: "https://mail.google.com/mail/", redirects: ["accounts.google.com", "workspace.google.com"] },
+    { name: "Gmail sign-in", url: "https://accounts.google.com/ServiceLogin?service=mail" },
     { name: "Proton Mail sign-in", url: "https://account.proton.me/mail" },
     { name: "IKEA UK", url: "https://www.ikea.com/gb/en/" },
     { name: "Target", url: "https://www.target.com/" },
@@ -73,10 +73,14 @@ function result(name: string, ok: boolean, detail: string) {
   record(name, ok, detail);
 }
 
-async function check(name: string, run: () => Promise<string>) {
+async function check(name: string, run: () => Promise<string>, browser?: Browser) {
+  if (browser) requireBrowser(browser);
   try {
-    result(name, true, await run());
+    const detail = await run();
+    if (browser) requireBrowser(browser);
+    result(name, true, detail);
   } catch (error) {
+    if (browser) requireBrowser(browser, name);
     result(name, false, error instanceof Error ? error.message : String(error));
   }
 }
@@ -128,18 +132,25 @@ async function memory(pid: number, minute: number): Promise<Sample> {
 
 type Browser = Awaited<ReturnType<typeof start>>;
 
+function requireBrowser(browser: Browser, check?: string) {
+  if (browser.running.exitCode === null && browser.cdp.connected) return;
+  const stopped = browser.running.exitCode === null ? "DevTools disconnected" : `browser exited with code ${browser.running.exitCode}`;
+  const fatal = readLog(browser.engineLog).split(/\r?\n/).find((line) => line.includes(":FATAL:"));
+  throw new Error(`${stopped}${check ? ` during ${check}` : ""}${fatal ? `\n${fatal}` : ""}`);
+}
+
 async function start(label: string, initial: boolean) {
   rmSync(debugPortFile, { force: true });
   const log = join(report.directory, `${label}-ui.log`);
-  const stderr = Bun.file(join(report.directory, `${label}-engine.log`));
+  const engineLog = join(report.directory, `${label}-engine.log`);
   rmSync(log, { force: true });
   const running = Bun.spawn([
     EXE, `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--lang=en-US", ...inBackground(),
   ], {
     env: { ...process.env, JAAL_UI_URL: initial ? "about:blank" : "", JAAL_UI_LOG: log },
-    stdout: "ignore", stderr,
+    stdout: "ignore", stderr: Bun.file(engineLog),
   });
-  const foreground = watchForeground(running.pid, label);
+  const foreground = watchForeground(running.pid, label, result);
   let cdp: DevTools | undefined;
   const crashed: string[] = [];
   const targetUrls = new Map<string, string>();
@@ -147,7 +158,7 @@ async function start(label: string, initial: boolean) {
     setPriority(running.pid, 19);
     assert.equal(getPriority(running.pid), 19, "browser process must run at Idle priority");
     const [port, path] = await waitFor("the browser's DevTools endpoint", 45_000, () => {
-      assert.equal(running.exitCode, null, `browser exited. See ${stderr.name}`);
+      assert.equal(running.exitCode, null, `browser exited. See ${engineLog}`);
       const lines = readLog(debugPortFile).trim().split(/\r?\n/);
       return lines.length === 2 && lines[1].startsWith("/devtools/browser/") ? lines : undefined;
     });
@@ -173,7 +184,7 @@ async function start(label: string, initial: boolean) {
       const height = text.match(/client_height: (\d+)/);
       return scale && height && { scale: Number(scale[1]), height: Number(height[1]) };
     });
-    return { running, foreground, cdp, main, log, crashed, ...size };
+    return { running, foreground, cdp, main, log, engineLog, crashed, ...size };
   } catch (error) {
     cdp?.close();
     if (running.exitCode === null) stopTree(running.pid);
@@ -218,7 +229,12 @@ const documentState = (page: Page) => page.evaluate<DocumentState>(`(() => {
     complete: document.readyState === "complete" && nav?.loadEventEnd > 0,
     hasContent: Boolean(document.body?.innerText.trim() || document.querySelector("video, canvas")),
   };
-})()`);
+})()`).catch((error: Error) => {
+  // A site can replace the execution context between Page.navigate and the
+  // first observation. Wait for the final document, with the same deadline.
+  if (/execution context was destroyed|inspected target navigated or closed|cannot find context/i.test(error.message)) return undefined;
+  throw error;
+});
 
 async function visit(page: Page, site: Site) {
   const { errorText } = await page.send<{ errorText?: string }>("Page.navigate", { url: site.url });
@@ -226,17 +242,17 @@ async function visit(page: Page, site: Site) {
   const hosts = [new URL(site.url).hostname, ...(site.redirects ?? [])];
   const loaded = await until(`the load event on ${site.url}`, 25_000, async () => {
     const state = await documentState(page);
+    if (!state) return false;
     assert.ok(!state.href.startsWith("chrome-error:"), `Chromium error page for ${site.url}`);
     if (!state.complete || state.href === "about:blank") return false;
     assert.ok(hosts.includes(new URL(state.href).hostname), `unexpected redirect: ${state.href}`);
+    assert.ok(state.status >= 200 && state.status < 300, `HTTP ${state.status} at ${state.href}`);
+    assert.ok(!/^(just a moment|attention required|access denied|request blocked|aw, snap|site can't be reached)/i.test(state.title),
+      `blocked or error page at ${state.href} (${state.title})`);
+    if (!state.hasContent) return false;
     return state;
   });
   assert.equal(new URL(loaded.href).protocol, "https:", loaded.href);
-  assert.ok(loaded.status >= 200 && loaded.status < 300, `HTTP ${loaded.status} at ${loaded.href}`);
-  assert.ok(
-    loaded.hasContent && !/^(just a moment|attention required|access denied|request blocked|aw, snap|site can't be reached)/i.test(loaded.title),
-    `empty, blocked, or error page at ${loaded.href} (${loaded.title})`,
-  );
   return loaded;
 }
 
@@ -310,7 +326,7 @@ async function searchAndHistory(browser: Browser, page: Page) {
   ps("postkey", renderer.hwnd, "enter");
   const results = await until("Wikipedia's search results", 20_000, async () => {
     const state = await documentState(page);
-    if (!state.complete || state.href === WIKIPEDIA) return false;
+    if (!state?.complete || state.href === WIKIPEDIA) return false;
     const url = new URL(state.href);
     assert.equal(url.hostname, "en.wikipedia.org");
     assert.equal(url.searchParams.get("search"), query);
@@ -518,7 +534,7 @@ async function soak(browser: Browser) {
             }
             return target.url;
           });
-        });
+        }, browser);
       }
     }
     watchdog.verify();
@@ -542,8 +558,23 @@ async function soak(browser: Browser) {
   return "31 memory samples over 30 minutes";
 }
 
+async function releaseBrowser(browser: Browser) {
+  const { running, cdp, foreground } = browser;
+  cdp.close();
+  if (running.exitCode === null) stopTree(running.pid);
+  const exit = await running.exited;
+  foreground();
+  const uiCrashes = readLog(browser.log).split(/\r?\n/).filter((line) => /^ui: tab crash (?!None\b)/.test(line));
+  const detail = `${browser.crashed.length} DevTools crash events, ${uiCrashes.length} crash events in the UI log`;
+  if (exit !== 0 && !browser.crashed.length && !uiCrashes.length) {
+    report.log("renderer crash monitoring", "INFO", `${detail} before browser exit`);
+  } else {
+    result("renderer crash monitoring", browser.crashed.length === 0 && uiCrashes.length === 0, detail);
+  }
+}
+
 async function quit(browser: Browser) {
-  const { running, cdp, main, foreground } = browser;
+  const { running, cdp, main } = browser;
   try {
     assert.equal(running.exitCode, null, "browser exited before a normal quit");
     ps("close", main.hwnd);
@@ -555,13 +586,7 @@ async function quit(browser: Browser) {
     assert.equal(running.exitCode, 0, "browser exit code");
     return "window closed and browser exited normally";
   } finally {
-    cdp.close();
-    if (running.exitCode === null) stopTree(running.pid);
-    await running.exited;
-    foreground();
-    const uiCrashes = readLog(browser.log).split(/\r?\n/).filter((line) => /^ui: tab crash (?!None\b)/.test(line));
-    result("renderer crash monitoring", browser.crashed.length === 0 && uiCrashes.length === 0,
-      `${browser.crashed.length} DevTools crash events, ${uiCrashes.length} crash events in the UI log`);
+    await releaseBrowser(browser);
   }
 }
 
@@ -631,7 +656,7 @@ async function loadSites(browser: Browser) {
       await check("create the second space", async () => {
         await newSpace(browser);
         return "created space 2 through the sidebar";
-      });
+      }, browser);
     }
     for (const site of group) {
       await check(`load ${site.name}`, async () => {
@@ -639,12 +664,12 @@ async function loadSites(browser: Browser) {
         tabs.set(site.name, page.id);
         try {
           const loaded = await visit(page, site);
-          if (site.name === "GitHub") await screenshot(page, "github-home");
+          if (site.name === "Wikipedia" || site.name === "GitHub") await screenshot(page, site.name.toLowerCase());
           return `HTTP ${loaded.status}, ${loaded.href}`;
         } finally {
           await page.detach();
         }
-      });
+      }, browser);
     }
   }
 }
@@ -680,15 +705,15 @@ async function run() {
       ));
       await screenshot(page, "excalidraw-editor");
       return "public drawing canvas loaded";
-    }));
-    await check("cookie banner", () => withTab(browser, "IKEA UK", (page) => consentBanner(browser, page)));
-    await check("real video playback", () => withTab(browser, "Sintel trailer", (page) => playVideo(browser, page)));
-    await check("posted search and back/forward", () => withTab(browser, "Wikipedia", (page) => searchAndHistory(browser, page)));
-    await check("real download", () => withTab(browser, "RFC Editor", (page) => downloadRfc(browser, page)));
-    await check("find in page", () => withTab(browser, "RFC Editor", (page) => findInPage(browser, page)));
-    await check("visited-site suggestions", () => withTab(browser, "RFC Editor", (page) => suggestions(browser, page)));
-    await check("install and enable Dark Reader", () => withTab(browser, "Chrome Web Store", (page) => installExtension(browser, page)));
-    await check("30-minute session", () => soak(browser));
+    }), browser);
+    await check("cookie banner", () => withTab(browser, "IKEA UK", (page) => consentBanner(browser, page)), browser);
+    await check("real video playback", () => withTab(browser, "Sintel trailer", (page) => playVideo(browser, page)), browser);
+    await check("posted search and back/forward", () => withTab(browser, "Wikipedia", (page) => searchAndHistory(browser, page)), browser);
+    await check("real download", () => withTab(browser, "RFC Editor", (page) => downloadRfc(browser, page)), browser);
+    await check("find in page", () => withTab(browser, "RFC Editor", (page) => findInPage(browser, page)), browser);
+    await check("visited-site suggestions", () => withTab(browser, "RFC Editor", (page) => suggestions(browser, page)), browser);
+    await check("install and enable Dark Reader", () => withTab(browser, "Chrome Web Store", (page) => installExtension(browser, page)), browser);
+    await check("30-minute session", () => soak(browser), browser);
 
     await removeExtensionWelcomeTab(browser);
     const expected = await expectedRestore(browser);
@@ -708,16 +733,18 @@ async function run() {
         return JSON.stringify(urls) === JSON.stringify(want);
       });
       return `all ${want.length} tabs restored`;
-    });
+    }, reopened);
     for (const id of [1, 2] as const) {
       await check(`restart restores space ${id} and its tabs`, async () => {
         await switchSpace(reopened, id);
         return walkRestoredSpace(reopened, id, expected[id - 1]);
-      });
+      }, reopened);
     }
   } finally {
     for (const browser of [first, restored]) {
-      if (browser) await check("browser cleanup", () => quit(browser));
+      if (!browser) continue;
+      if (browser.running.exitCode === null && browser.cdp.connected) await check("browser cleanup", () => quit(browser));
+      else await releaseBrowser(browser);
     }
   }
 }

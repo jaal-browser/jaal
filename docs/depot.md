@@ -4,7 +4,7 @@ The [Windows](../.github/workflows/engine-windows.yml) and [macOS](../.github/wo
 
 ## One-time setup
 
-1. Use a GitHub organization-owned repository and connect it from a Depot organization. Install Depot's GitHub app with access to jaal. [Depot quickstart](https://depot.dev/docs/github-actions/quickstart)
+1. In Depot, open **GitHub Actions → Connect to GitHub**. Install the [Depot Managed Runners app](https://github.com/apps/depot-managed-runners) on `jaal-browser` with access to `jaal`. [Depot quickstart](https://depot.dev/docs/github-actions/quickstart)
 2. In GitHub's runner group settings, allow this public repository and both workflows. Require approval for all outside-collaborator fork workflows so they cannot start paid jobs. [Depot runner setup](https://depot.dev/docs/github-actions/overview)
 3. Set a cache retention and size limit in Depot. Check [runner sizes](https://depot.dev/docs/github-actions/runner-types) and [pricing](https://depot.dev/pricing) before choosing a runner.
 4. Use the workflows on `main`. GitHub provides the default token and the Windows release job has permission to create drafts.

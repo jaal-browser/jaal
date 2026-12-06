@@ -26,6 +26,7 @@
 //! - `JAAL_BENCH_LOG`, `JAAL_BENCH_FRAMES`, `JAAL_BENCH_SCROLL`: the
 //!   UI settings used by `engine/scripts/bench.ts`.
 
+mod ai;
 mod bar_model;
 mod close_prompt;
 pub mod command_bar;
@@ -52,6 +53,7 @@ pub mod space_icon;
 mod swipe;
 pub mod text_input;
 pub mod theme;
+mod thread_view;
 #[cfg(windows)]
 mod updates;
 

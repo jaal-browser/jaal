@@ -350,6 +350,7 @@ impl Shell {
                 .map(|space| (space.id, space.name.clone()))
                 .collect(),
             theme: self.theme.clone(),
+            threads: self.ai.threads.clone(),
         }
     }
 
@@ -367,6 +368,7 @@ impl Shell {
     }
 
     pub(super) fn open_library(&mut self, section: Section, cx: &mut Context<Self>) {
+        self.hide_thread(false, cx);
         if let Some(library) = &self.library_view {
             if let Some((window, _)) = library.child {
                 cx.defer(move |cx| {
@@ -450,6 +452,13 @@ impl Shell {
     /// Keeps the Library over the page as the layout changes.
     pub(super) fn place_library(&mut self, placement: Placement) {
         self.page_placement = placement;
+        if let Some((_, view)) = self.thread_view.as_ref().and_then(|thread| thread.child) {
+            let _ = self.engine.update_view(
+                self.engine_window,
+                view,
+                jaal_engine::ViewOptions::opaque(placement),
+            );
+        }
         // The crash page covers the page the same way.
         if let Some((_, view)) = self.crash_view.as_ref().and_then(|page| page.child) {
             let _ = self.engine.update_view(

@@ -254,14 +254,20 @@ impl CommandBar {
             BarMode::NewTab => "Open",
             BarMode::ThisTab | BarMode::Navigate => "Load in this tab",
         };
-        let enter = if self
+        let enter = match self
             .selected
             .and_then(|at| self.results.picks().get(at).copied())
-            .is_some_and(|pick| matches!(pick, Pick::CopyAnswer(_)))
         {
-            "Copy"
-        } else {
-            enter
+            Some(Pick::CopyAnswer(_)) => "Copy",
+            Some(Pick::Ask(_)) => "Ask",
+            Some(Pick::Go(_))
+                if self.context.ai_available
+                    && self.selected.and_then(|index| self.results.kind_at(index))
+                        == Some("Search") =>
+            {
+                "Search"
+            }
+            _ => enter,
         };
         let close = "Close".to_string();
         if self.commands_mode {

@@ -34,7 +34,7 @@ const spaces: Site[][] = [
     { name: "Sintel trailer", url: VIDEO },
     { name: "Gmail sign-in", url: "https://accounts.google.com/ServiceLogin?service=mail" },
     { name: "Proton Mail sign-in", url: "https://account.proton.me/mail" },
-    { name: "IKEA UK", url: "https://www.ikea.com/gb/en/" },
+    { name: "GOV.UK", url: "https://www.gov.uk/" },
     { name: "Target", url: "https://www.target.com/" },
     { name: "The Guardian", url: "https://www.theguardian.com/us" },
     { name: "NPR", url: "https://www.npr.org/" },
@@ -313,7 +313,10 @@ async function searchAndHistory(browser: Browser, page: Page) {
     const box = document.querySelector("#searchInput");
     if (!box) return null;
     const rect = box.getBoundingClientRect();
-    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    // The donation panel can cover the right side of the search box.
+    const x = rect.x + Math.min(24, rect.width / 2);
+    const y = rect.y + rect.height / 2;
+    return document.elementFromPoint(x, y) === box ? { x, y } : null;
   })()`);
   assert.ok(point, "Wikipedia's search field is missing");
   await page.click(point.x, point.y);
@@ -324,6 +327,8 @@ async function searchAndHistory(browser: Browser, page: Page) {
     `document.activeElement?.id === "searchInput" && document.activeElement.value === ${JSON.stringify(query)}`,
   ));
   ps("postkey", renderer.hwnd, "enter");
+  let lastUrl = "";
+  let stableSince = performance.now();
   const results = await until("Wikipedia's search results", 20_000, async () => {
     const state = await documentState(page);
     if (!state?.complete || state.href === WIKIPEDIA) return false;
@@ -331,17 +336,33 @@ async function searchAndHistory(browser: Browser, page: Page) {
     assert.equal(url.hostname, "en.wikipedia.org");
     assert.equal(url.searchParams.get("search"), query);
     assert.equal(state.status, 200);
+    // Wikipedia can add its default filters to the URL after its first load.
+    if (lastUrl !== state.href) {
+      lastUrl = state.href;
+      stableSince = performance.now();
+    }
+    if (performance.now() - stableSince < 1_000) return false;
     return await page.evaluate<boolean>('!!document.querySelector(".mw-search-results .mw-search-result")') && state.href;
   });
   await screenshot(page, "wikipedia-results");
   result("search with posted keys", true, results);
 
-  // The mouse's back and forward buttons go to the page, as in check-space-swipe.
-  for (const [button, url] of [[1, startPage.url], [2, results]] as const) {
-    ps("postxbutton", browser.main.hwnd, Math.round(600 * browser.scale), Math.round(400 * browser.scale), button);
-    await until(`history navigation to ${url}`, 15_000, async () =>
-      await page.evaluate<boolean>(`location.href === ${JSON.stringify(url)} && document.readyState === "complete"`),
-    );
+  const { currentIndex, entries } = await page.send<{ currentIndex: number; entries: { url: string }[] }>("Page.getNavigationHistory");
+  const startIndex = entries.slice(0, currentIndex).findLastIndex(({ url }) => url === startPage.url);
+  assert.equal(entries[currentIndex]?.url, results);
+  assert.ok(startIndex >= 0 && currentIndex - startIndex <= 4, "the search results should follow the Wikipedia home page in history");
+  for (const [key, code, step, end] of [["ArrowLeft", 0x25, -1, startIndex], ["ArrowRight", 0x27, 1, currentIndex]] as const) {
+    for (let index = step === -1 ? currentIndex : startIndex; index !== end;) {
+      index += step;
+      const { url } = entries[index];
+      await page.key(key, code, 1);
+      await until(`history navigation to ${url}`, 15_000, async () => {
+        const state = await documentState(page);
+        if (!state?.complete || state.href !== url) return false;
+        const history = await page.send<{ currentIndex: number }>("Page.getNavigationHistory");
+        return history.currentIndex === index;
+      });
+    }
   }
   return `back to ${startPage.url}, forward to ${results}`;
 }
@@ -447,7 +468,9 @@ async function installExtension(browser: Browser, page: Page) {
   );
   // The install dialog deliberately ignores the first moments of input.
   await sleep(1_500);
-  ps("postclick", dialog.hwnd, Math.round(375 * browser.scale), Math.round(206 * browser.scale));
+  const [x, y] = ps("buttonpoint", dialog.hwnd, "Add extension").split(/\s+/).map(Number);
+  assert.ok(Number.isFinite(x) && Number.isFinite(y), "no client coordinates for Add extension");
+  ps("postclick", dialog.hwnd, x, y);
   await waitFor("Dark Reader's installed files", 30_000, () => existsSync(join(profile, "Default", "Extensions", EXTENSION)));
   const settings = await newPage(browser);
   try {
@@ -467,12 +490,14 @@ async function installExtension(browser: Browser, page: Page) {
 
 async function consentBanner(browser: Browser, page: Page) {
   await activate(browser, page);
-  await until("IKEA's cookie banner", 12_000, () => page.evaluate<boolean>(`[...document.querySelectorAll("button")].some(
-    (button) => button.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-      && (button.id === "onetrust-accept-btn-handler" || /accept all cookies/i.test(button.textContent))
-  )`));
-  await screenshot(page, "ikea-cookie-banner");
-  return "IKEA's cookie banner and accept button are visible";
+  await until("the GOV.UK cookie banner", 12_000, () => page.evaluate<boolean>(`(() => {
+    const banner = document.querySelector('#global-cookie-message[aria-label="Cookies on GOV.UK"]');
+    const button = banner?.querySelector("button[data-accept-cookies]");
+    return button?.textContent.trim() === "Accept additional cookies"
+      && button.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  })()`));
+  await screenshot(page, "govuk-cookie-banner");
+  return 'GOV.UK shows the cookie banner and "Accept additional cookies" button';
 }
 
 // WM_NULL answers only when the native window's UI thread processes the
@@ -611,8 +636,11 @@ async function expectedRestore(browser: Browser): Promise<SpaceTabs> {
   return [personal, second];
 }
 
-function currentUrl(browser: Browser) {
-  const url = lastActive(readLog(browser.log));
+function currentUrl(browser: Browser, requireLoaded = false) {
+  const text = readLog(browser.log);
+  const state = text.split(/\r?\n/).filter((line) => line.startsWith("TabState") && line.includes("active: true")).at(-1);
+  if (requireLoaded && !state?.includes("loading: false")) return undefined;
+  const url = lastActive(state ?? "");
   return url && String(JSON.parse(url));
 }
 
@@ -635,6 +663,7 @@ async function walkRestoredSpace(browser: Browser, id: 1 | 2, expected: string[]
   const seen = [first];
   // Ctrl+Tab walks the sidebar's tab order within the active space.
   for (let i = 0; i < expected.length; i++) {
+    await waitFor(`the restored page at ${current} to finish loading`, 25_000, () => currentUrl(browser, true) === current);
     const { targetId } = await activeTarget(browser, current);
     await withPage(browser, targetId, (page) => page.key("Tab", 0x09, 2));
     const previous = current;
@@ -706,7 +735,7 @@ async function run() {
       await screenshot(page, "excalidraw-editor");
       return "public drawing canvas loaded";
     }), browser);
-    await check("cookie banner", () => withTab(browser, "IKEA UK", (page) => consentBanner(browser, page)), browser);
+    await check("cookie banner", () => withTab(browser, "GOV.UK", (page) => consentBanner(browser, page)), browser);
     await check("real video playback", () => withTab(browser, "Sintel trailer", (page) => playVideo(browser, page)), browser);
     await check("posted search and back/forward", () => withTab(browser, "Wikipedia", (page) => searchAndHistory(browser, page)), browser);
     await check("real download", () => withTab(browser, "RFC Editor", (page) => downloadRfc(browser, page)), browser);

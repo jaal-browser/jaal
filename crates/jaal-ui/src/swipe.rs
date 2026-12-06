@@ -1,14 +1,5 @@
-//! Telling a sideways swipe over the sidebar (two fingers on a touchpad, a
-//! tilted mouse wheel) from a scroll of its lists, and when it moves one
-//! space.
-//!
-//! A touchpad sends a stream of small wheel steps. Its first steps decide
-//! which way the gesture goes, and it keeps that way until the fingers
-//! stop: a swipe with a little vertical wobble stays a swipe, and a scroll
-//! with a little sideways drift stays a scroll. One gesture moves one space,
-//! however far it goes, as asked on 2026-12-03: after the fingers lift,
-//! Windows keeps sending ever smaller steps (inertia), and they belong to the
-//! same gesture until they stop.
+//! Windows keeps sending wheel steps as a touchpad gesture coasts. Keep the
+//! chosen axis until the steps stop so inertia cannot switch spaces again.
 
 use std::time::{Duration, Instant};
 

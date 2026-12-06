@@ -14,7 +14,6 @@ pub use jaal_engine_sys as sys;
 #[cfg(feature = "mock")]
 pub mod mock;
 
-/// The engine ABI this crate was built against.
 pub const ABI_MAJOR: u32 = sys::JAAL_ENGINE_ABI_MAJOR;
 const OVERLAY_ABI_MINOR: u32 = 15;
 
@@ -1111,7 +1110,6 @@ impl Engine {
         }
     }
 
-    /// The standalone host calls this after its simulated load delay.
     #[cfg(feature = "mock")]
     pub fn finish_mock_loads(&self) -> Result<(), Error> {
         mock_call!(self, finish_loads());
@@ -1294,7 +1292,6 @@ impl Engine {
         check(unsafe { confirm(window.0, close as u8) })
     }
 
-    /// Paints the window's chrome with `paint` from now on (ABI 1.9).
     pub fn set_window_paint(&self, window: Window, paint: &WindowPaint) -> Result<(), Error> {
         let set = self.api()?.window_set_paint.ok_or(Error::Unsupported)?;
         if paint.layers.len() > sys::JAAL_PAINT_MAX_LAYERS as usize {
@@ -1433,7 +1430,6 @@ impl Engine {
         check(unsafe { set(window.0, engine_id.as_ptr()) })
     }
 
-    /// Whether the engine can host a shared overlay and its backdrop filters.
     pub fn supports_overlay(&self) -> bool {
         self.overlay_api().is_ok_and(|api| {
             api.window_attach_overlay.is_some()

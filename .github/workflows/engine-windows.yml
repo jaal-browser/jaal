@@ -34,9 +34,14 @@ on:
         description: Start from the last build folder cached for this Chromium and args file
         type: boolean
         default: true
+      delta_from_run:
+        description: Previous Windows build run ID to use as the base for delta packages
+        type: string
+        required: false
 
 permissions:
   contents: read
+  actions: read
 
 # One engine build at a time: two would pay twice for the same cache.
 concurrency:
@@ -58,6 +63,15 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install Velopack CLI
+        run: |
+          dotnet tool install vpk --version 1.2.161 --tool-path "$env:RUNNER_TEMP\vpk"
+          "$env:RUNNER_TEMP\vpk" >> $env:GITHUB_PATH
 
       - name: Read chromium.lock
         id: lock
@@ -142,8 +156,10 @@ jobs:
           cmd /c gclient --version
 
       # The UI library first: it takes minutes and fails fast.
-      - name: Build the UI library
-        run: cargo build -p jaal-ui --release
+      - name: Build the UI library and launcher
+        env:
+          JAAL_UPDATE_URL: ${{ vars.JAAL_UPDATE_URL }}
+        run: cargo build --locked -p jaal-ui -p jaal-launcher --release
 
       # The checkout is keyed by Chromium commit only and saved before
       # apply.ts touches it, so every jaal change reuses it.
@@ -200,6 +216,27 @@ jobs:
           "name=jaal-engine-${{ steps.lock.outputs.version }}-$env:N-windows-x64" >> $env:GITHUB_OUTPUT
           $jaal = (Get-Content VERSION -Raw).Trim()
           "app=jaal-$jaal-windows-x64" >> $env:GITHUB_OUTPUT
+
+      - name: Fetch a previous update feed for deltas
+        if: inputs.delta_from_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: jaal-updates-windows-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.delta_from_run }}
+          path: ${{ runner.temp }}\updates
+
+      - name: Pack the Windows installer and update feed
+        run: |
+          bun engine/scripts/pack-update.ts --engine "$env:JAAL_CHROMIUM_SRC\out\$env:ARGS" --ui target\release\jaal_ui.dll --launcher target\release\jaal-launcher.exe --dest "$env:RUNNER_TEMP\updates"
+
+      - name: Upload the Windows installer and update feed
+        uses: actions/upload-artifact@v4
+        with:
+          name: jaal-updates-windows-x64
+          path: ${{ runner.temp }}\updates
+          compression-level: 0
+          if-no-files-found: error
 
       - name: Upload the app
         uses: actions/upload-artifact@v4

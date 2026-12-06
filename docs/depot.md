@@ -36,14 +36,28 @@ Inputs:
 | `xcode` | | `26.6` | Xcode on the runner. Chromium 156 wants the macOS 26.5 SDK (`build/config/mac/mac_sdk.gni:51`), which Xcode 26.5 and 26.6 have |
 | `n` | | | The build number in the archive name. Empty means the run number |
 | `reuse_out` | on | on | Start from the last cached build folder for this Chromium commit and args file |
+| `delta_from_run` | optional | | Earlier Windows workflow run whose update artifact provides the base package for a delta |
 
 A run uploads these artifacts:
 
 - Windows: `jaal-<VERSION>-windows-x64`, the app to install: a `.zip` and its `.sha256`. Unzip it and run `install.ps1` (right-click › Run with PowerShell). It copies jaal to `%LOCALAPPDATA%\jaal\Application` and adds Start menu and desktop shortcuts that use jaal's own profile, `%LOCALAPPDATA%\jaal\User Data`. `VERSION` at the repo's root names it.
+- Windows: `jaal-updates-windows-x64`, the Velopack installer and feed. The ZIP above is available as a manual-install fallback.
 - `jaal-engine-<chromium>-<n>-<os>-<arch>`: the `.tar.gz`, its `.sha256`, and `manifest.json` (Chromium version and commit, jaal commit, ABI, GN args, the UI library's slot, files the build didn't make, and a SHA-256 per file). The archive leaves the UI library out, as the plan says; the manifest names its slot.
 - Windows also uploads `...-symbols`: the PDBs. At `symbol_level = 0` they hold public symbols only.
 - `jaal-ui-<n>-<os>-<arch>`: `jaal_ui.dll` or `libjaal_ui.dylib` from the same commit.
 - `build-log-<n>-<os>-<arch>`: `build.ts`'s log, uploaded even when the build fails.
+
+## Windows update feed
+
+The installer puts the app under `%LOCALAPPDATA%\jaal-browser`. It opens the same profile as the ZIP install, `%LOCALAPPDATA%\jaal\User Data`. To remove an older ZIP installation, run its `install.ps1 -Uninstall` before running the new Setup.exe. Both installers keep the profile.
+
+Velopack creates the Desktop and Start menu shortcuts. Its hooks run in `jaal-launcher.exe`, which registers the browser in Windows Default Apps and starts Chromium with the jaal profile. Registered file and URL handlers use the launcher in the install root, so they keep working when an update replaces the app files.
+
+`pack-update.ts` reads `VERSION` and writes the installer, full package and release index to its output folder. An `-alpha.N` version uses the `alpha` feed, `-beta.N` uses `beta`, and a final version uses `stable`. Reuse the previous release's feed folder to generate a delta, or set `delta_from_run` in Depot to seed it from a previous run on the same channel.
+
+Set the repository variable `JAAL_UPDATE_URL` to bake an HTTPS feed URL into the next Windows build. This can be a folder URL on a static host or a public GitHub repository URL when the feed lives in its release assets. A process environment value overrides the build default, and an absolute local folder works for tests. With an empty value, jaal can apply a staged update and skips remote checks.
+
+Choose a host and a Windows code signing method before distributing releases. The workflow creates artifacts only.
 
 ## What a run does
 

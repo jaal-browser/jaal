@@ -64,6 +64,26 @@ export function archiveName(version: string, n: string, os: string, arch: string
   return `jaal-engine-${version}-${n}-${os}-${arch}`;
 }
 
+export function copyWindowsEngine(out: string, folder: string): string[] {
+  for (const required of ["chrome.exe", "chrome.dll", "chrome_elf.dll"]) {
+    if (!existsSync(join(out, required))) throw new Error(`${out} has no ${required}; did the build finish?`);
+  }
+  const missing: string[] = [];
+  for (const file of WINDOWS_APP_FILES) {
+    if (existsSync(join(out, file))) cpSync(join(out, file), join(folder, file));
+    else missing.push(file);
+  }
+  // The version's assembly manifest, such as 156.0.8078.88.manifest.
+  for (const file of readdirSync(out).filter((f) => /^\d+\.\d+\.\d+\.\d+\.manifest$/.test(f))) {
+    cpSync(join(out, file), join(folder, file));
+  }
+  for (const dir of WINDOWS_APP_FOLDERS) {
+    if (existsSync(join(out, dir))) cpSync(join(out, dir), join(folder, dir), { recursive: true });
+    else missing.push(`${dir}/`);
+  }
+  return missing;
+}
+
 function abi(): { major: number; minor: number } {
   const header = readFileSync(join(ENGINE, "public", "jaal_engine.h"), "utf8");
   const value = (name: string) => Number(header.match(new RegExp(`#define ${name} (\\d+)`))?.[1]);
@@ -102,24 +122,10 @@ if (import.meta.main) {
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(join(folder, "include"), { recursive: true });
 
-  const missing: string[] = [];
+  let missing: string[] = [];
   let uiLibrary: { file: string; dir: string | null };
   if (os === "windows") {
-    for (const required of ["chrome.exe", "chrome.dll", "chrome_elf.dll"]) {
-      if (!existsSync(join(out, required))) throw new Error(`${out} has no ${required}; did the build finish?`);
-    }
-    for (const file of WINDOWS_APP_FILES) {
-      if (existsSync(join(out, file))) cpSync(join(out, file), join(folder, file));
-      else missing.push(file);
-    }
-    // The version's assembly manifest, such as 156.0.8078.88.manifest.
-    for (const file of readdirSync(out).filter((f) => /^\d+\.\d+\.\d+\.\d+\.manifest$/.test(f))) {
-      cpSync(join(out, file), join(folder, file));
-    }
-    for (const dir of WINDOWS_APP_FOLDERS) {
-      if (existsSync(join(out, dir))) cpSync(join(out, dir), join(folder, dir), { recursive: true });
-      else missing.push(`${dir}/`);
-    }
+    missing = copyWindowsEngine(out, folder);
     uiLibrary = { file: "jaal_ui.dll", dir: "." };
   } else {
     // BRANDING names the bundle: jaal.app since branding-jaal.patch.

@@ -440,6 +440,8 @@ pub struct Shell {
     engine_window: jaal_engine::Window,
     /// The latest setup choice, while its import may still apply another engine.
     setup_search_engine: Option<&'static str>,
+    #[cfg(windows)]
+    pub(crate) pending_update: Option<crate::updates::PendingUpdate>,
     /// This sidebar's own native view.
     view: NativeView,
     tabs: Vec<TabRow>,
@@ -638,6 +640,8 @@ impl Shell {
             engine,
             engine_window,
             setup_search_engine: None,
+            #[cfg(windows)]
+            pending_update: None,
             view,
             tabs: Vec::new(),
             active: None,
@@ -2726,6 +2730,32 @@ impl Render for Shell {
             })
             .children(self.render_toast(cx))
             .children(self.render_media(cx))
+            .children({
+                #[cfg(windows)]
+                let pending = self.pending_update.is_some();
+                #[cfg(not(windows))]
+                let pending = false;
+                pending.then(|| {
+                    div()
+                        .id("restart-to-update")
+                        .h(px(ROW_HEIGHT))
+                        .flex_none()
+                        .px(px(9.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(8.))
+                        .text_color(row_ink)
+                        .hover(|style| style.bg(row_hover))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|_this, _, _, _| {
+                            #[cfg(windows)]
+                            if let Some(update) = &_this.pending_update {
+                                update.restart(_this.engine);
+                            }
+                        }))
+                        .child("Restart to update")
+                })
+            })
             .child(self.render_foot(cx))
             .children(self.render_favorite_drop(cx))
             .children(self.render_overlay(window, cx))

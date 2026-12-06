@@ -33,6 +33,7 @@ impl<V: 'static + Render> Hosted<V> {
     }
 }
 
+#[cfg(any(target_os = "windows", feature = "mock"))]
 pub(crate) fn enabled(args: &[String]) -> bool {
     cfg!(target_os = "windows")
         && (args.iter().take_while(|arg| *arg != "--").any(|arg| {

@@ -1,0 +1,1508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jaal AI: first screens</title>
+<style>
+/* The sheet around the mock. */
+body { margin: 0; background: #f4f3f1; color: #1d1d1f; font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+body[data-theme="dark"] { background: #131315; color: #ececef; }
+.wrap { max-width: 1480px; margin: 0 auto; padding: 14px 20px 40px; }
+.head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 10px; }
+.head h1 { margin: 0; font-size: 15px; font-weight: 600; }
+.head small { color: #6e6e73; font-size: 12.5px; }
+body[data-theme="dark"] .head small { color: #9a9aa0; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 8px; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid #d9d9d9; border-radius: 8px; }
+body[data-theme="dark"] .seg { border-color: #333; }
+.seg button { font: inherit; font-size: 12.5px; padding: 3px 9px; border: 0; border-radius: 6px; background: transparent; color: #6b6b6b; cursor: pointer; }
+body[data-theme="dark"] .seg button { color: #9a9aa0; }
+.seg button[aria-pressed="true"] { background: #e6e4e0; color: #1c1c1c; font-weight: 600; }
+body[data-theme="dark"] .seg button[aria-pressed="true"] { background: #2c2c30; color: #f2f2f4; }
+.cap { margin: 4px 0 12px; max-width: 120ch; min-height: 4.4em; color: #4a4a4f; font-size: 13.5px; line-height: 1.5; }
+body[data-theme="dark"] .cap { color: #b8b8be; }
+.cap b { color: inherit; }
+.fit { position: relative; width: 100%; }
+.stage { position: relative; transform-origin: 0 0; }
+/* Screenshot mode: only the window, at its real size. */
+body.shot { background: #000; }
+body.shot .wrap { max-width: none; padding: 0; }
+body.shot .head, body.shot .controls, body.shot .cap { display: none; }
+
+/* ================= Tokens (Calm / Lokha) ================= */
+.lk {
+  --h: 38; --ha: 38; --tint: .55; --op: .5; --grain: .3;
+  --paint: oklch(0.955 calc(0.03 * var(--tint)) var(--h));
+  --pg-bg: #fff; --pg-fg: #1c1c1e; --pg-fg2: #3a3a3c; --pg-mut: #86868b; --pg-sunk: #f5f5f4; --pg-line: #ececee; --pg-line2: #c9c9ce;
+  --desk: radial-gradient(45% 60% at 8% 20%, oklch(0.88 0.08 55), transparent 70%), radial-gradient(55% 65% at 30% 95%, oklch(0.8 0.09 330), transparent 70%), radial-gradient(60% 70% at 92% 15%, oklch(0.8 0.09 240), transparent 70%), radial-gradient(60% 60% at 75% 90%, oklch(0.74 0.1 275), transparent 70%), oklch(0.84 0.06 270);
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-family: var(--font); color: var(--ink);
+}
+.lk {
+  --chrome-solid: oklch(0.945 calc(0.022 * var(--tint)) var(--h));
+  --ink: oklch(0.24 0.012 var(--h)); --ink-2: oklch(0.38 0.014 var(--h)); --ink-3: oklch(0.57 0.018 var(--h)); --ink-4: oklch(0.7 0.016 var(--h));
+  --fill: oklch(0.3 0.03 var(--h) / .075); --fill-hover: oklch(0.3 0.03 var(--h) / .05); --fill-press: oklch(0.3 0.03 var(--h) / .11);
+  --line: oklch(0.3 0.03 var(--h) / .1); --line-strong: oklch(0.3 0.03 var(--h) / .26);
+  --tile: oklch(1 0 0 / .5); --tile-hover: oklch(1 0 0 / .72); --tile-edge: inset 0 0 0 .5px oklch(0.3 0.03 var(--h) / .1);
+  --raised: #fff; --raised-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .08), 0 1px 3px oklch(0.3 0.03 var(--h) / .12);
+  --drag-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .1), 0 10px 24px oklch(0.25 0.04 var(--h) / .22);
+  --accent: oklch(0.57 0.15 var(--ha)); --accent-ink: oklch(0.47 0.14 var(--ha)); --accent-fill: oklch(0.57 0.15 var(--ha) / .14); --on-accent: #fff;
+  --danger: oklch(0.56 0.19 27); --ok: oklch(0.6 0.13 155); --warn: oklch(0.7 0.14 75); --warn-ink: oklch(0.5 0.12 70); --warn-fill: oklch(0.78 0.14 75 / .2);
+  --f-amber: oklch(0.78 0.14 75); --f-blue: oklch(0.64 0.14 250); --f-violet: oklch(0.62 0.16 295); --f-green: oklch(0.68 0.13 155); --f-coral: oklch(0.68 0.15 30); --f-gray: oklch(0.66 0.01 var(--h));
+  --glass: oklch(0.985 0.006 var(--h) / .88);
+  --glass-shadow: 0 0 0 .5px oklch(0.25 0.03 var(--h) / .2), 0 2px 6px oklch(0.25 0.03 var(--h) / .06), 0 18px 44px oklch(0.25 0.03 var(--h) / .22);
+  --card-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .14), 0 1px 4px oklch(0.3 0.03 var(--h) / .08);
+  --win-shadow: 0 0 0 .5px oklch(0.2 0.03 var(--h) / .3);
+  --tip: oklch(0.24 0.012 var(--h)); --on-tip: oklch(0.97 0.005 var(--h));
+}
+.lk[data-theme="dark"] {
+  --chrome-solid: oklch(0.205 calc(0.02 * var(--tint)) var(--h));
+  --paint: oklch(0.22 calc(0.03 * var(--tint)) var(--h));
+  --ink: oklch(0.95 0.006 var(--h)); --ink-2: oklch(0.8 0.012 var(--h)); --ink-3: oklch(0.62 0.016 var(--h)); --ink-4: oklch(0.48 0.016 var(--h));
+  --fill: oklch(1 0 0 / .075); --fill-hover: oklch(1 0 0 / .05); --fill-press: oklch(1 0 0 / .11);
+  --line: oklch(1 0 0 / .085); --line-strong: oklch(1 0 0 / .22);
+  --tile: oklch(1 0 0 / .06); --tile-hover: oklch(1 0 0 / .1); --tile-edge: inset 0 0 0 .5px oklch(1 0 0 / .08);
+  --raised: oklch(1 0 0 / .12); --raised-shadow: inset 0 .5px 0 oklch(1 0 0 / .14), 0 0 0 .5px oklch(1 0 0 / .06), 0 1px 3px oklch(0 0 0 / .3);
+  --drag-shadow: inset 0 .5px 0 oklch(1 0 0 / .14), 0 10px 24px oklch(0 0 0 / .45);
+  --accent: oklch(0.74 0.13 var(--ha)); --accent-ink: oklch(0.82 0.11 var(--ha)); --accent-fill: oklch(0.74 0.13 var(--ha) / .2); --on-accent: oklch(0.2 0.04 var(--ha));
+  --danger: oklch(0.72 0.16 27); --ok: oklch(0.74 0.13 155); --warn: oklch(0.8 0.13 75); --warn-ink: oklch(0.85 0.11 80); --warn-fill: oklch(0.8 0.13 75 / .18);
+  --f-amber: oklch(0.8 0.13 75); --f-blue: oklch(0.72 0.12 245); --f-violet: oklch(0.72 0.14 300); --f-green: oklch(0.76 0.12 160); --f-coral: oklch(0.74 0.13 30); --f-gray: oklch(0.6 0.01 var(--h));
+  --glass: oklch(0.25 0.012 var(--h) / .9);
+  --glass-shadow: 0 0 0 .5px oklch(1 0 0 / .14), 0 18px 44px oklch(0 0 0 / .5);
+  --card-shadow: 0 0 0 .5px oklch(1 0 0 / .09), 0 2px 10px oklch(0 0 0 / .35);
+  --win-shadow: 0 0 0 .5px oklch(0 0 0 / .7), inset 0 .5px 0 oklch(1 0 0 / .1);
+  --tip: oklch(0.93 0.006 var(--h)); --on-tip: oklch(0.2 0.01 var(--h));
+  --pg-bg: oklch(0.17 0.006 var(--h)); --pg-fg: oklch(0.95 0.004 var(--h)); --pg-fg2: oklch(0.82 0.006 var(--h)); --pg-mut: oklch(0.62 0.01 var(--h)); --pg-sunk: oklch(0.22 0.008 var(--h)); --pg-line: oklch(1 0 0 / .08); --pg-line2: oklch(1 0 0 / .22);
+  --desk: radial-gradient(50% 60% at 10% 85%, oklch(0.36 0.09 330), transparent 70%), radial-gradient(60% 70% at 95% 10%, oklch(0.34 0.08 245), transparent 70%), radial-gradient(70% 60% at 50% 50%, oklch(0.24 0.05 285), transparent 80%), oklch(0.16 0.03 275);
+}
+
+/* ================= Shared pieces (from lokha.html) ================= */
+.lk button, .lk input { font: inherit; color: inherit; }
+.ic { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.fv { width: 16px; height: 16px; flex: none; display: block; }
+.t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.grow { flex: 1; }
+.ib { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; padding: 0; border-radius: 8px; background: transparent; color: var(--ink-3); cursor: pointer; }
+.ib.off { opacity: .4; }
+.ib.on { background: var(--fill); color: var(--ink); }
+.ib.sm { width: 22px; height: 22px; border-radius: 6px; }
+.ib.sm .ic { width: 14px; height: 14px; }
+.wb { width: 30px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--ink-2); }
+.wb svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.top { display: flex; align-items: center; gap: 2px; height: 44px; color: var(--ink-3); }
+.url { position: relative; display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 4px 0 11px; border-radius: 10px; background: var(--fill); font-size: 13px; color: var(--ink-3); white-space: nowrap; overflow: hidden; }
+.url .addr { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.url b { font-weight: 500; color: var(--ink); }
+.url.lifted { background: transparent; outline: 1.5px dashed var(--line-strong); outline-offset: -1.5px; color: var(--ink-4); }
+.url.lifted b { color: var(--ink-4); font-weight: 400; }
+.url.ask { box-shadow: 0 0 0 2px var(--accent); background: var(--raised); }
+.favs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 10px 0 8px; }
+.tile { position: relative; height: 44px; border-radius: 11px; display: grid; place-items: center; background: var(--tile); box-shadow: var(--tile-edge); }
+.tile .fv { width: 20px; height: 20px; }
+.tile.on { background: var(--raised); box-shadow: var(--raised-shadow); }
+.list { flex: 1; min-height: 0; overflow: hidden; }
+.row { position: relative; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 6px 0 10px; border-radius: 10px; font-size: 13.5px; color: var(--ink-2); }
+.row.on { background: var(--raised); box-shadow: var(--raised-shadow); color: var(--ink); }
+.row.asleep { color: var(--ink-3); }
+.row.asleep .fv { opacity: .5; }
+.row .tail { display: flex; align-items: center; gap: 6px; color: var(--ink-3); padding-right: 4px; font-size: 11.5px; white-space: nowrap; }
+.row .tail .ic { width: 14px; height: 14px; }
+.row.folder { color: var(--ink); font-weight: 500; }
+.row.folder .n { font-size: 11.5px; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; padding-right: 4px; }
+.row.new { color: var(--ink-3); }
+.kids { margin-left: 16px; }
+.spin { width: 14px; height: 14px; margin: 1px; flex: none; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.divider { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px 0 10px; font-size: 11.5px; color: var(--ink-3); }
+.divider hr { flex: 1; height: 1px; margin: 0 4px 0 0; border: 0; background: var(--line); }
+.divider span { display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; border-radius: 5px; }
+.divider span .ic { width: 12px; height: 12px; }
+.divider span.on { background: var(--accent-fill); color: var(--accent-ink); font-weight: 500; }
+.foot { display: flex; align-items: center; height: 44px; color: var(--ink-3); }
+.spaces { display: flex; align-items: center; gap: 2px; }
+.sp { position: relative; width: 30px; height: 28px; display: grid; place-items: center; border-radius: 8px; }
+.sp.on { background: var(--fill); }
+.sp svg { width: 20px; height: 20px; display: block; }
+.sp .dot { position: absolute; top: 3px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 1.5px var(--chrome-solid); }
+.glass.solid { background: oklch(0.985 0.006 var(--h) / .98); }
+.lk[data-theme="dark"] .glass.solid { background: oklch(0.25 0.012 var(--h) / .98); }
+.glass { background: var(--glass); -webkit-backdrop-filter: blur(28px) saturate(1.6); backdrop-filter: blur(28px) saturate(1.6); box-shadow: var(--glass-shadow); color: var(--ink); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--fill); font-size: 13px; font-weight: 500; white-space: nowrap; color: var(--ink); }
+.btn .ic { width: 14px; height: 14px; }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.ghost { background: transparent; color: var(--ink-2); }
+.btn.danger { color: var(--danger); }
+.btn.sm { height: 24px; padding: 0 9px; font-size: 12px; border-radius: 7px; }
+.toggle { position: relative; width: 30px; height: 18px; flex: none; border-radius: 9px; background: var(--line-strong); }
+.toggle::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px oklch(0 0 0 / .25); }
+.toggle.on { background: var(--accent); }
+.toggle.on::after { transform: translateX(12px); }
+.check { width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: 4.5px; box-shadow: inset 0 0 0 1.5px var(--line-strong); color: var(--on-accent); }
+.check.on { background: var(--accent); box-shadow: none; }
+.check .ic { width: 12px; height: 12px; stroke-width: 2; }
+.segc { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--fill); }
+.segc span { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 7px; color: var(--ink-2); font-size: 12.5px; white-space: nowrap; }
+.segc span.on { background: var(--raised); box-shadow: var(--raised-shadow); color: var(--ink); font-weight: 500; }
+.key { display: inline-grid; place-items: center; min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 5px; border-radius: 5px; background: var(--fill); font-size: 11.5px; color: var(--ink-2); }
+.select { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 9px; border-radius: 8px; background: var(--fill); font-size: 13px; white-space: nowrap; }
+.select svg:not(.ic) { width: 16px; height: 16px; }
+.select .ic { width: 14px; height: 14px; color: var(--ink-3); }
+.tip { display: inline-flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--tip); color: var(--on-tip); font-size: 12px; white-space: nowrap; }
+
+/* ================= Window ================= */
+.desk { position: relative; width: 1440px; height: 900px; overflow: hidden; background: var(--desk); isolation: isolate; border-radius: 10px; }
+body.shot .desk { border-radius: 0; }
+.win { position: absolute; inset: 0; border-radius: 8px; overflow: hidden; -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8); box-shadow: var(--win-shadow); user-select: none; cursor: default; -webkit-font-smoothing: antialiased; }
+body.shot .win { border-radius: 0; }
+.win::before, .win::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+.win::before { background: var(--paint); opacity: var(--op); }
+.win::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); opacity: calc(var(--grain) * .4); mix-blend-mode: overlay; }
+.side { position: absolute; z-index: 2; inset: 0 auto 0 0; width: var(--sw, 252px); padding: 0 10px; box-sizing: border-box; display: flex; flex-direction: column; transition: width .32s cubic-bezier(.34, 1.36, .5, 1); }
+.page { position: absolute; z-index: 1; left: var(--sw, 252px); top: 8px; right: 8px; bottom: 8px; border-radius: 8px; overflow: hidden; background: var(--pg-bg); color: var(--pg-fg); box-shadow: var(--card-shadow); }
+/* An agent is driving this tab: a thin accent edge on the card. You driving: no edge. */
+.page.driven { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-fill); }
+.ov { position: absolute; z-index: 6; }
+
+/* Motion: only where it explains a state change. Springy arrive, quick pop for glass. */
+@keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
+@keyframes pop { from { opacity: 0; transform: scale(.94); } }
+@keyframes slidein { from { opacity: 0; transform: translateX(-14px); } }
+.arrive { animation: arrive .32s cubic-bezier(.34, 1.36, .5, 1) both; }
+.pop { animation: pop .26s cubic-bezier(.34, 1.56, .5, 1) both; transform-origin: var(--from, 50% 0); }
+.slidein { animation: slidein .32s cubic-bezier(.34, 1.36, .5, 1) both; }
+@media (prefers-reduced-motion: reduce) { .arrive, .pop, .slidein, .spin { animation: none !important; } .side { transition: none; } }
+
+/* ================= New pieces ================= */
+/* Threads in Today: a first-class row that owns tabs. */
+.row.thread { color: var(--ink); font-weight: 500; }
+.row.thread .tg { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border-radius: 5px; background: var(--accent-fill); color: var(--accent-ink); }
+.row.thread .tg .ic { width: 12px; height: 12px; stroke-width: 1.7; }
+.row.thread .tg.ext { background: none; }
+.row.thread .tg.ext .fv { width: 16px; height: 16px; }
+.kids.own { position: relative; }
+.kids.own::before { content: ""; position: absolute; left: -7px; top: 4px; bottom: 6px; width: 1.5px; border-radius: 1px; background: var(--accent); opacity: .45; }
+.fvw { position: relative; width: 16px; height: 16px; flex: none; }
+.fvw .own { position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px var(--chrome-solid); }
+.fvw .own.you { background: var(--ink-3); }
+.st { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 10px; font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+.st.need { background: var(--warn-fill); color: var(--warn-ink); }
+.st.need::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+.st.run { color: var(--ink-3); font-weight: 400; padding: 0 2px; }
+.st.done { color: var(--ok); font-weight: 400; padding: 0 2px; }
+.st.done .ic, .st.bad .ic { width: 13px; height: 13px; stroke-width: 2; }
+.st.bad { color: var(--danger); font-weight: 400; padding: 0 2px; }
+.st.you { background: var(--fill); color: var(--ink-2); }
+.st.acc { background: var(--accent-fill); color: var(--accent-ink); }
+.st.mut { background: var(--fill); color: var(--ink-3); font-weight: 400; }
+.row .spin { width: 12px; height: 12px; }
+
+/* Command bar (option B of the address bar) with routes. */
+.cmd { width: 680px; box-sizing: border-box; padding: 0 8px 8px; border-radius: 12px; }
+.cmd-in { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 17px; }
+.cmd-in > .ic { width: 18px; height: 18px; color: var(--ink-3); }
+.cmd-in .q { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
+.caret { display: inline-block; width: 1.5px; height: 1.15em; vertical-align: -0.18em; background: var(--accent); }
+.chipx { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 7px; border-radius: 13px; background: var(--fill); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.chipx .fv { width: 14px; height: 14px; }
+.chipx svg:not(.fv):not(.ic) { width: 16px; height: 16px; }
+.chipx .ic { width: 13px; height: 13px; }
+.chipx.acc { background: var(--accent-fill); color: var(--accent-ink); }
+.res { display: flex; align-items: center; gap: 11px; height: 40px; padding: 0 10px; border-radius: 10px; font-size: 13.5px; color: var(--ink); }
+.res .ic { color: var(--ink-2); }
+.res .t2 { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.res .t2 small { font-size: 12.5px; color: var(--ink-3); margin-left: 6px; }
+.res .kind { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.res.on { background: var(--fill-press); }
+.res.on .kind { color: var(--ink); }
+.res.top { height: 62px; gap: 13px; }
+.res.top .big { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 8px; background: var(--fill); }
+.res.top .big.acc { background: var(--accent); color: var(--on-accent); }
+.res.top .big.acc .ic { color: var(--on-accent); width: 16px; height: 16px; }
+.res.top .t2 b { display: block; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.res.top .t2 small { display: block; margin: 1px 0 0; font-size: 12px; }
+.routes { display: flex; align-items: center; gap: 8px; padding: 4px 10px 8px; font-size: 12px; color: var(--ink-3); }
+.routes .segc span { font-size: 12px; height: 22px; padding: 0 9px; }
+.routes .segc span .ic { width: 12px; height: 12px; }
+.sec { display: flex; align-items: center; gap: 8px; height: 24px; padding: 6px 10px 2px; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.qc { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px 0 9px; border-radius: 9px; background: var(--fill-hover); box-shadow: var(--tile-edge); font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+.sline { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; font-size: 13.5px; }
+.sline > .ic { color: var(--ink-2); margin-right: 3px; }
+.sline .kind { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+.cmd-foot { display: flex; gap: 16px; padding: 10px 10px 2px; margin-top: 6px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }
+.cmd-foot .key { margin-right: 5px; }
+.newtab { position: absolute; inset: 0; display: grid; place-items: center; color: var(--pg-mut); }
+
+/* Agent cursor on a page. */
+.acur { position: absolute; z-index: 5; display: flex; align-items: flex-start; gap: 2px; pointer-events: none; }
+.acur svg { width: 20px; height: 20px; filter: drop-shadow(0 1px 2px oklch(0 0 0 / .3)); }
+.acur span { margin-top: 14px; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 11.5px; font-weight: 500; line-height: 20px; white-space: nowrap; }
+
+/* Run bar at the top of an agent's tab. */
+.runbar { position: absolute; z-index: 6; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 6px 0 12px; border-radius: 20px; font-size: 13px; white-space: nowrap; }
+.runbar .tg { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; background: var(--accent); color: var(--on-accent); }
+.runbar .tg .ic { width: 13px; height: 13px; }
+.runbar b { font-weight: 600; }
+.runbar small { color: var(--ink-3); font-size: 12.5px; }
+.runbar .sepv { width: 1px; height: 18px; background: var(--line); }
+
+/* Panels and cards in glass. */
+.card { border-radius: 14px; padding: 14px; box-sizing: border-box; font-size: 13px; }
+.card h3 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -0.005em; }
+.card .sub { margin: 2px 0 0; color: var(--ink-3); font-size: 12.5px; }
+.kv { display: grid; grid-template-columns: 92px 1fr; gap: 7px 12px; margin: 12px 0; font-size: 13px; }
+.kv dt { color: var(--ink-3); }
+.kv dd { margin: 0; color: var(--ink); min-width: 0; }
+.kv dd small { color: var(--ink-3); font-size: 12px; }
+.kv dd .fv, .kv dd svg:not(.ic) { display: inline-block; vertical-align: -3px; width: 14px; height: 14px; margin-right: 5px; }
+.kv dd .ic { display: inline-block; vertical-align: -2px; width: 13px; height: 13px; margin-right: 4px; color: var(--ink-3); }
+.hl { padding: 1px 5px; border-radius: 4px; background: var(--accent-fill); color: var(--accent-ink); font-weight: 500; }
+.note { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; color: var(--ink-3); line-height: 1.4; }
+.note .ic { width: 14px; height: 14px; margin-top: 1px; }
+.actions { display: flex; gap: 6px; align-items: center; }
+.hsep { height: 1px; background: var(--line); margin: 12px 0; }
+.lbl { display: block; font-size: 11px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--ink-3); }
+.mono { font: 12px ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.pointer { position: absolute; width: 14px; height: 14px; background: inherit; transform: rotate(45deg); }
+
+/* ---------- Sites (follow the theme, as most sites do) ---------- */
+.site { font: 14px/1.55 system-ui, "Segoe UI", sans-serif; color: var(--pg-fg); }
+.pg-mut { color: var(--pg-mut); }
+.pbtn { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 16px; border-radius: 6px; font-size: 14px; font-weight: 600; background: var(--pg-sunk); color: var(--pg-fg); box-shadow: inset 0 0 0 1px var(--pg-line2); }
+
+/* Canvas-like LMS */
+.lms { display: flex; height: 100%; }
+.lms-rail { width: 64px; background: #394b58; display: flex; flex-direction: column; align-items: center; gap: 18px; padding-top: 16px; }
+.lms-rail i { width: 26px; height: 26px; border-radius: 6px; background: oklch(1 0 0 / .16); }
+.lms-rail i:first-child { width: 34px; height: 34px; border-radius: 50%; background: #c8102e; }
+.lms-nav { width: 170px; padding: 64px 0 0 22px; font-size: 13.5px; }
+.lms-nav div { padding: 6px 0; color: #2d6fb7; }
+.lms-nav div.on { color: var(--pg-fg); font-weight: 600; border-left: 3px solid var(--pg-fg); margin-left: -12px; padding-left: 9px; }
+.lms-main { flex: 1; padding: 0 40px; overflow: hidden; }
+.lms-crumb { height: 52px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--pg-line); font-size: 13.5px; color: #2d6fb7; }
+.lms h1 { font-size: 26px; font-weight: 600; margin: 24px 0 6px; letter-spacing: -0.01em; }
+.lms-meta { display: flex; gap: 22px; padding: 10px 0; border-top: 1px solid var(--pg-line); border-bottom: 1px solid var(--pg-line); font-size: 13.5px; color: var(--pg-fg2); }
+.lms-meta b { font-weight: 600; color: var(--pg-fg); }
+.lms-box { margin-top: 22px; max-width: 640px; padding: 18px 20px; border: 1px solid var(--pg-line); border-radius: 6px; background: var(--pg-sunk); }
+.lms-box h4 { margin: 0 0 12px; font-size: 15px; }
+.lms-file { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--pg-line2); border-radius: 6px; background: var(--pg-bg); font-size: 13.5px; }
+.lms-file .pdf { width: 26px; height: 30px; border-radius: 3px; background: #d93b2b; color: #fff; font-size: 8.5px; font-weight: 700; display: grid; place-items: end center; padding-bottom: 4px; box-sizing: border-box; }
+.lms-ta { height: 64px; margin-top: 12px; border: 1px solid var(--pg-line2); border-radius: 6px; background: var(--pg-bg); padding: 8px 10px; font-size: 13px; color: var(--pg-mut); box-sizing: border-box; }
+.lms-sub { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.lms-sub .go { background: #2d6fb7; color: #fff; box-shadow: none; }
+
+/* Search results page */
+.serp { padding: 0 0 0 0; height: 100%; }
+.serp-top { display: flex; align-items: center; gap: 22px; height: 70px; padding: 0 28px; border-bottom: 1px solid var(--pg-line); }
+.serp-logo { font: 600 22px/1 system-ui, sans-serif; letter-spacing: -0.02em; }
+.serp-logo span:nth-child(1) { color: #4285f4; } .serp-logo span:nth-child(2) { color: #ea4335; } .serp-logo span:nth-child(3) { color: #fbbc05; } .serp-logo span:nth-child(4) { color: #4285f4; } .serp-logo span:nth-child(5) { color: #34a853; } .serp-logo span:nth-child(6) { color: #ea4335; }
+.serp-box { flex: 1; max-width: 560px; height: 42px; border-radius: 21px; box-shadow: 0 0 0 1px var(--pg-line2); display: flex; align-items: center; padding: 0 18px; font-size: 15px; color: var(--pg-fg); }
+.serp-res { padding: 18px 28px 0 28px; max-width: 620px; }
+.serp-r { margin-bottom: 24px; }
+.serp-r .ssrc { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--pg-fg2); }
+.serp-r .ssrc .fv { width: 22px; height: 22px; padding: 4px; box-sizing: border-box; border-radius: 50%; background: var(--pg-sunk); }
+.serp-r .ssrc small { display: block; color: var(--pg-mut); font-size: 12px; }
+.serp-r a { display: block; margin: 4px 0 3px; font-size: 19px; color: #1a0dab; text-decoration: none; }
+.lk[data-theme="dark"] .serp-r a { color: #99c3ff; }
+.serp-r p { margin: 0; font-size: 13.5px; color: var(--pg-fg2); }
+
+/* Vercel-like login */
+.vlog { height: 100%; display: flex; flex-direction: column; }
+.vlog-top { height: 64px; display: flex; align-items: center; padding: 0 28px; border-bottom: 1px solid var(--pg-line); gap: 10px; font-weight: 600; }
+.vlog-top svg { width: 22px; height: 22px; }
+.vlog-body { flex: 1; display: grid; place-items: center; }
+.vlog-col { width: 360px; margin-top: -120px; }
+.vlog h1 { margin: 0 0 26px; font-size: 30px; font-weight: 700; letter-spacing: -0.03em; text-align: center; }
+.vbtn { height: 46px; border-radius: 8px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px; font-weight: 500; background: var(--pg-fg); color: var(--pg-bg); margin-bottom: 10px; }
+.vbtn.alt { background: transparent; color: var(--pg-fg); box-shadow: inset 0 0 0 1px var(--pg-line2); }
+.vor { display: flex; align-items: center; gap: 10px; margin: 16px 0; font-size: 12.5px; color: var(--pg-mut); }
+.vor hr { flex: 1; border: 0; height: 1px; background: var(--pg-line); }
+.vin { position: relative; height: 46px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--pg-line2); display: flex; align-items: center; padding: 0 14px; font-size: 15px; color: var(--pg-mut); margin-bottom: 10px; }
+.vin.focus { box-shadow: inset 0 0 0 1px var(--pg-fg), 0 0 0 3px oklch(0.6 0.15 250 / .25); }
+.vin.agent { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 4px var(--accent-fill); }
+.vin .jmark { position: absolute; right: 8px; top: 9px; width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
+.vin .jmark .ic { width: 15px; height: 15px; }
+
+/* jaal's own pages: Library, Settings, thread pages. They use the chrome's tokens on the page card. */
+.jp { height: 100%; display: flex; flex-direction: column; background: var(--pg-bg); color: var(--ink); }
+.jp-head { display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 20px; border-bottom: 1px solid var(--line); flex: none; }
+.jp-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.jp-tabs { display: flex; gap: 2px; }
+.jp-tabs span { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 8px; font-size: 13px; color: var(--ink-2); }
+.jp-tabs span .ic { width: 14px; height: 14px; color: var(--ink-3); }
+.jp-tabs span.on { background: var(--fill); color: var(--ink); font-weight: 500; }
+.jp-tabs span.on .ic { color: var(--ink); }
+.jp-search { display: flex; align-items: center; gap: 8px; width: 240px; height: 30px; padding: 0 10px; border-radius: 8px; background: var(--fill); font-size: 13px; color: var(--ink-3); }
+.jp-search .ic { width: 14px; height: 14px; }
+.jp-body { flex: 1; min-height: 0; overflow: hidden; }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--fill); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.pill .ic { width: 13px; height: 13px; }
+.pill.rec::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.panel { border-radius: 12px; background: var(--pg-sunk); padding: 14px; box-sizing: border-box; }
+.lk[data-theme="dark"] .panel { background: oklch(1 0 0 / .04); }
+
+/* Thread page */
+.th { height: 100%; display: flex; flex-direction: column; }
+.th-head { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 20px; border-bottom: 1px solid var(--line); flex: none; }
+.th-head .tg { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; background: var(--accent-fill); color: var(--accent-ink); }
+.th-head .tg .ic { width: 14px; height: 14px; }
+.th-head b { font-size: 14px; font-weight: 600; }
+.th-body { flex: 1; min-height: 0; overflow: hidden; padding: 26px 0 0; }
+.th-col { max-width: 700px; margin: 0 auto; padding: 0 24px; }
+.q-you { display: flex; justify-content: flex-end; margin-bottom: 20px; }
+.q-you div { max-width: 520px; padding: 10px 14px; border-radius: 14px 14px 4px 14px; background: var(--fill); font-size: 14.5px; color: var(--ink); }
+.ans { font-size: 14.5px; line-height: 1.62; color: var(--ink); }
+.ans p { margin: 0 0 12px; }
+.cite { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px 0 4px; margin: 0 1px; border-radius: 6px; background: var(--fill); font-size: 11.5px; color: var(--ink-2); vertical-align: 1px; font-weight: 500; }
+.cite .fv { width: 12px; height: 12px; }
+.cite.read { background: var(--accent-fill); color: var(--accent-ink); }
+.costtbl { width: 100%; border-collapse: collapse; margin: 6px 0 14px; font-size: 13px; }
+.costtbl th { text-align: left; font-weight: 500; color: var(--ink-3); font-size: 12px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.costtbl td { padding: 8px 10px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.costtbl td b { font-weight: 600; }
+.srcs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 16px; }
+.srcc { display: flex; flex-direction: column; gap: 6px; padding: 10px 11px; border-radius: 10px; background: var(--fill-hover); box-shadow: var(--tile-edge); font-size: 12.5px; }
+.srcc b { font-weight: 500; color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.srcc .s1 { display: flex; align-items: center; gap: 7px; color: var(--ink-3); font-size: 12px; }
+.srcc .s1 .fv { width: 14px; height: 14px; }
+.srcc .s2 { display: flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: 11.5px; }
+.bar { flex: 1; height: 4px; border-radius: 2px; background: var(--fill-press); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+.dock { flex: none; padding: 12px 24px 18px; }
+.dock-in { max-width: 700px; margin: 0 auto; display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 8px 0 16px; border-radius: 14px; background: var(--pg-bg); box-shadow: 0 0 0 1px var(--line-strong), 0 6px 20px oklch(0.3 0.03 var(--h) / .1); font-size: 14.5px; color: var(--ink-3); }
+.dock-in .rt { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
+
+/* Thread column (1B) */
+.tcol { position: absolute; left: 0; top: 0; bottom: 0; width: 400px; display: flex; flex-direction: column; background: var(--pg-bg); border-right: 1px solid var(--line); z-index: 2; }
+.tcol .th-head { padding: 0 14px; }
+.tcol .th-body { padding: 18px 0 0; }
+.tcol .th-col { padding: 0 18px; }
+.tcol .ans { font-size: 13.5px; }
+.tcol .q-you div { font-size: 13.5px; }
+.tcol .dock { padding: 10px 14px 14px; }
+.tcol .dock-in { height: 44px; font-size: 13.5px; }
+.tright { position: absolute; left: 400px; right: 0; top: 0; bottom: 0; }
+.tabhead { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-bottom: 1px solid var(--pg-line); font-size: 12.5px; color: var(--pg-mut); background: var(--pg-sunk); }
+.tabhead .fv { width: 14px; height: 14px; }
+
+/* Library */
+.week { display: flex; gap: 6px; }
+.week span { display: grid; justify-items: center; width: 46px; padding: 6px 0; border-radius: 9px; font-size: 11.5px; color: var(--ink-3); }
+.week span b { font-size: 15px; font-weight: 600; color: var(--ink-2); }
+.week span.on { background: var(--accent); color: var(--on-accent); }
+.week span.on b { color: var(--on-accent); }
+.lanes { position: relative; margin: 14px 0 0; }
+.lane { position: relative; display: flex; align-items: center; height: 38px; border-top: 1px solid var(--line); }
+.lane > em { width: 96px; flex: none; display: flex; align-items: center; gap: 7px; font-style: normal; font-size: 12.5px; color: var(--ink-2); }
+.lane > em svg { width: 16px; height: 16px; }
+.lane .trk { position: relative; flex: 1; height: 100%; }
+.band { position: absolute; top: 7px; height: 24px; border-radius: 6px; display: flex; align-items: center; padding: 0 8px; box-sizing: border-box; font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; }
+.hours { display: flex; margin-left: 96px; font-size: 11px; color: var(--ink-4); }
+.hours span { flex: 1; }
+.playhead { position: absolute; top: -8px; bottom: -4px; width: 2px; background: var(--ink); border-radius: 1px; }
+.playhead::before { content: attr(data-t); position: absolute; top: -20px; left: 50%; transform: translateX(-50%); height: 20px; padding: 0 7px; border-radius: 6px; background: var(--ink); color: var(--pg-bg); font-size: 11.5px; font-weight: 600; line-height: 20px; white-space: nowrap; }
+.snap { border-radius: 12px; box-shadow: 0 0 0 1px var(--line); padding: 8px; background: var(--chrome-solid); }
+.snap .row { height: 30px; font-size: 13px; }
+.optrow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; }
+.optrow.on { box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--accent-fill); }
+.optrow small { display: block; color: var(--ink-3); font-size: 12px; }
+.optrow .radio { width: 16px; height: 16px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line-strong); display: grid; place-items: center; }
+.optrow.on .radio { background: var(--accent); box-shadow: none; }
+.optrow.on .radio::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--on-accent); }
+.prow { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 13px; border-bottom: 1px solid var(--line); }
+.prow:last-child { border-bottom: 0; }
+.prow .t small { display: block; font-size: 12px; color: var(--ink-3); white-space: normal; }
+.prow > .ic { color: var(--ink-3); }
+
+/* Tables (access log, receipts) */
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tbl th { text-align: left; font-weight: 500; font-size: 12px; color: var(--ink-3); padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tbl td { padding: 0 10px; height: 44px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tbl td .cellf { display: flex; align-items: center; gap: 8px; }
+.tbl td small { color: var(--ink-3); font-size: 12px; }
+.tbl tr.sel td { background: var(--fill-hover); }
+
+/* Cleanup preview in the sidebar */
+.cu-head { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 4px 0 10px; }
+.cu-head b { font-size: 14px; font-weight: 600; }
+.cu-dest { display: flex; align-items: center; gap: 7px; height: 26px; padding: 4px 10px 0; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.cu-dest svg:not(.ic) { width: 15px; height: 15px; }
+.cu-dest .fv { width: 15px; height: 15px; }
+.cu-dest .ic { width: 12px; height: 12px; color: var(--ink-4); }
+.cu-dest small { margin-left: auto; font-weight: 400; color: var(--ink-3); }
+.cu-dest .newf { padding: 1px 6px; border-radius: 5px; background: var(--accent-fill); color: var(--accent-ink); font-weight: 500; font-size: 11px; }
+.cu-row { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px 0 10px; border-radius: 10px; }
+.cu-row .t b { display: block; font-size: 13.5px; font-weight: 400; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.cu-row .t small { display: block; font-size: 11.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; }
+.cu-row.off .t b, .cu-row.off .fv { opacity: .45; }
+.cu-row.drag { background: var(--raised); box-shadow: var(--drag-shadow); transform: translateX(8px) rotate(-1deg); }
+.cu-row.hot { background: var(--fill-hover); }
+.cu-drop { margin: 2px 6px; height: 34px; border-radius: 9px; outline: 1.5px dashed var(--accent); outline-offset: -1.5px; background: var(--accent-fill); }
+.cu-foot { padding: 10px 4px 10px; border-top: 1px solid var(--line); }
+
+/* Board (3B) */
+.board { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+.bcol { border-radius: 12px; background: var(--pg-sunk); padding: 10px; min-height: 0; }
+.lk[data-theme="dark"] .bcol { background: oklch(1 0 0 / .04); }
+.bcol-h { display: flex; align-items: center; gap: 8px; height: 26px; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+.bcol-h svg { width: 18px; height: 18px; }
+.bcol-h small { margin-left: auto; font-weight: 400; color: var(--ink-3); font-size: 12px; }
+.bf { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 4px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); }
+.bf .fv { width: 14px; height: 14px; }
+.bf small { margin-left: auto; color: var(--ink-3); font-weight: 400; }
+.bcard { display: flex; align-items: center; gap: 9px; padding: 7px 9px; margin: 3px 0 3px 14px; border-radius: 9px; background: var(--pg-bg); box-shadow: var(--card-shadow); font-size: 12.5px; }
+.bcard .fv { width: 14px; height: 14px; }
+.bcard .t small { display: block; color: var(--ink-3); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+.bcard.in { box-shadow: 0 0 0 1.5px var(--accent), var(--card-shadow); }
+.bcard.dim { opacity: .55; box-shadow: none; background: transparent; }
+.rule { padding: 12px; border-radius: 12px; background: var(--pg-bg); box-shadow: var(--card-shadow); margin-bottom: 10px; font-size: 13px; }
+.rule p { margin: 0 0 8px; font-size: 13.5px; line-height: 1.45; color: var(--ink); }
+.rule .parsed { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-3); }
+.tok { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border-radius: 6px; background: var(--fill); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.tok .fv, .tok svg:not(.ic) { width: 13px; height: 13px; }
+.tok .ic { width: 12px; height: 12px; }
+.tok.dst { background: var(--accent-fill); color: var(--accent-ink); font-weight: 500; }
+.rule .rf { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }
+.rule.editing { box-shadow: 0 0 0 2px var(--accent), var(--card-shadow); }
+
+/* Runs board (2B) */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.rtile { border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--line); background: var(--pg-bg); }
+.rtile.need { box-shadow: 0 0 0 2px var(--warn); }
+.rtile .shot { position: relative; height: 196px; overflow: hidden; background: var(--pg-sunk); border-bottom: 1px solid var(--line); }
+.rtile .shot .mini { position: absolute; left: 0; top: 0; width: 1180px; height: 884px; transform: scale(.287); transform-origin: 0 0; pointer-events: none; background: var(--pg-bg); }
+.rtile .meta { padding: 10px 12px; }
+.rtile .meta .l1 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.rtile .meta .l1 .tg { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 5px; background: var(--accent-fill); color: var(--accent-ink); }
+.rtile .meta .l1 .tg .ic { width: 11px; height: 11px; }
+.rtile .meta .l2 { margin-top: 4px; font-size: 12px; color: var(--ink-3); }
+.permit { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+
+/* Settings */
+.jp.set { display: flex; flex-direction: row; height: 100%; }
+.set-nav { width: 210px; padding: 16px 10px; border-right: 1px solid var(--line); box-sizing: border-box; }
+.set-nav div { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--ink-2); }
+.set-nav div .ic { width: 15px; height: 15px; color: var(--ink-3); }
+.set-nav div.on { background: var(--fill); color: var(--ink); font-weight: 500; }
+.set-main { flex: 1; padding: 22px 28px; overflow: hidden; }
+.set-main h2 { margin: 0 0 4px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.conn { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); margin-bottom: 8px; }
+.conn.on { box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--accent-fill); }
+.conn .logo { width: 34px; height: 34px; border-radius: 9px; flex: none; display: grid; place-items: center; }
+.conn .logo .fv { width: 34px; height: 34px; }
+.conn .t b { display: block; font-size: 13.5px; font-weight: 600; }
+.conn .t small { display: block; font-size: 12px; color: var(--ink-3); }
+
+/* Hello */
+.hello { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--fill); }
+.hello .face { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+.hello .face .ic { width: 20px; height: 20px; }
+.hello b { display: block; font-size: 13px; font-weight: 600; }
+.hello small { display: block; font-size: 12px; color: var(--ink-3); }
+
+/* Account picker */
+.acct { display: flex; align-items: center; gap: 11px; height: 50px; padding: 0 10px; border-radius: 10px; font-size: 13.5px; }
+.acct.on { background: var(--fill-press); }
+.acct .t b { display: block; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.acct .t small { display: block; font-size: 12px; color: var(--ink-3); }
+.acct .src { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink-3); }
+.acct .src .fv { width: 14px; height: 14px; }
+.avatar { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 12.5px; font-weight: 600; color: #fff; }
+
+/* ================= Round 2: cleanup, Rewind, sign-in ================= */
+/* Clean up split button, menus */
+.divider span .ic.cv { width: 10px; height: 10px; margin-left: -2px; }
+.divider span.press { background: var(--fill-press); color: var(--ink); font-weight: 500; }
+.menu { padding: 6px; border-radius: 12px; box-sizing: border-box; font-size: 13px; }
+.mi { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; border-radius: 8px; color: var(--ink); }
+.mi > .ic { width: 15px; height: 15px; color: var(--ink-3); }
+.mi.on { background: var(--fill-press); }
+.mi > small { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.mi > small .ic { width: 12px; height: 12px; }
+.mi .t small { display: block; font-size: 11.5px; color: var(--ink-3); white-space: normal; line-height: 1.35; margin-top: 1px; }
+.mi.tall { padding-top: 7px; padding-bottom: 7px; align-items: flex-start; }
+.mi.tall .toggle { margin-top: 2px; }
+.mi .t { white-space: normal; }
+.msep { height: 1px; margin: 5px 6px; background: var(--line); }
+.mlbl { padding: 6px 10px 3px; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.rd { width: 15px; height: 15px; flex: none; box-sizing: border-box; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line-strong); display: grid; place-items: center; }
+.rd.on { background: var(--accent); box-shadow: none; }
+.rd.on::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--on-accent); }
+.mhint { display: flex; gap: 9px; align-items: flex-start; margin: 2px 4px 2px; padding: 8px 8px; border-radius: 8px; background: var(--fill-hover); font-size: 12px; line-height: 1.42; color: var(--ink-2); }
+.mhint > .ic, .mhint > svg { width: 15px; height: 15px; flex: none; margin-top: 1px; }
+.mhint b { color: var(--ink); font-weight: 600; }
+/* Tabs that just moved */
+.row.moved { background: oklch(0.57 0.15 var(--ha) / .09); color: var(--ink); }
+.lk[data-theme="dark"] .row.moved { background: oklch(0.74 0.13 var(--ha) / .13); }
+.row.moved .tail { color: var(--accent-ink); font-weight: 500; }
+.row .tail .mvn, .mvn { color: var(--accent-ink); font-weight: 600; }
+.sp .cnt { position: absolute; z-index: 1; top: -9px; right: -4px; min-width: 15px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: var(--accent); color: var(--on-accent); font-size: 9.5px; font-weight: 600; line-height: 14px; text-align: center; box-shadow: 0 0 0 1.5px var(--chrome-solid); }
+/* Rule editing */
+.field { padding: 10px 12px; border-radius: 10px; background: var(--pg-bg); box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 4px var(--accent-fill); font-size: 14px; line-height: 1.45; color: var(--ink); }
+.fitl { display: grid; gap: 1px; }
+.fitr { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 12.5px; color: var(--ink); }
+.fitr .fv { width: 14px; height: 14px; }
+.fitr .t { flex: 1; }
+.fitr small { margin-left: auto; color: var(--ink-3); font-size: 11.5px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+.fitr small svg:not(.ic) { width: 13px; height: 13px; }
+.fitr small .ic { width: 11px; height: 11px; }
+.fitr.alt { background: var(--fill-hover); }
+.ruleq { margin: 2px 8px 8px; padding: 12px 12px 10px; border-radius: 10px; background: var(--fill-hover); box-shadow: var(--tile-edge); }
+.ruleq p { margin: 0 0 8px; font-size: 14px; line-height: 1.45; color: var(--ink); }
+.rule.new { box-shadow: 0 0 0 2px var(--accent), var(--card-shadow); }
+.rule.learned { background: oklch(0.57 0.15 var(--ha) / .06); box-shadow: inset 0 0 0 1.5px oklch(0.57 0.15 var(--ha) / .45); }
+.rule .k { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.rule .k .ic { width: 13px; height: 13px; }
+.rule.learned .k, .rule.new .k { color: var(--accent-ink); }
+.frow { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.frow:last-child { border-bottom: 0; }
+.frow .t { white-space: normal; }
+.frow .t b { display: block; font-weight: 600; }
+.frow .t small { display: block; font-size: 12.5px; color: var(--ink-2); line-height: 1.4; margin-top: 2px; }
+.frow > .ib { margin-top: -4px; }
+.rcpt { color: var(--ink); font-weight: 500; }
+.rcpt .tail u { color: var(--accent-ink); text-decoration: none; font-weight: 500; }
+.rk { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 8px 0 10px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.rk svg:not(.ic) { width: 14px; height: 14px; flex: none; }
+.rk .ic { width: 11px; height: 11px; color: var(--ink-4); flex: none; }
+.rk small { margin-left: auto; color: var(--accent-ink); font-weight: 600; font-size: 11.5px; }
+.rk .newf { padding: 0 5px; border-radius: 4px; background: var(--accent-fill); color: var(--accent-ink); font-size: 10.5px; font-weight: 500; }
+
+/* Rewind: the past, search, timeline */
+.url.past { background: var(--accent-fill); color: var(--accent-ink); gap: 7px; }
+.url.past b { color: var(--accent-ink); font-weight: 600; }
+.url.past .ic { display: inline-block; vertical-align: -2px; margin-right: 6px; width: 14px; height: 14px; }
+.page.past { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-fill); }
+.rw-box { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 10px 0 16px; border-radius: 14px; box-sizing: border-box; font-size: 16px; }
+.rw-box > .ic { width: 18px; height: 18px; color: var(--accent-ink); }
+.rw-box .ph { flex: 1; color: var(--ink-3); }
+.rw-box .q { flex: 1; color: var(--ink); }
+.rw-box .rt { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.rw-priv { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 8px; }
+.gpill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 14px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.gpill .ic { width: 13px; height: 13px; }
+.gpill.rec::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.gpill .fv { width: 14px; height: 14px; }
+.gpill.on { background: var(--ink); color: var(--pg-bg); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.gpill small { opacity: .6; font-size: 11.5px; }
+.capchip { position: absolute; z-index: 6; display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.capchip .ic { width: 13px; height: 13px; }
+.tl { padding: 8px 16px 6px; border-radius: 16px; box-sizing: border-box; }
+.tl-head { display: flex; align-items: center; gap: 8px; height: 32px; font-size: 13px; }
+.tl-head b { font-weight: 600; }
+.tl-body { position: relative; padding-top: 24px; }
+.tl-labels { position: relative; height: 17px; }
+.tl-labels span { position: absolute; bottom: 3px; font-size: 11px; font-weight: 500; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-strip { position: relative; height: 40px; border-radius: 9px; background: var(--fill-hover); box-shadow: var(--tile-edge); }
+.tseg { position: absolute; top: 4px; bottom: 4px; border-radius: 6px; display: flex; align-items: center; justify-content: space-evenly; overflow: hidden; }
+.tseg .fv { width: 16px; height: 16px; }
+.tseg.dim { opacity: .3; }
+.tl-hours { position: relative; height: 18px; font-size: 10.5px; color: var(--ink-3); }
+.tl-hours span { position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap; }
+.tl-ph { position: absolute; top: 20px; height: 66px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); z-index: 3; }
+.tl-ph b { position: absolute; top: -22px; left: 50%; transform: translateX(-50%); height: 22px; padding: 0 9px; border-radius: 11px; background: var(--ink); color: var(--pg-bg); font-size: 11.5px; font-weight: 600; line-height: 22px; white-space: nowrap; }
+.tl-ph::after { content: ""; position: absolute; left: 50%; top: 31px; width: 10px; height: 20px; transform: translateX(-50%); border-radius: 5px; background: var(--pg-bg); box-shadow: 0 0 0 1.5px var(--ink), 0 2px 6px oklch(0 0 0 / .25); }
+.mk { position: absolute; top: 41px; width: 4px; height: 40px; margin-left: -2px; border-radius: 2px; background: oklch(0.88 0.17 100); box-shadow: 0 0 0 1px oklch(0.55 0.12 95 / .6); z-index: 2; }
+.m { background: oklch(0.9 0.17 100); color: #1c1c1e; border-radius: 2px; box-shadow: 0 0 0 2px oklch(0.9 0.17 100); }
+.sugchip { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--accent-fill); color: var(--accent-ink); font-size: 12px; white-space: nowrap; }
+.sugchip .ic { width: 13px; height: 13px; }
+.sugchip b { font-weight: 600; }
+/* Article captures */
+.art { height: 100%; background: var(--pg-bg); }
+.art-top { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 32px; border-bottom: 1px solid var(--pg-line); font-size: 14px; font-weight: 600; }
+.art-top .fv { width: 20px; height: 20px; }
+.art-col { max-width: 700px; padding: 26px 0 0 120px; }
+.art-crumb { font-size: 12.5px; color: var(--pg-mut); }
+.art h1 { font: 600 30px/1.2 Georgia, "Times New Roman", serif; margin: 8px 0 16px; letter-spacing: -0.01em; }
+.art h2 { font: 600 20px/1.3 Georgia, serif; margin: 22px 0 8px; }
+.art p { margin: 0 0 14px; font-size: 15.5px; line-height: 1.65; color: var(--pg-fg2); }
+/* Activity log */
+.le { display: grid; grid-template-columns: 70px 1fr; gap: 0 14px; padding: 12px 0 14px; border-bottom: 1px solid var(--line); }
+.le time { font-size: 12.5px; color: var(--ink-3); padding-top: 2px; font-variant-numeric: tabular-nums; }
+.le b { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.le b .st { font-weight: 500; }
+.le p { margin: 3px 0 9px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.apps { display: flex; align-items: center; gap: 6px; }
+.app { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; background: var(--pg-bg); box-shadow: var(--card-shadow); }
+.app .fv { width: 15px; height: 15px; }
+.apps .lnk { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; font-size: 12.5px; color: var(--accent-ink); font-weight: 500; }
+.apps .lnk .ic { width: 13px; height: 13px; }
+.sugg { margin: 10px 0 10px 84px; padding: 12px 14px; border-radius: 12px; background: oklch(0.57 0.15 var(--ha) / .06); box-shadow: inset 0 0 0 1px oklch(0.57 0.15 var(--ha) / .3); }
+.lk[data-theme="dark"] .sugg { background: oklch(0.74 0.13 var(--ha) / .08); }
+.sugg .k { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--accent-ink); }
+.sugg .k .ic { width: 14px; height: 14px; }
+.sugg p { margin: 4px 0 10px; font-size: 13.5px; color: var(--ink); line-height: 1.45; }
+.dayh { display: flex; align-items: baseline; gap: 10px; margin: 0 0 2px; }
+.dayh h3 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.dayh small { color: var(--ink-3); font-size: 12.5px; }
+.split { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; margin: 8px 0 8px; }
+.split i { display: block; height: 100%; }
+.legend { display: grid; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+.legend span { display: flex; align-items: center; gap: 8px; }
+.legend svg { width: 16px; height: 16px; }
+.legend small { margin-left: auto; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+/* Search results grid */
+.caps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.capc { border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--line); background: var(--pg-bg); }
+.capc.on { box-shadow: 0 0 0 2px var(--accent), 0 6px 18px oklch(0.3 0.03 var(--h) / .12); }
+.capc .shot { position: relative; height: 188px; overflow: hidden; background: var(--pg-sunk); border-bottom: 1px solid var(--line); }
+.capc .shot .mini { position: absolute; left: 0; top: 0; width: 1180px; height: 820px; transform-origin: 0 0; pointer-events: none; background: var(--pg-bg); }
+.capc .shot .m { box-shadow: 0 0 0 3px oklch(0.9 0.17 100); }
+.capc .meta { padding: 9px 12px 10px; }
+.capc .l1 { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ink-3); }
+.capc .l1 .fv { width: 14px; height: 14px; }
+.capc .l2 { margin-top: 3px; font-size: 13px; font-weight: 500; color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.capc .acts { display: flex; gap: 6px; margin-top: 8px; }
+
+/* Sign-in: jaal's own picker, across the page edge */
+.jpick { position: absolute; z-index: 7; border-radius: 14px; padding: 8px; box-sizing: border-box; }
+.jpick-h { display: flex; align-items: center; gap: 8px; padding: 4px 6px 8px; font-size: 12.5px; color: var(--ink-3); }
+.jpick-h .fv { width: 20px; height: 20px; }
+.jpick-h b { color: var(--ink); font-weight: 600; font-size: 13px; }
+.jbeam { position: absolute; z-index: 6; height: 2px; background: var(--accent); border-radius: 1px; }
+.jbeam::after { content: ""; position: absolute; right: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.edgeflag { position: absolute; z-index: 8; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--ink); color: var(--pg-bg); font-size: 11px; font-weight: 500; white-space: nowrap; }
+.signcard { margin: 6px 0 16px; padding: 16px; border-radius: 14px; background: var(--pg-bg); box-shadow: 0 0 0 1.5px var(--warn), var(--card-shadow); }
+.signcard h3 { margin: 8px 0 2px; font-size: 15px; font-weight: 600; }
+.step { display: flex; align-items: center; gap: 10px; height: 28px; font-size: 13px; color: var(--ink-3); }
+.step .fv { width: 14px; height: 14px; }
+.step .ic { width: 14px; height: 14px; }
+.step b { font-weight: 500; color: var(--ink-2); }
+.plain { display: flex; gap: 9px; align-items: flex-start; padding: 9px 11px; border-radius: 9px; background: var(--fill); font-size: 12.5px; line-height: 1.42; color: var(--ink); }
+.plain .ic { width: 15px; height: 15px; flex: none; margin-top: 1px; color: var(--ink-2); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="g-mail" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6b5b"/><stop offset="1" stop-color="#e8402f"/></linearGradient>
+    <linearGradient id="g-muse" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6a5cff"/><stop offset="1" stop-color="#1cb5e0"/></linearGradient>
+    <clipPath id="front"><rect x="0" y="12" width="24" height="12"/></clipPath>
+  </defs>
+  <!-- Stand-in site icons. Simple shapes, not the real marks. -->
+  <symbol id="f-gh" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#1f2328"/><rect x=".5" y=".5" width="15" height="15" rx="3.2" fill="none" stroke="#fff" stroke-opacity=".18"/><circle cx="8" cy="7.6" r="3.6" fill="none" stroke="#fff" stroke-width="1.4"/><path d="M6.6 11.2v1.8M9.4 11.2v1.8" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></symbol>
+  <symbol id="f-vercel" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#000"/><path d="M8 4.2 12.2 11.6H3.8z" fill="#fff"/></symbol>
+  <symbol id="f-mail" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="url(#g-mail)"/><path d="M3.5 5.5h9v5.5h-9z" fill="none" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/><path d="m3.7 5.8 4.3 3.3 4.3-3.3" fill="none" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+  <symbol id="f-canvas" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#d6402e"/><circle cx="8" cy="8" r="3.3" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="8" cy="2.9" r=".9" fill="#fff"/><circle cx="8" cy="13.1" r=".9" fill="#fff"/><circle cx="2.9" cy="8" r=".9" fill="#fff"/><circle cx="13.1" cy="8" r=".9" fill="#fff"/></symbol>
+  <symbol id="f-cal" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#fff"/><rect x=".5" y=".5" width="15" height="15" rx="3.2" fill="none" stroke="#000" stroke-opacity=".12"/><path d="M0 3.6A3.6 3.6 0 0 1 3.6 0h8.8A3.6 3.6 0 0 1 16 3.6V5H0z" fill="#3b78e7"/><text x="8" y="13.3" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="7.4" font-weight="600" fill="#1c1c1e">6</text></symbol>
+  <symbol id="f-claude" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#d97757"/><path d="M8 3.2v9.6M3.2 8h9.6M4.6 4.6l6.8 6.8M11.4 4.6l-6.8 6.8" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="f-codex" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#111"/><path d="m4.2 5.4 2.6 2.6-2.6 2.6M8.4 10.8h3.6" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-grok" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#0b0b0b"/><path d="M11.6 3.6 4.4 12.4" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="6.6" cy="6.4" r="2.2" fill="none" stroke="#fff" stroke-width="1.3"/></symbol>
+  <symbol id="f-chitti" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#f0b429"/><path d="M4 9.6c0-2.6 1.8-4.6 4.2-4.6 1.6 0 2.8.9 3.4 2.2l1.6.4-1.5.9c0 2.6-2 4.3-4.4 4.3-1.9 0-3.3-1.3-3.3-3.2z" fill="#3b2600"/><circle cx="9.6" cy="7.4" r=".75" fill="#f0b429"/></symbol>
+  <symbol id="f-muse" viewBox="0 0 16 16"><rect width="16" height="16" rx="8" fill="url(#g-muse)"/><path d="M4.6 10.8V5.6l3.4 3.6 3.4-3.6v5.2" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="f-1p" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="#1a6fd6"/><circle cx="8" cy="8" r="5.4" fill="none" stroke="#fff" stroke-width="1.2"/><rect x="7.1" y="4.6" width="1.8" height="6.8" rx=".9" fill="#fff"/></symbol>
+  <symbol id="f-key" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#5b6270"/><circle cx="6" cy="9.6" r="2.2" fill="none" stroke="#fff" stroke-width="1.4"/><path d="M7.6 8 11.6 4M10.2 5.4l1.4 1.4" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="f-google" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#fff"/><rect x=".5" y=".5" width="15" height="15" rx="3.2" fill="none" stroke="#000" stroke-opacity=".12"/><path d="M11.8 7.4H8.1v1.6h2.1c-.3 1-1.1 1.6-2.1 1.6a2.6 2.6 0 0 1 0-5.2c.6 0 1.2.2 1.6.6l1.2-1.2A4.3 4.3 0 1 0 8.1 12.3c2.4 0 4-1.7 4-4.1 0-.3 0-.5-.3-.8z" fill="#4285f4"/></symbol>
+  <symbol id="f-cf" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#f6821f"/><path d="M4 11h8.4a2 2 0 0 0-.4-3.9 3.2 3.2 0 0 0-6.1-.7A2.3 2.3 0 0 0 4 11z" fill="#fff"/></symbol>
+  <symbol id="f-doc" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#fff"/><rect x=".5" y=".5" width="15" height="15" rx="3.2" fill="none" stroke="#000" stroke-opacity=".14"/><path d="M5 4.5h6M5 7h6M5 9.5h4" stroke="#1c1c1e" stroke-width="1.2" stroke-linecap="round"/></symbol>
+  <symbol id="f-read" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#e9762b"/><path d="M8 5.2C7 4.4 5.6 4.1 4 4.3v6.8c1.6-.2 3 .1 4 .9 1-.8 2.4-1.1 4-.9V4.3c-1.6-.2-3 .1-4 .9z" fill="#fff"/></symbol>
+  <symbol id="f-plane" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#1f8fe5"/><path d="M12.6 3.4 3.6 7.2l3.4 1.3 1.3 3.4zM7 8.5l2.4-2.4" fill="#fff" stroke="#fff" stroke-width=".8" stroke-linejoin="round"/></symbol>
+  <symbol id="f-reddit" viewBox="0 0 16 16"><rect width="16" height="16" rx="8" fill="#ff4500"/><ellipse cx="8" cy="9.2" rx="4" ry="2.8" fill="#fff"/><circle cx="6.5" cy="9" r=".7" fill="#ff4500"/><circle cx="9.5" cy="9" r=".7" fill="#ff4500"/><circle cx="11" cy="4.6" r=".9" fill="#fff"/></symbol>
+  <symbol id="f-yt" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#ff1f1f"/><path d="M6.4 5.2v5.6L11 8z" fill="#fff"/></symbol>
+  <symbol id="f-news" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#4c8bf5"/><circle cx="8" cy="8" r="4.4" fill="none" stroke="#fff" stroke-width="1.3"/><circle cx="8" cy="8" r="1.7" fill="#fff"/></symbol>
+  <symbol id="f-shop" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#f08c00"/><path d="M4.4 6h7.2l-.6 6H5z" fill="#fff"/><path d="M6.3 6V5a1.7 1.7 0 0 1 3.4 0v1" fill="none" stroke="#fff" stroke-width="1.1"/></symbol>
+  <symbol id="f-ets" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#0a5a8a"/><text x="8" y="11" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="6.5" font-weight="700" fill="#fff">GRE</text></symbol>
+  <symbol id="f-stateu" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#7a1f2b"/><text x="8" y="11.6" text-anchor="middle" font-family="Georgia,serif" font-size="9.5" font-weight="700" fill="#fff">S</text></symbol>
+  <symbol id="f-studi" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#2f9e6e"/><path d="M5 10.4c.6.8 1.6 1.2 3 1.2 1.6 0 2.8-.7 2.8-1.9 0-2.6-5.4-1.4-5.4-3.9 0-1.1 1-1.9 2.6-1.9 1.2 0 2.1.4 2.6 1.1" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="f-linear" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#5e6ad2"/><path d="M4 9.6 6.4 12M4 7l5 5M4.6 4.6l6.8 6.8M7 4l5 5M9.6 4 12 6.4" stroke="#fff" stroke-width="1" stroke-linecap="round"/></symbol>
+  <symbol id="f-mdn" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#15141a"/><path d="M4 11.6 6.6 4.4M7.2 11.6 9.8 4.4M10.6 4.4v7.2" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></symbol>
+  <symbol id="f-spotify" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="#1fb866"/><path d="M4.3 6.2c2.6-.8 5.2-.6 7.4.6M4.8 8.4c2.2-.6 4.4-.4 6.2.5M5.3 10.4c1.8-.4 3.4-.3 4.8.4" fill="none" stroke="#0b3d22" stroke-width="1.2" stroke-linecap="round"/></symbol>
+
+  <symbol id="f-jaal" viewBox="0 0 100 100"><path d="M100.00,50.00L100.00,59.90L99.99,63.06L99.97,65.36L99.95,67.23L99.92,68.84L99.89,70.26L99.85,71.54L99.80,72.72L99.75,73.81L99.69,74.82L99.63,75.78L99.56,76.68L99.48,77.53L99.40,78.34L99.31,79.12L99.22,79.86L99.11,80.57L99.01,81.26L98.89,81.92L98.77,82.55L98.64,83.17L98.51,83.76L98.37,84.33L98.22,84.89L98.07,85.43L97.91,85.95L97.74,86.46L97.57,86.95L97.39,87.43L97.20,87.89L97.01,88.34L96.81,88.78L96.60,89.21L96.39,89.63L96.17,90.03L95.94,90.43L95.70,90.81L95.46,91.18L95.20,91.54L94.94,91.90L94.68,92.24L94.40,92.58L94.12,92.90L93.83,93.22L93.53,93.53L93.22,93.83L92.90,94.12L92.58,94.40L92.24,94.68L91.90,94.94L91.54,95.20L91.18,95.46L90.81,95.70L90.43,95.94L90.03,96.17L89.63,96.39L89.21,96.60L88.78,96.81L88.34,97.01L87.89,97.20L87.43,97.39L86.95,97.57L86.46,97.74L85.95,97.91L85.43,98.07L84.89,98.22L84.33,98.37L83.76,98.51L83.17,98.64L82.55,98.77L81.92,98.89L81.26,99.01L80.57,99.11L79.86,99.22L79.12,99.31L78.34,99.40L77.53,99.48L76.68,99.56L75.78,99.63L74.82,99.69L73.81,99.75L72.72,99.80L71.54,99.85L70.26,99.89L68.84,99.92L67.23,99.95L65.36,99.97L63.06,99.99L59.90,100.00L50.00,100.00L40.10,100.00L36.94,99.99L34.64,99.97L32.77,99.95L31.16,99.92L29.74,99.89L28.46,99.85L27.28,99.80L26.19,99.75L25.18,99.69L24.22,99.63L23.32,99.56L22.47,99.48L21.66,99.40L20.88,99.31L20.14,99.22L19.43,99.11L18.74,99.01L18.08,98.89L17.45,98.77L16.83,98.64L16.24,98.51L15.67,98.37L15.11,98.22L14.57,98.07L14.05,97.91L13.54,97.74L13.05,97.57L12.57,97.39L12.11,97.20L11.66,97.01L11.22,96.81L10.79,96.60L10.37,96.39L9.97,96.17L9.57,95.94L9.19,95.70L8.82,95.46L8.46,95.20L8.10,94.94L7.76,94.68L7.42,94.40L7.10,94.12L6.78,93.83L6.47,93.53L6.17,93.22L5.88,92.90L5.60,92.58L5.32,92.24L5.06,91.90L4.80,91.54L4.54,91.18L4.30,90.81L4.06,90.43L3.83,90.03L3.61,89.63L3.40,89.21L3.19,88.78L2.99,88.34L2.80,87.89L2.61,87.43L2.43,86.95L2.26,86.46L2.09,85.95L1.93,85.43L1.78,84.89L1.63,84.33L1.49,83.76L1.36,83.17L1.23,82.55L1.11,81.92L0.99,81.26L0.89,80.57L0.78,79.86L0.69,79.12L0.60,78.34L0.52,77.53L0.44,76.68L0.37,75.78L0.31,74.82L0.25,73.81L0.20,72.72L0.15,71.54L0.11,70.26L0.08,68.84L0.05,67.23L0.03,65.36L0.01,63.06L0.00,59.90L0.00,50.00L0.00,40.10L0.01,36.94L0.03,34.64L0.05,32.77L0.08,31.16L0.11,29.74L0.15,28.46L0.20,27.28L0.25,26.19L0.31,25.18L0.37,24.22L0.44,23.32L0.52,22.47L0.60,21.66L0.69,20.88L0.78,20.14L0.89,19.43L0.99,18.74L1.11,18.08L1.23,17.45L1.36,16.83L1.49,16.24L1.63,15.67L1.78,15.11L1.93,14.57L2.09,14.05L2.26,13.54L2.43,13.05L2.61,12.57L2.80,12.11L2.99,11.66L3.19,11.22L3.40,10.79L3.61,10.37L3.83,9.97L4.06,9.57L4.30,9.19L4.54,8.82L4.80,8.46L5.06,8.10L5.32,7.76L5.60,7.42L5.88,7.10L6.17,6.78L6.47,6.47L6.78,6.17L7.10,5.88L7.42,5.60L7.76,5.32L8.10,5.06L8.46,4.80L8.82,4.54L9.19,4.30L9.57,4.06L9.97,3.83L10.37,3.61L10.79,3.40L11.22,3.19L11.66,2.99L12.11,2.80L12.57,2.61L13.05,2.43L13.54,2.26L14.05,2.09L14.57,1.93L15.11,1.78L15.67,1.63L16.24,1.49L16.83,1.36L17.45,1.23L18.08,1.11L18.74,0.99L19.43,0.89L20.14,0.78L20.88,0.69L21.66,0.60L22.47,0.52L23.32,0.44L24.22,0.37L25.18,0.31L26.19,0.25L27.28,0.20L28.46,0.15L29.74,0.11L31.16,0.08L32.77,0.05L34.64,0.03L36.94,0.01L40.10,0.00L50.00,0.00L59.90,0.00L63.06,0.01L65.36,0.03L67.23,0.05L68.84,0.08L70.26,0.11L71.54,0.15L72.72,0.20L73.81,0.25L74.82,0.31L75.78,0.37L76.68,0.44L77.53,0.52L78.34,0.60L79.12,0.69L79.86,0.78L80.57,0.89L81.26,0.99L81.92,1.11L82.55,1.23L83.17,1.36L83.76,1.49L84.33,1.63L84.89,1.78L85.43,1.93L85.95,2.09L86.46,2.26L86.95,2.43L87.43,2.61L87.89,2.80L88.34,2.99L88.78,3.19L89.21,3.40L89.63,3.61L90.03,3.83L90.43,4.06L90.81,4.30L91.18,4.54L91.54,4.80L91.90,5.06L92.24,5.32L92.58,5.60L92.90,5.88L93.22,6.17L93.53,6.47L93.83,6.78L94.12,7.10L94.40,7.42L94.68,7.76L94.94,8.10L95.20,8.46L95.46,8.82L95.70,9.19L95.94,9.57L96.17,9.97L96.39,10.37L96.60,10.79L96.81,11.22L97.01,11.66L97.20,12.11L97.39,12.57L97.57,13.05L97.74,13.54L97.91,14.05L98.07,14.57L98.22,15.11L98.37,15.67L98.51,16.24L98.64,16.83L98.77,17.45L98.89,18.08L99.01,18.74L99.11,19.43L99.22,20.14L99.31,20.88L99.40,21.66L99.48,22.47L99.56,23.32L99.63,24.22L99.69,25.18L99.75,26.19L99.80,27.28L99.85,28.46L99.89,29.74L99.92,31.16L99.95,32.77L99.97,34.64L99.99,36.94L100.00,40.10Z" fill="#f6eee3"/>
+  <path d="M84.00,50.00L83.97,49.41L83.90,48.82L83.77,48.23L83.59,47.65L83.36,47.08L83.07,46.52L82.74,45.98L82.36,45.45L81.94,44.94L81.46,44.45L80.95,43.98L80.38,43.54L79.78,43.13L79.13,42.74L78.44,42.38L77.72,42.05L76.96,41.76L76.16,41.50L75.33,41.28L74.47,41.09L73.59,40.95L72.68,40.84L71.74,40.77L70.78,40.75L69.81,40.76L68.81,40.82L67.81,40.93L66.79,41.07L65.76,41.27L64.72,41.50L63.68,41.78L62.64,42.10L61.60,42.47L60.56,42.88L59.53,43.33L58.50,43.82L57.48,44.36L56.48,44.94L55.49,45.55L54.52,46.20L53.57,46.90L52.64,47.62L51.73,48.38L50.85,49.18L50.00,50.00L49.18,50.85L48.38,51.73L47.62,52.64L46.90,53.57L46.20,54.52L45.55,55.49L44.94,56.48L44.36,57.48L43.82,58.50L43.33,59.53L42.88,60.56L42.47,61.60L42.10,62.64L41.78,63.68L41.50,64.72L41.27,65.76L41.07,66.79L40.93,67.81L40.82,68.81L40.76,69.81L40.75,70.78L40.77,71.74L40.84,72.68L40.95,73.59L41.09,74.47L41.28,75.33L41.50,76.16L41.76,76.96L42.05,77.72L42.38,78.44L42.74,79.13L43.13,79.78L43.54,80.38L43.98,80.95L44.45,81.46L44.94,81.94L45.45,82.36L45.98,82.74L46.52,83.07L47.08,83.36L47.65,83.59L48.23,83.77L48.82,83.90L49.41,83.97L50.00,84.00L50.59,83.97L51.18,83.90L51.77,83.77L52.35,83.59L52.92,83.36L53.48,83.07L54.02,82.74L54.55,82.36L55.06,81.94L55.55,81.46L56.02,80.95L56.46,80.38L56.87,79.78L57.26,79.13L57.62,78.44L57.95,77.72L58.24,76.96L58.50,76.16L58.72,75.33L58.91,74.47L59.05,73.59L59.16,72.68L59.23,71.74L59.25,70.78L59.24,69.81L59.18,68.81L59.07,67.81L58.93,66.79L58.73,65.76L58.50,64.72L58.22,63.68L57.90,62.64L57.53,61.60L57.12,60.56L56.67,59.53L56.18,58.50L55.64,57.48L55.06,56.48L54.45,55.49L53.80,54.52L53.10,53.57L52.38,52.64L51.62,51.73L50.82,50.85L50.00,50.00L49.15,49.18L48.27,48.38L47.36,47.62L46.43,46.90L45.48,46.20L44.51,45.55L43.52,44.94L42.52,44.36L41.50,43.82L40.47,43.33L39.44,42.88L38.40,42.47L37.36,42.10L36.32,41.78L35.28,41.50L34.24,41.27L33.21,41.07L32.19,40.93L31.19,40.82L30.19,40.76L29.22,40.75L28.26,40.77L27.32,40.84L26.41,40.95L25.53,41.09L24.67,41.28L23.84,41.50L23.04,41.76L22.28,42.05L21.56,42.38L20.87,42.74L20.22,43.13L19.62,43.54L19.05,43.98L18.54,44.45L18.06,44.94L17.64,45.45L17.26,45.98L16.93,46.52L16.64,47.08L16.41,47.65L16.23,48.23L16.10,48.82L16.03,49.41L16.00,50.00L16.03,50.59L16.10,51.18L16.23,51.77L16.41,52.35L16.64,52.92L16.93,53.48L17.26,54.02L17.64,54.55L18.06,55.06L18.54,55.55L19.05,56.02L19.62,56.46L20.22,56.87L20.87,57.26L21.56,57.62L22.28,57.95L23.04,58.24L23.84,58.50L24.67,58.72L25.53,58.91L26.41,59.05L27.32,59.16L28.26,59.23L29.22,59.25L30.19,59.24L31.19,59.18L32.19,59.07L33.21,58.93L34.24,58.73L35.28,58.50L36.32,58.22L37.36,57.90L38.40,57.53L39.44,57.12L40.47,56.67L41.50,56.18L42.52,55.64L43.52,55.06L44.51,54.45L45.48,53.80L46.43,53.10L47.36,52.38L48.27,51.62L49.15,50.82L50.00,50.00L50.82,49.15L51.62,48.27L52.38,47.36L53.10,46.43L53.80,45.48L54.45,44.51L55.06,43.52L55.64,42.52L56.18,41.50L56.67,40.47L57.12,39.44L57.53,38.40L57.90,37.36L58.22,36.32L58.50,35.28L58.73,34.24L58.93,33.21L59.07,32.19L59.18,31.19L59.24,30.19L59.25,29.22L59.23,28.26L59.16,27.32L59.05,26.41L58.91,25.53L58.72,24.67L58.50,23.84L58.24,23.04L57.95,22.28L57.62,21.56L57.26,20.87L56.87,20.22L56.46,19.62L56.02,19.05L55.55,18.54L55.06,18.06L54.55,17.64L54.02,17.26L53.48,16.93L52.92,16.64L52.35,16.41L51.77,16.23L51.18,16.10L50.59,16.03L50.00,16.00L49.41,16.03L48.82,16.10L48.23,16.23L47.65,16.41L47.08,16.64L46.52,16.93L45.98,17.26L45.45,17.64L44.94,18.06L44.45,18.54L43.98,19.05L43.54,19.62L43.13,20.22L42.74,20.87L42.38,21.56L42.05,22.28L41.76,23.04L41.50,23.84L41.28,24.67L41.09,25.53L40.95,26.41L40.84,27.32L40.77,28.26L40.75,29.22L40.76,30.19L40.82,31.19L40.93,32.19L41.07,33.21L41.27,34.24L41.50,35.28L41.78,36.32L42.10,37.36L42.47,38.40L42.88,39.44L43.33,40.47L43.82,41.50L44.36,42.52L44.94,43.52L45.55,44.51L46.20,45.48L46.90,46.43L47.62,47.36L48.38,48.27L49.18,49.15L50.00,50.00L50.85,50.82L51.73,51.62L52.64,52.38L53.57,53.10L54.52,53.80L55.49,54.45L56.48,55.06L57.48,55.64L58.50,56.18L59.53,56.67L60.56,57.12L61.60,57.53L62.64,57.90L63.68,58.22L64.72,58.50L65.76,58.73L66.79,58.93L67.81,59.07L68.81,59.18L69.81,59.24L70.78,59.25L71.74,59.23L72.68,59.16L73.59,59.05L74.47,58.91L75.33,58.72L76.16,58.50L76.96,58.24L77.72,57.95L78.44,57.62L79.13,57.26L79.78,56.87L80.38,56.46L80.95,56.02L81.46,55.55L81.94,55.06L82.36,54.55L82.74,54.02L83.07,53.48L83.36,52.92L83.59,52.35L83.77,51.77L83.90,51.18L83.97,50.59Z" fill="none" stroke="#c4502a" stroke-width="5.8" stroke-linejoin="round"/>
+  <circle cx="50.00" cy="33.00" r="4.50" fill="#2a1d16"/><circle cx="67.00" cy="50.00" r="4.50" fill="#2a1d16"/><circle cx="50.00" cy="67.00" r="4.50" fill="#2a1d16"/><circle cx="33.00" cy="50.00" r="4.50" fill="#2a1d16"/></symbol>
+  <!-- UI icons: 16px grid, 1.5px stroke. -->
+  <symbol id="i-side" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2.2"/><path d="M6.2 3v10"/></symbol>
+  <symbol id="i-back" viewBox="0 0 16 16"><path d="M9.8 3.5 5.3 8l4.5 4.5"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 16 16"><path d="M12.6 8.4A4.7 4.7 0 1 1 11.2 4.6M12.4 2.6v2.6H9.8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></symbol>
+  <symbol id="i-library" viewBox="0 0 16 16"><rect x="2.4" y="3" width="3" height="10" rx=".9"/><rect x="6.4" y="3" width="3" height="10" rx=".9"/><path d="m10.6 4.3 2.2-.6c.4-.1.8.1.9.5l2 7.3c.1.4-.1.8-.5.9l-2.2.6c-.4.1-.8-.1-.9-.5l-2-7.3c-.1-.4.1-.8.5-.9z" transform="translate(-1.4 .4)"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7.2" cy="7.2" r="4.3"/><path d="m10.4 10.4 3 3"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.8" y="7" width="8.4" height="6.2" rx="1.6"/><path d="M5.7 7V5.5a2.3 2.3 0 0 1 4.6 0V7"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2.8 5h5.6M11.6 5h1.6M2.8 11h1.6M7.6 11h5.6"/><circle cx="10" cy="5" r="1.6"/><circle cx="6" cy="11" r="1.6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 16 16"><path d="M7 9a2.5 2.5 0 0 0 3.5 0l2-2A2.5 2.5 0 0 0 9 3.5l-.6.6M9 7a2.5 2.5 0 0 0-3.5 0l-2 2A2.5 2.5 0 0 0 7 12.5l.6-.6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="m4.6 4.6 6.8 6.8M11.4 4.6l-6.8 6.8"/></symbol>
+  <symbol id="i-chevr" viewBox="0 0 16 16"><path d="M6.4 4 10.4 8l-4 4"/></symbol>
+  <symbol id="i-chevd" viewBox="0 0 16 16"><path d="M4 6.4 8 10.4l4-4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.8" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.2" cy="8" r=".6"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 16 16"><rect x="2.4" y="3" width="11.2" height="3.2" rx="1"/><path d="M3.4 6.2v5.9c0 .6.4 1 1 1h7.2c.6 0 1-.4 1-1V6.2M6.4 8.8h3.2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.4" y="5.4" width="7.6" height="7.6" rx="1.6"/><path d="M3 10.4V4.2C3 3.5 3.5 3 4.2 3h6.2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M2.4 8h11.2M8 2.4c1.5 1.6 2.3 3.6 2.3 5.6s-.8 4-2.3 5.6M8 2.4C6.5 4 5.7 6 5.7 8s.8 4 2.3 5.6"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 16 16"><path d="M4.2 11V7.4a3.8 3.8 0 0 1 7.6 0V11l1 1.2H3.2zM6.7 13.6a1.4 1.4 0 0 0 2.6 0"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 2.5 3.6 4.2v3.5c0 2.9 1.8 4.8 4.4 5.8 2.6-1 4.4-2.9 4.4-5.8V4.2z"/></symbol>
+  <symbol id="i-arrowr" viewBox="0 0 16 16"><path d="M3.4 8h9.2M9 4.4 12.6 8 9 11.6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.3"/></symbol>
+  <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.8v7.4M5 7.4 8 10.4l3-3M3.2 13h9.6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.6 8.4 2.8 2.8 6-6.4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3.2 4.6h9.6M6.4 4.6V3.4h3.2v1.2M4.6 4.6l.6 8.1c0 .5.4.9.9.9h3.8c.5 0 .9-.4.9-.9l.6-8.1"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 16 16"><path d="M5.6 3.8v8.4M10.4 3.8v8.4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 16 16"><path d="M5.2 3.6c0-.5.5-.8 1-.5l6.2 4.3c.4.3.4.9 0 1.2l-6.2 4.3c-.5.3-1 0-1-.5z"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 16 16"><path d="M5.4 8.4V4.2a1 1 0 0 1 2 0v3.4M7.4 7.2V3.4a1 1 0 0 1 2 0v3.8M9.4 7.4V4.4a1 1 0 0 1 2 0v4.8c0 2.6-1.6 4.4-4 4.4-1.6 0-2.6-.8-3.4-2L2.6 9c-.4-.6-.2-1.2.4-1.4.4-.2.9 0 1.2.4l1.2 1.4"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.6"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8z"/><circle cx="8" cy="8" r="2"/></symbol>
+  <symbol id="i-eyeoff" viewBox="0 0 16 16"><path d="M6.4 4c.5-.1 1-.2 1.6-.2 4 0 6.2 4.2 6.2 4.2s-.6 1.2-1.8 2.4M9.6 11.9c-.5.2-1 .3-1.6.3C4 12.2 1.8 8 1.8 8s.8-1.5 2.4-2.8M2.6 2.6l10.8 10.8"/></symbol>
+  <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 2.6h5l3 3v7.6c0 .3-.3.6-.6.6H4.6c-.3 0-.6-.3-.6-.6z"/><path d="M9 2.6v3h3"/></symbol>
+  <symbol id="i-face" viewBox="0 0 16 16"><path d="M2.6 5.4V4c0-.8.6-1.4 1.4-1.4h1.4M10.6 2.6H12c.8 0 1.4.6 1.4 1.4v1.4M13.4 10.6V12c0 .8-.6 1.4-1.4 1.4h-1.4M5.4 13.4H4c-.8 0-1.4-.6-1.4-1.4v-1.4M6 6.4v.8M10 6.4v.8M8 6.6v2.2h-.6M6.2 10.6c1 .8 2.6.8 3.6 0"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 16 16"><path d="M6 2.6v3M10 2.6v3M4.4 5.6h7.2v2.2a3.6 3.6 0 0 1-7.2 0zM8 11.4v2.2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M8 2.2v1.4M8 12.4v1.4M2.2 8h1.4M12.4 8h1.4M3.9 3.9l1 1M11.1 11.1l1 1M3.9 12.1l1-1M11.1 4.9l1-1"/></symbol>
+  <symbol id="i-key" viewBox="0 0 16 16"><circle cx="5.6" cy="10.4" r="2.6"/><path d="m7.5 8.5 5-5M10.8 5.2l1.7 1.7"/></symbol>
+  <symbol id="i-rewind" viewBox="0 0 16 16"><path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8M2.6 2.8v2.6h2.6M8 5.2V8l2 1.2"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 16 16"><path d="M2.8 4.2h6.4M2.8 8h4.4M2.8 11.8h2.6M11.4 3.6v8.8M9.4 10.4l2 2 2-2"/></symbol>
+  <symbol id="i-thread" viewBox="0 0 16 16"><path d="M2.8 4.4c0-.9.7-1.6 1.6-1.6h7.2c.9 0 1.6.7 1.6 1.6v4.8c0 .9-.7 1.6-1.6 1.6H7.2L4.4 13v-2.2c-.9 0-1.6-.7-1.6-1.6z"/><path d="M5.6 5.6h4.8M5.6 8h3"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 16 16"><path d="M4.6 3.4c0-.5.4-.9.9-.9h5c.5 0 .9.4.9.9v9.8L8 10.9l-3.4 2.3z"/></symbol>
+  <symbol id="i-cap" viewBox="0 0 16 16"><path d="M8 3.4 1.8 6.4 8 9.4l6.2-3zM4.4 7.7v3c1 .9 2.2 1.4 3.6 1.4s2.6-.5 3.6-1.4v-3M14.2 6.4v3.4"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 16 16"><path d="M5.4 3.6 2.6 6.4l2.8 2.8M2.8 6.4h6.4a3.8 3.8 0 0 1 0 7.6H7"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 16 16"><path d="M10.4 3.2 12.8 5.6 6 12.4l-3 .6.6-3z"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 16 16"><path d="M4 2.6h8v10.8l-1.4-1-1.3 1-1.3-1-1.3 1-1.3-1-1.4 1z"/><path d="M6 5.6h4M6 8h4"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.6"/><path d="M6.4 2.4V4M9.6 2.4V4M6.4 12v1.6M9.6 12v1.6M2.4 6.4H4M2.4 9.6H4M12 6.4h1.6M12 9.6h1.6"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 16 16"><path d="M4.4 12.4h7.4a2.6 2.6 0 0 0 .2-5.2 3.8 3.8 0 0 0-7.2-.8 3 3 0 0 0-.4 6z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5v6.6c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="currentColor" stroke="none"/><path d="M1.5 6.4c0-.5.4-.9.9-.9h11.2c.5 0 .9.4.9.9v5.7c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="#fff" fill-opacity=".26" stroke="none"/></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 16 16"><path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5V7H1.5z" fill="currentColor" fill-opacity=".75" stroke="none"/><path d="M1.5 4v8.1c0 .8.7 1.5 1.5 1.5h9.8c.7 0 1.2-.4 1.4-1l1.4-4.3c.2-.6-.3-1.3-1-1.3H4.4c-.6 0-1.2.4-1.4 1L1.5 12" fill="currentColor" stroke="none"/><path d="M3 13.6h9.8c.7 0 1.2-.4 1.4-1l1.4-4.3c.2-.6-.3-1.3-1-1.3H4.4c-.6 0-1.2.4-1.4 1z" fill="#fff" fill-opacity=".26" stroke="none"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 16 16"><path d="M8 2.4c.4 2.8 1.6 4 4.4 4.4-2.8.4-4 1.6-4.4 4.4-.4-2.8-1.6-4-4.4-4.4 2.8-.4 4-1.6 4.4-4.4zM12.6 10.6c.2 1.1.6 1.6 1.6 1.8-1 .2-1.4.6-1.6 1.6-.2-1-.6-1.4-1.6-1.6 1-.2 1.4-.7 1.6-1.8z"/></symbol>
+  <symbol id="i-cursor" viewBox="0 0 20 20"><path d="M3.5 2.5 16 9.2l-5.6 1.6-2.6 5.2z" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+</svg>
+
+<div class="wrap">
+  <div class="head"><h1>jaal · AI, first screens</h1><small>Proposal, 2026-12-06. Six surfaces. Round two redoes 3, 4 and 5 from the developer's notes. Windows, 1440 × 900.</small></div>
+  <div class="controls" id="controls"></div>
+  <p class="cap" id="cap"></p>
+  <div class="fit" id="fit"><div class="stage" id="stage"></div></div>
+</div>
+
+<script>
+// ---------- Helpers ----------
+const I = (n, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}"><use href="#i-${n}"/></svg>`;
+const F = (n) => `<svg class="fv"><use href="#f-${n}"/></svg>`;
+const folderIcon = (c, open) => `<svg class="fv" style="color:var(--f-${c})"><use href="#i-folder${open ? '-open' : ''}"/></svg>`;
+let planetN = 0;
+function planet(ha, kind = 'plain') {
+  const id = 'pl' + (planetN++);
+  const r = kind === 'moon' ? 5.6 : 6.6, cx = kind === 'moon' ? 11 : 12, cy = kind === 'moon' ? 13 : 12;
+  const grad = `<radialGradient id="${id}" cx=".35" cy=".3" r=".85"><stop offset="0" stop-color="oklch(0.94 0.05 ${ha})"/><stop offset=".5" stop-color="oklch(0.68 0.14 ${ha})"/><stop offset="1" stop-color="oklch(0.38 0.1 ${ha})"/></radialGradient><clipPath id="${id}c"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath>`;
+  const ring = (front) => `<g transform="rotate(-22 12 12)"><ellipse cx="12" cy="12" rx="10.8" ry="3.1" fill="none" stroke="oklch(${front ? '0.74 0.12' : '0.7 0.1'} ${ha})" stroke-opacity="${front ? 1 : .6}" stroke-width="1.2"${front ? ' clip-path="url(#front)"' : ''}/></g>`;
+  let extra = '';
+  if (kind === 'bands') extra = `<g clip-path="url(#${id}c)" stroke="oklch(0.42 0.1 ${ha})" stroke-opacity=".55" stroke-width="1.3" fill="none"><path d="M4 10.2c3 1 13 1 16 0M4 13.6c3 1 13 1 16 0"/></g>`;
+  if (kind === 'moon') extra = `<circle cx="19" cy="5.4" r="2" fill="oklch(0.86 0.04 ${ha})"/>`;
+  return `<svg viewBox="0 0 24 24"><defs>${grad}</defs>${kind === 'ring' ? ring(false) : ''}<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#${id})"/>${extra}${kind === 'ring' ? ring(true) : ''}</svg>`;
+}
+const SP = { dev: { name: 'Dev', ha: 38, kind: 'ring' }, school: { name: 'School', ha: 252, kind: 'bands' }, personal: { name: 'Personal', ha: 150, kind: 'moon' } };
+const P = (k) => planet(SP[k].ha, SP[k].kind);
+
+// ---------- Sidebar ----------
+const fvw = (fav, own) => own ? `<span class="fvw">${F(fav)}<i class="own${own === 'you' ? ' you' : ''}"></i></span>` : F(fav);
+function row(it) {
+  if (it.html) return it.html;
+  if (it.folder) {
+    const head = `<div class="row folder${it.cls ? ' ' + it.cls : ''}">${folderIcon(it.folder, it.open)}<span class="t">${it.title}</span>${it.n != null && !it.open ? `<span class="n">${it.n}</span>` : ''}${it.tail ? `<span class="tail">${it.tail}</span>` : ''}</div>`;
+    return head + (it.open ? `<div class="kids">${(it.kids || []).map(row).join('')}</div>` : '');
+  }
+  if (it.thread) {
+    const g = it.ext ? `<span class="tg ext">${F(it.ext)}</span>` : `<span class="tg">${I('thread')}</span>`;
+    const head = `<div class="row thread${it.on ? ' on' : ''}${it.cls ? ' ' + it.cls : ''}">${g}<span class="t">${it.title}</span><span class="tail">${it.tail || ''}</span></div>`;
+    return head + (it.kids ? `<div class="kids own">${it.kids.map(row).join('')}</div>` : '');
+  }
+  const cls = ['row', it.on && 'on', it.asleep && 'asleep', it.cls].filter(Boolean).join(' ');
+  const lead = it.spin ? '<span class="spin"></span>' : fvw(it.fav, it.own);
+  return `<div class="${cls}">${lead}<span class="t">${it.title}</span>${it.tail ? `<span class="tail">${it.tail}</span>` : ''}</div>`;
+}
+const topRow = () => `<div class="top"><button class="ib">${I('side')}</button><button class="ib">${I('back')}</button><button class="ib off">${I('fwd')}</button><button class="ib">${I('reload')}</button><span class="grow"></span>
+  <span class="wb"><svg viewBox="0 0 10 10"><path d="M1 5h8"/></svg></span><span class="wb"><svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" rx="1"/></svg></span><span class="wb"><svg viewBox="0 0 10 10"><path d="m1.5 1.5 7 7M8.5 1.5l-7 7"/></svg></span></div>`;
+const PINNED = [
+  { folder: 'blue', title: 'jaal', n: 6 },
+  { folder: 'amber', title: 'Chitti', n: 4 },
+  { folder: 'green', title: 'Studi', n: 3 },
+];
+function foot(cur = 'dev', dots = {}, counts = {}) {
+  return `<div class="foot"><button class="ib">${I('library')}</button><span class="grow"></span><div class="spaces">${Object.keys(SP).map((k) => `<span class="sp${k === cur ? ' on' : ''}">${P(k)}${dots[k] ? '<i class="dot"></i>' : ''}${counts[k] ? `<i class="cnt">${counts[k]}</i>` : ''}</span>`).join('')}</div><span class="grow"></span><button class="ib">${I('plus')}</button></div>`;
+}
+function sidebar(o) {
+  const url = o.url || ['github.com', '/kausthubh-coder/jaal'];
+  const favs = o.favs || ['gh', 'vercel', 'mail', 'canvas', 'cal', 'linear'];
+  const pinned = o.pinned || PINNED;
+  return `${topRow()}<div class="url${o.urlCls ? ' ' + o.urlCls : ''}"><span class="addr"><b>${url[0]}</b>${url[1]}</span></div>
+    <div class="favs">${favs.map((f, i) => `<div class="tile${o.favOn === i ? ' on' : ''}">${F(f)}</div>`).join('')}</div>
+    <div class="list">${pinned.map(row).join('')}
+      <div class="divider"><hr><span class="${o.cleanOn ? 'on' : o.cleanMenu || ''}">${I('sort')}Clean up${o.cleanMenu ? I('chevd', 'cv') : ''}</span><span>Clear</span></div>
+      <div class="row new">${I('plus')}<span class="t">New Tab</span></div>
+      ${(o.today || []).map(row).join('')}</div>${o.beforeFoot || ''}${foot(o.space, o.dots, o.counts)}`;
+}
+function windowHTML(o) {
+  return `<div class="desk"><div class="win" style="${o.sw ? `--sw:${o.sw}px` : ''}">
+    <div class="side">${o.side}</div>
+    <div class="page${o.driven ? ' driven' : ''}${o.pageCls ? ' ' + o.pageCls : ''}">${o.page}</div>
+    ${o.over || ''}</div></div>`;
+}
+// Page-area overlay coordinates are relative to the window.
+const PX = 252; // page card's left edge
+
+// ---------- Sites ----------
+function canvasPage(o = {}) {
+  return `<div class="site lms"><div class="lms-rail"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="lms-nav"><div>Home</div><div>Announcements</div><div class="on">Assignments</div><div>Discussions</div><div>Grades</div><div>Files</div><div>Syllabus</div></div>
+    <div class="lms-main"><div class="lms-crumb">CS 341 <span class="pg-mut">›</span> Assignments <span class="pg-mut">›</span> <span style="color:var(--pg-fg)">Problem Set 6</span></div>
+      <h1>Problem Set 6: Virtual memory</h1>
+      <div class="lms-meta"><span><b>Due</b> Dec 8 by 11:59pm</span><span><b>Points</b> 100</span><span><b>Submitting</b> a file upload</span><span><b>Attempts</b> 0 of 3</span></div>
+      <p style="max-width:640px;color:var(--pg-fg2);font-size:14px;margin:16px 0 0">Answer all five questions on paging, TLB reach and page replacement. Submit one PDF. Show your work for 3(b).</p>
+      <div class="lms-box"><h4>File Upload</h4>
+        <div class="lms-file"><span class="pdf">PDF</span><span style="flex:1"><b style="font-weight:600">ps6-final.pdf</b><br><span class="pg-mut" style="font-size:12.5px">2.1 MB · 6 pages</span></span><span class="pg-mut">Remove</span></div>
+        <div class="lms-ta">Comments…</div>
+        <div class="lms-sub"><span class="pbtn">Cancel</span><span class="pbtn go" id="submitbtn">Submit Assignment</span></div></div>
+      ${o.extra || ''}</div></div>`;
+}
+function serpPage() {
+  const r = (fav, site, url, title, p) => `<div class="serp-r"><div class="ssrc">${F(fav)}<span>${site}<small>${url}</small></span></div><a>${title}</a><p>${p}</p></div>`;
+  return `<div class="site serp"><div class="serp-top"><span class="serp-logo"><span>G</span><span>o</span><span>o</span><span>g</span><span>l</span><span>e</span></span><div class="serp-box">vercel vs cloudflare workers pricing</div></div>
+    <div class="serp-res">
+      ${r('vercel', 'Vercel', 'https://vercel.com › pricing', 'Pricing on Vercel', 'Start free, then pay as you grow. Pro is $20 per user per month and includes 1M function invocations and 4 hours of active CPU…')}
+      ${r('cf', 'Cloudflare Docs', 'https://developers.cloudflare.com › workers › pricing', 'Pricing · Cloudflare Workers docs', 'The Workers Paid plan is $5 per month and includes 10 million requests and 30 million CPU milliseconds…')}
+      ${r('reddit', 'Reddit · r/webdev', 'https://www.reddit.com › r › webdev', 'Moved my API from Vercel to Workers, here is what it cost', 'For a side project doing ~2M requests a month the bill went from about $20 to $5, but cold starts…')}
+      ${r('news', 'Hacker News', 'https://news.ycombinator.com › item', 'Ask HN: Serverless costs at small scale?', 'At under 10M requests both are cheap; the difference is egress and how CPU time is counted…')}</div></div>`;
+}
+function vercelLogin(o = {}) {
+  return `<div class="site vlog"><div class="vlog-top">${F('vercel')}<span>Vercel</span><span class="grow"></span><span class="pg-mut" style="font-weight:400;font-size:13.5px">Contact</span><span class="pbtn" style="height:30px;font-size:13px">Sign Up</span></div>
+    <div class="vlog-body"><div class="vlog-col"><h1>Log in to Vercel</h1>
+      <div class="vin agent" id="emailfield">${o.email || 'Email Address'}${o.email ? '' : `<span class="jmark">${I('key')}</span>`}</div>
+      ${o.pw ? `<div class="vin" style="justify-content:space-between"><span style="letter-spacing:3px;color:var(--pg-fg)">••••••••••••</span><span class="st mut">${I('eyeoff')}Hidden from the agent</span></div>` : ''}
+      <div class="vbtn">Continue with Email</div>
+      <div class="vor"><hr>or<hr></div>
+      <div class="vbtn alt">${F('gh')}Continue with GitHub</div><div class="vbtn alt">Continue with GitLab</div>
+      <p style="text-align:center;font-size:13px;margin-top:18px" class="pg-mut">Don't have an account? <u>Sign Up</u></p></div></div></div>`;
+}
+function vercelDash() {
+  return `<div class="site" style="height:100%"><div class="vlog-top">${F('vercel')}<span>kausthubh</span><span class="pg-mut" style="font-weight:400">/</span><span>studi-web</span><span class="grow"></span><span class="pg-mut" style="font-weight:400;font-size:13px">Deployments</span></div>
+    <div style="padding:26px 30px"><div style="font-size:24px;font-weight:700;letter-spacing:-.02em">Deployments</div>
+    ${['Ready · Production · main · 2m ago', 'Ready · Preview · fix/env · 1h ago', 'Error · Preview · feat/api · 3h ago', 'Ready · Production · main · yesterday'].map((d, i) => `<div style="display:flex;gap:14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--pg-line);font-size:14px"><span style="width:9px;height:9px;border-radius:50%;background:${i === 2 ? '#e5484d' : '#2fb36e'}"></span><b style="font-weight:600;width:120px">studi-web-${['8fk2', '3hq9', 'x71m', 'p0zt'][i]}</b><span class="pg-mut">${d}</span></div>`).join('')}</div></div>`;
+}
+function flightsPage() {
+  return `<div class="site" style="height:100%;background:var(--pg-sunk)"><div style="height:64px;display:flex;align-items:center;gap:12px;padding:0 28px;background:var(--pg-bg);border-bottom:1px solid var(--pg-line)">${F('plane')}<b>Flights</b></div>
+   <div style="padding:22px 28px"><div style="display:flex;gap:10px;margin-bottom:18px">${['Chicago (ORD)', 'Hyderabad (HYD)', 'Fri, Dec 19', 'Sun, Jan 11'].map((x) => `<span style="flex:1;height:48px;border-radius:8px;background:var(--pg-bg);box-shadow:inset 0 0 0 1px var(--pg-line2);display:flex;align-items:center;padding:0 14px;font-size:15px">${x}</span>`).join('')}</div>
+   ${[['$1,084', '1 stop · DOH · 22h 10m'], ['$1,126', '1 stop · DXB · 21h 45m'], ['$1,190', '1 stop · FRA · 20h 05m'], ['$1,312', '2 stops · 26h 30m']].map(([p, d]) => `<div style="display:flex;align-items:center;gap:16px;height:64px;padding:0 18px;margin-bottom:8px;border-radius:10px;background:var(--pg-bg)"><span style="width:38px;height:38px;border-radius:8px;background:var(--pg-line)"></span><span style="flex:1;font-size:15px">${d}</span><b style="font-size:19px">${p}</b></div>`).join('')}</div></div>`;
+}
+
+// ---------- Common sidebar contents ----------
+const T = {
+  pr: { fav: 'gh', title: 'jaal #62 · Thread rows in Today' },
+  ps6: { fav: 'canvas', title: 'PS6: Virtual memory · CS 341' },
+  tlb: { fav: 'doc', title: 'Lecture 14: Paging and TLBs' },
+  ostep: { fav: 'read', title: 'OSTEP: TLBs' },
+  mail: { fav: 'mail', title: 'Inbox (3) · Gmail' },
+  vpricing: { fav: 'vercel', title: 'Pricing on Vercel' },
+  cfpricing: { fav: 'cf', title: 'Pricing · Workers docs' },
+};
+
+// ================= Screens =================
+const S = {};
+
+// ---------- 1. Composer → thread ----------
+function composerTyping(o) {
+  return `<div class="ov glass cmd pop" style="left:${PX + (1180 - 680) / 2}px;top:${o.top || 150}px">
+    <div class="cmd-in">${o.lead || I('search')}<span class="q">${o.q}<span class="caret"></span></span>${o.chips || ''}</div>
+    <div class="routes"><span>Enter will</span><span class="segc">${o.routes.map((r) => `<span class="${r.on ? 'on' : ''}">${I(r.ic)}${r.label}</span>`).join('')}</span><span class="grow"></span><span><span class="key">↑</span> <span class="key">↓</span> change</span></div>
+    ${o.rows}
+    <div class="cmd-foot">${o.foot.map(([k, w]) => `<span><span class="key">${k}</span>${w}</span>`).join('')}</div></div>`;
+}
+S['1A'] = {
+  title: 'Composer → thread', opt: 'The thread is a page',
+  cap: '<b>A · The thread is a page.</b> On a new tab the bar says what Enter will do and changes as you type: an address opens, a few words search, a question asks. ↑↓ moves to another route and keeps it for this draft. Enter on Ask turns the new tab itself into the thread: the bar settles into the page as its composer, and the thread takes the tab\'s place in Today. Pages it reads open as real tabs nested under it, carrying its mark, so a source is already loaded when you click it and closes with the thread. <b>New:</b> the sources are the sidebar rows under the answer, not links in a chat, and the answer shows which ones you have read.',
+  states: { typing: 'Typing', after: 'After Enter' },
+  render(st) {
+    const todayBase = [T.pr, T.tlb, T.mail];
+    if (st === 'typing') {
+      const rows = `<div class="res top on"><span class="big acc">${I('thread')}</span><span class="t2"><b>Ask: is vercel or cloudflare cheaper for studi's api?</b><small>New thread in Dev · reads the Studi tab you have open · Claude, on your plan</small></span><span class="kind">Ask <span class="key">↵</span></span></div>
+        <div class="res">${I('search')}<span class="t2">is vercel or cloudflare cheaper for studi's api <small>Google</small></span><span class="kind">Search</span></div>
+        <div class="res">${F('vercel')}<span class="t2">vercel.com/pricing <small>Visited 4 times · last Tuesday</small></span><span class="kind">Open</span></div>
+        <div class="sec">In Dev</div>
+        <div class="res">${F('gh')}<span class="t2">studi · vercel.json <small>Open tab in the Studi folder</small></span><span class="kind">Switch</span></div>
+        <div class="sline">${I('search')}<span class="qc">cloudflare workers pricing</span><span class="qc">vercel pro limits</span><span class="qc">vercel vs netlify</span><span class="kind">Google</span></div>`;
+      return windowHTML({
+        side: sidebar({ url: ['New Tab', ''], urlCls: 'lifted', today: [{ html: `<div class="row on">${I('globe')}<span class="t">New Tab</span></div>` }, ...todayBase] }),
+        page: `<div class="newtab"></div>`,
+        over: composerTyping({
+          q: "is vercel or cloudflare cheaper for studi's api?",
+          chips: `<span class="chipx">${P('dev')}Dev</span>`,
+          routes: [{ ic: 'globe', label: 'Open site' }, { ic: 'search', label: 'Search' }, { ic: 'thread', label: 'Ask', on: true }],
+          rows, foot: [['↵', 'Ask'], ['↑↓', 'Route'], ['Tab', 'Add a tab as context'], ['Esc', 'Close']],
+        }),
+      });
+    }
+    const today = [
+      { thread: 1, on: true, title: "Vercel or Cloudflare for studi's api", tail: `<span class="st done">${I('check')}</span>`, kids: [
+        { fav: 'vercel', title: 'Pricing on Vercel', own: 1, cls: 'arrive' },
+        { fav: 'cf', title: 'Pricing · Workers docs', own: 1, cls: 'arrive' },
+        { fav: 'gh', title: 'studi · vercel.json', own: 'you', tail: 'yours' },
+      ] },
+      ...todayBase,
+    ];
+    const page = `<div class="jp th"><div class="th-head"><span class="tg">${I('thread')}</span><b>Vercel or Cloudflare for studi's api</b><span class="st mut">Dev</span><span class="grow"></span><span class="pill">${F('claude')}Claude · your plan</span><button class="ib">${I('more')}</button></div>
+      <div class="th-body"><div class="th-col">
+        <div class="q-you"><div>is vercel or cloudflare cheaper for studi's api?</div></div>
+        <div class="ans arrive"><p>For Studi's API at about 2M requests a month, <b>Cloudflare Workers is cheaper</b>: the $5 Paid plan covers 10M requests <span class="cite read">${F('cf')}Workers pricing</span>. Vercel Pro is $20 per seat and bills functions by active CPU past what's included <span class="cite read">${F('vercel')}Vercel pricing</span>.</p>
+          <table class="costtbl"><tr><th>At 2M requests a month</th><th>Vercel Pro</th><th>Workers Paid</th></tr>
+            <tr><td>Base</td><td>$20</td><td><b>$5</b></td></tr><tr><td>Requests</td><td>included</td><td>included</td></tr><tr><td>Moving cost</td><td>none, studi-web is already there</td><td>rewrite 3 routes off Next.js API</td></tr></table>
+          <p>Your <span class="cite">${F('gh')}vercel.json</span> pins the API to <span class="mono">iad1</span> with 1 GB memory, so CPU time is what would grow first. If you stay under 4 CPU-hours a month, the gap is the $15 base.</p></div>
+        <div class="sec" style="padding-left:0">Sources · under this thread in Today</div>
+        <div class="srcs">
+          <div class="srcc"><span class="s1">${F('vercel')}vercel.com</span><b>Pricing on Vercel</b><span class="s2"><span class="bar"><i style="width:100%"></i></span>read</span></div>
+          <div class="srcc"><span class="s1">${F('cf')}developers.cloudflare.com</span><b>Pricing · Workers docs</b><span class="s2"><span class="bar"><i style="width:64%"></i></span>64%</span></div>
+          <div class="srcc"><span class="s1">${F('gh')}github.com · your tab</span><b>studi · vercel.json</b><span class="s2"><span class="bar"><i style="width:0"></i></span>not opened</span></div></div>
+      </div></div>
+      <div class="dock"><div class="dock-in">Ask a follow-up, or type an address<span class="rt">${I('thread')}Ask <span class="key">↵</span></span></div></div></div>`;
+    return windowHTML({ side: sidebar({ url: ['jaal', '/thread/vercel-or-cloudflare'], today }), page });
+  },
+};
+S['1B'] = {
+  title: 'Composer → thread', opt: 'The thread sits beside its tabs',
+  cap: '<b>B · The thread sits beside its tabs.</b> Start anywhere. On a search or a site, Ctrl+L lifts the address into the bar, and a question switches the route to "Ask about this tab". Enter keeps the page and opens the thread as a column on its left, inside the same card. The tab you started from moves under the thread in Today, and the pages it opens join it. The column stays with the thread\'s tabs: click any tab under the thread and the column is still beside it; open a tab outside it and the column folds to a slim edge. <b>New:</b> a search or a site grows into a thread without leaving it, and the results you were reading stay on screen as the first source.',
+  states: { typing: 'Typing', after: 'After Enter' },
+  render(st) {
+    if (st === 'typing') {
+      const rows = `<div class="res top on"><span class="big acc">${I('thread')}</span><span class="t2"><b>Ask about this tab: which is cheaper at 2M requests a month?</b><small>New thread beside the results · the search becomes its first source</small></span><span class="kind">Ask <span class="key">↵</span></span></div>
+        <div class="res">${I('search')}<span class="t2">which is cheaper at 2M requests a month <small>Google, in this tab</small></span><span class="kind">Search</span></div>
+        <div class="res">${I('search')}<span class="t2">Find on page: "2M requests" <small>0 matches</small></span><span class="kind">Find</span></div>
+        <div class="sec">This tab</div>
+        <div class="res">${F('google')}<span class="t2">vercel vs cloudflare workers pricing <small>google.com</small></span><span class="kind">Copy link</span></div>`;
+      return windowHTML({
+        side: sidebar({ url: ['google.com', '/search?q=vercel+vs+cloudflare…'], urlCls: 'lifted', today: [{ fav: 'google', title: 'vercel vs cloudflare workers pricing', on: true }, T.pr, T.tlb, T.mail] }),
+        page: serpPage(),
+        over: composerTyping({
+          top: 120, lead: `<span class="chipx">${F('google')}This tab</span>`,
+          q: 'which is cheaper at 2M requests a month?',
+          routes: [{ ic: 'globe', label: 'Open site' }, { ic: 'search', label: 'Search' }, { ic: 'thread', label: 'Ask about this tab', on: true }],
+          rows, foot: [['↵', 'Ask'], ['↑↓', 'Route'], ['Tab', 'Add more tabs'], ['Esc', 'Back to the address']],
+        }),
+      });
+    }
+    const today = [
+      { thread: 1, title: 'Vercel or Workers at 2M requests', tail: `<span class="st done">${I('check')}</span>`, kids: [
+        { fav: 'google', title: 'vercel vs cloudflare workers pricing', own: 'you', on: true },
+        { fav: 'cf', title: 'Pricing · Workers docs', own: 1, cls: 'arrive' },
+        { fav: 'vercel', title: 'Pricing on Vercel', own: 1, cls: 'arrive' },
+      ] },
+      T.pr, T.tlb, T.mail,
+    ];
+    const page = `<div class="tcol slidein"><div class="th-head"><span class="tg">${I('thread')}</span><b class="t">Vercel or Workers at 2M requests</b><button class="ib sm">${I('chevr')}</button></div>
+        <div class="th-body"><div class="th-col">
+          <div class="q-you"><div>which is cheaper at 2M requests a month?</div></div>
+          <div class="ans"><p>Workers, by about $15 a month. The $5 Paid plan covers 10M requests <span class="cite read">${F('cf')}Workers</span>; Vercel Pro starts at $20 a seat <span class="cite read">${F('vercel')}Vercel</span>.</p>
+          <p>The Reddit post on this page reports the same move for a similar API <span class="cite">${F('reddit')}r/webdev</span>, with one catch: cold starts on routes that use Node APIs.</p>
+          <p style="color:var(--ink-3);font-size:12.5px">Read from: this results page, 2 pages it opened.</p></div>
+        </div></div>
+        <div class="dock"><div class="dock-in">Ask about these tabs<span class="rt">Ask <span class="key">↵</span></span></div></div></div>
+      <div class="tright"><div class="tabhead">${F('google')}google.com · the search you started from<span class="grow"></span>${I('thread')}</div><div style="position:absolute;inset:34px 0 0 0;overflow:hidden">${serpPage()}</div></div>`;
+    return windowHTML({ side: sidebar({ url: ['google.com', '/search?q=vercel+vs+cloudflare…'], today }), page });
+  },
+};
+
+// ---------- 2. Browser use ----------
+const runsToday = (need) => [
+  { thread: 1, title: 'Submit PS6 to Canvas', tail: need ? '<span class="st need">Needs you</span>' : '<span class="st run"><span class="spin"></span></span>', kids: [{ fav: 'canvas', title: 'PS6: Virtual memory · Canvas', own: 1, on: need }] },
+  { thread: 1, title: 'Flights to HYD, Dec 19', tail: '<span class="st run"><span class="spin"></span>3 of 5</span>', kids: [
+    { fav: 'plane', title: 'ORD → HYD · Flights', own: 1 }, { fav: 'google', title: 'air india ord hyd december', own: 1 }] },
+  { thread: 1, title: 'Redeploy studi-web', tail: `<span class="st done">${I('check')}</span>` },
+  T.pr, T.tlb,
+];
+S['2A'] = {
+  title: 'Browser use', opt: 'Watch it in place',
+  cap: '<b>A · Watch it in place.</b> An agent works in ordinary tabs under its thread. While it drives, the page card gets a thin accent edge and a run bar at the top: what it\'s doing, Take over, Stop. Take over gives you the tab (the edge goes away and the agent waits); Give back resumes from wherever you left the page, hands the agent the steps you took, and offers to keep them as a recipe for that site. Before a pay, send or submit, jaal holds the click and pins an effect card to that exact button: the site, the account, what goes out, the file. Approve once covers exactly that; if the file, the account or the site changes, it asks again. Finished runs leave a receipt with what the site confirmed. <b>New:</b> the approval is attached to the thing it approves, on the page, and the browser (not the model) writes the receipt.',
+  render() {
+    const over = `<div class="ov glass runbar pop" style="left:${PX + 590}px"><span class="tg">${I('thread')}</span><b>Submit PS6 to Canvas</b><small>Step 6 · waiting for you to approve</small><span class="sepv"></span><button class="btn sm">${I('hand')}Take over</button><button class="btn sm ghost">${I('stop')}Stop</button></div>
+      <div class="acur" style="left:${PX + 930}px;top:486px"><svg viewBox="0 0 20 20" style="color:var(--accent)" fill="currentColor"><use href="#i-cursor"/></svg><span>PS6 thread</span></div>
+      <div class="ov" style="left:${PX + 802}px;top:461px;width:156px;height:38px;border-radius:8px;box-shadow:0 0 0 2px var(--accent), 0 0 0 6px var(--accent-fill)"></div>
+      <div class="ov glass card pop" style="left:${PX + 556}px;top:510px;width:400px;--from:90% 0">
+        <span class="pointer" style="right:70px;top:-7px"></span>
+        <div style="display:flex;align-items:center;gap:10px"><span class="st need">Needs you</span><span style="font-size:12px;color:var(--ink-3)">The agent wants to press <b style="color:var(--ink)">Submit Assignment</b></span></div>
+        <h3 style="margin-top:10px">Submit ps6-final.pdf to CS 341?</h3>
+        <dl class="kv"><dt>Site</dt><dd>${I('lock')}canvas.stateu.edu</dd>
+          <dt>Signed in as</dt><dd>kn23@stateu.edu</dd>
+          <dt>Assignment</dt><dd>Problem Set 6: Virtual memory<br><small>Due Dec 8, 11:59 PM · attempt 1 of 3</small></dd>
+          <dt>File</dt><dd>${I('file')}ps6-final.pdf · 2.1 MB · 6 pages <u style="color:var(--accent-ink)">Preview</u><br><small>Same file you exported from Overleaf at 1:52 PM</small></dd>
+          <dt>Comment</dt><dd><small>none</small></dd></dl>
+        <div class="actions"><button class="btn primary">Approve once</button><button class="btn">${I('hand')}Take over</button><span class="grow"></span><button class="btn ghost danger">Deny</button></div>
+        <div class="hsep" style="margin:12px 0 10px"></div>
+        <div class="note">${I('shield')}If the file, the account or the page changes, jaal asks again. The click happens only after you approve.</div>
+      </div>
+      <div class="ov glass card arrive" style="left:${PX + 96}px;bottom:24px;width:340px;padding:11px 12px">
+        <div style="display:flex;align-items:center;gap:8px"><span class="st done" style="padding:0">${I('check')}</span><b style="font-size:13px">Redeploy studi-web · done</b><span class="grow"></span><span style="font-size:12px;color:var(--ink-3)">2:14 PM</span></div>
+        <div style="font-size:12.5px;color:var(--ink-2);margin:5px 0 8px 21px">Vercel confirmed: deployment <span class="mono">studi-web-8fk2</span> is Ready on Production.</div>
+        <div class="actions" style="margin-left:21px"><button class="btn sm">${I('receipt')}Receipt</button><button class="btn sm ghost">Open the tab</button></div></div>`;
+    return windowHTML({ side: sidebar({ url: ['canvas.stateu.edu', '/courses/341/assignments/6'], today: runsToday(true), dots: { school: 1 } }), page: canvasPage(), driven: true, over });
+  },
+};
+S['2B'] = {
+  title: 'Browser use', opt: 'Permits and a runs board',
+  cap: '<b>B · Permits and a runs board.</b> Before a run starts you see its permit: the sites it may use, read only or not, and the exact effects it may make, such as "submit once on canvas.stateu.edu". Inside the permit it runs without asking; anything outside lands in Needs you. The Runs page (from a thread\'s status or the space\'s dot) shows every run as a live tile you can click into to take over, one queue of decisions, and receipts that say whether the site confirmed, failed or left it uncertain (check before retrying). <b>New:</b> you approve effects before the run instead of interrupting it, and the permit is what jaal enforces, whatever the model says.',
+  render() {
+    const mini = (html) => `<div class="mini">${html}</div>`;
+    const tile = (o) => `<div class="rtile${o.need ? ' need' : ''}"><div class="shot">${mini(o.page)}${o.cur ? `<div class="acur" style="left:${o.cur[0]}px;top:${o.cur[1]}px"><svg viewBox="0 0 20 20" style="color:var(--accent)" fill="currentColor"><use href="#i-cursor"/></svg></div>` : ''}</div>
+      <div class="meta"><div class="l1"><span class="tg">${I('thread')}</span><span class="t">${o.title}</span>${o.st}</div><div class="l2">${o.l2}</div><div class="permit">${o.permit}</div></div></div>`;
+    const page = `<div class="jp"><div class="jp-head"><h2>Runs</h2><div class="jp-tabs"><span class="on">Now · 3</span><span>Today · 7</span><span>Receipts</span></div><span class="grow"></span><button class="btn sm">${I('plus')}New run</button></div>
+      <div class="jp-body" style="display:flex;gap:18px;padding:18px 20px">
+        <div style="flex:1;min-width:0"><div class="tiles">
+          ${tile({ title: 'Submit PS6 to Canvas', st: '<span class="st need">Needs you</span>', need: 1, page: canvasPage(), cur: [200, 168], l2: 'Wants to submit a different file than the permit names', permit: `<span class="tok">${F('canvas')}canvas.stateu.edu</span><span class="tok">May submit once: ps6-final.pdf</span>` })}
+          ${tile({ title: 'Flights to HYD, Dec 19', st: '<span class="st run"><span class="spin"></span>3 of 5 sites</span>', page: flightsPage(), cur: [150, 90], l2: 'Comparing fares, cheapest so far $1,084 via DOH', permit: `<span class="tok">${I('eye')}Read only</span><span class="tok">Any flight site</span>` })}
+          ${tile({ title: 'Redeploy studi-web', st: `<span class="st done">${I('check')}Confirmed</span>`, page: vercelDash(), l2: 'Finished 2:14 PM · 4 steps · 1 effect', permit: `<span class="tok">${F('vercel')}vercel.com</span><span class="tok">May redeploy studi-web</span>` })}
+          <div class="rtile" style="display:grid;place-items:center;box-shadow:inset 0 0 0 1.5px var(--line);background:none;color:var(--ink-3);font-size:13px;min-height:200px"><span style="display:grid;justify-items:center;gap:6px">${I('plus')}Start a run from a thread, or hand one over from Claude Code</span></div>
+        </div></div>
+        <div style="width:340px;flex:none">
+          <span class="lbl" style="margin:2px 0 8px">Needs you</span>
+          <div class="card pop" style="background:var(--pg-bg);box-shadow:0 0 0 1.5px var(--warn), var(--card-shadow)">
+            <h3>Outside the permit: different file</h3><p class="sub">Submit PS6 to Canvas</p>
+            <dl class="kv" style="grid-template-columns:78px 1fr"><dt>Permit says</dt><dd>${I('file')}ps6-final.pdf</dd><dt>Page has</dt><dd>${I('file')}<span class="hl">ps6-final (1).pdf</span><br><small>2.1 MB, downloaded 2:31 PM</small></dd><dt>Effect</dt><dd>Submit to CS 341 as kn23@stateu.edu</dd></dl>
+            <div class="actions"><button class="btn primary sm">Allow this file</button><button class="btn sm">${I('hand')}Take over</button><span class="grow"></span><button class="btn sm ghost danger">Stop run</button></div></div>
+          <span class="lbl" style="margin:20px 0 8px">Receipts</span>
+          <div class="panel" style="padding:4px 12px">
+            <div class="prow"><span class="st done" style="padding:0">${I('check')}</span><span class="t">Redeployed studi-web<small>Vercel: studi-web-8fk2 Ready · 2:14 PM</small></span></div>
+            <div class="prow"><span class="st done" style="padding:0">${I('check')}</span><span class="t">Paid Vercel invoice, $20.00<small>Vercel: receipt #2291-0434 · 11:02 AM</small></span></div>
+            <div class="prow"><span class="st" style="padding:0;color:var(--warn-ink)">?</span><span class="t">Sent RSVP to ACM social<small>Form showed no confirmation. Check before retrying.</small></span></div>
+            <div class="prow"><span class="st bad" style="padding:0">${I('x')}</span><span class="t">Renew library book<small>Site said: hold limit reached</small></span></div></div>
+        </div></div></div>`;
+    const today = runsToday(true).map((t, i) => i === 0 ? { ...t, kids: [{ fav: 'canvas', title: 'PS6: Virtual memory · Canvas', own: 1 }] } : t);
+    today.unshift({ html: `<div class="row on">${I('play')}<span class="t">Runs</span><span class="tail"><span class="st need">1</span></span></div>` });
+    return windowHTML({ side: sidebar({ url: ['jaal', '/runs'], today, dots: { school: 1 } }), page });
+  },
+};
+
+// ---------- 3. Cleanup ----------
+// Today before a clean-up: 16 tabs (two scroll off the bottom).
+const CU_TODAY = [
+  T.pr,
+  { fav: 'vercel', title: 'studi-web · Deployments' },
+  { fav: 'ets', title: 'GRE General Test · Register' },
+  { fav: 'gh', title: 'studi #41 · Fix env on preview' },
+  { fav: 'mdn', title: 'backdrop-filter · MDN' },
+  { fav: 'yt', title: 'GRE quant in 30 minutes' },
+  { fav: 'spotify', title: 'Lo-fi for studying' },
+  { fav: 'canvas', title: 'PS6: Virtual memory' },
+  { fav: 'shop', title: 'Trail running shoes' },
+  { fav: 'mail', title: 'Inbox (3) · Gmail' },
+  { fav: 'cf', title: 'Pricing · Workers docs' },
+  { fav: 'read', title: 'OSTEP: TLBs' },
+  { fav: 'google', title: 'rust gpui text input ime' },
+  { fav: 'gh', title: 'chitti · lease.ts' },
+];
+const mi = (lead, label, right = '', cls = '') => `<div class="mi${cls ? ' ' + cls : ''}">${lead}<span class="t">${label}</span>${right ? `<small>${right}</small>` : ''}</div>`;
+const rd = (on) => `<span class="rd${on ? ' on' : ''}"></span>`;
+const moved = (fav, title) => ({ fav, title, cls: 'moved arrive', tail: 'moved' });
+// The sidebar right after a clean-up: tabs sit in their folders, marked until you next click.
+const CU_AFTER_PINNED = [
+  { folder: 'blue', title: 'jaal', open: 1, kids: [{ fav: 'gh', title: 'jaal · Pull requests', asleep: 1 }, moved('gh', 'jaal #62 · Thread rows in Today'), moved('mdn', 'backdrop-filter · MDN')] },
+  { folder: 'amber', title: 'Chitti', n: 5, tail: '<span class="mvn">+1</span>' },
+  { folder: 'green', title: 'Studi', open: 1, kids: [{ fav: 'gh', title: 'studi · vercel.json', asleep: 1 }, moved('vercel', 'studi-web · Deployments'), moved('gh', 'studi #41 · Fix env on preview'), moved('cf', 'Pricing · Workers docs')] },
+];
+const CU_STAYED = [{ fav: 'mail', title: 'Inbox (3) · Gmail', tail: 'stays' }, { fav: 'spotify', title: 'Lo-fi for studying', tail: 'playing' }, { fav: 'google', title: 'rust gpui text input ime' }];
+
+S['3A'] = {
+  title: 'AI tab cleanup', opt: 'All in the sidebar',
+  cap: '<b>A · All in the sidebar.</b> Clean up just does it: tabs slide into their spaces and folders, stay tinted until you next click, and a toast says what happened with Undo and See what moved. The ▾ next to Clean up holds the rest: Clean up now, Add a rule, your rules, auto clean, and "Show me first" for people who want a preview. Rules live with the thing they fill: right-click any folder or space › What goes here, and say it in plain words. jaal shows which open tabs fit before you save, and each rule can move on its own or ask first. A first-time user learns this from one line in the first toast, not a tour. <b>New:</b> no rules page to find; the folder is where you say what goes in it.',
+  states: { menu: 'Clean up ▾', after: 'After', rule: 'What goes here' },
+  render(st) {
+    if (st === 'menu') {
+      const over = `<div class="ov glass menu pop" style="left:118px;top:323px;width:310px;--from:10% 0">
+        ${mi(I('sort'), 'Clean up now', '16 tabs', 'on')}
+        ${mi(I('plus'), 'Add a rule…')}
+        ${mi(I('sliders'), 'Rules', `5 ${I('chevr')}`)}
+        <div class="msep"></div>
+        <div class="mlbl">Clean up on its own</div>
+        ${mi(rd(false), 'Off')}
+        ${mi(rd(true), 'When Today passes 15 tabs')}
+        ${mi(rd(false), 'Every evening at 6 PM')}
+        <div class="msep"></div>
+        <div class="mi tall"><span class="t">Show me first<small>Off: tabs move right away. Undo always works.</small></span><span class="toggle"></span></div>
+        <div class="msep"></div>
+        <div class="mhint">${folderIcon('blue')}<span>Tell a folder or space what goes in it: <b>right-click › What goes here</b>.</span></div></div>`;
+      return windowHTML({ side: sidebar({ url: ['google.com', '/search?q=vercel+vs+cloudflare…'], cleanMenu: 'press', today: CU_TODAY }), page: serpPage(), over });
+    }
+    if (st === 'rule') {
+      const pinned = [{ folder: 'blue', title: 'jaal', n: 6, cls: 'on' }, PINNED[1], PINNED[2]];
+      const fit = (fav, title, from, alt) => `<div class="fitr${alt ? ' alt' : ''}">${F(fav)}<span class="t">${title}</span><small>${from}</small></div>`;
+      const over = `<div class="ov glass card pop" style="left:${PX + 12}px;top:150px;width:440px;padding:14px 14px 12px;--from:0 20%">
+          <span class="pointer" style="left:-7px;top:50px"></span>
+          <div style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-3);margin-bottom:8px">jaal folder ${I('chevr')} What goes here</div>
+          <div style="display:flex;align-items:center;gap:9px;margin-bottom:10px">${folderIcon('blue')}<h3>What goes in jaal?</h3><span class="grow"></span><span class="tok">${P('dev')}Dev</span></div>
+          <div class="field">The jaal repo, its PRs and CI, and Chromium or GPUI docs I read for it.<span class="caret"></span></div>
+          <div class="parsed" style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:10px 0 12px;font-size:12px;color:var(--ink-3)">jaal reads this as <span class="tok">${F('gh')}kausthubh-coder/jaal</span><span class="tok">${F('mdn')}Chromium, GPUI docs</span>${I('arrowr')}<span class="tok dst">${folderIcon('blue')}jaal</span></div>
+          <span class="lbl" style="margin-bottom:6px">Fits now · 3 open tabs</span>
+          <div class="fitl">${fit('gh', 'jaal #62 · Thread rows in Today', 'in Today', 1)}${fit('mdn', 'backdrop-filter · MDN', 'in Today')}${fit('doc', 'GPUI book · Text input', `in ${P('school')} School`, 1)}</div>
+          <div style="display:flex;align-items:center;gap:10px;margin:12px 0 12px;font-size:13px"><span>When a tab fits</span><span class="segc"><span class="on">Move it</span><span>Ask first</span></span></div>
+          <div class="actions"><button class="btn primary">Save and move 3</button><button class="btn">Save</button><span class="grow"></span><button class="btn ghost">Cancel</button></div>
+          <div class="hsep" style="margin:12px 0 9px"></div>
+          <div class="note">${I('sort')}Clean up ▾ › Add a rule opens this same box, with a place to pick the folder.</div></div>`;
+      return windowHTML({ side: sidebar({ url: ['google.com', '/search?q=vercel+vs+cloudflare…'], pinned, today: CU_TODAY }), page: `<div style="opacity:.6;height:100%">${serpPage()}</div>`, over });
+    }
+    const over = `<div class="ov glass card arrive" style="left:${PX + 16}px;bottom:24px;width:452px;padding:12px 14px">
+        <div style="display:flex;align-items:center;gap:9px"><span class="st done" style="padding:0">${I('check')}</span><b style="font-size:13.5px">Moved 12 tabs</b><span style="font-size:12.5px;color:var(--ink-3)">closed 1 duplicate</span><span class="grow"></span><button class="btn sm">${I('undo')}Undo</button><button class="btn sm ghost">See what moved</button></div>
+        <div style="display:flex;align-items:center;gap:12px;margin:8px 0 0 23px;font-size:12.5px;color:var(--ink-2)"><span style="display:inline-flex;gap:5px;align-items:center">${P('dev').replace('<svg', '<svg width="15" height="15"')}Dev 6</span><span style="display:inline-flex;gap:5px;align-items:center">${P('school').replace('<svg', '<svg width="15" height="15"')}School 4</span><span style="display:inline-flex;gap:5px;align-items:center">${P('personal').replace('<svg', '<svg width="15" height="15"')}Personal 2</span><span style="color:var(--ink-3)">· 3 stayed</span></div>
+        <div class="hsep" style="margin:11px 0 10px"></div>
+        <div class="mhint" style="margin:0;background:none;padding:0">${I('pencil')}<span><b>Wrong place?</b> Drag the tab where it goes and jaal learns. Or right-click a folder › What goes here.</span><button class="btn sm ghost" style="margin-left:auto">Got it</button></div></div>`;
+    return windowHTML({ side: sidebar({ url: ['google.com', '/search?q=vercel+vs+cloudflare…'], pinned: CU_AFTER_PINNED, today: CU_STAYED, counts: { school: '+4', personal: '+2' } }), page: serpPage(), over });
+  },
+};
+S['3B'] = {
+  title: 'AI tab cleanup', opt: 'Say it in the bar',
+  cap: '<b>B · Say it in the bar.</b> Type > in the command bar and say where things go: "> keep my GitHub repos in Dev, a folder each". The bar shows how jaal read it and which open tabs fit, before you save. Enter saves the rule; Ctrl+Enter saves it and cleans up now. The result stays in Today as one row, "Moved 12 · Undo", that opens to show what went where, and the rule shows up as a card you can edit or undo. Every space keeps its rules on its own page under What goes here, next to its folders\' lines, and jaal adds a card when you keep moving the same kind of tab by hand. <b>New:</b> one sentence sets a rule from anywhere, and the receipt sits in the sidebar instead of a toast that disappears.',
+  states: { ask: 'Ask in the bar', after: 'Rule card', rules: "Dev's rules" },
+  render(st) {
+    if (st === 'ask') {
+      const fit = (fav, title, dst, alt) => `<div class="fitr${alt ? ' alt' : ''}">${F(fav)}<span class="t">${title}</span><small>${I('arrowr')}${folderIcon(dst[0])}${dst[1]}</small></div>`;
+      const rows = `<div class="res top on"><span class="big acc">${I('sort')}</span><span class="t2"><b>New rule for Dev</b><small>Here's how jaal read it · 5 open tabs fit</small></span><span class="kind">Save <span class="key">↵</span></span></div>
+        <div class="ruleq"><p>"My GitHub repos go to Dev, each in a folder named after the repo."</p>
+          <div class="parsed" style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:12px;color:var(--ink-3)"><span class="tok">${F('gh')}github.com/kausthubh-coder/*</span>${I('arrowr')}<span class="tok dst">${P('dev')}Dev</span><span class="tok dst">${I('folder')}folder per repo</span></div>
+          <div class="fitl" style="margin:10px 0 8px">${fit('gh', 'jaal #62 · Thread rows in Today', ['blue', 'jaal'], 1)}${fit('gh', 'studi #41 · Fix env on preview', ['green', 'Studi'])}${fit('gh', 'chitti · lease.ts', ['amber', 'Chitti'], 1)}</div>
+          <div style="display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ink-3)"><span>When a tab fits</span><span class="segc"><span class="on">Move it</span><span>Ask first</span></span><span class="grow"></span><span>+2 more</span></div></div>
+        <div class="res">${I('sort')}<span class="t2">Save and clean up now <small>Runs every rule on Today's 16 tabs</small></span><span class="kind"><span class="key">Ctrl</span><span class="key">↵</span></span></div>
+        <div class="sec">Other commands</div>
+        <div class="res">${I('sort')}<span class="t2">&gt; clean up</span><span class="kind">Clean up Today now</span></div>
+        <div class="res">${I('sliders')}<span class="t2">&gt; rules</span><span class="kind">Open Dev's rules</span></div>`;
+      return windowHTML({
+        side: sidebar({ url: ['google.com', '/search?q=vercel+vs+cloudflare…'], urlCls: 'lifted', today: CU_TODAY }),
+        page: serpPage(),
+        over: composerTyping({
+          top: 64,
+          q: '<span style="color:var(--accent-ink);font-weight:600">&gt;</span> keep my GitHub repos in Dev, a folder each',
+          routes: [{ ic: 'search', label: 'Search' }, { ic: 'thread', label: 'Ask' }, { ic: 'sort', label: 'Rule', on: true }],
+          rows, foot: [['↵', 'Save rule'], ['Ctrl ↵', 'Save and clean up'], ['Esc', 'Close']],
+        }),
+      });
+    }
+    const pinnedClosed = [{ folder: 'blue', title: 'jaal', n: 8, tail: '<span class="mvn">+2</span>' }, { folder: 'amber', title: 'Chitti', n: 5, tail: '<span class="mvn">+1</span>' }, { folder: 'green', title: 'Studi', n: 6, tail: '<span class="mvn">+3</span>' }];
+    const rk = (sp, path, n, extra = '') => `<div class="rk">${P(sp)}${path}${extra}<small>+${n}</small></div>`;
+    const receipt = { html: `<div class="row rcpt">${I('sort')}<span class="t">Moved 12 · closed 1</span><span class="tail"><u>Undo</u>${I('chevd')}</span></div>
+      <div class="kids" style="margin:0 0 4px 12px">${rk('dev', `Dev ${I('chevr')} jaal`, 2)}${rk('dev', `Dev ${I('chevr')} Studi`, 3)}${rk('dev', `Dev ${I('chevr')} Chitti`, 1)}${rk('school', `School ${I('chevr')} GRE prep`, 2, ' <span class="newf">new</span>')}${rk('school', `School ${I('chevr')} CS 341`, 2)}${rk('personal', 'Personal', 2)}</div>` };
+    const side = (extra = {}) => sidebar({ url: ['google.com', '/search?q=vercel+vs+cloudflare…'], pinned: pinnedClosed, today: [receipt, ...CU_STAYED], counts: { school: '+4', personal: '+2' }, ...extra });
+    if (st === 'after') {
+      const over = `<div class="ov glass card pop" style="left:${PX + (1180 - 500) / 2}px;top:64px;width:500px;padding:14px 16px">
+          <div style="display:flex;align-items:center;gap:9px"><span class="st done" style="padding:0">${I('check')}</span><b style="font-size:14px">Rule saved in Dev</b><span class="grow"></span><span class="st mut">from the bar</span></div>
+          <p style="margin:10px 0 8px;font-size:14px;line-height:1.45">"My GitHub repos go to Dev, each in a folder named after the repo."</p>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:12px;color:var(--ink-3)"><span class="tok">${F('gh')}github.com/kausthubh-coder/*</span>${I('arrowr')}<span class="tok dst">${P('dev')}Dev</span><span class="tok dst">${I('folder')}folder per repo</span></div>
+          <div class="hsep" style="margin:12px 0"></div>
+          <div class="actions"><span style="font-size:12.5px;color:var(--ink-2)">Moved 6 tabs with it. New tabs follow it too.</span><span class="grow"></span><button class="btn sm">${I('pencil')}Edit</button><button class="btn sm">${I('undo')}Undo</button></div></div>
+        <div class="ov tip arrive" style="left:${PX + (1180 - 500) / 2}px;top:234px"><span>Next time, type <b>&gt;</b> in the bar and say where things go.</span></div>`;
+      return windowHTML({ side: side(), page: serpPage(), over });
+    }
+    const rule = (o) => `<div class="rule${o.cls ? ' ' + o.cls : ''}">${o.k ? `<div class="k">${o.k}</div>` : ''}<p>${o.p}</p>${o.parsed ? `<div class="parsed">${o.parsed}</div>` : ''}${o.rf ? `<div class="rf">${o.rf}</div>` : ''}</div>`;
+    const mode = (ask) => `<span class="segc"><span class="${ask ? '' : 'on'}">Move it</span><span class="${ask ? 'on' : ''}">Ask first</span></span>`;
+    const fr = (c, name, line) => `<div class="frow">${folderIcon(c)}<span class="t"><b>${name}</b><small>${line}</small></span><button class="ib sm">${I('pencil')}</button></div>`;
+    const page = `<div class="jp"><div class="jp-head"><span style="width:22px;height:22px">${P('dev')}</span><h2>Dev</h2><div class="jp-tabs"><span>General</span><span class="on">What goes here</span><span>Profile and sign-ins</span></div><span class="grow"></span><button class="btn">${I('sort')}Clean up now</button></div>
+      <div class="jp-body" style="display:flex">
+        <div style="flex:1;min-width:0;padding:18px 24px">
+          <p style="margin:0 0 14px;color:var(--ink-3);font-size:13px">Clean up moves tabs that fit into Dev. Say it in your own words; jaal shows what fits before it saves.</p>
+          ${rule({ cls: 'new', k: `${I('thread')}Added from the bar · just now`, p: 'My GitHub repos go to Dev, each in a folder named after the repo.', parsed: `<span class="tok">${F('gh')}github.com/kausthubh-coder/*</span>${I('arrowr')}<span class="tok dst">${I('folder')}folder per repo</span>`, rf: `<span>Moved 6 today</span><span class="grow"></span>${mode(false)}` })}
+          ${rule({ cls: 'learned', k: `${I('hand')}Learned from you`, p: 'Chromium and GPUI docs go in jaal.', parsed: `<span>You moved 3 like this by hand:</span><span class="tok">${F('mdn')}backdrop-filter</span><span class="tok">${F('doc')}GPUI book</span><span class="tok">${F('doc')}chromium.googlesource</span>`, rf: `<button class="btn sm primary">Keep rule</button><button class="btn sm ghost">Not now</button>` })}
+          ${rule({ p: 'Vercel, Cloudflare and localhost for my projects.', parsed: `<span class="tok">${F('vercel')}vercel.com</span><span class="tok">${F('cf')}cloudflare.com</span><span class="tok">${I('globe')}localhost</span>`, rf: `<span>Moved 3 today</span><span class="grow"></span>${mode(false)}` })}
+          ${rule({ p: 'Never move Gmail, or a tab that is playing music.', rf: `<span>Kept 2 in Today</span><span class="grow"></span><span class="st mut">Exception</span>` })}
+          <div class="rule" style="box-shadow:inset 0 0 0 1.5px var(--line);background:none"><p style="color:var(--ink-3);margin:0">Add a rule, like "design inspiration goes here"</p></div>
+        </div>
+        <div style="width:340px;flex:none;border-left:1px solid var(--line);padding:18px 20px;box-sizing:border-box">
+          <span class="lbl" style="margin-bottom:4px">Folders in Dev</span>
+          ${fr('blue', 'jaal', 'The jaal repo, its PRs and CI, Chromium and GPUI docs')}
+          ${fr('amber', 'Chitti', 'Chitti repo and the Mac mini dashboard')}
+          ${fr('green', 'Studi', 'Studi repo, its Vercel project, Convex docs')}
+          <span class="lbl" style="margin:22px 0 4px">Clean up</span>
+          <div class="frow"><span class="t"><b>On its own</b><small>When Today passes 15 tabs</small></span><span class="select">Change${I('chevd')}</span></div>
+          <div class="frow"><span class="t"><b>Show me first</b><small>Off: tabs move right away, Undo works</small></span><span class="toggle" style="margin-top:4px"></span></div>
+          <div class="note" style="margin-top:14px">${I('cpu')}Sorting uses a small model on your own Claude or ChatGPT plan. It sees titles and addresses, not page text.</div>
+        </div></div></div>`;
+    return windowHTML({ side: side({ url: ['jaal', '/spaces/dev'] }), page });
+  },
+};
+
+// ---------- 4. Rewind ----------
+function libHead(on) {
+  const tabs = [['archive', 'Journal'], ['rewind', 'Rewind'], ['clock', 'Later'], ['bookmark', 'Saved'], ['download', 'Downloads'], ['key', 'Sign-ins']];
+  return `<div class="jp-head"><h2>Library</h2><div class="jp-tabs">${tabs.map(([i, n]) => `<span class="${n === on ? 'on' : ''}">${I(i)}${n}</span>`).join('')}</div><span class="grow"></span><div class="jp-search">${I('search')}Search the Library</div></div>`;
+}
+const libSide = (extraToday = []) => sidebar({ url: ['jaal', '/library'], today: [...extraToday, T.pr, T.ps6, T.mail] }).replace(`<button class="ib">${I('library')}</button>`, `<button class="ib on">${I('library')}</button>`);
+// A page as Rewind captured it. Marks are where a search matched.
+function articlePage(o) {
+  return `<div class="site art"><div class="art-top">${F(o.fav)}${o.site}<span class="grow"></span><span class="pg-mut" style="font-weight:400;font-size:13px">${o.nav || ''}</span></div>
+    <div class="art-col"${o.pad ? ` style="padding-top:${o.pad}px"` : ''}><div class="art-crumb">${o.crumb}</div><h1>${o.title}</h1>${o.body}</div></div>`;
+}
+const OSTEP = (hit, pad) => articlePage({
+  pad, fav: 'read', site: 'ostep.org', nav: 'Contents · PDF', crumb: 'Operating Systems: Three Easy Pieces › Chapter 19', title: 'Paging: Faster Translations (TLBs)',
+  body: `<p>Paging splits memory into fixed-size pages, but every lookup now needs an extra memory read to find the page table entry. That is slow.</p>
+    <p>To speed it up, the chip keeps a small cache of recent translations, called a translation-lookaside buffer, or TLB. A hit skips the page table entirely.</p>
+    <h2>19.5 ${hit ? '<span class="m">TLB reach</span>' : 'TLB reach'}</h2>
+    <p>${hit ? '<span class="m">TLB reach</span>' : 'TLB reach'} is the number of entries times the page size. With 64 entries and 4 KB pages, it covers 256 KB. A program that touches more memory than that misses often.</p>
+    <p>One fix is bigger pages. With 2 MB pages, the same 64 entries cover 128 MB, which is why databases ask for huge pages.</p>`,
+});
+// Times are hours on Tuesday. Each run is one activity in one space.
+const RW_DAY = [
+  { a: 9.1, b: 11.3, sp: 'dev', label: 'jaal: thread rows', favs: ['gh', 'gh', 'mdn'] },
+  { a: 11.4, b: 12.4, sp: 'school', label: 'Lecture 14', favs: ['doc'] },
+  { a: 12.5, b: 13.4, sp: 'dev', label: 'Studi env bug', favs: ['vercel', 'gh'] },
+  { a: 13.5, b: 14, sp: 'personal', label: 'Lunch', favs: ['yt'] },
+  { a: 14.05, b: 16.6, sp: 'school', label: 'PS6: paging and TLBs', favs: ['read', 'google', 'reddit', 'yt', 'canvas'], hit: 1 },
+  { a: 17, b: 17.8, sp: 'school', label: 'GRE', favs: ['ets'] },
+  { a: 18, b: 20.2, sp: 'personal', label: 'Flights home', favs: ['plane', 'google'] },
+  { a: 20.5, b: 22.8, sp: 'dev', label: 'jaal: Mac port notes', favs: ['gh', 'doc'], hit: 1 },
+];
+function timeline(o) {
+  const h0 = 8, h1 = 23.5, pct = (t) => ((t - h0) / (h1 - h0)) * 100;
+  const hue = (sp) => SP[sp].ha;
+  const segs = RW_DAY.map((s) => `<span class="tseg${o.search && !s.hit ? ' dim' : ''}" style="left:${pct(s.a)}%;width:${pct(s.b) - pct(s.a)}%;background:oklch(0.72 0.1 ${hue(s.sp)} / .28);box-shadow:inset 0 0 0 1px oklch(0.6 0.12 ${hue(s.sp)} / .4)">${s.favs.map(F).join('')}</span>`).join('');
+  const labels = RW_DAY.filter((s) => s.b - s.a > 0.9).map((s) => `<span style="left:${pct(s.a)}%;max-width:${pct(s.b) - pct(s.a)}%">${s.label}</span>`).join('');
+  const hours = [9, 11, 13, 15, 17, 19, 21, 23].map((h) => `<span style="left:${pct(h)}%">${h > 12 ? h - 12 + ' PM' : h === 12 ? '12 PM' : h + ' AM'}</span>`).join('');
+  const marks = o.search ? [14.6, 15.67, 15.8, 16.1, 21.3].map((t) => `<i class="mk" style="left:${pct(t)}%"></i>`).join('') : '';
+  return `<div class="ov glass tl ${o.cls || ''}" style="left:${PX + 16}px;right:24px;bottom:16px">
+    <div class="tl-head"><button class="ib sm">${I('back')}</button><b>Tuesday, Dec 1</b><button class="ib sm">${I('fwd')}</button>${o.head}</div>
+    <div class="tl-body"><div class="tl-labels">${labels}</div><div class="tl-strip">${segs}</div>${marks}<div class="tl-hours">${hours}</div>
+      <div class="tl-ph" style="left:${pct(15.67)}%"><b>${o.bubble}</b></div></div></div>`;
+}
+function rewindSidebar() {
+  const pinned = [{ folder: 'blue', title: 'CS 341', open: 1, kids: [{ fav: 'doc', title: 'Lecture 14: Paging and TLBs' }, { fav: 'canvas', title: 'PS6: Virtual memory' }] }, { folder: 'violet', title: 'GRE prep', n: 2 }];
+  const today = [{ fav: 'read', title: 'OSTEP: TLBs', on: true, tail: '70%' }, { fav: 'google', title: 'tlb reach formula' }, { fav: 'reddit', title: 'r/osdev · TLB shootdown' }, { fav: 'doc', title: 'ps6 draft · Overleaf' }, { fav: 'yt', title: 'Page tables, visually', tail: '12:40' }];
+  return sidebar({ space: 'school', url: [`${I('rewind')}Tue 3:40 PM`, '&nbsp;· your sidebar then'], urlCls: 'past', pinned, favs: ['canvas', 'cal', 'mail', 'doc', 'ets', 'yt'], today });
+}
+S['4A'] = {
+  title: 'Rewind', opt: 'Search over the page, scrub the day',
+  cap: '<b>A · Search over the page, scrub the day.</b> One shortcut lays Rewind over whatever you are on: a search box at the top and the day as a strip at the bottom, each stretch of time colored by space with the sites you used on it and the activity named above it. Drag the playhead and the page shows what it looked like then (from a small capture), and the sidebar turns back to how it was. Restore brings that moment back: the tabs as a folder in Today, each scrolled to where you were. Search marks every moment that matched on the strip and steps through them. What is recorded, Pause and Skip this site sit right under the search box. <b>New:</b> the timeline gives back your tabs, not just a picture of them.',
+  states: { scrub: 'Scrub', search: 'Search' },
+  render(st) {
+    const search = st === 'search';
+    const top = `<div class="ov" style="left:${PX + (1180 - 620) / 2}px;top:22px;width:620px">
+        <div class="glass rw-box">${I('rewind')}${search ? `<span class="q">tlb reach<span class="caret"></span></span><span class="rt">2 of 9 <button class="ib sm">${I('chevd')}</button></span>` : `<span class="ph">Search anything you've seen</span><span class="rt"><span class="key">Esc</span> back to now</span>`}</div>
+        ${search ? `<div class="rw-priv"><span class="glass gpill on">All <small>9</small></span><span class="glass gpill">${F('read')}ostep.org <small>3</small></span><span class="glass gpill">${F('yt')}YouTube <small>2</small></span><span class="glass gpill">${F('google')}Google <small>2</small></span><span class="glass gpill">${F('gh')}GitHub <small>1</small></span><span class="glass gpill">${F('reddit')}Reddit <small>1</small></span></div>`
+        : `<div class="rw-priv"><span class="glass gpill rec">Recording tabs, page text and small captures · on this PC</span><span class="glass gpill">${I('pause')}Pause</span><span class="glass gpill">${I('eyeoff')}Skip ostep.org</span></div>`}</div>`;
+    const head = search
+      ? `<span class="grow"></span><span style="font-size:12.5px;color:var(--ink-3)">9 matches on 3 days · yellow marks</span><span class="grow"></span><button class="btn sm">Open this page</button><button class="btn sm primary">${I('rewind')}Restore 7 tabs</button>`
+      : `<span class="grow"></span><span class="sugchip">${I('spark')}You submit to Canvas the same 5 steps each week. <b>Make it a recipe</b></span><span class="grow"></span><button class="btn sm">Open this page</button><button class="btn sm primary">${I('rewind')}Restore 7 tabs</button>`;
+    const over = `<span class="capchip" style="left:${PX + 18}px;bottom:186px">${I('clock')}As it looked · Tue 3:40 PM · scrolled to 70%</span>${top}${timeline({ search, head, bubble: 'Tue 3:40 PM · 5 days ago' })}`;
+    return windowHTML({ side: rewindSidebar(), page: OSTEP(search, search ? 150 : 120), over, pageCls: 'past' });
+  },
+};
+// Small captures for the results grid.
+const capPages = {
+  ostep: () => OSTEP(true),
+  slides: () => `<div class="site" style="height:100%;background:#20242c;display:grid;place-items:center"><div style="width:900px;height:560px;background:#fff;color:#1c1c1e;padding:50px 60px;box-sizing:border-box;font:16px/1.5 system-ui"><div style="font-size:14px;color:#7a1f2b;font-weight:700">CS 341 · Lecture 14</div><div style="font-size:40px;font-weight:700;margin:12px 0 26px">Why <span class="m">TLB reach</span> matters</div><div style="font-size:24px;line-height:1.6">• reach = entries × page size<br>• 64 × 4 KB = 256 KB<br>• working set &gt; reach → misses</div></div></div>`,
+  google: () => `<div class="site serp"><div class="serp-top"><span class="serp-logo"><span>G</span><span>o</span><span>o</span><span>g</span><span>l</span><span>e</span></span><div class="serp-box">tlb reach formula</div></div><div class="serp-res" style="padding-top:30px"><div class="serp-r"><a style="font-size:26px"><span class="m">TLB reach</span> = number of entries × page size</a><p style="font-size:18px">The amount of memory reachable from the TLB. For example, 64 entries × 4 KB pages gives 256 KB…</p></div><div class="serp-r"><a style="font-size:22px">Translation lookaside buffer · Wikipedia</a></div></div></div>`,
+  yt: () => `<div class="site" style="height:100%;padding:24px 40px;box-sizing:border-box"><div style="height:500px;border-radius:12px;background:#0f0f0f;position:relative;display:grid;place-items:center"><div style="color:#fff;font:600 44px system-ui">Page tables, visually</div><div style="position:absolute;left:0;right:0;bottom:40px;text-align:center"><span style="background:#000c;color:#fff;font:28px system-ui;padding:6px 14px">so the <span class="m">TLB reach</span> is only 256 KB</span></div></div><div style="font:600 26px system-ui;margin-top:18px">Page tables, visually · 12:40</div></div>`,
+  reddit: () => `<div class="site" style="height:100%;padding:30px 60px;box-sizing:border-box;background:var(--pg-sunk)"><div style="font:600 16px system-ui;color:var(--pg-mut)">r/osdev · 3 yr ago</div><div style="font:600 30px system-ui;margin:10px 0 16px">TLB shootdown, explained</div><p style="font-size:20px;line-height:1.6;color:var(--pg-fg2)">Before you worry about shootdowns, check your <span class="m">TLB reach</span>. Most of our misses came from 4 KB pages on a 2 GB heap.</p></div>`,
+  gh: () => `<div class="site" style="height:100%"><div style="height:60px;background:#1f2328;color:#fff;display:flex;align-items:center;padding:0 28px;gap:10px;font-size:16px">${F('gh')}kausthubh-coder / <b>jaal</b></div><div style="padding:28px 40px"><div style="font:600 30px system-ui">docs/engine-mac.md</div><p style="font-size:19px;line-height:1.6;color:var(--pg-fg2);max-width:820px">Apple Silicon uses 16 KB pages, so the same TLB covers four times as much. <span class="m">TLB reach</span> is one reason the Mac build feels faster on big pages.</p></div></div>`,
+};
+S['4B'] = {
+  title: 'Rewind', opt: 'What you did today',
+  cap: '<b>B · What you did today.</b> Rewind in the Library opens on today as a log: what you worked on, grouped into activities with a plain summary, the sites you used, and Restore to get those tabs back where you left them. Between entries, jaal points out steps you repeat and offers to turn them into a recipe the agent can run, or an automation such as a weekday recap; this is where "teach by doing" comes from. Search sits on top: results are small captures of the page with the match in yellow, filtered by space or site, each with Open and Restore. The right column says what is recorded, where it lives, and how to pause or skip a site. <b>New:</b> your day becomes something you can reuse: get it back, sum it up, or hand the repeated part to the agent.',
+  states: { log: 'Today', search: 'Search' },
+  render(st) {
+    const searchBox = (q) => `<div class="dock-in" style="max-width:none;margin:0;height:46px;flex:1">${I('search')}${q ? `<span style="color:var(--ink)">${q}<span class="caret"></span></span>` : "Search anything you've seen"}<span class="rt">${q ? '9 matches' : '<span class="key">Ctrl</span><span class="key">⇧</span><span class="key">R</span>'}</span></div>`;
+    const priv = `<span class="pill rec">Recording on this PC</span><button class="btn sm">${I('pause')}Pause</button>`;
+    if (st === 'search') {
+      const card = (k, o) => `<div class="capc${o.on ? ' on' : ''}"><div class="shot"><div class="mini" style="transform:translate(-${o.x || 0}px,-${o.y || 0}px) scale(${o.s || .42})">${capPages[k]()}</div></div>
+        <div class="meta"><div class="l1">${F(o.fav)}${o.src}<span class="grow"></span>${o.when}</div><div class="l2">${o.title}</div>${o.on ? `<div class="acts"><button class="btn sm">Open</button><button class="btn sm primary">${I('rewind')}Restore that moment</button></div>` : ''}</div></div>`;
+      const fchip = (lead, label, n, on) => `<span class="gpill" style="box-shadow:inset 0 0 0 1px var(--line-strong)${on ? ';background:var(--ink);color:var(--pg-bg)' : ''}">${lead}${label} <small>${n}</small></span>`;
+      const page = `<div class="jp">${libHead('Rewind')}
+        <div class="jp-body" style="padding:18px 22px">
+          <div style="display:flex;align-items:center;gap:10px">${searchBox('tlb reach')}${priv}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 16px">${fchip('', 'All', 9, 1)}${fchip(P('school').replace('<svg', '<svg width="14" height="14"'), 'School', 7)}${fchip(P('dev').replace('<svg', '<svg width="14" height="14"'), 'Dev', 2)}<span style="width:1px;background:var(--line);margin:0 4px"></span>${fchip(F('read'), 'ostep.org', 3)}${fchip(F('yt'), 'YouTube', 2)}${fchip(F('google'), 'Google', 2)}${fchip(F('doc'), 'Slides', 1)}${fchip(F('reddit'), 'Reddit', 1)}</div>
+          <div class="caps">
+            ${card('ostep', { on: 1, fav: 'read', src: 'ostep.org', when: 'Tue 3:40 PM', title: 'Paging: Faster Translations (TLBs)', x: 60, y: 140, s: .6 })}
+            ${card('slides', { fav: 'doc', src: 'cs341 slides', when: 'Tue 11:52 AM', title: 'Lecture 14: Paging and TLBs', x: 52, y: 40, s: .4 })}
+            ${card('yt', { fav: 'yt', src: 'YouTube · at 12:40', when: 'Tue 3:58 PM', title: 'Page tables, visually', x: 0, y: 0, s: .34 })}
+            ${card('google', { fav: 'google', src: 'Google', when: 'Tue 3:02 PM', title: 'tlb reach formula', x: 0, y: 30 })}
+            ${card('reddit', { fav: 'reddit', src: 'r/osdev', when: 'Tue 3:10 PM', title: 'TLB shootdown, explained', x: 0, y: 0 })}
+            ${card('gh', { fav: 'gh', src: 'github.com', when: 'Tue 9:12 PM', title: 'jaal · docs/engine-mac.md', x: 0, y: 0 })}
+          </div></div></div>`;
+      return windowHTML({ side: libSide(), page });
+    }
+    const app = (f) => `<span class="app">${F(f)}</span>`;
+    const entry = (time, title, p, favs, link = 'Restore', extra = '') => `<div class="le"><time>${time}</time><div><b>${title}${extra}</b><p>${p}</p><div class="apps">${favs.map(app).join('')}<span class="lnk">${I('rewind')}${link}</span></div></div></div>`;
+    const sugg = (kind, ic, p, btn) => `<div class="sugg"><div class="k">${I(ic)}${kind}</div><p>${p}</p><div class="actions"><button class="btn sm primary">${btn}</button><button class="btn sm ghost">Not now</button></div></div>`;
+    const sp = (k) => P(k).replace('<svg', '<svg width="16" height="16"');
+    const page = `<div class="jp">${libHead('Rewind')}
+      <div class="jp-body" style="display:flex">
+        <div style="flex:1;min-width:0;padding:18px 26px 0;overflow:hidden">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:18px">${searchBox()}${priv}</div>
+          <div class="dayh"><h3>Today</h3><small>Sunday, Dec 6</small><span class="grow"></span><span class="segc"><span class="on">Today</span><span>Yesterday</span><span>This week</span></span></div>
+          ${entry('9:20 AM', 'Fixed CI on jaal #62', 'You reviewed the thread-rows PR, found the failing lint job, and pushed a fix after reading MDN on backdrop-filter.', ['gh', 'gh', 'mdn'], 'Restore 4 tabs')}
+          ${entry('11:05 AM', 'Studied paging for PS6', 'You went through Lecture 14, read OSTEP\'s TLB chapter to 70%, and watched Page tables, visually to 12:40.', ['doc', 'read', 'google', 'yt'], 'Restore 5 tabs')}
+          ${entry('1:50 PM', 'Submitted PS6', 'You exported ps6-final.pdf from Overleaf and submitted it on Canvas, attempt 1 of 3.', ['doc', 'canvas'], 'Open the receipt')}
+          ${sugg('Suggested recipe', 'spark', 'You submit to Canvas the same way every week: open the assignment, upload the PDF, submit. Save it as a recipe and the agent can do it next time.', 'Create Canvas recipe')}
+          ${entry('2:10 PM', 'Redeployed studi-web', 'An agent signed in to Vercel and redeployed. You checked the preview on GitHub.', ['vercel', 'gh'], 'See the thread', ' <span class="st acc">agent</span>')}
+          ${sugg('Suggested automation', 'clock', 'Sum up what I worked on and put a short recap in Today each weekday at 6 PM.', 'Create daily recap')}
+        </div>
+        <div style="width:312px;flex:none;border-left:1px solid var(--line);padding:18px 20px;box-sizing:border-box">
+          <span class="lbl" style="margin-bottom:6px">Today so far · 5 h 40 m</span>
+          <div class="split"><i style="flex:2.3;background:oklch(0.7 0.12 38)"></i><i style="flex:2.6;background:oklch(0.66 0.11 252)"></i><i style="flex:.8;background:oklch(0.7 0.11 150)"></i></div>
+          <div class="legend"><span>${sp('dev')}Dev<small>2 h 20 m</small></span><span>${sp('school')}School<small>2 h 35 m</small></span><span>${sp('personal')}Personal<small>45 m</small></span></div>
+          <span class="lbl" style="margin:22px 0 4px">What Rewind keeps</span>
+          <div class="prow"><span class="t">Tabs and scroll<small>So Restore puts you back</small></span><span class="toggle on"></span></div>
+          <div class="prow"><span class="t">Page text<small>So search finds what you read</small></span><span class="toggle on"></span></div>
+          <div class="prow"><span class="t">A small capture per visit<small>Low-res, for the results grid</small></span><span class="toggle on"></span></div>
+          <div class="prow"><span class="t">Never<small>Typed text, passwords, private windows</small></span></div>
+          <div class="prow"><span class="t">Skipped sites<small>bank, health portal, +2</small></span><button class="btn sm">Edit</button></div>
+          <div class="prow"><span class="t">Where<small>On this PC only · kept 90 days</small></span></div>
+          <div class="actions" style="margin-top:12px"><button class="btn sm">${I('eyeoff')}Skip a site</button><button class="btn sm ghost danger">${I('trash')}Delete…</button></div>
+        </div></div></div>`;
+    return windowHTML({ side: libSide(), page });
+  },
+};
+
+// ---------- 5. Sign-in ----------
+const SIGN_THREAD = "Vercel or Cloudflare for studi's api";
+const signToday = (onKid) => [{ thread: 1, on: !onKid, title: SIGN_THREAD, tail: '<span class="st need">Sign in</span>', kids: [
+  { fav: 'vercel', title: 'Pricing on Vercel', own: 1 },
+  { fav: 'cf', title: 'Pricing · Workers docs', own: 1 },
+  { fav: 'vercel', title: 'Log in to Vercel', own: 1, on: onKid },
+] }, T.pr, T.mail];
+const acct = (av, color, mail, sub, src, on) => `<div class="acct${on ? ' on' : ''}"><span class="avatar" style="background:${color}">${av}</span><span class="t"><b>${mail}</b><small>${sub}</small></span><span class="src">${F(src[0])}${src[1]}</span></div>`;
+const PLAIN = `<div class="plain">${I('eyeoff')}<span>The agent never sees your password. jaal fills it after you pick the account.</span></div>`;
+S['5A'] = {
+  title: 'Agent sign-in', opt: 'jaal fills, you pick',
+  cap: '<b>A · jaal fills, you pick.</b> When an agent hits a login it asks jaal to sign in and pauses. jaal shows the request in two places at once, and either one answers it. On the tab, the account picker points at the login field but is drawn by jaal on top of everything: it starts in the sidebar, crosses the page edge and carries jaal\'s mark, so a page can\'t fake it. In the thread, the same request is a card: which site, which account, how long the grant lasts, Approve with Windows Hello. After you approve, jaal\'s password manager fills the email, password and code on that exact site, and the agent only hears "signed in as kausthubh.n@gmail.com". <b>New:</b> the sign-in is a jaal decision you can answer from the thread, and the secret never passes through the model.',
+  states: { page: 'On the tab', thread: 'In the thread' },
+  render(st) {
+    if (st === 'thread') {
+      const page = `<div class="jp th"><div class="th-head"><span class="tg">${I('thread')}</span><b>${SIGN_THREAD}</b><span class="st mut">Dev</span><span class="grow"></span><span class="pill">${F('claude')}Claude · your plan</span><button class="ib">${I('more')}</button></div>
+        <div class="th-body"><div class="th-col">
+          <div class="ans" style="color:var(--ink-3);font-size:13.5px;margin-bottom:16px"><p>…so Workers is about $15 a month cheaper, unless studi's real CPU time is higher than the free tier.</p></div>
+          <div class="q-you"><div>check studi-web's real usage on Vercel before we decide</div></div>
+          <div class="step">${F('vercel')}<span>Opened <b>vercel.com/kausthubh/studi-web/usage</b></span></div>
+          <div class="step">${I('lock')}<span>Vercel asked for a sign-in, so jaal paused the run</span></div>
+          <div class="signcard pop">
+            <div style="display:flex;align-items:center;gap:10px"><span class="st need">Needs you</span><span style="font-size:12.5px;color:var(--ink-3)">The agent asks jaal to sign in</span><span class="grow"></span><button class="btn sm ghost">Show the tab</button></div>
+            <h3>Sign in to vercel.com?</h3>
+            <dl class="kv" style="grid-template-columns:84px 1fr;margin:12px 0 10px"><dt>Site</dt><dd>${I('lock')}vercel.com <small>· the "Log in to Vercel" tab under this thread</small></dd>
+              <dt>For</dt><dd>Read studi-web's usage page</dd>
+              <dt>Account</dt><dd><div style="display:grid;gap:2px;margin-top:-6px">${acct('KN', '#6b5bd6', 'kausthubh.n@gmail.com', 'Owner of studi-web', ['1p', '1Password'], 1)}${acct('K', '#c8932a', 'k@chitti.dev', 'Chitti team', ['key', 'jaal'])}</div></dd>
+              <dt>Lasts</dt><dd><span class="segc"><span class="on">Once</span><span>This task</span><span>Always here</span></span></dd></dl>
+            <div class="actions" style="margin-bottom:12px"><button class="btn primary" style="height:32px">${I('face')}Approve with Windows Hello</button><button class="btn" style="height:32px">${I('hand')}Take over</button><span class="grow"></span><button class="btn ghost danger" style="height:32px">Deny</button></div>
+            ${PLAIN}</div>
+        </div></div>
+        <div class="dock"><div class="dock-in">Ask a follow-up, or type an address<span class="rt">${I('thread')}Ask <span class="key">↵</span></span></div></div></div>`;
+      return windowHTML({ side: sidebar({ url: ['jaal', '/thread/vercel-or-cloudflare'], today: signToday(false) }), page });
+    }
+    // The picker starts in the sidebar and crosses the page edge: a page can only draw inside its own card.
+    const fy = 328; // vertical middle of the email field, in window pixels
+    const over = `<div class="ov glass runbar pop" style="left:${PX + 590}px"><span class="tg">${I('thread')}</span><b>${SIGN_THREAD}</b><small>Paused: needs a sign-in</small><span class="sepv"></span><button class="btn sm">${I('hand')}Take over</button><button class="btn sm ghost">${I('stop')}Stop</button></div>
+      <div class="jbeam" style="left:612px;top:${fy - 1}px;width:52px"></div>
+      <div class="glass solid jpick pop" style="left:136px;top:${fy - 232}px;width:478px;--from:0 30%;box-shadow:0 0 0 1.5px var(--accent), var(--glass-shadow)">
+        <span class="pointer" style="right:-7px;top:225px;box-shadow:1.5px -1.5px 0 0 var(--accent)"></span>
+        <div class="jpick-h">${F('jaal')}<b>jaal</b><span>sign-in for your agent</span><span class="grow"></span><span class="st mut">${I('lock')}vercel.com</span></div>
+        <div style="padding:0 6px 8px;font-size:13px;color:var(--ink-2)">The <b style="color:var(--ink)">${SIGN_THREAD}</b> thread wants to sign in. Pick an account:</div>
+        ${acct('KN', '#6b5bd6', 'kausthubh.n@gmail.com', 'Owner of studi-web', ['1p', '1Password'], 1)}
+        ${acct('K', '#c8932a', 'k@chitti.dev', 'Chitti team', ['key', 'jaal'])}
+        <div style="display:flex;align-items:center;gap:10px;padding:10px 6px 10px"><span class="segc"><span class="on">Once</span><span>This task</span><span>Always here</span></span><span class="grow"></span><button class="btn primary" style="height:32px">${I('face')}Approve with Windows Hello</button></div>
+        <div style="padding:0 2px 2px">${PLAIN}</div></div>
+      <span class="edgeflag" style="left:290px;top:${fy - 243}px">${I('shield').replace('class="ic"', 'class="ic" style="width:12px;height:12px"')}Drawn by jaal, not the page</span>`;
+    return windowHTML({ side: sidebar({ url: ['vercel.com', '/login'], today: signToday(true) }), page: vercelLogin(), driven: true, over });
+  },
+};
+
+// ---------- 6. Outside agents ----------
+S['6A'] = {
+  title: 'Outside agents', opt: 'Connections with standing grants',
+  cap: '<b>A · Connections with standing grants.</b> Settings › Connections pairs each outside agent once: Claude Code and Codex over a local connection on this PC, Chitti\'s bots from the Mac mini over Tailscale, Grok Bot through a task connector. Each gets a standing grant: which profile and space it works in, which sites, read only or allowed to change things, and what it may get back. A task inside its grant starts on its own as a thread in Today, marked with the agent\'s icon; anything outside asks with a small card. <b>New:</b> each agent has a written grant you can read and change in one place, so the cards only show up for the unusual request.',
+  render() {
+    const conn = (fav, name, sub, st, on) => `<div class="conn${on ? ' on' : ''}"><span class="logo">${F(fav)}</span><span class="t"><b>${name}</b><small>${sub}</small></span>${st}</div>`;
+    const page = `<div class="jp set"><div class="set-nav">${[['gear', 'General'], ['globe', 'Spaces'], ['thread', 'AI'], ['plug', 'Connections'], ['key', 'Passwords'], ['shield', 'Privacy'], ['search', 'Search'], ['library', 'Library']].map(([i, n]) => `<div class="${n === 'Connections' ? 'on' : ''}">${I(i)}${n}</div>`).join('')}</div>
+      <div class="set-main" style="display:flex;gap:24px">
+        <div style="width:400px;flex:none"><h2>Connections</h2><p style="margin:0 0 16px;color:var(--ink-3);font-size:13px">Agents outside jaal that can hand it browser tasks.</p>
+          ${conn('claude', 'Claude Code', 'This PC · local · 3 tasks today', '<span class="st done">' + I('check') + 'On</span>')}
+          ${conn('codex', 'Codex', 'This PC · local · last task 2 h ago', '<span class="st done">' + I('check') + 'On</span>')}
+          ${conn('chitti', 'Chitti', 'mac-mini · Tailscale · 3 bots', '<span class="st done">' + I('check') + 'On</span>', 1)}
+          ${conn('grok', 'Grok Bot', 'Cloud · task connector (OAuth) · paused by you', '<span class="st mut">Paused</span>')}
+          ${conn('muse', 'Muse', 'Muse Code · not connected', '<button class="btn sm">Connect</button>')}
+          <div class="note" style="margin-top:10px">${I('shield')}The first call from a new agent shows a card here. Nothing connects until you approve it.</div></div>
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;align-items:center;gap:12px;margin:2px 0 14px">${F('chitti')}<b style="font-size:16px">Chitti</b><span class="pill">${I('cpu')}invoice-bot, mail-bot, deploy-bot</span><span class="grow"></span><button class="btn sm ghost danger">Disconnect</button></div>
+          <span class="lbl" style="margin-bottom:6px">Without asking, Chitti may</span>
+          <div class="panel" style="padding:4px 14px;margin-bottom:16px">
+            <div class="prow"><span class="t">Work in<small>Its own tabs, in this space</small></span><span class="select">${P('dev')}Dev · Agent profile${I('chevd')}</span></div>
+            <div class="prow"><span class="t">Use these sites<small>Anything else asks first</small></span><span style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end"><span class="tok">${F('vercel')}vercel.com</span><span class="tok">${F('gh')}github.com</span><span class="tok">${F('linear')}linear.app</span><span class="tok">${I('plus')}</span></span></div>
+            <div class="prow"><span class="t">Do<small>Changes stop for your approval</small></span><span class="segc"><span class="on">Read only</span><span>Prepare changes</span><span>Make changes</span></span></div>
+            <div class="prow"><span class="t">Sign in<small>With accounts you pick, via Windows Hello</small></span><span class="toggle on"></span></div>
+            <div class="prow"><span class="t">Send back<small>What leaves jaal for Chitti</small></span><span style="font-size:12.5px;color:var(--ink-2)">Files you pick, page text · no screenshots</span></div>
+            <div class="prow"><span class="t">Each task ends<small>Its tabs close; they stay in the Journal</small></span><span class="select">after 30 min${I('chevd')}</span></div></div>
+          <span class="lbl" style="margin-bottom:6px">Recent</span>
+          <div class="panel" style="padding:4px 14px">
+            <div class="prow">${F('chitti')}<span class="t">invoice-bot · November invoice from Vercel<small>Yesterday · read only · sent back invoice-nov.pdf</small></span><span class="st done">${I('check')}</span></div>
+            <div class="prow">${F('chitti')}<span class="t">mail-bot · find flight receipts in Gmail<small>Today 11:40 · outside the grant (Gmail) · you declined</small></span><span class="st bad">${I('x')}</span></div></div>
+        </div></div></div>`;
+    const over = `<div class="ov glass card pop" style="right:20px;bottom:20px;width:360px;--from:100% 100%">
+        <div style="display:flex;align-items:center;gap:9px">${F('claude')}<span class="t"><b style="font-size:13.5px">Claude Code asks</b><small style="display:block;font-size:12px;color:var(--ink-3)">from jaal · terminal 2 · just now</small></span><span class="st acc">Inside grant</span></div>
+        <div style="font-size:13px;margin:10px 0">Check why CI failed on PR #62 and copy the error.</div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px"><span class="tok">${P('dev')}Dev</span><span class="tok">${F('gh')}github.com</span><span class="tok">${I('eye')}Read only</span><span class="tok">Sends back: log text</span></div>
+        <div class="actions"><span style="font-size:12px;color:var(--ink-3)">Starting in 5 s</span><span class="grow"></span><button class="btn sm ghost">Stop it</button><button class="btn sm">Watch</button></div></div>`;
+    return windowHTML({ side: sidebar({ url: ['jaal', '/settings/connections'], today: [{ thread: 1, ext: 'chitti', title: 'invoice-bot · Linear export', tail: '<span class="st run"><span class="spin"></span></span>', kids: [{ fav: 'linear', title: 'Linear · Export', own: 1 }] }, T.pr, T.ps6, T.mail] }), page, over });
+  },
+};
+S['6B'] = {
+  title: 'Outside agents', opt: 'Every task is a card',
+  cap: '<b>B · Every task is a card, scoped to a space.</b> No standing grants. Each request arrives as a card over whatever you are doing: who asked (agent, machine, the thread it came from), what for, and controls to set where it runs (a space, in the agent profile with its own logins unless you lend yours for this task), which sites, read only, prepare or make changes, what comes back and when it expires. Approve with Windows Hello and it becomes a thread row in that space\'s Today, marked with the agent\'s icon; the agent sees the same status (queued, running, needs you, done) and gets back only what you ticked. <b>New:</b> the space is the boundary, so an agent working in Dev never sees your Personal tabs or accounts.',
+  render() {
+    const over = `<div class="ov" style="left:${PX}px;top:8px;right:8px;bottom:8px;border-radius:8px;background:oklch(0.2 0.02 var(--h) / .28)"></div>
+      <div class="ov glass card pop" style="left:${PX + (1180 - 520) / 2}px;top:96px;width:520px;padding:18px;border-radius:16px;--from:50% 0">
+        <div style="display:flex;align-items:center;gap:12px">${F('chitti').replace('class="fv"', 'class="fv" style="width:36px;height:36px"')}<span class="t"><b style="font-size:15px">Chitti asks jaal for a browser task</b><small style="display:block;font-size:12.5px;color:var(--ink-3)">invoice-bot on mac-mini · from #billing · 2:44 PM</small></span><span class="st mut">expires in 9 min</span></div>
+        <div style="font-size:14px;margin:14px 0;padding:12px 14px;border-radius:10px;background:var(--fill);line-height:1.5">"Download Studi's November invoice from Vercel and send me the PDF."</div>
+        <dl class="kv" style="grid-template-columns:96px 1fr;gap:12px 14px;align-items:center">
+          <dt>Runs in</dt><dd><span class="select">${P('dev')}Dev${I('chevd')}</span> <small style="margin-left:6px">Agent profile, its own logins · its own tab</small></dd>
+          <dt>Sites</dt><dd><span class="tok">${F('vercel')}vercel.com</span> <span class="tok">${I('plus')}Add</span></dd>
+          <dt>May</dt><dd><span class="segc"><span class="on">Read only</span><span>Prepare changes</span><span>Make changes</span></span></dd>
+          <dt>Sign in</dt><dd><span class="tok">${F("vercel")}Agent profile login</span> <small>or lend yours for this task</small></dd>
+          <dt>Sends back</dt><dd style="display:flex;gap:14px;font-size:13px"><span style="display:inline-flex;gap:6px;align-items:center"><span class="check on">${I('check')}</span>The invoice PDF</span><span style="display:inline-flex;gap:6px;align-items:center"><span class="check"></span>Page text</span><span style="display:inline-flex;gap:6px;align-items:center"><span class="check"></span>Screenshots</span></dd></dl>
+        <div class="hsep"></div>
+        <div style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-3);margin-bottom:14px"><span style="white-space:nowrap">Chitti sees</span><span class="st mut">queued</span>${I('chevr')}<span class="st mut">running</span>${I('chevr')}<span class="st mut">needs you</span>${I('chevr')}<span class="st mut">done</span><span class="grow"></span><span style="white-space:nowrap">same as your thread</span></div>
+        <div class="actions"><button class="btn primary" style="height:34px;padding:0 16px">${I('face')}Approve with Windows Hello</button><button class="btn" style="height:34px">Narrow to one tab</button><span class="grow"></span><button class="btn ghost danger" style="height:34px">Decline</button></div></div>`;
+    const today = [{ thread: 1, ext: 'chitti', title: 'Chitti · November invoice', tail: '<span class="st need">Approve?</span>', cls: 'arrive' }, T.pr, { fav: 'gh', title: 'studi #41 · Fix env on preview', on: true }, T.ps6, T.mail];
+    return windowHTML({ side: sidebar({ url: ['github.com', '/kausthubh-coder/studi/pull/41'], today }), page: prPage(), over });
+  },
+};
+function prPage() {
+  return `<div class="site" style="height:100%"><div style="height:60px;display:flex;align-items:center;gap:12px;padding:0 28px;background:#1f2328;color:#fff">${F('gh')}<span style="font-size:14px">kausthubh-coder / <b>studi</b></span></div>
+    <div style="padding:22px 32px"><div style="font-size:26px;letter-spacing:-.01em">Fix env on preview <span class="pg-mut">#41</span></div>
+    <div style="display:flex;align-items:center;gap:10px;margin:10px 0 20px;font-size:14px"><span style="height:30px;padding:0 12px;border-radius:15px;background:#1f883d;color:#fff;display:inline-flex;align-items:center;font-weight:600">Open</span><span class="pg-mut">kausthubh-coder wants to merge 2 commits into main from fix/env</span></div>
+    ${['Preview deployments read NEXT_PUBLIC_API_URL from the production env. This moves it to a preview-only value and adds a check at build time.', 'Tested on studi-web-3hq9: the API calls go to the preview API.'].map((p) => `<p style="max-width:720px;color:var(--pg-fg2)">${p}</p>`).join('')}
+    <div style="max-width:720px;margin-top:20px;border:1px solid var(--pg-line2);border-radius:8px">${['Vercel – Preview: Ready', 'CI / test: passed', 'CI / lint: passed'].map((c) => `<div style="padding:12px 16px;border-bottom:1px solid var(--pg-line);font-size:14px">✓ ${c}</div>`).join('')}</div></div></div>`;
+}
+
+// ================= Switcher =================
+const SURFACES = [['1', 'Composer → thread'], ['2', 'Browser use'], ['3', 'Tab cleanup'], ['4', 'Rewind'], ['5', 'Sign-in'], ['6', 'Outside agents']];
+const params = new URLSearchParams(location.search);
+const state = { s: '1', o: 'A', st: 'after', theme: 'light' };
+(function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('s')) state.s = h.get('s'); if (h.get('o')) state.o = h.get('o'); if (h.get('st')) state.st = h.get('st'); if (h.get('theme')) state.theme = h.get('theme');
+})();
+if (params.get('shot')) document.body.classList.add('shot');
+function seg(name, items, cur) {
+  return `<span class="seg" data-k="${name}">${items.map(([v, l]) => `<button data-v="${v}" aria-pressed="${v === cur}">${l}</button>`).join('')}</span>`;
+}
+function render() {
+  if (!S[state.s + state.o]) state.o = 'A';
+  const key = state.s + state.o;
+  const scr = S[key];
+  const states = scr.states;
+  if (states && !states[state.st]) state.st = states.after ? 'after' : Object.keys(states)[0];
+  document.getElementById('controls').innerHTML = seg('s', SURFACES.map(([v, l]) => [v, `${v} · ${l}`]), state.s)
+    + seg('o', ['A', 'B'].filter((o) => S[state.s + o]).map((o) => [o, o + ' · ' + S[state.s + o].opt]), state.o)
+    + (states ? seg('st', Object.entries(states), state.st) : '')
+    + seg('theme', [['light', 'Light'], ['dark', 'Dark']], state.theme);
+  document.getElementById('cap').innerHTML = scr.cap;
+  document.body.dataset.theme = state.theme;
+  planetN = 0;
+  document.getElementById('stage').innerHTML = `<div class="lk" data-os="win" data-theme="${state.theme}">${scr.render(states ? state.st : undefined)}</div>`;
+  history.replaceState(null, '', `${location.search}#s=${state.s}&o=${state.o}${states ? '&st=' + state.st : ''}&theme=${state.theme}`);
+  fit();
+}
+function fit() {
+  const stage = document.getElementById('stage');
+  if (document.body.classList.contains('shot')) { stage.style.transform = ''; document.getElementById('fit').style.height = ''; return; }
+  const w = document.getElementById('fit').clientWidth;
+  const k = Math.min(1, w / 1440);
+  stage.style.transform = `scale(${k})`;
+  document.getElementById('fit').style.height = 900 * k + 'px';
+}
+document.getElementById('controls').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-v]'); if (!b) return;
+  state[b.parentElement.dataset.k] = b.dataset.v; render();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key >= '1' && e.key <= '6') { state.s = e.key; render(); }
+  if (e.key === 'a' || e.key === 'b') { state.o = e.key.toUpperCase(); render(); }
+});
+addEventListener('resize', fit);
+render();
+</script>
+</body>
+</html>

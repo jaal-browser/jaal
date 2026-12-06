@@ -1,6 +1,5 @@
-//! The bench modes from docs/bakeoff.md ("How marks are taken"), read from
-//! the environment. Marks go through `bench`; this file only decides what to
-//! do, the same way in every variant.
+//! Benchmark configuration read from the environment. The Chromium browser
+//! uses the sidebar scroll mode in `engine/scripts/bench.ts`.
 
 use crate::test_page_url;
 use std::time::Duration;
@@ -10,8 +9,7 @@ pub const RUN_TIME: Duration = Duration::from_secs(5);
 pub const SCROLL_PX_PER_FRAME: f32 = 40.;
 pub const RESIZE_MIN_WIDTH: f32 = 900.;
 pub const RESIZE_MAX_WIDTH: f32 = 1400.;
-/// One full 900 -> 1400 -> 900 sweep. web-ui's `RESIZE_PERIOD_MS` must match,
-/// or the variants' resize runs do different work.
+/// One full 900 -> 1400 -> 900 sweep in the prototype resize benchmark.
 const RESIZE_PERIOD_S: f64 = 2.5;
 
 pub const SWITCH_COUNT: usize = 20;
@@ -61,8 +59,7 @@ pub fn startup_urls(tabs: Option<usize>, first_url: Option<String>) -> Vec<Strin
         .collect()
 }
 
-/// The first command-line argument, if it isn't a switch (macOS and CEF
-/// pass some, like `-psn_...` or `--type=`).
+/// The first command-line argument when it is a URL and not a switch.
 pub fn url_argument(mut args: impl Iterator<Item = String>) -> Option<String> {
     args.nth(1).filter(|a| !a.starts_with('-'))
 }

@@ -384,7 +384,7 @@ fn tab_row(tab: &OpenTab) -> Row {
 
 /// The row for the text itself, until Chrome has answered for it.
 fn typed_row(query: &str) -> Row {
-    let is_search = jaal_bakeoff_shared::normalize_url(query)
+    let is_search = jaal_shared::normalize_url(query)
         .is_some_and(|url| url.starts_with("https://duckduckgo.com/?q="));
     Row {
         pick: Pick::Go(query.to_string()),

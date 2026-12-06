@@ -1,7 +1,6 @@
 //! A one-line text field. GPUI 0.2.2 ships no text input, so this is its
 //! `examples/input.rs`, trimmed, plus events for Enter, Escape and every
-//! edit. Copied from the bake-off's `gpui-cef` crate, which links CEF and so
-//! can't be a dependency of the engine's UI.
+//! edit.
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,

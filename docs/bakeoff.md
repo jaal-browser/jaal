@@ -1,5 +1,7 @@
 # UI bake-off
 
+The bake-off is over. GPUI with native page views won. The [results](../bakeoff/results/2026-11-09-Mac.md) and the [prototype source](https://github.com/kausthubh-coder/jaal/tree/be51356e9d749c0ef7fd3d2ee13c29efdb06467b/bakeoff) record what we compared.
+
 We build the same tiny browser three ways, measure each one against plain Helium, and build jaal's UI on the winner.
 
 All three use prebuilt CEF 156 (the `cef` crate, 156.4.0), so nobody has to build Chromium for this. CEF's extension support is partial, so none of these browsers load extensions. That doesn't matter here: the bake-off only compares UI speed, memory and looks. jaal itself will run on our own engine build.

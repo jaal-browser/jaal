@@ -49,24 +49,33 @@ async function sidebarOf(browser: ReturnType<typeof start>) {
     children(main.hwnd)
       .filter((c) => c.visible && c.className === "Zed::Window")
       .sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
-  const width = () => Math.round((view().rect.right - view().rect.left) / scale);
+  const width = () => {
+    const sidebar = view();
+    return sidebar ? Math.round((sidebar.rect.right - sidebar.rect.left) / scale) : 0;
+  };
   const px = (v: number) => Math.round(v * scale);
   return { main, view, width, px };
 }
 
-const saved = () => JSON.parse(readFileSync(file, "utf8")).sidebar_width;
+const saved = () => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")).sidebar_width;
+  } catch {
+    return undefined;
+  }
+};
 
 let browser = start();
 try {
   let side = await sidebarOf(browser);
   await waitFor("the page", 30_000, () => /TabState.*example\.com/.test(readLog(log)));
-  await sleep(1500);
+  await waitFor("the sidebar", 5_000, () => side.view());
 
   // The edge is the sidebar's last 6 DIPs; drag it 100 DIPs right, at a
   // height clear of the top row and the foot.
   ps("postdrag", side.view().hwnd, side.px(233), side.px(400), side.px(333), side.px(400));
   const dragged = await waitFor("the new width", 5_000, () => /ui: sidebar width 336/.test(readLog(log))).catch(() => false);
-  await sleep(500);
+  await waitFor("the new width to be applied and saved", 5_000, () => side.width() === 336 && saved() === 336).catch(() => false);
   record(
     "sidebar resize: dragging the edge 100 DIPs widens the sidebar by 100",
     dragged === true && side.width() === 336 && saved() === 336,
@@ -79,12 +88,12 @@ try {
   browser = start();
   side = await sidebarOf(browser);
   await waitFor("the page", 30_000, () => /TabState.*example\.com/.test(readLog(log)));
-  await sleep(1500);
+  await waitFor("the sidebar", 5_000, () => side.view());
   record("sidebar resize: the width survives a restart", side.width() === 336, `sidebar window ${side.width()} DIPs`);
 
   ps("postdoubleclick", side.view().hwnd, side.px(333), side.px(400));
   const reset = await waitFor("the design's width", 5_000, () => /ui: sidebar width 236/.test(readLog(log))).catch(() => false);
-  await sleep(500);
+  await waitFor("the reset width to be applied and saved", 5_000, () => side.width() === 236 && saved() === 236).catch(() => false);
   record(
     "sidebar resize: a double click on the edge puts back 236 DIPs",
     reset === true && side.width() === 236 && saved() === 236,

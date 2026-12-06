@@ -13,6 +13,8 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE,
+  devToolsFlag,
+  devToolsHttp,
   children,
   finish,
   inBackground,
@@ -27,12 +29,11 @@ import {
   watchForeground,
 } from "./accept";
 
-const PORT = 9345;
 const profile = profileDir("engine-space-swipe", "check");
 const log = join(profile, "..", "check-ui.log");
 rmSync(log, { force: true });
 
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
   env: { ...process.env, JAAL_UI_URL: "https://example.com/", JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",
@@ -100,8 +101,8 @@ try {
   ps("postxbutton", sidebar(), px(120), px(400), 1);
   await waitFor("the first space", 5_000, () => activeSpace() === "1");
   await sleep(800);
-  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
-  const page = (JSON.parse(r.stdout.toString()) as { type: string; url: string; webSocketDebuggerUrl: string }[]).find(
+  const r = devToolsHttp(profile, `/json`);
+  const page = (JSON.parse(r) as { type: string; url: string; webSocketDebuggerUrl: string }[]).find(
     (t) => t.type === "page" && t.url.includes("example.com"),
   );
   if (!page) throw new Error("no example.com page");

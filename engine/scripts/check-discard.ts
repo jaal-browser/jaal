@@ -17,11 +17,16 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, finish, inBackground, profileDir, record, sleep, stopTree, waitFor, watchForeground } from "./accept";
+import { EXE, devToolsFlag, devToolsHttp, finish, inBackground, profileDir, record, sleep, stopTree, waitFor, watchForeground } from "./accept";
 
-const PORT = 9336;
-const SLOW_PORT = 9337;
 const profile = profileDir("engine-discard", "check");
+// Answers after 30 s: long past the end of the check.
+const slow = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch: () => new Promise((resolve) => setTimeout(() => resolve(new Response("late")), 30_000)),
+});
+
 const extension = join(profile, "..", "discard-extension");
 mkdirSync(extension, { recursive: true });
 
@@ -44,7 +49,7 @@ chrome.tabs.onUpdated.addListener((id, change, tab) => {
   if (change.discarded) seen = tab.status;
 });
 chrome.runtime.onInstalled.addListener(async () => {
-  const tab = await chrome.tabs.create({ url: "http://127.0.0.1:${SLOW_PORT}/slow", active: false });
+  const tab = await chrome.tabs.create({ url: "http://127.0.0.1:${slow.port}/slow", active: false });
   // Long enough for the load to start, well before it could finish.
   await new Promise((resolve) => setTimeout(resolve, 1500));
   let result;
@@ -60,17 +65,11 @@ chrome.runtime.onInstalled.addListener(async () => {
 `,
 );
 
-// Answers after 30 s: long past the end of the check.
-const slow = Bun.serve({
-  port: SLOW_PORT,
-  fetch: () => new Promise((resolve) => setTimeout(() => resolve(new Response("late")), 30_000)),
-});
-
 const browser = Bun.spawn(
   [
     EXE,
     `--user-data-dir=${profile}`,
-    `--remote-debugging-port=${PORT}`,
+    devToolsFlag(profile),
     `--load-extension=${extension}`,
     ...inBackground("DisableLoadExtensionCommandLineSwitch"),
   ],
@@ -78,9 +77,9 @@ const browser = Bun.spawn(
 );
 
 function titles(): string[] {
-  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
+  const r = devToolsHttp(profile, `/json`);
   try {
-    return (JSON.parse(r.stdout.toString()) as { title: string }[]).map((t) => t.title);
+    return (JSON.parse(r) as { title: string }[]).map((t) => t.title);
   } catch {
     return [];
   }

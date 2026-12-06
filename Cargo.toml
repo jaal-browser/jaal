@@ -18,3 +18,8 @@ publish = false
 # See third_party/gpui/JAAL.md for the patches jaal-ui builds against.
 [patch.crates-io]
 gpui = { path = "third_party/gpui" }
+
+# Keep line numbers in dependency backtraces without linking full dependency
+# symbols into every test binary. Workspace crates still use the dev default.
+[profile.dev.package."*"]
+debug = "line-tables-only"

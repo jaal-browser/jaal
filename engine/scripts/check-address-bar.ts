@@ -25,6 +25,8 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE,
+  devToolsFlag,
+  devToolsHttp,
   children,
   finish,
   inBackground,
@@ -39,8 +41,6 @@ import {
   watchForeground,
 } from "./accept";
 
-const PORT = 9349;
-const SITE = 9350;
 const profile = profileDir("engine-address-bar", "check");
 const log = join(profile, "..", "check-ui.log");
 const shots = {
@@ -57,7 +57,8 @@ const pages: Record<string, string> = {
   "/": "Unvisited start page",
 };
 const server = Bun.serve({
-  port: SITE,
+  hostname: "127.0.0.1",
+  port: 0,
   fetch(request) {
     const path = new URL(request.url).pathname;
     const title = pages[path] ?? "Not here";
@@ -66,7 +67,7 @@ const server = Bun.serve({
     });
   },
 });
-const HOST = `127.0.0.1:${SITE}`;
+const HOST = `127.0.0.1:${server.port}`;
 const GARDEN = `http://${HOST}/garden-notes`;
 const OTHER = `http://${HOST}/other-page`;
 // Chrome can inline a host-only URL after one typed visit. A URL with a path
@@ -75,9 +76,9 @@ const UNVISITED = `http://localhost:${SITE}/`;
 
 type Target = { id: string; type: string; url: string; webSocketDebuggerUrl: string };
 function targets(): Target[] {
-  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
+  const r = devToolsHttp(profile, `/json`);
   try {
-    return (JSON.parse(r.stdout.toString()) as Target[]).filter((t) => t.type === "page");
+    return (JSON.parse(r) as Target[]).filter((t) => t.type === "page");
   } catch {
     return [];
   }
@@ -117,7 +118,7 @@ const since = () => {
   mark = readLog(log).length;
 };
 
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
   env: { ...process.env, JAAL_UI_URL: GARDEN, JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",
@@ -264,7 +265,7 @@ try {
   // The other tab closes; the empty bar shows the pinned page as a tile and
   // the closed one under Continue.
   const other = targets().find((t) => t.url === OTHER);
-  if (other) Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json/close/${other.id}`], { stdout: "ignore" });
+  if (other) devToolsHttp(profile, `/json/close/${other.id}`);
   await waitFor("the other tab to close", 5_000, () => targets().length === 1).catch(() => undefined);
   await sleep(1000);
   since();

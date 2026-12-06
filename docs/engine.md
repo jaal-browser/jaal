@@ -254,6 +254,24 @@ Features that need someone else's permission are tracked one by one, and each bl
 - **Push notifications.**
 - **Sync.** We build our own. Google closed Chrome Sync to other browsers.
 
+### Running the browser checks
+
+Build `jaal_ui.dll` with `cargo build -p jaal-ui --release`. Run `bun engine/scripts/mirror-engine.ts` to pair it with the built Chromium engine without replacing a shared DLL. Point `JAAL_ENGINE_OUT` at `target/engine-mirror` and run:
+
+```powershell
+$env:JAAL_ENGINE_OUT = (Resolve-Path target/engine-mirror).Path
+bun engine/scripts/checks.ts
+bun engine/scripts/checks.ts --only address-bar,sidebar --jobs 1
+```
+
+Each attempt runs on its own inactive Windows desktop at below-normal priority. Chromium and the local fixture servers bind their own ports. The runner starts up to three checks by default, with at most one worker per four available CPU threads. It budgets 1 GiB per starting or active check and leaves 2 GiB for the laptop. Use `--jobs 1` when investigating a failure on its own. Keep the foreground acceptance runs and performance benchmarks separate from the browser suite.
+
+The runner stops each process tree when its check ends. Each check has a 180-second limit, adjustable with `--timeout SECONDS`. A failed attempt runs once more on its own. `FLAKY` means only the retry passed. Both `FAIL` and `FLAKY` return a nonzero exit code for the suite.
+
+The summary prints a log directory under `target/profiles/check-runs/`. Each log points to its own profile, fixtures and screenshots under `target/profiles/`. Restarts within one attempt keep that profile. You can remove the profiles from finished runs when you no longer need the artifacts.
+
+`bun run check` runs on GitHub's standard Linux runner for pull requests and changes to `main`. It covers Rust formatting, Clippy, Rust tests and the Bun script tests without building Chromium. The Depot release builds still start by hand.
+
 ## Milestones
 
 | | Milestone | Passes when |

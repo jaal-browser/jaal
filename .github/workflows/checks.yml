@@ -1,0 +1,35 @@
+name: Fast checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fast-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - name: Install Rust and Linux libraries
+        run: |
+          rustup update stable --profile minimal --no-self-update
+          rustup component add --toolchain stable clippy rustfmt
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libasound2-dev libfontconfig1-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-fast-checks
+      - run: bun run check

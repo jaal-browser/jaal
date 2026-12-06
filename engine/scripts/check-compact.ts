@@ -14,7 +14,10 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE,
+  devToolsFlag,
+  devToolsHttp,
   children,
+  closeDevToolsBrowser,
   finish,
   inBackground,
   profileDir,
@@ -29,12 +32,11 @@ import {
 } from "./accept";
 
 const profile = profileDir("engine-compact", "check");
-const PORT = 9341;
 
 /// Sends DevTools commands to the example.com page, one after the other.
 async function devtools(...commands: { method: string; params?: object }[]) {
-  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
-  const target = (JSON.parse(r.stdout.toString()) as { type: string; url: string; webSocketDebuggerUrl: string }[]).find(
+  const r = devToolsHttp(profile, `/json`);
+  const target = (JSON.parse(r) as { type: string; url: string; webSocketDebuggerUrl: string }[]).find(
     (t) => t.type === "page" && t.url.includes("example.com"),
   );
   if (!target) throw new Error("no example.com page");
@@ -64,7 +66,7 @@ const watchers: (() => void)[] = [];
 function start() {
   log = join(profile, "..", `check-ui-${++starts}.log`);
   rmSync(log, { force: true });
-  const proc = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
+  const proc = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
     env: { ...process.env, JAAL_UI_URL: "https://example.com/", JAAL_UI_LOG: log },
     stdout: "ignore",
     stderr: "ignore",
@@ -171,6 +173,9 @@ try {
   );
 
   ps("close", side.main.hwnd);
+  // DevTools can keep Chrome alive after jaal commits its quit.
+  await waitFor("the first window to quit", 20_000, () => browser.exitCode !== null || /WindowClosed[\s\S]*WillQuit/.test(readLog(log))).catch(() => false);
+  await closeDevToolsBrowser(profile);
   await Promise.race([browser.exited, sleep(20_000)]);
   stopTree(browser.pid);
 

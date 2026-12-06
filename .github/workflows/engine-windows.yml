@@ -60,6 +60,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Free disk space
+        shell: pwsh
+        run: ./engine/scripts/ci-windows-free-disk.ps1
       - name: Check disk space
         shell: pwsh
         run: ./engine/scripts/ci-windows-disk.ps1
@@ -80,6 +83,9 @@ jobs:
       N: ${{ inputs.n || github.run_number }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: ./engine/scripts/ci-windows-free-disk.ps1
 
       - name: Pick a disk
         run: ./engine/scripts/ci-windows-disk.ps1

@@ -22,7 +22,6 @@ pub const SNOOZES_BEFORE_CLOSE: u32 = 3;
 /// The Journal forgets tasks older than this.
 const KEEP_SECS: i64 = 90 * 24 * 60 * 60;
 
-/// A page a tab showed.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Page {
     pub url: String,
@@ -32,36 +31,29 @@ pub struct Page {
     pub front_secs: u64,
 }
 
-/// How a task got its name.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Named {
-    /// After the search that started it.
     Search,
     /// After the page that was in front longest.
     Longest,
-    /// The user renamed it.
     You,
 }
 
-/// Why a task left the sidebar.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum How {
     Closed,
-    /// No one looked at it for ARCHIVE_AFTER_SECS.
     Archived,
     Snoozed,
 }
 
-/// When a snoozed task comes back.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Later {
     /// Unix seconds.
     pub wake: i64,
     /// What the menu called it, such as "Tomorrow 9:00".
     pub label: String,
-    /// How many times this page has been snoozed.
     pub count: u32,
 }
 
@@ -70,7 +62,6 @@ pub struct Task {
     pub id: Id,
     pub title: String,
     pub named: Named,
-    /// The space the tab was in.
     pub space: Id,
     /// Its pages in the order the tab showed them; the last is where the
     /// user stopped.
@@ -88,7 +79,6 @@ pub struct Task {
 }
 
 impl Task {
-    /// The page to open again: the last one the tab showed.
     pub fn last_page(&self) -> Option<&Page> {
         self.pages.last()
     }
@@ -180,7 +170,6 @@ pub fn name_for(pages: &[Page]) -> (String, Named) {
     (title, Named::Longest)
 }
 
-/// The Library's file.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Library {
     pub version: u32,
@@ -371,7 +360,6 @@ fn is_journal_url(url: &str) -> bool {
 
 // Times ---------------------------------------------------------------------
 
-/// Now, in Unix seconds.
 pub fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

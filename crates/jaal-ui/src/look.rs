@@ -27,17 +27,14 @@ impl Dot {
         0.17 * (1. - self.1.clamp(0., 1.))
     }
 
-    /// How the dot itself is drawn, on the pad and in the presets.
     pub fn swatch(self) -> Rgba {
         oklch(0.72, self.chroma(), self.hue(), 1.)
     }
 }
 
-/// Whether a space's chrome is light or dark.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
-    /// As the system is.
     #[default]
     Auto,
     Light,
@@ -163,7 +160,6 @@ impl Look {
         }
     }
 
-    /// Whether the chrome is dark, given whether the system is.
     pub fn is_dark(&self, system_dark: bool) -> bool {
         self.galaxy
             || match self.mode {

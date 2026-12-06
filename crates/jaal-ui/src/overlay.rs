@@ -1,7 +1,6 @@
 use gpui::{App, Entity, Render, Window, WindowHandle, canvas, prelude::*, px};
 use jaal_engine::{Engine, NativeView, OverlayBlur, Placement};
 
-/// An app view can be embedded in the shell or own a native child window.
 pub(crate) struct Hosted<V> {
     pub entity: Entity<V>,
     pub child: Option<(WindowHandle<V>, NativeView)>,

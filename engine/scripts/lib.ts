@@ -1,5 +1,3 @@
-// Shared paths and helpers for the engine scripts.
-
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -7,8 +5,6 @@ import { join, resolve } from "node:path";
 export const ENGINE = resolve(import.meta.dir, "..");
 export const REPO = resolve(ENGINE, "..");
 
-// The Chromium checkout stays outside the repo. JAAL_CHROMIUM_SRC overrides
-// the per-OS default.
 export function chromiumSrc(): string {
   const fromEnv = process.env.JAAL_CHROMIUM_SRC;
   if (fromEnv) return fromEnv;
@@ -25,9 +21,6 @@ export function lock(): { version: string; commit: string } {
   return { version: value("version"), commit: value("commit") };
 }
 
-// jaal's own version, from VERSION at the repo's root: MAJOR.MINOR.PATCH,
-// with "-alpha.N" or "-beta.N" before 1.0 or a release. Chromium's version
-// stays separate, in chromium.lock.
 export function jaalVersion(): string {
   const version = readFileSync(join(REPO, "VERSION"), "utf8").trim();
   if (!/^\d+\.\d+\.\d+(-(alpha|beta)\.\d+)?$/.test(version)) {
@@ -38,12 +31,12 @@ export function jaalVersion(): string {
 
 // The version as people read it: "0.1 Alpha 1", "0.2.1 Beta 3", "1.0".
 export function displayVersion(version: string): string {
-  const [numbers, label] = version.split("-");
-  const [major, minor, patch] = numbers.split(".");
-  const base = patch === "0" ? `${major}.${minor}` : numbers;
-  if (!label) return base;
-  const [stage, n] = label.split(".");
-  return `${base} ${stage[0].toUpperCase()}${stage.slice(1)} ${n}`;
+  const [versionNumber, prerelease] = version.split("-");
+  const [major, minor, patch] = versionNumber.split(".");
+  const displayNumber = patch === "0" ? `${major}.${minor}` : versionNumber;
+  if (!prerelease) return displayNumber;
+  const [stage, releaseNumber] = prerelease.split(".");
+  return `${displayNumber} ${stage[0].toUpperCase()}${stage.slice(1)} ${releaseNumber}`;
 }
 
 // Patch paths relative to engine/patches, in application order.

@@ -38,12 +38,10 @@ pub enum Section {
     Downloads,
 }
 
-/// What the Library shows, copied from the shell.
 #[derive(Clone)]
 pub struct Snapshot {
     pub library: Library,
     pub downloads: Vec<Download>,
-    /// Each space's ID and name.
     pub spaces: Vec<(Id, String)>,
     pub theme: Theme,
 }
@@ -65,7 +63,6 @@ pub struct LibraryView {
 }
 
 impl LibraryView {
-    /// Opens the Library's window and has the engine show it over the page.
     pub fn open(
         shell: WeakEntity<Shell>,
         engine: Engine,
@@ -181,7 +178,6 @@ impl LibraryView {
         }
     }
 
-    /// New records from the shell.
     pub fn update_data(&mut self, data: Snapshot, cx: &mut Context<Self>) {
         self.data = data;
         cx.notify();
@@ -210,7 +206,6 @@ impl LibraryView {
         self.call(cx, |shell, cx| shell.close_library(true, cx));
     }
 
-    /// The tasks the list shows: a search's matches, or the section's.
     fn visible(&self) -> Vec<&Task> {
         let library = &self.data.library;
         if !self.query_text.trim().is_empty() {

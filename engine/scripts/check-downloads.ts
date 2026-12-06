@@ -1,11 +1,7 @@
 // `bun engine/scripts/check-downloads.ts`: downloads show in jaal.
 //
-// Chrome's download UI hangs off BrowserView, so before this a download
-// ran with nothing on screen. A local server offers two files: a small one
-// that finishes at once, and a slow one that never does in time. The check
-// downloads both, sees the popover open and list them, cancels the slow one
-// from its row, and finds the small file on disk. The profile saves to its
-// own folder, never the user's Downloads.
+// Chrome's download UI requires BrowserView. Test jaal's popover with a
+// completed download and a pending one, both saved in the test profile.
 //
 // Needs a built engine and the UI library in out/Release. It never moves the
 // pointer or takes the foreground: clicks are posted to the sidebar.

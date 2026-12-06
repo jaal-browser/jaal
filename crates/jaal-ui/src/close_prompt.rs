@@ -21,7 +21,6 @@ use jaal_engine::{Engine, NativeView, Placement, ViewOptions};
 
 const WIDTH: i32 = 380;
 const HEIGHT: i32 = 132;
-/// Room around the card for its shadow.
 const MARGIN: i32 = 32;
 const RADIUS: f32 = 14.;
 const BLUR: f32 = 28.;
@@ -35,7 +34,6 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("escape", KeepDownloading, Some(CONTEXT))]);
 }
 
-/// What the user picked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
     /// Cancel the downloads and close (or quit) now.
@@ -46,7 +44,6 @@ pub enum Answer {
     QuitWhenDone,
 }
 
-/// The card's words for `downloads` running downloads.
 pub fn words_for(downloads: u32) -> (String, String) {
     if downloads == 1 {
         (

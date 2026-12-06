@@ -33,7 +33,7 @@ gh workflow run engine-windows.yml -f runner=blacksmith-32vcpu-windows-2025 -f p
 gh workflow run engine-macos.yml -f runner=blacksmith-12vcpu-macos-26 -f preflight_only=true
 ```
 
-The Windows release build needs 80 GiB free on one drive, and the ThinLTO official build 120 GiB. Ask Blacksmith about more Windows storage if the preflight fails. To build the Windows daily driver, leave `preflight_only` off and use `windows-x64-release`. The workflow uploads the installer before the native checks and runs those checks against the installed build. Builds from a branch leave their packages in Actions. A successful build from `main` creates a draft release.
+The Windows build needs 120 GiB free on one drive. Ask Blacksmith about more Windows storage if the preflight fails. To build the Windows daily driver, leave `preflight_only` off and use `windows-x64-release`. The workflow uploads the installer before the native checks and runs those checks against the installed build. Builds from a branch leave their packages in Actions. A successful build from `main` creates a draft release.
 
 The macOS workflow can also stage and ad-hoc sign the app with `-f package_app=true`. That mode requires the native UI library to export both entry points before the workflow downloads Chromium. The hosted sidebar and native browser checks still need the [Mac port](engine-mac.md).
 

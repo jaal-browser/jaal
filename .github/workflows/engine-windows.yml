@@ -58,6 +58,8 @@ jobs:
     if: inputs.preflight_only
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
+    env:
+      ARGS: ${{ inputs.args }}
     steps:
       - uses: actions/checkout@v4
       - name: Check disk space

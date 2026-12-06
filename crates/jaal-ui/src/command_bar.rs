@@ -212,6 +212,35 @@ impl CommandBar {
         Some((bar, view))
     }
 
+    #[cfg(feature = "mock")]
+    pub(crate) fn inline(
+        shell: WeakEntity<Shell>,
+        engine: Engine,
+        engine_window: jaal_engine::Window,
+        context: BarContext,
+        theme: Theme,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        cx.new(|cx| {
+            Self::new(
+                shell,
+                engine,
+                engine_window,
+                context,
+                theme,
+                (0, 0),
+                window,
+                cx,
+            )
+        })
+    }
+
+    #[cfg(feature = "mock")]
+    pub(crate) fn inline_bounds() -> (i32, i32) {
+        (BAR_WIDTH + 2 * MARGIN, BAR_TOP - MARGIN)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn new(
         shell: WeakEntity<Shell>,
@@ -283,7 +312,11 @@ impl CommandBar {
             shell,
             engine,
             engine_window,
-            view: crate::native_view(window),
+            view: if engine.is_mock() {
+                NativeView::from_raw(std::ptr::null_mut())
+            } else {
+                crate::native_view(window)
+            },
             context,
             input,
             typed: String::new(),
@@ -546,7 +579,7 @@ impl CommandBar {
             }
         }
         self.reveal_selected();
-        if self.list_height() != before {
+        if self.list_height() != before && !self.engine.is_mock() {
             // The engine resizes the window and the blur under it together.
             let _ = self.engine.update_view(
                 self.engine_window,
@@ -1213,6 +1246,9 @@ impl Render for CommandBar {
 
         div()
             .size_full()
+            .when(self.engine.is_mock(), |bar| {
+                bar.h(px((bar_height(self.list_height()) + 2 * MARGIN) as f32))
+            })
             .relative()
             // Room for the shadow. A click here is a click outside the bar.
             .p(px(MARGIN as f32))
@@ -1270,7 +1306,11 @@ impl Render for CommandBar {
                     .rounded(px(BAR_RADIUS))
                     // The glass: a tint over the page the engine blurred, with
                     // the design's hairline as its edge.
-                    .bg(theme.glass)
+                    .bg(if self.engine.is_mock() {
+                        theme.menu
+                    } else {
+                        theme.glass
+                    })
                     .border_1()
                     .border_color(theme.glass_edge)
                     .child(

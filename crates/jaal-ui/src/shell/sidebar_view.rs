@@ -325,7 +325,7 @@ impl Shell {
     fn window_grab(&self, id: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
         div().id(id).flex_1().h_full().on_mouse_down(
             MouseButton::Left,
-            cx.listener(|this, event: &MouseDownEvent, _, _| this.grab_window(event)),
+            cx.listener(|this, event: &MouseDownEvent, window, _| this.grab_window(event, window)),
         )
     }
 
@@ -1582,7 +1582,9 @@ impl Shell {
                     // and has the sidebar's own menu.
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, event: &MouseDownEvent, _, _| this.grab_window(event)),
+                        cx.listener(|this, event: &MouseDownEvent, window, _| {
+                            this.grab_window(event, window)
+                        }),
                     )
                     .on_mouse_down(
                         MouseButton::Right,

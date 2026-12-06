@@ -1,0 +1,438 @@
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+
+use crate::{
+    Backend, Crash, Engine, Error, Event, NavAction, Suggestion, Suggestions, Tab, TabCommand,
+    TabState, Window,
+};
+
+/// Pages that make a fresh window useful for UI work.
+pub const START_PAGES: &[&str] = &[
+    "https://www.rust-lang.org/",
+    "https://gpui.rs/",
+    "https://developer.mozilla.org/",
+];
+
+const SAMPLE_HISTORY: &[(&str, &str)] = &[
+    ("https://www.rust-lang.org/", "Rust"),
+    ("https://gpui.rs/", "GPUI"),
+    ("https://developer.mozilla.org/", "MDN Web Docs"),
+    (
+        "https://doc.rust-lang.org/book/",
+        "The Rust Programming Language",
+    ),
+    ("https://example.org/", "Example Domain"),
+];
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct Id(u32);
+
+thread_local! {
+    static ENGINES: RefCell<HashMap<Id, State>> = RefCell::default();
+}
+
+static NEXT_ENGINE: AtomicU32 = AtomicU32::new(1);
+
+/// Owns an in-memory engine and its event sender on the UI thread.
+/// Dropping it invalidates its copied engine handle and closes the stream.
+pub struct MockEngine(Engine);
+
+impl MockEngine {
+    pub fn new() -> (Self, UnboundedReceiver<Event>) {
+        let (events, receiver) = unbounded();
+        let id = Id(NEXT_ENGINE.fetch_add(1, Ordering::Relaxed));
+        let state = State {
+            id,
+            next_slot: 0,
+            windows: HashMap::new(),
+            tabs: HashMap::new(),
+            history: SAMPLE_HISTORY
+                .iter()
+                .map(|(url, title)| Page::new(url, title))
+                .collect(),
+            events,
+        };
+        state.emit(Event::Started);
+        ENGINES.with_borrow_mut(|engines| engines.insert(id, state));
+        let engine = Engine {
+            backend: Backend::Mock(id),
+            ui_thread_only: std::marker::PhantomData,
+        };
+        (Self(engine), receiver)
+    }
+
+    pub fn engine(&self) -> Engine {
+        self.0
+    }
+}
+
+impl Drop for MockEngine {
+    fn drop(&mut self) {
+        if let Backend::Mock(id) = self.0.backend {
+            let _ = ENGINES.try_with(|engines| engines.borrow_mut().remove(&id));
+        }
+    }
+}
+
+pub(super) fn with_state<T>(
+    id: Id,
+    f: impl FnOnce(&mut State) -> Result<T, Error>,
+) -> Result<T, Error> {
+    ENGINES.with_borrow_mut(|engines| f(engines.get_mut(&id).ok_or(Error::Gone)?))
+}
+
+#[derive(Clone)]
+struct Page {
+    url: String,
+    title: String,
+}
+
+impl Page {
+    fn new(url: &str, title: &str) -> Self {
+        Self {
+            url: url.to_owned(),
+            title: title.to_owned(),
+        }
+    }
+}
+
+// The window/tab maps and each tab's history cursor follow Ardia's mock
+// engine. jaal uses its own handles, event stream and navigation rules.
+#[derive(Default)]
+struct MockWindow {
+    tabs: Vec<Tab>,
+    active: Option<Tab>,
+    closed: Vec<(usize, MockTab)>,
+    suggestions: Suggestions,
+}
+
+struct MockTab {
+    window: Window,
+    history: Vec<Page>,
+    index: usize,
+    loading: bool,
+}
+
+impl MockTab {
+    fn page(&self) -> &Page {
+        &self.history[self.index]
+    }
+}
+
+pub(super) struct State {
+    id: Id,
+    next_slot: u32,
+    windows: HashMap<Window, MockWindow>,
+    tabs: HashMap<Tab, MockTab>,
+    history: VecDeque<Page>,
+    events: UnboundedSender<Event>,
+}
+
+impl State {
+    fn emit(&self, event: Event) {
+        // A GPUI task reads the stream after the engine call has returned.
+        let _ = self.events.unbounded_send(event);
+    }
+
+    fn handle(&mut self) -> Result<crate::sys::jaal_handle, Error> {
+        self.next_slot = self.next_slot.checked_add(1).ok_or(Error::Internal)?;
+        Ok(crate::sys::jaal_handle {
+            slot: self.next_slot,
+            generation: self.id.0,
+        })
+    }
+
+    fn window(&mut self, window: Window) -> Result<&mut MockWindow, Error> {
+        self.windows.get_mut(&window).ok_or(Error::Gone)
+    }
+
+    fn tab(&mut self, tab: Tab) -> Result<&mut MockTab, Error> {
+        self.tabs.get_mut(&tab).ok_or(Error::Gone)
+    }
+
+    pub(super) fn create_window(&mut self) -> Result<Window, Error> {
+        let window = Window(self.handle()?);
+        self.windows.insert(window, MockWindow::default());
+        Ok(window)
+    }
+
+    pub(super) fn close_window(&mut self, window: Window) -> Result<(), Error> {
+        let state = self.windows.remove(&window).ok_or(Error::Gone)?;
+        for tab in state.tabs {
+            self.tabs.remove(&tab);
+            self.emit(Event::TabRemoved {
+                tab,
+                window_closing: true,
+            });
+        }
+        self.emit(Event::WindowClosed(window));
+        Ok(())
+    }
+
+    pub(super) fn quit(&mut self) -> Result<(), Error> {
+        let windows: Vec<_> = self.windows.keys().copied().collect();
+        for window in windows {
+            self.close_window(window)?;
+        }
+        self.emit(Event::WillQuit);
+        Ok(())
+    }
+
+    fn page(&mut self, url: &str) -> Result<Page, Error> {
+        if url.trim().is_empty() || url.contains('\0') {
+            return Err(Error::Invalid);
+        }
+        let page = self
+            .history
+            .iter()
+            .find(|page| page.url == url)
+            .cloned()
+            .unwrap_or_else(|| Page::new(url, if url == "about:blank" { "New Tab" } else { url }));
+        self.history.retain(|entry| entry.url != url);
+        self.history.push_front(page.clone());
+        Ok(page)
+    }
+
+    fn tab_state(&self, tab: Tab, index: Option<usize>) -> TabState {
+        let state = &self.tabs[&tab];
+        TabState {
+            window: Some(state.window),
+            tab,
+            url: state.page().url.clone(),
+            title: state.page().title.clone(),
+            loading: state.loading,
+            active: self.windows[&state.window].active == Some(tab),
+            can_go_back: state.index > 0,
+            can_go_forward: state.index + 1 < state.history.len(),
+            favicon: None,
+            index,
+            audible: false,
+            muted: false,
+            zoom_percent: 100,
+            crash: Crash::None,
+        }
+    }
+
+    fn insert_tab(&mut self, state: MockTab, index: usize, foreground: bool) -> Result<Tab, Error> {
+        let tab = Tab(self.handle()?);
+        let window = self.window(state.window)?;
+        let index = index.min(window.tabs.len());
+        window.tabs.insert(index, tab);
+        let old_active = if foreground || window.active.is_none() {
+            window.active.replace(tab)
+        } else {
+            None
+        };
+        self.tabs.insert(tab, state);
+        self.emit(Event::TabInserted(self.tab_state(tab, Some(index))));
+        if let Some(old_active) = old_active {
+            self.emit(Event::TabState(self.tab_state(old_active, None)));
+        }
+        self.emit(Event::TabState(self.tab_state(tab, None)));
+        Ok(tab)
+    }
+
+    pub(super) fn open_tab(
+        &mut self,
+        window: Window,
+        url: &str,
+        foreground: bool,
+    ) -> Result<Tab, Error> {
+        let index = self.window(window)?.tabs.len();
+        let page = self.page(url)?;
+        self.insert_tab(
+            MockTab {
+                window,
+                history: vec![page],
+                index: 0,
+                loading: true,
+            },
+            index,
+            foreground,
+        )
+    }
+
+    pub(super) fn activate_tab(&mut self, tab: Tab) -> Result<(), Error> {
+        let owner = self.tab(tab)?.window;
+        let window = self.window(owner)?;
+        if window.active != Some(tab) {
+            if let Some(old) = window.active.replace(tab) {
+                self.emit(Event::TabState(self.tab_state(old, None)));
+            }
+            self.emit(Event::TabState(self.tab_state(tab, None)));
+        }
+        Ok(())
+    }
+
+    pub(super) fn close_tab(&mut self, tab: Tab) -> Result<(), Error> {
+        let state = self.tabs.remove(&tab).ok_or(Error::Gone)?;
+        let window = self.window(state.window)?;
+        let index = window
+            .tabs
+            .iter()
+            .position(|&item| item == tab)
+            .ok_or(Error::Internal)?;
+        window.tabs.remove(index);
+        window.closed.push((index, state));
+        let activated = if window.active == Some(tab) {
+            window.active = window
+                .tabs
+                .get(index)
+                .or_else(|| window.tabs.last())
+                .copied();
+            window.active
+        } else {
+            None
+        };
+        self.emit(Event::TabRemoved {
+            tab,
+            window_closing: false,
+        });
+        if let Some(active) = activated {
+            self.emit(Event::TabState(self.tab_state(active, None)));
+        }
+        Ok(())
+    }
+
+    pub(super) fn restore_closed_tab(&mut self, window: Window) -> Result<(), Error> {
+        let (index, mut tab) = self.window(window)?.closed.pop().ok_or(Error::Cancelled)?;
+        tab.loading = true;
+        self.insert_tab(tab, index, true)?;
+        Ok(())
+    }
+
+    pub(super) fn restore_session(&mut self, window: Window) -> Result<(), Error> {
+        self.window(window)?;
+        self.emit(Event::SessionRestored(window));
+        Ok(())
+    }
+
+    pub(super) fn move_tab(&mut self, tab: Tab, index: usize) -> Result<(), Error> {
+        let owner = self.tab(tab)?.window;
+        let tabs = &mut self.window(owner)?.tabs;
+        let old = tabs
+            .iter()
+            .position(|&item| item == tab)
+            .ok_or(Error::Internal)?;
+        tabs.remove(old);
+        let index = index.min(tabs.len());
+        tabs.insert(index, tab);
+        if old != index {
+            self.emit(Event::TabMoved { tab, index });
+        }
+        Ok(())
+    }
+
+    pub(super) fn load(&mut self, tab: Tab, url: &str) -> Result<(), Error> {
+        self.tab(tab)?;
+        let page = self.page(url)?;
+        let state = self.tab(tab)?;
+        state.history.truncate(state.index + 1);
+        state.history.push(page);
+        state.index += 1;
+        self.navigate(tab, NavAction::Reload)
+    }
+
+    pub(super) fn navigate(&mut self, tab: Tab, action: NavAction) -> Result<(), Error> {
+        let state = self.tab(tab)?;
+        match action {
+            NavAction::Back if state.index > 0 => state.index -= 1,
+            NavAction::Forward if state.index + 1 < state.history.len() => state.index += 1,
+            NavAction::Back | NavAction::Forward => return Err(Error::Cancelled),
+            NavAction::Reload | NavAction::Stop => {}
+        }
+        state.loading = action != NavAction::Stop;
+        self.emit(Event::TabState(self.tab_state(tab, None)));
+        Ok(())
+    }
+
+    pub(super) fn tab_command(&mut self, tab: Tab, command: TabCommand) -> Result<(), Error> {
+        match command {
+            TabCommand::ReloadHard => self.navigate(tab, NavAction::Reload),
+            _ => Err(Error::NotInMock),
+        }
+    }
+
+    pub(super) fn finish_loads(&mut self) -> Result<(), Error> {
+        let loading: Vec<_> = self
+            .tabs
+            .iter_mut()
+            .filter_map(|(&tab, state)| std::mem::take(&mut state.loading).then_some(tab))
+            .collect();
+        for tab in loading {
+            self.emit(Event::TabState(self.tab_state(tab, None)));
+        }
+        Ok(())
+    }
+
+    pub(super) fn suggest(
+        &mut self,
+        window: Window,
+        text: &str,
+        cursor: usize,
+        prevent_inline: bool,
+    ) -> Result<(), Error> {
+        self.window(window)?;
+        if !text.is_char_boundary(cursor) || text.contains('\0') {
+            return Err(Error::Invalid);
+        }
+        let query = text.trim().to_lowercase();
+        let matches = self
+            .history
+            .iter()
+            .filter(|page| {
+                !query.is_empty()
+                    && (page.url.to_lowercase().contains(&query)
+                        || page.title.to_lowercase().contains(&query))
+            })
+            .take(6)
+            .enumerate()
+            .map(|(index, page)| {
+                let fill = page
+                    .url
+                    .split_once("://")
+                    .map_or(page.url.as_str(), |(_, url)| url);
+                let inline = if !prevent_inline && cursor == text.len() {
+                    fill.strip_prefix(text).unwrap_or_default()
+                } else {
+                    ""
+                };
+                Suggestion {
+                    kind: "history".into(),
+                    match_type: "history-url".into(),
+                    contents: fill.to_owned(),
+                    description: page.title.clone(),
+                    url: page.url.clone(),
+                    fill: fill.to_owned(),
+                    inline: inline.to_owned(),
+                    default: index == 0,
+                    relevance: 1000 - index as i32,
+                    open_tab: false,
+                }
+            })
+            .collect();
+        self.window(window)?.suggestions = Suggestions {
+            text: text.to_owned(),
+            done: true,
+            matches,
+        };
+        self.emit(Event::SuggestionsChanged(window));
+        Ok(())
+    }
+
+    pub(super) fn stop_suggesting(&mut self, window: Window) -> Result<(), Error> {
+        self.window(window)?.suggestions = Suggestions::default();
+        self.emit(Event::SuggestionsChanged(window));
+        Ok(())
+    }
+
+    pub(super) fn suggestions(&mut self, window: Window) -> Result<Suggestions, Error> {
+        Ok(self.window(window)?.suggestions.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests;

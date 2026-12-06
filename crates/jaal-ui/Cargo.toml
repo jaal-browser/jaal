@@ -38,3 +38,12 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Registry",
     "Win32_UI_Shell",
 ] }
+
+[features]
+mock = ["jaal-engine/mock"]
+mock-test = ["mock", "gpui/test-support"]
+
+[[bin]]
+name = "jaal-mock"
+path = "src/bin/jaal-mock.rs"
+required-features = ["mock"]

@@ -31,6 +31,8 @@ Read [the project plan](docs/plan.md) before changing scope and [the engine plan
 - Run `bun run check` for workspace formatting, Clippy, Rust tests and engine script tests.
 - Run `cargo test -p <crate>` for one crate. Format with `cargo fmt -p <crate>` and lint with `cargo clippy -p <crate> --all-targets -- -D warnings`.
 - Run `cargo build -p jaal-ui --release` to build `target/release/jaal_ui.dll` for a prebuilt engine.
+- Run the UI with the mock engine on Windows or macOS using `cargo run -p jaal-ui --features mock --bin jaal-mock`. It opens sample tabs in memory. Use `JAAL_UI_THEME` to pick `light` or `dark`. On Windows, pass `-- --jaal-background` to open behind your windows.
+- Run `bun run test:mock` for the mock engine tests and the headless GPUI command bar check.
 - Engine, Windows only for now. The Chromium checkout lives outside the repo (`C:\src\chromium\src`, or `JAAL_CHROMIUM_SRC`) at `engine/chromium.lock`'s commit.
   - `bun engine/scripts/apply.ts` copies `engine/src` into the checkout and applies `engine/patches/series`. Edit in the repo, never in the checkout.
   - `bun engine/scripts/check.ts` fails if the checkout differs from what the repo says. Run it before every engine PR.

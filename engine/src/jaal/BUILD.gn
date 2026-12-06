@@ -80,7 +80,6 @@ source_set("jaal") {
     "//sql",
     "//third_party/metrics_proto",
     "//components/web_modal",
-    "//ui/aura",
     "//ui/base/ime",
     "//ui/compositor",
     "//ui/events",
@@ -103,7 +102,11 @@ source_set("jaal") {
   ]
 
   if (is_win) {
+    deps += [ "//ui/aura" ]
     # DwmExtendFrameIntoClientArea and the system backdrop (window paint).
     libs = [ "dwmapi.lib" ]
+  }
+  if (is_mac) {
+    sources += [ "browser_window_mac.mm" ]
   }
 }

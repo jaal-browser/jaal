@@ -12,6 +12,12 @@
 //! - `JAAL_UI_THEME`: `light` or `dark` (default: the system's).
 //! - `JAAL_UI_FRAME=system`: keep the system title bar.
 //! - `JAAL_UI_LOG`: a file that gets one line per engine event and UI action.
+//! - Setup (onboarding/), which a fresh profile shows before the browser
+//!   window unless `--jaal-skip-setup` is passed: `JAAL_UI_FAKE_IMPORT=1`
+//!   lists the design's fake browsers (`JAAL_UI_FAKE_IMPORT_MS`, how long
+//!   one takes), `JAAL_UI_DOWNLOADS` is the folder watched for a password
+//!   file, `JAAL_UI_SETUP_SHUFFLE=0` keeps the search engines in the
+//!   design's order, and `JAAL_UI_SOUND=off` silences it.
 //! - `JAAL_BENCH_LOG`, `JAAL_BENCH_FRAMES`, `JAAL_BENCH_SCROLL`: the
 //!   bake-off's bench marks and its scroll run (bakeoff/shared), which
 //!   engine/scripts/bench.ts reads.
@@ -28,6 +34,7 @@ pub mod library_view;
 pub mod look;
 mod menu;
 mod motion;
+pub mod onboarding;
 pub mod shell;
 pub mod sidebar;
 pub mod site_controls;
@@ -107,44 +114,26 @@ fn config_from_env() -> shell::Config {
     }
 }
 
-/// # Safety
-/// Called once by the engine on its UI thread, with its own `get_api`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
+/// Creates the browser window, opens the launch's tabs (or the last
+/// session), and starts the sidebar in it.
+fn start_browser(
+    engine: jaal_engine::Engine,
+    mut config: shell::Config,
+    receiver: futures::channel::mpsc::UnboundedReceiver<jaal_engine::Event>,
+    browser_window: std::rc::Rc<std::cell::Cell<Option<jaal_engine::Window>>>,
+    cx: &mut gpui::App,
+) -> Option<gpui::WindowHandle<shell::Shell>> {
     use gpui::AppContext as _;
-    use jaal_engine::{Engine, WindowOptions};
-
-    jaal_bakeoff_shared::bench::mark("ui_main");
-
-    // SAFETY: the engine passes its own get_api, on its UI thread.
-    let engine = match unsafe { Engine::from_get_api(get_api) } {
-        Ok(engine) => engine,
-        Err(error) => return log(&format!("no engine: {error}")),
+    let window = match engine.create_window_with(jaal_engine::WindowOptions {
+        frameless: config.frameless,
+    }) {
+        Ok(window) => window,
+        Err(error) => {
+            log(&format!("could not create a window: {error}"));
+            return None;
+        }
     };
-    let mut config = config_from_env();
-
-    // Engine events arrive from Chromium's loop, outside any GPUI update.
-    // The sidebar reads them from this channel.
-    let (sender, receiver) = futures::channel::mpsc::unbounded();
-    let window = engine
-        .create_window_with(WindowOptions {
-            frameless: config.frameless,
-        })
-        .expect("create a window");
-    engine
-        .on_event(move |event| {
-            log(&format!("{event:?}"));
-            // Handled here, not in the sidebar: the sidebar is a child of
-            // the window and is gone by the time the window has closed.
-            if event == jaal_engine::Event::WindowClosed(window) {
-                let _ = engine.quit();
-            }
-            let _ = sender.unbounded_send(event);
-        })
-        .expect("set the event handler");
-    engine
-        .set_shortcut_filter(shell::is_reserved_shortcut)
-        .expect("set the shortcut filter");
+    browser_window.set(Some(window));
     for (index, url) in config.urls.iter().enumerate() {
         if let Err(error) = engine.open_tab(window, url, index == 0) {
             log(&format!("could not open {url}: {error}"));
@@ -159,6 +148,56 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
         config.restore = false;
         let _ = engine.open_tab(window, "about:blank", true);
     }
+    cx.open_window(
+        command_bar::child_window_options(theme::SIDEBAR_WIDTH, 600),
+        |gpui_window, cx| {
+            cx.new(|cx| shell::Shell::new(engine, window, &config, receiver, gpui_window, cx))
+        },
+    )
+    .map_err(|error| log(&format!("could not open the sidebar: {error}")))
+    .ok()
+}
+
+/// # Safety
+/// Called once by the engine on its UI thread, with its own `get_api`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
+    use jaal_engine::Engine;
+
+    jaal_bakeoff_shared::bench::mark("ui_main");
+
+    // SAFETY: the engine passes its own get_api, on its UI thread.
+    let engine = match unsafe { Engine::from_get_api(get_api) } {
+        Ok(engine) => engine,
+        Err(error) => return log(&format!("no engine: {error}")),
+    };
+    let config = config_from_env();
+    let args: Vec<String> = std::env::args().collect();
+    let profile = onboarding::first_run::profile_dir(&args);
+    let first_run = onboarding::first_run::shows_setup(&args, profile.as_deref());
+
+    // Engine events arrive from Chromium's loop, outside any GPUI update.
+    // The sidebar reads them from this channel. On a first run the browser
+    // window doesn't exist until setup hands over to it.
+    let (sender, receiver) = futures::channel::mpsc::unbounded();
+    let browser_window = std::rc::Rc::new(std::cell::Cell::new(None));
+    let closed_window = browser_window.clone();
+    engine
+        .on_event(move |event| {
+            log(&format!("{event:?}"));
+            // Handled here, not in the sidebar: the sidebar is a child of
+            // the window and is gone by the time the window has closed.
+            if let Some(window) = closed_window.get()
+                && event == jaal_engine::Event::WindowClosed(window)
+            {
+                let _ = engine.quit();
+            }
+            let _ = sender.unbounded_send(event);
+        })
+        .expect("set the event handler");
+    engine
+        .set_shortcut_filter(shell::is_reserved_shortcut)
+        .expect("set the shortcut filter");
 
     gpui::Application::new()
         .with_assets(icons::Icons)
@@ -171,15 +210,40 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
             space_editor::bind_keys(cx);
             find_bar::bind_keys(cx);
             close_prompt::bind_keys(cx);
-            cx.open_window(
-                command_bar::child_window_options(theme::SIDEBAR_WIDTH, 600),
-                |gpui_window, cx| {
-                    cx.new(|cx| {
-                        shell::Shell::new(engine, window, &config, receiver, gpui_window, cx)
-                    })
+            onboarding::bind_keys(cx);
+            if !first_run {
+                if start_browser(engine, config, receiver, browser_window, cx).is_none() {
+                    let _ = engine.quit();
+                }
+                return;
+            }
+            let opened = onboarding::open(
+                onboarding::steps::Mode::FirstRun,
+                onboarding::importer(),
+                move |outcome, cx| {
+                    if let Some(profile) = &profile
+                        && let Err(error) = onboarding::first_run::mark_done(profile)
+                    {
+                        log(&format!("ui: could not mark setup done: {error}"));
+                    }
+                    match start_browser(engine, config, receiver, browser_window, cx) {
+                        Some(shell) => {
+                            let _ = shell.update(cx, |shell, _, cx| shell.apply_setup(outcome, cx));
+                        }
+                        None => {
+                            let _ = engine.quit();
+                        }
+                    }
                 },
-            )
-            .expect("open the sidebar");
+                Some(Box::new(move |_| {
+                    log("ui: setup closed before the browser opened; quitting");
+                    let _ = engine.quit();
+                })),
+                cx,
+            );
+            if opened.is_none() {
+                let _ = engine.quit();
+            }
         });
     log("gpui started in embedded mode");
 }

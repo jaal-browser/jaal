@@ -349,7 +349,7 @@ impl Shell {
     }
 
     /// The window's colors follow the active space.
-    fn apply_space_theme(&mut self) {
+    pub(super) fn apply_space_theme(&mut self) {
         let space = self.layout.active();
         self.theme = Theme::of_space(space, self.dark);
         self.apply_window_style();

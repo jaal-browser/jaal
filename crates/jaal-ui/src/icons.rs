@@ -266,6 +266,36 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
             r#"<path d="M6.5 2.5h3M7 2.5v4L3.6 12a1 1 0 0 0 .9 1.5h7a1 1 0 0 0 .9-1.5L9 6.5v-4"/>"#,
         ),
         "icons/space-moon.svg" => outline(r#"<path d="M12.5 9.5a5 5 0 0 1-6-6 5 5 0 1 0 6 6z"/>"#),
+        // Setup's icons (onboarding/), the design's 16 px drawings.
+        "setup/tabs.svg" => {
+            outline(r#"<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6 3v10"/>"#)
+        }
+        "setup/planet.svg" => outline(
+            r#"<circle cx="8" cy="8" r="3.6"/><path d="M2.2 10.3c.7 1.3 5.3.4 8.6-2s4.6-4.3 3.6-5"/>"#,
+        ),
+        "setup/bookmark.svg" => body(BOOKMARK),
+        "setup/clock.svg" => body(CLOCK),
+        "setup/puzzle.svg" => outline(
+            r#"<path d="M3 5.5h2.6a1.4 1.4 0 0 1 2.8 0H11v2.6a1.4 1.4 0 0 1 0 2.8v2.6H3z"/>"#,
+        ),
+        "setup/key.svg" => {
+            outline(r#"<circle cx="5.5" cy="10.5" r="2.5"/><path d="M7.3 8.7 13 3M11 5l1.6 1.6"/>"#)
+        }
+        "setup/lock.svg" => outline(
+            r#"<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>"#,
+        ),
+        "setup/cookie.svg" => outline(
+            r#"<circle cx="8" cy="8" r="5.5"/><circle cx="6" cy="6.5" r=".6"/><circle cx="9.8" cy="9.6" r=".6"/><circle cx="6.6" cy="10.2" r=".6"/>"#,
+        ),
+        "setup/check.svg" => Some(("0 0 16 16", "2.2", r#"<path d="M3.5 8.5l3 3 6-7"/>"#)),
+        "setup/chevron.svg" => body(CHEVRON),
+        "setup/inbox.svg" => Some((
+            "0 0 16 16",
+            "1.3",
+            r#"<path d="M2.5 9.5l1.6-5.2A1.2 1.2 0 0 1 5.3 3.5h5.4a1.2 1.2 0 0 1 1.2.8l1.6 5.2v3a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/><path d="M2.5 9.5h3l1 1.5h3l1-1.5h3"/>"#,
+        )),
+        "setup/minimize.svg" => Some(("0 0 16 16", "1.1", r#"<path d="M3 8h10"/>"#)),
+        "setup/close.svg" => Some(("0 0 16 16", "1.1", r#"<path d="M4 4l8 8M12 4l-8 8"/>"#)),
         WINDOW_MINIMIZE => caption(r#"<path d="M0 5.5h10"/>"#),
         WINDOW_MAXIMIZE => caption(r#"<rect x=".5" y=".5" width="9" height="9"/>"#),
         WINDOW_RESTORE => {
@@ -278,8 +308,40 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
 
 pub struct Icons;
 
+/// The kolam from scripts/make-icons.ts: the rose curve r = 34·cos 2θ
+/// round four dots. GPUI draws an SVG in one color, so the line and the
+/// dots are two images laid over each other.
+pub const KOLAM_LINE: &str = "setup/kolam-line.svg";
+pub const KOLAM_DOTS: &str = "setup/kolam-dots.svg";
+
+fn kolam(path: &str) -> Option<String> {
+    match path {
+        KOLAM_LINE => {
+            let points: Vec<String> = (0..360)
+                .map(|degree| {
+                    let t = (degree as f32).to_radians();
+                    let r = 34. * (2. * t).cos();
+                    format!("{:.2},{:.2}", 50. + r * t.cos(), 50. - r * t.sin())
+                })
+                .collect();
+            Some(format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke="#000" stroke-width="5.8" stroke-linejoin="round"><path d="M{}Z"/></svg>"##,
+                points.join("L")
+            ))
+        }
+        KOLAM_DOTS => Some(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="#000"><circle cx="50" cy="33" r="4.5"/><circle cx="67" cy="50" r="4.5"/><circle cx="50" cy="67" r="4.5"/><circle cx="33" cy="50" r="4.5"/></svg>"##
+                .to_string(),
+        ),
+        _ => None,
+    }
+}
+
 impl AssetSource for Icons {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(svg) = kolam(path) {
+            return Ok(Some(Cow::Owned(svg.into_bytes())));
+        }
         Ok(body(path).map(|(view_box, stroke_width, drawing)| {
             Cow::Owned(
                 format!(
@@ -338,6 +400,23 @@ mod tests {
             NEXT,
         ]
         .into_iter()
+        .chain([
+            "setup/tabs.svg",
+            "setup/planet.svg",
+            "setup/bookmark.svg",
+            "setup/clock.svg",
+            "setup/puzzle.svg",
+            "setup/key.svg",
+            "setup/lock.svg",
+            "setup/cookie.svg",
+            "setup/check.svg",
+            "setup/chevron.svg",
+            "setup/inbox.svg",
+            "setup/minimize.svg",
+            "setup/close.svg",
+            KOLAM_LINE,
+            KOLAM_DOTS,
+        ])
         .chain(
             crate::sidebar::SPACE_ICONS
                 .iter()

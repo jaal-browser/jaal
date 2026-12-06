@@ -9,6 +9,7 @@
 mod downloads_view;
 mod library_ops;
 mod media_view;
+mod setup;
 mod sidebar_view;
 mod site_panel;
 
@@ -1924,6 +1925,10 @@ impl Shell {
                 Run::ClearToday => this.clear_today(cx),
                 Run::OpenPage(url) => this.open_tab(url, cx),
                 Run::SwitchSpace(id) => this.set_active_space(id, true, cx),
+                Run::SetUpAgain => this.open_setup(crate::onboarding::steps::Mode::Again, cx),
+                Run::ImportFromBrowser => {
+                    this.open_setup(crate::onboarding::steps::Mode::ImportOnly, cx)
+                }
             }
         });
     }

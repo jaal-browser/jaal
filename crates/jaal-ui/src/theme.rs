@@ -45,6 +45,30 @@ pub fn oklch(lightness: f32, chroma: f32, hue_degrees: f32, alpha: f32) -> Rgba 
     }
 }
 
+/// sRGB channels (0 to 1) as OKLCH: lightness, chroma and hue in degrees.
+/// The inverse of [`oklch`], for colors other browsers give as RGB.
+pub fn to_oklch(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let linear = |x: f32| {
+        if x <= 0.040_45 {
+            x / 12.92
+        } else {
+            ((x + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let (r, g, b) = (linear(r), linear(g), linear(b));
+    let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    let lightness = 0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s;
+    let a = 1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s;
+    let bb = 0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s;
+    (
+        lightness,
+        (a * a + bb * bb).sqrt(),
+        bb.atan2(a).to_degrees().rem_euclid(360.),
+    )
+}
+
 /// `0xAARRGGBB`, the form the engine takes colors in.
 pub fn argb(color: Rgba) -> u32 {
     let byte = |x: f32| (x.clamp(0., 1.) * 255.).round() as u32;

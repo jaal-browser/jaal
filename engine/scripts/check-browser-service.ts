@@ -1,6 +1,6 @@
 // Drive the ABI through the release UI's loopback fixture hook. The browser
 // opens on a fresh profile with no remote debugging switch.
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { freemem } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -14,6 +14,7 @@ type Batch = { diffs: { upsert: Node[]; removed: string[] }[]; stopped?: string 
 
 const profile = profileDir("browser-service", "check");
 const log = join(dirname(profile), "check-ui.log");
+rmSync(log, { force: true });
 let nativeClicks = 0;
 const fixture = Bun.serve({
   hostname: "127.0.0.1",
@@ -39,7 +40,7 @@ const fixture = Bun.serve({
 });
 
 function line(prefix: string): string | undefined {
-  const lines = readLog(log).split(/\r?\n/);
+  const lines = readLog(log).split(/\r?\n/).slice(0, -1);
   const error = lines.find((line) => line.startsWith("browser-service: error "));
   if (error) throw new Error(error);
   return lines.find((line) => line.startsWith(`browser-service: ${prefix}`))

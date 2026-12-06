@@ -21,10 +21,8 @@ use gpui::{
 };
 use jaal_engine::{Engine, NativeView, Placement, Tab, ViewOptions};
 
-/// The bar, in DIPs, from docs/design/jaal.html's `.find`.
 pub const WIDTH: i32 = 300;
 pub const HEIGHT: i32 = 38;
-/// From the page card's top and right edges.
 const INSET: i32 = 10;
 const RADIUS: f32 = 12.;
 /// Room around the bar for its shadow (theme.pop_shadow). The window covers
@@ -191,7 +189,6 @@ impl FindBar {
         cx.notify();
     }
 
-    /// The engine's count for this bar's search.
     pub fn set_result(&mut self, matches: u32, active: u32, cx: &mut Context<Self>) {
         self.result = Some((matches, active));
         cx.notify();

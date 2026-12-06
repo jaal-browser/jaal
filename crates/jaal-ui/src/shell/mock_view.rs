@@ -124,7 +124,9 @@ impl Shell {
                     .w(px(super::EDGE as f32))
                     .when(self.layout.sidebar_right, |edge| edge.right_0())
                     .when(!self.layout.sidebar_right, |edge| edge.left_0())
-                    .on_mouse_move(cx.listener(|this, _, _, cx| this.slide_sidebar_out(true, cx)))
+                    .on_mouse_move(cx.listener(|this, _, _, cx| {
+                        this.slide_sidebar_out(super::window_layout::SidebarReveal::Pointer, cx)
+                    }))
                     .into_any_element(),
             ),
             _ => Some(

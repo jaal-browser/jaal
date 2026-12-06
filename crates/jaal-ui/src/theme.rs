@@ -19,7 +19,10 @@ pub const PAGE_FRAME: i32 = 8;
 pub const PAGE_RADIUS: f32 = 10.;
 
 /// What the design's `system-ui` resolves to on Windows 11.
+#[cfg(not(target_os = "macos"))]
 pub const FONT: &str = "Segoe UI Variable Text";
+#[cfg(target_os = "macos")]
+pub const FONT: &str = ".AppleSystemUIFont";
 
 /// An OKLCH color as sRGB. Channels outside sRGB are clipped.
 pub fn oklch(lightness: f32, chroma: f32, hue_degrees: f32, alpha: f32) -> Rgba {

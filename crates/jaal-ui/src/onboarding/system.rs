@@ -196,8 +196,15 @@ fn shell_open(file: &str, _: Option<&str>) -> Result<(), String> {
     Err(format!("can't open {file} here"))
 }
 
-/// Windows Settings at the default apps.
+/// Windows Settings at jaal's default app page, or the general list.
 pub fn open_default_apps() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    // The name must match the value in install-app.ps1's RegisteredApplications key.
+    if current_user_registry_string(r"Software\RegisteredApplications", "jaal").is_some()
+        && shell_open("ms-settings:defaultapps?registeredAppUser=jaal", None).is_ok()
+    {
+        return Ok(());
+    }
     shell_open("ms-settings:defaultapps", None)
 }
 
@@ -229,11 +236,17 @@ pub fn open_password_page(browser: &str) -> Result<(), String> {
 /// The ProgId Windows opens https links with.
 #[cfg(target_os = "windows")]
 pub fn link_handler() -> Option<String> {
+    current_user_registry_string(
+        r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
+        "ProgId",
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn current_user_registry_string(key: &str, value: &str) -> Option<String> {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
     let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    let key =
-        wide(r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice");
-    let value = wide("ProgId");
+    let (key, value) = (wide(key), wide(value));
     let mut buffer = [0u16; 256];
     let mut size = (buffer.len() * 2) as u32;
     // SAFETY: `buffer` holds `size` bytes for the call to write.

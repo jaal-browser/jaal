@@ -504,9 +504,8 @@ try {
   });
 
   await check(shared ? "command bar: closing it clears the shared overlay" : "command bar: closing it destroys its window", async () => {
-    // Esc closes the bar from inside the bar's own update, the path where
-    // GPUI can't reach the window to remove it. Each close used to leave one
-    // hidden child window behind.
+    // GPUI cannot remove the bar's window during its own update. Esc tests
+    // the deferred close path.
     const before = children(hwnd).length;
     const overlay = shared ? sharedOverlay(hwnd) : undefined;
     for (let i = 0; i < 5; i++) {

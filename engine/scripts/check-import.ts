@@ -439,7 +439,11 @@ const items = (s: any) =>
   s?.items.map((i: any) => `${i.item} ${i.state} ${i.done}/${i.total}${i.skipped ? ` skipped ${i.skipped}` : ""}${i.error ? ` ${i.error}` : ""}`);
 
 try {
-  await waitFor("the import steps", 180_000, () => readLog(log).includes("ui: import steps done"));
+  await waitFor("the import steps", 180_000, () => {
+    if (readLog(log).includes("ui: import steps done")) return true;
+    if (browser.exitCode !== null) throw new Error(`jaal exited during import with code ${browser.exitCode}`);
+    return false;
+  });
   const ended = await Promise.race([browser.exited.then(() => true), sleep(30_000).then(() => false)]);
   record("import: jaal quits after the steps", ended && browser.exitCode === 0, ended ? `exit code ${browser.exitCode}` : "still running after 30 s");
   const failures = [...readLog(log).matchAll(/^ui: import (refused|.* failed|step failed|steps unreadable).*$/gm)].map((m) => m[0]);

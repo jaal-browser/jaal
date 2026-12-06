@@ -229,7 +229,9 @@ jobs:
       - name: Package
         id: package
         run: |
-          bun engine/scripts/package.ts --out $env:ARGS --os windows --arch x64 --n $env:N --dest "$env:RUNNER_TEMP\dist" --ui target\release\jaal_ui.dll
+          bun run build:ai
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun engine/scripts/package.ts --out $env:ARGS --os windows --arch x64 --n $env:N --dest "$env:RUNNER_TEMP\dist" --ui target\release\jaal_ui.dll --ai target\release\jaal-ai.exe
           "name=jaal-engine-${{ steps.lock.outputs.version }}-$env:N-windows-x64" >> $env:GITHUB_OUTPUT
           $jaal = (Get-Content VERSION -Raw).Trim()
           "version=$jaal" >> $env:GITHUB_OUTPUT
@@ -246,7 +248,7 @@ jobs:
 
       - name: Pack the Windows installer and update feed
         run: |
-          bun engine/scripts/pack-update.ts --engine "$env:JAAL_CHROMIUM_SRC\out\$env:ARGS" --ui target\release\jaal_ui.dll --launcher target\release\jaal-launcher.exe --dest "$env:RUNNER_TEMP\updates"
+          bun engine/scripts/pack-update.ts --engine "$env:JAAL_CHROMIUM_SRC\out\$env:ARGS" --ui target\release\jaal_ui.dll --launcher target\release\jaal-launcher.exe --ai target\release\jaal-ai.exe --dest "$env:RUNNER_TEMP\updates"
 
       - name: Upload the Windows installer and update feed
         uses: actions/upload-artifact@v4

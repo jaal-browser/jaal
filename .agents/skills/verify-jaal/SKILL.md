@@ -21,5 +21,8 @@ Start with `bun engine/scripts/checks.ts --help` to see the check names. Run a s
 | Sidebar | Drag a Today tab to Pinned, rearrange it, and confirm the new order after restart. |
 | Address bar | Press Ctrl+T, enter an address, and confirm the new tab shows the target page. |
 | Library | Close a tab, open the Library, and reopen the tab from the Journal. |
+| AI thread | Open New tab. Enter a phrase and move down to Ask. Watch the recorded response appear. Quit and reopen the same profile. Click the thread in Today and read the persisted reply. |
+
+Run `bun engine/scripts/checks.ts --only ai-thread --jobs 1` for the recorded AI journey. It builds the sidecar and saves composer and thread screenshots in both themes under the run's profile directory. For live Codex, run `bun run build:ai` before mirroring the engine. The browser starts the sidecar on Ask and uses the existing `codex login` ChatGPT session.
 
 For a visual change, exercise the same action and inspect the resulting real-browser screenshot. Use light and dark when the change uses theme colors. For a manual start use a new directory under `target/profiles/` with `--user-data-dir`, and record the PID. Close that browser before finishing. Keep the logs and screenshots.

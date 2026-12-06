@@ -59,5 +59,7 @@ for (const entry of readdirSync(source, { withFileTypes: true })) {
   }
 }
 copyFileSync(ui, join(mirror, "jaal_ui.dll"));
+const ai = join(REPO, "target", "release", "jaal-ai.exe");
+if (existsSync(ai)) copyFileSync(ai, join(mirror, "jaal-ai.exe"));
 console.log(`mirrored ${linked} entries of ${source} to ${mirror}, with ${ui}`);
 console.log(`run checks with JAAL_ENGINE_OUT=${mirror}`);

@@ -1,5 +1,5 @@
 # Builds jaal's engine (Chromium at engine/chromium.lock plus engine/src and
-# engine/patches) for windows-x64 on a Depot runner, and the UI library, and
+# engine/patches) for Windows x64 and the UI library, and
 # uploads the engine archive docs/engine.md describes. docs/depot.md has the
 # setup, the cost and what is known to fail.
 #
@@ -7,7 +7,7 @@
 # this workflow only starts by hand, from the Actions tab or
 # `gh workflow run engine-windows.yml`. Never add a push or pull_request
 # trigger to it.
-name: Engine (Windows, Depot)
+name: Engine (Windows)
 
 on:
   workflow_dispatch:
@@ -18,14 +18,19 @@ on:
         options:
           - windows-x64-official
           - windows-x64-release
-        default: windows-x64-official
+        default: windows-x64-release
       runner:
-        description: Depot runner (vCPUs set the speed and the price)
+        description: Windows build runner
         type: choice
         options:
+          - blacksmith-32vcpu-windows-2025
           - depot-windows-2025-64
           - depot-windows-2025-32
         default: depot-windows-2025-64
+      preflight_only:
+        description: Check runner disk space without fetching or building Chromium
+        type: boolean
+        default: false
       n:
         description: Build number in the archive name (empty means this run's number)
         type: string
@@ -49,7 +54,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    if: inputs.preflight_only
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        shell: pwsh
+        run: ./engine/scripts/ci-windows-free-disk.ps1
+      - name: Check disk space
+        shell: pwsh
+        run: ./engine/scripts/ci-windows-disk.ps1
+
   build:
+    if: '!inputs.preflight_only'
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 720
     outputs:
@@ -65,6 +84,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Free disk space
+        run: ./engine/scripts/ci-windows-free-disk.ps1
+
+      - name: Pick a disk
+        run: ./engine/scripts/ci-windows-disk.ps1
+
       - uses: oven-sh/setup-bun@v2
 
       - uses: actions/setup-dotnet@v4
@@ -79,23 +104,6 @@ jobs:
       - name: Read chromium.lock
         id: lock
         run: bun -e "const { lock } = await import('./engine/scripts/lib.ts'); const l = lock(); console.log('version=' + l.version + '\ncommit=' + l.commit)" >> $env:GITHUB_OUTPUT
-
-      # The checkout is about 30 GB; its cache archive and the build folder
-      # take tens more. Short paths keep Chromium under Windows' path limits.
-      - name: Pick a disk
-        run: |
-          Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='FreeGB';e={[int]($_.Free/1GB)}}, @{n='UsedGB';e={[int]($_.Used/1GB)}}
-          $workspace = (Get-Item $env:GITHUB_WORKSPACE).PSDrive
-          $largest = Get-PSDrive -PSProvider FileSystem | Where-Object Free | Sort-Object Free -Descending | Select-Object -First 1
-          # Prefer the workspace's drive: actions/cache is untested across drives.
-          $drive = if ($workspace.Free -ge 120GB) { $workspace } else { $largest }
-          $free = [int]($drive.Free / 1GB)
-          if ($free -lt 120) { throw "only $free GB free on $($drive.Name):; the checkout and build need about 120 GB" }
-          $root = "$($drive.Name):\c"
-          "CHROMIUM_ROOT=$root" >> $env:GITHUB_ENV
-          "JAAL_CHROMIUM_SRC=$root\src" >> $env:GITHUB_ENV
-          "DEPOT_TOOLS=$($drive.Name):\depot_tools" >> $env:GITHUB_ENV
-          "chose $($drive.Name): with $free GB free"
 
       - name: Git and Defender settings for Chromium
         run: |
@@ -280,6 +288,32 @@ jobs:
           path: target\release\jaal_ui.dll
           if-no-files-found: error
 
+      - name: Install the packaged browser for verification
+        id: install
+        env:
+          APP: ${{ steps.package.outputs.app }}
+        run: |
+          $testInstall = "$env:GITHUB_WORKSPACE\target\profiles\optimized-install"
+          & "$env:RUNNER_TEMP\dist\$env:APP\install.ps1" -Destination $testInstall -NoShortcuts -RegistryRoot 'HKCU:\Software\JaalBuildVerify'
+          "JAAL_ENGINE_OUT=$testInstall\Application" >> $env:GITHUB_ENV
+
+      - name: Check the optimized browser
+        run: bun engine/scripts/checks.ts --jobs 2
+
+      - name: Run the daily-use check
+        if: '!cancelled() && steps.install.outcome == ''success'''
+        run: bun engine/scripts/check-daily.ts
+
+      - name: Upload browser check evidence
+        if: '!cancelled() && steps.install.outcome == ''success'''
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-browser-checks
+          path: |
+            target/profiles/check-runs
+            target/daily
+          if-no-files-found: ignore
+
       - name: Upload the build log
         if: always()
         uses: actions/upload-artifact@v4
@@ -291,6 +325,7 @@ jobs:
   draft-release:
     name: Create draft Windows release
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write

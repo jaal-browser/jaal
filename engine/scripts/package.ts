@@ -11,10 +11,8 @@
 //   <name>.tar.gz.sha256
 //   <name>-symbols.tar.gz    Windows: the PDBs, kept out of the engine archive
 //
-// The UI library is not in the engine archive: the UI side drops its own
-// build into the slot the manifest names. With --ui <jaal_ui.dll> (Windows),
-// it also packs the app people install, `jaal-<VERSION>-windows-<arch>.zip`:
-// the engine, the UI library and install.ps1 (install-app.ps1).
+// The engine archive leaves a slot for the UI library. With --ui <file>,
+// also package the Windows installer ZIP or the signed macOS app bundle.
 //
 // --out is the build folder under the checkout's out/ (as build.ts --out).
 // The Depot workflows run this.
@@ -123,7 +121,7 @@ if (import.meta.main) {
   mkdirSync(join(folder, "include"), { recursive: true });
 
   let missing: string[] = [];
-  let uiLibrary: { file: string; dir: string | null };
+  let uiLibrary: { file: string; dir: string };
   if (os === "windows") {
     missing = copyWindowsEngine(out, folder);
     uiLibrary = { file: "jaal_ui.dll", dir: "." };
@@ -132,9 +130,7 @@ if (import.meta.main) {
     const app = ["jaal.app", "Chromium.app"].find((a) => existsSync(join(out, a)));
     if (!app) throw new Error(`${out} has no jaal.app or Chromium.app; did the build finish?`);
     cpSync(join(out, app), join(folder, app), { recursive: true, verbatimSymlinks: true });
-    // main_delegate.cc loads libjaal_ui.dylib; where it sits inside the
-    // bundle is decided by the Mac port.
-    uiLibrary = { file: "libjaal_ui.dylib", dir: null };
+    uiLibrary = { file: "libjaal_ui.dylib", dir: `${app}/Contents/Frameworks` };
   }
   cpSync(join(ENGINE, "public", "jaal_engine.h"), join(folder, "include", "jaal_engine.h"));
 
@@ -169,15 +165,27 @@ if (import.meta.main) {
   const uiAt = process.argv.indexOf("--ui");
   if (uiAt > 0) {
     const ui = process.argv[uiAt + 1];
-    if (os !== "windows") throw new Error("--ui packs the Windows app; the Mac app waits for the Mac port");
-    if (!ui || !existsSync(ui)) throw new Error(`--ui needs the built jaal_ui.dll, not ${ui}`);
+    if (!ui || !existsSync(ui)) throw new Error(`--ui needs the built ${uiLibrary.file}`);
     const app = appName(jaalVersion(), os, arch);
     const appFolder = join(dest, app);
     rmSync(appFolder, { recursive: true, force: true });
-    cpSync(folder, appFolder, { recursive: true });
+    cpSync(folder, appFolder, { recursive: true, verbatimSymlinks: true });
     rmSync(join(appFolder, "include"), { recursive: true, force: true });
-    cpSync(ui, join(appFolder, "jaal_ui.dll"));
-    cpSync(join(ENGINE, "scripts", "install-app.ps1"), join(appFolder, "install.ps1"));
+    const uiPath = join(appFolder, uiLibrary.dir, uiLibrary.file);
+    cpSync(ui, uiPath);
+    if (os === "windows") {
+      cpSync(join(ENGINE, "scripts", "install-app.ps1"), join(appFolder, "install.ps1"));
+    } else {
+      const symbols = run(["nm", "-gU", uiPath], REPO).out;
+      for (const symbol of ["_jaal_ui_abi_major", "_jaal_ui_main"]) {
+        if (!symbols.split(/\s+/).includes(symbol)) throw new Error(`${uiPath} does not export ${symbol}`);
+      }
+      const bundle = join(appFolder, uiLibrary.dir, "..", "..");
+      run(["lipo", uiPath, "-verify_arch", arch], REPO);
+      run(["codesign", "--force", "--sign", "-", uiPath], REPO);
+      run(["codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements,flags", bundle], REPO);
+      run(["codesign", "--verify", "--deep", "--strict", bundle], REPO);
+    }
     const appManifest = {
       ...manifest,
       name: app,
@@ -187,10 +195,13 @@ if (import.meta.main) {
     };
     writeFileSync(join(appFolder, "manifest.json"), `${JSON.stringify(appManifest, null, 2)}
 `);
-    // A zip, since this one is for people: Windows opens it without tools.
-    run(["tar", "-a", "-cf", `${app}.zip`, app], dest);
+    if (os === "windows") {
+      run(["tar", "-a", "-cf", `${app}.zip`, app], dest);
+    } else {
+      run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, `${app}.zip`], dest);
+    }
     writeFileSync(join(dest, `${app}.zip.sha256`), `${sha256File(join(dest, `${app}.zip`))}  ${app}.zip
 `);
-    console.log(`${app}.zip: jaal ${displayVersion(jaalVersion())}, ready to install with install.ps1`);
+    console.log(`${app}.zip: jaal ${displayVersion(jaalVersion())}`);
   }
 }

@@ -31,6 +31,10 @@ on:
         description: Check runner disk space and list Xcode installations
         type: boolean
         default: false
+      package_app:
+        description: Package the tester app with the native UI library
+        type: boolean
+        default: false
       xcode:
         description: Xcode version on the runner (Chromium 156 wants the macOS 26.5 SDK, in Xcode 26.5 and 26.6)
         type: string
@@ -127,8 +131,16 @@ jobs:
       # failure here is reported but doesn't stop the engine build.
       - name: Build the UI library
         id: ui
-        continue-on-error: true
-        run: cargo build -p jaal-ui --release
+        continue-on-error: ${{ !inputs.package_app }}
+        env:
+          PACKAGE_APP: ${{ inputs.package_app }}
+        run: |
+          cargo build --locked -p jaal-ui --release
+          if [ "$PACKAGE_APP" = true ]; then
+            symbols=$(nm -gU target/release/libjaal_ui.dylib)
+            grep -q ' _jaal_ui_abi_major$' <<< "$symbols"
+            grep -q ' _jaal_ui_main$' <<< "$symbols"
+          fi
 
       - name: Restore the Chromium checkout
         id: checkout-cache
@@ -178,9 +190,25 @@ jobs:
 
       - name: Package
         id: package
+        env:
+          PACKAGE_APP: ${{ inputs.package_app }}
         run: |
-          bun engine/scripts/package.ts --out "$ARGS" --os macos --arch arm64 --n "$N" --dest "$RUNNER_TEMP/dist"
+          ui=()
+          if [ "$PACKAGE_APP" = true ]; then ui=(--ui target/release/libjaal_ui.dylib); fi
+          bun engine/scripts/package.ts --out "$ARGS" --os macos --arch arm64 --n "$N" --dest "$RUNNER_TEMP/dist" "${ui[@]}"
           echo "name=jaal-engine-${{ steps.lock.outputs.version }}-$N-macos-arm64" >> "$GITHUB_OUTPUT"
+          echo "app=jaal-$(cat VERSION)-macos-arm64" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the macOS tester app
+        if: inputs.package_app
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.app }}
+          path: |
+            ${{ runner.temp }}/dist/${{ steps.package.outputs.app }}.zip
+            ${{ runner.temp }}/dist/${{ steps.package.outputs.app }}.zip.sha256
+          compression-level: 0
+          if-no-files-found: error
 
       - name: Upload the engine
         uses: actions/upload-artifact@v4

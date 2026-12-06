@@ -655,7 +655,8 @@ jaal_status Engine::SetDefaultSearch(jaal_handle handle, const char* engine_id) 
   const auto existing = std::ranges::find(candidates, data->prepopulate_id,
                                           &TemplateURL::prepopulate_id);
   TemplateURL built_in(*data);
-  auto* selected = existing != candidates.end() ? *existing : &built_in;
+  TemplateURL* selected =
+      existing != candidates.end() ? existing->get() : &built_in;
   if (selected != service->GetDefaultSearchProvider() &&
       !service->CanMakeDefault(selected)) {
     return JAAL_ERR_DENIED;

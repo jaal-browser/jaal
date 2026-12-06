@@ -54,7 +54,7 @@ rmSync(log, { force: true });
 const pages: Record<string, string> = {
   "/garden-notes": "Garden notes",
   "/other-page": "Other page",
-  "/unvisited-notes": "Unvisited notes",
+  "/": "Unvisited start page",
 };
 const server = Bun.serve({
   port: SITE,
@@ -69,6 +69,9 @@ const server = Bun.serve({
 const HOST = `127.0.0.1:${SITE}`;
 const GARDEN = `http://${HOST}/garden-notes`;
 const OTHER = `http://${HOST}/other-page`;
+// Chrome can inline a host-only URL after one typed visit. A URL with a path
+// needs two, so use a different host at the root for this first-visit case.
+const UNVISITED = `http://localhost:${SITE}/`;
 
 type Target = { id: string; type: string; url: string; webSocketDebuggerUrl: string };
 function targets(): Target[] {
@@ -281,38 +284,29 @@ try {
   const escaped = await closed(empty.hwnd);
   record("address bar: Esc closes the bar", escaped === true, escaped ? "closed" : "still open");
 
-  const unvisited = `http://${HOST}/unvisited-notes`;
   since();
   await ctrlKey(GARDEN, VK_T);
   const newBar = await openBar("the bar for the unvisited page");
-  ps("postchars", newBar.hwnd, unvisited);
-  await answered(unvisited).catch(() => undefined);
+  ps("postchars", newBar.hwnd, UNVISITED);
+  await answered(UNVISITED).catch(() => undefined);
   ps("postkey", newBar.hwnd, "enter");
   await closed(newBar.hwnd);
-  await waitFor("the newly typed page", 15_000, () => targets().find((tab) => tab.url === unvisited));
-  const typedVisit = await waitFor("the typed visit in Chrome history", 20_000, () => {
-    try {
-      const history = new Database(join(profile, "Default", "History"), { readonly: true });
-      try {
-        const row = history.query("SELECT typed_count FROM urls WHERE url = ?").get(unvisited) as { typed_count: number } | null;
-        return row?.typed_count ? row.typed_count : undefined;
-      } finally {
-        history.close();
-      }
-    } catch {
-      return undefined;
-    }
-  }).catch(() => undefined);
-  record("address bar: opening a new tab records a typed visit", typedVisit !== undefined, `typed_count ${typedVisit ?? "missing or zero"}`);
+  const visited = await waitFor("the newly typed page", 15_000, () => targets().find((tab) => tab.url === UNVISITED));
+  // Once the page has loaded, close it so its next appearance comes from history.
+  await waitFor("the unvisited page to load", 15_000, () => fresh().includes('title: "Unvisited start page", loading: false'));
+  Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json/close/${visited.id}`], { stdout: "ignore" });
+  await waitFor("the newly typed tab to close", 5_000, () => !targets().some((tab) => tab.id === visited.id));
 
   since();
-  await ctrlKey(unvisited, VK_T);
+  await ctrlKey(GARDEN, VK_T);
   const repeat = await openBar("the bar for the new tab's prefix");
-  const prefix = `${HOST}/unv`;
+  const prefix = "http://localh";
   ps("postchars", repeat.hwnd, prefix);
   await answered(prefix).catch(() => undefined);
   const inline = await waitFor("the new page's inline completion", 10_000, () => fresh().split(/\r?\n/).find(
-    (line) => line.includes(`ui: bar field "${HOST}/unvisited-notes" selected ${prefix.length}..`),
+    (line) => [UNVISITED, UNVISITED.slice(0, -1)].some((url) =>
+      line.includes(`ui: bar field "${url}" selected ${prefix.length}..`),
+    ),
   )).catch(() => undefined);
   record("address bar: a page first opened in a new tab completes inline", !!inline, inline ?? "no completion shown");
   ps("postkey", repeat.hwnd, "esc");
@@ -320,18 +314,43 @@ try {
 
   // `>`, "toggle sid", Enter: the sidebar hides.
   since();
-  await ctrlKey(unvisited, VK_T);
+  await ctrlKey(GARDEN, VK_T);
   const toggle = await openBar("the bar for the sidebar command");
   ps("postchars", toggle.hwnd, ">toggle sid");
   await waitFor("the sidebar command", 5_000, () => fresh().match(/ui: bar commands: Hide sidebar\r?\n/)).catch(() => null);
   ps("postkey", toggle.hwnd, "enter");
   const hidden = await waitFor("the sidebar to hide", 5_000, () => fresh().includes("ui: sidebar hidden")).catch(() => false);
   record("address bar: Enter on Hide sidebar hides it", hidden === true, hidden ? "hidden" : "still shown");
+  // Chrome keeps DevTools running after the last window closes. Ask it to
+  // quit so it flushes history and releases its exclusive database lock.
+  const version = await fetch(`http://127.0.0.1:${PORT}/json/version`, { signal: AbortSignal.timeout(5_000) });
+  const { webSocketDebuggerUrl } = (await version.json()) as { webSocketDebuggerUrl: string };
+  const devtools = new WebSocket(webSocketDebuggerUrl);
+  try {
+    await waitFor("the browser DevTools connection", 5_000, () => devtools.readyState === WebSocket.OPEN);
+    devtools.send(JSON.stringify({ id: 1, method: "Browser.close" }));
+    await waitFor("the browser to close", 15_000, () => browser.exitCode !== null);
+  } finally {
+    devtools.close();
+  }
 } catch (error) {
   record("address bar", false, String(error instanceof Error ? error.message : error));
 } finally {
-  stopTree(browser.pid);
+  if (browser.exitCode === null) stopTree(browser.pid);
+  await browser.exited;
   server.stop(true);
 }
 foreground();
+try {
+  // Chrome holds the history database exclusively while its profile is open.
+  const history = new Database(join(profile, "Default", "History"), { readonly: true });
+  try {
+    const row = history.query("SELECT typed_count FROM urls WHERE url = ?").get(UNVISITED) as { typed_count: number } | null;
+    record("address bar: opening a new tab records a typed visit", row?.typed_count === 1, `typed_count ${row?.typed_count ?? "missing"}`);
+  } finally {
+    history.close();
+  }
+} catch (error) {
+  record("address bar: opening a new tab records a typed visit", false, String(error));
+}
 process.exit(finish());

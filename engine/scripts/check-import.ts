@@ -32,6 +32,7 @@ import { dirname, join, relative } from "node:path";
 import { REPO } from "./lib";
 import {
   EXE,
+  SKIP_SETUP,
   finish,
   freshDir,
   inBackground,
@@ -396,7 +397,7 @@ const steps = [
   { quit: true },
 ];
 
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, SKIP_SETUP, ...inBackground()], {
   env: {
     ...process.env,
     JAAL_UI_URL: "about:blank",

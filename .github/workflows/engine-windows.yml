@@ -116,32 +116,6 @@ jobs:
           git config --global --add safe.directory '*'
           try { Add-MpPreference -ExclusionPath $env:CHROMIUM_ROOT -ErrorAction Stop } catch { "Defender exclusion not set: $_" }
 
-      # Chromium 156 needs Visual Studio 2026 (18.x) and Windows SDK
-      # 10.0.28000 with its Debugging Tools (docs/windows_build_instructions.md
-      # in the checkout). GitHub's Windows Server 2025 image, which Depot
-      # follows, has Visual Studio 2022 and SDK 10.0.26100.
-      - name: Install Visual Studio 2026 Build Tools
-        run: |
-          $existing = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\18" -Directory -ErrorAction SilentlyContinue |
-            Where-Object { Test-Path "$($_.FullName)\VC\Tools\MSVC" } | Select-Object -First 1
-          if ($existing) {
-            $vs = $existing.FullName
-            "using $vs"
-          } else {
-            $vs = "C:\Program Files\Microsoft Visual Studio\18\BuildTools"
-            Invoke-WebRequest https://aka.ms/vs/stable/vs_buildtools.exe -OutFile "$env:RUNNER_TEMP\vs_buildtools.exe"
-            $p = Start-Process -Wait -PassThru "$env:RUNNER_TEMP\vs_buildtools.exe" -ArgumentList @(
-              '--quiet', '--wait', '--norestart', '--nocache', '--installPath', "`"$vs`"",
-              '--add', 'Microsoft.VisualStudio.Workload.VCTools',
-              '--add', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
-              '--add', 'Microsoft.VisualStudio.Component.VC.ATLMFC',
-              '--includeRecommended')
-            # 3010: installed, a restart is pending; nothing here needs it.
-            if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "Build Tools install failed with $($p.ExitCode)" }
-            if (-not (Test-Path "$vs\VC\Tools\MSVC")) { throw "no MSVC in $vs after the install" }
-          }
-          "vs2026_install=$vs" >> $env:GITHUB_ENV
-
       - name: Install Windows SDK 10.0.28000 with Debugging Tools
         run: |
           $kits = "${env:ProgramFiles(x86)}\Windows Kits\10"
@@ -157,6 +131,51 @@ jobs:
           }
           foreach ($file in $header, $dbghelp) { if (-not (Test-Path $file)) { throw "missing $file" } }
           (Get-Item $dbghelp).VersionInfo.FileVersion
+
+      # Match Chromium's vcvarsall invocation for both architectures. GN
+      # configures x86 even for an x64 build.
+      - name: Install Visual Studio 2026 Build Tools
+        run: |
+          function Test-VisualStudioToolchain($path) {
+            $vcvars = "$path\VC\Auxiliary\Build\vcvarsall.bat"
+            if (-not (Test-Path -LiteralPath $vcvars)) { return $false }
+
+            foreach ($arch in 'x86', 'x64') {
+              $target = if ($arch -eq 'x86') { 'amd64_x86' } else { 'amd64' }
+              $command = 'call "{0}" {1} 10.0.28000.0 2>&1 && where.exe cl.exe 2>&1' -f $vcvars, $target
+              $output = cmd.exe /d /c $command
+              $code = $LASTEXITCODE
+              # vcvarsall can succeed without setting up a compiler. Check
+              # the first cl.exe on PATH, which is the one Chromium uses.
+              $compiler = $output | Where-Object { $_ -like '*\cl.exe' } | Select-Object -First 1
+              if ($code -ne 0 -or $compiler -notlike "$path\VC\Tools\MSVC\*\bin\Hostx64\$arch\cl.exe") {
+                Write-Host "$path cannot configure the $arch toolchain:"
+                $output | ForEach-Object { Write-Host $_ }
+                return $false
+              }
+            }
+            return $true
+          }
+
+          $existing = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\18" -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-VisualStudioToolchain $_.FullName } | Select-Object -First 1
+          if ($existing) {
+            $vs = $existing.FullName
+            "using $vs"
+          } else {
+            $vs = "C:\Program Files\Microsoft Visual Studio\18\BuildTools"
+            Invoke-WebRequest https://aka.ms/vs/stable/vs_buildtools.exe -OutFile "$env:RUNNER_TEMP\vs_buildtools.exe"
+            $p = Start-Process -Wait -PassThru "$env:RUNNER_TEMP\vs_buildtools.exe" -ArgumentList @(
+              '--quiet', '--wait', '--norestart', '--nocache', '--installPath', "`"$vs`"",
+              '--add', 'Microsoft.VisualStudio.Workload.VCTools',
+              '--add', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+              '--add', 'Microsoft.VisualStudio.Component.VC.ATLMFC',
+              '--includeRecommended')
+            # 3010: installed, a restart is pending; nothing here needs it.
+            if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "Build Tools install failed with $($p.ExitCode)" }
+            if (-not (Test-VisualStudioToolchain $vs)) { throw "Build Tools cannot configure x86 and x64 in $vs" }
+          }
+          "vs2026_install=$vs" >> $env:GITHUB_ENV
 
       - name: depot_tools
         run: |

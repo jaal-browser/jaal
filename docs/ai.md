@@ -26,7 +26,7 @@ jaal's AI has three parts. The browser process owns a **browser service** for ag
 2. **AI runs on the user's existing subscriptions, never an API key, as in T3 Code** (developer, 2026-12-06).
    - **ChatGPT.** OpenAI's Sign in with ChatGPT lets "open-source and locally hosted apps" use the user's plan, including through `codex app-server`. jaal registers its own OAuth client and passes the token to app-server as `ACCESS_TOKEN`. It is a preview: no hosted computer use, `store: false` and `stream: true` only, and jaal must refresh the token itself. A user who already ran `codex login` can use that instead. ([OpenAI overview](https://developers.openai.com/siwc/token-sharing-open-source), [app-server](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server), [limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations))
    - **Claude.** jaal runs the user's own unmodified Claude Code, which the user signs in to through Anthropic's own flow (`claude auth login`). jaal never reads the token. This is what T3 Code does. Anthropic's terms allow "an end user [to sign] in to the unmodified Claude Code binary with their own Claude subscription" in a product that accepts Anthropic's Commercial Terms. The same page says Anthropic does not let developers "route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users", so jaal keeps every Claude call inside the user's Claude Code and never calls Anthropic's API itself. ([Anthropic policy](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use))
-3. **The six screens.** `docs/design/proposals/2026-12-06-ai.html` has two first screens for each surface: the composer and threads, browser use, tab cleanup, Rewind, agent sign-in, and outside agents. The developer picks one of each.
+3. **The screens** are in `docs/design/proposals/2026-12-06-ai.html`. Picked on 2026-12-06: the composer's thread is its own page (1A), and browser use approves at the button (2A). Tab cleanup, Rewind and sign-in went back for a second round with the developer's notes, which sections 4 to 6 follow. Outside agents (6) is still open.
 4. **Timing** waits. Everything here is planning for now (developer, 2026-12-06).
 
 ## 1. The AI core: `jaal-ai`
@@ -46,7 +46,7 @@ jaal's AI has three parts. The browser process owns a **browser service** for ag
 
 - **Composer.** The command bar (option B, one ranked list) gets route rows. As the user types, the top row says what Enter does: **Open** a site, **Search** the web, or **Ask**. Arrow keys switch the route, and the choice holds for that draft. jaal ranks routes on the device with the address parser in `jaal-shared`. Nothing is sent until the user presses Enter on Ask.
 - **Thread.** Ask makes a thread in the space's Today. A thread is a sidebar item that can own tabs: pages it opens nest under it with an owner mark and a status. Context chips attach this tab, a selection, a folder or a Journal task. Threads stay in the Library after they close.
-- **Where the thread draws** is design question 1. Option A draws it as a page over the page area, like the Library.
+- **The thread is its own page** (1A), drawn by GPUI over the page area like the Library. Its tabs nest under it in the sidebar, so the user sees what the agent opened and what it is doing, and can take a tab over and give it back.
 
 ## 3. Browser use
 
@@ -76,24 +76,37 @@ Aside's CLI shows two levels, and jaal copies them:
 
 ## 4. Tab cleanup
 
-- A **Clean up** button sits next to Clear in Today, as decided on 2026-12-05.
+- A **Clean up** button sits next to Clear in Today, as decided on 2026-12-05. Its small menu has Clean up now, Add a rule, Rules, and Auto clean (off, when Today passes 15 tabs, or every evening).
 - jaal sends the small model each tab's title and origin, the spaces and their rules, the folder names and the user's recent manual moves. The model returns moves: tab, target space, target folder (existing or new), and one line of reason. jaal checks each move. The tab and target must exist, and a move never crosses profiles unless the user allows it.
-- The sidebar previews the result as moves with their reasons. The user accepts all, accepts some, or drags a row somewhere else. One Undo restores spaces, folders and order.
-- **Rules in plain words.** Each space has a rule in the user's words, for example "GitHub, Vercel, localhost and docs for my projects go here; invoices don't". The model turns it into domain and keyword matchers plus a remainder only the model can judge. The rule editor previews which open tabs match.
-- **Learned rules.** After the user moves similar tabs by hand three times, jaal asks "Remember this?" and shows the moves it learned from.
+- **It just does it by default.** The tabs visibly move to their spaces and folders, then a toast says "Moved 12 · Undo · See what moved". One Undo restores spaces, folders and order. "Show me first" is a setting that turns on the preview with a reason per move, and any single rule can be set to Ask first. (Developer, 2026-12-06: "show what it's doing, or just don't ask for confirmation".)
+- **Setting rules has to be easy.** There are three ways, and all of them make the same rule:
+  - Ask in words, from the Clean up menu or the command bar: "keep GitHub in Dev".
+  - Fill in "What goes here" in a space's editor or a folder's menu, so the rule sits with the place it fills.
+  - Accept a learned rule. After the user moves similar tabs by hand three times, jaal asks "Remember this?" and shows those moves.
+- The model turns a rule into domain and keyword matchers plus a remainder only the model can judge. The rule shows which open tabs it matches before it is saved.
+- **Teaching it.** The first Clean up shows one short hint in place: what it did, how to undo it, and how to tell it where things go. There is no tour.
 - **Routing new tabs.** Domain matchers move a new tab at once, with no model call. A rule set to auto also runs the model after the page loads.
 
 ## 5. Rewind
 
-- Rewind builds on the Library's Journal. It is opt-in and stays on the device.
-- It records tab events (open, close, move, activate) and a checkpoint of the sidebar (spaces, folders, Today) every 15 minutes and after big changes. Page text excerpts are off by default. When on, they go into SQLite full-text search.
-- **Library, Rewind.** A time scrubber shows the sidebar as it was. The user picks tabs and restores them into a new folder. A question like "what was I reading Tuesday about PGO?" starts a thread that searches the local index. The model sees only the results.
-- **Privacy.** Pause, Exclude this site, delete by day, site or task, no private windows, and agent tabs marked. Settings list what is recorded and where.
+Rewind builds on the Library's Journal. It is opt-in and stays on the device. The design starts from what it gives the user:
+
+1. **Find anything you saw.** One search box, after Rewind.ai's "Search anything you've seen, said, or heard": results show the page as it looked, with the match highlighted, and filter by site.
+2. **Get back where you were.** A timeline along the bottom scrolls back through the day. Scrubbing shows the page and the sidebar as they were, and the user restores the tabs, with their scroll positions, into a new folder.
+3. **A recap of your day.** The small model groups the day into activities ("Prepared PS6: read OSTEP, Lecture 14, the TLB thread") with site icons, like a work log. It can make a daily recap on a schedule.
+4. **Turn repeats into skills.** When the same steps show up again ("every Friday you download the Vercel invoice and send it to Chitti"), Rewind suggests saving them as a site recipe for agents or as an automation. This connects Rewind to browser use's teach by doing.
+
+What it records:
+
+- Tab events (open, close, move, activate) and a checkpoint of the sidebar every 15 minutes and after big changes. This part is cheap and on by default once Rewind is on.
+- Per page visit, opt-in: the visible text (into SQLite full-text search) and a small capture of the page. Never typed text, password fields, private windows or excluded sites. Agent tabs are kept with their thread.
+- Questions like "what was I reading Tuesday about PGO?" start a thread that searches the local index. The model sees only the results, and the thread shows exactly what was sent.
+- **Privacy.** Pause, Exclude this site, delete by day, site or task. Settings list what is recorded, where, and how much disk it uses. Measure capture size per day before choosing the default.
 
 ## 6. Agent sign-in
 
 - **Use Chrome's actor login.** Chromium 156 already has it for Gemini's agent. `ActorLoginService::GetCredentials` returns accounts with username, site and ID, and no password. `AttemptLogin` fills by ID, only on the exact or affiliated origin, never on a lookalike domain. jaal drives it from `//jaal` with its own GPUI account picker instead of writing a filler. (`components/password_manager/core/browser/actor_login/`)
-- **The picker lives in jaal's own UI**, the sidebar, never inside the page. A page can draw a fake picker. It can't draw in the sidebar.
+- **What the user sees** (developer picked option A, 2026-12-06): the account picker opens at the login field, Aside-style, with accounts from 1Password and jaal and Windows Hello. jaal draws it as its own overlay that reaches past the page's edge with jaal's mark, so a page can't fake it. The same request shows as a card in the thread, so a user watching the thread can approve there too. In one line: the agent never sees the password; jaal fills it after the user picks the account.
 - **Approval.** Windows Hello through Chrome's device re-auth (`chrome/browser/device_reauth/win/authenticator_win.cc`), and Touch ID on the Mac. A grant covers one agent, site, account and time: Once, This task (ends with the task or after 30 idle minutes), or Always for this site (lapses after 30 days unused).
 - **Agent tools.** `list_accounts`, `sign_in` and `request_takeover`. They return "signed in as X" and a status, never a password, code or cookie.
 - **Block the read paths.** The fill is safe. The leak risk is what the agent can read afterwards. The accessibility tree masks passwords, but `DOMSnapshot.captureSnapshot` returns them unmasked. `Runtime.evaluate`, `Network.getRequestPostData`, `Network.getCookies` and `WebAuthn.getCredentials` leak too. The CDP allow-list blocks them, and a check proves a filled password never reaches the agent.

@@ -508,6 +508,168 @@ body.shot .win { border-radius: 0; }
 .acct .src { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink-3); }
 .acct .src .fv { width: 14px; height: 14px; }
 .avatar { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 12.5px; font-weight: 600; color: #fff; }
+
+/* ================= Round 2: cleanup, Rewind, sign-in ================= */
+/* Clean up split button, menus */
+.divider span .ic.cv { width: 10px; height: 10px; margin-left: -2px; }
+.divider span.press { background: var(--fill-press); color: var(--ink); font-weight: 500; }
+.menu { padding: 6px; border-radius: 12px; box-sizing: border-box; font-size: 13px; }
+.mi { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; border-radius: 8px; color: var(--ink); }
+.mi > .ic { width: 15px; height: 15px; color: var(--ink-3); }
+.mi.on { background: var(--fill-press); }
+.mi > small { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.mi > small .ic { width: 12px; height: 12px; }
+.mi .t small { display: block; font-size: 11.5px; color: var(--ink-3); white-space: normal; line-height: 1.35; margin-top: 1px; }
+.mi.tall { padding-top: 7px; padding-bottom: 7px; align-items: flex-start; }
+.mi.tall .toggle { margin-top: 2px; }
+.mi .t { white-space: normal; }
+.msep { height: 1px; margin: 5px 6px; background: var(--line); }
+.mlbl { padding: 6px 10px 3px; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.rd { width: 15px; height: 15px; flex: none; box-sizing: border-box; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line-strong); display: grid; place-items: center; }
+.rd.on { background: var(--accent); box-shadow: none; }
+.rd.on::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--on-accent); }
+.mhint { display: flex; gap: 9px; align-items: flex-start; margin: 2px 4px 2px; padding: 8px 8px; border-radius: 8px; background: var(--fill-hover); font-size: 12px; line-height: 1.42; color: var(--ink-2); }
+.mhint > .ic, .mhint > svg { width: 15px; height: 15px; flex: none; margin-top: 1px; }
+.mhint b { color: var(--ink); font-weight: 600; }
+/* Tabs that just moved */
+.row.moved { background: oklch(0.57 0.15 var(--ha) / .09); color: var(--ink); }
+.lk[data-theme="dark"] .row.moved { background: oklch(0.74 0.13 var(--ha) / .13); }
+.row.moved .tail { color: var(--accent-ink); font-weight: 500; }
+.row .tail .mvn, .mvn { color: var(--accent-ink); font-weight: 600; }
+.sp .cnt { position: absolute; z-index: 1; top: -9px; right: -4px; min-width: 15px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: var(--accent); color: var(--on-accent); font-size: 9.5px; font-weight: 600; line-height: 14px; text-align: center; box-shadow: 0 0 0 1.5px var(--chrome-solid); }
+/* Rule editing */
+.field { padding: 10px 12px; border-radius: 10px; background: var(--pg-bg); box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 4px var(--accent-fill); font-size: 14px; line-height: 1.45; color: var(--ink); }
+.fitl { display: grid; gap: 1px; }
+.fitr { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 12.5px; color: var(--ink); }
+.fitr .fv { width: 14px; height: 14px; }
+.fitr .t { flex: 1; }
+.fitr small { margin-left: auto; color: var(--ink-3); font-size: 11.5px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+.fitr small svg:not(.ic) { width: 13px; height: 13px; }
+.fitr small .ic { width: 11px; height: 11px; }
+.fitr.alt { background: var(--fill-hover); }
+.ruleq { margin: 2px 8px 8px; padding: 12px 12px 10px; border-radius: 10px; background: var(--fill-hover); box-shadow: var(--tile-edge); }
+.ruleq p { margin: 0 0 8px; font-size: 14px; line-height: 1.45; color: var(--ink); }
+.rule.new { box-shadow: 0 0 0 2px var(--accent), var(--card-shadow); }
+.rule.learned { background: oklch(0.57 0.15 var(--ha) / .06); box-shadow: inset 0 0 0 1.5px oklch(0.57 0.15 var(--ha) / .45); }
+.rule .k { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.rule .k .ic { width: 13px; height: 13px; }
+.rule.learned .k, .rule.new .k { color: var(--accent-ink); }
+.frow { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.frow:last-child { border-bottom: 0; }
+.frow .t { white-space: normal; }
+.frow .t b { display: block; font-weight: 600; }
+.frow .t small { display: block; font-size: 12.5px; color: var(--ink-2); line-height: 1.4; margin-top: 2px; }
+.frow > .ib { margin-top: -4px; }
+.rcpt { color: var(--ink); font-weight: 500; }
+.rcpt .tail u { color: var(--accent-ink); text-decoration: none; font-weight: 500; }
+.rk { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 8px 0 10px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.rk svg:not(.ic) { width: 14px; height: 14px; flex: none; }
+.rk .ic { width: 11px; height: 11px; color: var(--ink-4); flex: none; }
+.rk small { margin-left: auto; color: var(--accent-ink); font-weight: 600; font-size: 11.5px; }
+.rk .newf { padding: 0 5px; border-radius: 4px; background: var(--accent-fill); color: var(--accent-ink); font-size: 10.5px; font-weight: 500; }
+
+/* Rewind: the past, search, timeline */
+.url.past { background: var(--accent-fill); color: var(--accent-ink); gap: 7px; }
+.url.past b { color: var(--accent-ink); font-weight: 600; }
+.url.past .ic { display: inline-block; vertical-align: -2px; margin-right: 6px; width: 14px; height: 14px; }
+.page.past { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-fill); }
+.rw-box { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 10px 0 16px; border-radius: 14px; box-sizing: border-box; font-size: 16px; }
+.rw-box > .ic { width: 18px; height: 18px; color: var(--accent-ink); }
+.rw-box .ph { flex: 1; color: var(--ink-3); }
+.rw-box .q { flex: 1; color: var(--ink); }
+.rw-box .rt { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.rw-priv { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 8px; }
+.gpill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 14px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.gpill .ic { width: 13px; height: 13px; }
+.gpill.rec::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.gpill .fv { width: 14px; height: 14px; }
+.gpill.on { background: var(--ink); color: var(--pg-bg); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.gpill small { opacity: .6; font-size: 11.5px; }
+.capchip { position: absolute; z-index: 6; display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.capchip .ic { width: 13px; height: 13px; }
+.tl { padding: 8px 16px 6px; border-radius: 16px; box-sizing: border-box; }
+.tl-head { display: flex; align-items: center; gap: 8px; height: 32px; font-size: 13px; }
+.tl-head b { font-weight: 600; }
+.tl-body { position: relative; padding-top: 24px; }
+.tl-labels { position: relative; height: 17px; }
+.tl-labels span { position: absolute; bottom: 3px; font-size: 11px; font-weight: 500; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-strip { position: relative; height: 40px; border-radius: 9px; background: var(--fill-hover); box-shadow: var(--tile-edge); }
+.tseg { position: absolute; top: 4px; bottom: 4px; border-radius: 6px; display: flex; align-items: center; justify-content: space-evenly; overflow: hidden; }
+.tseg .fv { width: 16px; height: 16px; }
+.tseg.dim { opacity: .3; }
+.tl-hours { position: relative; height: 18px; font-size: 10.5px; color: var(--ink-3); }
+.tl-hours span { position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap; }
+.tl-ph { position: absolute; top: 20px; height: 66px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); z-index: 3; }
+.tl-ph b { position: absolute; top: -22px; left: 50%; transform: translateX(-50%); height: 22px; padding: 0 9px; border-radius: 11px; background: var(--ink); color: var(--pg-bg); font-size: 11.5px; font-weight: 600; line-height: 22px; white-space: nowrap; }
+.tl-ph::after { content: ""; position: absolute; left: 50%; top: 31px; width: 10px; height: 20px; transform: translateX(-50%); border-radius: 5px; background: var(--pg-bg); box-shadow: 0 0 0 1.5px var(--ink), 0 2px 6px oklch(0 0 0 / .25); }
+.mk { position: absolute; top: 41px; width: 4px; height: 40px; margin-left: -2px; border-radius: 2px; background: oklch(0.88 0.17 100); box-shadow: 0 0 0 1px oklch(0.55 0.12 95 / .6); z-index: 2; }
+.m { background: oklch(0.9 0.17 100); color: #1c1c1e; border-radius: 2px; box-shadow: 0 0 0 2px oklch(0.9 0.17 100); }
+.sugchip { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--accent-fill); color: var(--accent-ink); font-size: 12px; white-space: nowrap; }
+.sugchip .ic { width: 13px; height: 13px; }
+.sugchip b { font-weight: 600; }
+/* Article captures */
+.art { height: 100%; background: var(--pg-bg); }
+.art-top { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 32px; border-bottom: 1px solid var(--pg-line); font-size: 14px; font-weight: 600; }
+.art-top .fv { width: 20px; height: 20px; }
+.art-col { max-width: 700px; padding: 26px 0 0 120px; }
+.art-crumb { font-size: 12.5px; color: var(--pg-mut); }
+.art h1 { font: 600 30px/1.2 Georgia, "Times New Roman", serif; margin: 8px 0 16px; letter-spacing: -0.01em; }
+.art h2 { font: 600 20px/1.3 Georgia, serif; margin: 22px 0 8px; }
+.art p { margin: 0 0 14px; font-size: 15.5px; line-height: 1.65; color: var(--pg-fg2); }
+/* Activity log */
+.le { display: grid; grid-template-columns: 70px 1fr; gap: 0 14px; padding: 12px 0 14px; border-bottom: 1px solid var(--line); }
+.le time { font-size: 12.5px; color: var(--ink-3); padding-top: 2px; font-variant-numeric: tabular-nums; }
+.le b { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.le b .st { font-weight: 500; }
+.le p { margin: 3px 0 9px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.apps { display: flex; align-items: center; gap: 6px; }
+.app { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; background: var(--pg-bg); box-shadow: var(--card-shadow); }
+.app .fv { width: 15px; height: 15px; }
+.apps .lnk { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; font-size: 12.5px; color: var(--accent-ink); font-weight: 500; }
+.apps .lnk .ic { width: 13px; height: 13px; }
+.sugg { margin: 10px 0 10px 84px; padding: 12px 14px; border-radius: 12px; background: oklch(0.57 0.15 var(--ha) / .06); box-shadow: inset 0 0 0 1px oklch(0.57 0.15 var(--ha) / .3); }
+.lk[data-theme="dark"] .sugg { background: oklch(0.74 0.13 var(--ha) / .08); }
+.sugg .k { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--accent-ink); }
+.sugg .k .ic { width: 14px; height: 14px; }
+.sugg p { margin: 4px 0 10px; font-size: 13.5px; color: var(--ink); line-height: 1.45; }
+.dayh { display: flex; align-items: baseline; gap: 10px; margin: 0 0 2px; }
+.dayh h3 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.dayh small { color: var(--ink-3); font-size: 12.5px; }
+.split { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; margin: 8px 0 8px; }
+.split i { display: block; height: 100%; }
+.legend { display: grid; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+.legend span { display: flex; align-items: center; gap: 8px; }
+.legend svg { width: 16px; height: 16px; }
+.legend small { margin-left: auto; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+/* Search results grid */
+.caps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.capc { border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--line); background: var(--pg-bg); }
+.capc.on { box-shadow: 0 0 0 2px var(--accent), 0 6px 18px oklch(0.3 0.03 var(--h) / .12); }
+.capc .shot { position: relative; height: 188px; overflow: hidden; background: var(--pg-sunk); border-bottom: 1px solid var(--line); }
+.capc .shot .mini { position: absolute; left: 0; top: 0; width: 1180px; height: 820px; transform-origin: 0 0; pointer-events: none; background: var(--pg-bg); }
+.capc .shot .m { box-shadow: 0 0 0 3px oklch(0.9 0.17 100); }
+.capc .meta { padding: 9px 12px 10px; }
+.capc .l1 { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ink-3); }
+.capc .l1 .fv { width: 14px; height: 14px; }
+.capc .l2 { margin-top: 3px; font-size: 13px; font-weight: 500; color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.capc .acts { display: flex; gap: 6px; margin-top: 8px; }
+
+/* Sign-in: jaal's own picker, across the page edge */
+.jpick { position: absolute; z-index: 7; border-radius: 14px; padding: 8px; box-sizing: border-box; }
+.jpick-h { display: flex; align-items: center; gap: 8px; padding: 4px 6px 8px; font-size: 12.5px; color: var(--ink-3); }
+.jpick-h .fv { width: 20px; height: 20px; }
+.jpick-h b { color: var(--ink); font-weight: 600; font-size: 13px; }
+.jbeam { position: absolute; z-index: 6; height: 2px; background: var(--accent); border-radius: 1px; }
+.jbeam::after { content: ""; position: absolute; right: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.edgeflag { position: absolute; z-index: 8; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--ink); color: var(--pg-bg); font-size: 11px; font-weight: 500; white-space: nowrap; }
+.signcard { margin: 6px 0 16px; padding: 16px; border-radius: 14px; background: var(--pg-bg); box-shadow: 0 0 0 1.5px var(--warn), var(--card-shadow); }
+.signcard h3 { margin: 8px 0 2px; font-size: 15px; font-weight: 600; }
+.step { display: flex; align-items: center; gap: 10px; height: 28px; font-size: 13px; color: var(--ink-3); }
+.step .fv { width: 14px; height: 14px; }
+.step .ic { width: 14px; height: 14px; }
+.step b { font-weight: 500; color: var(--ink-2); }
+.plain { display: flex; gap: 9px; align-items: flex-start; padding: 9px 11px; border-radius: 9px; background: var(--fill); font-size: 12.5px; line-height: 1.42; color: var(--ink); }
+.plain .ic { width: 15px; height: 15px; flex: none; margin-top: 1px; color: var(--ink-2); }
 </style>
 </head>
 <body>
@@ -546,6 +708,9 @@ body.shot .win { border-radius: 0; }
   <symbol id="f-mdn" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#15141a"/><path d="M4 11.6 6.6 4.4M7.2 11.6 9.8 4.4M10.6 4.4v7.2" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></symbol>
   <symbol id="f-spotify" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="#1fb866"/><path d="M4.3 6.2c2.6-.8 5.2-.6 7.4.6M4.8 8.4c2.2-.6 4.4-.4 6.2.5M5.3 10.4c1.8-.4 3.4-.3 4.8.4" fill="none" stroke="#0b3d22" stroke-width="1.2" stroke-linecap="round"/></symbol>
 
+  <symbol id="f-jaal" viewBox="0 0 100 100"><path d="M100.00,50.00L100.00,59.90L99.99,63.06L99.97,65.36L99.95,67.23L99.92,68.84L99.89,70.26L99.85,71.54L99.80,72.72L99.75,73.81L99.69,74.82L99.63,75.78L99.56,76.68L99.48,77.53L99.40,78.34L99.31,79.12L99.22,79.86L99.11,80.57L99.01,81.26L98.89,81.92L98.77,82.55L98.64,83.17L98.51,83.76L98.37,84.33L98.22,84.89L98.07,85.43L97.91,85.95L97.74,86.46L97.57,86.95L97.39,87.43L97.20,87.89L97.01,88.34L96.81,88.78L96.60,89.21L96.39,89.63L96.17,90.03L95.94,90.43L95.70,90.81L95.46,91.18L95.20,91.54L94.94,91.90L94.68,92.24L94.40,92.58L94.12,92.90L93.83,93.22L93.53,93.53L93.22,93.83L92.90,94.12L92.58,94.40L92.24,94.68L91.90,94.94L91.54,95.20L91.18,95.46L90.81,95.70L90.43,95.94L90.03,96.17L89.63,96.39L89.21,96.60L88.78,96.81L88.34,97.01L87.89,97.20L87.43,97.39L86.95,97.57L86.46,97.74L85.95,97.91L85.43,98.07L84.89,98.22L84.33,98.37L83.76,98.51L83.17,98.64L82.55,98.77L81.92,98.89L81.26,99.01L80.57,99.11L79.86,99.22L79.12,99.31L78.34,99.40L77.53,99.48L76.68,99.56L75.78,99.63L74.82,99.69L73.81,99.75L72.72,99.80L71.54,99.85L70.26,99.89L68.84,99.92L67.23,99.95L65.36,99.97L63.06,99.99L59.90,100.00L50.00,100.00L40.10,100.00L36.94,99.99L34.64,99.97L32.77,99.95L31.16,99.92L29.74,99.89L28.46,99.85L27.28,99.80L26.19,99.75L25.18,99.69L24.22,99.63L23.32,99.56L22.47,99.48L21.66,99.40L20.88,99.31L20.14,99.22L19.43,99.11L18.74,99.01L18.08,98.89L17.45,98.77L16.83,98.64L16.24,98.51L15.67,98.37L15.11,98.22L14.57,98.07L14.05,97.91L13.54,97.74L13.05,97.57L12.57,97.39L12.11,97.20L11.66,97.01L11.22,96.81L10.79,96.60L10.37,96.39L9.97,96.17L9.57,95.94L9.19,95.70L8.82,95.46L8.46,95.20L8.10,94.94L7.76,94.68L7.42,94.40L7.10,94.12L6.78,93.83L6.47,93.53L6.17,93.22L5.88,92.90L5.60,92.58L5.32,92.24L5.06,91.90L4.80,91.54L4.54,91.18L4.30,90.81L4.06,90.43L3.83,90.03L3.61,89.63L3.40,89.21L3.19,88.78L2.99,88.34L2.80,87.89L2.61,87.43L2.43,86.95L2.26,86.46L2.09,85.95L1.93,85.43L1.78,84.89L1.63,84.33L1.49,83.76L1.36,83.17L1.23,82.55L1.11,81.92L0.99,81.26L0.89,80.57L0.78,79.86L0.69,79.12L0.60,78.34L0.52,77.53L0.44,76.68L0.37,75.78L0.31,74.82L0.25,73.81L0.20,72.72L0.15,71.54L0.11,70.26L0.08,68.84L0.05,67.23L0.03,65.36L0.01,63.06L0.00,59.90L0.00,50.00L0.00,40.10L0.01,36.94L0.03,34.64L0.05,32.77L0.08,31.16L0.11,29.74L0.15,28.46L0.20,27.28L0.25,26.19L0.31,25.18L0.37,24.22L0.44,23.32L0.52,22.47L0.60,21.66L0.69,20.88L0.78,20.14L0.89,19.43L0.99,18.74L1.11,18.08L1.23,17.45L1.36,16.83L1.49,16.24L1.63,15.67L1.78,15.11L1.93,14.57L2.09,14.05L2.26,13.54L2.43,13.05L2.61,12.57L2.80,12.11L2.99,11.66L3.19,11.22L3.40,10.79L3.61,10.37L3.83,9.97L4.06,9.57L4.30,9.19L4.54,8.82L4.80,8.46L5.06,8.10L5.32,7.76L5.60,7.42L5.88,7.10L6.17,6.78L6.47,6.47L6.78,6.17L7.10,5.88L7.42,5.60L7.76,5.32L8.10,5.06L8.46,4.80L8.82,4.54L9.19,4.30L9.57,4.06L9.97,3.83L10.37,3.61L10.79,3.40L11.22,3.19L11.66,2.99L12.11,2.80L12.57,2.61L13.05,2.43L13.54,2.26L14.05,2.09L14.57,1.93L15.11,1.78L15.67,1.63L16.24,1.49L16.83,1.36L17.45,1.23L18.08,1.11L18.74,0.99L19.43,0.89L20.14,0.78L20.88,0.69L21.66,0.60L22.47,0.52L23.32,0.44L24.22,0.37L25.18,0.31L26.19,0.25L27.28,0.20L28.46,0.15L29.74,0.11L31.16,0.08L32.77,0.05L34.64,0.03L36.94,0.01L40.10,0.00L50.00,0.00L59.90,0.00L63.06,0.01L65.36,0.03L67.23,0.05L68.84,0.08L70.26,0.11L71.54,0.15L72.72,0.20L73.81,0.25L74.82,0.31L75.78,0.37L76.68,0.44L77.53,0.52L78.34,0.60L79.12,0.69L79.86,0.78L80.57,0.89L81.26,0.99L81.92,1.11L82.55,1.23L83.17,1.36L83.76,1.49L84.33,1.63L84.89,1.78L85.43,1.93L85.95,2.09L86.46,2.26L86.95,2.43L87.43,2.61L87.89,2.80L88.34,2.99L88.78,3.19L89.21,3.40L89.63,3.61L90.03,3.83L90.43,4.06L90.81,4.30L91.18,4.54L91.54,4.80L91.90,5.06L92.24,5.32L92.58,5.60L92.90,5.88L93.22,6.17L93.53,6.47L93.83,6.78L94.12,7.10L94.40,7.42L94.68,7.76L94.94,8.10L95.20,8.46L95.46,8.82L95.70,9.19L95.94,9.57L96.17,9.97L96.39,10.37L96.60,10.79L96.81,11.22L97.01,11.66L97.20,12.11L97.39,12.57L97.57,13.05L97.74,13.54L97.91,14.05L98.07,14.57L98.22,15.11L98.37,15.67L98.51,16.24L98.64,16.83L98.77,17.45L98.89,18.08L99.01,18.74L99.11,19.43L99.22,20.14L99.31,20.88L99.40,21.66L99.48,22.47L99.56,23.32L99.63,24.22L99.69,25.18L99.75,26.19L99.80,27.28L99.85,28.46L99.89,29.74L99.92,31.16L99.95,32.77L99.97,34.64L99.99,36.94L100.00,40.10Z" fill="#f6eee3"/>
+  <path d="M84.00,50.00L83.97,49.41L83.90,48.82L83.77,48.23L83.59,47.65L83.36,47.08L83.07,46.52L82.74,45.98L82.36,45.45L81.94,44.94L81.46,44.45L80.95,43.98L80.38,43.54L79.78,43.13L79.13,42.74L78.44,42.38L77.72,42.05L76.96,41.76L76.16,41.50L75.33,41.28L74.47,41.09L73.59,40.95L72.68,40.84L71.74,40.77L70.78,40.75L69.81,40.76L68.81,40.82L67.81,40.93L66.79,41.07L65.76,41.27L64.72,41.50L63.68,41.78L62.64,42.10L61.60,42.47L60.56,42.88L59.53,43.33L58.50,43.82L57.48,44.36L56.48,44.94L55.49,45.55L54.52,46.20L53.57,46.90L52.64,47.62L51.73,48.38L50.85,49.18L50.00,50.00L49.18,50.85L48.38,51.73L47.62,52.64L46.90,53.57L46.20,54.52L45.55,55.49L44.94,56.48L44.36,57.48L43.82,58.50L43.33,59.53L42.88,60.56L42.47,61.60L42.10,62.64L41.78,63.68L41.50,64.72L41.27,65.76L41.07,66.79L40.93,67.81L40.82,68.81L40.76,69.81L40.75,70.78L40.77,71.74L40.84,72.68L40.95,73.59L41.09,74.47L41.28,75.33L41.50,76.16L41.76,76.96L42.05,77.72L42.38,78.44L42.74,79.13L43.13,79.78L43.54,80.38L43.98,80.95L44.45,81.46L44.94,81.94L45.45,82.36L45.98,82.74L46.52,83.07L47.08,83.36L47.65,83.59L48.23,83.77L48.82,83.90L49.41,83.97L50.00,84.00L50.59,83.97L51.18,83.90L51.77,83.77L52.35,83.59L52.92,83.36L53.48,83.07L54.02,82.74L54.55,82.36L55.06,81.94L55.55,81.46L56.02,80.95L56.46,80.38L56.87,79.78L57.26,79.13L57.62,78.44L57.95,77.72L58.24,76.96L58.50,76.16L58.72,75.33L58.91,74.47L59.05,73.59L59.16,72.68L59.23,71.74L59.25,70.78L59.24,69.81L59.18,68.81L59.07,67.81L58.93,66.79L58.73,65.76L58.50,64.72L58.22,63.68L57.90,62.64L57.53,61.60L57.12,60.56L56.67,59.53L56.18,58.50L55.64,57.48L55.06,56.48L54.45,55.49L53.80,54.52L53.10,53.57L52.38,52.64L51.62,51.73L50.82,50.85L50.00,50.00L49.15,49.18L48.27,48.38L47.36,47.62L46.43,46.90L45.48,46.20L44.51,45.55L43.52,44.94L42.52,44.36L41.50,43.82L40.47,43.33L39.44,42.88L38.40,42.47L37.36,42.10L36.32,41.78L35.28,41.50L34.24,41.27L33.21,41.07L32.19,40.93L31.19,40.82L30.19,40.76L29.22,40.75L28.26,40.77L27.32,40.84L26.41,40.95L25.53,41.09L24.67,41.28L23.84,41.50L23.04,41.76L22.28,42.05L21.56,42.38L20.87,42.74L20.22,43.13L19.62,43.54L19.05,43.98L18.54,44.45L18.06,44.94L17.64,45.45L17.26,45.98L16.93,46.52L16.64,47.08L16.41,47.65L16.23,48.23L16.10,48.82L16.03,49.41L16.00,50.00L16.03,50.59L16.10,51.18L16.23,51.77L16.41,52.35L16.64,52.92L16.93,53.48L17.26,54.02L17.64,54.55L18.06,55.06L18.54,55.55L19.05,56.02L19.62,56.46L20.22,56.87L20.87,57.26L21.56,57.62L22.28,57.95L23.04,58.24L23.84,58.50L24.67,58.72L25.53,58.91L26.41,59.05L27.32,59.16L28.26,59.23L29.22,59.25L30.19,59.24L31.19,59.18L32.19,59.07L33.21,58.93L34.24,58.73L35.28,58.50L36.32,58.22L37.36,57.90L38.40,57.53L39.44,57.12L40.47,56.67L41.50,56.18L42.52,55.64L43.52,55.06L44.51,54.45L45.48,53.80L46.43,53.10L47.36,52.38L48.27,51.62L49.15,50.82L50.00,50.00L50.82,49.15L51.62,48.27L52.38,47.36L53.10,46.43L53.80,45.48L54.45,44.51L55.06,43.52L55.64,42.52L56.18,41.50L56.67,40.47L57.12,39.44L57.53,38.40L57.90,37.36L58.22,36.32L58.50,35.28L58.73,34.24L58.93,33.21L59.07,32.19L59.18,31.19L59.24,30.19L59.25,29.22L59.23,28.26L59.16,27.32L59.05,26.41L58.91,25.53L58.72,24.67L58.50,23.84L58.24,23.04L57.95,22.28L57.62,21.56L57.26,20.87L56.87,20.22L56.46,19.62L56.02,19.05L55.55,18.54L55.06,18.06L54.55,17.64L54.02,17.26L53.48,16.93L52.92,16.64L52.35,16.41L51.77,16.23L51.18,16.10L50.59,16.03L50.00,16.00L49.41,16.03L48.82,16.10L48.23,16.23L47.65,16.41L47.08,16.64L46.52,16.93L45.98,17.26L45.45,17.64L44.94,18.06L44.45,18.54L43.98,19.05L43.54,19.62L43.13,20.22L42.74,20.87L42.38,21.56L42.05,22.28L41.76,23.04L41.50,23.84L41.28,24.67L41.09,25.53L40.95,26.41L40.84,27.32L40.77,28.26L40.75,29.22L40.76,30.19L40.82,31.19L40.93,32.19L41.07,33.21L41.27,34.24L41.50,35.28L41.78,36.32L42.10,37.36L42.47,38.40L42.88,39.44L43.33,40.47L43.82,41.50L44.36,42.52L44.94,43.52L45.55,44.51L46.20,45.48L46.90,46.43L47.62,47.36L48.38,48.27L49.18,49.15L50.00,50.00L50.85,50.82L51.73,51.62L52.64,52.38L53.57,53.10L54.52,53.80L55.49,54.45L56.48,55.06L57.48,55.64L58.50,56.18L59.53,56.67L60.56,57.12L61.60,57.53L62.64,57.90L63.68,58.22L64.72,58.50L65.76,58.73L66.79,58.93L67.81,59.07L68.81,59.18L69.81,59.24L70.78,59.25L71.74,59.23L72.68,59.16L73.59,59.05L74.47,58.91L75.33,58.72L76.16,58.50L76.96,58.24L77.72,57.95L78.44,57.62L79.13,57.26L79.78,56.87L80.38,56.46L80.95,56.02L81.46,55.55L81.94,55.06L82.36,54.55L82.74,54.02L83.07,53.48L83.36,52.92L83.59,52.35L83.77,51.77L83.90,51.18L83.97,50.59Z" fill="none" stroke="#c4502a" stroke-width="5.8" stroke-linejoin="round"/>
+  <circle cx="50.00" cy="33.00" r="4.50" fill="#2a1d16"/><circle cx="67.00" cy="50.00" r="4.50" fill="#2a1d16"/><circle cx="50.00" cy="67.00" r="4.50" fill="#2a1d16"/><circle cx="33.00" cy="50.00" r="4.50" fill="#2a1d16"/></symbol>
   <!-- UI icons: 16px grid, 1.5px stroke. -->
   <symbol id="i-side" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2.2"/><path d="M6.2 3v10"/></symbol>
   <symbol id="i-back" viewBox="0 0 16 16"><path d="M9.8 3.5 5.3 8l4.5 4.5"/></symbol>
@@ -594,11 +759,12 @@ body.shot .win { border-radius: 0; }
   <symbol id="i-cloud" viewBox="0 0 16 16"><path d="M4.4 12.4h7.4a2.6 2.6 0 0 0 .2-5.2 3.8 3.8 0 0 0-7.2-.8 3 3 0 0 0-.4 6z"/></symbol>
   <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5v6.6c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="currentColor" stroke="none"/><path d="M1.5 6.4c0-.5.4-.9.9-.9h11.2c.5 0 .9.4.9.9v5.7c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="#fff" fill-opacity=".26" stroke="none"/></symbol>
   <symbol id="i-folder-open" viewBox="0 0 16 16"><path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5V7H1.5z" fill="currentColor" fill-opacity=".75" stroke="none"/><path d="M1.5 4v8.1c0 .8.7 1.5 1.5 1.5h9.8c.7 0 1.2-.4 1.4-1l1.4-4.3c.2-.6-.3-1.3-1-1.3H4.4c-.6 0-1.2.4-1.4 1L1.5 12" fill="currentColor" stroke="none"/><path d="M3 13.6h9.8c.7 0 1.2-.4 1.4-1l1.4-4.3c.2-.6-.3-1.3-1-1.3H4.4c-.6 0-1.2.4-1.4 1z" fill="#fff" fill-opacity=".26" stroke="none"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 16 16"><path d="M8 2.4c.4 2.8 1.6 4 4.4 4.4-2.8.4-4 1.6-4.4 4.4-.4-2.8-1.6-4-4.4-4.4 2.8-.4 4-1.6 4.4-4.4zM12.6 10.6c.2 1.1.6 1.6 1.6 1.8-1 .2-1.4.6-1.6 1.6-.2-1-.6-1.4-1.6-1.6 1-.2 1.4-.7 1.6-1.8z"/></symbol>
   <symbol id="i-cursor" viewBox="0 0 20 20"><path d="M3.5 2.5 16 9.2l-5.6 1.6-2.6 5.2z" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></symbol>
 </svg>
 
 <div class="wrap">
-  <div class="head"><h1>jaal · AI, first screens</h1><small>Proposal, 2026-12-06. Six surfaces, two options each. Windows, 1440 × 900.</small></div>
+  <div class="head"><h1>jaal · AI, first screens</h1><small>Proposal, 2026-12-06. Six surfaces. Round two redoes 3, 4 and 5 from the developer's notes. Windows, 1440 × 900.</small></div>
   <div class="controls" id="controls"></div>
   <p class="cap" id="cap"></p>
   <div class="fit" id="fit"><div class="stage" id="stage"></div></div>
@@ -647,8 +813,8 @@ const PINNED = [
   { folder: 'amber', title: 'Chitti', n: 4 },
   { folder: 'green', title: 'Studi', n: 3 },
 ];
-function foot(cur = 'dev', dots = {}) {
-  return `<div class="foot"><button class="ib">${I('library')}</button><span class="grow"></span><div class="spaces">${Object.keys(SP).map((k) => `<span class="sp${k === cur ? ' on' : ''}">${P(k)}${dots[k] ? '<i class="dot"></i>' : ''}</span>`).join('')}</div><span class="grow"></span><button class="ib">${I('plus')}</button></div>`;
+function foot(cur = 'dev', dots = {}, counts = {}) {
+  return `<div class="foot"><button class="ib">${I('library')}</button><span class="grow"></span><div class="spaces">${Object.keys(SP).map((k) => `<span class="sp${k === cur ? ' on' : ''}">${P(k)}${dots[k] ? '<i class="dot"></i>' : ''}${counts[k] ? `<i class="cnt">${counts[k]}</i>` : ''}</span>`).join('')}</div><span class="grow"></span><button class="ib">${I('plus')}</button></div>`;
 }
 function sidebar(o) {
   const url = o.url || ['github.com', '/kausthubh-coder/jaal'];
@@ -657,14 +823,14 @@ function sidebar(o) {
   return `${topRow()}<div class="url${o.urlCls ? ' ' + o.urlCls : ''}"><span class="addr"><b>${url[0]}</b>${url[1]}</span></div>
     <div class="favs">${favs.map((f, i) => `<div class="tile${o.favOn === i ? ' on' : ''}">${F(f)}</div>`).join('')}</div>
     <div class="list">${pinned.map(row).join('')}
-      <div class="divider"><hr><span class="${o.cleanOn ? 'on' : ''}">${I('sort')}Clean up</span><span>Clear</span></div>
+      <div class="divider"><hr><span class="${o.cleanOn ? 'on' : o.cleanMenu || ''}">${I('sort')}Clean up${o.cleanMenu ? I('chevd', 'cv') : ''}</span><span>Clear</span></div>
       <div class="row new">${I('plus')}<span class="t">New Tab</span></div>
-      ${(o.today || []).map(row).join('')}</div>${o.beforeFoot || ''}${foot(o.space, o.dots)}`;
+      ${(o.today || []).map(row).join('')}</div>${o.beforeFoot || ''}${foot(o.space, o.dots, o.counts)}`;
 }
 function windowHTML(o) {
   return `<div class="desk"><div class="win" style="${o.sw ? `--sw:${o.sw}px` : ''}">
     <div class="side">${o.side}</div>
-    <div class="page${o.driven ? ' driven' : ''}">${o.page}</div>
+    <div class="page${o.driven ? ' driven' : ''}${o.pageCls ? ' ' + o.pageCls : ''}">${o.page}</div>
     ${o.over || ''}</div></div>`;
 }
 // Page-area overlay coordinates are relative to the window.
@@ -898,72 +1064,146 @@ S['2B'] = {
 };
 
 // ---------- 3. Cleanup ----------
+// Today before a clean-up: 16 tabs (two scroll off the bottom).
+const CU_TODAY = [
+  T.pr,
+  { fav: 'vercel', title: 'studi-web · Deployments' },
+  { fav: 'ets', title: 'GRE General Test · Register' },
+  { fav: 'gh', title: 'studi #41 · Fix env on preview' },
+  { fav: 'mdn', title: 'backdrop-filter · MDN' },
+  { fav: 'yt', title: 'GRE quant in 30 minutes' },
+  { fav: 'spotify', title: 'Lo-fi for studying' },
+  { fav: 'canvas', title: 'PS6: Virtual memory' },
+  { fav: 'shop', title: 'Trail running shoes' },
+  { fav: 'mail', title: 'Inbox (3) · Gmail' },
+  { fav: 'cf', title: 'Pricing · Workers docs' },
+  { fav: 'read', title: 'OSTEP: TLBs' },
+  { fav: 'google', title: 'rust gpui text input ime' },
+  { fav: 'gh', title: 'chitti · lease.ts' },
+];
+const mi = (lead, label, right = '', cls = '') => `<div class="mi${cls ? ' ' + cls : ''}">${lead}<span class="t">${label}</span>${right ? `<small>${right}</small>` : ''}</div>`;
+const rd = (on) => `<span class="rd${on ? ' on' : ''}"></span>`;
+const moved = (fav, title) => ({ fav, title, cls: 'moved arrive', tail: 'moved' });
+// The sidebar right after a clean-up: tabs sit in their folders, marked until you next click.
+const CU_AFTER_PINNED = [
+  { folder: 'blue', title: 'jaal', open: 1, kids: [{ fav: 'gh', title: 'jaal · Pull requests', asleep: 1 }, moved('gh', 'jaal #62 · Thread rows in Today'), moved('mdn', 'backdrop-filter · MDN')] },
+  { folder: 'amber', title: 'Chitti', n: 5, tail: '<span class="mvn">+1</span>' },
+  { folder: 'green', title: 'Studi', open: 1, kids: [{ fav: 'gh', title: 'studi · vercel.json', asleep: 1 }, moved('vercel', 'studi-web · Deployments'), moved('gh', 'studi #41 · Fix env on preview'), moved('cf', 'Pricing · Workers docs')] },
+];
+const CU_STAYED = [{ fav: 'mail', title: 'Inbox (3) · Gmail', tail: 'stays' }, { fav: 'spotify', title: 'Lo-fi for studying', tail: 'playing' }, { fav: 'google', title: 'rust gpui text input ime' }];
+
 S['3A'] = {
-  title: 'AI tab cleanup', opt: 'Preview in the sidebar',
-  cap: '<b>A · Preview in the sidebar, rules learned from your corrections.</b> Clean up widens the sidebar into a preview: every Today tab shows where it will go and why, grouped by destination, across spaces and into folders, including folders the AI wants to make. Untick a row, or drag it to another destination. When you move the same kind of tab by hand three times, jaal offers the correction as a rule in plain words; "Why here?" on any row shows the rule that matched. Apply moves everything at once, and one Undo puts every tab back where it was, even after you switch spaces. <b>New:</b> you never write a rule from scratch; you fix a preview and jaal writes the sentence for you to keep or edit.',
-  render() {
-    const dest = (icon, label, n, extra = '') => `<div class="cu-dest">${icon}${label}${extra}<small>${n}</small></div>`;
-    const r = (fav, title, why, o = {}) => `<div class="cu-row${o.off ? ' off' : ''}${o.drag ? ' drag' : ''}${o.hot ? ' hot' : ''}"><span class="check${o.off ? '' : ' on'}">${o.off ? '' : I('check')}</span>${F(fav)}<span class="t"><b>${title}</b><small>${why}</small></span></div>`;
-    const preview = `${topRow()}
-      <div class="cu-head">${I('sort')}<b>Clean up Today</b><span class="grow"></span><span style="font-size:12px;color:var(--ink-3)">16 tabs</span></div>
-      <div class="list" style="overflow:hidden">
-        ${dest(P('dev'), `Dev ${I('chevr')} ${folderIcon('green')}&nbsp;Studi`, '3')}
-        ${r('vercel', 'studi-web · Deployments', 'Your Vercel project for Studi')}
-        ${r('gh', 'studi #41 · Fix env on preview', 'Pull request on kausthubh-coder/studi')}
-        ${dest(P('dev'), `Dev ${I('chevr')} ${folderIcon('blue')}&nbsp;jaal`, '2')}
-        ${r('gh', 'jaal #62 · Thread rows in Today', 'Pull request on kausthubh-coder/jaal', { hot: 1 })}
-        <div style="margin:2px 0 4px 36px" class="glass card pop" ><div style="font-size:12px;color:var(--ink-3);margin-bottom:4px">Why here</div><div style="font-size:12.5px;line-height:1.45">Rule: "<b>My own projects go to Dev, in that project's folder.</b>" Matched the repo <span class="mono">kausthubh-coder/jaal</span>.</div><div class="actions" style="margin-top:8px"><button class="btn sm">${I('pencil')}Edit rule</button><button class="btn sm ghost">Add an exception</button></div></div>
-        ${dest(P('school'), `School ${I('chevr')} ${folderIcon('violet')}&nbsp;GRE prep`, '3', '<span class="newf">new folder</span>')}
-        ${r('ets', 'GRE General Test · Register', 'Three GRE tabs, no folder yet')}
-        <div class="cu-drop"></div><div style="margin:-38px 0 8px;position:relative;z-index:3">${r('ets', 'GRE General Test · Score report', 'You are dragging it into GRE prep', { drag: 1 })}</div>
-        ${dest(P('school'), `School ${I('chevr')} ${folderIcon('blue')}&nbsp;CS 341`, '2')}
-        ${r('canvas', 'PS6: Virtual memory', 'Canvas course CS 341')}
-        ${dest(P('personal'), `Personal ${I('chevd')}`, '2')}
-        ${dest(I('x'), `Close: duplicates ${I('chevd')}`, '3')}
-      </div>
-      <div class="cu-foot">
-        <div class="glass card arrive" style="padding:10px 12px;margin:0 0 10px;box-shadow:0 0 0 1.5px var(--accent), var(--glass-shadow)"><div style="font-size:12.5px;line-height:1.45">You moved <b>ETS</b> tabs into <b>GRE prep</b> three times. Keep it as a rule?</div><div style="font-size:12.5px;margin:6px 0 8px;padding:7px 9px;border-radius:8px;background:var(--fill)">"GRE and test-prep sites go to School, in GRE prep."</div><div class="actions"><button class="btn sm primary">Keep rule</button><button class="btn sm ghost">Not now</button></div></div>
-        <div class="actions"><button class="btn primary" style="flex:1">Move 12 · close 3</button><button class="btn">Cancel</button></div>
-        <div style="font-size:11.5px;color:var(--ink-3);margin-top:7px;text-align:center">One Undo puts every tab back · 4 rules used</div></div>
-      ${foot('dev')}`;
-    return windowHTML({ sw: 384, side: preview, page: `<div style="opacity:.55;height:100%">${serpPage()}</div>` });
+  title: 'AI tab cleanup', opt: 'All in the sidebar',
+  cap: '<b>A · All in the sidebar.</b> Clean up just does it: tabs slide into their spaces and folders, stay tinted until you next click, and a toast says what happened with Undo and See what moved. The ▾ next to Clean up holds the rest: Clean up now, Add a rule, your rules, auto clean, and "Show me first" for people who want a preview. Rules live with the thing they fill: right-click any folder or space › What goes here, and say it in plain words. jaal shows which open tabs fit before you save, and each rule can move on its own or ask first. A first-time user learns this from one line in the first toast, not a tour. <b>New:</b> no rules page to find; the folder is where you say what goes in it.',
+  states: { menu: 'Clean up ▾', after: 'After', rule: 'What goes here' },
+  render(st) {
+    if (st === 'menu') {
+      const over = `<div class="ov glass menu pop" style="left:118px;top:323px;width:310px;--from:10% 0">
+        ${mi(I('sort'), 'Clean up now', '16 tabs', 'on')}
+        ${mi(I('plus'), 'Add a rule…')}
+        ${mi(I('sliders'), 'Rules', `5 ${I('chevr')}`)}
+        <div class="msep"></div>
+        <div class="mlbl">Clean up on its own</div>
+        ${mi(rd(false), 'Off')}
+        ${mi(rd(true), 'When Today passes 15 tabs')}
+        ${mi(rd(false), 'Every evening at 6 PM')}
+        <div class="msep"></div>
+        <div class="mi tall"><span class="t">Show me first<small>Off: tabs move right away. Undo always works.</small></span><span class="toggle"></span></div>
+        <div class="msep"></div>
+        <div class="mhint">${folderIcon('blue')}<span>Tell a folder or space what goes in it: <b>right-click › What goes here</b>.</span></div></div>`;
+      return windowHTML({ side: sidebar({ url: ['google.com', '/search?q=vercel+vs+cloudflare…'], cleanMenu: 'press', today: CU_TODAY }), page: serpPage(), over });
+    }
+    if (st === 'rule') {
+      const pinned = [{ folder: 'blue', title: 'jaal', n: 6, cls: 'on' }, PINNED[1], PINNED[2]];
+      const fit = (fav, title, from, alt) => `<div class="fitr${alt ? ' alt' : ''}">${F(fav)}<span class="t">${title}</span><small>${from}</small></div>`;
+      const over = `<div class="ov glass card pop" style="left:${PX + 12}px;top:150px;width:440px;padding:14px 14px 12px;--from:0 20%">
+          <span class="pointer" style="left:-7px;top:50px"></span>
+          <div style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-3);margin-bottom:8px">jaal folder ${I('chevr')} What goes here</div>
+          <div style="display:flex;align-items:center;gap:9px;margin-bottom:10px">${folderIcon('blue')}<h3>What goes in jaal?</h3><span class="grow"></span><span class="tok">${P('dev')}Dev</span></div>
+          <div class="field">The jaal repo, its PRs and CI, and Chromium or GPUI docs I read for it.<span class="caret"></span></div>
+          <div class="parsed" style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:10px 0 12px;font-size:12px;color:var(--ink-3)">jaal reads this as <span class="tok">${F('gh')}kausthubh-coder/jaal</span><span class="tok">${F('mdn')}Chromium, GPUI docs</span>${I('arrowr')}<span class="tok dst">${folderIcon('blue')}jaal</span></div>
+          <span class="lbl" style="margin-bottom:6px">Fits now · 3 open tabs</span>
+          <div class="fitl">${fit('gh', 'jaal #62 · Thread rows in Today', 'in Today', 1)}${fit('mdn', 'backdrop-filter · MDN', 'in Today')}${fit('doc', 'GPUI book · Text input', `in ${P('school')} School`, 1)}</div>
+          <div style="display:flex;align-items:center;gap:10px;margin:12px 0 12px;font-size:13px"><span>When a tab fits</span><span class="segc"><span class="on">Move it</span><span>Ask first</span></span></div>
+          <div class="actions"><button class="btn primary">Save and move 3</button><button class="btn">Save</button><span class="grow"></span><button class="btn ghost">Cancel</button></div>
+          <div class="hsep" style="margin:12px 0 9px"></div>
+          <div class="note">${I('sort')}Clean up ▾ › Add a rule opens this same box, with a place to pick the folder.</div></div>`;
+      return windowHTML({ side: sidebar({ url: ['google.com', '/search?q=vercel+vs+cloudflare…'], pinned, today: CU_TODAY }), page: `<div style="opacity:.6;height:100%">${serpPage()}</div>`, over });
+    }
+    const over = `<div class="ov glass card arrive" style="left:${PX + 16}px;bottom:24px;width:452px;padding:12px 14px">
+        <div style="display:flex;align-items:center;gap:9px"><span class="st done" style="padding:0">${I('check')}</span><b style="font-size:13.5px">Moved 12 tabs</b><span style="font-size:12.5px;color:var(--ink-3)">closed 1 duplicate</span><span class="grow"></span><button class="btn sm">${I('undo')}Undo</button><button class="btn sm ghost">See what moved</button></div>
+        <div style="display:flex;align-items:center;gap:12px;margin:8px 0 0 23px;font-size:12.5px;color:var(--ink-2)"><span style="display:inline-flex;gap:5px;align-items:center">${P('dev').replace('<svg', '<svg width="15" height="15"')}Dev 6</span><span style="display:inline-flex;gap:5px;align-items:center">${P('school').replace('<svg', '<svg width="15" height="15"')}School 4</span><span style="display:inline-flex;gap:5px;align-items:center">${P('personal').replace('<svg', '<svg width="15" height="15"')}Personal 2</span><span style="color:var(--ink-3)">· 3 stayed</span></div>
+        <div class="hsep" style="margin:11px 0 10px"></div>
+        <div class="mhint" style="margin:0;background:none;padding:0">${I('pencil')}<span><b>Wrong place?</b> Drag the tab where it goes and jaal learns. Or right-click a folder › What goes here.</span><button class="btn sm ghost" style="margin-left:auto">Got it</button></div></div>`;
+    return windowHTML({ side: sidebar({ url: ['google.com', '/search?q=vercel+vs+cloudflare…'], pinned: CU_AFTER_PINNED, today: CU_STAYED, counts: { school: '+4', personal: '+2' } }), page: serpPage(), over });
   },
 };
 S['3B'] = {
-  title: 'AI tab cleanup', opt: 'Rules and a board',
-  cap: '<b>B · Write rules on a board.</b> Clean up opens a board over the page: your rules in plain words on the left, the spaces as columns on the right with their folders. Typing or editing a rule shows, before you keep it, which open tabs it would move; each rule can move tabs on its own or ask first. The proposed moves sit in the columns as highlighted cards with the reason, and you can drag any card to fix it. Apply, and one Undo reverts the batch. <b>New:</b> rules are written and tried against your real tabs in one place, and the same board is where you sort by hand.',
-  render() {
-    const card = (fav, title, why, cls = 'in') => `<div class="bcard ${cls}">${F(fav)}<span class="t">${title}${why ? `<small>${why}</small>` : ''}</span></div>`;
-    const page = `<div class="jp"><div class="jp-head"><h2>Clean up</h2><span class="pill">16 tabs in Today · 3 spaces</span><span class="grow"></span><button class="btn ghost">${I('undo')}Undo last cleanup</button><button class="btn">Cancel</button><button class="btn primary">Move 12 · close 3</button></div>
-      <div class="jp-body" style="display:flex;gap:16px;padding:16px 18px">
-        <div style="width:350px;flex:none">
-          <span class="lbl" style="margin:0 0 8px">Your rules</span>
-          <div class="rule editing"><p>GitHub, Vercel and anything dev goes to Dev. <b>My own projects get a folder each.</b><span class="caret"></span></p>
-            <div class="parsed"><span class="tok">${F('gh')}github.com</span><span class="tok">${F('vercel')}vercel.com</span><span class="tok">${I('cpu')}about code or deploys</span>${I('arrowr')}<span class="tok dst">${P('dev')}Dev</span><span class="tok dst">${I('folder')}one per project</span></div>
-            <div class="rf"><span>Would move <b style="color:var(--ink)">7 tabs</b> now</span><span class="grow"></span><span class="segc"><span>Ask first</span><span class="on">On its own</span></span></div></div>
-          <div class="rule"><p>Canvas and anything for a class goes to School, in the course's folder.</p>
-            <div class="parsed"><span class="tok">${F('canvas')}canvas.stateu.edu</span><span class="tok">${I('cap')}a course</span>${I('arrowr')}<span class="tok dst">${P('school')}School</span></div>
-            <div class="rf"><span>3 tabs now</span><span class="grow"></span><span class="segc"><span class="on">Ask first</span><span>On its own</span></span></div></div>
-          <div class="rule"><p>Keep Gmail where I opened it. Never move a tab I'm playing music in.</p>
-            <div class="rf"><span>Exceptions · 2 tabs stay</span></div></div>
-          <div class="rule" style="box-shadow:inset 0 0 0 1.5px var(--line);background:none;color:var(--ink-3)"><p style="color:var(--ink-3)">Add a rule, like "recipes go to Personal"</p></div>
-          <div class="note" style="margin-top:6px">${I('cpu')}Sorting runs on a small model through your own Claude Code. It sees titles and addresses, not page text.</div>
+  title: 'AI tab cleanup', opt: 'Say it in the bar',
+  cap: '<b>B · Say it in the bar.</b> Type > in the command bar and say where things go: "> keep my GitHub repos in Dev, a folder each". The bar shows how jaal read it and which open tabs fit, before you save. Enter saves the rule; Ctrl+Enter saves it and cleans up now. The result stays in Today as one row, "Moved 12 · Undo", that opens to show what went where, and the rule shows up as a card you can edit or undo. Every space keeps its rules on its own page under What goes here, next to its folders\' lines, and jaal adds a card when you keep moving the same kind of tab by hand. <b>New:</b> one sentence sets a rule from anywhere, and the receipt sits in the sidebar instead of a toast that disappears.',
+  states: { ask: 'Ask in the bar', after: 'Rule card', rules: "Dev's rules" },
+  render(st) {
+    if (st === 'ask') {
+      const fit = (fav, title, dst, alt) => `<div class="fitr${alt ? ' alt' : ''}">${F(fav)}<span class="t">${title}</span><small>${I('arrowr')}${folderIcon(dst[0])}${dst[1]}</small></div>`;
+      const rows = `<div class="res top on"><span class="big acc">${I('sort')}</span><span class="t2"><b>New rule for Dev</b><small>Here's how jaal read it · 5 open tabs fit</small></span><span class="kind">Save <span class="key">↵</span></span></div>
+        <div class="ruleq"><p>"My GitHub repos go to Dev, each in a folder named after the repo."</p>
+          <div class="parsed" style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:12px;color:var(--ink-3)"><span class="tok">${F('gh')}github.com/kausthubh-coder/*</span>${I('arrowr')}<span class="tok dst">${P('dev')}Dev</span><span class="tok dst">${I('folder')}folder per repo</span></div>
+          <div class="fitl" style="margin:10px 0 8px">${fit('gh', 'jaal #62 · Thread rows in Today', ['blue', 'jaal'], 1)}${fit('gh', 'studi #41 · Fix env on preview', ['green', 'Studi'])}${fit('gh', 'chitti · lease.ts', ['amber', 'Chitti'], 1)}</div>
+          <div style="display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ink-3)"><span>When a tab fits</span><span class="segc"><span class="on">Move it</span><span>Ask first</span></span><span class="grow"></span><span>+2 more</span></div></div>
+        <div class="res">${I('sort')}<span class="t2">Save and clean up now <small>Runs every rule on Today's 16 tabs</small></span><span class="kind"><span class="key">Ctrl</span><span class="key">↵</span></span></div>
+        <div class="sec">Other commands</div>
+        <div class="res">${I('sort')}<span class="t2">&gt; clean up</span><span class="kind">Clean up Today now</span></div>
+        <div class="res">${I('sliders')}<span class="t2">&gt; rules</span><span class="kind">Open Dev's rules</span></div>`;
+      return windowHTML({
+        side: sidebar({ url: ['google.com', '/search?q=vercel+vs+cloudflare…'], urlCls: 'lifted', today: CU_TODAY }),
+        page: serpPage(),
+        over: composerTyping({
+          top: 64,
+          q: '<span style="color:var(--accent-ink);font-weight:600">&gt;</span> keep my GitHub repos in Dev, a folder each',
+          routes: [{ ic: 'search', label: 'Search' }, { ic: 'thread', label: 'Ask' }, { ic: 'sort', label: 'Rule', on: true }],
+          rows, foot: [['↵', 'Save rule'], ['Ctrl ↵', 'Save and clean up'], ['Esc', 'Close']],
+        }),
+      });
+    }
+    const pinnedClosed = [{ folder: 'blue', title: 'jaal', n: 8, tail: '<span class="mvn">+2</span>' }, { folder: 'amber', title: 'Chitti', n: 5, tail: '<span class="mvn">+1</span>' }, { folder: 'green', title: 'Studi', n: 6, tail: '<span class="mvn">+3</span>' }];
+    const rk = (sp, path, n, extra = '') => `<div class="rk">${P(sp)}${path}${extra}<small>+${n}</small></div>`;
+    const receipt = { html: `<div class="row rcpt">${I('sort')}<span class="t">Moved 12 · closed 1</span><span class="tail"><u>Undo</u>${I('chevd')}</span></div>
+      <div class="kids" style="margin:0 0 4px 12px">${rk('dev', `Dev ${I('chevr')} jaal`, 2)}${rk('dev', `Dev ${I('chevr')} Studi`, 3)}${rk('dev', `Dev ${I('chevr')} Chitti`, 1)}${rk('school', `School ${I('chevr')} GRE prep`, 2, ' <span class="newf">new</span>')}${rk('school', `School ${I('chevr')} CS 341`, 2)}${rk('personal', 'Personal', 2)}</div>` };
+    const side = (extra = {}) => sidebar({ url: ['google.com', '/search?q=vercel+vs+cloudflare…'], pinned: pinnedClosed, today: [receipt, ...CU_STAYED], counts: { school: '+4', personal: '+2' }, ...extra });
+    if (st === 'after') {
+      const over = `<div class="ov glass card pop" style="left:${PX + (1180 - 500) / 2}px;top:64px;width:500px;padding:14px 16px">
+          <div style="display:flex;align-items:center;gap:9px"><span class="st done" style="padding:0">${I('check')}</span><b style="font-size:14px">Rule saved in Dev</b><span class="grow"></span><span class="st mut">from the bar</span></div>
+          <p style="margin:10px 0 8px;font-size:14px;line-height:1.45">"My GitHub repos go to Dev, each in a folder named after the repo."</p>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:12px;color:var(--ink-3)"><span class="tok">${F('gh')}github.com/kausthubh-coder/*</span>${I('arrowr')}<span class="tok dst">${P('dev')}Dev</span><span class="tok dst">${I('folder')}folder per repo</span></div>
+          <div class="hsep" style="margin:12px 0"></div>
+          <div class="actions"><span style="font-size:12.5px;color:var(--ink-2)">Moved 6 tabs with it. New tabs follow it too.</span><span class="grow"></span><button class="btn sm">${I('pencil')}Edit</button><button class="btn sm">${I('undo')}Undo</button></div></div>
+        <div class="ov tip arrive" style="left:${PX + (1180 - 500) / 2}px;top:234px"><span>Next time, type <b>&gt;</b> in the bar and say where things go.</span></div>`;
+      return windowHTML({ side: side(), page: serpPage(), over });
+    }
+    const rule = (o) => `<div class="rule${o.cls ? ' ' + o.cls : ''}">${o.k ? `<div class="k">${o.k}</div>` : ''}<p>${o.p}</p>${o.parsed ? `<div class="parsed">${o.parsed}</div>` : ''}${o.rf ? `<div class="rf">${o.rf}</div>` : ''}</div>`;
+    const mode = (ask) => `<span class="segc"><span class="${ask ? '' : 'on'}">Move it</span><span class="${ask ? 'on' : ''}">Ask first</span></span>`;
+    const fr = (c, name, line) => `<div class="frow">${folderIcon(c)}<span class="t"><b>${name}</b><small>${line}</small></span><button class="ib sm">${I('pencil')}</button></div>`;
+    const page = `<div class="jp"><div class="jp-head"><span style="width:22px;height:22px">${P('dev')}</span><h2>Dev</h2><div class="jp-tabs"><span>General</span><span class="on">What goes here</span><span>Profile and sign-ins</span></div><span class="grow"></span><button class="btn">${I('sort')}Clean up now</button></div>
+      <div class="jp-body" style="display:flex">
+        <div style="flex:1;min-width:0;padding:18px 24px">
+          <p style="margin:0 0 14px;color:var(--ink-3);font-size:13px">Clean up moves tabs that fit into Dev. Say it in your own words; jaal shows what fits before it saves.</p>
+          ${rule({ cls: 'new', k: `${I('thread')}Added from the bar · just now`, p: 'My GitHub repos go to Dev, each in a folder named after the repo.', parsed: `<span class="tok">${F('gh')}github.com/kausthubh-coder/*</span>${I('arrowr')}<span class="tok dst">${I('folder')}folder per repo</span>`, rf: `<span>Moved 6 today</span><span class="grow"></span>${mode(false)}` })}
+          ${rule({ cls: 'learned', k: `${I('hand')}Learned from you`, p: 'Chromium and GPUI docs go in jaal.', parsed: `<span>You moved 3 like this by hand:</span><span class="tok">${F('mdn')}backdrop-filter</span><span class="tok">${F('doc')}GPUI book</span><span class="tok">${F('doc')}chromium.googlesource</span>`, rf: `<button class="btn sm primary">Keep rule</button><button class="btn sm ghost">Not now</button>` })}
+          ${rule({ p: 'Vercel, Cloudflare and localhost for my projects.', parsed: `<span class="tok">${F('vercel')}vercel.com</span><span class="tok">${F('cf')}cloudflare.com</span><span class="tok">${I('globe')}localhost</span>`, rf: `<span>Moved 3 today</span><span class="grow"></span>${mode(false)}` })}
+          ${rule({ p: 'Never move Gmail, or a tab that is playing music.', rf: `<span>Kept 2 in Today</span><span class="grow"></span><span class="st mut">Exception</span>` })}
+          <div class="rule" style="box-shadow:inset 0 0 0 1.5px var(--line);background:none"><p style="color:var(--ink-3);margin:0">Add a rule, like "design inspiration goes here"</p></div>
         </div>
-        <div style="flex:1;min-width:0" class="board">
-          <div class="bcol"><div class="bcol-h">${P('dev')}Dev<small>+7</small></div>
-            <div class="bf">${folderIcon('blue', 1)}jaal<small>+2</small></div>${card('gh', 'jaal #62 · Thread rows in Today', 'repo kausthubh-coder/jaal')}${card('mdn', 'backdrop-filter · MDN', 'opened from jaal #62')}${card('gh', 'jaal · Pull requests', '', 'dim')}
-            <div class="bf">${folderIcon('green', 1)}Studi<small>+3</small></div>${card('vercel', 'studi-web · Deployments', 'your Vercel project')}${card('gh', 'studi #41 · Fix env on preview', 'repo kausthubh-coder/studi')}${card('cf', 'Pricing · Workers docs', 'thread about Studi\'s API')}
-            <div class="bf">${folderIcon('amber', 1)}Chitti<small>+1</small></div>${card('gh', 'chitti · lease.ts', 'repo kausthubh-coder/chitti')}
-            <div class="bf">${I('arrowr')}Today<small>+1</small></div>${card('google', 'rust gpui text input ime', 'a search, no project')}</div>
-          <div class="bcol"><div class="bcol-h">${P('school')}School<small>+5</small></div>
-            <div class="bf">${folderIcon('blue', 1)}CS 341<small>+2</small></div>${card('canvas', 'PS6: Virtual memory', 'Canvas · CS 341')}${card('read', 'OSTEP: TLBs', 'reading for PS6')}${card('doc', 'Lecture 14: Paging', '', 'dim')}
-            <div class="bf">${folderIcon('violet', 1)}GRE prep<small><span class="st acc" style="height:18px">new</span></small></div>${card('ets', 'GRE General Test · Register', '3 tabs about the GRE')}${card('yt', 'GRE quant in 30 minutes', 'same task')}${card('ets', 'GRE score report dates', 'same task')}</div>
-          <div class="bcol"><div class="bcol-h">${P('personal')}Personal<small>+1</small></div>
-            <div class="bf">${I('arrowr')}Today<small>+1</small></div>${card('shop', 'Trail running shoes', 'shopping')}
-            <div class="bf" style="margin-top:14px">Stays where it is</div>${card('spotify', 'Lo-fi for studying', 'playing music', 'dim')}${card('mail', 'Inbox (3) · Gmail', 'your rule: keep Gmail', 'dim')}
-            <div class="bf" style="margin-top:14px;color:var(--danger)">${I('x')}Close<small>3</small></div>${card('gh', 'jaal #62 (duplicate)', 'same page open twice', 'dim')}</div>
+        <div style="width:340px;flex:none;border-left:1px solid var(--line);padding:18px 20px;box-sizing:border-box">
+          <span class="lbl" style="margin-bottom:4px">Folders in Dev</span>
+          ${fr('blue', 'jaal', 'The jaal repo, its PRs and CI, Chromium and GPUI docs')}
+          ${fr('amber', 'Chitti', 'Chitti repo and the Mac mini dashboard')}
+          ${fr('green', 'Studi', 'Studi repo, its Vercel project, Convex docs')}
+          <span class="lbl" style="margin:22px 0 4px">Clean up</span>
+          <div class="frow"><span class="t"><b>On its own</b><small>When Today passes 15 tabs</small></span><span class="select">Change${I('chevd')}</span></div>
+          <div class="frow"><span class="t"><b>Show me first</b><small>Off: tabs move right away, Undo works</small></span><span class="toggle" style="margin-top:4px"></span></div>
+          <div class="note" style="margin-top:14px">${I('cpu')}Sorting uses a small model on your own Claude or ChatGPT plan. It sees titles and addresses, not page text.</div>
         </div></div></div>`;
-    return windowHTML({ side: sidebar({ cleanOn: 1, url: ['jaal', '/clean-up'], today: [T.pr, { fav: 'vercel', title: 'studi-web · Deployments' }, { fav: 'canvas', title: 'PS6: Virtual memory' }, { fav: 'ets', title: 'GRE General Test · Register' }, { fav: 'gh', title: 'studi #41 · Fix env on preview' }, { fav: 'yt', title: 'GRE quant in 30 minutes' }, { fav: 'spotify', title: 'Lo-fi for studying', tail: '' }, { fav: 'shop', title: 'Trail running shoes' }, { fav: 'mail', title: 'Inbox (3) · Gmail' }, { fav: 'read', title: 'OSTEP: TLBs' }, { fav: 'cf', title: 'Pricing · Workers docs' }] }), page });
+    return windowHTML({ side: side({ url: ['jaal', '/spaces/dev'] }), page });
   },
 };
 
@@ -973,135 +1213,179 @@ function libHead(on) {
   return `<div class="jp-head"><h2>Library</h2><div class="jp-tabs">${tabs.map(([i, n]) => `<span class="${n === on ? 'on' : ''}">${I(i)}${n}</span>`).join('')}</div><span class="grow"></span><div class="jp-search">${I('search')}Search the Library</div></div>`;
 }
 const libSide = (extraToday = []) => sidebar({ url: ['jaal', '/library'], today: [...extraToday, T.pr, T.ps6, T.mail] }).replace(`<button class="ib">${I('library')}</button>`, `<button class="ib on">${I('library')}</button>`);
+// A page as Rewind captured it. Marks are where a search matched.
+function articlePage(o) {
+  return `<div class="site art"><div class="art-top">${F(o.fav)}${o.site}<span class="grow"></span><span class="pg-mut" style="font-weight:400;font-size:13px">${o.nav || ''}</span></div>
+    <div class="art-col"${o.pad ? ` style="padding-top:${o.pad}px"` : ''}><div class="art-crumb">${o.crumb}</div><h1>${o.title}</h1>${o.body}</div></div>`;
+}
+const OSTEP = (hit, pad) => articlePage({
+  pad, fav: 'read', site: 'ostep.org', nav: 'Contents · PDF', crumb: 'Operating Systems: Three Easy Pieces › Chapter 19', title: 'Paging: Faster Translations (TLBs)',
+  body: `<p>Paging splits memory into fixed-size pages, but every lookup now needs an extra memory read to find the page table entry. That is slow.</p>
+    <p>To speed it up, the chip keeps a small cache of recent translations, called a translation-lookaside buffer, or TLB. A hit skips the page table entirely.</p>
+    <h2>19.5 ${hit ? '<span class="m">TLB reach</span>' : 'TLB reach'}</h2>
+    <p>${hit ? '<span class="m">TLB reach</span>' : 'TLB reach'} is the number of entries times the page size. With 64 entries and 4 KB pages, it covers 256 KB. A program that touches more memory than that misses often.</p>
+    <p>One fix is bigger pages. With 2 MB pages, the same 64 entries cover 128 MB, which is why databases ask for huge pages.</p>`,
+});
+// Times are hours on Tuesday. Each run is one activity in one space.
+const RW_DAY = [
+  { a: 9.1, b: 11.3, sp: 'dev', label: 'jaal: thread rows', favs: ['gh', 'gh', 'mdn'] },
+  { a: 11.4, b: 12.4, sp: 'school', label: 'Lecture 14', favs: ['doc'] },
+  { a: 12.5, b: 13.4, sp: 'dev', label: 'Studi env bug', favs: ['vercel', 'gh'] },
+  { a: 13.5, b: 14, sp: 'personal', label: 'Lunch', favs: ['yt'] },
+  { a: 14.05, b: 16.6, sp: 'school', label: 'PS6: paging and TLBs', favs: ['read', 'google', 'reddit', 'yt', 'canvas'], hit: 1 },
+  { a: 17, b: 17.8, sp: 'school', label: 'GRE', favs: ['ets'] },
+  { a: 18, b: 20.2, sp: 'personal', label: 'Flights home', favs: ['plane', 'google'] },
+  { a: 20.5, b: 22.8, sp: 'dev', label: 'jaal: Mac port notes', favs: ['gh', 'doc'], hit: 1 },
+];
+function timeline(o) {
+  const h0 = 8, h1 = 23.5, pct = (t) => ((t - h0) / (h1 - h0)) * 100;
+  const hue = (sp) => SP[sp].ha;
+  const segs = RW_DAY.map((s) => `<span class="tseg${o.search && !s.hit ? ' dim' : ''}" style="left:${pct(s.a)}%;width:${pct(s.b) - pct(s.a)}%;background:oklch(0.72 0.1 ${hue(s.sp)} / .28);box-shadow:inset 0 0 0 1px oklch(0.6 0.12 ${hue(s.sp)} / .4)">${s.favs.map(F).join('')}</span>`).join('');
+  const labels = RW_DAY.filter((s) => s.b - s.a > 0.9).map((s) => `<span style="left:${pct(s.a)}%;max-width:${pct(s.b) - pct(s.a)}%">${s.label}</span>`).join('');
+  const hours = [9, 11, 13, 15, 17, 19, 21, 23].map((h) => `<span style="left:${pct(h)}%">${h > 12 ? h - 12 + ' PM' : h === 12 ? '12 PM' : h + ' AM'}</span>`).join('');
+  const marks = o.search ? [14.6, 15.67, 15.8, 16.1, 21.3].map((t) => `<i class="mk" style="left:${pct(t)}%"></i>`).join('') : '';
+  return `<div class="ov glass tl ${o.cls || ''}" style="left:${PX + 16}px;right:24px;bottom:16px">
+    <div class="tl-head"><button class="ib sm">${I('back')}</button><b>Tuesday, Dec 1</b><button class="ib sm">${I('fwd')}</button>${o.head}</div>
+    <div class="tl-body"><div class="tl-labels">${labels}</div><div class="tl-strip">${segs}</div>${marks}<div class="tl-hours">${hours}</div>
+      <div class="tl-ph" style="left:${pct(15.67)}%"><b>${o.bubble}</b></div></div></div>`;
+}
+function rewindSidebar() {
+  const pinned = [{ folder: 'blue', title: 'CS 341', open: 1, kids: [{ fav: 'doc', title: 'Lecture 14: Paging and TLBs' }, { fav: 'canvas', title: 'PS6: Virtual memory' }] }, { folder: 'violet', title: 'GRE prep', n: 2 }];
+  const today = [{ fav: 'read', title: 'OSTEP: TLBs', on: true, tail: '70%' }, { fav: 'google', title: 'tlb reach formula' }, { fav: 'reddit', title: 'r/osdev · TLB shootdown' }, { fav: 'doc', title: 'ps6 draft · Overleaf' }, { fav: 'yt', title: 'Page tables, visually', tail: '12:40' }];
+  return sidebar({ space: 'school', url: [`${I('rewind')}Tue 3:40 PM`, '&nbsp;· your sidebar then'], urlCls: 'past', pinned, favs: ['canvas', 'cal', 'mail', 'doc', 'ets', 'yt'], today });
+}
 S['4A'] = {
-  title: 'Rewind', opt: 'Scrub the day',
-  cap: '<b>A · Scrub the day.</b> Rewind sits in the Library. Pick a day, and each space gets a lane with your tasks as bands. Drag the playhead and the left side shows your sidebar as it was then (jaal keeps a checkpoint every 15 minutes and after big changes), with the page you were on. The right side restores it: the whole set as a folder in Today, only the tabs you no longer have open, or one task. Search answers "what was I reading Tuesday" by moving the playhead there. A line at the top always says what is being recorded and where, with Pause next to it. <b>New:</b> you get back the shape of your sidebar at a moment, not a list of history entries.',
-  render() {
-    const h0 = 8, h1 = 24, W = 640;
-    const x = (t) => ((t - h0) / (h1 - h0)) * 100;
-    const band = (a, b, label, hue, op = 1) => `<span class="band" style="left:${x(a)}%;width:${x(b) - x(a)}%;background:oklch(0.72 0.1 ${hue} / ${.22 * op});color:oklch(0.42 0.1 ${hue});box-shadow:inset 0 0 0 1px oklch(0.6 0.12 ${hue} / .35)">${label}</span>`;
-    const page = `<div class="jp">${libHead('Rewind')}
-      <div class="jp-body" style="padding:16px 22px">
-        <div style="display:flex;align-items:center;gap:14px"><div class="week">${[['Mon', 30], ['Tue', 1], ['Wed', 2], ['Thu', 3], ['Fri', 4], ['Sat', 5], ['Sun', 6]].map(([d, n], i) => `<span class="${i === 1 ? 'on' : ''}">${d}<b>${n}</b></span>`).join('')}</div>
-          <span class="grow"></span><span class="pill rec">Recording tabs, titles, addresses and scroll · on this PC</span><button class="btn sm">${I('pause')}Pause</button><button class="btn sm ghost">${I('gear')}</button></div>
-        <div class="lanes" style="margin-top:26px">
-          <div class="hours">${[8, 10, 12, 14, 16, 18, 20, 22].map((h) => `<span>${h > 12 ? h - 12 + ' PM' : h === 12 ? '12 PM' : h + ' AM'}</span>`).join('')}</div>
-          <div style="position:relative">
-            <div class="lane"><em>${P('dev')}Dev</em><div class="trk">${band(9.2, 11.4, 'jaal: thread rows', 38)}${band(12.5, 13.4, 'Studi env bug', 38)}${band(20.5, 23.2, 'jaal: Mac port notes', 38)}</div></div>
-            <div class="lane"><em>${P('school')}School</em><div class="trk">${band(11.2, 12.4, 'Lecture 14', 252)}${band(14, 16.6, 'PS6: paging and TLBs', 252)}${band(17, 17.8, 'GRE', 252, .6)}</div></div>
-            <div class="lane"><em>${P('personal')}Personal</em><div class="trk">${band(13.4, 14, 'Lunch', 150, .6)}${band(18, 20.2, 'Flights home', 150)}</div></div>
-            <div class="playhead" style="left:calc(96px + (100% - 96px) * ${x(15.67) / 100})" data-t="Tue 3:40 PM"></div>
-          </div></div>
-        <div style="display:flex;gap:18px;margin-top:22px">
-          <div style="width:300px;flex:none"><span class="lbl" style="margin-bottom:8px">Your sidebar at 3:40 PM · School</span>
-            <div class="snap" style="--h:252;--ha:252">
-              <div class="row folder">${folderIcon('blue', 1)}<span class="t">CS 341</span></div>
-              <div class="kids"><div class="row">${F('doc')}<span class="t">Lecture 14: Paging and TLBs</span></div><div class="row">${F('canvas')}<span class="t">PS6: Virtual memory</span></div></div>
-              <div class="divider"><hr></div>
-              <div class="row on">${F('read')}<span class="t">OSTEP: TLBs</span><span class="tail">read 70%</span></div>
-              <div class="row">${F('google')}<span class="t">tlb reach formula</span></div>
-              <div class="row">${F('reddit')}<span class="t">r/osdev · TLB shootdown, explained</span></div>
-              <div class="row">${F('doc')}<span class="t">ps6 draft · Overleaf</span></div>
-              <div class="row">${F('yt')}<span class="t">Page tables, visually</span><span class="tail">12:40</span></div></div></div>
-          <div style="flex:1;min-width:0"><span class="lbl" style="margin-bottom:8px">The page you were on</span>
-            <div style="height:254px;border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px var(--line);position:relative;background:var(--pg-bg)"><div style="padding:22px 28px" class="site"><div class="pg-mut" style="font-size:12.5px">OSTEP · Chapter 19</div><div style="font:600 24px/1.2 Georgia,serif;margin:6px 0 10px">Paging: Faster Translations (TLBs)</div><p style="color:var(--pg-fg2);margin:0 0 10px;font-size:14px">To speed address translation, we are going to add what is called (for historical reasons) a translation-lookaside buffer, or TLB…</p><p style="color:var(--pg-fg2);margin:0;font-size:14px;background:oklch(0.92 0.12 98 / .5);border-radius:3px">The TLB's reach is the number of entries times the page size. With 64 entries and 4 KB pages, it covers 256 KB.</p></div>
-              <span class="st acc" style="position:absolute;right:12px;bottom:12px">You stopped here · 70%</span></div></div>
-          <div style="width:280px;flex:none"><span class="lbl" style="margin-bottom:8px">Bring it back</span>
-            <div style="display:grid;gap:8px">
-              <div class="optrow on"><span class="radio"></span><span>As a folder in Today<small>"Tue 3:40 PM · PS6", 7 tabs, scroll kept</small></span></div>
-              <div class="optrow"><span class="radio"></span><span>Only what's not open now<small>5 tabs · 2 are still open</small></span></div>
-              <div class="optrow"><span class="radio"></span><span>Just this task<small>PS6: paging and TLBs, 2–4:35 PM</small></span></div>
-              <button class="btn primary" style="height:34px">${I('rewind')}Restore 7 tabs</button></div></div>
-        </div></div></div>`;
-    return windowHTML({ side: libSide(), page });
+  title: 'Rewind', opt: 'Search over the page, scrub the day',
+  cap: '<b>A · Search over the page, scrub the day.</b> One shortcut lays Rewind over whatever you are on: a search box at the top and the day as a strip at the bottom, each stretch of time colored by space with the sites you used on it and the activity named above it. Drag the playhead and the page shows what it looked like then (from a small capture), and the sidebar turns back to how it was. Restore brings that moment back: the tabs as a folder in Today, each scrolled to where you were. Search marks every moment that matched on the strip and steps through them. What is recorded, Pause and Skip this site sit right under the search box. <b>New:</b> the timeline gives back your tabs, not just a picture of them.',
+  states: { scrub: 'Scrub', search: 'Search' },
+  render(st) {
+    const search = st === 'search';
+    const top = `<div class="ov" style="left:${PX + (1180 - 620) / 2}px;top:22px;width:620px">
+        <div class="glass rw-box">${I('rewind')}${search ? `<span class="q">tlb reach<span class="caret"></span></span><span class="rt">2 of 9 <button class="ib sm">${I('chevd')}</button></span>` : `<span class="ph">Search anything you've seen</span><span class="rt"><span class="key">Esc</span> back to now</span>`}</div>
+        ${search ? `<div class="rw-priv"><span class="glass gpill on">All <small>9</small></span><span class="glass gpill">${F('read')}ostep.org <small>3</small></span><span class="glass gpill">${F('yt')}YouTube <small>2</small></span><span class="glass gpill">${F('google')}Google <small>2</small></span><span class="glass gpill">${F('gh')}GitHub <small>1</small></span><span class="glass gpill">${F('reddit')}Reddit <small>1</small></span></div>`
+        : `<div class="rw-priv"><span class="glass gpill rec">Recording tabs, page text and small captures · on this PC</span><span class="glass gpill">${I('pause')}Pause</span><span class="glass gpill">${I('eyeoff')}Skip ostep.org</span></div>`}</div>`;
+    const head = search
+      ? `<span class="grow"></span><span style="font-size:12.5px;color:var(--ink-3)">9 matches on 3 days · yellow marks</span><span class="grow"></span><button class="btn sm">Open this page</button><button class="btn sm primary">${I('rewind')}Restore 7 tabs</button>`
+      : `<span class="grow"></span><span class="sugchip">${I('spark')}You submit to Canvas the same 5 steps each week. <b>Make it a recipe</b></span><span class="grow"></span><button class="btn sm">Open this page</button><button class="btn sm primary">${I('rewind')}Restore 7 tabs</button>`;
+    const over = `<span class="capchip" style="left:${PX + 18}px;bottom:186px">${I('clock')}As it looked · Tue 3:40 PM · scrolled to 70%</span>${top}${timeline({ search, head, bubble: 'Tue 3:40 PM · 5 days ago' })}`;
+    return windowHTML({ side: rewindSidebar(), page: OSTEP(search, search ? 150 : 120), over, pageCls: 'past' });
   },
 };
+// Small captures for the results grid.
+const capPages = {
+  ostep: () => OSTEP(true),
+  slides: () => `<div class="site" style="height:100%;background:#20242c;display:grid;place-items:center"><div style="width:900px;height:560px;background:#fff;color:#1c1c1e;padding:50px 60px;box-sizing:border-box;font:16px/1.5 system-ui"><div style="font-size:14px;color:#7a1f2b;font-weight:700">CS 341 · Lecture 14</div><div style="font-size:40px;font-weight:700;margin:12px 0 26px">Why <span class="m">TLB reach</span> matters</div><div style="font-size:24px;line-height:1.6">• reach = entries × page size<br>• 64 × 4 KB = 256 KB<br>• working set &gt; reach → misses</div></div></div>`,
+  google: () => `<div class="site serp"><div class="serp-top"><span class="serp-logo"><span>G</span><span>o</span><span>o</span><span>g</span><span>l</span><span>e</span></span><div class="serp-box">tlb reach formula</div></div><div class="serp-res" style="padding-top:30px"><div class="serp-r"><a style="font-size:26px"><span class="m">TLB reach</span> = number of entries × page size</a><p style="font-size:18px">The amount of memory reachable from the TLB. For example, 64 entries × 4 KB pages gives 256 KB…</p></div><div class="serp-r"><a style="font-size:22px">Translation lookaside buffer · Wikipedia</a></div></div></div>`,
+  yt: () => `<div class="site" style="height:100%;padding:24px 40px;box-sizing:border-box"><div style="height:500px;border-radius:12px;background:#0f0f0f;position:relative;display:grid;place-items:center"><div style="color:#fff;font:600 44px system-ui">Page tables, visually</div><div style="position:absolute;left:0;right:0;bottom:40px;text-align:center"><span style="background:#000c;color:#fff;font:28px system-ui;padding:6px 14px">so the <span class="m">TLB reach</span> is only 256 KB</span></div></div><div style="font:600 26px system-ui;margin-top:18px">Page tables, visually · 12:40</div></div>`,
+  reddit: () => `<div class="site" style="height:100%;padding:30px 60px;box-sizing:border-box;background:var(--pg-sunk)"><div style="font:600 16px system-ui;color:var(--pg-mut)">r/osdev · 3 yr ago</div><div style="font:600 30px system-ui;margin:10px 0 16px">TLB shootdown, explained</div><p style="font-size:20px;line-height:1.6;color:var(--pg-fg2)">Before you worry about shootdowns, check your <span class="m">TLB reach</span>. Most of our misses came from 4 KB pages on a 2 GB heap.</p></div>`,
+  gh: () => `<div class="site" style="height:100%"><div style="height:60px;background:#1f2328;color:#fff;display:flex;align-items:center;padding:0 28px;gap:10px;font-size:16px">${F('gh')}kausthubh-coder / <b>jaal</b></div><div style="padding:28px 40px"><div style="font:600 30px system-ui">docs/engine-mac.md</div><p style="font-size:19px;line-height:1.6;color:var(--pg-fg2);max-width:820px">Apple Silicon uses 16 KB pages, so the same TLB covers four times as much. <span class="m">TLB reach</span> is one reason the Mac build feels faster on big pages.</p></div></div>`,
+};
 S['4B'] = {
-  title: 'Rewind', opt: 'Ask, then restore',
-  cap: '<b>B · Ask, then restore.</b> A question comes first. "What was I reading Tuesday about TLBs" returns the pages with the time you read each, how far you got and where you stopped, then the task they belong to, with Restore. The column on the right says exactly what Rewind keeps, where it lives, for how long, what is never recorded, and what this answer sent to the model. Without a model, the same search works on titles and addresses. <b>New:</b> the answer is a task you can reopen, and the privacy terms sit next to the answer they apply to.',
-  render() {
-    const pg = (time, fav, title, site, pct, stop) => `<div style="display:flex;align-items:center;gap:12px;height:48px;border-bottom:1px solid var(--line)"><span style="width:64px;font-size:12px;color:var(--ink-3);font-variant-numeric:tabular-nums">${time}</span>${F(fav)}<span class="t" style="font-size:13.5px">${title}<small style="display:block;color:var(--ink-3);font-size:12px">${site}${stop ? ` · <span style="color:var(--accent-ink)">stopped at "${stop}"</span>` : ''}</small></span><span style="width:90px;display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-3)"><span class="bar"><i style="width:${pct}%"></i></span>${pct}%</span></div>`;
+  title: 'Rewind', opt: 'What you did today',
+  cap: '<b>B · What you did today.</b> Rewind in the Library opens on today as a log: what you worked on, grouped into activities with a plain summary, the sites you used, and Restore to get those tabs back where you left them. Between entries, jaal points out steps you repeat and offers to turn them into a recipe the agent can run, or an automation such as a weekday recap; this is where "teach by doing" comes from. Search sits on top: results are small captures of the page with the match in yellow, filtered by space or site, each with Open and Restore. The right column says what is recorded, where it lives, and how to pause or skip a site. <b>New:</b> your day becomes something you can reuse: get it back, sum it up, or hand the repeated part to the agent.',
+  states: { log: 'Today', search: 'Search' },
+  render(st) {
+    const searchBox = (q) => `<div class="dock-in" style="max-width:none;margin:0;height:46px;flex:1">${I('search')}${q ? `<span style="color:var(--ink)">${q}<span class="caret"></span></span>` : "Search anything you've seen"}<span class="rt">${q ? '9 matches' : '<span class="key">Ctrl</span><span class="key">⇧</span><span class="key">R</span>'}</span></div>`;
+    const priv = `<span class="pill rec">Recording on this PC</span><button class="btn sm">${I('pause')}Pause</button>`;
+    if (st === 'search') {
+      const card = (k, o) => `<div class="capc${o.on ? ' on' : ''}"><div class="shot"><div class="mini" style="transform:translate(-${o.x || 0}px,-${o.y || 0}px) scale(${o.s || .42})">${capPages[k]()}</div></div>
+        <div class="meta"><div class="l1">${F(o.fav)}${o.src}<span class="grow"></span>${o.when}</div><div class="l2">${o.title}</div>${o.on ? `<div class="acts"><button class="btn sm">Open</button><button class="btn sm primary">${I('rewind')}Restore that moment</button></div>` : ''}</div></div>`;
+      const fchip = (lead, label, n, on) => `<span class="gpill" style="box-shadow:inset 0 0 0 1px var(--line-strong)${on ? ';background:var(--ink);color:var(--pg-bg)' : ''}">${lead}${label} <small>${n}</small></span>`;
+      const page = `<div class="jp">${libHead('Rewind')}
+        <div class="jp-body" style="padding:18px 22px">
+          <div style="display:flex;align-items:center;gap:10px">${searchBox('tlb reach')}${priv}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 16px">${fchip('', 'All', 9, 1)}${fchip(P('school').replace('<svg', '<svg width="14" height="14"'), 'School', 7)}${fchip(P('dev').replace('<svg', '<svg width="14" height="14"'), 'Dev', 2)}<span style="width:1px;background:var(--line);margin:0 4px"></span>${fchip(F('read'), 'ostep.org', 3)}${fchip(F('yt'), 'YouTube', 2)}${fchip(F('google'), 'Google', 2)}${fchip(F('doc'), 'Slides', 1)}${fchip(F('reddit'), 'Reddit', 1)}</div>
+          <div class="caps">
+            ${card('ostep', { on: 1, fav: 'read', src: 'ostep.org', when: 'Tue 3:40 PM', title: 'Paging: Faster Translations (TLBs)', x: 60, y: 140, s: .6 })}
+            ${card('slides', { fav: 'doc', src: 'cs341 slides', when: 'Tue 11:52 AM', title: 'Lecture 14: Paging and TLBs', x: 52, y: 40, s: .4 })}
+            ${card('yt', { fav: 'yt', src: 'YouTube · at 12:40', when: 'Tue 3:58 PM', title: 'Page tables, visually', x: 0, y: 0, s: .34 })}
+            ${card('google', { fav: 'google', src: 'Google', when: 'Tue 3:02 PM', title: 'tlb reach formula', x: 0, y: 30 })}
+            ${card('reddit', { fav: 'reddit', src: 'r/osdev', when: 'Tue 3:10 PM', title: 'TLB shootdown, explained', x: 0, y: 0 })}
+            ${card('gh', { fav: 'gh', src: 'github.com', when: 'Tue 9:12 PM', title: 'jaal · docs/engine-mac.md', x: 0, y: 0 })}
+          </div></div></div>`;
+      return windowHTML({ side: libSide(), page });
+    }
+    const app = (f) => `<span class="app">${F(f)}</span>`;
+    const entry = (time, title, p, favs, link = 'Restore', extra = '') => `<div class="le"><time>${time}</time><div><b>${title}${extra}</b><p>${p}</p><div class="apps">${favs.map(app).join('')}<span class="lnk">${I('rewind')}${link}</span></div></div></div>`;
+    const sugg = (kind, ic, p, btn) => `<div class="sugg"><div class="k">${I(ic)}${kind}</div><p>${p}</p><div class="actions"><button class="btn sm primary">${btn}</button><button class="btn sm ghost">Not now</button></div></div>`;
+    const sp = (k) => P(k).replace('<svg', '<svg width="16" height="16"');
     const page = `<div class="jp">${libHead('Rewind')}
       <div class="jp-body" style="display:flex">
-        <div style="flex:1;min-width:0;padding:20px 28px">
-          <div class="dock-in" style="max-width:none;margin:0 0 20px;height:48px">${I('rewind')}<span style="color:var(--ink)">what was I reading tuesday about TLBs<span class="caret"></span></span><span class="rt">Ask Rewind <span class="key">↵</span></span></div>
-          <div class="ans arrive" style="font-size:14px"><p>Tuesday afternoon, <b>2:05 to 3:50 PM</b>, you read five pages about TLBs while working on PS6. You got furthest in OSTEP's chapter, and stopped at the paragraph on TLB reach.</p></div>
-          <div style="margin:4px 0 18px">
-            ${pg('2:05 PM', 'doc', 'Lecture 14: Paging and TLBs', 'cs341 slides', 100)}
-            ${pg('2:31 PM', 'read', 'OSTEP: Paging: Faster Translations (TLBs)', 'ostep.org', 70, 'TLB reach…')}
-            ${pg('3:02 PM', 'google', 'tlb reach formula', 'Google search', 100)}
-            ${pg('3:10 PM', 'reddit', 'TLB shootdown, explained', 'r/osdev', 40)}
-            ${pg('3:41 PM', 'yt', 'Page tables, visually', 'YouTube · 12:40 of 18:02', 70)}</div>
-          <div class="panel" style="display:flex;align-items:center;gap:14px">
-            <span style="width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:oklch(0.72 0.1 252 / .2)">${folderIcon('blue', 1)}</span>
-            <span class="t"><b style="font-weight:600;font-size:13.5px">PS6: paging and TLBs</b><small style="display:block;color:var(--ink-3);font-size:12px">Tuesday 2:00–4:35 PM · School · 9 tabs · 2 still open</small></span>
-            <button class="btn">${I('eye')}Preview tabs</button><button class="btn primary">${I('rewind')}Restore 7 tabs</button></div>
+        <div style="flex:1;min-width:0;padding:18px 26px 0;overflow:hidden">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:18px">${searchBox()}${priv}</div>
+          <div class="dayh"><h3>Today</h3><small>Sunday, Dec 6</small><span class="grow"></span><span class="segc"><span class="on">Today</span><span>Yesterday</span><span>This week</span></span></div>
+          ${entry('9:20 AM', 'Fixed CI on jaal #62', 'You reviewed the thread-rows PR, found the failing lint job, and pushed a fix after reading MDN on backdrop-filter.', ['gh', 'gh', 'mdn'], 'Restore 4 tabs')}
+          ${entry('11:05 AM', 'Studied paging for PS6', 'You went through Lecture 14, read OSTEP\'s TLB chapter to 70%, and watched Page tables, visually to 12:40.', ['doc', 'read', 'google', 'yt'], 'Restore 5 tabs')}
+          ${entry('1:50 PM', 'Submitted PS6', 'You exported ps6-final.pdf from Overleaf and submitted it on Canvas, attempt 1 of 3.', ['doc', 'canvas'], 'Open the receipt')}
+          ${sugg('Suggested recipe', 'spark', 'You submit to Canvas the same way every week: open the assignment, upload the PDF, submit. Save it as a recipe and the agent can do it next time.', 'Create Canvas recipe')}
+          ${entry('2:10 PM', 'Redeployed studi-web', 'An agent signed in to Vercel and redeployed. You checked the preview on GitHub.', ['vercel', 'gh'], 'See the thread', ' <span class="st acc">agent</span>')}
+          ${sugg('Suggested automation', 'clock', 'Sum up what I worked on and put a short recap in Today each weekday at 6 PM.', 'Create daily recap')}
         </div>
-        <div style="width:330px;flex:none;border-left:1px solid var(--line);padding:20px 20px;box-sizing:border-box">
-          <span class="lbl" style="margin-bottom:8px">What Rewind keeps</span>
-          <div class="prow"><span class="t">Tabs, titles, addresses, scroll<small>So it can restore where you were</small></span><span class="toggle on"></span></div>
-          <div class="prow"><span class="t">Page text, for search<small>Off: answers use titles and addresses</small></span><span class="toggle"></span></div>
-          <div class="prow"><span class="t">Agent tabs<small>Kept with their thread</small></span><span class="toggle on"></span></div>
-          <div class="prow"><span class="t">Never<small>Screenshots, typed text, private windows, passwords</small></span></div>
-          <div class="prow"><span class="t">Skipped sites<small>bank, health portal, + 3</small></span><button class="btn sm">Edit</button></div>
-          <div class="prow"><span class="t">Where<small>On this PC, encrypted with your Windows account · 90 days</small></span></div>
-          <div class="actions" style="margin:12px 0 22px"><button class="btn sm">${I('pause')}Pause 1 hour</button><button class="btn sm ghost danger">${I('trash')}Delete…</button></div>
-          <span class="lbl" style="margin-bottom:8px">This answer sent</span>
-          <div class="panel" style="font-size:12.5px;line-height:1.5;color:var(--ink-2)">To a Haiku-class model through your Claude Code: the question, 5 titles with times and addresses. No page text.<div style="margin-top:8px"><u style="color:var(--accent-ink)">Show exactly what was sent</u></div></div>
+        <div style="width:312px;flex:none;border-left:1px solid var(--line);padding:18px 20px;box-sizing:border-box">
+          <span class="lbl" style="margin-bottom:6px">Today so far · 5 h 40 m</span>
+          <div class="split"><i style="flex:2.3;background:oklch(0.7 0.12 38)"></i><i style="flex:2.6;background:oklch(0.66 0.11 252)"></i><i style="flex:.8;background:oklch(0.7 0.11 150)"></i></div>
+          <div class="legend"><span>${sp('dev')}Dev<small>2 h 20 m</small></span><span>${sp('school')}School<small>2 h 35 m</small></span><span>${sp('personal')}Personal<small>45 m</small></span></div>
+          <span class="lbl" style="margin:22px 0 4px">What Rewind keeps</span>
+          <div class="prow"><span class="t">Tabs and scroll<small>So Restore puts you back</small></span><span class="toggle on"></span></div>
+          <div class="prow"><span class="t">Page text<small>So search finds what you read</small></span><span class="toggle on"></span></div>
+          <div class="prow"><span class="t">A small capture per visit<small>Low-res, for the results grid</small></span><span class="toggle on"></span></div>
+          <div class="prow"><span class="t">Never<small>Typed text, passwords, private windows</small></span></div>
+          <div class="prow"><span class="t">Skipped sites<small>bank, health portal, +2</small></span><button class="btn sm">Edit</button></div>
+          <div class="prow"><span class="t">Where<small>On this PC only · kept 90 days</small></span></div>
+          <div class="actions" style="margin-top:12px"><button class="btn sm">${I('eyeoff')}Skip a site</button><button class="btn sm ghost danger">${I('trash')}Delete…</button></div>
         </div></div></div>`;
     return windowHTML({ side: libSide(), page });
   },
 };
 
 // ---------- 5. Sign-in ----------
+const SIGN_THREAD = "Vercel or Cloudflare for studi's api";
+const signToday = (onKid) => [{ thread: 1, on: !onKid, title: SIGN_THREAD, tail: '<span class="st need">Sign in</span>', kids: [
+  { fav: 'vercel', title: 'Pricing on Vercel', own: 1 },
+  { fav: 'cf', title: 'Pricing · Workers docs', own: 1 },
+  { fav: 'vercel', title: 'Log in to Vercel', own: 1, on: onKid },
+] }, T.pr, T.mail];
+const acct = (av, color, mail, sub, src, on) => `<div class="acct${on ? ' on' : ''}"><span class="avatar" style="background:${color}">${av}</span><span class="t"><b>${mail}</b><small>${sub}</small></span><span class="src">${F(src[0])}${src[1]}</span></div>`;
+const PLAIN = `<div class="plain">${I('eyeoff')}<span>The agent never sees your password. jaal fills it after you pick the account.</span></div>`;
 S['5A'] = {
-  title: 'Agent sign-in', opt: 'Picker in the field',
-  cap: '<b>A · Picker in the field.</b> When an agent reaches a login, the run pauses and jaal draws an account picker over the field the agent pointed at, with jaal\'s saved passwords and 1Password items for this site. Pick one and confirm with Windows Hello; jaal fills the email, the password and the one-time code. The agent only learns "signed in as kausthubh.n@gmail.com". Each fill is added to the thread\'s record, shown at the bottom left, and to Sign-ins in the Library. <b>New:</b> the agent picks the field and you pick the account, and the secret goes from the vault into the page without ever passing through the model.',
-  render() {
-    const over = `<div class="ov glass runbar pop" style="left:${PX + 590}px"><span class="tg">${I('thread')}</span><b>Redeploy studi-web</b><small>Paused: needs a sign-in on vercel.com</small><span class="sepv"></span><button class="btn sm">${I('hand')}Take over</button><button class="btn sm ghost">${I('stop')}Stop</button></div>
-      <div class="ov glass pop" style="left:${PX + 410}px;top:352px;width:400px;padding:6px;border-radius:12px;--from:50% 0">
-        <div style="display:flex;align-items:center;gap:8px;padding:6px 8px 8px;font-size:12px;color:var(--ink-3)">${I('key')}Choose an account for vercel.com<span class="grow"></span>Filled by jaal</div>
-        <div class="acct on"><span class="avatar" style="background:#6b5bd6">KN</span><span class="t"><b>kausthubh.n@gmail.com</b><small>Personal · owner of studi-web</small></span><span class="src">${F('1p')}1Password</span></div>
-        <div style="margin:4px 6px 8px 51px" class="hello arrive"><span class="face">${I('face')}</span><span class="t"><b>Confirm with Windows Hello</b><small>Look at the camera, or use your PIN</small></span></div>
-        <div class="acct"><span class="avatar" style="background:#c8932a">K</span><span class="t"><b>k@chitti.dev</b><small>Chitti team</small></span><span class="src">${F('1p')}1Password</span></div>
-        <div class="acct"><span class="avatar" style="background:#7a1f2b">KN</span><span class="t"><b>kn23@stateu.edu</b><small>School · SSO</small></span><span class="src">${F('key')}jaal</span></div>
-        <div style="display:flex;align-items:center;gap:8px;padding:8px 8px 4px;border-top:1px solid var(--line);margin-top:4px;font-size:12px;color:var(--ink-3)">${I('eyeoff')}The agent gets "signed in as …", never the password or code.</div></div>
-      <div class="ov glass card arrive" style="left:${PX + 24}px;bottom:24px;width:360px;padding:11px 12px">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">${I('receipt')}<b style="font-size:13px">Record · Redeploy studi-web</b><span class="grow"></span><u style="font-size:12px;color:var(--ink-3)">Sign-ins</u></div>
-        <div style="font-size:12.5px;color:var(--ink-2);display:grid;gap:4px">
-          <div style="display:flex;gap:8px"><span style="width:56px;color:var(--ink-3)">2:09 PM</span>Opened vercel.com/kausthubh/studi-web</div>
-          <div style="display:flex;gap:8px"><span style="width:56px;color:var(--ink-3)">2:09 PM</span>Asked for a sign-in on the email field</div>
-          <div style="display:flex;gap:8px;color:var(--ink-3)"><span style="width:56px">now</span>Waiting for you</div></div></div>`;
-    return windowHTML({ side: sidebar({ url: ['vercel.com', '/login'], today: [{ thread: 1, title: 'Redeploy studi-web', tail: '<span class="st need">Sign in</span>', kids: [{ fav: 'vercel', title: 'Log in to Vercel', own: 1, on: true }] }, T.pr, T.ps6, T.mail] }), page: vercelLogin(), driven: true, over });
-  },
-};
-S['5B'] = {
-  title: 'Agent sign-in', opt: 'Keyring in the chrome, and the log',
-  cap: '<b>B · The keyring lives in jaal\'s chrome, with the log behind it.</b> A sign-in request never appears inside the page: it hangs from the sidebar\'s address field, where no site can draw, so a page can\'t fake it or read it. It says which agent asks, for which thread and site, and why; you pick the account (jaal or 1Password), and Windows Hello approves it. A grant is Once, This task (ends with the task), or Always for this site (lapses after 30 days unused). Sign-ins in the Library lists every fill: site, account, which agent and thread, what was filled, and whether it worked. <b>New:</b> the prompt is in a place a page can\'t reach, and each grant has an end.',
-  render() {
-    const tr = (fav, site, acct, src, who, thread, what, when, res, sel) => `<tr class="${sel ? 'sel' : ''}"><td><span class="cellf">${F(fav)}${site}</span></td><td><span class="cellf">${acct}<small>${src}</small></span></td><td><span class="cellf">${F(who[0])}${who[1]}</span></td><td><small>${thread}</small></td><td><small>${what}</small></td><td><small>${when}</small></td><td>${res}</td></tr>`;
-    const ok = `<span class="st done">${I('check')}Signed in</span>`;
-    const page = `<div class="jp">${libHead('Sign-ins')}
-      <div class="jp-body" style="padding:16px 22px">
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><span class="segc"><span class="on">All</span><span>jaal threads</span><span>Claude Code</span><span>Codex</span><span>Chitti</span><span>Grok Bot</span></span><span class="grow"></span><span class="pill">${F('1p')}1Password connected</span><span class="pill">${I('face')}Windows Hello for every fill</span></div>
-        <table class="tbl"><tr><th>Site</th><th>Account</th><th>Asked by</th><th>Thread</th><th>Filled</th><th>When</th><th>Result</th></tr>
-          ${tr('gh', 'github.com', 'kausthubh-coder', '1Password', ['codex', 'Codex'], 'Check jaal CI', 'password, code', 'now', '<span class="st need">Waiting</span>', 1)}
-          ${tr('vercel', 'vercel.com', 'kausthubh.n@gmail.com', '1Password', ['claude', 'jaal thread'], 'Redeploy studi-web', 'password, code', '2:10 PM', ok)}
-          ${tr('canvas', 'canvas.stateu.edu', 'kn23@stateu.edu', 'jaal', ['claude', 'jaal thread'], 'Submit PS6', 'SSO, passkey', '1:58 PM', ok)}
-          ${tr('mail', 'mail.google.com', 'kausthubh.n@gmail.com', '1Password', ['chitti', 'Chitti · mail-bot'], 'Find flight receipts', '—', '11:40 AM', `<span class="st bad">${I('x')}You declined</span>`)}
-          ${tr('vercel', 'vercel.com', 'kausthubh.n@gmail.com', '1Password', ['chitti', 'Chitti · invoice-bot'], 'November invoice', 'password, code', 'Yesterday', ok)}
-          ${tr('linear', 'linear.app', 'k@chitti.dev', '1Password', ['grok', 'Grok Bot'], 'Weekly triage', 'password', 'Thu', `<span class="st mut">Expired</span>`)}
-          ${tr('gh', 'github.com', 'kausthubh-coder', '1Password', ['claude', 'Claude Code'], 'Open PR for #58', 'passkey', 'Wed', ok)}</table>
-        <div class="note" style="margin-top:12px">${I('shield')}Agents never receive a password, code or passkey. This log stays on this PC; delete it from Settings › Privacy.</div></div></div>`;
-    const over = `<div class="ov glass solid card pop" style="left:10px;top:84px;width:232px;--from:20% 0;padding:10px;border-radius:12px">
-        <div style="display:flex;align-items:center;gap:9px">${F('codex')}<span class="t"><b style="font-size:13.5px">Codex wants to sign in</b><small style="display:block;font-size:12px;color:var(--ink-3)">to github.com · for "Check jaal CI"</small></span></div>
-        <div style="font-size:12.5px;color:var(--ink-2);margin:10px 0 8px;padding:8px 10px;border-radius:8px;background:var(--fill)">"The Actions log for run #1184 needs a signed-in session."</div>
-        <div class="acct on" style="height:46px">${F('gh')}<span class="t"><b>kausthubh-coder</b><small>Personal account</small></span><span class="src">${F('1p')}</span></div>
-        <div class="acct" style="height:46px">${F('gh')}<span class="t"><b>chitti-bot</b><small>Machine account</small></span><span class="src">${F('key')}</span></div>
-        <div style="margin:8px 0 10px"><span class="segc" style="display:flex"><span class="on" style="flex:1;justify-content:center;padding:0 4px">Once</span><span style="flex:1;justify-content:center;padding:0 4px">This task</span><span style="flex:1;justify-content:center;padding:0 4px">Always</span></span></div>
-        <button class="btn primary" style="width:100%;height:32px">${I('face')}Approve with Windows Hello</button><button class="btn ghost danger" style="width:100%;margin-top:4px">Decline</button></div>`;
-    const side = sidebar({ url: ['jaal', '/library/sign-ins'], urlCls: 'ask', today: [{ thread: 1, ext: 'codex', title: 'Check jaal CI', tail: '<span class="st need">Sign in</span>', kids: [{ fav: 'gh', title: 'Actions · run #1184', own: 1 }] }, T.pr, T.ps6, T.mail] }).replace(`<button class="ib">${I('library')}</button>`, `<button class="ib on">${I('library')}</button>`);
-    return windowHTML({ side, page, over });
+  title: 'Agent sign-in', opt: 'jaal fills, you pick',
+  cap: '<b>A · jaal fills, you pick.</b> When an agent hits a login it asks jaal to sign in and pauses. jaal shows the request in two places at once, and either one answers it. On the tab, the account picker points at the login field but is drawn by jaal on top of everything: it starts in the sidebar, crosses the page edge and carries jaal\'s mark, so a page can\'t fake it. In the thread, the same request is a card: which site, which account, how long the grant lasts, Approve with Windows Hello. After you approve, jaal\'s password manager fills the email, password and code on that exact site, and the agent only hears "signed in as kausthubh.n@gmail.com". <b>New:</b> the sign-in is a jaal decision you can answer from the thread, and the secret never passes through the model.',
+  states: { page: 'On the tab', thread: 'In the thread' },
+  render(st) {
+    if (st === 'thread') {
+      const page = `<div class="jp th"><div class="th-head"><span class="tg">${I('thread')}</span><b>${SIGN_THREAD}</b><span class="st mut">Dev</span><span class="grow"></span><span class="pill">${F('claude')}Claude · your plan</span><button class="ib">${I('more')}</button></div>
+        <div class="th-body"><div class="th-col">
+          <div class="ans" style="color:var(--ink-3);font-size:13.5px;margin-bottom:16px"><p>…so Workers is about $15 a month cheaper, unless studi's real CPU time is higher than the free tier.</p></div>
+          <div class="q-you"><div>check studi-web's real usage on Vercel before we decide</div></div>
+          <div class="step">${F('vercel')}<span>Opened <b>vercel.com/kausthubh/studi-web/usage</b></span></div>
+          <div class="step">${I('lock')}<span>Vercel asked for a sign-in, so jaal paused the run</span></div>
+          <div class="signcard pop">
+            <div style="display:flex;align-items:center;gap:10px"><span class="st need">Needs you</span><span style="font-size:12.5px;color:var(--ink-3)">The agent asks jaal to sign in</span><span class="grow"></span><button class="btn sm ghost">Show the tab</button></div>
+            <h3>Sign in to vercel.com?</h3>
+            <dl class="kv" style="grid-template-columns:84px 1fr;margin:12px 0 10px"><dt>Site</dt><dd>${I('lock')}vercel.com <small>· the "Log in to Vercel" tab under this thread</small></dd>
+              <dt>For</dt><dd>Read studi-web's usage page</dd>
+              <dt>Account</dt><dd><div style="display:grid;gap:2px;margin-top:-6px">${acct('KN', '#6b5bd6', 'kausthubh.n@gmail.com', 'Owner of studi-web', ['1p', '1Password'], 1)}${acct('K', '#c8932a', 'k@chitti.dev', 'Chitti team', ['key', 'jaal'])}</div></dd>
+              <dt>Lasts</dt><dd><span class="segc"><span class="on">Once</span><span>This task</span><span>Always here</span></span></dd></dl>
+            <div class="actions" style="margin-bottom:12px"><button class="btn primary" style="height:32px">${I('face')}Approve with Windows Hello</button><button class="btn" style="height:32px">${I('hand')}Take over</button><span class="grow"></span><button class="btn ghost danger" style="height:32px">Deny</button></div>
+            ${PLAIN}</div>
+        </div></div>
+        <div class="dock"><div class="dock-in">Ask a follow-up, or type an address<span class="rt">${I('thread')}Ask <span class="key">↵</span></span></div></div></div>`;
+      return windowHTML({ side: sidebar({ url: ['jaal', '/thread/vercel-or-cloudflare'], today: signToday(false) }), page });
+    }
+    // The picker starts in the sidebar and crosses the page edge: a page can only draw inside its own card.
+    const fy = 328; // vertical middle of the email field, in window pixels
+    const over = `<div class="ov glass runbar pop" style="left:${PX + 590}px"><span class="tg">${I('thread')}</span><b>${SIGN_THREAD}</b><small>Paused: needs a sign-in</small><span class="sepv"></span><button class="btn sm">${I('hand')}Take over</button><button class="btn sm ghost">${I('stop')}Stop</button></div>
+      <div class="jbeam" style="left:612px;top:${fy - 1}px;width:52px"></div>
+      <div class="glass solid jpick pop" style="left:136px;top:${fy - 232}px;width:478px;--from:0 30%;box-shadow:0 0 0 1.5px var(--accent), var(--glass-shadow)">
+        <span class="pointer" style="right:-7px;top:225px;box-shadow:1.5px -1.5px 0 0 var(--accent)"></span>
+        <div class="jpick-h">${F('jaal')}<b>jaal</b><span>sign-in for your agent</span><span class="grow"></span><span class="st mut">${I('lock')}vercel.com</span></div>
+        <div style="padding:0 6px 8px;font-size:13px;color:var(--ink-2)">The <b style="color:var(--ink)">${SIGN_THREAD}</b> thread wants to sign in. Pick an account:</div>
+        ${acct('KN', '#6b5bd6', 'kausthubh.n@gmail.com', 'Owner of studi-web', ['1p', '1Password'], 1)}
+        ${acct('K', '#c8932a', 'k@chitti.dev', 'Chitti team', ['key', 'jaal'])}
+        <div style="display:flex;align-items:center;gap:10px;padding:10px 6px 10px"><span class="segc"><span class="on">Once</span><span>This task</span><span>Always here</span></span><span class="grow"></span><button class="btn primary" style="height:32px">${I('face')}Approve with Windows Hello</button></div>
+        <div style="padding:0 2px 2px">${PLAIN}</div></div>
+      <span class="edgeflag" style="left:290px;top:${fy - 243}px">${I('shield').replace('class="ic"', 'class="ic" style="width:12px;height:12px"')}Drawn by jaal, not the page</span>`;
+    return windowHTML({ side: sidebar({ url: ['vercel.com', '/login'], today: signToday(true) }), page: vercelLogin(), driven: true, over });
   },
 };
 
@@ -1185,12 +1469,13 @@ function seg(name, items, cur) {
   return `<span class="seg" data-k="${name}">${items.map(([v, l]) => `<button data-v="${v}" aria-pressed="${v === cur}">${l}</button>`).join('')}</span>`;
 }
 function render() {
+  if (!S[state.s + state.o]) state.o = 'A';
   const key = state.s + state.o;
   const scr = S[key];
   const states = scr.states;
-  if (states && !states[state.st]) state.st = 'after';
+  if (states && !states[state.st]) state.st = states.after ? 'after' : Object.keys(states)[0];
   document.getElementById('controls').innerHTML = seg('s', SURFACES.map(([v, l]) => [v, `${v} · ${l}`]), state.s)
-    + seg('o', [['A', 'A · ' + S[state.s + 'A'].opt], ['B', 'B · ' + S[state.s + 'B'].opt]], state.o)
+    + seg('o', ['A', 'B'].filter((o) => S[state.s + o]).map((o) => [o, o + ' · ' + S[state.s + o].opt]), state.o)
     + (states ? seg('st', Object.entries(states), state.st) : '')
     + seg('theme', [['light', 'Light'], ['dark', 'Dark']], state.theme);
   document.getElementById('cap').innerHTML = scr.cap;

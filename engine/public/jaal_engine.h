@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 12
+#define JAAL_ENGINE_ABI_MINOR 13
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -751,6 +751,22 @@ typedef struct jaal_engine_api {
   jaal_status (*import_status)(char* json,
                                uint32_t json_size,
                                uint32_t* out_size);
+
+  // ABI 1.13. Selects a built-in search engine for the window's profile.
+  // IDs: google, bing, ddg (or duckduckgo), brave, ecosia, kagi, startpage.
+  jaal_status (*set_default_search)(jaal_handle window, const char* engine_id);
+  // Opens an address-bar URL in a tab and records it as a typed visit.
+  jaal_status (*tab_open_typed)(jaal_handle window,
+                               const char* url,
+                               uint8_t foreground,
+                               jaal_handle* out_tab);
+  // Expands a query with the profile's default engine. Returns a JSON string
+  // using the same size/copy convention as extensions_list.
+  jaal_status (*search_url)(jaal_handle window,
+                            const char* query,
+                            char* json,
+                            uint32_t json_size,
+                            uint32_t* out_size);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

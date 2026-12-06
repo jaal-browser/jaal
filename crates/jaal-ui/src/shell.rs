@@ -438,6 +438,8 @@ pub struct Config {
 pub struct Shell {
     engine: Engine,
     engine_window: jaal_engine::Window,
+    /// The latest setup choice, while its import may still apply another engine.
+    setup_search_engine: Option<&'static str>,
     /// This sidebar's own native view.
     view: NativeView,
     tabs: Vec<TabRow>,
@@ -635,6 +637,7 @@ impl Shell {
         let mut this = Self {
             engine,
             engine_window,
+            setup_search_engine: None,
             view,
             tabs: Vec::new(),
             active: None,
@@ -1724,7 +1727,7 @@ impl Shell {
     /// Loads what was typed in the active tab: a URL, a bare host, or a
     /// search.
     pub fn navigate(&mut self, text: &str, _cx: &mut Context<Self>) {
-        let Some(url) = jaal_shared::normalize_url(text) else {
+        let Some(url) = self.resolve_address(text) else {
             return;
         };
         log(&format!("ui: navigate {url}"));
@@ -1733,26 +1736,53 @@ impl Shell {
                 let _ = self.engine.load(tab, &url);
             }
             None => {
-                let _ = self.engine.open_tab(self.engine_window, &url, true);
+                self.open_typed_url(&url);
             }
         }
     }
 
     /// Loads what was typed in `tab`, or in a new tab if it has closed.
     pub fn navigate_in(&mut self, tab: Tab, text: &str) {
-        let Some(url) = jaal_shared::normalize_url(text) else {
+        let Some(url) = self.resolve_address(text) else {
             return;
         };
         log(&format!("ui: navigate {url}"));
         if self.engine.load(tab, &url).is_err() {
-            let _ = self.engine.open_tab(self.engine_window, &url, true);
+            self.open_typed_url(&url);
         }
     }
 
     pub fn open_in_new_tab(&mut self, text: &str) {
-        if let Some(url) = jaal_shared::normalize_url(text) {
+        if let Some(url) = self.resolve_address(text) {
             log(&format!("ui: new tab {url}"));
-            let _ = self.engine.open_tab(self.engine_window, &url, true);
+            self.open_typed_url(&url);
+        }
+    }
+
+    fn resolve_address(&self, text: &str) -> Option<String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return None;
+        }
+        if let Some(url) = jaal_shared::address_url(text) {
+            return Some(url);
+        }
+        match self.engine.search_url(self.engine_window, text) {
+            Ok(url) => Some(url),
+            Err(jaal_engine::Error::Unsupported) => jaal_shared::normalize_url(text),
+            Err(error) => {
+                log(&format!("ui: could not build a search URL: {error}"));
+                None
+            }
+        }
+    }
+
+    fn open_typed_url(&self, url: &str) {
+        if matches!(
+            self.engine.open_typed_tab(self.engine_window, url, true),
+            Err(jaal_engine::Error::Unsupported)
+        ) {
+            let _ = self.engine.open_tab(self.engine_window, url, true);
         }
     }
 

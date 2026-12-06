@@ -151,8 +151,7 @@ impl Swatch {
     }
 }
 
-/// The search engines, after the design's `ENGINES`, until the engine
-/// lists Chrome's own (ABI 1.13).
+/// The built-in search engines offered by setup.
 pub const ENGINES: [(&str, &str); 7] = [
     ("google", "Google"),
     ("bing", "Bing"),

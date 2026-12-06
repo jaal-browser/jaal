@@ -1028,7 +1028,8 @@ impl Setup {
                     .map(|importer| ImportJob { run, importer })
             }),
             passwords: self.flow.passwords_in,
-            search_engine: (!skipped).then_some(self.flow.engine),
+            search_engine: (!skipped && self.flow.mode != Mode::ImportOnly)
+                .then_some(self.flow.engine),
             skipped,
         };
         log(&format!(

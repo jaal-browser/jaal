@@ -272,6 +272,13 @@ try {
   key("enter");
   const picked = await waitLog("Bing by keyboard", "ui: setup search engine bing", 3_000);
   record("onboarding: arrow keys move between choices and Enter picks one", picked === true, "");
+  for (let index = 0; index < 3; index++) {
+    key("down");
+    await sleep(150);
+  }
+  key("enter");
+  const pickedDuckDuckGo = await waitLog("DuckDuckGo by keyboard", "ui: setup search engine ddg", 3_000);
+  record("onboarding: DuckDuckGo can be selected", pickedDuckDuckGo === true, "");
   key("enter");
   const def = await waitLog("the default browser step", "ui: setup screen Default");
   await sleep(600);
@@ -340,6 +347,23 @@ try {
       ps("postkey", bar.hwnd, "esc");
       await waitFor("the command bar to close", 5_000, () => !children(main.hwnd).some((child) => child.hwnd === bar.hwnd && child.visible));
     }
+    await openCommandBar();
+    const searchBar = await waitFor("the command bar for search", 5_000, () => children(main.hwnd).find((child) =>
+      child.visible && child.className === "Zed::Window" && Math.abs(child.rect.right - child.rect.left - (620 + 256) * scale) < 4,
+    ));
+    const query = "jaal onboarding search verification";
+    ps("postchars", searchBar.hwnd, query);
+    const suggestion = await waitLog("DuckDuckGo suggestions", /suggestions for "jaal onboarding search verification"[^\n]*https:\/\/duckduckgo\.com\//, 10_000);
+    ps("postkey", searchBar.hwnd, "enter");
+    const destination = await waitFor("the DuckDuckGo search URL", 15_000, () => {
+      const destinations = readLog(log).matchAll(/url: "(https:\/\/duckduckgo\.com\/[^"]*)"/g);
+      return [...destinations].map(([, url]) => new URL(url)).find((url) => url.searchParams.get("q") === query);
+    }).catch(() => undefined);
+    record(
+      "onboarding: the chosen default sends typed searches to DuckDuckGo",
+      logHas("ui: setup set default search engine ddg") && suggestion === true && !!destination,
+      `engine applied: ${logHas("ui: setup set default search engine ddg")}, suggested: ${suggestion}, opened: ${destination?.href ?? "none"}`,
+    );
     ps("close", main.hwnd);
     await waitFor("the first browser to close", 15_000, () => run.browser.exitCode !== null).catch(() => false);
   }

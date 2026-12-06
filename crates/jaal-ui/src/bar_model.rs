@@ -105,7 +105,7 @@ pub struct Command {
 pub enum Pick {
     SwitchTo(Tab),
     /// A page or a search to load: in a new tab or in this one, by the bar's
-    /// mode. The text goes through normalize_url, so it may be typed text.
+    /// mode. The text may be an address or a raw search query.
     Go(String),
     /// A favorite's or pinned item's page: its tab, or a new one in its
     /// place.
@@ -384,8 +384,7 @@ fn tab_row(tab: &OpenTab) -> Row {
 
 /// The row for the text itself, until Chrome has answered for it.
 fn typed_row(query: &str) -> Row {
-    let is_search = jaal_shared::normalize_url(query)
-        .is_some_and(|url| url.starts_with("https://duckduckgo.com/?q="));
+    let is_search = jaal_shared::address_url(query).is_none();
     Row {
         pick: Pick::Go(query.to_string()),
         lead: Lead::Glyph(if is_search {

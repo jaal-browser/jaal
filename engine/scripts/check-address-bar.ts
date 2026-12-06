@@ -1,17 +1,16 @@
 // `bun engine/scripts/check-address-bar.ts`: the address bar, option B (one
 // ranked list), in the real browser.
 //
-// A local site has two pages. The browser opens on "Garden notes", then:
+// A local site has three pages. The browser opens on "Garden notes", then:
 //   - Ctrl+L lifts the tab's address into the centered bar, selected; typing
 //     its address and Enter loads it again, and then typing the other
-//     page's address and Enter loads that in the same tab. Chrome inlines
-//     only pages it saw typed: the engine's load in a tab is typed, a new
-//     tab's is not, so the garden page is typed here first.
+//     page's address and Enter loads that in the same tab.
 //   - Ctrl+T, then the start of the garden page's address: the top hit is
 //     that page, completed inline in the field; Enter opens it in a new tab.
 //   - `>` lists commands; "pin" and Enter pins the tab.
 //   - With the other tab closed, Ctrl+T with nothing typed shows the pinned
 //     page as a tile and the closed one under Continue. Esc closes the bar.
+//   - An address first opened with Ctrl+T completes inline on the next Ctrl+T.
 //   - `>` and "toggle sid", Enter: the sidebar hides.
 // Screenshots: mid-typing, the command list, the empty bar.
 //
@@ -21,6 +20,7 @@
 // built engine and the UI library in out/Release (or JAAL_ENGINE_OUT). It
 // never moves the pointer or takes the foreground.
 
+import { Database } from "bun:sqlite";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -51,7 +51,11 @@ const shots = {
 };
 rmSync(log, { force: true });
 
-const pages: Record<string, string> = { "/garden-notes": "Garden notes", "/other-page": "Other page" };
+const pages: Record<string, string> = {
+  "/garden-notes": "Garden notes",
+  "/other-page": "Other page",
+  "/unvisited-notes": "Unvisited notes",
+};
 const server = Bun.serve({
   port: SITE,
   fetch(request) {
@@ -277,9 +281,46 @@ try {
   const escaped = await closed(empty.hwnd);
   record("address bar: Esc closes the bar", escaped === true, escaped ? "closed" : "still open");
 
-  // `>`, "toggle sid", Enter: the sidebar hides.
+  const unvisited = `http://${HOST}/unvisited-notes`;
   since();
   await ctrlKey(GARDEN, VK_T);
+  const newBar = await openBar("the bar for the unvisited page");
+  ps("postchars", newBar.hwnd, unvisited);
+  await answered(unvisited).catch(() => undefined);
+  ps("postkey", newBar.hwnd, "enter");
+  await closed(newBar.hwnd);
+  await waitFor("the newly typed page", 15_000, () => targets().find((tab) => tab.url === unvisited));
+  const typedVisit = await waitFor("the typed visit in Chrome history", 20_000, () => {
+    try {
+      const history = new Database(join(profile, "Default", "History"), { readonly: true });
+      try {
+        const row = history.query("SELECT typed_count FROM urls WHERE url = ?").get(unvisited) as { typed_count: number } | null;
+        return row?.typed_count ? row.typed_count : undefined;
+      } finally {
+        history.close();
+      }
+    } catch {
+      return undefined;
+    }
+  }).catch(() => undefined);
+  record("address bar: opening a new tab records a typed visit", typedVisit !== undefined, `typed_count ${typedVisit ?? "missing or zero"}`);
+
+  since();
+  await ctrlKey(unvisited, VK_T);
+  const repeat = await openBar("the bar for the new tab's prefix");
+  const prefix = `${HOST}/unv`;
+  ps("postchars", repeat.hwnd, prefix);
+  await answered(prefix).catch(() => undefined);
+  const inline = await waitFor("the new page's inline completion", 10_000, () => fresh().split(/\r?\n/).find(
+    (line) => line.includes(`ui: bar field "${HOST}/unvisited-notes" selected ${prefix.length}..`),
+  )).catch(() => undefined);
+  record("address bar: a page first opened in a new tab completes inline", !!inline, inline ?? "no completion shown");
+  ps("postkey", repeat.hwnd, "esc");
+  await closed(repeat.hwnd);
+
+  // `>`, "toggle sid", Enter: the sidebar hides.
+  since();
+  await ctrlKey(unvisited, VK_T);
   const toggle = await openBar("the bar for the sidebar command");
   ps("postchars", toggle.hwnd, ">toggle sid");
   await waitFor("the sidebar command", 5_000, () => fresh().match(/ui: bar commands: Hide sidebar\r?\n/)).catch(() => null);

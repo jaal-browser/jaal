@@ -38,11 +38,8 @@ impl Shell {
         }
         let mut added = add_profile_spaces(&mut self.layout, &outcome.profile_spaces).len();
         if let Some(engine) = outcome.search_engine {
-            // Setting Chrome's default search engine waits for the engine's
-            // search engine calls (ABI 1.13).
-            log(&format!(
-                "ui: setup search engine {engine} (not applied yet)"
-            ));
+            self.setup_search_engine = Some(engine);
+            self.apply_search_engine(engine);
         }
         let toast = outcome.toast();
         let job = outcome.import;
@@ -67,14 +64,29 @@ impl Shell {
             self.show_toast(toast, None, cx);
         }
         if let Some(job) = job.filter(|job| !job.run.is_done()) {
-            self.finish_import(job, applied, cx);
+            self.finish_import(job, applied, outcome.search_engine, cx);
         }
         cx.notify();
     }
 
+    fn apply_search_engine(&self, engine: &str) {
+        match self.engine.set_default_search(self.engine_window, engine) {
+            Ok(()) => log(&format!("ui: setup set default search engine {engine}")),
+            Err(error) => log(&format!(
+                "ui: setup could not set default search engine {engine}: {error}"
+            )),
+        }
+    }
+
     /// Keeps polling an import setup left running, and adds the spaces its
     /// sidebars bring when they arrive.
-    fn finish_import(&mut self, mut job: ImportJob, mut applied: usize, cx: &mut Context<Self>) {
+    fn finish_import(
+        &mut self,
+        mut job: ImportJob,
+        mut applied: usize,
+        search_engine: Option<&'static str>,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -94,6 +106,13 @@ impl Shell {
                         cx.notify();
                     }
                     if done {
+                        // The user's setup choice takes precedence over a late import.
+                        if let Some(engine) = search_engine
+                            && this.setup_search_engine == Some(engine)
+                            && job.run.search_engine().is_some()
+                        {
+                            this.apply_search_engine(engine);
+                        }
                         log("ui: setup's import finished in the browser");
                         let parts = job.summary(0, 0);
                         if !parts.is_empty() {

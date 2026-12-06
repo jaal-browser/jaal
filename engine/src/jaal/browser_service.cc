@@ -759,10 +759,12 @@ void BrowserService::PrepareInput(int backend_id, double x, double y) {
       QueueKey(action.argument);
     } else {
       std::vector<std::string> options;
+#if !BUILDFLAG(IS_MAC)
       const Node& node = tree_.nodes.at(action.ref);
-      if (!BUILDFLAG(IS_MAC) && Text(node.json, "role") == "combobox") {
+      if (Text(node.json, "role") == "combobox") {
         FindOptions(node, options);
       }
+#endif
       const auto option = std::ranges::find(options, action.argument);
       if (option == options.end() || option - options.begin() > 32 ||
           std::count(options.begin(), options.end(), action.argument) != 1) {
@@ -808,7 +810,12 @@ bool BrowserService::ContainsNode(const Node& node, int backend_id) const {
 
 void BrowserService::QueueKey(std::string_view key, bool select_all) {
   const Key spec = *LookupKey(key);
-  const int modifiers = select_all ? (BUILDFLAG(IS_MAC) ? 4 : 2) : 0;
+#if BUILDFLAG(IS_MAC)
+  constexpr int kSelectAllModifier = 4;  // CDP Meta.
+#else
+  constexpr int kSelectAllModifier = 2;  // CDP Control.
+#endif
+  const int modifiers = select_all ? kSelectAllModifier : 0;
   auto params = base::DictValue()
                     .Set("key", spec.name)
                     .Set("windowsVirtualKeyCode", spec.windows_code)

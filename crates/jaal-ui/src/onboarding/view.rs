@@ -21,7 +21,21 @@ use crate::icons;
 use crate::motion;
 use crate::theme::{FONT, oklch};
 
+#[cfg(not(target_os = "macos"))]
 const DISPLAY: &str = "Segoe UI Variable Display";
+#[cfg(target_os = "macos")]
+const DISPLAY: &str = FONT;
+
+const COMPUTER: &str = if cfg!(target_os = "macos") {
+    "Mac"
+} else {
+    "PC"
+};
+const OTHER_COMPUTER: &str = if cfg!(target_os = "macos") {
+    "computer"
+} else {
+    "PC"
+};
 
 fn shadow(color: Rgba, y: f32, blur: f32, spread: f32) -> BoxShadow {
     BoxShadow {
@@ -751,10 +765,13 @@ impl Render for Setup {
             None
         };
         let screen = self.screen_content(self.flow.screen, &p, cx);
-        div()
-            .key_context(super::CONTEXT)
-            .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &Primary, _, cx| this.primary(cx)))
+        let root = div().key_context(super::CONTEXT).track_focus(&self.focus);
+        #[cfg(target_os = "macos")]
+        let root = root.on_action(cx.listener(|this, _: &super::Close, window, cx| {
+            this.closed_by_user(cx);
+            window.remove_window();
+        }));
+        root.on_action(cx.listener(|this, _: &Primary, _, cx| this.primary(cx)))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
             .on_action(cx.listener(|this, _: &ToggleMute, _, cx| this.toggle_mute(cx)))
             .on_action(
@@ -774,7 +791,9 @@ impl Render for Setup {
                 linear_color_stop(p.paint_top, 0.),
                 linear_color_stop(p.paint_bottom, 1.),
             ))
-            .child(self.titlebar(&p, cx))
+            .when(!cfg!(target_os = "macos"), |el| {
+                el.child(self.titlebar(&p, cx))
+            })
             .child(self.progress(&p))
             .child(
                 div()

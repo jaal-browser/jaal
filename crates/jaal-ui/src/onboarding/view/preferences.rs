@@ -415,6 +415,19 @@ impl Setup {
             },
         )]);
         let stage = self.flow.default;
+        let (settings_button, description, instructions) = if cfg!(target_os = "macos") {
+            (
+                "Open System Settings",
+                "Links from mail, chat and other apps will open here.",
+                "In Desktop & Dock, choose jaal as the default web browser.",
+            )
+        } else {
+            (
+                "Open Windows Settings",
+                "Links from mail, chat and other apps will open here. Windows asks you to confirm in Settings, so jaal opens the right page.",
+                "In Windows Settings, pick jaal for links. This step finishes by itself when it's set.",
+            )
+        };
         let mut buttons = Vec::new();
         if stage != DefaultStage::Done {
             buttons.push(
@@ -425,7 +438,7 @@ impl Setup {
         }
         if stage == DefaultStage::Ask {
             buttons.push(
-                self.button("def-open", p, "Open Windows Settings".into(), true, true)
+                self.button("def-open", p, settings_button.into(), true, true)
                     .map(|el| self.act(el, true, cx, |this, cx| this.open_default_apps(cx)))
                     .into_any_element(),
             );
@@ -440,11 +453,7 @@ impl Setup {
             .flex_1()
             .flex()
             .flex_col()
-            .child(self.head(
-                p,
-                "Open links in jaal".into(),
-                Some("Links from mail, chat and other apps will open here. Windows asks you to confirm in Settings, so jaal opens the right page.".into()),
-            ))
+            .child(self.head(p, "Open links in jaal".into(), Some(description.into())))
             .child(
                 div()
                     .flex_1()
@@ -463,16 +472,25 @@ impl Setup {
                                     .w(px(176.))
                                     .rounded(px(10.))
                                     .bg(p.raised)
-                                    .border_1().border_color(p.raised_edge).shadow(vec![shadow(oklch(0.3, 0.03, p.h, 0.12), 1., 3., 0.)])
+                                    .border_1()
+                                    .border_color(p.raised_edge)
+                                    .shadow(vec![shadow(oklch(0.3, 0.03, p.h, 0.12), 1., 3., 0.)])
                                     .px(px(12.))
                                     .py(px(10.))
                                     .text_size(px(11.5))
-                                    .child(div().flex().items_center().gap(px(7.)).mb(px(4.)).font_weight(FontWeight::SEMIBOLD).text_size(px(12.)).text_color(p.ink).child(initial_avatar("Maya", 20.)).child("Maya"))
                                     .child(
                                         div()
-                                            .text_color(p.ink_2)
-                                            .child(message),
-                                    ),
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(7.))
+                                            .mb(px(4.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_size(px(12.))
+                                            .text_color(p.ink)
+                                            .child(initial_avatar("Maya", 20.))
+                                            .child("Maya"),
+                                    )
+                                    .child(div().text_color(p.ink_2).child(message)),
                             )
                             .child(div().flex().gap(px(4.)).children((0..3).map(flow_dot)))
                             .child(
@@ -481,8 +499,22 @@ impl Setup {
                                     .rounded(px(14.))
                                     .bg(gpui::rgb(0xf6eee3))
                                     .relative()
-                                    .child(div().absolute().left(px(9.)).top(px(9.)).child(svg().path(icons::KOLAM_LINE).size(px(46.)).text_color(line)))
-                                    .child(div().absolute().left(px(9.)).top(px(9.)).child(svg().path(icons::KOLAM_DOTS).size(px(46.)).text_color(dots))),
+                                    .child(
+                                        div().absolute().left(px(9.)).top(px(9.)).child(
+                                            svg()
+                                                .path(icons::KOLAM_LINE)
+                                                .size(px(46.))
+                                                .text_color(line),
+                                        ),
+                                    )
+                                    .child(
+                                        div().absolute().left(px(9.)).top(px(9.)).child(
+                                            svg()
+                                                .path(icons::KOLAM_DOTS)
+                                                .size(px(46.))
+                                                .text_color(dots),
+                                        ),
+                                    ),
                             ),
                     )
                     .when(stage == DefaultStage::Done, |d| {
@@ -507,11 +539,18 @@ impl Setup {
                                 .mt(px(8.))
                                 .text_size(px(12.))
                                 .text_color(p.ink_3)
-                                .child("In Windows Settings, pick jaal for links. This step finishes by itself when it's set."),
+                                .child(instructions),
                         )
                     })
                     .when(stage == DefaultStage::Ask, |d| {
-                        d.child(div().text_center().mt(px(8.)).text_size(px(12.)).text_color(p.ink_3).child("Not now asks once more in a week, then never."))
+                        d.child(
+                            div()
+                                .text_center()
+                                .mt(px(8.))
+                                .text_size(px(12.))
+                                .text_color(p.ink_3)
+                                .child("Not now asks once more in a week, then never."),
+                        )
                     }),
             )
             .child(Self::buttons(buttons))

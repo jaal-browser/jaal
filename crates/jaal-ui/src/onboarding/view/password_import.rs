@@ -32,6 +32,8 @@ impl Setup {
         };
         let export_detail = if gecko {
             "Enter your Primary Password if the browser asks."
+        } else if cfg!(target_os = "macos") {
+            "Your browser may ask you to authenticate."
         } else {
             "Windows may ask for your PIN."
         };
@@ -236,9 +238,12 @@ impl Setup {
                                     "{} are in.{}",
                                     plural(flow.passwords_in, "password", "passwords"),
                                     if self.csv_recycled() {
-                                        " The file is in the Recycle Bin."
+                                        format!(
+                                            " The file is in the {}.",
+                                            super::super::system::TRASH_NAME
+                                        )
                                     } else {
-                                        ""
+                                        String::new()
                                     }
                                 )),
                         )

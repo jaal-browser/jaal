@@ -210,7 +210,7 @@ impl Shell {
         let Some((start_x, start_width)) = self.resizing else {
             return;
         };
-        let width = if self.layout.sidebar_right && self.shared_overlay {
+        let width = if self.layout.sidebar_right && (self.shared_overlay || self.engine.is_mock()) {
             (start_width as f32 - (x - start_x)).round() as i32
         } else if self.layout.sidebar_right {
             // The sidebar's window grows to the left, so its own

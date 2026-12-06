@@ -1,7 +1,6 @@
 //! Things that arrive overshoot
 //! a little and settle (about 320 ms); things that leave speed up and go
-//! (about 220 ms). With Windows' "Animation effects" off, everything jumps
-//! straight to where it ends.
+//! (about 220 ms). When the system reduces motion, animations jump to the end.
 
 use gpui::Animation;
 use std::time::Duration;
@@ -88,7 +87,16 @@ pub fn reduced() -> bool {
     })
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+pub fn reduced() -> bool {
+    use objc2::msg_send;
+    use objc2_app_kit::NSWorkspace;
+    let workspace = NSWorkspace::sharedWorkspace();
+    // SAFETY: AppKit exposes this BOOL property on NSWorkspace since macOS 10.12.
+    unsafe { msg_send![&*workspace, accessibilityDisplayShouldReduceMotion] }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn reduced() -> bool {
     false
 }

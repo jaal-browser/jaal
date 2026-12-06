@@ -56,7 +56,7 @@ pub enum PasswordStage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DefaultStage {
     Ask,
-    /// Windows Settings is open at jaal's page.
+    /// The system's default browser settings are open.
     Opened,
     Done,
     Later,

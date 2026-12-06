@@ -328,7 +328,7 @@ fn key_cap(text: &'static str, theme: &Theme) -> gpui::Div {
         .bg(theme.fill)
         .text_size(px(11.5))
         .text_color(theme.ink_2)
-        .child(text)
+        .child(crate::shortcut_label(text))
 }
 
 impl CommandBar {

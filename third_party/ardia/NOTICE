@@ -22,3 +22,18 @@ The Windows overlay implementation used these references:
   outside press when it dismisses an overlay.
 
 jaal implements these ideas in its own GPUI and Views hosting code.
+
+Sources at commit 40d77a2b050a7367ddbc5edd3743ee8c9907ae3f
+https://github.com/ardia-browser/ardia/tree/40d77a2b050a7367ddbc5edd3743ee8c9907ae3f
+
+- crates/ardia-app/src/native_ui.rs supplied the AppKit icon conversion
+  and Trash calls. jaal limits icons to installed browser apps, converts
+  to GPUI's BGRA format, and reports Trash errors to setup.
+- crates/ardia-app/src/app_icons.rs and crates/ardia-app/src/import.rs
+  supplied app lookup by bundle ID and the browser bundle IDs.
+- crates/ardia-app/src/system_probe.rs supplied the NSWorkspace lookup
+  for the app that opens HTTPS links. jaal compares bundle identifiers.
+- crates/ardia-app/src/system_contrast.rs supplied the Reduce Motion query.
+
+Upstream notice
+https://github.com/ardia-browser/ardia/blob/40d77a2b050a7367ddbc5edd3743ee8c9907ae3f/NOTICE

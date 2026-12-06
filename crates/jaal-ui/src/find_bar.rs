@@ -41,9 +41,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-enter", FindPrevious, Some(CONTEXT)),
         KeyBinding::new("f3", FindNext, Some(CONTEXT)),
         KeyBinding::new("shift-f3", FindPrevious, Some(CONTEXT)),
-        KeyBinding::new("ctrl-g", FindNext, Some(CONTEXT)),
-        KeyBinding::new("ctrl-shift-g", FindPrevious, Some(CONTEXT)),
-        KeyBinding::new("ctrl-f", FindAgain, Some(CONTEXT)),
+        KeyBinding::new("secondary-g", FindNext, Some(CONTEXT)),
+        KeyBinding::new("secondary-shift-g", FindPrevious, Some(CONTEXT)),
+        KeyBinding::new("secondary-f", FindAgain, Some(CONTEXT)),
     ]);
 }
 

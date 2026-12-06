@@ -20,7 +20,7 @@ impl Shell {
                     .update(cx, |page, cx| page.show(tab, crash, host, cx));
             }
             (Some((tab, crash, host)), None) => {
-                if self.shared_overlay {
+                if self.shared_overlay || self.engine.is_mock() {
                     self.later_in_window(cx, move |this, window, cx| {
                         let shell = cx.entity().downgrade();
                         let active = this.info.is_some_and(|info| info.active);
@@ -86,7 +86,7 @@ impl Shell {
         // the first as "keep downloading".
         self.close_close_prompt(cx);
         self.close_command_bar(false, cx);
-        if self.shared_overlay {
+        if self.shared_overlay || self.engine.is_mock() {
             self.later_in_window(cx, move |this, window, cx| {
                 let shell = cx.entity().downgrade();
                 let prompt =

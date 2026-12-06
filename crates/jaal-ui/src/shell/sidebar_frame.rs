@@ -485,19 +485,29 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.shared_overlay {
+        if !self.shared_overlay && !self.engine.is_mock() {
             return self.render_sidebar(window, cx);
         }
-        let mode = self.layout_mode;
-        let hidden_at_right = mode == Some(LayoutMode::SidebarHidden) && self.layout.sidebar_right;
-        let sidebar = (mode != Some(LayoutMode::PageAlone)).then(|| {
-            let sidebar = self.render_sidebar(window, cx);
-            div()
-                .absolute()
-                .inset_0()
-                .when(hidden_at_right, |view| view.flex().justify_end())
-                .child(sidebar)
-        });
+        let sidebar = if self.engine.is_mock() {
+            Some(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .child(self.render_sidebar(window, cx)),
+            )
+        } else {
+            let mode = self.layout_mode;
+            let hidden_at_right =
+                mode == Some(LayoutMode::SidebarHidden) && self.layout.sidebar_right;
+            (mode != Some(LayoutMode::PageAlone)).then(|| {
+                let sidebar = self.render_sidebar(window, cx);
+                div()
+                    .absolute()
+                    .inset_0()
+                    .when(hidden_at_right, |view| view.flex().justify_end())
+                    .child(sidebar)
+            })
+        };
         if self.native_modal {
             return div().size_full().children(sidebar).into_any_element();
         }
@@ -569,9 +579,15 @@ impl Render for Shell {
                 .on_any_mouse_down(dismiss)
                 .child(overlay::dismiss_area())
         });
+        let (mock_content, sidebar) = if self.engine.is_mock() {
+            (sidebar, None)
+        } else {
+            (None, sidebar)
+        };
         div()
             .size_full()
             .relative()
+            .children(mock_content)
             .children(page_view)
             .children(outside)
             .children(sidebar)

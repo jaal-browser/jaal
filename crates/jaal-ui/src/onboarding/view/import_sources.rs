@@ -3,7 +3,10 @@ use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 use super::super::import::{self, Browser};
 use super::super::sound::Sfx;
 use super::super::{Setup, and_list, plural};
-use super::{Palette, badge, browser_icon_or_initial, checkbox, icon, initial_avatar, ring};
+use super::{
+    COMPUTER, OTHER_COMPUTER, Palette, badge, browser_icon_or_initial, checkbox, icon,
+    initial_avatar, ring,
+};
 
 impl Setup {
     fn source_meta(&self, browser: &Browser) -> (Option<Vec<String>>, String) {
@@ -235,7 +238,9 @@ impl Setup {
             .child(self.head(
                 p,
                 "Bring your things".into(),
-                Some("Found on this PC. jaal reads them here; nothing is uploaded.".into()),
+                Some(format!(
+                    "Found on this {COMPUTER}. jaal reads them here; nothing is uploaded."
+                )),
             ))
             .child(
                 div()
@@ -263,7 +268,7 @@ impl Setup {
                             .text_color(p.ink_3)
                             .when(!missing.is_empty(), |d| {
                                 d.child(format!(
-                                    "{} {} on this PC ·",
+                                    "{} {} on this {COMPUTER} ·",
                                     and_list(&missing),
                                     if missing.len() > 1 { "aren't" } else { "isn't" }
                                 ))
@@ -364,9 +369,9 @@ impl Setup {
                 p,
                 if found { "Import a file".into() } else { "Nothing to bring over".into() },
                 Some(if found {
-                    "From a browser on another PC, or a password manager.".into()
+                    format!("From a browser on another {OTHER_COMPUTER}, or a password manager.")
                 } else {
-                    "jaal didn't find another browser on this PC.".into()
+                    format!("jaal didn't find another browser on this {COMPUTER}.")
                 }),
             ))
             .child(

@@ -59,7 +59,14 @@ impl Setup {
             ),
             (
                 "The command bar".into(),
-                Some(["Ctrl", "T"]),
+                Some([
+                    if cfg!(target_os = "macos") {
+                        "Cmd"
+                    } else {
+                        "Ctrl"
+                    },
+                    "T",
+                ]),
                 "A site, a search or an open tab: type it and press Enter.".into(),
             ),
             (

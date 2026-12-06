@@ -18,31 +18,13 @@ impl Shell {
             return;
         }
         self.close_command_bar(false, cx);
-        #[cfg(feature = "mock")]
-        if self.engine.is_mock() {
-            self.later_in_window(cx, move |this, window, cx| {
-                let bar = CommandBar::inline(
-                    cx.entity().downgrade(),
-                    this.engine,
-                    this.engine_window,
-                    this.bar_context(mode),
-                    this.theme.clone(),
-                    window,
-                    cx,
-                );
-                this.command_bar = Some(Hosted::inline(bar));
-                log(&format!("ui: command bar opened ({mode:?})"));
-                cx.notify();
-            });
-            return;
-        }
         let shell = cx.entity().downgrade();
         let context = self.bar_context(mode);
         let owned_popup = self.shared_overlay
             && self
                 .info
                 .is_some_and(|info| info.client_width < crate::command_bar::BAR_WIDTH);
-        if self.shared_overlay && !owned_popup {
+        if self.engine.is_mock() || (self.shared_overlay && !owned_popup) {
             self.later_in_window(cx, move |this, window, cx| {
                 let theme = this.theme.clone();
                 let insets = (this.page_left(), this.page_right());
@@ -235,14 +217,18 @@ impl Shell {
         log("ui: command bar closed");
         bar.close(self.engine, self.engine_window, cx);
         if refocus_page {
-            if self.engine.is_mock() {
-                let focus = self.focus_handle.clone();
-                self.later_in_window(cx, move |_, window, _| window.focus(&focus));
-            } else {
-                let _ = self.engine.focus_page(self.engine_window);
-            }
+            self.refocus_page(cx);
         }
         cx.notify();
+    }
+
+    pub(super) fn refocus_page(&mut self, cx: &mut Context<Self>) {
+        if self.engine.is_mock() {
+            let focus = self.focus_handle.clone();
+            self.later_in_window(cx, move |_, window, _| window.focus(&focus));
+        } else {
+            let _ = self.engine.focus_page(self.engine_window);
+        }
     }
 
     pub(super) fn find_bar_tab(&self) -> Option<Tab> {
@@ -272,7 +258,7 @@ impl Shell {
             return;
         };
         self.close_command_bar(false, cx);
-        if self.shared_overlay {
+        if self.shared_overlay || self.engine.is_mock() {
             self.later_in_window(cx, move |this, window, cx| {
                 let shell = cx.entity().downgrade();
                 let bar = cx.new(|cx| {
@@ -326,7 +312,7 @@ impl Shell {
         let _ = self.engine.stop_finding(tab);
         bar.close(self.engine, self.engine_window, cx);
         if refocus_page {
-            let _ = self.engine.focus_page(self.engine_window);
+            self.refocus_page(cx);
         }
         cx.notify();
     }

@@ -137,18 +137,26 @@ fn file_url(path: &Path) -> String {
     }
 }
 
-/// What the URL field and command bar do with typed text: URLs and bare
-/// hosts load, anything else is a search.
-pub fn normalize_url(text: &str) -> Option<String> {
+/// Recognizes URLs and bare hosts entered in the address bar.
+pub fn address_url(text: &str) -> Option<String> {
     let text = text.trim();
-    if text.is_empty() {
-        return None;
-    }
     if text.contains("://") || text.starts_with("about:") || text.starts_with("data:") {
         return Some(text.to_string());
     }
     if !text.contains(' ') && (text.contains('.') || text.starts_with("localhost")) {
         return Some(format!("https://{text}"));
+    }
+    None
+}
+
+/// Resolves addresses or searches with the legacy default on older engines.
+pub fn normalize_url(text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if let Some(url) = address_url(text) {
+        return Some(url);
     }
     let query: String = text
         .bytes()

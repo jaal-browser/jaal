@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <string_view>
 #include <utility>
 
 #include "base/check.h"
@@ -24,6 +25,8 @@
 #include "chrome/browser/tab_list/tab_removed_reason.h"
 #include "chrome/browser/lifetime/application_lifetime_desktop.h"
 #include "chrome/browser/profiles/profile_manager.h"
+#include "chrome/browser/search_engines/template_url_prepopulate_data_resolver_factory.h"
+#include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/sessions/session_restore.h"
 #include "chrome/browser/sessions/session_service_factory.h"
 #include "chrome/browser/sessions/tab_restore_service_factory.h"
@@ -41,6 +44,9 @@
 #include "components/favicon/content/content_favicon_driver.h"
 #include "components/keep_alive_registry/keep_alive_types.h"
 #include "components/keep_alive_registry/scoped_keep_alive.h"
+#include "components/search_engines/template_url.h"
+#include "components/search_engines/template_url_prepopulate_data_resolver.h"
+#include "components/search_engines/template_url_service.h"
 #include "components/sessions/content/session_tab_helper.h"
 #include "components/sessions/core/live_tab_context.h"
 #include "components/sessions/core/tab_restore_service.h"
@@ -600,7 +606,8 @@ jaal_status Engine::WindowSetPageRect(jaal_handle handle, jaal_rect rect) {
 jaal_status Engine::TabOpen(jaal_handle window_handle,
                             const char* url,
                             uint8_t foreground,
-                            jaal_handle* out_tab) {
+                            jaal_handle* out_tab,
+                            bool typed) {
   JAAL_CHECK_UI_THREAD();
   if (!url || !out_tab) {
     return JAAL_ERR_INVALID;
@@ -613,8 +620,11 @@ jaal_status Engine::TabOpen(jaal_handle window_handle,
   if (!gurl.is_valid()) {
     return JAAL_ERR_INVALID;
   }
-  NavigateParams params(window->browser(), gurl,
-                        ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
+  const auto transition =
+      typed ? ui::PageTransitionFromInt(ui::PAGE_TRANSITION_TYPED |
+                                        ui::PAGE_TRANSITION_FROM_ADDRESS_BAR)
+            : ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
+  NavigateParams params(window->browser(), gurl, transition);
   params.disposition = foreground ? WindowOpenDisposition::NEW_FOREGROUND_TAB
                                   : WindowOpenDisposition::NEW_BACKGROUND_TAB;
   Navigate(&params);
@@ -628,6 +638,97 @@ jaal_status Engine::TabOpen(jaal_handle window_handle,
   }
   // Normally the insert already registered it; Add() returns that handle.
   *out_tab = tabs_.Add(tab);
+  return JAAL_OK;
+}
+
+jaal_status Engine::SetDefaultSearch(jaal_handle handle, const char* engine_id) {
+  JAAL_CHECK_UI_THREAD();
+  if (!engine_id) {
+    return JAAL_ERR_INVALID;
+  }
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  static constexpr std::pair<std::string_view, std::u16string_view> kKeywords[] = {
+      {"google", u"google.com"},
+      {"bing", u"bing.com"},
+      {"ddg", u"duckduckgo.com"},
+      {"duckduckgo", u"duckduckgo.com"},
+      {"brave", u"search.brave.com"},
+      {"ecosia", u"ecosia.org"},
+      {"kagi", u"kagi.com"},
+      {"startpage", u"startpage.com"},
+  };
+  const auto entry = std::ranges::find_if(kKeywords, [engine_id](const auto& engine) {
+    return engine.first == engine_id;
+  });
+  if (entry == std::end(kKeywords)) {
+    return JAAL_ERR_INVALID;
+  }
+  Profile* profile = window->browser()->GetProfile();
+  auto* resolver =
+      TemplateURLPrepopulateData::ResolverFactory::GetForProfile(profile);
+  auto* service = TemplateURLServiceFactory::GetForProfile(profile);
+  if (!resolver || !service) {
+    return JAAL_ERR_INTERNAL;
+  }
+  if (!service->CanDefaultSearchProviderBeModifiedByUser()) {
+    return JAAL_ERR_DENIED;
+  }
+  auto data = resolver->GetEngineFromFullList(entry->second);
+  if (!data) {
+    return JAAL_ERR_UNSUPPORTED;
+  }
+  // The full list includes choices Chrome did not add in this region. The
+  // service persists a user selection before or after its keyword DB loads.
+  // Reuse an existing entry so choosing it again keeps its local data.
+  auto candidates = service->GetTemplateURLs();
+  const auto existing = std::ranges::find(candidates, data->prepopulate_id,
+                                          &TemplateURL::prepopulate_id);
+  TemplateURL built_in(*data);
+  TemplateURL* selected =
+      existing != candidates.end() ? existing->get() : &built_in;
+  if (selected != service->GetDefaultSearchProvider() &&
+      !service->CanMakeDefault(selected)) {
+    return JAAL_ERR_DENIED;
+  }
+  service->SetUserSelectedDefaultSearchProvider(selected);
+  return JAAL_OK;
+}
+
+jaal_status Engine::SearchUrl(jaal_handle handle,
+                             const char* query,
+                             char* json,
+                             uint32_t json_size,
+                             uint32_t* out_size) {
+  JAAL_CHECK_UI_THREAD();
+  if (!query || !*query || !out_size) {
+    return JAAL_ERR_INVALID;
+  }
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  auto* service =
+      TemplateURLServiceFactory::GetForProfile(window->browser()->GetProfile());
+  if (!service) {
+    return JAAL_ERR_INTERNAL;
+  }
+  const GURL url = service->GenerateSearchURLForDefaultSearchProvider(
+      base::UTF8ToUTF16(query));
+  if (!url.is_valid()) {
+    return JAAL_ERR_DENIED;
+  }
+  const std::string text = base::WriteJson(base::Value(url.spec())).value();
+  *out_size = text.size();
+  if (!json) {
+    return JAAL_OK;
+  }
+  if (json_size < text.size()) {
+    return JAAL_ERR_INVALID;
+  }
+  std::copy(text.begin(), text.end(), json);
   return JAAL_OK;
 }
 
@@ -1998,6 +2099,23 @@ jaal_status ApiImportStatus(char* json, uint32_t json_size, uint32_t* out_size) 
   return Engine::Get().ImportStatus(json, json_size, out_size);
 }
 
+jaal_status ApiSetDefaultSearch(jaal_handle window, const char* engine_id) {
+  ScopedApiCall call;
+  return Engine::Get().SetDefaultSearch(window, engine_id);
+}
+
+jaal_status ApiTabOpenTyped(jaal_handle window, const char* url,
+                           uint8_t foreground, jaal_handle* out_tab) {
+  ScopedApiCall call;
+  return Engine::Get().TabOpen(window, url, foreground, out_tab, /*typed=*/true);
+}
+
+jaal_status ApiSearchUrl(jaal_handle window, const char* query, char* json,
+                         uint32_t json_size, uint32_t* out_size) {
+  ScopedApiCall call;
+  return Engine::Get().SearchUrl(window, query, json, json_size, out_size);
+}
+
 constexpr jaal_engine_api kApi = {
     .struct_size = sizeof(jaal_engine_api),
     .abi_major = JAAL_ENGINE_ABI_MAJOR,
@@ -2048,6 +2166,9 @@ constexpr jaal_engine_api kApi = {
     .import_start = &ApiImportStart,
     .import_passwords_csv = &ApiImportPasswordsCsv,
     .import_status = &ApiImportStatus,
+    .set_default_search = &ApiSetDefaultSearch,
+    .tab_open_typed = &ApiTabOpenTyped,
+    .search_url = &ApiSearchUrl,
 };
 
 // The size of the first table version (1.0), which ends before the first

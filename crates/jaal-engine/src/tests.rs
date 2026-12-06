@@ -46,6 +46,9 @@ struct Record {
     import_csv: Option<(sys::jaal_handle, String)>,
     // What the fake import_sources answers: JAAL_ERR_CANCELLED until set.
     import_sources_ready: bool,
+    search_choice: Option<(sys::jaal_handle, String)>,
+    search_query: Option<(sys::jaal_handle, String)>,
+    typed_tab_window: Option<sys::jaal_handle>,
 }
 
 thread_local! {
@@ -481,6 +484,45 @@ unsafe extern "C" fn fake_import_status(
     copy_out(FAKE_IMPORT_STATUS, json, json_size, out_size)
 }
 
+unsafe extern "C" fn fake_set_default_search(
+    window: sys::jaal_handle,
+    engine_id: *const c_char,
+) -> sys::jaal_status {
+    // SAFETY: the wrapper passes a NUL-terminated engine ID.
+    let engine_id = unsafe { CStr::from_ptr(engine_id) }.to_str().unwrap();
+    RECORD.with_borrow_mut(|r| r.search_choice = Some((window, engine_id.into())));
+    sys::jaal_status::JAAL_OK
+}
+
+unsafe extern "C" fn fake_tab_open_typed(
+    window: sys::jaal_handle,
+    url: *const c_char,
+    foreground: u8,
+    out: *mut sys::jaal_handle,
+) -> sys::jaal_status {
+    RECORD.with_borrow_mut(|r| r.typed_tab_window = Some(window));
+    // SAFETY: the wrapper passes the same arguments as fake_tab_open.
+    unsafe { fake_tab_open(window, url, foreground, out) }
+}
+
+unsafe extern "C" fn fake_search_url(
+    window: sys::jaal_handle,
+    query: *const c_char,
+    json: *mut c_char,
+    size: u32,
+    written: *mut u32,
+) -> sys::jaal_status {
+    // SAFETY: the wrapper passes a NUL-terminated query.
+    let query = unsafe { CStr::from_ptr(query) }.to_str().unwrap();
+    RECORD.with_borrow_mut(|r| r.search_query = Some((window, query.into())));
+    copy_out(
+        r#""https://duckduckgo.com/?q=space+jam""#,
+        json,
+        size,
+        written,
+    )
+}
+
 unsafe extern "C" fn fake_download_act(
     window: sys::jaal_handle,
     id: u32,
@@ -552,6 +594,9 @@ fn fake_table(abi_major: u32) -> &'static sys::jaal_engine_api {
         import_start: Some(fake_import_start),
         import_passwords_csv: Some(fake_import_passwords_csv),
         import_status: Some(fake_import_status),
+        set_default_search: Some(fake_set_default_search),
+        tab_open_typed: Some(fake_tab_open_typed),
+        search_url: Some(fake_search_url),
         ..Default::default()
     }))
 }
@@ -597,6 +642,62 @@ fn engine_with_another_major_is_unsupported() {
     assert_eq!(
         engine_with(fake_table(ABI_MAJOR + 1)).err(),
         Some(Error::Unsupported)
+    );
+}
+
+#[test]
+fn setup_selects_a_search_engine_and_the_address_bar_uses_it() {
+    let _guard = reset();
+    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
+    let window = engine.create_window().unwrap();
+    engine.set_default_search(window, "ddg").unwrap();
+    assert_eq!(
+        engine.search_url(window, "space jam").unwrap(),
+        "https://duckduckgo.com/?q=space+jam"
+    );
+    let url = "https://example.test/typed";
+    let tab = engine.open_typed_tab(window, url, true).unwrap();
+    assert_eq!(tab.0.slot, 9);
+    RECORD.with_borrow(|r| {
+        assert_eq!(r.search_choice, Some((window.0, "ddg".into())));
+        assert_eq!(r.search_query, Some((window.0, "space jam".into())));
+        assert_eq!(r.typed_tab_window, Some(window.0));
+        assert_eq!(r.opened_url.as_deref(), Some(url));
+        assert_eq!(r.opened_foreground, Some(1));
+    });
+}
+
+#[test]
+fn abi_1_12_keeps_import_and_reports_the_new_address_calls_unavailable() {
+    let _guard = reset();
+    let prefix = std::mem::offset_of!(sys::jaal_engine_api, set_default_search);
+    let mut table = *fake_table(ABI_MAJOR);
+    table.struct_size = prefix as u32;
+    table.abi_minor = 12;
+    let mut old_table = vec![0_usize; prefix / std::mem::size_of::<usize>()];
+    // SAFETY: the old table holds the entire pointer-aligned 1.12 prefix.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            (&raw const table).cast::<u8>(),
+            old_table.as_mut_ptr().cast::<u8>(),
+            prefix,
+        );
+    }
+    let engine = engine_with(old_table.as_ptr().cast()).unwrap();
+    let window = engine.create_window().unwrap();
+    assert!(engine.supports_import());
+    engine.scan_imports().unwrap();
+    assert_eq!(
+        engine.set_default_search(window, "ddg"),
+        Err(Error::Unsupported)
+    );
+    assert_eq!(
+        engine.open_typed_tab(window, "https://example.test/", true),
+        Err(Error::Unsupported)
+    );
+    assert_eq!(
+        engine.search_url(window, "space jam"),
+        Err(Error::Unsupported)
     );
 }
 

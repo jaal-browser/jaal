@@ -176,7 +176,14 @@ class Engine : public TabStripModelObserver,
   jaal_status TabOpen(jaal_handle window,
                       const char* url,
                       uint8_t foreground,
-                      jaal_handle* out_tab);
+                      jaal_handle* out_tab,
+                      bool typed = false);
+  jaal_status SetDefaultSearch(jaal_handle window, const char* engine_id);
+  jaal_status SearchUrl(jaal_handle window,
+                        const char* query,
+                        char* json,
+                        uint32_t json_size,
+                        uint32_t* out_size);
   jaal_status TabClose(jaal_handle tab);
   jaal_status TabActivate(jaal_handle tab);
   jaal_status TabLoad(jaal_handle tab, const char* url);

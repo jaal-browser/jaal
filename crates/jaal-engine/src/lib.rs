@@ -821,18 +821,16 @@ fn raw_window(window: Option<Window>) -> sys::jaal_handle {
 /// Reads JSON from an engine-wide call that sizes and copies it as
 /// extensions_list does.
 fn read_json<T: serde::de::DeserializeOwned>(
-    list: unsafe extern "C" fn(*mut c_char, u32, *mut u32) -> sys::jaal_status,
+    list: impl Fn(*mut c_char, u32, *mut u32) -> sys::jaal_status,
 ) -> Result<T, Error> {
     // The answer can change between asking for its size and copying it;
     // then ask again.
     for _ in 0..3 {
         let mut size = 0u32;
-        // SAFETY: a null buffer asks only for the size.
-        check(unsafe { list(std::ptr::null_mut(), 0, &mut size) })?;
+        check(list(std::ptr::null_mut(), 0, &mut size))?;
         let mut json = vec![0u8; size as usize];
         let mut copied = 0u32;
-        // SAFETY: json holds `size` writable bytes for the call.
-        match check(unsafe { list(json.as_mut_ptr() as *mut c_char, size, &mut copied) }) {
+        match check(list(json.as_mut_ptr() as *mut c_char, size, &mut copied)) {
             Err(Error::Invalid) => continue,
             other => other?,
         }
@@ -1033,6 +1031,7 @@ impl Engine {
             )
         };
         let before_imports = std::mem::offset_of!(sys::jaal_engine_api, import_scan);
+        let before_defaults = std::mem::offset_of!(sys::jaal_engine_api, set_default_search);
         if major != ABI_MAJOR || table_size < before_imports {
             return Err(Error::Unsupported);
         }
@@ -1040,15 +1039,20 @@ impl Engine {
             // SAFETY: all known fields are present and the table lives for the process.
             unsafe { &*api }
         } else {
-            // Preserve the 1.11 calls and leave the new calls absent. Engine
+            // Preserve the complete older prefix and leave new calls absent. Engine
             // handles share the resulting table for the lifetime of the process.
             let mut old = Box::<sys::jaal_engine_api>::default();
-            // SAFETY: both allocations contain the complete 1.11 prefix.
+            let prefix = if table_size >= before_defaults {
+                before_defaults
+            } else {
+                before_imports
+            };
+            // SAFETY: both allocations contain the selected complete prefix.
             unsafe {
                 std::ptr::copy_nonoverlapping(
                     api.cast::<u8>(),
                     (&mut *old as *mut sys::jaal_engine_api).cast::<u8>(),
-                    before_imports,
+                    prefix,
                 );
             }
             Box::leak(old)
@@ -1257,11 +1261,63 @@ impl Engine {
 
     pub fn open_tab(&self, window: Window, url: &str, foreground: bool) -> Result<Tab, Error> {
         let open = self.api.tab_open.ok_or(Error::Unsupported)?;
+        Self::open_tab_with(open, window, url, foreground)
+    }
+
+    /// Opens an address-bar URL and counts the visit as typed.
+    pub fn open_typed_tab(
+        &self,
+        window: Window,
+        url: &str,
+        foreground: bool,
+    ) -> Result<Tab, Error> {
+        if self.api.abi_minor < 13 {
+            return Err(Error::Unsupported);
+        }
+        let open = self.api.tab_open_typed.ok_or(Error::Unsupported)?;
+        Self::open_tab_with(open, window, url, foreground)
+    }
+
+    fn open_tab_with(
+        open: unsafe extern "C" fn(
+            sys::jaal_handle,
+            *const c_char,
+            u8,
+            *mut sys::jaal_handle,
+        ) -> sys::jaal_status,
+        window: Window,
+        url: &str,
+        foreground: bool,
+    ) -> Result<Tab, Error> {
         let url = CString::new(url).map_err(|_| Error::Invalid)?;
         let mut out = sys::jaal_handle::default();
         // SAFETY: url is NUL-terminated and borrowed for the call only.
         check(unsafe { open(window.0, url.as_ptr(), foreground as u8, &mut out) })?;
         Ok(Tab(out))
+    }
+
+    /// Selects a built-in search engine for the window's profile.
+    pub fn set_default_search(&self, window: Window, engine_id: &str) -> Result<(), Error> {
+        if self.api.abi_minor < 13 {
+            return Err(Error::Unsupported);
+        }
+        let set = self.api.set_default_search.ok_or(Error::Unsupported)?;
+        let engine_id = CString::new(engine_id).map_err(|_| Error::Invalid)?;
+        // SAFETY: engine_id is NUL-terminated and borrowed for the call.
+        check(unsafe { set(window.0, engine_id.as_ptr()) })
+    }
+
+    /// Builds a URL with the profile's current default search engine.
+    pub fn search_url(&self, window: Window, query: &str) -> Result<String, Error> {
+        if self.api.abi_minor < 13 {
+            return Err(Error::Unsupported);
+        }
+        let search = self.api.search_url.ok_or(Error::Unsupported)?;
+        let query = CString::new(query).map_err(|_| Error::Invalid)?;
+        read_json(|out, size, written| {
+            // SAFETY: query is NUL-terminated and read_json supplies the output buffer.
+            unsafe { search(window.0, query.as_ptr(), out, size, written) }
+        })
     }
 
     pub fn close_tab(&self, tab: Tab) -> Result<(), Error> {
@@ -1479,7 +1535,9 @@ impl Engine {
     /// What the last [`Engine::scan_imports`] found. [`Error::Cancelled`]
     /// before a scan has finished.
     pub fn import_sources(&self) -> Result<ImportSources, Error> {
-        read_json(self.api.import_sources.ok_or(Error::Unsupported)?)
+        let list = self.api.import_sources.ok_or(Error::Unsupported)?;
+        // SAFETY: read_json supplies the size pointer and output buffer.
+        read_json(|out, size, written| unsafe { list(out, size, written) })
     }
 
     /// Imports `what` from one browser profile the scan listed into the
@@ -1522,7 +1580,9 @@ impl Engine {
 
     /// The last import, running or done.
     pub fn import_status(&self) -> Result<ImportStatus, Error> {
-        read_json(self.api.import_status.ok_or(Error::Unsupported)?)
+        let status = self.api.import_status.ok_or(Error::Unsupported)?;
+        // SAFETY: read_json supplies the size pointer and output buffer.
+        read_json(|out, size, written| unsafe { status(out, size, written) })
     }
 
     /// The recent downloads of the window's profile, newest first.

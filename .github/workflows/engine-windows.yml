@@ -166,6 +166,12 @@ jobs:
           $env:PATH = "$env:DEPOT_TOOLS;$env:PATH"
           cmd /c gclient --version
 
+      # Depot's Windows image ships rustup with no default toolchain.
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
       # The UI library first: it takes minutes and fails fast.
       - name: Build the UI library and launcher
         env:

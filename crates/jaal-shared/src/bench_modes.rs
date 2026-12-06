@@ -4,13 +4,12 @@
 use crate::test_page_url;
 use std::time::Duration;
 
-/// How long the scroll and resize runs last.
 pub const RUN_TIME: Duration = Duration::from_secs(5);
 pub const SCROLL_PX_PER_FRAME: f32 = 40.;
 pub const RESIZE_MIN_WIDTH: f32 = 900.;
 pub const RESIZE_MAX_WIDTH: f32 = 1400.;
-/// One full 900 -> 1400 -> 900 sweep in the prototype resize benchmark.
 const RESIZE_PERIOD_S: f64 = 2.5;
+const TEST_PAGE_COUNT: usize = 10;
 
 pub const SWITCH_COUNT: usize = 20;
 pub const SWITCH_DELAY: Duration = Duration::from_secs(2);
@@ -49,12 +48,11 @@ impl BenchConfig {
 /// The tabs to open at start: test pages 1..N (N = 1 unless
 /// `JAAL_BENCH_TABS` says otherwise), with `first_url` replacing page 1.
 pub fn startup_urls(tabs: Option<usize>, first_url: Option<String>) -> Vec<String> {
-    let n = tabs.unwrap_or(1);
-    (1..=n)
-        .map(|i| match (&first_url, i) {
+    let tab_count = tabs.unwrap_or(1);
+    (1..=tab_count)
+        .map(|tab_number| match (&first_url, tab_number) {
             (Some(url), 1) => url.clone(),
-            // Only 10 test pages exist; more tabs reuse them in order.
-            _ => test_page_url((i - 1) % 10 + 1),
+            _ => test_page_url((tab_number - 1) % TEST_PAGE_COUNT + 1),
         })
         .collect()
 }

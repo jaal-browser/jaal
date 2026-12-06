@@ -5,7 +5,7 @@
 // target/import-fixtures, laid out like AppData, and points jaal there with
 // JAAL_IMPORT_ROOTS:
 // - Chrome with two profiles: Local State, Bookmarks, a History made with
-//   bun:sqlite, Preferences naming Kagi as the search engine, and a Login
+//   bun:sqlite, Secure Preferences naming Kagi, and a Login
 //   Data whose passwords are app-bound ("v20"). Its Default profile has no
 //   History, and the check holds its Bookmarks file shut, as a running
 //   browser can, so those two imports fail with "missing" and "locked".
@@ -141,7 +141,7 @@ chromium(chrome, "Profile 1", {
 });
 const work = join(chrome, "Profile 1");
 write(
-  join(work, "Preferences"),
+  join(work, "Secure Preferences"),
   JSON.stringify({
     default_search_provider_data: {
       template_url_data: {
@@ -654,7 +654,7 @@ try {
     `${urls.join(", ")}; ${bravePages} Brave pages; visits by source ${visitSources.join(", ")}`,
   );
 
-  const prefs = JSON.parse(readFileSync(join(own, "Preferences"), "utf8"));
+  const prefs = JSON.parse(readFileSync(join(own, "Secure Preferences"), "utf8"));
   const engine = prefs.default_search_provider_data?.template_url_data;
   record(
     "import: the default search engine is Kagi",

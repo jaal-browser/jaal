@@ -786,22 +786,33 @@ base::expected<history::URLRows, std::string> ReadChromiumHistory(
 
 base::expected<std::unique_ptr<TemplateURLData>, std::string>
 ReadChromiumSearchEngine(const base::FilePath& profile_dir) {
-  ASSIGN_OR_RETURN(base::Value prefs_value,
-                   ReadJson(profile_dir.AppendASCII("Preferences")));
-  if (!prefs_value.is_dict()) {
+  auto prefs = ReadJson(profile_dir.AppendASCII("Preferences"));
+  auto secure = ReadJson(profile_dir.AppendASCII("Secure Preferences"));
+  auto picked_engine = [](const base::Value& value) {
+    const auto* dict = value.GetIfDict();
+    const auto* picked = dict ? dict->FindDictByDottedPath(
+                                   "default_search_provider_data.template_url_data")
+                              : nullptr;
+    return picked ? TemplateURLDataFromDictionary(*picked) : nullptr;
+  };
+  // Chrome protects this choice in Secure Preferences. Other Chromium
+  // browsers and older profiles may keep it in Preferences.
+  auto data = secure.has_value() ? picked_engine(*secure) : nullptr;
+  if (!data && !prefs.has_value()) {
+    return base::unexpected(prefs.error());
+  }
+  const base::DictValue* dict = prefs.has_value() ? prefs->GetIfDict() : nullptr;
+  if (!data && !dict) {
     return base::unexpected(kUnreadable);
   }
-  const base::Value* prefs = &prefs_value;
-  std::unique_ptr<TemplateURLData> data;
-  // What the user picked, as Chrome's DefaultSearchManager keeps it.
-  if (const base::DictValue* picked = prefs->GetDict().FindDictByDottedPath(
-          "default_search_provider_data.template_url_data")) {
-    data = TemplateURLDataFromDictionary(*picked);
+  if (!data) {
+    data = picked_engine(*prefs);
   }
   // Otherwise only its GUID is in Preferences and the engine is a row of
   // Web Data's keywords table.
-  const std::string* guid = prefs->GetDict().FindStringByDottedPath(
-      "default_search_provider.guid");
+  const std::string* guid = dict ? dict->FindStringByDottedPath(
+                                       "default_search_provider.guid")
+                                 : nullptr;
   if (!data && guid && !guid->empty()) {
     const std::string failure = WithCopiedDatabase(
                        profile_dir.AppendASCII("Web Data"),

@@ -399,11 +399,14 @@ impl Flow {
             }
             for (index, profile) in self.chosen_profiles(browser).into_iter().enumerate() {
                 // Arc keeps one sidebar for all its profiles: read it once.
-                let items = items
+                let items: Vec<_> = items
                     .iter()
                     .filter(|item| *item != "sidebar" || index == 0)
                     .cloned()
                     .collect();
+                if items.is_empty() {
+                    continue;
+                }
                 requests.push(Request {
                     browser: browser.id.clone(),
                     profile: profile.dir.clone(),

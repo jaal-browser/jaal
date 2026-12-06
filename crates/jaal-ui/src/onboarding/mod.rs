@@ -72,9 +72,12 @@ fn background() -> bool {
     std::env::args().any(|arg| arg == "--jaal-background")
 }
 
-/// The importer a launch uses: the design's fake browsers with
-/// `JAAL_UI_FAKE_IMPORT=1`, else none until the engine imports.
-pub fn importer() -> Box<dyn Importer> {
+/// Setup imports into the current window's profile, or the profile the
+/// engine will open after first run.
+pub fn importer(
+    engine: jaal_engine::Engine,
+    window: Option<jaal_engine::Window>,
+) -> Box<dyn Importer> {
     if std::env::var("JAAL_UI_FAKE_IMPORT").as_deref() == Ok("1") {
         let mut fake = import::FakeImporter::default();
         if let Some(ms) = std::env::var("JAAL_UI_FAKE_IMPORT_MS")
@@ -84,6 +87,8 @@ pub fn importer() -> Box<dyn Importer> {
             fake.length = Duration::from_millis(ms);
         }
         Box::new(fake)
+    } else if engine.supports_import() {
+        Box::new(import::EngineImporter::new(engine, window))
     } else {
         Box::new(import::NoImporter)
     }
@@ -192,6 +197,7 @@ pub type OnClose = Box<dyn FnOnce(&mut App)>;
 pub struct Setup {
     flow: Flow,
     importer: Option<Box<dyn Importer>>,
+    scanning: bool,
     run: Option<Run>,
     /// How many kinds have rung their bell.
     rung: usize,
@@ -205,6 +211,8 @@ pub struct Setup {
     watch: Option<CsvWatch>,
     csv: Option<(PathBuf, i64)>,
     csv_importing: bool,
+    csv_queued: bool,
+    csv_error: Option<String>,
     /// Whether a found password file was moved to the Recycle Bin.
     csv_recycled: bool,
     system_dark: bool,
@@ -329,8 +337,9 @@ impl Setup {
         } else {
             import::now_seconds() as u64 | 1
         };
-        let sources = importer.sources().unwrap_or_default();
-        let flow = Flow::new(mode, sources, seed);
+        let sources = importer.sources();
+        let scanning = sources.is_none();
+        let flow = Flow::new(mode, sources.unwrap_or_default(), seed);
         let system_dark = theme_override().unwrap_or_else(|| {
             matches!(
                 window.appearance(),
@@ -366,6 +375,7 @@ impl Setup {
         Setup {
             flow,
             importer: Some(importer),
+            scanning,
             run: None,
             rung: 0,
             rang_done: false,
@@ -377,6 +387,8 @@ impl Setup {
             watch: None,
             csv: None,
             csv_importing: false,
+            csv_queued: false,
+            csv_error: None,
             csv_recycled: false,
             system_dark,
             on_finish: Some(on_finish),
@@ -450,6 +462,24 @@ impl Setup {
         cx.notify();
     }
 
+    fn move_focus(&self, backward: bool, window: &mut Window, cx: &App) {
+        let handles = self.focusables.borrow();
+        let stops = &handles[..self.focus_count.get()];
+        if stops.is_empty() {
+            return;
+        }
+        let current = window
+            .focused(cx)
+            .and_then(|focus| stops.iter().position(|stop| *stop == focus));
+        let next = match (backward, current) {
+            (false, Some(index)) => (index + 1) % stops.len(),
+            (true, Some(index)) => index.checked_sub(1).unwrap_or(stops.len() - 1),
+            (false, None) => 0,
+            (true, None) => stops.len() - 1,
+        };
+        window.focus(&stops[next]);
+    }
+
     /// The welcome mark's four dots each ring as they appear.
     fn ring_dots(&mut self, cx: &mut Context<Self>) {
         if crate::motion::reduced() {
@@ -502,6 +532,7 @@ impl Setup {
     /// Enter: the screen's main button.
     pub(crate) fn primary(&mut self, cx: &mut Context<Self>) {
         match self.flow.screen {
+            Screen::Import if self.scanning => {}
             Screen::Import if self.flow.chosen().is_empty() => self.start_fresh(cx),
             Screen::Import | Screen::Choose => self.start_import(cx),
             Screen::Passwords => match self.flow.password_stage {
@@ -541,6 +572,9 @@ impl Setup {
     pub(crate) fn start_import(&mut self, cx: &mut Context<Self>) {
         let requests = self.flow.requests();
         if requests.is_empty() {
+            if self.flow.needs_passwords() {
+                self.go(Screen::Passwords, cx);
+            }
             return;
         }
         if self.run.is_none() {
@@ -588,6 +622,18 @@ impl Setup {
     /// Polls the import, the password file and the default browser.
     fn tick(&mut self, cx: &mut Context<Self>) {
         let mut changed = view::ICONS_LOADED.swap(false, std::sync::atomic::Ordering::SeqCst);
+        if self.scanning
+            && let Some(importer) = self.importer.as_deref_mut()
+            && let Some(sources) = importer.sources()
+        {
+            self.scanning = false;
+            log(&format!(
+                "ui: setup found {} browser sources",
+                sources.browsers.len()
+            ));
+            self.flow.set_sources(sources);
+            changed = true;
+        }
         if let (Some(run), Some(importer)) = (self.run.as_mut(), self.importer.as_deref_mut())
             && !run.is_done()
         {
@@ -621,14 +667,25 @@ impl Setup {
             self.found_csv(path, cx);
             changed = true;
         }
+        if self.csv_queued && self.run.as_ref().is_none_or(Run::is_done) {
+            self.start_csv(cx);
+            changed = true;
+        }
         if self.csv_importing
             && let Some(importer) = self.importer.as_deref_mut()
         {
             let status = importer.status();
-            if status.state == "done" && status.passwords_csv.is_some() {
+            if status.state != "running" {
                 self.csv_importing = false;
-                let added = status.passwords.map_or(0, |p| p.added);
-                self.passwords_done(added, cx);
+                if status.state == "done"
+                    && status.passwords_csv.is_some()
+                    && status.error.is_empty()
+                {
+                    let added = status.passwords.map_or(0, |p| p.added);
+                    self.passwords_done(added, cx);
+                } else {
+                    self.passwords_failed(&status.error);
+                }
                 changed = true;
             }
         }
@@ -651,7 +708,9 @@ impl Setup {
         let Some(browser) = self.flow.password_browser().map(|b| b.id.clone()) else {
             return;
         };
-        if let Some((_, page)) = system::password_page(&browser) {
+        if !background()
+            && let Some((_, page)) = system::password_page(&browser)
+        {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(page.to_string()));
         }
         if let Err(error) = system::open_password_page(&browser) {
@@ -700,33 +759,56 @@ impl Setup {
             path.display()
         ));
         self.csv = Some((path, rows));
+        self.csv_error = None;
         self.flow.password_stage = PasswordStage::Found;
         self.sfx(Sfx::Done);
         cx.notify();
     }
 
     pub(crate) fn import_csv(&mut self, cx: &mut Context<Self>) {
-        let Some((path, _)) = self.csv.clone() else {
+        if self.flow.password_stage != PasswordStage::Found || self.csv.is_none() {
             return;
-        };
-        let Some(importer) = self.importer.as_deref_mut() else {
-            return;
-        };
-        // The engine runs one import at a time: wait for the browser's.
-        if self.run.as_ref().is_some_and(|run| !run.is_done()) {
-            log("ui: setup waits for the import before the password file");
         }
-        match importer.passwords_csv(&path) {
-            Ok(()) => {
-                self.csv_importing = true;
-                self.flow.password_stage = PasswordStage::Importing;
-            }
-            Err(error) => log(&format!(
-                "ui: setup could not import {}: {error}",
-                path.display()
-            )),
+        self.csv_error = None;
+        self.flow.password_stage = PasswordStage::Importing;
+        if self.run.as_ref().is_some_and(|run| !run.is_done()) {
+            self.csv_queued = true;
+            log("ui: setup waits for the import before the password file");
+        } else {
+            self.start_csv(cx);
         }
         cx.notify();
+    }
+
+    fn start_csv(&mut self, cx: &mut Context<Self>) {
+        self.csv_queued = false;
+        let (Some((path, _)), Some(importer)) = (self.csv.as_ref(), self.importer.as_deref_mut())
+        else {
+            return;
+        };
+        match importer.passwords_csv(path) {
+            Ok(()) => {
+                self.csv_importing = true;
+                log("ui: setup started importing the password file");
+            }
+            Err(error) => self.passwords_failed(&error),
+        }
+        cx.notify();
+    }
+
+    fn passwords_failed(&mut self, error: &str) {
+        log(&format!(
+            "ui: setup could not import the password file: {error}"
+        ));
+        self.flow.password_stage = PasswordStage::Found;
+        self.csv_error = Some(
+            match error {
+                "bad_format" => "Choose a password CSV exported by your browser.",
+                "too_big" | "too_many" => "This file has too many passwords to import at once.",
+                _ => "jaal couldn't read the password file. Try again or choose another file.",
+            }
+            .into(),
+        );
     }
 
     fn passwords_done(&mut self, added: i64, cx: &mut Context<Self>) {
@@ -755,6 +837,11 @@ impl Setup {
     }
 
     pub(crate) fn password_continue(&mut self, cx: &mut Context<Self>) {
+        if self.csv_importing {
+            return;
+        }
+        self.csv_queued = false;
+        self.csv_error = None;
         self.watch = None;
         self.csv = None;
         if self.flow.next_password_browser() {

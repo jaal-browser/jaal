@@ -225,7 +225,7 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
             }
             let opened = onboarding::open(
                 onboarding::steps::Mode::FirstRun,
-                onboarding::importer(),
+                onboarding::importer(engine, None),
                 move |outcome, cx| {
                     if let Some(profile) = &profile
                         && let Err(error) = onboarding::first_run::mark_done(profile)

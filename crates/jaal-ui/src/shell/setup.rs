@@ -15,10 +15,11 @@ impl Shell {
     pub fn open_setup(&mut self, mode: Mode, cx: &mut Context<Self>) {
         log(&format!("ui: open setup {mode:?}"));
         let shell = cx.entity().downgrade();
+        let (engine, window) = (self.engine, self.engine_window);
         cx.defer(move |cx| {
             onboarding::open(
                 mode,
-                onboarding::importer(),
+                onboarding::importer(engine, Some(window)),
                 move |outcome, cx| {
                     let _ = shell.update(cx, |shell, cx| shell.apply_setup(outcome, cx));
                 },

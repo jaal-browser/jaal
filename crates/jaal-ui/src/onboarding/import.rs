@@ -12,6 +12,8 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use jaal_engine::{ArcItem, Engine, Error, ImportWhat, Window};
+
 use crate::look::{Dot, Look, NEW_SPACE_COLORS};
 use crate::sidebar::{Layout, Node, Saved, Space};
 
@@ -153,6 +155,8 @@ pub struct ItemStatus {
     /// -1 while unknown.
     #[serde(default = "unknown")]
     pub total: i64,
+    #[serde(default)]
+    pub error: String,
 }
 
 #[derive(Deserialize, Clone, Debug, Default, PartialEq)]
@@ -220,6 +224,178 @@ pub trait Importer {
     fn start(&mut self, request: &Request) -> Result<(), String>;
     fn passwords_csv(&mut self, path: &Path) -> Result<(), String>;
     fn status(&mut self) -> Status;
+}
+
+pub struct EngineImporter {
+    engine: Engine,
+    window: Option<Window>,
+    scanning: bool,
+}
+
+impl EngineImporter {
+    pub fn new(engine: Engine, window: Option<Window>) -> Self {
+        let scanning = engine
+            .scan_imports()
+            .inspect_err(|error| {
+                crate::log(&format!("ui: setup could not scan for browsers: {error}"));
+            })
+            .is_ok();
+        Self {
+            engine,
+            window,
+            scanning,
+        }
+    }
+}
+
+impl Importer for EngineImporter {
+    fn sources(&mut self) -> Option<Sources> {
+        if !self.scanning {
+            return Some(Sources::default());
+        }
+        let sources = match self.engine.import_sources() {
+            Ok(sources) => sources,
+            Err(Error::Cancelled) => return None,
+            Err(error) => {
+                crate::log(&format!(
+                    "ui: setup could not read browser sources: {error}"
+                ));
+                return Some(Sources::default());
+            }
+        };
+        Some(Sources {
+            default_browser: (!sources.default_browser.is_empty())
+                .then_some(sources.default_browser),
+            last_used_browser: (!sources.last_used_browser.is_empty())
+                .then_some(sources.last_used_browser),
+            browsers: sources
+                .browsers
+                .into_iter()
+                .map(|browser| Browser {
+                    id: browser.id,
+                    name: browser.name,
+                    default: browser.default,
+                    last_active: browser.last_active as i64,
+                    items: browser
+                        .items
+                        .into_iter()
+                        .map(|what| what.as_str().into())
+                        .collect(),
+                    profiles: browser
+                        .profiles
+                        .into_iter()
+                        .map(|profile| Profile {
+                            dir: profile.dir,
+                            name: profile.name,
+                            email: profile.email,
+                            last_used: profile.last_used,
+                            last_active: profile.last_active as i64,
+                            bookmarks: profile.bookmarks,
+                            history: profile.history,
+                            passwords: profile.passwords,
+                            ..Profile::default()
+                        })
+                        .collect(),
+                    spaces: None,
+                })
+                .collect(),
+        })
+    }
+
+    fn start(&mut self, request: &Request) -> Result<(), String> {
+        let items = request
+            .items
+            .iter()
+            .map(|what| match what.as_str() {
+                "bookmarks" => Ok(ImportWhat::Bookmarks),
+                "history" => Ok(ImportWhat::History),
+                "search_engine" => Ok(ImportWhat::SearchEngine),
+                "sidebar" => Ok(ImportWhat::Sidebar),
+                _ => Err(format!("unsupported import item {what}")),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.engine
+            .start_import(self.window, &request.browser, &request.profile, &items)
+            .map_err(|error| match error {
+                Error::Denied => "denied".into(),
+                _ => error.to_string(),
+            })
+    }
+
+    fn passwords_csv(&mut self, path: &Path) -> Result<(), String> {
+        self.engine
+            .import_passwords_csv(self.window, path)
+            .map_err(|error| error.to_string())
+    }
+
+    fn status(&mut self) -> Status {
+        let status = match self.engine.import_status() {
+            Ok(status) => status,
+            Err(error) => {
+                return Status {
+                    error: error.to_string(),
+                    ..Status::default()
+                };
+            }
+        };
+        Status {
+            state: status.state,
+            browser: status.browser,
+            profile: status.profile,
+            items: status
+                .items
+                .into_iter()
+                .map(|item| ItemStatus {
+                    item: item.item.as_str().into(),
+                    state: item.state,
+                    done: item.done.into(),
+                    total: item.total,
+                    error: item.error,
+                })
+                .collect(),
+            search_engine: (!status.search_engine.is_empty()).then_some(status.search_engine),
+            sidebar: status.sidebar.map(|sidebar| Sidebar {
+                favorites: sidebar
+                    .favorites
+                    .into_iter()
+                    .map(|tab| SidebarTab {
+                        title: tab.title,
+                        url: tab.url,
+                    })
+                    .collect(),
+                spaces: sidebar
+                    .spaces
+                    .into_iter()
+                    .map(|space| SidebarSpace {
+                        title: space.title,
+                        emoji: (!space.emoji.is_empty()).then_some(space.emoji),
+                        colors: space.colors,
+                        intensity: space.intensity.map(|n| n as f32),
+                        noise: space.noise.map(|n| n as f32),
+                        items: space.items.into_iter().map(SidebarItem::from).collect(),
+                    })
+                    .collect(),
+            }),
+            passwords_csv: status.passwords_csv,
+            passwords: status.passwords.map(|result| PasswordResult {
+                added: result.added.into(),
+                kept: result.kept.into(),
+            }),
+            error: status.error,
+        }
+    }
+}
+
+impl From<ArcItem> for SidebarItem {
+    fn from(item: ArcItem) -> Self {
+        match item {
+            ArcItem::Tab { title, url, .. } => Self::Tab { title, url },
+            ArcItem::Folder { title, items } => Self::Folder {
+                title,
+                items: items.into_iter().map(Self::from).collect(),
+            },
+        }
+    }
 }
 
 /// A build without import: nothing is found, and setup says so.
@@ -358,6 +534,7 @@ impl Importer for FakeImporter {
                     state: if part >= 1. { "done" } else { "running" }.into(),
                     done: (total as f32 * part).round() as i64,
                     total,
+                    error: String::new(),
                 }
             })
             .collect::<Vec<_>>();
@@ -733,7 +910,7 @@ pub struct Run {
     /// The running import's last status.
     latest: Option<Status>,
     /// Imports that couldn't run or ended in an error, to try again.
-    pub failed: Vec<Request>,
+    failed: Vec<(Request, String)>,
 }
 
 /// One kind's progress across the run.
@@ -764,18 +941,34 @@ impl Run {
     /// next when it ends. Returns whether anything changed.
     pub fn poll(&mut self, importer: &mut dyn Importer) -> bool {
         if let Some(request) = &self.current {
-            let status = importer.status();
+            let mut status = importer.status();
             let ended = status.state != "running";
             let changed = self.latest.as_ref() != Some(&status);
             if ended {
-                if status.state == "done" {
+                if status.state == "done" && status.error.is_empty() {
+                    let mut retry = request.clone();
+                    retry.items.clear();
+                    let mut error = String::new();
+                    status.items.retain(|item| {
+                        if item.state != "failed" {
+                            return true;
+                        }
+                        retry.items.push(item.item.clone());
+                        if error.is_empty() || item.error == "locked" {
+                            error.clone_from(&item.error);
+                        }
+                        false
+                    });
+                    if !retry.items.is_empty() {
+                        self.failed.push((retry, error));
+                    }
                     self.finished.push(status);
                 } else {
                     crate::log(&format!(
                         "ui: setup import of {} ended: {}",
                         request.browser, status.error
                     ));
-                    self.failed.push(request.clone());
+                    self.failed.push((request.clone(), status.error));
                 }
                 self.latest = None;
                 self.current = None;
@@ -799,7 +992,7 @@ impl Run {
                 }
                 Err(error) => {
                     crate::log(&format!("ui: setup could not import {request:?}: {error}"));
-                    self.failed.push(request);
+                    self.failed.push((request, error));
                 }
             }
         }
@@ -809,7 +1002,7 @@ impl Run {
     /// The browsers that couldn't be read, once each.
     pub fn failed_browsers(&self) -> Vec<String> {
         let mut browsers: Vec<String> = Vec::new();
-        for request in &self.failed {
+        for (request, _) in &self.failed {
             if !browsers.contains(&request.browser) {
                 browsers.push(request.browser.clone());
             }
@@ -817,9 +1010,23 @@ impl Run {
         browsers
     }
 
+    pub fn failure_reason(&self, browser: &str) -> &str {
+        self.failed
+            .iter()
+            .filter(|(request, _)| request.browser == browser)
+            .map(|(_, error)| error.as_str())
+            .max_by_key(|error| match *error {
+                "locked" => 3,
+                "primary_password" => 2,
+                "missing" | "Invalid" => 1,
+                _ => 0,
+            })
+            .unwrap_or_default()
+    }
+
     /// Puts what failed back in the queue.
     pub fn retry_failed(&mut self) {
-        for request in self.failed.drain(..) {
+        for (request, _) in self.failed.drain(..) {
             self.queue.push_back(request);
         }
     }

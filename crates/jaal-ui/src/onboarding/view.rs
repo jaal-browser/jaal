@@ -422,6 +422,14 @@ impl Setup {
     }
 
     fn import_screen(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        if self.scanning {
+            return div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .child(self.head(p, "Looking for your browsers…".into(), None))
+                .into_any_element();
+        }
         if self.flow.show_files {
             return self.nothing_found(p, cx);
         }
@@ -587,11 +595,6 @@ impl Setup {
         .map(|(_, name)| name.to_string())
         .collect();
         let locked: Vec<String> = self.flow.locked().iter().map(|b| b.name.clone()).collect();
-        let open: Vec<String> = chosen
-            .iter()
-            .filter(|b| !b.locks_passwords())
-            .map(|b| b.name.clone())
-            .collect();
         let mut what = Vec::new();
         if !locked.is_empty() {
             what.push(format!(
@@ -603,7 +606,7 @@ impl Setup {
                     "locks its"
                 }
             ));
-        } else if !open.is_empty() {
+        } else if chosen.iter().any(|browser| browser.can("passwords")) {
             what.push("Passwords come straight over.".into());
         }
         what.push("Sign-ins stay behind.".into());
@@ -1357,12 +1360,19 @@ impl Setup {
             .map(|run| {
                 run.failed_browsers()
                     .iter()
-                    .map(|id| self.flow.browser(id).map_or(id.clone(), |b| b.name.clone()))
+                    .map(|id| {
+                        let name = self.flow.browser(id).map_or(id.as_str(), |browser| browser.name.as_str());
+                        match run.failure_reason(id) {
+                            "locked" => format!("{name} is still using its files. Close {name}, then try again."),
+                            "missing" | "Invalid" => format!("Some of {name}'s profile files could not be found."),
+                            "primary_password" => format!("{name} protects its passwords with a Primary Password. Export a CSV from {name} to import them."),
+                            _ => format!("jaal couldn't read some of {name}'s things."),
+                        }
+                    })
                     .collect()
             })
             .unwrap_or_default();
         if !failed.is_empty() {
-            let names = and_list(&failed);
             rows.push(
                 div()
                     .flex()
@@ -1381,25 +1391,35 @@ impl Setup {
                             .gap(px(2.))
                             .text_size(px(12.5))
                             .text_color(p.warn_ink)
-                            .child(format!("jaal couldn't read {names}'s things. Close {names}, then try again."))
+                            .children(failed.into_iter().map(|message| div().child(message)))
                             .child(
                                 div()
                                     .flex()
                                     .gap(px(10.))
+                                    .child(self.link("retry", p, "Try again", 12.5).map(|el| {
+                                        self.act(el, false, cx, |this, cx| this.retry_import(cx))
+                                    }))
                                     .child(
-                                        self.link("retry", p, "Try again", 12.5)
-                                            .map(|el| self.act(el, false, cx, |this, cx| this.retry_import(cx))),
-                                    )
-                                    .child(
-                                        self.link("files-instead", p, "Import a file instead", 12.5)
-                                            .map(|el| self.act(el, false, cx, |this, cx| this.choose_csv(cx))),
+                                        self.link(
+                                            "files-instead",
+                                            p,
+                                            "Import a file instead",
+                                            12.5,
+                                        )
+                                        .map(|el| {
+                                            self.act(el, false, cx, |this, cx| this.choose_csv(cx))
+                                        }),
                                     ),
                             ),
                     )
                     .into_any_element(),
             );
         }
-        let sub = if self.import_finished() {
+        let sub = if self.import_finished()
+            && self
+                .run()
+                .is_some_and(|run| run.failed_browsers().is_empty())
+        {
             "Everything is in."
         } else {
             "Keep going. It finishes in the background."
@@ -1595,6 +1615,28 @@ impl Setup {
                                     )),
                             ),
                     )
+                    .when_some(self.csv_error.clone(), |d, error| {
+                        d.child(
+                            div()
+                                .mt(px(6.))
+                                .text_size(px(12.))
+                                .text_color(p.warn_ink)
+                                .child(error),
+                        )
+                    })
+                    .when(stage == PasswordStage::Importing, |d| {
+                        d.child(
+                            div()
+                                .mt(px(6.))
+                                .text_size(px(12.))
+                                .text_color(p.ink_3)
+                                .child(if self.csv_queued {
+                                    "Waiting for the browser import to finish…"
+                                } else {
+                                    "Importing passwords…"
+                                }),
+                        )
+                    })
                     .when(stage == PasswordStage::Done, |d| {
                         d.child(
                             div()
@@ -1635,7 +1677,7 @@ impl Setup {
             );
         } else {
             buttons.push(
-                self.button("pw-later", p, later_label, false, true)
+                self.button("pw-later", p, later_label, false, !self.csv_importing)
                     .map(|el| self.act(el, false, cx, |this, cx| this.password_continue(cx)))
                     .into_any_element(),
             );
@@ -2257,7 +2299,7 @@ impl Setup {
                 format!(
                     "Closed tabs, Later, Saved and Downloads, with one search.{}",
                     if bookmarks > 0 {
-                        " Your bookmarks are in Saved."
+                        " Use the command bar to find your imported bookmarks."
                     } else {
                         ""
                     }
@@ -2848,7 +2890,7 @@ impl Render for Setup {
         self.focus_count.set(0);
         // Keys go to the setup window's root when nothing has them, and
         // after a step change, whose buttons are new.
-        if !self.flow.ended && (window.focused(cx).is_none() || self.refocus.take()) {
+        if !self.flow.ended && (self.refocus.take() || window.focused(cx).is_none()) {
             window.focus(&self.focus);
         }
         let elapsed = self.entered.elapsed();
@@ -2887,8 +2929,14 @@ impl Render for Setup {
             .on_action(cx.listener(|this, _: &Primary, _, cx| this.primary(cx)))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
             .on_action(cx.listener(|this, _: &ToggleMute, _, cx| this.toggle_mute(cx)))
-            .on_action(cx.listener(|_, _: &FocusNext, window, _| window.focus_next()))
-            .on_action(cx.listener(|_, _: &FocusPrevious, window, _| window.focus_prev()))
+            .on_action(
+                cx.listener(|this, _: &FocusNext, window, cx| this.move_focus(false, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &FocusPrevious, window, cx| {
+                    this.move_focus(true, window, cx)
+                }),
+            )
             .size_full()
             .relative()
             .font_family(FONT)

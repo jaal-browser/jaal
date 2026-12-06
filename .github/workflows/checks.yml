@@ -31,4 +31,10 @@ jobs:
       - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         with:
           shared-key: linux-fast-checks
-      - run: bun run check
+      - name: Run workspace checks
+        env:
+          # The onboarding fallback test needs a Windows-shaped home path.
+          USERPROFILE: ${{ runner.temp }}/jaal-test-home
+        run: |
+          mkdir -p "$USERPROFILE/Downloads"
+          bun run check

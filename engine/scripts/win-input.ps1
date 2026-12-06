@@ -33,6 +33,7 @@
 #                                          and screenshots reach the desktop
 #   win-input.ps1 enabled <hwnd>           -> 1 when the window takes input, 0 while
 #                                          a modal dialog has disabled it
+#   win-input.ps1 buttonpoint <hwnd> <name> -> client pixel at the named button's center
 #   win-input.ps1 print <hwnd> <png>       screenshot of the window itself
 #                                          (PrintWindow), even behind other windows
 #   win-input.ps1 postright <hwnd> <x> <y> right click, posted the same way
@@ -174,6 +175,28 @@ function VirtualKey([string]$name) {
   throw "unknown key $name"
 }
 switch ($Command) {
+  "buttonpoint" {
+    Add-Type -AssemblyName UIAutomationClient
+    Add-Type -AssemblyName UIAutomationTypes
+    $h = [IntPtr][long]$A
+    $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($h)
+    $name = [System.Windows.Automation.PropertyCondition]::new(
+      [System.Windows.Automation.AutomationElement]::NameProperty, $B)
+    $kind = [System.Windows.Automation.PropertyCondition]::new(
+      [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+      [System.Windows.Automation.ControlType]::Button)
+    $condition = [System.Windows.Automation.AndCondition]::new($name, $kind)
+    $button = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    if (!$button -or $button.Current.IsOffscreen -or !$button.Current.IsEnabled) {
+      throw "no visible, enabled '$B' button in window $A"
+    }
+    $bounds = $button.Current.BoundingRectangle
+    $origin = New-Object JaalWin+POINT
+    if (![JaalWin]::ClientToScreen($h, [ref]$origin)) { throw "no client origin for window $A" }
+    $x = [Math]::Round($bounds.X + $bounds.Width / 2 - $origin.X)
+    $y = [Math]::Round($bounds.Y + $bounds.Height / 2 - $origin.Y)
+    "$x $y"
+  }
   "wake" {
     if ([JaalWin]::CloseScreenSaver() -gt 0) { Start-Sleep -Milliseconds 1500 }
   }

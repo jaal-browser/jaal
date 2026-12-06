@@ -9,6 +9,8 @@ import { REPO } from "./lib";
 
 const usage = "bun engine/scripts/checks.ts [--only address-bar,sidebar] [--jobs N] [--timeout SECONDS]";
 const scripts = readdirSync(import.meta.dir)
+  // The nightly soak runs separately and exceeds the suite's timeout.
+  .filter((file) => file !== "check-daily.ts")
   .flatMap((file) => /^check-(.+)\.ts$/.exec(file)?.[1] ?? [])
   .sort();
 const gib = 1024 ** 3;

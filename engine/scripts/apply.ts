@@ -1,19 +1,42 @@
 // `bun engine/scripts/apply.ts`: put jaal into the Chromium checkout.
 //
 // 1. Checks the tree is at chromium.lock's commit.
-// 2. Copies engine/src into the tree (//jaal), writing only files that
+// 2. Restores the files touched by this series and the last applied series,
+//    then applies patches/series in order.
+// 3. Copies engine/src into the tree (//jaal), writing only files that
 //    changed so the build doesn't recompile what it doesn't need to.
-// 3. Applies patches/series in order. A patch already in the tree is skipped;
-//    one that needs fuzz to apply fails the step.
 //
 // Safe to run again after editing engine/src or a patch.
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { ENGINE, checkTreeCommit, chromiumSrc, ownFiles, run, series } from "./lib";
+import { ENGINE, checkTreeCommit, chromiumSrc, lock, ownFiles, patchedFiles, run, series } from "./lib";
 
 const src = chromiumSrc();
 checkTreeCommit(src);
+
+const patches = series();
+const paths = [...new Set(patches.flatMap(patchedFiles).map(({ path }) => path))];
+const manifest = run(["git", "rev-parse", "--path-format=absolute", "--git-path", "jaal-patch-paths"], src).out.trim();
+const previous: string[] = existsSync(manifest) ? JSON.parse(readFileSync(manifest, "utf8")) : [];
+const resetPaths = [...new Set([...previous, ...paths])];
+const savePaths = (paths: string[]) => {
+  const temporary = `${manifest}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify(paths));
+  renameSync(temporary, manifest);
+};
+
+// Keep both sets until the series succeeds so a later run can recover from a
+// partially applied series, even if it comes from a different branch.
+savePaths(resetPaths);
+if (resetPaths.length > 0) {
+  run(["git", "--literal-pathspecs", "checkout", lock().commit, "--", ...resetPaths], src);
+}
+for (const patch of patches) {
+  run(["git", "apply", join(ENGINE, "patches", patch)], src);
+  console.log(`applied          ${patch}`);
+}
+savePaths(paths);
 
 const files = ownFiles(src);
 let copied = 0;
@@ -39,14 +62,3 @@ function prune(dir: string) {
 }
 prune(join(src, "jaal"));
 console.log(`//jaal: ${copied} of ${files.length} files updated`);
-
-for (const patch of series()) {
-  const file = join(ENGINE, "patches", patch);
-  if (run(["git", "apply", "--reverse", "--check", file], src, { allowFail: true }).ok) {
-    console.log(`already applied  ${patch}`);
-    continue;
-  }
-  run(["git", "apply", "--check", file], src);
-  run(["git", "apply", file], src);
-  console.log(`applied          ${patch}`);
-}

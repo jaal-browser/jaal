@@ -11,6 +11,7 @@
 //   browser can, so those two imports fail with "missing" and "locked".
 // - Edge, with one bookmark and one page.
 // - Brave, with 450 bookmarks and 1,500 pages, to see progress move in steps.
+// - The other Chromium-based sources, with one bookmark and one page each.
 // - Arc, with one bookmark and a StorableSidebar.json.
 // - Firefox and Zen, whose places.sqlite Chromium's own FirefoxImporter reads.
 // - Two password CSVs, the second clashing with the first.
@@ -179,6 +180,26 @@ chromium(join(local, "BraveSoftware", "Brave-Browser", "User Data"), "Default", 
     pages: Array.from({ length: BRAVE_PAGES }, (_, i): Page => [`https://brave.example/page/${i}`, `Brave page ${i}`, 1, 0]),
   },
 });
+
+const otherChromium = [
+  ["chrome_beta", "Chrome Beta", join(local, "Google", "Chrome Beta", "User Data"), "Default"],
+  ["chrome_dev", "Chrome Dev", join(local, "Google", "Chrome Dev", "User Data"), "Default"],
+  ["chrome_canary", "Chrome Canary", join(local, "Google", "Chrome SxS", "User Data"), "Default"],
+  ["chromium", "Chromium", join(local, "Chromium", "User Data"), "Default"],
+  ["vivaldi", "Vivaldi", join(local, "Vivaldi", "User Data"), "Default"],
+  ["opera", "Opera", join(roaming, "Opera Software", "Opera Stable"), "."],
+  ["opera_gx", "Opera GX", join(roaming, "Opera Software", "Opera GX Stable"), "."],
+  ["helium", "Helium", join(local, "imput", "Helium", "User Data"), "Default"],
+  ["dia", "Dia", join(local, "Packages", "TheBrowserCompany.Dia_fixture", "LocalCache", "Local", "Dia", "User Data"), "Default"],
+] as const;
+const otherBookmark = (id: string) => `https://saved.example/${id}`;
+const otherHistory = (id: string) => `https://visited.example/${id}`;
+for (const [id, name, path, dir] of otherChromium) {
+  chromium(path, dir, {
+    [dir]: { name, active: dayAgo.getTime(), bar: [url(`${name} bookmark`, otherBookmark(id))], pages: [[otherHistory(id), `${name} visit`, 2, 1]] },
+  });
+  if (dir === ".") rmSync(join(path, "Local State"));
+}
 
 // Arc ---------------------------------------------------------------------
 
@@ -388,6 +409,7 @@ const steps = [
   firefoxStep,
   { passwords_csv: passwords },
   { passwords_csv: conflicting },
+  ...otherChromium.map(([browser, , , profile]) => ({ browser, profile, items: ["bookmarks", "history"] })),
   { suggest: "compost" },
   { suggest: "tomato soup" },
   { suggest: "owl calls" },
@@ -433,6 +455,9 @@ try {
   }));
   const chromiumItems = ["bookmarks", "history", "search_engine"];
   const firefoxItems = ["bookmarks", "history"];
+  const otherSources = otherChromium.map(([id, name, , dir]) => ({
+    id, default: false, items: chromiumItems, profiles: [[dir, dir === "." ? "" : name, "", -1, true, 1, 1, "none", ""]],
+  }));
   const expected = [
     {
       id: "chrome",
@@ -444,9 +469,12 @@ try {
         ["Profile 1", "Work", "work@example.com", -1, true, 3, 3, "locked", ""],
       ],
     },
+    ...otherSources.slice(0, 4),
     { id: "edge", default: false, items: chromiumItems, profiles: [["Default", "Edge", "", -1, true, 1, 1, "none", ""]] },
     { id: "brave", default: false, items: chromiumItems, profiles: [["Default", "Brave", "", -1, true, BRAVE_BOOKMARKS, BRAVE_PAGES, "none", ""]] },
+    ...otherSources.slice(4, 8),
     { id: "arc", default: false, items: [...chromiumItems, "sidebar"], profiles: [["Default", "Arc", "", -1, true, 1, -1, "none", ""]] },
+    otherSources[8],
     { id: "firefox", default: false, items: firefoxItems, profiles: [[FIREFOX_PROFILE, "default-release", "", -1, true, 2, 2, "none", ""]] },
     { id: "zen", default: false, items: firefoxItems, profiles: [[ZEN_PROFILE, "Default (release)", "", -1, true, 1, 1, "none", ""]] },
   ];
@@ -456,7 +484,7 @@ try {
     `default ${sources?.default_browser}, last used ${sources?.last_used_browser}, ${JSON.stringify(brief)}`,
   );
 
-  const [fromChrome, chromeAgain, chromeDefault, fromEdge, fromBrave, fromArc, fromFirefox, fromZen, firefoxAgain, csv, conflict] =
+  const [fromChrome, chromeAgain, chromeDefault, fromEdge, fromBrave, fromArc, fromFirefox, fromZen, firefoxAgain, csv, conflict, ...otherImports] =
     lines("status");
   const result = (name: string, status: any, want: string[], extra = true) =>
     record(name, same(items(status), want) && status?.state === "done" && extra, JSON.stringify(items(status)));
@@ -487,6 +515,9 @@ try {
   ]);
   result("import: Zen's bookmark and history come over", fromZen, ["bookmarks done 1/1", "history done 1/1"]);
   result("import: importing Firefox again adds nothing twice", firefoxAgain, ["bookmarks done 2/2 skipped 2", "history done 2/2 skipped 2"]);
+  for (const [i, [id, name]] of otherChromium.entries()) {
+    result(`import: ${name}'s bookmark and history come over`, otherImports[i], ["bookmarks done 1/1", "history done 1/1"], otherImports[i]?.browser === id);
+  }
 
   // Progress moves in steps on a big profile, never in one jump.
   const progress = lines("progress");
@@ -580,6 +611,7 @@ try {
     { "Imported from Arc": ["https://arc.example/docs"] },
     { "Imported from Firefox": [{ toolbar: ["https://birds.example/"] }, "https://pond.example/"] },
     { "Imported from Zen": [{ toolbar: ["https://zengarden.example/"] }] },
+    ...otherChromium.map(([id, name]) => ({ [`Imported from ${name}`]: [otherBookmark(id)] })),
   ];
   record(
     "import: bookmarks sit under one Imported from folder per browser, with nothing doubled",
@@ -610,10 +642,11 @@ try {
     "https://nests.example/",
     "https://owls.example/night",
     "https://zen-history.example/",
-  ];
+    ...otherChromium.map(([id]) => otherHistory(id)),
+  ].sort();
   record(
     "import: history has the imported pages, one visit each, and no others",
-    same(urls, expectedUrls) && bravePages === BRAVE_PAGES && same(visitSources, ["3:3", `7:${2 + 1 + BRAVE_PAGES}`]),
+    same(urls, expectedUrls) && bravePages === BRAVE_PAGES && same(visitSources, ["3:3", `7:${2 + 1 + BRAVE_PAGES + otherChromium.length}`]),
     `${urls.join(", ")}; ${bravePages} Brave pages; visits by source ${visitSources.join(", ")}`,
   );
 

@@ -601,6 +601,28 @@ fn engine_with_another_major_is_unsupported() {
 }
 
 #[test]
+fn abi_1_11_can_open_a_window_and_reports_import_unavailable() {
+    let _guard = reset();
+    let prefix = std::mem::offset_of!(sys::jaal_engine_api, import_scan);
+    let mut table = *fake_table(ABI_MAJOR);
+    table.struct_size = prefix as u32;
+    table.abi_minor = 11;
+    let mut old_table = vec![0_usize; prefix / std::mem::size_of::<usize>()];
+    // SAFETY: the old table has room for the full, pointer-aligned 1.11 prefix.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            (&raw const table).cast::<u8>(),
+            old_table.as_mut_ptr().cast::<u8>(),
+            prefix,
+        );
+    }
+    let engine = engine_with(old_table.as_ptr().cast()).unwrap();
+    assert!(engine.create_window().is_ok());
+    assert!(!engine.supports_import());
+    assert_eq!(engine.scan_imports(), Err(Error::Unsupported));
+}
+
+#[test]
 fn open_tab_passes_url_and_foreground_and_returns_the_engines_handle() {
     let _guard = reset();
     let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();

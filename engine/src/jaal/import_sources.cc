@@ -127,7 +127,7 @@ base::expected<std::string, std::string> ReadText(const base::FilePath& file) {
   if (!base::ReadFileToString(file, &text)) {
     return base::unexpected(WhyUnreadable(file));
   }
-  return text;
+  return base::ok(std::move(text));
 }
 
 base::expected<base::Value, std::string> ReadJson(const base::FilePath& file) {

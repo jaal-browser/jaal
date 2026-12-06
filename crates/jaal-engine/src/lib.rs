@@ -1025,13 +1025,34 @@ impl Engine {
         if api.is_null() {
             return Err(Error::Unsupported);
         }
-        // SAFETY: the engine's table lives for the whole process.
-        let api = unsafe { &*api };
-        if api.abi_major != ABI_MAJOR
-            || (api.struct_size as usize) < std::mem::size_of::<sys::jaal_engine_api>()
-        {
+        // SAFETY: every ABI 1 table starts with the version header.
+        let (table_size, major) = unsafe {
+            (
+                std::ptr::addr_of!((*api).struct_size).read() as usize,
+                std::ptr::addr_of!((*api).abi_major).read(),
+            )
+        };
+        let before_imports = std::mem::offset_of!(sys::jaal_engine_api, import_scan);
+        if major != ABI_MAJOR || table_size < before_imports {
             return Err(Error::Unsupported);
         }
+        let api = if table_size >= size as usize {
+            // SAFETY: all known fields are present and the table lives for the process.
+            unsafe { &*api }
+        } else {
+            // Preserve the 1.11 calls and leave the new calls absent. Engine
+            // handles share the resulting table for the lifetime of the process.
+            let mut old = Box::<sys::jaal_engine_api>::default();
+            // SAFETY: both allocations contain the complete 1.11 prefix.
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    api.cast::<u8>(),
+                    (&mut *old as *mut sys::jaal_engine_api).cast::<u8>(),
+                    before_imports,
+                );
+            }
+            Box::leak(old)
+        };
         Ok(Self {
             api,
             ui_thread_only: PhantomData,
@@ -1437,6 +1458,11 @@ impl Engine {
             return serde_json::from_slice(&json).map_err(|_| Error::Internal);
         }
         Err(Error::Internal)
+    }
+
+    /// Whether the engine has the browser import calls added in ABI 1.12.
+    pub fn supports_import(&self) -> bool {
+        self.api.abi_minor >= 12 && self.api.import_scan.is_some()
     }
 
     /// Starts looking for other browsers' data on this computer (ABI

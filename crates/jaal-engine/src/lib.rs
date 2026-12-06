@@ -1432,7 +1432,7 @@ impl Engine {
     /// Adds a restored HTTP(S) page in the background. It stays unloaded
     /// until selected. This call is available starting with ABI 1.14.
     pub fn open_restored_tab(&self, window: Window, url: &str, title: &str) -> Result<Tab, Error> {
-        let restore = self.api.tab_open_restored.ok_or(Error::Unsupported)?;
+        let restore = self.api()?.tab_open_restored.ok_or(Error::Unsupported)?;
         let url = CString::new(url).map_err(|_| Error::Invalid)?;
         let title = CString::new(title).map_err(|_| Error::Invalid)?;
         let mut out = sys::jaal_handle::default();

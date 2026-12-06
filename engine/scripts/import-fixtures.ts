@@ -1,7 +1,142 @@
-import { createHash, X509Certificate } from "node:crypto";
+import { dlopen, FFIType, ptr, toArrayBuffer } from "bun:ffi";
+import { createHash, randomUUID, X509Certificate } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { chromiumSrc } from "./lib";
+
+// Firefox and Zen passwords --------------------------------------------------
+//
+// A Firefox profile keeps its logins in logins.json, each username and
+// password encrypted with a key in key4.db. The fixtures are made with
+// Firefox's own NSS library (nss3.dll from an installed Zen or Firefox: its
+// program folder, never a profile), the way Firefox itself saves a login.
+
+/// The program folder of an installed Zen or Firefox, which holds nss3.dll:
+/// JAAL_NSS_DIR, else their App Paths entries.
+export function nssDir(): string {
+  const candidates = [process.env.JAAL_NSS_DIR];
+  for (const exe of ["zen.exe", "firefox.exe"]) {
+    for (const root of ["HKCU", "HKLM"]) {
+      const key = `${root}\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${exe}`;
+      const r = Bun.spawnSync(["reg", "query", key, "/v", "Path"], { stdout: "pipe", stderr: "ignore" });
+      const path = r.stdout.toString().match(/Path\s+REG_\w+\s+(.+)/)?.[1]?.trim();
+      if (path) candidates.push(path);
+    }
+  }
+  const found = candidates.find((dir) => dir && existsSync(join(dir, "nss3.dll")));
+  if (!found) throw new Error("the password fixtures need Zen or Firefox installed (its nss3.dll), or JAAL_NSS_DIR");
+  return found;
+}
+
+const nssCalls = {
+  NSS_InitReadWrite: { args: [FFIType.ptr], returns: FFIType.i32 },
+  NSS_Shutdown: { args: [], returns: FFIType.i32 },
+  PK11_GetInternalKeySlot: { args: [], returns: FFIType.ptr },
+  PK11_FreeSlot: { args: [FFIType.ptr], returns: FFIType.void },
+  PK11_NeedUserInit: { args: [FFIType.ptr], returns: FFIType.i32 },
+  PK11_InitPin: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+  PK11_ChangePW: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+  // Firefox's SecretDecoderRing encrypts with this; nss3.dll doesn't export
+  // the older PK11SDR_Encrypt.
+  PK11SDR_EncryptWithMechanism: {
+    args: [FFIType.ptr, FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.ptr, FFIType.ptr],
+    returns: FFIType.i32,
+  },
+  SECITEM_FreeItem: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.void },
+  PORT_GetError: { args: [], returns: FFIType.i32 },
+} as const;
+let nss: ReturnType<typeof dlopen<typeof nssCalls>>["symbols"] | undefined;
+
+function loadNss(dir: string) {
+  // nss3.dll loads mozglue.dll from its own folder.
+  const kernel = dlopen("kernel32.dll", { SetDllDirectoryW: { args: [FFIType.ptr], returns: FFIType.i32 } });
+  kernel.symbols.SetDllDirectoryW(ptr(Buffer.from(`${dir}\0`, "utf16le")));
+  try {
+    return dlopen(join(dir, "nss3.dll"), nssCalls).symbols;
+  } finally {
+    kernel.symbols.SetDllDirectoryW(null);
+  }
+}
+
+export type FirefoxLogin = { origin: string; username: string; password: string };
+
+/// Writes key4.db, cert9.db, logins.json and compatibility.ini into a Firefox
+/// profile folder. With `primaryPassword`, the keys are locked with it, as
+/// Firefox's "Use a Primary Password" does.
+export function writeFirefoxLogins(profile: string, dir: string, logins: FirefoxLogin[], primaryPassword?: string) {
+  const calls = (nss ??= loadNss(dir));
+  mkdirSync(profile, { recursive: true });
+  const text = (value: string) => Buffer.from(`${value}\0`);
+  const ok = (what: string, status: number) => {
+    if (status !== 0) throw new Error(`${what} failed: NSS error ${calls.PORT_GetError()}`);
+  };
+  // SECItem: { type: u32, data: u8*, len: u32 }, 24 bytes on x64.
+  const item = (data?: Buffer) => {
+    const out = Buffer.alloc(24);
+    if (data) {
+      out.writeBigUInt64LE(BigInt(ptr(data)), 8);
+      out.writeUInt32LE(data.length, 16);
+    }
+    return out;
+  };
+  const CKM_AES_CBC = 0x1082;
+  const configDir = text(`sql:${profile}`);
+  ok("NSS_InitReadWrite", calls.NSS_InitReadWrite(ptr(configDir)));
+  const slot = calls.PK11_GetInternalKeySlot();
+  const entries: object[] = [];
+  try {
+    const empty = text("");
+    if (calls.PK11_NeedUserInit(slot)) ok("PK11_InitPin", calls.PK11_InitPin(slot, ptr(empty), ptr(empty)));
+    const encrypt = (value: string) => {
+      const plain = Buffer.from(value);
+      const keyId = item();
+      const request = item(plain);
+      const reply = item();
+      ok("PK11SDR_EncryptWithMechanism", calls.PK11SDR_EncryptWithMechanism(slot, ptr(keyId), CKM_AES_CBC, ptr(request), ptr(reply), null));
+      const length = reply.readUInt32LE(16);
+      const data = Number(reply.readBigUInt64LE(8));
+      const encrypted = Buffer.from(toArrayBuffer(data, 0, length)).toString("base64");
+      calls.SECITEM_FreeItem(ptr(reply), 0);
+      return encrypted;
+    };
+    const time = Date.now() - 3_600_000;
+    logins.forEach((login, i) =>
+      entries.push({
+        id: i + 1,
+        hostname: login.origin,
+        httpRealm: null,
+        formSubmitURL: login.origin,
+        usernameField: "username",
+        passwordField: "password",
+        encryptedUsername: encrypt(login.username),
+        encryptedPassword: encrypt(login.password),
+        guid: `{${randomUUID()}}`,
+        encType: 1,
+        timeCreated: time,
+        timeLastUsed: time,
+        timePasswordChanged: time,
+        timesUsed: 1,
+      }),
+    );
+    if (primaryPassword) ok("PK11_ChangePW", calls.PK11_ChangePW(slot, ptr(empty), ptr(text(primaryPassword))));
+  } finally {
+    calls.PK11_FreeSlot(slot);
+    calls.NSS_Shutdown();
+  }
+  writeFileSync(join(profile, "logins.json"), JSON.stringify({
+    nextId: logins.length + 1,
+    logins: entries,
+    potentiallyVulnerablePasswords: [],
+    dismissedBreachAlertsByLoginGUID: {},
+    version: 3,
+  }));
+  // Firefox writes where the install that last ran the profile lives; jaal
+  // loads nss3.dll from there.
+  writeFileSync(
+    join(profile, "compatibility.ini"),
+    `[Compatibility]\r\nLastVersion=fixture\r\nLastOSABI=WINNT_x86_64-msvc\r\nLastPlatformDir=${dir}\r\nLastAppDir=${join(dir, "browser")}\r\n`,
+  );
+}
 
 export const zenProfile = "Profiles/zen1.Default (release)";
 export const zenSpace = "{cc8aaee5-8cf1-46fc-a02b-0d517ec8bbb0}";
@@ -106,7 +241,9 @@ export function mockImportStore(root: string) {
   const fingerprint = createHash("sha256").update(spki).digest("base64");
   const crx = readFileSync(join(chromiumSrc(), "chrome", "test", "data", "extensions",
     "signin_screen_manual_test_extension", "extension_signed_by_webstore.crx"));
-  const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5HwAAAAASUVORK5CYII=", "base64");
+  // A 1x1 RGBA PNG whose every chunk checksum is right: Chrome's decoder
+  // refuses an icon with a bad CRC, and the install stops there.
+  const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
   let downloads = 0;
   const server = Bun.serve({
     hostname: "127.0.0.1",

@@ -21,6 +21,7 @@
 #include "chrome/browser/password_manager/factories/profile_password_store_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
+#include "chrome/grit/generated_resources.h"
 #include "components/bookmarks/browser/bookmark_node.h"
 #include "components/history/core/browser/history_backend.h"
 #include "components/history/core/browser/history_database.h"
@@ -36,7 +37,9 @@
 #include "components/search_engines/template_url_service.h"
 #include "components/user_data_importer/common/imported_bookmark_entry.h"
 #include "components/user_data_importer/common/importer_data_types.h"
+#include "content/public/browser/service_process_host.h"
 #include "extensions/browser/extension_registry.h"
+#include "mojo/public/cpp/bindings/callback_helpers.h"
 
 namespace jaal {
 
@@ -48,8 +51,8 @@ constexpr size_t kHistoryBatch = 200;
 constexpr int kBookmarkBatch = 100;
 
 // The order items run in, whatever order the request names them.
-constexpr const char* kItemOrder[] = {"bookmarks", "history", "search_engine",
-                                      "sidebar", "extensions"};
+constexpr const char* kItemOrder[] = {"bookmarks", "history", "passwords",
+                                      "search_engine", "sidebar", "extensions"};
 
 constexpr base::TaskTraits kFileTraits = {
     base::MayBlock(), base::TaskPriority::USER_VISIBLE,
@@ -142,6 +145,15 @@ class FirefoxProfileWriter : public ProfileWriter {
     }
   }
 
+  // Passwords go into the profile's password store as Chrome's own Firefox
+  // import puts them; the Importer only counts them.
+  void AddPasswordForm(const password_manager::PasswordForm& form) override {
+    ProfileWriter::AddPasswordForm(form);
+    if (importer_ && !form.blocked_by_user) {
+      importer_->AddedFirefoxPassword();
+    }
+  }
+
  private:
   ~FirefoxProfileWriter() override = default;
 
@@ -150,13 +162,27 @@ class FirefoxProfileWriter : public ProfileWriter {
 
 std::pair<std::unique_ptr<base::ScopedTempDir>,
           base::expected<import::FirefoxCounts, std::string>>
-CopyFirefoxProfile(const base::FilePath& profile_dir) {
+CopyFirefoxProfile(const base::FilePath& profile_dir,
+                   bool places,
+                   bool passwords) {
   auto copy = std::make_unique<base::ScopedTempDir>();
   if (!copy->CreateUniqueTempDir()) {
     return {nullptr, base::unexpected(import::kUnreadable)};
   }
-  auto counts = import::CopyFirefoxPlaces(profile_dir, copy->GetPath());
+  auto counts = import::CopyFirefoxProfile(profile_dir, copy->GetPath(),
+                                           places, passwords);
   return {std::move(copy), std::move(counts)};
+}
+
+// A copy of a profile's keys for the Primary Password check, or null.
+std::unique_ptr<base::ScopedTempDir> CopyFirefoxKeys(
+    const base::FilePath& profile_dir) {
+  auto copy = std::make_unique<base::ScopedTempDir>();
+  if (!copy->CreateUniqueTempDir() ||
+      !import::CopyFirefoxKeys(profile_dir, copy->GetPath()).has_value()) {
+    return nullptr;
+  }
+  return copy;
 }
 
 // A temporary folder is deleted off the UI thread: deleting files blocks.
@@ -217,6 +243,7 @@ Importer::Importer(base::RepeatingClosure on_sources,
 
 Importer::~Importer() {
   DeleteSoon(std::move(firefox_copy_));
+  DeleteSoon(std::move(key_copy_));
 }
 
 // Scanning ----------------------------------------------------------------
@@ -234,9 +261,86 @@ void Importer::Scan() {
 }
 
 void Importer::OnScanned(base::DictValue sources) {
-  scanning_ = false;
-  sources_ = std::move(sources);
-  on_sources_.Run();
+  pending_sources_ = std::move(sources);
+  key_checks_.clear();
+  // Each Firefox or Zen profile with saved logins and Firefox's NSS library
+  // found is asked, before setup sees the list, whether a Primary Password
+  // locks its passwords.
+  for (const base::Value& browser : *pending_sources_->FindList("browsers")) {
+    const std::string& id = *browser.GetDict().FindString("id");
+    if (id != "firefox" && id != "zen") {
+      continue;
+    }
+    for (const base::Value& profile : *browser.GetDict().FindList("profiles")) {
+      const base::DictValue& dict = profile.GetDict();
+      const std::string* nss_dir = dict.FindString("nss_dir");
+      if (dict.FindInt("password_count").value_or(0) > 0 && nss_dir &&
+          !nss_dir->empty()) {
+        key_checks_.push_back(
+            {.browser = id,
+             .profile = *dict.FindString("dir"),
+             .nss_dir = base::FilePath::FromUTF8Unsafe(*nss_dir),
+             .profile_dir =
+                 base::FilePath::FromUTF8Unsafe(*dict.FindString("path"))});
+      }
+    }
+  }
+  CheckNextKeys();
+}
+
+void Importer::CheckNextKeys() {
+  if (key_checks_.empty()) {
+    // The utility process ends with its last remote.
+    key_checker_.reset();
+    scanning_ = false;
+    sources_ = std::move(pending_sources_);
+    pending_sources_.reset();
+    on_sources_.Run();
+    return;
+  }
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, kFileTraits,
+      base::BindOnce(&CopyFirefoxKeys, key_checks_.front().profile_dir),
+      base::BindOnce(&Importer::OnKeysCopied, weak_factory_.GetWeakPtr()));
+}
+
+void Importer::OnKeysCopied(std::unique_ptr<base::ScopedTempDir> copy) {
+  if (!copy) {
+    OnKeysChecked(chrome::mojom::FirefoxKeyState::kUnavailable);
+    return;
+  }
+  key_copy_ = std::move(copy);
+  // The check loads Firefox's nss3.dll, so it runs where Chrome's own
+  // Firefox import does: the unsandboxed profile import utility process,
+  // never the browser process.
+  if (!key_checker_.is_bound() || !key_checker_.is_connected()) {
+    key_checker_.reset();
+    content::ServiceProcessHost::Launch(
+        key_checker_.BindNewPipeAndPassReceiver(),
+        content::ServiceProcessHost::Options()
+            .WithDisplayName(IDS_UTILITY_PROCESS_PROFILE_IMPORTER_NAME)
+            .Pass());
+  }
+  // A crashed utility process answers kUnavailable.
+  key_checker_->CheckFirefoxPrimaryPassword(
+      key_checks_.front().nss_dir, key_copy_->GetPath(),
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+          base::BindOnce(&Importer::OnKeysChecked, weak_factory_.GetWeakPtr()),
+          chrome::mojom::FirefoxKeyState::kUnavailable));
+}
+
+void Importer::OnKeysChecked(chrome::mojom::FirefoxKeyState state) {
+  using chrome::mojom::FirefoxKeyState;
+  DeleteSoon(std::move(key_copy_));
+  const KeyCheck check = std::move(key_checks_.front());
+  key_checks_.pop_front();
+  import::SetFirefoxPasswordState(
+      *pending_sources_, check.browser, check.profile,
+      state == FirefoxKeyState::kNoPrimaryPassword ? import::kReadable
+      : state == FirefoxKeyState::kPrimaryPassword
+          ? import::kPrimaryPassword
+          : import::kPasswordsUnknown);
+  CheckNextKeys();
 }
 
 // Starting ----------------------------------------------------------------
@@ -335,8 +439,9 @@ void Importer::RunNextItem() {
   const std::string& name = next->name;
   const base::FilePath& dir = source_.profile_dir;
   auto weak = weak_factory_.GetWeakPtr();
-  if (source_.firefox && (name == "bookmarks" || name == "history")) {
-    // Chromium's FirefoxImporter brings both, in one run.
+  if (source_.firefox &&
+      (name == "bookmarks" || name == "history" || name == "passwords")) {
+    // Chromium's FirefoxImporter brings all three, in one run.
     StartFirefox();
   } else if (name == "bookmarks") {
     base::ThreadPool::PostTaskAndReplyWithResult(
@@ -739,17 +844,21 @@ void Importer::OnSidebarRead(
 // Firefox and Zen --------------------------------------------------------------
 
 void Importer::StartFirefox() {
-  // Bookmarks and history share the utility process. A session file is
-  // independent and can still be read if places.sqlite is locked or missing.
+  // Bookmarks, history and passwords share the utility process. A session
+  // file is independent and can still be read if places.sqlite is locked or
+  // missing.
   for (Item& item : items_) {
-    if (item.name == "bookmarks" || item.name == "history") {
+    if (item.name == "bookmarks" || item.name == "history" ||
+        item.name == "passwords") {
       item.state = "running";
     }
   }
   Changed();
   base::ThreadPool::PostTaskAndReplyWithResult(
       FROM_HERE, kFileTraits,
-      base::BindOnce(&CopyFirefoxProfile, source_.profile_dir),
+      base::BindOnce(&CopyFirefoxProfile, source_.profile_dir,
+                     FindItem("bookmarks") || FindItem("history"),
+                     FindItem("passwords") != nullptr),
       base::BindOnce(&Importer::OnFirefoxCopied, weak_factory_.GetWeakPtr()));
 }
 
@@ -783,6 +892,10 @@ void Importer::OnFirefoxCopied(
     bookmarks->total = counts->bookmarks;
     items |= user_data_importer::FAVORITES;
   }
+  if (Item* passwords = FindItem("passwords")) {
+    passwords->total = counts->passwords;
+    items |= user_data_importer::PASSWORDS;
+  }
   Changed();
   // Chromium's importer reads the copy, so Firefox's own folder is never
   // opened, not even for the lock file the importer takes.
@@ -790,8 +903,12 @@ void Importer::OnFirefoxCopied(
   source.importer_name = base::UTF8ToUTF16(source_.name);
   source.importer_type = user_data_importer::TYPE_FIREFOX;
   source.source_path = firefox_copy_->GetPath();
-  source.services_supported =
-      user_data_importer::HISTORY | user_data_importer::FAVORITES;
+  source.services_supported = user_data_importer::HISTORY |
+                              user_data_importer::FAVORITES |
+                              user_data_importer::PASSWORDS;
+  // FirefoxImporter loads nss3.dll from here (NSSDecryptor) and opens the
+  // copied key4.db with it.
+  source.app_path = source_.nss_dir;
   // The host deletes itself when the import ends; headless, it never shows
   // Chrome's "close Firefox" dialog.
   auto* host = new ExternalProcessImporterHost();
@@ -823,6 +940,15 @@ void Importer::MaybeFinishFirefox() {
   RunNextItem();
 }
 
+void Importer::AddedFirefoxPassword() {
+  Item* item = FindItem("passwords");
+  if (!running_ || !item) {
+    return;
+  }
+  ++item->done;
+  Changed();
+}
+
 // Extensions ---------------------------------------------------------------
 
 void Importer::InstallNextExtension() {
@@ -852,24 +978,28 @@ void Importer::InstallNextExtension() {
   auto install = base::MakeRefCounted<ApprovedWebStoreInstall>(
       id, profile_,
       base::BindOnce(
-          [](base::WeakPtr<Importer> importer, bool success, const std::string&,
-             extensions::webstore_install::Result) {
+          [](base::WeakPtr<Importer> importer, bool success,
+             const std::string& error, extensions::webstore_install::Result) {
             if (importer) {
-              importer->OnExtensionInstalled(success);
+              importer->OnExtensionInstalled(success, error);
             }
           },
           weak_factory_.GetWeakPtr()));
   install->BeginInstall();
 }
 
-void Importer::OnExtensionInstalled(bool success) {
+void Importer::OnExtensionInstalled(bool success, const std::string& error) {
   Item* item = FindItem("extensions");
   if (!running_ || !item) {
     return;
   }
   auto entry = source_.extensions[extensions_.size()].GetDict().Clone();
-  extensions_.Append(
-      std::move(entry).Set("state", success ? "installed" : "failed"));
+  entry.Set("state", success ? "installed" : "failed");
+  if (!success) {
+    // Chrome's own message, such as "Download was not successful".
+    entry.Set("error", error);
+  }
+  extensions_.Append(std::move(entry));
   if (success) {
     ++item->done;
   }

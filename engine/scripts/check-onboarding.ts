@@ -9,7 +9,9 @@
 // start opens the browser directly.
 //
 // Chrome and Arc live under JAAL_IMPORT_ROOTS, so setup exercises the real
-// import without reading the laptop's browser profiles.
+// import without reading the laptop's browser profiles. A second run brings
+// a Zen profile's spaces and its two saved logins (made with the installed
+// Zen or Firefox's own nss3.dll), which come over without the CSV step.
 //
 // Needs a built engine and the UI library (JAAL_ENGINE_OUT for a mirror). It
 // never moves the pointer, takes the foreground or makes a sound: the window
@@ -19,7 +21,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { writeZenSession, zenToday } from "./import-fixtures";
+import { nssDir, writeFirefoxLogins, writeZenSession, zenToday } from "./import-fixtures";
 import {
   EXE,
   SKIP_SETUP,
@@ -406,6 +408,10 @@ places.run("CREATE TABLE moz_places(id INTEGER PRIMARY KEY, url TEXT, title TEXT
 places.run("CREATE TABLE moz_historyvisits(id INTEGER PRIMARY KEY, place_id INTEGER, visit_date INTEGER, visit_type INTEGER)");
 places.run("CREATE TABLE moz_bookmarks(id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, position INTEGER, title TEXT, dateAdded INTEGER, guid TEXT)");
 places.close();
+writeFirefoxLogins(dirname(session), nssDir(), [
+  { origin: "https://mail.zen.example", username: "maya", password: "zen-onboarding-1" },
+  { origin: "https://notes.zen.example", username: "maya@lokha.app", password: "zen-onboarding-2" },
+]);
 run = start(false, zenTarget, zenRoots);
 try {
   const setup = await waitFor("Zen setup's window", 40_000, () => setupWindow(run.browser.pid));
@@ -417,11 +423,22 @@ try {
   };
   await advance("Import");
   await advance("Coming");
-  await waitFor("two Zen spaces in setup's results", 20_000, () =>
-    logHas("ui: setup import done: 0 bookmarks, 0 history, 2 spaces"),
-  );
+  const zenDone = await waitFor("two Zen spaces and two passwords in setup's results", 20_000, () =>
+    logHas("ui: setup import done: 0 bookmarks, 0 history, 2 spaces, 2 passwords"),
+  ).catch(() => false);
+  await sleep(600);
   ps("print", setup.hwnd, join(shots, "A4-zen.png"));
+  record(
+    "onboarding: Zen's two saved passwords come straight over, shown as 2 passwords from Zen",
+    zenDone === true,
+    readLog(log).match(/ui: setup import done: .*/)?.[0] ?? "no import line",
+  );
   await advance("Look");
+  record(
+    "onboarding: a browser whose passwords came over directly skips the CSV step",
+    !logHas("ui: setup screen Passwords"),
+    logHas("ui: setup screen Passwords") ? "the password step showed" : "Coming went straight to Look",
+  );
   await advance("Search");
   await advance("Default");
   enter();
@@ -453,12 +470,30 @@ try {
   record("onboarding: Zen's open page starts in the background",
     !!openTab?.includes("active: false") && !!openTab?.includes("loading: false"), openTab ?? "no tab inserted");
   ps("print", main.hwnd, join(shots, "A10-zen.png"));
+  ps("close", main.hwnd);
+  await waitFor("the Zen browser to close", 15_000, () => run.browser.exitCode !== null).catch(() => false);
 } catch (error) {
   record("onboarding: Zen sidebar", false, String(error instanceof Error ? error.message : error));
 } finally {
-  stopTree(run.browser.pid);
+  if (run.browser.exitCode === null) stopTree(run.browser.pid);
   await run.browser.exited;
 }
 run.foreground();
+{
+  // Read after the browser closed, so the password store is written out.
+  const copy = join(root, "zen-login-data-copy");
+  let saved: string[] = [];
+  if (existsSync(join(zenTarget, "Default", "Login Data"))) {
+    writeFileSync(copy, readFileSync(join(zenTarget, "Default", "Login Data")));
+    const db = new Database(copy, { readonly: true });
+    saved = db.query("SELECT origin_url, username_value FROM logins ORDER BY origin_url").all().map((r: any) => `${r.origin_url} ${r.username_value}`);
+    db.close();
+  }
+  record(
+    "onboarding: Zen's passwords are in jaal's password store",
+    JSON.stringify(saved) === JSON.stringify(["https://mail.zen.example/ maya", "https://notes.zen.example/ maya@lokha.app"]),
+    saved.join(", ") || "no logins",
+  );
+}
 console.log(`screenshots in ${shots}`);
 process.exit(finish());

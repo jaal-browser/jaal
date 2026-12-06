@@ -14,6 +14,9 @@
 // - The other Chromium-based sources, with one bookmark and one page each.
 // - Arc, with one bookmark and a StorableSidebar.json.
 // - Firefox and Zen, whose places.sqlite Chromium's own FirefoxImporter reads.
+//   Zen also has two saved logins (logins.json and key4.db made with the
+//   installed Zen or Firefox's own nss3.dll), and a second profile whose
+//   login is locked with a Primary Password.
 // - Two password CSVs, the second clashing with the first.
 // The UI's test hook (JAAL_UI_IMPORT, crates/jaal-ui/src/import_hook.rs)
 // scans, imports each one (Chrome and Firefox twice, to see nothing doubles),
@@ -27,11 +30,22 @@
 // pointer or takes the foreground.
 
 import { Database } from "bun:sqlite";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join, relative } from "node:path";
 import { REPO } from "./lib";
-import { mockImportStore, storeExtension, writeStoreExtensions, writeZenSession, zenProfile, zenSecondSpace, zenSpace, zenToday } from "./import-fixtures";
+import {
+  mockImportStore,
+  nssDir,
+  storeExtension,
+  writeFirefoxLogins,
+  writeStoreExtensions,
+  writeZenSession,
+  zenProfile,
+  zenSecondSpace,
+  zenSpace,
+  zenToday,
+} from "./import-fixtures";
 import {
   EXE,
   SKIP_SETUP,
@@ -339,6 +353,24 @@ firefoxLike(
   [{ title: "Zen garden", href: "https://zengarden.example/", in: "toolbar" }],
   [["https://zen-history.example/", "Raked sand patterns"]],
 );
+// Zen's saved logins. The first is for the page the check opens afterwards,
+// to see jaal fill it.
+const NSS_DIR = nssDir();
+const FILL_PORT = 9361;
+const FILL_SITE = 9362;
+const fillOrigin = `http://127.0.0.1:${FILL_SITE}`;
+writeFirefoxLogins(join(roaming, "zen", ...zenProfile.split("/")), NSS_DIR, [
+  { origin: fillOrigin, username: "ada@zen.example", password: "zen-fixture-1" },
+  { origin: "https://accounts.zen.example", username: "bob", password: "zen-fixture-2" },
+]);
+const LOCKED_PROFILE = "Profiles/zen2.Locked";
+appendFileSync(join(roaming, "zen", "profiles.ini"), `\n[Profile1]\nName=Locked\nIsRelative=1\nPath=${LOCKED_PROFILE}\n`);
+writeFirefoxLogins(
+  join(roaming, "zen", ...LOCKED_PROFILE.split("/")),
+  NSS_DIR,
+  [{ origin: "https://locked.zen.example", username: "carol", password: "zen-locked" }],
+  "primary-fixture",
+);
 writeZenSession(roaming);
 writeStoreExtensions(join(chrome, "Profile 1"));
 const store = mockImportStore(join(profile, ".."));
@@ -413,7 +445,9 @@ const steps = [
   { browser: "brave", profile: "Default", items: ["bookmarks", "history"] },
   { browser: "arc", profile: "Default", items: ["bookmarks", "sidebar"] },
   firefoxStep,
-  { browser: "zen", profile: zenProfile, items: ["bookmarks", "history", "sidebar"] },
+  { browser: "zen", profile: zenProfile, items: ["bookmarks", "history", "passwords", "sidebar"] },
+  // A Primary Password locks these: the engine refuses to bring them.
+  { browser: "zen", profile: LOCKED_PROFILE, items: ["passwords"], expect: "Invalid" },
   firefoxStep,
   { passwords_csv: passwords },
   { passwords_csv: conflicting },
@@ -490,7 +524,15 @@ try {
     { id: "arc", default: false, items: [...chromiumItems, "sidebar"], profiles: [["Default", "Arc", "", -1, true, 1, -1, "none", ""]] },
     otherSources[8],
     { id: "firefox", default: false, items: firefoxItems, profiles: [[FIREFOX_PROFILE, "default-release", "", -1, true, 2, 2, "none", ""]] },
-    { id: "zen", default: false, items: [...firefoxItems, "sidebar"], profiles: [[zenProfile, "Default (release)", "", -1, true, 1, 1, "none", ""]] },
+    {
+      id: "zen",
+      default: false,
+      items: [...firefoxItems, "passwords", "sidebar"],
+      profiles: [
+        [zenProfile, "Default (release)", "", -1, true, 1, 1, "readable", ""],
+        [LOCKED_PROFILE, "Locked", "", -1, false, -1, -1, "primary_password", ""],
+      ],
+    },
   ];
   record(
     "import: the scan lists each fake browser, its profiles, counts and problems",
@@ -527,9 +569,21 @@ try {
     "bookmarks done 2/2",
     "history done 2/2",
   ]);
-  result("import: Zen's bookmark and history come over with its sidebar", fromZen, [
-    "bookmarks done 1/1", "history done 1/1", "sidebar done 2/2",
+  result("import: Zen's bookmark, history and two saved passwords come over with its sidebar", fromZen, [
+    "bookmarks done 1/1", "history done 1/1", "passwords done 2/2", "sidebar done 2/2",
   ]);
+  const zenProfiles = sources?.browsers.find((b: any) => b.id === "zen")?.profiles ?? [];
+  record(
+    "import: the scan counts each Zen profile's logins and finds Firefox's NSS library from its compatibility.ini",
+    same(zenProfiles.map((p: any) => [p.password_count, p.nss_dir]), [[2, NSS_DIR], [1, NSS_DIR]]),
+    JSON.stringify(zenProfiles.map((p: any) => [p.dir, p.passwords, p.password_count, p.nss_dir])),
+  );
+  const rejected = [...readLog(log).matchAll(/^ui: import rejected as expected: (.*)$/gm)].map((m) => m[1]);
+  record(
+    "import: the engine refuses passwords from a profile a Primary Password locks",
+    same(rejected, [`zen ${LOCKED_PROFILE}: Invalid`]),
+    rejected.join("; ") || "no refusal logged",
+  );
   result("import: importing Firefox again adds nothing twice", firefoxAgain, ["bookmarks done 2/2 skipped 2", "history done 2/2 skipped 2"]);
   for (const [i, [id, name]] of otherChromium.entries()) {
     result(`import: ${name}'s bookmark and history come over`, otherImports[i], ["bookmarks done 1/1", "history done 1/1"], otherImports[i]?.browser === id);
@@ -724,8 +778,14 @@ try {
     .map((r: any) => `${r.origin_url} ${r.username_value}`);
   logins.close();
   record(
-    "import: the CSV's passwords are saved",
-    same(saved, ["https://garden.example/login ada", "https://pond.example/ ", "https://seeds.example/ ada"]),
+    "import: the CSV's passwords and Zen's two are saved, and nothing from the locked profile",
+    same(saved, [
+      `${fillOrigin}/ ada@zen.example`,
+      "https://accounts.zen.example/ bob",
+      "https://garden.example/login ada",
+      "https://pond.example/ ",
+      "https://seeds.example/ ada",
+    ]),
     saved.join(", "),
   );
 } catch (error) {
@@ -735,6 +795,102 @@ try {
   stopTree(holder.pid);
   store.stop();
 }
+
+// Filling ---------------------------------------------------------------------
+//
+// jaal opens again on the same profile, at the page Zen's first login is for,
+// and Chrome's password manager must fill it with the imported username and
+// password. A page reads a filled password only after the user acts on it,
+// so DevTools clicks an empty spot first.
+
+type Target = { type: string; url: string; webSocketDebuggerUrl: string };
+function pageAt(path: string): Target | undefined {
+  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${FILL_PORT}/json`], { stdout: "pipe" });
+  try {
+    return (JSON.parse(r.stdout.toString()) as Target[]).find((t) => t.type === "page" && t.url.endsWith(path));
+  } catch {
+    return undefined;
+  }
+}
+/// Runs DevTools commands in the page at `path`, one after the other.
+async function devtools(path: string, ...commands: { method: string; params?: object }[]): Promise<any[]> {
+  const target = pageAt(path);
+  if (!target) throw new Error(`no page at ${path}`);
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve) => (socket.onopen = resolve));
+  const answers: any[] = [];
+  for (const [index, command] of commands.entries()) {
+    const answer = new Promise((resolve) => {
+      socket.onmessage = (message) => {
+        const data = JSON.parse(String(message.data));
+        if (data.id === index + 1) resolve(data.result ?? data.error);
+      };
+    });
+    socket.send(JSON.stringify({ id: index + 1, ...command }));
+    answers.push(await answer);
+  }
+  socket.close();
+  return answers;
+}
+
+const fillLog = join(profile, "..", "check-fill.log");
+rmSync(fillLog, { force: true });
+const site = Bun.serve({
+  hostname: "127.0.0.1",
+  port: FILL_SITE,
+  fetch: () =>
+    new Response(
+      `<!doctype html><title>sign in</title><form action="/welcome" method="post">
+        <input id=user name=username autocomplete=username>
+        <input id=pass name=password type=password autocomplete=current-password>
+        <button>Sign in</button></form>`,
+      { headers: { "content-type": "text/html" } },
+    ),
+});
+const filler = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${FILL_PORT}`, ...inBackground()], {
+  env: { ...process.env, JAAL_UI_URL: `${fillOrigin}/login`, JAAL_UI_LOG: fillLog },
+  stdout: "ignore",
+  stderr: "ignore",
+});
+const fillForeground = watchForeground(filler.pid, "import fill");
+try {
+  await waitFor("the sign-in page", 30_000, () => pageAt("/login"));
+  const read = {
+    method: "Runtime.evaluate",
+    params: {
+      expression: `JSON.stringify([user.value, pass.value, user.matches(":autofill"), pass.matches(":autofill")])`,
+      returnByValue: true,
+    },
+  };
+  let form: [string, string, boolean, boolean] = ["", "", false, false];
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    const [, , , answer] = await devtools(
+      "/login",
+      { method: "Emulation.setFocusEmulationEnabled", params: { enabled: true } },
+      ...["mousePressed", "mouseReleased"].map((type) => ({
+        method: "Input.dispatchMouseEvent",
+        params: { type, x: 400, y: 300, button: "left", clickCount: 1 },
+      })),
+      read,
+    );
+    form = JSON.parse(answer?.result?.value ?? "[]");
+    if (form[0] && form[1]) break;
+    await sleep(500);
+  }
+  record(
+    "import: a password brought from Zen fills its site's sign-in form",
+    same(form, ["ada@zen.example", "zen-fixture-1", true, true]),
+    JSON.stringify(form),
+  );
+} catch (error) {
+  record("import: a password brought from Zen fills its site's sign-in form", false, String(error instanceof Error ? error.message : error));
+} finally {
+  stopTree(filler.pid);
+  site.stop(true);
+}
+await filler.exited;
+fillForeground();
 
 await holder.exited;
 const after = snapshot().filter((line) => !line.startsWith("jaal-"));

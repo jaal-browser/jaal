@@ -17,12 +17,14 @@
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "chrome/browser/importer/importer_progress_observer.h"
+#include "chrome/common/importer/profile_import.mojom.h"
 #include "components/bookmarks/browser/base_bookmark_model_observer.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/history/core/browser/history_types.h"
 #include "components/history/core/browser/url_row.h"
 #include "jaal/import_sources.h"
 #include "jaal/public/jaal_engine.h"
+#include "mojo/public/cpp/bindings/remote.h"
 
 class Profile;
 struct TemplateURLData;
@@ -78,6 +80,8 @@ class Importer : public bookmarks::BaseBookmarkModelObserver,
   void AddFirefoxBookmarks(
       const std::vector<user_data_importer::ImportedBookmarkEntry>& bookmarks);
   void AddHistory(const history::URLRows& rows, history::VisitSource source);
+  // One login went into the profile's password store.
+  void AddedFirefoxPassword();
 
  private:
   struct Item {
@@ -112,6 +116,10 @@ class Importer : public bookmarks::BaseBookmarkModelObserver,
   void Finish(const std::string& error = std::string());
 
   void OnScanned(base::DictValue sources);
+  // The Primary Password check, one Firefox or Zen profile at a time.
+  void CheckNextKeys();
+  void OnKeysCopied(std::unique_ptr<base::ScopedTempDir> copy);
+  void OnKeysChecked(chrome::mojom::FirefoxKeyState state);
 
   void OnBookmarksRead(
       base::expected<std::vector<import::Bookmark>, std::string> bookmarks);
@@ -130,7 +138,7 @@ class Importer : public bookmarks::BaseBookmarkModelObserver,
 
   void OnSidebarRead(base::expected<base::DictValue, std::string> sidebar);
   void InstallNextExtension();
-  void OnExtensionInstalled(bool success);
+  void OnExtensionInstalled(bool success, const std::string& error);
 
   void StartFirefox();
   void OnFirefoxCopied(
@@ -157,6 +165,18 @@ class Importer : public bookmarks::BaseBookmarkModelObserver,
   base::RepeatingClosure on_progress_;
   bool scanning_ = false;
   std::optional<base::DictValue> sources_;
+  // A finished scan whose Firefox and Zen profiles are still being checked
+  // for a Primary Password; it becomes `sources_` after the last.
+  std::optional<base::DictValue> pending_sources_;
+  struct KeyCheck {
+    std::string browser;
+    std::string profile;
+    base::FilePath nss_dir;
+    base::FilePath profile_dir;
+  };
+  std::deque<KeyCheck> key_checks_;
+  std::unique_ptr<base::ScopedTempDir> key_copy_;
+  mojo::Remote<chrome::mojom::ProfileImport> key_checker_;
 
   // The current or last import.
   bool running_ = false;

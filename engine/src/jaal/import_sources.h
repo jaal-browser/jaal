@@ -53,6 +53,8 @@ struct Source {
   base::FilePath profile_dir;
   // Arc's StorableSidebar.json or the selected Zen profile's session.
   base::FilePath sidebar_file;
+  // Firefox and Zen: the install folder with nss3.dll, or empty.
+  base::FilePath nss_dir;
   // The Web Store items the scan showed for this profile.
   base::ListValue extensions;
   std::vector<std::string> items;
@@ -105,15 +107,38 @@ base::FilePath ZenSessionFile(const base::FilePath& profile_dir);
 base::expected<base::DictValue, std::string> ReadZenSidebar(
     const base::FilePath& file);
 
-// Copies a Firefox profile's places and favicons databases into `into`, for
-// Chromium's FirefoxImporter to read, and counts what it will bring.
+// A profile's "passwords" in the scan. A Firefox or Zen profile is
+// "readable" once Firefox's NSS library opened its key4.db without a
+// Primary Password, and "primary_password" when one locks it.
+inline constexpr char kReadable[] = "readable";
+inline constexpr char kPrimaryPassword[] = "primary_password";
+inline constexpr char kPasswordsUnknown[] = "unknown";
+
+// Records what the Primary Password check found for one Firefox or Zen
+// profile, and offers the "passwords" item once a profile is readable.
+void SetFirefoxPasswordState(base::DictValue& scan,
+                             const std::string& browser,
+                             const std::string& profile,
+                             const char* state);
+
+// Copies a profile's key4.db and cert9.db into `into`, for NSS to open.
+base::expected<void, std::string> CopyFirefoxKeys(
+    const base::FilePath& profile_dir,
+    const base::FilePath& into);
+
+// Copies what Chromium's FirefoxImporter reads into `into`: the places and
+// favicons databases when `places`, logins.json and the keys when
+// `passwords`. Counts what it will bring.
 struct FirefoxCounts {
   int bookmarks = -1;
   int history = -1;
+  int passwords = -1;
 };
-base::expected<FirefoxCounts, std::string> CopyFirefoxPlaces(
+base::expected<FirefoxCounts, std::string> CopyFirefoxProfile(
     const base::FilePath& profile_dir,
-    const base::FilePath& into);
+    const base::FilePath& into,
+    bool places,
+    bool passwords);
 
 }  // namespace jaal::import
 

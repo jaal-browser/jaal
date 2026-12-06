@@ -15,3 +15,4 @@ jaal/background-windows-never-activate.patch
 jaal/address-promo-without-browser-view.patch
 jaal/branding-jaal.patch
 jaal/app-icon-jaal.patch
+jaal/firefox-primary-password-check.patch

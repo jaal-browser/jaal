@@ -676,14 +676,23 @@ typedef struct jaal_engine_api {
   // when unknown. `passwords` is "none" (nothing saved), "readable" (the
   // older DPAPI encryption a program running as the user can open),
   // "locked" (Chrome's app-bound encryption: only a CSV export from that
-  // browser brings them over) or "unknown" (Firefox and Zen for now).
+  // browser brings them over), "primary_password" (Firefox or Zen with a
+  // Primary Password: a CSV too) or "unknown". Since 1.14 a Firefox or Zen
+  // profile is "readable" once Firefox's own NSS library (nss3.dll, from
+  // "nss_dir": the install folder the profile's compatibility.ini names,
+  // else the browser's App Paths entry; "" when not found) opened its
+  // key4.db without a Primary Password. The scan asks this in Chrome's
+  // profile import utility process; it decrypts nothing. Firefox and Zen
+  // profiles also report "password_count", the logins in logins.json.
   // Chromium profiles also report "password_count" and
   // "app_bound_password_count" (the number of v20 rows), or -1 on read
   // failure. These are scan counts for the CSV step.
   // `problem` is "locked" when the browser holds its files shut, as Firefox
   // does while it runs: the import would fail until the user closes it.
   // `items` lists what import_start can bring from that browser:
-  // "bookmarks", "history", "search_engine" and "sidebar". Since 1.14,
+  // "bookmarks", "history", "search_engine" and "sidebar", and since 1.14
+  // "passwords" for Firefox or Zen when one of its profiles is "readable";
+  // only such a profile can request it. Since 1.14,
   // Zen profiles can carry "has_sidebar" and a "spaces" count.
   // Chromium profiles can carry "webstore_extensions", a list of
   // {"id": "...", "name": "..."} entries. A nonempty list supports
@@ -700,7 +709,9 @@ typedef struct jaal_engine_api {
   // Bookmarks go into Chrome's bookmarks under a folder named "Imported
   // from <name>", history into Chrome's history, and the search engine
   // becomes the default. "sidebar" reads Arc or Zen's spaces and saved
-  // pages and hands them to the app in import_status. Requesting
+  // pages and hands them to the app in import_status. "passwords" brings
+  // Firefox or Zen's saved logins into the profile's password store
+  // through Chromium's own Firefox importer (NSSDecryptor). Requesting
   // "extensions" means the app has obtained consent to install the
   // scanned list. Files are read off the UI thread, and the import
   // goes on after the window closes. Progress arrives as
@@ -736,7 +747,8 @@ typedef struct jaal_engine_api {
   // "not_added" (Chrome refused the engine) or "profile_closed" (the profile
   // being imported into closed). `search_engine` is the name of the engine
   // made default, once it is. The "extensions" list gives the scanned id
-  // and name and a state of "installed", "already_installed" or "failed".
+  // and name and a state of "installed", "already_installed" or "failed";
+  // a failed one also has Chrome's "error" message.
   // A partially failed install has error "extension_install_failed".
   // `sidebar`, after an import with
   // "sidebar", holds:

@@ -64,7 +64,7 @@ pub struct Profile {
     pub bookmarks: i64,
     #[serde(default = "unknown")]
     pub history: i64,
-    /// "none", "readable", "locked" or "unknown".
+    /// "none", "readable", "locked", "primary_password" or "unknown".
     #[serde(default)]
     pub passwords: String,
     /// Counts the engine doesn't give yet; the fake does.
@@ -105,13 +105,18 @@ impl Browser {
             })
     }
 
-    /// Whether its saved passwords take a CSV the user exports.
+    /// Whether `profile`'s saved passwords take a CSV the user exports:
+    /// it has some, and they can't come straight over (Chrome's app-bound
+    /// ones, or Zen's behind a Primary Password).
+    pub fn locks_passwords_of(&self, profile: &Profile) -> bool {
+        profile.passwords != "none" && !(self.can("passwords") && profile.passwords == "readable")
+    }
+
+    /// Whether any profile's saved passwords take a CSV.
     pub fn locks_passwords(&self) -> bool {
-        !self.can("passwords")
-            && self
-                .profiles
-                .iter()
-                .any(|profile| profile.passwords != "none")
+        self.profiles
+            .iter()
+            .any(|profile| self.locks_passwords_of(profile))
     }
 
     /// Firefox and Zen use Firefox add-ons.
@@ -340,6 +345,7 @@ impl Importer for EngineImporter {
                 "search_engine" => Ok(ImportWhat::SearchEngine),
                 "sidebar" => Ok(ImportWhat::Sidebar),
                 "extensions" => Ok(ImportWhat::Extensions),
+                "passwords" => Ok(ImportWhat::Passwords),
                 _ => Err(format!("unsupported import item {what}")),
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -733,7 +739,7 @@ pub fn fake_sources(now: i64) -> Sources {
                     "Default",
                     "",
                     [21, 40, 1_880, 4, 22],
-                    "unknown",
+                    "readable",
                 )],
                 spaces: Some(3),
             },

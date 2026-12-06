@@ -64,6 +64,8 @@ source_set("jaal") {
     "//chrome/browser/bookmarks",
     "//chrome/browser/history",
     "//chrome/browser/importer",
+    "//chrome/app:generated_resources",
+    "//chrome/common/importer:interfaces",
     "//chrome/browser/password_manager/factories",
     "//chrome/browser/search_engines",
     "//components/bookmarks/browser",

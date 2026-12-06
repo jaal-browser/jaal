@@ -5,7 +5,8 @@
 //!
 //! `JAAL_UI_IMPORT` holds a JSON list of steps, run in order after a scan:
 //! - `{"browser": "chrome", "profile": "Default", "items": ["bookmarks"]}`
-//!   imports, as `Engine::start_import`;
+//!   imports, as `Engine::start_import`. With `"expect": "Invalid"` the
+//!   engine must refuse it with that error, logged as "rejected as expected";
 //! - `{"passwords_csv": "C:\\...csv"}` imports a password file;
 //! - `{"suggest": "text"}` asks the address bar for suggestions, so a check
 //!   can see imported bookmarks, history and the search engine in them;
@@ -25,6 +26,8 @@ enum Step {
         browser: String,
         profile: String,
         items: Vec<ImportWhat>,
+        /// The error the engine must answer, by its name ("Invalid").
+        expect: Option<String>,
     },
     PasswordsCsv(String),
     Suggest(String),
@@ -67,6 +70,7 @@ fn parse_steps(text: &str) -> Result<VecDeque<Step>, String> {
                     browser,
                     profile,
                     items,
+                    expect: text("expect"),
                 })
             } else {
                 Err(format!("unknown step {step}"))
@@ -168,10 +172,27 @@ impl ImportHook {
                     browser,
                     profile,
                     items,
-                } => self
-                    .engine
-                    .start_import(self.window.get(), browser, profile, items)
-                    .map(|()| Waiting::Import),
+                    expect,
+                } => {
+                    let started =
+                        self.engine
+                            .start_import(self.window.get(), browser, profile, items);
+                    match (started, expect) {
+                        (Err(error), Some(want)) if error.to_string() == *want => {
+                            log(&format!(
+                                "ui: import rejected as expected: {browser} {profile}: {error}"
+                            ));
+                            continue;
+                        }
+                        (Ok(()), Some(want)) => {
+                            log(&format!(
+                                "ui: import step failed: {browser} {profile} started, expected {want}"
+                            ));
+                            Ok(Waiting::Import)
+                        }
+                        (started, _) => started.map(|()| Waiting::Import),
+                    }
+                }
                 Step::PasswordsCsv(path) => self
                     .engine
                     .import_passwords_csv(self.window.get(), std::path::Path::new(path))
@@ -212,12 +233,26 @@ mod tests {
                 {"passwords_csv":"C:\\p.csv"},{"suggest":"garden"},{"quit":true}]"#,
         )
         .unwrap();
-        assert!(matches!(&steps[0], Step::Import { browser, profile, items }
+        assert!(
+            matches!(&steps[0], Step::Import { browser, profile, items, expect: None }
             if browser == "chrome" && profile == "Profile 1"
-                && *items == [ImportWhat::Bookmarks, ImportWhat::SearchEngine]));
+                && *items == [ImportWhat::Bookmarks, ImportWhat::SearchEngine])
+        );
         assert!(matches!(&steps[1], Step::PasswordsCsv(path) if path == "C:\\p.csv"));
         assert!(matches!(&steps[2], Step::Suggest(text) if text == "garden"));
         assert!(matches!(steps[3], Step::Quit));
+    }
+
+    #[test]
+    fn an_import_can_name_the_error_it_expects() {
+        let steps = parse_steps(
+            r#"[{"browser":"zen","profile":"Locked","items":["passwords"],"expect":"Invalid"}]"#,
+        )
+        .unwrap();
+        assert!(
+            matches!(&steps[0], Step::Import { items, expect: Some(want), .. }
+            if *items == [ImportWhat::Passwords] && want == "Invalid")
+        );
     }
 
     #[test]

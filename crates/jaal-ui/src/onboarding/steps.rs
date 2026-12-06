@@ -349,7 +349,11 @@ impl Flow {
     pub fn locked(&self) -> Vec<&Browser> {
         self.chosen()
             .into_iter()
-            .filter(|browser| browser.locks_passwords())
+            .filter(|browser| {
+                self.chosen_profiles(browser)
+                    .into_iter()
+                    .any(|profile| browser.locks_passwords_of(profile))
+            })
             .collect()
     }
 
@@ -417,6 +421,8 @@ impl Flow {
                             browser.spaces.is_some() || profile.has_sidebar
                         }
                         "extensions" => profile.extensions.unwrap_or(0) > 0,
+                        // Zen with a Primary Password takes the CSV step.
+                        "passwords" => profile.passwords == "readable",
                         _ => true,
                     })
                     .cloned()

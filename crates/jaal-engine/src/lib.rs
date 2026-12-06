@@ -505,8 +505,10 @@ pub struct ImportProfile {
     /// Rough counts, -1 when unknown.
     pub bookmarks: i64,
     pub history: i64,
-    /// "none", "readable", "locked" (only a CSV export brings them over) or
-    /// "unknown".
+    /// "none", "readable", "locked" (only a CSV export brings them over),
+    /// "primary_password" (Firefox or Zen with a Primary Password: a CSV
+    /// too) or "unknown". A readable Firefox or Zen profile brings them
+    /// with [`ImportWhat::Passwords`].
     pub passwords: String,
     /// Number of saved passwords and number using app-bound encryption,
     /// or -1 if the scan could not count them.
@@ -523,6 +525,10 @@ pub struct ImportProfile {
     pub spaces: Option<i64>,
     #[serde(default)]
     pub webstore_extensions: Vec<ImportExtension>,
+    /// Firefox and Zen: the install folder whose NSS library reads the
+    /// saved passwords, or "".
+    #[serde(default)]
+    pub nss_dir: String,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -531,6 +537,9 @@ pub struct ImportExtension {
     pub name: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub state: String,
+    /// Chrome's message when the install failed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub error: String,
 }
 
 /// What an import brings over.
@@ -547,6 +556,9 @@ pub enum ImportWhat {
     Sidebar,
     /// Install the scanned Web Store list after the user has approved it.
     Extensions,
+    /// Firefox or Zen's saved passwords, into the profile's password store,
+    /// from a profile whose `passwords` is "readable".
+    Passwords,
 }
 
 impl ImportWhat {
@@ -557,6 +569,7 @@ impl ImportWhat {
             ImportWhat::SearchEngine => "search_engine",
             ImportWhat::Sidebar => "sidebar",
             ImportWhat::Extensions => "extensions",
+            ImportWhat::Passwords => "passwords",
         }
     }
 }

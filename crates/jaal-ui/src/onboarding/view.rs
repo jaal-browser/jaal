@@ -853,7 +853,7 @@ impl Setup {
         let locked: Vec<String> = flow.locked().iter().map(|b| b.name.clone()).collect();
         let open: Vec<String> = chosen
             .iter()
-            .filter(|b| !b.locks_passwords())
+            .filter(|b| b.can("passwords") && !locked.contains(&b.name))
             .map(|b| b.name.clone())
             .collect();
         let can = |kind: Kind| {
@@ -1306,7 +1306,7 @@ impl Setup {
                 let text = if !open_from.is_empty() {
                     format!(
                         "{} from {}{}",
-                        fmt(open.done),
+                        plural(open.done, "password", "passwords"),
                         and_list(&open_from),
                         if locked.is_empty() {
                             String::new()

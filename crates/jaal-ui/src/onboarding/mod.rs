@@ -657,13 +657,14 @@ impl Setup {
             if run.is_done() && !self.rang_done {
                 self.rang_done = true;
                 log(&format!(
-                    "ui: setup import done: {} bookmarks, {} history, {} spaces",
+                    "ui: setup import done: {} bookmarks, {} history, {} spaces, {} passwords",
                     run.count(Kind::Bookmarks).total,
                     run.count(Kind::History).total,
                     run.sidebars()
                         .iter()
                         .map(|(_, s)| s.spaces.len())
-                        .sum::<usize>()
+                        .sum::<usize>(),
+                    run.count(Kind::Passwords).done
                 ));
                 self.sfx(Sfx::Done);
             }

@@ -39,6 +39,8 @@ pub const HEIGHT: f32 = 680.;
 const FADE: Duration = Duration::from_millis(500);
 
 actions!(setup, [Primary, Back, ToggleMute, FocusNext, FocusPrevious]);
+#[cfg(target_os = "macos")]
+actions!(setup, [Close]);
 
 const CONTEXT: &str = "Setup";
 
@@ -55,6 +57,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", Back, Some(CONTEXT)),
         KeyBinding::new("m", ToggleMute, Some(CONTEXT)),
     ]);
+    #[cfg(target_os = "macos")]
+    cx.bind_keys([KeyBinding::new("cmd-w", Close, Some(CONTEXT))]);
 }
 
 /// `JAAL_UI_THEME`, as the browser reads it: light or dark in place of
@@ -214,7 +218,7 @@ pub struct Setup {
     csv_importing: bool,
     csv_queued: bool,
     csv_error: Option<String>,
-    /// Whether a found password file was moved to the Recycle Bin.
+    /// Whether a found password file was moved to the system Trash or Recycle Bin.
     csv_recycled: bool,
     system_dark: bool,
     on_finish: Option<OnFinish>,
@@ -248,7 +252,7 @@ pub fn open(
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions {
             title: Some("Set up jaal".into()),
-            appears_transparent: true,
+            appears_transparent: !cfg!(target_os = "macos"),
             traffic_light_position: None,
         }),
         focus: !background,
@@ -269,22 +273,33 @@ pub fn open(
         })
         .map_err(|error| log(&format!("ui: setup window: {error}")))
         .ok()?;
-    let placed = handle.update(cx, |setup, window, cx| {
+    let _placed = handle.update(cx, |setup, window, cx| {
         if !background {
             window.activate_window();
         }
         window.focus(&setup.focus);
         setup.enter(setup.flow.screen, 1, cx);
-        (
-            crate::native_view(window).as_ptr() as isize,
-            window.scale_factor(),
-        )
+        #[cfg(target_os = "windows")]
+        if background {
+            return Some((
+                crate::native_view(window).as_ptr() as isize,
+                window.scale_factor(),
+            ));
+        }
+        #[cfg(target_os = "windows")]
+        None
     });
-    if background && let Ok((hwnd, scale)) = placed {
-        // Not from inside a GPUI update: moving the window sends WM_SIZE at
-        // once, and GPUI can't take it while it is busy.
-        cx.spawn(async move |_| show_behind(hwnd, scale, bounds))
-            .detach();
+    if background {
+        #[cfg(target_os = "macos")]
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, _| crate::show_behind(window));
+        });
+        #[cfg(target_os = "windows")]
+        if let Ok(Some((hwnd, scale))) = _placed {
+            // Moving the window sends WM_SIZE immediately. Do it outside the update.
+            cx.spawn(async move |_| show_behind(hwnd, scale, bounds))
+                .detach();
+        }
     }
     log(&format!("ui: setup opened ({mode:?})"));
     Some(handle)
@@ -319,9 +334,6 @@ fn show_behind(hwnd: isize, scale: f32, bounds: Bounds<gpui::Pixels>) {
         );
     }
 }
-
-#[cfg(not(target_os = "windows"))]
-fn show_behind(_: isize, _: f32, _: Bounds<gpui::Pixels>) {}
 
 impl Setup {
     fn new(
@@ -835,8 +847,9 @@ impl Setup {
                 Ok(()) => {
                     self.csv_recycled = true;
                     log(&format!(
-                        "ui: setup moved {} to the Recycle Bin",
-                        path.display()
+                        "ui: setup moved {} to the {}",
+                        path.display(),
+                        system::TRASH_NAME
                     ));
                 }
                 Err(error) => log(&format!(
@@ -942,7 +955,7 @@ impl Setup {
     pub(crate) fn open_default_apps(&mut self, cx: &mut Context<Self>) {
         if let Err(error) = system::open_default_apps() {
             log(&format!(
-                "ui: setup could not open Windows Settings: {error}"
+                "ui: setup could not open default browser settings: {error}"
             ));
         }
         self.flow.default = DefaultStage::Opened;

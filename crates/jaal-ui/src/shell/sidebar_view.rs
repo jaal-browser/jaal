@@ -582,7 +582,7 @@ impl Shell {
         ));
         entries.push(
             Entry::item(Some(icons::CLOSE), "Close tab", Action::CloseTab(tab))
-                .with_shortcut("Ctrl+W"),
+                .with_shortcut(crate::shortcut_label("Ctrl+W")),
         );
         entries
     }
@@ -591,7 +591,8 @@ impl Shell {
     pub(super) fn sidebar_menu(&self) -> Vec<Entry> {
         let right = self.layout.sidebar_right;
         vec![
-            Entry::item(Some(icons::PLUS), "New tab", Action::NewTab).with_shortcut("Ctrl+T"),
+            Entry::item(Some(icons::PLUS), "New tab", Action::NewTab)
+                .with_shortcut(crate::shortcut_label("Ctrl+T")),
             Entry::item(Some(icons::FOLDER), "New folder", Action::NewFolder(None)),
             Entry::Separator,
             Entry::item(Some(icons::SPACES), "New space", Action::NewSpace),
@@ -611,7 +612,7 @@ impl Shell {
                 Action::SidebarRight(!right),
             ),
             Entry::item(Some(icons::SIDEBAR), "Hide sidebar", Action::HideSidebar)
-                .with_shortcut("Ctrl+S"),
+                .with_shortcut(crate::shortcut_label("Ctrl+S")),
         ]
     }
 
@@ -1575,7 +1576,7 @@ impl Shell {
                         div()
                             .text_size(px(11.))
                             .text_color(theme.ink_3)
-                            .child("Ctrl+T"),
+                            .child(crate::shortcut_label("Ctrl+T")),
                     ),
             )
             .child(div().flex().flex_col().gap(px(2.)).children(today))

@@ -1915,6 +1915,7 @@ impl Engine {
     /// Results arrive as [`Event::FindResult`]. Empty text clears the
     /// highlights.
     pub fn find(&self, tab: Tab, text: &str, forward: bool, match_case: bool) -> Result<(), Error> {
+        mock_call!(self, find(tab, text, forward, match_case));
         let find = self.api()?.tab_find.ok_or(Error::Unsupported)?;
         let text = CString::new(text).map_err(|_| Error::Invalid)?;
         // SAFETY: text is NUL-terminated and borrowed for the call only.
@@ -1924,6 +1925,7 @@ impl Engine {
     /// Ends finding in the tab: the highlights go and the selected match
     /// stays selected.
     pub fn stop_finding(&self, tab: Tab) -> Result<(), Error> {
+        mock_call!(self, stop_finding(tab));
         let stop = self.api()?.tab_find_stop.ok_or(Error::Unsupported)?;
         // SAFETY: plain values only.
         check(unsafe { stop(tab.0) })

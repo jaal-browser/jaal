@@ -17,7 +17,21 @@ use crate::icons;
 use crate::motion;
 use crate::theme::{FONT, oklch};
 
+#[cfg(not(target_os = "macos"))]
 const DISPLAY: &str = "Segoe UI Variable Display";
+#[cfg(target_os = "macos")]
+const DISPLAY: &str = FONT;
+
+const COMPUTER: &str = if cfg!(target_os = "macos") {
+    "Mac"
+} else {
+    "PC"
+};
+const OTHER_COMPUTER: &str = if cfg!(target_os = "macos") {
+    "computer"
+} else {
+    "PC"
+};
 
 fn shadow(color: Rgba, y: f32, blur: f32, spread: f32) -> BoxShadow {
     BoxShadow {
@@ -48,9 +62,7 @@ fn icon(path: &'static str, size: f32, color: Rgba) -> gpui::Svg {
 pub(super) static ICONS_LOADED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// A browser's own app icon from Windows, or while it loads (and for a
-/// browser that isn't installed) a neutral tile with its initial: never a
-/// made-up logo.
+/// The installed app icon, or an initial while it loads or for a missing app.
 fn mark(p: &Palette, id: &str, name: &str, size: f32) -> AnyElement {
     let loaded = super::browser_icon::icon(id, || {
         ICONS_LOADED.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -667,7 +679,9 @@ impl Setup {
             .child(self.head(
                 p,
                 "Bring your things".into(),
-                Some("Found on this PC. jaal reads them here; nothing is uploaded.".into()),
+                Some(format!(
+                    "Found on this {COMPUTER}. jaal reads them here; nothing is uploaded."
+                )),
             ))
             .child(
                 div()
@@ -695,7 +709,7 @@ impl Setup {
                             .text_color(p.ink_3)
                             .when(!missing.is_empty(), |d| {
                                 d.child(format!(
-                                    "{} {} on this PC ·",
+                                    "{} {} on this {COMPUTER} ·",
                                     and_list(&missing),
                                     if missing.len() > 1 { "aren't" } else { "isn't" }
                                 ))
@@ -796,9 +810,9 @@ impl Setup {
                 p,
                 if found { "Import a file".into() } else { "Nothing to bring over".into() },
                 Some(if found {
-                    "From a browser on another PC, or a password manager.".into()
+                    format!("From a browser on another {OTHER_COMPUTER}, or a password manager.")
                 } else {
-                    "jaal didn't find another browser on this PC.".into()
+                    format!("jaal didn't find another browser on this {COMPUTER}.")
                 }),
             ))
             .child(
@@ -832,7 +846,7 @@ impl Setup {
                             .text_center()
                             .text_size(px(12.))
                             .text_color(p.ink_3)
-                            .child("Moving from another PC? Export there, then come back here, or use \"Import from another browser\" in the command bar."),
+                            .child(format!("Moving from another {OTHER_COMPUTER}? Export there, then come back here, or use \"Import from another browser\" in the command bar.")),
                     ),
             )
             .child(Self::buttons(vec![
@@ -1532,6 +1546,8 @@ impl Setup {
         };
         let export_detail = if gecko {
             "Enter your Primary Password if the browser asks."
+        } else if cfg!(target_os = "macos") {
+            "Your browser may ask you to authenticate."
         } else {
             "Windows may ask for your PIN."
         };
@@ -1736,9 +1752,12 @@ impl Setup {
                                     "{} are in.{}",
                                     plural(flow.passwords_in, "password", "passwords"),
                                     if self.csv_recycled() {
-                                        " The file is in the Recycle Bin."
+                                        format!(
+                                            " The file is in the {}.",
+                                            super::system::TRASH_NAME
+                                        )
                                     } else {
-                                        ""
+                                        String::new()
                                     }
                                 )),
                         )
@@ -2234,6 +2253,19 @@ impl Setup {
             },
         )]);
         let stage = self.flow.default;
+        let (settings_button, description, instructions) = if cfg!(target_os = "macos") {
+            (
+                "Open System Settings",
+                "Links from mail, chat and other apps will open here.",
+                "In Desktop & Dock, choose jaal as the default web browser.",
+            )
+        } else {
+            (
+                "Open Windows Settings",
+                "Links from mail, chat and other apps will open here. Windows asks you to confirm in Settings, so jaal opens the right page.",
+                "In Windows Settings, pick jaal for links. This step finishes by itself when it's set.",
+            )
+        };
         let mut buttons = Vec::new();
         if stage != DefaultStage::Done {
             buttons.push(
@@ -2244,7 +2276,7 @@ impl Setup {
         }
         if stage == DefaultStage::Ask {
             buttons.push(
-                self.button("def-open", p, "Open Windows Settings".into(), true, true)
+                self.button("def-open", p, settings_button.into(), true, true)
                     .map(|el| self.act(el, true, cx, |this, cx| this.open_default_apps(cx)))
                     .into_any_element(),
             );
@@ -2259,11 +2291,7 @@ impl Setup {
             .flex_1()
             .flex()
             .flex_col()
-            .child(self.head(
-                p,
-                "Open links in jaal".into(),
-                Some("Links from mail, chat and other apps will open here. Windows asks you to confirm in Settings, so jaal opens the right page.".into()),
-            ))
+            .child(self.head(p, "Open links in jaal".into(), Some(description.into())))
             .child(
                 div()
                     .flex_1()
@@ -2282,16 +2310,25 @@ impl Setup {
                                     .w(px(176.))
                                     .rounded(px(10.))
                                     .bg(p.raised)
-                                    .border_1().border_color(p.raised_edge).shadow(vec![shadow(oklch(0.3, 0.03, p.h, 0.12), 1., 3., 0.)])
+                                    .border_1()
+                                    .border_color(p.raised_edge)
+                                    .shadow(vec![shadow(oklch(0.3, 0.03, p.h, 0.12), 1., 3., 0.)])
                                     .px(px(12.))
                                     .py(px(10.))
                                     .text_size(px(11.5))
-                                    .child(div().flex().items_center().gap(px(7.)).mb(px(4.)).font_weight(FontWeight::SEMIBOLD).text_size(px(12.)).text_color(p.ink).child(avatar("Maya", 20.)).child("Maya"))
                                     .child(
                                         div()
-                                            .text_color(p.ink_2)
-                                            .child(message),
-                                    ),
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(7.))
+                                            .mb(px(4.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_size(px(12.))
+                                            .text_color(p.ink)
+                                            .child(avatar("Maya", 20.))
+                                            .child("Maya"),
+                                    )
+                                    .child(div().text_color(p.ink_2).child(message)),
                             )
                             .child(div().flex().gap(px(4.)).children((0..3).map(flow_dot)))
                             .child(
@@ -2300,8 +2337,22 @@ impl Setup {
                                     .rounded(px(14.))
                                     .bg(gpui::rgb(0xf6eee3))
                                     .relative()
-                                    .child(div().absolute().left(px(9.)).top(px(9.)).child(svg().path(icons::KOLAM_LINE).size(px(46.)).text_color(line)))
-                                    .child(div().absolute().left(px(9.)).top(px(9.)).child(svg().path(icons::KOLAM_DOTS).size(px(46.)).text_color(dots))),
+                                    .child(
+                                        div().absolute().left(px(9.)).top(px(9.)).child(
+                                            svg()
+                                                .path(icons::KOLAM_LINE)
+                                                .size(px(46.))
+                                                .text_color(line),
+                                        ),
+                                    )
+                                    .child(
+                                        div().absolute().left(px(9.)).top(px(9.)).child(
+                                            svg()
+                                                .path(icons::KOLAM_DOTS)
+                                                .size(px(46.))
+                                                .text_color(dots),
+                                        ),
+                                    ),
                             ),
                     )
                     .when(stage == DefaultStage::Done, |d| {
@@ -2326,11 +2377,18 @@ impl Setup {
                                 .mt(px(8.))
                                 .text_size(px(12.))
                                 .text_color(p.ink_3)
-                                .child("In Windows Settings, pick jaal for links. This step finishes by itself when it's set."),
+                                .child(instructions),
                         )
                     })
                     .when(stage == DefaultStage::Ask, |d| {
-                        d.child(div().text_center().mt(px(8.)).text_size(px(12.)).text_color(p.ink_3).child("Not now asks once more in a week, then never."))
+                        d.child(
+                            div()
+                                .text_center()
+                                .mt(px(8.))
+                                .text_size(px(12.))
+                                .text_color(p.ink_3)
+                                .child("Not now asks once more in a week, then never."),
+                        )
                     }),
             )
             .child(Self::buttons(buttons))
@@ -2388,7 +2446,14 @@ impl Setup {
             ),
             (
                 "The command bar".into(),
-                Some(["Ctrl", "T"]),
+                Some([
+                    if cfg!(target_os = "macos") {
+                        "Cmd"
+                    } else {
+                        "Ctrl"
+                    },
+                    "T",
+                ]),
                 "A site, a search or an open tab: type it and press Enter.".into(),
             ),
             (
@@ -3063,10 +3128,13 @@ impl Render for Setup {
             None
         };
         let screen = self.screen_content(self.flow.screen, &p, cx);
-        div()
-            .key_context(super::CONTEXT)
-            .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &Primary, _, cx| this.primary(cx)))
+        let root = div().key_context(super::CONTEXT).track_focus(&self.focus);
+        #[cfg(target_os = "macos")]
+        let root = root.on_action(cx.listener(|this, _: &super::Close, window, cx| {
+            this.closed_by_user(cx);
+            window.remove_window();
+        }));
+        root.on_action(cx.listener(|this, _: &Primary, _, cx| this.primary(cx)))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
             .on_action(cx.listener(|this, _: &ToggleMute, _, cx| this.toggle_mute(cx)))
             .on_action(
@@ -3086,7 +3154,9 @@ impl Render for Setup {
                 linear_color_stop(p.paint_top, 0.),
                 linear_color_stop(p.paint_bottom, 1.),
             ))
-            .child(self.titlebar(&p, cx))
+            .when(!cfg!(target_os = "macos"), |el| {
+                el.child(self.titlebar(&p, cx))
+            })
             .child(self.progress(&p))
             .child(
                 div()

@@ -227,36 +227,6 @@ impl CommandBar {
         Some((bar, view))
     }
 
-    #[cfg(feature = "mock")]
-    pub(crate) fn inline(
-        shell: WeakEntity<Shell>,
-        engine: Engine,
-        engine_window: jaal_engine::Window,
-        context: BarContext,
-        theme: Theme,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Entity<Self> {
-        cx.new(|cx| {
-            Self::new(
-                shell,
-                engine,
-                engine_window,
-                context,
-                theme,
-                (0, 0),
-                false,
-                window,
-                cx,
-            )
-        })
-    }
-
-    #[cfg(feature = "mock")]
-    pub(crate) fn inline_bounds() -> (i32, i32) {
-        (BAR_WIDTH + 2 * MARGIN, BAR_TOP - MARGIN)
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         shell: WeakEntity<Shell>,
@@ -1062,7 +1032,7 @@ fn key_cap(text: &'static str, theme: &Theme) -> gpui::Div {
         .bg(theme.fill)
         .text_size(px(11.5))
         .text_color(theme.ink_2)
-        .child(text)
+        .child(crate::shortcut_label(text))
 }
 
 /// Options for a GPUI window the engine will adopt as a child of its own.

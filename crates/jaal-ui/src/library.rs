@@ -397,7 +397,11 @@ pub fn local_offset() -> i64 {
         }
         -(bias as i64) * 60
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        objc2_foundation::NSTimeZone::localTimeZone().secondsFromGMT() as i64
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         0
     }

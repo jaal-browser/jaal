@@ -9,49 +9,94 @@ struct EngineLifetime {
 
 impl Global for EngineLifetime {}
 
+#[cfg(target_os = "macos")]
+gpui::actions!(mock, [Quit]);
+
 /// Starts the same shell as the Chromium host in a regular GPUI application.
 pub fn run() {
-    let mut config = crate::launch_config(&[]);
+    let args: Vec<String> = std::env::args().collect();
+    let mut config = crate::launch_config(&args);
     if config.urls.is_empty() {
         config.urls = START_PAGES.iter().map(|url| (*url).to_owned()).collect();
     }
     config.restore = false;
     Application::new()
         .with_assets(crate::icons::Icons)
-        .run(move |cx| match start(config, cx) {
-            #[cfg(target_os = "windows")]
-            Some(handle) if background() => {
-                let _ = handle.update(cx, |_, window, _| show_behind(window));
-            }
-            Some(_) => {}
-            None => {
-                eprintln!("Could not open the mock browser window");
+        .run(move |cx| {
+            crate::bind_keys(cx);
+            #[cfg(target_os = "macos")]
+            bind_menu(cx);
+            let (engine, events) = mock_engine(cx);
+            let profile = crate::onboarding::first_run::profile_dir(&args);
+            let opened = if crate::onboarding::first_run::shows_setup(&args, profile.as_deref()) {
+                crate::onboarding::open(
+                    crate::onboarding::steps::Mode::FirstRun,
+                    crate::onboarding::importer(engine, None),
+                    move |outcome, cx| {
+                        if let Some(shell) = open_browser(engine, config, events, cx) {
+                            let _ = shell.update(cx, |shell, _, cx| shell.apply_setup(outcome, cx));
+                            if let Some(profile) = &profile
+                                && let Err(error) = crate::onboarding::first_run::mark_done(profile)
+                            {
+                                crate::log(&format!("ui: could not mark setup done: {error}"));
+                            }
+                        } else {
+                            cx.quit();
+                        }
+                    },
+                    Some(Box::new(|cx| cx.quit())),
+                    cx,
+                )
+                .is_some()
+            } else {
+                open_browser(engine, config, events, cx).is_some()
+            };
+            if !opened {
+                eprintln!("Could not open the mock window");
                 cx.quit();
+            } else if cfg!(target_os = "macos") && !background() {
+                cx.activate(true);
             }
         });
 }
 
-fn start(
-    config: crate::shell::Config,
+#[cfg(target_os = "macos")]
+fn bind_menu(cx: &mut App) {
+    use gpui::{KeyBinding, Menu, MenuItem};
+    cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.set_menus(vec![Menu {
+        name: "jaal".into(),
+        items: vec![MenuItem::action("Quit jaal", Quit)],
+    }]);
+}
+
+fn mock_engine(
     cx: &mut App,
-) -> Option<gpui::WindowHandle<crate::shell::Shell>> {
-    crate::bind_keys(cx);
-    #[cfg(target_os = "macos")]
-    {
-        use crate::shell::{CloseTab, FocusAddress, NewTab, ReopenClosedTab, ToggleCommandBar};
-        use gpui::KeyBinding;
-        cx.bind_keys([
-            KeyBinding::new("cmd-t", NewTab, None),
-            KeyBinding::new("cmd-w", CloseTab, None),
-            KeyBinding::new("cmd-l", FocusAddress, None),
-            KeyBinding::new("cmd-shift-t", ReopenClosedTab, None),
-            KeyBinding::new("cmd-k", ToggleCommandBar, None),
-        ]);
-    }
+) -> (
+    jaal_engine::Engine,
+    futures::channel::mpsc::UnboundedReceiver<jaal_engine::Event>,
+) {
     let (mock, events) = MockEngine::new();
     let engine = mock.engine();
     cx.set_global(EngineLifetime { _engine: mock });
-    crate::start_browser(engine, config, events, Default::default(), cx)
+    (engine, events)
+}
+
+fn open_browser(
+    engine: jaal_engine::Engine,
+    config: crate::shell::Config,
+    events: futures::channel::mpsc::UnboundedReceiver<jaal_engine::Event>,
+    cx: &mut App,
+) -> Option<gpui::WindowHandle<crate::shell::Shell>> {
+    let handle = crate::start_browser(engine, config, events, Default::default(), cx)?;
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    if background() {
+        #[cfg(target_os = "macos")]
+        use crate::show_behind;
+        let _ = handle.update(cx, |_, window, _| show_behind(window));
+    }
+    Some(handle)
 }
 
 pub(crate) fn window_options(cx: &App) -> WindowOptions {
@@ -66,7 +111,7 @@ pub(crate) fn window_options(cx: &App) -> WindowOptions {
             ..Default::default()
         }),
         focus: !background(),
-        show: !cfg!(target_os = "windows") || !background(),
+        show: !cfg!(any(target_os = "windows", target_os = "macos")) || !background(),
         ..Default::default()
     }
 }
@@ -109,7 +154,10 @@ mod tests {
     #[gpui::test]
     fn a_history_suggestion_opens_a_tab(cx: &mut TestAppContext) {
         let window = cx.update(|cx| {
-            start(
+            crate::bind_keys(cx);
+            let (engine, events) = mock_engine(cx);
+            open_browser(
+                engine,
                 crate::shell::Config {
                     urls: START_PAGES.iter().map(|url| (*url).to_owned()).collect(),
                     restore: false,
@@ -119,6 +167,7 @@ mod tests {
                     shared_overlay: false,
                     bench: Default::default(),
                 },
+                events,
                 cx,
             )
             .expect("mock browser window")
@@ -136,15 +185,15 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(tabs(cx), START_PAGES);
-        cx.simulate_keystrokes(window.into(), "ctrl-t");
+        cx.simulate_keystrokes(window.into(), "secondary-t");
         cx.simulate_keystrokes(window.into(), "e x a m p l e . o");
         cx.simulate_keystrokes(window.into(), "enter");
         let mut expected = START_PAGES.to_vec();
         expected.push("https://example.org/");
         assert_eq!(tabs(cx), expected);
-        cx.simulate_keystrokes(window.into(), "ctrl-w");
+        cx.simulate_keystrokes(window.into(), "secondary-w");
         assert_eq!(tabs(cx), START_PAGES);
-        cx.simulate_keystrokes(window.into(), "ctrl-shift-t");
+        cx.simulate_keystrokes(window.into(), "secondary-shift-t");
         assert_eq!(tabs(cx), expected);
     }
 }

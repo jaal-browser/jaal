@@ -1,13 +1,5 @@
-//! Each browser's own app icon, as Windows shows it in the Start menu, for
-//! setup's import screens.
-//!
-//! The shell draws it: `IShellItemImageFactory::GetImage` on the browser's
-//! exe (found through App Paths) or, for an MSIX app like Arc, on its
-//! `shell:AppsFolder\<AUMID>` item. That reads the installed program's icon,
-//! never a profile. Icons load on a thread of their own and are cached per
-//! browser; until one arrives, or when the browser isn't installed (the
-//! checks' fixtures, the fake importer), setup draws a neutral tile with the
-//! browser's initial.
+//! Installed browser icons for setup. Icons load in the background and are
+//! cached per browser. Setup shows an initial while loading or for missing apps.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -15,7 +7,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use gpui::RenderImage;
 
 /// The size asked of the shell, in pixels: sharp at 26 DIPs up to 2x.
-pub const SIZE: i32 = 64;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+const SIZE: i32 = 64;
 
 /// A loaded icon: `Some` image, or `None` once known to be missing.
 type Slot = Option<Arc<RenderImage>>;
@@ -41,12 +34,10 @@ pub fn icon(browser: &str, on_loaded: impl FnOnce() + Send + 'static) -> Option<
     let _ = std::thread::Builder::new()
         .name("jaal-setup-icon".into())
         .spawn(move || {
-            let image = shell_item(&id).and_then(|path| load(&path).ok()).and_then(
-                |(width, height, bgra)| {
-                    let buffer = image::RgbaImage::from_raw(width, height, bgra)?;
-                    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
-                },
-            );
+            let image = load_browser(&id).and_then(|(width, height, bgra)| {
+                let buffer = image::RgbaImage::from_raw(width, height, bgra)?;
+                Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
+            });
             crate::log(&format!(
                 "ui: setup icon for {id}: {}",
                 if image.is_some() {
@@ -94,6 +85,7 @@ pub fn app_id(browser: &str) -> Option<&'static str> {
 }
 
 /// What to hand the shell for `browser`'s icon, when it is installed.
+#[cfg(not(target_os = "macos"))]
 fn shell_item(browser: &str) -> Option<String> {
     if let Some((exe, folder)) = exe_name(browser) {
         let found =
@@ -106,11 +98,51 @@ fn shell_item(browser: &str) -> Option<String> {
 }
 
 /// The App Paths entry that is this browser's own install.
+#[cfg(any(not(target_os = "macos"), test))]
 fn installed_as(paths: Vec<String>, folder: &str) -> Option<String> {
     let folder = folder.to_lowercase();
     paths
         .into_iter()
         .find(|path| path.to_lowercase().contains(&folder))
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn bundle_id(browser: &str) -> Option<&'static str> {
+    Some(match browser {
+        "chrome" => "com.google.Chrome",
+        "chrome_beta" => "com.google.Chrome.beta",
+        "chrome_dev" => "com.google.Chrome.dev",
+        "chrome_canary" => "com.google.Chrome.canary",
+        "arc" => "company.thebrowser.Browser",
+        "edge" => "com.microsoft.edgemac",
+        "brave" => "com.brave.Browser",
+        "vivaldi" => "com.vivaldi.Vivaldi",
+        "opera" => "com.operasoftware.Opera",
+        "opera_gx" => "com.operasoftware.OperaGX",
+        "helium" => "net.imput.helium",
+        "firefox" => "org.mozilla.firefox",
+        "zen" => "app.zen-browser.zen",
+        "safari" | "safari-export" => "com.apple.Safari",
+        _ => return None,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn shell_item(browser: &str) -> Option<String> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::NSString;
+
+    let bundle = NSString::from_str(bundle_id(browser)?);
+    let url = NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&bundle)?;
+    Some(url.path()?.to_string())
+}
+
+fn load_browser(browser: &str) -> Option<(u32, u32, Vec<u8>)> {
+    let load = || shell_item(browser).and_then(|path| load(&path).ok());
+    #[cfg(target_os = "macos")]
+    return objc2::rc::autoreleasepool(|_| load());
+    #[cfg(not(target_os = "macos"))]
+    load()
 }
 
 /// Premultiplied BGRA, as the shell's bitmaps hold it, to the straight
@@ -273,7 +305,40 @@ fn load(item: &str) -> Result<(u32, u32, Vec<u8>), String> {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+fn load(item: &str) -> Result<(u32, u32, Vec<u8>), String> {
+    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSWorkspace};
+    use objc2_foundation::{NSDictionary, NSFileManager, NSSize, NSString};
+
+    let path = NSString::from_str(item);
+    if !NSFileManager::defaultManager().fileExistsAtPath(&path) {
+        return Err(format!("no installed app at {item}"));
+    }
+    // Adapted from Ardia native_ui.rs. NSImage handles the system's icon
+    // representations. Decode the resulting PNG to straight BGRA for GPUI.
+    let no_icon = || format!("could not read {item}'s icon");
+    let icon = NSWorkspace::sharedWorkspace().iconForFile(&path);
+    icon.setSize(NSSize::new(f64::from(SIZE), f64::from(SIZE)));
+    let tiff = icon.TIFFRepresentation().ok_or_else(no_icon)?;
+    let bitmap = NSBitmapImageRep::imageRepWithData(&tiff).ok_or_else(no_icon)?;
+    // SAFETY: the PNG encoder accepts an empty dictionary of options.
+    let png = unsafe {
+        bitmap.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
+    }
+    .ok_or_else(no_icon)?;
+    let icon = image::load_from_memory_with_format(&png.to_vec(), image::ImageFormat::Png)
+        .map_err(|error| error.to_string())?
+        .thumbnail(SIZE as u32, SIZE as u32)
+        .into_rgba8();
+    let (width, height) = icon.dimensions();
+    let mut pixels = icon.into_raw();
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    Ok((width, height, pixels))
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn load(item: &str) -> Result<(u32, u32, Vec<u8>), String> {
     Err(format!("no shell icons here for {item}"))
 }

@@ -100,52 +100,63 @@ actions!(
 pub fn bind_keys(cx: &mut App) {
     sidebar_view::bind_keys(cx);
     cx.bind_keys([
-        KeyBinding::new("ctrl-t", NewTab, None),
-        KeyBinding::new("ctrl-w", CloseTab, None),
-        KeyBinding::new("ctrl-l", FocusAddress, None),
-        KeyBinding::new("ctrl-k", ToggleCommandBar, None),
+        KeyBinding::new("secondary-t", NewTab, None),
+        KeyBinding::new("secondary-w", CloseTab, None),
+        KeyBinding::new("secondary-l", FocusAddress, None),
+        KeyBinding::new("secondary-k", ToggleCommandBar, None),
         KeyBinding::new("f11", ToggleFullscreen, None),
-        KeyBinding::new("ctrl-shift-t", ReopenClosedTab, None),
-        KeyBinding::new("ctrl-h", ShowHistory, None),
-        KeyBinding::new("ctrl-f", Find, None),
+        KeyBinding::new("secondary-shift-t", ReopenClosedTab, None),
+        KeyBinding::new("secondary-h", ShowHistory, None),
+        KeyBinding::new("secondary-f", Find, None),
         KeyBinding::new("f3", FindNext, None),
         KeyBinding::new("shift-f3", FindPrevious, None),
-        KeyBinding::new("ctrl-s", ToggleSidebar, None),
+        KeyBinding::new("secondary-s", ToggleSidebar, None),
         // Chrome's own shortcuts, for when the sidebar has focus. While the
         // page has it they come back from the engine (shortcut_for).
-        KeyBinding::new("ctrl-r", Reload, None),
+        KeyBinding::new("secondary-r", Reload, None),
         KeyBinding::new("f5", Reload, None),
-        KeyBinding::new("ctrl-shift-r", ReloadHard, None),
-        KeyBinding::new("ctrl-f5", ReloadHard, None),
+        KeyBinding::new("secondary-shift-r", ReloadHard, None),
+        KeyBinding::new("secondary-f5", ReloadHard, None),
         KeyBinding::new("shift-f5", ReloadHard, None),
-        KeyBinding::new("alt-left", GoBack, None),
-        KeyBinding::new("alt-right", GoForward, None),
-        KeyBinding::new("ctrl-=", ZoomIn, None),
-        KeyBinding::new("ctrl-+", ZoomIn, None),
-        KeyBinding::new("ctrl--", ZoomOut, None),
-        KeyBinding::new("ctrl-0", ZoomReset, None),
-        KeyBinding::new("ctrl-p", Print, None),
+        KeyBinding::new("secondary-=", ZoomIn, None),
+        KeyBinding::new("secondary-+", ZoomIn, None),
+        KeyBinding::new("secondary--", ZoomOut, None),
+        KeyBinding::new("secondary-0", ZoomReset, None),
+        KeyBinding::new("secondary-p", Print, None),
         KeyBinding::new("f12", DevTools, None),
-        KeyBinding::new("ctrl-shift-i", DevTools, None),
-        KeyBinding::new("ctrl-shift-j", DevToolsConsole, None),
-        KeyBinding::new("ctrl-shift-c", DevToolsInspect, None),
-        KeyBinding::new("ctrl-u", ViewSource, None),
+        KeyBinding::new("secondary-shift-i", DevTools, None),
+        KeyBinding::new("secondary-shift-j", DevToolsConsole, None),
+        KeyBinding::new("secondary-shift-c", DevToolsInspect, None),
+        KeyBinding::new("secondary-u", ViewSource, None),
         KeyBinding::new("shift-escape", TaskManager, None),
-        KeyBinding::new("ctrl-j", ShowDownloads, None),
-        KeyBinding::new("ctrl-shift-delete", ClearBrowsingData, None),
+        KeyBinding::new("secondary-j", ShowDownloads, None),
+        KeyBinding::new("secondary-shift-delete", ClearBrowsingData, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-pagedown", NextTab, None),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
         KeyBinding::new("ctrl-pageup", PreviousTab, None),
-        KeyBinding::new("ctrl-1", SelectTab1, None),
-        KeyBinding::new("ctrl-2", SelectTab2, None),
-        KeyBinding::new("ctrl-3", SelectTab3, None),
-        KeyBinding::new("ctrl-4", SelectTab4, None),
-        KeyBinding::new("ctrl-5", SelectTab5, None),
-        KeyBinding::new("ctrl-6", SelectTab6, None),
-        KeyBinding::new("ctrl-7", SelectTab7, None),
-        KeyBinding::new("ctrl-8", SelectTab8, None),
-        KeyBinding::new("ctrl-9", SelectLastTab, None),
+        KeyBinding::new("secondary-1", SelectTab1, None),
+        KeyBinding::new("secondary-2", SelectTab2, None),
+        KeyBinding::new("secondary-3", SelectTab3, None),
+        KeyBinding::new("secondary-4", SelectTab4, None),
+        KeyBinding::new("secondary-5", SelectTab5, None),
+        KeyBinding::new("secondary-6", SelectTab6, None),
+        KeyBinding::new("secondary-7", SelectTab7, None),
+        KeyBinding::new("secondary-8", SelectTab8, None),
+        KeyBinding::new("secondary-9", SelectLastTab, None),
+    ]);
+    #[cfg(not(target_os = "macos"))]
+    cx.bind_keys([
+        KeyBinding::new("alt-left", GoBack, None),
+        KeyBinding::new("alt-right", GoForward, None),
+    ]);
+    #[cfg(target_os = "macos")]
+    cx.bind_keys([
+        KeyBinding::new("ctrl-cmd-f", ToggleFullscreen, None),
+        KeyBinding::new("cmd-[", GoBack, None),
+        KeyBinding::new("cmd-]", GoForward, None),
+        KeyBinding::new("cmd-g", FindNext, None),
+        KeyBinding::new("cmd-shift-g", FindPrevious, None),
     ]);
 }
 
@@ -1002,7 +1013,7 @@ impl Shell {
                     .update(cx, |page, cx| page.show(tab, crash, host, cx));
             }
             (Some((tab, crash, host)), None) => {
-                if self.shared_overlay {
+                if self.shared_overlay || self.engine.is_mock() {
                     self.later_in_window(cx, move |this, window, cx| {
                         let shell = cx.entity().downgrade();
                         let active = this.info.is_some_and(|info| info.active);
@@ -1070,7 +1081,7 @@ impl Shell {
         // the first as "keep downloading".
         self.close_close_prompt(cx);
         self.close_command_bar(false, cx);
-        if self.shared_overlay {
+        if self.shared_overlay || self.engine.is_mock() {
             self.later_in_window(cx, move |this, window, cx| {
                 let shell = cx.entity().downgrade();
                 let prompt =
@@ -1489,7 +1500,7 @@ impl Shell {
         let Some((start_x, start_width)) = self.resizing else {
             return;
         };
-        let width = if self.layout.sidebar_right && self.shared_overlay {
+        let width = if self.layout.sidebar_right && (self.shared_overlay || self.engine.is_mock()) {
             (start_width as f32 - (x - start_x)).round() as i32
         } else if self.layout.sidebar_right {
             // The sidebar's window grows to the left, so its own
@@ -1926,31 +1937,13 @@ impl Shell {
             return;
         }
         self.close_command_bar(false, cx);
-        #[cfg(feature = "mock")]
-        if self.engine.is_mock() {
-            self.later_in_window(cx, move |this, window, cx| {
-                let bar = CommandBar::inline(
-                    cx.entity().downgrade(),
-                    this.engine,
-                    this.engine_window,
-                    this.bar_context(mode),
-                    this.theme.clone(),
-                    window,
-                    cx,
-                );
-                this.command_bar = Some(Hosted::inline(bar));
-                log(&format!("ui: command bar opened ({mode:?})"));
-                cx.notify();
-            });
-            return;
-        }
         let shell = cx.entity().downgrade();
         let context = self.bar_context(mode);
         let owned_popup = self.shared_overlay
             && self
                 .info
                 .is_some_and(|info| info.client_width < crate::command_bar::BAR_WIDTH);
-        if self.shared_overlay && !owned_popup {
+        if self.engine.is_mock() || (self.shared_overlay && !owned_popup) {
             self.later_in_window(cx, move |this, window, cx| {
                 let theme = this.theme.clone();
                 let insets = (this.page_left(), this.page_right());
@@ -2160,14 +2153,18 @@ impl Shell {
         log("ui: command bar closed");
         bar.close(self.engine, self.engine_window, cx);
         if refocus_page {
-            if self.engine.is_mock() {
-                let focus = self.focus_handle.clone();
-                self.later_in_window(cx, move |_, window, _| window.focus(&focus));
-            } else {
-                let _ = self.engine.focus_page(self.engine_window);
-            }
+            self.refocus_page(cx);
         }
         cx.notify();
+    }
+
+    fn refocus_page(&mut self, cx: &mut Context<Self>) {
+        if self.engine.is_mock() {
+            let focus = self.focus_handle.clone();
+            self.later_in_window(cx, move |_, window, _| window.focus(&focus));
+        } else {
+            let _ = self.engine.focus_page(self.engine_window);
+        }
     }
 
     fn find_bar_tab(&self) -> Option<Tab> {
@@ -2199,7 +2196,7 @@ impl Shell {
             return;
         };
         self.close_command_bar(false, cx);
-        if self.shared_overlay {
+        if self.shared_overlay || self.engine.is_mock() {
             self.later_in_window(cx, move |this, window, cx| {
                 let shell = cx.entity().downgrade();
                 let bar = cx.new(|cx| {
@@ -2253,7 +2250,7 @@ impl Shell {
         let _ = self.engine.stop_finding(tab);
         bar.close(self.engine, self.engine_window, cx);
         if refocus_page {
-            let _ = self.engine.focus_page(self.engine_window);
+            self.refocus_page(cx);
         }
         cx.notify();
     }
@@ -3140,19 +3137,29 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.shared_overlay {
+        if !self.shared_overlay && !self.engine.is_mock() {
             return self.render_sidebar(window, cx);
         }
-        let mode = self.layout_mode;
-        let hidden_at_right = mode == Some(LayoutMode::SidebarHidden) && self.layout.sidebar_right;
-        let sidebar = (mode != Some(LayoutMode::PageAlone)).then(|| {
-            let sidebar = self.render_sidebar(window, cx);
-            div()
-                .absolute()
-                .inset_0()
-                .when(hidden_at_right, |view| view.flex().justify_end())
-                .child(sidebar)
-        });
+        let sidebar = if self.engine.is_mock() {
+            Some(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .child(self.render_sidebar(window, cx)),
+            )
+        } else {
+            let mode = self.layout_mode;
+            let hidden_at_right =
+                mode == Some(LayoutMode::SidebarHidden) && self.layout.sidebar_right;
+            (mode != Some(LayoutMode::PageAlone)).then(|| {
+                let sidebar = self.render_sidebar(window, cx);
+                div()
+                    .absolute()
+                    .inset_0()
+                    .when(hidden_at_right, |view| view.flex().justify_end())
+                    .child(sidebar)
+            })
+        };
         if self.native_modal {
             return div().size_full().children(sidebar).into_any_element();
         }
@@ -3224,9 +3231,15 @@ impl Render for Shell {
                 .on_any_mouse_down(dismiss)
                 .child(overlay::dismiss_area())
         });
+        let (mock_content, sidebar) = if self.engine.is_mock() {
+            (sidebar, None)
+        } else {
+            (None, sidebar)
+        };
         div()
             .size_full()
             .relative()
+            .children(mock_content)
             .children(page_view)
             .children(outside)
             .children(sidebar)

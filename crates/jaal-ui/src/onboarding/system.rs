@@ -1,7 +1,4 @@
-//! What setup asks of Windows itself: the Downloads folder and a watch on
-//! it for the password file, the Recycle Bin, opening another browser at its
-//! password settings, Windows Settings at the default apps, and which
-//! browser opens links now.
+//! Setup's native services for password exports and default browsers.
 //!
 //! Under --jaal-background nothing here opens another program: a check must
 //! never put a window in front of the person using the laptop.
@@ -10,15 +7,24 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+pub const TRASH_NAME: &str = if cfg!(target_os = "macos") {
+    "Trash"
+} else {
+    "Recycle Bin"
+};
+
 /// The folder browsers save downloads to. `JAAL_UI_DOWNLOADS` overrides it,
 /// so checks watch a folder of their own.
 pub fn downloads_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("JAAL_UI_DOWNLOADS") {
         return Some(PathBuf::from(dir));
     }
-    known_downloads().or_else(|| {
+    let dir = known_downloads();
+    #[cfg(not(target_os = "macos"))]
+    let dir = dir.or_else(|| {
         std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join("Downloads"))
-    })
+    });
+    dir
 }
 
 #[cfg(target_os = "windows")]
@@ -53,7 +59,24 @@ fn known_downloads() -> Option<PathBuf> {
     Some(PathBuf::from(text))
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+fn known_downloads() -> Option<PathBuf> {
+    use objc2_foundation::{NSFileManager, NSSearchPathDirectory, NSSearchPathDomainMask};
+    if background() {
+        // Automation supplies a disposable folder through JAAL_UI_DOWNLOADS.
+        return None;
+    }
+    NSFileManager::defaultManager()
+        .URLsForDirectory_inDomains(
+            NSSearchPathDirectory::DownloadsDirectory,
+            NSSearchPathDomainMask::UserDomainMask,
+        )
+        .firstObject()?
+        .path()
+        .map(|path| PathBuf::from(path.to_string()))
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn known_downloads() -> Option<PathBuf> {
     None
 }
@@ -144,12 +167,33 @@ pub fn recycle(path: &Path) -> Result<(), String> {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+pub fn recycle(path: &Path) -> Result<(), String> {
+    use objc2_foundation::{NSFileManager, NSURL};
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let absolute = std::path::absolute(path).map_err(|error| error.to_string())?;
+    let path = CString::new(absolute.as_os_str().as_bytes()).map_err(|error| error.to_string())?;
+    // SAFETY: the absolute filesystem path is NUL terminated and lives through the call.
+    let url = unsafe {
+        NSURL::fileURLWithFileSystemRepresentation_isDirectory_relativeToURL(
+            std::ptr::NonNull::from(path.as_c_str()).cast(),
+            false,
+            None,
+        )
+    };
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, None)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn recycle(path: &Path) -> Result<(), String> {
     std::fs::remove_file(path).map_err(|error| error.to_string())
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 fn background() -> bool {
     std::env::args().any(|arg| arg == "--jaal-background")
 }
@@ -192,12 +236,13 @@ fn shell_open(file: &str, parameters: Option<&str>) -> Result<(), String> {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn shell_open(file: &str, _: Option<&str>) -> Result<(), String> {
     Err(format!("can't open {file} here"))
 }
 
-/// Windows Settings at jaal's default app page, or the general list.
+/// Opens the system's default browser settings.
+#[cfg(not(target_os = "macos"))]
 pub fn open_default_apps() -> Result<(), String> {
     #[cfg(target_os = "windows")]
     // The name must match the value in install-app.ps1's RegisteredApplications key.
@@ -207,6 +252,23 @@ pub fn open_default_apps() -> Result<(), String> {
         return Ok(());
     }
     shell_open("ms-settings:defaultapps", None)
+}
+
+#[cfg(target_os = "macos")]
+pub fn open_default_apps() -> Result<(), String> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSString, NSURL};
+
+    if background() {
+        crate::log("ui: setup would open System Settings at Desktop & Dock");
+        return Ok(());
+    }
+    let pane = NSString::from_str("x-apple.systempreferences:com.apple.Desktop-Settings.extension");
+    if NSURL::URLWithString(&pane).is_some_and(|url| NSWorkspace::sharedWorkspace().openURL(&url)) {
+        Ok(())
+    } else {
+        Err("macOS could not open Desktop & Dock".into())
+    }
 }
 
 /// Where a browser keeps its saved passwords, and its program's name, for
@@ -231,7 +293,26 @@ pub fn password_page(browser: &str) -> Option<(&'static str, &'static str)> {
 pub fn open_password_page(browser: &str) -> Result<(), String> {
     let (exe, page) =
         password_page(browser).ok_or_else(|| format!("no password page for {browser}"))?;
-    shell_open(exe, Some(page))
+    #[cfg(not(target_os = "macos"))]
+    return shell_open(exe, Some(page));
+    #[cfg(target_os = "macos")]
+    {
+        let _ = exe;
+        let bundle = super::browser_icon::bundle_id(browser)
+            .ok_or_else(|| format!("no app bundle for {browser}"))?;
+        if background() {
+            crate::log(&format!("ui: setup would open {page} in {bundle}"));
+            return Ok(());
+        }
+        let status = std::process::Command::new("/usr/bin/open")
+            .args(["-b", bundle, page])
+            .status()
+            .map_err(|error| error.to_string())?;
+        status
+            .success()
+            .then_some(())
+            .ok_or_else(|| format!("macOS could not open {page} in {bundle}"))
+    }
 }
 
 /// The ProgId Windows opens https links with.
@@ -269,13 +350,35 @@ fn current_user_registry_string(key: &str, value: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buffer[..length]))
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+pub fn link_handler() -> Option<String> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSBundle, NSString, NSURL};
+
+    let probe = NSURL::URLWithString(&NSString::from_str("https://example.com"))?;
+    let handler = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&probe)?;
+    Some(
+        NSBundle::bundleWithURL(&handler)?
+            .bundleIdentifier()?
+            .to_string(),
+    )
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn link_handler() -> Option<String> {
     None
 }
 
 /// Whether links already open in jaal.
 pub fn jaal_is_default() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_foundation::NSBundle;
+        NSBundle::mainBundle()
+            .bundleIdentifier()
+            .is_some_and(|id| link_handler().as_deref() == Some(&id.to_string()))
+    }
+    #[cfg(not(target_os = "macos"))]
     link_handler().is_some_and(|prog_id| prog_id.to_lowercase().starts_with("jaal"))
 }
 

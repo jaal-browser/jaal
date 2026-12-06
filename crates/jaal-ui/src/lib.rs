@@ -32,6 +32,7 @@ mod crash_view;
 pub mod downloads;
 mod find_bar;
 pub mod icons;
+#[cfg(any(target_os = "windows", test))]
 mod import_hook;
 pub mod library;
 pub mod library_view;

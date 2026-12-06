@@ -28,6 +28,8 @@ import {
   children,
   devToolsFlag,
   devToolsHttp,
+  sharedOverlayRequested,
+  sharedRegion,
   finish,
   freshDir,
   inBackground,
@@ -335,11 +337,14 @@ try {
   );
   if (main) {
     const scale = Number((await waitFor("the browser's scale", 10_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
+    const shared = sharedOverlayRequested();
+    const commandBar = () => shared ? sharedRegion(main.hwnd, log, "command-bar")
+      : children(main.hwnd).find((child) =>
+        child.visible && child.className === "Zed::Window" && Math.abs(child.rect.right - child.rect.left - (620 + 256) * scale) < 4,
+      );
     for (const [text, kind, url] of [["orchard", "bookmark", bookmarkUrl], ["aviary", "history", historyUrl]]) {
       await openCommandBar();
-      const bar = await waitFor("the command bar", 5_000, () => children(main.hwnd).find((child) =>
-        child.visible && child.className === "Zed::Window" && Math.abs(child.rect.right - child.rect.left - (620 + 256) * scale) < 4,
-      ));
+      const bar = await waitFor("the command bar", 5_000, commandBar);
       ps("postchars", bar.hwnd, text);
       const suggestion = await waitFor(`the ${kind} suggestion`, 15_000, () =>
         readLog(log).split(/\r?\n/).find((line) => line.includes(`ui: suggestions for "${text}"`) && line.includes(`${kind} ${url}`)),
@@ -347,12 +352,12 @@ try {
       record(`onboarding: the browser suggests the imported ${kind}`, !!suggestion, suggestion ?? `missing ${url}`);
       ps("print", main.hwnd, join(shots, `A10-${kind}.png`));
       ps("postkey", bar.hwnd, "esc");
-      await waitFor("the command bar to close", 5_000, () => !children(main.hwnd).some((child) => child.hwnd === bar.hwnd && child.visible));
+      await waitFor("the command bar to close", 5_000, () => shared
+        ? !commandBar()
+        : !children(main.hwnd).some((child) => child.hwnd === bar.hwnd && child.visible));
     }
     await openCommandBar();
-    const searchBar = await waitFor("the command bar for search", 5_000, () => children(main.hwnd).find((child) =>
-      child.visible && child.className === "Zed::Window" && Math.abs(child.rect.right - child.rect.left - (620 + 256) * scale) < 4,
-    ));
+    const searchBar = await waitFor("the command bar for search", 5_000, commandBar);
     const query = "jaal onboarding search verification";
     ps("postchars", searchBar.hwnd, query);
     const suggestion = await waitLog("DuckDuckGo suggestions", /suggestions for "jaal onboarding search verification"[^\n]*https:\/\/duckduckgo\.com\//, 10_000);

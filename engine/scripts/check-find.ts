@@ -12,7 +12,7 @@
 
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, devToolsFlag, devToolsHttp, children, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
+import { EXE, devToolsFlag, devToolsHttp, children, finish, inBackground, profileDir, ps, readLog, record, sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 
 const profile = profileDir("engine-find", "check");
 const log = join(profile, "..", "check-ui.log");
@@ -97,8 +97,9 @@ try {
     opened = await waitFor("the find bar", 3_000, () => readLog(log).includes("ui: find bar opened")).catch(() => false);
   }
   // The bar's window: a Zed window about 348 by 86 DIPs.
+  const shared = sharedOverlayRequested();
   const bar = await waitFor("the find bar's window", 5_000, () =>
-    children(main.hwnd).find(
+    shared ? sharedRegion(main.hwnd, log, "find-bar") : children(main.hwnd).find(
       (c) => c.visible && c.className === "Zed::Window" && Math.abs(c.rect.right - c.rect.left - 348 * scale) < 4,
     ),
   ).catch(() => undefined);
@@ -113,7 +114,7 @@ try {
   ps("postchars", bar.hwnd, "apple");
   const typed = await waitFor("three matches", 5_000, () => lastFound() === "1 of 3").catch(() => lastFound());
   record("find: typing a word counts its matches and selects the first", typed === true, `last count: ${typed === true ? "1 of 3" : typed}`);
-  ps("print", bar.hwnd, shot);
+  ps("print", shared ? main.hwnd : bar.hwnd, shot);
   ps("print", main.hwnd, windowShot);
 
   ps("postkey", bar.hwnd, "enter");
@@ -123,12 +124,20 @@ try {
   // The up button: 26 DIPs, left of the down and close buttons, 6 in from
   // the bar's right edge, inside the 24 DIP shadow margin.
   const px = (v: number) => Math.round(v * scale);
-  ps("postclick", bar.hwnd, px(24 + 300 - 6 - 26 * 2 - 13), px(24 + 19));
+  if (shared) {
+    const body = sharedRegion(main.hwnd, log, "find-bar")!;
+    ps("postclick", body.hwnd, body.x + px(300 - 6 - 26 * 2 - 13), body.y + px(19));
+  } else {
+    ps("postclick", bar.hwnd, px(24 + 300 - 6 - 26 * 2 - 13), px(24 + 19));
+  }
   const previous = await waitFor("the first match again", 5_000, () => lastFound() === "1 of 3").catch(() => lastFound());
   record("find: the up button selects the previous match", previous === true, `last count: ${previous === true ? "1 of 3" : previous}`);
 
   ps("postkey", bar.hwnd, "esc");
-  const closed = await waitFor("the bar to close", 5_000, () => readLog(log).includes("ui: find bar closed")).catch(() => false);
+  const closed = await waitFor("the bar to close", 5_000, () =>
+    readLog(log).includes("ui: find bar closed") &&
+      (!shared || !sharedRegion(main.hwnd, log, "find-bar")),
+  ).catch(() => false);
   await sleep(500);
   const [selection] = (await devtools({
     method: "Runtime.evaluate",

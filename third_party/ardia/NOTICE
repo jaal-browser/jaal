@@ -8,3 +8,17 @@ d07d1aeebe55a76d4e3f9253786d4979c6f70fcb. The implementation uses jaal's
 own engine API and GPUI host.
 
 https://github.com/ardia-browser/ardia/tree/d07d1aeebe55a76d4e3f9253786d4979c6f70fcb
+
+The Windows overlay implementation used these references:
+
+- 6584fef41cf28df6feeeae9c395959b91544f3ae
+  third_party/gpui/gpui_windows/src/directx_renderer.rs
+  The premultiplied composition target and the use of shared device-pixel
+  edges for the page and overlay.
+- 49372973a4a499e4272dd9dcbcb07be0932fe55a
+  crates/ardia-ui/src/content/web_slot.rs
+  crates/ardia-app/src/page_inert.rs
+  Measuring the clipped overlay body during GPUI layout and consuming an
+  outside press when it dismisses an overlay.
+
+jaal implements these ideas in its own GPUI and Views hosting code.

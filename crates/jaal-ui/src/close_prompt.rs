@@ -63,7 +63,7 @@ pub fn words_for(downloads: u32) -> (String, String) {
 
 /// Centered over the page, a third of the way down: `page_left` and
 /// `page_right` are the page's edges from the window's.
-fn view_options(page_left: i32, page_right: i32) -> ViewOptions {
+pub(crate) fn view_options(page_left: i32, page_right: i32) -> ViewOptions {
     ViewOptions {
         placement: Placement {
             left: Some(page_left),
@@ -103,19 +103,7 @@ impl ClosePrompt {
         let prompt = cx
             .open_window(
                 child_window_options(WIDTH + 2 * MARGIN, HEIGHT + 2 * MARGIN),
-                |window, cx| {
-                    cx.new(|cx| {
-                        let focus_handle = cx.focus_handle();
-                        window.focus(&focus_handle);
-                        ClosePrompt {
-                            shell,
-                            view: crate::native_view(window),
-                            downloads,
-                            theme,
-                            focus_handle,
-                        }
-                    })
-                },
+                |window, cx| cx.new(|cx| ClosePrompt::new(shell, downloads, theme, window, cx)),
             )
             .map_err(|error| log(&format!("ui: close prompt window: {error}")))
             .ok()?;
@@ -129,6 +117,24 @@ impl ClosePrompt {
             .attach_view(engine_window, view, view_options(page_left, page_right))
             .ok()?;
         Some((prompt, view))
+    }
+
+    pub(crate) fn new(
+        shell: WeakEntity<Shell>,
+        downloads: u32,
+        theme: Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let focus_handle = cx.focus_handle();
+        window.focus(&focus_handle);
+        Self {
+            shell,
+            view: crate::native_view(window),
+            downloads,
+            theme,
+            focus_handle,
+        }
     }
 
     fn answer(&mut self, answer: Answer, cx: &mut Context<Self>) {
@@ -201,6 +207,9 @@ impl Render for ClosePrompt {
                     .gap(px(6.))
                     .p(px(18.))
                     .rounded(px(RADIUS))
+                    .relative()
+                    .occlude()
+                    .child(crate::overlay::body("close-prompt", RADIUS, BLUR))
                     .bg(theme.glass)
                     .border_1()
                     .border_color(theme.glass_edge)

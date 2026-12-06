@@ -40,6 +40,8 @@ import {
   rectOf,
   row,
   sameRect,
+  sharedOverlay,
+  sharedOverlayRequested,
   show,
   sleep,
   stopTree,
@@ -52,6 +54,7 @@ import { ENGINE, REPO } from "./lib";
 const results = join(REPO, "target", "acceptance", "m2");
 const screens = join(REPO, "bakeoff", "results", "screens");
 const saveScreens = process.argv.includes("--save-screens");
+const shared = sharedOverlayRequested();
 const symbolsUi = join(REPO, "target", "symbols", "release", "jaal_ui.dll");
 const plainUi = join(REPO, "target", "release", "jaal_ui.dll");
 const ui = existsSync(symbolsUi) ? symbolsUi : plainUi;
@@ -150,7 +153,9 @@ function band(n: number): [number, number] {
 }
 const titleIs = (title: string) => new RegExp(`TabState\\(TabState \\{[^\\n]*title: "${title}"`);
 const pageChild = () => children(hwnd).find((c) => c.className === "Chrome_RenderWidgetHostHWND" && c.visible);
-const sidebarChild = () => children(hwnd).find((c) => c.className !== "Chrome_RenderWidgetHostHWND" && c.visible && sameRect(c.rect, sidebarRect(client()), 2));
+const sidebarChild = () => shared
+  ? sharedOverlay(hwnd)
+  : children(hwnd).find((c) => c.className !== "Chrome_RenderWidgetHostHWND" && c.visible && sameRect(c.rect, sidebarRect(client()), 2));
 
 /// The sidebar and the page are where the layout says, for the window as it
 /// is now.
@@ -161,6 +166,12 @@ function layoutProblems(): string[] {
   if (!page) problems.push("no visible page window");
   else if (!sameRect(page.rect, pageRect(c), 2)) problems.push(`page at ${show(page.rect)}, expected ${show(pageRect(c))}`);
   if (!sidebarChild()) problems.push(`no sidebar window at ${show(sidebarRect(c))}`);
+  if (shared) {
+    const overlay = sharedOverlay(hwnd);
+    if (overlay && ps("hittest", overlay.hwnd, dip(80), dip(110)) !== "1") {
+      problems.push("the visible sidebar does not own its interior");
+    }
+  }
   return problems;
 }
 
@@ -231,6 +242,19 @@ try {
   ps("wake");
   ps("place", hwnd, 80, 60, 2200, 1500);
   ps("front", hwnd);
+
+  if (shared) {
+    await check("shared overlay and page helper use the Views UI thread", async () => {
+      const overlay = await waitFor("the full-client GPUI child", 10_000, () => sharedOverlay(hwnd));
+      const page = await waitFor("the visible Chromium helper", 10_000, pageChild);
+      const thread = ps("window-thread", hwnd);
+      expect(thread !== "0" && thread === ps("window-thread", overlay.hwnd) &&
+        thread === ps("window-thread", page.hwnd), "the three HWNDs do not share a thread");
+      const barePage = ps("hittest", overlay.hwnd, dip(SIDEBAR + 20), dip(70));
+      expect(barePage === "-1", `bare page hit-test returned ${barePage}`);
+      return `Views, GPUI and Chromium's page helper use thread ${thread}. Bare page returns HTTRANSPARENT.`;
+    });
+  }
   await sleep(1200);
 
   await check("sidebar: GPUI draws in the engine's window, the page beside it", async () => {
@@ -425,6 +449,31 @@ try {
     return `the alert spans x ${left} to ${right} (first seen as ${span}); the page spans ${page.left} to ${page.right}; their centre lines differ by ${offCentre} px, and the sidebar ends at ${page.left}`;
   });
 
+  if (shared) {
+    await check("shared overlay: wheels reach the page and an outside click only dismisses the bar", async () => {
+      since();
+      ps("key", "ctrl+k");
+      await waitFor("the command bar", 6000, () => fresh().includes("ui: command bar opened"));
+      const page = pageRect(client());
+      const x = page.right - dip(40);
+      const y = band(1)[1];
+      ps("wheel", x, y, "down", 1);
+      await waitFor("the page's vertical wheel", 6000, () => titleIs("wheel:vertical").test(fresh()));
+      ps("hwheel", x, y);
+      await waitFor("the page's horizontal wheel", 6000, () => titleIs("wheel:horizontal").test(fresh()));
+      expect(!fresh().includes("ui: command bar closed"), "wheeling the page closed the bar");
+      ps("type", "overlay probe");
+      await waitFor("text in the bar", 6000, () => fresh().includes('ui: suggestions for "overlay probe"'));
+      ps("click", x, y);
+      await waitFor("the bar to close", 6000, () => fresh().includes("ui: command bar closed"));
+      await sleep(350);
+      expect(!titleIs("jaal M2 linked page").test(fresh()), "the dismissal also clicked the page's link");
+      ps("click", x, y);
+      await waitFor("the link after dismissal", 6000, () => titleIs("jaal M2 linked page").test(fresh()));
+      return "Both wheel axes reached Chromium while the bar kept keyboard focus. The second click followed the link.";
+    });
+  }
+
   // The striped page, for the command bar's blur.
   await check("command bar: draws over the page with blur and a shadow", async () => {
     const c = client();
@@ -458,19 +507,33 @@ try {
     return `blurred under the bar and sharp around it; the page under the bar's edge is ${(far - near).toFixed(0)} levels darker than further down (the shadow); the only window with a taskbar button is the main one`;
   });
 
-  await check("command bar: closing it destroys its window", async () => {
+  await check(shared ? "command bar: closing it clears the shared overlay" : "command bar: closing it destroys its window", async () => {
     // Esc closes the bar from inside the bar's own update, the path where
     // GPUI can't reach the window to remove it. Each close used to leave one
     // hidden child window behind.
     const before = children(hwnd).length;
+    const overlay = shared ? sharedOverlay(hwnd) : undefined;
     for (let i = 0; i < 5; i++) {
       since();
       ps("key", "ctrl+k");
       await waitFor("the command bar", 6000, () => fresh().includes("ui: command bar opened"));
       await sleep(300);
+      const c = client();
+      const body = barRect(c);
+      const x = (body.left + body.right) / 2 - c.left;
+      const y = body.top - c.top + dip(20);
+      if (overlay) {
+        expect(children(hwnd).length === before, "the shared bar opened an extra child window");
+        expect(ps("hittest", overlay.hwnd, x, y) === "1", "the open bar does not own keyboard field clicks");
+      }
       ps("key", "esc");
       await waitFor("the bar to close", 6000, () => fresh().includes("ui: command bar closed"));
       await sleep(300);
+      if (overlay) {
+        expect(sharedOverlay(hwnd)?.hwnd === overlay.hwnd, "closing the bar replaced the shared child");
+        expect(ps("hittest", overlay.hwnd, x, y) === "-1", "the closed bar still owns clicks on the page");
+        expect(barRows(body).inside.step >= 80, "the closed bar left blur or pixels over the stripes");
+      }
     }
     const after = children(hwnd).length;
     expect(after === before, `the window had ${before} child windows before 5 opens and closes of the bar, and ${after} after`);

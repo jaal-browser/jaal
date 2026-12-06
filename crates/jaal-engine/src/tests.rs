@@ -669,6 +669,70 @@ fn setup_selects_a_search_engine_and_the_address_bar_uses_it() {
 }
 
 #[test]
+fn abi_1_14_keeps_restored_tabs_and_requires_1_15_for_overlays() {
+    unsafe extern "C" fn restore(
+        _window: sys::jaal_handle,
+        _url: *const c_char,
+        _title: *const c_char,
+        out: *mut sys::jaal_handle,
+    ) -> sys::jaal_status {
+        // SAFETY: open_restored_tab supplies writable handle storage.
+        unsafe {
+            out.write(sys::jaal_handle {
+                slot: 41,
+                generation: 2,
+            })
+        };
+        sys::jaal_status::JAAL_OK
+    }
+
+    unsafe extern "C" fn attach(_window: sys::jaal_handle, _view: *mut c_void) -> sys::jaal_status {
+        sys::jaal_status::JAAL_OK
+    }
+
+    let _guard = reset();
+    let prefix = std::mem::offset_of!(sys::jaal_engine_api, window_attach_overlay);
+    let mut table = *fake_table(ABI_MAJOR);
+    table.abi_minor = 14;
+    table.struct_size = prefix as u32;
+    table.tab_open_restored = Some(restore);
+    table.window_attach_overlay = Some(attach);
+
+    let mut old_table = vec![0_usize; prefix / std::mem::size_of::<usize>()];
+    // SAFETY: the destination holds the complete pointer-aligned 1.14 table.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            (&raw const table).cast::<u8>(),
+            old_table.as_mut_ptr().cast::<u8>(),
+            prefix,
+        );
+    }
+    let older = engine_with(old_table.as_ptr().cast()).unwrap();
+    let browser = older.create_window().unwrap();
+    let view = NativeView::from_raw(std::ptr::null_mut());
+    assert_eq!(
+        older.open_restored_tab(browser, "https://example.test/", "Example"),
+        Ok(Tab(sys::jaal_handle {
+            slot: 41,
+            generation: 2
+        }))
+    );
+    assert!(!older.supports_overlay());
+    assert_eq!(older.attach_overlay(browser, view), Err(Error::Unsupported));
+
+    // A table long enough to hold the overlay callback must also advertise 1.15.
+    table.struct_size = std::mem::size_of_val(&table) as u32;
+    let padded = engine_with(Box::leak(Box::new(table))).unwrap();
+    assert_eq!(
+        padded.attach_overlay(browser, view),
+        Err(Error::Unsupported)
+    );
+    table.abi_minor = 15;
+    let current = engine_with(Box::leak(Box::new(table))).unwrap();
+    assert_eq!(current.attach_overlay(browser, view), Ok(()));
+}
+
+#[test]
 fn abi_1_13_keeps_address_bar_calls_without_the_restored_tab_call() {
     let _guard = reset();
     let prefix = std::mem::offset_of!(sys::jaal_engine_api, tab_open_restored);

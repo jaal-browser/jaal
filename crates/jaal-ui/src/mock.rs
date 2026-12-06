@@ -116,6 +116,7 @@ mod tests {
                     fake_rows: 0,
                     dark: Some(false),
                     frameless: false,
+                    shared_overlay: false,
                     bench: Default::default(),
                 },
                 cx,

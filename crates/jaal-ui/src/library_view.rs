@@ -122,7 +122,7 @@ impl LibraryView {
         Some((window, view))
     }
 
-    fn new(
+    pub(crate) fn new(
         shell: WeakEntity<Shell>,
         engine: Engine,
         engine_window: jaal_engine::Window,
@@ -1097,6 +1097,8 @@ impl Render for LibraryView {
             .flex()
             .flex_col()
             .rounded(px(PAGE_RADIUS))
+            .relative()
+            .child(crate::overlay::body("library", PAGE_RADIUS, 0.))
             .bg(page_bg)
             .font_family(FONT)
             .text_size(px(13.5))

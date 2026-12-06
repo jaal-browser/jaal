@@ -547,6 +547,11 @@ impl Shell {
             .flex_col()
             .occlude()
             .rounded(px(13.))
+            .when(self.shared_overlay, |panel| {
+                panel
+                    .relative()
+                    .child(crate::overlay::body("site-panel", 13., 0.))
+            })
             .bg(theme.menu)
             .border_1()
             .border_color(theme.glass_edge)

@@ -12,6 +12,8 @@ import { join } from "node:path";
 import {
   EXE,
   children,
+  sharedOverlayRequested,
+  sharedRegion,
   finish,
   inBackground,
   profileDir,
@@ -45,8 +47,8 @@ async function windows(pid: number) {
   const main = await waitFor("the browser window", 10_000, () => topLevel(pid).find((w) => w.owner === "0"));
   await waitFor("the page", 30_000, () => /TabState.*example\.com/.test(readLog(log)));
   await sleep(1500);
-  const sidebar = () =>
-    children(main.hwnd)
+  const sidebar = () => sharedOverlayRequested()
+    ? sharedRegion(main.hwnd, log, "sidebar")! : children(main.hwnd)
       .filter((c) => c.visible && c.className === "Zed::Window")
       .sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
   return { scale, main, sidebar };
@@ -99,9 +101,10 @@ try {
     after.rect.left > middle,
     `sidebar ${after.rect.left}..${after.rect.right}`,
   );
-  ps("postright", after.hwnd, px(10 + 13), px(21));
+  const sidebarX = sharedOverlayRequested() ? sharedRegion(main.hwnd, log, "sidebar")!.x : 0;
+  ps("postright", after.hwnd, sidebarX + px(10 + 13), px(21));
   await sleep(700);
-  ps("postclick", sidebar().hwnd, px(100), px(21 + 5 + 14));
+  ps("postclick", sidebar().hwnd, sidebarX + px(100), px(21 + 5 + 14));
   const back = await waitFor("the move back", 5_000, () => readLog(log).includes("ui: sidebar on the left")).catch(() => false);
   await sleep(800);
   record(

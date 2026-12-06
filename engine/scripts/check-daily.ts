@@ -9,7 +9,7 @@ import { freemem, getPriority, setPriority } from "node:os";
 import { basename, join } from "node:path";
 import {
   EXE, UI_LIBRARY, children, finish, inBackground, ps, readLog, record,
-  sleep, stopTree, topLevel, waitFor, watchForeground, width,
+  sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground, width,
 } from "./accept";
 import { DevTools, Page, type Target } from "./daily-devtools";
 import { DailyReport, type Sample } from "./daily-report";
@@ -291,17 +291,26 @@ async function activate(browser: Browser, page: Page) {
   return target;
 }
 
-async function closeOverlay(browser: Browser, hwnd: string) {
+type Overlay = "find-bar" | "command-bar";
+
+async function closeOverlay(browser: Browser, hwnd: string, overlay: Overlay) {
   ps("postkey", hwnd, "esc");
-  await waitFor("the overlay to close", 5_000, () => !children(browser.main.hwnd).some((c) => c.hwnd === hwnd && c.visible));
+  await waitFor("the overlay to close", 5_000, () =>
+    sharedOverlayRequested()
+      ? !sharedRegion(browser.main.hwnd, browser.log, overlay)
+      : !children(browser.main.hwnd).some((c) => c.hwnd === hwnd && c.visible),
+  );
 }
 
 async function openOverlay(browser: Browser, page: Page, key: "f" | "k", dip: number) {
+  const overlay = key === "f" ? "find-bar" : "command-bar";
   await activate(browser, page);
   await page.key(key, key.toUpperCase().charCodeAt(0), 2);
   return waitFor(`Ctrl+${key.toUpperCase()} overlay`, 5_000, () =>
-    children(browser.main.hwnd).find((c) => c.visible && c.className === "Zed::Window"
-      && Math.abs(width(c.rect) - dip * browser.scale) < 4),
+    sharedOverlayRequested()
+      ? sharedRegion(browser.main.hwnd, browser.log, overlay)
+      : children(browser.main.hwnd).find((c) => c.visible && c.className === "Zed::Window"
+        && Math.abs(width(c.rect) - dip * browser.scale) < 4),
   );
 }
 
@@ -431,7 +440,7 @@ async function findInPage(browser: Browser, page: Page) {
     ps("postkey", bar.hwnd, "enter");
     await waitFor("the second of five matches in RFC 1149", 5_000, () => /ui: found 2 of 5\b/.test(readLog(browser.log).slice(mark)));
   } finally {
-    await closeOverlay(browser, bar.hwnd);
+    await closeOverlay(browser, bar.hwnd, "find-bar");
   }
   const selected = await page.evaluate<string>("window.getSelection().toString()");
   assert.equal(selected.toLowerCase(), match);
@@ -451,7 +460,7 @@ async function suggestions(browser: Browser, page: Page) {
       return rows.find((line) => line.startsWith('ui: suggestions for "rfc1149.txt":') && line.includes(`history ${RFC}`));
     });
   } finally {
-    await closeOverlay(browser, bar.hwnd);
+    await closeOverlay(browser, bar.hwnd, "command-bar");
   }
 }
 

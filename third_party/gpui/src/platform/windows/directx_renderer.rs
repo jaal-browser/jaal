@@ -124,6 +124,11 @@ impl DirectXRendererDevices {
 }
 
 impl DirectXRenderer {
+    // jaal: the shared overlay requires an alpha composition target.
+    pub(super) fn has_direct_composition(&self) -> bool {
+        self.direct_composition.is_some()
+    }
+
     pub(crate) fn new(
         hwnd: HWND,
         directx_devices: &DirectXDevices,

@@ -17,6 +17,8 @@ import {
   devToolsFlag,
   devToolsHttp,
   children,
+  sharedOverlayRequested,
+  sharedRegion,
   finish,
   inBackground,
   profileDir,
@@ -70,7 +72,9 @@ try {
   await waitFor("the pages", 30_000, () => ["example.com", "example.org", "example.net"].every((host) => readLog(log).includes(host)));
   await sleep(2000);
   const views = () => children(main.hwnd).filter((c) => c.visible && c.className === "Zed::Window");
-  const sidebar = () => views().sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
+  const shared = sharedOverlayRequested();
+  const sidebar = () => shared ? sharedRegion(main.hwnd, log, "sidebar")!
+    : views().sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
   const px = (v: number) => Math.round(v * scale);
 
   // Close example.org's tab.
@@ -94,11 +98,12 @@ try {
   ps("postclick", side.hwnd, px(10 + 6 + 14), px(height - 21));
   const opened = await waitFor("the library", 5_000, () => readLog(log).includes("ui: library opened")).catch(() => false);
   const library = await waitFor("the Library window beside the sidebar", 5_000, () =>
-    views().find((v) => v.hwnd !== side.hwnd && v.rect.left >= side.rect.right - 2),
+    shared ? sharedRegion(main.hwnd, log, "library") : views().find((v) => v.hwnd !== side.hwnd && v.rect.left >= side.rect.right - 2),
   ).catch(() => undefined);
   record(
     "library: its button opens the Library as a window over the page, beside the sidebar",
-    opened === true && library !== undefined && views().length === before + 1,
+    opened === true && library !== undefined && library.rect.left >= side.rect.right - 2 &&
+      views().length === before + (shared ? 0 : 1),
     library ? `over the page at ${library.rect.left},${library.rect.top}` : `${views().length} views, ${before} before`,
   );
   ps("print", main.hwnd, join(profile, "..", "library.png"));
@@ -106,8 +111,10 @@ try {
   if (library) {
     ps("postkey", library.hwnd, "esc");
     const closed = await waitFor("the close", 5_000, () => readLog(log).includes("ui: library closed")).catch(() => false);
-    await waitFor("the Library window to close", 5_000, () => !views().some((view) => view.hwnd === library.hwnd)).catch(() => false);
-    record("library: Esc closes it", closed === true && views().length === before, `${views().length} views`);
+    const hidden = await waitFor("the Library to leave the page", 5_000, () =>
+      shared ? !sharedRegion(main.hwnd, log, "library") : !views().some((view) => view.hwnd === library.hwnd),
+    ).catch(() => false);
+    record("library: Esc closes it", closed === true && hidden === true && views().length === before, `${views().length} views`);
   }
 
   // Snooze example.com's tab from its menu: right-click its Today row (the

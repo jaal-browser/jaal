@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "base/containers/span.h"
 #include "chrome/browser/ui/views/extensions/extension_keybinding_registry_views.h"
 #include "ui/views/controls/webview/unhandled_keyboard_event_handler.h"
 #include "base/memory/raw_ptr.h"
@@ -82,7 +83,15 @@ class JaalBrowserWindow : public BrowserWindow,
   gfx::Rect GetContentsBoundsInWidget() const;
 
   // The app's native views inside this window (jaal_engine.h).
-  jaal_status AttachView(void* native_view, const jaal_view_options& options);
+  jaal_status AttachView(void* native_view,
+                         const jaal_view_options& options,
+                         bool overlay = false,
+                         std::optional<bool> popup_passive = std::nullopt);
+  jaal_status AttachOverlay(void* native_view);
+  void SetOverlayBlurs(uint32_t pixel_width,
+                       uint32_t pixel_height,
+                       float scale,
+                       base::span<const jaal_overlay_blur> blurs);
   jaal_status UpdateView(void* native_view, const jaal_view_options& options);
   jaal_status DetachView(void* native_view);
   void FocusPage();

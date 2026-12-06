@@ -141,7 +141,7 @@ pub struct CommandBar {
     shell: WeakEntity<Shell>,
     engine: Engine,
     engine_window: jaal_engine::Window,
-    view: NativeView,
+    view: Option<NativeView>,
     context: BarContext,
     input: Entity<TextInput>,
     /// What the user typed, and the completion shown selected after it.
@@ -173,6 +173,7 @@ pub struct CommandBar {
 impl CommandBar {
     /// Opens the bar and gives it keyboard focus. Returns its window and
     /// native view.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn open(
         shell: WeakEntity<Shell>,
         engine: Engine,
@@ -180,6 +181,7 @@ impl CommandBar {
         context: BarContext,
         theme: Theme,
         page_insets: (i32, i32),
+        owned: bool,
         cx: &mut App,
     ) -> Option<(WindowHandle<CommandBar>, NativeView)> {
         let bar = cx
@@ -194,6 +196,7 @@ impl CommandBar {
                             context,
                             theme,
                             page_insets,
+                            false,
                             window,
                             cx,
                         )
@@ -206,13 +209,26 @@ impl CommandBar {
             .update(cx, |bar, window, _| {
                 // Focus goes into the bar as it opens. The window takes
                 // keyboard focus from the page once the engine has shown it.
-                crate::activate(window);
-                (bar.view, bar.list_height())
+                if !owned {
+                    crate::activate(window);
+                }
+                (
+                    bar.view.expect("dedicated command bar view"),
+                    bar.list_height(),
+                )
             })
             .ok()?;
-        engine
-            .attach_view(engine_window, view, view_options(list, page_insets))
-            .ok()?;
+        let options = view_options(list, page_insets);
+        let attached = if owned {
+            engine.attach_overlay_popup(engine_window, view, options, false)
+        } else {
+            engine.attach_view(engine_window, view, options)
+        };
+        if let Err(error) = attached {
+            let _ = bar.update(cx, |_, window, _| window.remove_window());
+            log(&format!("ui: attach command bar: {error}"));
+            return None;
+        }
         Some((bar, view))
     }
 
@@ -234,6 +250,7 @@ impl CommandBar {
                 context,
                 theme,
                 (0, 0),
+                false,
                 window,
                 cx,
             )
@@ -246,13 +263,14 @@ impl CommandBar {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn new(
+    pub(crate) fn new(
         shell: WeakEntity<Shell>,
         engine: Engine,
         engine_window: jaal_engine::Window,
         context: BarContext,
         theme: Theme,
         page_insets: (i32, i32),
+        shared: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -316,11 +334,13 @@ impl CommandBar {
             shell,
             engine,
             engine_window,
-            view: if engine.is_mock() {
-                NativeView::from_raw(std::ptr::null_mut())
-            } else {
-                crate::native_view(window)
-            },
+            view: (!shared).then(|| {
+                if engine.is_mock() {
+                    NativeView::from_raw(std::ptr::null_mut())
+                } else {
+                    crate::native_view(window)
+                }
+            }),
             context,
             input,
             typed: String::new(),
@@ -365,6 +385,10 @@ impl CommandBar {
     /// How tall the list is drawn.
     fn list_height(&self) -> i32 {
         self.results.height().min(MAX_LIST_HEIGHT)
+    }
+
+    pub(crate) fn placement(&self, page_insets: (i32, i32)) -> Placement {
+        view_options(self.list_height(), page_insets).placement
     }
 
     /// Scrolls the list to the selected entry's block.
@@ -601,11 +625,14 @@ impl CommandBar {
             }
         }
         self.reveal_selected();
-        if self.list_height() != before && !self.engine.is_mock() {
+        if self.list_height() != before
+            && !self.engine.is_mock()
+            && let Some(view) = self.view
+        {
             // The engine resizes the window and the blur under it together.
             let _ = self.engine.update_view(
                 self.engine_window,
-                self.view,
+                view,
                 view_options(self.list_height(), self.page_insets),
             );
         }
@@ -1358,10 +1385,12 @@ impl Render for CommandBar {
             .text_size(px(13.))
             .line_height(px(17.))
             .text_color(theme.ink)
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.close(true, cx)),
-            )
+            .when(self.view.is_some(), |bar| {
+                bar.on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, cx| this.close(true, cx)),
+                )
+            })
             .child(
                 div()
                     .key_context(CONTEXT)
@@ -1400,6 +1429,13 @@ impl Render for CommandBar {
                     .px(px(PADDING as f32))
                     .pb(px(PADDING as f32))
                     .rounded(px(BAR_RADIUS))
+                    .when(self.view.is_none(), |bar| {
+                        bar.occlude().relative().child(crate::overlay::body(
+                            "command-bar",
+                            BAR_RADIUS,
+                            BLUR,
+                        ))
+                    })
                     // The glass: a tint over the page the engine blurred, with
                     // the design's hairline as its edge.
                     .bg(if self.engine.is_mock() {

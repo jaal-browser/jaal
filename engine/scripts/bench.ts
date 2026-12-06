@@ -1,7 +1,8 @@
-// `bun engine/scripts/bench.ts [--runs 5] [--tests start,memory,idle,scroll]`:
+// `bun engine/scripts/bench.ts [--runs 5] [--tests start,memory,idle,scroll] [--compare-overlays]`:
 // the bake-off's tests (docs/bakeoff.md) that jaal on the engine can run
 // today, on Windows. It prints one line per run and a median and range per
 // number, and writes them to target/bench/engine-windows.json.
+// --compare-overlays alternates modes and writes one result file per mode.
 //
 // Needs a built engine and `cargo build -p jaal-ui --release`.
 //
@@ -24,6 +25,7 @@
 // (the page is Chrome's to redraw, and Chrome's frames aren't marked).
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { freemem } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { UI_LIBRARY, launch, profileDir, ps, psCommand, sleep, stopTree, waitFor } from "./accept";
@@ -35,6 +37,8 @@ const arg = (name: string) => {
   return i > 0 ? process.argv[i + 1] : undefined;
 };
 const runs = Number(arg("runs") ?? 5);
+const compareOverlays = process.argv.includes("--compare-overlays");
+type OverlayMode = "fix-a" | "gpui";
 const tests = (arg("tests")?.split(",") ?? ["start", "memory", "idle", "scroll"]) as Test[];
 const out = join(REPO, "target", "bench");
 mkdirSync(out, { recursive: true });
@@ -70,33 +74,42 @@ function tree(pid: number): { cpu_s: number; private_mb: number; processes: numb
   return { cpu_s, private_mb, processes };
 }
 
-function start(name: string, env: Record<string, string>) {
+function start(name: string, env: Record<string, string>, overlay?: OverlayMode) {
   const log = join(out, `${name}.jsonl`);
   rmSync(log, { force: true });
   // Keeps a screen saver from starting mid-run: it would stop the window
   // from being composed.
   ps("wake");
   ps("move", 400 + Math.round(Math.random() * 200), 400);
+  if (overlay && freemem() < 3 * 1024 ** 3) {
+    throw new Error("the overlay comparison requires 3 GiB of free RAM before launching a browser");
+  }
   const t0 = Date.now();
   const proc = launch(profileDir("engine-bench", name), {
     JAAL_UI_URL: page,
     JAAL_UI_FAKE_ROWS: "5000",
     JAAL_BENCH_LOG: log,
+    ...(overlay ? { JAAL_UI_OVERLAYS: overlay } : {}),
     ...env,
   });
   return { proc, log, t0 };
 }
 
 type Sample = Record<string, number>;
-const samples: Sample[] = [];
-
-for (let run = 1; run <= runs; run++) {
+async function measure(run: number, overlay?: OverlayMode): Promise<Sample> {
   const sample: Sample = {};
+  const suffix = overlay ? `-${overlay}` : "";
+  const verifyOverlay = (log: string) => {
+    if (overlay && !marks(log).some((mark) => mark.name === (overlay === "gpui" ? "overlay_shared" : "overlay_fix_a"))) {
+      throw new Error(`run ${run} did not start in ${overlay} mode`);
+    }
+  };
 
   if (tests.some((t) => t === "start" || t === "memory" || t === "idle")) {
-    const s = start(`run-${run}`, {});
+    const s = start(`run-${run}${suffix}`, {}, overlay);
     try {
       const loaded = await waitFor("the first tab to load", 60_000, () => marks(s.log).find((m) => m.name === "first_load"));
+      verifyOverlay(s.log);
       const uiMain = marks(s.log).find((m) => m.name === "ui_main");
       sample.start_ms = loaded.ms - s.t0;
       if (uiMain) sample.start_to_ui_ms = uiMain.ms - s.t0;
@@ -121,7 +134,7 @@ for (let run = 1; run <= runs; run++) {
   }
 
   if (tests.includes("scroll")) {
-    const s = start(`scroll-${run}`, { JAAL_BENCH_SCROLL: "1", JAAL_BENCH_FRAMES: "1" });
+    const s = start(`scroll-${run}${suffix}`, { JAAL_BENCH_SCROLL: "1", JAAL_BENCH_FRAMES: "1" }, overlay);
     // The UI quits by itself when its 5 s are up.
     const code = await Promise.race([s.proc.exited, sleep(60_000).then(() => "timeout" as const)]);
     if (code === "timeout") stopTree(s.proc.pid);
@@ -130,6 +143,7 @@ for (let run = 1; run <= runs; run++) {
       .map((m) => m.ms)
       .sort((a, b) => a - b);
     if (code !== 0 || frames.length < 60) throw new Error(`scroll run ${run}: exit ${code}, ${frames.length} frame marks`);
+    verifyOverlay(s.log);
     const intervals = frames.slice(1).map((t, i) => t - frames[i]);
     const budget = 1000 / refreshHz;
     // A gap of 2.4 budgets is 1 missed frame, 3.4 is 2, and so on (the
@@ -140,8 +154,8 @@ for (let run = 1; run <= runs; run++) {
     await sleep(1500);
   }
 
-  samples.push(sample);
-  console.log(`run ${run}: ${Object.entries(sample).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(", ")}`);
+  console.log(`run ${run}${suffix}: ${Object.entries(sample).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(", ")}`);
+  return sample;
 }
 
 const median = (values: number[]) => {
@@ -149,11 +163,23 @@ const median = (values: number[]) => {
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
-const summary: Record<string, { median: number; min: number; max: number }> = {};
-for (const key of Object.keys(samples[0] ?? {})) {
-  const values = samples.map((s) => s[key]);
-  summary[key] = { median: median(values), min: Math.min(...values), max: Math.max(...values) };
-  console.log(`${key}: median ${summary[key].median.toFixed(1)}, range ${summary[key].min.toFixed(1)} to ${summary[key].max.toFixed(1)}`);
+function report(samples: Sample[], overlay?: OverlayMode) {
+  const summary: Record<string, { median: number; min: number; max: number }> = {};
+  for (const key of Object.keys(samples[0] ?? {})) {
+    const values = samples.map((s) => s[key]);
+    summary[key] = { median: median(values), min: Math.min(...values), max: Math.max(...values) };
+    console.log(`${overlay ? `${overlay} ` : ""}${key}: median ${summary[key].median.toFixed(1)}, range ${summary[key].min.toFixed(1)} to ${summary[key].max.toFixed(1)}`);
+  }
+  const path = join(out, overlay ? `engine-windows-${overlay}.json` : "engine-windows.json");
+  writeFileSync(path, JSON.stringify({ runs, refreshHz, overlay, samples, summary }, null, 2));
+  console.log(`display ${refreshHz} Hz; wrote ${path}`);
 }
-writeFileSync(join(out, "engine-windows.json"), JSON.stringify({ runs, refreshHz, samples, summary }, null, 2));
-console.log(`display ${refreshHz} Hz; wrote ${join(out, "engine-windows.json")}`);
+
+const modes: (OverlayMode | undefined)[] = compareOverlays ? ["fix-a", "gpui"] : [undefined];
+const results = new Map(modes.map((mode) => [mode, [] as Sample[]]));
+for (let run = 1; run <= runs; run++) {
+  for (const mode of modes) {
+    results.get(mode)!.push(await measure(run, mode));
+  }
+}
+for (const [mode, samples] of results) report(samples, mode);

@@ -355,26 +355,33 @@ impl Shell {
 
     /// Sends the Library's window fresh records.
     pub(super) fn push_library(&mut self, cx: &mut Context<Self>) {
-        let Some((window, _)) = &self.library_view else {
+        let Some(library) = &self.library_view else {
             return;
         };
         let data = self.snapshot();
-        let window = *window;
-        // The Library may be the window asking; update it after.
+        let library = library.entity.clone();
+        // The Library may be the view asking; update it after.
         cx.defer(move |cx| {
-            let _ = window.update(cx, |view, _, cx| view.update_data(data, cx));
+            library.update(cx, |view, cx| view.update_data(data, cx));
         });
     }
 
     pub(super) fn open_library(&mut self, section: Section, cx: &mut Context<Self>) {
-        if let Some((window, _)) = &self.library_view {
-            let window = *window;
-            cx.defer(move |cx| {
-                let _ = window.update(cx, |view, window, cx| {
-                    crate::activate(window);
-                    view.show_section(section, cx)
+        if let Some(library) = &self.library_view {
+            if let Some((window, _)) = library.child {
+                cx.defer(move |cx| {
+                    let _ = window.update(cx, |view, window, cx| {
+                        crate::activate(window);
+                        view.show_section(section, cx)
+                    });
                 });
-            });
+            } else {
+                let library = library.entity.clone();
+                self.later_in_window(cx, move |_, window, cx| {
+                    crate::activate(window);
+                    library.update(cx, |view, cx| view.show_section(section, cx));
+                });
+            }
             return;
         }
         self.close_command_bar(false, cx);
@@ -382,7 +389,29 @@ impl Shell {
         self.close_menu(cx);
         self.refresh_downloads(cx);
         let shell = cx.entity().downgrade();
-        match LibraryView::open(
+        if self.shared_overlay {
+            self.later_in_window(cx, move |this, window, cx| {
+                let data = this.snapshot();
+                let library = cx.new(|cx| {
+                    LibraryView::new(
+                        shell,
+                        this.engine,
+                        this.engine_window,
+                        data,
+                        section,
+                        window,
+                        cx,
+                    )
+                });
+                crate::activate(window);
+                this.library_view = Some(super::Hosted::inline(library));
+                this.archived_line = 0;
+                log(&format!("ui: library opened ({section:?})"));
+                cx.notify();
+            });
+            return;
+        }
+        let library = LibraryView::open(
             shell,
             self.engine,
             self.engine_window,
@@ -390,7 +419,9 @@ impl Shell {
             section,
             self.page_placement,
             cx,
-        ) {
+        )
+        .and_then(|(child, view)| super::Hosted::attached(child, view, cx));
+        match library {
             Some(opened) => {
                 log(&format!("ui: library opened ({section:?})"));
                 self.library_view = Some(opened);
@@ -405,16 +436,11 @@ impl Shell {
     /// page.
     pub fn close_library(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
         self.pending_library_close = false;
-        let Some((window, view)) = self.library_view.take() else {
+        let Some(library) = self.library_view.take() else {
             return;
         };
         log("ui: library closed");
-        let _ = self.engine.detach_view(self.engine_window, view);
-        // As with the command bar: the close often starts inside the
-        // Library's own update.
-        cx.defer(move |cx| {
-            let _ = window.update(cx, |_, window, _| window.remove_window());
-        });
+        library.close(self.engine, self.engine_window, cx);
         if refocus_page {
             let _ = self.engine.focus_page(self.engine_window);
         }
@@ -425,17 +451,17 @@ impl Shell {
     pub(super) fn place_library(&mut self, placement: Placement) {
         self.page_placement = placement;
         // The crash page covers the page the same way.
-        if let Some((_, view)) = &self.crash_view {
+        if let Some((_, view)) = self.crash_view.as_ref().and_then(|page| page.child) {
             let _ = self.engine.update_view(
                 self.engine_window,
-                *view,
+                view,
                 jaal_engine::ViewOptions::opaque(placement),
             );
         }
-        if let Some((_, view)) = &self.library_view {
+        if let Some((_, view)) = self.library_view.as_ref().and_then(|library| library.child) {
             let _ = self.engine.update_view(
                 self.engine_window,
-                *view,
+                view,
                 jaal_engine::ViewOptions::opaque(placement),
             );
         }

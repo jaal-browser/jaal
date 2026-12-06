@@ -15,6 +15,8 @@ mod setup;
 mod sidebar_view;
 mod site_panel;
 
+use crate::overlay::{self, Hosted};
+
 use crate::bar_model::{self, CommandState, OpenTab, Resume, Run, Site};
 use crate::close_prompt::{self, ClosePrompt};
 use crate::command_bar::{BarContext, BarMode, CommandBar, ThisTab};
@@ -36,9 +38,8 @@ use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, Bounds, Context, DispatchPhase, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
     MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, RenderImage,
-    ScrollWheelEvent, SharedString, Subscription, Task, UniformListScrollHandle, Window,
-    WindowHandle, actions, canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px,
-    rgb, svg, uniform_list,
+    ScrollWheelEvent, SharedString, Subscription, Task, UniformListScrollHandle, Window, actions,
+    canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, rgb, svg, uniform_list,
 };
 use jaal_engine::NativeView;
 use jaal_engine::{
@@ -433,6 +434,7 @@ pub struct Config {
     pub fake_rows: usize,
     pub dark: Option<bool>,
     pub frameless: bool,
+    pub shared_overlay: bool,
     /// UI benchmark settings from `JAAL_BENCH_*`.
     pub bench: BenchConfig,
 }
@@ -454,13 +456,15 @@ pub struct Shell {
     /// This sidebar's GPUI window, for what runs after the command bar
     /// closes and needs it.
     window_handle: gpui::AnyWindowHandle,
-    command_bar: Option<CommandBarHost>,
+    shared_overlay: bool,
+    native_modal: bool,
+    command_bar: Option<Hosted<CommandBar>>,
     /// The find bar, its view and the tab it searches.
-    find_bar: Option<(WindowHandle<FindBar>, NativeView, Tab)>,
+    find_bar: Option<(Hosted<FindBar>, Tab)>,
     /// The crash page over a crashed active tab.
-    crash_view: Option<(WindowHandle<CrashView>, NativeView)>,
+    crash_view: Option<Hosted<CrashView>>,
     /// "Downloads are still running", while Chrome waits for the answer.
-    close_prompt: Option<(WindowHandle<ClosePrompt>, NativeView)>,
+    close_prompt: Option<Hosted<ClosePrompt>>,
     /// The user chose "Quit when done": quit once no download runs.
     quit_when_downloads_done: bool,
     /// What the find bar looked for last, for the next Ctrl+F, as in Chrome.
@@ -515,10 +519,7 @@ pub struct Shell {
     library: crate::library::Library,
     library_path: Option<PathBuf>,
     /// The Library's window over the page, while it is open.
-    library_view: Option<(
-        gpui::WindowHandle<crate::library_view::LibraryView>,
-        NativeView,
-    )>,
+    library_view: Option<Hosted<crate::library_view::LibraryView>>,
     /// What each open tab showed, for the Journal.
     tracks: HashMap<Tab, library_ops::Track>,
     toast: Option<library_ops::Toast>,
@@ -580,12 +581,6 @@ pub struct Shell {
     _subscriptions: Vec<Subscription>,
 }
 
-enum CommandBarHost {
-    Attached(WindowHandle<CommandBar>, NativeView),
-    #[cfg(feature = "mock")]
-    Inline(Entity<CommandBar>),
-}
-
 impl Shell {
     pub fn new(
         engine: Engine,
@@ -621,6 +616,14 @@ impl Shell {
         } else {
             crate::native_view(window)
         };
+        let shared_overlay = !engine.is_mock()
+            && config.shared_overlay
+            && overlay::attach(engine, engine_window, window);
+        mark(if shared_overlay {
+            "overlay_shared"
+        } else {
+            "overlay_fix_a"
+        });
 
         let subscriptions = vec![
             // A click on the page takes the keyboard from the sidebar: what
@@ -677,6 +680,8 @@ impl Shell {
             scroll: UniformListScrollHandle::new(),
             last_logged_scroll: 0,
             window_handle: window.window_handle(),
+            shared_overlay,
+            native_modal: false,
             command_bar: None,
             find_bar: None,
             crash_view: None,
@@ -747,7 +752,7 @@ impl Shell {
         if engine.is_mock() {
             #[cfg(feature = "mock")]
             this.prepare_mock_window(window, cx);
-        } else {
+        } else if !shared_overlay {
             this.engine
                 .attach_view(
                     engine_window,
@@ -761,6 +766,8 @@ impl Shell {
                     }),
                 )
                 .expect("attach the sidebar");
+        }
+        if !engine.is_mock() {
             this.engine
                 .set_window_style(
                     engine_window,
@@ -848,17 +855,10 @@ impl Shell {
             Event::SuggestionsChanged(changed) if changed == self.engine_window => {
                 if let Some(bar) = &self.command_bar {
                     match self.engine.suggestions(changed) {
-                        Ok(suggestions) => match bar {
-                            CommandBarHost::Attached(bar, _) => {
-                                let _ = bar.update(cx, |bar, _, cx| {
-                                    bar.set_suggestions(suggestions, cx);
-                                });
-                            }
-                            #[cfg(feature = "mock")]
-                            CommandBarHost::Inline(bar) => {
-                                bar.update(cx, |bar, cx| bar.set_suggestions(suggestions, cx));
-                            }
-                        },
+                        Ok(suggestions) => {
+                            bar.entity
+                                .update(cx, |bar, cx| bar.set_suggestions(suggestions, cx));
+                        }
                         Err(error) => log(&format!("ui: could not read suggestions: {error}")),
                     }
                 }
@@ -883,10 +883,11 @@ impl Shell {
                 if last {
                     log(&format!("ui: found {active} of {matches}"));
                 }
-                if let Some((bar, _, searched)) = &self.find_bar
+                if let Some((bar, searched)) = &self.find_bar
                     && *searched == tab
                 {
-                    let _ = bar.update(cx, |bar, _, cx| bar.set_result(matches, active, cx));
+                    bar.entity
+                        .update(cx, |bar, cx| bar.set_result(matches, active, cx));
                 }
             }
             Event::TabMoved { tab, index } => {
@@ -904,6 +905,19 @@ impl Shell {
             Event::WindowState(info) if info.window == self.engine_window => {
                 self.info = Some(info);
                 self.apply_layout(cx);
+                cx.notify();
+            }
+            Event::NativeModal { window, active }
+                if window == self.engine_window && self.shared_overlay =>
+            {
+                self.native_modal = active;
+                if active {
+                    self.close_command_bar(false, cx);
+                    self.close_menu(cx);
+                    self.close_site_panel(cx);
+                    self.close_downloads(cx);
+                    self.close_space_editor(cx);
+                }
                 cx.notify();
             }
             _ => {}
@@ -983,11 +997,34 @@ impl Shell {
             (None, None) => {}
             (None, Some(_)) => self.close_crash_view(cx),
             // Another crashed tab became active, or this one crashed again.
-            (Some((tab, crash, host)), Some((page, _))) => {
-                let _ = page.update(cx, |page, _, cx| page.show(tab, crash, host, cx));
+            (Some((tab, crash, host)), Some(page)) => {
+                page.entity
+                    .update(cx, |page, cx| page.show(tab, crash, host, cx));
             }
             (Some((tab, crash, host)), None) => {
-                match CrashView::open(
+                if self.shared_overlay {
+                    self.later_in_window(cx, move |this, window, cx| {
+                        let shell = cx.entity().downgrade();
+                        let active = this.info.is_some_and(|info| info.active);
+                        let page = cx.new(|cx| {
+                            CrashView::new(
+                                shell,
+                                tab,
+                                crash,
+                                host,
+                                this.theme.clone(),
+                                active,
+                                window,
+                                cx,
+                            )
+                        });
+                        this.crash_view = Some(Hosted::inline(page));
+                        log("ui: crash page shown");
+                        cx.notify();
+                    });
+                    return;
+                }
+                let page = CrashView::open(
                     cx.entity().downgrade(),
                     self.engine,
                     self.engine_window,
@@ -998,7 +1035,9 @@ impl Shell {
                     self.page_placement,
                     self.info.is_some_and(|info| info.active),
                     cx,
-                ) {
+                )
+                .and_then(|(child, view)| Hosted::attached(child, view, cx));
+                match page {
                     Some(opened) => {
                         log("ui: crash page shown");
                         self.crash_view = Some(opened);
@@ -1010,16 +1049,12 @@ impl Shell {
     }
 
     fn close_crash_view(&mut self, cx: &mut Context<Self>) {
-        let Some((page, view)) = self.crash_view.take() else {
+        let Some(page) = self.crash_view.take() else {
             return;
         };
         log("ui: crash page gone");
-        let _ = self.engine.detach_view(self.engine_window, view);
-        // The click on Reload starts inside the page's own update, so its
-        // window goes once that update ends.
-        cx.defer(move |cx| {
-            let _ = page.update(cx, |_, window, _| window.remove_window());
-        });
+        page.close(self.engine, self.engine_window, cx);
+        cx.notify();
     }
 
     /// The crash page's Reload: loads the crashed page again, which brings
@@ -1035,7 +1070,19 @@ impl Shell {
         // the first as "keep downloading".
         self.close_close_prompt(cx);
         self.close_command_bar(false, cx);
-        match ClosePrompt::open(
+        if self.shared_overlay {
+            self.later_in_window(cx, move |this, window, cx| {
+                let shell = cx.entity().downgrade();
+                let prompt =
+                    cx.new(|cx| ClosePrompt::new(shell, downloads, this.theme.clone(), window, cx));
+                crate::activate(window);
+                this.close_prompt = Some(Hosted::inline(prompt));
+                log(&format!("ui: close prompt for {downloads} downloads"));
+                cx.notify();
+            });
+            return;
+        }
+        let prompt = ClosePrompt::open(
             cx.entity().downgrade(),
             self.engine,
             self.engine_window,
@@ -1044,7 +1091,9 @@ impl Shell {
             self.page_left(),
             self.page_right(),
             cx,
-        ) {
+        )
+        .and_then(|(child, view)| Hosted::attached(child, view, cx));
+        match prompt {
             Some(opened) => {
                 log(&format!("ui: close prompt for {downloads} downloads"));
                 self.close_prompt = Some(opened);
@@ -1059,13 +1108,11 @@ impl Shell {
     }
 
     fn close_close_prompt(&mut self, cx: &mut Context<Self>) {
-        let Some((prompt, view)) = self.close_prompt.take() else {
+        let Some(prompt) = self.close_prompt.take() else {
             return;
         };
-        let _ = self.engine.detach_view(self.engine_window, view);
-        cx.defer(move |cx| {
-            let _ = prompt.update(cx, |_, window, _| window.remove_window());
-        });
+        prompt.close(self.engine, self.engine_window, cx);
+        cx.notify();
     }
 
     /// The user answered "Downloads are still running".
@@ -1358,13 +1405,17 @@ impl Shell {
                 Placement::inset(PAGE_FRAME, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
             ),
         };
-        let _ = self.engine.update_view(self.engine_window, self.view, view);
+        if !self.shared_overlay {
+            let _ = self.engine.update_view(self.engine_window, self.view, view);
+        }
         let _ = self.engine.set_page_placement(self.engine_window, page);
         self.place_library(page);
-        if let Some((_, view, _)) = &self.find_bar {
+        if let Some((bar, _)) = &self.find_bar
+            && let Some((_, view)) = bar.child
+        {
             let _ = self.engine.update_view(
                 self.engine_window,
-                *view,
+                view,
                 find_bar::view_options(self.page_right()),
             );
         }
@@ -1398,6 +1449,9 @@ impl Shell {
     }
 
     fn sidebar_origin_x(&self, window: &Window) -> i32 {
+        if self.shared_overlay {
+            return 0;
+        }
         self.info.map_or(0, |info| {
             sidebar_origin_x(
                 self.layout.sidebar_right,
@@ -1435,7 +1489,9 @@ impl Shell {
         let Some((start_x, start_width)) = self.resizing else {
             return;
         };
-        let width = if self.layout.sidebar_right {
+        let width = if self.layout.sidebar_right && self.shared_overlay {
+            (start_width as f32 - (x - start_x)).round() as i32
+        } else if self.layout.sidebar_right {
             // The sidebar's window grows to the left, so its own
             // coordinates move with it: `start_x` is where in the edge the
             // press was, and the edge follows the pointer.
@@ -1702,8 +1758,8 @@ impl Shell {
             Shortcut::FindNext | Shortcut::FindPrevious => {
                 let forward = shortcut == Shortcut::FindNext;
                 match &self.find_bar {
-                    Some((bar, _, _)) => {
-                        let _ = bar.update(cx, |bar, _, cx| bar.step(forward, cx));
+                    Some((bar, _)) => {
+                        bar.entity.update(cx, |bar, cx| bar.step(forward, cx));
                     }
                     // As in Chrome: F3 with no bar opens it on the last
                     // search.
@@ -1866,7 +1922,7 @@ impl Shell {
     }
 
     fn open_command_bar(&mut self, mode: BarMode, cx: &mut Context<Self>) {
-        if self.layout_mode == Some(LayoutMode::PageAlone) {
+        if self.native_modal || self.layout_mode == Some(LayoutMode::PageAlone) {
             return;
         }
         self.close_command_bar(false, cx);
@@ -1882,7 +1938,7 @@ impl Shell {
                     window,
                     cx,
                 );
-                this.command_bar = Some(CommandBarHost::Inline(bar));
+                this.command_bar = Some(Hosted::inline(bar));
                 log(&format!("ui: command bar opened ({mode:?})"));
                 cx.notify();
             });
@@ -1890,18 +1946,49 @@ impl Shell {
         }
         let shell = cx.entity().downgrade();
         let context = self.bar_context(mode);
-        match CommandBar::open(
+        let owned_popup = self.shared_overlay
+            && self
+                .info
+                .is_some_and(|info| info.client_width < crate::command_bar::BAR_WIDTH);
+        if self.shared_overlay && !owned_popup {
+            self.later_in_window(cx, move |this, window, cx| {
+                let theme = this.theme.clone();
+                let insets = (this.page_left(), this.page_right());
+                let bar = cx.new(|cx| {
+                    CommandBar::new(
+                        shell,
+                        this.engine,
+                        this.engine_window,
+                        context,
+                        theme,
+                        insets,
+                        true,
+                        window,
+                        cx,
+                    )
+                });
+                crate::activate(window);
+                this.command_bar = Some(Hosted::inline(bar));
+                log(&format!("ui: command bar opened ({mode:?})"));
+                cx.notify();
+            });
+            return;
+        }
+        let bar = CommandBar::open(
             shell,
             self.engine,
             self.engine_window,
             context,
             self.theme.clone(),
             (self.page_left(), self.page_right()),
+            owned_popup,
             cx,
-        ) {
-            Some((bar, view)) => {
+        )
+        .and_then(|(bar, view)| Hosted::attached(bar, view, cx));
+        match bar {
+            Some(bar) => {
                 log(&format!("ui: command bar opened ({mode:?})"));
-                self.command_bar = Some(CommandBarHost::Attached(bar, view));
+                self.command_bar = Some(bar);
             }
             None => log("ui: could not open the command bar"),
         }
@@ -2067,39 +2154,24 @@ impl Shell {
     /// Closes the command bar. `refocus_page` hands keyboard focus back to
     /// the page; pass false when focus already went somewhere on purpose.
     pub fn close_command_bar(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
-        let Some(host) = self.command_bar.take() else {
+        let Some(bar) = self.command_bar.take() else {
             return;
         };
         log("ui: command bar closed");
-        let (bar, view) = match host {
-            CommandBarHost::Attached(bar, view) => (bar, view),
-            #[cfg(feature = "mock")]
-            CommandBarHost::Inline(_) => {
-                if refocus_page {
-                    let focus = self.focus_handle.clone();
-                    self.later_in_window(cx, move |_, window, _| window.focus(&focus));
-                }
-                cx.notify();
-                return;
-            }
-        };
-        let _ = self.engine.detach_view(self.engine_window, view);
-        // Closing usually starts inside the bar's own window update (Esc,
-        // Enter, a click on a result). GPUI takes a window out of its map
-        // while it updates it, so updating the bar from here fails and its
-        // window would stay alive, hidden. Remove it once that update ends.
-        cx.defer(move |cx| {
-            if let Err(error) = bar.update(cx, |_, window, _| window.remove_window()) {
-                log(&format!("ui: could not remove the command bar: {error}"));
-            }
-        });
+        bar.close(self.engine, self.engine_window, cx);
         if refocus_page {
-            let _ = self.engine.focus_page(self.engine_window);
+            if self.engine.is_mock() {
+                let focus = self.focus_handle.clone();
+                self.later_in_window(cx, move |_, window, _| window.focus(&focus));
+            } else {
+                let _ = self.engine.focus_page(self.engine_window);
+            }
         }
+        cx.notify();
     }
 
     fn find_bar_tab(&self) -> Option<Tab> {
-        self.find_bar.as_ref().map(|(_, _, tab)| *tab)
+        self.find_bar.as_ref().map(|(_, tab)| *tab)
     }
 
     /// The find bar's text as the user types it, for the next Ctrl+F.
@@ -2109,15 +2181,48 @@ impl Shell {
 
     /// Opens find over the active tab, or focuses it when it is open.
     fn open_find_bar(&mut self, cx: &mut Context<Self>) {
-        if let Some((bar, _, _)) = &self.find_bar {
-            let _ = bar.update(cx, |bar, window, cx| bar.refocus(window, cx));
+        if self.native_modal {
+            return;
+        }
+        if let Some((bar, _)) = &self.find_bar {
+            if let Some((child, _)) = bar.child {
+                let _ = child.update(cx, |bar, window, cx| bar.refocus(window, cx));
+            } else {
+                let bar = bar.entity.clone();
+                self.later_in_window(cx, move |_, window, cx| {
+                    bar.update(cx, |bar, cx| bar.refocus(window, cx));
+                });
+            }
             return;
         }
         let Some(tab) = self.active else {
             return;
         };
         self.close_command_bar(false, cx);
-        match FindBar::open(
+        if self.shared_overlay {
+            self.later_in_window(cx, move |this, window, cx| {
+                let shell = cx.entity().downgrade();
+                let bar = cx.new(|cx| {
+                    FindBar::new(
+                        shell,
+                        this.engine,
+                        tab,
+                        this.last_find.clone(),
+                        this.theme.clone(),
+                        true,
+                        window,
+                        cx,
+                    )
+                });
+                crate::activate(window);
+                bar.update(cx, |bar, cx| bar.search(true, cx));
+                this.find_bar = Some((Hosted::inline(bar), tab));
+                log("ui: find bar opened");
+                cx.notify();
+            });
+            return;
+        }
+        let bar = FindBar::open(
             cx.entity().downgrade(),
             self.engine,
             self.engine_window,
@@ -2126,10 +2231,12 @@ impl Shell {
             self.theme.clone(),
             self.page_right(),
             cx,
-        ) {
-            Some((bar, view)) => {
+        )
+        .and_then(|(bar, view)| Hosted::attached(bar, view, cx));
+        match bar {
+            Some(bar) => {
                 log("ui: find bar opened");
-                self.find_bar = Some((bar, view, tab));
+                self.find_bar = Some((bar, tab));
             }
             None => log("ui: could not open the find bar"),
         }
@@ -2138,23 +2245,17 @@ impl Shell {
     /// Closes find: the page's highlights go and its selected match stays
     /// selected. `refocus_page` hands keyboard focus back to the page.
     pub fn close_find_bar(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
-        let Some((bar, view, tab)) = self.find_bar.take() else {
+        let Some((bar, tab)) = self.find_bar.take() else {
             return;
         };
         log("ui: find bar closed");
         // A closed tab has nothing left to stop.
         let _ = self.engine.stop_finding(tab);
-        let _ = self.engine.detach_view(self.engine_window, view);
-        // As with the command bar, closing often starts inside the bar's own
-        // update, so its window goes once that update ends.
-        cx.defer(move |cx| {
-            if let Err(error) = bar.update(cx, |_, window, _| window.remove_window()) {
-                log(&format!("ui: could not remove the find bar: {error}"));
-            }
-        });
+        bar.close(self.engine, self.engine_window, cx);
         if refocus_page {
             let _ = self.engine.focus_page(self.engine_window);
         }
+        cx.notify();
     }
 
     fn start_frame_bench(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2571,8 +2672,8 @@ impl Focusable for Shell {
     }
 }
 
-impl Render for Shell {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl Shell {
+    fn render_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         if self.bench_running && frames_enabled() {
             mark("frame");
         }
@@ -2606,6 +2707,11 @@ impl Render for Shell {
             return div()
                 .id("sidebar-edge")
                 .size_full()
+                .when(self.shared_overlay, |edge| {
+                    edge.w(px(EDGE as f32))
+                        .relative()
+                        .child(overlay::body("sidebar-edge", 0., 0.))
+                })
                 .on_mouse_move(
                     cx.listener(|this, _: &MouseMoveEvent, _, cx| this.slide_sidebar_out(true, cx)),
                 )
@@ -2637,13 +2743,18 @@ impl Render for Shell {
                     .h_full()
                     .shadow(theme.pop_shadow.clone())
             })
-            .when(!out && self.applied_reach == 0, |sidebar| {
-                sidebar.size_full()
-            })
-            .when(!out && self.applied_reach > 0, |sidebar| {
-                sidebar.w(px(self.sidebar_width() as f32)).h_full()
-            })
+            .when(
+                !out && self.applied_reach == 0 && !self.shared_overlay,
+                |sidebar| sidebar.size_full(),
+            )
+            .when(
+                !out && (self.applied_reach > 0 || self.shared_overlay),
+                |sidebar| sidebar.w(px(self.sidebar_width() as f32)).h_full(),
+            )
             .relative()
+            .when(self.shared_overlay, |sidebar| {
+                sidebar.child(overlay::body("sidebar", 0., 0.))
+            })
             .flex()
             .flex_col()
             .px(px(10.))
@@ -2867,7 +2978,9 @@ impl Render for Shell {
             })
             .child(self.render_foot(cx))
             .children(self.render_favorite_drop(cx))
-            .children(self.render_overlay(window, cx))
+            .when(!self.native_modal, |sidebar| {
+                sidebar.children(self.render_overlay(window, cx))
+            })
             .child(self.render_resize_edge(cx))
             // The mouse's back and forward buttons, over the sidebar, move
             // between spaces; over the page they go back and forward.
@@ -2934,9 +3047,13 @@ impl Render for Shell {
                             let moved = shell.clone();
                             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                                 if phase == DispatchPhase::Capture {
-                                    let x = f32::from(event.position.x);
-                                    let _ =
-                                        moved.update(cx, |this, cx| this.resize_sidebar_to(x, cx));
+                                    let _ = moved.update(cx, |this, cx| {
+                                        if event.pressed_button == Some(MouseButton::Left) {
+                                            this.resize_sidebar_to(f32::from(event.position.x), cx);
+                                        } else {
+                                            this.end_sidebar_resize(cx);
+                                        }
+                                    });
                                 }
                             });
                             let released = shell.clone();
@@ -2966,6 +3083,9 @@ impl Render for Shell {
             let right = self.layout.sidebar_right;
             div()
                 .size_full()
+                .when(self.shared_overlay && right, |view| {
+                    view.flex().justify_end()
+                })
                 .child(sidebar)
                 .child(
                     canvas(
@@ -3003,7 +3123,7 @@ impl Render for Shell {
                     .size_full(),
                 )
                 .into_any_element()
-        } else if self.applied_reach > 0 {
+        } else if self.applied_reach > 0 || self.shared_overlay {
             // Clear over the page, where the site panel reaches. With the
             // sidebar on the right the window reaches left of it.
             div()
@@ -3015,6 +3135,106 @@ impl Render for Shell {
         } else {
             sidebar.into_any_element()
         }
+    }
+}
+
+impl Render for Shell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.shared_overlay {
+            return self.render_sidebar(window, cx);
+        }
+        let mode = self.layout_mode;
+        let hidden_at_right = mode == Some(LayoutMode::SidebarHidden) && self.layout.sidebar_right;
+        let sidebar = (mode != Some(LayoutMode::PageAlone)).then(|| {
+            let sidebar = self.render_sidebar(window, cx);
+            div()
+                .absolute()
+                .inset_0()
+                .when(hidden_at_right, |view| view.flex().justify_end())
+                .child(sidebar)
+        });
+        if self.native_modal {
+            return div().size_full().children(sidebar).into_any_element();
+        }
+        let command_bar = self
+            .command_bar
+            .as_ref()
+            .filter(|bar| bar.child.is_none())
+            .map(|bar| {
+                let placement = bar
+                    .entity
+                    .read(cx)
+                    .placement((self.page_left(), self.page_right()));
+                gpui::deferred(overlay::place(window, placement).child(bar.entity.clone()))
+                    .with_priority(4)
+            });
+        let find_bar = self
+            .find_bar
+            .as_ref()
+            .filter(|(bar, _)| bar.child.is_none())
+            .map(|(bar, _)| {
+                let placement = find_bar::view_options(self.page_right()).placement;
+                gpui::deferred(overlay::place(window, placement).child(bar.entity.clone()))
+                    .with_priority(3)
+            });
+        let library = self
+            .library_view
+            .as_ref()
+            .filter(|view| view.child.is_none());
+        let crash = self.crash_view.as_ref().filter(|view| view.child.is_none());
+        let page_view = library
+            .map(|view| gpui::AnyView::from(view.entity.clone()))
+            .or_else(|| crash.map(|view| gpui::AnyView::from(view.entity.clone())))
+            .map(|view| overlay::place(window, self.page_placement).child(view));
+        let prompt = self
+            .close_prompt
+            .as_ref()
+            .filter(|view| view.child.is_none())
+            .map(|view| {
+                let placement =
+                    close_prompt::view_options(self.page_left(), self.page_right()).placement;
+                gpui::deferred(overlay::place(window, placement).child(view.entity.clone()))
+                    .with_priority(6)
+            });
+        let prompt_scrim = prompt.is_some().then(|| {
+            gpui::deferred(div().absolute().inset_0().occlude().child(overlay::body(
+                "modal-scrim",
+                0.,
+                0.,
+            )))
+            .with_priority(5)
+        });
+        let dismiss = command_bar.is_some()
+            || self.site_panel_open
+            || self.menu.is_some()
+            || self.downloads_open
+            || self.space_editor.is_some();
+        let outside = dismiss.then(|| {
+            let dismiss = cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                this.close_command_bar(true, cx);
+                this.close_menu(cx);
+                this.close_site_panel(cx);
+                this.close_downloads(cx);
+                this.close_space_editor(cx);
+            });
+            overlay::place(window, self.page_placement)
+                .id("overlay-dismiss")
+                .block_mouse_except_scroll()
+                .on_any_mouse_down(dismiss)
+                .child(overlay::dismiss_area())
+        });
+        div()
+            .size_full()
+            .relative()
+            .children(page_view)
+            .children(outside)
+            .children(sidebar)
+            .children(find_bar)
+            .children(command_bar)
+            .children(prompt_scrim)
+            .children(prompt)
+            .into_any_element()
     }
 }
 

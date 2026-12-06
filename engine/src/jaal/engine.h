@@ -197,6 +197,17 @@ class Engine : public TabStripModelObserver,
   jaal_status WindowAttachView(jaal_handle window,
                                void* native_view,
                                const jaal_view_options* options);
+  jaal_status WindowAttachOverlay(jaal_handle window, void* native_view);
+  jaal_status WindowAttachOverlayPopup(jaal_handle window,
+                                       void* native_view,
+                                       const jaal_view_options* options,
+                                       bool passive);
+  jaal_status WindowSetOverlayBlurs(jaal_handle window,
+                                    uint32_t pixel_width,
+                                    uint32_t pixel_height,
+                                    float scale,
+                                    const jaal_overlay_blur* blurs,
+                                    uint32_t count);
   jaal_status WindowUpdateView(jaal_handle window,
                                void* native_view,
                                const jaal_view_options* options);

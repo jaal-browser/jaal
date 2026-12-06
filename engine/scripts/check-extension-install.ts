@@ -12,18 +12,17 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, finish, inBackground, profileDir, ps, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
+import { EXE, devToolsFlag, devToolsHttp, finish, inBackground, profileDir, ps, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 
 const EXTENSION = "eimadpbcbfnmbkopoojfekhnkhdbieeh"; // Dark Reader
 const STORE_PAGE = `https://chromewebstore.google.com/detail/dark-reader/${EXTENSION}`;
-const DEVTOOLS_PORT = 9333;
 // Chrome's install dialog is 579x266 DIPs at 100%; "Add extension" is
 // centered at (375, 206) in it.
 const ADD_BUTTON = { x: 375, y: 206 };
 
 const profile = profileDir("engine-extensions", "install");
 const installed = () => existsSync(join(profile, "Default", "Extensions", EXTENSION));
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${DEVTOOLS_PORT}`, ...inBackground()], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
   env: { ...process.env, JAAL_UI_URL: STORE_PAGE },
   stdout: "ignore",
   stderr: "ignore",
@@ -33,9 +32,9 @@ const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debuggin
 /// may start an install.
 async function storePage() {
   const url = await waitFor("the store page's DevTools target", 30_000, () => {
-    const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${DEVTOOLS_PORT}/json`], { stdout: "pipe" });
+    const r = devToolsHttp(profile, `/json`);
     try {
-      const targets = JSON.parse(r.stdout.toString()) as { type: string; url: string; webSocketDebuggerUrl: string }[];
+      const targets = JSON.parse(r) as { type: string; url: string; webSocketDebuggerUrl: string }[];
       return targets.find((t) => t.type === "page" && t.url.includes(EXTENSION))?.webSocketDebuggerUrl;
     } catch {
       return undefined;

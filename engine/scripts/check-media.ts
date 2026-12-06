@@ -31,10 +31,8 @@ const log = join(profile, "..", "check-ui.log");
 rmSync(log, { force: true });
 
 // A media element, so Chrome's media session can pause it, playing a
-// generated tone on a loop. The tone is about -60 dBFS: above the -72 dBFS
-// Chrome counts as audible, and too quiet for the person at the laptop to
-// hear, since this check can't use --mute-audio (a muted tab is never
-// audible to Chrome).
+// generated tone on a loop. Chrome's fake output stream preserves the
+// browser's audible state without sending audio to the laptop's speakers.
 const page = join(profile, "..", "tone.html");
 writeFileSync(
   page,
@@ -55,7 +53,7 @@ writeFileSync(
 const url = "file:///" + page.replace(/\\/g, "/");
 
 const browser = Bun.spawn(
-  [EXE, `--user-data-dir=${profile}`, "--autoplay-policy=no-user-gesture-required",
+  [EXE, `--user-data-dir=${profile}`, "--autoplay-policy=no-user-gesture-required", "--disable-audio-output",
     ...inBackground().filter((flag) => flag !== "--mute-audio"),
   ],
   {

@@ -117,6 +117,12 @@ if ($Uninstall) {
   Get-ChildItem -LiteralPath $source -Force |
     Where-Object { $_.Name -notin @("install.ps1", "manifest.json", "include") } |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $app -Recurse -Force }
+  # Chromium's regular and low-privilege AppContainers need read and execute
+  # access to the installed binaries. These are Chromium's install-file capability SIDs.
+  $chromeFiles = '*S-1-15-3-1024-3424233489-972189580-2057154623-747635277-1604371224-316187997-3786583170-1043257646:(OI)(CI)(RX)'
+  $lpacChromeFiles = '*S-1-15-3-1024-2302894289-466761758-1166120688-1039016420-2430351297-4240214049-4028510897-3317428798:(OI)(CI)(RX)'
+  & "$env:SystemRoot\System32\icacls.exe" $app /grant:r $chromeFiles $lpacChromeFiles /Q
+  if ($LASTEXITCODE -ne 0) { throw "Could not grant Chromium sandbox access to $app" }
   Register-Browser
   Write-Output "jaal is in $app and registered in Windows Default Apps"
 }

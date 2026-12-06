@@ -13,6 +13,8 @@ bun run check
 cargo build -p jaal-ui --release
 ```
 
+Run `bun engine/scripts/checks.ts` to test the built browser on Windows. See [Running the browser checks](docs/engine.md#running-the-browser-checks) for setup and options.
+
 ## License
 
 jaal is licensed under GPL-3.0.

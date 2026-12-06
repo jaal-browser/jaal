@@ -11,6 +11,9 @@ use std::marker::PhantomData;
 
 pub use jaal_engine_sys as sys;
 
+#[cfg(feature = "mock")]
+pub mod mock;
+
 /// The engine ABI this crate was built against.
 pub const ABI_MAJOR: u32 = sys::JAAL_ENGINE_ABI_MAJOR;
 
@@ -23,6 +26,8 @@ pub enum Error {
     Gone,
     Cancelled,
     Unsupported,
+    /// This operation requires Chromium.
+    NotInMock,
     Denied,
     Internal,
     /// A status this build doesn't know, from a newer engine.
@@ -31,7 +36,10 @@ pub enum Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(self, f)
+        match self {
+            Self::NotInMock => f.write_str("not available in the mock engine"),
+            _ => fmt::Debug::fmt(self, f),
+        }
     }
 }
 
@@ -1046,14 +1054,55 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
 /// ```
 #[derive(Clone, Copy)]
 pub struct Engine {
-    api: &'static sys::jaal_engine_api,
+    backend: Backend,
     // A raw pointer is neither Send nor Sync, and so is anything holding one.
-    // Without it the reference above would make Engine both, and safe code
+    // Without it Engine could be both, and safe code
     // could call the engine from a worker thread.
     ui_thread_only: PhantomData<*const ()>,
 }
 
+#[derive(Clone, Copy)]
+enum Backend {
+    Real(&'static sys::jaal_engine_api),
+    #[cfg(feature = "mock")]
+    Mock(mock::Id),
+}
+
+macro_rules! mock_call {
+    ($engine:expr, $method:ident($($arg:expr),* $(,)?)) => {
+        #[cfg(feature = "mock")]
+        if let Backend::Mock(id) = $engine.backend {
+            return mock::with_state(id, |state| state.$method($($arg),*));
+        }
+    };
+}
+
 impl Engine {
+    #[inline]
+    fn api(&self) -> Result<&'static sys::jaal_engine_api, Error> {
+        match self.backend {
+            Backend::Real(api) => Ok(api),
+            #[cfg(feature = "mock")]
+            Backend::Mock(_) => Err(Error::NotInMock),
+        }
+    }
+
+    #[inline]
+    pub fn is_mock(&self) -> bool {
+        match self.backend {
+            Backend::Real(_) => false,
+            #[cfg(feature = "mock")]
+            Backend::Mock(_) => true,
+        }
+    }
+
+    /// The standalone host calls this after its simulated load delay.
+    #[cfg(feature = "mock")]
+    pub fn finish_mock_loads(&self) -> Result<(), Error> {
+        mock_call!(self, finish_loads());
+        Err(Error::Unsupported)
+    }
+
     /// Asks the engine for its call table.
     ///
     /// Returns [`Error::Unsupported`] when the engine's ABI major differs from
@@ -1108,7 +1157,7 @@ impl Engine {
             Box::leak(old)
         };
         Ok(Self {
-            api,
+            backend: Backend::Real(api),
             ui_thread_only: PhantomData,
         })
     }
@@ -1116,6 +1165,7 @@ impl Engine {
     /// Routes every engine event to `on_event`, replacing any earlier handler.
     /// The handler lives until the process ends.
     pub fn on_event(&self, on_event: impl FnMut(Event) + 'static) -> Result<(), Error> {
+        let api = self.api()?;
         type Handler = (u32, Box<dyn FnMut(Event)>);
         unsafe extern "C" fn trampoline(user_data: *mut c_void, event: *const sys::jaal_event) {
             // SAFETY: user_data is the leaked Handler below; the engine calls
@@ -1126,22 +1176,24 @@ impl Engine {
         }
         // Leaked on purpose: the engine may deliver events until the process
         // ends, and a later on_event() replaces the sink but not the memory.
-        let handler: Handler = (self.api.abi_minor, Box::new(on_event));
+        let handler: Handler = (api.abi_minor, Box::new(on_event));
         let user_data = Box::into_raw(Box::new(handler)).cast();
-        let set = self.api.set_event_sink.ok_or(Error::Unsupported)?;
+        let set = api.set_event_sink.ok_or(Error::Unsupported)?;
         // SAFETY: trampoline matches jaal_event_sink and user_data outlives it.
         check(unsafe { set(Some(trampoline), user_data) })
     }
 
     /// Starts quitting. Ends in [`Event::WillQuit`] or [`Event::QuitCancelled`].
     pub fn quit(&self) -> Result<(), Error> {
-        let quit = self.api.quit.ok_or(Error::Unsupported)?;
+        mock_call!(self, quit());
+        let quit = self.api()?.quit.ok_or(Error::Unsupported)?;
         // SAFETY: no arguments.
         check(unsafe { quit() })
     }
 
     pub fn create_window(&self) -> Result<Window, Error> {
-        let create = self.api.window_create.ok_or(Error::Unsupported)?;
+        mock_call!(self, create_window());
+        let create = self.api()?.window_create.ok_or(Error::Unsupported)?;
         let mut out = sys::jaal_handle::default();
         // SAFETY: out is a valid pointer for the call.
         check(unsafe { create(&mut out) })?;
@@ -1149,7 +1201,8 @@ impl Engine {
     }
 
     pub fn create_window_with(&self, options: WindowOptions) -> Result<Window, Error> {
-        let create = self.api.window_create_with.ok_or(Error::Unsupported)?;
+        mock_call!(self, create_window());
+        let create = self.api()?.window_create_with.ok_or(Error::Unsupported)?;
         let options = sys::jaal_window_options {
             struct_size: std::mem::size_of::<sys::jaal_window_options>() as u32,
             frameless: options.frameless as u8,
@@ -1161,7 +1214,7 @@ impl Engine {
     }
 
     pub fn set_window_style(&self, window: Window, style: WindowStyle) -> Result<(), Error> {
-        let set = self.api.window_set_style.ok_or(Error::Unsupported)?;
+        let set = self.api()?.window_set_style.ok_or(Error::Unsupported)?;
         let style = sys::jaal_window_style {
             struct_size: std::mem::size_of::<sys::jaal_window_style>() as u32,
             background_top: style.background_top,
@@ -1178,7 +1231,7 @@ impl Engine {
 
     /// Pauses, plays, skips or mutes what `tab` plays (ABI 1.9).
     pub fn tab_media(&self, tab: Tab, action: MediaAction) -> Result<(), Error> {
-        let media = self.api.tab_media.ok_or(Error::Unsupported)?;
+        let media = self.api()?.tab_media.ok_or(Error::Unsupported)?;
         let action = match action {
             MediaAction::Pause => sys::jaal_media_action::JAAL_MEDIA_PAUSE,
             MediaAction::Play => sys::jaal_media_action::JAAL_MEDIA_PLAY,
@@ -1194,7 +1247,8 @@ impl Engine {
     /// active tab (ABI 1.10). [`Error::Unsupported`] when Chrome has it
     /// turned off for the page, such as zooming in past 500%.
     pub fn tab_command(&self, tab: Tab, command: TabCommand) -> Result<(), Error> {
-        let run = self.api.tab_command.ok_or(Error::Unsupported)?;
+        mock_call!(self, tab_command(tab, command));
+        let run = self.api()?.tab_command.ok_or(Error::Unsupported)?;
         use sys::jaal_tab_command as C;
         let command = match command {
             TabCommand::ReloadHard => C::JAAL_TAB_RELOAD_HARD,
@@ -1217,14 +1271,14 @@ impl Engine {
     /// and goes on closing or quitting; otherwise the window and its
     /// downloads stay (ABI 1.10).
     pub fn confirm_close(&self, window: Window, close: bool) -> Result<(), Error> {
-        let confirm = self.api.window_confirm_close.ok_or(Error::Unsupported)?;
+        let confirm = self.api()?.window_confirm_close.ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
         check(unsafe { confirm(window.0, close as u8) })
     }
 
     /// Paints the window's chrome with `paint` from now on (ABI 1.9).
     pub fn set_window_paint(&self, window: Window, paint: &WindowPaint) -> Result<(), Error> {
-        let set = self.api.window_set_paint.ok_or(Error::Unsupported)?;
+        let set = self.api()?.window_set_paint.ok_or(Error::Unsupported)?;
         if paint.layers.len() > sys::JAAL_PAINT_MAX_LAYERS as usize {
             return Err(Error::Invalid);
         }
@@ -1276,21 +1330,22 @@ impl Engine {
     /// does. Call it from a mouse-down in one of the app's views, while the
     /// button is still down.
     pub fn begin_window_drag(&self, window: Window) -> Result<(), Error> {
-        let begin = self.api.window_begin_drag.ok_or(Error::Unsupported)?;
+        let begin = self.api()?.window_begin_drag.ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
         check(unsafe { begin(window.0) })
     }
 
     /// Asks the window to close; a page's beforeunload may refuse.
     pub fn close_window(&self, window: Window) -> Result<(), Error> {
-        let close = self.api.window_close.ok_or(Error::Unsupported)?;
+        mock_call!(self, close_window(window));
+        let close = self.api()?.window_close.ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
         check(unsafe { close(window.0) })
     }
 
     /// The window's HWND on Windows or NSWindow pointer on the Mac.
     pub fn native_handle(&self, window: Window) -> Result<*mut c_void, Error> {
-        let get = self.api.window_native_handle.ok_or(Error::Unsupported)?;
+        let get = self.api()?.window_native_handle.ok_or(Error::Unsupported)?;
         let mut out = std::ptr::null_mut();
         // SAFETY: out is a valid pointer for the call.
         check(unsafe { get(window.0, &mut out) })?;
@@ -1298,7 +1353,7 @@ impl Engine {
     }
 
     pub fn set_page_rect(&self, window: Window, rect: Rect) -> Result<(), Error> {
-        let set = self.api.window_set_page_rect.ok_or(Error::Unsupported)?;
+        let set = self.api()?.window_set_page_rect.ok_or(Error::Unsupported)?;
         let rect = sys::jaal_rect {
             x: rect.x,
             y: rect.y,
@@ -1310,7 +1365,8 @@ impl Engine {
     }
 
     pub fn open_tab(&self, window: Window, url: &str, foreground: bool) -> Result<Tab, Error> {
-        let open = self.api.tab_open.ok_or(Error::Unsupported)?;
+        mock_call!(self, open_tab(window, url, foreground));
+        let open = self.api()?.tab_open.ok_or(Error::Unsupported)?;
         Self::open_tab_with(open, window, url, foreground)
     }
 
@@ -1321,10 +1377,11 @@ impl Engine {
         url: &str,
         foreground: bool,
     ) -> Result<Tab, Error> {
-        if self.api.abi_minor < 13 {
+        let api = self.api()?;
+        if api.abi_minor < 13 {
             return Err(Error::Unsupported);
         }
-        let open = self.api.tab_open_typed.ok_or(Error::Unsupported)?;
+        let open = api.tab_open_typed.ok_or(Error::Unsupported)?;
         Self::open_tab_with(open, window, url, foreground)
     }
 
@@ -1348,10 +1405,11 @@ impl Engine {
 
     /// Selects a built-in search engine for the window's profile.
     pub fn set_default_search(&self, window: Window, engine_id: &str) -> Result<(), Error> {
-        if self.api.abi_minor < 13 {
+        let api = self.api()?;
+        if api.abi_minor < 13 {
             return Err(Error::Unsupported);
         }
-        let set = self.api.set_default_search.ok_or(Error::Unsupported)?;
+        let set = api.set_default_search.ok_or(Error::Unsupported)?;
         let engine_id = CString::new(engine_id).map_err(|_| Error::Invalid)?;
         // SAFETY: engine_id is NUL-terminated and borrowed for the call.
         check(unsafe { set(window.0, engine_id.as_ptr()) })
@@ -1359,10 +1417,11 @@ impl Engine {
 
     /// Builds a URL with the profile's current default search engine.
     pub fn search_url(&self, window: Window, query: &str) -> Result<String, Error> {
-        if self.api.abi_minor < 13 {
+        let api = self.api()?;
+        if api.abi_minor < 13 {
             return Err(Error::Unsupported);
         }
-        let search = self.api.search_url.ok_or(Error::Unsupported)?;
+        let search = api.search_url.ok_or(Error::Unsupported)?;
         let query = CString::new(query).map_err(|_| Error::Invalid)?;
         read_json(|out, size, written| {
             // SAFETY: query is NUL-terminated and read_json supplies the output buffer.
@@ -1383,19 +1442,22 @@ impl Engine {
     }
 
     pub fn close_tab(&self, tab: Tab) -> Result<(), Error> {
-        let close = self.api.tab_close.ok_or(Error::Unsupported)?;
+        mock_call!(self, close_tab(tab));
+        let close = self.api()?.tab_close.ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
         check(unsafe { close(tab.0) })
     }
 
     pub fn activate_tab(&self, tab: Tab) -> Result<(), Error> {
-        let activate = self.api.tab_activate.ok_or(Error::Unsupported)?;
+        mock_call!(self, activate_tab(tab));
+        let activate = self.api()?.tab_activate.ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
         check(unsafe { activate(tab.0) })
     }
 
     pub fn load(&self, tab: Tab, url: &str) -> Result<(), Error> {
-        let load = self.api.tab_load.ok_or(Error::Unsupported)?;
+        mock_call!(self, load(tab, url));
+        let load = self.api()?.tab_load.ok_or(Error::Unsupported)?;
         let url = CString::new(url).map_err(|_| Error::Invalid)?;
         // SAFETY: url is NUL-terminated and borrowed for the call only.
         check(unsafe { load(tab.0, url.as_ptr()) })
@@ -1405,7 +1467,8 @@ impl Engine {
     /// load. Back and forward answer [`Error::Invalid`] when the tab has
     /// nowhere to go.
     pub fn navigate(&self, tab: Tab, action: NavAction) -> Result<(), Error> {
-        let navigate = self.api.tab_navigate.ok_or(Error::Unsupported)?;
+        mock_call!(self, navigate(tab, action));
+        let navigate = self.api()?.tab_navigate.ok_or(Error::Unsupported)?;
         let action = match action {
             NavAction::Back => sys::jaal_nav_action::JAAL_NAV_BACK,
             NavAction::Forward => sys::jaal_nav_action::JAAL_NAV_FORWARD,
@@ -1430,7 +1493,7 @@ impl Engine {
             let is_reserved: fn(Key) -> bool = unsafe { std::mem::transmute(user_data) };
             is_reserved(Key::from_raw(key_code, modifiers)) as u8
         }
-        let set = self.api.set_shortcut_filter.ok_or(Error::Unsupported)?;
+        let set = self.api()?.set_shortcut_filter.ok_or(Error::Unsupported)?;
         // SAFETY: trampoline matches jaal_shortcut_filter, and a fn pointer
         // is valid for the whole process.
         check(unsafe { set(Some(trampoline), is_reserved as *mut c_void) })
@@ -1439,7 +1502,7 @@ impl Engine {
     /// Where the page goes, kept as the window resizes.
     pub fn set_page_placement(&self, window: Window, placement: Placement) -> Result<(), Error> {
         let set = self
-            .api
+            .api()?
             .window_set_page_placement
             .ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
@@ -1457,7 +1520,7 @@ impl Engine {
         native_view: NativeView,
         options: ViewOptions,
     ) -> Result<(), Error> {
-        let attach = self.api.window_attach_view.ok_or(Error::Unsupported)?;
+        let attach = self.api()?.window_attach_view.ok_or(Error::Unsupported)?;
         let options = options.to_raw();
         // SAFETY: options is valid for the call; the engine checks that
         // native_view is a live window of this thread before using it.
@@ -1470,14 +1533,14 @@ impl Engine {
         native_view: NativeView,
         options: ViewOptions,
     ) -> Result<(), Error> {
-        let update = self.api.window_update_view.ok_or(Error::Unsupported)?;
+        let update = self.api()?.window_update_view.ok_or(Error::Unsupported)?;
         let options = options.to_raw();
         // SAFETY: as in attach_view.
         check(unsafe { update(window.0, native_view.0, &options) })
     }
 
     pub fn detach_view(&self, window: Window, native_view: NativeView) -> Result<(), Error> {
-        let detach = self.api.window_detach_view.ok_or(Error::Unsupported)?;
+        let detach = self.api()?.window_detach_view.ok_or(Error::Unsupported)?;
         // SAFETY: the engine only compares native_view with views it holds.
         check(unsafe { detach(window.0, native_view.0) })
     }
@@ -1485,7 +1548,7 @@ impl Engine {
     /// Gives keyboard focus back to the page, after one of the app's views
     /// had it.
     pub fn focus_page(&self, window: Window) -> Result<(), Error> {
-        let focus = self.api.window_focus_page.ok_or(Error::Unsupported)?;
+        let focus = self.api()?.window_focus_page.ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
         check(unsafe { focus(window.0) })
     }
@@ -1493,7 +1556,7 @@ impl Engine {
     /// Minimizes, maximizes, restores or fullscreens the window. The change
     /// arrives as an [`Event::WindowState`].
     pub fn set_window_state(&self, window: Window, state: WindowState) -> Result<(), Error> {
-        let set = self.api.window_set_state.ok_or(Error::Unsupported)?;
+        let set = self.api()?.window_set_state.ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
         check(unsafe { set(window.0, state.to_raw()) })
     }
@@ -1502,7 +1565,7 @@ impl Engine {
     /// by name, with their state on that tab. Empty until the profile's
     /// extensions have loaded; an [`Event::ExtensionsChanged`] follows.
     pub fn extensions(&self, tab: Tab) -> Result<Vec<Extension>, Error> {
-        let list = self.api.extensions_list.ok_or(Error::Unsupported)?;
+        let list = self.api()?.extensions_list.ok_or(Error::Unsupported)?;
         // The list can grow between asking for its size and copying it, when
         // an extension installs in between; then ask again.
         for _ in 0..3 {
@@ -1535,7 +1598,8 @@ impl Engine {
         cursor: usize,
         prevent_inline: bool,
     ) -> Result<(), Error> {
-        let start = self.api.suggest_start.ok_or(Error::Unsupported)?;
+        mock_call!(self, suggest(window, text, cursor, prevent_inline));
+        let start = self.api()?.suggest_start.ok_or(Error::Unsupported)?;
         let text = CString::new(text).map_err(|_| Error::Invalid)?;
         let cursor = u32::try_from(cursor).map_err(|_| Error::Invalid)?;
         // SAFETY: text is NUL-terminated and lives for the call.
@@ -1544,14 +1608,16 @@ impl Engine {
 
     /// Ends the window's suggestion query, as when the address bar closes.
     pub fn stop_suggesting(&self, window: Window) -> Result<(), Error> {
-        let stop = self.api.suggest_stop.ok_or(Error::Unsupported)?;
+        mock_call!(self, stop_suggesting(window));
+        let stop = self.api()?.suggest_stop.ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
         check(unsafe { stop(window.0) })
     }
 
     /// The window's suggestions for the last [`Engine::suggest`].
     pub fn suggestions(&self, window: Window) -> Result<Suggestions, Error> {
-        let list = self.api.suggestions_list.ok_or(Error::Unsupported)?;
+        mock_call!(self, suggestions(window));
+        let list = self.api()?.suggestions_list.ok_or(Error::Unsupported)?;
         // The list can change between asking for its size and copying it;
         // then ask again.
         for _ in 0..3 {
@@ -1580,7 +1646,8 @@ impl Engine {
 
     /// Whether the engine has the browser import calls added in ABI 1.12.
     pub fn supports_import(&self) -> bool {
-        self.api.abi_minor >= 12 && self.api.import_scan.is_some()
+        self.api()
+            .is_ok_and(|api| api.abi_minor >= 12 && api.import_scan.is_some())
     }
 
     /// Starts looking for other browsers' data on this computer (ABI
@@ -1589,7 +1656,7 @@ impl Engine {
     /// variable `JAAL_IMPORT_ROOTS` set, the engine looks only in that
     /// folder (`Local` and `Roaming` under it), never at the user's own.
     pub fn scan_imports(&self) -> Result<(), Error> {
-        let scan = self.api.import_scan.ok_or(Error::Unsupported)?;
+        let scan = self.api()?.import_scan.ok_or(Error::Unsupported)?;
         // SAFETY: no arguments.
         check(unsafe { scan() })
     }
@@ -1597,7 +1664,7 @@ impl Engine {
     /// What the last [`Engine::scan_imports`] found. [`Error::Cancelled`]
     /// before a scan has finished.
     pub fn import_sources(&self) -> Result<ImportSources, Error> {
-        let list = self.api.import_sources.ok_or(Error::Unsupported)?;
+        let list = self.api()?.import_sources.ok_or(Error::Unsupported)?;
         // SAFETY: read_json supplies the size pointer and output buffer.
         read_json(|out, size, written| unsafe { list(out, size, written) })
     }
@@ -1614,7 +1681,7 @@ impl Engine {
         profile: &str,
         what: &[ImportWhat],
     ) -> Result<(), Error> {
-        let start = self.api.import_start.ok_or(Error::Unsupported)?;
+        let start = self.api()?.import_start.ok_or(Error::Unsupported)?;
         let request = serde_json::json!({
             "browser": browser,
             "profile": profile,
@@ -1633,7 +1700,7 @@ impl Engine {
         window: Option<Window>,
         path: &std::path::Path,
     ) -> Result<(), Error> {
-        let import = self.api.import_passwords_csv.ok_or(Error::Unsupported)?;
+        let import = self.api()?.import_passwords_csv.ok_or(Error::Unsupported)?;
         let path = path.to_str().ok_or(Error::Invalid)?;
         let path = CString::new(path).map_err(|_| Error::Invalid)?;
         // SAFETY: path is NUL-terminated and lives for the call.
@@ -1642,14 +1709,14 @@ impl Engine {
 
     /// The last import, running or done.
     pub fn import_status(&self) -> Result<ImportStatus, Error> {
-        let status = self.api.import_status.ok_or(Error::Unsupported)?;
+        let status = self.api()?.import_status.ok_or(Error::Unsupported)?;
         // SAFETY: read_json supplies the size pointer and output buffer.
         read_json(|out, size, written| unsafe { status(out, size, written) })
     }
 
     /// The recent downloads of the window's profile, newest first.
     pub fn downloads(&self, window: Window) -> Result<Vec<Download>, Error> {
-        let list = self.api.downloads_list.ok_or(Error::Unsupported)?;
+        let list = self.api()?.downloads_list.ok_or(Error::Unsupported)?;
         // The list can change between asking for its size and copying it;
         // then ask again.
         for _ in 0..3 {
@@ -1685,7 +1752,7 @@ impl Engine {
         id: u32,
         action: DownloadAction,
     ) -> Result<(), Error> {
-        let act = self.api.download_act.ok_or(Error::Unsupported)?;
+        let act = self.api()?.download_act.ok_or(Error::Unsupported)?;
         let action = match action {
             DownloadAction::Open => sys::jaal_download_action::JAAL_DOWNLOAD_OPEN,
             DownloadAction::ShowInFolder => sys::jaal_download_action::JAAL_DOWNLOAD_SHOW_IN_FOLDER,
@@ -1707,7 +1774,7 @@ impl Engine {
         extension: &str,
         pinned: bool,
     ) -> Result<(), Error> {
-        let set = self.api.extension_set_pinned.ok_or(Error::Unsupported)?;
+        let set = self.api()?.extension_set_pinned.ok_or(Error::Unsupported)?;
         let extension = CString::new(extension).map_err(|_| Error::Invalid)?;
         // SAFETY: the ID is NUL-terminated and borrowed for the call only.
         check(unsafe { set(window.0, extension.as_ptr(), pinned as u8) })
@@ -1723,7 +1790,7 @@ impl Engine {
         extension: &str,
         anchor: Rect,
     ) -> Result<(), Error> {
-        let run = self.api.extension_run_action.ok_or(Error::Unsupported)?;
+        let run = self.api()?.extension_run_action.ok_or(Error::Unsupported)?;
         let extension = CString::new(extension).map_err(|_| Error::Invalid)?;
         let anchor = sys::jaal_rect {
             x: anchor.x,
@@ -1740,7 +1807,8 @@ impl Engine {
     /// closed window. The tabs arrive as [`Event::TabInserted`].
     /// [`Error::Cancelled`] when there is nothing to reopen.
     pub fn restore_closed_tab(&self, window: Window) -> Result<(), Error> {
-        let restore = self.api.tab_restore_closed.ok_or(Error::Unsupported)?;
+        mock_call!(self, restore_closed_tab(window));
+        let restore = self.api()?.tab_restore_closed.ok_or(Error::Unsupported)?;
         // SAFETY: plain values only.
         check(unsafe { restore(window.0) })
     }
@@ -1749,7 +1817,11 @@ impl Engine {
     /// tabs yet. [`Event::SessionRestored`] follows, after the restored tabs.
     /// [`Error::Cancelled`] when the last session was already restored.
     pub fn restore_session(&self, window: Window) -> Result<(), Error> {
-        let restore = self.api.window_restore_session.ok_or(Error::Unsupported)?;
+        mock_call!(self, restore_session(window));
+        let restore = self
+            .api()?
+            .window_restore_session
+            .ok_or(Error::Unsupported)?;
         // SAFETY: plain values only.
         check(unsafe { restore(window.0) })
     }
@@ -1757,7 +1829,8 @@ impl Engine {
     /// Moves a tab to `index` in its window's list of tabs; past the end
     /// means the end. [`Event::TabMoved`] follows when its place changed.
     pub fn move_tab(&self, tab: Tab, index: usize) -> Result<(), Error> {
-        let move_tab = self.api.tab_move.ok_or(Error::Unsupported)?;
+        mock_call!(self, move_tab(tab, index));
+        let move_tab = self.api()?.tab_move.ok_or(Error::Unsupported)?;
         let index = i32::try_from(index).unwrap_or(i32::MAX);
         // SAFETY: plain values only.
         check(unsafe { move_tab(tab.0, index) })
@@ -1769,7 +1842,7 @@ impl Engine {
     /// Results arrive as [`Event::FindResult`]. Empty text clears the
     /// highlights.
     pub fn find(&self, tab: Tab, text: &str, forward: bool, match_case: bool) -> Result<(), Error> {
-        let find = self.api.tab_find.ok_or(Error::Unsupported)?;
+        let find = self.api()?.tab_find.ok_or(Error::Unsupported)?;
         let text = CString::new(text).map_err(|_| Error::Invalid)?;
         // SAFETY: text is NUL-terminated and borrowed for the call only.
         check(unsafe { find(tab.0, text.as_ptr(), forward as u8, match_case as u8) })
@@ -1778,7 +1851,7 @@ impl Engine {
     /// Ends finding in the tab: the highlights go and the selected match
     /// stays selected.
     pub fn stop_finding(&self, tab: Tab) -> Result<(), Error> {
-        let stop = self.api.tab_find_stop.ok_or(Error::Unsupported)?;
+        let stop = self.api()?.tab_find_stop.ok_or(Error::Unsupported)?;
         // SAFETY: plain values only.
         check(unsafe { stop(tab.0) })
     }
@@ -1787,7 +1860,7 @@ impl Engine {
     /// for notifications), in client DIPs: the app's address field.
     pub fn set_prompt_anchor(&self, window: Window, anchor: Rect) -> Result<(), Error> {
         let set = self
-            .api
+            .api()?
             .window_set_prompt_anchor
             .ok_or(Error::Unsupported)?;
         let anchor = sys::jaal_rect {
@@ -1802,7 +1875,7 @@ impl Engine {
 
     /// The folder of the window's profile, where the app keeps its own files.
     pub fn profile_dir(&self, window: Window) -> Result<std::path::PathBuf, Error> {
-        let get = self.api.window_profile_dir.ok_or(Error::Unsupported)?;
+        let get = self.api()?.window_profile_dir.ok_or(Error::Unsupported)?;
         let mut size = 0u32;
         // SAFETY: a null buffer asks only for the size.
         check(unsafe { get(window.0, std::ptr::null_mut(), 0, &mut size) })?;
@@ -1827,7 +1900,7 @@ impl Engine {
     /// image is no longer current: the tab's icon changed again, or the tab
     /// closed. A later event carries the ID that replaced it.
     pub fn copy_image(&self, id: ImageId) -> Result<Image, Error> {
-        let copy = self.api.image_copy.ok_or(Error::Unsupported)?;
+        let copy = self.api()?.image_copy.ok_or(Error::Unsupported)?;
         let (mut width, mut height) = (0i32, 0i32);
         // SAFETY: both out pointers are valid; a null buffer asks only for
         // the size.

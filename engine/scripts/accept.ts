@@ -1,7 +1,7 @@
 // Helpers the engine acceptance scripts share: recording checks, driving the
 // window through win-input.ps1, and starting and stopping the engine.
 
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { ENGINE, REPO, chromiumSrc } from "./lib";
@@ -15,11 +15,13 @@ export const EXE = join(OUT, "chrome.exe");
 export const UI_LIBRARY = join(OUT, "jaal_ui.dll");
 const helper = join(ENGINE, "scripts", "win-input.ps1");
 
-/// One check at a time on this machine, across every worktree: the checks
-/// use fixed DevTools and page ports, and two agents running checks at once
-/// had them answer each other's browsers and time out. Taken when a check
-/// script loads this file, before it opens a port; let go when it exits.
-function holdChecksLock() {
+const entry = basename(Bun.main);
+const isBrowserCheck = /^check-.+\.ts$/.test(entry);
+let checkArtifacts: string | undefined;
+let inputWorker: { request: string; reply: string; errors: string } | undefined;
+
+/// Keep the foreground acceptance and benchmark runs out of each other's way.
+function holdDesktopLock() {
   const lock = join(tmpdir(), "jaal-checks.lock");
   const owner = join(lock, "pid");
   const alive = (pid: number) => {
@@ -59,7 +61,7 @@ function holdChecksLock() {
   });
 }
 
-if (/^(check-|acceptance|bench)/.test(basename(Bun.main))) holdChecksLock();
+if (/^(acceptance|bench)/.test(entry) || entry === "check-daily.ts") holdDesktopLock();
 
 export type Rect = { left: number; top: number; right: number; bottom: number };
 
@@ -79,12 +81,45 @@ export function finish(): number {
 
 /// Runs one win-input.ps1 command and returns what it printed.
 export function ps(...args: (string | number)[]): string {
+  if (isBrowserCheck && checkArtifacts) return workerInput(checkArtifacts, args.map(String));
   const r = Bun.spawnSync(
     ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", helper, ...args.map(String)],
     { stdout: "pipe", stderr: "pipe" },
   );
   if (r.exitCode !== 0) throw new Error(`win-input ${args.join(" ")}: ${r.stderr.toString()}`);
   return r.stdout.toString().trim();
+}
+
+function workerInput(artifacts: string, args: string[]): string {
+  if (!inputWorker) {
+    const directory = join(artifacts, "win-input");
+    mkdirSync(directory);
+    const errors = join(directory, "errors.log");
+    const fd = openSync(errors, "w");
+    try {
+      const worker = Bun.spawn(
+        ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(ENGINE, "scripts", "win-input-worker.ps1"), directory, String(process.pid)],
+        { stdout: "ignore", stderr: fd },
+      );
+      worker.unref();
+      process.on("exit", () => worker.kill());
+    } finally {
+      closeSync(fd);
+    }
+    inputWorker = { request: join(directory, "request.json"), reply: join(directory, "reply.json"), errors };
+  }
+  const { request, reply, errors } = inputWorker;
+  writeFileSync(`${request}.pending`, JSON.stringify(args));
+  renameSync(`${request}.pending`, request);
+  const deadline = performance.now() + 15_000;
+  while (!existsSync(reply)) {
+    if (performance.now() >= deadline) throw new Error(`win-input timed out: ${args[0]}. ${readLog(errors).trim()}`);
+    Bun.sleepSync(10);
+  }
+  const result = JSON.parse(readFileSync(reply, "utf8")) as { output?: string; error?: string };
+  rmSync(reply);
+  if (result.error !== undefined) throw new Error(`win-input ${args[0]}: ${result.error}`);
+  return result.output!.trim();
 }
 
 export function psCommand(command: string): string {
@@ -110,7 +145,59 @@ export function freshDir(dir: string): string {
 }
 
 export function profileDir(group: string, name: string): string {
-  return freshDir(join(REPO, "target", "profiles", group, name));
+  const root = join(REPO, "target", "profiles", group);
+  if (!isBrowserCheck) return freshDir(join(root, name));
+  // Log files, screenshots and fixtures next to the profile belong to this
+  // attempt too. A restart inside a check keeps using the same profile.
+  mkdirSync(root, { recursive: true });
+  const run = mkdtempSync(join(root, "run-"));
+  checkArtifacts ??= run;
+  console.log(`artifacts: ${run}`);
+  const profile = join(run, name);
+  mkdirSync(profile);
+  return profile;
+}
+
+/// Chromium binds its own DevTools socket and writes the port to its profile.
+/// Clear the file on every launch so a restarted browser cannot use a stale port.
+export function devToolsFlag(profile: string): string {
+  rmSync(join(profile, "DevToolsActivePort"), { force: true });
+  return "--remote-debugging-port=0";
+}
+
+export function devToolsPort(profile: string): number | undefined {
+  const port = Number(readLog(join(profile, "DevToolsActivePort")).split(/\r?\n/, 1)[0]);
+  return Number.isInteger(port) && port > 0 && port <= 65_535 ? port : undefined;
+}
+
+export function devToolsHttp(profile: string, path: string, method = "GET"): string {
+  const port = devToolsPort(profile);
+  if (port === undefined) return "";
+  return Bun.spawnSync(["curl", "-fsS", "--max-time", "2", "-X", method, `http://127.0.0.1:${port}${path}`], {
+    stdout: "pipe",
+    stderr: "ignore",
+  }).stdout.toString();
+}
+
+/// DevTools keeps Chrome alive after the last window closes. Drop its
+/// keep-alive by asking Chrome to shut down and flush the profile normally.
+export async function closeDevToolsBrowser(profile: string) {
+  const version = devToolsHttp(profile, "/json/version");
+  if (!version) return;
+  try {
+    const socket = new WebSocket(JSON.parse(version).webSocketDebuggerUrl);
+    const connected = await Promise.race([
+      new Promise<boolean>((resolve) => {
+        socket.onopen = () => resolve(true);
+        socket.onerror = () => resolve(false);
+      }),
+      sleep(2000).then(() => false),
+    ]);
+    if (connected) socket.send(JSON.stringify({ id: 1, method: "Browser.close" }));
+    else socket.close();
+  } catch {
+    // The browser can exit while we connect.
+  }
 }
 
 /// A fresh profile opens the browser window directly instead of jaal's
@@ -135,7 +222,7 @@ export function inBackground(...disabled: string[]): string[] {
 /// Watches whether the browser `pid` ever has the foreground window, for
 /// as long as it runs. Call the returned function to record the check; a
 /// check started inBackground() must never take the developer's foreground.
-export function watchForeground(pid: number, name: string): () => void {
+export function watchForeground(pid: number, name: string, recordWatch = record): () => void {
   const file = join(REPO, "target", `foreground-${pid}.txt`);
   rmSync(file, { force: true });
   Bun.spawn(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", helper, "watchforeground", String(pid), file], {
@@ -149,7 +236,7 @@ export function watchForeground(pid: number, name: string): () => void {
     // window that comes forward on its own does so while they are idle.
     const idle = (sample: string) => Number(sample.match(/idle (\d+)$/)?.[1] ?? Infinity);
     const stolen = samples.filter((sample) => idle(sample) > 1500);
-    record(
+    recordWatch(
       `${name}: the browser never took the foreground`,
       stolen.length === 0,
       stolen.length

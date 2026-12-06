@@ -14,6 +14,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import {
   EXE,
+  devToolsFlag,
+  devToolsHttp,
   children,
   finish,
   inBackground,
@@ -28,8 +30,6 @@ import {
   watchForeground,
 } from "./accept";
 
-const PORT = 9343;
-const SITE = 9344;
 const profile = profileDir("engine-downloads", "check");
 const log = join(profile, "..", "check-ui.log");
 rmSync(log, { force: true });
@@ -48,7 +48,8 @@ writeFileSync(
 
 const SMALL = "jaal small file\n".repeat(64);
 const server = Bun.serve({
-  port: SITE,
+  hostname: "127.0.0.1",
+  port: 0,
   fetch(request) {
     const path = new URL(request.url).pathname;
     if (path === "/small.txt") {
@@ -73,9 +74,9 @@ const server = Bun.serve({
 
 /// Starts a download the way a link would: the page goes to the file.
 function download(path: string) {
-  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
-  const page = (JSON.parse(r.stdout.toString()) as { type: string; url: string; webSocketDebuggerUrl: string }[]).find(
-    (t) => t.type === "page" && t.url.startsWith(`http://127.0.0.1:${SITE}`),
+  const r = devToolsHttp(profile, `/json`);
+  const page = (JSON.parse(r) as { type: string; url: string; webSocketDebuggerUrl: string }[]).find(
+    (t) => t.type === "page" && t.url.startsWith(`http://127.0.0.1:${server.port}`),
   );
   if (!page) throw new Error("no page");
   const socket = new WebSocket(page.webSocketDebuggerUrl);
@@ -98,8 +99,8 @@ function download(path: string) {
 
 const lastDownloads = () => [...readLog(log).matchAll(/ui: downloads: (.*)/g)].pop()?.[1] ?? "";
 
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
-  env: { ...process.env, JAAL_UI_URL: `http://127.0.0.1:${SITE}/`, JAAL_UI_LOG: log },
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
+  env: { ...process.env, JAAL_UI_URL: `http://127.0.0.1:${server.port}/`, JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",
 });
@@ -124,7 +125,7 @@ try {
 
   // From a new tab: a second download from the same page would wait for
   // Chrome's "download multiple files" prompt.
-  Bun.spawnSync(["curl", "-s", "-X", "PUT", `http://127.0.0.1:${PORT}/json/new?http://127.0.0.1:${SITE}/slow.bin`]);
+  devToolsHttp(profile, `/json/new?http://127.0.0.1:${server.port}/slow.bin`, "PUT");
   const running = await waitFor("the slow file", 10_000, () => /slow\.bin InProgress/.test(lastDownloads())).catch(() => false);
   await sleep(800);
   const sidebar = children(main.hwnd)

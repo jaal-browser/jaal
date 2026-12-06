@@ -32,11 +32,14 @@ mod crash_view;
 pub mod downloads;
 mod find_bar;
 pub mod icons;
+#[cfg(any(target_os = "windows", test))]
 mod import_hook;
 pub mod library;
 pub mod library_view;
 pub mod look;
 mod menu;
+#[cfg(feature = "mock")]
+pub mod mock;
 mod motion;
 pub mod onboarding;
 pub mod shell;
@@ -47,11 +50,15 @@ pub mod space_icon;
 mod swipe;
 pub mod text_input;
 pub mod theme;
+#[cfg(windows)]
+mod updates;
 
+#[cfg(target_os = "windows")]
 use jaal_engine::{ABI_MAJOR, sys};
 use std::ffi::c_void;
 use std::io::Write;
 
+#[cfg(target_os = "windows")]
 #[unsafe(no_mangle)]
 pub extern "C" fn jaal_ui_abi_major() -> u32 {
     ABI_MAJOR
@@ -68,8 +75,6 @@ pub(crate) fn log(line: &str) {
     }
 }
 
-/// A GPUI window's native view: its HWND on Windows, its NSView on macOS.
-/// The engine takes it in `attach_view`.
 /// Brings one of the app's windows to the front with keyboard focus, as a
 /// click or a shortcut that opens it does. Not when the browser was started
 /// with --jaal-background (jaal's checks, while someone uses the machine):
@@ -82,6 +87,7 @@ pub(crate) fn activate(window: &mut gpui::Window) {
     }
 }
 
+/// The HWND or NSView the engine takes in `attach_view`.
 pub(crate) fn native_view(window: &gpui::Window) -> jaal_engine::NativeView {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     jaal_engine::NativeView::from_raw(
@@ -93,6 +99,7 @@ pub(crate) fn native_view(window: &gpui::Window) -> jaal_engine::NativeView {
     )
 }
 
+#[cfg(any(target_os = "windows", feature = "mock"))]
 fn shell_launch_url(args: &[String]) -> Option<String> {
     let separator = args.iter().position(|arg| arg == "--")?;
     let [target] = &args[separator + 1..] else {
@@ -106,6 +113,7 @@ fn shell_launch_url(args: &[String]) -> Option<String> {
     url::Url::from_file_path(target).ok().map(Into::into)
 }
 
+#[cfg(any(target_os = "windows", feature = "mock"))]
 fn launch_config(args: &[String]) -> shell::Config {
     let urls = match shell_launch_url(args) {
         Some(url) => vec![url],
@@ -136,6 +144,7 @@ fn launch_config(args: &[String]) -> shell::Config {
 
 /// Creates the browser window, opens the launch's tabs (or the last
 /// session), and starts the sidebar in it.
+#[cfg(any(target_os = "windows", feature = "mock"))]
 fn start_browser(
     engine: jaal_engine::Engine,
     mut config: shell::Config,
@@ -168,18 +177,23 @@ fn start_browser(
         config.restore = false;
         let _ = engine.open_tab(window, "about:blank", true);
     }
-    cx.open_window(
-        command_bar::child_window_options(theme::SIDEBAR_WIDTH, 600),
-        |gpui_window, cx| {
-            cx.new(|cx| shell::Shell::new(engine, window, &config, receiver, gpui_window, cx))
-        },
-    )
+    let options = command_bar::child_window_options(theme::SIDEBAR_WIDTH, 600);
+    #[cfg(feature = "mock")]
+    let options = if engine.is_mock() {
+        mock::window_options(cx)
+    } else {
+        options
+    };
+    cx.open_window(options, |gpui_window, cx| {
+        cx.new(|cx| shell::Shell::new(engine, window, &config, receiver, gpui_window, cx))
+    })
     .map_err(|error| log(&format!("could not open the sidebar: {error}")))
     .ok()
 }
 
 /// # Safety
 /// Called once by the engine on its UI thread, with its own `get_api`.
+#[cfg(target_os = "windows")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
     use jaal_engine::Engine;
@@ -195,6 +209,10 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
     let config = launch_config(&args);
     let profile = onboarding::first_run::profile_dir(&args);
     let first_run = onboarding::first_run::shows_setup(&args, profile.as_deref());
+    #[cfg(windows)]
+    let restart = updates::Restart::default();
+    #[cfg(windows)]
+    let restart_on_quit = restart.clone();
 
     // Engine events arrive from Chromium's loop, outside any GPUI update.
     // The sidebar reads them from this channel. On a first run the browser
@@ -206,6 +224,8 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
     engine
         .on_event(move |event| {
             log(&format!("{event:?}"));
+            #[cfg(windows)]
+            restart_on_quit.on_event(&event);
             if let Some(hook) = import_hook.as_mut() {
                 hook.on_event(&event);
             }
@@ -226,17 +246,12 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
     gpui::Application::new()
         .with_assets(icons::Icons)
         .run_embedded(move |cx| {
-            text_input::bind_keys(cx);
-            shell::bind_keys(cx);
-            command_bar::bind_keys(cx);
-            library_view::bind_keys(cx);
-
-            space_editor::bind_keys(cx);
-            find_bar::bind_keys(cx);
-            close_prompt::bind_keys(cx);
-            onboarding::bind_keys(cx);
+            bind_keys(cx);
             if !first_run {
-                if start_browser(engine, config, receiver, browser_window, cx).is_none() {
+                if let Some(_shell) = start_browser(engine, config, receiver, browser_window, cx) {
+                    #[cfg(windows)]
+                    updates::watch(_shell, &args, first_run, restart, cx);
+                } else {
                     let _ = engine.quit();
                 }
                 return;
@@ -270,4 +285,16 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
             }
         });
     log("gpui started in embedded mode");
+}
+
+#[cfg(any(target_os = "windows", feature = "mock"))]
+fn bind_keys(cx: &mut gpui::App) {
+    text_input::bind_keys(cx);
+    shell::bind_keys(cx);
+    command_bar::bind_keys(cx);
+    library_view::bind_keys(cx);
+    space_editor::bind_keys(cx);
+    find_bar::bind_keys(cx);
+    close_prompt::bind_keys(cx);
+    onboarding::bind_keys(cx);
 }

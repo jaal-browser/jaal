@@ -13,9 +13,11 @@ use crate::shell::Shell;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::{self, PAGE_FRAME, Theme};
 use gpui::AnimationExt;
+#[cfg(any(target_os = "windows", feature = "mock"))]
+use gpui::KeyBinding;
 use gpui::{
-    App, Context, Entity, Focusable, KeyBinding, SharedString, Subscription, WeakEntity, Window,
-    WindowHandle, actions, div, prelude::*, px, svg,
+    App, Context, Entity, Focusable, SharedString, Subscription, WeakEntity, Window, WindowHandle,
+    actions, div, prelude::*, px, svg,
 };
 use jaal_engine::{Engine, NativeView, Placement, Tab, ViewOptions};
 
@@ -34,6 +36,7 @@ actions!(find_bar, [FindPrevious, FindNext, FindAgain]);
 
 const CONTEXT: &str = "FindBar";
 
+#[cfg(any(target_os = "windows", feature = "mock"))]
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         // Enter is the text field's Submit, which finds the next match.

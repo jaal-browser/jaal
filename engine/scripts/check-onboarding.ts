@@ -26,6 +26,8 @@ import {
   EXE,
   SKIP_SETUP,
   children,
+  devToolsFlag,
+  devToolsHttp,
   finish,
   freshDir,
   inBackground,
@@ -49,7 +51,6 @@ const fixtures = freshDir(join(root, "import-roots"));
 const layoutFile = join(profile, "Default", "jaal-sidebar.json");
 const bookmarkUrl = "https://orchard.example/ledger";
 const historyUrl = "https://aviary.example/census";
-const devToolsPort = join(profile, "DevToolsActivePort");
 rmSync(shots, { recursive: true, force: true });
 rmSync(downloads, { recursive: true, force: true });
 mkdirSync(shots, { recursive: true });
@@ -115,8 +116,7 @@ writeJson(join(arc, "StorableSidebar.json"), { sidebar: { containers: [{ global:
 
 function start(debug = false, runProfile = profile, importRoots = fixtures) {
   rmSync(log, { force: true });
-  rmSync(devToolsPort, { force: true });
-  const browser = Bun.spawn([EXE, `--user-data-dir=${runProfile}`, ...(debug ? ["--remote-debugging-port=0"] : []), ...inBackground().filter((flag) => flag !== SKIP_SETUP)], {
+  const browser = Bun.spawn([EXE, `--user-data-dir=${runProfile}`, ...(debug ? [devToolsFlag(runProfile)] : []), ...inBackground().filter((flag) => flag !== SKIP_SETUP)], {
     env: {
       ...process.env,
       JAAL_UI_LOG: log,
@@ -142,11 +142,10 @@ const setupWindow = (pid: number) => topLevel(pid).find((w) => w.className === "
 const browserWindow = (pid: number) => topLevel(pid).find((w) => w.className.startsWith("Chrome_WidgetWin") && w.owner === "0");
 
 async function openCommandBar() {
-  const port = await waitFor("DevTools", 10_000, () => existsSync(devToolsPort) && readFileSync(devToolsPort, "utf8").split(/\r?\n/)[0]);
   const target = await waitFor("a browser page", 15_000, () => {
-    const r = Bun.spawnSync(["curl", "-s", "--max-time", "2", `http://127.0.0.1:${port}/json`], { stdout: "pipe" });
-    if (r.exitCode !== 0) return;
-    return (JSON.parse(r.stdout.toString()) as { type: string; webSocketDebuggerUrl: string }[])
+    const targets = devToolsHttp(profile, "/json");
+    if (!targets) return;
+    return (JSON.parse(targets) as { type: string; webSocketDebuggerUrl: string }[])
       .find((tab) => tab.type === "page");
   });
   const socket = new WebSocket(target.webSocketDebuggerUrl);

@@ -2,7 +2,7 @@
 // (ABI 1.12's import_scan, import_start, import_passwords_csv).
 //
 // It never reads the developer's own browsers. It builds fake ones under
-// target/import-fixtures, laid out like AppData, and points jaal there with
+// the check's artifact directory, laid out like AppData, and points jaal there with
 // JAAL_IMPORT_ROOTS:
 // - Chrome with two profiles: Local State, Bookmarks, a History made with
 //   bun:sqlite, Secure Preferences naming Kagi, and a Login
@@ -33,7 +33,6 @@ import { Database } from "bun:sqlite";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join, relative } from "node:path";
-import { REPO } from "./lib";
 import {
   mockImportStore,
   nssDir,
@@ -61,11 +60,11 @@ import {
   watchForeground,
 } from "./accept";
 
-const fixtures = freshDir(join(REPO, "target", "import-fixtures"));
+const profile = profileDir("engine-import", "check");
+const fixtures = freshDir(join(profile, "..", "import-fixtures"));
 const roots = join(fixtures, "roots");
 const local = join(roots, "Local");
 const roaming = join(roots, "Roaming");
-const profile = profileDir("engine-import", "check");
 const log = join(profile, "..", "check-ui.log");
 rmSync(log, { force: true });
 

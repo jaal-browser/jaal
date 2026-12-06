@@ -1,8 +1,10 @@
 // `bun test ./engine/scripts`: rules every check-*.ts script follows.
 
 import { expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { devToolsFlag, devToolsPort } from "./accept";
 
 const checks = readdirSync(import.meta.dir).filter((name) => /^check-.+\.ts$/.test(name));
 
@@ -27,4 +29,19 @@ test("every check that reads the UI's log clears it before starting", () => {
     return text.includes("JAAL_UI_LOG") && !text.includes("rmSync(log");
   });
   expect(stale).toEqual([]);
+});
+
+test("a browser restart waits for its own DevTools port", () => {
+  const profile = mkdtempSync(join(tmpdir(), "jaal-devtools-"));
+  const file = join(profile, "DevToolsActivePort");
+  try {
+    writeFileSync(file, "50123\r\n/devtools/browser/first\r\n");
+    expect(devToolsPort(profile)).toBe(50123);
+    expect(devToolsFlag(profile)).toBe("--remote-debugging-port=0");
+    expect(devToolsPort(profile)).toBeUndefined();
+    writeFileSync(file, "50124\n/devtools/browser/second\n");
+    expect(devToolsPort(profile)).toBe(50124);
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
 });

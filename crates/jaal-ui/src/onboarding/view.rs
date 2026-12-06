@@ -193,6 +193,9 @@ impl Setup {
         cx: &mut Context<Self>,
         f: impl Fn(&mut Setup, &mut Context<Setup>) + 'static,
     ) -> gpui::Stateful<gpui::Div> {
+        if self.painting_leaving {
+            return el;
+        }
         let index = self.focus_count.get();
         self.focus_count.set(index + 1);
         let handle = {
@@ -210,12 +213,34 @@ impl Setup {
             .when(primary, |el| {
                 el.focus(move |s| s.shadow(vec![ring(p.accent, 2.)]))
             })
-            .when(!primary, |el| el.focus(move |s| s.bg(p.accent_fill)))
+            .when(!primary, |el| {
+                // An outline over the control leaves its size and its selected
+                // fill intact. This also works on the transparent theme tiles.
+                el.relative().child(
+                    gpui::canvas(
+                        |_, _, _| (),
+                        move |bounds, _, window, _| {
+                            if handle.is_focused(window) {
+                                window.paint_quad(
+                                    gpui::outline(bounds, p.accent, Default::default())
+                                        .corner_radii(px(5.))
+                                        .border_widths(px(2.)),
+                                );
+                            }
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            })
             .on_click(cx.listener(move |this, _, window, cx| {
                 on_click(this, cx);
                 window.focus(&this.focus);
             }))
-            .on_action(cx.listener(move |this, _: &Primary, _, cx| on_key(this, cx)))
+            .on_action(cx.listener(move |this, _: &Primary, window, cx| {
+                on_key(this, cx);
+                window.focus(&this.focus);
+            }))
     }
 
     /// A button with the hover blip.
@@ -242,6 +267,16 @@ impl Setup {
                     .text_color(p.on_pri)
                     .font_weight(FontWeight::SEMIBOLD)
                     .shadow(vec![shadow(oklch(0.2, 0.03, p.h, 0.3), 1., 2., 0.)])
+            })
+            .when(primary && enabled, |b| {
+                let level = if p.dark { 0.94 } else { 1.15 };
+                let hover = Rgba {
+                    r: (p.pri.r * level).min(1.),
+                    g: (p.pri.g * level).min(1.),
+                    b: (p.pri.b * level).min(1.),
+                    ..p.pri
+                };
+                b.hover(move |s| s.bg(hover))
             })
             .when(!primary, |b| {
                 b.text_color(p.ink_2)
@@ -288,9 +323,10 @@ impl Setup {
             .gap(px(6.))
             .mb(px(16.))
             .text_center()
-            .when_some(self.flow.caption(), |d, caption| {
-                d.child(div().text_size(px(12.)).text_color(p.ink_3).child(caption))
-            })
+            .when_some(
+                self.flow.caption(self.screen_time_and_name().0),
+                |d, caption| d.child(div().text_size(px(12.)).text_color(p.ink_3).child(caption)),
+            )
             .child(
                 div()
                     .font_family(DISPLAY)
@@ -328,7 +364,7 @@ impl Setup {
 
     fn welcome(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let (line, dots) = p.kolam();
-        let t = self.entered.elapsed().as_secs_f32();
+        let t = self.screen_time_and_name().1.elapsed().as_secs_f32();
         let reduced = motion::reduced();
         let mark_in = if reduced {
             1.
@@ -359,7 +395,7 @@ impl Setup {
                             .size(px(132.))
                             .relative()
                             .opacity(mark_in.clamp(0., 1.))
-                            .child(svg().path(icons::KOLAM_LINE).absolute().size(px(132. * mark_in.max(0.2))).text_color(line))
+                            .child(div().absolute().size_full().flex().items_center().justify_center().child(svg().path(icons::KOLAM_LINE).size(px(132. * mark_in.max(0.2))).text_color(line)))
                             .child(
                                 div().absolute().size(px(132.)).flex().items_center().justify_center().child(
                                     svg().path(icons::KOLAM_DOTS).size(px(132. * dots_in.max(0.01))).text_color(dots),
@@ -490,7 +526,7 @@ impl Setup {
                                         },
                                     )))
                                 })
-                                .child(meta),
+                                .child(div().min_w_0().truncate().child(meta)),
                         ),
                 )
                 .when(last.as_deref() == Some(browser.id.as_str()), |d| {
@@ -547,6 +583,9 @@ impl Setup {
                             .child(avatar(&profile.name, 18.))
                             .child(
                                 div()
+                                    .max_w(px(110.))
+                                    .min_w_0()
+                                    .truncate()
                                     .text_color(p.ink)
                                     .child(SharedString::from(profile.name.clone())),
                             )
@@ -554,13 +593,18 @@ impl Setup {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
+                                    .truncate()
                                     .text_size(px(12.))
                                     .text_color(p.ink_3)
                                     .child(SharedString::from(profile.email.clone())),
                             )
-                            .child(div().text_size(px(11.5)).text_color(p.ink_3).child(count))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_size(px(11.5))
+                                    .text_color(p.ink_3)
+                                    .child(count),
+                            )
                             .child(checkbox(p, picked, 16.))
                     }))
             });
@@ -2163,7 +2207,7 @@ impl Setup {
 
     fn default_screen(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let (line, dots) = (gpui::rgb(0xc4502a), gpui::rgb(0x2a1d16));
-        let t = self.entered.elapsed().as_secs_f32();
+        let t = self.screen_time_and_name().1.elapsed().as_secs_f32();
         let flow_dot = |index: usize| {
             let phase = ((t - index as f32 * 0.15) / 1.6).rem_euclid(1.);
             let lit = if phase < 0.4 {
@@ -2177,6 +2221,19 @@ impl Setup {
                 .bg(if lit > 0.6 { p.accent } else { p.ink_4 })
                 .opacity(0.25 + 0.75 * lit)
         };
+        let message = "Here's the plan for next quarter: Q1 roadmap";
+        let link = message.len() - "Q1 roadmap".len()..message.len();
+        let message = gpui::StyledText::new(message).with_highlights([(
+            link,
+            gpui::HighlightStyle {
+                color: Some(p.accent_ink.into()),
+                underline: Some(gpui::UnderlineStyle {
+                    thickness: px(1.),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )]);
         let stage = self.flow.default;
         let mut buttons = Vec::new();
         if stage != DefaultStage::Done {
@@ -2234,8 +2291,7 @@ impl Setup {
                                     .child(
                                         div()
                                             .text_color(p.ink_2)
-                                            .child("Here's the plan for next quarter: ")
-                                            .child(div().text_color(p.accent_ink).underline().child("Q1 roadmap")),
+                                            .child(message),
                                     ),
                             )
                             .child(div().flex().gap(px(4.)).children((0..3).map(flow_dot)))
@@ -2535,7 +2591,7 @@ impl Setup {
     }
 
     fn progress(&self, p: &Palette) -> impl IntoElement {
-        let progress = self.flow.progress();
+        let progress = self.flow.progress(self.flow.screen);
         div()
             .absolute()
             .top(px(40.))
@@ -2924,6 +2980,45 @@ fn tour_figure(p: &Palette, tip: usize, flow: &super::steps::Flow) -> impl IntoE
         .children(command)
 }
 
+impl Setup {
+    fn screen_time_and_name(&self) -> (Screen, Instant) {
+        if self.painting_leaving
+            && let Some(previous) = self.leaving
+        {
+            return previous;
+        }
+        (self.flow.screen, self.entered)
+    }
+
+    fn screen_content(&self, screen: Screen, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        match screen {
+            Screen::Welcome => self.welcome(p, cx),
+            Screen::Import => self.import_screen(p, cx),
+            Screen::Choose => self.choose_screen(p, cx),
+            Screen::Coming => self.coming_screen(p, cx),
+            Screen::Passwords => self.passwords_screen(p, cx),
+            Screen::Look => self.look_screen(p, cx),
+            Screen::Search => self.search_screen(p, cx),
+            Screen::Default => self.default_screen(p, cx),
+            Screen::Tour => self.tour_screen(p, cx),
+        }
+    }
+}
+
+fn panel(content: AnyElement, shift: f32, opacity: f32) -> gpui::Div {
+    div()
+        .absolute()
+        .top_0()
+        .left(px(shift))
+        .size_full()
+        .opacity(opacity)
+        .pt(px(22.))
+        .px(px(44.))
+        .flex()
+        .flex_col()
+        .child(content)
+}
+
 impl Render for Setup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.shown_palette();
@@ -2955,17 +3050,20 @@ impl Render for Setup {
         if animating || (moving && !motion::reduced()) {
             window.request_animation_frame();
         }
-        let screen = match self.flow.screen {
-            Screen::Welcome => self.welcome(&p, cx),
-            Screen::Import => self.import_screen(&p, cx),
-            Screen::Choose => self.choose_screen(&p, cx),
-            Screen::Coming => self.coming_screen(&p, cx),
-            Screen::Passwords => self.passwords_screen(&p, cx),
-            Screen::Look => self.look_screen(&p, cx),
-            Screen::Search => self.search_screen(&p, cx),
-            Screen::Default => self.default_screen(&p, cx),
-            Screen::Tour => self.tour_screen(&p, cx),
+        let exit = elapsed.as_secs_f32() / 0.22;
+        let outgoing = if animating
+            && exit < 1.
+            && let Some((previous, _)) = self.leaving
+        {
+            self.painting_leaving = true;
+            let content = self.screen_content(previous, &p, cx);
+            self.painting_leaving = false;
+            Some(panel(content, -18. * self.direction as f32 * exit, 1. - exit).id("leaving"))
+        } else {
+            self.leaving = None;
+            None
         };
+        let screen = self.screen_content(self.flow.screen, &p, cx);
         div()
             .key_context(super::CONTEXT)
             .track_focus(&self.focus)
@@ -2998,18 +3096,8 @@ impl Render for Setup {
                     .left_0()
                     .right_0()
                     .bottom(px(56.))
-                    .child(
-                        div()
-                            .size_full()
-                            .relative()
-                            .left(px(shift))
-                            .opacity(fade)
-                            .pt(px(22.))
-                            .px(px(44.))
-                            .flex()
-                            .flex_col()
-                            .child(screen),
-                    ),
+                    .children(outgoing)
+                    .child(panel(screen, shift, fade).id("current").occlude()),
             )
             .child(self.foot(&p, cx))
     }

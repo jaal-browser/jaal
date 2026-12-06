@@ -9,9 +9,8 @@
 
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
+import { EXE, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 
-const PORT = 9334;
 const KEPT = ["https://example.com/", "https://example.org/"];
 const CLOSED_BEFORE_RESTART = "https://www.wikipedia.org/";
 const profile = profileDir("engine-restore", "check");
@@ -20,19 +19,19 @@ const log = join(profile, "..", "check-ui.log");
 type Target = { id: string; type: string; url: string; webSocketDebuggerUrl: string };
 
 function targets(): Target[] {
-  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json`], { stdout: "pipe" });
+  const r = devToolsHttp(profile, `/json`);
   try {
-    return (JSON.parse(r.stdout.toString()) as Target[]).filter((t) => t.type === "page");
+    return (JSON.parse(r) as Target[]).filter((t) => t.type === "page");
   } catch {
     return [];
   }
 }
 const urls = () => targets().map((t) => t.url);
 const open = (url: string) =>
-  Bun.spawnSync(["curl", "-s", "-X", "PUT", `http://127.0.0.1:${PORT}/json/new?${url}`], { stdout: "pipe" });
+  devToolsHttp(profile, `/json/new?${url}`, "PUT");
 const close = (url: string) => {
   const target = targets().find((t) => t.url === url);
-  if (target) Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json/close/${target.id}`], { stdout: "pipe" });
+  if (target) devToolsHttp(profile, `/json/close/${target.id}`);
 };
 
 /// A key typed in a page, as Chrome's key path sees it: jaal's shortcut
@@ -60,7 +59,7 @@ const ctrlShiftT = () => press(0x54, { ctrl: true, shift: true });
 const watchers: (() => void)[] = [];
 
 function start(env: Record<string, string>) {
-  const proc = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, ...inBackground()], {
+  const proc = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
     env: { ...process.env, JAAL_UI_LOG: log, ...env },
     stdout: "ignore",
     stderr: "ignore",
@@ -82,14 +81,7 @@ async function quit(browser: ReturnType<typeof start>) {
     () => true,
     () => false,
   );
-  const version = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${PORT}/json/version`], { stdout: "pipe" });
-  try {
-    const socket = new WebSocket(JSON.parse(version.stdout.toString()).webSocketDebuggerUrl);
-    await new Promise((resolve) => (socket.onopen = resolve));
-    socket.send(JSON.stringify({ id: 1, method: "Browser.close" }));
-  } catch {
-    // Already gone.
-  }
+  await closeDevToolsBrowser(profile);
   const ended = await Promise.race([browser.exited.then(() => true), sleep(20_000).then(() => false)]);
   if (!ended) stopTree(browser.pid);
   return windowGone && ended;
@@ -114,7 +106,7 @@ try {
   browser = start({});
   await waitFor("the session to restore", 30_000, () => readLog(log).includes("ui: session restored"));
   const line = readLog(log).split(/\r?\n/).find((l) => l.startsWith("ui: session restored"));
-  await sleep(1000);
+  await waitFor("the restored tabs' targets", 5_000, () => KEPT.every((url) => urls().includes(url))).catch(() => false);
   const restored = urls();
   record(
     "restore: the last session's tabs come back after a restart",

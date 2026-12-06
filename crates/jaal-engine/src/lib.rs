@@ -508,6 +508,12 @@ pub struct ImportProfile {
     /// "none", "readable", "locked" (only a CSV export brings them over) or
     /// "unknown".
     pub passwords: String,
+    /// Number of saved passwords and number using app-bound encryption,
+    /// or -1 if the scan could not count them.
+    #[serde(default)]
+    pub password_count: Option<i64>,
+    #[serde(default)]
+    pub app_bound_password_count: Option<i64>,
     /// "locked" while the browser runs and holds its files shut, else "".
     #[serde(default)]
     pub problem: String,

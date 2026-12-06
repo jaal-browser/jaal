@@ -1465,12 +1465,23 @@ impl Setup {
 
     fn passwords_screen(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let flow = &self.flow;
-        let name = flow
-            .password_browser()
-            .map_or("Your browser".to_string(), |b| b.name.clone());
-        let gecko = flow
-            .password_browser()
-            .is_some_and(|browser| browser.is_gecko());
+        let browser = flow.password_browser();
+        let name = browser.map_or("Your browser".to_string(), |b| b.name.clone());
+        let gecko = browser.is_some_and(|browser| browser.is_gecko());
+        let app_bound = browser
+            .into_iter()
+            .flat_map(|browser| flow.chosen_profiles(browser))
+            .filter_map(|profile| profile.app_bound_password_count)
+            .map(|count| count.max(0))
+            .sum::<i64>();
+        let export_hint = if app_bound > 0 {
+            let saved = plural(app_bound, "saved password uses", "saved passwords use");
+            format!(
+                "{saved} app-bound encryption. Export a password CSV from {name} to bring them over."
+            )
+        } else {
+            format!("Export a password CSV from {name}, then import it here.")
+        };
         let export_label = if gecko {
             "Open the three-dot menu and export passwords."
         } else {
@@ -1737,7 +1748,7 @@ impl Setup {
             .child(self.head(
                 p,
                 format!("{name}'s passwords take one more step"),
-                Some(format!("Export a password CSV from {name}, then import it here.")),
+                Some(export_hint),
             ))
             .child(
                 div()

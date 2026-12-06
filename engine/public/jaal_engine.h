@@ -677,6 +677,9 @@ typedef struct jaal_engine_api {
   // older DPAPI encryption a program running as the user can open),
   // "locked" (Chrome's app-bound encryption: only a CSV export from that
   // browser brings them over) or "unknown" (Firefox and Zen for now).
+  // Chromium profiles also report "password_count" and
+  // "app_bound_password_count" (the number of v20 rows), or -1 on read
+  // failure. These are scan counts for the CSV step.
   // `problem` is "locked" when the browser holds its files shut, as Firefox
   // does while it runs: the import would fail until the user closes it.
   // `items` lists what import_start can bring from that browser:

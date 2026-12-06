@@ -216,40 +216,44 @@ base::Time ChromiumTime(int64_t microseconds) {
                                  base::Microseconds(microseconds));
 }
 
-// "none", "readable", "locked" or "unknown": what the first bytes of the
-// saved passwords say about how they are encrypted. v10 and v11 are DPAPI,
-// which a program running as the user can open; v20 is Chrome's app-bound
-// encryption, which only Chrome's own service opens.
-std::string ChromiumPasswordsState(const base::FilePath& profile_dir) {
+struct ChromiumPasswordCounts {
+  int total = 0;
+  int app_bound = 0;
+  int legacy = 0;
+
+  const char* State() const {
+    if (total == 0) {
+      return "none";
+    }
+    if (app_bound > 0) {
+      return "locked";
+    }
+    return legacy == total ? "readable" : "unknown";
+  }
+};
+
+// Setup can explain the CSV step using aggregate counts. No row data
+// leaves the copy of the database.
+std::optional<ChromiumPasswordCounts> CountChromiumPasswords(
+    const base::FilePath& profile_dir) {
   const base::FilePath logins = profile_dir.AppendASCII("Login Data");
   if (!base::PathExists(logins)) {
-    return "none";
+    return ChromiumPasswordCounts{};
   }
-  std::set<std::string> prefixes;
-  const std::string failure =
-      WithCopiedDatabase(logins, [&](sql::Database& db) {
-        sql::Statement statement(db.GetUniqueStatement(
-            "SELECT DISTINCT CAST(substr(password_value, 1, 3) AS TEXT) "
-            "FROM logins WHERE blacklisted_by_user = 0"));
-        while (statement.is_valid() && statement.Step()) {
-          prefixes.insert(statement.ColumnString(0));
-        }
-      });
-  if (!failure.empty()) {
-    return "unknown";
-  }
-  if (prefixes.empty()) {
-    return "none";
-  }
-  if (prefixes.contains("v20")) {
-    return "locked";
-  }
-  if (std::ranges::all_of(prefixes, [](const std::string& prefix) {
-        return prefix == "v10" || prefix == "v11";
-      })) {
-    return "readable";
-  }
-  return "unknown";
+  std::optional<ChromiumPasswordCounts> counts;
+  WithCopiedDatabase(logins, [&](sql::Database& db) {
+    sql::Statement statement(db.GetUniqueStatement(
+        "SELECT COUNT(*), COUNT(CASE WHEN prefix = 'v20' THEN 1 END), "
+        "COUNT(CASE WHEN prefix IN ('v10', 'v11') THEN 1 END) "
+        "FROM (SELECT CAST(substr(password_value, 1, 3) AS TEXT) AS prefix "
+        "FROM logins WHERE blacklisted_by_user = 0)"));
+    if (statement.is_valid() && statement.Step()) {
+      counts =
+          ChromiumPasswordCounts{statement.ColumnInt(0), statement.ColumnInt(1),
+                                 statement.ColumnInt(2)};
+    }
+  });
+  return counts;
 }
 
 int CountChromiumBookmarks(const base::FilePath& profile_dir,
@@ -381,6 +385,7 @@ base::DictValue ChromiumProfile(const std::string& dir,
                 "SELECT COUNT(*) FROM urls WHERE hidden = 0", &history_failure);
   std::string bookmarks_failure;
   const int bookmarks = CountChromiumBookmarks(path, &bookmarks_failure);
+  const auto passwords = CountChromiumPasswords(path);
   return base::DictValue()
       .Set("dir", dir)
       .Set("path", path.AsUTF8Unsafe())
@@ -394,7 +399,9 @@ base::DictValue ChromiumProfile(const std::string& dir,
            std::max(active_time, ModifiedTime(path.AppendASCII("History"))))
       .Set("bookmarks", bookmarks)
       .Set("history", static_cast<int>(history))
-      .Set("passwords", ChromiumPasswordsState(path))
+      .Set("passwords", passwords ? passwords->State() : "unknown")
+      .Set("password_count", passwords ? passwords->total : -1)
+      .Set("app_bound_password_count", passwords ? passwords->app_bound : -1)
       .Set("webstore_extensions", WebStoreExtensions(path))
       .Set("problem", ProfileProblem({history_failure, bookmarks_failure}));
 }

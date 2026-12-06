@@ -75,6 +75,8 @@ pub struct Profile {
     #[serde(default)]
     pub password_count: Option<i64>,
     #[serde(default)]
+    pub app_bound_password_count: Option<i64>,
+    #[serde(default)]
     pub has_sidebar: bool,
     #[serde(default)]
     pub spaces: Option<i64>,
@@ -312,11 +314,13 @@ impl Importer for EngineImporter {
                                 bookmarks: profile.bookmarks,
                                 history: profile.history,
                                 passwords: profile.passwords,
+                                password_count: profile.password_count,
+                                app_bound_password_count: profile.app_bound_password_count,
                                 has_sidebar: profile.has_sidebar,
                                 spaces: profile.spaces,
                                 extensions: Some(profile.webstore_extensions.len() as i64),
                                 webstore_extensions: profile.webstore_extensions,
-                                ..Profile::default()
+                                tabs: None,
                             })
                             .collect(),
                         spaces: None,

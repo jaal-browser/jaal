@@ -162,7 +162,11 @@ write(
   const logins = new Database(join(work, "Login Data"), { create: true });
   logins.run(`CREATE TABLE logins(origin_url VARCHAR NOT NULL, username_value VARCHAR, password_value BLOB,
     blacklisted_by_user INTEGER NOT NULL DEFAULT 0)`);
-  logins.prepare("INSERT INTO logins VALUES (?, ?, ?, 0)").run("https://mail.example/", "ada", Buffer.from("v20sealed"));
+  const login = logins.prepare("INSERT INTO logins VALUES (?, ?, ?, ?)");
+  login.run("https://mail.example/", "ada", Buffer.from("v20fixture-one"), 0);
+  login.run("https://news.example/", "ada", Buffer.from("v20fixture-two"), 0);
+  login.run("https://notes.example/", "ada", Buffer.from("v10fixture"), 0);
+  login.run("https://blocked.example/", "", Buffer.from("v20fixture-blocked"), 1);
   logins.close();
   aged.push(join(work, "Login Data"));
 }
@@ -532,6 +536,12 @@ try {
   }
   const chromeProfile = sources?.browsers.find((b: any) => b.id === "chrome")?.profiles.find((p: any) => p.dir === "Profile 1");
   const zenSource = sources?.browsers.find((b: any) => b.id === "zen")?.profiles[0];
+  record(
+    "import: Chrome shows two app-bound passwords out of three saved passwords",
+    chromeProfile?.passwords === "locked" && chromeProfile.password_count === 3 &&
+      chromeProfile.app_bound_password_count === 2,
+    JSON.stringify(chromeProfile && [chromeProfile.passwords, chromeProfile.password_count, chromeProfile.app_bound_password_count]),
+  );
   record(
     "import: only valid Web Store IDs are listed with their latest localized names",
     same(chromeProfile?.webstore_extensions, [storeExtension]) && same(zenSource?.webstore_extensions, []),

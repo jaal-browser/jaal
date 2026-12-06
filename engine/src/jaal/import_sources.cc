@@ -1194,7 +1194,6 @@ base::expected<FirefoxCounts, std::string> CopyFirefoxPlaces(
   if (bookmarks.is_valid() && bookmarks.Step()) {
     counts.bookmarks = bookmarks.ColumnInt(0);
   }
-  db.Close();
   return counts;
 }
 

@@ -669,7 +669,6 @@ void Importer::SetSearchEngine() {
       break;
     }
   }
-  const bool existed = engine != nullptr;
   if (!engine) {
     engine = service->Add(std::make_unique<TemplateURL>(data));
   }
@@ -678,15 +677,15 @@ void Importer::SetSearchEngine() {
     FinishItem(*item, "not_added");
     return;
   }
-  if (!service->CanMakeDefault(engine)) {
+  if (service->GetDefaultSearchProvider() == engine) {
+    ++item->skipped;
+  } else if (!service->CanMakeDefault(engine)) {
     // A policy or an extension owns the default.
     FinishItem(*item, "managed");
     return;
+  } else {
+    service->SetUserSelectedDefaultSearchProvider(engine);
   }
-  if (existed && service->GetDefaultSearchProvider() == engine) {
-    ++item->skipped;
-  }
-  service->SetUserSelectedDefaultSearchProvider(engine);
   search_engine_ = base::UTF16ToUTF8(engine->short_name());
   item->done = 1;
   FinishItem(*item);

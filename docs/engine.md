@@ -250,6 +250,7 @@ engine/
   patches/series           application order
   patches/jaal/            our hooks and GN wiring only
   patches/privacy/         picked ungoogled-chromium patches, unchanged
+  patches/upstream/        Chromium fixes from after our milestone; drop each at the rebase that has it
   patches/PICKS.md         why each privacy patch is in, its upstream hash and licence
   args/                    GN args per OS, CPU and build kind
   scripts/                 sync, apply, check, build, package (bun)

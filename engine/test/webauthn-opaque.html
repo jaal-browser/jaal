@@ -1,0 +1,45 @@
+<!doctype html>
+<title>webauthn opaque caller</title>
+<!--
+  check-webauthn.ts serves this page from 127.0.0.1, a secure context. The
+  page asks WebAuthn whether a platform authenticator is available, then a
+  sandboxed iframe (opaque origin) asks the same three questions a site's
+  scripts can ask from one. Chromium 156 stopped the browser with
+  DCHECK(!caller_origin.opaque()) on the iframe's first question
+  (crbug.com/566730126). Answers land in window.results.
+-->
+<p id="status">waiting</p>
+<script>
+  const ask = async () => {
+    const answer = {};
+    const step = async (name, call) => {
+      try {
+        answer[name] = await call();
+      } catch (error) {
+        answer[name] = `error: ${error}`;
+      }
+    };
+    await step("uvpaa", () => PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());
+    await step("conditional", () => PublicKeyCredential.isConditionalMediationAvailable());
+    await step("capabilities", async () => Object.keys(await PublicKeyCredential.getClientCapabilities()).length);
+    return answer;
+  };
+
+  window.results = {};
+  addEventListener("message", (event) => {
+    if (event.data?.from !== "sandbox") return;
+    window.results.sandbox = event.data;
+    document.getElementById("status").textContent = "done";
+  });
+
+  ask().then((answer) => {
+    window.results.top = { origin: self.origin, secure: isSecureContext, ...answer };
+    const frame = document.createElement("iframe");
+    frame.sandbox = "allow-scripts";
+    frame.srcdoc = `<script>
+      const ask = ${ask};
+      ask().then((answer) => parent.postMessage({ from: "sandbox", origin: self.origin, secure: isSecureContext, ...answer }, "*"));
+    <\/script>`;
+    document.body.append(frame);
+  });
+</script>

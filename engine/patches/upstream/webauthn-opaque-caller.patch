@@ -1,0 +1,36 @@
+diff --git a/chrome/browser/extensions/api/web_authentication_proxy/web_authentication_proxy_service.cc b/chrome/browser/extensions/api/web_authentication_proxy/web_authentication_proxy_service.cc
+index 3cac99e..ff4da44 100644
+--- a/chrome/browser/extensions/api/web_authentication_proxy/web_authentication_proxy_service.cc
++++ b/chrome/browser/extensions/api/web_authentication_proxy/web_authentication_proxy_service.cc
+@@ -46,7 +46,13 @@ bool ProxyMayAttachToHost(const Extension& extension,
+   // hosts. We also don't block Chrome-restricted hosts in order to allow
+   // authentication to the Chrome Web Store from inside a remote desktop
+   // session, for example.
+-  return !extension.permissions_data()->IsPolicyBlockedHost(origin.GetURL());
++  //
++  // jaal: backport of crbug.com/566730126. Opaque origins (e.g. sandboxed
++  // iframes) can reach this through requests that are allowed for opaque
++  // origins, such as IsUVPAA. Check them against their precursor so that they
++  // are subject to the same policy as the host that created them.
++  return !extension.permissions_data()->IsPolicyBlockedHost(
++      origin.GetTupleOrPrecursorTupleIfOpaque().GetURL());
+ }
+ 
+ }  // namespace
+diff --git a/content/browser/webauth/authenticator_common_impl.cc b/content/browser/webauth/authenticator_common_impl.cc
+index 2a61a29..e62780e 100644
+--- a/content/browser/webauth/authenticator_common_impl.cc
++++ b/content/browser/webauth/authenticator_common_impl.cc
+@@ -3542,7 +3542,11 @@ void AuthenticatorCommonImpl::EnableRequestProxyExtensionsAPISupport() {
+ WebAuthenticationRequestProxy*
+ AuthenticatorCommonImpl::GetWebAuthnRequestProxyIfActive(
+     const url::Origin& caller_origin) {
+-  DCHECK(!caller_origin.opaque());
++  // jaal: backport of crbug.com/566730126 (fixed upstream after M156). The
++  // DCHECK(!caller_origin.opaque()) that stood here fired for sandboxed
++  // iframes, which may call isUserVerifyingPlatformAuthenticatorAvailable(),
++  // getClientCapabilities() and isConditionalMediationAvailable(); with
++  // DCHECK_ALWAYS_ON it stopped the browser on real sites.
+   // The Virtual Authenticator, which can be activated via Dev Tools UI or
+   // ChromeDriver, should take precedence over request proxying. Otherwise
+   // attaching a remote desktop session would interfere with automated or manual

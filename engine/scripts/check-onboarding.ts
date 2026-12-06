@@ -78,7 +78,7 @@ function chromiumProfile(dir: string, title: string, bookmark: string, history?:
     { type: "url", name: title, url: bookmark, date_added: chromiumTime },
   ] } } });
   writeJson(join(dir, "Preferences"), { default_search_provider_data: { template_url_data: {
-    short_name: "Kagi", keyword: "kagi.com", url: "https://kagi.com/search?q={searchTerms}",
+    short_name: "Google", keyword: "google.com", url: "https://www.google.com/search?q={searchTerms}",
   } } });
   const path = join(dir, "History");
   const db = new Database(path, { create: true });
@@ -110,10 +110,10 @@ writeJson(join(arc, "StorableSidebar.json"), { sidebar: { containers: [{ global:
   ],
 }] } });
 
-function start() {
+function start(debug = false) {
   rmSync(log, { force: true });
   rmSync(devToolsPort, { force: true });
-  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, "--remote-debugging-port=0", ...inBackground().filter((flag) => flag !== SKIP_SETUP)], {
+  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...(debug ? ["--remote-debugging-port=0"] : []), ...inBackground().filter((flag) => flag !== SKIP_SETUP)], {
     env: {
       ...process.env,
       JAAL_UI_LOG: log,
@@ -175,7 +175,7 @@ async function openCommandBar() {
   }
 }
 
-let run = start();
+let run = start(true);
 try {
   const opened = await waitLog("the setup window", "ui: setup opened (FirstRun)", 40_000);
   const setup = await waitFor("setup's window", 10_000, () => setupWindow(run.browser.pid));
@@ -340,11 +340,14 @@ try {
       ps("postkey", bar.hwnd, "esc");
       await waitFor("the command bar to close", 5_000, () => !children(main.hwnd).some((child) => child.hwnd === bar.hwnd && child.visible));
     }
+    ps("close", main.hwnd);
+    await waitFor("the first browser to close", 15_000, () => run.browser.exitCode !== null).catch(() => false);
   }
 } catch (error) {
   record("onboarding", false, String(error instanceof Error ? error.message : error));
 } finally {
-  stopTree(run.browser.pid);
+  if (run.browser.exitCode === null) stopTree(run.browser.pid);
+  await run.browser.exited;
 }
 run.foreground();
 
@@ -356,7 +359,7 @@ try {
   record(
     "onboarding: a second start opens the browser, not setup",
     !!main && !logHas("ui: setup opened") && !setupWindow(run.browser.pid),
-    `browser ${main?.hwnd ?? "none"}`,
+    `browser ${main?.hwnd ?? "none"}, exit code ${run.browser.exitCode ?? "still running"}`,
   );
 } catch (error) {
   record("onboarding: second start", false, String(error instanceof Error ? error.message : error));

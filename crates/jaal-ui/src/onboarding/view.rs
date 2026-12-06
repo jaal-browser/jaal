@@ -2890,7 +2890,7 @@ impl Render for Setup {
         self.focus_count.set(0);
         // Keys go to the setup window's root when nothing has them, and
         // after a step change, whose buttons are new.
-        if !self.flow.ended && (window.focused(cx).is_none() || self.refocus.take()) {
+        if !self.flow.ended && (self.refocus.take() || window.focused(cx).is_none()) {
             window.focus(&self.focus);
         }
         let elapsed = self.entered.elapsed();
@@ -2929,8 +2929,14 @@ impl Render for Setup {
             .on_action(cx.listener(|this, _: &Primary, _, cx| this.primary(cx)))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
             .on_action(cx.listener(|this, _: &ToggleMute, _, cx| this.toggle_mute(cx)))
-            .on_action(cx.listener(|_, _: &FocusNext, window, _| window.focus_next()))
-            .on_action(cx.listener(|_, _: &FocusPrevious, window, _| window.focus_prev()))
+            .on_action(
+                cx.listener(|this, _: &FocusNext, window, cx| this.move_focus(false, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &FocusPrevious, window, cx| {
+                    this.move_focus(true, window, cx)
+                }),
+            )
             .size_full()
             .relative()
             .font_family(FONT)

@@ -462,6 +462,24 @@ impl Setup {
         cx.notify();
     }
 
+    fn move_focus(&self, backward: bool, window: &mut Window, cx: &App) {
+        let handles = self.focusables.borrow();
+        let stops = &handles[..self.focus_count.get()];
+        if stops.is_empty() {
+            return;
+        }
+        let current = window
+            .focused(cx)
+            .and_then(|focus| stops.iter().position(|stop| *stop == focus));
+        let next = match (backward, current) {
+            (false, Some(index)) => (index + 1) % stops.len(),
+            (true, Some(index)) => index.checked_sub(1).unwrap_or(stops.len() - 1),
+            (false, None) => 0,
+            (true, None) => stops.len() - 1,
+        };
+        window.focus(&stops[next]);
+    }
+
     /// The welcome mark's four dots each ring as they appear.
     fn ring_dots(&mut self, cx: &mut Context<Self>) {
         if crate::motion::reduced() {

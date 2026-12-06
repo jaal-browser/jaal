@@ -83,7 +83,7 @@ pub struct FindBar {
     shell: WeakEntity<Shell>,
     engine: Engine,
     tab: Tab,
-    view: NativeView,
+    shared: bool,
     input: Entity<TextInput>,
     query: String,
     /// The last count: matches, then the selected one.
@@ -111,7 +111,9 @@ impl FindBar {
         let bar = cx
             .open_window(
                 child_window_options(WIDTH + 2 * MARGIN, HEIGHT + 2 * MARGIN),
-                |window, cx| cx.new(|cx| FindBar::new(shell, engine, tab, text, theme, window, cx)),
+                |window, cx| {
+                    cx.new(|cx| FindBar::new(shell, engine, tab, text, theme, false, window, cx))
+                },
             )
             .map_err(|error| log(&format!("ui: find bar window: {error}")))
             .ok()?;
@@ -119,19 +121,21 @@ impl FindBar {
             .update(cx, |bar, window, cx| {
                 crate::activate(window);
                 bar.search(true, cx);
-                bar.view
+                crate::native_view(window)
             })
             .ok()?;
         engine.attach_view(engine_window, view, options).ok()?;
         Some((bar, view))
     }
 
-    fn new(
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
         shell: WeakEntity<Shell>,
         engine: Engine,
         tab: Tab,
         text: String,
         theme: Theme,
+        shared: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -169,7 +173,7 @@ impl FindBar {
             shell,
             engine,
             tab,
-            view: crate::native_view(window),
+            shared,
             input,
             query: text,
             result: None,
@@ -180,7 +184,7 @@ impl FindBar {
 
     /// Looks for the text again: the next match, or the previous one. New
     /// text starts from where the page is.
-    fn search(&mut self, forward: bool, cx: &mut Context<Self>) {
+    pub(crate) fn search(&mut self, forward: bool, cx: &mut Context<Self>) {
         if let Err(error) = self.engine.find(self.tab, &self.query, forward, false) {
             log(&format!("ui: could not find in page: {error}"));
         }
@@ -266,6 +270,11 @@ impl Render for FindBar {
                     .pl(px(11.))
                     .pr(px(6.))
                     .rounded(px(RADIUS))
+                    .when(self.shared, |bar| {
+                        bar.occlude()
+                            .relative()
+                            .child(crate::overlay::body("find-bar", RADIUS, BLUR))
+                    })
                     .bg(theme.glass)
                     .border_1()
                     .border_color(theme.glass_edge)

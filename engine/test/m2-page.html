@@ -40,6 +40,9 @@
   document.getElementById("file").addEventListener("change", (event) => {
     document.title = `file:${event.target.files.length}`;
   });
+  addEventListener("wheel", (event) => {
+    document.title = event.deltaX ? "wheel:horizontal" : "wheel:vertical";
+  });
   addEventListener("keydown", (event) => {
     if (["Control", "Shift", "Alt", "Meta"].includes(event.key)) return;
     const name = `${event.ctrlKey ? "ctrl+" : ""}${event.key.toLowerCase()}`;

@@ -13,6 +13,7 @@
 //!   for the scroll benchmark (default none).
 //! - `JAAL_UI_THEME`: `light` or `dark` (default: the system's).
 //! - `JAAL_UI_FRAME=system`: keep the system title bar.
+//! - `JAAL_UI_OVERLAYS=gpui` or `--jaal-overlays=gpui`: use the shared client overlay.
 //! - `JAAL_UI_LOG`: a file that gets one line per engine event and UI action.
 //! - Setup (onboarding/), which a fresh profile shows before the browser
 //!   window unless `--jaal-skip-setup` is passed: `JAAL_UI_FAKE_IMPORT=1`
@@ -42,6 +43,7 @@ mod menu;
 pub mod mock;
 mod motion;
 pub mod onboarding;
+mod overlay;
 pub mod shell;
 pub mod sidebar;
 pub mod site_controls;
@@ -138,6 +140,7 @@ fn launch_config(args: &[String]) -> shell::Config {
             _ => None,
         },
         frameless: std::env::var("JAAL_UI_FRAME").as_deref() != Ok("system"),
+        shared_overlay: overlay::enabled(args),
         bench: jaal_shared::bench_modes::BenchConfig::from_env(),
     }
 }

@@ -288,6 +288,37 @@ export function children(hwnd: string): ChildWindow[] {
     });
 }
 
+export const sharedOverlayRequested = () => process.env.JAAL_UI_OVERLAYS === "gpui";
+
+/// The shared GPUI child occupies the Views host's client area.
+export function sharedOverlay(hwnd: string): ChildWindow | undefined {
+  const client = rectOf(ps("client", hwnd));
+  return children(hwnd).find((window) =>
+    window.className === "Zed::Window" && window.visible && sameRect(window.rect, client, 2),
+  );
+}
+
+/// A named body from GPUI's last completed layout. Points posted to the
+/// shared HWND are relative to its client area instead of to this body.
+export function sharedRegion(hwnd: string, logPath: string, name: string) {
+  const layouts = readLog(logPath).match(/^ui: overlay geometry (\[.*\])\r?$/gm);
+  const last = layouts?.at(-1)?.slice("ui: overlay geometry ".length);
+  if (!last) return undefined;
+  const layout = JSON.parse(last) as [string, [number, number, number, number]][];
+  const region = layout.find(([id]) => id === name)?.[1];
+  if (!region) return undefined;
+  const overlay = sharedOverlay(hwnd);
+  if (!overlay) return undefined;
+  const [left, top, right, bottom] = region;
+  return {
+    ...overlay, x: left, y: top,
+    rect: {
+      left: overlay.rect.left + left, top: overlay.rect.top + top,
+      right: overlay.rect.left + right, bottom: overlay.rect.top + bottom,
+    },
+  };
+}
+
 export type TopLevelWindow = { hwnd: string; className: string; owner: string; taskbar: boolean; rect: Rect };
 
 /// The visible windows `hwnd` owns, in any process.

@@ -66,5 +66,12 @@ Changes from upstream, each marked `jaal:` in the code:
   which left a hard cut. The test now uses the box plus that margin. jaal's
   command bar shows its shadow through clipped openings and needs this.
 
+- Shared Windows overlay (`window.rs`, `platform.rs`, `platform/windows`):
+  an embedded window can publish overlay body bounds and clips with the
+  completed GPUI frame. The native window reads the cached geometry for
+  hit-testing and wheel routing. It clears the cache on size or DPI changes.
+  The overlay requires DirectComposition. The browser can fall back to its
+  dedicated windows if DirectComposition setup fails.
+
 Everything else is upstream. Keep changes small and marked, so moving to a
 newer gpui means re-applying a short list.

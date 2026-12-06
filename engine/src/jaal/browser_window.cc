@@ -97,6 +97,10 @@ namespace jaal {
 namespace {
 
 const char kJaalBrowserWindowKey[] = "__JAAL_BROWSER_WINDOW__";
+#if BUILDFLAG(IS_WIN)
+// Synchronous, geometry-only message handled by the shared GPUI child.
+constexpr UINT kOverlayWheelHit = WM_APP + 0x4a;
+#endif
 
 // One axis of a jaal_placement: `start` and `end` are distances from the two
 // edges, `size` a length, any of them JAAL_AUTO. See jaal_engine.h.
@@ -279,12 +283,30 @@ class PageAreaView : public views::View {
   }
 
   void Attach(gfx::AcceleratedWidget native_view,
-              const jaal_view_options& options) {
+              const jaal_view_options& options,
+              bool overlay,
+              std::optional<bool> popup_passive) {
     Attached view;
     view.native_view = native_view;
     view.needs_parent = true;
+    view.overlay = overlay;
+    view.popup_passive = popup_passive;
     attached_.push_back(std::move(view));
     Update(native_view, options);
+  }
+
+  bool HasOverlay() const {
+    return std::ranges::any_of(attached_, &Attached::overlay);
+  }
+
+  void SetOverlayBlurs(uint32_t width,
+                       uint32_t height,
+                       float scale,
+                       base::span<const jaal_overlay_blur> blurs) {
+    overlay_size_ = gfx::Size(width, height);
+    overlay_scale_ = scale;
+    overlay_blurs_.assign(blurs.begin(), blurs.end());
+    LayoutOverlayBlurs();
   }
 
   void Update(gfx::AcceleratedWidget native_view,
@@ -294,16 +316,7 @@ class PageAreaView : public views::View {
     it->options = options;
     if (options.backdrop_blur > 0 && !it->blur) {
       // Added after the web view, so its layer is above the page's.
-      auto blur = std::make_unique<views::View>();
-      blur->SetPaintToLayer();
-      blur->layer()->SetName("JaalBackdropBlur");
-      blur->layer()->SetFillsBoundsOpaquely(false);
-      // A layer that paints nothing can be skipped along with its backdrop
-      // filter, so it paints one step above transparent.
-      blur->SetBackground(
-          views::CreateSolidBackground(SkColorSetARGB(1, 255, 255, 255)));
-      blur->SetCanProcessEventsWithinSubtree(false);
-      it->blur = AddChildView(std::move(blur));
+      it->blur = CreateBlurView();
     } else if (options.backdrop_blur <= 0 && it->blur) {
       RemoveChildViewT(it->blur.ExtractAsDangling());
     }
@@ -328,6 +341,9 @@ class PageAreaView : public views::View {
     if (it->blur) {
       RemoveChildViewT(it->blur.ExtractAsDangling());
     }
+    if (it->overlay) {
+      ClearOverlayBlurs();
+    }
     attached_.erase(it);
 #if BUILDFLAG(IS_WIN)
     // Hidden from a task of its own: hiding sends the view's window messages,
@@ -349,7 +365,8 @@ class PageAreaView : public views::View {
   void RaiseAttached() {
 #if BUILDFLAG(IS_WIN)
     for (const Attached& view : attached_) {
-      if (!view.needs_parent && ::IsWindow(view.native_view)) {
+      if (!view.needs_parent && !view.popup_passive.has_value() &&
+          ::IsWindow(view.native_view)) {
         ::SetWindowPos(view.native_view, HWND_TOP, 0, 0, 0, 0,
                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
       }
@@ -357,8 +374,17 @@ class PageAreaView : public views::View {
 #endif
   }
 
+  void RepositionPopups() {
+    if (std::ranges::any_of(attached_, [](const Attached& view) {
+          return view.popup_passive.has_value();
+        })) {
+      PlaceAttachedLater();
+    }
+  }
+
   // The topmost of the app's views that is shown at a screen point.
-  gfx::AcceleratedWidget AttachedAt(const gfx::Point& screen_point) const {
+  gfx::AcceleratedWidget AttachedAt(const gfx::Point& screen_point,
+                                    bool wheel = false) const {
 #if BUILDFLAG(IS_WIN)
     for (const Attached& view : base::Reversed(attached_)) {
       RECT rect = {};
@@ -366,6 +392,13 @@ class PageAreaView : public views::View {
           ::GetWindowRect(view.native_view, &rect) &&
           screen_point.x() >= rect.left && screen_point.x() < rect.right &&
           screen_point.y() >= rect.top && screen_point.y() < rect.bottom) {
+        if (view.overlay &&
+            ::SendMessage(view.native_view,
+                          wheel ? kOverlayWheelHit : WM_NCHITTEST, 0,
+                          MAKELPARAM(screen_point.x(), screen_point.y())) !=
+                (wheel ? TRUE : HTCLIENT)) {
+          continue;
+        }
         return view.native_view;
       }
     }
@@ -465,18 +498,12 @@ class PageAreaView : public views::View {
     // The page's shadow is painted here, around wherever the page is.
     SchedulePaint();
     for (const Attached& view : attached_) {
-      if (view.blur) {
-        gfx::Rect bounds = ResolvePlacement(view.options.placement, client);
-        bounds.Inset(view.options.backdrop_inset);
-        view.blur->SetBoundsRect(bounds);
-        view.blur->SetVisible(view.options.visible);
-        // Said outright: the bounds a layer works out from its own rounded
-        // corners left the blur square at the corners.
-        view.blur->layer()->SetBackdropFilterBounds(gfx::RRectF(
-            gfx::RectF(gfx::SizeF(bounds.size())),
-            view.options.backdrop_corner_radius));
+      if (view.blur && !view.popup_passive.has_value()) {
+        LayoutAttachedBlur(view,
+                           ResolvePlacement(view.options.placement, client));
       }
     }
+    LayoutOverlayBlurs();
     // Moving a child HWND sends it WM_SIZE at once. While the app is inside
     // one of its own engine calls that would re-enter it, so it waits for
     // the next task; a resize by the user places the views right here, in
@@ -495,7 +522,83 @@ class PageAreaView : public views::View {
     raw_ptr<views::View> blur = nullptr;
     // True until the view has been made a child of the window.
     bool needs_parent = false;
+    bool overlay = false;
+    // Set only for an owned popup. True means it never takes focus.
+    std::optional<bool> popup_passive;
   };
+
+  views::View* CreateBlurView() {
+    auto blur = std::make_unique<views::View>();
+    blur->SetPaintToLayer();
+    blur->layer()->SetName("JaalBackdropBlur");
+    blur->layer()->SetFillsBoundsOpaquely(false);
+    // A layer that paints nothing can be skipped along with its backdrop
+    // filter, so it paints one step above transparent.
+    blur->SetBackground(
+        views::CreateSolidBackground(SkColorSetARGB(1, 255, 255, 255)));
+    blur->SetCanProcessEventsWithinSubtree(false);
+    return AddChildView(std::move(blur));
+  }
+
+  void LayoutAttachedBlur(const Attached& view, gfx::Rect bounds) {
+    bounds.Inset(view.options.backdrop_inset);
+    view.blur->SetBoundsRect(bounds);
+    view.blur->SetVisible(view.options.visible);
+    // The filter needs explicit rounded bounds even when its layer is rounded.
+    view.blur->layer()->SetBackdropFilterBounds(
+        gfx::RRectF(gfx::RectF(gfx::SizeF(bounds.size())),
+                    view.options.backdrop_corner_radius));
+  }
+
+  void ClearOverlayBlurs() {
+    for (auto& blur : overlay_layers_) {
+      RemoveChildViewT(blur.ExtractAsDangling());
+    }
+    overlay_layers_.clear();
+    overlay_blurs_.clear();
+  }
+
+  void LayoutOverlayBlurs() {
+    if (overlay_blurs_.empty() && overlay_layers_.empty()) {
+      return;
+    }
+    const float scale = GetWidget()->GetCompositor()->device_scale_factor();
+    const gfx::Size size =
+        gfx::ScaleToRoundedRect(ConvertRectToWidget(GetLocalBounds()), scale)
+            .size();
+    if (scale != overlay_scale_ || size != overlay_size_) {
+      ClearOverlayBlurs();
+      return;
+    }
+
+    size_t used = 0;
+    for (const auto& filter : overlay_blurs_) {
+      const gfx::RectF body(filter.x, filter.y, filter.width, filter.height);
+      gfx::RectF clip(filter.clip_x, filter.clip_y, filter.clip_width,
+                      filter.clip_height);
+      clip.Intersect(body);
+      clip.Intersect(gfx::RectF(web_view_->bounds()));
+      if (clip.IsEmpty()) {
+        continue;
+      }
+      if (used == overlay_layers_.size()) {
+        overlay_layers_.push_back(CreateBlurView());
+      }
+      auto* blur = overlay_layers_[used++].get();
+      const gfx::Rect bounds = gfx::ToEnclosingRect(clip);
+      blur->SetBoundsRect(bounds);
+      blur->layer()->SetBackgroundBlur(filter.sigma);
+      blur->layer()->SetBackdropFilterQuality(0.5f);
+      gfx::RectF rounded_body = body;
+      rounded_body.Offset(-bounds.x(), -bounds.y());
+      blur->layer()->SetBackdropFilterBounds(
+          gfx::RRectF(rounded_body, filter.radius));
+    }
+    while (overlay_layers_.size() > used) {
+      RemoveChildViewT(overlay_layers_.back().ExtractAsDangling());
+      overlay_layers_.pop_back();
+    }
+  }
 
   std::vector<Attached>::iterator FindAttached(
       gfx::AcceleratedWidget native_view) {
@@ -536,10 +639,17 @@ class PageAreaView : public views::View {
       if (view.blur) {
         RemoveChildViewT(view.blur.ExtractAsDangling());
       }
+      if (view.overlay) {
+        ClearOverlayBlurs();
+      }
       return true;
     });
     for (Attached& view : attached_) {
       const HWND hwnd = view.native_view;
+      if (view.popup_passive.has_value()) {
+        PlacePopup(view, parent, scale);
+        continue;
+      }
       if (view.needs_parent) {
         view.needs_parent = false;
         const LONG_PTR ex_style = ::GetWindowLongPtr(hwnd, GWL_EXSTYLE);
@@ -566,12 +676,73 @@ class PageAreaView : public views::View {
 #endif
   }
 
+#if BUILDFLAG(IS_WIN)
+  void PlacePopup(Attached& view, HWND parent, float scale) {
+    const HWND popup = view.native_view;
+    const bool opening = view.needs_parent;
+    if (opening) {
+      view.needs_parent = false;
+      LONG_PTR style = ::GetWindowLongPtr(popup, GWL_EXSTYLE);
+      style = (style & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW;
+      if (*view.popup_passive) {
+        style |= WS_EX_NOACTIVATE;
+      }
+      ::SetWindowLongPtr(popup, GWL_EXSTYLE, style);
+      ::SetWindowLongPtr(popup, GWL_STYLE, WS_POPUP);
+      // For a top-level popup GWLP_HWNDPARENT sets its owner.
+      ::SetWindowLongPtr(popup, GWLP_HWNDPARENT,
+                         reinterpret_cast<LONG_PTR>(parent));
+    }
+    gfx::Rect bounds =
+        gfx::ScaleToRoundedRect(ConvertRectToWidget(ResolvePlacement(
+                                    view.options.placement, GetLocalBounds())),
+                                scale);
+    POINT origin = {bounds.x(), bounds.y()};
+    ::ClientToScreen(parent, &origin);
+    bounds.set_origin(gfx::Point(origin.x, origin.y));
+    MONITORINFO monitor = {};
+    monitor.cbSize = sizeof(monitor);
+    const gfx::Point center = bounds.CenterPoint();
+    if (::GetMonitorInfo(::MonitorFromPoint({center.x(), center.y()},
+                                            MONITOR_DEFAULTTONEAREST),
+                         &monitor)) {
+      bounds.AdjustToFit(gfx::Rect(monitor.rcWork));
+    }
+    if (view.blur) {
+      POINT popup_in_client = {bounds.x(), bounds.y()};
+      ::ScreenToClient(parent, &popup_in_client);
+      gfx::Rect local = gfx::ScaleToRoundedRect(
+          gfx::Rect(popup_in_client.x, popup_in_client.y, bounds.width(),
+                    bounds.height()),
+          1.f / scale);
+      gfx::Point local_origin = local.origin();
+      ConvertPointFromWidget(this, &local_origin);
+      local.set_origin(local_origin);
+      LayoutAttachedBlur(view, local);
+    }
+    // Placement also runs on resize, where focus stays with its current owner.
+    ::SetWindowPos(
+        popup, nullptr, bounds.x(), bounds.y(), bounds.width(), bounds.height(),
+        SWP_NOZORDER | SWP_NOACTIVATE |
+            (view.options.visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    if (opening && view.options.visible && !*view.popup_passive &&
+        ::GetActiveWindow() == parent &&
+        !base::CommandLine::ForCurrentProcess()->HasSwitch("jaal-background")) {
+      ::SetFocus(popup);
+    }
+  }
+#endif
+
   raw_ptr<views::WebView> web_view_ = nullptr;
   std::optional<gfx::Rect> page_rect_;
   std::optional<jaal_placement> page_placement_;
   std::optional<jaal_window_style> style_;
   std::optional<jaal_window_paint> paint_;
   std::vector<Attached> attached_;
+  std::vector<jaal_overlay_blur> overlay_blurs_;
+  std::vector<raw_ptr<views::View>> overlay_layers_;
+  gfx::Size overlay_size_;
+  float overlay_scale_ = 0;
   bool place_pending_ = false;
   base::WeakPtrFactory<PageAreaView> weak_factory_{this};
 };
@@ -741,7 +912,9 @@ void JaalBrowserWindow::SetPagePlacement(const jaal_placement& placement) {
 }
 
 jaal_status JaalBrowserWindow::AttachView(void* native_view,
-                                          const jaal_view_options& options) {
+                                          const jaal_view_options& options,
+                                          bool overlay,
+                                          std::optional<bool> popup_passive) {
 #if BUILDFLAG(IS_WIN)
   const HWND hwnd = static_cast<HWND>(native_view);
   // A window of another thread would make every placement a cross-thread
@@ -750,14 +923,37 @@ jaal_status JaalBrowserWindow::AttachView(void* native_view,
       ::GetWindowThreadProcessId(hwnd, nullptr) != ::GetCurrentThreadId()) {
     return JAAL_ERR_INVALID;
   }
-  if (page_area_->HasAttached(hwnd)) {
+  if (page_area_->HasAttached(hwnd) || (overlay && page_area_->HasOverlay())) {
     return JAAL_ERR_INVALID;
   }
-  page_area_->Attach(hwnd, options);
+  page_area_->Attach(hwnd, options, overlay, popup_passive);
   return JAAL_OK;
 #else
   return JAAL_ERR_UNSUPPORTED;
 #endif
+}
+
+jaal_status JaalBrowserWindow::AttachOverlay(void* native_view) {
+  jaal_view_options options = {};
+  options.struct_size = sizeof(options);
+  options.visible = true;
+  options.placement.left = 0;
+  options.placement.right = 0;
+  options.placement.top = 0;
+  options.placement.bottom = 0;
+  options.placement.width = JAAL_AUTO;
+  options.placement.height = JAAL_AUTO;
+  return AttachView(native_view, options, true);
+}
+
+void JaalBrowserWindow::SetOverlayBlurs(
+    uint32_t pixel_width,
+    uint32_t pixel_height,
+    float scale,
+    base::span<const jaal_overlay_blur> blurs) {
+  if (page_area_->HasOverlay()) {
+    page_area_->SetOverlayBlurs(pixel_width, pixel_height, scale, blurs);
+  }
 }
 
 jaal_status JaalBrowserWindow::UpdateView(void* native_view,
@@ -1076,10 +1272,12 @@ bool JaalBrowserWindow::FilterMessage(HWND hwnd,
       // Windows sends the wheel to the window with keyboard focus, which is
       // this one while a page has it, not to the child under the pointer.
       // Over one of the app's views, the wheel is that view's.
-      const HWND target = page_area_->AttachedAt(gfx::Point(
-          static_cast<short>(LOWORD(l_param)),
-          static_cast<short>(HIWORD(l_param))));
-      if (target && !forwarding_wheel_) {
+      const HWND target = page_area_->AttachedAt(
+          gfx::Point(static_cast<short>(LOWORD(l_param)),
+                     static_cast<short>(HIWORD(l_param))),
+          /*wheel=*/true);
+      const HWND capture = ::GetCapture();
+      if (target && (!capture || capture == target) && !forwarding_wheel_) {
         // The view passes a wheel it doesn't want back up to its parent.
         base::AutoReset<bool> forwarding(&forwarding_wheel_, true);
         *l_result = ::SendMessage(target, message, w_param, l_param);
@@ -1721,6 +1919,7 @@ void JaalBrowserWindow::OnWidgetBoundsChanged(views::Widget* widget,
   // Widget::Init() already reports a size, before the dialog host exists.
   if (modal_dialog_host_) {
     modal_dialog_host_->NotifyPositionRequiresUpdate();
+    page_area_->RepositionPopups();
     Engine::Get().OnWindowStateChanged(this);
   }
 }

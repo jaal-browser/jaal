@@ -65,6 +65,8 @@ pub(crate) struct WindowsWindowInner {
     pub(super) this: Weak<Self>,
     drop_target_helper: IDropTargetHelper,
     pub(crate) state: RefCell<WindowsWindowState>,
+    // jaal: native hit-testing reads the completed frame without entering GPUI.
+    pub(super) overlay_regions: RefCell<Option<OverlayHitRegions>>,
     pub(crate) system_settings: RefCell<WindowsSystemSettings>,
     pub(crate) handle: AnyWindowHandle,
     pub(crate) hide_title_bar: bool,
@@ -74,6 +76,12 @@ pub(crate) struct WindowsWindowInner {
     pub(crate) validation_number: usize,
     pub(crate) main_receiver: flume::Receiver<Runnable>,
     pub(crate) platform_window_handle: HWND,
+}
+
+#[derive(Default)]
+pub(super) struct OverlayHitRegions {
+    pub regions: Vec<OverlayRegion>,
+    pub scale: f32,
 }
 
 impl WindowsWindowState {
@@ -106,6 +114,23 @@ impl WindowsWindowState {
         let border_offset = WindowBorderOffset::default();
         let restore_from_minimized = None;
         let renderer = DirectXRenderer::new(hwnd, directx_devices, disable_direct_composition)
+            .or_else(|error| {
+                // jaal: let the embedded host fall back to its ordinary windows
+                // if this window cannot set up the alpha composition target.
+                if disable_direct_composition || !is_embedded() {
+                    return Err(error);
+                }
+                log::warn!("DirectComposition unavailable: {error:#}");
+                unsafe {
+                    let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                    SetWindowLongPtrW(
+                        hwnd,
+                        GWL_EXSTYLE,
+                        style & !(WS_EX_NOREDIRECTIONBITMAP.0 as isize),
+                    );
+                }
+                DirectXRenderer::new(hwnd, directx_devices, true)
+            })
             .context("Creating DirectX renderer")?;
         let callbacks = Callbacks::default();
         let input_handler = None;
@@ -223,6 +248,7 @@ impl WindowsWindowInner {
             this: this.clone(),
             drop_target_helper: context.drop_target_helper.clone(),
             state,
+            overlay_regions: RefCell::default(),
             handle: context.handle,
             hide_title_bar: context.hide_title_bar,
             is_movable: context.is_movable,
@@ -696,8 +722,21 @@ impl PlatformWindow for WindowsWindow {
                 // jaal: a child window (GPUI inside a host's window) is
                 // placed and shown by the host. Activating it means taking
                 // keyboard focus, nothing else.
-                if (unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32) & WS_CHILD.0 != 0 {
+                let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32;
+                if style & WS_CHILD.0 != 0 {
                     unsafe { SetFocus(Some(hwnd)).log_err() };
+                    return;
+                }
+                // jaal: the browser places owned popups at their anchor.
+                if style & WS_POPUP.0 != 0 && unsafe { GetWindow(hwnd, GW_OWNER) }.is_ok() {
+                    if unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } & WS_EX_NOACTIVATE.0 as isize
+                        == 0
+                    {
+                        unsafe {
+                            SetActiveWindow(hwnd).log_err();
+                            SetFocus(Some(hwnd)).log_err();
+                        }
+                    }
                     return;
                 }
 
@@ -851,6 +890,29 @@ impl PlatformWindow for WindowsWindow {
 
     fn draw(&self, scene: &Scene) {
         self.0.state.borrow_mut().renderer.draw(scene).log_err();
+    }
+
+    fn enable_overlay_layout(&self) -> bool {
+        if self.0.state.borrow().renderer.has_direct_composition() {
+            *self.0.overlay_regions.borrow_mut() = Some(OverlayHitRegions::default());
+            true
+        } else {
+            false
+        }
+    }
+
+    fn set_overlay_regions(&self, regions: &[OverlayRegion], scale: f32) {
+        if let Some(current) = self.0.overlay_regions.borrow_mut().as_mut() {
+            current.scale = scale;
+            if current.regions.as_slice() != regions {
+                current.regions.clear();
+                current.regions.extend_from_slice(regions);
+            }
+        }
+    }
+
+    fn disable_overlay_layout(&self) {
+        self.0.overlay_regions.borrow_mut().take();
     }
 
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {

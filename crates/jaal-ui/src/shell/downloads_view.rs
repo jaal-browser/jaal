@@ -85,6 +85,11 @@ impl Shell {
     ) -> AnyElement {
         let theme = self.theme.clone();
         let height: f32 = window.viewport_size().height.into();
+        let x = if self.shared_overlay && self.layout.sidebar_right {
+            f32::from(window.viewport_size().width) - self.sidebar_width() as f32 + 8.
+        } else {
+            8.
+        };
         let rows: Vec<AnyElement> = self
             .downloads
             .iter()
@@ -95,7 +100,7 @@ impl Shell {
         deferred(
             anchored()
                 .anchor(Corner::BottomLeft)
-                .position(point(px(8.), px(height - 42. - 4.)))
+                .position(point(px(x), px(height - 42. - 4.)))
                 .child(
                     div()
                         .id("downloads-popover")
@@ -112,6 +117,13 @@ impl Shell {
                         .gap(px(2.))
                         .p(px(10.))
                         .rounded(px(13.))
+                        .when(self.shared_overlay, |popover| {
+                            popover.relative().occlude().child(crate::overlay::body(
+                                "downloads",
+                                13.,
+                                0.,
+                            ))
+                        })
                         .bg(theme.menu)
                         .border_1()
                         .border_color(theme.glass_edge)

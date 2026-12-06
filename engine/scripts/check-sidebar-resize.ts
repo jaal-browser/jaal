@@ -11,6 +11,8 @@ import { join } from "node:path";
 import {
   EXE,
   children,
+  sharedOverlayRequested,
+  sharedRegion,
   finish,
   inBackground,
   profileDir,
@@ -46,7 +48,7 @@ async function sidebarOf(browser: ReturnType<typeof start>) {
   const scale = Number((await waitFor("the window's size", 30_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
   const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
   const view = () =>
-    children(main.hwnd)
+    sharedOverlayRequested() ? sharedRegion(main.hwnd, log, "sidebar")! : children(main.hwnd)
       .filter((c) => c.visible && c.className === "Zed::Window")
       .sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
   const width = () => {

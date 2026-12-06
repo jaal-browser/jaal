@@ -30,6 +30,8 @@ import {
   devToolsHttp,
   devToolsPort,
   children,
+  sharedOverlayRequested,
+  sharedRegion,
   finish,
   inBackground,
   profileDir,
@@ -160,14 +162,17 @@ try {
   await sleep(3000);
 
   /// The bar's window: 620 DIPs wide plus 128 on each side for its shadow.
+  const shared = sharedOverlayRequested();
   const openBar = (what: string) =>
     waitFor(what, 5_000, () =>
-      children(main.hwnd).find(
+      shared ? sharedRegion(main.hwnd, log, "command-bar") : children(main.hwnd).find(
         (c) => c.visible && c.className === "Zed::Window" && Math.abs(c.rect.right - c.rect.left - (620 + 256) * scale) < 4,
       ),
     );
   const closed = (hwnd: string) =>
-    waitFor("the bar to close", 5_000, () => !children(main.hwnd).some((c) => c.hwnd === hwnd && c.visible)).catch(
+    waitFor("the bar to close", 5_000, () => shared
+      ? !sharedRegion(main.hwnd, log, "command-bar")
+      : !children(main.hwnd).some((c) => c.hwnd === hwnd && c.visible)).catch(
       () => false,
     );
   /// Waits until Chrome has answered for `text` and the bar has shown it.
@@ -279,8 +284,10 @@ try {
   );
   // However many there are, the list scrolls past eight rows: the field,
   // eight rows and the footer, 100 + 6 + 320 DIPs.
-  const tall = children(main.hwnd).find((c) => c.hwnd === commandBar.hwnd);
-  const barHeight = tall ? Math.round((tall.rect.bottom - tall.rect.top) / scale) - 256 : -1;
+  const tall = shared
+    ? sharedRegion(main.hwnd, log, "command-bar")
+    : children(main.hwnd).find((c) => c.hwnd === commandBar.hwnd);
+  const barHeight = tall ? Math.round((tall.rect.bottom - tall.rect.top) / scale) - (shared ? 0 : 256) : -1;
   record("address bar: the command list scrolls instead of growing past eight rows", barHeight > 0 && barHeight <= 426, `bar ${barHeight} DIPs tall`);
   record("address bar: command mode prompts for a command", fresh().includes("ui: bar placeholder Type a command"), shots.commands);
   ps("postchars", commandBar.hwnd, "pin");

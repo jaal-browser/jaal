@@ -1,11 +1,14 @@
 #include "jaal/engine.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <string_view>
 #include <utility>
 
 #include "base/check.h"
+#include "base/compiler_specific.h"
+#include "base/containers/span.h"
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/json/json_writer.h"
@@ -276,6 +279,11 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
 
   if (selection.active_tab_changed() && selection.new_tab) {
     PostEvent(TabStateEvent(selection.new_tab, {0, 0}));
+    if (const auto window = WindowHandleForTab(selection.new_tab)) {
+      PostEvent({.kind = JAAL_EVENT_NATIVE_MODAL,
+                 .window = *window,
+                 .active = selection.new_tab->IsBlocked()});
+    }
   }
 }
 
@@ -284,6 +292,12 @@ void Engine::OnTabChangedAt(tabs::TabInterface* tab,
   if (change_type == TabChangeType::kAll ||
       change_type == TabChangeType::kLoadingOnly) {
     PostEvent(TabStateEvent(tab, {0, 0}));
+  } else if (change_type == TabChangeType::kBlockedOnly && tab->IsActivated()) {
+    if (const auto window = WindowHandleForTab(tab)) {
+      PostEvent({.kind = JAAL_EVENT_NATIVE_MODAL,
+                 .window = *window,
+                 .active = tab->IsBlocked()});
+    }
   }
 }
 
@@ -844,6 +858,63 @@ jaal_status Engine::WindowAttachView(jaal_handle handle,
   }
   JaalBrowserWindow* window = windows_.Get(handle);
   return window ? window->AttachView(native_view, *options) : JAAL_ERR_GONE;
+}
+
+jaal_status Engine::WindowAttachOverlay(jaal_handle handle, void* native_view) {
+  JAAL_CHECK_UI_THREAD();
+  JaalBrowserWindow* window = windows_.Get(handle);
+  return window ? window->AttachOverlay(native_view) : JAAL_ERR_GONE;
+}
+
+jaal_status Engine::WindowAttachOverlayPopup(jaal_handle handle,
+                                             void* native_view,
+                                             const jaal_view_options* options,
+                                             bool passive) {
+  JAAL_CHECK_UI_THREAD();
+  if (!native_view || !options ||
+      options->struct_size < sizeof(jaal_view_options)) {
+    return JAAL_ERR_INVALID;
+  }
+  JaalBrowserWindow* window = windows_.Get(handle);
+  return window ? window->AttachView(native_view, *options, false, passive)
+                : JAAL_ERR_GONE;
+}
+
+jaal_status Engine::WindowSetOverlayBlurs(jaal_handle handle,
+                                          uint32_t pixel_width,
+                                          uint32_t pixel_height,
+                                          float scale,
+                                          const jaal_overlay_blur* blurs,
+                                          uint32_t count) {
+  JAAL_CHECK_UI_THREAD();
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  if ((!blurs && count) || count > 32 || !std::isfinite(scale) || scale <= 0 ||
+      pixel_width > 65535 || pixel_height > 65535) {
+    return JAAL_ERR_INVALID;
+  }
+  // The UI lends count entries for the duration of the call.
+  auto filters = count ? UNSAFE_BUFFERS(base::span(blurs, count))
+                       : base::span<const jaal_overlay_blur>();
+  for (const auto& blur : filters) {
+    const float values[] = {blur.x,          blur.y,           blur.width,
+                            blur.height,     blur.clip_x,      blur.clip_y,
+                            blur.clip_width, blur.clip_height, blur.radius,
+                            blur.sigma};
+    if (std::ranges::any_of(values,
+                            [](float value) {
+                              return !std::isfinite(value) ||
+                                     std::abs(value) > 65535;
+                            }) ||
+        blur.width <= 0 || blur.height <= 0 || blur.clip_width <= 0 ||
+        blur.clip_height <= 0 || blur.radius < 0 || blur.sigma <= 0) {
+      return JAAL_ERR_INVALID;
+    }
+  }
+  window->SetOverlayBlurs(pixel_width, pixel_height, scale, filters);
+  return JAAL_OK;
 }
 
 jaal_status Engine::WindowUpdateView(jaal_handle handle,
@@ -1959,6 +2030,28 @@ jaal_status ApiWindowAttachView(jaal_handle window,
   ScopedApiCall call;
   return Engine::Get().WindowAttachView(window, native_view, options);
 }
+jaal_status ApiWindowAttachOverlay(jaal_handle window, void* native_view) {
+  ScopedApiCall call;
+  return Engine::Get().WindowAttachOverlay(window, native_view);
+}
+jaal_status ApiWindowAttachOverlayPopup(jaal_handle window,
+                                        void* native_view,
+                                        const jaal_view_options* options,
+                                        uint8_t passive) {
+  ScopedApiCall call;
+  return Engine::Get().WindowAttachOverlayPopup(window, native_view, options,
+                                                passive != 0);
+}
+jaal_status ApiWindowSetOverlayBlurs(jaal_handle window,
+                                     uint32_t pixel_width,
+                                     uint32_t pixel_height,
+                                     float scale,
+                                     const jaal_overlay_blur* blurs,
+                                     uint32_t count) {
+  ScopedApiCall call;
+  return Engine::Get().WindowSetOverlayBlurs(window, pixel_width, pixel_height,
+                                             scale, blurs, count);
+}
 jaal_status ApiWindowUpdateView(jaal_handle window,
                                 void* native_view,
                                 const jaal_view_options* options) {
@@ -2217,6 +2310,9 @@ constexpr jaal_engine_api kApi = {
     .tab_open_typed = &ApiTabOpenTyped,
     .search_url = &ApiSearchUrl,
     .tab_open_restored = &ApiTabOpenRestored,
+    .window_attach_overlay = &ApiWindowAttachOverlay,
+    .window_set_overlay_blurs = &ApiWindowSetOverlayBlurs,
+    .window_attach_overlay_popup = &ApiWindowAttachOverlayPopup,
 };
 
 // The size of the first table version (1.0), which ends before the first

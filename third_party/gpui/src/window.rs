@@ -673,6 +673,8 @@ pub(crate) struct Frame {
     pub(crate) dispatch_tree: DispatchTree,
     pub(crate) scene: Scene,
     pub(crate) hitboxes: Vec<Hitbox>,
+    // jaal: keep native overlay bodies with the frame that drew them.
+    overlay_regions: Vec<OverlayRegion>,
     pub(crate) window_control_hitboxes: Vec<(WindowControlArea, Hitbox)>,
     pub(crate) deferred_draws: Vec<DeferredDraw>,
     pub(crate) input_handlers: Vec<Option<PlatformInputHandler>>,
@@ -690,6 +692,7 @@ pub(crate) struct Frame {
 #[derive(Clone, Default)]
 pub(crate) struct PrepaintStateIndex {
     hitboxes_index: usize,
+    overlay_regions_index: usize,
     tooltips_index: usize,
     deferred_draws_index: usize,
     dispatch_tree_index: usize,
@@ -719,6 +722,7 @@ impl Frame {
             dispatch_tree,
             scene: Scene::default(),
             hitboxes: Vec::new(),
+            overlay_regions: Vec::new(),
             window_control_hitboxes: Vec::new(),
             deferred_draws: Vec::new(),
             input_handlers: Vec::new(),
@@ -747,6 +751,7 @@ impl Frame {
         self.tooltip_requests.clear();
         self.cursor_styles.clear();
         self.hitboxes.clear();
+        self.overlay_regions.clear();
         self.window_control_hitboxes.clear();
         self.deferred_draws.clear();
         self.tab_stops.clear();
@@ -815,12 +820,67 @@ impl Frame {
     }
 }
 
+/// jaal: a painted body that owns native input and may blur the host below it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OverlayRegion {
+    /// The app's name for this region in layout diagnostics.
+    pub name: &'static str,
+    /// The body's outer bounds in client DIPs.
+    pub bounds: Bounds<Pixels>,
+    /// The clip applied to the body, in client DIPs.
+    pub clip: Bounds<Pixels>,
+    /// The radius of the body's four corners.
+    pub radius: Pixels,
+    /// The backdrop blur in DIPs.
+    pub blur: f32,
+    /// Whether wheel input belongs to this body.
+    pub wheel: bool,
+}
+
+#[cfg(target_os = "windows")]
+impl OverlayRegion {
+    pub(crate) fn contains(&self, point: Point<Pixels>) -> bool {
+        let contains = |bounds: Bounds<Pixels>| {
+            point.x >= bounds.left()
+                && point.x < bounds.right()
+                && point.y >= bounds.top()
+                && point.y < bounds.bottom()
+        };
+        if !contains(self.clip) || !contains(self.bounds) {
+            return false;
+        }
+        let radius = self
+            .radius
+            .min(self.bounds.size.width / 2.)
+            .min(self.bounds.size.height / 2.);
+        let dx = point.x
+            - point
+                .x
+                .clamp(self.bounds.left() + radius, self.bounds.right() - radius);
+        let dy = point.y
+            - point
+                .y
+                .clamp(self.bounds.top() + radius, self.bounds.bottom() - radius);
+        dx.0 * dx.0 + dy.0 * dy.0 <= radius.0 * radius.0
+    }
+}
+
+type OverlayLayoutCallback = Rc<dyn Fn(&[OverlayRegion], Size<Pixels>, f32)>;
+
+struct OverlayLayout {
+    callback: OverlayLayoutCallback,
+    regions: Vec<OverlayRegion>,
+    viewport: Size<Pixels>,
+    scale: f32,
+}
+
 /// Holds the state for a specific window.
 pub struct Window {
     pub(crate) handle: AnyWindowHandle,
     pub(crate) invalidator: WindowInvalidator,
     pub(crate) removed: bool,
     pub(crate) platform_window: Box<dyn PlatformWindow>,
+    overlay_layout: Option<OverlayLayout>,
     display_id: Option<DisplayId>,
     sprite_atlas: Arc<dyn PlatformAtlas>,
     text_system: Arc<WindowTextSystem>,
@@ -1209,6 +1269,7 @@ impl Window {
             invalidator,
             removed: false,
             platform_window,
+            overlay_layout: None,
             display_id,
             sprite_atlas,
             text_system,
@@ -1941,6 +2002,7 @@ impl Window {
         let previous_window_active = self.rendered_frame.window_active;
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
         self.next_frame.clear();
+        self.publish_overlay_layout(cx);
         let current_focus_path = self.rendered_frame.focus_path();
         let current_window_active = self.rendered_frame.window_active;
 
@@ -2221,6 +2283,7 @@ impl Window {
     pub(crate) fn prepaint_index(&self) -> PrepaintStateIndex {
         PrepaintStateIndex {
             hitboxes_index: self.next_frame.hitboxes.len(),
+            overlay_regions_index: self.next_frame.overlay_regions.len(),
             tooltips_index: self.next_frame.tooltip_requests.len(),
             deferred_draws_index: self.next_frame.deferred_draws.len(),
             dispatch_tree_index: self.next_frame.dispatch_tree.len(),
@@ -2230,6 +2293,10 @@ impl Window {
     }
 
     pub(crate) fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
+        self.next_frame.overlay_regions.extend_from_slice(
+            &self.rendered_frame.overlay_regions
+                [range.start.overlay_regions_index..range.end.overlay_regions_index],
+        );
         self.next_frame.hitboxes.extend(
             self.rendered_frame.hitboxes[range.start.hitboxes_index..range.end.hitboxes_index]
                 .iter()
@@ -2459,6 +2526,9 @@ impl Window {
         let result = f(self);
         if result.is_err() {
             self.next_frame.hitboxes.truncate(index.hitboxes_index);
+            self.next_frame
+                .overlay_regions
+                .truncate(index.overlay_regions_index);
             self.next_frame
                 .tooltip_requests
                 .truncate(index.tooltips_index);
@@ -3348,6 +3418,83 @@ impl Window {
         };
         self.next_frame.hitboxes.push(hitbox.clone());
         hitbox
+    }
+
+    /// jaal: enable native hit regions for a transparent embedded window.
+    /// The callback runs after drawing and receives only changed geometry.
+    /// Returns false when the platform cannot composite this window with alpha.
+    pub fn enable_overlay_layout(
+        &mut self,
+        callback: impl Fn(&[OverlayRegion], Size<Pixels>, f32) + 'static,
+    ) -> bool {
+        if !self.platform_window.enable_overlay_layout() {
+            return false;
+        }
+        self.overlay_layout = Some(OverlayLayout {
+            callback: Rc::new(callback),
+            regions: Vec::new(),
+            viewport: Size::default(),
+            scale: 0.,
+        });
+        true
+    }
+
+    /// jaal: restore ordinary native window hit-testing after attachment fails.
+    pub fn disable_overlay_layout(&mut self) {
+        self.overlay_layout = None;
+        self.platform_window.disable_overlay_layout();
+    }
+
+    /// jaal: register an overlay body's laid-out rectangle during prepaint.
+    pub fn register_overlay_region(
+        &mut self,
+        name: &'static str,
+        bounds: Bounds<Pixels>,
+        radius: Pixels,
+        blur: f32,
+        wheel: bool,
+    ) {
+        self.invalidator.debug_assert_prepaint();
+        if self.overlay_layout.is_some() {
+            // The host and the native hit test consume the same rounded edges.
+            let scale = self.scale_factor();
+            let edge = |value: Pixels| px((value.0 * scale).round() / scale);
+            let snap = |rect: Bounds<Pixels>| {
+                let left = edge(rect.left());
+                let top = edge(rect.top());
+                Bounds::new(
+                    point(left, top),
+                    size(edge(rect.right()) - left, edge(rect.bottom()) - top),
+                )
+            };
+            self.next_frame.overlay_regions.push(OverlayRegion {
+                name,
+                bounds: snap(bounds),
+                clip: snap(self.content_mask().bounds),
+                radius,
+                blur,
+                wheel,
+            });
+        }
+    }
+
+    fn publish_overlay_layout(&mut self, cx: &mut App) {
+        let scale = self.scale_factor();
+        let viewport = self.viewport_size();
+        let Some(layout) = &mut self.overlay_layout else {
+            return;
+        };
+        let regions = &self.rendered_frame.overlay_regions;
+        self.platform_window.set_overlay_regions(regions, scale);
+        if layout.regions == *regions && layout.viewport == viewport && layout.scale == scale {
+            return;
+        }
+        layout.regions.clone_from(regions);
+        layout.viewport = viewport;
+        layout.scale = scale;
+        let regions = regions.clone();
+        let callback = layout.callback.clone();
+        self.defer(cx, move |_, _| callback(&regions, viewport, scale));
     }
 
     /// Set a hitbox which will act as a control area of the platform window.

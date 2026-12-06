@@ -25,6 +25,8 @@ import {
   devToolsFlag,
   devToolsHttp,
   children,
+  sharedOverlayRequested,
+  sharedRegion,
   finish,
   inBackground,
   profileDir,
@@ -142,6 +144,7 @@ try {
   const scale = Number(state[1]);
   const px = (v: number) => Math.round(v * scale);
   const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
+  const shared = sharedOverlayRequested();
   await waitFor("the page", 20_000, () => page());
   await sleep(1500);
 
@@ -164,7 +167,8 @@ try {
   await sleep(600);
   const alive = browser.exitCode === null && topLevel(browser.pid).some((w) => w.hwnd === main.hwnd);
   // The crash page: an opaque Zed window about the page's size.
-  const zed = children(main.hwnd).filter((c) => c.visible && c.className === "Zed::Window");
+  const zed = shared ? [sharedRegion(main.hwnd, log, "crash")].filter((c) => c !== undefined)
+    : children(main.hwnd).filter((c) => c.visible && c.className === "Zed::Window");
   const widest = Math.max(...zed.map((c) => c.rect.right - c.rect.left));
   ps("print", main.hwnd, crashShot);
   record(
@@ -196,9 +200,10 @@ try {
     readLog(log).match(/ui: close prompt for (\d+) downloads/),
   ).catch(() => null);
   await sleep(500);
-  const prompt = children(main.hwnd).find(
+  const promptWindow = () => shared ? sharedRegion(main.hwnd, log, "close-prompt") : children(main.hwnd).find(
     (c) => c.visible && c.className === "Zed::Window" && Math.abs(c.rect.right - c.rect.left - px(380 + 64)) < 4,
   );
+  const prompt = promptWindow();
   if (prompt) ps("print", main.hwnd, promptShot);
   record(
     "tools: closing with a download running asks first",
@@ -223,13 +228,14 @@ try {
   // (a 132 DIP card, 18 DIP padding, 32 DIP buttons, inside the 32 DIP
   // shadow margin).
   ps("close", main.hwnd);
-  const second = await waitFor("the close prompt again", 10_000, () =>
-    children(main.hwnd).find(
-      (c) => c.visible && c.className === "Zed::Window" && Math.abs(c.rect.right - c.rect.left - px(380 + 64)) < 4,
-    ),
-  );
+  const second = await waitFor("the close prompt again", 10_000, promptWindow);
   await sleep(500);
-  ps("postclick", second.hwnd, px(32 + 380 - 18 - 30), px(32 + 132 - 18 - 16));
+  if (shared) {
+    const body = sharedRegion(main.hwnd, log, "close-prompt")!;
+    ps("postclick", body.hwnd, body.x + px(380 - 18 - 30), body.y + px(132 - 18 - 16));
+  } else {
+    ps("postclick", second.hwnd, px(32 + 380 - 18 - 30), px(32 + 132 - 18 - 16));
+  }
   // jaal's quit, not the process's exit: --remote-debugging-port, which
   // this check needs, makes Chrome hold the process alive with no windows
   // (its REMOTE_DEBUGGING keep-alive) once jaal has let go.

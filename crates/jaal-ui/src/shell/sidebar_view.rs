@@ -457,8 +457,16 @@ impl Shell {
     ) {
         self.close_space_editor(cx);
         let height = window.viewport_size().height.into();
+        let sidebar_offset = if self.shared_overlay && self.layout.sidebar_right {
+            (f32::from(window.viewport_size().width) - self.sidebar_width() as f32).max(0.)
+        } else {
+            0.
+        };
         let origin = menu::box_origin(
-            (event.position.x.into(), event.position.y.into()),
+            (
+                f32::from(event.position.x) - sidebar_offset,
+                event.position.y.into(),
+            ),
             menu::box_height(&entries),
             height,
             self.sidebar_width() as f32,
@@ -1847,6 +1855,10 @@ impl Shell {
             .flex_col()
             .p(px(menu::PADDING))
             .rounded(px(menu::RADIUS))
+            .when(self.shared_overlay, |menu| {
+                menu.relative()
+                    .child(crate::overlay::body(id, menu::RADIUS, 0.))
+            })
             .bg(theme.menu)
             .border_1()
             .border_color(theme.glass_edge)

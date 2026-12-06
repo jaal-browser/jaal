@@ -18,6 +18,8 @@ import {
   devToolsFlag,
   devToolsHttp,
   children,
+  sharedOverlayRequested,
+  sharedRegion,
   finish,
   inBackground,
   profileDir,
@@ -101,9 +103,10 @@ try {
   await sleep(3000);
 
   await ctrlK();
+  const shared = sharedOverlayRequested();
   // The bar's window: 620 DIPs wide plus 128 on each side for its shadow.
   const bar = await waitFor("the command bar", 5_000, () =>
-    children(main.hwnd).find(
+    shared ? sharedRegion(main.hwnd, log, "command-bar") : children(main.hwnd).find(
       (c) => c.visible && c.className === "Zed::Window" && Math.abs(c.rect.right - c.rect.left - (620 + 256) * scale) < 4,
     ),
   );
@@ -125,7 +128,8 @@ try {
 
   ps("postkey", bar.hwnd, "esc");
   const closed = await waitFor("the bar to close", 5_000, () =>
-    !children(main.hwnd).some((c) => c.hwnd === bar.hwnd && c.visible),
+    shared ? !sharedRegion(main.hwnd, log, "command-bar")
+      : !children(main.hwnd).some((c) => c.hwnd === bar.hwnd && c.visible),
   ).catch(() => false);
   record("suggestions: Esc closes the bar", closed === true, closed ? "closed" : "still open");
 } catch (error) {

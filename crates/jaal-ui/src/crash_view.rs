@@ -88,20 +88,7 @@ impl CrashView {
                 },
                 |window, cx| {
                     cx.new(|cx| {
-                        let focus_handle = cx.focus_handle();
-                        window.focus(&focus_handle);
-                        if window_active {
-                            crate::activate(window);
-                        }
-                        CrashView {
-                            shell,
-                            focus_handle,
-                            view: crate::native_view(window),
-                            tab,
-                            crash,
-                            host,
-                            theme,
-                        }
+                        CrashView::new(shell, tab, crash, host, theme, window_active, window, cx)
                     })
                 },
             )
@@ -112,6 +99,33 @@ impl CrashView {
             .attach_view(engine_window, view, ViewOptions::opaque(placement))
             .ok()?;
         Some((window, view))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        shell: WeakEntity<Shell>,
+        tab: Tab,
+        crash: Crash,
+        host: String,
+        theme: Theme,
+        window_active: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let focus_handle = cx.focus_handle();
+        window.focus(&focus_handle);
+        if window_active {
+            crate::activate(window);
+        }
+        Self {
+            shell,
+            focus_handle,
+            view: crate::native_view(window),
+            tab,
+            crash,
+            host,
+            theme,
+        }
     }
 
     /// Shows another crashed tab, or the same one crashed for another
@@ -153,6 +167,8 @@ impl Render for CrashView {
             .justify_center()
             .gap(px(10.))
             .rounded(px(PAGE_RADIUS))
+            .relative()
+            .child(crate::overlay::body("crash", PAGE_RADIUS, 0.))
             .bg(page_bg)
             .font_family(FONT)
             .text_size(px(13.5))

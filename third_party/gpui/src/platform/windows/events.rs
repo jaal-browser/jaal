@@ -26,6 +26,8 @@ pub(crate) const WM_GPUI_DOCK_MENU_ACTION: u32 = WM_USER + 4;
 pub(crate) const WM_GPUI_FORCE_UPDATE_WINDOW: u32 = WM_USER + 5;
 pub(crate) const WM_GPUI_KEYBOARD_LAYOUT_CHANGED: u32 = WM_USER + 6;
 pub(crate) const WM_GPUI_GPU_DEVICE_LOST: u32 = WM_USER + 7;
+// jaal: the Views host asks whether a point belongs to the overlay for wheel routing.
+const WM_JAAL_OVERLAY_WHEEL_HIT: u32 = WM_APP + 0x4a;
 
 const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
 const AUTO_HIDE_TASKBAR_THICKNESS_PX: i32 = 1;
@@ -59,6 +61,15 @@ impl WindowsWindowInner {
             WM_NCCALCSIZE => self.handle_calc_client_size(handle, wparam, lparam),
             WM_DPICHANGED => self.handle_dpi_changed_msg(handle, wparam, lparam),
             WM_DISPLAYCHANGE => self.handle_display_change_msg(handle),
+            // jaal: bare pixels of the shared child belong to Views and Aura.
+            WM_NCHITTEST if self.overlay_regions.borrow().is_some() => {
+                Some(if self.overlay_hit(handle, lparam, false) {
+                    HTCLIENT as isize
+                } else {
+                    HTTRANSPARENT as isize
+                })
+            }
+            WM_JAAL_OVERLAY_WHEEL_HIT => Some(self.overlay_hit(handle, lparam, true) as isize),
             WM_NCHITTEST => self.handle_hit_test_msg(handle, msg, wparam, lparam),
             WM_PAINT => self.handle_paint_msg(handle),
             WM_CLOSE => self.handle_close_msg(),
@@ -104,7 +115,7 @@ impl WindowsWindowInner {
             // host's own content, the wheel is the host's: DefWindowProc
             // passes it up to the parent.
             WM_MOUSEWHEEL | WM_MOUSEHWHEEL
-                if is_child_window(handle) && !wheel_is_over_window(handle, lparam) =>
+                if is_child_window(handle) && !self.wheel_hits_child(handle, lparam) =>
             {
                 None
             }
@@ -186,6 +197,9 @@ impl WindowsWindowInner {
     }
 
     fn handle_size_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        if let Some(regions) = self.overlay_regions.borrow_mut().as_mut() {
+            regions.regions.clear();
+        }
         let mut lock = self.state.borrow_mut();
 
         // Don't resize the renderer when the window is minimized, but record that it was minimized so
@@ -857,6 +871,9 @@ impl WindowsWindowInner {
         }
         lock.scale_factor = new_scale_factor;
         drop(lock);
+        if let Some(regions) = self.overlay_regions.borrow_mut().as_mut() {
+            regions.regions.clear();
+        }
         let mut rect = RECT::default();
         unsafe { GetClientRect(handle, &mut rect).log_err() };
         let device_size = size(
@@ -955,6 +972,51 @@ impl WindowsWindowInner {
         let new_display = WindowsDisplay::new_with_handle(new_monitor);
         self.state.borrow_mut().display = new_display;
         Some(0)
+    }
+
+    fn overlay_hit(&self, handle: HWND, lparam: LPARAM, wheel: bool) -> bool {
+        let mut point = POINT {
+            x: i32::from(lparam.signed_loword()),
+            y: i32::from(lparam.signed_hiword()),
+        };
+        // Preserve the Views frame's resize band. It takes precedence over
+        // a GPUI body even when the body touches the top edge.
+        if let Ok(parent) = unsafe { GetParent(handle) }
+            && !unsafe { IsZoomed(parent) }.as_bool()
+            && unsafe { GetWindowLongPtrW(parent, GWL_STYLE) } & WS_THICKFRAME.0 as isize != 0
+        {
+            let dpi = unsafe { GetDpiForWindow(parent) };
+            let band = unsafe {
+                GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi)
+                    + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi)
+            };
+            let mut bounds = RECT::default();
+            if unsafe { GetWindowRect(parent, &mut bounds) }.is_ok() && point.y < bounds.top + band
+            {
+                return false;
+            }
+        }
+        if !unsafe { ScreenToClient(handle, &mut point) }.as_bool() {
+            return false;
+        }
+        let layout = self.overlay_regions.borrow();
+        let Some(layout) = layout.as_ref().filter(|layout| !layout.regions.is_empty()) else {
+            return false;
+        };
+        let position = logical_point(point.x as f32 + 0.5, point.y as f32 + 0.5, layout.scale);
+        layout
+            .regions
+            .iter()
+            .any(|region| (!wheel || region.wheel) && region.contains(position))
+    }
+
+    fn wheel_hits_child(&self, handle: HWND, lparam: LPARAM) -> bool {
+        if self.overlay_regions.borrow().is_some() {
+            let capture = unsafe { GetCapture() };
+            return capture == handle
+                || (capture.is_invalid() && self.overlay_hit(handle, lparam, true));
+        }
+        wheel_is_over_window(handle, lparam)
     }
 
     fn handle_hit_test_msg(
@@ -1403,9 +1465,7 @@ fn wheel_is_over_window(handle: HWND, lparam: LPARAM) -> bool {
 // a key down that GPUI handled.
 fn discard_translated_chars(handle: HWND, message: u32) {
     let mut msg = MSG::default();
-    unsafe {
-        while PeekMessageW(&mut msg, Some(handle), message, message, PM_REMOVE).as_bool() {}
-    }
+    unsafe { while PeekMessageW(&mut msg, Some(handle), message, message, PM_REMOVE).as_bool() {} }
 }
 
 #[inline]

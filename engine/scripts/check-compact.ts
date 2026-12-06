@@ -18,6 +18,8 @@ import {
   devToolsHttp,
   children,
   closeDevToolsBrowser,
+  sharedOverlayRequested,
+  sharedRegion,
   finish,
   inBackground,
   profileDir,
@@ -80,7 +82,9 @@ function start() {
 async function sidebarOf(browser: ReturnType<typeof start>) {
   const scale = Number((await waitFor("the window's size", 30_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
   const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
-  const view = () => children(main.hwnd).find((c) => c.visible && c.className === "Zed::Window");
+  const view = () => sharedOverlayRequested()
+    ? sharedRegion(main.hwnd, log, lastLayout() === "SidebarHidden" ? "sidebar-edge" : "sidebar")
+    : children(main.hwnd).find((c) => c.visible && c.className === "Zed::Window");
   const width = () => {
     const v = view();
     return v ? Math.round((v.rect.right - v.rect.left) / scale) : 0;
@@ -114,6 +118,8 @@ try {
   // not always at once, so the check posts its own.
   ps("postmove", side.view()!.hwnd, px(4), px(300));
   const out = await waitFor("the sidebar to slide out", 5_000, () => lastLayout() === "SidebarOut").catch(() => false);
+  const shared = sharedOverlayRequested();
+  if (shared) await waitFor("the slide-out animation to finish", 5_000, () => /ui: sidebar slid out in /.test(readLog(log)));
   const outWidth = side.width();
   ps("postleave", side.view()!.hwnd);
   const hiddenAgain = await waitFor("the sidebar to hide", 5_000, () => lastLayout() === "SidebarHidden").catch(() => false);
@@ -128,7 +134,7 @@ try {
   );
   record(
     "compact: the pointer at the left edge slides the sidebar out, and leaving hides it",
-    out === true && outWidth === 236 + 24 && hiddenAgain === true && side.width() === 8,
+    out === true && outWidth === 236 + (shared ? 0 : 24) && hiddenAgain === true && side.width() === 8,
     `out: ${out === true} at ${outWidth} DIPs; hidden again: ${hiddenAgain === true} at ${side.width()} DIPs`,
   );
 
@@ -145,14 +151,14 @@ try {
   // The bar's window: 620 DIPs wide plus 128 on each side for its shadow.
   const bar = await waitFor("the command bar with the address", 5_000, () =>
     readLog(log).includes("ui: command bar opened (ThisTab)") &&
-    children(side.main.hwnd).find(
+    (shared ? sharedRegion(side.main.hwnd, log, "command-bar") : children(side.main.hwnd).find(
       (c) => c.visible && c.className === "Zed::Window" && Math.abs(c.rect.right - c.rect.left - (620 + 256) * side.scale) < 4,
-    ),
+    )),
   ).catch(() => undefined);
   await sleep(800);
   ps("print", side.main.hwnd, shot);
   // With the bar open there are two GPUI windows: the sidebar is the other.
-  const sidebar = children(side.main.hwnd).find(
+  const sidebar = shared ? sharedRegion(side.main.hwnd, log, "sidebar-edge") : children(side.main.hwnd).find(
     (c) => c.visible && c.className === "Zed::Window" && c.hwnd !== (bar ? bar.hwnd : ""),
   );
   const sidebarWidth = sidebar ? Math.round((sidebar.rect.right - sidebar.rect.left) / side.scale) : 0;

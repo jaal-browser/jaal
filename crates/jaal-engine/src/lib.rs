@@ -16,6 +16,7 @@ pub mod mock;
 
 /// The engine ABI this crate was built against.
 pub const ABI_MAJOR: u32 = sys::JAAL_ENGINE_ABI_MAJOR;
+const OVERLAY_ABI_MINOR: u32 = 15;
 
 /// Why a call failed. The engine never reports an unfinished feature as an
 /// empty success; it answers [`Error::Unsupported`].
@@ -138,6 +139,9 @@ impl Placement {
 /// uses it, so a wrong handle is refused, not followed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NativeView(*mut c_void);
+
+/// One overlay backdrop filter, in the child window's client DIPs.
+pub type OverlayBlur = sys::jaal_overlay_blur;
 
 impl NativeView {
     pub fn from_raw(handle: *mut c_void) -> Self {
@@ -859,6 +863,11 @@ pub enum Event {
     /// What [`Engine::import_status`] reports changed (ABI 1.12). Changes
     /// close together arrive as one event.
     ImportProgress,
+    /// Chromium's tab-modal dialog took or released the active page.
+    NativeModal {
+        window: Window,
+        active: bool,
+    },
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
 }
@@ -1005,6 +1014,12 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
         }
         sys::jaal_event_kind::JAAL_EVENT_IMPORT_SOURCES => Event::ImportSourcesReady,
         sys::jaal_event_kind::JAAL_EVENT_IMPORT_PROGRESS => Event::ImportProgress,
+        sys::jaal_event_kind::JAAL_EVENT_NATIVE_MODAL if abi_minor >= OVERLAY_ABI_MINOR => {
+            Event::NativeModal {
+                window: Window(field!(window)),
+                active: field!(active) != 0,
+            }
+        }
         sys::jaal_event_kind::JAAL_EVENT_SUGGESTIONS => {
             Event::SuggestionsChanged(Window(field!(window)))
         }
@@ -1129,6 +1144,7 @@ impl Engine {
         let before_imports = std::mem::offset_of!(sys::jaal_engine_api, import_scan);
         let before_defaults = std::mem::offset_of!(sys::jaal_engine_api, set_default_search);
         let before_restored_tab = std::mem::offset_of!(sys::jaal_engine_api, tab_open_restored);
+        let before_overlays = std::mem::offset_of!(sys::jaal_engine_api, window_attach_overlay);
         if major != ABI_MAJOR || table_size < before_imports {
             return Err(Error::Unsupported);
         }
@@ -1139,7 +1155,9 @@ impl Engine {
             // Preserve the complete older prefix and leave new calls absent. Engine
             // handles share the resulting table for the lifetime of the process.
             let mut old = Box::<sys::jaal_engine_api>::default();
-            let prefix = if table_size >= before_restored_tab {
+            let prefix = if table_size >= before_overlays {
+                before_overlays
+            } else if table_size >= before_restored_tab {
                 before_restored_tab
             } else if table_size >= before_defaults {
                 before_defaults
@@ -1413,6 +1431,61 @@ impl Engine {
         let engine_id = CString::new(engine_id).map_err(|_| Error::Invalid)?;
         // SAFETY: engine_id is NUL-terminated and borrowed for the call.
         check(unsafe { set(window.0, engine_id.as_ptr()) })
+    }
+
+    /// Whether the engine can host a shared overlay and its backdrop filters.
+    pub fn supports_overlay(&self) -> bool {
+        self.overlay_api().is_ok_and(|api| {
+            api.window_attach_overlay.is_some()
+                && api.window_set_overlay_blurs.is_some()
+                && api.window_attach_overlay_popup.is_some()
+        })
+    }
+
+    fn overlay_api(&self) -> Result<&'static sys::jaal_engine_api, Error> {
+        let api = self.api()?;
+        if api.abi_minor < OVERLAY_ABI_MINOR {
+            return Err(Error::Unsupported);
+        }
+        Ok(api)
+    }
+
+    pub fn attach_overlay(&self, window: Window, view: NativeView) -> Result<(), Error> {
+        let attach = self
+            .overlay_api()?
+            .window_attach_overlay
+            .ok_or(Error::Unsupported)?;
+        check(unsafe { attach(window.0, view.0) })
+    }
+
+    pub fn attach_overlay_popup(
+        &self,
+        window: Window,
+        view: NativeView,
+        options: ViewOptions,
+        passive: bool,
+    ) -> Result<(), Error> {
+        let attach = self
+            .overlay_api()?
+            .window_attach_overlay_popup
+            .ok_or(Error::Unsupported)?;
+        check(unsafe { attach(window.0, view.0, &options.to_raw(), passive.into()) })
+    }
+
+    pub fn set_overlay_blurs(
+        &self,
+        window: Window,
+        width: u32,
+        height: u32,
+        scale: f32,
+        blurs: &[OverlayBlur],
+    ) -> Result<(), Error> {
+        let set = self
+            .overlay_api()?
+            .window_set_overlay_blurs
+            .ok_or(Error::Unsupported)?;
+        let count = u32::try_from(blurs.len()).map_err(|_| Error::Invalid)?;
+        check(unsafe { set(window.0, width, height, scale, blurs.as_ptr(), count) })
     }
 
     /// Builds a URL with the profile's current default search engine.

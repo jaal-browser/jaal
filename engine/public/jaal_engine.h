@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 14
+#define JAAL_ENGINE_ABI_MINOR 15
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -111,6 +111,20 @@ typedef struct jaal_view_options {
   int32_t backdrop_inset;
   float backdrop_corner_radius;
 } jaal_view_options;
+
+// A body and its clip, in the overlay child's client DIPs.
+typedef struct jaal_overlay_blur {
+  float x;
+  float y;
+  float width;
+  float height;
+  float clip_x;
+  float clip_y;
+  float clip_width;
+  float clip_height;
+  float radius;
+  float sigma;
+} jaal_overlay_blur;
 
 // How a new window is made. See window_create_with.
 typedef struct jaal_window_options {
@@ -317,6 +331,9 @@ typedef enum jaal_event_kind {
   // import_start or import_passwords_csv started moved on or ended.
   // Several changes close together arrive as one event.
   JAAL_EVENT_IMPORT_PROGRESS = 18,
+  // Added in 1.15. Whether a Chromium tab-modal dialog owns the active page.
+  // The app suspends its page overlays while active is true.
+  JAAL_EVENT_NATIVE_MODAL = 19,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -798,6 +815,23 @@ typedef struct jaal_engine_api {
                                    const char* url,
                                    const char* title,
                                    jaal_handle* out_tab);
+
+  // ABI 1.15. Attach a full-client HWND whose WM_NCHITTEST identifies
+  // interactive regions. The regular view detach call also detaches it.
+  jaal_status (*window_attach_overlay)(jaal_handle window, void* native_view);
+  // Replace all overlay blur bodies with one completed layout. The pixel
+  // size and scale let the compositor discard geometry after a resize.
+  jaal_status (*window_set_overlay_blurs)(jaal_handle window,
+                                          uint32_t pixel_width,
+                                          uint32_t pixel_height,
+                                          float scale,
+                                          const jaal_overlay_blur* blurs,
+                                          uint32_t count);
+  // Place a GPUI popup in screen space, owned by the browser window.
+  jaal_status (*window_attach_overlay_popup)(jaal_handle window,
+                                             void* native_view,
+                                             const jaal_view_options* options,
+                                             uint8_t passive);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

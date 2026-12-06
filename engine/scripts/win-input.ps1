@@ -260,6 +260,11 @@ switch ($Command) {
       Start-Sleep -Milliseconds 15
     }
   }
+  "hwheel" {
+    [void][JaalWin]::SetCursorPos([int]$A, [int]$B)
+    Start-Sleep -Milliseconds 60
+    [JaalWin]::mouse_event(0x1000, 0, 0, 120, [UIntPtr]::Zero)
+  }
   "key" {
     $parts = $A.ToLower().Split("+") | ForEach-Object { VirtualKey $_ }
     foreach ($vk in $parts) { [JaalWin]::keybd_event([byte]$vk, 0, 0, [UIntPtr]::Zero) }
@@ -333,6 +338,10 @@ switch ($Command) {
     if ($first -lt 0) { "none" } else { "$($x1 + $first) $($x1 + $last)" }
   }
   "children" { [JaalWin]::Children([IntPtr][long]$A) }
+  "window-thread" {
+    [uint32]$windowProcess = 0
+    [JaalWin]::GetWindowThreadProcessId([IntPtr][long]$A, [ref]$windowProcess)
+  }
   "toplevel" { [JaalWin]::TopLevel([uint32]$A, [IntPtr]::Zero) }
   "owned" { [JaalWin]::TopLevel(0, [IntPtr][long]$A) }
   "enabled" { if ([JaalWin]::IsWindowEnabled([IntPtr][long]$A)) { 1 } else { 0 } }

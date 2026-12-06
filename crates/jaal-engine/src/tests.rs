@@ -686,7 +686,7 @@ fn abi_1_12_keeps_import_and_reports_the_new_address_calls_unavailable() {
     let engine = engine_with(old_table.as_ptr().cast()).unwrap();
     let window = engine.create_window().unwrap();
     assert!(engine.supports_import());
-    engine.import_scan().unwrap();
+    engine.scan_imports().unwrap();
     assert_eq!(
         engine.set_default_search(window, "ddg"),
         Err(Error::Unsupported)

@@ -54,6 +54,11 @@ const env: Record<string, string | undefined> = {
   PATH: `${depotTools}${delimiter}${process.env.PATH}`,
 };
 if (windows) {
+  // Bun can pass both Path and PATH to cmd. vcvarsall updates one, then
+  // Chromium's `set` parser can overwrite it with the stale copy.
+  for (const name of Object.keys(env)) {
+    if (name !== "PATH" && name.toUpperCase() === "PATH") delete env[name];
+  }
   env.DEPOT_TOOLS_WIN_TOOLCHAIN = "0";
   // The laptop has Visual Studio 2026 Community; a Depot runner installs the
   // Build Tools and sets vs2026_install itself.

@@ -1,8 +1,9 @@
 // Helpers the engine acceptance scripts share: recording checks, driving the
 // window through win-input.ps1, and starting and stopping the engine.
 
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { ENGINE, REPO, chromiumSrc } from "./lib";
 
 /// The engine build the checks run. JAAL_ENGINE_OUT points them at another
@@ -13,6 +14,52 @@ export const EXE = join(OUT, "chrome.exe");
 /// Where the engine looks for the UI library.
 export const UI_LIBRARY = join(OUT, "jaal_ui.dll");
 const helper = join(ENGINE, "scripts", "win-input.ps1");
+
+/// One check at a time on this machine, across every worktree: the checks
+/// use fixed DevTools and page ports, and two agents running checks at once
+/// had them answer each other's browsers and time out. Taken when a check
+/// script loads this file, before it opens a port; let go when it exits.
+function holdChecksLock() {
+  const lock = join(tmpdir(), "jaal-checks.lock");
+  const owner = join(lock, "pid");
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let told = false;
+  for (;;) {
+    try {
+      mkdirSync(lock);
+      writeFileSync(owner, String(process.pid));
+      break;
+    } catch {
+      const pid = Number(existsSync(owner) ? readFileSync(owner, "utf8") : NaN);
+      // A holder that died without letting go, or one that hasn't written
+      // its pid yet (then the next try sees it).
+      const orphaned = !existsSync(owner) && existsSync(lock) && Date.now() - statSync(lock).mtimeMs > 10_000;
+      if ((Number.isFinite(pid) && pid > 0 && !alive(pid)) || orphaned) {
+        rmSync(lock, { recursive: true, force: true });
+        continue;
+      }
+      if (!told) {
+        console.log(`waiting for another check to finish (${Number.isFinite(pid) ? `pid ${pid}` : "starting"}, ${lock})`);
+        told = true;
+      }
+      Bun.sleepSync(1000);
+    }
+  }
+  process.on("exit", () => {
+    if (existsSync(owner) && readFileSync(owner, "utf8") === String(process.pid)) {
+      rmSync(lock, { recursive: true, force: true });
+    }
+  });
+}
+
+if (/^(check-|acceptance|bench)/.test(basename(Bun.main))) holdChecksLock();
 
 export type Rect = { left: number; top: number; right: number; bottom: number };
 

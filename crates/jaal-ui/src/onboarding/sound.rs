@@ -43,7 +43,18 @@ pub fn allowed(args: &[String]) -> bool {
 /// A handle the setup window holds. Cloning shares the same output.
 #[derive(Clone, Default)]
 pub struct Sound {
-    shared: Option<Arc<Shared>>,
+    shared: Option<Arc<Owner>>,
+}
+
+/// The window's hold on the output: when the last handle goes, the output
+/// closes even if nobody said so, so a window that never opened or a flow
+/// that ended early can't keep the device for the rest of the session.
+struct Owner(Arc<Shared>);
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        self.0.closing.store(true, Ordering::SeqCst);
+    }
 }
 
 struct Shared {
@@ -51,6 +62,9 @@ struct Shared {
     /// Set when the window is gone: the output closes once the music has
     /// faded out and the last bell rang.
     closing: AtomicBool,
+    /// The device failed (unplugged, say): cpal stops asking for samples,
+    /// so the music would never be heard fading out.
+    failed: AtomicBool,
 }
 
 impl Sound {
@@ -69,6 +83,7 @@ impl Sound {
         let shared = Arc::new(Shared {
             mixer: Mutex::new(Mixer::new(48_000.)),
             closing: AtomicBool::new(false),
+            failed: AtomicBool::new(false),
         });
         let thread_shared = shared.clone();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
@@ -78,14 +93,17 @@ impl Sound {
         if spawned.is_err() {
             return Sound::off();
         }
-        match ready_rx.recv_timeout(std::time::Duration::from_secs(3)) {
-            Ok(true) => Sound {
-                shared: Some(shared),
-            },
-            _ => {
+        // This runs on the browser's UI thread before setup shows, so it
+        // waits only briefly: a device that is slow to wake (a Bluetooth
+        // headset) starts playing when it is ready.
+        match ready_rx.recv_timeout(std::time::Duration::from_millis(300)) {
+            Ok(false) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 crate::log("ui: setup sound has no output device");
                 Sound::off()
             }
+            Ok(true) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Sound {
+                shared: Some(Arc::new(Owner(shared))),
+            },
         }
     }
 
@@ -94,8 +112,8 @@ impl Sound {
     }
 
     fn with(&self, f: impl FnOnce(&mut Mixer)) {
-        if let Some(shared) = &self.shared
-            && let Ok(mut mixer) = shared.mixer.lock()
+        if let Some(owner) = &self.shared
+            && let Ok(mut mixer) = owner.0.mixer.lock()
         {
             f(&mut mixer);
         }
@@ -119,8 +137,8 @@ impl Sound {
 
     /// Lets the output close by itself once everything has rung out.
     pub fn close_when_quiet(&self) {
-        if let Some(shared) = &self.shared {
-            shared.closing.store(true, Ordering::SeqCst);
+        if let Some(owner) = &self.shared {
+            owner.0.closing.store(true, Ordering::SeqCst);
         }
     }
 }
@@ -152,7 +170,13 @@ fn output_thread(shared: Arc<Shared>, ready: std::sync::mpsc::Sender<bool>) {
             }
         }
     };
-    let error = |error| crate::log(&format!("ui: setup sound: {error}"));
+    let error = {
+        let shared = shared.clone();
+        move |error| {
+            crate::log(&format!("ui: setup sound: {error}"));
+            shared.failed.store(true, Ordering::SeqCst);
+        }
+    };
     let stream = match format {
         cpal::SampleFormat::F32 => {
             device.build_output_stream(config, move |out: &mut [f32], _| render(out), error, None)
@@ -187,15 +211,24 @@ fn output_thread(shared: Arc<Shared>, ready: std::sync::mpsc::Sender<bool>) {
         return;
     }
     let _ = ready.send(true);
+    // The longest fade and last bell ring out well within this.
+    const RING_OUT: std::time::Duration = std::time::Duration::from_secs(10);
+    let mut closing_since = None;
     loop {
         std::thread::sleep(std::time::Duration::from_millis(200));
-        if shared.closing.load(Ordering::SeqCst)
-            && shared
-                .mixer
-                .lock()
-                .map(|mixer| mixer.is_quiet())
-                .unwrap_or(true)
-        {
+        if shared.failed.load(Ordering::SeqCst) {
+            break;
+        }
+        if !shared.closing.load(Ordering::SeqCst) {
+            continue;
+        }
+        let since = *closing_since.get_or_insert_with(std::time::Instant::now);
+        let quiet = shared
+            .mixer
+            .lock()
+            .map(|mixer| mixer.is_quiet())
+            .unwrap_or(true);
+        if quiet || since.elapsed() > RING_OUT {
             break;
         }
     }

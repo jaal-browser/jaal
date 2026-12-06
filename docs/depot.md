@@ -1,4 +1,4 @@
-# Building the engine on Depot
+# Building the engine in GitHub Actions
 
 The [Windows](../.github/workflows/engine-windows.yml) and [macOS](../.github/workflows/engine-macos.yml) workflows run only on `workflow_dispatch`. Get the developer's go before each paid run. The Mac workflow is build wiring for the [Mac port](engine-mac.md). The jaal layer still has Windows-only dependencies.
 
@@ -24,6 +24,19 @@ The workflows build the Rust UI, sync Chromium at [the locked commit](../engine/
 
 Download the build log even when a run fails. Check the selected toolchain and available disk space before retrying a cold build. If Mac build logs fail in `//jaal`, check the platform guards and bundle work in the [Mac port plan](engine-mac.md).
 
+## Blacksmith
+
+Install the [Blacksmith GitHub App](https://app.blacksmith.sh) for `jaal-browser/jaal`. Start with a runner preflight to measure actual free space before downloading Chromium.
+
+```sh
+gh workflow run engine-windows.yml -f runner=blacksmith-32vcpu-windows-2025 -f preflight_only=true
+gh workflow run engine-macos.yml -f runner=blacksmith-12vcpu-macos-26 -f preflight_only=true
+```
+
+The Windows build needs 120 GiB free on one drive. Ask Blacksmith about more Windows storage if the preflight fails. To build the Windows daily driver, leave `preflight_only` off and use `windows-x64-release`. The workflow uploads the installer before the native checks and runs those checks against the installed build. Builds from a branch leave their packages in Actions. A successful build from `main` creates a draft release.
+
+The macOS workflow builds the engine and its UI library. A usable Mac app also needs the hosted sidebar and a tested app bundle. See the [Mac port plan](engine-mac.md).
+
 ## Artifacts
 
 - `jaal-engine-<chromium>-<n>-<os>-<arch>` has the engine archive, SHA-256 and manifest. The manifest records source commits, ABI, args, UI library slot and per-file hashes.
@@ -39,7 +52,7 @@ Velopack installs under `%LOCALAPPDATA%\jaal-browser`. The fallback ZIP uses `%L
 
 `jaal-launcher.exe` handles registration and starts Chromium. File and URL handlers point to the launcher in the install root so they survive an update. [pack-update.ts](../engine/scripts/pack-update.ts) reads `VERSION`, uses the `alpha` channel for prereleases and `stable` for final releases. Set `delta_from_run` to an earlier Windows workflow run on the same channel to seed a delta.
 
-The default feed is [jaal's GitHub Releases](https://github.com/kausthubh-coder/jaal/releases). Set the repository variable `JAAL_UPDATE_URL` to bake in another HTTPS feed. A process environment value takes precedence. Use an absolute folder for a local feed or an empty value to disable remote checks.
+The default feed is [jaal's GitHub Releases](https://github.com/jaal-browser/jaal/releases). Set the repository variable `JAAL_UPDATE_URL` to bake in another HTTPS feed. A process environment value takes precedence. Use an absolute folder for a local feed or an empty value to disable remote checks.
 
 After a successful Windows build, review the draft named for `VERSION` with its Velopack assets, fallback ZIP and checksum. Publish the draft only when approved. For an existing version, fetch the artifacts from Actions. Alpha Windows installers are unsigned.
 

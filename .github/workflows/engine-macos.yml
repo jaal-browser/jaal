@@ -1,5 +1,5 @@
 # Builds jaal's engine (Chromium at engine/chromium.lock plus engine/src and
-# engine/patches) for macos-arm64 on a Depot runner, and the UI library, and
+# engine/patches) for Apple Silicon and the UI library, and
 # uploads the engine archive docs/engine.md describes. docs/depot.md has the
 # setup and the Mac port dependency: until the port, //jaal
 # doesn't compile on the Mac, so this build fails there.
@@ -8,7 +8,7 @@
 # this workflow only starts by hand, from the Actions tab or
 # `gh workflow run engine-macos.yml`. Never add a push or pull_request
 # trigger to it.
-name: Engine (macOS, Depot)
+name: Engine (macOS)
 
 on:
   workflow_dispatch:
@@ -20,6 +20,17 @@ on:
           - macos-arm64-release
           - macos-arm64-official
         default: macos-arm64-release
+      runner:
+        description: Apple Silicon build runner
+        type: choice
+        options:
+          - blacksmith-12vcpu-macos-26
+          - depot-macos-26
+        default: depot-macos-26
+      preflight_only:
+        description: Check runner disk space and list Xcode installations
+        type: boolean
+        default: false
       xcode:
         description: Xcode version on the runner (Chromium 156 wants the macOS 26.5 SDK, in Xcode 26.5 and 26.6)
         type: string
@@ -41,8 +52,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    if: inputs.preflight_only
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    steps:
+      - name: Check the runner
+        run: |
+          uname -m
+          df -h "$HOME"
+          ls -d /Applications/Xcode*.app
+          free_gib=$(df -g "$HOME" | awk 'NR==2 {print $4}')
+          if [ "$free_gib" -lt 120 ]; then echo "Chromium needs 120 GiB free"; exit 1; fi
+
   build:
-    runs-on: depot-macos-26
+    if: '!inputs.preflight_only'
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 960
     defaults:
       run:
@@ -71,12 +96,26 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Xcode and the Metal toolchain
+        env:
+          XCODE_VERSION: ${{ inputs.xcode }}
         run: |
-          sudo xcode-select -s "/Applications/Xcode_${{ inputs.xcode }}.app"
+          if [[ ! "$XCODE_VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+            echo "Expected an Xcode version such as 26.6"
+            exit 1
+          fi
+          developer_dir="/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          if [ ! -d "$developer_dir" ]; then developer_dir="$(xcode-select -p)"; fi
+          export DEVELOPER_DIR="$developer_dir"
           xcodebuild -version
-          xcrun --sdk macosx --show-sdk-version
-          # Xcode 26 ships the Metal compiler as a separate download.
+          sdk="$(xcrun --sdk macosx --show-sdk-version)"
+          if [ "$sdk" != 26.5 ]; then
+            echo "Found macOS SDK $sdk. Chromium 156 needs SDK 26.5."
+            ls -d /Applications/Xcode*.app
+            exit 1
+          fi
           xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+          xcrun metal --version
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
 
       - name: depot_tools
         run: |

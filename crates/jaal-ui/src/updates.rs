@@ -5,7 +5,7 @@ use velopack::locator::{LocationContext, auto_locate_app_manifest};
 use velopack::sources::{FileSource, GithubSource, HttpSource, NoneSource};
 use velopack::{UpdateCheck, UpdateManager, VelopackAsset};
 
-const DEFAULT_UPDATE_URL: &str = "https://github.com/kausthubh-coder/jaal";
+const DEFAULT_UPDATE_URL: &str = "https://github.com/jaal-browser/jaal";
 
 #[derive(Clone)]
 struct Ready {

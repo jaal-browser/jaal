@@ -96,6 +96,7 @@ pub(super) unsafe fn event_from_raw_for_abi(
         sys::jaal_event_kind::JAAL_EVENT_TAB_REMOVED => Event::TabRemoved {
             tab: Tab(field!(tab)),
             window_closing: has_1_5_fields && field!(window_closing) != 0,
+            closed_before_commit: !field!(url).is_null() && text(field!(url)).is_empty(),
         },
         sys::jaal_event_kind::JAAL_EVENT_TAB_STATE => Event::TabState(state()),
         // The fields these two read were added in 1.1; an event from an

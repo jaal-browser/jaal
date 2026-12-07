@@ -52,10 +52,10 @@ const watchers: (() => void)[] = [];
 
 function start(env: Record<string, string>, dir = profile, logPath = log, devTools = false) {
   rmSync(logPath, { force: true });
-  const proc = Bun.spawn([EXE, `--user-data-dir=${dir}`, ...(devTools ? [devToolsFlag(dir)] : []), ...inBackground()], {
+  const proc = Bun.spawn([EXE, `--user-data-dir=${dir}`, "--enable-logging=stderr", ...(devTools ? [devToolsFlag(dir)] : []), ...inBackground()], {
     env: { ...process.env, JAAL_UI_LOG: logPath, ...env },
     stdout: "ignore",
-    stderr: "ignore",
+    stderr: "inherit",
   });
   watchers.push(watchForeground(proc.pid, "sidebar"));
   return proc;
@@ -118,12 +118,42 @@ const activeUrl = (uiLog: string) => readLog(uiLog).split(/\r?\n/).findLast(
   (line) => line.startsWith("TabState") && line.includes("active: true"),
 )?.match(/, url: "([^"]*)"/)?.[1];
 
-async function checkNewTabs(side: Awaited<ReturnType<typeof sidebarOf>>, dir: string, uiLog: string) {
+async function connectToBrowser(dir: string) {
   const ws = await waitFor("the DevTools endpoint", 15_000, () => {
     try { return JSON.parse(devToolsHttp(dir, "/json/version")).webSocketDebuggerUrl as string; }
     catch { return undefined; }
   });
-  const cdp = await DevTools.connect(ws);
+  return DevTools.connect(ws);
+}
+
+async function seedRestorePages(side: Awaited<ReturnType<typeof sidebarOf>>) {
+  const cdp = await connectToBrowser(profile);
+  try {
+    const blank = (await cdp.pages()).find((page) => page.url === "about:blank");
+    if (!blank) throw new Error("Missing the launch tab");
+    // Open the fixtures after Chromium is ready. Require committed pages
+    // before testing restore, because provisional URLs don't enter a session.
+    for (const url of URLS.toReversed()) {
+      await cdp.send("Target.createTarget", { url, background: true });
+      const title = new URL(url).pathname.slice(1);
+      await waitFor(`the committed page ${title}`, 25_000, () =>
+        readLog(log).split(/\r?\n/).some((line) =>
+          line.startsWith("TabState") && line.includes(`url: "${url}"`) &&
+            line.includes(`title: "${title}"`) && line.includes("loading: false"),
+        ),
+      );
+    }
+    await cdp.send("Target.closeTarget", { targetId: blank.targetId });
+    await waitFor("the three fixture tabs in order", 8_000, () => JSON.stringify(nativeTabs()) === JSON.stringify(URLS));
+    side.click(100, TODAY_FIRST_UNPINNED);
+    await waitFor("the first fixture tab to be active", 8_000, () => activeUrl(log) === URLS[0]);
+  } finally {
+    cdp.close();
+  }
+}
+
+async function checkNewTabs(side: Awaited<ReturnType<typeof sidebarOf>>, dir: string, uiLog: string) {
+  const cdp = await connectToBrowser(dir);
   try {
     const pageFor = async (url: string) => {
       const target = await waitFor(`the page at ${url}`, 12_000, () =>
@@ -208,14 +238,10 @@ async function quit(browser: ReturnType<typeof start>, main: { hwnd: string }, d
 }
 
 const settle = () => sleep(900);
-let browser = start({ JAAL_UI_URL: URLS.join("|") });
+let browser = start({ JAAL_UI_URL: "about:blank" }, profile, log, true);
 try {
   const side = await sidebarOf(browser);
-  await waitFor("the three loaded tabs", 30_000, () =>
-    URLS.every((url) => readLog(log).split(/\r?\n/).some((line) =>
-      line.startsWith("TabState") && line.includes(`url: "${url}"`) && line.includes("loading: false"),
-    )),
-  );
+  await seedRestorePages(side);
   await sleep(3000);
 
   side.drag(100, TODAY_FIRST_UNPINNED, 100, LABEL);
@@ -272,7 +298,7 @@ try {
 
   const before = JSON.stringify(layout().tabs);
   const savedOrder = nativeTabs();
-  const quitCleanly = await quit(browser, side.main);
+  const quitCleanly = await quit(browser, side.main, profile);
   const after = JSON.stringify(layout().tabs);
   record("sidebar: closing the window keeps every tab's place", quitCleanly && before === after && layout().tabs.length === 3, after);
 

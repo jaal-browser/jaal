@@ -3,7 +3,7 @@ use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 use super::super::import::{self, Kind};
 use super::super::sound::Sfx;
 use super::super::{Setup, and_list, fmt, plural};
-use super::{Palette, browser_icon_or_initial, icon, planet, switch};
+use super::{Palette, browser_icon, icon, planet, switch};
 
 impl Setup {
     fn source_chips(&self, p: &Palette) -> Vec<AnyElement> {
@@ -23,7 +23,7 @@ impl Setup {
                     .bg(p.fill)
                     .text_size(px(12.))
                     .text_color(p.ink_2)
-                    .child(browser_icon_or_initial(p, &browser.id, &browser.name, 16.))
+                    .child(browser_icon(p, &browser.id, 16.))
                     .child(if profiles > 1 {
                         format!("{} · {profiles} profiles", browser.name)
                     } else {

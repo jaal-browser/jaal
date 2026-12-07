@@ -38,7 +38,7 @@ use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, MouseButton,
     MouseDownEvent, Pixels, RenderImage, SharedString, Subscription, Task, UniformListScrollHandle,
-    Window, actions, canvas, div, img, prelude::*, px, rgb, svg,
+    Window, actions, canvas, div, prelude::*, px, rgb, svg,
 };
 use jaal_engine::NativeView;
 use jaal_engine::{
@@ -236,6 +236,8 @@ pub struct Config {
     /// The engine is bringing the last session back: restored tabs take
     /// their places from the sidebar's file.
     pub restore: bool,
+    /// The engine is opening the configured startup pages in their saved order.
+    pub startup_pages: bool,
     /// How many fixture rows to show beneath the tabs for the scroll benchmark.
     pub fake_rows: usize,
     pub dark: Option<bool>,
@@ -276,6 +278,10 @@ pub struct Shell {
     shared_overlay: bool,
     native_modal: bool,
     command_bar: Option<Hosted<CommandBar>>,
+    composer_catalog: Rc<crate::composer::Catalog>,
+    composer_catalog_task: Option<Task<()>>,
+    composer_learning: crate::composer::Learning,
+    composer_input: Option<Vec<(String, jaal_engine::Key)>>,
     find_bar: Option<(Hosted<FindBar>, Tab)>,
     crash_view: Option<Hosted<CrashView>>,
     /// "Downloads are still running", while Chrome waits for the answer.
@@ -302,7 +308,12 @@ pub struct Shell {
     layout: Layout,
     layout_path: Option<PathBuf>,
     strip: Vec<Tab>,
+    /// New Today tabs awaiting their move in Chromium, oldest first.
+    new_today: Vec<Tab>,
+    tab_strip_sync_scheduled: bool,
+    /// The list passed at launch already has an explicit order.
     launch_tabs: usize,
+    startup_pages: bool,
     places: HashMap<Tab, Place>,
     pending_tab_closes: HashMap<Tab, TabClose>,
     recent_closes: Vec<RecentClose>,
@@ -517,6 +528,10 @@ impl Shell {
         .detach();
 
         log(&format!("ui: {} test rows", config.fake_rows));
+        let learning_profile = engine
+            .refresh_composer(engine_window)
+            .ok()
+            .and(profile_dir.as_deref());
         let mut this = Self {
             engine,
             engine_window,
@@ -537,6 +552,10 @@ impl Shell {
             shared_overlay,
             native_modal: false,
             command_bar: None,
+            composer_catalog: Rc::default(),
+            composer_catalog_task: None,
+            composer_learning: crate::composer::Learning::open(learning_profile),
+            composer_input: None,
             find_bar: None,
             crash_view: None,
             close_prompt: None,
@@ -554,7 +573,10 @@ impl Shell {
             layout,
             layout_path,
             strip: Vec::new(),
+            new_today: Vec::new(),
+            tab_strip_sync_scheduled: false,
             launch_tabs: config.urls.len(),
+            startup_pages: config.startup_pages,
             places: HashMap::new(),
             pending_tab_closes: HashMap::new(),
             recent_closes: Vec::new(),
@@ -687,7 +709,7 @@ impl Shell {
         &self.tabs
     }
 
-    fn active_row(&self) -> Option<&TabRow> {
+    pub(crate) fn active_row(&self) -> Option<&TabRow> {
         self.tabs.iter().find(|row| Some(row.tab) == self.active)
     }
 
@@ -706,7 +728,7 @@ impl Shell {
             }
             Event::TabInserted(state) | Event::TabState(state) => {
                 if matches!(event_kind, EventKind::Inserted) {
-                    self.on_tab_inserted(state.tab, state.index);
+                    self.on_tab_inserted(state.tab, state.index, cx);
                 }
                 let loaded = !state.loading && !state.url.is_empty();
                 #[cfg(feature = "mock")]
@@ -743,9 +765,44 @@ impl Shell {
                 }
                 cx.notify();
             }
-            Event::Key { key, .. } => {
+            Event::Key {
+                key,
+                window: source,
+                ..
+            } if source.is_none_or(|source| source == self.engine_window) => {
                 if let Some(shortcut) = shortcut_for(key) {
                     self.run_shortcut(shortcut, window, cx);
+                }
+            }
+            Event::ComposerCatalog { window, json } if window == self.engine_window => {
+                self.update_composer_catalog(json, cx);
+            }
+            Event::ComposerHistoryCleared(window) if window == self.engine_window => {
+                self.composer_catalog_task = None;
+                self.composer_catalog = Rc::default();
+                self.composer_learning.clear();
+                self.close_command_bar(false, cx);
+            }
+            Event::ComposerInput { window, text, key } if window == self.engine_window => {
+                if let Some(bar) = &self.command_bar {
+                    let entity = bar.entity.clone();
+                    let shell = cx.entity().downgrade();
+                    cx.defer(move |cx| {
+                        let current = shell.upgrade().is_some_and(|shell| {
+                            shell
+                                .read(cx)
+                                .command_bar
+                                .as_ref()
+                                .is_some_and(|bar| bar.entity == entity)
+                        });
+                        if current {
+                            entity.update(cx, |bar, cx| bar.buffered_input(&text, key, cx));
+                        }
+                    });
+                } else if let Some(queue) = &mut self.composer_input
+                    && queue.len() < 256
+                {
+                    queue.push((text, key));
                 }
             }
             Event::ExtensionsChanged => self.refresh_extensions(cx),
@@ -798,6 +855,7 @@ impl Shell {
             }
             Event::TabMoved { tab, index } => {
                 self.on_tab_moved(tab, index);
+                self.schedule_tab_strip_sync(cx);
                 cx.notify();
             }
             Event::SessionRestored(restored) if restored == self.engine_window => {
@@ -1023,7 +1081,7 @@ impl Shell {
                 .absolute()
                 .size_full(),
             )
-            .child(favicon(&row.info.name, row.icon.as_ref(), theme))
+            .child(favicons::render(row.icon.as_ref(), theme.ink_3, 16.))
             .when(!badge.is_empty(), |button| {
                 // Chrome's badge: the extension's color, white text, over the
                 // icon's bottom-right corner.
@@ -1092,7 +1150,12 @@ impl Shell {
         }
     }
 
-    fn page_favicon(&self, url: &str, live: Option<&TabRow>) -> gpui::AnyElement {
+    fn page_favicon(
+        &self,
+        surface: &'static str,
+        url: &str,
+        live: Option<&TabRow>,
+    ) -> gpui::AnyElement {
         let url = live.map_or(url, |row| row.url.as_str());
         let image = match live {
             Some(row) => row
@@ -1102,7 +1165,8 @@ impl Shell {
                 .or_else(|| self.favicons.cached(url)),
             None => self.favicons.image(url),
         };
-        favicon(&split_url(url).0, image.as_ref(), &self.theme)
+        self.favicons
+            .render_page(surface, url, image.as_ref(), self.theme.ink_3, 16.)
     }
 
     /// A scroll over the sidebar. Mostly sideways, it is a swipe between
@@ -1277,7 +1341,7 @@ impl Shell {
                 let _ = self.engine.load(tab, &url);
             }
             None => {
-                self.open_typed_url(&url);
+                self.open_typed_url(&url, true);
             }
         }
     }
@@ -1289,14 +1353,14 @@ impl Shell {
         };
         log(&format!("ui: navigate {url}"));
         if self.engine.load(tab, &url).is_err() {
-            self.open_typed_url(&url);
+            self.open_typed_url(&url, true);
         }
     }
 
-    pub fn open_in_new_tab(&mut self, text: &str) {
+    pub fn open_in_new_tab(&mut self, text: &str, foreground: bool) {
         if let Some(url) = self.resolve_address(text) {
             log(&format!("ui: new tab {url}"));
-            self.open_typed_url(&url);
+            self.open_typed_url(&url, foreground);
         }
     }
 
@@ -1308,10 +1372,15 @@ impl Shell {
         if let Some(url) = jaal_shared::address_url(text) {
             return Some(url);
         }
+        self.resolve_search(text)
+    }
+
+    pub(crate) fn resolve_search(&self, text: &str) -> Option<String> {
         match self.engine.search_url(self.engine_window, text) {
             Ok(url) => Some(url),
             Err(jaal_engine::Error::Unsupported | jaal_engine::Error::NotInMock) => {
-                jaal_shared::normalize_url(text)
+                let query: String = url::form_urlencoded::byte_serialize(text.as_bytes()).collect();
+                Some(format!("https://duckduckgo.com/?q={query}"))
             }
             Err(error) => {
                 log(&format!("ui: could not build a search URL: {error}"));
@@ -1320,12 +1389,13 @@ impl Shell {
         }
     }
 
-    fn open_typed_url(&self, url: &str) {
+    fn open_typed_url(&self, url: &str, foreground: bool) {
         if matches!(
-            self.engine.open_typed_tab(self.engine_window, url, true),
+            self.engine
+                .open_typed_tab(self.engine_window, url, foreground),
             Err(jaal_engine::Error::Unsupported | jaal_engine::Error::NotInMock)
         ) {
-            let _ = self.engine.open_tab(self.engine_window, url, true);
+            let _ = self.engine.open_tab(self.engine_window, url, foreground);
         }
     }
 
@@ -1706,57 +1776,6 @@ pub(crate) fn render_image(image: jaal_engine::Image) -> Option<Arc<RenderImage>
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
 }
 
-/// A tab's icon: the page's favicon, or until it has one, its site's first
-/// letter on a tile whose color comes from the host.
-pub(crate) fn favicon(
-    host: &str,
-    image: Option<&Arc<RenderImage>>,
-    theme: &Theme,
-) -> gpui::AnyElement {
-    favicon_sized(host, image, theme, 16.)
-}
-
-pub(crate) fn favicon_sized(
-    host: &str,
-    image: Option<&Arc<RenderImage>>,
-    theme: &Theme,
-    size: f32,
-) -> gpui::AnyElement {
-    if let Some(image) = image {
-        return img(image.clone())
-            .size(px(size))
-            .flex_none()
-            .rounded(px(size / 4.))
-            .into_any_element();
-    }
-    let letter = host
-        .chars()
-        .find(|c| c.is_alphanumeric())
-        .map(|c| c.to_uppercase().to_string())
-        .unwrap_or_else(|| "·".into());
-    let hue = host.bytes().fold(0u32, |hash, byte| {
-        hash.wrapping_mul(31).wrapping_add(byte as u32)
-    }) % 360;
-    div()
-        .size(px(size))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(size / 4.))
-        .bg(theme::oklch(
-            if theme.dark { 0.62 } else { 0.56 },
-            0.13,
-            hue as f32,
-            1.,
-        ))
-        .text_size(px(size * 9. / 16.))
-        .font_weight(FontWeight::BOLD)
-        .text_color(gpui::white())
-        .child(letter)
-        .into_any_element()
-}
-
 impl Focusable for Shell {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
@@ -1882,6 +1901,7 @@ mod mock {
                     Config {
                         urls: vec![OTHER.into(), PINNED.into()],
                         restore: false,
+                        startup_pages: false,
                         fake_rows: 0,
                         dark: Some(false),
                         frameless: false,

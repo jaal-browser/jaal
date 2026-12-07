@@ -4,7 +4,7 @@
 // tab onto that space, then quits and starts again and checks that every tab
 // is back where it was.
 //
-// Needs a built engine and the UI library in out/Release, and the network.
+// Needs a built engine and the UI library in out/Release.
 // It never moves the pointer or takes the foreground: clicks and drags are
 // posted to the sidebar's window, and the window gets a posted WM_CLOSE.
 // Coordinates are the sidebar's DIPs from docs/design/jaal.html's layout,
@@ -12,12 +12,25 @@
 
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, menuPopup, children, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
+import { EXE, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish, inBackground, menuPopup, profileDir, ps, readLog, record, sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
+import { DevTools } from "./daily-devtools";
 
-const URLS = ["https://example.com/", "https://example.org/", "https://www.wikipedia.org/"];
 const profile = profileDir("engine-sidebar", "check");
 const log = join(profile, "..", "check-ui.log");
 const file = join(profile, "Default", "jaal-sidebar.json");
+const fixture = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch(request) {
+    const title = new URL(request.url).pathname.slice(1);
+    return new Response(
+      `<!doctype html><title>${title}</title><a style="display:block;padding:50px" target="_blank" href="/linked">Open linked tab</a>`,
+      { headers: { "Content-Type": "text/html" } },
+    );
+  },
+});
+const URLS = ["example.com", "example.org", "wikipedia.org"].map((path) => new URL(path, fixture.url).href);
+const [first, second, linked] = ["first", "second", "linked"].map((path) => new URL(path, fixture.url).href);
 
 type Place = { kind: "favorite" | "pinned" | "today"; id: number };
 type Node = { kind: "item" | "folder"; id: number; url?: string; title: string; children?: Node[] };
@@ -37,21 +50,21 @@ const ROW = 36;
 /// One foreground watch per browser this check starts.
 const watchers: (() => void)[] = [];
 
-function start(env: Record<string, string>) {
-  rmSync(log, { force: true });
-  const proc = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
-    env: { ...process.env, JAAL_UI_LOG: log, ...env },
+function start(env: Record<string, string>, dir = profile, logPath = log, devTools = false) {
+  rmSync(logPath, { force: true });
+  const proc = Bun.spawn([EXE, `--user-data-dir=${dir}`, "--enable-logging=stderr", ...(devTools ? [devToolsFlag(dir)] : []), ...inBackground()], {
+    env: { ...process.env, JAAL_UI_LOG: logPath, ...env },
     stdout: "ignore",
-    stderr: "ignore",
+    stderr: "inherit",
   });
   watchers.push(watchForeground(proc.pid, "sidebar"));
   return proc;
 }
 
 /// The sidebar's window and how to turn its DIPs into its pixels.
-async function sidebarOf(browser: ReturnType<typeof start>) {
+async function sidebarOf(browser: ReturnType<typeof start>, uiLog = log) {
   const state = await waitFor("the window's size", 30_000, () =>
-    readLog(log).match(/client_height: (\d+), scale: ([\d.]+)/),
+    readLog(uiLog).match(/client_height: (\d+), scale: ([\d.]+)/),
   );
   const height = Number(state[1]);
   const scale = Number(state[2]);
@@ -66,11 +79,137 @@ async function sidebarOf(browser: ReturnType<typeof start>) {
     main,
     height,
     px,
+    scale,
     click: (x: number, y: number) => ps("postclick", hwnd(), px(x), px(y)),
     right: (x: number, y: number) => ps("postright", hwnd(), px(x), px(y)),
     drag: (x1: number, y1: number, x2: number, y2: number) => ps("postdrag", hwnd(), px(x1), px(y1), px(x2), px(y2)),
     key: (name: string) => ps("postkey", hwnd(), name),
   };
+}
+
+// Replay Chromium's insert, move and close events to read the native order.
+function nativeTabs(uiLog = log) {
+  const order: string[] = [];
+  const urls = new Map<string, string>();
+  for (const line of readLog(uiLog).split(/\r?\n/)) {
+    const tab = line.match(/tab: Tab\(jaal_handle \{ ([^}]+) \}\)/)?.[1];
+    if (!tab) continue;
+    if (line.startsWith("TabInserted") || line.startsWith("TabState")) {
+      const url = line.match(/, url: "([^"]*)"/)?.[1];
+      if (url) urls.set(tab, url);
+    }
+    if (line.startsWith("TabInserted")) {
+      order.splice(Number(line.match(/index: Some\((\d+)\)/)?.[1] ?? order.length), 0, tab);
+    } else if (line.startsWith("TabMoved")) {
+      const from = order.indexOf(tab);
+      const index = line.match(/index: (\d+)/)?.[1];
+      if (from !== -1 && index !== undefined) {
+        order.splice(from, 1);
+        order.splice(Number(index), 0, tab);
+      }
+    } else if (line.startsWith("TabRemoved")) {
+      const from = order.indexOf(tab);
+      if (from !== -1) order.splice(from, 1);
+    }
+  }
+  return order.map((tab) => urls.get(tab));
+}
+
+const activeUrl = (uiLog: string) => readLog(uiLog).split(/\r?\n/).findLast(
+  (line) => line.startsWith("TabState") && line.includes("active: true"),
+)?.match(/, url: "([^"]*)"/)?.[1];
+
+async function connectToBrowser(dir: string) {
+  const ws = await waitFor("the DevTools endpoint", 15_000, () => {
+    try { return JSON.parse(devToolsHttp(dir, "/json/version")).webSocketDebuggerUrl as string; }
+    catch { return undefined; }
+  });
+  return DevTools.connect(ws);
+}
+
+async function seedRestorePages(side: Awaited<ReturnType<typeof sidebarOf>>) {
+  const cdp = await connectToBrowser(profile);
+  try {
+    const blank = (await cdp.pages()).find((page) => page.url === "about:blank");
+    if (!blank) throw new Error("Missing the launch tab");
+    // Open the fixtures after Chromium is ready. Require committed pages
+    // before testing restore, because provisional URLs don't enter a session.
+    for (const url of URLS.toReversed()) {
+      await cdp.send("Target.createTarget", { url, background: true });
+      const title = new URL(url).pathname.slice(1);
+      await waitFor(`the committed page ${title}`, 25_000, () =>
+        readLog(log).split(/\r?\n/).some((line) =>
+          line.startsWith("TabState") && line.includes(`url: "${url}"`) &&
+            line.includes(`title: "${title}"`) && line.includes("loading: false"),
+        ),
+      );
+    }
+    await cdp.send("Target.closeTarget", { targetId: blank.targetId });
+    await waitFor("the three fixture tabs in order", 8_000, () => JSON.stringify(nativeTabs()) === JSON.stringify(URLS));
+    side.click(100, TODAY_FIRST_UNPINNED);
+    await waitFor("the first fixture tab to be active", 8_000, () => activeUrl(log) === URLS[0]);
+  } finally {
+    cdp.close();
+  }
+}
+
+async function checkNewTabs(side: Awaited<ReturnType<typeof sidebarOf>>, dir: string, uiLog: string) {
+  const cdp = await connectToBrowser(dir);
+  try {
+    const pageFor = async (url: string) => {
+      const target = await waitFor(`the page at ${url}`, 12_000, () =>
+        (JSON.parse(devToolsHttp(dir, "/json")) as { id: string; type: string; url: string }[])
+          .find((page) => page.type === "page" && page.url === url),
+      );
+      return cdp.page(target.id);
+    };
+    const open = async (opener: string, url: string) => {
+      const page = await pageFor(opener);
+      await page.key("t", 0x54, 2);
+      await page.detach();
+      const bar = await waitFor("the composer opened by Ctrl+T", 8_000, () =>
+        sharedOverlayRequested()
+          ? sharedRegion(side.main.hwnd, uiLog, "command-bar")
+          : children(side.main.hwnd).find((child) => child.visible && child.className === "Zed::Window" &&
+            Math.abs(child.rect.right - child.rect.left - 876 * side.scale) < 4),
+      );
+      ps("postchars", bar.hwnd, url);
+      ps("postkey", bar.hwnd, "enter");
+      await waitFor(`the active tab at ${url}`, 12_000, () => activeUrl(uiLog) === url);
+    };
+    await waitFor("the three launch tabs", 15_000, () =>
+      JSON.stringify(nativeTabs(uiLog)) === JSON.stringify(URLS),
+    );
+    await open(URLS[0], first);
+    await open(first, second);
+    const expected = [second, first, ...URLS];
+    await waitFor("both new tabs at the top of the native strip", 8_000, () =>
+      JSON.stringify(nativeTabs(uiLog)) === JSON.stringify(expected),
+    );
+    const front = await pageFor(second);
+    await front.key("Tab", 0x09, 2);
+    await front.detach();
+    await waitFor("Ctrl+Tab selects the first new tab", 8_000, () => activeUrl(uiLog) === first);
+    side.click(100, TODAY_FIRST_UNPINNED);
+    await waitFor("the first Today row selects the second new tab", 8_000, () => activeUrl(uiLog) === second);
+    side.click(100, TODAY_FIRST_UNPINNED + ROW);
+    await waitFor("the second Today row selects the first new tab", 8_000, () => activeUrl(uiLog) === first);
+    record("sidebar: Ctrl+T twice puts both tabs first, newest first, and Ctrl+Tab follows that order", true, nativeTabs(uiLog).join(", "));
+
+    const openLink = await pageFor(first);
+    await openLink.click(50, 50);
+    await openLink.detach();
+    await waitFor("the linked tab to become active and first", 12_000, () =>
+      nativeTabs(uiLog)[0] === linked && activeUrl(uiLog) === linked,
+    );
+    side.click(100, TODAY_FIRST_UNPINNED + ROW);
+    await waitFor("the second Today row selects the previous first row", 8_000, () => activeUrl(uiLog) === second);
+    side.click(100, TODAY_FIRST_UNPINNED);
+    await waitFor("the first Today row selects the linked page", 8_000, () => activeUrl(uiLog) === linked);
+    record("sidebar: a target=_blank link goes to the top of Today and the native strip", true, linked);
+  } finally {
+    cdp.close();
+  }
 }
 
 /// The space buttons sit centered between the downloads button at the 42
@@ -88,18 +227,22 @@ const foot = (height: number, spaces: number) => {
   };
 };
 
-async function quit(browser: ReturnType<typeof start>, main: { hwnd: string }) {
+async function quit(browser: ReturnType<typeof start>, main: { hwnd: string }, debugProfile?: string) {
   ps("close", main.hwnd);
+  if (debugProfile) {
+    await waitFor("the browser window to close", 10_000, () => !topLevel(browser.pid).some((w) => w.hwnd === main.hwnd));
+    await closeDevToolsBrowser(debugProfile);
+  }
   const ended = await Promise.race([browser.exited.then(() => true), sleep(20_000).then(() => false)]);
   if (!ended) stopTree(browser.pid);
   return ended;
 }
 
 const settle = () => sleep(900);
-let browser = start({ JAAL_UI_URL: URLS.join("|") });
+let browser = start({ JAAL_UI_URL: "about:blank" }, profile, log, true);
 try {
   const side = await sidebarOf(browser);
-  await waitFor("the three tabs", 30_000, () => (readLog(log).match(/TabInserted/g) ?? []).length >= 3);
+  await seedRestorePages(side);
   await sleep(3000);
 
   side.drag(100, TODAY_FIRST_UNPINNED, 100, LABEL);
@@ -112,9 +255,10 @@ try {
   );
 
   // Today is now example.org then Wikipedia; drag Wikipedia above.
+  const beforeDrag = readLog(log).length;
   side.drag(100, TODAY_FIRST + ROW, 100, TODAY_FIRST);
   await settle();
-  const moved = /TabMoved/.test(readLog(log)) && /on TodayTab/.test(readLog(log));
+  const moved = /TabMoved/.test(readLog(log).slice(beforeDrag)) && /on TodayTab/.test(readLog(log).slice(beforeDrag));
   record("sidebar: dragging a Today tab onto another moves it there", moved, moved ? "the engine moved the tab" : "no move in the log");
 
   // The pinned tab's menu: Copy link, Unpin, Add to favorites, New folder.
@@ -155,34 +299,50 @@ try {
   );
 
   const before = JSON.stringify(layout().tabs);
-  const quitCleanly = await quit(browser, side.main);
+  const savedOrder = nativeTabs();
+  const quitCleanly = await quit(browser, side.main, profile);
   const after = JSON.stringify(layout().tabs);
   record("sidebar: closing the window keeps every tab's place", quitCleanly && before === after && layout().tabs.length === 3, after);
 
   // Start again with no tabs asked for: the session and the places return.
-  browser = start({});
-  const again = await sidebarOf(browser);
-  await waitFor("the session to restore", 30_000, () => /ui: session restored, 3 tabs/.test(readLog(log)));
+  const restoreLog = join(profile, "..", "restored-ui.log");
+  browser = start({}, profile, restoreLog);
+  const again = await sidebarOf(browser, restoreLog);
+  await waitFor("the session to restore", 30_000, () => /ui: session restored, 3 tabs/.test(readLog(restoreLog)));
   await sleep(1500);
   const restored = JSON.stringify(layout().tabs);
   record("sidebar: after a restart every tab is back in its place", restored === after, restored);
+  const restoredOrder = nativeTabs(restoreLog);
+  record("sidebar: a restored session keeps the saved tab order",
+    savedOrder.length === 3 && JSON.stringify(restoredOrder) === JSON.stringify(savedOrder),
+    restoredOrder.join(", "));
   const footAgain = foot(again.height, 2);
   again.click(footAgain.space(1), footAgain.y);
   await settle();
-  const active = readLog(log)
+  const active = readLog(restoreLog)
     .split(/\r?\n/)
     .filter((line) => line.startsWith("TabState") && line.includes("active: true"))
     .pop();
   record(
     "sidebar: switching to the second space shows its tab",
-    /ui: space \d+/.test(readLog(log)) && (active ?? "").includes("wikipedia.org"),
+    /ui: space \d+/.test(readLog(restoreLog)) && (active ?? "").includes("wikipedia.org"),
     active?.slice(0, 160) ?? "no active tab",
   );
   await quit(browser, again.main);
+
+  // Use a separate profile for the creation journey so its DevTools session
+  // and closed tabs do not affect the session restore above.
+  const newProfile = profileDir("engine-sidebar-new-tabs", "check");
+  const newLog = join(newProfile, "..", "check-ui.log");
+  browser = start({ JAAL_UI_URL: URLS.join("|") }, newProfile, newLog, true);
+  const fresh = await sidebarOf(browser, newLog);
+  await checkNewTabs(fresh, newProfile, newLog);
+  await quit(browser, fresh.main, newProfile);
 } catch (error) {
   record("sidebar", false, String(error instanceof Error ? error.message : error));
 } finally {
   stopTree(browser.pid);
+  fixture.stop(true);
 }
 for (const watcher of watchers) watcher();
 process.exit(finish());

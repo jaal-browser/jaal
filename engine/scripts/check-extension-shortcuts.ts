@@ -13,7 +13,6 @@ import { join } from "node:path";
 import {
   EXE,
   devToolsFlag,
-  devToolsHttp,
   finish,
   inBackground,
   owned,
@@ -26,6 +25,7 @@ import {
   waitFor,
   watchForeground,
 } from "./accept";
+import { CTRL, FOCUS, keyPress, SHIFT, send, targets as allTargets } from "./devtools";
 
 const profile = profileDir("engine-extension-shortcuts", "check");
 const log = join(profile, "..", "check-ui.log");
@@ -56,41 +56,14 @@ writeFileSync(
 );
 writeFileSync(join(extension, "popup.html"), "<!doctype html><body style='width:200px;height:120px'>popup</body>");
 
-type Target = { type: string; url: string; title: string; webSocketDebuggerUrl: string };
-function targets(): Target[] {
-  const r = devToolsHttp(profile, `/json`);
-  try {
-    return JSON.parse(r) as Target[];
-  } catch {
-    return [];
-  }
-}
+const targets = () => allTargets(profile);
 
 /// A key chord typed in the page, on Chrome's real key path.
-async function press(code: number) {
-  const page = targets().find((t) => t.type === "page" && t.url.startsWith("data:") && t.title === "start");
-  if (!page) throw new Error("no page to type in");
-  const socket = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve) => (socket.onopen = resolve));
-  const commands = [
-    { method: "Emulation.setFocusEmulationEnabled", params: { enabled: true } },
-    // DevTools' bits: Ctrl 2, Shift 8.
-    ...["rawKeyDown", "keyUp"].map((type) => ({
-      method: "Input.dispatchKeyEvent",
-      params: { type, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, modifiers: 2 | 8 },
-    })),
-  ];
-  for (const [index, command] of commands.entries()) {
-    const answer = new Promise((resolve) => {
-      socket.onmessage = (message) => {
-        if (JSON.parse(String(message.data)).id === index + 1) resolve(null);
-      };
-    });
-    socket.send(JSON.stringify({ id: index + 1, ...command }));
-    await answer;
-  }
-  socket.close();
-}
+const press = (code: number) =>
+  send(targets().find((t) => t.type === "page" && t.url.startsWith("data:") && t.title === "start"), [
+    FOCUS,
+    ...keyPress(code, CTRL | SHIFT),
+  ]);
 
 const browser = Bun.spawn(
   [

@@ -7,7 +7,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Before starting the Apple Silicon port, read the [Mac port plan](docs/engine-mac.md).
 - Before packaging or starting a cloud build, read the [Depot runbook](docs/depot.md).
 - Before any AI, agent, MCP or browser-use work, read the [AI plan](docs/ai.md).
-- Before changing visible UI or a design mockup, read [jaal-design](.agents/skills/jaal-design/SKILL.md).
+- Before any UI work (a screen, row, menu, animation or mockup), load [jaal-design](.agents/skills/jaal-design/SKILL.md). Build from its tokens and `ui.rs` components, and finish its before-merge checklist.
 
 ## Map
 
@@ -15,7 +15,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 |---|---|
 | `engine/` | Chromium lock, jaal's C++ layer, public C header, patches, build and browser checks |
 | `crates/jaal-engine-sys`, `crates/jaal-engine` | Generated C bindings and safe Rust API |
-| `crates/jaal-ui` | GPUI library. Start with `shell.rs`, `command_bar.rs`, `theme.rs` or `onboarding/` |
+| `crates/jaal-ui` | GPUI library. Start with `shell.rs`, `command_bar.rs` or `onboarding/`. Design tokens in `theme.rs` and `motion.rs`, shared components in `ui.rs`, `library_view.rs` as the example page |
 | `crates/jaal-ui-hello`, `crates/jaal-shared` | M1 test UI, address parsing and benchmark helpers |
 | `third_party/gpui` | Vendored GPUI. Read the [patch notes](third_party/gpui/JAAL.md) before editing |
 | [Browser design](docs/design/jaal.html) | CSS color tokens and design reference |
@@ -30,7 +30,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Close jaal Dev before rebuilding it with `bun engine/scripts/dev-install.ts --run <Depot run ID>` or `--engine <Windows out folder built by build.ts>`.
 - Run `bun run check:changed` for the affected crates and script tests. Use the [verify-jaal skill](.agents/skills/verify-jaal/SKILL.md) to drive the visible feature.
 - Use `cargo run -p jaal-ui --features mock --bin jaal-mock` for UI work without Chromium. On Windows, append `-- --jaal-background` to open behind other windows.
-- For live checks, build `cargo build -p jaal-ui --release` and follow [Running the browser checks](docs/engine.md#running-the-browser-checks). For visual changes, inspect screenshots from the real browser.
+- For live checks, build `cargo build -p jaal-ui --release` and follow [Running the browser checks](docs/engine.md#running-the-browser-checks). For visual changes, inspect screenshots from the real browser; `bun engine/scripts/screens.ts --sections` takes the Library and sidebar in light and dark at two widths.
 - Use `inBackground()` from `engine/scripts/accept.ts` in every `check-*.ts` browser launch. Leave the developer's foreground alone. Keep foreground acceptance runs and benchmarks separate from the browser suite.
 - Test the behavior callers see. Never edit or delete a test to make it pass. Report skipped checks.
 - For performance comparisons, use `benchmark-checklist`. Run five times on the same idle machine and report the median and spread.

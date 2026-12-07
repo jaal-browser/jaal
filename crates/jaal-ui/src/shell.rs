@@ -36,7 +36,7 @@ use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, MouseButton,
     MouseDownEvent, Pixels, RenderImage, SharedString, Subscription, Task, UniformListScrollHandle,
-    Window, actions, canvas, div, img, prelude::*, px, rgb, svg,
+    Window, actions, canvas, div, prelude::*, px, rgb, svg,
 };
 use jaal_engine::NativeView;
 use jaal_engine::{
@@ -309,6 +309,8 @@ pub struct Shell {
     library: crate::library::Library,
     library_path: Option<PathBuf>,
     library_view: Option<Hosted<crate::library_view::LibraryView>>,
+    /// The Library fading out after it closed, until its window goes.
+    library_leaving: Option<Hosted<crate::library_view::LibraryView>>,
     ai: crate::ai::Ai,
     thread_view: Option<Hosted<crate::thread_view::ThreadView>>,
     selected_thread: Option<crate::ai::Thread>,
@@ -500,6 +502,7 @@ impl Shell {
             library,
             library_path,
             library_view: None,
+            library_leaving: None,
             ai: crate::ai::Ai::new(profile_dir.as_deref()),
             thread_view: None,
             selected_thread: None,
@@ -1572,8 +1575,8 @@ pub(crate) fn render_image(image: jaal_engine::Image) -> Option<Arc<RenderImage>
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
 }
 
-/// A tab's icon: the page's favicon, or until it has one, its site's first
-/// letter on a tile whose color comes from the host.
+/// A tab's icon: the page's favicon, or until it has one, a neutral globe
+/// (ui::favicon). Never a letter tile.
 pub(crate) fn favicon(
     host: &str,
     image: Option<&Arc<RenderImage>>,
@@ -1583,44 +1586,12 @@ pub(crate) fn favicon(
 }
 
 pub(crate) fn favicon_sized(
-    host: &str,
+    _host: &str,
     image: Option<&Arc<RenderImage>>,
     theme: &Theme,
     size: f32,
 ) -> gpui::AnyElement {
-    if let Some(image) = image {
-        return img(image.clone())
-            .size(px(size))
-            .flex_none()
-            .rounded(px(size / 4.))
-            .into_any_element();
-    }
-    let letter = host
-        .chars()
-        .find(|c| c.is_alphanumeric())
-        .map(|c| c.to_uppercase().to_string())
-        .unwrap_or_else(|| "·".into());
-    let hue = host.bytes().fold(0u32, |hash, byte| {
-        hash.wrapping_mul(31).wrapping_add(byte as u32)
-    }) % 360;
-    div()
-        .size(px(size))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(size / 4.))
-        .bg(theme::oklch(
-            if theme.dark { 0.62 } else { 0.56 },
-            0.13,
-            hue as f32,
-            1.,
-        ))
-        .text_size(px(size * 9. / 16.))
-        .font_weight(FontWeight::BOLD)
-        .text_color(gpui::white())
-        .child(letter)
-        .into_any_element()
+    crate::ui::favicon(image, size, theme)
 }
 
 impl Focusable for Shell {

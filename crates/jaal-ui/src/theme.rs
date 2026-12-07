@@ -1,10 +1,13 @@
-//! jaal's colors and sizes.
+//! jaal's design tokens: colors, type, spacing, radii, sizes and elevation.
+//! Motion lives in motion.rs. The rules for using them are in
+//! .agents/skills/jaal-design/SKILL.md, and `tests/design_tokens.rs` fails
+//! on a raw color, font size or font weight anywhere else.
 //!
 //! A space's look (look.rs) sets a hue for the chrome and one for the
 //! accent, and whether the chrome is light or dark. Every other color is
 //! computed from them in OKLCH.
 
-use gpui::{BoxShadow, Hsla, Rgba, point, px};
+use gpui::{BoxShadow, FontWeight, Hsla, Rgba, Styled, point, px};
 use jaal_engine::WindowPaint;
 
 use crate::look::Look;
@@ -23,6 +26,91 @@ pub const PAGE_RADIUS: f32 = 10.;
 pub const FONT: &str = "Segoe UI Variable Text";
 #[cfg(target_os = "macos")]
 pub const FONT: &str = ".AppleSystemUIFont";
+
+/// Four sizes and two weights. Each size has one job.
+pub mod text {
+    use gpui::FontWeight;
+
+    /// Meta under or beside a title, section headers, counts, shortcuts.
+    pub const CAPTION: f32 = 12.;
+    /// Rows, buttons, fields and menus: the sidebar's row size.
+    pub const BODY: f32 = 13.5;
+    /// The title of a panel, a dialog or an empty state.
+    pub const TITLE: f32 = 16.;
+    /// A page's one heading, such as "Library".
+    pub const DISPLAY: f32 = 22.;
+
+    pub const REGULAR: FontWeight = FontWeight::NORMAL;
+    /// Headings, the selected tab, a primary button. Never body text.
+    pub const STRONG: FontWeight = FontWeight::SEMIBOLD;
+}
+
+/// Every gap, padding and margin, in DIPs: a 4 px grid.
+pub mod space {
+    pub const S1: f32 = 4.;
+    pub const S2: f32 = 8.;
+    pub const S3: f32 = 12.;
+    pub const S4: f32 = 16.;
+    pub const S5: f32 = 20.;
+    pub const S6: f32 = 24.;
+    pub const S8: f32 = 32.;
+    pub const S10: f32 = 40.;
+    pub const S12: f32 = 48.;
+}
+
+/// Corner radii. A box inside another takes the outer radius minus the
+/// padding between them: a menu (LARGE, 4 px padding) holds MEDIUM items.
+pub mod radius {
+    /// Chips, keycaps, favicons' backing.
+    pub const SMALL: f32 = 6.;
+    /// Rows, buttons, fields, menu items.
+    pub const MEDIUM: f32 = 8.;
+    /// Menus, popovers, panels.
+    pub const LARGE: f32 = 12.;
+}
+
+/// Heights and icon sizes shared by the components in ui.rs.
+pub mod size {
+    /// A list row, as in the Library: one line, a 16 px icon.
+    pub const ROW: f32 = 36.;
+    /// Buttons, search fields, tabs and menu items.
+    pub const CONTROL: f32 = 32.;
+    /// Chips: small labels such as "4 pages" or "Soon".
+    pub const CHIP: f32 = 20.;
+    /// Icons and favicons in rows, buttons and menus.
+    pub const ICON: f32 = 16.;
+    /// The icon above an empty state's title.
+    pub const ICON_LARGE: f32 = 24.;
+}
+
+/// Type styles as methods, so a size always comes with its line height:
+/// `div().body()`, `div().caption().strong()`.
+pub trait TypeScale: Styled + Sized {
+    fn caption(self) -> Self {
+        self.text_size(px(text::CAPTION)).line_height(px(16.))
+    }
+    fn body(self) -> Self {
+        self.text_size(px(text::BODY)).line_height(px(20.))
+    }
+    fn title(self) -> Self {
+        self.text_size(px(text::TITLE))
+            .line_height(px(22.))
+            .font_weight(text::STRONG)
+    }
+    fn display(self) -> Self {
+        self.text_size(px(text::DISPLAY))
+            .line_height(px(28.))
+            .font_weight(text::STRONG)
+    }
+    fn strong(self) -> Self {
+        self.font_weight(text::STRONG)
+    }
+    fn regular(self) -> Self {
+        self.font_weight(FontWeight::NORMAL)
+    }
+}
+
+impl<T: Styled> TypeScale for T {}
 
 /// An OKLCH color as sRGB. Channels outside sRGB are clipped.
 pub fn oklch(lightness: f32, chroma: f32, hue_degrees: f32, alpha: f32) -> Rgba {
@@ -108,6 +196,14 @@ pub struct Theme {
     pub tile: Rgba,
     pub tile_hover: Rgba,
     pub tile_edge: Rgba,
+    /// Where content is read: the Library, Settings, a thread. Opaque.
+    pub surface: Rgba,
+    /// A panel inset in the surface, such as the Library's details: one
+    /// tone apart, so it groups without a border.
+    pub surface_2: Rgba,
+    /// The selected row or tab, in a list: neutral, never the accent.
+    pub selected: Rgba,
+    /// The one color for the next action, focus and the current choice.
     pub accent: Rgba,
     pub accent_ink: Rgba,
     pub accent_fill: Rgba,
@@ -115,10 +211,12 @@ pub struct Theme {
     pub on_accent: Rgba,
     /// Words for a destructive action, such as "Delete space".
     pub danger: Rgba,
-    /// The one raised thing in the sidebar: the active tab.
+    /// Elevation, lowest first. Level 1: the one raised thing in the
+    /// sidebar, the active tab.
     pub raised: Rgba,
     pub raised_shadow: Vec<BoxShadow>,
-    /// The command bar's glass, its hairline edge and the shadow under it.
+    /// Level 3: the command bar's glass, its hairline edge and the shadow
+    /// under it; menus use the same shadow.
     ///
     /// The glass: 74% in light, as the design has it, and 76% in dark, a
     /// little more than the design's 72%. Over a page of the opposite tone
@@ -131,7 +229,7 @@ pub struct Theme {
     /// opaque, since nothing blurs what is under them.
     pub menu: Rgba,
     pub glass_shadow: Vec<BoxShadow>,
-    /// Smaller boxes over the page, such as the find bar. Tighter than the
+    /// Level 2: smaller boxes over the page, such as the find bar. Tighter than the
     /// design's `--pop-shadow` (14 px down, 34 px blur): a box over the
     /// page is its own window, and that shadow would reach past the room
     /// the window can spare around it, where it ends in a hard edge.
@@ -200,6 +298,9 @@ impl Theme {
                 fill: white(0.075),
                 fill_hover: white(0.05),
                 fill_press: white(0.11),
+                surface: oklch(0.17, 0.006, h, 1.),
+                surface_2: oklch(0.2, 0.008, h, 1.),
+                selected: white(0.09),
                 line: white(0.085),
                 line_strong: white(0.22),
                 tile: white(0.06),
@@ -237,6 +338,9 @@ impl Theme {
                 fill: oklch(0.3, 0.03, h, 0.075),
                 fill_hover: oklch(0.3, 0.03, h, 0.05),
                 fill_press: oklch(0.3, 0.03, h, 0.11),
+                surface: white(1.),
+                surface_2: oklch(0.975, 0.004, h, 1.),
+                selected: oklch(0.3, 0.03, h, 0.085),
                 line: oklch(0.3, 0.03, h, 0.1),
                 line_strong: oklch(0.3, 0.03, h, 0.26),
                 tile: white(0.5),

@@ -5,9 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, ParentElement, Styled, div, prelude::*, px, svg,
-};
+use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled, div, prelude::*, px, svg};
 use jaal_engine::{Placement, Tab};
 
 use super::Shell;
@@ -16,7 +14,9 @@ use crate::icons;
 use crate::library::{self, How, Later, Library, Page};
 use crate::library_view::{LibraryView, Section, Snapshot};
 use crate::log;
+use crate::motion;
 use crate::sidebar::{Id, Place};
+use crate::theme::TypeScale;
 
 /// How often snoozed tabs and sleepy tabs are looked at.
 const TICK: Duration = Duration::from_secs(30);
@@ -370,6 +370,7 @@ impl Shell {
 
     pub(super) fn open_library(&mut self, section: Section, cx: &mut Context<Self>) {
         self.hide_thread(false, cx);
+        self.finish_library_exit(cx);
         if let Some(library) = &self.library_view {
             if let Some((window, _)) = library.child {
                 cx.defer(move |cx| {
@@ -447,11 +448,30 @@ impl Shell {
             return;
         };
         log("ui: library closed");
-        library.close(self.engine, self.engine_window, cx);
+        // It fades out over the page for motion::CLOSE, taking no more
+        // actions, while the keyboard goes back to the page at once.
+        self.finish_library_exit(cx);
+        library.entity.update(cx, |view, cx| view.leave(cx));
+        self.library_leaving = Some(library);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(motion::duration(motion::CLOSE.duration))
+                .await;
+            let _ = this.update(cx, |this, cx| this.finish_library_exit(cx));
+        })
+        .detach();
         if refocus_page {
             self.refocus_page(cx);
         }
         cx.notify();
+    }
+
+    /// Removes the Library that is fading out, if one is.
+    fn finish_library_exit(&mut self, cx: &mut Context<Self>) {
+        if let Some(library) = self.library_leaving.take() {
+            library.close(self.engine, self.engine_window, cx);
+            cx.notify();
+        }
     }
 
     /// Keeps the Library over the page as the layout changes.
@@ -542,13 +562,13 @@ impl Shell {
                 .rounded(px(11.))
                 .bg(if theme.dark { theme.raised } else { theme.ink })
                 .text_color(if theme.dark { theme.ink } else { theme.raised })
-                .text_size(px(12.5))
+                .caption()
                 // min_w_0 lets a long line wrap inside the sidebar.
                 .child(div().flex_1().min_w_0().child(toast.text.clone()))
                 .children(toast.action.map(|(label, action)| {
                     div()
                         .id("toast-action")
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .strong()
                         .child(label)
                         .on_click(cx.listener(move |this, _, _, cx| this.run_toast(action, cx)))
                 }))
@@ -573,10 +593,10 @@ impl Shell {
                 .items_center()
                 .gap(px(8.))
                 .rounded(px(8.))
-                .text_size(px(12.))
+                .caption()
                 .text_color(theme.ink_3)
                 .hover(|style| style.bg(theme.fill_hover))
-                .on_click(cx.listener(|this, _, _, cx| this.open_library(Section::Journal, cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.open_library(Section::History, cx)))
                 .child(
                     svg()
                         .path(icons::LIBRARY)
@@ -622,7 +642,7 @@ impl Shell {
                 if this.library_view.is_some() {
                     this.close_library(true, cx);
                 } else {
-                    this.open_library(Section::Journal, cx);
+                    this.open_library(Section::History, cx);
                 }
             }))
             .child(
@@ -683,19 +703,13 @@ impl Shell {
                         .size(px(15.))
                         .text_color(theme.ink_2),
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.ink)
-                        .child("Library"),
-                )
+                .child(div().flex_1().text_color(theme.ink).child("Library"))
                 .child(
                     div()
                         .px(px(5.))
                         .rounded(px(4.))
                         .bg(theme.fill)
-                        .text_size(px(11.))
+                        .caption()
                         .text_color(theme.ink_3)
                         .child("Esc"),
                 )

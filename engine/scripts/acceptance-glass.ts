@@ -80,10 +80,32 @@ async function check(mode: "light" | "dark", opacity: 0 | 1, background: string,
       const scale = Number((await waitFor("browser scale", 5_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
       const px = (dip: number) => Math.round(dip * scale);
       const sidebar = await waitFor("sidebar", 5_000, () => children(main.hwnd).find(w => w.visible && w.className === "Zed::Window"));
+      const before = join(results, `${mode}-menu-background.png`);
+      const capture = join(results, `${mode}-menu-frame.png`);
+      ps("shot", main.hwnd, before);
       ps("postright", sidebar.hwnd, px(100), px(192));
       const menu = await waitFor("tab menu", 5_000, () => menuPopup(main.hwnd));
+      await sleep(180);
       ps("postmove", menu.hwnd, px(55), px(112));
-      await waitFor("Later submenu", 5_000, () => menuPopup(main.hwnd, menu.hwnd));
+      const submenu = await waitFor("Later submenu", 5_000, () => menuPopup(main.hwnd, menu.hwnd));
+      await sleep(180);
+      ps("shot", main.hwnd, capture);
+      const frame = rectOf(ps("rect", main.hwnd));
+      const colorsAt = (x: number, y: number) =>
+        [before, capture].map(file => ps("pngpixel", file, x - frame.left, y - frame.top).trim().split(/\s+/).map(Number));
+      for (const [name, { rect }] of [["root", menu], ["submenu", submenu]] as const) {
+        const corners = [rect.left, rect.right - 1].flatMap(x =>
+          [rect.top, rect.bottom - 1].map(y => colorsAt(x, y)),
+        );
+        const clear = corners.every(([background, open]) =>
+          Math.max(...open) > 10 &&
+          background.every((channel, index) => Math.abs(channel - open[index]) <= 42)
+        );
+        record(`${mode}: the ${name} corners show the background`, clear, JSON.stringify(corners));
+        const [unshaded, shaded] = colorsAt(Math.floor((rect.left + rect.right) / 2), rect.bottom + 2);
+        const drop = unshaded.reduce((sum, channel, index) => sum + channel - shaded[index], 0);
+        record(`${mode}: the ${name} casts a shadow`, drop >= 9, JSON.stringify({ unshaded, shaded }));
+      }
       ps("front", other);
       await waitFor("another window takes focus", 5_000, () => ps("foreground").trim() === other);
       await waitFor("both menus close on deactivation", 5_000, () => !menuPopup(main.hwnd));

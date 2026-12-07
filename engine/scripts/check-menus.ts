@@ -26,7 +26,9 @@ async function check(mode: "light" | "dark", right: boolean, narrow: boolean) {
   const profile = profileDir("engine-menus", label);
   const log = join(profile, "ui.log");
   rmSync(log, { force: true });
-  writeLook(profile, mode, 1, right);
+  // The mockup uses the Work hue. Keep the fixture's sidebar neutral while
+  // using the same themed menu surface as the mockup.
+  writeLook(profile, mode, 1, right, 0.7);
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
     env: { ...process.env, JAAL_UI_URL: url, JAAL_UI_LOG: log },
     stdout: "ignore",
@@ -71,7 +73,8 @@ async function check(mode: "light" | "dark", right: boolean, narrow: boolean) {
       JSON.stringify({ root: root.rect, sub: sub.rect, area }),
     );
     await sleep(150);
-    ps("print-menu-layout", main.hwnd, root.hwnd, sub.hwnd, join(profile, `${label}.png`));
+    const corners = ps("print-menu-layout", main.hwnd, root.hwnd, sub.hwnd, join(profile, `${label}.png`)).trim();
+    record(`${label}: both popups expose the background at every corner`, corners === "8 of 8 corners", corners);
     const catcher = await waitFor("full-client click catcher", 5_000, () => {
       const w = sidebar();
       return w && w.rect.right - w.rect.left >= client.right - client.left - 2 ? w : undefined;

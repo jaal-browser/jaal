@@ -20,6 +20,9 @@ const HOVER_DELAY: Duration = Duration::from_millis(120);
 const AIM_HOLD: Duration = Duration::from_millis(250);
 const LEAVE: Duration = Duration::from_millis(80);
 
+#[cfg(windows)]
+mod native;
+
 pub(super) struct Popup {
     content: Entity<MenuView>,
     native: Option<(WindowHandle<MenuView>, NativeView)>,
@@ -177,6 +180,8 @@ impl Shell {
             let _ = handle.update(cx, |_, window, _| window.remove_window());
             return false;
         }
+        #[cfg(windows)]
+        native::decorate(view);
         self.menu_popups[level] = Some(Popup {
             content,
             native: Some((handle, view)),
@@ -639,10 +644,10 @@ impl Render for MenuView {
             .id("popup-menu-box")
             .size_full()
             .p(px(menu::PADDING))
-            .rounded(px(menu::RADIUS))
+            .when(inline, |view| view.rounded(px(menu::RADIUS)))
             .border_color(theme.glass_edge)
             .bg(theme.menu)
-            .shadow(theme.pop_shadow.clone())
+            .when(inline, |view| view.shadow(theme.pop_shadow.clone()))
             .text_size(px(13.))
             .font_family(crate::theme::FONT)
             .text_color(theme.ink)

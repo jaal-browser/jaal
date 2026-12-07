@@ -8,6 +8,7 @@ const samePath = (a: string, b: string) => windows
   ? normalize(a).toLowerCase() === normalize(b).toLowerCase()
   : normalize(a) === normalize(b);
 const git = (args: string[], cwd = REPO) => run(["git", ...args], cwd).out.trim();
+const generated = new Set(["!! target/", "!! node_modules/", "!! .DS_Store"]);
 
 function create(branch: string) {
   git(["check-ref-format", "--branch", branch]);
@@ -42,17 +43,22 @@ function done(requested?: string) {
   const branchRef = git(["symbolic-ref", "HEAD"], target);
   const branch = branchRef.slice("refs/heads/".length);
   const head = git(["rev-parse", "HEAD"], target);
-  if (git(["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"], target)) {
+  // Ignored files can still be work, such as the local work board. Only the
+  // known generated folders and Finder metadata are disposable.
+  const changes = git(["status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none"], target);
+  if (changes.split("\0").some((entry) => entry && !generated.has(entry))) {
     throw new Error(`Refusing to remove ${target}. Commit or move the worktree's changes first.`);
   }
 
-  // Read live refs so a stale remote-tracking branch can't authorize deletion.
-  // Main also covers branches GitHub deleted after a merge.
-  const refs = [branchRef, "refs/heads/main"];
-  const remoteHeads = git(["ls-remote", "--heads", "origin", ...refs], target)
-    .split(/\r?\n/).filter(Boolean).map((line) => line.split("\t")[0]);
-  const onRemote = () => remoteHeads.some((tip) => tip === head ||
-    run(["git", "merge-base", "--is-ancestor", head, tip], target, { allowFail: true }).ok);
+  // Compare live tips with local ancestry. The commit may have reached
+  // origin on another branch or through a merge.
+  const onRemote = () => {
+    const remoteTips = new Set(git(["ls-remote", "--heads", "origin"], target)
+      .split(/\r?\n/).filter(Boolean).map((line) => line.split("\t")[0]));
+    if (remoteTips.has(head)) return true;
+    const knownTips = git(["for-each-ref", "--contains", head, "--format=%(objectname)", "refs/remotes/origin"], target);
+    return knownTips.split(/\r?\n/).some((tip) => remoteTips.has(tip));
+  };
   if (!onRemote()) {
     git(["fetch", "--no-write-fetch-head", "origin"], target);
     if (!onRemote()) throw new Error(`Refusing to remove ${target}. Push ${branch} to origin first.`);

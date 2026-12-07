@@ -17,6 +17,8 @@ pub const MAX_CONTINUE: usize = 3;
 
 // Heights in DIPs, from the design (docs/design/2026-12-07-polish.md).
 pub const TOP_HIT_HEIGHT: i32 = 56;
+/// A model row: `theme::size::CONTROL`, as the shared model menu draws it.
+pub const CHOICE_HEIGHT: i32 = 32;
 pub const ROW_HEIGHT: i32 = 40;
 pub const CHIPS_HEIGHT: i32 = 36;
 /// A 44 DIP tile and its 16 DIP label, with 8 above and 4 below.
@@ -112,7 +114,7 @@ pub enum Pick {
     /// The model chip's list: ask with this model.
     Model(usize),
     /// The model list's last row: new threads use this model.
-    MakeDefault(usize),
+    MakeDefault(crate::ai::providers::Choice),
     /// Ask with no provider signed in: Settings › AI, keeping the prompt.
     ConnectAi,
 }
@@ -230,6 +232,8 @@ pub enum Block {
     Section(&'static str),
     /// A heading made from data, such as a provider's name.
     Group(String),
+    /// A model in the model chip's list, drawn by `ai::model_menu`.
+    Choice(Row),
     Note(String),
     /// "Search the Library for …" or "Open the Library": always last,
     /// under a rule.
@@ -246,13 +250,18 @@ impl Block {
             Block::Chips(_) => CHIPS_HEIGHT,
             Block::Tiles(_) => TILES_HEIGHT,
             Block::Section(_) | Block::Group(_) => SECTION_HEIGHT,
+            Block::Choice(_) => CHOICE_HEIGHT,
         }
     }
 
     /// The entries the arrows move between, in reading order.
     fn picks(&self) -> Vec<&Pick> {
         match self {
-            Block::Answer(row) | Block::TopHit(row) | Block::Row(row) | Block::Library(row) => {
+            Block::Answer(row)
+            | Block::TopHit(row)
+            | Block::Row(row)
+            | Block::Library(row)
+            | Block::Choice(row) => {
                 vec![&row.pick]
             }
             Block::Chips(chips) => chips.iter().map(|chip| &chip.pick).collect(),
@@ -314,7 +323,11 @@ impl Results {
         let mut at = 0;
         for block in &self.blocks {
             let fills: Vec<&str> = match block {
-                Block::Answer(row) | Block::TopHit(row) | Block::Row(row) | Block::Library(row) => {
+                Block::Answer(row)
+                | Block::TopHit(row)
+                | Block::Row(row)
+                | Block::Library(row)
+                | Block::Choice(row) => {
                     vec![row.fill.as_str()]
                 }
                 Block::Chips(chips) => chips.iter().map(|chip| chip.fill.as_str()).collect(),

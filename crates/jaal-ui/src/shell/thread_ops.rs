@@ -19,22 +19,17 @@ impl Shell {
         context: crate::command_bar::AskContext,
         cx: &mut Context<Self>,
     ) {
-        let provider = context
-            .model
-            .as_ref()
-            .map(|choice| choice.provider.clone())
-            .unwrap_or_else(|| {
-                std::env::var("JAAL_AI_PROVIDER").unwrap_or_else(|_| "codex".into())
-            });
-        let model = context.model.as_ref().map_or_else(
-            || self.settings.default_model.clone(),
-            |choice| choice.model.clone(),
-        );
+        if !self.settings.ai.threads_on() {
+            log("ui: Ask ignored because AI threads are off");
+            return;
+        }
+        // The composer's chip, or the space's model, or the default.
+        let choice = context.model.unwrap_or_else(|| self.ai_choice());
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,
             title: prompt.trim().chars().take(88).collect(),
-            provider,
+            provider: choice.provider.clone(),
             closed: false,
         };
         // Only web pages: a tab on a jaal page or a file has nothing to give.
@@ -57,14 +52,8 @@ impl Shell {
         self.show_thread(thread.clone(), cx);
         let run = ai::id();
         let engine = self.engine;
-        // The provider instance the chip chose; the sidecar checks it.
-        let provider = thread.provider.clone();
-        let request = move || {
-            let mut request =
-                ai::ask_request(&thread.id, thread.space, &run, &prompt, &model, None);
-            request["provider"] = json!(provider);
-            request
-        };
+        let request =
+            move || ai::ask_request(&thread.id, thread.space, &run, &prompt, &choice, None);
         if pages.is_empty() {
             self.send_ai(request(), cx);
             return;
@@ -220,8 +209,37 @@ impl Shell {
         cx.notify();
     }
 
-    pub fn send_ai(&mut self, request: Value, cx: &mut Context<Self>) {
+    /// The provider and model a new thread in the active space uses, from
+    /// the space's model or Settings → AI.
+    pub(crate) fn ai_choice(&self) -> ai::providers::Choice {
+        ai::providers::choice(
+            &self.settings.ai,
+            self.providers.as_ref(),
+            self.settings.space_models.get(&self.layout.active_space),
+        )
+    }
+
+    pub fn send_ai(&mut self, mut request: Value, cx: &mut Context<Self>) {
+        if !self.settings.ai.enabled {
+            // Turning AI off promises that jaal-ai never starts.
+            log("ui: AI request ignored because AI is off");
+            return;
+        }
         let id = request["threadId"].as_str().map(str::to_owned);
+        // A follow-up stays on its thread's provider, with that provider's
+        // chosen model.
+        if request["method"] == "ask" && request["model"].is_null() {
+            let provider = self
+                .ai
+                .threads
+                .iter()
+                .chain(self.selected_thread.as_ref())
+                .find(|thread| Some(&thread.id) == id.as_ref())
+                .map(|thread| thread.provider.clone());
+            if let Some(provider) = provider {
+                request["model"] = self.settings.ai.model(&provider).into();
+            }
+        }
         let reply = self.ai.send(request);
         cx.spawn(async move |this, cx| {
             let result = reply

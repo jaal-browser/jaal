@@ -297,8 +297,11 @@ impl CommandBar {
     /// others.
     fn model_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = &self.theme;
-        let choice = self.current_model()?;
-        let choosable = self.context.models.len() > 1;
+        let choice = self.current_model();
+        if self.no_provider() {
+            return None;
+        }
+        let choosable = self.choices().len() > 1;
         Some(
             div()
                 .id("model-chip")
@@ -317,13 +320,12 @@ impl CommandBar {
                         .hover(|style| style.bg(theme.fill_hover))
                         .on_click(cx.listener(|this, _, _, cx| this.choose_model(cx)))
                 })
-                .child(
-                    svg()
-                        .path(icons::SPARKLE)
-                        .size(px(14.))
-                        .text_color(theme.ink_3),
-                )
-                .child(choice.short().to_owned())
+                .child(crate::ai::model_menu::logo(
+                    &choice.provider,
+                    theme.dark,
+                    14.,
+                ))
+                .child(self.model_name(&choice))
                 .when(choosable, |chip| {
                     chip.child(
                         svg()
@@ -411,10 +413,10 @@ impl CommandBar {
             .selected
             .and_then(|index| self.results.kind_at(index))
             .unwrap_or_default();
-        let model = self.current_model().map(|choice| choice.short().to_owned());
-        let ask_word = match &model {
-            Some(model) => format!("Ask {model}"),
-            None => "Ask".into(),
+        let ask_word = if self.no_provider() {
+            "Ask".to_owned()
+        } else {
+            format!("Ask {}", self.model_name(&self.current_model()))
         };
         let enter = picked.as_ref().map(|pick| match pick {
             Pick::Ask(_) => ask_word.clone(),
@@ -476,8 +478,36 @@ fn action_word(pick: &Pick, kind: &str, mode: BarMode) -> String {
 }
 
 impl CommandBar {
+    /// The model list's rows, from the menu Settings › AI uses too.
+    fn model_menu_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let usable: Vec<&crate::ai::providers::Instance> = self.context.providers.iter().collect();
+        let current = self.current_model();
+        let bar = cx.entity().downgrade();
+        crate::ai::model_menu::Menu {
+            theme: &self.theme,
+            usable: &usable,
+            current: Some(&current),
+            small: false,
+            follow_default: false,
+            prefix: "composer-model",
+            trace: |_| None,
+        }
+        .rows(std::rc::Rc::new(move |pick, _, cx| {
+            if let Some(choice) = pick {
+                let _ = bar.update(cx, |bar, cx| bar.pick_model(choice, cx));
+            }
+        }))
+    }
+
     fn render_list(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = &self.theme;
+        // The model list's headers and models come drawn, in block order.
+        let mut menu = if self.choosing_model {
+            self.model_menu_rows(cx)
+        } else {
+            Vec::new()
+        }
+        .into_iter();
         let mut index = 0;
         let mut next = || {
             index += 1;
@@ -584,6 +614,20 @@ impl CommandBar {
                         row = row.child(clickable(element, at, cx));
                     }
                     list.push(row.into_any_element());
+                }
+                Block::Group(_) if self.choosing_model => list.extend(menu.next()),
+                Block::Choice(_) => {
+                    let at = next();
+                    list.push(
+                        div()
+                            .id(("pick", at))
+                            .flex_none()
+                            .rounded(px(radius::MEDIUM))
+                            // The arrows' place; the menu checks the pick.
+                            .when(self.selected == Some(at), |row| row.bg(theme.fill_hover))
+                            .children(menu.next())
+                            .into_any_element(),
+                    );
                 }
                 Block::Section(_) | Block::Group(_) => list.push(
                     div()

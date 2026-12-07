@@ -44,6 +44,10 @@ export class Store {
     })();
   }
 
+  provider(id: string): string | undefined {
+    return this.db.query<{ provider: string }, [string]>("SELECT provider FROM threads WHERE id=?").get(id)?.provider;
+  }
+
   shelve(id: string, closed: boolean) {
     this.db.run("UPDATE threads SET closed=? WHERE id=?", [Number(closed), id]);
   }

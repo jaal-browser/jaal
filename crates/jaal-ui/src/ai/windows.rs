@@ -39,6 +39,14 @@ pub(super) fn send(profile: &Path, request: Value) -> oneshot::Receiver<Result<(
     rx
 }
 
+/// Drops the profile's worker: its thread sees the closed channel, and the
+/// Worker's Drop stops jaal-ai.
+pub(super) fn stop(profile: &Path) {
+    if let Some(workers) = WORKERS.get() {
+        workers.lock().unwrap().remove(profile);
+    }
+}
+
 fn supervise(profile: &Path, jobs: mpsc::Receiver<Job>) {
     let mut worker: Option<Worker> = None;
     loop {
@@ -139,12 +147,7 @@ impl Worker {
     fn start(profile: &Path) -> io::Result<Self> {
         let name = format!(r"\\.\pipe\jaal-ai-v1-{}", super::id());
         let pipe = create_pipe(&name)?;
-        let executable = if let Some(path) = std::env::var_os("JAAL_AI_EXECUTABLE") {
-            PathBuf::from(path)
-        } else {
-            std::env::current_exe()?.with_file_name("jaal-ai.exe")
-        };
-        let process = Command::new(executable)
+        let process = Command::new(super::providers::executable())
             .arg(name)
             .arg(profile)
             .arg(std::env::var("JAAL_AI_PROVIDER").unwrap_or_else(|_| "codex".into()))

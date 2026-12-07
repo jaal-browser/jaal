@@ -3,6 +3,7 @@
 
 mod render;
 
+use crate::ai::providers::{Choice, Instance};
 use crate::bar_model::{self, ActiveTab, Block, Command, OpenTab, Pick, Results, Resume, Site};
 use crate::composer::{self, BangChip, Catalog, Entry, Learning};
 use crate::favicons::Favicons;
@@ -98,15 +99,21 @@ pub(crate) struct BarContext {
     pub commands: Vec<Command>,
     pub this_tab: Option<ActiveTab>,
     pub ask_tab: Option<jaal_engine::Tab>,
-    /// What the model chip offers, the default first.
-    pub models: Vec<crate::ai::ModelChoice>,
+    /// The signed-in providers a thread may use, with their models.
+    pub providers: Vec<Instance>,
+    /// The provider list has been read: an empty `providers` means none
+    /// is signed in, not that jaal hasn't looked yet.
+    pub providers_known: bool,
+    /// What a new thread runs on: the space's model or the default.
+    pub default_model: Choice,
 }
 
 /// What an Ask takes from the bar besides its words.
 pub(crate) struct AskContext {
     /// The This tab chip, then each `@` tab, in order.
     pub tabs: Vec<jaal_engine::Tab>,
-    pub model: Option<crate::ai::ModelChoice>,
+    /// The chip's pick for this thread; None runs on the default.
+    pub model: Option<Choice>,
 }
 
 /// The field, then under a hairline the list in its padding, then under
@@ -166,8 +173,8 @@ pub struct CommandBar {
     mentions: Vec<OpenTab>,
     /// The words after an `@` being typed: the list shows open tabs.
     mention: Option<String>,
-    /// Which of `context.models` this Ask uses.
-    model: usize,
+    /// The model chip's pick for this thread; None is the default.
+    model: Option<Choice>,
     /// The model chip was clicked: the list shows the models.
     choosing_model: bool,
     /// Ctrl+Enter with no provider signed in: the list offers Settings › AI.
@@ -341,7 +348,7 @@ impl CommandBar {
             draft_route: None,
             mentions: Vec::new(),
             mention: None,
-            model: 0,
+            model: None,
             choosing_model: false,
             needs_provider: false,
             scroll: gpui::ScrollHandle::new(),
@@ -467,53 +474,84 @@ impl CommandBar {
         ranked.results
     }
 
-    /// The models under their providers' names; a pick is for this thread
-    /// only, and the last row makes it the default.
+    /// Every model the chip offers, in the menu's order.
+    pub(crate) fn choices(&self) -> Vec<Choice> {
+        self.context
+            .providers
+            .iter()
+            .flat_map(|instance| {
+                instance.models.iter().map(|model| Choice {
+                    provider: instance.id.clone(),
+                    model: model.id.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// The models under their providers' names, as `ai::model_menu` draws
+    /// them; a pick is for this thread only, and the last row makes it the
+    /// default.
     fn model_list(&self) -> Results {
+        let row = |pick: Pick, title: String| bar_model::Row {
+            pick,
+            lead: bar_model::Lead::Glyph(crate::icons::SPARKLE),
+            title,
+            detail: String::new(),
+            kind: String::new(),
+            keys: "",
+            fill: String::new(),
+        };
         let mut blocks = Vec::new();
-        let mut provider = None;
-        for (at, choice) in self.context.models.iter().enumerate() {
-            if provider != Some(&choice.provider) {
-                provider = Some(&choice.provider);
-                blocks.push(Block::Group(choice.provider_name.clone()));
+        let mut at = 0;
+        for instance in &self.context.providers {
+            blocks.push(Block::Group(instance.name.clone()));
+            for model in &instance.models {
+                blocks.push(Block::Choice(row(Pick::Model(at), model.name.clone())));
+                at += 1;
             }
-            blocks.push(Block::Row(bar_model::Row {
-                pick: Pick::Model(at),
-                lead: bar_model::Lead::Glyph(crate::icons::SPARKLE),
-                title: if choice.model.is_empty() {
-                    "Provider default".into()
-                } else {
-                    choice.name.clone()
-                },
-                detail: String::new(),
-                kind: if at == self.model {
-                    "This thread".into()
-                } else if at == 0 {
-                    "Default".into()
-                } else {
-                    String::new()
-                },
-                keys: "",
-                fill: String::new(),
-            }));
         }
-        if let Some(choice) = self
-            .context
-            .models
-            .get(self.model)
-            .filter(|_| self.model > 0)
-        {
-            blocks.push(Block::Library(bar_model::Row {
-                pick: Pick::MakeDefault(self.model),
-                lead: bar_model::Lead::Glyph(crate::icons::STAR),
-                title: "Make default".into(),
-                detail: format!("New threads use {}", choice.short()),
-                kind: String::new(),
-                keys: "",
-                fill: String::new(),
-            }));
+        let current = self.current_model();
+        if current != self.context.default_model {
+            let mut make = row(Pick::MakeDefault(current.clone()), "Make default".into());
+            make.lead = bar_model::Lead::Glyph(crate::icons::STAR);
+            make.detail = format!("New threads use {}", self.model_name(&current));
+            blocks.push(Block::Library(make));
         }
         Results { blocks }
+    }
+
+    /// The model's own name, such as "Sol", or its provider's for the
+    /// provider's default.
+    pub(crate) fn model_name(&self, choice: &Choice) -> String {
+        let Some(instance) = self
+            .context
+            .providers
+            .iter()
+            .find(|instance| instance.id == choice.provider)
+        else {
+            return if choice.model.is_empty() {
+                choice.provider.clone()
+            } else {
+                choice.model.clone()
+            };
+        };
+        instance
+            .models
+            .iter()
+            .find(|model| model.id == choice.model)
+            .or_else(|| {
+                choice
+                    .model
+                    .is_empty()
+                    .then(|| instance.models.iter().find(|model| model.default))
+                    .flatten()
+            })
+            .map_or_else(|| instance.name.clone(), |model| model.name.clone())
+    }
+
+    /// Ctrl+Enter has nothing to run on: the list says none is signed in.
+    fn no_provider(&self) -> bool {
+        self.context.providers_known && self.context.providers.is_empty()
     }
 
     /// The tabs this Ask takes: the This tab chip, then each `@` tab.
@@ -535,21 +573,41 @@ impl CommandBar {
                 .is_some_and(|kind| kind == "Ask")
     }
 
-    pub(crate) fn current_model(&self) -> Option<&crate::ai::ModelChoice> {
-        self.context
-            .models
-            .get(self.model)
-            .or(self.context.models.first())
+    pub(crate) fn current_model(&self) -> Choice {
+        self.model
+            .clone()
+            .unwrap_or_else(|| self.context.default_model.clone())
     }
 
     fn choose_model(&mut self, cx: &mut Context<Self>) {
-        if self.context.models.len() < 2 {
+        let choices = self.choices();
+        if choices.len() < 2 {
             return;
         }
         self.choosing_model = !self.choosing_model;
-        self.selected = Some(if self.choosing_model { self.model } else { 0 });
+        let current = self.current_model();
+        self.selected = Some(if self.choosing_model {
+            choices
+                .iter()
+                .position(|choice| *choice == current)
+                .unwrap_or(0)
+        } else {
+            0
+        });
         self.show_results(cx);
         log(&format!("ui: bar model list {}", self.choosing_model));
+    }
+
+    /// A model picked from the list, by key or by click.
+    pub(crate) fn pick_model(&mut self, choice: Choice, cx: &mut Context<Self>) {
+        log(&format!(
+            "ui: bar model {}\t{}",
+            choice.provider, choice.model
+        ));
+        self.model = (choice != self.context.default_model).then_some(choice);
+        self.choosing_model = false;
+        self.draft_route = Some("Ask");
+        self.show_results(cx);
     }
 
     fn set_bang(&mut self, bang: Option<BangChip>) {
@@ -1139,23 +1197,21 @@ impl CommandBar {
     fn ask_context(&self) -> AskContext {
         AskContext {
             tabs: self.mentioned(),
-            model: self.current_model().cloned(),
+            model: self.model.clone(),
         }
     }
 
     /// The model list's last row: this model for new threads too.
-    fn make_default(&mut self, at: usize, cx: &mut Context<Self>) {
-        let Some(choice) = self.context.models.get(at).cloned() else {
-            return;
-        };
-        if let Ok(models) = self
-            .shell
-            .update(cx, |shell, cx| shell.make_default_model(&choice.model, cx))
-        {
-            self.context.models = models;
-            self.model = 0;
+    fn make_default(&mut self, choice: Choice, cx: &mut Context<Self>) {
+        let value = format!("{}\t{}", choice.provider, choice.model);
+        if let Ok(default) = self.shell.update(cx, |shell, cx| {
+            shell.change_setting(crate::settings::Setting::DefaultModel, &value, cx);
+            shell.ai_choice()
+        }) {
+            self.context.default_model = default;
+            self.model = (choice != self.context.default_model).then_some(choice);
         }
-        log(&format!("ui: bar default model {}", choice.label()));
+        log(&format!("ui: bar default model {value}"));
         self.choosing_model = false;
         self.draft_route = Some("Ask");
         self.show_results(cx);
@@ -1173,18 +1229,9 @@ impl CommandBar {
             .and_then(|index| self.results.picks().get(index).map(|pick| (*pick).clone()));
         match chosen {
             Some(Pick::Model(at)) if disposition != Disposition::Ask => {
-                self.model = at;
-                log(&format!(
-                    "ui: bar model {}",
-                    self.context
-                        .models
-                        .get(at)
-                        .map(|m| m.label())
-                        .unwrap_or_default()
-                ));
-                self.choosing_model = false;
-                self.draft_route = Some("Ask");
-                return self.show_results(cx);
+                if let Some(choice) = self.choices().get(at).cloned() {
+                    return self.pick_model(choice, cx);
+                }
             }
             Some(Pick::Mention(tab)) if disposition != Disposition::Ask => {
                 return self.add_mention(&[tab], cx);
@@ -1192,8 +1239,8 @@ impl CommandBar {
             Some(Pick::MentionAll(tabs)) if disposition != Disposition::Ask => {
                 return self.add_mention(&tabs, cx);
             }
-            Some(Pick::MakeDefault(at)) if disposition != Disposition::Ask => {
-                return self.make_default(at, cx);
+            Some(Pick::MakeDefault(choice)) if disposition != Disposition::Ask => {
+                return self.make_default(choice, cx);
             }
             Some(pick @ Pick::OpenLibrary(..)) if disposition != Disposition::Ask => {
                 return self.finish(pick, cx);
@@ -1213,7 +1260,7 @@ impl CommandBar {
             if !self.context.ai_available || self.typed.trim().is_empty() {
                 return;
             }
-            if self.context.models.is_empty() {
+            if self.no_provider() {
                 // Nothing to ask yet: offer to connect, keeping the words.
                 self.needs_provider = true;
                 self.selected = Some(0);

@@ -275,7 +275,8 @@ impl Shell {
             )
             .collect();
         BarContext {
-            ai_available: self.ai.available(),
+            // AI off hides Ask: jaal-ai must never start.
+            ai_available: self.ai.available() && self.settings.ai.threads_on(),
             mode,
             tabs,
             close_targets,
@@ -291,7 +292,9 @@ impl Shell {
                 .filter(|row| row.url.starts_with("https://") || row.url.starts_with("http://"))
                 .map(|row| row.tab),
             this_tab: active,
-            models: self.ai.models(&self.settings.default_model),
+            providers: self.signed_in_providers().cloned().collect(),
+            providers_known: self.providers.is_some(),
+            default_model: self.ai_choice(),
         }
     }
 

@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Board, type Item, checksState, parseWork, render } from "./board";
+import { type Board, type Item, checksState, parseWork, readWork, render } from "./board";
 
 const item = (over: Partial<Item>): Item => ({
   title: "Real site favicons", area: "UI", model: "Sol", status: "working", now: "Draft PR up", updated: "2026-12-07T09:00:00Z", ...over,
@@ -31,6 +32,31 @@ describe("work.json", () => {
 
   test("an unknown area is refused", () => {
     expect(() => parseWork(JSON.stringify({ items: [item({ area: "docs" as Item["area"] })] }))).toThrow('has area "docs"');
+  });
+});
+
+describe("local work file", () => {
+  const seed = { items: [item({ title: "Seed item" })] };
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "jaal-board-"));
+    writeFileSync(join(dir, "work.json"), JSON.stringify(seed));
+  });
+
+  afterEach(() => rmSync(dir, { recursive: true }));
+
+  test("uses the seed until a local file exists, then uses the local list", () => {
+    expect(readWork(dir)).toEqual(seed);
+    const local = { items: [item({ title: "Local item" })] };
+    writeFileSync(join(dir, "work.local.json"), JSON.stringify(local));
+    expect(readWork(dir)).toEqual(local);
+  });
+
+  test("rejects a bad local item and names its file, title and allowed statuses", () => {
+    const local = { items: [item({ title: "Local item", status: "wip" as Item["status"] })] };
+    writeFileSync(join(dir, "work.local.json"), JSON.stringify(local));
+    expect(() => readWork(dir)).toThrow('work.local.json: "Local item" has status "wip"; use one of queued, working, blocked, in review, merged, done');
   });
 });
 

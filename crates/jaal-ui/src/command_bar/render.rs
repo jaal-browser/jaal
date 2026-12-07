@@ -14,11 +14,10 @@ use crate::{
 
 impl CommandBar {
     fn page_icon(&self, url: &str, tab: Option<Tab>, size: f32) -> AnyElement {
-        let image = self
-            .context
-            .favicons
-            .image(url)
-            .or_else(|| tab.and_then(|tab| self.context.icons.get(&tab).cloned()));
+        let page = tab
+            .and_then(|tab| self.context.tabs.iter().find(|open| open.tab == tab))
+            .map_or(url, |open| open.url.as_str());
+        let image = self.context.favicons.image(page);
         crate::shell::favicon_sized(
             &crate::shell::split_url(url).0,
             image.as_ref(),

@@ -734,6 +734,13 @@ impl Shell {
         self.track_page(state.tab, &state.url, &state.title);
         let same_page = self.tabs[index].url == state.url;
         let current = self.tabs[index].favicon.take();
+        if same_page
+            && state.favicon.is_none()
+            && let Some((_, image)) = &current
+            && self.favicons.forget_tab_icon(&state.url, image)
+        {
+            self.notify_favicon_views(cx);
+        }
         let previous_id = current.as_ref().map(|(id, _)| *id);
         let favicon = self.favicon_for(state.tab, state.favicon, current.filter(|_| same_page));
         if let Some((id, image)) = &favicon
@@ -926,13 +933,11 @@ impl Shell {
             Err(error) => Err(error),
         };
         match image {
-            Ok(render) => match render {
-                Some(render) => Some((id, render)),
-                None => {
-                    log(&format!("ui: favicon {} could not be decoded", id.0));
-                    current
-                }
-            },
+            Ok(Some(render)) => Some((id, render)),
+            Ok(None) => {
+                log(&format!("ui: favicon {} could not be decoded", id.0));
+                current
+            }
             // The icon changed again before this event arrived; the event
             // with the newer ID is already on its way. Keep what's shown.
             Err(jaal_engine::Error::Gone) => current,

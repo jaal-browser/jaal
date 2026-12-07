@@ -77,6 +77,19 @@ impl Favicons {
         }
     }
 
+    pub(crate) fn forget_tab_icon(&self, url: &str, image: &Arc<RenderImage>) -> bool {
+        let Some(page) = page_url(url) else {
+            return false;
+        };
+        let mut icons = self.icons.borrow_mut();
+        if matches!(icons.get(page.as_str()), Some(Icon::Ready(known)) if Arc::ptr_eq(known, image))
+        {
+            icons.remove(page.as_str());
+            return true;
+        }
+        false
+    }
+
     pub(crate) fn remember_history(&self, url: String, png: &[u8]) -> bool {
         let mut icons = self.icons.borrow_mut();
         if !matches!(icons.get(&url), Some(Icon::Pending)) {

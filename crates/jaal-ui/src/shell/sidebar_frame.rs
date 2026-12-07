@@ -517,8 +517,8 @@ impl Render for Shell {
                     .key_context(MENU_CONTEXT)
                     .track_focus(&self.menu_focus)
                     .on_key_down(cx.listener(Self::popup_key))
-                    .on_action(cx.listener(|this, _: &DismissMenu, window, cx| {
-                        this.dismiss_popup_level(window, cx);
+                    .on_action(cx.listener(|this, _: &DismissMenu, _, cx| {
+                        this.dismiss_popup_level(cx);
                     }))
                     .on_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();

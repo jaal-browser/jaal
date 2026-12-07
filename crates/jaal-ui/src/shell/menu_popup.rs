@@ -255,28 +255,37 @@ impl Shell {
         self.restore_menu_focus(cx);
         self.menu_reach = 0;
         self.apply_layout(cx);
-        for (level, popup) in self.menu_popups.iter().enumerate() {
-            let Some(popup) = popup else { continue };
-            let opening = popup.content.update(cx, |view, cx| {
-                view.closing = true;
-                cx.notify();
-                view.opening
-            });
-            cx.spawn(async move |shell, cx| {
-                cx.background_executor().timer(LEAVE).await;
-                let _ = shell.update(cx, |shell, cx| {
-                    if shell.menu_popups[level].as_ref().is_some_and(|popup| {
-                        let view = popup.content.read(cx);
-                        view.closing && view.opening == opening
-                    }) {
-                        shell.hide_menu_popup(level, cx);
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
-        }
+        self.fade_menu_level(1, cx);
+        self.fade_menu_level(0, cx);
         cx.notify();
+    }
+
+    fn fade_menu_level(&self, level: usize, cx: &mut Context<Self>) {
+        let Some(popup) = &self.menu_popups[level] else {
+            return;
+        };
+        if motion::reduced() {
+            self.hide_menu_popup(level, cx);
+            return;
+        }
+        let opening = popup.content.update(cx, |view, cx| {
+            view.closing = true;
+            cx.notify();
+            view.opening
+        });
+        cx.spawn(async move |shell, cx| {
+            cx.background_executor().timer(LEAVE).await;
+            let _ = shell.update(cx, |shell, cx| {
+                if shell.menu_popups[level].as_ref().is_some_and(|popup| {
+                    let view = popup.content.read(cx);
+                    view.closing && view.opening == opening
+                }) {
+                    shell.hide_menu_popup(level, cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn update_menu_highlights(&self, cx: &mut Context<Self>) {
@@ -504,9 +513,17 @@ impl Shell {
         }
     }
 
-    pub(super) fn dismiss_popup_level(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu.as_ref().is_some_and(|menu| menu.sub.is_some()) {
-            self.select_popup_submenu(None, false, window, cx);
+    pub(super) fn dismiss_popup_level(&mut self, cx: &mut Context<Self>) {
+        if let Some(menu) = &mut self.menu
+            && let Some(row) = menu.sub.take()
+        {
+            menu.popup.submenu = None;
+            menu.popup.aim = None;
+            menu.popup.highlight = [Some(row), None];
+            menu.popup.keyboard_level = 0;
+            self.menu_hover_task = None;
+            self.update_menu_highlights(cx);
+            self.fade_menu_level(1, cx);
         } else {
             self.fade_popup_menu(cx);
         }
@@ -514,7 +531,7 @@ impl Shell {
 }
 
 impl Render for MenuView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
         let level = self.level;
         let rect = self.rect;

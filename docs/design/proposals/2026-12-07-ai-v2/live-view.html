@@ -14,7 +14,7 @@
 .s-brand .fv { width: 24px; height: 24px; }
 .s-top nav { display: flex; gap: 24px; color: var(--pg-mut); }
 .s-top .who { margin-left: auto; color: var(--pg-mut); }
-.s-body { display: grid; grid-template-columns: 560px 320px; gap: 56px; width: 936px; margin: 0 auto; padding-top: 36px; }
+.s-body { display: grid; grid-template-columns: 560px 320px; gap: 56px; width: 936px; margin: 0 auto; padding-top: 24px; }
 .s-crumb { color: var(--pg-mut); font-size: 13px; }
 .site h1 { margin: 4px 0 24px; font-size: 28px; line-height: 36px; font-weight: 650; letter-spacing: -0.01em; }
 .s-label { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
@@ -61,18 +61,20 @@ body.shot .hl, body.shot .acur { animation: none; }
 body.shot .acur::before { animation: none; opacity: .45; transform: scale(1); }
 .ucur { position: absolute; z-index: 4; left: 232px; top: 30px; width: 18px; height: 18px; pointer-events: none; filter: drop-shadow(0 1px 1px rgb(0 0 0 / .35)); }
 
-/* Status pill: who is driving, the current step, and the two ways out. */
-.pill { position: absolute; z-index: 6; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: max-content; height: 44px; padding: 0 6px 0 12px; border-radius: 22px; white-space: nowrap; }
-.pill > * { flex: none; }
-.pill .tg { width: 20px; height: 20px; border-radius: 6px; background: var(--accent); color: var(--on-accent); }
-.pill .tg.you { background: var(--fill); color: var(--ink); }
-.pill b { font-weight: 600; }
-.pill .now { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 4px 0 8px; border-radius: 6px; color: var(--ink-2); }
-.pill .now.open { background: var(--fill); }
-.pill .now .ic { width: 12px; height: 12px; color: var(--ink-3); }
-.pill .sep { width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
-.pill .btn { border-radius: 16px; }
-.steps { position: absolute; z-index: 6; top: 64px; left: 50%; transform: translateX(-50%); width: 420px; padding: 8px; border-radius: 12px; }
+/* Agent bar: who is driving, the current step, and the two ways out.
+   It is docked in jaal's chrome above the page, so it never covers the site's own header
+   and Stop stays in one place. The page area is 40 px shorter while it shows. */
+.abar { position: absolute; left: 252px; right: 8px; top: 8px; display: flex; align-items: center; gap: 8px; height: 32px; padding-left: 4px; white-space: nowrap; }
+.abar > * { flex: none; }
+.abar > .grow { flex: 1; }
+.abar .tg { width: 20px; height: 20px; border-radius: 6px; background: var(--accent); color: var(--on-accent); }
+.abar .tg.you { background: var(--fill); color: var(--ink); }
+.abar b { font-weight: 600; }
+.abar .now { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 4px 0 8px; border-radius: 6px; color: var(--ink-2); }
+.abar .now.open { background: var(--fill); }
+.abar .now .ic { width: 12px; height: 12px; color: var(--ink-3); }
+.page.docked { top: 48px; }
+.steps { position: absolute; z-index: 6; top: 44px; left: 408px; width: 420px; padding: 8px; border-radius: 12px; }
 .steps div { display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 8px; color: var(--ink-2); }
 .steps div.cur { color: var(--ink); }
 .steps .ic { width: 14px; height: 14px; color: var(--ink-3); stroke-width: 1.8; }
@@ -140,12 +142,12 @@ function site() {
       <p>Signed in as kn23@stateu.edu. You can hold one room for up to 3 hours a day.</p></aside></div></div>`;
 }
 
-function pill() {
+function bar() {
   if (mine) {
-    return `<div class="pill glass"><span class="tg you">${I('hand')}</span><b>You're driving</b><span class="now">Sol paused at step 4 · you changed 2 fields</span><span class="sep"></span>
+    return `<div class="abar"><span class="tg you">${I('hand')}</span><b>You're driving</b><span class="now">Sol paused at step 4 · you changed 2 fields</span><span class="grow"></span>
       <button class="btn primary">Give back</button><button class="btn ghost">${I('stop')}Stop</button></div>`;
   }
-  return `<div class="pill glass"><span class="tg">${I('thread')}</span><b>Book a study room</b><span class="now${state === 'steps' ? ' open' : ''}">Picking 4:00 PM on Thursday<span class="cap mut num">Step 4</span>${I('chevd')}</span><span class="sep"></span>
+  return `<div class="abar"><span class="tg">${I('thread')}</span><b>Book a study room</b><span class="now${state === 'steps' ? ' open' : ''}">Picking 4:00 PM on Thursday<span class="cap mut num">Step 4</span>${I('chevd')}</span><span class="grow"></span>
     <button class="btn">${I('hand')}Take over</button><button class="btn ghost">${I('stop')}Stop</button></div>`;
 }
 const steps = () => `<div class="steps glass">
@@ -183,9 +185,9 @@ function today() {
 
 mount({
   title: 'Browser-use live view', states: STATES, state,
-  note: 'An agent works in a tab while you watch. jaal draws the edge, the pill, the cursor and the highlight above the page, so a site cannot read or fake them. A click or a key press in the page takes over. Give back hands the agent what you changed.',
+  note: 'An agent works in a tab while you watch. The agent bar is docked in jaal\'s chrome above the page, so it never covers the site and Stop stays in one place. jaal draws the edge, the cursor and the highlight above the page, so a site cannot read or fake them. A click or a key press in the page takes over. Give back hands the agent what you changed.',
   render: () => sidebar({ addr: state === 'thread' ? '<b>jaal</b>/thread/book-a-study-room' : '<b>library.stateu.edu</b>/rooms/reserve', today: today() })
-    + (state === 'thread' ? `<main class="page">${thread()}</main>` : `<main class="page${mine ? '' : ' driven'}">${site()}${pill()}${state === 'steps' ? steps() : ''}</main>`),
+    + (state === 'thread' ? `<main class="page">${thread()}</main>` : `${bar()}<main class="page docked${mine ? '' : ' driven'}">${site()}</main>${state === 'steps' ? steps() : ''}`),
 });
 </script>
 </body>

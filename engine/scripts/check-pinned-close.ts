@@ -77,6 +77,19 @@ async function check(theme: "light" | "dark") {
       ps("postdrag", side.hwnd, x(100), y(row), x(100), y(SPACE_LABEL));
       return waitFor("the fixture page pinned", 5_000, () => pins().find((pin) => pin.url === pinnedUrl));
     };
+    // Commit the fixture pages once the browser is ready. On a cold Windows
+    // start Chromium can restart its network service during the first load.
+    for (const [url, title] of [[otherUrl, "Other page"], [pinnedUrl, "Pinned page"]]) {
+      const fixture = await waitFor(`the launch tab for ${title}`, 10_000, () => target(url));
+      if (fixture.title === title) continue;
+      const contents = await DevTools.connect(fixture.webSocketDebuggerUrl);
+      try {
+        await contents.send("Page.navigate", { url });
+        await waitFor(`the committed page ${title}`, 15_000, () => target(url)?.title === title);
+      } finally {
+        contents.close();
+      }
+    }
     const other = await waitFor("both pages", 20_000, () => target(pinnedUrl)?.title === "Pinned page" && target(otherUrl));
     await pin(TODAY_SECOND);
     const shot = (state: string) => {

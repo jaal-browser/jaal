@@ -37,7 +37,7 @@ use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, MouseButton,
     MouseDownEvent, Pixels, RenderImage, SharedString, Subscription, Task, UniformListScrollHandle,
-    Window, actions, canvas, div, img, prelude::*, px, rgb, svg,
+    Window, actions, canvas, div, prelude::*, px, rgb, svg,
 };
 use jaal_engine::NativeView;
 use jaal_engine::{
@@ -235,6 +235,8 @@ pub struct Config {
     /// The engine is bringing the last session back: restored tabs take
     /// their places from the sidebar's file.
     pub restore: bool,
+    /// The engine is opening the configured startup pages in their saved order.
+    pub startup_pages: bool,
     /// How many fixture rows to show beneath the tabs for the scroll benchmark.
     pub fake_rows: usize,
     pub dark: Option<bool>,
@@ -305,7 +307,12 @@ pub struct Shell {
     layout: Layout,
     layout_path: Option<PathBuf>,
     strip: Vec<Tab>,
+    /// New Today tabs awaiting their move in Chromium, oldest first.
+    new_today: Vec<Tab>,
+    tab_strip_sync_scheduled: bool,
+    /// The list passed at launch already has an explicit order.
     launch_tabs: usize,
+    startup_pages: bool,
     places: HashMap<Tab, Place>,
     pending_tab_closes: HashMap<Tab, TabClose>,
     recent_closes: Vec<RecentClose>,
@@ -556,7 +563,10 @@ impl Shell {
             layout,
             layout_path,
             strip: Vec::new(),
+            new_today: Vec::new(),
+            tab_strip_sync_scheduled: false,
             launch_tabs: config.urls.len(),
+            startup_pages: config.startup_pages,
             places: HashMap::new(),
             pending_tab_closes: HashMap::new(),
             recent_closes: Vec::new(),
@@ -684,7 +694,7 @@ impl Shell {
         &self.tabs
     }
 
-    fn active_row(&self) -> Option<&TabRow> {
+    pub(crate) fn active_row(&self) -> Option<&TabRow> {
         self.tabs.iter().find(|row| Some(row.tab) == self.active)
     }
 
@@ -703,7 +713,7 @@ impl Shell {
             }
             Event::TabInserted(state) | Event::TabState(state) => {
                 if matches!(event_kind, EventKind::Inserted) {
-                    self.on_tab_inserted(state.tab, state.index);
+                    self.on_tab_inserted(state.tab, state.index, cx);
                 }
                 let loaded = !state.loading && !state.url.is_empty();
                 #[cfg(feature = "mock")]
@@ -830,6 +840,7 @@ impl Shell {
             }
             Event::TabMoved { tab, index } => {
                 self.on_tab_moved(tab, index);
+                self.schedule_tab_strip_sync(cx);
                 cx.notify();
             }
             Event::SessionRestored(restored) if restored == self.engine_window => {
@@ -1049,7 +1060,7 @@ impl Shell {
                 .absolute()
                 .size_full(),
             )
-            .child(favicon(&row.info.name, row.icon.as_ref(), theme))
+            .child(favicons::render(row.icon.as_ref(), theme.ink_3, 16.))
             .when(!badge.is_empty(), |button| {
                 // Chrome's badge: the extension's color, white text, over the
                 // icon's bottom-right corner.
@@ -1118,7 +1129,12 @@ impl Shell {
         }
     }
 
-    fn page_favicon(&self, url: &str, live: Option<&TabRow>) -> gpui::AnyElement {
+    fn page_favicon(
+        &self,
+        surface: &'static str,
+        url: &str,
+        live: Option<&TabRow>,
+    ) -> gpui::AnyElement {
         let url = live.map_or(url, |row| row.url.as_str());
         let image = match live {
             Some(row) => row
@@ -1128,7 +1144,8 @@ impl Shell {
                 .or_else(|| self.favicons.cached(url)),
             None => self.favicons.image(url),
         };
-        favicon(&split_url(url).0, image.as_ref(), &self.theme)
+        self.favicons
+            .render_page(surface, url, image.as_ref(), self.theme.ink_3, 16.)
     }
 
     /// A scroll over the sidebar. Mostly sideways, it is a swipe between
@@ -1726,57 +1743,6 @@ pub(crate) fn render_image(image: jaal_engine::Image) -> Option<Arc<RenderImage>
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
 }
 
-/// A tab's icon: the page's favicon, or until it has one, its site's first
-/// letter on a tile whose color comes from the host.
-pub(crate) fn favicon(
-    host: &str,
-    image: Option<&Arc<RenderImage>>,
-    theme: &Theme,
-) -> gpui::AnyElement {
-    favicon_sized(host, image, theme, 16.)
-}
-
-pub(crate) fn favicon_sized(
-    host: &str,
-    image: Option<&Arc<RenderImage>>,
-    theme: &Theme,
-    size: f32,
-) -> gpui::AnyElement {
-    if let Some(image) = image {
-        return img(image.clone())
-            .size(px(size))
-            .flex_none()
-            .rounded(px(size / 4.))
-            .into_any_element();
-    }
-    let letter = host
-        .chars()
-        .find(|c| c.is_alphanumeric())
-        .map(|c| c.to_uppercase().to_string())
-        .unwrap_or_else(|| "·".into());
-    let hue = host.bytes().fold(0u32, |hash, byte| {
-        hash.wrapping_mul(31).wrapping_add(byte as u32)
-    }) % 360;
-    div()
-        .size(px(size))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(size / 4.))
-        .bg(theme::oklch(
-            if theme.dark { 0.62 } else { 0.56 },
-            0.13,
-            hue as f32,
-            1.,
-        ))
-        .text_size(px(size * 9. / 16.))
-        .font_weight(FontWeight::BOLD)
-        .text_color(gpui::white())
-        .child(letter)
-        .into_any_element()
-}
-
 impl Focusable for Shell {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
@@ -1902,6 +1868,7 @@ mod mock {
                     Config {
                         urls: vec![OTHER.into(), PINNED.into()],
                         restore: false,
+                        startup_pages: false,
                         fake_rows: 0,
                         dark: Some(false),
                         frameless: false,

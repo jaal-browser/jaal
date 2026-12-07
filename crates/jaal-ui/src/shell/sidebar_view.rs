@@ -129,33 +129,34 @@ impl Shell {
 
     /// A new tab: where the last session had it, where the sidebar asked for
     /// it, or in the active space's Today.
-    pub(super) fn on_tab_inserted(&mut self, tab: Tab, index: Option<usize>) {
+    pub(super) fn on_tab_inserted(
+        &mut self,
+        tab: Tab,
+        index: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
         let index = index.unwrap_or(self.strip.len()).min(self.strip.len());
         self.strip.insert(index, tab);
         let launching = self.launch_tabs > 0;
         self.launch_tabs = self.launch_tabs.saturating_sub(1);
-        if self.places.contains_key(&tab) {
-            self.save_layout();
-            return;
-        }
         let restored = self
             .restoring
             .as_ref()
             .and_then(|places| places.get(index).copied())
             .filter(|place| self.place_is_free(*place));
         let place = restored.unwrap_or(Place::Today(self.layout.active_space));
-        self.places.insert(tab, place);
-        if !launching
-            && self.restoring.is_none()
-            && self.settings.new_tabs_at_top
-            && let Place::Today(space) = place
-            && let Some(first) = self.strip[..index]
-                .iter()
-                .position(|other| self.places.get(other) == Some(&Place::Today(space)))
-        {
-            let _ = self.engine.move_tab(tab, first);
+        if let std::collections::hash_map::Entry::Vacant(entry) = self.places.entry(tab) {
+            entry.insert(place);
+            if self.restoring.is_none()
+                && !launching
+                && !self.startup_pages
+                && self.settings.new_tabs_at_top
+            {
+                self.new_today.push(tab);
+            }
         }
         self.save_layout();
+        self.schedule_tab_strip_sync(cx);
     }
 
     /// Whether a restored tab may take this place: its item or space still
@@ -171,6 +172,7 @@ impl Shell {
 
     pub(super) fn on_tab_removed(&mut self, tab: Tab, window_closing: bool, keep_pin: bool) {
         self.strip.retain(|other| *other != tab);
+        self.new_today.retain(|other| *other != tab);
         let place = self.places.remove(&tab);
         self.last_active.retain(|_, other| *other != tab);
         // The window's tabs leave one by one as it closes, and the session
@@ -197,7 +199,67 @@ impl Shell {
 
     pub(super) fn on_session_restored(&mut self) {
         self.restoring = None;
+        self.startup_pages = false;
         self.save_layout();
+    }
+
+    /// Chrome posts insert and move events. Give queued events a chance to
+    /// arrive before reconciling the sidebar's visible order with its strip.
+    pub(super) fn schedule_tab_strip_sync(&mut self, cx: &mut Context<Self>) {
+        if self.tab_strip_sync_scheduled
+            || self.restoring.is_some()
+            || self.startup_pages
+            || self.closing
+        {
+            return;
+        }
+        self.tab_strip_sync_scheduled = true;
+        cx.spawn(async move |this, cx| {
+            let _ = this.update(cx, |this, _| {
+                this.tab_strip_sync_scheduled = false;
+                this.sync_tab_strip();
+            });
+        })
+        .detach();
+    }
+
+    fn sync_tab_strip(&mut self) {
+        if self.closing {
+            return;
+        }
+        let mut order = self.tab_order();
+        let mut included: std::collections::HashSet<_> = order.iter().copied().collect();
+        // Tabs outside the active space follow the visible ones. Keep their
+        // relative order too, including newly opened tabs in those spaces.
+        order.extend(
+            self.new_today
+                .iter()
+                .rev()
+                .chain(&self.strip)
+                .copied()
+                .filter(|tab| included.insert(*tab)),
+        );
+        if self.strip == order {
+            self.new_today.clear();
+            return;
+        }
+        let mut strip = self.strip.clone();
+        for (index, tab) in order.into_iter().enumerate() {
+            if strip.get(index) == Some(&tab) {
+                continue;
+            }
+            let Some(from) = strip.iter().position(|other| *other == tab) else {
+                continue;
+            };
+            if let Err(error) = self.engine.move_tab(tab, index) {
+                log(&format!("ui: could not sync the tab strip: {error}"));
+                break;
+            }
+            // Later moves in this batch use the new indexes. The posted
+            // TabMoved events update self.strip and the saved layout.
+            strip.remove(from);
+            strip.insert(index, tab);
+        }
     }
 
     /// The active tab changed to `tab`. Its space becomes the active one,
@@ -249,7 +311,7 @@ impl Shell {
     /// the active space's pinned items (inside open folders), then its Today
     /// tabs. Ctrl+Tab and Ctrl+1 to 9 walk this order, as Chrome's walk its
     /// tab strip.
-    pub(super) fn tab_order(&self) -> Vec<Tab> {
+    pub(crate) fn tab_order(&self) -> Vec<Tab> {
         let mut order: Vec<Tab> = self
             .layout
             .favorites
@@ -288,10 +350,16 @@ impl Shell {
         cx.notify();
     }
 
-    /// A space's Today tabs, in the window's tab order.
+    /// A space's Today tabs, with new tabs first while Chromium moves them.
     pub(super) fn today_tabs(&self, space: Id) -> Vec<Tab> {
-        self.strip
+        self.new_today
             .iter()
+            .rev()
+            .chain(
+                self.strip
+                    .iter()
+                    .filter(|tab| !self.new_today.contains(tab)),
+            )
             .copied()
             .filter(|tab| self.places.get(tab) == Some(&Place::Today(space)))
             .collect()
@@ -346,6 +414,7 @@ impl Shell {
             self.apply_space_theme();
             self.start_color_change(from);
             self.save_layout();
+            self.schedule_tab_strip_sync(cx);
         }
         if show_its_tab {
             match self.best_tab_in(space) {
@@ -443,6 +512,7 @@ impl Shell {
             self.set_active_space(space, true, cx);
         }
         self.save_layout();
+        self.schedule_tab_strip_sync(cx);
         cx.notify();
     }
 
@@ -835,6 +905,7 @@ impl Shell {
             Action::DeleteSpace(id) => self.delete_space(id, cx),
         }
         self.save_layout();
+        self.schedule_tab_strip_sync(cx);
         cx.notify();
     }
 
@@ -1045,6 +1116,7 @@ impl Shell {
             },
         }
         self.save_layout();
+        self.schedule_tab_strip_sync(cx);
         cx.notify();
     }
 
@@ -1211,7 +1283,7 @@ impl Shell {
                             .hover(|style| style.bg(theme.tile_hover))
                     })
                     .on_click(cx.listener(move |this, _, _, cx| this.open_place(place, &url, cx)))
-                    .child(self.page_favicon(&saved.url, live));
+                    .child(self.page_favicon("favorite", &saved.url, live));
                 self.interactive(
                     tile,
                     Dragged::Favorite(id),
@@ -1365,6 +1437,7 @@ impl Shell {
                             *open = !*open;
                         }
                         this.save_layout();
+                        this.schedule_tab_strip_sync(cx);
                         cx.notify();
                     }))
                     .text_color(theme.ink)
@@ -1408,7 +1481,7 @@ impl Shell {
                     div()
                         .flex_none()
                         .when(tab.is_none(), |icon| icon.opacity(0.45))
-                        .child(self.page_favicon(&saved.url, live)),
+                        .child(self.page_favicon("pinned", &saved.url, live)),
                 )
                 .child(div().flex_1().truncate().child(title.clone()))
                 .child(self.close_button(
@@ -1529,7 +1602,7 @@ impl Shell {
             })
             .when(!active, |row| row.hover(|style| style.bg(theme.fill_hover)))
             .on_click(cx.listener(move |this, _, _, cx| this.activate_tab(tab, cx)))
-            .child(self.page_favicon(&row.url, Some(row)))
+            .child(self.page_favicon("today", &row.url, Some(row)))
             .child(div().flex_1().truncate().child(row.title.clone()))
             // Back from Later: an accent mark until it is looked at.
             .when(self.woke.contains(&tab), |row| {

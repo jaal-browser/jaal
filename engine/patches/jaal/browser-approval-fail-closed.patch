@@ -64,43 +64,6 @@ diff --git a/content/browser/devtools/devtools_url_loader_interceptor_unittest.c
  // Verifies that a browser-initiated request using a renderer process ID
  // (such as a dedicated worker main script fetch via WorkerScriptFetcher)
  // with a negative request ID succeeds and is intercepted without error.
-diff --git a/content/public/browser/devtools_fetch_detach_policy.h b/content/public/browser/devtools_fetch_detach_policy.h
-new file mode 100644
---- /dev/null
-+++ b/content/public/browser/devtools_fetch_detach_policy.h
-@@ -0,0 +1,21 @@
-+// Copyright 2026 The Chromium Authors
-+// Use of this source code is governed by a BSD-style license that can be
-+// found in the LICENSE file.
-+
-+#ifndef CONTENT_PUBLIC_BROWSER_DEVTOOLS_FETCH_DETACH_POLICY_H_
-+#define CONTENT_PUBLIC_BROWSER_DEVTOOLS_FETCH_DETACH_POLICY_H_
-+
-+#include "content/common/content_export.h"
-+
-+namespace content {
-+
-+class DevToolsAgentHostClient;
-+
-+// Sets a native client's Fetch detach policy. Call on the UI thread before
-+// attaching. Clear the policy after detaching all sessions.
-+CONTENT_EXPORT void SetFailClosedFetchDetach(DevToolsAgentHostClient* client,
-+                                            bool enabled);
-+
-+}  // namespace content
-+
-+#endif  // CONTENT_PUBLIC_BROWSER_DEVTOOLS_FETCH_DETACH_POLICY_H_
-diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
---- a/content/public/browser/BUILD.gn
-+++ b/content/public/browser/BUILD.gn
-@@ -142,6 +142,7 @@
-     "devtools_agent_host.h",
-     "devtools_agent_host_client.cc",
-     "devtools_agent_host_client.h",
-+    "devtools_fetch_detach_policy.h",
-     "devtools_agent_host_client_channel.h",
-     "devtools_agent_host_observer.cc",
-     "devtools_agent_host_observer.h",
 diff --git a/content/browser/devtools/protocol/fetch_handler.cc b/content/browser/devtools/protocol/fetch_handler.cc
 --- a/content/browser/devtools/protocol/fetch_handler.cc
 +++ b/content/browser/devtools/protocol/fetch_handler.cc
@@ -122,7 +85,7 @@ diff --git a/content/browser/devtools/protocol/fetch_handler.cc b/content/browse
  #include "content/browser/devtools/devtools_url_loader_interceptor.h"
  #include "content/browser/devtools/protocol/network_handler.h"
  #include "content/public/browser/browser_thread.h"
-+#include "content/public/browser/devtools_fetch_detach_policy.h"
++#include "jaal/fetch_detach_policy.h"  // nogncheck
  #include "net/http/http_request_headers.h"
  #include "net/http/http_response_headers.h"
  #include "net/http/http_status_code.h"

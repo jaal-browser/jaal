@@ -28,6 +28,7 @@ source_set("jaal") {
     "engine.h",
     "extensions.cc",
     "extensions.h",
+    "fetch_detach_policy.h",
     "import_session.cc",
     "import_sources.cc",
     "import_sources.h",

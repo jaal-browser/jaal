@@ -289,16 +289,18 @@ One `run` call can fill a form, walk five result pages and return three lines. T
 Mockup: [live view](design/proposals/2026-12-07-ai-v2/live-view.html), with four states: the agent driving, the last steps, the user driving, and the live card on the thread page. Screenshots in both themes are in `design/proposals/2026-12-07-ai-v2/shots/`.
 
 - **Sidebar.** The thread row shows the spinner and the step title. The tab being driven shows a small moving mark on its icon. A space with a waiting run gets a dot on its icon.
-- **In the tab.** GPUI draws all of this above the page in a click-through overlay. Nothing is injected into the page, so a site can't read, move or fake it.
+- **The agent bar.** A 32 px bar docked in jaal's chrome, above the page: thread title, step title and step count on the left, Take over and Stop on the right. A click on the step opens the last five steps.
+  - It sits outside the page, so it never covers the site's own header or a control the agent needs. A floating pill did both. A pill that moves out of the way also moves Stop away from where the user reaches for it.
+  - The page area gets 40 px shorter while the bar shows. jaal resizes the page once, before the turn's first action on a visible tab, and once more when the turn ends. The bar stays through a takeover, so the page doesn't resize between actions.
+- **In the tab.** GPUI draws the rest above the page in a click-through overlay. Nothing is injected into the page, so a site can't read, move or fake it.
   - A 2 px accent edge around the page while an agent holds the lease.
-  - A status pill at the top center: thread title, step title, step count, Take over, Stop. A click on the step opens the last five steps.
   - The agent's cursor, tagged with the model's short name, or the client's name for an outside agent. It glides to each target in 200 ms and shows a ripple on click.
   - A highlight on the element being used, for 600 ms. Filled text appears at once. There is no fake typing.
 - **The overlay never slows the agent.** The engine sends the input first. The cursor animates alongside. A tab nobody is looking at draws no overlay.
-- **Take over.** A click or a key press in the page, or the button, pauses the lease at once. The edge and cursor go away. The pill reads "You're driving", says where the agent paused and how many fields the user changed, and makes **Give back** its main button. Scrolling and moving the mouse don't take over, so the user can read along.
+- **Take over.** A click or a key press in the page, or the button, pauses the lease at once. The edge and cursor go away. The bar reads "You're driving", says where the agent paused and how many fields the user changed, and makes **Give back** its main button. Scrolling and moving the mouse don't take over, so the user can read along.
 - **Give back.** jaal takes a fresh snapshot and tells the agent what the user did and how the page changed. The agent then continues.
 - **From the thread page.** Each working tab shows a live card: a small picture refreshed after each action, and the step title. A click opens the tab. Pictures stay in memory.
-- **Engine addition.** An action event with the tab, the action type, the ref, the element's box in page coordinates and the title (ABI 1.18).
+- **Engine addition.** An action event with the tab, the action type, the ref, the element's box in page coordinates and the title. It takes the next free ABI minor at merge.
 - Sites that offer WebMCP tools get used before clicking through their UI.
 
 ### Targets
@@ -517,7 +519,7 @@ Each step ends with a check that passes or fails. "In flight" names work that st
 | A2 | Tab cleanup with digests, rules and space instructions | in flight, Sol | Clean up on 40 fixture tabs moves them, the toast's Undo restores the sidebar, a rule made from words matches the tabs it showed, and no tab under a thread moved. |
 | A4 | Browser use from threads: tools, approval held in the engine, receipts | in flight, Sol | A thread fills a fixture form, the submit waits for approval, Deny sends nothing, and the receipt says confirmed. |
 | A4b | Page format, net diffs, settle, `read`, `find`, budgets | new, Sol | The budget test passes. On F1 to F4 the scripted token totals meet section 4's targets, including half of Playwright MCP's. |
-| A4c | Live view: overlay, pill, sidebar status, Take over and Give back | new, Opus designs and reviews, Sol builds the engine event | In a real-browser screenshot the cursor, highlight and pill match the mockup in both themes. A click in the page pauses the agent within one action, and Give back resumes it with a diff. |
+| A4c | Live view: agent bar, overlay, sidebar status, Take over and Give back | new, Opus designs and reviews, Sol builds the engine event on the next free ABI minor | In a real-browser screenshot the bar, cursor and highlight match the mockup in both themes, and the bar covers no page pixel. A click in the page pauses the agent within one action, and Give back resumes it with a diff. |
 | A4d | `run` in a QuickJS sandbox | new, Sol | F1 to F4 meet the `run` step targets in the opt-in eval. A script that tries file or network access fails. |
 | A5 | `jaal` CLI, `jaal mcp`, pairing, the Agent profile, skill install | new, Sol, with Opus for the pairing card | Claude Code and Codex finish F1 through the CLI and through MCP. The session shows as a thread in the Agents space. An unpaired process gets nothing. |
 | A6 | Vault: `sign_in`, the picker, grants, sealing, the log | new, Opus | An agent signs in to a fixture site. A check tries every read path and the password appears in none. A lookalike origin gets `wrong_site`. |

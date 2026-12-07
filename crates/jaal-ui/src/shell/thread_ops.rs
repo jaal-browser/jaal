@@ -13,7 +13,7 @@ use crate::{
 };
 
 impl Shell {
-    pub fn ask(&mut self, prompt: String, tab: Option<(Tab, String)>, cx: &mut Context<Self>) {
+    pub fn ask(&mut self, prompt: String, tab: Option<Tab>, cx: &mut Context<Self>) {
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,
@@ -21,9 +21,10 @@ impl Shell {
             provider: std::env::var("JAAL_AI_PROVIDER").unwrap_or_else(|_| "codex".into()),
             closed: false,
         };
-        let page = tab.and_then(|(tab, url)| {
+        let page = tab.and_then(|tab| {
             self.active_row()
-                .filter(|row| row.tab == tab && row.url == url)
+                .filter(|row| row.tab == tab)
+                .filter(|row| row.url.starts_with("https://") || row.url.starts_with("http://"))
                 .map(|row| {
                     (
                         tab,
@@ -59,7 +60,6 @@ impl Shell {
                     shell.row_for(tab).is_some_and(|row| row.url == page.url)
                 });
                 if !matches!(same_page, Ok(true)) {
-                    lease = Err(Error::Gone);
                     break;
                 }
                 lease = engine.browser_lease_start(tab);
@@ -81,12 +81,15 @@ impl Shell {
             };
             let _ = this.update(cx, |shell, cx| {
                 // The snapshot may complete after navigation in the same tab.
-                let attachment = (include_metadata
-                    && shell.row_for(tab).is_some_and(|row| row.url == page.url))
-                .then_some((&page, snapshot.as_ref()));
+                let snapshot = snapshot
+                    .as_ref()
+                    .filter(|_| shell.row_for(tab).is_some_and(|row| row.url == page.url));
+                let attachment = include_metadata.then_some((&page, snapshot));
                 let request = ai::ask_request(&thread.id, thread.space, &run, &prompt, attachment);
                 if let Some(text) = request["page"]["text"].as_str() {
                     log(&format!("ui: Ask attached {} page text bytes", text.len()));
+                } else {
+                    log("ui: Ask could not attach the selected tab");
                 }
                 shell.send_ai(request, cx);
             });

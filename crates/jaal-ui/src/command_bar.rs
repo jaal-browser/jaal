@@ -648,12 +648,7 @@ impl CommandBar {
             (pick, self.context.mode)
         };
         let this_tab = self.context.this_tab.as_ref().map(|this_tab| this_tab.tab);
-        let ask_tab = self
-            .context
-            .this_tab
-            .as_ref()
-            .filter(|tab| self.context.ask_tab == Some(tab.tab))
-            .map(|tab| (tab.tab, tab.url.clone()));
+        let ask_tab = self.context.ask_tab;
         let _ = self.engine.stop_suggesting(self.engine_window);
         let _ = self.shell.update(cx, |shell, cx| {
             match pick {

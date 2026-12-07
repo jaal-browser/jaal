@@ -44,21 +44,28 @@ pub(crate) struct Menu<'a> {
     pub trace: fn(String) -> Option<AnyElement>,
 }
 
+/// One row of the menu. `target` names it for the checks and as its ID.
+struct Item {
+    label: SharedString,
+    note: Option<&'static str>,
+    checked: bool,
+    target: String,
+    pick: Option<Choice>,
+}
+
 impl Menu<'_> {
-    fn item(
-        &self,
-        id: SharedString,
-        label: SharedString,
-        note: Option<&'static str>,
-        checked: bool,
-        target: String,
-        pick: Option<Choice>,
-        on_pick: &OnPick,
-    ) -> AnyElement {
+    fn item(&self, item: Item, on_pick: &OnPick) -> AnyElement {
+        let Item {
+            label,
+            note,
+            checked,
+            target,
+            pick,
+        } = item;
         let theme = self.theme;
         let on_pick = on_pick.clone();
         div()
-            .id(id)
+            .id(SharedString::from(target.clone()))
             .h(px(size::CONTROL))
             .px(px(space::S2))
             .flex()
@@ -96,12 +103,13 @@ impl Menu<'_> {
         let mut rows = Vec::new();
         if self.follow_default {
             rows.push(self.item(
-                "same-as-default".into(),
-                "Same as default".into(),
-                None,
-                self.current.is_none(),
-                format!("{}-default", self.prefix),
-                None,
+                Item {
+                    label: "Same as default".into(),
+                    note: None,
+                    checked: self.current.is_none(),
+                    target: format!("{}-default", self.prefix),
+                    pick: None,
+                },
                 &on_pick,
             ));
         }
@@ -134,15 +142,16 @@ impl Menu<'_> {
                     None
                 };
                 rows.push(self.item(
-                    format!("{provider}-{}", model.id).into(),
-                    model.name.clone().into(),
-                    note,
-                    checked,
-                    format!("{}-{provider}-{}", self.prefix, model.id),
-                    Some(Choice {
-                        provider: provider.clone(),
-                        model: model.id.clone(),
-                    }),
+                    Item {
+                        label: model.name.clone().into(),
+                        note,
+                        checked,
+                        target: format!("{}-{provider}-{}", self.prefix, model.id),
+                        pick: Some(Choice {
+                            provider: provider.clone(),
+                            model: model.id.clone(),
+                        }),
+                    },
                     &on_pick,
                 ));
             }

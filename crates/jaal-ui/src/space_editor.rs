@@ -89,9 +89,9 @@ enum Side {
 /// this space's own model. None while AI threads are off: the row is gone.
 #[derive(Clone)]
 pub struct SpaceAi {
-    pub settings: AiSettings,
-    pub providers: Option<ProviderList>,
-    pub model: Option<ModelRef>,
+    pub(crate) settings: AiSettings,
+    pub(crate) providers: Option<ProviderList>,
+    pub(crate) model: Option<ModelRef>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

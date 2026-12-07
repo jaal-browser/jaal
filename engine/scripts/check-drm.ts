@@ -15,9 +15,8 @@ const html = `<!doctype html><title>Widevine check</title><script type="module">
     let result;
     try {
       const access = await navigator.requestMediaKeySystemAccess(${JSON.stringify(keySystem)}, [{
-        initDataTypes: ["webm"],
-        audioCapabilities: [{ contentType: 'audio/webm; codecs="opus"' }],
-        videoCapabilities: [{ contentType: 'video/webm; codecs="vp9"' }],
+        initDataTypes: ["cenc"],
+        audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }],
       }]);
       await access.createMediaKeys();
       result = { keySystem: access.keySystem };

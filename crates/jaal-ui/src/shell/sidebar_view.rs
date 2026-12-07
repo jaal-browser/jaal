@@ -143,12 +143,13 @@ impl Shell {
 
     pub(super) fn on_tab_moved(&mut self, tab: Tab, index: usize) {
         // A move the sidebar made itself is already in the strip; applying it
-        // again after later moves could undo them.
+        // again after later moves could undo them. Chrome reports moves in
+        // the order they were asked for, so another move in between (a new
+        // tab going to the top) leaves the queue as it is.
         if self.expected_moves.front() == Some(&(tab, index)) {
             self.expected_moves.pop_front();
             return;
         }
-        self.expected_moves.clear();
         self.strip.retain(|other| *other != tab);
         let index = index.min(self.strip.len());
         self.strip.insert(index, tab);

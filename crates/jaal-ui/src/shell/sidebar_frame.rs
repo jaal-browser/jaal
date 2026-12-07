@@ -1,7 +1,7 @@
 use gpui::{
-    Context, DispatchPhase, KeyDownEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
-    MouseUpEvent, ScrollWheelEvent, Window, canvas, div, linear_color_stop, linear_gradient,
-    prelude::*, px, uniform_list,
+    Context, DispatchPhase, KeyDownEvent, MouseButton, MouseDownEvent, MouseExitEvent,
+    MouseMoveEvent, MouseUpEvent, ScrollWheelEvent, Window, canvas, div, linear_color_stop,
+    linear_gradient, prelude::*, px, uniform_list,
 };
 use jaal_engine::TabCommand;
 use jaal_shared::bench::{frames_enabled, mark};

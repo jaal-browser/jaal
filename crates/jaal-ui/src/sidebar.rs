@@ -598,7 +598,14 @@ mod tests {
     fn favorites_fill_each_row_with_as_many_tiles_as_fit() {
         // The sidebar's lists are its width less 20 DIPs of padding:
         // 216 at the narrowest sidebar, 460 at the widest.
-        for (width, columns) in [(216., 3), (260., 3), (261., 4), (300., 4), (380., 5), (460., 6)] {
+        for (width, columns) in [
+            (216., 3),
+            (260., 3),
+            (261., 4),
+            (300., 4),
+            (380., 5),
+            (460., 6),
+        ] {
             assert_eq!(favorite_columns(width), columns, "at {width}");
         }
         for width in 216..=460 {

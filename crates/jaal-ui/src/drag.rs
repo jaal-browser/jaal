@@ -397,7 +397,11 @@ fn walk_pinned<'a>(
 }
 
 /// Today's tabs without the dragged ones; `None` is the gap at `target`.
-pub fn today_rows(tabs: &[Tab], dragged: &HashSet<Tab>, target: Option<Target>) -> Vec<Option<Tab>> {
+pub fn today_rows(
+    tabs: &[Tab],
+    dragged: &HashSet<Tab>,
+    target: Option<Target>,
+) -> Vec<Option<Tab>> {
     let mut rows: Vec<Option<Tab>> = tabs
         .iter()
         .copied()
@@ -419,7 +423,11 @@ pub fn today_rows(tabs: &[Tab], dragged: &HashSet<Tab>, target: Option<Target>) 
 }
 
 /// The favorites without the dragged ones; `None` is the gap at `target`.
-pub fn favorite_tiles(ids: &[Id], dragged: &HashSet<Id>, target: Option<Target>) -> Vec<Option<Id>> {
+pub fn favorite_tiles(
+    ids: &[Id],
+    dragged: &HashSet<Id>,
+    target: Option<Target>,
+) -> Vec<Option<Id>> {
     let mut tiles: Vec<Option<Id>> = ids
         .iter()
         .copied()
@@ -460,12 +468,20 @@ pub fn home(
             )
         }
         Dragged::Node(id) => {
-            fn find(nodes: &[Node], parent: Option<Id>, id: Id) -> Option<(Option<Id>, &[Node], usize)> {
+            fn find(
+                nodes: &[Node],
+                parent: Option<Id>,
+                id: Id,
+            ) -> Option<(Option<Id>, &[Node], usize)> {
                 if let Some(at) = nodes.iter().position(|node| node.id() == id) {
                     return Some((parent, nodes, at));
                 }
                 nodes.iter().find_map(|node| match node {
-                    Node::Folder { id: folder, children, .. } => find(children, Some(*folder), id),
+                    Node::Folder {
+                        id: folder,
+                        children,
+                        ..
+                    } => find(children, Some(*folder), id),
                     Node::Item(_) => None,
                 })
             }
@@ -504,7 +520,11 @@ pub enum SlotKind {
     /// A Today tab and the one after it.
     Tab { tab: Tab, next: Option<Tab> },
     /// A pinned row.
-    Node { id: Id, depth: usize, facts: PinFacts },
+    Node {
+        id: Id,
+        depth: usize,
+        facts: PinFacts,
+    },
     /// Where the dragged rows would land now.
     Gap,
     /// The space's name, above its pinned list.
@@ -549,9 +569,8 @@ pub fn list_target(
         SlotKind::Gap => {
             // Over the gap below the last row of a folder, moving left takes
             // the drop out of the folder.
-            if let Some(SlotKind::Node { depth, facts, .. }) = index
-                .checked_sub(1)
-                .map(|above| &slots[above].kind)
+            if let Some(SlotKind::Node { depth, facts, .. }) =
+                index.checked_sub(1).map(|above| &slots[above].kind)
                 && facts.after.len() > 1
                 && current.is_some_and(|current| facts.after.contains(&current))
             {
@@ -569,7 +588,11 @@ pub fn list_target(
             }
         }
         SlotKind::Node { id, depth, facts } => {
-            let (into_from, into_to) = if facts.folder { (0.25, 0.75) } else { (0.5, 0.5) };
+            let (into_from, into_to) = if facts.folder {
+                (0.25, 0.75)
+            } else {
+                (0.5, 0.5)
+            };
             if facts.folder && r >= into_from && r <= into_to {
                 pinned(Target::Into(*id))
             } else if r < into_from || (!facts.folder && before_middle) {
@@ -854,7 +877,11 @@ mod tests {
         selection.extend(Dragged::Tab(tab(10)), &order, None);
         assert_eq!(
             selection.ordered(&order),
-            vec![Dragged::Tab(tab(10)), Dragged::Tab(tab(11)), Dragged::Tab(tab(12))]
+            vec![
+                Dragged::Tab(tab(10)),
+                Dragged::Tab(tab(11)),
+                Dragged::Tab(tab(12))
+            ]
         );
         // From Today, a Shift+click on a pinned row starts a range there.
         selection.extend(Dragged::Node(2), &order, None);
@@ -966,7 +993,13 @@ mod tests {
                     before: Some(4)
                 })
             )),
-            vec![(0, Some(2)), (1, Some(3)), (1, None), (1, Some(4)), (0, Some(5))]
+            vec![
+                (0, Some(2)),
+                (1, Some(3)),
+                (1, None),
+                (1, Some(4)),
+                (0, Some(5))
+            ]
         );
         assert_eq!(
             shape(pinned_rows(
@@ -977,7 +1010,13 @@ mod tests {
                     before: None
                 })
             )),
-            vec![(0, Some(2)), (1, Some(3)), (1, Some(4)), (1, None), (0, Some(5))]
+            vec![
+                (0, Some(2)),
+                (1, Some(3)),
+                (1, Some(4)),
+                (1, None),
+                (0, Some(5))
+            ]
         );
         assert_eq!(
             shape(pinned_rows(&pinned, &none(), Some(Target::PINNED_END))),
@@ -1145,7 +1184,9 @@ mod tests {
     #[test]
     fn folders_never_land_in_today() {
         let slots = stack(vec![
-            SlotKind::TodayTop { first: Some(tab(1)) },
+            SlotKind::TodayTop {
+                first: Some(tab(1)),
+            },
             SlotKind::Tab {
                 tab: tab(1),
                 next: None,
@@ -1252,8 +1293,14 @@ mod tests {
         ];
         assert_eq!(favorite_target(&tiles, 20., 20., None), Target::Favorite(1));
         assert_eq!(favorite_target(&tiles, 60., 20., None), Target::Favorite(2));
-        assert_eq!(favorite_target(&tiles, 140., 20., None), Target::Favorite(3));
-        assert_eq!(favorite_target(&tiles, 200., 70., None), Target::FavoritesEnd);
+        assert_eq!(
+            favorite_target(&tiles, 140., 20., None),
+            Target::Favorite(3)
+        );
+        assert_eq!(
+            favorite_target(&tiles, 200., 70., None),
+            Target::FavoritesEnd
+        );
     }
 
     #[test]

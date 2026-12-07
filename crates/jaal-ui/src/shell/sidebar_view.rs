@@ -18,7 +18,6 @@ use crate::motion;
 use crate::sidebar::{self, Id, Node, Place, Saved, Spot};
 use crate::space_editor::{self, Mode, SpaceEditor};
 use crate::text_input::{TextInput, TextInputEvent};
-use crate::theme::Theme;
 use gpui::{
     AnimationExt, AnyElement, ClipboardItem, Context, Focusable, FontWeight, KeyBinding,
     MouseButton, MouseDownEvent, SharedString, Window, actions, anchored, deferred, div, point,

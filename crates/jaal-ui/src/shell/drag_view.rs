@@ -8,8 +8,8 @@
 //! the layout put it as it is prepainted (`Slide`), in the same frame, and is
 //! drawn where its spring is, so a change of order never jumps.
 
+use super::Shell;
 use super::library_ops::ToastAction;
-use super::{Shell, favicon, split_url};
 use crate::drag::{self, Allowed, Dragged, Slot, SlotKind, Spring, Target, Tile};
 use crate::log;
 use crate::menu::{Action, Entry};
@@ -148,7 +148,10 @@ impl Motion {
             Point::default()
         };
         let (sx, sy) = (f32::from(scroll.x), f32::from(scroll.y));
-        let natural = point(f32::from(bounds.origin.x) - sx, f32::from(bounds.origin.y) - sy);
+        let natural = point(
+            f32::from(bounds.origin.x) - sx,
+            f32::from(bounds.origin.y) - sy,
+        );
         let (frame, dt) = (self.frame, self.dt);
         let seed = self
             .seeds
@@ -323,7 +326,7 @@ impl Element for Slide {
 #[derive(Clone)]
 pub(super) struct Card {
     title: SharedString,
-    host: String,
+    url: String,
     image: Option<Arc<RenderImage>>,
     /// A folder's color, for a folder's icon.
     folder: Option<crate::sidebar::FolderColor>,
@@ -504,7 +507,8 @@ impl Shell {
                 placed.0, placed.1
             ));
         }
-        let live = self.drag.lift.is_some() || self.drag.live_until.is_some_and(|until| now < until);
+        let live =
+            self.drag.lift.is_some() || self.drag.live_until.is_some_and(|until| now < until);
         self.drag.motion.borrow_mut().begin_frame(live);
         if !self.selection.is_empty() {
             let order = self.row_order();
@@ -589,7 +593,8 @@ impl Shell {
                         });
                         let ups = shell.clone();
                         window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                            if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                            if phase == DispatchPhase::Capture && event.button == MouseButton::Left
+                            {
                                 let _ = ups.update(cx, |this, cx| this.drag_released(cx));
                             }
                         });
@@ -639,7 +644,9 @@ impl Shell {
             .flex()
             .items_center()
             .when(card.tile, |face| face.justify_center().rounded(px(11.)))
-            .when(!card.tile, |face| face.px(px(9.)).gap(px(9.)).rounded(px(10.)))
+            .when(!card.tile, |face| {
+                face.px(px(9.)).gap(px(9.)).rounded(px(10.))
+            })
             .bg(theme.raised)
             .shadow(lifted_shadow(theme, lift_t))
             .font_family(crate::theme::FONT)
@@ -649,7 +656,13 @@ impl Shell {
                 Some(color) => {
                     crate::space_icon::folder(theme.folder(color), false, 16.).into_any_element()
                 }
-                None => favicon(&card.host, card.image.as_ref(), theme),
+                None => self.favicons.render_page(
+                    "drag",
+                    &card.url,
+                    card.image.as_ref(),
+                    theme.ink_3,
+                    16.,
+                ),
             })
             .when(!card.tile, |face| {
                 face.child(div().flex_1().truncate().child(card.title.clone()))
@@ -725,7 +738,9 @@ impl Shell {
             gpui::size(px(180.), px(super::sidebar_view::ROW)),
         ));
         let order = self.row_order();
-        let rows = drag::picked_up(row, &self.selection, &order, |id| self.layout.descendants(id));
+        let rows = drag::picked_up(row, &self.selection, &order, |id| {
+            self.layout.descendants(id)
+        });
         let Some(card) = self.card_for(row) else {
             return;
         };
@@ -762,7 +777,8 @@ impl Shell {
                     _ => Place::Favorite(id),
                 };
                 let live = self.tab_for(place).and_then(|tab| self.row_for(tab));
-                let image = live.and_then(|row| row.favicon.as_ref().map(|(_, image)| image.clone()));
+                let image =
+                    live.and_then(|row| row.favicon.as_ref().map(|(_, image)| image.clone()));
                 match self.layout.node(id) {
                     Some(Node::Folder { title, color, .. }) => {
                         (title.clone().into(), String::new(), None, Some(*color))
@@ -777,10 +793,12 @@ impl Shell {
                 }
             }
         };
-        let (host, _) = split_url(&url);
+        // A page that isn't open shows the icon its history has, as its
+        // row does.
+        let image = image.or_else(|| self.favicons.image(&url));
         Some(Card {
             title,
-            host,
+            url,
             image,
             folder,
             tile: matches!(row, Dragged::Favorite(_)),
@@ -838,7 +856,10 @@ impl Shell {
         };
         let motion = self.drag.motion.borrow();
         let pointer = lift.pointer;
-        let favorites_only = lift.rows.iter().all(|row| matches!(row, Dragged::Favorite(_)));
+        let favorites_only = lift
+            .rows
+            .iter()
+            .all(|row| matches!(row, Dragged::Favorite(_)));
         let allowed = Allowed {
             today: !folders,
             pinned: true,
@@ -909,7 +930,10 @@ impl Shell {
         let target = if drop { lift.target } else { None };
         let landed: Vec<Dragged> = match target {
             Some(target) => {
-                log(&format!("ui: dropped {} rows on {target:?}", lift.rows.len()));
+                log(&format!(
+                    "ui: dropped {} rows on {target:?}",
+                    lift.rows.len()
+                ));
                 let landed = lift
                     .rows
                     .iter()
@@ -953,8 +977,12 @@ impl Shell {
             self.drag.leaving = Some((lift, now));
         } else if drop && landed.len() > 1 {
             let order = self.row_order();
-            self.selection
-                .set(landed.into_iter().filter(|row| order.contains(row)).collect());
+            self.selection.set(
+                landed
+                    .into_iter()
+                    .filter(|row| order.contains(row))
+                    .collect(),
+            );
         }
     }
 
@@ -962,7 +990,12 @@ impl Shell {
 
     /// A click on a row with Ctrl or Shift selects; a plain click clears the
     /// selection and is the row's own click. True when it selected.
-    pub(super) fn click_row(&mut self, row: Dragged, modifiers: Modifiers, cx: &mut Context<Self>) -> bool {
+    pub(super) fn click_row(
+        &mut self,
+        row: Dragged,
+        modifiers: Modifiers,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if modifiers.secondary() && row.section() != drag::Section::Favorites {
             self.selection.toggle(row);
         } else if modifiers.shift && row.section() != drag::Section::Favorites {
@@ -982,7 +1015,12 @@ impl Shell {
     }
 
     /// Esc, and Shift+Up and Shift+Down while the sidebar has the keyboard.
-    pub(super) fn sidebar_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn sidebar_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
         if key == "escape" {
@@ -996,7 +1034,8 @@ impl Shell {
             }
             return;
         }
-        let plain_shift = modifiers.shift && !modifiers.control && !modifiers.alt && !modifiers.platform;
+        let plain_shift =
+            modifiers.shift && !modifiers.control && !modifiers.alt && !modifiers.platform;
         if (key == "up" || key == "down") && plain_shift && self.focus_handle.is_focused(window) {
             let order = self.row_order();
             let active = self.active_selectable();
@@ -1013,7 +1052,9 @@ impl Shell {
         let Some(first) = self.selection.ordered(&order).first().copied() else {
             return Vec::new();
         };
-        drag::picked_up(first, &self.selection, &order, |id| self.layout.descendants(id))
+        drag::picked_up(first, &self.selection, &order, |id| {
+            self.layout.descendants(id)
+        })
     }
 
     /// The menu for a right-click on a row that is part of a selection.
@@ -1060,8 +1101,12 @@ impl Shell {
             Action::CopyLink(self.selection_links()),
         ));
         entries.push(
-            Entry::item(Some(icons::CLOSE), format!("Close {count} tabs"), Action::CloseSelection)
-                .with_shortcut(crate::shortcut_label("Ctrl+W")),
+            Entry::item(
+                Some(icons::CLOSE),
+                format!("Close {count} tabs"),
+                Action::CloseSelection,
+            )
+            .with_shortcut(crate::shortcut_label("Ctrl+W")),
         );
         entries
     }

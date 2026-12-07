@@ -3,7 +3,8 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
-  finish, launch, pixel, profileDir, ps, record, rectOf, sleep, stopTree, topLevel, waitFor,
+  children, finish, launch, menuPopup, pixel, profileDir, ps, readLog, record, rectOf, sleep,
+  stopTree, topLevel, waitFor,
 } from "./accept";
 import { REPO } from "./lib";
 import { writeLook } from "./polish-fixture";
@@ -53,7 +54,8 @@ function magenta([r, g, b]: number[]) {
 async function check(mode: "light" | "dark", opacity: 0 | 1, background: string, other: string) {
   const profile = profileDir("acceptance-glass", `${mode}-${opacity}`);
   writeLook(profile, mode, opacity);
-  const browser = launch(profile, { JAAL_UI_LOG: join(results, `${mode}-${opacity}.log`), JAAL_UI_URL: "about:blank" });
+  const log = join(results, `${mode}-${opacity}.log`);
+  const browser = launch(profile, { JAAL_UI_LOG: log, JAAL_UI_URL: "about:blank" });
   try {
     const main = await waitFor("the browser", 20_000, () => topLevel(browser.pid).find(window => window.owner === "0"));
     const area = rectOf(ps("rect", background));
@@ -73,6 +75,19 @@ async function check(mode: "light" | "dark", opacity: 0 | 1, background: string,
       const unfocused = magenta(inactive);
       record(`${mode}: inactive Glass keeps the magenta backdrop`, unfocused.ok, JSON.stringify({ inactive, ...unfocused }));
       ps("shot", main.hwnd, join(results, `${mode}-inactive.png`));
+      ps("front", main.hwnd);
+      await waitFor("jaal takes focus again", 5_000, () => ps("foreground").trim() === main.hwnd);
+      const scale = Number((await waitFor("browser scale", 5_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
+      const px = (dip: number) => Math.round(dip * scale);
+      const sidebar = await waitFor("sidebar", 5_000, () => children(main.hwnd).find(w => w.visible && w.className === "Zed::Window"));
+      ps("postright", sidebar.hwnd, px(100), px(192));
+      const menu = await waitFor("tab menu", 5_000, () => menuPopup(main.hwnd));
+      ps("postmove", menu.hwnd, px(55), px(112));
+      await waitFor("Later submenu", 5_000, () => menuPopup(main.hwnd, menu.hwnd));
+      ps("front", other);
+      await waitFor("another window takes focus", 5_000, () => ps("foreground").trim() === other);
+      await waitFor("both menus close on deactivation", 5_000, () => !menuPopup(main.hwnd));
+      record(`${mode}: deactivation dismisses both menus`, true, "the foreground moved to the fixture");
     } else {
       // The fixture uses a neutral dot and no grain. For neutral OKLCH the
       // linear RGB channels are all L^3. Convert that value to sRGB.

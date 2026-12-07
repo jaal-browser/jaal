@@ -39,6 +39,7 @@ class TabInterface;
 namespace jaal {
 
 class Importer;
+class BrowserService;
 class JaalBrowserWindow;
 class ProfileDownloads;
 class ProfileExtensions;
@@ -235,6 +236,13 @@ class Engine : public TabStripModelObserver,
   jaal_status ImportStart(jaal_handle window, const char* request);
   jaal_status ImportPasswordsCsv(jaal_handle window, const char* path);
   jaal_status ImportStatus(char* json, uint32_t json_size, uint32_t* out_size);
+
+  jaal_status BrowserLeaseStart(jaal_handle tab, uint64_t* out_epoch);
+  jaal_status BrowserLeaseEnd(jaal_handle tab, uint64_t epoch);
+  jaal_status BrowserSnapshot(jaal_handle tab, uint64_t epoch,
+                             jaal_browser_reply reply, void* user_data);
+  jaal_status BrowserAct(jaal_handle tab, uint64_t epoch, const char* request,
+                        jaal_browser_reply reply, void* user_data);
   jaal_status WindowSetPaint(jaal_handle window,
                              const jaal_window_paint* paint);
   jaal_status WindowSetStyle(jaal_handle window,
@@ -333,6 +341,7 @@ class Engine : public TabStripModelObserver,
     int client_width = 0;
     int client_height = 0;
     float scale = 1.0f;
+    uint64_t lease_epoch = 0;
     scoped_refptr<base::RefCountedMemory> favicon_png;
   };
 
@@ -410,6 +419,8 @@ class Engine : public TabStripModelObserver,
   HandleRegistry<JaalBrowserWindow> windows_;
   std::vector<std::string> pending_shell_urls_;
   HandleRegistry<tabs::TabInterface> tabs_;
+  BrowserService* BrowserServiceForTab(jaal_handle tab);
+  uint64_t browser_lease_epoch_ = 0;
 
   // Each tab's favicon as the app last heard of it. `generation` is the
   // bitmap's Skia generation ID, so an icon that didn't change keeps its

@@ -11,12 +11,15 @@ use std::marker::PhantomData;
 
 pub use jaal_engine_sys as sys;
 
+mod browser_service;
+pub use browser_service::BrowserLease;
+
 #[cfg(feature = "mock")]
 pub mod mock;
 
 pub const ABI_MAJOR: u32 = sys::JAAL_ENGINE_ABI_MAJOR;
 const OVERLAY_ABI_MINOR: u32 = 15;
-const FAVICON_ABI_MINOR: u32 = 16;
+const FAVICON_ABI_MINOR: u32 = 17;
 
 /// Why a call failed. The engine never reports an unfinished feature as an
 /// empty success; it answers [`Error::Unsupported`].
@@ -874,6 +877,10 @@ pub enum Event {
         window: Window,
         active: bool,
     },
+    /// The user took control of a leased tab (ABI 1.16).
+    BrowserLeasePaused(BrowserLease),
+    /// A leased tab lost or released its lease (ABI 1.16).
+    BrowserLeaseEnded(BrowserLease),
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
 }
@@ -954,8 +961,13 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
     // start past an older engine's struct and its padding.
     let has_1_9_fields =
         abi_minor >= 9 && size >= std::mem::offset_of!(sys::jaal_event, reserved_1_10);
-    let has_1_10_fields =
-        abi_minor >= 10 && size >= std::mem::offset_of!(sys::jaal_event, favicon_png);
+    let before_lease_epoch = std::mem::offset_of!(sys::jaal_event, lease_epoch);
+    let has_1_10_fields = abi_minor >= 10 && size >= before_lease_epoch;
+    let has_lease_epoch = abi_minor >= browser_service::ABI_MINOR
+        && size >= before_lease_epoch + std::mem::size_of::<u64>();
+    let has_favicon_data = abi_minor >= FAVICON_ABI_MINOR
+        && size
+            >= std::mem::offset_of!(sys::jaal_event, favicon_png_size) + std::mem::size_of::<u32>();
     // Only these two kinds carry an index; the field is 0 on the others.
     let carries_index = matches!(
         field!(kind),
@@ -1027,9 +1039,7 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
                 active: field!(active) != 0,
             }
         }
-        sys::jaal_event_kind::JAAL_EVENT_PAGE_FAVICON
-            if abi_minor >= FAVICON_ABI_MINOR && size >= std::mem::size_of::<sys::jaal_event>() =>
-        {
+        sys::jaal_event_kind::JAAL_EVENT_PAGE_FAVICON if has_favicon_data => {
             let data = field!(favicon_png);
             let len = field!(favicon_png_size) as usize;
             let png = if data.is_null() || len == 0 {
@@ -1043,6 +1053,18 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
                 url: text(field!(url)),
                 png,
             }
+        }
+        sys::jaal_event_kind::JAAL_EVENT_BROWSER_LEASE_PAUSED if has_lease_epoch => {
+            Event::BrowserLeasePaused(BrowserLease {
+                tab: Tab(field!(tab)),
+                epoch: field!(lease_epoch),
+            })
+        }
+        sys::jaal_event_kind::JAAL_EVENT_BROWSER_LEASE_ENDED if has_lease_epoch => {
+            Event::BrowserLeaseEnded(BrowserLease {
+                tab: Tab(field!(tab)),
+                epoch: field!(lease_epoch),
+            })
         }
         sys::jaal_event_kind::JAAL_EVENT_SUGGESTIONS => {
             Event::SuggestionsChanged(Window(field!(window)))
@@ -1168,6 +1190,8 @@ impl Engine {
         let before_defaults = std::mem::offset_of!(sys::jaal_engine_api, set_default_search);
         let before_restored_tab = std::mem::offset_of!(sys::jaal_engine_api, tab_open_restored);
         let before_overlays = std::mem::offset_of!(sys::jaal_engine_api, window_attach_overlay);
+        let before_browser_service =
+            std::mem::offset_of!(sys::jaal_engine_api, browser_lease_start);
         let before_favicons = std::mem::offset_of!(sys::jaal_engine_api, tab_favicon_copy);
         if major != ABI_MAJOR || table_size < before_imports {
             return Err(Error::Unsupported);
@@ -1181,6 +1205,8 @@ impl Engine {
             let mut old = Box::<sys::jaal_engine_api>::default();
             let prefix = if table_size >= before_favicons {
                 before_favicons
+            } else if table_size >= before_browser_service {
+                before_browser_service
             } else if table_size >= before_overlays {
                 before_overlays
             } else if table_size >= before_restored_tab {

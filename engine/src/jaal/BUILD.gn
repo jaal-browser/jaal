@@ -9,6 +9,8 @@ source_set("hooks") {
 
 source_set("jaal") {
   sources = [
+    "browser_service.cc",
+    "browser_service.h",
     "browser_window.cc",
     "browser_window.h",
     "downloads.cc",

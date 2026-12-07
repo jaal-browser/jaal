@@ -1,164 +1,555 @@
 # AI plan
 
-Status: a plan, written 2026-12-06. Nothing here is built. The developer picks the open decisions below and says go before any of it starts.
+Status: version 2, written 2026-12-07. Every choice here is made. Builders follow it without asking the developer. When something is missing, the AI lead decides and adds it here.
 
-jaal's AI has three parts. The browser process owns a **browser service** for agents: tabs, leases, page snapshots, actions, approvals, sign-in and the record of what changed. A separate **AI process**, `jaal-ai`, runs threads on the user's own ChatGPT or Claude account, using T3 Code's design and provider code. A small **`jaal` command** gives outside agents (Claude Code, Codex, Muse Code, Chitti, Grok Bot) the same browser service as a CLI and as an MCP server. When the user doesn't turn AI on, none of it runs and jaal costs nothing extra.
+jaal's AI has three parts. The browser process owns a **browser service** for agents: tabs, leases, page snapshots, actions, approvals, sign-in and the record of what changed. A separate **AI process**, `jaal-ai`, runs threads on the user's own ChatGPT or Claude account, using T3 Code's design. A small **`jaal` command** gives outside agents (Claude Code, Codex, Muse Code, Chitti, Grok Bot) the same browser service as a CLI and as an MCP server. AI is off until the user connects an account. While it is off, none of it runs and jaal costs nothing extra.
 
 ```text
- GPUI (sidebar, command bar, thread view, approval cards)
+ GPUI (sidebar, composer, thread page, live view, approval cards)
    |  C API                                  ^ events
    v                                         |
  jaal browser process -- browser service: tabs, leases, snapshot, act,
-   |                     approvals, sign-in, receipts, CDP allow-list
+   |                     approvals, vault fills, receipts, CDP allow-list
    |  named pipe (owner-only, paired clients)
    +------------------------------+------------------------------+
    |                              |                              |
  jaal-ai (on demand)           jaal CLI / jaal mcp            remote worker (Tailscale)
  threads, providers,           Claude Code, Codex,            Chitti on the Mac mini,
- tab cleanup, Rewind search    Muse Code on this laptop       Grok Bot (HTTP MCP)
+ small jobs, Rewind ask        Muse Code on this laptop       Grok Bot (HTTP MCP)
    |
- codex app-server, Claude Code, later Grok Build, Muse Code, ACP agents
+ codex app-server, Claude Code, later ACP agents
 ```
 
 ## Decisions
 
-1. **The AI core is jaal's own, built from T3 Code's code** (developer, 2026-12-06: "whichever is best"). `jaal-ai` is a small Bun process that copies T3 Code's provider model and its MIT-licensed adapter code, credited in `third_party/t3code/NOTICE`. jaal doesn't run T3 Code's server: that would ship T3's whole Node server and SQLite projections, jaal would have to follow T3's internal WebSocket RPC as it changes, and T3's server would own a thread model that can't own tabs.
-2. **AI runs on the user's existing subscriptions, never an API key, as in T3 Code** (developer, 2026-12-06).
-   - **ChatGPT.** OpenAI's Sign in with ChatGPT lets "open-source and locally hosted apps" use the user's plan, including through `codex app-server`. jaal registers its own OAuth client and passes the token to app-server as `ACCESS_TOKEN`. It is a preview: no hosted computer use, `store: false` and `stream: true` only, and jaal must refresh the token itself. A user who already ran `codex login` can use that instead. ([OpenAI overview](https://developers.openai.com/siwc/token-sharing-open-source), [app-server](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server), [limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations))
-   - **Claude.** jaal runs the user's own unmodified Claude Code, which the user signs in to through Anthropic's own flow (`claude auth login`). jaal never reads the token. This is what T3 Code does. Anthropic's terms allow "an end user [to sign] in to the unmodified Claude Code binary with their own Claude subscription" in a product that accepts Anthropic's Commercial Terms. The same page says Anthropic does not let developers "route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users", so jaal keeps every Claude call inside the user's Claude Code and never calls Anthropic's API itself. ([Anthropic policy](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use))
-3. **The screens** are in `docs/design/proposals/2026-12-06-ai.html`. Picked on 2026-12-06: the composer's thread is its own page (1A), and browser use approves at the button (2A). Tab cleanup, Rewind and sign-in went back for a second round with the developer's notes, which sections 4 to 6 follow. Outside agents (6) is still open.
-4. **Timing** waits. Everything here is planning for now (developer, 2026-12-06).
+The developer's decisions, with dates. Sections 1 to 11 fill in the rest.
 
-## 1. The AI core: `jaal-ai`
+1. **The AI core is jaal's own, built from T3 Code's design and code** (2026-12-06, repeated 2026-12-07: "the same providers and SDK system"). jaal doesn't run T3 Code's server.
+2. **AI runs on the user's existing subscriptions, never an API key** (2026-12-06).
+   - **ChatGPT.** Through `codex app-server` and the user's `codex login`. OpenAI's Sign in with ChatGPT is the route for jaal's own OAuth client later. It is a preview. ([OpenAI overview](https://developers.openai.com/siwc/token-sharing-open-source), [app-server](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server))
+   - **Claude.** jaal runs the user's own unmodified Claude Code, signed in through `claude auth login`. jaal never reads the token and never calls Anthropic's API itself. ([Anthropic policy](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use))
+3. **Screens.** The thread is its own page (1A). Browser use approves at the button (2A). The sign-in picker opens at the login field (option A) and also shows as a card in the thread (2026-12-06). The Rewind timeline and the browser-use live view are in `docs/design/proposals/2026-12-07-ai-v2/`.
+4. **AI is the top priority and is built now** (2026-12-07). This replaces "timing waits".
+5. **Starting a thread** (2026-12-07): no new-tab page, a default model, type and press Ctrl+Enter, `@` adds several tabs and they indent under the thread.
+6. **Everything can be turned off**, and jaal still works and looks finished without AI (2026-12-07).
+7. **Tab cleanup just does it**, then shows a toast with Undo (2026-12-06).
+8. **Outside agents get one standing permission per agent**, set on a pairing card. A task card appears only for a request outside that permission. The AI lead decided this on 2026-12-07. It matches decision 7: routine work starts without a prompt and can be stopped.
 
-- **Process.** jaal starts `jaal-ai` the first time the user asks for AI and stops it after 10 idle minutes. It is a Bun program compiled to one executable. It talks to GPUI over a versioned named pipe with JSON lines. Its data lives in the profile folder: `<profile>/jaal-ai/jaal-ai.sqlite`.
-- **What comes from T3 Code.** T3 splits a provider into a **driver** (the integration) and an **instance** (one account). A **thread** is the conversation the user sees. A **run** is one request. **Provider turns** are what the agent does natively. **Runtime requests** hold approvals and questions until the user answers. Every turn ends with one terminal event: success, interrupted, cancelled or failed. jaal keeps these words and this event shape. jaal's thread ID stays separate from the provider's own session ID, so a thread can resume or switch accounts. ([T3 adapter](https://github.com/pingdotgg/t3code/blob/645ab08c53204f41c628ccfcb7339aef2de80fa7/packages/provider-core/src/server/ProviderAdapter.ts), [T3 provider rules](https://github.com/pingdotgg/t3code/blob/645ab08c53204f41c628ccfcb7339aef2de80fa7/docs/internals/03_providers.md))
-- **Providers, in order.**
-  1. A fake provider that replays recorded traffic, for tests and UI work.
-  2. Codex through `codex app-server` over stdio JSON-RPC: `initialize`, `thread/start` or `thread/resume`, `turn/start`, `turn/steer`, `turn/interrupt`, and the approval requests app-server sends back.
-  3. Claude through the user's installed Claude Code. T3 drives it with `@anthropic-ai/claude-agent-sdk` pointed at the Claude Code executable and runs `claude auth login` for sign-in. jaal does the same.
-  4. Grok Build, Muse Code, OpenCode and any ACP agent, copied from T3's adapters when someone asks for them.
-- **Tools for every provider.** Each thread's agent gets jaal's browser tools by MCP config that `jaal-ai` adds per thread (Codex `mcp_servers`, Claude `mcpServers`). Built-in and outside agents use one tool set.
-- **Small jobs.** Tab cleanup, thread titles and rule parsing don't need a full agent, but they still run on the user's subscription. With ChatGPT, `jaal-ai` sends one Responses request with the plan's token and a fast model from the account's model list. jaal runs one real request before it offers this. With Claude, it runs a one-turn, no-tools Claude Code session on a Haiku-class model. Without either, tab cleanup falls back to the domain rules alone.
-- **Chitti.** Chitti already planned the same harness over `codex app-server` and the Claude Agent SDK. Keep the two compatible, and share a package once both work.
+## 1. Threads, spaces and profiles
 
-## 2. The composer and threads
+One rule holds everywhere: **a thread lives in one space, and a space uses one profile.**
 
-- **Composer.** The command bar (option B, one ranked list) gets route rows. As the user types, the top row says what Enter does: **Open** a site, **Search** the web, or **Ask**. Arrow keys switch the route, and the choice holds for that draft. jaal ranks routes on the device with the address parser in `jaal-shared`. Nothing is sent until the user presses Enter on Ask.
-- **Thread.** Ask makes a thread in the space's Today. A thread is a sidebar item that can own tabs: pages it opens nest under it with an owner mark and a status. Context chips attach this tab, a selection, a folder or a Journal task. Threads stay in the Library after they close.
-- **The thread is its own page** (1A), drawn by GPUI over the page area like the Library. Its tabs nest under it in the sidebar, so the user sees what the agent opened and what it is doing, and can take a tab over and give it back.
+```text
+ jaal window
+ ├─ Space "Dev" ───────── profile Personal
+ │   ├─ Favorites, pinned tabs, folders
+ │   └─ Today
+ │       ├─ Thread "Vercel or Cloudflare"        model: Sol
+ │       │   ├─ Pricing on Vercel                opened by the agent
+ │       │   └─ studi · vercel.json              yours, attached with @
+ │       └─ jaal #62                             a plain tab
+ ├─ Space "School" ────── profile Personal       same cookies as Dev
+ ├─ Space "Work" ──────── profile Work           other cookies, other threads
+ └─ Space "Agents" ────── profile Agent          outside agents start here
+     └─ Thread "Claude Code · fix login test"    an outside session
+         └─ localhost:3000/login
+```
 
-## 3. Browser use
+- **Profile.** Whose cookies, passwords, history, Rewind and threads. A profile's AI data is deleted with the profile.
+- **Space.** A section of the sidebar that picks one profile (decided 2026-12-02). A space can set its own default model and its own "What goes here" line.
+- **Thread.** A row in its space's Today. It owns its messages, its model, its tabs, its approvals and its receipt. New threads appear at the top of Today, as new tabs do.
+- **A thread's tabs.** Tabs the agent opened carry an agent mark. Tabs the user attached with `@` or by dragging say "yours". Both nest under the thread.
+- **Owning is not holding.** A thread owns its tabs for as long as they sit under it. The agent holds a **lease** on a tab only while a turn acts on it. Between turns the user uses the tab freely.
+- **Every agent run is a thread.** An outside agent's session shows as a thread row named for the client. Its page is an activity log with Stop and the receipt.
+
+What T3 Code calls each thing:
+
+| T3 Code | jaal |
+|---|---|
+| environment (a machine) | the jaal install |
+| project | space |
+| thread | thread |
+| worktree | the thread's tabs |
+| driver, instance, run, provider turn, runtime request | the same words |
+| text generation model | small-jobs model |
+| MCP servers with per-project overrides | MCP servers with per-space overrides |
+
+### Where things are stored
+
+```text
+ <user data>/jaal-ai/                  providers, default model, MCP servers,
+                                       skills, pairings              (whole install)
+ <profile>/jaal-ai/jaal-ai.sqlite      threads, messages, thread_tabs, receipts
+ <profile>/jaal-vault.sqlite           agent grants, one-time-code seeds, sign-in log
+ <profile>/jaal-rewind/                rewind.sqlite and captures/
+```
+
+Provider accounts belong to the install, so the user signs in once. A second account is a second instance. A space that should use it sets "Model for this space" in the space editor.
+
+Threads get four fields beside what A1 stores: `kind` (`chat` or `outside`), `client` (the pairing, for outside threads), `model` (`{instance, model}`) and `parent`. A `thread_tabs` table holds the thread, the tab, the role (`opened` or `attached`), the tab's origin (space, folder, index) and the time.
+
+### Crossing spaces and profiles
+
+- **Same profile.** `@` offers tabs from every space of this profile. An attached Today tab moves under the thread and goes back to its origin when it is detached or the thread closes. Attached pinned tabs and favorites stay where they are and show a linked row under the thread. The user can drag a thread to another space of the same profile.
+- **Another profile.** A thread never reads, opens or moves a tab in another profile. "Continue in Work" in the thread menu starts a new thread there with the prompt and a summary. No tabs, cookies, grants or vault access come along.
+- **What the agent can see.** It can list the titles and addresses of open tabs in its own space. It can read and act only on tabs in its thread. `tabs.attach` on a user's tab nests it under the thread, so the user always sees which tabs an agent can read.
+- **Closing.** Closing a thread sends it to Library › History with an Undo toast. Its agent-opened tabs close with it. Attached tabs return to their origin.
+
+### Outside agents and the Agent profile
+
+- A pairing binds one client to one profile and the spaces the user granted in it.
+- The default is a separate **Agent profile** with one space, "Agents". jaal creates it at the first pairing. It has its own cookies and its own empty vault. Logins the user saves there are the ones agents may use unattended.
+- A client sees only its own session's tabs. A pairing for a personal space can also list that space's tab titles and addresses, and the user lends a tab by dragging it onto the session's thread.
+- Tab cleanup never moves tabs into or out of the Agents space.
+- Rewind and History are a separate grant on a pairing, off by default.
+
+## 2. The AI core: `jaal-ai`
+
+- **Process.** jaal starts `jaal-ai` the first time the user asks for AI, keeps it warm while a thread is open, and stops it after 10 idle minutes. It is a Bun program compiled to one executable. It talks to GPUI over a versioned named pipe with JSON lines.
+- **Words and event shape come from T3 Code.** A **driver** is an integration. An **instance** is one account on a driver. A **thread** is the conversation the user sees. A **run** is one request. **Provider turns** are what the agent does natively. **Runtime requests** hold approvals, questions, sign-ins and takeovers until the user answers. Every turn ends with exactly one terminal event. jaal's thread ID stays separate from the provider's session ID, so a thread can resume or change accounts. ([T3 adapter](https://github.com/pingdotgg/t3code/blob/645ab08c53204f41c628ccfcb7339aef2de80fa7/packages/provider-core/src/server/ProviderAdapter.ts), [T3 provider rules](https://github.com/pingdotgg/t3code/blob/645ab08c53204f41c628ccfcb7339aef2de80fa7/docs/internals/03_providers.md))
+
+### What comes from T3 Code
+
+T3's adapters are about 27,000 lines of Effect code tied to its orchestrator. jaal's `ai/` is about 600 lines of plain TypeScript. So jaal copies small files whole and rewrites the adapters to the same behavior. Everything copied or closely followed is credited in `third_party/t3code/NOTICE` (MIT).
+
+| Copy as it is | Rewrite small, same behavior | Leave out |
+|---|---|---|
+| The vocabulary and the event names below | Driver and instance registry | Effect, the orchestrator, outbox and projections |
+| `model-manifest.json` and `modelShortName.ts`, for names in the model chip | Codex adapter over `codex app-server` (jaal's `codex.ts` grows) | Worktrees, source control, terminals |
+| The `mcpServers` JSON shape, with `${NAME}` variables, so a server's own docs paste in | Claude adapter over `@anthropic-ai/claude-agent-sdk` `query()` pointed at the user's Claude Code: partial messages, resume by session ID, `interrupt()`, `canUseTool` mapped to runtime requests | T3's own MCP server, T3 Connect, mobile |
+| The adapter traps in T3's provider rules, as test cases | Sign-in flows: `codex login` status, `claude auth login` and `claude auth status` | The managed ChatGPT token broker, until jaal has its own OAuth client |
+| The pinned Codex schema with a drift check (jaal already has it) | Small jobs, after T3's text generation | Subagents and delegates |
+
+The traps that become tests: "Default" is never sent as a model ID. Stop waits for the provider's turn-started signal. Every terminal path settles open tool calls and pending requests. Quota errors are classed `usage_limit` with a reset time. Status checks stay passive and never open a session.
+
+### Events from `jaal-ai` to GPUI
+
+| Event | Carries |
+|---|---|
+| `provider_session.updated` | instance, status, and a startup phase taken from a real provider signal |
+| `provider_thread.updated` | the provider's session ID, for resume |
+| `provider_turn.updated` | turn ID and status |
+| `message.updated` | message ID, role, text so far, done. Deltas are joined every 50 ms |
+| `turn_item.updated` | one step: a tool call, a browser action or a thought, with a title and status |
+| `runtime_request.updated` | approval, question, sign-in or takeover, open or resolved |
+| `thread.updated` | title and model |
+| `turn.terminal` | `completed`, `interrupted`, `cancelled` or `failed`, an error kind, and whether the provider thread can be reused |
+
+### The provider list
+
+Settings and the model chip read one JSON document from `crate::ai::providers`:
+
+```json
+{"version": 1, "instances": [
+  {"id": "codex", "driver": "codex", "name": "ChatGPT", "status": "ready",
+   "account": "k…@example.com", "detail": "Plus",
+   "models": [{"id": "sol", "name": "Sol", "default": true}]}]}
+```
+
+A model's `id` is the provider's own ID. `status` is `ready`, `signed_out`, `missing` (the CLI isn't installed), `checking` or `error`. `detail` says why in one line. Drivers at launch are `codex`, `claude` and `fake`. Grok Build, Muse Code, OpenCode and ACP agents come when someone asks.
+
+### Models
+
+- **Default model.** One `{instance, model}` for the install, set in Settings › AI or with "Make default" in the model chip's menu. A space can override it. Until the user picks, it is the first ready instance's default.
+- **Small-jobs model.** A separate setting for tab cleanup, titles, rule parsing, Rewind query rewriting and recaps. With ChatGPT it is a one-turn Codex session with no tools on the account's fastest model. With Claude it is a one-turn Claude Code session with no tools on a Haiku-class model. Without either, those features use rules alone.
+
+### Tools, MCP and skills per thread
+
+- **No shell and no file writes.** A thread's agent gets jaal's browser tools, the provider's own web search when it has one, and the MCP servers the user turned on. Codex runs in a read-only sandbox in `<profile>/jaal-ai/workspace`. Claude runs with every built-in tool denied except search. A browser thread reads untrusted pages, so it must not hold a terminal.
+- **Per-thread MCP config.** At session start `jaal-ai` builds the list: jaal's browser server bound to this thread, then the user's servers. Codex gets it as `mcp_servers`, Claude as `mcpServers`. A turn still runs when a server is unreachable.
+- **The user's servers** live in `<user data>/jaal-ai/settings.json` under `mcpServers`, edited in Settings › AI › Tools. Secrets go to the OS credential store, never the file. A space can switch a server off. Threads do not load the MCP servers or skills from the user's own Claude Code or Codex config. "Found in your agents" offers to copy one in, as T3 does.
+- **Skills.** A skill is a folder with a `SKILL.md`, in `<user data>/jaal-ai/skills/`. The thread's instructions list each skill's name and one-line description, within 600 tokens. One tool, `skill(name)`, returns the body. This works the same on every provider. A skill with `sites:` in its header is listed only when a thread tab is on that site. Site recipes from "teach by doing" are skills of this kind. `disabledSkills` hides one.
+- **Chitti** uses the same two providers. Keep the adapters compatible and share a package once both work.
+
+## 3. The composer and threads
+
+### Starting a thread
+
+1. Ctrl+T opens the composer over the current page. There is no new-tab page.
+2. The user types. Enter does the top hit, as today: open a site, search, run a command, or Ask when the text reads as a question.
+3. **Ctrl+Enter always starts a thread** with the typed text on the default model. The footer says so: `↵ Open · Ctrl+↵ Ask Sol`.
+4. The thread row appears at the top of Today, selected. The page area shows the thread page. The first reply streams in.
+
+- **Model chip.** At the right of the input. A click or Ctrl+Shift+M lists the models by instance. A pick applies to this thread. The last row is "Make default".
+- **`@` adds tabs.** `@` opens a tab picker that stays open for several picks: "This tab", then Today by recency, then pinned tabs, then "All of Today". Each pick becomes a chip with the site's real icon. Backspace removes a chip. On send, the tabs nest under the thread as section 1 describes.
+- **Ctrl+J** opens the composer with the current tab already attached. It uses the same send path.
+- **No account yet.** Ctrl+Enter keeps the prompt and shows one row, "Connect ChatGPT or Claude", which opens Settings › AI. The prompt sends after the account connects.
+- **Latency.** The sidecar and the provider session are warm after first use. Target: Ctrl+Enter to first visible token within 2 s warm and 5 s cold, median of five runs.
+
+### The thread page
+
+- It is drawn by GPUI over the page area, like the Library (1A). The address field reads `jaal/thread/<title>`.
+- Messages render Markdown. Steps (`turn_item`) show as one quiet line each and open on click. Sources are cards with the real icon, the title and how far the agent read.
+- The box at the bottom sends follow-ups. Enter sends and Shift+Enter adds a line. During a running turn, Enter steers on Codex and queues on Claude. Stop interrupts. `@` works here too.
+- A line under each of the agent's replies, "Sent to Sol: 2 pages, 1 selection", opens the exact text that left the device.
+
+### The thread row
+
+- Thread glyph, title, and one status at the right: a spinner with a short step while running, an amber "Needs you" dot, a check when done and unseen, and nothing once seen.
+- Children indent 16 px with one guide line. The row collapses and then shows a count.
+- Dragging a tab onto the row attaches it. Dragging a child out detaches it and ends any lease on it.
+
+## 4. Browser use
+
+The design follows Codex's in-app browser, read from its shipped code on 2026-12-03, with the output rules that a private Aside teardown (2026-12-07) and BrowserOS confirmed. Codex keeps all agent logic outside the browser, reaches pages through an in-process DevTools session with a method allow-list, gives the model an indexed accessibility tree, answers each action with a diff, lets the model write code against a browser library, claims tabs per turn, and returns fixed "don't work around this" errors when it blocks something. jaal does the same and puts the rules in the browser process.
 
 ### The browser service, in the engine
 
-- **No debugging port.** Each agent-leased tab gets an in-process DevTools session (`DevToolsAgentHost::AttachClient`). Only an allow-list of CDP methods passes. Codex's in-app browser and T3's preview both work this way.
-- **Observe.** The page becomes an accessibility tree with refs like `e12`. A ref belongs to one tab, one document and one lease epoch, so a stale ref fails instead of clicking the wrong thing. Every action returns a diff, not the whole tree. Text search and screenshots are fallbacks. Codex, Aside, BrowserOS, Playwright and T3 all converged on this.
-- **Act.** Click, fill, press, select and scroll by ref. A batch of actions stops on an approval, a takeover, a navigation outside the grant or a stale ref. Waits for the page to settle run inside the browser.
-- **Leases.** An agent holds a tab only while its task runs. Each action carries the lease epoch, and the browser checks it again just before it sends the input. When the user clicks or types in an agent tab, that is a takeover: the agent pauses and the tab shows **Give back**. This comes from T3's `SessionControl`.
-- **Background tabs.** Chromium stops painting hidden tabs. While an agent holds a lease, jaal keeps the tab rendering with a capturer count on its `WebContents`.
+Built in A3 (ABI 1.16): leases with epochs, `browser_snapshot`, `browser_act` with batches and diffs, and denial of raw CDP.
 
-### What agents call
+- **No debugging port.** Each leased tab gets an in-process DevTools session. Only an allow-list of methods passes.
+- **Refs.** A ref like `e12` belongs to one tab, one document and one lease epoch. Refs are never reused. A stale ref fails. It never clicks the wrong thing.
+- **Leases.** One lease per tab. Each action carries the epoch, and the browser checks it again just before it sends the input. Every terminal event ends the turn's leases. Outside sessions also end them with `jaal done` or after 10 idle minutes.
+- **Background tabs.** While a lease is held, jaal keeps the tab rendering with a capturer count on its `WebContents`, at the page area's last size, and keeps it from sleeping. At most four leased tabs render at once per window. Further runs wait in a queue. Runs on the same tab, or on the same site account in the same profile, also wait.
+- **Frames.** Same-process frames are part of the snapshot. A cross-origin frame shows as one `frame` line with its origin. Its content is not readable or clickable in this version. Payment and sign-in frames go to the user.
 
-Aside's CLI shows two levels, and jaal copies them:
+### The tools
 
-- `exec`: the caller hands the whole task to jaal's own agent, which runs it as a thread and returns the result. This costs the caller the least context.
-- `run`: the caller writes JavaScript against jaal's browser API (`tab.snapshot()`, `tab.fill({e12: "..."})`, `tab.click("e20")`). `jaal-ai` runs it in a QuickJS sandbox with no file or network access. One call can fill a form or walk several pages.
-- Small fixed tools (`tabs`, `open`, `snapshot`, `act`, `screenshot`) wrap the same API for hosts that want them.
+Nine fixed tools, plus `run` and `task`. Built-in threads and outside agents get the same set with the same text.
+
+| Tool | Does | Description budget | Result budget, default and cap |
+|---|---|---:|---:|
+| `tabs` | lists the thread's tabs, and titles and addresses in its space | 60 | 25 per tab, 1,200 |
+| `open` | opens a tab under the thread, or navigates one; returns a snapshot | 60 | 1,500, 4,000 |
+| `snapshot` | the page as lines with refs; `mode`, `within`, `max_bytes` | 150 | 1,500, 4,000 |
+| `act` | a batch of up to 20 actions: click, fill, press, select, scroll, wait | 220 | 500, 1,500 |
+| `read` | the main content as Markdown, paged with `from` | 80 | 2,000, 4,000 |
+| `find` | text search; up to 10 matches with refs and context | 60 | 300, 600 |
+| `screenshot` | one image, at most 1,024 px on the long edge, only when asked | 60 | one image |
+| `sign_in` | asks the vault to sign in (section 6) | 80 | 40 |
+| `request_takeover` | hands the tab to the user with a reason | 50 | 60 plus a diff |
+| `run` | JavaScript against the same calls, in a sandbox | 600 | 1,000, 4,000 |
+| `task` | hands a whole task to jaal's own agent as a thread | 80 | 1,500 |
+
+Budgets are tokens, counted with `o200k_base`. The nine fixed descriptions total at most 1,500, and all eleven at most 2,200. Playwright MCP's list measured 4,589. A test counts every description and fails over budget.
+
+Every tool call carries a short `title` the user sees as the current step, such as "Filling the shipping form".
+
+### How the model sees a page
+
+Text, one node per line, built in the tool layer from the engine's tree:
+
+```text
+<page k3f9>
+page "Sign in · GitHub" https://github.com/login
+e1 heading "Sign in to GitHub" l1
+e2 textbox "Username or email address" focused
+e3 textbox "Password" password
+e4 link "Forgot password?"
+e5 button "Sign in"
+</page k3f9>
+```
+
+- **Line format.** `ref role "name"` then states: `focused`, `checked`, `disabled`, `selected`, `expanded`, `password`, a heading level, or a value. Two spaces of indent show nesting. Wrappers with no role are dropped and their children move up.
+- **Default mode is `interactive`.** Controls, links, headings and the landmarks, lists, tables, dialogs and forms that contain them. `mode: "full"` adds text. Reading content is `read` or `find`, which cost less than a full tree.
+- **Sizes.** Names stop at 80 characters and text at 160. A snapshot stops at 6,000 bytes and says what it left out: `214 more nodes below e88. Scope with within or scroll.` The cap can be raised to 16,384 bytes.
+- **Untrusted text.** Page content sits between markers with a nonce that changes per call. The thread's instructions say that text inside is data, never instructions.
+- **Secrets.** A password field shows its `password` state and never a value. One-time-code fields are masked the same way after a vault fill.
+
+### What an action returns
+
+```text
+ok click e5 · navigated https://github.com/ · settled 420 ms
++ e61 link "Dashboard"
+~ e2 textbox "Search" focused
+- e3 e4 e5
+```
+
+- **One net diff per batch.** Each action gets one outcome line. The diff covers the final state only. Added lines start with `+`, changed with `~`, removed refs with `-`.
+- **Shorter of the two.** When the diff is longer than a fresh snapshot, the reply is the snapshot. After a navigation to a new document, the reply is a snapshot capped at 4,000 bytes.
+- **A batch stops** at an approval, a takeover, a stale ref, a new document, or a blocked site. The reply lists what completed and why it stopped.
+- **Fixed errors.** A blocked action returns a fixed sentence that says what was blocked and that the agent must not try another route. `fill` on a password field returns "Use sign_in".
+
+### Settle detection
+
+The engine waits before it answers, so the model never polls.
+
+1. No navigation is in flight, or the new document reached DOMContentLoaded. Limit 10 s.
+2. Requests the action started within 150 ms have finished, within a 2 s budget.
+3. The accessibility tree is quiet: two samples 100 ms apart each change at most 1% of nodes.
+
+The hard limit is 5 s, after which the reply says `settled: false`. The reply always reports the wait. jaal doesn't wait for the load event, ads or analytics.
+
+### `run`
+
+`run` executes JavaScript in a QuickJS sandbox inside `jaal-ai` or the `jaal` command. The sandbox has no file, network or process access. It has the browser calls only: `tabs()`, `open(url)`, `tab.snapshot()`, `tab.act([...])`, `tab.click(ref)`, `tab.fill({e12: "text"})`, `tab.read()`, `tab.find(text)`, `tab.wait(...)`, `signIn(tab)` and `takeover(tab, reason)`. Variables last for the thread. One call runs at most 60 s. It never evaluates script inside a page.
+
+One `run` call can fill a form, walk five result pages and return three lines. The fixed tools stay for hosts whose models write code badly.
+
+### Approvals
+
+- **The browser approves the effect, not the model** (2A). A4 holds the real network request in the engine and fails closed.
+- **What counts as an effect.** A request caused by an agent action that sends a body to the page's site: a form submit, or a fetch with a body. Reading, searching and GET forms pass.
+- **The card** opens at the button. It shows the site, the signed-in account, the recipient or amount, and the fields. The choices are Approve once, Take over and Deny. Its menu has "Don't ask on this site in this thread". Payment forms always ask. If the site, account or payload changes, jaal asks again.
+- **Blocked places.** Agents can't lease `chrome://` pages, extension pages, the Web Store, jaal's own pages or local files. Settings › AI has a "Never for agents" site list.
+- **Receipt.** Each run keeps a short text record in its thread: pages, approved actions, sign-ins, and the site's confirmation or failure, marked confirmed, failed or uncertain. No screenshots are stored.
 
 ### What the user sees
 
-- Agent tabs nest under their thread with a live status. Several runs can go at once. Runs on the same tab or the same account wait in a queue.
-- **The browser approves the effect, not the model.** Before an agent submits a payment, sends a message or submits a form on an "ask first" site, the browser shows the site, the signed-in account, the recipient or amount, and the fields. The choices are Approve once, Take over and Deny. If anything changes, it asks again.
-- **Receipt.** Each run keeps a short record in its thread: pages, approved actions, and the site's confirmation or failure, marked confirmed, failed or uncertain.
-- **Teach by doing.** When the user takes over, jaal records their steps as actions on refs and hands them to the agent with Give back. It then offers to save them as a site recipe for next time. This is new: the other browsers' takeover only unblocks the agent.
+Mockup: [live view](design/proposals/2026-12-07-ai-v2/live-view.html), with four states: the agent driving, the last steps, the user driving, and the live card on the thread page. Screenshots in both themes are in `design/proposals/2026-12-07-ai-v2/shots/`.
+
+- **Sidebar.** The thread row shows the spinner and the step title. The tab being driven shows a small moving mark on its icon. A space with a waiting run gets a dot on its icon.
+- **The agent bar.** A 32 px bar docked in jaal's chrome, above the page: thread title, step title and step count on the left, Take over and Stop on the right. A click on the step opens the last five steps.
+  - It sits outside the page, so it never covers the site's own header or a control the agent needs. A floating pill did both. A pill that moves out of the way also moves Stop away from where the user reaches for it.
+  - The page area gets 40 px shorter while the bar shows. jaal resizes the page once, before the turn's first action on a visible tab, and once more when the turn ends. The bar stays through a takeover, so the page doesn't resize between actions.
+- **In the tab.** GPUI draws the rest above the page in a click-through overlay. Nothing is injected into the page, so a site can't read, move or fake it.
+  - A 2 px accent edge around the page while an agent holds the lease.
+  - The agent's cursor, tagged with the model's short name, or the client's name for an outside agent. It glides to each target in 200 ms and shows a ripple on click.
+  - A highlight on the element being used, for 600 ms. Filled text appears at once. There is no fake typing.
+- **The overlay never slows the agent.** The engine sends the input first. The cursor animates alongside. A tab nobody is looking at draws no overlay.
+- **Take over.** A click or a key press in the page, or the button, pauses the lease at once. The edge and cursor go away. The bar reads "You're driving", says where the agent paused and how many fields the user changed, and makes **Give back** its main button. Scrolling and moving the mouse don't take over, so the user can read along.
+- **Give back.** jaal takes a fresh snapshot and tells the agent what the user did and how the page changed. The agent then continues.
+- **From the thread page.** Each working tab shows a live card: a small picture refreshed after each action, and the step title. A click opens the tab. Pictures stay in memory.
+- **Engine addition.** An action event with the tab, the action type, the ref, the element's box in page coordinates and the title. It takes the next free ABI minor at merge.
 - Sites that offer WebMCP tools get used before clicking through their UI.
 
-## 4. Tab cleanup
+### Targets
 
-- A **Clean up** button sits next to Clear in Today, as decided on 2026-12-05. Its small menu has Clean up now, Add a rule, Rules, and Auto clean (off, when Today passes 15 tabs, or every evening).
-- jaal sends the small model each tab's title and origin, the spaces and their rules, the folder names and the user's recent manual moves. The model returns moves: tab, target space, target folder (existing or new), and one line of reason. jaal checks each move. The tab and target must exist, and a move never crosses profiles unless the user allows it.
-- **It just does it by default.** The tabs visibly move to their spaces and folders, then a toast says "Moved 12 · Undo · See what moved". One Undo restores spaces, folders and order. "Show me first" is a setting that turns on the preview with a reason per move, and any single rule can be set to Ask first. (Developer, 2026-12-06: "show what it's doing, or just don't ask for confirmation".)
-- **Setting rules has to be easy.** There are three ways, and all of them make the same rule:
-  - Ask in words, from the Clean up menu or the command bar: "keep GitHub in Dev".
-  - Fill in "What goes here" in a space's editor or a folder's menu, so the rule sits with the place it fills.
-  - Accept a learned rule. After the user moves similar tabs by hand three times, jaal asks "Remember this?" and shows those moves.
-- The model turns a rule into domain and keyword matchers plus a remainder only the model can judge. The rule shows which open tabs it matches before it is saved.
-- **Teaching it.** The first Clean up shows one short hint in place: what it did, how to undo it, and how to tell it where things go. There is no tour.
-- **Routing new tabs.** Domain matchers move a new tab at once, with no model call. A rule set to auto also runs the model after the page loads.
+Measured on fixtures under `engine/test`, five runs each, median and spread, with `benchmark-checklist`.
 
-## 5. Rewind
+| Measure | Target |
+|---|---|
+| Tool list | at most 2,200 tokens |
+| Tool result per step, median | at most 600 tokens, 90th percentile at most 1,600 |
+| Action to reply on a static page, median | at most 250 ms, settle included |
+| F1 fill an 8-field form and submit | at most 3 steps with fixed tools, 2 with `run` |
+| F2 search a shop, open the third result, return its price | at most 5, and 2 |
+| F3 collect names from a 5-page table | at most 7, and 2 |
+| F4 sign in with the vault, change a setting, save | at most 6, and 4 |
+| F5 the page re-renders between snapshot and act | at most one extra step |
+| Tokens on F1 to F4 against Playwright MCP 0.0.86, same actions | at most half |
 
-Rewind builds on the Library's Journal. It is opt-in and stays on the device. The design starts from what it gives the user:
+A step is one model turn that calls a tool. Token counts run with scripted calls and no model, so they are exact and run in CI. Step counts need a model and are an opt-in eval.
 
-1. **Find anything you saw.** One search box, after Rewind.ai's "Search anything you've seen, said, or heard": results show the page as it looked, with the match highlighted, and filter by site.
-2. **Get back where you were.** A timeline along the bottom scrolls back through the day. Scrubbing shows the page and the sidebar as they were, and the user restores the tabs, with their scroll positions, into a new folder.
-3. **A recap of your day.** The small model groups the day into activities ("Prepared PS6: read OSTEP, Lecture 14, the TLB thread") with site icons, like a work log. It can make a daily recap on a schedule.
-4. **Turn repeats into skills.** When the same steps show up again ("every Friday you download the Vercel invoice and send it to Chitti"), Rewind suggests saving them as a site recipe for agents or as an automation. This connects Rewind to browser use's teach by doing.
+## 5. The `jaal` command and MCP
 
-What it records:
+One Rust executable. The CLI and the MCP server call the same service and return the same text.
 
-- Tab events (open, close, move, activate) and a checkpoint of the sidebar every 15 minutes and after big changes. This part is cheap and on by default once Rewind is on.
-- Per page visit, opt-in: the visible text (into SQLite full-text search) and a small capture of the page. Never typed text, password fields, private windows or excluded sites. Agent tabs are kept with their thread.
-- Questions like "what was I reading Tuesday about PGO?" start a thread that searches the local index. The model sees only the results, and the thread shows exactly what was sent.
-- **Privacy.** Pause, Exclude this site, delete by day, site or task. Settings list what is recorded, where, and how much disk it uses. Measure capture size per day before choosing the default.
+### Commands
 
-## 6. Agent sign-in
+```text
+jaal status                          is jaal running, which pairing, which space
+jaal pair [--name N] [--space S]     ask for access; returns when the user approves
+jaal exec "task" [--space S]         jaal's own agent runs it as a thread; prints the result
+jaal run [file | -]                  JavaScript against the browser calls
+jaal tabs | open <url> | snapshot <tab> | act <tab> <action...>
+jaal read <tab> | find <tab> "text" | screenshot <tab> [--out file]
+jaal sign-in <tab> [--hint work] | takeover <tab> "reason"
+jaal thread list | show <id> | steer <id> "text" | stop <id>
+jaal done                            end the session and release its tabs
+jaal mcp                             a stdio MCP server
+jaal skills install --target claude-code|codex|muse
+jaal guide                           the short guide the skill points to
+```
 
-- **Use Chrome's actor login.** Chromium 156 already has it for Gemini's agent. `ActorLoginService::GetCredentials` returns accounts with username, site and ID, and no password. `AttemptLogin` fills by ID, only on the exact or affiliated origin, never on a lookalike domain. jaal drives it from `//jaal` with its own GPUI account picker instead of writing a filler. (`components/password_manager/core/browser/actor_login/`)
-- **What the user sees** (developer picked option A, 2026-12-06): the account picker opens at the login field, Aside-style, with accounts from 1Password and jaal and Windows Hello. jaal draws it as its own overlay that reaches past the page's edge with jaal's mark, so a page can't fake it. The same request shows as a card in the thread, so a user watching the thread can approve there too. In one line: the agent never sees the password; jaal fills it after the user picks the account.
-- **Approval.** Windows Hello through Chrome's device re-auth (`chrome/browser/device_reauth/win/authenticator_win.cc`), and Touch ID on the Mac. A grant covers one agent, site, account and time: Once, This task (ends with the task or after 30 idle minutes), or Always for this site (lapses after 30 days unused).
-- **Agent tools.** `list_accounts`, `sign_in` and `request_takeover`. They return "signed in as X" and a status, never a password, code or cookie.
-- **Block the read paths.** The fill is safe. The leak risk is what the agent can read afterwards. The accessibility tree masks passwords, but `DOMSnapshot.captureSnapshot` returns them unmasked. `Runtime.evaluate`, `Network.getRequestPostData`, `Network.getCookies` and `WebAuthn.getCredentials` leak too. The CDP allow-list blocks them, and a check proves a filled password never reaches the agent.
-- **1Password.** First, import its CSV export into jaal's password store, which works today. Then apply for 1Password's partner Agentic Autofill API: jaal's browser process calls the extension, and the user approves in the 1Password app. It needs a 1Password Business account and 1Password's go-ahead. Its fill shortcut isn't worth using, because 1Password picks the account and jaal learns nothing.
-- **Two-factor.** TOTP codes fill under the same approval when the vault has the seed. Chrome's store has no seed field, so the codes come from 1Password's API or a seed field jaal adds. Email and SMS codes and passkeys go to the user with Take over. Email codes never go to the agent: a prompt injection on Comet stole one that way.
-- **Log.** One JSON line per event with no secrets, shown in a **Sign-ins** section of the Library.
-- **First spike.** Find out whether `//jaal` can build the actor login service without Chrome's own agent (Glic) code.
+Tabs are `t1`, `t2` within a session. Actions read like `click e5`, `fill e2 "text"`, `press Enter`. `--json` gives the same data as JSON. Larger output goes to a file on request.
 
-## 7. Outside agents: the `jaal` command
+- **CLI first.** Local coding agents get the CLI plus a short `SKILL.md`. `jaal mcp` serves hosts without a shell. Its tools are the eleven in section 4.
+- **`jaal skills install`** writes the skill and a turn-end hook that calls `jaal done`, as Codex's own browser plugin does.
 
-- **One executable, Rust.** `jaal exec "task"`, `jaal run` (the JS level), `jaal tabs`, `jaal snapshot`, `jaal act`, `jaal session list|steer|stop`, `jaal mcp` (a stdio MCP server) and `jaal skills install --target claude-code|codex|muse`.
-- **CLI first.** Local coding agents get the CLI plus a short `SKILL.md`. A page snapshot costs the same tokens either way: in a five-run Playwright probe, both returned the same 389-token snapshot. But Playwright's MCP tool list alone was 4,589 tokens. `jaal mcp` serves hosts without a shell and hosts that want typed approvals. Both share one service, so behavior can't drift.
-- **Transport.** A named pipe whose ACL admits only the user's logon session and rejects remote clients (a Unix socket in an owner-only folder on the Mac). No HTTP port on this machine.
-- **Pairing.** The first call from a new client shows a card in jaal: who asks, which profile and space, which sites, read-only or may change, and when it expires. A pipe name or session ID carries no authority by itself.
-- **Agent profile by default.** Outside agents work in a separate agent profile with its own logins. Lending a personal tab for one task is an explicit choice on the card.
-- **Remote callers.** Chitti on the Mac mini reaches the laptop's jaal over Tailscale, through a scoped worker endpoint that only accepts task calls. Grok Bot runs on its own cloud computer, so it gets an HTTP MCP task connector with OAuth (`start_task`, `get_task`, `cancel_task`). MCP Tasks or A2A come later, when a caller supports them.
-- **Incoming task card.** Each request names the caller, its source thread, the sites, the result it wants and an expiry. The user can narrow it to one tab or decline. Both sides see the same status: queued, running, needs you, done or stopped. jaal returns only the fields the user agreed to share. A retry with the same request ID never submits twice.
+### Transport and pairing
 
-## 8. Making the repo easier for agents
+- **Transport.** A named pipe whose ACL admits only the user's logon session and rejects remote clients. A Unix socket in an owner-only folder on the Mac. No HTTP port on this machine. JSON lines with a version in the first message.
+- **Pairing.** The first call from a new client shows a card in jaal: the client's name, its program path and signer, the profile and space, the sites, read-only or read and act, and how long. Approve stores a token in the OS credential store and a grant in jaal. The token alone carries no authority. The grant does.
+- **Defaults on the card.** The Agent profile and its Agents space, any site, read and act, lapsing after 30 unused days. Granting a personal space defaults to read-only for this session.
+- **After pairing**, work inside the grant starts with no prompt. The session's thread appears in the sidebar and a toast names it. A request outside the grant shows a task card.
+- **Approvals** work as for built-in threads. The tool call waits up to 120 s, then returns `needs_user` with a request ID. A retry with the same ID never acts twice.
+- **Settings › AI › Connected agents** lists pairings and revokes them. "Let other apps use jaal" is off until the first pairing.
+- **Remote callers.** Chitti on the Mac mini reaches the laptop's jaal over Tailscale through a worker that accepts task calls only. Grok Bot gets an HTTP MCP task connector with OAuth (`start_task`, `get_task`, `cancel_task`).
+- A program running as the user can read the user's files, so a pairing token can't prove which app is calling. The defense is the grant, the Agent profile, and approval in the browser for effects and sign-ins.
 
-From how T3 Code's repo is set up:
+## 6. The vault
 
-- A `verify-jaal` skill that picks the mock or the real engine, uses a fresh profile under `target/profiles/`, and says which visible result to check.
-- A fast check for changed crates and scripts next to the full `bun run check`.
-- With the first AI feature: recorded provider traffic replayed through the real decoder and UI (approve, cancel, resume, provider crash, takeover), a pinned Codex app-server schema with a drift check, a token budget test for every tool description, and opt-in evals for picking the right tab, stale refs and takeover.
+The agent never sees a password, a one-time code, a passkey or a cookie. It asks jaal to sign in, and jaal fills the page itself. Aside's vault works the same way: the agent picks an item, the browser fills it, and the tool returns a status (private Aside teardown, 2026-12-07).
+
+- **Where secrets live.** In the profile's Chrome password store, which OSCrypt encrypts. jaal adds one-time-code seeds, encrypted the same way, and agent grants. There is no new vault format.
+- **Agent tools.**
+
+  ```text
+  list_accounts(tab)   -> [{id, username, label, source}]   for this tab's site only
+  sign_in(tab, hint?)  -> {status, account: {username, label}}
+  ```
+
+  `status` is `signed_in`, `filled`, `needs_code`, `needs_user`, `denied`, `no_account`, `no_signin_form`, `wrong_site` or `locked`. An agent can't list the whole vault.
+- **Filling.** jaal drives Chromium's actor login (`ActorLoginService`), which fills only on the exact or affiliated origin and never on a lookalike. If `//jaal` can't build that service without Chrome's agent code, jaal writes a small filler on `PasswordManagerDriver::FillField` with the same origin checks.
+- **Permission** (option A). The account picker opens at the login field as jaal's own overlay that reaches past the page's edge, so a page can't fake it. The same request shows as a card in the thread. Approve asks for Windows Hello.
+- **Grant scopes.** Once. This thread, which ends with the thread or after 30 idle minutes. Always for this site, per agent, site and account, which lapses after 30 unused days.
+- **Per-login policy** in Settings › Passwords › Agent access: Ask (the default), Always allow, or Never. Payment cards always ask. Private windows get no fills.
+- **What a grant is tied to.** The profile, the top-level origin, the frame, the account and the thread. It ends on navigation away, tab close, thread end or vault lock.
+- **Sealing.** From the fill until the tab leaves the filled document, the tab is sealed. `read`, `find` and `screenshot` are refused, the snapshot masks every field that has ever been a password or code field, and a failed sign-in clears the fields before the agent's next read. A check proves the password appears in nothing the agent received.
+- **One-time codes.** When the vault has the seed, jaal fills the code under the same grant and returns `signed_in`. The code never enters a tool result. Email and SMS codes go to the user with Take over. Email codes never go to the agent: a prompt injection on Comet stole one that way.
+- **Passkeys** always go to the user. The agent pauses, the tab asks the user to take over, and Windows Hello shows its own dialog.
+- **New passwords.** `fill` on a password field is refused. Sign-up forms go to the user in this version. A `create_login` tool that generates and saves a password comes later.
+- **Log.** One JSON line per event with no secrets, kept 90 days, shown in Settings › Passwords › Agent activity and in the thread's receipt. Agents can't read it.
+
+### 1Password
+
+| Path | Works | What happens |
+|---|---|---|
+| Fill with the 1Password extension | today | When jaal has no account for the site, the picker offers "Fill with 1Password". jaal opens the extension's own menu, the user picks and unlocks there, and the agent stays paused with the tab sealed. When the form submits, the thread resumes with `signed_in`. No secret passes through jaal. This works for any password manager extension. |
+| 1Password app through its CLI | today, with the 1Password desktop app and CLI integration on | jaal's browser process lists items with `op`, shows them in the picker beside jaal's own, and after approval reads the one login and its one-time code and fills them. 1Password's app asks for Windows Hello itself. The value passes through the browser process and never reaches the agent. |
+| Import | today | Settings › Passwords › Import takes 1Password's export, including one-time-code seeds when the export has them. It is a separate, explicit action. |
+| Partner Agentic Autofill API | later | Needs a 1Password Business account and 1Password's approval. Apply once the CLI path ships. |
+
+jaal never stores the 1Password account password, never automates the extension's unlock screen, and never reads 1Password's local database. Aside does the second and third. Its own teardown advises against copying the unlock automation.
+
+## 7. Tab cleanup and grouping
+
+- A **Clean up** button sits next to Clear in Today. Its menu has Clean up now, Add a rule, Rules, and Auto clean (off, when Today passes 15 tabs, or every evening).
+- **It just does it.** Domain rules move tabs at once. The model's moves follow when they arrive. A toast says "Moved 12 · Undo · See what moved". One Undo restores spaces, folders, threads and order. "Show me first" is a setting, and any rule can be set to Ask first.
+
+### Page context for every tab
+
+- jaal builds a **digest** for each tab on the device: title, address, description, the first heading, up to three more headings, and 300 characters of the main text. A digest is at most 120 tokens. The address goes without its query string or fragment. Form fields and their values are never read. A page with no main region uses its headings and first text.
+- jaal reads the digest when the user leaves a page that was visible for 3 s, the same moment Rewind reads page text. Clean up then waits for no page reads. The read is internal: it shows no agent bar, appears in no thread, and gives way if an agent holds the tab.
+- A sleeping tab keeps its last digest. A tab that never loaded, and the tab in front, have their title and address only.
+- Digests leave the device only when Clean up or an auto rule calls the small model. Tabs in private windows and on Rewind's skipped sites are sorted by domain rules alone.
+
+### What the model gets and returns
+
+- It gets the digests, the spaces with their "What goes here" lines, the folder names, the open threads' titles and the user's recent manual moves.
+- It returns moves: tab, target space, target folder (existing or new), and one line of reason. jaal checks each move before it applies it.
+- **Space instructions.** "What goes here" in the space editor takes up to 500 characters, such as "in this space I keep coursework and the Canvas tabs". A folder's menu has the same field. An empty line means the space's name is the instruction. At the first Clean up, jaal writes a one-line guess for each empty space and shows it in the editor for the user to change.
+- **Rules from words.** "Keep GitHub in Dev" from the Clean up menu or the composer becomes domain and keyword matchers plus a remainder only the model can judge. The rule shows which open tabs it matches before it is saved. After three similar manual moves jaal asks "Remember this?".
+
+### Threads, spaces and profiles
+
+- A tab opened from one of a thread's tabs nests under that thread at once. This needs no model.
+- When the model judges that a Today tab belongs to an open thread, Clean up shows a row under the thread, "Add 3 related tabs". It doesn't attach them itself, because attaching lets the agent read the tab.
+- Clean up never moves a tab that sits under a thread.
+- Moves between spaces of one profile are free. A rule may cross profiles only when the user turns that on for the rule. The toast then says "reopened in Work", because the tab reloads with other cookies.
+
+### Size
+
+One request for up to 40 tabs: at most 6,000 input tokens and 1,200 output. More tabs split into requests of 40. Target: the model's moves land within 4 s, median of five runs.
+
+## 8. Rewind
+
+Rewind is the Library's second section. It is opt-in, recorded per profile, and stays on the device. Mockup: [Rewind](design/proposals/2026-12-07-ai-v2/rewind.html), with three states: a moment, a search, and Rewind off.
+
+### What the user gets
+
+1. **Ask about anything you saw.** One box at the top. A question starts a thread that searches the local index. An address or a few words search directly. Results show the page as it looked, with the match marked, and a tick on the timeline.
+2. **A day you can scrub.** A timeline along the bottom holds the day: blocks for each stretch of work, tinted by space, with the real site icons inside. Dragging the playhead, the mouse wheel and the arrow keys move through the day. The area above shows that moment: the page as it looked and the tabs that were open.
+3. **Get back where you were.** "Restore 7 tabs" opens that moment's tabs, with their scroll positions, in a new folder. Today is not touched.
+4. **A recap.** With AI on, each stretch gets a name and one line. With AI off, the name is the search that started it or the page with the most time.
+5. **Repeats become skills**, later. When the same steps recur, Rewind offers to save them as a site recipe.
+
+Keys: Ctrl+Shift+H opens Rewind. Left and Right step one page visit. Shift steps one stretch. `/` focuses the box. Enter opens the page. Esc returns to now.
+
+### What is recorded
+
+| Layer | What | Default when Rewind is on |
+|---|---|---|
+| Activity | tab opens, closes, moves and activations; a sidebar checkpoint every 15 minutes and after big changes; per visit the address, title, start, end, active time, scroll position, space and opener | on |
+| Page text | the visible main text when the user leaves the page, up to 20 KB, in SQLite full-text search | on, own switch |
+| Captures | one picture per visit, taken after 5 s in front and again at leaving if the page scrolled; 640 px wide WebP | on, own switch |
+
+Never recorded: typed text, private windows, the Agent profile, tabs an agent is driving (those stay with their thread), pages showing a password or payment field, and skipped sites. A capture paints over every text field the user typed in.
+
+### Disk
+
+- The estimate is 300 visits a day at about 35 KB per capture and 6 KB of text, so about 15 MB a day.
+- Rewind keeps 90 days or 2 GB, whichever comes first. It drops the oldest captures first, then text. Activity stays for as long as History does.
+- A7 measures three real days first. If a day passes 25 MB, captures drop to 480 px.
+- Files sit in the profile folder with the same protection as history. Nothing syncs.
+
+### Asking
+
+- Search is SQLite full-text search with ranking, on the device. It works with AI off.
+- For a question, the small model first turns it into up to five keyword searches and a date range. There is no local embedding model in this version. The laptop is short on memory, and Aside's local index needs its own model.
+- The thread's agent gets two tools: `rewind_search(query, when?, site?)` returns up to 8 excerpts of 300 characters with visit IDs, at most 1,200 tokens, and `rewind_open(visit)` reopens a page.
+- The model sees only those excerpts. The thread shows "Sent to Sol: 6 excerpts", which opens the exact text.
+
+### Privacy
+
+- Recording shows as one quiet line with Pause, on the Rewind page and in the site panel. The site panel has "Skip this site".
+- Delete by day, by site or by stretch. A delete removes the captures, the text and the index entries together.
+- The Rewind page lists what is recorded, where, and how much disk it uses.
+- Outside agents get no Rewind access unless a pairing grants it.
+
+## 9. With AI off
+
+AI is off until the user connects an account in setup or in Settings › AI. Setup has one optional screen for it, with Skip. Settings › AI has a main switch and one switch each for threads, browser use, AI in Clean up, Rewind's ask, and other apps. Rewind's recording has its own switch in the Library and doesn't need AI.
+
+| Place | With AI off |
+|---|---|
+| Processes | `jaal-ai` never starts. No agent pipe exists. No DevTools sessions, leases or capturer counts. |
+| Composer | No Ask row, no model chip, and the footer shows `↵ Open` only. Ctrl+Enter does what Enter does. `@` filters the list to open tabs and Enter switches to one. |
+| Sidebar | No thread rows and no agent marks. Clean up stays and runs rules only. "Add a rule" opens the rule form with sites, words and a destination. |
+| Old threads | Readable in Library › History. The box at the bottom is replaced by one line: "AI is off". |
+| Library › Rewind | The timeline, search and restore work. The box reads "Search anything you saw". Stretches are named by rules. |
+| Settings | Settings › AI shows the switch and the accounts list. Passwords hides Agent access. |
+| `jaal` command | Every call returns `ai_off` with one line on where to turn it on. |
+| Menus and shortcuts | Ctrl+J and Ctrl+Shift+M do nothing and aren't listed. No menu shows a disabled AI item. |
+
+Rules for every AI surface: with AI off it is removed, never greyed out, and the layout closes up so no gap shows. `check-ai-off` takes each screen above in both themes.
+
+## 10. Helium patches and uBlock Origin
+
+The [Helium plan](engine-helium.md) adds privacy patches and a built-in uBlock Origin. Where they meet AI:
+
+- **uBlock Origin runs in agent tabs.** It is per profile, so the Agent profile gets its own instance. Blocked ads and trackers never enter a snapshot, which makes pages smaller for the model. uBO doesn't filter `jaal-ai`, which isn't a page.
+- **Agents can't change blocking.** Extension pages, uBO's dashboard and the Web Store can't be leased, and agents can't install extensions.
+- **An agent tab looks like the user's browser.** jaal sets no automation flag and doesn't change the user agent, and the per-site fingerprint noise stays on. jaal also doesn't try to defeat bot checks. A CAPTCHA goes to the user with Take over.
+- **Third-party cookies are blocked by default**, so some embedded sign-ins fail in agent tabs as they do for the user. `sign_in` returns `needs_user`, and the site panel has the switch.
+- **`disable-ai`** from ungoogled-chromium edits Chrome's actor code. It stays skipped until the A6 spike says whether jaal uses `ActorLoginService`. If jaal ends up with its own filler, take the patch.
+- **No AI telemetry.** jaal sends nothing about threads, pages or Rewind to any jaal server. Model requests go from the user's own Codex or Claude Code to the user's own account.
+- **History older than 90 days is kept** (Helium decision 3). Rewind's 90 days is its own limit and applies to text and captures only.
+
+## 11. Making the repo easier for agents
+
+- `verify-jaal` picks the mock or the real engine, uses a fresh profile under `target/profiles/`, and says which visible result to check. Done in A0.
+- Recorded provider traffic replays through the real decoder and UI: approve, cancel, resume, provider crash, takeover.
+- The pinned Codex app-server schema has a drift check. Every tool description has a token budget test.
+- Opt-in evals cover picking the right tab, stale refs, takeover and the step counts in section 4.
 
 ## Build order
 
-Each step ends with a check that passes or fails.
+Each step ends with a check that passes or fails. "In flight" names work that started on 2026-12-07.
 
-| Step | Work | Done when |
-|---|---|---|
-| A0 | `verify-jaal` skill, changed-files check | An agent proves a sidebar change with the skill alone |
-| A1 | `jaal-ai` with the fake and Codex providers; composer routes; threads in Today | Ask in the command bar streams a Codex reply into a thread that survives a restart |
-| A2 | Tab cleanup and plain-word rules | Clean up on 20 fixture tabs previews moves with reasons, applies them, and one Undo restores the sidebar |
-| A3 | Browser service spike in the engine: DevTools session, allow-list, snapshot, act, leases | A script reads a fixture page's tree, clicks by ref and gets a diff, and a raw `DOMSnapshot` call is refused |
-| A4 | Browser use from threads: agent tabs, takeover, approvals, receipts | A thread fills a fixture form, the user takes over and gives back, and the submit waits for approval |
-| A5 | `jaal` CLI, `jaal mcp`, skill install, pairing | Claude Code and Codex finish the same fixture task through the CLI and through MCP |
-| A6 | Agent sign-in on actor login, Windows Hello, Sign-ins log | An agent signs in to a test site and the password appears in no tool output, which a test asserts |
-| A7 | Rewind | Restoring Tuesday's checkpoint brings back its tabs in a new folder without touching Today |
-| A8 | Remote callers and more providers | Chitti on the Mac mini runs a task in the laptop's jaal over Tailscale, and a Claude Code thread runs |
+| Step | Work | State | Done when |
+|---|---|---|---|
+| A0 | `verify-jaal` skill, changed-files check | done | |
+| A1 | `jaal-ai` with the fake and Codex providers, Ask, threads in Today | done, #69 | |
+| A3 | Browser service in the engine | done, #68 | |
+| A1b | Composer and thread system (section 3, section 1) | in flight, Opus | Ctrl+Enter starts a thread on the default model. Two tabs added with `@` nest under it and return to their places when the thread closes. The thread survives a restart. |
+| A1c | Settings › AI and the Claude Code provider | in flight, Opus | Settings lists both instances with status and account. A thread on Claude streams a reply. The space editor's model overrides the default. |
+| A1d | Ask latency | in flight, Sol | Ctrl+Enter to first token is within 2 s warm and 5 s cold, median of five runs, spread reported. |
+| A1e | Core v2: the event table, runtime requests, per-thread MCP config, tool limits, skills | new, Sol | A replayed Codex and a replayed Claude run both render steps and an approval. A thread's agent has no shell tool. A skill with `sites:` is listed only on its site. |
+| A2 | Tab cleanup with digests, rules and space instructions | in flight, Sol | Clean up on 40 fixture tabs moves them, the toast's Undo restores the sidebar, a rule made from words matches the tabs it showed, and no tab under a thread moved. |
+| A4 | Browser use from threads: tools, approval held in the engine, receipts | in flight, Sol | A thread fills a fixture form, the submit waits for approval, Deny sends nothing, and the receipt says confirmed. |
+| A4b | Page format, net diffs, settle, `read`, `find`, budgets | new, Sol | The budget test passes. On F1 to F4 the scripted token totals meet section 4's targets, including half of Playwright MCP's. |
+| A4c | Live view: agent bar, overlay, sidebar status, Take over and Give back | new, Opus designs and reviews, Sol builds the engine event on the next free ABI minor | In a real-browser screenshot the bar, cursor and highlight match the mockup in both themes, and the bar covers no page pixel. A click in the page pauses the agent within one action, and Give back resumes it with a diff. |
+| A4d | `run` in a QuickJS sandbox | new, Sol | F1 to F4 meet the `run` step targets in the opt-in eval. A script that tries file or network access fails. |
+| A5 | `jaal` CLI, `jaal mcp`, pairing, the Agent profile, skill install | new, Sol, with Opus for the pairing card | Claude Code and Codex finish F1 through the CLI and through MCP. The session shows as a thread in the Agents space. An unpaired process gets nothing. |
+| A6 | Vault: `sign_in`, the picker, grants, sealing, the log | new, Opus | An agent signs in to a fixture site. A check tries every read path and the password appears in none. A lookalike origin gets `wrong_site`. |
+| A6b | 1Password: fill with the extension, the CLI path, one-time codes | new, Opus | With the extension, the user's fill resumes the thread. With `op`, a 1Password item appears in the picker and fills with its code. Neither value appears in any tool result. |
+| A7a | Rewind recorder, store, limits, and the three-day disk measurement | new, Sol | A scripted day of 300 visits is recorded. Skipped sites and password pages leave no text and no capture. The measured size is reported. |
+| A7b | Rewind page: timeline, moment view, restore | new, Opus | Scrubbing to Tuesday 3:40 PM shows that page and its tabs. Restore opens them in a new folder and Today is unchanged. Screenshots match the mockup in both themes. |
+| A7c | Rewind ask and recaps | new, Sol | "What was I reading about TLBs?" returns the fixture page with its excerpt, and the thread shows exactly the excerpts sent. |
+| A8 | Remote callers and more providers | later | Chitti on the Mac mini runs a task in the laptop's jaal over Tailscale. |
+| A9 | AI off | new, Sol builds the check, Opus reviews the screens | `check-ai-off` finds no `jaal-ai` process and no pipe, and each screen in section 9 shows no AI control and no gap. |
+| A10 | Teach by doing and recipes from Rewind | later | A takeover's steps save as a skill, and the next run on that site uses it. |
 
-A3 is engine work and can run beside A1 and A2.
+A4b, A5 and A7a can start now. A4c and A4d follow A4. A6 follows A4. A7b follows the Library redesign (#80).
 
 ## Risks
 
-- Anthropic's policy could change. Running the user's Claude Code through the Agent SDK is what T3 Code ships, but the policy's line between "hosting Claude Code" and "routing requests" is not drawn exactly. Ask Anthropic in writing before a public release with the Claude route.
+- Anthropic's policy could change. Running the user's Claude Code through the Agent SDK is what T3 Code ships, but the line between "hosting Claude Code" and "routing requests" is not drawn exactly. Ask Anthropic in writing before a public release with the Claude route.
 - Sign in with ChatGPT is a preview and may change. Paid or hosted apps need OpenAI's approval.
-- Actor login may need Chrome's agent code that jaal doesn't build. If so, write a small filler on `PasswordManagerDriver::FillField` with the same origin checks.
-- Page text is untrusted. A page can tell an agent to do anything. The browser-side approvals, site grants and blocked read paths are the defense. Instructions in a prompt are not.
+- Page text is untrusted. A page can tell an agent to do anything. The browser-side approvals, the per-thread tab rule, sealing and the blocked read paths are the defense. Instructions in a prompt are not.
+- A built-in thread works in the user's own profile, so it can open any site the user is signed in to. Approvals stop effects, not reading. The "Never for agents" list and the Agent profile are the answer for sites the user wants kept away.
+- The 1Password CLI path depends on `op` reading a one-time code through the desktop app on Windows. A6b checks it first. If it fails, 1Password users keep the extension path and import.
+- Actor login may need Chrome's agent code that jaal doesn't build. A6 starts with that spike.
+- Rewind's disk estimate is a guess until A7a measures it.
+- The overlay sits in an owned popup in the default Windows mode. Its stacking over native prompts needs the same checks as the shared overlay in the [engine guide](engine.md#windows-overlays).
 - `jaal-ai` adds a Bun runtime of about 90 MB on disk. Measure its memory with `benchmark-checklist` before calling it light.
 
 ## Research behind this plan
 
-Four reports written on 2026-12-06, with sources, are in `docs/research/`: T3 Code as the AI core, AI browser UX, MCP or CLI, and agent sign-in. The Codex browser-use teardown from 2026-12-03 is in the developer's T3 thread "Reverse Engineer Codex Browser Usage".
+- Four reports from 2026-12-06 are in `docs/research/`: T3 Code as the AI core, AI browser UX, MCP or CLI, and agent sign-in.
+- T3 Code's source was read again on 2026-12-07 at `a154aa71`.
+- The Codex browser-use teardown from 2026-12-03 is in the developer's T3 thread "Reverse Engineer Codex Browser Usage".
+- A private Aside teardown from 2026-12-07 covers its vault, 1Password paths, browser tool, CLI and memory. It stays out of the repo. This plan uses its design lessons only.
+- The first screens are in `docs/design/proposals/2026-12-06-ai.html`. The Rewind timeline and the live view are in `docs/design/proposals/2026-12-07-ai-v2/`.

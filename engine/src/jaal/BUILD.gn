@@ -4,7 +4,10 @@
 source_set("hooks") {
   # Header only. Chrome's files include it with `// nogncheck`, and each hook
   # is defined in the Chrome file that reads it.
-  sources = [ "hooks.h" ]
+  sources = [
+    "autoplay_flags.h",
+    "hooks.h",
+  ]
 }
 
 source_set("jaal") {
@@ -42,6 +45,7 @@ source_set("jaal") {
     "//base",
     "//cc/paint",
     "//chrome/browser",
+    "//chrome/browser/content_settings:content_settings_factory",
     "//chrome/browser/extensions",
     "//chrome/browser/favicon",
     "//chrome/browser/prefs:util",
@@ -74,6 +78,7 @@ source_set("jaal") {
     "//chrome/browser/password_manager/factories",
     "//chrome/browser/search_engines",
     "//components/bookmarks/browser",
+    "//components/content_settings/core/browser",
     "//components/content_settings/core/common",
     "//components/prefs",
     "//components/crx_file",
@@ -95,6 +100,7 @@ source_set("jaal") {
     "//content/public/common",
     "//extensions/browser",
     "//extensions/common",
+    "//media",
     "//skia",
     "//ui/base",
     "//ui/display",

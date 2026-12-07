@@ -23,7 +23,10 @@ velopack = "=1.2.161"
 [patch.crates-io]
 gpui = { path = "third_party/gpui" }
 
-# Keep line numbers in dependency backtraces without linking full dependency
-# symbols into every test binary. Workspace crates still use the dev default.
-[profile.dev.package."*"]
+# Line numbers in jaal's backtraces, no dependency symbols: full debug info
+# made each test binary link slowly and use gigabytes of RAM.
+[profile.dev]
 debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0

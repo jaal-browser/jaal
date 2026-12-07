@@ -1,0 +1,51 @@
+# Names	Title	Home	Search URL
+g google	Google	https://www.google.com/	https://www.google.com/search?q={searchTerms}
+yt youtube	YouTube	https://www.youtube.com/	https://www.youtube.com/results?search_query={searchTerms}
+w wikipedia	Wikipedia	https://en.wikipedia.org/	https://en.wikipedia.org/w/index.php?search={searchTerms}
+gh github	GitHub	https://github.com/	https://github.com/search?q={searchTerms}
+r reddit	Reddit	https://www.reddit.com/	https://www.reddit.com/search/?q={searchTerms}
+a amazon	Amazon	https://www.amazon.com/	https://www.amazon.com/s?k={searchTerms}
+maps gmaps	Google Maps	https://maps.google.com/	https://www.google.com/maps/search/?api=1&query={searchTerms}
+ddg duckduckgo	DuckDuckGo	https://duckduckgo.com/	https://duckduckgo.com/?q={searchTerms}
+b bing	Bing	https://www.bing.com/	https://www.bing.com/search?q={searchTerms}
+brave	Brave Search	https://search.brave.com/	https://search.brave.com/search?q={searchTerms}
+kagi	Kagi	https://kagi.com/	https://kagi.com/search?q={searchTerms}
+sp startpage	Startpage	https://www.startpage.com/	https://www.startpage.com/sp/search?query={searchTerms}
+ec ecosia	Ecosia	https://www.ecosia.org/	https://www.ecosia.org/search?q={searchTerms}
+gi images	Google Images	https://images.google.com/	https://www.google.com/search?tbm=isch&q={searchTerms}
+gn news	Google News	https://news.google.com/	https://news.google.com/search?q={searchTerms}
+gs scholar	Google Scholar	https://scholar.google.com/	https://scholar.google.com/scholar?q={searchTerms}
+gb books	Google Books	https://books.google.com/	https://www.google.com/search?tbm=bks&q={searchTerms}
+so stackoverflow	Stack Overflow	https://stackoverflow.com/	https://stackoverflow.com/search?q={searchTerms}
+se stackexchange	Stack Exchange	https://stackexchange.com/	https://stackexchange.com/search?q={searchTerms}
+mdn	MDN	https://developer.mozilla.org/	https://developer.mozilla.org/en-US/search?q={searchTerms}
+npm	npm	https://www.npmjs.com/	https://www.npmjs.com/search?q={searchTerms}
+py pypi	PyPI	https://pypi.org/	https://pypi.org/search/?q={searchTerms}
+cr crates	crates.io	https://crates.io/	https://crates.io/search?q={searchTerms}
+rs docrs	docs.rs	https://docs.rs/	https://docs.rs/releases/search?query={searchTerms}
+gl gitlab	GitLab	https://gitlab.com/	https://gitlab.com/search?search={searchTerms}
+hn hackernews	Hacker News	https://news.ycombinator.com/	https://hn.algolia.com/?q={searchTerms}
+arxiv	arXiv	https://arxiv.org/	https://arxiv.org/search/?searchtype=all&query={searchTerms}
+pubmed	PubMed	https://pubmed.ncbi.nlm.nih.gov/	https://pubmed.ncbi.nlm.nih.gov/?term={searchTerms}
+wa wolfram	Wolfram Alpha	https://www.wolframalpha.com/	https://www.wolframalpha.com/input?i={searchTerms}
+dict dictionary	Merriam-Webster	https://www.merriam-webster.com/	https://www.merriam-webster.com/dictionary/{searchTerms}
+thes thesaurus	Thesaurus.com	https://www.thesaurus.com/	https://www.thesaurus.com/browse/{searchTerms}
+gt translate	Google Translate	https://translate.google.com/	https://translate.google.com/?sl=auto&tl=en&text={searchTerms}&op=translate
+wc commons	Wikimedia Commons	https://commons.wikimedia.org/	https://commons.wikimedia.org/w/index.php?search={searchTerms}
+wd wikidata	Wikidata	https://www.wikidata.org/	https://www.wikidata.org/w/index.php?search={searchTerms}
+osm	OpenStreetMap	https://www.openstreetmap.org/	https://www.openstreetmap.org/search?query={searchTerms}
+imdb	IMDb	https://www.imdb.com/	https://www.imdb.com/find/?q={searchTerms}
+tmdb	The Movie Database	https://www.themoviedb.org/	https://www.themoviedb.org/search?query={searchTerms}
+lb letterboxd	Letterboxd	https://letterboxd.com/	https://letterboxd.com/search/{searchTerms}/
+spoti spotify	Spotify	https://open.spotify.com/	https://open.spotify.com/search/{searchTerms}
+bc bandcamp	Bandcamp	https://bandcamp.com/	https://bandcamp.com/search?q={searchTerms}
+sc soundcloud	SoundCloud	https://soundcloud.com/	https://soundcloud.com/search?q={searchTerms}
+ytm	YouTube Music	https://music.youtube.com/	https://music.youtube.com/search?q={searchTerms}
+tw twitch	Twitch	https://www.twitch.tv/	https://www.twitch.tv/search?term={searchTerms}
+x twitter	X	https://x.com/	https://x.com/search?q={searchTerms}
+bsky bluesky	Bluesky	https://bsky.app/	https://bsky.app/search?q={searchTerms}
+ebay	eBay	https://www.ebay.com/	https://www.ebay.com/sch/i.html?_nkw={searchTerms}
+etsy	Etsy	https://www.etsy.com/	https://www.etsy.com/search?q={searchTerms}
+steam	Steam	https://store.steampowered.com/	https://store.steampowered.com/search/?term={searchTerms}
+ia archive	Internet Archive	https://archive.org/	https://archive.org/search?query={searchTerms}
+ol openlibrary	Open Library	https://openlibrary.org/	https://openlibrary.org/search?q={searchTerms}

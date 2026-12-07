@@ -24,6 +24,7 @@ const EDGE: f32 = 8.;
 /// What a menu item does. The shell carries it out.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
+    Settings,
     CopyLink(String),
     CloseTab(Tab),
     UnloadTab(Tab),

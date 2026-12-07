@@ -46,6 +46,63 @@ pub(crate) fn id() -> String {
     String::new()
 }
 
+/// Ask the providers for status without opening their credential stores or
+/// keeping account details in the browser profile.
+pub(crate) fn login_status() -> (String, String) {
+    fn output(program: &str, args: &[&str]) -> Option<std::process::Output> {
+        // Resolve the installed CLI explicitly. The browser's working
+        // directory can be the folder a document was opened from.
+        let path = std::env::var_os("PATH")?;
+        let executable = std::env::split_paths(&path)
+            .filter(|folder| folder.is_absolute())
+            .map(|folder| folder.join(program))
+            .find(|file| file.is_file())?;
+        let mut command = std::process::Command::new(executable);
+        command.args(args).stdin(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        command.output().ok()
+    }
+    #[cfg(windows)]
+    let codex = output("codex.exe", &["login", "status"])
+        .or_else(|| output("codex.cmd", &["login", "status"]));
+    #[cfg(not(windows))]
+    let codex = output("codex", &["login", "status"]);
+    let codex = match codex {
+        Some(result) if result.status.success() => {
+            if [result.stdout, result.stderr].iter().any(|stream| {
+                String::from_utf8_lossy(stream)
+                    .to_lowercase()
+                    .contains("chatgpt")
+            }) {
+                "Signed in with ChatGPT"
+            } else {
+                "ChatGPT sign-in needed"
+            }
+        }
+        Some(_) => "Sign in with codex login",
+        None => "Codex CLI unavailable",
+    };
+    #[cfg(windows)]
+    let claude = output("claude.exe", &["auth", "status"])
+        .or_else(|| output("claude.cmd", &["auth", "status"]));
+    #[cfg(not(windows))]
+    let claude = output("claude", &["auth", "status"]);
+    let claude =
+        match claude.and_then(|result| serde_json::from_slice::<Value>(&result.stdout).ok()) {
+            Some(status) if status["loggedIn"].as_bool() == Some(true) => {
+                "CLI signed in · Integration pending"
+            }
+            Some(_) => "CLI signed out · Integration pending",
+            None => "Integration pending",
+        };
+    (codex.into(), claude.into())
+}
+
 impl Ai {
     pub fn new(profile: Option<&Path>) -> Self {
         let mut this = Self {

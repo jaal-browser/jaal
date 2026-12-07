@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jaal Library</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.5 "Segoe UI Variable Text", system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--foreground, CanvasText); }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--ring, Highlight); outline-offset: 3px; }
+  .choices { display: flex; gap: 8px; margin: 0 0 12px; flex-wrap: wrap; }
+  .choices button, .open { border: 1px solid var(--border, GrayText); border-radius: 7px; padding: 5px 10px; background: transparent; }
+  .choices button[aria-pressed=true] { background: var(--secondary, ButtonFace); font-weight: 600; }
+  .browser { --quiet: var(--muted-foreground, GrayText); --rule: var(--border, light-dark(#e8e3e0, #373432));
+    --glass: light-dark(#f6f1ee, #262321); --paper: light-dark(#fffdfb, #201e1d); --hover: light-dark(#f0ebe8, #312d2b);
+    --ink: light-dark(#292624, #f3efec); color: var(--ink); background: var(--glass); border-radius: 12px;
+    display: grid; grid-template-columns: clamp(106px, 21%, 168px) minmax(0, 1fr); min-height: 390px; overflow: hidden; }
+  .rail { padding: 14px 8px 10px; }
+  .location { background: var(--paper); border-radius: 8px; padding: 7px 10px; margin-bottom: 12px; font-weight: 600; }
+  nav { display: grid; gap: 3px; }
+  nav button { text-align: left; background: transparent; border: 0; border-radius: 7px; padding: 7px 10px; }
+  nav button:hover, nav button[aria-current=page] { background: var(--hover); }
+  nav button[aria-current=page] { font-weight: 600; }
+  .page { background: var(--paper); border-radius: 10px; margin: 6px 6px 6px 0; padding: clamp(12px, 4vw, 36px); min-width: 0; }
+  .page-header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
+  h1 { font-size: 23px; font-weight: 650; letter-spacing: -.025em; margin: 0; }
+  input { border: 1px solid var(--rule); border-radius: 7px; background: var(--paper); padding: 6px 9px; width: min(100%, 190px); }
+  .content { min-width: 0; }
+  .browser.details .content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(128px, 32%); gap: 16px; }
+  .section-title { font-size: 12px; font-weight: 600; color: var(--quiet); margin: 5px 0 6px 6px; }
+  .row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 10px; text-align: left; align-items: center;
+    width: 100%; border: 0; border-radius: 7px; padding: 6px; background: transparent; }
+  .row:hover, .details .row[aria-pressed=true] { background: var(--hover); }
+  .row img, .detail img { width: 16px; height: 16px; object-fit: contain; }
+  .row strong, .row small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row strong { font-weight: 600; }
+  .row small, .row time, .detail p, .empty { color: var(--quiet); font-size: 12px; }
+  .row time { font-variant-numeric: tabular-nums; }
+  .detail { display: none; border-inline-start: 1px solid var(--rule); padding-inline-start: 12px; overflow-wrap: anywhere; }
+  .detail h2 { font-size: 14px; margin: 4px 0 0; }
+  .detail p { margin: 4px 0 12px; }
+  .detail:not([hidden]) { display: block; }
+  .hint { font-size: 12px; color: var(--muted-foreground, GrayText); margin: 8px 0 0; }
+  @media (max-width: 560px) {
+    .browser.details .content { display: block; }
+    .detail { border-inline-start: 0; border-top: 1px solid var(--rule); padding: 10px 0 0; margin-top: 12px; }
+  }
+  @media (max-width: 390px) { .row time { display: none; } .row { grid-template-columns: 16px minmax(0, 1fr); } }
+</style>
+<div class="choices" aria-label="Compare Library layouts">
+  <button type="button" data-layout="list" aria-pressed="true">List</button>
+  <button type="button" data-layout="details" aria-pressed="false">List with details</button>
+</div>
+<div class="browser">
+  <aside class="rail">
+    <div class="location">Library</div>
+    <nav aria-label="Library sections">
+      <button type="button" aria-current="page">History</button>
+      <button type="button">Rewind</button>
+      <button type="button">Later</button>
+      <button type="button">Saved</button>
+      <button type="button">Downloads</button>
+    </nav>
+  </aside>
+  <main class="page">
+    <header class="page-header">
+      <h1>History</h1>
+      <input type="search" aria-label="Search history" placeholder="Search history">
+    </header>
+    <div class="content"><div class="results"></div><aside class="detail" aria-label="Selected page" hidden></aside></div>
+  </main>
+</div>
+<p class="hint" role="status">Interactive layout proposal with sample history.</p>
+<script>
+  // Favicons from GitHub Assets, MDN and Wikipedia.
+  const github = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAsTAAALEwEAmpwYAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAANTSURBVHgBvVeNTdtAFH7vbCilUptuYFQihUhNzQQJEzSZoGSChgkIEwATNJ0AmICM4ISKWCKoHiGtVDUCn1/v2cRx4nNIcNRPgpzvnd/fvT8jLAnLsgrGVqEOQlaR0AYECwgKIRFhpNYeITkQYFeOf195njdahi8+K7hUsgzcaCPi51jgElDKdGTweOK5rgcvUYAtNl+/PVbLFuSBoDP/j3Hiec5oaQUiqzevFdGCNYAAPEkPBzpviPmNYrlsr1M4g3kxz2KxbGtoU6zb8nnoPBF7IIzyOeH8gvp/Gf2uCJUZRNRRK2e6FXnCsuxCSgEOuJTlBO3h4KZxP+jvKGbNWBFOu5AxdeO/aO9JMBwOb/vv792bJlBwNKsXWOYbeZx4jlxv4ubPlBG+2L+7c2ILLFtpPh4XslLLKtkWjGGUjHjeMzFI8fbpYYf5mPzAea5j+GjATOp4Tsg4s8B4ruPBkjDEBnuhKdgqBPyiPQSyBjlhZgS0qqZ1jgVhjGVddyCMWDC6kBP+FjgZQaxKu6wLFQU10GvQXsWlWeBrQwqaeqqoClXjP+lIciyuYE0Yuj+mWZIACrI5Da15Arssq3bngAdpQZZYpcPlApHOoIKA/wVEraFCezdhZbbX6xkCW7M7Yg94uvPGtqzCmrBbsmtaAoInKICelkY5B5EECOWhdj9AR0TNRKtCbXevkluJ4l7la1alZdlCbhmXujh4wuluuXIMOYSrlD7LonOtCbvhh71KRy0iLQlOwukW8HTSnrkuKFedEYne0HW6sEho0bbBDKqEcJgReJEYws6922s+teNpywzrtqQjuW10zYfgOs0EL4eDXkPHdLf88UJdeB2WgE9ih0t9WAd4oQSfh+yVPmjgN+77fiAaqUZC8jyTa0DZtCQLJWvSZ+JCJF+JdkIYj2ctPiRJHPALPF4p5VphXc/AIlpCuCf/ivbkeW4otdXMFsRzIfq+mohuHVgBKnNooXBlULLLpr4LeCwPyLyIA1B94QhCJyDxS2Dw7m7QP3+JAmEgo2goe2YMyvgwmfVEEsNBH1dVQGf5BNpmxAd5EuaUhJzg+FF3vp813CzshkO33+Z0UUy+w7LgohaO5tjhd5UhrbXMFtwdeXx/9py6vlU66T98qp4a9HCubgAAAABJRU5ErkJggg==';
+  const githubDark = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAsTAAALEwEAmpwYAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAHdSURBVHgBvVeLbYNADDVdoHSDG4ENwgjpBMkG6QbtBkknIBtEnaDdADoBbEA6gWuXQ3GR7wOc8qSnSPhvkzuTQSQQMaefLXFDLIiGmFvxldgRG+IX8SPLsiukAAU2xDOxx3mo2BaWgismHnE9jrZ7s6tuMR1ajO0GKRaYNrhMorh35VoSBjwzbxWDCy5Lil/ailgrPnMtAe2F2wn5Hm+J9Nbxp2AvZNKuVPwetdZrKJQuGfCPMI/0baTSOai0EJ4EKlmVC3tYCdRHwOBR5Q8wHK8aOhiO1bVorK8phqPd0/4dJIKnCxULa4dw3vEZTkK7S2oegVH0u2S3mfCpPDOcQNJKPdAK+nsJ7wW10Ixn4xA+pRwDD1x5fOUOdA6bDaQLXjpEHSfw7RC+QDrsHc+b8ZJxYXUS5OPg8b8bj2LfvvcKCxEIzshHRXkavhG3+H8HaK2zMiJoYXXrQPBKGplJsK3tjObk4gl+wXiYqfFJCHublLailZ4EysjgJ814upKdRHc4uYp4gPAIQmjRdc8oFRcwExHBjdTPFAcclOc8Kp5huNN/iI90Or5DIAGHqCM+k30DEVU41/MI26jKo4DDX3JtAidcs1vg7eM0NoEeb98EBlIBAyu50DNzKv4F8Mg9kvfoSM0AAAAASUVORK5CYII=';
+  const mdn = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAMAAABg3Am1AAABX1BMVEX///9HR0tTU1chICZGRUpDQkdEQ0gVFBrOzs/My80eHSNRUFT+/v4YFx0WFRvw8PE7Oj/29vb8/PwuLTLl5eZLSk8aGR6Uk5be3t8kIyh0c3b5+fkzMjhzcnaEhIeIh4pWVVrNzM68vL3Av8H5+fo/PkNnZmqvr7HQ0NF3d3p9fH83NjtjYmYjIierq601NDmfnqGOjpHr6+vX1tcnJiykpKZcW1+Qj5LFxcbW1tdsbG+1tLbg4ODY2NmgoKI8PEGYmJpYV1xSUlYxMDVQT1MbGiA/P0Sbm53S0tM8O0CsrK5xcHRpaGx5eHzj4+SxsbPs7OxgYGTCwcM2NTpOTVKpqKu5ubvy8vLt7e1/f4L6+vtIR0ynp6mDg4ZCQUaurq9MS1D09PTIyMleXmKKio23t7lHRkqrqqzT09T9/f2ysrTNzc5iYWVvbnJpaW0sKzC7u70pKC56eX3CwsQmJitiaC63AAABV0lEQVRIx+3VRVMDQRCG4Xc3sAOEEEhwEtzd3d3d3d3h/xeTymbn1lVcIXOaPjzVffh6BvXLQxL8DeCzbfvc7/e5ZbZtb/v9jgCW4OIJUtxyHs4gTQC78JjugalMKBZBRg68GrACwVsRbEDo24BNuEsVwQ58KQ8UHcKzCAL78GnAMpT4RDANRAxYg3clgnG4Vx6Y2YOoDIbh2oAJeHgTQY2e6NSAUUhXIiiD1SwPZOXCiQzqYU55wNL9skUQ1kGYNKAPCpUIGnQQ8g0YgQIZVEGr8sCWnihPBC3V0GzAAXQGRFAbC4IBl9CjRFAHlcoDHyHoFUF+UC+LAS+QkyGCcsgMG3ADQ0oE7VChPBBbvUERxIJQasCVXr1uEaTEg5AAx9CvRNARD4ILjtahUQZd8SC4IKr7NYmgzQ2CCxZhQImgyHGcgHtfsKxZx4kknirLGkt+KP8Q/ABoHVFTkXMUNgAAAABJRU5ErkJggg==';
+  const wiki = 'data:image/x-icon;base64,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';
+  const historyRows = [
+    { title: 'Review pull requests', host: 'github.com', icon: github, darkIcon: githubDark, day: 'Today', time: '10:32 AM' },
+    { title: 'CSS grid layout', host: 'developer.mozilla.org', icon: mdn, day: 'Today', time: '10:08 AM' },
+    { title: 'Pacific Northwest', host: 'en.wikipedia.org', icon: wiki, day: 'Today', time: '9:47 AM' },
+    { title: 'Intersection Observer API', host: 'developer.mozilla.org', icon: mdn, day: 'Yesterday', time: '4:32 PM' },
+  ];
+  const records = { History: historyRows, Later: [historyRows[2]], Saved: [historyRows[1]], Downloads: [], Rewind: [] };
+  const empty = { History: 'No pages yet.', Later: 'No snoozed tabs.', Saved: 'No saved pages.', Downloads: 'No downloads.', Rewind: 'Rewind is coming later.' };
+  const browser = document.querySelector('.browser');
+  const results = document.querySelector('.results');
+  const detail = document.querySelector('.detail');
+  const query = document.querySelector('input');
+  const hint = document.querySelector('.hint');
+  const layouts = [...document.querySelectorAll('[data-layout]')];
+  const sections = [...document.querySelectorAll('nav button')];
+  let section = 'History';
+  let selected = historyRows[0];
+
+  function showOpen(row) {
+    hint.textContent = `Open ${row.title} in a tab. This preview uses sample history.`;
+  }
+
+  function pageIcon(row) {
+    const dark = row.darkIcon ? `<source media="(prefers-color-scheme: dark)" srcset="${row.darkIcon}">` : '';
+    return `<picture>${dark}<img alt="" src="${row.icon}"></picture>`;
+  }
+
+  function render() {
+    const search = query.value.trim().toLowerCase();
+    const rows = records[section].filter(row => `${row.title} ${row.host}`.toLowerCase().includes(search));
+    results.replaceChildren();
+    detail.replaceChildren();
+    detail.hidden = true;
+    if (rows.length === 0) {
+      const label = document.createElement('p');
+      label.className = 'empty';
+      label.textContent = search ? 'No matches.' : empty[section];
+      results.append(label);
+      return;
+    }
+    const details = browser.classList.contains('details');
+    if (!rows.includes(selected)) selected = rows[0];
+    let day = '';
+    for (const row of rows) {
+      const group = section === 'History' ? row.day : '';
+      if (group !== day) {
+        const heading = document.createElement('h2');
+        heading.className = 'section-title';
+        heading.textContent = group;
+        results.append(heading);
+        day = group;
+      }
+      const button = document.createElement('button');
+      button.className = 'row';
+      if (details) button.setAttribute('aria-pressed', String(row === selected));
+      button.innerHTML = `${pageIcon(row)}<span><strong>${row.title}</strong><small>${row.host}</small></span><time>${section === 'History' ? row.time : ''}</time>`;
+      button.addEventListener('click', () => {
+        if (!details) return showOpen(row);
+        selected = row;
+        render();
+        results.querySelector('[aria-pressed=true]')?.focus();
+      });
+      results.append(button);
+    }
+    if (details) {
+      detail.hidden = false;
+      detail.innerHTML = `${pageIcon(selected)}<h2>${selected.title}</h2><p>${selected.host}</p><button class="open">Open page</button>`;
+      detail.querySelector('button').addEventListener('click', () => showOpen(selected));
+    }
+  }
+
+  for (const button of layouts) button.addEventListener('click', () => {
+    browser.classList.toggle('details', button.dataset.layout === 'details');
+    for (const option of layouts) option.setAttribute('aria-pressed', String(option === button));
+    render();
+  });
+  for (const button of sections) button.addEventListener('click', () => {
+    section = button.textContent;
+    for (const option of sections) option.removeAttribute('aria-current');
+    button.setAttribute('aria-current', 'page');
+    document.querySelector('h1').textContent = section;
+    query.value = '';
+    query.placeholder = `Search ${section.toLowerCase()}`;
+    query.setAttribute('aria-label', query.placeholder);
+    render();
+  });
+  query.addEventListener('input', render);
+  render();
+</script>

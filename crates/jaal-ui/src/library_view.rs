@@ -1,4 +1,4 @@
-//! The Library covers the page area beside the sidebar. It searches Journal,
+//! The Library covers the page area beside the sidebar. It searches History,
 //! Later, Saved and Downloads, and shows the selected task on the right.
 //!
 //! It is a GPUI window of its own that the engine keeps over the page, as
@@ -36,6 +36,17 @@ pub enum Section {
     Later,
     Saved,
     Downloads,
+}
+
+impl Section {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Journal => "History",
+            Self::Later => "Later",
+            Self::Saved => "Saved",
+            Self::Downloads => "Downloads",
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -129,7 +140,7 @@ impl LibraryView {
         let theme = &data.theme;
         let query = cx.new(|cx| {
             TextInput::new(
-                "Search pages you read, tasks and files",
+                "Search the Library",
                 theme.ink.into(),
                 theme.ink_3.into(),
                 theme.accent.into(),
@@ -188,6 +199,10 @@ impl LibraryView {
         self.selected = None;
         self.later_menu = false;
         cx.notify();
+    }
+
+    pub(super) fn focus_search(&self, window: &mut Window, cx: &App) {
+        window.focus(&self.query.focus_handle(cx));
     }
 
     fn call(
@@ -319,11 +334,7 @@ impl LibraryView {
             .iter()
             .filter(|download| download.state == DownloadState::InProgress)
             .count();
-        let tab = |id: &'static str,
-                   path: &'static str,
-                   name: &'static str,
-                   count: usize,
-                   which: Section| {
+        let tab = |id: &'static str, path: &'static str, count: usize, which: Section| {
             let on = self.section == which && !searching;
             div()
                 .id(id)
@@ -334,15 +345,13 @@ impl LibraryView {
                 .gap(px(7.))
                 .rounded(px(9.))
                 .text_size(px(13.5))
-                .when(on, |tab| {
-                    tab.bg(theme.accent_fill).text_color(theme.accent_ink)
-                })
+                .when(on, |tab| tab.bg(theme.fill_press).text_color(theme.ink))
                 .when(!on, |tab| {
                     tab.text_color(theme.ink_2)
                         .hover(|style| style.bg(theme.fill_hover))
                 })
-                .child(icon(path, if on { theme.accent_ink } else { theme.ink_3 }))
-                .child(name)
+                .child(icon(path, if on { theme.ink_2 } else { theme.ink_3 }))
+                .child(which.label())
                 .when(count > 0, |tab| {
                     tab.child(
                         div()
@@ -363,31 +372,22 @@ impl LibraryView {
             .flex()
             .items_center()
             .gap(px(4.))
-            .child(tab(
-                "library-journal",
-                icons::FILE,
-                "Journal",
-                0,
-                Section::Journal,
-            ))
+            .child(tab("library-journal", icons::FILE, 0, Section::Journal))
             .child(tab(
                 "library-later",
                 icons::CLOCK,
-                "Later",
                 library.waiting().len(),
                 Section::Later,
             ))
             .child(tab(
                 "library-saved",
                 icons::BOOKMARK,
-                "Saved",
                 library.tasks.iter().filter(|task| task.saved).count(),
                 Section::Saved,
             ))
             .child(tab(
                 "library-downloads",
                 icons::DOWNLOAD,
-                "Downloads",
                 running,
                 Section::Downloads,
             ))
@@ -424,7 +424,7 @@ impl LibraryView {
             .items_center()
             .gap(px(11.))
             .rounded(px(10.))
-            .when(on, |row| row.bg(theme.accent_fill))
+            .when(on, |row| row.bg(theme.fill_press))
             .when(!on, |row| row.hover(|style| style.bg(theme.fill_hover)))
             .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
                 this.selected = Some(id);
@@ -454,7 +454,7 @@ impl LibraryView {
                         div()
                             .truncate()
                             .text_size(px(12.))
-                            .text_color(theme.ink_3)
+                            .text_color(theme.ink_2)
                             .child(meta),
                     ),
             )
@@ -485,48 +485,12 @@ impl LibraryView {
                 .into_any_element()
         };
         let searching = !self.query_text.trim().is_empty();
-        if self.section == Section::Journal && !searching {
-            let waiting = self.data.library.waiting();
-            if let Some(next) = waiting.first() {
-                let label = next
-                    .later
-                    .as_ref()
-                    .map(|later| later.label.to_lowercase())
-                    .unwrap_or_default();
-                children.push(
-                    div()
-                        .id("later-banner")
-                        .mt(px(4.))
-                        .h(px(40.))
-                        .px(px(12.))
-                        .flex()
-                        .items_center()
-                        .gap(px(9.))
-                        .rounded(px(10.))
-                        .bg(theme.accent_fill)
-                        .text_color(theme.accent_ink)
-                        .text_size(px(13.))
-                        .child(icon(icons::CLOCK, theme.accent_ink))
-                        .child(
-                            div().flex_1().truncate().child(format!(
-                                "{} waiting in Later · next {label}",
-                                waiting.len()
-                            )),
-                        )
-                        .child(icon(icons::CHEVRON, theme.accent_ink))
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.show_section(Section::Later, cx)),
-                        )
-                        .into_any_element(),
-                );
-            }
-        }
         if tasks.is_empty() {
             let text = if searching {
                 format!("Nothing you read matches “{}”.", self.query_text.trim())
             } else {
                 match self.section {
-                    Section::Journal => "Tabs you close or that go to sleep land here, grouped by what you were doing.".into(),
+                    Section::Journal => "Closed and archived tabs show up here.".into(),
                     Section::Later => "Nothing is waiting. Snooze a tab from its menu and it comes back here first.".into(),
                     Section::Saved => "Nothing saved yet. Save a task from its page here.".into(),
                     Section::Downloads => String::new(),
@@ -559,7 +523,8 @@ impl LibraryView {
         }
         div()
             .id("library-list")
-            .w(px(LIST_WIDTH))
+            .w(gpui::relative(0.40))
+            .max_w(px(LIST_WIDTH))
             .h_full()
             .flex_none()
             .px(px(8.))
@@ -1106,15 +1071,37 @@ impl Render for LibraryView {
                     .gap(px(12.))
                     .child(
                         div()
-                            .h(px(44.))
-                            .px(px(14.))
                             .flex()
+                            .justify_between()
                             .items_center()
-                            .gap(px(10.))
-                            .rounded(px(12.))
-                            .bg(theme.fill)
-                            .child(icon(icons::SEARCH, theme.ink_3))
-                            .child(div().flex_1().text_size(px(15.)).child(self.query.clone())),
+                            .gap(px(12.))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(22.))
+                                    .line_height(px(28.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(if searching {
+                                        "Search results"
+                                    } else {
+                                        self.section.label()
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .w(gpui::relative(0.55))
+                                    .max_w(px(360.))
+                                    .h(px(36.))
+                                    .px(px(10.))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .rounded(px(8.))
+                                    .bg(theme.fill)
+                                    .child(icon(icons::SEARCH, theme.ink_3))
+                                    .child(div().flex_1().min_w_0().child(self.query.clone())),
+                            ),
                     )
                     .child(self.render_tabs(cx))
                     .child(div().h(px(1.)).bg(theme.line)),

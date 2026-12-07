@@ -372,14 +372,18 @@ impl Shell {
                 cx.defer(move |cx| {
                     let _ = window.update(cx, |view, window, cx| {
                         crate::activate(window);
-                        view.show_section(section, cx)
+                        view.show_section(section, cx);
+                        view.focus_search(window, cx);
                     });
                 });
             } else {
                 let library = library.entity.clone();
                 self.later_in_window(cx, move |_, window, cx| {
                     crate::activate(window);
-                    library.update(cx, |view, cx| view.show_section(section, cx));
+                    library.update(cx, |view, cx| {
+                        view.show_section(section, cx);
+                        view.focus_search(window, cx);
+                    });
                 });
             }
             return;

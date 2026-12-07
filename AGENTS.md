@@ -7,6 +7,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Before starting the Apple Silicon port, read the [Mac port plan](docs/engine-mac.md).
 - Before packaging or starting a cloud build, read the [Depot runbook](docs/depot.md).
 - Before any AI, agent, MCP or browser-use work, read the [AI plan](docs/ai.md).
+- Before changing visible UI or a design mockup, read [jaal-design](.agents/skills/jaal-design/SKILL.md).
 
 ## Map
 

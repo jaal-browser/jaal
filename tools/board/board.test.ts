@@ -108,9 +108,9 @@ describe("page", () => {
     expect(html).toContain("<title>1 need you · jaal work</title>");
   });
 
-  test("a draft release asks to be published or deleted", () => {
+  test("a draft release is not an ask", () => {
     const html = render(board([], { releases: [{ tag: "private-alpha-1", name: "Private Alpha 1", draft: true, prerelease: true, date: "2026-12-07T09:00:00Z" }] }));
-    expect(part(html, "needs")).toContain("Publish or delete the draft release Private Alpha 1");
+    expect(part(html, "needs")).toContain("Nothing needs you right now.");
   });
 
   test("with nothing to do the page says so", () => {

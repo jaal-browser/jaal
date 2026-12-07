@@ -5,6 +5,7 @@ mod library_ops;
 mod media_view;
 #[cfg(feature = "mock")]
 mod mock_view;
+mod settings_ops;
 mod setup;
 mod shortcuts;
 mod sidebar_frame;
@@ -66,6 +67,7 @@ actions!(
         FindNext,
         FindPrevious,
         ToggleSidebar,
+        OpenSettings,
         Reload,
         ReloadHard,
         GoBack,
@@ -97,6 +99,7 @@ actions!(
 
 pub fn bind_keys(cx: &mut App) {
     sidebar_view::bind_keys(cx);
+    crate::settings_view::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("secondary-t", NewTab, None),
         KeyBinding::new("secondary-w", CloseTab, None),
@@ -109,6 +112,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f3", FindNext, None),
         KeyBinding::new("shift-f3", FindPrevious, None),
         KeyBinding::new("secondary-s", ToggleSidebar, None),
+        KeyBinding::new("secondary-,", OpenSettings, None),
         // Chrome's own shortcuts, for when the sidebar has focus. While the
         // page has it they come back from the engine (shortcut_for).
         KeyBinding::new("secondary-r", Reload, None),
@@ -298,6 +302,7 @@ pub struct Shell {
     layout: Layout,
     layout_path: Option<PathBuf>,
     strip: Vec<Tab>,
+    launch_tabs: usize,
     places: HashMap<Tab, Place>,
     pending_tab_closes: HashMap<Tab, TabClose>,
     recent_closes: Vec<RecentClose>,
@@ -324,6 +329,19 @@ pub struct Shell {
     library: crate::library::Library,
     library_path: Option<PathBuf>,
     library_view: Option<Hosted<crate::library_view::LibraryView>>,
+    settings: crate::settings::Settings,
+    settings_path: Option<PathBuf>,
+    settings_error: Option<String>,
+    settings_view: Option<Hosted<crate::settings_view::SettingsView>>,
+    settings_status: Option<String>,
+    provider_status: (String, String),
+    build_info: (String, String),
+    #[cfg(target_os = "windows")]
+    pub(crate) update_checking: bool,
+    #[cfg(target_os = "windows")]
+    pub(crate) update_status: String,
+    #[cfg(target_os = "windows")]
+    pub(crate) update_restart: crate::updates::Restart,
     ai: crate::ai::Ai,
     thread_view: Option<Hosted<crate::thread_view::ThreadView>>,
     selected_thread: Option<crate::ai::Thread>,
@@ -421,8 +439,20 @@ impl Shell {
         let layout_path = profile_dir.as_deref().map(Layout::path);
         let (library, library_path) = Shell::load_library(profile_dir.as_deref());
         let layout = layout_path.as_deref().map(Layout::load).unwrap_or_default();
-        let space = layout.active();
-        let theme = Theme::of_space(space, dark);
+        let settings_path = profile_dir.as_deref().map(crate::settings::Settings::path);
+        let (settings, settings_error) = match settings_path
+            .as_deref()
+            .map(crate::settings::Settings::load)
+        {
+            Some(Ok(settings)) => (settings, None),
+            Some(Err(error)) => {
+                let message = format!("Could not read settings ({error}).");
+                log(&message);
+                (crate::settings::Settings::default(), Some(message))
+            }
+            None => (crate::settings::Settings::default(), None),
+        };
+        let theme = Self::theme_with_settings(&layout.active().look, dark, &settings);
         let restoring = config.restore.then(|| layout.tabs.clone());
         let view = if engine.is_mock() {
             NativeView::from_raw(std::ptr::null_mut())
@@ -438,6 +468,7 @@ impl Shell {
             "overlay_fix_a"
         });
 
+        let config_dark = config.dark;
         let subscriptions = vec![
             // A click on the page takes the keyboard from the sidebar: what
             // floats over the sidebar closes, as a menu does on a click
@@ -451,6 +482,19 @@ impl Shell {
                     // the page closes its own tab, not rows picked earlier.
                     this.finish_drag(false, cx);
                     this.selection.clear();
+                }
+            }),
+            cx.observe_window_appearance(window, move |this, window, cx| {
+                if config_dark.is_none() {
+                    this.dark = matches!(
+                        window.appearance(),
+                        gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+                    );
+                    this.color_change = None;
+                    this.apply_space_theme();
+                    this.push_library(cx);
+                    this.refresh_settings(cx);
+                    cx.notify();
                 }
             }),
         ];
@@ -518,6 +562,7 @@ impl Shell {
             layout,
             layout_path,
             strip: Vec::new(),
+            launch_tabs: config.urls.len(),
             places: HashMap::new(),
             pending_tab_closes: HashMap::new(),
             recent_closes: Vec::new(),
@@ -534,6 +579,25 @@ impl Shell {
             library,
             library_path,
             library_view: None,
+            settings,
+            settings_path,
+            settings_error,
+            settings_view: None,
+            settings_status: None,
+            provider_status: ("Checking…".into(), "Checking…".into()),
+            #[cfg(target_os = "windows")]
+            build_info: crate::updates::build_info(),
+            #[cfg(not(target_os = "windows"))]
+            build_info: (
+                crate::settings::APP_VERSION.trim().into(),
+                "Development".into(),
+            ),
+            #[cfg(target_os = "windows")]
+            update_checking: false,
+            #[cfg(target_os = "windows")]
+            update_status: String::new(),
+            #[cfg(target_os = "windows")]
+            update_restart: crate::updates::Restart::default(),
             ai: crate::ai::Ai::new(profile_dir.as_deref()),
             thread_view: None,
             selected_thread: None,
@@ -596,6 +660,9 @@ impl Shell {
                 .expect("attach the sidebar");
         }
         if !engine.is_mock() {
+            let _ = this
+                .engine
+                .set_window_paint(engine_window, &this.theme.paint);
             this.engine
                 .set_window_style(
                     engine_window,
@@ -688,6 +755,9 @@ impl Shell {
                 }
             }
             Event::ExtensionsChanged => self.refresh_extensions(cx),
+            Event::PrefChanged { window, .. } if window == self.engine_window => {
+                self.refresh_settings(cx)
+            }
             Event::PageFavicon { window, url, png } if window == self.engine_window => {
                 if self.favicons.remember_history(url, &png) {
                     self.notify_favicon_views(cx);
@@ -899,7 +969,12 @@ impl Shell {
         }
     }
 
-    pub fn open_tab(&mut self, url: &str, _cx: &mut Context<Self>) {
+    pub fn open_tab(&mut self, url: &str, cx: &mut Context<Self>) {
+        if crate::settings::is_settings_url(url) {
+            self.open_settings(crate::settings::Section::General, String::new(), cx);
+            return;
+        }
+        self.close_settings(false, cx);
         if let Err(error) = self.engine.open_tab(self.engine_window, url, true) {
             log(&format!("ui: could not open {url}: {error}"));
         }
@@ -1012,6 +1087,9 @@ impl Shell {
         if let Some(library) = &self.library_view {
             library.entity.update(cx, |_, cx| cx.notify());
         }
+        if let Some(settings) = &self.settings_view {
+            settings.entity.update(cx, |_, cx| cx.notify());
+        }
     }
 
     fn page_favicon(&self, url: &str, live: Option<&TabRow>) -> gpui::AnyElement {
@@ -1061,12 +1139,12 @@ impl Shell {
         let t = start.elapsed().as_secs_f32() / length.as_secs_f32();
         if t >= 1. {
             self.color_change = None;
-            self.theme = Theme::from_look(&to, self.dark);
+            self.theme = self.settings_theme(&to);
         } else {
             // The colors, opacity and grain move together; a look of another
             // shape applies at once.
             let e = motion::ease_out(t);
-            self.theme = Theme::from_look(&from.between(&to, e), self.dark);
+            self.theme = self.settings_theme(&from.between(&to, e));
         }
         self.apply_window_style();
         self.color_change.is_some()
@@ -1076,8 +1154,13 @@ impl Shell {
         log(&format!("ui: shortcut {shortcut:?}"));
         match shortcut {
             Shortcut::NewTab => self.open_command_bar(BarMode::NewTab, cx),
+            Shortcut::OpenSettings => {
+                self.open_settings(crate::settings::Section::General, String::new(), cx)
+            }
             Shortcut::CloseTab => {
-                if let Some(thread) = &self.selected_thread {
+                if self.settings_view.is_some() {
+                    self.close_settings(true, cx);
+                } else if let Some(thread) = &self.selected_thread {
                     self.shelve_thread(&thread.id.clone(), cx);
                 } else if !self.selection.is_empty() && !self.typing(window, cx) {
                     self.close_selection(cx);
@@ -1238,6 +1321,7 @@ impl Shell {
 
     pub fn activate_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         if self.engine.activate_tab(tab).is_ok() {
+            self.close_settings(false, cx);
             self.hide_thread(false, cx);
             self.close_library(false, cx);
             let _ = self.engine.focus_page(self.engine_window);

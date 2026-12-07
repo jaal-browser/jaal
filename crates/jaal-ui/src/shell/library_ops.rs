@@ -39,6 +39,13 @@ pub(super) enum Leaving {
     Archived,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reopen {
+    Library,
+    Wake,
+    UndoClose,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ToastAction {
     /// Opens the task again, out of Later.
@@ -100,7 +107,7 @@ impl Shell {
             self.reopen(
                 task.space,
                 task.last_page().map(|page| page.url.clone()),
-                true,
+                Reopen::Wake,
                 cx,
             );
         }
@@ -114,7 +121,10 @@ impl Shell {
             .tracks
             .iter()
             .filter(|(tab, track)| {
-                now - track.last_seen >= library::ARCHIVE_AFTER_SECS
+                self.settings
+                    .archive
+                    .seconds()
+                    .is_some_and(|seconds| now - track.last_seen >= seconds)
                     && Some(**tab) != self.active
                     && matches!(self.places.get(tab), Some(Place::Today(_)))
                     && !self.row_for(**tab).is_some_and(|row| row.audible)
@@ -247,7 +257,7 @@ impl Shell {
             }
         }
         if let Some(RecentClose::Pin { space, url }) = self.recent_closes.last().cloned() {
-            if self.reopen(space, Some(url), false, cx) {
+            if self.reopen(space, Some(url), Reopen::UndoClose, cx) {
                 self.recent_closes.pop();
             }
             return;
@@ -337,13 +347,13 @@ impl Shell {
         self.close_tab_in_place(tab);
     }
 
-    /// Opens a task's page again as a tab in `space`'s Today. `woke` marks
-    /// it as back from Later, at the top of Today, without taking the front.
+    /// Opens a page again in the space's Today. Tabs returning from Later
+    /// always go to the top without taking the front.
     fn reopen(
         &mut self,
         space: Id,
         url: Option<String>,
-        woke: bool,
+        source: Reopen,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(url) = url else { return false };
@@ -352,11 +362,14 @@ impl Shell {
         } else {
             self.layout.active_space
         };
+        let woke = source == Reopen::Wake;
         match self.engine.open_tab(self.engine_window, &url, !woke) {
             Ok(tab) => {
                 self.places.insert(tab, Place::Today(space));
                 if woke {
                     self.woke.insert(tab);
+                }
+                if woke || (source == Reopen::Library && self.settings.new_tabs_at_top) {
                     // Before the space's other Today tabs.
                     if let Some(first) = self.strip.iter().position(|other| {
                         self.places.get(other) == Some(&Place::Today(space)) && *other != tab
@@ -384,7 +397,7 @@ impl Shell {
         let (space, url) = (task.space, task.last_page().map(|page| page.url.clone()));
         log(&format!("ui: library opened task {id}"));
         self.close_library(false, cx);
-        self.reopen(space, url, false, cx);
+        self.reopen(space, url, Reopen::Library, cx);
         self.save_library(cx);
     }
 
@@ -394,7 +407,7 @@ impl Shell {
         };
         let space = task.space;
         self.close_library(false, cx);
-        self.reopen(space, Some(url.to_string()), false, cx);
+        self.reopen(space, Some(url.to_string()), Reopen::Library, cx);
     }
 
     pub fn snooze_task(&mut self, id: Id, wake: i64, label: &str, cx: &mut Context<Self>) {
@@ -453,6 +466,7 @@ impl Shell {
     }
 
     pub(super) fn open_library(&mut self, section: Section, cx: &mut Context<Self>) {
+        self.close_settings(false, cx);
         self.hide_thread(false, cx);
         if let Some(library) = &self.library_view {
             if let Some((window, _)) = library.child {
@@ -537,6 +551,17 @@ impl Shell {
     /// Keeps the Library over the page as the layout changes.
     pub(super) fn place_library(&mut self, placement: Placement) {
         self.page_placement = placement;
+        if let Some((_, view)) = self
+            .settings_view
+            .as_ref()
+            .and_then(|settings| settings.child)
+        {
+            let _ = self.engine.update_view(
+                self.engine_window,
+                view,
+                jaal_engine::ViewOptions::opaque(placement),
+            );
+        }
         if let Some((_, view)) = self.thread_view.as_ref().and_then(|thread| thread.child) {
             let _ = self.engine.update_view(
                 self.engine_window,

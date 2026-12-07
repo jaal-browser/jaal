@@ -393,6 +393,15 @@ switch ($Command) {
     [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr]1, $lp)  # WM_LBUTTONDOWN
     [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, $lp)  # WM_LBUTTONUP
   }
+  "pngpixel" {
+    $bitmap = [System.Drawing.Bitmap]::new($A)
+    try {
+      $color = $bitmap.GetPixel([int]$B, [int]$C)
+      "$($color.R) $($color.G) $($color.B)"
+    } finally {
+      $bitmap.Dispose()
+    }
+  }
   "postdoubleclick" {
     # Two clicks close enough together to count as a double click.
     $h = [IntPtr][long]$A

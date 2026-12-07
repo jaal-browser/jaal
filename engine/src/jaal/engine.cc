@@ -11,6 +11,7 @@
 #include "base/containers/span.h"
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
+#include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
@@ -48,6 +49,8 @@
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/startup/startup_tab.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/common/pref_names.h"
+#include "components/content_settings/core/common/pref_names.h"
 #include "components/favicon/content/content_favicon_driver.h"
 #include "components/favicon/core/favicon_service.h"
 #include "components/favicon_base/favicon_types.h"
@@ -56,6 +59,10 @@
 #include "components/find_in_page/find_types.h"
 #include "components/keep_alive_registry/keep_alive_types.h"
 #include "components/keep_alive_registry/scoped_keep_alive.h"
+#include "components/password_manager/core/common/password_manager_pref_names.h"
+#include "components/prefs/pref_change_registrar.h"
+#include "components/prefs/pref_service.h"
+#include "components/search_engines/default_search_manager.h"
 #include "components/search_engines/template_url.h"
 #include "components/search_engines/template_url_prepopulate_data_resolver.h"
 #include "components/search_engines/template_url_service.h"
@@ -115,6 +122,31 @@ class ScopedApiCall {
   ~ScopedApiCall() { Engine::Get().LeaveApiCall(); }
 };
 
+struct SettingPref {
+  const char* name;
+  const char* path;
+};
+
+constexpr SettingPref kSettingsPrefs[] = {
+    {"default_search", DefaultSearchManager::kDefaultSearchProviderDataPrefName},
+    {"startup", prefs::kRestoreOnStartup},
+    {"download_directory", prefs::kDownloadDefaultDirectory},
+    {"block_autoplay", prefs::kBlockAutoplayEnabled},
+    {"https_first", prefs::kHttpsOnlyModeEnabled},
+    {"save_passwords", password_manager::prefs::kCredentialsEnableService},
+    {"cookie_controls", prefs::kCookieControlsMode},
+};
+
+const SettingPref* FindSettingPref(const char* name) {
+  if (!name) {
+    return nullptr;
+  }
+  const auto it = std::ranges::find_if(kSettingsPrefs, [name](const auto& pref) {
+    return std::string_view(name) == pref.name;
+  });
+  return it == std::end(kSettingsPrefs) ? nullptr : it;
+}
+
 }  // namespace
 
 // static
@@ -151,6 +183,7 @@ void Engine::OnMainLoopEnded() {
   browser_collection_observation_.Reset();
   extensions_.clear();
   downloads_.clear();
+  pref_registrars_.clear();
   importer_.reset();
   profile_observations_.RemoveAllObservations();
   waiting_for_closed_tabs_.clear();
@@ -168,6 +201,7 @@ void Engine::OnWindowCreated(JaalBrowserWindow* window) {
   windows_.Add(window);
   // Before any tab: a page may start a download as it loads.
   DownloadsFor(window->browser()->GetProfile());
+  WatchPrefs(window->browser()->GetProfile());
   window->browser()->GetTabStripModel()->AddObserver(this);
 }
 
@@ -779,6 +813,137 @@ jaal_status Engine::TabOpenRestored(jaal_handle handle,
     return JAAL_ERR_INTERNAL;
   }
   *out_tab = tabs_.Add(tabs::TabInterface::GetFromContents(contents));
+  return JAAL_OK;
+}
+
+void Engine::WatchPrefs(Profile* profile) {
+  if (pref_registrars_.contains(profile)) {
+    return;
+  }
+  auto registrar = std::make_unique<PrefChangeRegistrar>();
+  registrar->Init(profile->GetPrefs());
+  for (const auto& setting : kSettingsPrefs) {
+    if (profile->GetPrefs()->FindPreference(setting.path)) {
+      registrar->Add(setting.path,
+                     base::BindRepeating(&Engine::OnPrefChanged,
+                                         weak_factory_.GetWeakPtr(), profile,
+                                         setting.name));
+    }
+  }
+  pref_registrars_[profile] = std::move(registrar);
+}
+
+void Engine::OnPrefChanged(Profile* profile, const char* name) {
+  ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
+      [&](BrowserWindowInterface* browser) {
+        if (browser->GetProfile() == profile) {
+          if (auto handle = windows_.Find(JaalBrowserWindow::FromBrowser(browser))) {
+            PostEvent({.kind = JAAL_EVENT_PREF_CHANGED,
+                       .window = *handle, .title = name});
+          }
+        }
+        return true;
+      });
+}
+
+jaal_status Engine::GetPref(jaal_handle handle, const char* name, char* json,
+                            uint32_t json_size, uint32_t* out_size) {
+  JAAL_CHECK_UI_THREAD();
+  const auto* setting = FindSettingPref(name);
+  if (!setting || !out_size) {
+    return JAAL_ERR_INVALID;
+  }
+  auto* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  auto* profile = window->browser()->GetProfile();
+  const auto* pref = profile->GetPrefs()->FindPreference(setting->path);
+  if (!pref) {
+    return JAAL_ERR_UNSUPPORTED;
+  }
+  bool editable = pref->IsUserModifiable() && !profile->IsOffTheRecord();
+  base::Value value = pref->GetValue()->Clone();
+  if (std::string_view(name) == "default_search") {
+    auto* service = TemplateURLServiceFactory::GetForProfile(profile);
+    if (!service) {
+      return JAAL_ERR_UNSUPPORTED;
+    }
+    const auto* selected = service->GetDefaultSearchProvider();
+    editable &= service->CanDefaultSearchProviderBeModifiedByUser();
+    value = base::Value(selected ? base::UTF16ToUTF8(selected->short_name())
+                                 : std::string());
+  } else if (std::string_view(name) == "startup" && pref->IsDefaultValue()) {
+    // jaal restores the last session for profiles with no explicit choice.
+    value = base::Value(SessionStartupPref::kPrefValueLast);
+  }
+  base::DictValue result;
+  result.Set("value", std::move(value));
+  result.Set("editable", editable);
+  const auto text = base::WriteJson(result);
+  if (!text) {
+    return JAAL_ERR_INTERNAL;
+  }
+  *out_size = text->size();
+  if (json) {
+    if (json_size < text->size()) {
+      return JAAL_ERR_INVALID;
+    }
+    std::copy(text->begin(), text->end(), json);
+  }
+  return JAAL_OK;
+}
+
+jaal_status Engine::SetPref(jaal_handle handle, const char* name, const char* json) {
+  JAAL_CHECK_UI_THREAD();
+  const auto* setting = FindSettingPref(name);
+  if (!setting || !json || std::string_view(json).size() > 32768) {
+    return JAAL_ERR_INVALID;
+  }
+  auto* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  auto* profile = window->browser()->GetProfile();
+  auto* pref_service = profile->GetPrefs();
+  const auto* pref = pref_service->FindPreference(setting->path);
+  if (!pref) {
+    return JAAL_ERR_UNSUPPORTED;
+  }
+  if (profile->IsOffTheRecord() || !pref->IsUserModifiable()) {
+    return JAAL_ERR_DENIED;
+  }
+  auto value = base::JSONReader::Read(json, base::JSON_PARSE_RFC);
+  if (!value) {
+    return JAAL_ERR_INVALID;
+  }
+  const std::string_view key(name);
+  if (key == "default_search") {
+    return value->is_string() && value->GetString().find('\0') == std::string::npos
+               ? SetDefaultSearch(handle, value->GetString().c_str())
+               : JAAL_ERR_INVALID;
+  }
+  if (value->type() != pref->GetType() ||
+      (key == "startup" &&
+       value->GetInt() != SessionStartupPref::kPrefValueLast &&
+       value->GetInt() != SessionStartupPref::kPrefValueNewTab) ||
+      (key == "cookie_controls" &&
+       (value->GetInt() < 0 || value->GetInt() > 2))) {
+    return JAAL_ERR_INVALID;
+  }
+  if (key == "download_directory") {
+    const auto& utf8 = value->GetString();
+    if (utf8.find('\0') != std::string::npos) {
+      return JAAL_ERR_INVALID;
+    }
+    const auto path = base::FilePath::FromUTF8Unsafe(utf8);
+    if (!path.IsAbsolute() || path.ReferencesParent()) {
+      return JAAL_ERR_INVALID;
+    }
+    pref_service->SetFilePath(setting->path, path);
+  } else {
+    pref_service->Set(setting->path, *value);
+  }
   return JAAL_OK;
 }
 
@@ -1807,11 +1972,29 @@ jaal_status Engine::WindowRestoreSession(jaal_handle handle) {
   if (!SessionServiceFactory::GetForProfileForSessionRestore(profile)) {
     return JAAL_ERR_UNSUPPORTED;
   }
-  // jaal always brings the tabs back, so Chrome's setting says so. Chrome
-  // then also keeps session cookies to the next start, so sites the user
-  // was signed in to stay signed in, as in Chrome with this setting.
-  SessionStartupPref::SetStartupPref(
-      profile, SessionStartupPref(SessionStartupPref::LAST));
+  auto startup = SessionStartupPref::GetStartupPref(profile);
+  // Preserve jaal's existing default for a profile without an explicit
+  // Chrome choice. Chrome also uses this pref to keep session cookies.
+  if (SessionStartupPref::TypeIsDefault(profile->GetPrefs())) {
+    startup.type = SessionStartupPref::LAST;
+    SessionStartupPref::SetStartupPref(profile, startup);
+  }
+  if (!startup.ShouldRestoreLastSession()) {
+    if (startup.ShouldOpenUrls() && !startup.urls.empty()) {
+      bool foreground = true;
+      for (const auto& url : startup.urls) {
+        jaal_handle tab;
+        if (TabOpen(handle, url.spec().c_str(), foreground, &tab) == JAAL_OK) {
+          foreground = false;
+        }
+      }
+      if (!foreground) {
+        PostEvent({.kind = JAAL_EVENT_SESSION_RESTORED, .window = handle});
+        return JAAL_OK;
+      }
+    }
+    return JAAL_ERR_CANCELLED;
+  }
   restoring_sessions_[profile] = handle;
   if (!profile_observations_.IsObservingSource(profile)) {
     profile_observations_.AddObservation(profile);
@@ -1820,7 +2003,9 @@ jaal_status Engine::WindowRestoreSession(jaal_handle handle) {
   // OnSessionRestored follows.
   SessionRestore::RestoreSession(profile, window->browser(),
                                  SessionRestore::RESTORE_BROWSER,
-                                 StartupTabs());
+                                 startup.ShouldOpenUrls()
+                                     ? startup.ToStartupTabs()
+                                     : StartupTabs());
   return JAAL_OK;
 }
 
@@ -1851,6 +2036,7 @@ ProfileExtensions& Engine::ExtensionsFor(Profile* profile) {
 }
 
 void Engine::OnProfileWillBeDestroyed(Profile* profile) {
+  pref_registrars_.erase(profile);
   extensions_.erase(profile);
   downloads_.erase(profile);
   if (importer_) {
@@ -2406,6 +2592,17 @@ jaal_status ApiSetDefaultSearch(jaal_handle window, const char* engine_id) {
   return Engine::Get().SetDefaultSearch(window, engine_id);
 }
 
+jaal_status ApiGetPref(jaal_handle window, const char* name, char* json,
+                      uint32_t json_size, uint32_t* out_size) {
+  ScopedApiCall call;
+  return Engine::Get().GetPref(window, name, json, json_size, out_size);
+}
+
+jaal_status ApiSetPref(jaal_handle window, const char* name, const char* json) {
+  ScopedApiCall call;
+  return Engine::Get().SetPref(window, name, json);
+}
+
 jaal_status ApiTabOpenTyped(jaal_handle window, const char* url,
                            uint8_t foreground, jaal_handle* out_tab) {
   ScopedApiCall call;
@@ -2525,6 +2722,8 @@ constexpr jaal_engine_api kApi = {
     .browser_act = &ApiBrowserAct,
     .tab_favicon_copy = &ApiTabFaviconCopy,
     .request_page_favicon = &ApiRequestPageFavicon,
+    .get_pref = &ApiGetPref,
+    .set_pref = &ApiSetPref,
 };
 
 // The size of the first table version (1.0), which ends before the first

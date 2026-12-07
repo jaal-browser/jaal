@@ -46,6 +46,7 @@ pub struct Snapshot {
     pub spaces: Vec<(Id, String)>,
     pub theme: Theme,
     pub(crate) favicons: Favicons,
+    pub(crate) threads: Vec<crate::ai::Thread>,
 }
 
 pub struct LibraryView {
@@ -492,6 +493,50 @@ impl LibraryView {
                 .into_any_element()
         };
         let searching = !self.query_text.trim().is_empty();
+        let mut has_threads = false;
+        if self.section == Section::Journal {
+            let query = self.query_text.trim().to_lowercase();
+            let threads: Vec<_> = self
+                .data
+                .threads
+                .iter()
+                .filter(|thread| thread.title.to_lowercase().contains(&query))
+                .collect();
+            if !threads.is_empty() {
+                has_threads = true;
+                children.push(header("Threads".into()));
+                children.extend(threads.into_iter().map(|thread| {
+                    let id = thread.id.clone();
+                    div()
+                        .id(gpui::SharedString::from(format!("library-ai-thread-{id}")))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .px(px(10.))
+                        .py(px(9.))
+                        .rounded(px(8.))
+                        .text_size(px(13.))
+                        .text_color(theme.ink)
+                        .hover(|row| row.bg(theme.fill_hover))
+                        .child(icon(icons::FILE, theme.ink_3))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(thread.title.clone()),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let shell = this.shell.clone();
+                            let id = id.clone();
+                            cx.defer(move |cx| {
+                                let _ = shell.update(cx, |shell, cx| shell.reopen_thread(&id, cx));
+                            });
+                        }))
+                        .into_any_element()
+                }));
+            }
+        }
         if self.section == Section::Journal && !searching {
             let waiting = self.data.library.waiting();
             if let Some(next) = waiting.first() {
@@ -528,7 +573,7 @@ impl LibraryView {
                 );
             }
         }
-        if tasks.is_empty() {
+        if tasks.is_empty() && !has_threads {
             let text = if searching {
                 format!("Nothing you read matches “{}”.", self.query_text.trim())
             } else {

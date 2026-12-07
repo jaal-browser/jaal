@@ -9,6 +9,7 @@ mod shortcuts;
 mod sidebar_frame;
 mod sidebar_view;
 mod site_panel;
+mod thread_ops;
 mod window_layout;
 mod window_prompts;
 
@@ -308,6 +309,11 @@ pub struct Shell {
     library: crate::library::Library,
     library_path: Option<PathBuf>,
     library_view: Option<Hosted<crate::library_view::LibraryView>>,
+    ai: crate::ai::Ai,
+    thread_view: Option<Hosted<crate::thread_view::ThreadView>>,
+    selected_thread: Option<crate::ai::Thread>,
+    thread_clock: bool,
+    thread_error: Option<String>,
     /// What each open tab showed, for the Journal.
     tracks: HashMap<Tab, library_ops::Track>,
     toast: Option<library_ops::Toast>,
@@ -494,6 +500,11 @@ impl Shell {
             library,
             library_path,
             library_view: None,
+            ai: crate::ai::Ai::new(profile_dir.as_deref()),
+            thread_view: None,
+            selected_thread: None,
+            thread_clock: false,
+            thread_error: None,
             tracks: HashMap::new(),
             toast: None,
             woke: std::collections::HashSet::new(),
@@ -564,6 +575,9 @@ impl Shell {
                 .expect("style the window");
         }
         this.start_library_clock(cx);
+        if !this.ai.threads.is_empty() {
+            this.start_thread_clock(cx);
+        }
         this
     }
 
@@ -769,6 +783,7 @@ impl Shell {
             self.on_tab_audio(state.tab, state.audible);
         }
         if state.active && self.active != Some(state.tab) {
+            self.hide_thread(false, cx);
             self.track_front(self.active, state.tab);
             if self.pending_library_close {
                 self.close_library(false, cx);
@@ -1019,7 +1034,13 @@ impl Shell {
         log(&format!("ui: shortcut {shortcut:?}"));
         match shortcut {
             Shortcut::NewTab => self.open_command_bar(BarMode::NewTab, cx),
-            Shortcut::CloseTab => self.close_active_tab(),
+            Shortcut::CloseTab => {
+                if let Some(thread) = &self.selected_thread {
+                    self.shelve_thread(&thread.id.clone(), cx);
+                } else {
+                    self.close_active_tab();
+                }
+            }
             Shortcut::ReopenClosedTab => match self.engine.restore_closed_tab(self.engine_window) {
                 Ok(()) => {}
                 Err(jaal_engine::Error::Cancelled) => log("ui: no closed tab to reopen"),
@@ -1177,6 +1198,7 @@ impl Shell {
 
     pub fn activate_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         if self.engine.activate_tab(tab).is_ok() {
+            self.hide_thread(false, cx);
             self.close_library(false, cx);
             let _ = self.engine.focus_page(self.engine_window);
         }

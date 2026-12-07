@@ -251,6 +251,16 @@ impl Shell {
         for tab in tabs {
             self.close_tab_in_place(tab);
         }
+        let threads: Vec<_> = self
+            .ai
+            .threads
+            .iter()
+            .filter(|thread| thread.space == space && !thread.closed)
+            .map(|thread| thread.id.clone())
+            .collect();
+        for id in threads {
+            self.shelve_thread(&id, cx);
+        }
         cx.notify();
     }
 
@@ -299,6 +309,7 @@ impl Shell {
             return;
         }
         if space != self.layout.active_space {
+            self.hide_thread(false, cx);
             log(&format!("ui: space {space}"));
             let place = |id: Id| self.layout.spaces.iter().position(|s| s.id == id);
             // Rows come in from the side the new space's button is on.
@@ -1568,6 +1579,7 @@ impl Shell {
                             .child(crate::shortcut_label("Ctrl+T")),
                     ),
             )
+            .children(self.thread_rows(cx))
             .child(div().flex().flex_col().gap(px(2.)).children(today))
             // Empty room under Today takes drops too.
             .child({

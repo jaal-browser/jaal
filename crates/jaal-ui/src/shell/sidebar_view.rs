@@ -1,14 +1,16 @@
 //! The sidebar's lists (docs/design/jaal.html): favorites, the active
 //! space's pinned tabs and folders, Today, and the space switcher. Every
-//! entry can be dragged to another list or another space, and right-clicked
-//! for its menu.
+//! entry can be dragged to another list or another space (drag_view.rs),
+//! selected with Ctrl and Shift, and right-clicked for its menu.
 //!
 //! The lists live in `Layout` (sidebar.rs). The tabs live in the engine; this
 //! file keeps track of each open tab's place and of the window's tab order,
 //! and saves both whenever they change.
 
+use super::drag_view::{Mark, lifted_shadow};
 use super::{Shell, TabRow, favicon, split_url};
 use crate::command_bar::BarMode;
+use crate::drag::{self, Dragged, PinRow, SlotKind, Target};
 use crate::icons;
 use crate::log;
 use crate::menu::{self, Action, Entry, OpenMenu};
@@ -33,57 +35,6 @@ pub fn bind_keys(cx: &mut gpui::App) {
     cx.bind_keys([KeyBinding::new("escape", DismissMenu, Some(MENU_CONTEXT))]);
 }
 use jaal_engine::Tab;
-
-/// What is being dragged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Dragged {
-    /// A tab from Today.
-    Tab(Tab),
-    /// A pinned item or folder.
-    Node(Id),
-    Favorite(Id),
-}
-
-/// Where it is dropped.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Target {
-    /// Before this Today tab.
-    TodayTab(Tab),
-    TodayEnd,
-    /// Before this pinned item, or into this folder.
-    Node(Id),
-    PinnedEnd,
-    /// Before this favorite.
-    Favorite(Id),
-    FavoritesEnd,
-    /// To the end of this space.
-    Space(Id),
-}
-
-/// What follows the pointer while a row is dragged.
-pub struct DragPreview {
-    title: SharedString,
-    theme: Theme,
-}
-
-impl Render for DragPreview {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = &self.theme;
-        div()
-            .w(px(180.))
-            .h(px(30.))
-            .px(px(9.))
-            .flex()
-            .items_center()
-            .rounded(px(8.))
-            .bg(theme.raised)
-            .shadow(theme.raised_shadow.clone())
-            .font_family(crate::theme::FONT)
-            .text_size(px(13.))
-            .text_color(theme.ink)
-            .child(div().truncate().child(self.title.clone()))
-    }
-}
 
 /// A row in the sidebar's lists: the design's 34 DIPs, as asked on
 /// 2026-12-03 ("the tabs' text and height a little larger").
@@ -111,7 +62,7 @@ impl Shell {
     }
 
     /// The space a tab's place is in. Favorites are in every space.
-    fn space_of(&self, place: Place) -> Option<Id> {
+    pub(super) fn space_of(&self, place: Place) -> Option<Id> {
         match place {
             Place::Today(space) => Some(space),
             Place::Pinned(id) => self.layout.space_of_node(id),
@@ -165,6 +116,13 @@ impl Shell {
     }
 
     pub(super) fn on_tab_moved(&mut self, tab: Tab, index: usize) {
+        // A move the sidebar made itself is already in the strip; applying it
+        // again after later moves could undo them.
+        if self.expected_moves.front() == Some(&(tab, index)) {
+            self.expected_moves.pop_front();
+            return;
+        }
+        self.expected_moves.clear();
         self.strip.retain(|other| *other != tab);
         let index = index.min(self.strip.len());
         self.strip.insert(index, tab);
@@ -725,10 +683,10 @@ impl Shell {
             }
             Action::CloseTab(tab) => self.close_tab_in_place(tab),
             Action::MoveTabToFolder(tab, folder) => {
-                self.drop_on(Target::Node(folder), Dragged::Tab(tab), cx)
+                self.drop_on(Target::Into(folder), Dragged::Tab(tab), cx);
             }
             Action::MoveNodeToFolder(id, folder) => {
-                self.drop_on(Target::Node(folder), Dragged::Node(id), cx)
+                self.drop_on(Target::Into(folder), Dragged::Node(id), cx);
             }
             Action::MuteTab(tab, mute) => {
                 let action = if mute {
@@ -744,10 +702,18 @@ impl Shell {
             Action::HideSidebar => self.run_shortcut(super::Shortcut::ToggleSidebar, window, cx),
             Action::SidebarRight(right) => self.set_sidebar_right(right, cx),
             Action::Snooze(tab, wake, label) => self.snooze_tab(tab, wake, label, cx),
-            Action::PinTab(tab) => self.drop_on(Target::PinnedEnd, Dragged::Tab(tab), cx),
-            Action::FavoriteTab(tab) => self.drop_on(Target::FavoritesEnd, Dragged::Tab(tab), cx),
-            Action::FavoriteItem(id) => self.drop_on(Target::FavoritesEnd, Dragged::Node(id), cx),
-            Action::Unpin(id) => self.drop_on(Target::TodayEnd, Dragged::Node(id), cx),
+            Action::PinTab(tab) => {
+                self.drop_on(Target::PINNED_END, Dragged::Tab(tab), cx);
+            }
+            Action::FavoriteTab(tab) => {
+                self.drop_on(Target::FavoritesEnd, Dragged::Tab(tab), cx);
+            }
+            Action::FavoriteItem(id) => {
+                self.drop_on(Target::FavoritesEnd, Dragged::Node(id), cx);
+            }
+            Action::Unpin(id) => {
+                self.drop_on(Target::TodayEnd, Dragged::Node(id), cx);
+            }
             Action::RemoveFavorite(id) => {
                 if let Some(tab) = self.tab_for(Place::Favorite(id)) {
                     self.places
@@ -756,27 +722,16 @@ impl Shell {
                 self.layout.take_favorite(id);
             }
             Action::MoveTabToSpace(tab, space) => {
-                self.drop_on(Target::Space(space), Dragged::Tab(tab), cx)
+                self.drop_on(Target::Space(space), Dragged::Tab(tab), cx);
             }
             Action::MoveNodeToSpace(id, space) => {
-                self.drop_on(Target::Space(space), Dragged::Node(id), cx)
+                self.drop_on(Target::Space(space), Dragged::Node(id), cx);
             }
             Action::NewFolder(before) => {
-                let id = self.layout.new_id();
                 let space = before
                     .and_then(|id| self.layout.space_of_node(id))
                     .unwrap_or(self.layout.active_space);
-                // Each new folder takes the color after the last one made,
-                // so folders side by side tell apart.
-                let color = self.last_folder_color.next();
-                self.last_folder_color = color;
-                let folder = Node::Folder {
-                    id,
-                    title: "New folder".into(),
-                    open: true,
-                    children: Vec::new(),
-                    color,
-                };
+                let (id, folder) = self.new_folder();
                 self.layout
                     .put_node(space, folder, before.map(Spot::Before).unwrap_or(Spot::End));
                 self.start_rename(id, cx);
@@ -792,6 +747,12 @@ impl Shell {
             Action::NewSpace => self.new_space(window, cx),
             Action::EditSpace(id) => self.open_space_editor(id, Mode::Edit, window, cx),
             Action::DeleteSpace(id) => self.delete_space(id, cx),
+            Action::FolderFromSelection
+            | Action::MoveSelectionToSpace(_)
+            | Action::PinSelection
+            | Action::UnpinSelection
+            | Action::FavoriteSelection
+            | Action::CloseSelection => self.run_selection_action(&action, cx),
         }
         self.save_layout();
         cx.notify();
@@ -806,7 +767,7 @@ impl Shell {
         let _ = self.engine.close_tab(tab);
     }
 
-    fn start_rename(&mut self, id: Id, cx: &mut Context<Self>) {
+    pub(super) fn start_rename(&mut self, id: Id, cx: &mut Context<Self>) {
         let Some(Node::Folder { title, .. }) = self.layout.node_mut(id) else {
             return;
         };
@@ -849,8 +810,15 @@ impl Shell {
     // Drag and drop -------------------------------------------------------
 
     /// What a drop does. The menus use it too: "Pin" is a drop on the pinned
-    /// list, "Move to" a drop on a space.
-    pub(super) fn drop_on(&mut self, target: Target, dragged: Dragged, cx: &mut Context<Self>) {
+    /// list, "Move to" a drop on a space. Returns the row it became, when it
+    /// is still in the sidebar. Its tab stays the same tab: a page only
+    /// loads when a sleeping pinned item or favorite goes to Today.
+    pub(super) fn drop_on(
+        &mut self,
+        target: Target,
+        dragged: Dragged,
+        cx: &mut Context<Self>,
+    ) -> Option<Dragged> {
         log(&format!("ui: drop {dragged:?} on {target:?}"));
         let active = self.layout.active_space;
         match target {
@@ -873,50 +841,50 @@ impl Shell {
                         .take_favorite(id)
                         .and_then(|saved| self.wake(Place::Favorite(saved.id), &saved.url, cx)),
                 };
-                if let Some(tab) = tab {
-                    self.places.insert(tab, Place::Today(active));
-                    self.move_before(
-                        tab,
-                        if let Target::TodayTab(before) = target {
-                            Some(before)
-                        } else {
-                            None
-                        },
-                    );
-                }
-            }
-            Target::Node(_) | Target::PinnedEnd => {
-                let spot = match target {
-                    Target::Node(id) => match self.layout.node_mut(id) {
-                        Some(Node::Folder { .. }) => Spot::Into(id),
-                        _ => Spot::Before(id),
+                let tab = tab?;
+                self.places.insert(tab, Place::Today(active));
+                self.move_before(
+                    tab,
+                    match target {
+                        Target::TodayTab(before) if before != tab => Some(before),
+                        _ => None,
                     },
-                    _ => Spot::End,
+                );
+                Some(Dragged::Tab(tab))
+            }
+            Target::Pinned { .. } | Target::Into(_) => {
+                let folder = match target {
+                    Target::Into(folder) => Some(folder),
+                    Target::Pinned { parent, .. } => parent,
+                    _ => None,
                 };
-                let space = match target {
-                    Target::Node(id) => self.layout.space_of_node(id).unwrap_or(active),
-                    _ => active,
-                };
+                let space = folder
+                    .and_then(|folder| self.layout.space_of_node(folder))
+                    .unwrap_or(active);
+                let spot = target.spot();
                 match dragged {
                     Dragged::Tab(tab) => {
                         let saved = self.saved_from_tab(tab);
-                        self.places.insert(tab, Place::Pinned(saved.id));
+                        let id = saved.id;
+                        self.places.insert(tab, Place::Pinned(id));
                         self.layout.put_node(space, Node::Item(saved), spot);
+                        Some(Dragged::Node(id))
                     }
                     Dragged::Node(id) => {
-                        if Target::Node(id) != target
-                            && let Some(node) = self.layout.take_node(id)
-                        {
-                            self.layout.put_node(space, node, spot);
+                        if folder == Some(id) || spot == Spot::Before(id) {
+                            return Some(Dragged::Node(id));
                         }
+                        let node = self.layout.take_node(id)?;
+                        self.layout.put_node(space, node, spot);
+                        Some(Dragged::Node(id))
                     }
                     Dragged::Favorite(id) => {
-                        if let Some(saved) = self.layout.take_favorite(id) {
-                            if let Some(tab) = self.tab_for(Place::Favorite(id)) {
-                                self.places.insert(tab, Place::Pinned(id));
-                            }
-                            self.layout.put_node(space, Node::Item(saved), spot);
+                        let saved = self.layout.take_favorite(id)?;
+                        if let Some(tab) = self.tab_for(Place::Favorite(id)) {
+                            self.places.insert(tab, Place::Pinned(id));
                         }
+                        self.layout.put_node(space, Node::Item(saved), spot);
+                        Some(Dragged::Node(id))
                     }
                 }
             }
@@ -928,17 +896,21 @@ impl Shell {
                 match dragged {
                     Dragged::Tab(tab) => {
                         let saved = self.saved_from_tab(tab);
-                        self.places.insert(tab, Place::Favorite(saved.id));
+                        let id = saved.id;
+                        self.places.insert(tab, Place::Favorite(id));
                         self.layout.put_favorite(saved, before);
+                        Some(Dragged::Favorite(id))
                     }
                     Dragged::Node(id) => {
-                        if let Some(Node::Item(saved)) = self.layout.node_mut(id).cloned() {
-                            self.layout.take_node(id);
-                            if let Some(tab) = self.tab_for(Place::Pinned(id)) {
-                                self.places.insert(tab, Place::Favorite(id));
-                            }
-                            self.layout.put_favorite(saved, before);
+                        let Some(Node::Item(saved)) = self.layout.node(id).cloned() else {
+                            return None;
+                        };
+                        self.layout.take_node(id);
+                        if let Some(tab) = self.tab_for(Place::Pinned(id)) {
+                            self.places.insert(tab, Place::Favorite(id));
                         }
+                        self.layout.put_favorite(saved, before);
+                        Some(Dragged::Favorite(id))
                     }
                     Dragged::Favorite(id) => {
                         if before != Some(id)
@@ -946,35 +918,56 @@ impl Shell {
                         {
                             self.layout.put_favorite(saved, before);
                         }
+                        Some(Dragged::Favorite(id))
                     }
                 }
             }
-            Target::Space(space) => match dragged {
-                Dragged::Tab(tab) => {
-                    if self.places.get(&tab) == Some(&Place::Today(active))
-                        && Some(tab) == self.active
-                    {
-                        self.hold_space = true;
-                        if let Some(other) = self
-                            .today_tabs(active)
-                            .into_iter()
-                            .find(|other| *other != tab)
+            Target::Space(space) => {
+                match dragged {
+                    Dragged::Tab(tab) => {
+                        if self.places.get(&tab) == Some(&Place::Today(active))
+                            && Some(tab) == self.active
+                            && space != active
                         {
-                            let _ = self.engine.activate_tab(other);
+                            self.hold_space = true;
+                            if let Some(other) = self
+                                .today_tabs(active)
+                                .into_iter()
+                                .find(|other| *other != tab)
+                            {
+                                let _ = self.engine.activate_tab(other);
+                            }
+                        }
+                        self.places.insert(tab, Place::Today(space));
+                    }
+                    Dragged::Node(id) => {
+                        if let Some(node) = self.layout.take_node(id) {
+                            self.layout.put_node(space, node, Spot::End);
                         }
                     }
-                    self.places.insert(tab, Place::Today(space));
+                    Dragged::Favorite(_) => {}
                 }
-                Dragged::Node(id) => {
-                    if let Some(node) = self.layout.take_node(id) {
-                        self.layout.put_node(space, node, Spot::End);
-                    }
-                }
-                Dragged::Favorite(_) => {}
-            },
+                (space == active).then_some(dragged)
+            }
         }
-        self.save_layout();
-        cx.notify();
+    }
+
+    /// A new, open folder that isn't anywhere yet, in the color after the
+    /// last one made, so folders side by side tell apart.
+    pub(super) fn new_folder(&mut self) -> (Id, Node) {
+        let id = self.layout.new_id();
+        let color = self.last_folder_color.next();
+        self.last_folder_color = color;
+        (
+            id,
+            Node::Folder {
+                id,
+                title: "New folder".into(),
+                open: true,
+                children: Vec::new(),
+                color,
+            },
+        )
     }
 
     /// A favorite or pinned item for an open tab, from what it shows now.
@@ -1001,7 +994,8 @@ impl Shell {
     }
 
     /// Moves a tab in the engine's order to just before `before`, or to the
-    /// end.
+    /// end. The sidebar's copy of the order changes at once, so the drop
+    /// shows in the next frame instead of when the engine's event comes.
     fn move_before(&mut self, tab: Tab, before: Option<Tab>) {
         let Some(from) = self.strip.iter().position(|other| *other == tab) else {
             return;
@@ -1014,8 +1008,11 @@ impl Shell {
                 Some(target) => target,
                 None => self.strip.len() - 1,
             };
-        if to != from {
-            let _ = self.engine.move_tab(tab, to);
+        if to != from && self.engine.move_tab(tab, to).is_ok() {
+            self.strip.remove(from);
+            self.strip.insert(to, tab);
+            self.expected_moves.push_back((tab, to));
+            self.save_layout();
         }
     }
 

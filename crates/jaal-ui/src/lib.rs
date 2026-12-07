@@ -30,6 +30,7 @@ mod bar_model;
 mod close_prompt;
 pub mod command_bar;
 mod crash_view;
+mod drag;
 pub mod downloads;
 mod find_bar;
 pub mod icons;

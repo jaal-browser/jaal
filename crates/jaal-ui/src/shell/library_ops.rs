@@ -45,6 +45,8 @@ pub(super) enum ToastAction {
     Undo(Id),
     /// Takes a task that keeps being snoozed out of Later.
     CloseIt(Id),
+    /// Reopens the last tabs closed, as Ctrl+Shift+T that many times.
+    Reopen(usize),
 }
 
 pub(super) struct Toast {
@@ -502,6 +504,14 @@ impl Shell {
         self.toast = None;
         match action {
             ToastAction::Undo(id) => self.open_task(id, cx),
+            ToastAction::Reopen(count) => {
+                for _ in 0..count {
+                    if let Err(error) = self.engine.restore_closed_tab(self.engine_window) {
+                        log(&format!("ui: could not reopen a closed tab: {error}"));
+                        break;
+                    }
+                }
+            }
             ToastAction::CloseIt(id) => {
                 if let Some(task) = self.library.task_mut(id) {
                     task.later = None;

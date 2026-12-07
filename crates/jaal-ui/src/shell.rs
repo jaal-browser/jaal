@@ -1,5 +1,6 @@
 mod bars;
 mod downloads_view;
+mod drag_view;
 mod library_ops;
 mod media_view;
 #[cfg(feature = "mock")]
@@ -355,6 +356,13 @@ pub struct Shell {
     /// A scroll run is going: `render` marks frames.
     bench_running: bool,
     focus_handle: FocusHandle,
+    /// Rows being pressed or dragged in the sidebar, and their springs.
+    drag: drag_view::DragView,
+    /// Rows picked with Ctrl and Shift.
+    selection: crate::drag::Selection,
+    /// Tab moves the sidebar asked the engine for and already shows, in
+    /// order, until the engine's events for them come.
+    expected_moves: std::collections::VecDeque<(Tab, usize)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -411,6 +419,10 @@ impl Shell {
                     this.close_site_panel(cx);
                     this.close_menu(cx);
                     this.close_downloads(cx);
+                    // A drag can't outlive the window's focus, and Ctrl+W from
+                    // the page closes its own tab, not rows picked earlier.
+                    this.finish_drag(false, cx);
+                    this.selection.clear();
                 }
             }),
         ];
@@ -524,6 +536,9 @@ impl Shell {
             mock_loads: None,
             bench_running: false,
             focus_handle: cx.focus_handle(),
+            drag: Default::default(),
+            selection: Default::default(),
+            expected_moves: Default::default(),
             _subscriptions: subscriptions,
         };
         if engine.is_mock() {
@@ -968,7 +983,13 @@ impl Shell {
         log(&format!("ui: shortcut {shortcut:?}"));
         match shortcut {
             Shortcut::NewTab => self.open_command_bar(BarMode::NewTab, cx),
-            Shortcut::CloseTab => self.close_active_tab(),
+            Shortcut::CloseTab => {
+                if !self.selection.is_empty() && !self.typing(window, cx) {
+                    self.close_selection(cx);
+                } else {
+                    self.close_active_tab();
+                }
+            }
             Shortcut::ReopenClosedTab => match self.engine.restore_closed_tab(self.engine_window) {
                 Ok(()) => {}
                 Err(jaal_engine::Error::Cancelled) => log("ui: no closed tab to reopen"),

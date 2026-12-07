@@ -98,15 +98,15 @@ impl WindowsWindowInner {
             WM_NCMBUTTONUP => {
                 self.handle_nc_mouse_up_msg(handle, MouseButton::Middle, wparam, lparam)
             }
-            WM_LBUTTONDOWN => self.handle_mouse_down_msg(handle, MouseButton::Left, lparam),
-            WM_RBUTTONDOWN => self.handle_mouse_down_msg(handle, MouseButton::Right, lparam),
-            WM_MBUTTONDOWN => self.handle_mouse_down_msg(handle, MouseButton::Middle, lparam),
+            WM_LBUTTONDOWN => self.handle_mouse_down_msg(handle, MouseButton::Left, wparam, lparam),
+            WM_RBUTTONDOWN => self.handle_mouse_down_msg(handle, MouseButton::Right, wparam, lparam),
+            WM_MBUTTONDOWN => self.handle_mouse_down_msg(handle, MouseButton::Middle, wparam, lparam),
             WM_XBUTTONDOWN => {
                 self.handle_xbutton_msg(handle, wparam, lparam, Self::handle_mouse_down_msg)
             }
-            WM_LBUTTONUP => self.handle_mouse_up_msg(handle, MouseButton::Left, lparam),
-            WM_RBUTTONUP => self.handle_mouse_up_msg(handle, MouseButton::Right, lparam),
-            WM_MBUTTONUP => self.handle_mouse_up_msg(handle, MouseButton::Middle, lparam),
+            WM_LBUTTONUP => self.handle_mouse_up_msg(handle, MouseButton::Left, wparam, lparam),
+            WM_RBUTTONUP => self.handle_mouse_up_msg(handle, MouseButton::Right, wparam, lparam),
+            WM_MBUTTONUP => self.handle_mouse_up_msg(handle, MouseButton::Middle, wparam, lparam),
             WM_XBUTTONUP => {
                 self.handle_xbutton_msg(handle, wparam, lparam, Self::handle_mouse_up_msg)
             }
@@ -526,6 +526,7 @@ impl WindowsWindowInner {
         &self,
         handle: HWND,
         button: MouseButton,
+        wparam: WPARAM,
         lparam: LPARAM,
     ) -> Option<isize> {
         unsafe { SetCapture(handle) };
@@ -543,7 +544,7 @@ impl WindowsWindowInner {
         let input = PlatformInput::MouseDown(MouseDownEvent {
             button,
             position: logical_point(x as f32, y as f32, scale_factor),
-            modifiers: current_modifiers(),
+            modifiers: message_modifiers(wparam),
             click_count,
             first_mouse: false,
         });
@@ -557,6 +558,7 @@ impl WindowsWindowInner {
         &self,
         _handle: HWND,
         button: MouseButton,
+        wparam: WPARAM,
         lparam: LPARAM,
     ) -> Option<isize> {
         unsafe { ReleaseCapture().log_err() };
@@ -573,7 +575,7 @@ impl WindowsWindowInner {
         let input = PlatformInput::MouseUp(MouseUpEvent {
             button,
             position: logical_point(x, y, scale_factor),
-            modifiers: current_modifiers(),
+            modifiers: message_modifiers(wparam),
             click_count,
         });
         let handled = !func(input).propagate;
@@ -587,14 +589,14 @@ impl WindowsWindowInner {
         handle: HWND,
         wparam: WPARAM,
         lparam: LPARAM,
-        handler: impl Fn(&Self, HWND, MouseButton, LPARAM) -> Option<isize>,
+        handler: impl Fn(&Self, HWND, MouseButton, WPARAM, LPARAM) -> Option<isize>,
     ) -> Option<isize> {
         let nav_dir = match wparam.hiword() {
             XBUTTON1 => NavigationDirection::Back,
             XBUTTON2 => NavigationDirection::Forward,
             _ => return Some(1),
         };
-        handler(self, handle, MouseButton::Navigate(nav_dir), lparam)
+        handler(self, handle, MouseButton::Navigate(nav_dir), wparam, lparam)
     }
 
     fn handle_mouse_wheel_msg(
@@ -1660,6 +1662,18 @@ fn keyboard_uses_altgr() -> bool {
 }
 
 #[inline]
+// jaal: a button message carries the Ctrl and Shift state of the moment it
+// was sent in its wParam. GetKeyState only knows keys the thread has read
+// from its input queue, so a click posted with MK_CONTROL (the sidebar check
+// Ctrl-clicks rows without touching the real keyboard) would read as plain.
+fn message_modifiers(wparam: WPARAM) -> Modifiers {
+    let mut modifiers = current_modifiers();
+    let keys = MODIFIERKEYS_FLAGS(wparam.loword() as u32);
+    modifiers.control |= keys.contains(MK_CONTROL);
+    modifiers.shift |= keys.contains(MK_SHIFT);
+    modifiers
+}
+
 pub(crate) fn current_modifiers() -> Modifiers {
     let lmenu_pressed = is_virtual_key_pressed(VK_LMENU);
     let rmenu_pressed = is_virtual_key_pressed(VK_RMENU);

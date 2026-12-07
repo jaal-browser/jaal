@@ -357,6 +357,27 @@ impl Layout {
             .map(|space| space.id)
     }
 
+    pub fn node(&self, id: Id) -> Option<&Node> {
+        self.spaces.iter().find_map(|space| find(&space.pinned, id))
+    }
+
+    /// Everything inside a folder, at any depth.
+    pub fn descendants(&self, id: Id) -> Vec<Id> {
+        fn walk(nodes: &[Node], out: &mut Vec<Id>) {
+            for node in nodes {
+                out.push(node.id());
+                if let Node::Folder { children, .. } = node {
+                    walk(children, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        if let Some(Node::Folder { children, .. }) = self.node(id) {
+            walk(children, &mut out);
+        }
+        out
+    }
+
     pub fn node_mut(&mut self, id: Id) -> Option<&mut Node> {
         self.spaces
             .iter_mut()
@@ -403,6 +424,21 @@ impl Layout {
             }
         }
     }
+}
+
+/// The space between favorites' tiles, in DIPs.
+pub const FAVORITE_GAP: f32 = 7.;
+
+/// How many columns of favorites a grid `width` DIPs wide holds: three, or
+/// four once four tiles are still wide enough to tap, as in Arc. Every
+/// column has the same width, so a short last row lines up with the rows
+/// above it.
+pub fn favorite_columns(width: f32) -> usize {
+    // Wider tiles than this look like bars; four narrower ones still fit a
+    // favicon with room around it.
+    const WIDEST: f32 = 96.;
+    let fit = ((width + FAVORITE_GAP) / (WIDEST + FAVORITE_GAP)).ceil();
+    (fit.max(0.) as usize).clamp(3, 4)
 }
 
 /// The pages a folder holds, at any depth.
@@ -559,6 +595,21 @@ fn dissolve(nodes: &mut Vec<Node>, id: Id) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn favorites_take_three_columns_until_four_fit() {
+        // The sidebar's lists run from 216 DIPs (the narrowest sidebar) to
+        // 460 (the widest).
+        for (width, columns) in [(216., 3), (260., 3), (302., 3), (304., 4), (380., 4), (460., 4)] {
+            assert_eq!(favorite_columns(width), columns, "at {width}");
+        }
+        for width in [216f32, 260., 302., 304., 380., 460.] {
+            let columns = favorite_columns(width) as f32;
+            let tile = (width - FAVORITE_GAP * (columns - 1.)) / columns;
+            assert!((62. ..=96.).contains(&tile), "{tile} DIP tiles at {width}");
+        }
+    }
+
     use super::*;
 
     fn item(id: Id) -> Node {

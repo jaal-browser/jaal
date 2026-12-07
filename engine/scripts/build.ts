@@ -1,4 +1,4 @@
-// `bun engine/scripts/build.ts [--release] [--args <name> --out <dir>] [--jobs N]`:
+// `bun engine/scripts/build.ts [--release] [--args <name> --out <dir>] [--jobs N] [--regenerate]`:
 // build the engine in the Chromium checkout: out/Release with
 // engine/args/windows-x64-dev.gn, or with --release out/Daily with
 // windows-x64-release.gn, the optimized build to use day to day (a first
@@ -104,9 +104,9 @@ if (windows) {
 // depot_tools' gn and autoninja are .bat files on Windows, which only cmd runs.
 const shell = (cmd: string[]) => (windows ? ["cmd", "/c", ...cmd] : cmd);
 
-// A new output folder has no build files until GN makes them; after that
-// ninja runs GN itself whenever args.gn changes.
-if (!existsSync(join(out, "build.ninja"))) {
+// Ninja normally regenerates after GN changes. If a previous regeneration left
+// an incomplete depfile, rebuild the manifest before Ninja reads it.
+if (process.argv.includes("--regenerate") || !existsSync(join(out, "build.ninja"))) {
   const gen = Bun.spawnSync(shell(["gn", "gen", out]), { cwd: src, env, stdout: "inherit", stderr: "inherit" });
   if (gen.exitCode !== 0) process.exit(gen.exitCode ?? 1);
 }

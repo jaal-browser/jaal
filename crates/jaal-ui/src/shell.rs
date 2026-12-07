@@ -1863,7 +1863,7 @@ mod tests {
 mod mock {
     mod tests {
         use super::super::*;
-        use crate::library::How;
+        use crate::library::{self, How};
         use crate::menu::Action;
         use crate::sidebar::Node;
         use gpui::{KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};

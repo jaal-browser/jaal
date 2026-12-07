@@ -460,17 +460,23 @@ try {
   const zenLayoutFile = join(zenTarget, "Default", "jaal-sidebar.json");
   const layout = await waitFor("Zen's Today tab in the persisted layout", 10_000, () => {
     if (!existsSync(zenLayoutFile)) return;
-    const layout = JSON.parse(readFileSync(zenLayoutFile, "utf8"));
-    const personal = layout.spaces.find((space: any) => space.name === "Zen Personal");
-    if (personal && layout.tabs.some((place: any) => place.kind === "today" && place.id === personal.id)) return layout;
+    type Item = { title: string; url: string };
+    type Layout = {
+      spaces: { id: string; name: string; icon: string; pinned: Item[] }[];
+      tabs: { kind: string; id: string }[];
+      favorites: Item[];
+    };
+    const layout: Layout = JSON.parse(readFileSync(zenLayoutFile, "utf8"));
+    const personal = layout.spaces.find((space) => space.name === "Zen Personal");
+    if (personal && layout.tabs.some((place) => place.kind === "today" && place.id === personal.id)) return layout;
   });
-  const research = layout.spaces.find((space: any) => space.name === "Zen Research");
+  const research = layout.spaces.find((space) => space.name === "Zen Research");
   record("onboarding: Zen's space, renamed pin and Essential are saved in the sidebar",
     research?.icon === "emoji:🔬" &&
       research.pinned.length === 1 &&
       research.pinned[0].title === "Renamed pin" &&
       research.pinned[0].url === "https://zen-pin.example/" &&
-      layout.favorites.some((item: any) => item.title === "Inbox" && item.url === "https://essential.example/"),
+      layout.favorites.some((item) => item.title === "Inbox" && item.url === "https://essential.example/"),
     JSON.stringify({ research, favorites: layout.favorites }));
   const openTab = readLog(log).split(/\r?\n/).find((line) =>
     line.includes("TabInserted(") && line.includes(zenToday) && line.includes("Reading today"));
@@ -493,7 +499,7 @@ run.foreground();
   if (existsSync(join(zenTarget, "Default", "Login Data"))) {
     writeFileSync(copy, readFileSync(join(zenTarget, "Default", "Login Data")));
     const db = new Database(copy, { readonly: true });
-    saved = db.query("SELECT origin_url, username_value FROM logins ORDER BY origin_url").all().map((r: any) => `${r.origin_url} ${r.username_value}`);
+    saved = db.query<{ origin_url: string; username_value: string }, []>("SELECT origin_url, username_value FROM logins ORDER BY origin_url").all().map((r) => `${r.origin_url} ${r.username_value}`);
     db.close();
   }
   record(

@@ -1,7 +1,5 @@
 //! Address parsing and helpers for jaal's browser benchmarks.
 
-use std::path::{Path, PathBuf};
-
 pub mod bench;
 pub mod bench_modes;
 
@@ -32,107 +30,6 @@ pub fn fake_rows(n: usize) -> Vec<Row> {
             }
         })
         .collect()
-}
-
-pub type TabId = u64;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Tab {
-    pub id: TabId,
-    pub url: String,
-}
-
-/// The tab model used by the UI prototypes.
-#[derive(Debug, Default)]
-pub struct Tabs {
-    tabs: Vec<Tab>,
-    active: Option<TabId>,
-    next_id: TabId,
-}
-
-impl Tabs {
-    pub fn list(&self) -> &[Tab] {
-        &self.tabs
-    }
-
-    pub fn active(&self) -> Option<TabId> {
-        self.active
-    }
-
-    /// Opens a tab after the active one and makes it active.
-    pub fn open(&mut self, url: impl Into<String>) -> TabId {
-        let id = self.next_id;
-        self.next_id += 1;
-        let at = self
-            .active
-            .and_then(|a| self.index_of(a))
-            .map_or(self.tabs.len(), |i| i + 1);
-        self.tabs.insert(
-            at,
-            Tab {
-                id,
-                url: url.into(),
-            },
-        );
-        self.active = Some(id);
-        id
-    }
-
-    /// Returns false when `id` isn't open.
-    pub fn activate(&mut self, id: TabId) -> bool {
-        if self.index_of(id).is_none() {
-            return false;
-        }
-        self.active = Some(id);
-        true
-    }
-
-    /// Closing the active tab follows Chrome's selection order.
-    pub fn close(&mut self, id: TabId) -> bool {
-        let Some(closed_index) = self.index_of(id) else {
-            return false;
-        };
-        self.tabs.remove(closed_index);
-        if self.active == Some(id) {
-            let next_tab = self.tabs.get(closed_index).or_else(|| self.tabs.last());
-            self.active = next_tab.map(|tab| tab.id);
-        }
-        true
-    }
-
-    pub fn set_url(&mut self, id: TabId, url: impl Into<String>) {
-        if let Some(i) = self.index_of(id) {
-            self.tabs[i].url = url.into();
-        }
-    }
-
-    fn index_of(&self, id: TabId) -> Option<usize> {
-        self.tabs.iter().position(|t| t.id == id)
-    }
-}
-
-/// `bakeoff/pages`, the local test pages. Benchmarks load only these, so
-/// network speed never shows up in the numbers.
-pub fn pages_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bakeoff/pages")
-}
-
-pub fn test_page_url(n: usize) -> String {
-    let path = pages_dir().join(format!("page-{n}.html"));
-    let path = path.canonicalize().unwrap_or(path);
-    file_url(&path)
-}
-
-/// `file://` URL of an absolute path. On Windows `canonicalize` gives
-/// `\\?\C:\dir\page.html`, which a URL spells `file:///C:/dir/page.html`.
-fn file_url(path: &Path) -> String {
-    let path = path.display().to_string();
-    if cfg!(windows) {
-        let path = path.strip_prefix(r"\\?\").unwrap_or(&path);
-        format!("file:///{}", path.replace('\\', "/"))
-    } else {
-        format!("file://{path}")
-    }
 }
 
 /// Recognizes URLs and bare hosts entered in the address bar.
@@ -185,64 +82,6 @@ mod tests {
             }
         );
         assert_eq!(rows, fake_rows(5000));
-    }
-
-    #[test]
-    fn new_tab_opens_after_the_active_one() {
-        let mut tabs = Tabs::default();
-        let a = tabs.open("a");
-        let b = tabs.open("b");
-        tabs.activate(a);
-        let c = tabs.open("c");
-        let order: Vec<_> = tabs.list().iter().map(|t| t.id).collect();
-        assert_eq!(order, vec![a, c, b]);
-        assert_eq!(tabs.active(), Some(c));
-    }
-
-    #[test]
-    fn closing_the_active_tab_activates_the_next_then_the_previous() {
-        let mut tabs = Tabs::default();
-        let a = tabs.open("a");
-        let b = tabs.open("b");
-        let c = tabs.open("c");
-        tabs.activate(b);
-        assert!(tabs.close(b));
-        assert_eq!(tabs.active(), Some(c));
-        assert!(tabs.close(c));
-        assert_eq!(tabs.active(), Some(a));
-        assert!(tabs.close(a));
-        assert_eq!(tabs.active(), None);
-        assert!(!tabs.close(a));
-    }
-
-    #[test]
-    fn closing_another_tab_keeps_the_active_one() {
-        let mut tabs = Tabs::default();
-        let a = tabs.open("a");
-        let b = tabs.open("b");
-        tabs.close(a);
-        assert_eq!(tabs.active(), Some(b));
-    }
-
-    #[test]
-    fn every_test_page_exists() {
-        for n in 1..=10 {
-            let url = test_page_url(n);
-            let path = url.trim_start_matches("file://");
-            // file:///C:/dir is the path C:/dir.
-            #[cfg(windows)]
-            let path = path.trim_start_matches('/');
-            assert!(Path::new(path).is_file(), "missing {path}");
-        }
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn windows_paths_become_file_urls() {
-        assert_eq!(
-            file_url(Path::new(r"\\?\C:\src\jaal\page-1.html")),
-            "file:///C:/src/jaal/page-1.html"
-        );
     }
 
     #[test]

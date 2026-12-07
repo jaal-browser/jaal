@@ -921,12 +921,8 @@ fn handle_or_none(handle: sys::jaal_handle) -> Option<sys::jaal_handle> {
     (handle.slot != 0).then_some(handle)
 }
 
-/// Copies an event out of the engine's borrowed strings.
-///
-/// # Safety
-/// `event` must come from the current engine ABI and have null or valid
-/// NUL-terminated strings for the duration of the call.
-pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
+#[cfg(test)]
+unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
     // SAFETY: the caller guarantees the ABI and event are valid.
     unsafe { event_from_raw_for_abi(event, sys::JAAL_ENGINE_ABI_MINOR) }
 }
@@ -1410,27 +1406,6 @@ impl Engine {
         let close = self.api()?.window_close.ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
         check(unsafe { close(window.0) })
-    }
-
-    /// The window's HWND on Windows or NSWindow pointer on the Mac.
-    pub fn native_handle(&self, window: Window) -> Result<*mut c_void, Error> {
-        let get = self.api()?.window_native_handle.ok_or(Error::Unsupported)?;
-        let mut out = std::ptr::null_mut();
-        // SAFETY: out is a valid pointer for the call.
-        check(unsafe { get(window.0, &mut out) })?;
-        Ok(out)
-    }
-
-    pub fn set_page_rect(&self, window: Window, rect: Rect) -> Result<(), Error> {
-        let set = self.api()?.window_set_page_rect.ok_or(Error::Unsupported)?;
-        let rect = sys::jaal_rect {
-            x: rect.x,
-            y: rect.y,
-            width: rect.width,
-            height: rect.height,
-        };
-        // SAFETY: plain values.
-        check(unsafe { set(window.0, rect) })
     }
 
     pub fn open_tab(&self, window: Window, url: &str, foreground: bool) -> Result<Tab, Error> {

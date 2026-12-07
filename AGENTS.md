@@ -26,7 +26,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 
 ## Checks
 
-- Run `bun run check` for formatting, Clippy, Rust tests, mock tests and engine script tests. The Windows runner lowers priority and limits Cargo jobs.
+- Run `bun run check` for the slop scan, TypeScript, formatting, Clippy, Rust tests, mock tests and script tests. The Windows runner lowers priority and limits Cargo jobs.
 - Close jaal Dev before rebuilding it with `bun engine/scripts/dev-install.ts --run <Depot run ID>` or `--engine <Windows out folder built by build.ts>`.
 - Run `bun run check:changed` for the affected crates and script tests. Use the [verify-jaal skill](.agents/skills/verify-jaal/SKILL.md) to drive the visible feature.
 - Use `cargo run -p jaal-ui --features mock --bin jaal-mock` for UI work without Chromium. On Windows, append `-- --jaal-background` to open behind other windows.
@@ -34,6 +34,23 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Use `inBackground()` from `engine/scripts/accept.ts` in every `check-*.ts` browser launch. Leave the developer's foreground alone. Keep foreground acceptance runs and benchmarks separate from the browser suite.
 - Test the behavior callers see. Never edit or delete a test to make it pass. Report skipped checks.
 - For performance comparisons, use `benchmark-checklist`. Run five times on the same idle machine and report the median and spread.
+
+## Code quality
+
+`bun run check` and CI fail on these. Fix the code. Never loosen a gate or raise an allowlist.
+
+| Rule | Enforced by |
+|---|---|
+| Functions stay under 100 lines and files under 800 | Clippy `too_many_lines`; `scripts/slop.ts` with `scripts/slop-allow.json`, which only shrinks |
+| No `unwrap()` outside tests. Handle the error, or name the invariant with `expect` | Clippy `unwrap_used` |
+| Silence a lint only with `#[expect(lint, reason = "...")]` on the item | Clippy `allow_attributes` |
+| No `dbg!`, `todo!`, TODO notes, commented-out code or narrating comments | Clippy; `scripts/slop.ts` |
+| Strict TypeScript, with no `any`, `as any` or `@ts-ignore` | `tsc -p .`; `scripts/slop.ts` |
+| No dead code: unused locals and exports, public Rust items only tests call | rustc, `tsc`; `scripts/slop.ts` |
+| A test fails when the behavior it names breaks | Review |
+| Comments say why, never what | Review |
+
+CI prints the PR's net lines per area. A PR that grows the code says why in its description.
 
 ## Working with me
 
@@ -48,4 +65,4 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Keep `~/Documents`, `~/Desktop` and `~/Downloads` on the Mac mini untouched. A permission prompt can hang the run.
 - Quit each app you launch on the Mac mini. Never leave a dialog waiting for input. Stop only processes you started, by the PID you captured.
 - Depot costs money. Start a build only with my go and keep both workflows manual.
-- Open a PR for every change. Merge it yourself with `gh pr merge --merge` once CI, `bun run check` and the relevant browser checks pass; I review after. Depot builds and publishing a release still need my go.
+- Open a PR for every change. Before merging a non-trivial one, run a fresh-context review with the `code-review` skill at high effort and fix what it confirms. Merge it yourself with `gh pr merge --merge` once CI, `bun run check` and the relevant browser checks pass; I review after. Depot builds and publishing a release still need my go.

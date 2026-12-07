@@ -475,11 +475,23 @@ const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, SKIP_SETUP, ...inB
 });
 const foreground = watchForeground(browser.pid, "import");
 
-const lines = (prefix: string) =>
-  [...readLog(log).matchAll(new RegExp(`^ui: import ${prefix}: (.*)$`, "gm"))].map((m) => JSON.parse(m[1]));
+type ScannedProfile = {
+  dir: string; name: string; email: string; avatar_index: number; last_used: boolean; bookmarks: number; history: number;
+  passwords: string; problem: string; password_count: number; app_bound_password_count: number; nss_dir: string;
+  webstore_extensions: unknown[]; has_sidebar: boolean; spaces: number;
+};
+type Scan = { default_browser: string; last_used_browser: string; browsers: { id: string; default: boolean; items: string[]; profiles: ScannedProfile[] }[] };
+type ItemProgress = { item: string; state: string; done: number; total: number; skipped?: number; error?: string };
+type Status = {
+  state: string; browser: string; items: ItemProgress[]; search_engine?: string; extensions?: unknown[];
+  sidebar?: unknown; error?: string; passwords?: { added: number; kept: number; errors: unknown[] };
+};
+type Suggestions = { text: string; matches: { kind: string; url: string }[] };
+const lines = <T>(prefix: string): T[] =>
+  [...readLog(log).matchAll(new RegExp(`^ui: import ${prefix}: (.*)$`, "gm"))].map((m) => JSON.parse(m[1]!));
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const items = (s: any) =>
-  s?.items.map((i: any) => `${i.item} ${i.state} ${i.done}/${i.total}${i.skipped ? ` skipped ${i.skipped}` : ""}${i.error ? ` ${i.error}` : ""}`);
+const items = (s: Status | undefined) =>
+  s?.items.map((i) => `${i.item} ${i.state} ${i.done}/${i.total}${i.skipped ? ` skipped ${i.skipped}` : ""}${i.error ? ` ${i.error}` : ""}`);
 
 try {
   await waitFor("the import steps", 180_000, () => {
@@ -493,12 +505,12 @@ try {
   record("import: every step ran", failures.length === 0, failures.join("; ") || "no failures logged");
 
   // Sources.
-  const [sources] = lines("sources");
-  const brief = sources?.browsers.map((b: any) => ({
+  const [sources] = lines<Scan>("sources");
+  const brief = sources?.browsers.map((b) => ({
     id: b.id,
     default: b.default,
     items: b.items,
-    profiles: b.profiles.map((p: any) => [p.dir, p.name, p.email, p.avatar_index, p.last_used, p.bookmarks, p.history, p.passwords, p.problem]),
+    profiles: b.profiles.map((p) => [p.dir, p.name, p.email, p.avatar_index, p.last_used, p.bookmarks, p.history, p.passwords, p.problem]),
   }));
   const chromiumItems = ["bookmarks", "history", "search_engine"];
   const firefoxItems = ["bookmarks", "history"];
@@ -540,8 +552,8 @@ try {
   );
 
   const [fromChrome, chromeAgain, chromeDefault, fromEdge, fromBrave, fromArc, fromFirefox, fromZen, firefoxAgain, csv, conflict, ...otherImports] =
-    lines("status");
-  const result = (name: string, status: any, want: string[], extra = true) =>
+    lines<Status>("status");
+  const result = (name: string, status: Status | undefined, want: string[], extra = true) =>
     record(name, same(items(status), want) && status?.state === "done" && extra, JSON.stringify(items(status)));
   result(
     "import: Chrome's bookmarks, history and search engine come over",
@@ -571,11 +583,11 @@ try {
   result("import: Zen's bookmark, history and two saved passwords come over with its sidebar", fromZen, [
     "bookmarks done 1/1", "history done 1/1", "passwords done 2/2", "sidebar done 2/2",
   ]);
-  const zenProfiles = sources?.browsers.find((b: any) => b.id === "zen")?.profiles ?? [];
+  const zenProfiles = sources?.browsers.find((b) => b.id === "zen")?.profiles ?? [];
   record(
     "import: the scan counts each Zen profile's logins and finds Firefox's NSS library from its compatibility.ini",
-    same(zenProfiles.map((p: any) => [p.password_count, p.nss_dir]), [[2, NSS_DIR], [1, NSS_DIR]]),
-    JSON.stringify(zenProfiles.map((p: any) => [p.dir, p.passwords, p.password_count, p.nss_dir])),
+    same(zenProfiles.map((p) => [p.password_count, p.nss_dir]), [[2, NSS_DIR], [1, NSS_DIR]]),
+    JSON.stringify(zenProfiles.map((p) => [p.dir, p.passwords, p.password_count, p.nss_dir])),
   );
   const rejected = [...readLog(log).matchAll(/^ui: import rejected as expected: (.*)$/gm)].map((m) => m[1]);
   record(
@@ -587,8 +599,8 @@ try {
   for (const [i, [id, name]] of otherChromium.entries()) {
     result(`import: ${name}'s bookmark and history come over`, otherImports[i], ["bookmarks done 1/1", "history done 1/1"], otherImports[i]?.browser === id);
   }
-  const chromeProfile = sources?.browsers.find((b: any) => b.id === "chrome")?.profiles.find((p: any) => p.dir === "Profile 1");
-  const zenSource = sources?.browsers.find((b: any) => b.id === "zen")?.profiles[0];
+  const chromeProfile = sources?.browsers.find((b) => b.id === "chrome")?.profiles.find((p) => p.dir === "Profile 1");
+  const zenSource = sources?.browsers.find((b) => b.id === "zen")?.profiles[0];
   record(
     "import: Chrome shows two app-bound passwords out of three saved passwords",
     chromeProfile?.passwords === "locked" && chromeProfile.password_count === 3 &&
@@ -617,9 +629,9 @@ try {
   );
 
   // Progress moves in steps on a big profile, never in one jump.
-  const progress = lines("progress");
+  const progress = lines<ItemProgress[]>("progress");
   const stepsOf = (item: string, total: number) =>
-    [...new Set(progress.flatMap((all: any[]) => all.filter((i) => i.item === item && i.total === total).map((i) => i.done)))].filter(
+    [...new Set(progress.flatMap((all) => all.filter((i) => i.item === item && i.total === total).map((i) => i.done)))].filter(
       (done) => done > 0 && done < total,
     );
   const bookmarkSteps = stepsOf("bookmarks", BRAVE_BOOKMARKS);
@@ -683,12 +695,12 @@ try {
   );
 
   // What the address bar suggests.
-  const suggestions = lines("suggestions");
+  const suggestions = lines<Suggestions>("suggestions");
   const matches = (text: string) => suggestions.find((s) => s.text === text)?.matches ?? [];
-  const has = (text: string, kind: string, href: (u: string) => boolean) => matches(text).some((m: any) => m.kind === kind && href(m.url));
+  const has = (text: string, kind: string, href: (u: string) => boolean) => matches(text).some((m) => m.kind === kind && href(m.url));
   const show = (text: string) =>
     matches(text)
-      .map((m: any) => `${m.kind} ${m.url}`)
+      .map((m) => `${m.kind} ${m.url}`)
       .join(", ");
   const suggests = (name: string, text: string, kind: string, href: string) =>
     record(name, has(text, kind, (u) => u === href), show(text));
@@ -706,7 +718,9 @@ try {
   // What jaal's profile holds after it quit.
   const own = join(profile, "Default");
   const bar = JSON.parse(readFileSync(join(own, "Bookmarks"), "utf8")).roots.bookmark_bar.children;
-  const tree = (nodes: any[]): any[] =>
+  type Node = { type: string; url: string; name: string; children: Node[] };
+  type Tree = (string | Record<string, Tree | string>)[];
+  const tree = (nodes: Node[]): Tree =>
     nodes.map((n) => (n.type !== "folder" ? n.url : n.name === "Many" ? { Many: `${n.children.length} bookmarks` } : { [n.name]: tree(n.children) }));
   const expectedTree = [
     {
@@ -733,17 +747,17 @@ try {
   copyFileSync(join(own, "History"), copy);
   const history = new Database(copy, { readonly: true });
   const urls = history
-    .query("SELECT url FROM urls WHERE url NOT LIKE 'https://brave.example/%' ORDER BY url")
+    .query<{ url: string }, []>("SELECT url FROM urls WHERE url NOT LIKE 'https://brave.example/%' ORDER BY url")
     .all()
-    .map((r: any) => r.url);
-  const bravePages = (history.query("SELECT COUNT(*) AS n FROM urls WHERE url LIKE 'https://brave.example/page/%'").get() as any).n;
+    .map((r) => r.url);
+  const bravePages = history.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM urls WHERE url LIKE 'https://brave.example/page/%'").get()?.n;
   // One visit per page, marked with where it came from: 7 is Chromium's
   // SOURCE_OS_MIGRATION_IMPORTED (jaal's Chromium import), 3 its
   // SOURCE_FIREFOX_IMPORTED. Imported twice, they are still one each.
   const visitSources = history
-    .query("SELECT source, COUNT(*) AS n FROM visit_source GROUP BY source ORDER BY source")
+    .query<{ source: number; n: number }, []>("SELECT source, COUNT(*) AS n FROM visit_source GROUP BY source ORDER BY source")
     .all()
-    .map((r: any) => `${r.source}:${r.n}`);
+    .map((r) => `${r.source}:${r.n}`);
   history.close();
   const expectedUrls = [
     "https://compost.example/guide",
@@ -772,9 +786,9 @@ try {
   copyFileSync(join(own, "Login Data"), loginsCopy);
   const logins = new Database(loginsCopy, { readonly: true });
   const saved = logins
-    .query("SELECT origin_url, username_value FROM logins ORDER BY origin_url")
+    .query<{ origin_url: string; username_value: string }, []>("SELECT origin_url, username_value FROM logins ORDER BY origin_url")
     .all()
-    .map((r: any) => `${r.origin_url} ${r.username_value}`);
+    .map((r) => `${r.origin_url} ${r.username_value}`);
   logins.close();
   record(
     "import: the CSV's passwords and Zen's two are saved, and nothing from the locked profile",
@@ -812,14 +826,15 @@ function pageAt(path: string): Target | undefined {
   }
 }
 /// Runs DevTools commands in the page at `path`, one after the other.
-async function devtools(path: string, ...commands: { method: string; params?: object }[]): Promise<any[]> {
+type Answer = { result?: { value?: string } };
+async function devtools(path: string, ...commands: { method: string; params?: object }[]): Promise<Answer[]> {
   const target = pageAt(path);
   if (!target) throw new Error(`no page at ${path}`);
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve) => (socket.onopen = resolve));
-  const answers: any[] = [];
+  const answers: Answer[] = [];
   for (const [index, command] of commands.entries()) {
-    const answer = new Promise((resolve) => {
+    const answer = new Promise<Answer>((resolve) => {
       socket.onmessage = (message) => {
         const data = JSON.parse(String(message.data));
         if (data.id === index + 1) resolve(data.result ?? data.error);

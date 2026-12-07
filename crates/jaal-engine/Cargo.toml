@@ -16,3 +16,6 @@ futures = { version = "0.3", optional = true }
 
 [features]
 mock = ["dep:futures"]
+
+[lints]
+workspace = true

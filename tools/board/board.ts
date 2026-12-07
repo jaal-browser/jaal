@@ -42,12 +42,12 @@
 import { existsSync, readFileSync, renameSync, mkdirSync, statSync, statfsSync, writeFileSync, readdirSync } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { freemem, homedir, totalmem } from "node:os";
-import { basename, dirname, join, parse, resolve } from "node:path";
+import { dirname, join, parse, resolve } from "node:path";
 
-export const AREAS = ["AI", "engine", "UI", "extensions", "Mac", "build", "perf"] as const;
-export const STATUSES = ["queued", "working", "blocked", "in review", "merged", "done"] as const;
-export const MODELS = ["Sol", "Opus"] as const;
-export const NEEDS = ["decide", "try", "review", "unblock"] as const;
+const AREAS = ["AI", "engine", "UI", "extensions", "Mac", "build", "perf"] as const;
+const STATUSES = ["queued", "working", "blocked", "in review", "merged", "done"] as const;
+const MODELS = ["Sol", "Opus"] as const;
+const NEEDS = ["decide", "try", "review", "unblock"] as const;
 
 type Area = (typeof AREAS)[number];
 type Status = (typeof STATUSES)[number];
@@ -98,7 +98,6 @@ const WORKFLOWS = [
 ];
 const REFRESH_SECONDS = 60;
 const MERGED_DAYS = 3;
-const MERGED_SHOWN = 12;
 
 export function readWork(dir = import.meta.dir): Work {
   const name = existsSync(join(dir, "work.local.json")) ? "work.local.json" : "work.json";
@@ -134,7 +133,7 @@ export function checksState(rollup: Rollup | null | undefined): Check {
   return "passing";
 }
 
-async function gh(args: string[]): Promise<any> {
+async function gh<T>(args: string[]): Promise<T> {
   const proc = Bun.spawn(["gh", ...args, "--repo", REPO], { stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) throw new Error(err.trim().split("\n")[0] || `gh exited ${code}`);
@@ -144,24 +143,25 @@ async function gh(args: string[]): Promise<any> {
 const failed = (e: unknown) => `Couldn't reach GitHub: ${e instanceof Error ? e.message : String(e)}`;
 
 async function openPrs(): Promise<OpenPr[]> {
-  const list = await gh(["pr", "list", "--state", "open", "--limit", "60", "--json", "number,title,headRefName,isDraft,updatedAt,url,statusCheckRollup"]);
-  return list.map((p: any) => ({
+  type Pr = { number: number; title: string; headRefName: string; isDraft: boolean; updatedAt: string; url: string; statusCheckRollup: Rollup | null };
+  const list = await gh<Pr[]>(["pr", "list", "--state", "open", "--limit", "60", "--json", "number,title,headRefName,isDraft,updatedAt,url,statusCheckRollup"]);
+  return list.map((p) => ({
     number: p.number, title: p.title, branch: p.headRefName, draft: p.isDraft, updated: p.updatedAt, url: p.url, checks: checksState(p.statusCheckRollup),
   }));
 }
 
 async function mergedPrs(): Promise<MergedPr[]> {
-  const list = await gh(["pr", "list", "--state", "merged", "--limit", "100", "--json", "number,title,headRefName,mergedAt,url"]);
+  const list = await gh<{ number: number; title: string; headRefName: string; mergedAt: string; url: string }[]>(["pr", "list", "--state", "merged", "--limit", "100", "--json", "number,title,headRefName,mergedAt,url"]);
   return list
-    .map((p: any) => ({ number: p.number, title: p.title, branch: p.headRefName, mergedAt: p.mergedAt, url: p.url }))
-    .sort((a: MergedPr, b: MergedPr) => b.mergedAt.localeCompare(a.mergedAt));
+    .map((p) => ({ number: p.number, title: p.title, branch: p.headRefName, mergedAt: p.mergedAt, url: p.url }))
+    .sort((a, b) => b.mergedAt.localeCompare(a.mergedAt));
 }
 
 async function latestRuns(): Promise<Run[]> {
   return Promise.all(WORKFLOWS.map(async ({ name, branch }) => {
     const args = ["run", "list", "--workflow", name, "--limit", "1", "--json", "displayTitle,headBranch,status,conclusion,startedAt,updatedAt,url"];
     if (branch) args.push("--branch", branch);
-    const [run] = await gh(args);
+    const [run] = await gh<{ displayTitle: string; headBranch: string; status: string; conclusion: string; startedAt: string; updatedAt: string; url: string }[]>(args);
     if (!run) return { workflow: name, title: "No runs yet", branch: branch ?? "", status: "none", conclusion: "", started: "", url: `https://github.com/${REPO}/actions` };
     return {
       workflow: name, title: run.displayTitle, branch: run.headBranch, status: run.status, conclusion: run.conclusion,
@@ -171,8 +171,8 @@ async function latestRuns(): Promise<Run[]> {
 }
 
 async function releases(): Promise<Release[]> {
-  const list = await gh(["release", "list", "--limit", "8", "--json", "tagName,name,isDraft,isPrerelease,publishedAt,createdAt"]);
-  return list.map((r: any) => ({
+  const list = await gh<{ tagName: string; name: string; isDraft: boolean; isPrerelease: boolean; publishedAt: string; createdAt: string }[]>(["release", "list", "--limit", "8", "--json", "tagName,name,isDraft,isPrerelease,publishedAt,createdAt"]);
+  return list.map((r) => ({
     tag: r.tagName, name: r.name || r.tagName, draft: r.isDraft, prerelease: r.isPrerelease,
     date: r.isDraft || r.publishedAt.startsWith("0001") ? r.createdAt : r.publishedAt,
   }));
@@ -200,10 +200,10 @@ async function alphaState(alpha: Alpha | undefined): Promise<AlphaState | undefi
   }
   if (alpha.release) {
     try {
-      const release = await gh(["release", "view", alpha.release, "--json", "url,assets"]);
+      const release = await gh<{ url: string; assets: { name: string; url: string }[] }>(["release", "view", alpha.release, "--json", "url,assets"]);
       state.releaseUrl = release.url;
-      state.downloadUrl = release.assets.find((a: any) => /Setup\.exe$/i.test(a.name))?.url;
-      state.version ??= release.assets.map((a: any) => a.name.match(/\d+\.\d+\.\d+(?:-[\w.]+?)?(?=-windows|-alpha-full|$)/)?.[0]).find(Boolean);
+      state.downloadUrl = release.assets.find((a) => /Setup\.exe$/i.test(a.name))?.url;
+      state.version ??= release.assets.map((a) => a.name.match(/\d+\.\d+\.\d+(?:-[\w.]+?)?(?=-windows|-alpha-full|$)/)?.[0]).find(Boolean);
     } catch {}
   }
   return state;
@@ -254,7 +254,7 @@ async function laptop(mergedBranches: Set<string>): Promise<Laptop> {
   };
 }
 
-export async function gather(): Promise<Board> {
+async function gather(): Promise<Board> {
   const work = readWork();
   const [open, merged, runs, rels, alpha] = await Promise.all([
     openPrs().catch(failed), mergedPrs().catch(failed), latestRuns().catch(failed), releases().catch(failed), alphaState(work.alpha),

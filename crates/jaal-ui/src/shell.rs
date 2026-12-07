@@ -251,6 +251,14 @@ enum TabClose {
     Unload,
 }
 
+fn records_tab_close(
+    window_closing: bool,
+    closed_before_commit: bool,
+    request: Option<TabClose>,
+) -> bool {
+    !window_closing && !closed_before_commit && request != Some(TabClose::Unload)
+}
+
 #[derive(Clone)]
 enum RecentClose {
     Pin { space: Id, url: String },
@@ -730,13 +738,19 @@ impl Shell {
             Event::TabRemoved {
                 tab,
                 window_closing,
+                closed_before_commit,
             } => {
                 let request = self.pending_tab_closes.remove(&tab);
-                if !window_closing && !self.closing {
+                if !window_closing && !self.closing && (!closed_before_commit || request.is_some())
+                {
                     self.remember_tab_close(tab, request);
                 }
                 let keep_pin = request == Some(TabClose::Unload);
-                self.journal_tab(tab, window_closing || keep_pin, cx);
+                self.journal_tab(
+                    tab,
+                    !records_tab_close(window_closing, closed_before_commit, request),
+                    cx,
+                );
                 self.on_tab_removed(tab, window_closing, keep_pin);
                 if self.find_bar_tab() == Some(tab) {
                     self.close_find_bar(false, cx);
@@ -1765,6 +1779,17 @@ enum EventKind {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_tab_that_showed_a_page_leaves_a_close_in_the_journal() {
+        assert!(!super::records_tab_close(false, true, None));
+        assert!(super::records_tab_close(false, false, None));
+        assert!(!super::records_tab_close(true, false, None));
+        assert!(!super::records_tab_close(
+            false,
+            false,
+            Some(super::TabClose::Unload)
+        ));
+    }
     use super::*;
 
     #[test]

@@ -17,7 +17,15 @@ impl CommandBar {
         let page = tab
             .and_then(|tab| self.context.tabs.iter().find(|open| open.tab == tab))
             .map_or(url, |open| open.url.as_str());
-        let image = self.context.favicons.image(page);
+        // Let Chrome's autocomplete finish its work on the history backend
+        // before asking that backend for images for the resulting rows.
+        let suggestions_pending = !self.typed.trim().is_empty()
+            && (self.suggestions.text != self.typed || !self.suggestions.done);
+        let image = if tab.is_some() || suggestions_pending {
+            self.context.favicons.cached(page)
+        } else {
+            self.context.favicons.image(page)
+        };
         crate::shell::favicon_sized(
             &crate::shell::split_url(url).0,
             image.as_ref(),

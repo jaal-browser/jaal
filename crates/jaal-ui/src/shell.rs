@@ -959,9 +959,14 @@ impl Shell {
 
     fn page_favicon(&self, url: &str, live: Option<&TabRow>) -> gpui::AnyElement {
         let url = live.map_or(url, |row| row.url.as_str());
-        let image = live
-            .and_then(|row| row.favicon.as_ref().map(|(_, image)| image.clone()))
-            .or_else(|| self.favicons.image(url));
+        let image = match live {
+            Some(row) => row
+                .favicon
+                .as_ref()
+                .map(|(_, image)| image.clone())
+                .or_else(|| self.favicons.cached(url)),
+            None => self.favicons.image(url),
+        };
         favicon(&split_url(url).0, image.as_ref(), &self.theme)
     }
 

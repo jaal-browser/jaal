@@ -33,6 +33,14 @@ impl Favicons {
         }
     }
 
+    pub(crate) fn cached(&self, url: &str) -> Option<Arc<RenderImage>> {
+        let page = page_url(url)?;
+        match self.icons.borrow().get(page.as_str()) {
+            Some(Icon::Ready(image)) => Some(image.clone()),
+            _ => None,
+        }
+    }
+
     pub(crate) fn image(&self, url: &str) -> Option<Arc<RenderImage>> {
         let mut page = page_url(url)?;
         let mut icons = self.icons.borrow_mut();

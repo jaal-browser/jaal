@@ -393,7 +393,14 @@ impl Focusable for LibraryView {
 
 impl LibraryView {
     /// The sections on the left of the top bar, the search on the right.
-    fn render_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// `search_width` matches the details panel below it, so the two share
+    /// both edges.
+    fn render_bar(
+        &self,
+        search_width: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = &self.data.theme;
         let searching = self.searching();
         let library = &self.data.library;
@@ -443,7 +450,7 @@ impl LibraryView {
             )
             .child(
                 div()
-                    .w(px(280.))
+                    .w(px(search_width))
                     .flex_shrink()
                     .min_w(px(160.))
                     .child(ui::search_field(&self.query, focused, theme)),
@@ -634,18 +641,10 @@ impl LibraryView {
             0 => "under a minute".to_string(),
             minutes => format!("{minutes} min"),
         };
-        let pages = match task.pages.len() {
-            1 => "1 page".to_string(),
-            count => format!("{count} pages"),
-        };
-        let when = format!(
-            "{}, {} – {}",
-            library::day_label(task.closed, now, offset),
-            library::clock_12(task.opened, offset),
-            library::clock_12(task.closed, offset),
-        );
         let facts = format!(
-            "{when} · {} · {pages} · {minutes}",
+            "{}, {} · {minutes} · {}",
+            library::day_label(task.closed, now, offset),
+            time_range(task.opened, task.closed, offset),
             self.space_name(task.space)
         );
         let title: AnyElement = match &self.renaming {
@@ -745,16 +744,15 @@ impl LibraryView {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.call(cx, move |shell, cx| shell.toggle_task_saved(id, cx));
                 })),
-            )
-            .child(div().flex_1())
-            .child(
-                Button::ghost("task-forget", "Forget", theme).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.selected = None;
-                        this.call(cx, move |shell, cx| shell.forget_task(id, cx));
-                    },
-                )),
             );
+        // Forgetting is rare and can't be undone: away from the actions
+        // used every day, under what it would forget.
+        let forget = Button::ghost("task-forget", "Forget this task", theme).on_click(cx.listener(
+            move |this, _, _, cx| {
+                this.selected = None;
+                this.call(cx, move |shell, cx| shell.forget_task(id, cx));
+            },
+        ));
         let pages: Vec<AnyElement> = task
             .pages
             .iter()
@@ -800,7 +798,8 @@ impl LibraryView {
                     .flex_col()
                     .child(ui::section_header("Pages", theme))
                     .children(pages),
-            );
+            )
+            .child(div().mt(px(space::S4)).ml(px(-space::S3)).child(forget));
         // A new selection fades in rather than blinking.
         Some(
             details
@@ -897,6 +896,12 @@ impl Render for LibraryView {
         let searching = self.searching();
         let with_details = width >= DETAILS_FROM;
         let details_width = (width / 3.).clamp(DETAILS_MIN, DETAILS_MAX);
+        // The details panel's own width, inside its right margin.
+        let search_width = if with_details {
+            details_width - space::S4
+        } else {
+            280.
+        };
         let list_width = if with_details {
             width - details_width
         } else {
@@ -958,7 +963,7 @@ impl Render for LibraryView {
             .relative()
             .flex()
             .flex_col()
-            .child(self.render_bar(window, cx))
+            .child(self.render_bar(search_width, window, cx))
             .child(body);
         // Opening rises the whole page into place; leaving fades it out
         // faster than it came.
@@ -998,5 +1003,38 @@ impl Render for LibraryView {
             .body()
             .text_color(theme.ink)
             .child(content)
+    }
+}
+
+/// "8:44 – 8:58 AM", or "11:40 AM – 12:10 PM" across noon.
+fn time_range(from: i64, to: i64, offset: i64) -> String {
+    let (start, end) = (
+        library::clock_12(from, offset),
+        library::clock_12(to, offset),
+    );
+    match (start.rsplit_once(' '), end.rsplit_once(' ')) {
+        (Some((time, half)), Some((_, end_half))) if half == end_half => {
+            format!("{time} – {end}")
+        }
+        _ => format!("{start} – {end}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::time_range;
+
+    #[test]
+    fn a_time_range_says_am_or_pm_once_unless_it_crosses_noon() {
+        let nine = 9 * 3600;
+        assert_eq!(time_range(nine, nine + 14 * 60, 0), "9:00 – 9:14 AM");
+        assert_eq!(
+            time_range(nine + 3 * 3600, nine + 4 * 3600, 0),
+            "12:00 – 1:00 PM"
+        );
+        assert_eq!(
+            time_range(nine + 2 * 3600, nine + 4 * 3600, 0),
+            "11:00 AM – 1:00 PM"
+        );
     }
 }

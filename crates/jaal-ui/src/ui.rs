@@ -170,9 +170,11 @@ impl RenderOnce for ListRow {
                     .gap(px(space::S2))
                     .child(div().min_w_0().truncate().child(self.title))
                     .children(self.detail.map(|detail| {
-                        div()
-                            .flex_none()
-                            .max_w(relative(0.4))
+                        let mut detail_box = div().min_w_0().max_w(relative(0.4));
+                        // When the row is short of room, the detail gives way
+                        // long before the title does.
+                        detail_box.style().flex_shrink = Some(16.);
+                        detail_box
                             .truncate()
                             .caption()
                             .text_color(self.quiet)

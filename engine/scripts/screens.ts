@@ -13,7 +13,7 @@
 
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { EXE, children, inBackground, profileDir, ps, readLog, sleep, stopTree, topLevel, waitFor } from "./accept";
+import { EXE, children, inBackground, profileDir, ps, readLog, rectOf, sleep, stopTree, topLevel, waitFor } from "./accept";
 import { REPO } from "./lib";
 
 const arg = (name: string) => {
@@ -115,12 +115,15 @@ async function shoot({ theme, width, height }: Shot) {
 
     // The Library's button: the foot's first, as check-library.ts clicks it.
     const before = views().map((v) => v.hwnd);
-    ps("postclick", sidebar().hwnd, px(10 + 6 + 14), px(clientHeight - 21));
-    ps("printseries", main.hwnd, join(OUT, `${name}-open`), 10, 25);
+    const side = sidebar();
+    const frames = ps("postclickseries", main.hwnd, side.hwnd, px(10 + 6 + 14), px(clientHeight - 21), join(OUT, `${name}-open`), FRAMES);
     await waitFor("the Library", 5_000, () => readLog(log).includes("ui: library opened"));
     await sleep(600);
     ps("print", main.hwnd, join(OUT, `${name}-library.png`));
-    strip(join(OUT, `${name}-open`), 10, join(OUT, `${name}-open-strip.png`));
+    // The strip shows the page area only: from the sidebar's right edge.
+    const window = rectOf(ps("rect", main.hwnd));
+    strip(join(OUT, `${name}-open`), FRAMES, side.rect.right - window.left, join(OUT, `${name}-open-strip.png`));
+    console.log(`${name}: open frames at ${frames} ms`);
 
     if (SECTIONS) {
       const library = views().find((v) => !before.includes(v.hwnd));
@@ -138,17 +141,22 @@ async function shoot({ theme, width, height }: Shot) {
   }
 }
 
-/// Frames `prefix-0.png`… side by side, each a third of its size, in one
-/// picture.
-function strip(prefix: string, count: number, out: string) {
+const FRAMES = 8;
+
+/// Frames `prefix-0.png`… side by side, from `left` pixels in, each half
+/// its size, in one picture.
+function strip(prefix: string, count: number, left: number, out: string) {
   const script = `
 Add-Type -AssemblyName System.Drawing
 $frames = 0..${count - 1} | ForEach-Object { [System.Drawing.Image]::FromFile("${prefix}-$_.png") }
-$w = [int]($frames[0].Width / 3); $h = [int]($frames[0].Height / 3)
+$cw = $frames[0].Width - ${left}; $ch = $frames[0].Height
+$w = [int]($cw / 2); $h = [int]($ch / 2)
 $bmp = New-Object System.Drawing.Bitmap ($w * $frames.Count), $h
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.InterpolationMode = 'HighQualityBicubic'
-for ($i = 0; $i -lt $frames.Count; $i++) { $g.DrawImage($frames[$i], $i * $w, 0, $w, $h) }
+for ($i = 0; $i -lt $frames.Count; $i++) {
+  $g.DrawImage($frames[$i], (New-Object System.Drawing.Rectangle ($i * $w), 0, $w, $h), (New-Object System.Drawing.Rectangle ${left}, 0, $cw, $ch), 'Pixel')
+}
 $bmp.Save("${out}"); $g.Dispose(); $frames | ForEach-Object { $_.Dispose() }
 for ($i = 0; $i -lt ${count}; $i++) { Remove-Item "${prefix}-$i.png" }
 `;

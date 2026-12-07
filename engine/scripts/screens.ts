@@ -10,8 +10,12 @@
 //
 // Like the checks, it never takes the foreground: clicks are posted to the
 // windows. Set JAAL_ENGINE_OUT to an engine mirror to shoot a worktree's UI.
+// It holds the checks' desktop lock (accept.ts), runs one browser at a time,
+// waits for 3 GiB of free memory before each, and stops each one by its PID
+// when its pictures are taken, or when the script ends early.
 
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { freemem } from "node:os";
 import { join, resolve } from "node:path";
 import { EXE, children, inBackground, profileDir, ps, readLog, rectOf, sleep, stopTree, topLevel, waitFor } from "./accept";
 import { REPO } from "./lib";
@@ -95,11 +99,16 @@ async function shoot({ theme, width, height }: Shot) {
   writeFileSync(join(profile, "Default", "jaal-library.json"), JSON.stringify(fixture(Math.floor(Date.now() / 1000))));
   const log = join(profile, "..", `screens-${name}.log`);
   rmSync(log, { force: true });
+  while (freemem() < 3 * 1024 ** 3) {
+    console.log(`waiting for 3 GiB of free memory (${(freemem() / 1024 ** 3).toFixed(1)} GiB)`);
+    await sleep(10_000);
+  }
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
     env: { ...process.env, JAAL_UI_URL: SITES.map(([url]) => url).join("|"), JAAL_UI_LOG: log, JAAL_UI_THEME: theme },
     stdout: "ignore",
     stderr: "ignore",
   });
+  running = browser.pid;
   try {
     const main = await waitFor("the browser window", 30_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
     ps("place", main.hwnd, 40, 40, width, height);
@@ -138,8 +147,21 @@ async function shoot({ theme, width, height }: Shot) {
     console.log(`${name}: saved`);
   } finally {
     stopTree(browser.pid);
+    running = undefined;
   }
 }
+
+/// The browser being shot, stopped if the script ends before its run does.
+let running: number | undefined;
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, () => {
+    if (running) stopTree(running);
+    process.exit(1);
+  });
+}
+process.on("exit", () => {
+  if (running) stopTree(running);
+});
 
 const FRAMES = 8;
 

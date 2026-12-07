@@ -400,10 +400,11 @@ impl Focusable for LibraryView {
 impl LibraryView {
     /// The sections on the left of the top bar, the search on the right.
     /// `search_width` matches the details panel below it, so the two share
-    /// both edges.
+    /// both edges. Without the panel (`None`), the search gets its own row
+    /// under the sections, so a narrow window never hides a section.
     fn render_bar(
         &self,
-        search_width: f32,
+        search_width: Option<f32>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -421,14 +422,24 @@ impl LibraryView {
             _ => 0,
         };
         let focused = self.query.focus_handle(cx).is_focused(window);
+        let search = div()
+            .when_some(search_width, |search, width| {
+                search.w(px(width)).flex_shrink().min_w(px(160.))
+            })
+            .child(ui::search_field(&self.query, focused, theme));
         div()
             .flex_none()
             .px(px(space::S4))
             .pt(px(space::S4))
             .pb(px(space::S2))
             .flex()
-            .items_center()
-            .gap(px(space::S4))
+            .when(search_width.is_some(), |bar| bar.items_center())
+            .when(search_width.is_none(), |bar| bar.flex_col())
+            .gap(px(if search_width.is_some() {
+                space::S4
+            } else {
+                space::S2
+            }))
             .child(
                 div()
                     .flex_1()
@@ -454,13 +465,7 @@ impl LibraryView {
                             }))
                     })),
             )
-            .child(
-                div()
-                    .w(px(search_width))
-                    .flex_shrink()
-                    .min_w(px(160.))
-                    .child(ui::search_field(&self.query, focused, theme)),
-            )
+            .child(search)
     }
 
     fn render_task_row(
@@ -903,11 +908,7 @@ impl Render for LibraryView {
         let with_details = width >= DETAILS_FROM;
         let details_width = (width / 3.).clamp(DETAILS_MIN, DETAILS_MAX);
         // The details panel's own width, inside its right margin.
-        let search_width = if with_details {
-            details_width - space::S4
-        } else {
-            280.
-        };
+        let search_width = with_details.then_some(details_width - space::S4);
         let list_width = if with_details {
             width - details_width
         } else {

@@ -67,5 +67,20 @@ for (const entry of readdirSync(source, { withFileTypes: true })) {
   }
 }
 for (const [name, path] of copies) copyFileSync(path, join(mirror, name));
+// Chromium's sandboxed processes run in AppContainers that must be able to
+// read chrome.exe. out/Release inherits that from the Chromium checkout; a
+// saved engine folder or this worktree doesn't, and the browser exits at
+// start ("Sandbox cannot access executable"). Same grants as install-app.ps1.
+// The files are hardlinks, so the saved engine's files gain the read too.
+const CHROME_FILES = "*S-1-15-3-1024-3424233489-972189580-2057154623-747635277-1604371224-316187997-3786583170-1043257646:(OI)(CI)(RX)";
+const LPAC_CHROME_FILES = "*S-1-15-3-1024-2302894289-466761758-1166120688-1039016420-2430351297-4240214049-4028510897-3317428798:(OI)(CI)(RX)";
+const granted = Bun.spawnSync(["icacls", mirror, "/grant:r", CHROME_FILES, LPAC_CHROME_FILES, "/T", "/Q"], {
+  stdout: "ignore",
+  stderr: "inherit",
+});
+if (granted.exitCode !== 0) {
+  console.error(`could not grant Chromium's sandbox read access to ${mirror}`);
+  process.exit(1);
+}
 console.log(`mirrored ${linked} entries of ${source} to ${mirror}, with ${ui}`);
 console.log(`run checks with JAAL_ENGINE_OUT=${mirror}`);

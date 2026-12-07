@@ -61,8 +61,9 @@ const MORE_SITES = [
   "https://chromium.googlesource.com/chromium/src/+/main/docs/ui/views/overview.md",
   "https://resources.arc.net/hc/en-us/articles/19230317960215-Library",
   "https://www.newyorker.com/",
-  "https://vercel.com/",
 ];
+// The tab that starts the downloads goes here afterwards.
+const LAST_SITE = "https://vercel.com/";
 
 // A Library a person might have after a few days: tasks over today,
 // yesterday and earlier in the week, some with several pages, one saved,
@@ -121,6 +122,8 @@ const REPORT = "%PDF-1.4\n".padEnd(180 * 1024, " ");
 const files = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
+  // The running download stays open for the whole run.
+  idleTimeout: 0,
   fetch(request) {
     const name = new URL(request.url).pathname.slice(1);
     const attachment = (body: BodyInit, extra: Record<string, string> = {}) =>
@@ -137,6 +140,9 @@ const files = Bun.serve({
         },
       });
       return attachment(stream, { "content-length": String(200 * 1024 * 1024) });
+    }
+    if (name === "files") {
+      return new Response("<!doctype html><title>Files</title><p>files</p>", { headers: { "content-type": "text/html" } });
     }
     return new Response("not found", { status: 404 });
   },
@@ -160,7 +166,11 @@ async function shoot({ theme, width, height }: Shot) {
   mkdirSync(saved, { recursive: true });
   writeFileSync(
     join(profile, "Default", "Preferences"),
-    JSON.stringify({ download: { default_directory: saved, prompt_for_download: false, directory_upgrade: true } }),
+    JSON.stringify({
+      download: { default_directory: saved, prompt_for_download: false, directory_upgrade: true },
+      // All three from one page, without Chrome's multiple-downloads prompt.
+      profile: { default_content_setting_values: { automatic_downloads: 1 } },
+    }),
   );
   const log = join(profile, "..", `screens-${name}.log`);
   rmSync(log, { force: true });
@@ -191,16 +201,24 @@ async function shoot({ theme, width, height }: Shot) {
     const views = () => children(main.hwnd).filter((c) => c.visible && c.className === "Zed::Window");
     const sidebar = () => views().sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
 
-    // Each download from a new tab, as a link would start it (a second one
-    // from the same page would wait on Chrome's multiple-files prompt).
-    for (const file of DOWNLOADS) {
-      devToolsHttp(profile, `/json/new?http://127.0.0.1:${files.port}/${file}`, "PUT");
-      await sleep(700);
-    }
+    // The downloads start from links on one page, which then goes on to a
+    // real site. A tab opened straight onto a file would close itself and
+    // land in the Library as a task.
+    const page = `http://127.0.0.1:${files.port}/files`;
+    devToolsHttp(profile, `/json/new?${page}`, "PUT");
+    await waitFor("the files page", 10_000, () => target(profile, page));
+    await sleep(500);
+    await evaluate(
+      target(profile, page)!,
+      `for (const f of ${JSON.stringify(DOWNLOADS)}) { const a = document.createElement("a"); a.href = "/" + f; a.download = f; document.body.append(a); a.click(); }`,
+    );
     const listed = () => [...readLog(log).matchAll(/ui: downloads: (.*)/g)].at(-1)?.[1] ?? "";
     await waitFor("the downloads", 15_000, () => DOWNLOADS.every((file) => listed().includes(file))).catch(() =>
       console.log(`${name}: downloads listed: ${listed() || "none"}`),
     );
+    await evaluate(target(profile, page)!, `location.href = ${JSON.stringify(LAST_SITE)}`);
+    await waitFor("the last site", 15_000, () => readLog(log).includes(new URL(LAST_SITE).host));
+    await sleep(2000);
     // The downloads popover opened for them; Esc closes it.
     ps("postkey", sidebar().hwnd, "esc");
     await sleep(400);
@@ -233,6 +251,30 @@ async function shoot({ theme, width, height }: Shot) {
     stopTree(browser.pid);
     running = undefined;
   }
+}
+
+/// The DevTools socket of the page at `url`, if one is open.
+function target(profile: string, url: string): string | undefined {
+  try {
+    const pages = JSON.parse(devToolsHttp(profile, "/json")) as { type: string; url: string; webSocketDebuggerUrl: string }[];
+    return pages.find((p) => p.type === "page" && p.url === url)?.webSocketDebuggerUrl;
+  } catch {
+    return undefined;
+  }
+}
+
+/// Runs `expression` in a page as if the person clicked.
+function evaluate(socketUrl: string, expression: string) {
+  const socket = new WebSocket(socketUrl);
+  return new Promise<void>((resolve) => {
+    socket.onopen = () =>
+      socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, userGesture: true } }));
+    socket.onmessage = () => {
+      socket.close();
+      resolve();
+    };
+    socket.onerror = () => resolve();
+  });
 }
 
 /// The browser being shot, stopped if the script ends before its run does.

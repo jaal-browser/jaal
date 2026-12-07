@@ -150,7 +150,7 @@ pub(crate) fn render(image: Option<&Arc<RenderImage>>, ink: Rgba, size: f32) -> 
             .into_any_element()
     } else {
         svg()
-            .path(icons::SITE)
+            .path(icons::space_icon("globe"))
             .size(px(size))
             .flex_none()
             .text_color(ink)

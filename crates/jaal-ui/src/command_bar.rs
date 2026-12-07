@@ -4,19 +4,18 @@
 mod render;
 
 use crate::bar_model::{self, ActiveTab, Block, Command, OpenTab, Pick, Results, Resume, Site};
+use crate::favicons::Favicons;
 use crate::log;
 use crate::shell::Shell;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::Theme;
 use gpui::{
-    App, Bounds, Context, Entity, Focusable, KeyBinding, RenderImage, Subscription, WeakEntity,
-    Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
-    actions, div, point, prelude::*, px, size,
+    App, Bounds, Context, Entity, Focusable, KeyBinding, Subscription, WeakEntity, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions,
+    div, point, prelude::*, px, size,
 };
 use jaal_engine::NativeView;
-use jaal_engine::{Engine, Placement, Suggestions, Tab, ViewOptions};
-use std::collections::HashMap;
-use std::sync::Arc;
+use jaal_engine::{Engine, Placement, Suggestions, ViewOptions};
 
 pub const BAR_WIDTH: i32 = 620;
 // The shadow is dropped 28 DIPs down and fades out over three deviations of
@@ -73,7 +72,7 @@ pub(crate) struct BarContext {
     /// The window's open tabs, without the active one when the bar loads
     /// into it.
     pub tabs: Vec<OpenTab>,
-    pub icons: HashMap<Tab, Arc<RenderImage>>,
+    pub favicons: Favicons,
     pub sites: Vec<Site>,
     pub resume: Vec<Resume>,
     pub commands: Vec<Command>,

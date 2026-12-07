@@ -19,6 +19,7 @@ pub mod mock;
 
 pub const ABI_MAJOR: u32 = sys::JAAL_ENGINE_ABI_MAJOR;
 const OVERLAY_ABI_MINOR: u32 = 15;
+const FAVICON_ABI_MINOR: u32 = 17;
 
 /// Why a call failed. The engine never reports an unfinished feature as an
 /// empty success; it answers [`Error::Unsupported`].
@@ -812,6 +813,12 @@ pub enum Event {
         window_closing: bool,
     },
     TabState(TabState),
+    /// A local history lookup completed. Empty bytes mean no icon is stored.
+    PageFavicon {
+        window: Window,
+        url: String,
+        png: Vec<u8>,
+    },
     /// A key went down while a page had focus. `reserved` keys are the ones
     /// the shortcut filter claimed, which the page never saw; the others are
     /// keys the page left unhandled.
@@ -958,6 +965,9 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
     let has_1_10_fields = abi_minor >= 10 && size >= before_lease_epoch;
     let has_lease_epoch = abi_minor >= browser_service::ABI_MINOR
         && size >= before_lease_epoch + std::mem::size_of::<u64>();
+    let has_favicon_data = abi_minor >= FAVICON_ABI_MINOR
+        && size
+            >= std::mem::offset_of!(sys::jaal_event, favicon_png_size) + std::mem::size_of::<u32>();
     // Only these two kinds carry an index; the field is 0 on the others.
     let carries_index = matches!(
         field!(kind),
@@ -1027,6 +1037,21 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
             Event::NativeModal {
                 window: Window(field!(window)),
                 active: field!(active) != 0,
+            }
+        }
+        sys::jaal_event_kind::JAAL_EVENT_PAGE_FAVICON if has_favicon_data => {
+            let data = field!(favicon_png);
+            let len = field!(favicon_png_size) as usize;
+            let png = if data.is_null() || len == 0 {
+                Vec::new()
+            } else {
+                // SAFETY: the engine lends these bytes for the event callback.
+                unsafe { std::slice::from_raw_parts(data, len) }.to_vec()
+            };
+            Event::PageFavicon {
+                window: Window(field!(window)),
+                url: text(field!(url)),
+                png,
             }
         }
         sys::jaal_event_kind::JAAL_EVENT_BROWSER_LEASE_PAUSED if has_lease_epoch => {
@@ -1167,6 +1192,7 @@ impl Engine {
         let before_overlays = std::mem::offset_of!(sys::jaal_engine_api, window_attach_overlay);
         let before_browser_service =
             std::mem::offset_of!(sys::jaal_engine_api, browser_lease_start);
+        let before_favicons = std::mem::offset_of!(sys::jaal_engine_api, tab_favicon_copy);
         if major != ABI_MAJOR || table_size < before_imports {
             return Err(Error::Unsupported);
         }
@@ -1177,7 +1203,9 @@ impl Engine {
             // Preserve the complete older prefix and leave new calls absent. Engine
             // handles share the resulting table for the lifetime of the process.
             let mut old = Box::<sys::jaal_engine_api>::default();
-            let prefix = if table_size >= before_browser_service {
+            let prefix = if table_size >= before_favicons {
+                before_favicons
+            } else if table_size >= before_browser_service {
                 before_browser_service
             } else if table_size >= before_overlays {
                 before_overlays
@@ -2028,6 +2056,44 @@ impl Engine {
             height,
             bgra,
         })
+    }
+
+    fn favicon_api(&self) -> Result<&'static sys::jaal_engine_api, Error> {
+        let api = self.api()?;
+        if api.abi_minor < FAVICON_ABI_MINOR {
+            return Err(Error::Unsupported);
+        }
+        Ok(api)
+    }
+
+    /// Copies PNG bytes for the tab's current favicon at 2x scale. A stale
+    /// tab handle or image ID returns [`Error::Gone`].
+    pub fn copy_tab_favicon(&self, tab: Tab, id: ImageId) -> Result<Vec<u8>, Error> {
+        let copy = self
+            .favicon_api()?
+            .tab_favicon_copy
+            .ok_or(Error::Unsupported)?;
+        let mut size = 0;
+        // SAFETY: the null buffer asks for the byte count only.
+        check(unsafe { copy(tab.0, id.0, std::ptr::null_mut(), 0, &mut size) })?;
+        let mut png = vec![0; size as usize];
+        let mut copied = 0;
+        // SAFETY: png has room for size writable bytes.
+        check(unsafe { copy(tab.0, id.0, png.as_mut_ptr(), size, &mut copied) })?;
+        png.truncate(copied as usize);
+        Ok(png)
+    }
+
+    /// Starts a local favicon lookup for a page. The result arrives as
+    /// [`Event::PageFavicon`].
+    pub fn request_page_favicon(&self, window: Window, url: &str) -> Result<(), Error> {
+        let request = self
+            .favicon_api()?
+            .request_page_favicon
+            .ok_or(Error::Unsupported)?;
+        let url = CString::new(url).map_err(|_| Error::Invalid)?;
+        // SAFETY: url is NUL-terminated and valid for the call.
+        check(unsafe { request(window.0, url.as_ptr()) })
     }
 }
 

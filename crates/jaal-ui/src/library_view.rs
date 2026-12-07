@@ -13,6 +13,7 @@ use gpui::{
 use jaal_engine::{Download, DownloadAction, DownloadState, Engine, NativeView};
 
 use crate::downloads;
+use crate::favicons::Favicons;
 use crate::icons;
 use crate::library::{self, Library, Named, SnoozeChoice, Task};
 use crate::log;
@@ -44,6 +45,7 @@ pub struct Snapshot {
     pub downloads: Vec<Download>,
     pub spaces: Vec<(Id, String)>,
     pub theme: Theme,
+    pub(crate) favicons: Favicons,
     pub(crate) threads: Vec<crate::ai::Thread>,
 }
 
@@ -394,11 +396,16 @@ impl LibraryView {
             ))
     }
 
+    fn page_favicon(&self, url: &str, host: &str) -> AnyElement {
+        let image = self.data.favicons.image(url);
+        favicon(host, image.as_ref(), &self.data.theme)
+    }
+
     fn render_row(&self, task: &Task, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.data.theme;
         let on = self.selected == Some(task.id);
-        let page = task.last_page();
-        let (host, _) = split_url(page.map(|page| page.url.as_str()).unwrap_or_default());
+        let url = task.last_page().map_or("", |page| page.url.as_str());
+        let (host, _) = split_url(url);
         let meta = match (&task.later, task.pages.len()) {
             (Some(later), _) if self.section == Section::Later => {
                 format!("{} · {}", self.space_name(task.space), later.label)
@@ -436,7 +443,7 @@ impl LibraryView {
                 }
                 cx.notify();
             }))
-            .child(favicon(&host, None, theme))
+            .child(self.page_favicon(url, &host))
             .child(
                 div()
                     .flex_1()
@@ -705,7 +712,7 @@ impl LibraryView {
                         .flex()
                         .items_center()
                         .gap(px(9.))
-                        .child(favicon(&host, None, theme))
+                        .child(self.page_favicon(&page.url, &host))
                         .child(
                             div()
                                 .truncate()
@@ -748,7 +755,7 @@ impl LibraryView {
                         let url = url.clone();
                         this.call(cx, move |shell, cx| shell.open_task_page(id, &url, cx));
                     }))
-                    .child(favicon(&host, None, theme))
+                    .child(self.page_favicon(&page.url, &host))
                     .child(
                         div()
                             .flex_1()

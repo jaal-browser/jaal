@@ -10,9 +10,11 @@
 
 #include "base/callback_list.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/ref_counted_memory.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_multi_source_observation.h"
 #include "base/scoped_observation.h"
+#include "base/task/cancelable_task_tracker.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection.h"
 #include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
@@ -252,6 +254,12 @@ class Engine : public TabStripModelObserver,
                         int32_t* out_height,
                         uint8_t* pixels,
                         uint32_t pixels_size);
+  jaal_status TabFaviconCopy(jaal_handle tab,
+                             uint32_t id,
+                             uint8_t* png,
+                             uint32_t png_size,
+                             uint32_t* out_size);
+  jaal_status RequestPageFavicon(jaal_handle window, const char* url);
   jaal_status ExtensionsList(jaal_handle tab,
                              char* json,
                              uint32_t json_size,
@@ -334,6 +342,7 @@ class Engine : public TabStripModelObserver,
     int client_height = 0;
     float scale = 1.0f;
     uint64_t lease_epoch = 0;
+    scoped_refptr<base::RefCountedMemory> favicon_png;
   };
 
   Engine();
@@ -419,8 +428,10 @@ class Engine : public TabStripModelObserver,
   struct Favicon {
     uint32_t generation = 0;
     uint32_t image = 0;
+    std::vector<uint8_t> png;
   };
   std::map<tabs::TabInterface*, Favicon> favicons_;
+  base::CancelableTaskTracker favicon_requests_;
   // Each extension's action icon, the same way: the ID changes with the icon.
   std::map<std::string, Favicon> extension_icons_;
   // Only current images: image_copy answers JAAL_ERR_GONE for the rest.

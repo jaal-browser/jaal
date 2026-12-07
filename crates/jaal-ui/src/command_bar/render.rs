@@ -14,18 +14,24 @@ use crate::{
 
 impl CommandBar {
     fn page_icon(&self, url: &str, tab: Option<Tab>, size: f32) -> AnyElement {
-        let image = tab
-            .and_then(|tab| self.context.icons.get(&tab))
-            .or_else(|| {
-                self.context
-                    .tabs
-                    .iter()
-                    .find(|open| {
-                        bar_model::plain_address(&open.url) == bar_model::plain_address(url)
-                    })
-                    .and_then(|open| self.context.icons.get(&open.tab))
-            });
-        crate::shell::favicon_sized(&crate::shell::split_url(url).0, image, &self.theme, size)
+        let page = tab
+            .and_then(|tab| self.context.tabs.iter().find(|open| open.tab == tab))
+            .map_or(url, |open| open.url.as_str());
+        // Let Chrome's autocomplete finish its work on the history backend
+        // before asking that backend for images for the resulting rows.
+        let suggestions_pending = !self.typed.trim().is_empty()
+            && (self.suggestions.text != self.typed || !self.suggestions.done);
+        let image = if tab.is_some() || suggestions_pending {
+            self.context.favicons.cached(page)
+        } else {
+            self.context.favicons.image(page)
+        };
+        crate::shell::favicon_sized(
+            &crate::shell::split_url(url).0,
+            image.as_ref(),
+            &self.theme,
+            size,
+        )
     }
 
     fn lead(&self, lead: &Lead, big: bool) -> AnyElement {

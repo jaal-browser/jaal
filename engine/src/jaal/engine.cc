@@ -25,6 +25,7 @@
 #include "chrome/browser/extensions/extension_action_runner.h"
 #include "chrome/browser/extensions/extension_view_host.h"
 #include "chrome/browser/extensions/extension_view_host_factory.h"
+#include "chrome/browser/favicon/favicon_service_factory.h"
 #include "chrome/browser/lifetime/application_lifetime_desktop.h"
 #include "chrome/browser/prefs/session_startup_pref.h"
 #include "chrome/browser/profiles/profile.h"
@@ -48,6 +49,8 @@
 #include "chrome/browser/ui/startup/startup_tab.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "components/favicon/content/content_favicon_driver.h"
+#include "components/favicon/core/favicon_service.h"
+#include "components/favicon_base/favicon_types.h"
 #include "components/find_in_page/find_notification_details.h"
 #include "components/find_in_page/find_tab_helper.h"
 #include "components/find_in_page/find_types.h"
@@ -85,6 +88,7 @@
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
+#include "ui/gfx/codec/png_codec.h"
 #include "ui/gfx/image/image.h"
 #include "ui/gfx/image/image_skia.h"
 #include "ui/gfx/image/image_skia_rep.h"
@@ -366,9 +370,12 @@ void Engine::OnZoomControllerDestroyed(zoom::ZoomController* zoom_controller) {
 uint32_t Engine::FaviconImageFor(tabs::TabInterface* tab) {
   // Chrome's tab helpers attach the driver to every tab; a page without an
   // icon, such as a local file, leaves it invalid.
-  favicon::ContentFaviconDriver* driver =
-      favicon::ContentFaviconDriver::FromWebContents(tab->GetContents());
-  if (!driver || !driver->FaviconIsValid() || driver->GetFavicon().IsEmpty()) {
+  content::WebContents* contents = tab->GetContents();
+  auto* driver = favicon::ContentFaviconDriver::FromWebContents(contents);
+  // The driver reads the last committed page, while the sidebar can already
+  // show a pending navigation's URL.
+  if (contents->GetVisibleURL() != contents->GetLastCommittedURL() ||
+      !driver || !driver->FaviconIsValid() || driver->GetFavicon().IsEmpty()) {
     ForgetFavicon(tab);
     return 0;
   }
@@ -396,6 +403,7 @@ uint32_t Engine::StoreImage(Favicon& known, const SkBitmap& bitmap) {
   if (known.image) {
     images_.erase(known.image);
   }
+  known.png.clear();
   known.generation = bitmap.getGenerationID();
   known.image = next_image_id_++;
   images_[known.image] = bitmap;
@@ -481,6 +489,10 @@ void Engine::DeliverEvent(PendingEvent event) {
   out.crash_status = event.crash_status;
   out.download_count = event.download_count;
   out.lease_epoch = event.lease_epoch;
+  if (event.favicon_png) {
+    out.favicon_png = event.favicon_png->data();
+    out.favicon_png_size = static_cast<uint32_t>(event.favicon_png->size());
+  }
   sink_(sink_user_data_.get(), &out);
 }
 
@@ -1457,6 +1469,88 @@ jaal_status Engine::ImageCopy(uint32_t id,
                                                           : JAAL_ERR_INTERNAL;
 }
 
+jaal_status Engine::TabFaviconCopy(jaal_handle handle,
+                                   uint32_t id,
+                                   uint8_t* png,
+                                   uint32_t png_size,
+                                   uint32_t* out_size) {
+  JAAL_CHECK_UI_THREAD();
+  if (!out_size || !id) {
+    return JAAL_ERR_INVALID;
+  }
+  auto* tab = tabs_.Get(handle);
+  if (!tab || FaviconImageFor(tab) != id) {
+    return JAAL_ERR_GONE;
+  }
+  auto& known = favicons_.at(tab);
+  if (known.png.empty()) {
+    auto* driver =
+        favicon::ContentFaviconDriver::FromWebContents(tab->GetContents());
+    // Keep one high-DPI representation for GPUI. The older raw image API
+    // continues to supply the exact scale of the tab's window.
+    const auto image = driver->GetFavicon();
+    const SkBitmap& bitmap =
+        image.AsImageSkia().GetRepresentation(2.f).GetBitmap();
+    auto encoded = gfx::PNGCodec::FastEncodeBGRASkBitmap(bitmap, false);
+    if (!encoded) {
+      return JAAL_ERR_INTERNAL;
+    }
+    known.png = std::move(*encoded);
+  }
+  *out_size = static_cast<uint32_t>(known.png.size());
+  if (png) {
+    if (png_size < known.png.size()) {
+      return JAAL_ERR_INVALID;
+    }
+    // SAFETY: the caller supplies png_size writable bytes, checked above.
+    UNSAFE_BUFFERS(base::span(png, known.png.size())).copy_from(known.png);
+  }
+  return JAAL_OK;
+}
+
+jaal_status Engine::RequestPageFavicon(jaal_handle handle, const char* url) {
+  JAAL_CHECK_UI_THREAD();
+  if (!url) {
+    return JAAL_ERR_INVALID;
+  }
+  const GURL page(url);
+  if (!page.is_valid() || !page.SchemeIsHTTPOrHTTPS()) {
+    return JAAL_ERR_INVALID;
+  }
+  auto* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  Profile* profile = window->browser()->GetProfile();
+  if (profile->IsOffTheRecord()) {
+    return JAAL_ERR_UNSUPPORTED;
+  }
+  auto* service = FaviconServiceFactory::GetForProfile(
+      profile, ServiceAccessType::IMPLICIT_ACCESS);
+  if (!service) {
+    return JAAL_ERR_UNSUPPORTED;
+  }
+  const auto task = service->GetRawFaviconForPageURL(
+      page, {favicon_base::IconType::kFavicon}, 64, /*fallback_to_host=*/false,
+      base::BindOnce(
+          [](base::WeakPtr<Engine> engine, jaal_handle window, std::string url,
+             const favicon_base::FaviconRawBitmapResult& result) {
+            if (engine && engine->windows_.Get(window)) {
+              engine->PostEvent({
+                  .kind = JAAL_EVENT_PAGE_FAVICON,
+                  .window = window,
+                  .url = std::move(url),
+                  .favicon_png =
+                      result.is_valid() ? result.bitmap_data : nullptr,
+              });
+            }
+          },
+          weak_factory_.GetWeakPtr(), handle, std::string(url)),
+      &favicon_requests_);
+  return task == base::CancelableTaskTracker::kBadTaskId ? JAAL_ERR_UNSUPPORTED
+                                                        : JAAL_OK;
+}
+
 // Tab order and the profile folder -----------------------------------------
 
 jaal_status Engine::TabMove(jaal_handle handle, int32_t index) {
@@ -2332,6 +2426,20 @@ jaal_status ApiTabOpenRestored(jaal_handle window,
   return Engine::Get().TabOpenRestored(window, url, title, out_tab);
 }
 
+jaal_status ApiTabFaviconCopy(jaal_handle tab,
+                              uint32_t id,
+                              uint8_t* png,
+                              uint32_t png_size,
+                              uint32_t* out_size) {
+  ScopedApiCall call;
+  return Engine::Get().TabFaviconCopy(tab, id, png, png_size, out_size);
+}
+
+jaal_status ApiRequestPageFavicon(jaal_handle window, const char* url) {
+  ScopedApiCall call;
+  return Engine::Get().RequestPageFavicon(window, url);
+}
+
 jaal_status ApiBrowserLeaseStart(jaal_handle tab, uint64_t* out_epoch) {
   ScopedApiCall call;
   return Engine::Get().BrowserLeaseStart(tab, out_epoch);
@@ -2415,6 +2523,8 @@ constexpr jaal_engine_api kApi = {
     .browser_lease_end = &ApiBrowserLeaseEnd,
     .browser_snapshot = &ApiBrowserSnapshot,
     .browser_act = &ApiBrowserAct,
+    .tab_favicon_copy = &ApiTabFaviconCopy,
+    .request_page_favicon = &ApiRequestPageFavicon,
 };
 
 // The size of the first table version (1.0), which ends before the first

@@ -482,11 +482,11 @@ impl Shell {
             } else {
                 "Check now"
             };
-            return Control::Button {
+            Control::Button {
                 label,
                 value: self.update_status.clone(),
                 enabled: self.build_info.1 != "Development" && !self.update_checking,
-            };
+            }
         }
         #[cfg(not(target_os = "windows"))]
         Control::Status("Unavailable for this build".into())

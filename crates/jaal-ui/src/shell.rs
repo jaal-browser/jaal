@@ -237,6 +237,18 @@ pub struct Config {
     pub bench: BenchConfig,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum TabClose {
+    Close,
+    Unload,
+}
+
+#[derive(Clone)]
+enum RecentClose {
+    Pin { space: Id, url: String },
+    Chrome,
+}
+
 pub struct Shell {
     engine: Engine,
     engine_window: jaal_engine::Window,
@@ -283,8 +295,8 @@ pub struct Shell {
     layout_path: Option<PathBuf>,
     strip: Vec<Tab>,
     places: HashMap<Tab, Place>,
-    /// Pins to keep when the engine finishes closing their live tab.
-    unloading_pins: std::collections::HashSet<Tab>,
+    pending_tab_closes: HashMap<Tab, TabClose>,
+    recent_closes: Vec<RecentClose>,
     /// The last session's places by position, until it is back.
     restoring: Option<Vec<Place>>,
     /// The tab each space showed last.
@@ -480,7 +492,8 @@ impl Shell {
             layout_path,
             strip: Vec::new(),
             places: HashMap::new(),
-            unloading_pins: std::collections::HashSet::new(),
+            pending_tab_closes: HashMap::new(),
+            recent_closes: Vec::new(),
             restoring,
             last_active: HashMap::new(),
             hold_space: false,
@@ -612,7 +625,11 @@ impl Shell {
                 tab,
                 window_closing,
             } => {
-                let keep_pin = self.unloading_pins.remove(&tab);
+                let request = self.pending_tab_closes.remove(&tab);
+                if !window_closing && !self.closing {
+                    self.remember_tab_close(tab, request);
+                }
+                let keep_pin = request == Some(TabClose::Unload);
                 self.journal_tab(tab, window_closing || keep_pin, cx);
                 self.on_tab_removed(tab, window_closing, keep_pin);
                 if self.find_bar_tab() == Some(tab) {
@@ -973,11 +990,7 @@ impl Shell {
         match shortcut {
             Shortcut::NewTab => self.open_command_bar(BarMode::NewTab, cx),
             Shortcut::CloseTab => self.close_active_tab(),
-            Shortcut::ReopenClosedTab => match self.engine.restore_closed_tab(self.engine_window) {
-                Ok(()) => {}
-                Err(jaal_engine::Error::Cancelled) => log("ui: no closed tab to reopen"),
-                Err(error) => log(&format!("ui: could not reopen a closed tab: {error}")),
-            },
+            Shortcut::ReopenClosedTab => self.reopen_closed_tab(cx),
             Shortcut::ShowHistory => self.open_tab(HISTORY_URL, cx),
             Shortcut::Find => self.open_find_bar(cx),
             Shortcut::ToggleSidebar => self.toggle_sidebar(cx),
@@ -1663,6 +1676,7 @@ mod mock {
         use super::super::*;
         use crate::library::How;
         use crate::menu::Action;
+        use crate::sidebar::Node;
         use gpui::TestAppContext;
         use jaal_engine::mock::MockEngine;
         use sidebar_view::{Dragged, Target};
@@ -1756,7 +1770,7 @@ mod mock {
             cx.run_until_parked();
             window
                 .update(cx, |shell, window, _| {
-                    let [sidebar::Node::Item(pin)] = shell.layout.active().pinned.as_slice() else {
+                    let [Node::Item(pin)] = shell.layout.active().pinned.as_slice() else {
                         panic!("expected the pin to stay");
                     };
                     assert_eq!(pin.url, PINNED);

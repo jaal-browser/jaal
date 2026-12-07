@@ -7,7 +7,7 @@
 //! file keeps track of each open tab's place and of the window's tab order,
 //! and saves both whenever they change.
 
-use super::{Shell, TabRow, favicon, split_url};
+use super::{Shell, TabClose, TabRow, favicon, split_url};
 use crate::command_bar::BarMode;
 use crate::icons;
 use crate::log;
@@ -736,13 +736,7 @@ impl Shell {
                 self.open_tab(&format!("chrome://extensions/?id={id}"), cx)
             }
             Action::CloseTab(tab) => self.close_tab_in_place(tab),
-            Action::UnloadTab(tab) => {
-                if self.strip.len() == 1 {
-                    self.open_tab("about:blank", cx);
-                }
-                self.unloading_pins.insert(tab);
-                self.request_tab_close(tab);
-            }
+            Action::UnloadTab(tab) => self.request_tab_close(tab, TabClose::Unload),
             Action::MoveTabToFolder(tab, folder) => {
                 self.drop_on(Target::Node(folder), Dragged::Tab(tab), cx)
             }
@@ -819,54 +813,44 @@ impl Shell {
     /// Closes a tab. When the engine then picks a tab from another space,
     /// the sidebar stays in this one.
     pub(super) fn close_tab_in_place(&mut self, tab: Tab) {
-        self.unloading_pins.remove(&tab);
-        self.request_tab_close(tab);
+        self.request_tab_close(tab, TabClose::Close);
     }
 
-    fn request_tab_close(&mut self, tab: Tab) {
+    fn request_tab_close(&mut self, tab: Tab, request: TabClose) {
+        let pinned = matches!(self.places.get(&tab), Some(Place::Pinned(_)));
+        if pinned
+            && self.strip.len() == 1
+            && let Err(error) = self
+                .engine
+                .open_tab(self.engine_window, "about:blank", false)
+        {
+            log(&format!("ui: could not keep the window open: {error}"));
+            return;
+        }
         let active = Some(tab) == self.active;
         if active {
             self.hold_space = true;
         }
-        if let Err(error) = self.engine.close_tab(tab) {
+        self.pending_tab_closes.insert(tab, request);
+        let result = if pinned {
+            self.engine.close_tab_without_history(tab)
+        } else {
+            self.engine.close_tab(tab)
+        };
+        if let Err(error) = result {
             if active {
                 self.hold_space = false;
             }
-            self.unloading_pins.remove(&tab);
+            self.pending_tab_closes.remove(&tab);
             log(&format!("ui: could not close tab: {error}"));
         }
     }
 
-    fn close_pin(&mut self, id: Id) {
-        let place = Place::Pinned(id);
-        if let Some(tab) = self.tab_for(place) {
+    fn close_pin(&mut self, id: Id, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tab_for(Place::Pinned(id)) {
             self.close_tab_in_place(tab);
-            return;
-        }
-        let Some(saved) = self.layout.saved(id) else {
-            return;
-        };
-        // Put a dormant pin through Chromium's close path so Ctrl+Shift+T
-        // reopens it in order with the other closed tabs.
-        let tab = self
-            .engine
-            .open_restored_tab(self.engine_window, &saved.url, &saved.title)
-            .or_else(|error| match error {
-                jaal_engine::Error::Unsupported
-                | jaal_engine::Error::Invalid
-                | jaal_engine::Error::NotInMock => {
-                    self.engine.open_tab(self.engine_window, &saved.url, false)
-                }
-                _ => Err(error),
-            });
-        match tab {
-            Ok(tab) => {
-                self.places.insert(tab, place);
-                let (url, title) = (saved.url.clone(), saved.title.clone());
-                self.track_page(tab, &url, &title);
-                self.close_tab_in_place(tab);
-            }
-            Err(error) => log(&format!("ui: could not close pinned tab: {error}")),
+        } else {
+            self.close_unloaded_pin(id, cx);
         }
     }
 
@@ -1414,7 +1398,7 @@ impl Shell {
                     ("close-node", id as usize),
                     active,
                     "node",
-                    move |this| this.close_pin(id),
+                    move |this, cx| this.close_pin(id, cx),
                     cx,
                 ))
             }
@@ -1437,7 +1421,7 @@ impl Shell {
         id: impl Into<gpui::ElementId>,
         active: bool,
         group: &'static str,
-        close: impl Fn(&mut Self) + 'static,
+        close: impl Fn(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = &self.theme;
@@ -1463,7 +1447,7 @@ impl Shell {
             .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
                 cx.stop_propagation();
                 window.focus(&this.focus_handle);
-                close(this);
+                close(this, cx);
             }))
             .child(
                 svg()
@@ -1549,7 +1533,7 @@ impl Shell {
                 ("close", super::tab_element_id(tab)),
                 active,
                 "tab",
-                move |this| this.close_tab_in_place(tab),
+                move |this, _| this.close_tab_in_place(tab),
                 cx,
             ));
         let element = self.interactive(

@@ -1517,6 +1517,12 @@ impl Engine {
         check(unsafe { close(tab.0) })
     }
 
+    /// Closes a tab whose restore entry is managed by the caller.
+    pub fn close_tab_without_history(&self, tab: Tab) -> Result<(), Error> {
+        mock_call!(self, close_tab_without_history(tab));
+        self.close_tab(tab)
+    }
+
     pub fn activate_tab(&self, tab: Tab) -> Result<(), Error> {
         mock_call!(self, activate_tab(tab));
         let activate = self.api()?.tab_activate.ok_or(Error::Unsupported)?;

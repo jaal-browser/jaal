@@ -50,13 +50,13 @@ export const fake: ProviderDriver = {
       const space = data.spaces.find((space: { name: string }) => space.name === "Dev")?.id;
       const moves = space === undefined ? [] : (data.tabs ?? [])
         .filter((tab: { title: string }) => tab.title.startsWith("Fixture"))
-        .map((tab: { id: number; title: string }) => ({
-          tab: tab.id, space, reason: "Fixture belongs in Dev",
-          ...(Number(tab.title.slice("Fixture ".length)) % 2 === 0 ? { folder: "Fixture notes" } : {}),
-        }));
+        .map((tab: { id: number; title: string }) => [
+          tab.id, space, Number(tab.title.slice("Fixture ".length)) % 2 === 0 ? "Fixture notes" : null,
+          "Fixture belongs in Dev",
+        ]);
       const result = data.words
         ? { space, domain: "github.com", keyword: null }
-        : moves;
+        : { moves, related: [] };
       input.emit({ kind: "delta", itemId: "cleanup", text: JSON.stringify(result) });
       input.emit({ kind: "terminal", status: "completed" });
     }, 85);

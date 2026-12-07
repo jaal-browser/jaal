@@ -129,6 +129,23 @@ async function exercise(theme: "light" | "dark") {
     await waitFor("undo restores complete sidebar layout and Today order", 5_000, () =>
       JSON.stringify(layout()) === JSON.stringify(before) && order("after undo") === originalOrder);
 
+    if (theme === "light" && process.env.JAAL_CLEANUP_BENCH === "1") {
+      const timings: number[] = [];
+      for (let run = 0; run < 5; run++) {
+        await click("Clean up");
+        const start = performance.now();
+        await click("Clean up now");
+        await waitFor("benchmark run moved all tabs", 20_000, moved);
+        timings.push(performance.now() - start);
+        await click("Undo");
+        await waitFor("benchmark fixture restored", 5_000, () =>
+          JSON.stringify(layout()) === JSON.stringify(before) && order("after undo") === originalOrder);
+      }
+      const ordered = timings.toSorted((a, b) => a - b);
+      console.log(JSON.stringify({ scenario: "20 tabs, warm fake provider", runsMs: timings,
+        medianMs: ordered[2], rangeMs: [ordered[0], ordered[4]], failedRuns: 0 }));
+    }
+
     await click("Clean up");
     await click("Show me first: Off");
     await waitFor("preview setting enabled", 5_000, () => readLog(log).includes("ui: cleanup preview setting changed"));
@@ -138,7 +155,7 @@ async function exercise(theme: "light" | "dark") {
     if (JSON.stringify(layout()) !== JSON.stringify(before)) throw new Error("Preview changed the sidebar");
     await image("preview");
     await click("Apply moves");
-    await waitFor("preview applied", 5_000, () => readLog(log).split("ui: cleanup applied 20 moves").length === 3);
+    await waitFor("preview applied", 5_000, moved);
     await waitFor("preview moves reached Dev", 5_000, moved);
     await click("Undo");
     await waitFor("preview undo restores complete sidebar layout and Today order", 5_000, () =>

@@ -592,7 +592,7 @@ impl Shell {
             settings_error,
             settings_view: None,
             settings_status: None,
-            provider_status: ("Checkingâ€¦".into(), "Checkingâ€¦".into()),
+            provider_status: ("Checking…".into(), "Checking…".into()),
             #[cfg(target_os = "windows")]
             build_info: crate::updates::build_info(),
             #[cfg(not(target_os = "windows"))]
@@ -607,7 +607,7 @@ impl Shell {
             #[cfg(target_os = "windows")]
             update_restart: crate::updates::Restart::default(),
             ai: crate::ai::Ai::new(profile_dir.as_deref()),
-            cleanup: cleanup::Cleanup::new(learning_profile),
+            cleanup: cleanup::Cleanup::new(profile_dir.as_deref(), learning_profile.is_none()),
             thread_view: None,
             selected_thread: None,
             thread_clock: false,
@@ -710,6 +710,9 @@ impl Shell {
             _ => EventKind::Other,
         };
         match event {
+            Event::BrowserLeasePaused(lease) | Event::BrowserLeaseEnded(lease)
+                if self.is_internal_cleanup_lease(lease) => {}
+
             #[cfg(feature = "mock")]
             Event::WindowClosed(closed)
                 if self.engine.is_mock() && closed == self.engine_window =>
@@ -943,11 +946,19 @@ impl Shell {
         if state.active && self.active != Some(state.tab) {
             self.end_cleanup_digest_on_activation(state.tab);
             self.hide_thread(false, cx);
-            self.track_front(self.active, state.tab);
+            let previous_tab = self.active;
+            let previous_was_visible = previous_tab
+                .and_then(|tab| self.tracks.get(&tab))
+                .and_then(|track| track.front_since)
+                .is_some_and(|since| since.elapsed() >= std::time::Duration::from_secs(3));
+            self.track_front(previous_tab, state.tab);
             if self.pending_library_close {
                 self.close_library(false, cx);
             }
             self.active = Some(state.tab);
+            if previous_was_visible && let Some(previous) = previous_tab {
+                self.schedule_cleanup_digest(previous, cx);
+            }
             // Find belongs to the page it searched, as in Chrome's tabs.
             if self.find_bar_tab().is_some_and(|tab| tab != state.tab) {
                 self.close_find_bar(false, cx);

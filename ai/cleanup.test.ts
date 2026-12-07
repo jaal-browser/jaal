@@ -1,12 +1,12 @@
-﻿import { expect, test } from "bun:test";
-import { suggest } from "./cleanup";
+import { expect, test } from "bun:test";
+import { cleanupInput, suggest } from "./cleanup";
 import { fake } from "./fake";
 
 test("cleanup reads a structured suggestion from the fake provider", async () => {
   expect(await suggest(fake, ".", "moves", {
     spaces: [{ id: 2, name: "Dev" }],
     tabs: [{ id: 0, title: "Fixture 1" }, { id: 1, title: "Leave this tab" }],
-  })).toEqual([{ tab: 0, space: 2, reason: "Fixture belongs in Dev" }]);
+  })).toEqual({ moves: [{ tab: 0, space: 2, folder: null, reason: "Fixture belongs in Dev" }], related: [] });
 });
 
 test("cleanup rejects a tool approval from a provider", async () => {
@@ -16,4 +16,14 @@ test("cleanup rejects a tool approval from a provider", async () => {
       return { async steer() {}, async interrupt() {}, answer() {}, close() {} };
     },
   }, ".", "moves", {})).rejects.toThrow("Cleanup suggestions cannot use tools");
+});
+
+test("an entire 40-tab batch retains each ID and stays within the request budget", () => {
+  const tabs = Array.from({ length: 40 }, (_, id) => ({
+    id, title: '\u9577\u3044\u30da\u30fc\u30b8'.repeat(100), url: "https://example.org/" + "x".repeat(400), text: "about the page ".repeat(150),
+  }));
+  const input = cleanupInput({ tabs, spaces: [{ name: "Dev", instruction: "work ".repeat(100) }] }) as { tabs: { id: number }[] };
+  expect(input.tabs.map((tab) => tab.id)).toEqual(tabs.map((tab) => tab.id));
+  expect(Buffer.byteLength(JSON.stringify(input))).toBeLessThanOrEqual(5_300);
+  expect(() => cleanupInput({ tabs: [...tabs, tabs[0]] })).toThrow("up to 40 tabs");
 });

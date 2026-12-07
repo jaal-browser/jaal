@@ -108,6 +108,7 @@ pub(super) struct Preferences {
     pub schedule: Schedule,
     pub explained: bool,
     pub show_first: bool,
+    pub instructions: std::collections::BTreeMap<Id, String>,
     pub last_evening: Option<(i16, i8, i8)>,
 }
 

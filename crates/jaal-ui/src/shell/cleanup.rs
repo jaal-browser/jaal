@@ -51,6 +51,13 @@ struct Suggestion {
     folder: Option<Folder>,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Suggestions {
+    moves: Vec<serde_json::Value>,
+    related: Vec<(usize, usize)>,
+}
+
 enum Panel {
     Menu,
     Schedule,
@@ -72,17 +79,19 @@ pub(super) struct Cleanup {
     learned: Option<(Rule, Vec<String>)>,
     digests: std::collections::HashMap<String, String>,
     digest_lease: Option<BrowserLease>,
+    internal_leases: std::collections::VecDeque<BrowserLease>,
+    related: std::collections::HashMap<String, Vec<Candidate>>,
     status: Option<String>,
     above_threshold: std::collections::HashSet<Id>,
     clock: bool,
 }
 
 impl Cleanup {
-    pub(super) fn new(profile: Option<&Path>) -> Self {
+    pub(super) fn new(profile: Option<&Path>, private: bool) -> Self {
         let (prefs, path) = cleanup_rules::load(profile);
         Self {
             prefs,
-            path,
+            path: if private { None } else { path },
             panel: None,
             undo: None,
             hint: false,
@@ -90,6 +99,8 @@ impl Cleanup {
             learned: None,
             digests: std::collections::HashMap::new(),
             digest_lease: None,
+            internal_leases: std::collections::VecDeque::new(),
+            related: std::collections::HashMap::new(),
             status: None,
             above_threshold: std::collections::HashSet::new(),
             clock: false,
@@ -123,42 +134,33 @@ struct Undo {
 }
 
 fn cleanup_space(layout: &Layout, id: Id) -> bool {
-    layout
-        .space(id)
-        .is_some_and(|space| !space.name.trim().eq_ignore_ascii_case("Agents"))
+    layout.space(id).is_some() && layout.agent_space != Some(id)
 }
 
-fn related_to_thread(thread: &str, title: &str, host: &str) -> bool {
-    fn terms(text: &str) -> std::collections::HashSet<String> {
-        text.split(|ch: char| !ch.is_alphanumeric())
-            .map(str::to_lowercase)
-            .filter(|term| {
-                term.len() >= 3
-                    && !matches!(
-                        term.as_str(),
-                        "the"
-                            | "and"
-                            | "for"
-                            | "this"
-                            | "that"
-                            | "with"
-                            | "how"
-                            | "what"
-                            | "about"
-                            | "help"
-                            | "please"
-                            | "www"
-                            | "com"
-                    )
-            })
-            .collect()
+fn domain_only(host: &str, private: bool, skip_sites: &[&str]) -> bool {
+    private
+        || skip_sites.iter().any(|site| {
+            host == *site
+                || host
+                    .strip_suffix(*site)
+                    .is_some_and(|prefix| prefix.ends_with('.'))
+        })
+}
+
+// The Rewind recorder supplies this list when it lands.
+const REWIND_SKIP_SITES: &[&str] = &[];
+
+#[allow(dead_code)]
+pub(super) fn nest_under_opener_thread(
+    places: &mut std::collections::HashMap<Tab, Place>,
+    tab: Tab,
+    opener: Tab,
+) {
+    if let Some(place @ Place::Thread { .. }) = places.get(&opener).copied()
+        && matches!(places.get(&tab), Some(Place::Today(_)))
+    {
+        places.insert(tab, place);
     }
-    let thread = terms(thread);
-    let page = terms(&format!("{title} {host}"));
-    let mut shared = thread.intersection(&page);
-    shared
-        .next()
-        .is_some_and(|word| (thread.len() == 1 && word.len() >= 5) || shared.next().is_some())
 }
 
 fn valid_folder(layout: &Layout, space: Id, folder: Id) -> bool {
@@ -354,9 +356,7 @@ impl Shell {
             .map(|space| {
                 json!({
                     "id": space.id, "name": space.name,
-                    "instructions": self.cleanup.prefs.rules.iter()
-                        .filter(|rule| rule.space == space.id && rule.folder.is_none() && rule.instruction)
-                        .map(|rule| &rule.words).collect::<Vec<_>>(),
+                    "instruction": self.cleanup.prefs.instructions.get(&space.id).map_or(space.name.as_str(), String::as_str),
                     "folders": crate::sidebar::folders(&space.pinned).into_iter()
                         .map(|(_, id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
                 })
@@ -383,6 +383,24 @@ impl Shell {
             cx.notify();
             return;
         }
+        if self.cleanup.path.is_some() && !self.cleanup.prefs.explained {
+            for space in &self.layout.spaces {
+                if cleanup_space(&self.layout, space.id) {
+                    self.cleanup
+                        .prefs
+                        .instructions
+                        .entry(space.id)
+                        .or_insert_with(|| {
+                            format!("Tabs about {}.", space.name)
+                                .chars()
+                                .take(500)
+                                .collect()
+                        });
+                }
+            }
+            self.cleanup.save();
+        }
+        self.cleanup.related.clear();
         self.trace_cleanup_order("before", source);
         let tabs: Vec<_> = self
             .today_tabs(source)
@@ -392,13 +410,20 @@ impl Shell {
         let mut moves = Vec::new();
         let mut unmatched = Vec::new();
         for candidate in tabs {
+            let private_site = domain_only(
+                &candidate.host,
+                self.cleanup.path.is_none(),
+                REWIND_SKIP_SITES,
+            );
             if let Some(rule) = match_rule(
                 &candidate,
                 &self.layout,
                 &self.cleanup.prefs.rules,
-                !self.settings.ai_enabled,
+                !self.settings.ai_enabled || private_site,
             ) {
                 moves.extend(rule_move(&candidate, source, rule));
+            } else if private_site {
+                continue;
             } else if let Some(item) =
                 space_name_move(&candidate, source, &self.layout, &self.cleanup.prefs.rules)
             {
@@ -413,93 +438,71 @@ impl Shell {
             || !self.ai.available()
             || self.cleanup.path.is_none()
         {
-            self.show_cleanup_preview(source, moves, cx);
+            self.show_cleanup_preview(source, moves, false, cx);
             return;
         }
-        let engine = self.engine;
+        let apply_as_available =
+            !self.cleanup.prefs.show_first && !moves.iter().any(|item| item.ask_first);
+        let staged_domain_moves = apply_as_available && !moves.is_empty();
+        if staged_domain_moves {
+            self.apply_cleanup_moves(source, std::mem::take(&mut moves), false);
+        }
+        let threads: Vec<_> = self
+            .ai
+            .threads
+            .iter()
+            .filter(|thread| !thread.closed && thread.space == source)
+            .map(|thread| (thread.id.clone(), thread.title.clone()))
+            .collect();
+        let tabs: Vec<_> = unmatched.iter().enumerate().map(|(id, candidate)| {
+            let text = self.row_for(candidate.tab).and_then(|row| self.cleanup.digests.get(&row.url));
+            json!({"id": id, "title": candidate.title, "origin": candidate.origin, "url": candidate.url, "text": text})
+        }).collect();
         self.cleanup.panel = Some(Panel::Loading);
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let mut tabs = Vec::with_capacity(unmatched.len());
-            for (id, candidate) in unmatched.iter().enumerate() {
-                let state = this.update(cx, |shell, _| {
+            let mut staged = staged_domain_moves;
+            let mut provider_failed = false;
+            for batch in tabs.chunks(40) {
+                let reply = this.update(cx, |shell, _| {
                     if !shell.settings.ai_enabled || !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
                         return None;
                     }
-                    let row = shell.row_for(candidate.tab)?;
-                    let can_read = shell.active != Some(candidate.tab)
-                        && !row.loading
-                        && shell.cleanup_candidate(candidate.tab).is_some_and(|current| current.url == candidate.url);
-                    let cache = can_read.then(|| shell.cleanup.digests.get(&row.url).cloned()).flatten();
-                    Some((can_read, cache, row.url.clone()))
+                    let recent: Vec<_> = shell.cleanup.recent.iter().map(|item| json!({
+                        "host": item.host, "space": item.space, "folder": item.folder, "title": item.title,
+                    })).collect();
+                    let thread_titles: Vec<_> = threads.iter().enumerate().map(|(id, (_, title))| json!({"id": id, "title": title})).collect();
+                    Some(shell.ai.send(json!({
+                        "method": "cleanup", "task": "moves",
+                        "input": {"tabs": batch, "spaces": shell.cleanup_spaces(), "threads": thread_titles,
+                            "rules": shell.cleanup.prefs.rules, "recentMoves": recent},
+                    })))
                 }).ok().flatten();
-                let mut text = None;
-                if let Some((true, cached, url)) = state {
-                    text = cached;
-                    if text.is_none() {
-                        // The engine declines leases on unloaded or already leased tabs.
-                        // Only a background tab can enter this path.
-                        let lease = this.update(cx, |shell, _| {
-                            if shell.active == Some(candidate.tab) || !shell.settings.ai_enabled {
-                                return None;
-                            }
-                            let lease = engine.browser_lease_start(candidate.tab).ok()?;
-                            shell.cleanup.digest_lease = Some(lease);
-                            Some(lease)
-                        }).ok().flatten();
-                        if let Some(lease) = lease {
-                            text = super::cleanup_digest::read(engine, lease, cx.background_executor()).await;
-                        }
-                        let current = this.update(cx, |shell, _| {
-                            if shell.cleanup.digest_lease == lease {
-                                shell.cleanup.digest_lease = None;
-                            }
-                            if !shell.settings.ai_enabled || shell.active == Some(candidate.tab)
-                                || !shell.row_for(candidate.tab).is_some_and(|row| row.url == url && !row.loading)
-                            {
-                                return false;
-                            }
-                            if let Some(text) = &text {
-                                if shell.cleanup.digests.len() >= 128 {
-                                    shell.cleanup.digests.clear();
-                                }
-                                shell.cleanup.digests.insert(url, text.clone());
-                            }
-                            true
-                        }).unwrap_or(false);
-                        if !current {
-                            text = None;
+                let Some(reply) = reply else { break };
+                let Some(result) = reply.await.ok().and_then(Result::ok)
+                    .and_then(|value| serde_json::from_value::<Suggestions>(value).ok()) else {
+                    provider_failed = true;
+                    break;
+                };
+                let valid_id = |id| batch.iter().any(|tab| tab["id"].as_u64() == Some(id as u64));
+                let should_continue = this.update(cx, |shell, cx| {
+                    if !shell.settings.ai_enabled || !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
+                        return false;
+                    }
+                    let mut seen = std::collections::HashSet::new();
+                    for (tab, thread) in result.related {
+                        if let (Some(candidate), Some((id, _))) = (unmatched.get(tab), threads.get(thread))
+                            && valid_id(tab)
+                            && shell.places.get(&candidate.tab) == Some(&Place::Today(source))
+                            && seen.insert(tab)
+                        {
+                            shell.cleanup.related.entry(id.clone()).or_default().push(candidate.clone());
                         }
                     }
-                }
-                tabs.push(json!({"id": id, "title": candidate.title, "origin": candidate.origin,
-                    "url": candidate.url, "text": text}));
-            }
-            let reply = this.update(cx, |shell, _| {
-                if !shell.settings.ai_enabled || !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
-                    return None;
-                }
-                let recent: Vec<_> = shell.cleanup.recent.iter().map(|item| json!({
-                    "host": item.host, "space": item.space, "folder": item.folder, "title": item.title,
-                })).collect();
-                Some(shell.ai.send(json!({
-                    "method": "cleanup", "task": "moves",
-                    "input": {"tabs": tabs, "spaces": shell.cleanup_spaces(),
-                        "rules": shell.cleanup.prefs.rules, "recentMoves": recent},
-                })))
-            }).ok().flatten();
-            let response = if let Some(reply) = reply { reply.await.ok().and_then(Result::ok) } else { None };
-            let _ = this.update(cx, |shell, cx| {
-                if !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
-                    return;
-                }
-                if let Some(suggestions) =
-                    response.filter(|_| shell.settings.ai_enabled).and_then(|value| serde_json::from_value::<Vec<Suggestion>>(value).ok())
-                {
-                    let mut seen = std::collections::HashSet::new();
-                    for item in suggestions {
+                    for item in result.moves.into_iter().filter_map(|value| serde_json::from_value::<Suggestion>(value).ok()) {
                         let reason = item.reason.split_whitespace().collect::<Vec<_>>().join(" ");
                         if let Some(candidate) = unmatched.get(item.tab)
+                            && valid_id(item.tab)
                             && cleanup_space(&shell.layout, item.space)
                             && !reason.is_empty()
                             && seen.insert(item.tab)
@@ -541,10 +544,29 @@ impl Shell {
                             });
                         }
                     }
-                } else if shell.settings.ai_enabled {
-                    shell.cleanup.status = Some("AI unavailable. Showing rule matches.".into());
+                    if apply_as_available && !moves.is_empty() {
+                        moves.retain(|item| shell.cleanup_move_is_current(source, item));
+                        if !moves.is_empty() {
+                            shell.apply_cleanup_moves(source, std::mem::take(&mut moves), staged);
+                            staged = true;
+                        }
+                        shell.cleanup.panel = Some(Panel::Loading);
+                    }
+                    cx.notify();
+                    true
+                }).unwrap_or(false);
+                if !should_continue {
+                    break;
                 }
-                shell.show_cleanup_preview(source, moves, cx);
+            }
+            let _ = this.update(cx, |shell, cx| {
+                if !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
+                    return;
+                }
+                if provider_failed && !staged && shell.settings.ai_enabled {
+                    shell.cleanup.status = Some("AI unavailable. Showing available matches.".into());
+                }
+                shell.show_cleanup_preview(source, moves, staged, cx);
             });
         })
         .detach();
@@ -565,7 +587,13 @@ impl Shell {
                 })
     }
 
-    fn show_cleanup_preview(&mut self, source: Id, mut moves: Vec<Move>, cx: &mut Context<Self>) {
+    fn show_cleanup_preview(
+        &mut self,
+        source: Id,
+        mut moves: Vec<Move>,
+        staged: bool,
+        cx: &mut Context<Self>,
+    ) {
         moves.retain(|item| self.cleanup_move_is_current(source, item));
         if !self.cleanup.prefs.explained {
             self.cleanup.hint = true;
@@ -574,7 +602,7 @@ impl Shell {
         }
         if moves.is_empty() {
             self.cleanup.panel = None;
-            if self.cleanup.status.is_none() {
+            if self.cleanup.status.is_none() && !staged {
                 self.cleanup.status = Some("No tabs to move.".into());
             }
         } else if self.cleanup.prefs.show_first || moves.iter().any(|item| item.ask_first) {
@@ -584,14 +612,14 @@ impl Shell {
             ));
             self.cleanup.panel = Some(Panel::Preview { source, moves });
         } else {
-            self.apply_cleanup_moves(source, moves);
+            self.apply_cleanup_moves(source, moves, staged);
         }
         cx.notify();
     }
 
     fn apply_cleanup(&mut self, cx: &mut Context<Self>) {
         if let Some(Panel::Preview { source, moves }) = self.cleanup.panel.take() {
-            self.apply_cleanup_moves(source, moves);
+            self.apply_cleanup_moves(source, moves, false);
         }
         cx.notify();
     }
@@ -618,7 +646,7 @@ impl Shell {
         place
     }
 
-    fn apply_cleanup_moves(&mut self, source: Id, moves: Vec<Move>) {
+    fn apply_cleanup_moves(&mut self, source: Id, moves: Vec<Move>, staged: bool) {
         self.cleanup.panel = None;
         if !moves
             .iter()
@@ -661,9 +689,16 @@ impl Shell {
             let place = self.place_cleanup_tab(item, folder);
             undo.applied.push((item.candidate.tab, place));
         }
+        undo.next_id.end = self.layout.next_id;
+        if staged && let Some(mut first) = self.cleanup.undo.take() {
+            first.moves.extend(undo.moves);
+            first.applied.extend(undo.applied);
+            first.folders.extend(undo.folders);
+            first.next_id.end = undo.next_id.end;
+            undo = first;
+        }
         self.cleanup.status = Some(format!("Moved {} tabs", undo.moves.len()));
         log(&format!("ui: cleanup applied {} moves", undo.moves.len()));
-        undo.next_id.end = self.layout.next_id;
         self.cleanup.undo = Some(undo);
         self.save_layout();
     }
@@ -681,6 +716,10 @@ impl Shell {
             log("ui: cleanup undone");
         }
         cx.notify();
+    }
+
+    pub(super) fn is_internal_cleanup_lease(&self, lease: BrowserLease) -> bool {
+        self.cleanup.internal_leases.contains(&lease)
     }
 
     pub(super) fn end_cleanup_digest_on_activation(&mut self, tab: Tab) {
@@ -723,16 +762,83 @@ impl Shell {
     }
 
     pub(super) fn related_tabs_to_thread(&self, thread: &crate::ai::Thread) -> Vec<Tab> {
-        if thread.closed || !cleanup_space(&self.layout, thread.space) {
+        if !self.settings.ai_enabled || thread.closed || !cleanup_space(&self.layout, thread.space)
+        {
             return Vec::new();
         }
-        self.today_tabs(thread.space)
+        self.cleanup
+            .related
+            .get(&thread.id)
             .into_iter()
-            .filter(|tab| {
-                self.cleanup_candidate(*tab)
-                    .is_some_and(|page| related_to_thread(&thread.title, &page.title, &page.host))
+            .flatten()
+            .filter(|suggestion| {
+                self.places.get(&suggestion.tab) == Some(&Place::Today(thread.space))
+                    && self
+                        .cleanup_candidate(suggestion.tab)
+                        .is_some_and(|current| current.url == suggestion.url)
             })
+            .map(|candidate| candidate.tab)
             .collect()
+    }
+
+    fn cleanup_visible_for_three_seconds(&self, tab: Tab, url: &str) -> bool {
+        self.tracks
+            .get(&tab)
+            .and_then(|track| track.pages.last())
+            .is_some_and(|page| page.url == url && page.front_secs >= 3)
+    }
+
+    pub(super) fn schedule_cleanup_digest(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        let Some(row) = self.row_for(tab) else { return };
+        let url = row.url.clone();
+        if !self.settings.ai_enabled
+            || self.cleanup.path.is_none()
+            || row.loading
+            || !self.cleanup_visible_for_three_seconds(tab, &url)
+            || self.cleanup.digests.contains_key(&url)
+            || self.cleanup.digest_lease.is_some()
+            || self
+                .cleanup_candidate(tab)
+                .is_none_or(|page| domain_only(&page.host, false, REWIND_SKIP_SITES))
+        {
+            return;
+        }
+        let engine = self.engine;
+        cx.spawn(async move |this, cx| {
+            let lease = this
+                .update(cx, |shell, _| {
+                    if shell.active == Some(tab) || shell.cleanup.digest_lease.is_some() {
+                        return None;
+                    }
+                    let lease = engine.browser_lease_start(tab).ok()?;
+                    shell.cleanup.digest_lease = Some(lease);
+                    shell.cleanup.internal_leases.push_back(lease);
+                    if shell.cleanup.internal_leases.len() > 32 {
+                        shell.cleanup.internal_leases.pop_front();
+                    }
+                    Some(lease)
+                })
+                .ok()
+                .flatten();
+            let Some(lease) = lease else { return };
+            let text = super::cleanup_digest::read(engine, lease, cx.background_executor()).await;
+            let _ = this.update(cx, |shell, _| {
+                if shell.cleanup.digest_lease == Some(lease) {
+                    shell.cleanup.digest_lease = None;
+                }
+                if shell.active != Some(tab)
+                    && shell.settings.ai_enabled
+                    && shell.row_for(tab).is_some_and(|row| row.url == url)
+                    && let Some(text) = text
+                {
+                    if shell.cleanup.digests.len() >= 128 {
+                        shell.cleanup.digests.clear();
+                    }
+                    shell.cleanup.digests.insert(url, text);
+                }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn record_cleanup_move(&mut self, tab: Tab, space: Id, folder: Option<Id>) {
@@ -789,18 +895,42 @@ impl Shell {
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) {
+        let existing = target
+            .and_then(|(space, folder)| {
+                if let Some(folder) = folder {
+                    self.cleanup
+                        .prefs
+                        .rules
+                        .iter()
+                        .rev()
+                        .find(|rule| rule.space == space && rule.folder == Some(folder))
+                        .map(|rule| rule.words.as_str())
+                } else {
+                    self.cleanup
+                        .prefs
+                        .instructions
+                        .get(&space)
+                        .map(String::as_str)
+                }
+            })
+            .unwrap_or("")
+            .to_owned();
         let input = cx.new(|cx| {
-            TextInput::new(
+            let mut input = TextInput::new(
                 if target.is_some() {
                     "What goes here?"
-                } else {
+                } else if self.settings.ai_enabled && self.ai.available() {
                     "Keep GitHub in Dev"
+                } else {
+                    "github.com"
                 },
                 self.theme.ink.into(),
                 self.theme.ink_3.into(),
                 self.theme.accent.into(),
                 cx,
-            )
+            );
+            input.set_text(existing, cx);
+            input
         });
         window.focus(&input.focus_handle(cx));
         self.cleanup.panel = Some(Panel::Edit(input, target));
@@ -814,8 +944,20 @@ impl Shell {
         target: Option<(Id, Option<Id>)>,
         cx: &mut Context<Self>,
     ) {
-        let words = words.trim();
+        let words: String = words.trim().chars().take(500).collect();
+        let words = words.as_str();
         if words.is_empty() {
+            if let Some((space, folder)) = target {
+                if folder.is_none() {
+                    self.cleanup.prefs.instructions.remove(&space);
+                }
+                self.cleanup.prefs.rules.retain(|rule| {
+                    !(rule.instruction && rule.space == space && rule.folder == folder)
+                });
+                self.cleanup.save();
+                self.cleanup.panel = None;
+                cx.notify();
+            }
             return;
         }
         self.cleanup.status = None;
@@ -1011,7 +1153,7 @@ impl Shell {
                 Panel::Schedule => {
                     for (schedule, label) in Schedule::OPTIONS {
                         let label = if schedule == self.cleanup.prefs.schedule {
-                            format!("ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ {label}")
+                            format!("ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“ {label}")
                         } else {
                             label.to_owned()
                         };
@@ -1081,22 +1223,34 @@ impl Shell {
                     }
                     let target = *target;
                     let input = input.clone();
-                    body.child(
-                        div()
-                            .bg(self.theme.fill_hover)
-                            .rounded(px(4.))
-                            .p(px(5.))
-                            .child(input.clone()),
-                    )
-                    .child(self.cleanup_button(
-                        "cleanup-review-rule",
-                        "Review rule",
-                        cx,
-                        move |shell, _, cx| {
+                    body = body.child(div().bg(self.theme.fill_hover).rounded(px(4.)).p(px(5.)).child(input.clone()));
+                    if target.is_none() && (!self.settings.ai_enabled || !self.ai.available()) {
+                        body = body.child("Move this domain to");
+                        for space in self.layout.spaces.iter().filter(|space| cleanup_space(&self.layout, space.id)) {
+                            let space_id = space.id;
+                            let input = input.clone();
+                            body = body.child(self.cleanup_button(("cleanup-rule-space", space_id as usize), space.name.clone(), cx,
+                                move |shell, _, cx| {
+                                    let words = input.read(cx).text().to_owned();
+                                    if let Some(mut rule) = Rule::parse_for(&words, &shell.layout, Some((space_id, None)))
+                                        && rule.domain.is_some()
+                                    {
+                                        rule.instruction = false;
+                                        shell.cleanup.panel = Some(Panel::Confirm(rule));
+                                        shell.cleanup.status = None;
+                                    } else {
+                                        shell.cleanup.status = Some("Enter a domain such as github.com.".into());
+                                    }
+                                    cx.notify();
+                                }));
+                        }
+                        body
+                    } else {
+                        body.child(self.cleanup_button("cleanup-review-rule", "Review rule", cx, move |shell, _, cx| {
                             let words = input.read(cx).text().to_owned();
                             shell.review_cleanup_rule(&words, target, cx);
-                        },
-                    ))
+                        }))
+                    }
                 }
                 Panel::Confirm(rule) => {
                     body = body.child(rule.words.clone());
@@ -1139,6 +1293,12 @@ impl Shell {
                                     .folder
                                     .is_none_or(|id| valid_folder(&shell.layout, rule.space, id))
                             {
+                                if rule.instruction {
+                                    shell.cleanup.prefs.rules.retain(|old| !(old.instruction && old.space == rule.space && old.folder == rule.folder));
+                                    if rule.folder.is_none() {
+                                        shell.cleanup.prefs.instructions.insert(rule.space, rule.words.clone());
+                                    }
+                                }
                                 shell.cleanup.prefs.rules.push(rule.clone());
                                 shell.cleanup.save();
                             }
@@ -1148,7 +1308,7 @@ impl Shell {
                     ))
                 }
                 Panel::Loading => {
-                    body.child("Finding tabs to moveÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦")
+                    body.child("Finding tabs to moveÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦")
                 }
                 Panel::Preview { moves, .. } => {
                     body = if moves.is_empty() {
@@ -1181,7 +1341,11 @@ impl Shell {
                 }
             };
         }
-        if self.cleanup.undo.is_some() && matches!(self.cleanup.panel, None | Some(Panel::Details))
+        if self.cleanup.undo.is_some()
+            && matches!(
+                self.cleanup.panel,
+                None | Some(Panel::Details | Panel::Loading)
+            )
         {
             body = body.child(
                 div()
@@ -1315,27 +1479,27 @@ mod tests {
     }
 
     #[test]
-    fn thread_suggestions_require_shared_subject_words() {
-        assert!(related_to_thread(
-            "Chromium Windows overlays",
-            "Windows overlays in Chromium",
-            "example.org"
-        ));
-        assert!(related_to_thread(
-            "Chromium",
-            "Chromium API documentation",
-            "example.org"
-        ));
-        assert!(!related_to_thread(
-            "How Chromium overlays work",
-            "How cooking works",
-            "example.org"
-        ));
-        assert!(!related_to_thread(
-            "Chromium Windows overlays",
-            "Windows passwords",
-            "example.org"
-        ));
+    fn threading_uses_the_actual_opener_and_keeps_other_placements() {
+        let owner = Place::Thread {
+            space: 4,
+            owner: [2; 16],
+        };
+        let mut places = std::collections::HashMap::from([
+            (tab(1), owner),
+            (tab(2), Place::Today(7)),
+            (tab(3), Place::Pinned(5)),
+            (tab(4), Place::Today(7)),
+            (tab(5), Place::Today(7)),
+        ]);
+        nest_under_opener_thread(&mut places, tab(2), tab(1));
+        nest_under_opener_thread(&mut places, tab(3), tab(1));
+        nest_under_opener_thread(&mut places, tab(4), tab(5));
+        assert_eq!(places[&tab(2)], owner);
+        assert_eq!(places[&tab(3)], Place::Pinned(5));
+        assert_eq!(places[&tab(4)], Place::Today(7));
+        assert!(domain_only("login.example.org", false, &["example.org"]));
+        assert!(!domain_only("notexample.org", false, &["example.org"]));
+        assert!(domain_only("example.org", true, &[]));
     }
 
     #[test]
@@ -1345,6 +1509,8 @@ mod tests {
         layout.space_mut(school).unwrap().name = "School".into();
         let agents = layout.add_space();
         layout.space_mut(agents).unwrap().name = "Agents".into();
+        assert!(cleanup_space(&layout, agents));
+        layout.agent_space = Some(agents);
         let candidate = Candidate {
             tab: tab(1),
             title: "School assignments".into(),

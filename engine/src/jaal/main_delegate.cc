@@ -4,6 +4,7 @@
 #include <string>
 
 #include "base/base_paths.h"
+#include "base/base_switches.h"
 #include "base/command_line.h"
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
@@ -152,6 +153,16 @@ std::optional<int> JaalMainDelegate::BasicStartupComplete() {
     command_line->AppendSwitch(switches::kNoFirstRun);
     command_line->AppendSwitch(switches::kNoDefaultBrowserCheck);
     command_line->AppendSwitch(switches::kNoStartupWindow);
+
+    // Make Chromium consult media.block_autoplay on desktop. The profile
+    // already registers this pref, including for users of Chrome's site UI.
+    std::string features =
+        command_line->GetSwitchValueASCII(switches::kEnableFeatures);
+    if (!features.empty()) {
+      features += ',';
+    }
+    features += "AutoplayDisableSettings";
+    command_line->AppendSwitchASCII(switches::kEnableFeatures, features);
 
     g_jaal_webui_browser_enabled = true;
     g_jaal_create_browser_window = &CreateJaalBrowserWindow;

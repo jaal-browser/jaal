@@ -113,6 +113,13 @@ impl TextInput {
         &self.content
     }
 
+    pub(crate) fn set_colors(&mut self, theme: &crate::theme::Theme, cx: &mut Context<Self>) {
+        self.text_color = theme.ink.into();
+        self.placeholder_color = theme.ink_3.into();
+        self.accent = theme.accent.into();
+        cx.notify();
+    }
+
     pub fn set_placeholder(&mut self, prompt: &'static str, cx: &mut Context<Self>) {
         self.placeholder = prompt.into();
         cx.notify();

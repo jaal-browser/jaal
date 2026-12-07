@@ -38,9 +38,10 @@ impl Shell {
         self.show_thread(thread.clone(), cx);
         let run = ai::id();
         let engine = self.engine;
+        let model = self.settings.default_model.clone();
         let Some((tab, page)) = page else {
             self.send_ai(
-                ai::ask_request(&thread.id, thread.space, &run, &prompt, None),
+                ai::ask_request(&thread.id, thread.space, &run, &prompt, &model, None),
                 cx,
             );
             return;
@@ -85,7 +86,8 @@ impl Shell {
                     .as_ref()
                     .filter(|_| shell.row_for(tab).is_some_and(|row| row.url == page.url));
                 let attachment = include_metadata.then_some((&page, snapshot));
-                let request = ai::ask_request(&thread.id, thread.space, &run, &prompt, attachment);
+                let request =
+                    ai::ask_request(&thread.id, thread.space, &run, &prompt, &model, attachment);
                 if let Some(text) = request["page"]["text"].as_str() {
                     log(&format!("ui: Ask attached {} page text bytes", text.len()));
                 } else {
@@ -125,6 +127,7 @@ impl Shell {
     }
 
     fn show_thread(&mut self, thread: Thread, cx: &mut Context<Self>) {
+        self.close_settings(false, cx);
         self.close_library(false, cx);
         self.close_find_bar(false, cx);
         self.hide_thread(false, cx);

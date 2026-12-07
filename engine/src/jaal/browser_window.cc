@@ -89,6 +89,7 @@
 #include <dwmapi.h>
 
 #include "base/logging.h"
+#include "base/memory/raw_ptr_exclusion.h"
 #include "base/win/windows_version.h"
 #include "ui/aura/window.h"
 #include "ui/views/win/hwnd_util.h"
@@ -114,7 +115,8 @@ bool SetGlassAccent(HWND hwnd, bool glass, bool dark) {
   };
   struct CompositionData {
     int attribute;
-    void* data;
+    // This layout is passed across the user32 ABI and borrows a local policy.
+    RAW_PTR_EXCLUSION void* data;
     SIZE_T size;
   };
   using SetCompositionAttribute = BOOL(WINAPI*)(HWND, CompositionData*);

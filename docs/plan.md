@@ -12,6 +12,7 @@ The alpha targets Windows and Apple Silicon. Chromium owns browser services and 
 - Onboarding uses option A, a small standalone window with one choice per screen and a thin progress line.
 - The address bar uses option B, one ranked list with an inline top hit, suggestion chips and `>` for commands.
 - Use Velopack for automatic updates from GitHub Releases. The [Windows update feed](depot.md#windows-update-feed) is in place.
+- Use Chromium's component updater for Widevine on Windows. Add [VMP signing](depot.md#widevine-vmp-signing-on-windows) for services that require it. Keep WebView2 tabs for PlayReady-only content and WebKit tabs for FairPlay-only content as future fallbacks.
 - Ship the alpha without production code signing. Apple Silicon tester bundles use ad-hoc signatures.
 - Sync is outside alpha scope.
 - Publish the alpha for Mac and Windows.

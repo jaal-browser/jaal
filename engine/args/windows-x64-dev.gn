@@ -1,6 +1,8 @@
 # Development build on the Windows laptop: no symbols, fast relinks.
 is_debug = false
 is_component_build = false
+# Use Chromium's component updater to install Widevine into the profile.
+enable_widevine = true
 # Symbols off keeps the output small enough for this laptop's disk.
 symbol_level = 0
 blink_symbol_level = 0

@@ -135,8 +135,10 @@ export function modifiedTrackedFiles(src: string): string[] {
 // package.ts copy these; a file the build didn't make is skipped.
 export const WINDOWS_APP_FILES = [
   "chrome.exe",
+  "chrome.exe.sig",
   "chrome_proxy.exe",
   "chrome.dll",
+  "chrome.dll.sig",
   "chrome_elf.dll",
   "chrome_wer.dll",
   "chrome_pwa_launcher.exe",

@@ -33,7 +33,6 @@ const DEBT: &[(&str, usize)] = &[
     ("close_prompt.rs", 4),
     ("crash_view.rs", 7),
     ("find_bar.rs", 2),
-    ("settings_view.rs", 10),
     ("shell.rs", 6),
     ("shell/downloads_view.rs", 7),
     // The Library's address matches the address field's 12.5 px.

@@ -13,6 +13,7 @@ use super::Shell;
 use super::sidebar_view::{DismissMenu, MENU_CONTEXT};
 use crate::icons;
 use crate::log;
+use crate::theme::TypeScale;
 use crate::menu::{Action, Entry};
 use crate::motion;
 use crate::site_controls::{Connection, connection_for};
@@ -491,14 +492,14 @@ impl Shell {
                                 .child("Allow autoplay on this site")
                                 .child(
                                     div()
-                                        .text_size(px(11.5))
+                                        .caption()
                                         .text_color(theme.ink_3)
                                         .child("Applies on the next page load"),
                                 ),
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .caption()
                                 .text_color(if allowed {
                                     theme.accent_ink
                                 } else {

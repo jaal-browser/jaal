@@ -72,5 +72,10 @@ Changes from upstream, each marked `jaal:` in the code:
   The overlay requires DirectComposition. The browser can fall back to its
   dedicated windows if DirectComposition setup fails.
 
+- Windows texture measurements (`directx_atlas.rs`, `directx_renderer.rs`):
+  the optional `JAAL_BENCH_GPU_LOG` records nominal bytes for live atlases,
+  swap chains and path textures. These are texture sizes rather than measured
+  GPU process memory.
+
 Everything else is upstream. Keep changes small and marked, so moving to a
 newer gpui means re-applying a short list.

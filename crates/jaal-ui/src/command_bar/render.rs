@@ -499,6 +499,9 @@ impl CommandBar {
 
 impl Render for CommandBar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if jaal_shared::bench::frames_enabled() {
+            jaal_shared::bench::mark("command_frame");
+        }
         let theme = self.theme.clone();
         let list = self.render_list(cx);
         let (hints, right) = self.hints();

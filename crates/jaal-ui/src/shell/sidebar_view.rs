@@ -1537,11 +1537,21 @@ impl Shell {
             .enumerate()
             .map(|(index, row)| self.render_today_tab(index, row, cx))
             .collect();
+        if let Some((scroll, previous_y)) = self.bench_tab_scroll.as_mut() {
+            let y = scroll.offset().y;
+            if *previous_y != y {
+                *previous_y = y;
+                jaal_shared::bench::mark("tab_scroll_frame");
+            }
+        }
         div()
             .id("lists")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .when_some(self.bench_tab_scroll.as_ref(), |list, (scroll, _)| {
+                list.track_scroll(scroll)
+            })
             .flex()
             .flex_col()
             .child(self.render_favorites(cx))

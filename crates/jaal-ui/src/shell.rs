@@ -33,8 +33,8 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, MouseButton,
-    MouseDownEvent, Pixels, RenderImage, SharedString, Subscription, Task, UniformListScrollHandle,
-    Window, actions, canvas, div, img, prelude::*, px, rgb, svg,
+    MouseDownEvent, Pixels, RenderImage, ScrollHandle, SharedString, Subscription, Task,
+    UniformListScrollHandle, Window, actions, canvas, div, img, prelude::*, px, rgb, svg,
 };
 use jaal_engine::NativeView;
 use jaal_engine::{
@@ -250,6 +250,7 @@ pub struct Shell {
     rows: Rc<[SharedString]>,
     scroll: UniformListScrollHandle,
     last_logged_scroll: usize,
+    bench_tab_scroll: Option<(ScrollHandle, Pixels)>,
     /// This sidebar's GPUI window, for what runs after the command bar
     /// closes and needs it.
     window_handle: gpui::AnyWindowHandle,
@@ -456,6 +457,9 @@ impl Shell {
                 .collect(),
             scroll: UniformListScrollHandle::new(),
             last_logged_scroll: 0,
+            bench_tab_scroll: std::env::var("JAAL_BENCH_TAB_SCROLL")
+                .is_ok_and(|value| value == "1")
+                .then(|| (ScrollHandle::new(), px(0.))),
             window_handle: window.window_handle(),
             shared_overlay,
             native_modal: false,

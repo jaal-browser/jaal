@@ -4,8 +4,8 @@
 // out/Release. Point the checks at it with JAAL_ENGINE_OUT=<mirror>.
 //
 // The engine's files are hardlinks, so the mirror costs no disk and takes a
-// second. Only jaal_ui.dll is a real copy; nothing else in the mirror is ever
-// written, since a write through a hardlink would change out/Release too.
+// second. Copy the worktree's UI DLL and its AI sidecar when present. Checks
+// treat the hardlinked runtime files as read-only.
 // Build output that isn't the browser (obj, gen, test runtime_deps) is left
 // out.
 
@@ -27,10 +27,15 @@ if (!existsSync(ui)) {
   process.exit(1);
 }
 
+const ai = join(REPO, "target", "release", "jaal-ai.exe");
+const copies = new Map([["jaal_ui.dll", ui]]);
+if (existsSync(ai)) copies.set("jaal-ai.exe", ai);
+
 // What the browser loads at run time: every file next to chrome.exe that a
 // build of the browser writes, and the data folders it reads.
 const runtimeFile = (name: string) =>
-  !/\.(runtime_deps|ninja|ninja\.d|stamp|rsp|lib|exp|ilk|txt|gn|tmp\w*)$/i.test(name) && !/\.tmp/i.test(name) && name !== "jaal_ui.dll";
+  !/\.(runtime_deps|ninja|ninja\.d|stamp|rsp|lib|exp|ilk|txt|gn|tmp\w*)$/i.test(name) && !/\.tmp/i.test(name) &&
+  !copies.has(name.toLowerCase());
 const FOLDERS = ["locales", "MEIPreload", "PrivacySandboxAttestationsPreloaded", "resources", "angledata"];
 
 function linkTree(from: string, to: string) {
@@ -58,8 +63,6 @@ for (const entry of readdirSync(source, { withFileTypes: true })) {
     linked++;
   }
 }
-copyFileSync(ui, join(mirror, "jaal_ui.dll"));
-const ai = join(REPO, "target", "release", "jaal-ai.exe");
-if (existsSync(ai)) copyFileSync(ai, join(mirror, "jaal-ai.exe"));
+for (const [name, path] of copies) copyFileSync(path, join(mirror, name));
 console.log(`mirrored ${linked} entries of ${source} to ${mirror}, with ${ui}`);
 console.log(`run checks with JAAL_ENGINE_OUT=${mirror}`);

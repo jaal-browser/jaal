@@ -10,10 +10,10 @@
 // Runs on Windows and, for the Depot Mac build, on macOS. Output and timing
 // go to <checkout>/../build-<out>.log as well as the terminal.
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { ENGINE, chromiumSrc } from "./lib";
+import { ENGINE, ENGINE_ABI_FILE, chromiumSrc, hashFile, readEngineAbi } from "./lib";
 
 const windows = process.platform === "win32";
 if (!windows && process.platform !== "darwin") {
@@ -69,6 +69,10 @@ if (!existsSync(join(out, "build.ninja"))) {
   if (gen.exitCode !== 0) process.exit(gen.exitCode ?? 1);
 }
 
+const abiPath = join(out, ENGINE_ABI_FILE);
+const abi = windows ? readEngineAbi(join(src, "jaal", "public", "jaal_engine.h")) : undefined;
+if (abi) rmSync(abiPath, { force: true });
+
 const proc = Bun.spawn(shell(["autoninja", "-C", out, "chrome", "-j", jobs, "-k", "0"]), {
   cwd: src,
   env,
@@ -86,6 +90,11 @@ async function pump(stream: ReadableStream<Uint8Array>) {
 }
 await Promise.all([pump(proc.stdout), pump(proc.stderr)]);
 const code = await proc.exited;
+if (code === 0 && abi) {
+  // Tie the compiled ABI to this DLL, even if the source tree changes later.
+  const chromeSha256 = await hashFile(join(out, "chrome.dll"));
+  writeFileSync(abiPath, `${JSON.stringify({ abi, chromeSha256 })}\n`);
+}
 const minutes = ((Date.now() - started.getTime()) / 60000).toFixed(1);
 appendFileSync(log, `exit ${code} after ${minutes} min\n`);
 console.log(`exit ${code} after ${minutes} min`);

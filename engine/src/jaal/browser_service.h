@@ -1,0 +1,143 @@
+#ifndef JAAL_BROWSER_SERVICE_H_
+#define JAAL_BROWSER_SERVICE_H_
+
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "base/functional/callback.h"
+#include "base/functional/callback_helpers.h"
+#include "base/memory/weak_ptr.h"
+#include "base/timer/timer.h"
+#include "base/values.h"
+#include "content/public/browser/devtools_agent_host.h"
+#include "content/public/browser/devtools_agent_host_client.h"
+#include "content/public/browser/web_contents_observer.h"
+#include "content/public/browser/web_contents_user_data.h"
+#include "jaal/public/jaal_engine.h"
+#include "url/origin.h"
+
+namespace jaal {
+
+// A single lease and its in-process page session. WebContents owns the
+// service so discarding or replacing the contents also ends the lease.
+class BrowserService : public content::WebContentsUserData<BrowserService>,
+                       public content::WebContentsObserver,
+                       public content::DevToolsAgentHostClient {
+ public:
+  using LeaseEvent = base::RepeatingCallback<void(jaal_event_kind, uint64_t)>;
+  using Reply = base::OnceCallback<void(jaal_status, std::string)>;
+
+  ~BrowserService() override;
+
+  jaal_status Start(uint64_t epoch, LeaseEvent event);
+  jaal_status End(uint64_t epoch);
+  jaal_status Snapshot(uint64_t epoch, Reply reply);
+  jaal_status Act(uint64_t epoch, std::string_view request, Reply reply);
+
+ private:
+  friend class content::WebContentsUserData<BrowserService>;
+  explicit BrowserService(content::WebContents* contents);
+  WEB_CONTENTS_USER_DATA_KEY_DECL();
+
+  struct Node {
+    int backend_id = 0;
+    base::DictValue json;
+  };
+  struct Tree {
+    std::vector<std::string> order;
+    std::map<std::string, std::string> refs_by_ax_id;
+    std::map<std::string, Node, std::less<>> nodes;
+  };
+  struct Action {
+    std::string type;
+    std::string ref;
+    std::string argument;
+    double dx = 0;
+    double dy = 0;
+  };
+  struct Command {
+    std::string_view method;
+    base::DictValue params;
+  };
+  using ProtocolReply = base::OnceCallback<void(base::DictValue)>;
+
+  // content::WebContentsObserver:
+  void DidStartNavigation(content::NavigationHandle* navigation) override;
+  void DidRedirectNavigation(content::NavigationHandle* navigation) override;
+  void DidFinishNavigation(content::NavigationHandle* navigation) override;
+  void PrimaryPageChanged(content::Page& page) override;
+  void DidGetUserInteraction(const blink::WebInputEvent& event) override;
+  void PrimaryMainFrameRenderProcessGone(
+      base::TerminationStatus status) override;
+  void WebContentsDestroyed() override;
+
+  // content::DevToolsAgentHostClient:
+  bool MayAttachToURL(const GURL& url, bool is_webui) override;
+  bool IsTrusted() override;
+  bool MayReadLocalFiles() override;
+  bool MayWriteLocalFiles() override;
+  void AgentHostClosed(content::DevToolsAgentHost* host) override;
+  void DispatchProtocolMessage(content::DevToolsAgentHost* host,
+                               base::span<const uint8_t> message) override;
+
+  jaal_status CheckLease(uint64_t epoch) const;
+  bool Allows(const GURL& url) const;
+  void ReleaseSession();
+  void EndLease(jaal_status status);
+  void InvalidateRefs();
+
+  void Begin(Reply reply);
+  void Finish(jaal_status status, base::DictValue result = {});
+  void FinishBatch(std::string_view stopped = {});
+  void Send(std::string_view method,
+            base::DictValue params,
+            ProtocolReply reply);
+  void ObservePage();
+  void ReadTree();
+  void OnTree(uint64_t document, base::DictValue result);
+  Tree MakeTree(const base::ListValue& ax_nodes) const;
+  base::DictValue Diff(const Tree& next) const;
+
+  void NextAction();
+  void ReadBox(int backend_id);
+  void AtBox(int backend_id, base::DictValue result);
+  void CheckHit(int backend_id, double x, double y, base::DictValue metrics);
+  void PrepareInput(int backend_id, double x, double y);
+  void RunCommands();
+  bool CheckAction();
+  void QueueKey(std::string_view key, bool select_all = false);
+  void FindOptions(const Node& node, std::vector<std::string>& options) const;
+  bool ContainsNode(const Node& node, int backend_id) const;
+
+  uint64_t epoch_ = 0;
+  uint64_t document_ = 0;
+  uint64_t tree_document_ = 0;
+  int64_t navigation_ = 0;
+  bool paused_ = false;
+  bool ax_enabled_ = false;
+  url::Origin origin_;
+  LeaseEvent lease_event_;
+  scoped_refptr<content::DevToolsAgentHost> host_;
+  base::ScopedClosureRunner capturer_;
+  Tree tree_;
+
+  int command_id_ = 0;
+  ProtocolReply protocol_reply_;
+  Reply reply_;
+  base::OneShotTimer timeout_;
+  base::OneShotTimer settle_;
+  std::vector<Action> actions_;
+  size_t action_index_ = 0;
+  uint64_t action_document_ = 0;
+  std::deque<Command> commands_;
+  base::ListValue diffs_;
+  base::WeakPtrFactory<BrowserService> weak_factory_{this};
+};
+
+}  // namespace jaal
+
+#endif  // JAAL_BROWSER_SERVICE_H_

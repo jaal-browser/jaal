@@ -57,7 +57,7 @@ try {
     const tabs = targets();
     return !tabs.some((tab) => tab.id === opened.id) && tabs.some((tab) => tab.id === original.id) &&
       readLog(log).slice(start).split(/\r?\n/).some((line) =>
-        line.startsWith("TabState ") && line.includes(previous) && line.includes("active: true"));
+        line.startsWith("TabState(") && line.includes(previous) && line.includes("active: true"));
   });
   record("focus returns to the previous tab", true, previous);
 

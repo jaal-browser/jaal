@@ -1,5 +1,8 @@
 use std::{
+    fs::OpenOptions,
+    io::Write,
     mem::ManuallyDrop,
+    path::{Path as FsPath, PathBuf},
     sync::{Arc, OnceLock},
 };
 
@@ -45,6 +48,7 @@ pub(crate) struct DirectXRenderer {
     pipelines: DirectXRenderPipelines,
     direct_composition: Option<DirectComposition>,
     font_info: &'static FontInfo,
+    bench_texture_bytes: Option<[u64; 3]>,
 }
 
 /// Direct3D objects
@@ -160,7 +164,7 @@ impl DirectXRenderer {
             Some(composition)
         };
 
-        Ok(DirectXRenderer {
+        let mut renderer = DirectXRenderer {
             hwnd,
             atlas,
             devices,
@@ -169,7 +173,26 @@ impl DirectXRenderer {
             pipelines,
             direct_composition,
             font_info: Self::get_font_info(),
-        })
+            bench_texture_bytes: None,
+        };
+        renderer.record_bench_memory();
+        Ok(renderer)
+    }
+
+    // jaal: log the nominal texture bytes GPUI holds, separate from the
+    // browser's CPU working set and from driver/allocator overhead.
+    fn record_bench_memory(&mut self) {
+        let Some(path) = bench_gpu_log() else { return };
+        let pixel_bytes = u64::from(self.resources.width) * u64::from(self.resources.height) * 4;
+        let bytes = [
+            self.atlas.texture_bytes(),
+            pixel_bytes * BUFFER_COUNT as u64,
+            pixel_bytes * u64::from(1 + PATH_MULTISAMPLE_COUNT),
+        ];
+        if self.bench_texture_bytes != Some(bytes) {
+            write_bench_memory(path, self.hwnd, bytes);
+            self.bench_texture_bytes = Some(bytes);
+        }
     }
 
     pub(crate) fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
@@ -285,6 +308,7 @@ impl DirectXRenderer {
                 .device_context
                 .OMSetRenderTargets(Some(&self.resources.render_target_view), None);
         }
+        self.record_bench_memory();
         Ok(())
     }
 
@@ -317,7 +341,9 @@ impl DirectXRenderer {
                     scene.polychrome_sprites.len(),
                     scene.surfaces.len(),))?;
         }
-        self.present()
+        self.present()?;
+        self.record_bench_memory();
+        Ok(())
     }
 
     pub(crate) fn resize(&mut self, new_size: Size<DevicePixels>) -> Result<()> {
@@ -359,6 +385,7 @@ impl DirectXRenderer {
                 .OMSetRenderTargets(Some(&self.resources.render_target_view), None);
         }
 
+        self.record_bench_memory();
         Ok(())
     }
 
@@ -1003,12 +1030,29 @@ struct PathSprite {
 
 impl Drop for DirectXRenderer {
     fn drop(&mut self) {
+        if let Some(path) = bench_gpu_log() {
+            write_bench_memory(path, self.hwnd, [0; 3]);
+        }
         #[cfg(debug_assertions)]
         report_live_objects(&self.devices.device).ok();
         unsafe {
             ManuallyDrop::drop(&mut self.devices);
             ManuallyDrop::drop(&mut self.resources);
         }
+    }
+}
+
+fn bench_gpu_log() -> Option<&'static FsPath> {
+    static PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
+    PATH.get_or_init(|| std::env::var_os("JAAL_BENCH_GPU_LOG").map(PathBuf::from))
+        .as_deref()
+}
+
+fn write_bench_memory(path: &FsPath, hwnd: HWND, [atlas, swap_chain, path_textures]: [u64; 3]) {
+    let handle = hwnd.0 as usize;
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let line = format!("[{handle},{atlas},{swap_chain},{path_textures}]\n");
+        let _ = file.write_all(line.as_bytes());
     }
 }
 

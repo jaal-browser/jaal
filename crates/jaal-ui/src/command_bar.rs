@@ -350,6 +350,9 @@ impl CommandBar {
     }
 
     fn on_typed(&mut self, text: &str, deleted: bool, cx: &mut Context<Self>) {
+        if jaal_shared::bench::frames_enabled() {
+            jaal_shared::bench::mark("command_edit");
+        }
         self.original_address_selected = false;
         let mut text = text.to_string();
         if !self.commands_mode && text.starts_with('>') {

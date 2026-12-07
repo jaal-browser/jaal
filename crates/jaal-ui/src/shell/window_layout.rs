@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use gpui::{Context, MouseButton, MouseDownEvent, Window, div, prelude::*, px};
 use jaal_engine::{Placement, ViewOptions, WindowState, WindowStyle};
+use jaal_shared::bench::{frames_enabled, mark};
 
 use super::{EDGE, HIDE_AFTER, LayoutMode, SLIDE_SHADOW, Shell, sidebar_origin_x, site_panel};
 use crate::theme::{
@@ -390,6 +391,12 @@ impl Shell {
         let Some(slide) = self.slide.as_mut() else {
             return (0., false);
         };
+        if frames_enabled() {
+            mark(match slide.direction {
+                SlideDirection::Show => "sidebar_slide_out",
+                SlideDirection::Hide => "sidebar_slide_away",
+            });
+        }
         slide.frames += 1;
         let elapsed = slide.started_at.elapsed();
         if slide.direction == SlideDirection::Show {

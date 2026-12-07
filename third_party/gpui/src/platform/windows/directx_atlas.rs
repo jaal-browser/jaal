@@ -53,6 +53,22 @@ impl DirectXAtlas {
         tex.view.clone()
     }
 
+    // jaal: nominal bytes in the atlas's live D3D11 textures, for benchmarks.
+    pub(crate) fn texture_bytes(&self) -> u64 {
+        let lock = self.0.lock();
+        lock.monochrome_textures
+            .textures
+            .iter()
+            .chain(&lock.polychrome_textures.textures)
+            .flatten()
+            .map(|atlas| {
+                let mut desc = D3D11_TEXTURE2D_DESC::default();
+                unsafe { atlas.texture.GetDesc(&mut desc) };
+                u64::from(desc.Width) * u64::from(desc.Height) * u64::from(atlas.bytes_per_pixel)
+            })
+            .sum()
+    }
+
     pub(crate) fn handle_device_lost(
         &self,
         device: &ID3D11Device,

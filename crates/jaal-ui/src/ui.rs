@@ -32,8 +32,23 @@ pub fn icon(path: &'static str, color: Rgba) -> Svg {
 
 /// A page's icon: the site's own favicon, or a neutral globe while it has
 /// none. Never a letter tile or a made-up color.
+///
+/// Some sites ship one-color icons that follow the system theme, and the
+/// engine stores one variant: GitHub's white mark is invisible on a light
+/// row. An icon that would barely show against this theme's background
+/// sits on a small contrasting plate, as Arc and Chrome do.
 pub fn favicon(image: Option<&Arc<RenderImage>>, side: f32, theme: &Theme) -> AnyElement {
     match image {
+        Some(image) if needs_plate_cached(image, theme) => div()
+            .size(px(side))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(side / 4.))
+            .bg(theme.icon_plate)
+            .child(img(image.clone()).size(px((side - 4.).max(10.))))
+            .into_any_element(),
         Some(image) => img(image.clone())
             .size(px(side))
             .flex_none()
@@ -46,6 +61,71 @@ pub fn favicon(image: Option<&Arc<RenderImage>>, side: f32, theme: &Theme) -> An
             .text_color(theme.ink_3)
             .into_any_element(),
     }
+}
+
+/// [`needs_plate`] for a decoded icon on `theme`'s surface, worked out once
+/// per image and theme tone.
+fn needs_plate_cached(image: &Arc<RenderImage>, theme: &Theme) -> bool {
+    thread_local! {
+        static DECIDED: std::cell::RefCell<std::collections::HashMap<(gpui::ImageId, bool), bool>> =
+            Default::default();
+    }
+    let key = (image.id, theme.dark);
+    if let Some(known) = DECIDED.with(|decided| decided.borrow().get(&key).copied()) {
+        return known;
+    }
+    let background = [theme.surface.r, theme.surface.g, theme.surface.b];
+    // GPUI keeps images as straight-alpha BGRA.
+    let plate = image.as_bytes(0).is_some_and(|bytes| {
+        let pixels: Vec<[u8; 4]> = bytes
+            .chunks_exact(4)
+            .map(|p| [p[2], p[1], p[0], p[3]])
+            .collect();
+        needs_plate(&pixels, background)
+    });
+    DECIDED.with(|decided| decided.borrow_mut().insert(key, plate));
+    plate
+}
+
+/// Whether an icon (straight-alpha RGBA pixels) would barely show on
+/// `background` (sRGB, 0 to 1): fewer than one in ten of its solid pixels
+/// stand out from it by a contrast ratio of 1.8 or more. A white mark on
+/// white fails; a black W on a white tile, or an orange square, passes.
+pub(crate) fn needs_plate(pixels: &[[u8; 4]], background: [f32; 3]) -> bool {
+    let linear = |c: f32| {
+        if c <= 0.040_45 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let luminance = |rgb: [f32; 3]| {
+        0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2])
+    };
+    let behind = luminance(background);
+    let (mut solid, mut standing_out) = (0usize, 0usize);
+    for &[r, g, b, a] in pixels {
+        let alpha = a as f32 / 255.;
+        if alpha < 0.5 {
+            continue;
+        }
+        solid += 1;
+        let over = |c: u8, back: f32| c as f32 / 255. * alpha + back * (1. - alpha);
+        let shown = luminance([
+            over(r, background[0]),
+            over(g, background[1]),
+            over(b, background[2]),
+        ]);
+        let (light, dark) = if shown > behind {
+            (shown, behind)
+        } else {
+            (behind, shown)
+        };
+        if (light + 0.05) / (dark + 0.05) >= 1.8 {
+            standing_out += 1;
+        }
+    }
+    solid > 0 && standing_out * 10 < solid
 }
 
 /// A list's group label, such as "Today": quiet, small, strong, with more
@@ -703,5 +783,55 @@ impl RenderOnce for MenuItem {
                     .map(|hint| div().caption().text_color(self.quiet).child(hint)),
             )
             .when_some(self.on_click, |item, handler| item.on_click(handler))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::needs_plate;
+
+    const WHITE: [f32; 3] = [1., 1., 1.];
+    const DARK: [f32; 3] = [0.08, 0.08, 0.09];
+
+    /// A 16 by 16 icon: `mark` on the pixels `inside` picks, `tile` elsewhere.
+    fn icon(mark: [u8; 4], tile: [u8; 4], inside: impl Fn(usize, usize) -> bool) -> Vec<[u8; 4]> {
+        (0..256)
+            .map(|i| if inside(i % 16, i / 16) { mark } else { tile })
+            .collect()
+    }
+
+    fn round_mark(x: usize, y: usize) -> bool {
+        let (dx, dy) = (x as f32 - 7.5, y as f32 - 7.5);
+        dx * dx + dy * dy < 49.
+    }
+
+    #[test]
+    fn a_white_mark_gets_a_plate_on_light_rows_only() {
+        let github_dark_variant = icon([255, 255, 255, 255], [0, 0, 0, 0], round_mark);
+        assert!(needs_plate(&github_dark_variant, WHITE));
+        assert!(!needs_plate(&github_dark_variant, DARK));
+    }
+
+    #[test]
+    fn a_black_mark_gets_a_plate_on_dark_rows_only() {
+        let github_light_variant = icon([24, 23, 23, 255], [0, 0, 0, 0], round_mark);
+        assert!(needs_plate(&github_light_variant, DARK));
+        assert!(!needs_plate(&github_light_variant, WHITE));
+    }
+
+    #[test]
+    fn colored_icons_and_dark_letters_on_white_tiles_stand_on_their_own() {
+        let orange_square = icon([255, 102, 0, 255], [255, 102, 0, 255], |_, _| true);
+        assert!(!needs_plate(&orange_square, WHITE));
+        assert!(!needs_plate(&orange_square, DARK));
+        // Wikipedia: a black W on a white tile. A quarter of it is the W.
+        let wikipedia = icon([0, 0, 0, 255], [255, 255, 255, 255], |x, _| x % 4 == 0);
+        assert!(!needs_plate(&wikipedia, WHITE));
+        assert!(!needs_plate(&wikipedia, DARK));
+    }
+
+    #[test]
+    fn an_empty_icon_needs_nothing() {
+        assert!(!needs_plate(&[[0, 0, 0, 0]; 4], WHITE));
     }
 }

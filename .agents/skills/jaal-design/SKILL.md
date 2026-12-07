@@ -36,7 +36,9 @@ A box inside another takes the outer radius minus the padding: a `LARGE` menu wi
 
 **Colors from the theme only.** Text is `ink` (primary), `ink_2` (secondary), `ink_3` (meta, icons at rest), `ink_4` (disabled). Content sits on `surface`; an inset panel on `surface_2`. A selected row or tab is `selected`, never the accent. Hover is `fill_hover`. The **accent** is for one thing per view: the primary button, focus rings, and a control that is on. No tinted banners, no accent text for links in running copy, no colors invented per view.
 
-**Real favicons only.** Show a page with `ui::favicon` (or the shell's `favicon`): the site's own icon, or a neutral globe until it has one. Never a letter tile, a colored square or a made-up logo. Files use `icons::FILE`.
+**Real favicons only.** Show a page with `ui::favicon` (or the shell's `favicon`), passing `Favicons::image(url)`. A page with no saved icon borrows its site's: the origin's home page, any page on the same host, then the registrable domain. The neutral globe shows only when none of those has one. Never a letter tile, a colored square or a made-up logo. Files use `icons::FILE`.
+
+One-color icons that would vanish on the row (GitHub's white mark in light mode) sit on a small `theme.icon_plate` tile; `ui::favicon` decides by contrast, so don't add your own backgrounds behind icons. Screenshot every favicon list in both themes.
 
 **One primary action per view.** One `Button::primary`. The rest are `secondary`, and quiet or rare ones (Forget, Show in folder) are `ghost`. Enter does the primary action.
 

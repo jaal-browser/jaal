@@ -203,6 +203,9 @@ pub struct Theme {
     pub surface_2: Rgba,
     /// The selected row or tab, in a list: neutral, never the accent.
     pub selected: Rgba,
+    /// A small tile behind a favicon that would vanish on this theme, such
+    /// as GitHub's white mark in light mode (ui::favicon decides).
+    pub icon_plate: Rgba,
     /// The one color for the next action, focus and the current choice.
     pub accent: Rgba,
     pub accent_ink: Rgba,
@@ -301,6 +304,7 @@ impl Theme {
                 surface: oklch(0.17, 0.006, h, 1.),
                 surface_2: oklch(0.2, 0.008, h, 1.),
                 selected: white(0.09),
+                icon_plate: oklch(0.9, 0.006, h, 1.),
                 line: white(0.085),
                 line_strong: white(0.22),
                 tile: white(0.06),
@@ -341,6 +345,7 @@ impl Theme {
                 surface: white(1.),
                 surface_2: oklch(0.975, 0.004, h, 1.),
                 selected: oklch(0.3, 0.03, h, 0.085),
+                icon_plate: oklch(0.3, 0.012, h, 1.),
                 line: oklch(0.3, 0.03, h, 0.1),
                 line_strong: oklch(0.3, 0.03, h, 0.26),
                 tile: white(0.5),

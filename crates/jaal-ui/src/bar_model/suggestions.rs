@@ -20,7 +20,7 @@ enum TabMatch {
     Contains,
 }
 
-fn same_page(a: &str, b: &str) -> bool {
+pub(crate) fn same_page(a: &str, b: &str) -> bool {
     !a.is_empty() && plain_address(a) == plain_address(b)
 }
 
@@ -95,7 +95,7 @@ fn suggestion_row(found: &Suggestion) -> Row {
     }
 }
 
-fn tab_row(tab: &OpenTab) -> Row {
+pub(crate) fn tab_row(tab: &OpenTab) -> Row {
     Row {
         pick: Pick::SwitchTo(tab.tab),
         lead: Lead::Page {
@@ -114,7 +114,7 @@ fn tab_row(tab: &OpenTab) -> Row {
     }
 }
 
-fn typed_row(query: &str) -> Row {
+pub(crate) fn typed_row(query: &str) -> Row {
     let is_search = jaal_shared::address_url(query).is_none();
     Row {
         pick: Pick::Go(query.to_string()),
@@ -131,7 +131,7 @@ fn typed_row(query: &str) -> Row {
     }
 }
 
-fn top_hit(mut row: Row, completed: bool, this_tab: bool) -> Row {
+pub(crate) fn top_hit(mut row: Row, completed: bool, this_tab: bool) -> Row {
     let what = row.kind.clone();
     row.kind = match &row.pick {
         Pick::SwitchTo(_) => "Switch".into(),

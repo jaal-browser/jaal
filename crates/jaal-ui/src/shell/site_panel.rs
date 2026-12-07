@@ -245,7 +245,7 @@ impl Shell {
                         .absolute()
                         .size_full(),
                     )
-                    .child(super::favicon(&row.info.name, row.icon.as_ref(), &theme))
+                    .child(crate::favicons::render(row.icon.as_ref(), theme.ink_3, 16.))
                     .when(!badge.is_empty(), |tile| {
                         tile.child(
                             div()

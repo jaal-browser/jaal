@@ -20,6 +20,7 @@ pub mod mock;
 pub const ABI_MAJOR: u32 = sys::JAAL_ENGINE_ABI_MAJOR;
 const OVERLAY_ABI_MINOR: u32 = 15;
 const FAVICON_ABI_MINOR: u32 = 17;
+const PREF_ABI_MINOR: u32 = 18;
 
 /// Why a call failed. The engine never reports an unfinished feature as an
 /// empty success; it answers [`Error::Unsupported`].
@@ -799,6 +800,10 @@ pub enum NavAction {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
+    PrefChanged {
+        window: Window,
+        name: String,
+    },
     Started,
     /// Every window passed its beforeunload checks; the process is ending.
     WillQuit,
@@ -861,6 +866,18 @@ pub enum Event {
     /// What [`Engine::suggestions`] reports for the window changed (ABI
     /// 1.11). Changes close together arrive as one event.
     SuggestionsChanged(Window),
+    /// Local history, bookmarks and site search engines for the composer.
+    ComposerCatalog {
+        window: Window,
+        json: String,
+    },
+    ComposerHistoryCleared(Window),
+    /// Input received by Chromium before Ctrl+T handed focus to the UI.
+    ComposerInput {
+        window: Window,
+        text: String,
+        key: Key,
+    },
     /// Closing `window` would cancel `downloads` running downloads (ABI
     /// 1.10). Chrome waits for [`Engine::confirm_close`].
     CloseWithDownloads {
@@ -883,6 +900,12 @@ pub enum Event {
     BrowserLeaseEnded(BrowserLease),
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct Pref {
+    pub value: serde_json::Value,
+    pub editable: bool,
 }
 
 fn raw_window(window: Option<Window>) -> sys::jaal_handle {
@@ -999,6 +1022,12 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
     };
     match field!(kind) {
         sys::jaal_event_kind::JAAL_EVENT_STARTED => Event::Started,
+        sys::jaal_event_kind::JAAL_EVENT_PREF_CHANGED if abi_minor >= PREF_ABI_MINOR => {
+            Event::PrefChanged {
+                window: Window(field!(window)),
+                name: text(field!(title)),
+            }
+        }
         sys::jaal_event_kind::JAAL_EVENT_WILL_QUIT => Event::WillQuit,
         sys::jaal_event_kind::JAAL_EVENT_QUIT_CANCELLED => Event::QuitCancelled,
         sys::jaal_event_kind::JAAL_EVENT_WINDOW_CLOSED => {
@@ -1065,6 +1094,22 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
         }
         sys::jaal_event_kind::JAAL_EVENT_SUGGESTIONS => {
             Event::SuggestionsChanged(Window(field!(window)))
+        }
+        sys::jaal_event_kind::JAAL_EVENT_COMPOSER_CATALOG if abi_minor >= 19 => {
+            Event::ComposerCatalog {
+                window: Window(field!(window)),
+                json: text(field!(url)),
+            }
+        }
+        sys::jaal_event_kind::JAAL_EVENT_COMPOSER_HISTORY_CLEARED if abi_minor >= 19 => {
+            Event::ComposerHistoryCleared(Window(field!(window)))
+        }
+        sys::jaal_event_kind::JAAL_EVENT_COMPOSER_INPUT if abi_minor >= 19 && has_1_1_fields => {
+            Event::ComposerInput {
+                window: Window(field!(window)),
+                text: text(field!(url)),
+                key: Key::from_raw(field!(key_code), field!(modifiers)),
+            }
         }
         sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED if index.is_some() => Event::TabMoved {
             tab: Tab(field!(tab)),
@@ -1189,6 +1234,8 @@ impl Engine {
         let before_browser_service =
             std::mem::offset_of!(sys::jaal_engine_api, browser_lease_start);
         let before_favicons = std::mem::offset_of!(sys::jaal_engine_api, tab_favicon_copy);
+        let before_prefs = std::mem::offset_of!(sys::jaal_engine_api, get_pref);
+        let before_composer = std::mem::offset_of!(sys::jaal_engine_api, window_refresh_composer);
         if major != ABI_MAJOR || table_size < before_imports {
             return Err(Error::Unsupported);
         }
@@ -1199,7 +1246,11 @@ impl Engine {
             // Preserve the complete older prefix and leave new calls absent. Engine
             // handles share the resulting table for the lifetime of the process.
             let mut old = Box::<sys::jaal_engine_api>::default();
-            let prefix = if table_size >= before_favicons {
+            let prefix = if table_size >= before_composer {
+                before_composer
+            } else if table_size >= before_prefs {
+                before_prefs
+            } else if table_size >= before_favicons {
                 before_favicons
             } else if table_size >= before_browser_service {
                 before_browser_service
@@ -1445,6 +1496,28 @@ impl Engine {
         // SAFETY: url is NUL-terminated and borrowed for the call only.
         check(unsafe { open(window.0, url.as_ptr(), foreground as u8, &mut out) })?;
         Ok(Tab(out))
+    }
+
+    /// Reads a setting from the engine's allow-list.
+    pub fn pref(&self, window: Window, name: &str) -> Result<Pref, Error> {
+        let api = self.api()?;
+        let get = api.get_pref.ok_or(Error::Unsupported)?;
+        let name = CString::new(name).map_err(|_| Error::Invalid)?;
+        read_json(|out, size, written| unsafe { get(window.0, name.as_ptr(), out, size, written) })
+    }
+
+    /// Writes a setting through Chromium's profile services.
+    pub fn set_pref(
+        &self,
+        window: Window,
+        name: &str,
+        value: &serde_json::Value,
+    ) -> Result<(), Error> {
+        let api = self.api()?;
+        let set = api.set_pref.ok_or(Error::Unsupported)?;
+        let name = CString::new(name).map_err(|_| Error::Invalid)?;
+        let value = CString::new(value.to_string()).map_err(|_| Error::Invalid)?;
+        check(unsafe { set(window.0, name.as_ptr(), value.as_ptr()) })
     }
 
     /// Selects a built-in search engine for the window's profile.
@@ -1716,6 +1789,18 @@ impl Engine {
         let stop = self.api()?.suggest_stop.ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
         check(unsafe { stop(window.0) })
+    }
+
+    /// Requests a fresh composer catalog using the local profile services.
+    pub fn refresh_composer(&self, window: Window) -> Result<(), Error> {
+        mock_call!(self, refresh_composer(window));
+        let api = self.api()?;
+        if api.abi_minor < 19 {
+            return Err(Error::Unsupported);
+        }
+        let refresh = api.window_refresh_composer.ok_or(Error::Unsupported)?;
+        // SAFETY: the handle is passed by value on the UI thread.
+        check(unsafe { refresh(window.0) })
     }
 
     /// The window's suggestions for the last [`Engine::suggest`].

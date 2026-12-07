@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use gpui::{AnyElement, AppContext, Context, div, prelude::*, px, svg};
+use jaal_engine::{Error, Tab};
 use serde_json::{Value, json};
 
 use super::Shell;
@@ -12,7 +13,7 @@ use crate::{
 };
 
 impl Shell {
-    pub fn ask(&mut self, prompt: String, cx: &mut Context<Self>) {
+    pub fn ask(&mut self, prompt: String, tab: Option<Tab>, cx: &mut Context<Self>) {
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,
@@ -20,12 +21,82 @@ impl Shell {
             provider: std::env::var("JAAL_AI_PROVIDER").unwrap_or_else(|_| "codex".into()),
             closed: false,
         };
-        let request = json!({
-            "method": "ask", "threadId": thread.id, "space": thread.space,
-            "runId": ai::id(), "text": prompt,
+        let page = tab.and_then(|tab| {
+            self.active_row()
+                .filter(|row| row.tab == tab)
+                .filter(|row| row.url.starts_with("https://") || row.url.starts_with("http://"))
+                .map(|row| {
+                    (
+                        tab,
+                        ai::PageAttachment {
+                            url: row.url.clone(),
+                            title: row.title.to_string(),
+                        },
+                    )
+                })
         });
-        self.show_thread(thread, cx);
-        self.send_ai(request, cx);
+        self.show_thread(thread.clone(), cx);
+        let run = ai::id();
+        let engine = self.engine;
+        let model = self.settings.default_model.clone();
+        let Some((tab, page)) = page else {
+            self.send_ai(
+                ai::ask_request(&thread.id, thread.space, &run, &prompt, &model, None),
+                cx,
+            );
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let mut lease = engine.browser_lease_start(tab);
+            // A3 refuses to start a lease while the page is loading. Give
+            // this document a moment to finish before using metadata alone.
+            for _ in 0..20 {
+                if !matches!(lease, Err(Error::Cancelled)) {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
+                let same_page = this.update(cx, |shell, _| {
+                    shell.row_for(tab).is_some_and(|row| row.url == page.url)
+                });
+                if !matches!(same_page, Ok(true)) {
+                    break;
+                }
+                lease = engine.browser_lease_start(tab);
+            }
+            // A denied lease can mean this is a private window.
+            let include_metadata =
+                matches!(lease, Ok(_) | Err(Error::Unsupported | Error::Cancelled));
+            let snapshot = if let Ok(lease) = lease {
+                let (send, receive) = futures::channel::oneshot::channel();
+                let _ = engine.browser_snapshot(lease, move |snapshot| {
+                    let _ = send.send(snapshot.ok());
+                });
+                let snapshot = receive.await.ok().flatten();
+                // Leave the engine callback before closing its DevTools session.
+                let _ = engine.browser_lease_end(lease);
+                snapshot
+            } else {
+                None
+            };
+            let _ = this.update(cx, |shell, cx| {
+                // The snapshot may complete after navigation in the same tab.
+                let snapshot = snapshot
+                    .as_ref()
+                    .filter(|_| shell.row_for(tab).is_some_and(|row| row.url == page.url));
+                let attachment = include_metadata.then_some((&page, snapshot));
+                let request =
+                    ai::ask_request(&thread.id, thread.space, &run, &prompt, &model, attachment);
+                if let Some(text) = request["page"]["text"].as_str() {
+                    log(&format!("ui: Ask attached {} page text bytes", text.len()));
+                } else {
+                    log("ui: Ask could not attach the selected tab");
+                }
+                shell.send_ai(request, cx);
+            });
+        })
+        .detach();
     }
 
     pub fn reopen_thread(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -56,6 +127,7 @@ impl Shell {
     }
 
     fn show_thread(&mut self, thread: Thread, cx: &mut Context<Self>) {
+        self.close_settings(false, cx);
         self.close_library(false, cx);
         self.close_find_bar(false, cx);
         self.hide_thread(false, cx);

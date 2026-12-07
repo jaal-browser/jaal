@@ -31,7 +31,7 @@ Keep the Chromium checkout outside this repo. On Windows it defaults to `C:\src\
 
 - Keep new behavior in the jaal layer. Use narrow `g_jaal_*` hooks in [hooks.h](../engine/src/jaal/hooks.h). A null hook keeps Chromium's behavior.
 - Apply patches in series order without fuzz. Replace binaries by path. Record provenance for upstream patches and drop a backport once the pin contains its fix.
-- Run `bun engine/scripts/apply.ts` to copy the jaal layer and reapply the ordered patches from the lock. Run `bun engine/scripts/check.ts` before every engine PR to compare the checkout against that result.
+- Run `bun engine/scripts/apply.ts` to copy the jaal layer and reapply the ordered patches from the lock. It writes only files whose bytes change, because the build compares mtimes: a new mtime on the patched `BRANDING` alone recompiles about 200 Chromium files. Run `bun engine/scripts/check.ts` before every engine PR to compare the checkout against that result.
 
 ## Windows overlays
 

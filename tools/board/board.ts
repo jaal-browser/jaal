@@ -34,8 +34,7 @@
  *   }
  *
  * For a blocked item, "now" says what it waits on. When only the developer can clear it (the
- * Mac mini's SSD), add "needs" with kind "unblock". Draft GitHub releases show under "Needs you"
- * on their own. Unknown areas, statuses or needs kinds stop the script with the item's title,
+ * Mac mini's SSD), add "needs" with kind "unblock". Unknown areas, statuses or needs kinds stop the script with the item's title,
  * so a typo shows up at once instead of as a missing row.
  */
 
@@ -290,7 +289,6 @@ export function bytes(n: number): string {
 }
 
 const prUrl = (n: number) => `https://github.com/${REPO}/pull/${n}`;
-const RELEASES_URL = `https://github.com/${REPO}/releases`;
 const LOW_SHARE = 0.1;
 
 function runState(run: Run): { tone: string; word: string } {
@@ -356,14 +354,9 @@ export function render(board: Board): string {
   const newest = (a: Item, b: Item) => b.updated.localeCompare(a.updated);
   const finished = (i: Item) => i.status === "done" || i.status === "merged";
 
-  // 1. Needs you: items the manager flagged, plus draft releases waiting to be published.
+  // 1. Needs you: only items the manager flagged. Draft releases are not asks; the developer installs them, never publishes.
   const needs = items.filter((i) => i.needs && !finished(i)).map((i) =>
     need(i.needs!.kind, i.needs!.ask, joinDots([titleOf(i), esc(i.model ?? ""), prState(prFor(i, ctx), ctx)])));
-  const drafts = Array.isArray(board.releases) ? board.releases.filter((r) => r.draft) : [];
-  if (drafts.length) {
-    const ask = drafts.length === 1 ? `Publish or delete the draft release ${drafts[0].name}` : `Publish or delete ${drafts.length} draft releases`;
-    needs.push(need("review", ask, `<a class="t" href="${RELEASES_URL}">${esc(drafts.map((r) => r.name).join(", "))}</a>`));
-  }
 
   // 2. Blocked or failing: a failed workflow, a PR with failing checks, a blocked item.
   const runs = Array.isArray(board.runs) ? board.runs : [];

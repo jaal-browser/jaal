@@ -129,6 +129,9 @@ impl Shell {
             .on_action(cx.listener(|this, _: &NewTab, window, cx| {
                 this.run_shortcut(Shortcut::NewTab, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &super::OpenSettings, window, cx| {
+                this.run_shortcut(Shortcut::OpenSettings, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
                 this.run_shortcut(Shortcut::CloseTab, window, cx)
             }))
@@ -249,10 +252,15 @@ impl Shell {
                 div()
                     .relative()
                     .flex_none()
-                    .child(match self.render_library_address(cx) {
-                        Some(library) => library,
-                        None => self.render_address(cx).into_any_element(),
-                    })
+                    .child(
+                        match self
+                            .render_settings_address(cx)
+                            .or_else(|| self.render_library_address(cx))
+                        {
+                            Some(library) => library,
+                            None => self.render_address(cx).into_any_element(),
+                        },
+                    )
                     .child(
                         canvas(
                             move |bounds, _, _| {
@@ -551,8 +559,12 @@ impl Render for Shell {
             .as_ref()
             .filter(|view| view.child.is_none());
         let crash = self.crash_view.as_ref().filter(|view| view.child.is_none());
-        let page_view = library
+        let page_view = self
+            .settings_view
+            .as_ref()
+            .filter(|view| view.child.is_none())
             .map(|view| gpui::AnyView::from(view.entity.clone()))
+            .or_else(|| library.map(|view| gpui::AnyView::from(view.entity.clone())))
             .or_else(|| {
                 self.thread_view
                     .as_ref()

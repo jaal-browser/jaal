@@ -66,60 +66,24 @@ fn icon(path: &'static str, size: f32, color: Rgba) -> gpui::Svg {
 pub(super) static ICONS_LOADED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// A browser's own app icon from Windows, or while it loads (and for a
-/// browser that isn't installed) a neutral tile with its initial: never a
-/// made-up logo.
-fn browser_icon_or_initial(p: &Palette, id: &str, name: &str, size: f32) -> AnyElement {
+/// A browser's own app icon when Windows can supply it.
+fn browser_icon(p: &Palette, id: &str, size: f32) -> AnyElement {
     let loaded = super::browser_icon::icon(id, || {
         ICONS_LOADED.store(true, std::sync::atomic::Ordering::SeqCst);
     });
-    match loaded {
-        Some(image) => gpui::img(image)
-            .size(px(size))
-            .flex_none()
-            .into_any_element(),
-        None => div()
-            .size(px(size))
-            .flex_none()
-            .rounded(px(size * 0.27))
-            .bg(p.fill)
-            .border_1()
-            .border_color(p.line)
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_color(p.ink_2)
-            .font_family(DISPLAY)
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_size(px(size * 0.5))
-            .child(name.chars().next().unwrap_or('?').to_string())
-            .into_any_element(),
-    }
+    crate::favicons::render(loaded.as_ref(), p.ink_3, size)
 }
 
-fn initial_avatar(name: &str, size: f32) -> impl IntoElement {
-    let hue = name
-        .bytes()
-        .fold(40u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32))
-        % 360;
+fn profile_icon(p: &Palette, size: f32) -> impl IntoElement {
     div()
         .size(px(size))
         .flex_none()
         .rounded_full()
-        .bg(oklch(0.62, 0.11, hue as f32, 1.))
+        .bg(p.fill)
         .flex()
         .items_center()
         .justify_center()
-        .text_color(gpui::rgb(0xffffff))
-        .text_size(px(size * 0.52))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(
-            name.chars()
-                .next()
-                .unwrap_or('?')
-                .to_uppercase()
-                .to_string(),
-        )
+        .child(icon(icons::space_icon("people"), size * 0.75, p.ink_3))
 }
 
 fn planet(hue: f32, size: f32) -> impl IntoElement {
@@ -743,7 +707,7 @@ impl Render for Setup {
             0.
         };
         let fade = if animating { motion::ease_out(t) } else { 1. };
-        // The welcome browser_icon_or_initial, a spinner or the default step's dots move.
+        // A browser icon, spinner or the default step's dots can change.
         let moving = (self.flow.screen == Screen::Welcome && elapsed < Duration::from_secs(3))
             || (self.flow.screen == Screen::Passwords
                 && self.flow.password_stage == PasswordStage::Opened)

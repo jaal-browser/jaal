@@ -240,6 +240,18 @@ bool Engine::OnPageKeyDown(JaalBrowserWindow* window,
   return before_page;
 }
 
+void Engine::OnComposerInput(JaalBrowserWindow* window, std::string text,
+                             uint32_t key_code, uint32_t modifiers) {
+  if (auto handle = windows_.Find(window)) {
+    PendingEvent event = {.kind = JAAL_EVENT_COMPOSER_INPUT};
+    event.window = *handle;
+    event.url = std::move(text);
+    event.key_code = key_code;
+    event.modifiers = modifiers & 0xFu;
+    PostEvent(std::move(event));
+  }
+}
+
 void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
                                     const TabStripModelChange& change,
                                     const TabStripSelectionChange& selection) {
@@ -1169,6 +1181,53 @@ jaal_status Engine::TabCommand(jaal_handle handle, jaal_tab_command command) {
   return JAAL_OK;
 }
 
+WindowSuggestions& Engine::SuggestionsFor(JaalBrowserWindow* window) {
+  std::unique_ptr<WindowSuggestions>& suggestions = suggestions_[window];
+  if (!suggestions) {
+    // Unretained: the window's entry, and with it the controller, goes in
+    // OnWindowDestroyed() before the window does.
+    suggestions = std::make_unique<WindowSuggestions>(
+        window->browser()->GetProfile(),
+        base::BindRepeating(&Engine::OnSuggestionsChanged,
+                            base::Unretained(this), base::Unretained(window)),
+        base::BindRepeating(&Engine::OnComposerCatalog, base::Unretained(this),
+                            base::Unretained(window)),
+        base::BindRepeating(&Engine::OnComposerHistoryCleared,
+                            base::Unretained(this), base::Unretained(window)));
+  }
+  return *suggestions;
+}
+
+void Engine::OnComposerCatalog(JaalBrowserWindow* window, std::string json) {
+  if (auto handle = windows_.Find(window)) {
+    PendingEvent event = {.kind = JAAL_EVENT_COMPOSER_CATALOG};
+    event.window = *handle;
+    event.url = std::move(json);
+    PostEvent(std::move(event));
+  }
+}
+
+void Engine::OnComposerHistoryCleared(JaalBrowserWindow* window) {
+  if (auto handle = windows_.Find(window)) {
+    PendingEvent event = {.kind = JAAL_EVENT_COMPOSER_HISTORY_CLEARED};
+    event.window = *handle;
+    PostEvent(std::move(event));
+  }
+}
+
+jaal_status Engine::RefreshComposer(jaal_handle handle) {
+  JAAL_CHECK_UI_THREAD();
+  JaalBrowserWindow* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  if (window->browser()->GetProfile()->IsOffTheRecord()) {
+    return JAAL_ERR_DENIED;
+  }
+  SuggestionsFor(window).RefreshComposer();
+  return JAAL_OK;
+}
+
 jaal_status Engine::SuggestStart(jaal_handle handle,
                                  const char* text,
                                  uint32_t cursor,
@@ -1181,18 +1240,9 @@ jaal_status Engine::SuggestStart(jaal_handle handle,
   if (!window) {
     return JAAL_ERR_GONE;
   }
-  std::unique_ptr<WindowSuggestions>& suggestions = suggestions_[window];
-  if (!suggestions) {
-    // Unretained: the window's entry, and with it the controller, goes in
-    // OnWindowDestroyed() before the window does.
-    suggestions = std::make_unique<WindowSuggestions>(
-        window->browser()->GetProfile(),
-        base::BindRepeating(&Engine::OnSuggestionsChanged,
-                            base::Unretained(this), base::Unretained(window)));
-  }
   // The controller reports its first results from inside Start(); the
   // event that follows is posted, so the app never hears of it mid-call.
-  suggestions->Start(text, cursor, prevent_inline != 0);
+  SuggestionsFor(window).Start(text, cursor, prevent_inline != 0);
   return JAAL_OK;
 }
 
@@ -2376,6 +2426,11 @@ jaal_status ApiSuggestionsList(jaal_handle window,
   return Engine::Get().SuggestionsList(window, json, json_size, out_size);
 }
 
+jaal_status ApiRefreshComposer(jaal_handle window) {
+  ScopedApiCall call;
+  return Engine::Get().RefreshComposer(window);
+}
+
 jaal_status ApiImportScan() {
   ScopedApiCall call;
   return Engine::Get().ImportScan();
@@ -2525,6 +2580,7 @@ constexpr jaal_engine_api kApi = {
     .browser_act = &ApiBrowserAct,
     .tab_favicon_copy = &ApiTabFaviconCopy,
     .request_page_favicon = &ApiRequestPageFavicon,
+    .window_refresh_composer = &ApiRefreshComposer,
 };
 
 // The size of the first table version (1.0), which ends before the first

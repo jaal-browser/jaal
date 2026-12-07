@@ -15,6 +15,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/notimplemented.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "build/build_config.h"
 #include "chrome/browser/profiles/profile.h"
@@ -50,6 +51,7 @@
 #include "ui/compositor/layer.h"
 #include "ui/display/types/display_constants.h"
 #include "ui/events/event.h"
+#include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/events/types/event_type.h"
 #include "ui/gfx/geometry/rect_conversions.h"
 #include "ui/gfx/geometry/rounded_corners_f.h"
@@ -996,6 +998,7 @@ bool OpensInBackground() {
 }  // namespace
 
 void JaalBrowserWindow::FocusPage() {
+  composer_input_until_ = base::TimeTicks();
   // Posted: moving focus sends WM_KILLFOCUS to the app's view, which must
   // not reach the app while it is inside this call.
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
@@ -1682,15 +1685,36 @@ void JaalBrowserWindow::HandleDragEnded() {}
 content::KeyboardEventProcessingResult
 JaalBrowserWindow::PreHandleKeyboardEvent(
     const input::NativeWebKeyboardEvent& event) {
+  using Type = blink::WebInputEvent::Type;
+  using Result = content::KeyboardEventProcessingResult;
+  const auto type = event.GetType();
+  const auto mods = event.GetModifiers();
+  const uint32_t key = event.windows_key_code;
+  if (base::TimeTicks::Now() < composer_input_until_) {
+    if (type == Type::kChar && event.text[0] >= u' ' && event.text[0] != 0x7f) {
+      const auto end = std::ranges::find(event.text, u'\0');
+      std::u16string_view text(event.text.data(), end - event.text.begin());
+      Engine::Get().OnComposerInput(this, base::UTF16ToUTF8(text), 0, mods);
+      return Result::HANDLED;
+    }
+    if (type == Type::kRawKeyDown &&
+        (key == ui::VKEY_BACK || key == ui::VKEY_RETURN ||
+         key == ui::VKEY_ESCAPE)) {
+      Engine::Get().OnComposerInput(this, {}, key, mods);
+      return Result::HANDLED;
+    }
+  }
   // The app's reserved shortcuts never reach the page. Chrome's key path is
   // synchronous, so this is the one place the engine asks the app something
   // from the middle of Chrome's work (docs/engine.md › The C API, rule 2).
-  if (event.GetType() == blink::WebInputEvent::Type::kRawKeyDown &&
-      Engine::Get().OnPageKeyDown(this, event.windows_key_code,
-                                  event.GetModifiers(), /*before_page=*/true)) {
-    return content::KeyboardEventProcessingResult::HANDLED;
+  if (type == Type::kRawKeyDown &&
+      Engine::Get().OnPageKeyDown(this, key, mods, /*before_page=*/true)) {
+    if (key == ui::VKEY_T && (mods & 0xFu) == JAAL_MOD_CTRL) {
+      composer_input_until_ = base::TimeTicks::Now() + base::Seconds(1);
+    }
+    return Result::HANDLED;
   }
-  return content::KeyboardEventProcessingResult::NOT_HANDLED;
+  return Result::NOT_HANDLED;
 }
 
 bool JaalBrowserWindow::HandleKeyboardEvent(

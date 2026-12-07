@@ -161,6 +161,8 @@ class Engine : public TabStripModelObserver,
                      int key_code,
                      int blink_modifiers,
                      bool before_page);
+  void OnComposerInput(JaalBrowserWindow* window, std::string text,
+                       uint32_t key_code, uint32_t modifiers);
 
   // True while the app is inside one of the calls below. Anything that would
   // send a window message to the app's own views waits for the next task
@@ -226,6 +228,7 @@ class Engine : public TabStripModelObserver,
                            const char* text,
                            uint32_t cursor,
                            uint8_t prevent_inline);
+  jaal_status RefreshComposer(jaal_handle window);
   jaal_status SuggestStop(jaal_handle window);
   jaal_status SuggestionsList(jaal_handle window,
                               char* json,
@@ -450,6 +453,9 @@ class Engine : public TabStripModelObserver,
   // providers can report many times while one query runs.
   std::set<JaalBrowserWindow*> suggestions_event_pending_;
   void OnSuggestionsChanged(JaalBrowserWindow* window);
+  WindowSuggestions& SuggestionsFor(JaalBrowserWindow* window);
+  void OnComposerCatalog(JaalBrowserWindow* window, std::string json);
+  void OnComposerHistoryCleared(JaalBrowserWindow* window);
   // Other browsers' data, from the first import_scan on.
   std::unique_ptr<Importer> importer_;
   Importer& ImporterInstance();

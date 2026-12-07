@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 17
+#define JAAL_ENGINE_ABI_MINOR 19
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -341,6 +341,11 @@ typedef enum jaal_event_kind {
   JAAL_EVENT_BROWSER_LEASE_ENDED = 21,
   // Added in 1.17. A favicon request completed for `window` and `url`.
   JAAL_EVENT_PAGE_FAVICON = 22,
+  // 1.19. `url` carries a local composer catalog (JSON), or buffered UTF-8
+  // input for the composer. History deletion is scoped to `window`'s profile.
+  JAAL_EVENT_COMPOSER_CATALOG = 24,
+  JAAL_EVENT_COMPOSER_HISTORY_CLEARED = 25,
+  JAAL_EVENT_COMPOSER_INPUT = 26,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -890,6 +895,10 @@ typedef struct jaal_engine_api {
   // posts one JAAL_EVENT_PAGE_FAVICON with the original URL. No network
   // request is made. Only HTTP and HTTPS page URLs are supported.
   jaal_status (*request_page_favicon)(jaal_handle window, const char* url);
+
+  // 1.19. Reads local history, bookmarks and site search templates. The
+  // catalog arrives asynchronously as JAAL_EVENT_COMPOSER_CATALOG.
+  jaal_status (*window_refresh_composer)(jaal_handle window);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

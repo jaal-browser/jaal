@@ -259,6 +259,10 @@ pub struct Shell {
     shared_overlay: bool,
     native_modal: bool,
     command_bar: Option<Hosted<CommandBar>>,
+    composer_catalog: Rc<crate::composer::Catalog>,
+    composer_catalog_task: Option<Task<()>>,
+    composer_learning: crate::composer::Learning,
+    composer_input: Option<Vec<(String, jaal_engine::Key)>>,
     find_bar: Option<(Hosted<FindBar>, Tab)>,
     crash_view: Option<Hosted<CrashView>>,
     /// "Downloads are still running", while Chrome waits for the answer.
@@ -449,6 +453,10 @@ impl Shell {
         .detach();
 
         log(&format!("ui: {} test rows", config.fake_rows));
+        let learning_profile = engine
+            .refresh_composer(engine_window)
+            .ok()
+            .and(profile_dir.as_deref());
         let mut this = Self {
             engine,
             engine_window,
@@ -469,6 +477,10 @@ impl Shell {
             shared_overlay,
             native_modal: false,
             command_bar: None,
+            composer_catalog: Rc::default(),
+            composer_catalog_task: None,
+            composer_learning: crate::composer::Learning::open(learning_profile),
+            composer_input: None,
             find_bar: None,
             crash_view: None,
             close_prompt: None,
@@ -640,9 +652,44 @@ impl Shell {
                 }
                 cx.notify();
             }
-            Event::Key { key, .. } => {
+            Event::Key {
+                key,
+                window: source,
+                ..
+            } if source.is_none_or(|source| source == self.engine_window) => {
                 if let Some(shortcut) = shortcut_for(key) {
                     self.run_shortcut(shortcut, window, cx);
+                }
+            }
+            Event::ComposerCatalog { window, json } if window == self.engine_window => {
+                self.update_composer_catalog(json, cx);
+            }
+            Event::ComposerHistoryCleared(window) if window == self.engine_window => {
+                self.composer_catalog_task = None;
+                self.composer_catalog = Rc::default();
+                self.composer_learning.clear();
+                self.close_command_bar(false, cx);
+            }
+            Event::ComposerInput { window, text, key } if window == self.engine_window => {
+                if let Some(bar) = &self.command_bar {
+                    let entity = bar.entity.clone();
+                    let shell = cx.entity().downgrade();
+                    cx.defer(move |cx| {
+                        let current = shell.upgrade().is_some_and(|shell| {
+                            shell
+                                .read(cx)
+                                .command_bar
+                                .as_ref()
+                                .is_some_and(|bar| bar.entity == entity)
+                        });
+                        if current {
+                            entity.update(cx, |bar, cx| bar.buffered_input(&text, key, cx));
+                        }
+                    });
+                } else if let Some(queue) = &mut self.composer_input
+                    && queue.len() < 256
+                {
+                    queue.push((text, key));
                 }
             }
             Event::ExtensionsChanged => self.refresh_extensions(cx),
@@ -1144,7 +1191,7 @@ impl Shell {
                 let _ = self.engine.load(tab, &url);
             }
             None => {
-                self.open_typed_url(&url);
+                self.open_typed_url(&url, true);
             }
         }
     }
@@ -1156,14 +1203,14 @@ impl Shell {
         };
         log(&format!("ui: navigate {url}"));
         if self.engine.load(tab, &url).is_err() {
-            self.open_typed_url(&url);
+            self.open_typed_url(&url, true);
         }
     }
 
-    pub fn open_in_new_tab(&mut self, text: &str) {
+    pub fn open_in_new_tab(&mut self, text: &str, foreground: bool) {
         if let Some(url) = self.resolve_address(text) {
             log(&format!("ui: new tab {url}"));
-            self.open_typed_url(&url);
+            self.open_typed_url(&url, foreground);
         }
     }
 
@@ -1175,10 +1222,15 @@ impl Shell {
         if let Some(url) = jaal_shared::address_url(text) {
             return Some(url);
         }
+        self.resolve_search(text)
+    }
+
+    pub(crate) fn resolve_search(&self, text: &str) -> Option<String> {
         match self.engine.search_url(self.engine_window, text) {
             Ok(url) => Some(url),
             Err(jaal_engine::Error::Unsupported | jaal_engine::Error::NotInMock) => {
-                jaal_shared::normalize_url(text)
+                let query: String = url::form_urlencoded::byte_serialize(text.as_bytes()).collect();
+                Some(format!("https://duckduckgo.com/?q={query}"))
             }
             Err(error) => {
                 log(&format!("ui: could not build a search URL: {error}"));
@@ -1187,12 +1239,13 @@ impl Shell {
         }
     }
 
-    fn open_typed_url(&self, url: &str) {
+    fn open_typed_url(&self, url: &str, foreground: bool) {
         if matches!(
-            self.engine.open_typed_tab(self.engine_window, url, true),
+            self.engine
+                .open_typed_tab(self.engine_window, url, foreground),
             Err(jaal_engine::Error::Unsupported | jaal_engine::Error::NotInMock)
         ) {
-            let _ = self.engine.open_tab(self.engine_window, url, true);
+            let _ = self.engine.open_tab(self.engine_window, url, foreground);
         }
     }
 

@@ -32,6 +32,7 @@ mod bar_model;
 mod browser_service_check;
 mod close_prompt;
 pub mod command_bar;
+mod composer;
 mod crash_view;
 pub mod downloads;
 mod favicons;
@@ -48,6 +49,7 @@ pub mod mock;
 mod motion;
 pub mod onboarding;
 mod overlay;
+mod search_bangs;
 pub mod shell;
 pub mod sidebar;
 pub mod site_controls;
@@ -252,7 +254,12 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
     let mut browser_service_check = browser_service_check::Check::from_env(engine, &args);
     engine
         .on_event(move |event| {
-            if !matches!(event, jaal_engine::Event::PageFavicon { .. }) {
+            if !matches!(
+                event,
+                jaal_engine::Event::PageFavicon { .. }
+                    | jaal_engine::Event::ComposerCatalog { .. }
+                    | jaal_engine::Event::ComposerInput { .. }
+            ) {
                 log(&format!("{event:?}"));
             }
             #[cfg(windows)]

@@ -10,6 +10,7 @@ mod shortcuts;
 mod sidebar_frame;
 mod sidebar_view;
 mod site_panel;
+mod thread_browser;
 mod thread_ops;
 mod window_layout;
 mod window_prompts;
@@ -353,6 +354,7 @@ pub struct Shell {
     #[cfg(target_os = "windows")]
     pub(crate) update_restart: crate::updates::Restart,
     ai: crate::ai::Ai,
+    thread_browser: thread_browser::BrowserWork,
     thread_view: Option<Hosted<crate::thread_view::ThreadView>>,
     selected_thread: Option<crate::ai::Thread>,
     thread_clock: bool,
@@ -603,6 +605,7 @@ impl Shell {
             #[cfg(target_os = "windows")]
             update_restart: crate::updates::Restart::default(),
             ai: crate::ai::Ai::new(profile_dir.as_deref()),
+            thread_browser: thread_browser::BrowserWork::default(),
             thread_view: None,
             selected_thread: None,
             thread_clock: false,
@@ -699,6 +702,7 @@ impl Shell {
     }
 
     fn on_engine_event(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_thread_browser_event(&event, cx);
         let event_kind = match &event {
             Event::TabInserted(_) => EventKind::Inserted,
             _ => EventKind::Other,

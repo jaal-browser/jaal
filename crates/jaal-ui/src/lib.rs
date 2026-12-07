@@ -60,6 +60,7 @@ pub mod space_icon;
 mod swipe;
 pub mod text_input;
 pub mod theme;
+mod thread_browser_view;
 mod thread_view;
 #[cfg(windows)]
 mod updates;

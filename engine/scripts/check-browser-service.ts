@@ -16,11 +16,76 @@ const profile = profileDir("browser-service", "check");
 const log = join(dirname(profile), "check-ui.log");
 rmSync(log, { force: true });
 let nativeClicks = 0;
+const received = new Map<string, string[]>();
+const steps = new Map<string, boolean>();
+const writes = new Set(["/plain", "/mutated", "/fetch", "/worker-write", "/deny",
+  "/worker-deny", "/beacon", "/end-held", "/takeover-held", "/auto-form-write", "/auto-fetch-write"]);
+let step = "";
 const fixture = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch(request) {
+  async fetch(request) {
     const path = new URL(request.url).pathname;
+    if (writes.has(path) && request.method === "POST") {
+      const bodies = received.get(path) ?? [];
+      bodies.push(await request.text());
+      received.set(path, bodies);
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/approval-next") return new Response(step);
+    if (path === "/auto-form" || path === "/auto-fetch") {
+      const page = path === "/auto-form" ?
+        `<form method="post" action="/auto-form-write"><input name="note" value="auto"></form>
+         <script>addEventListener("load", () => document.querySelector("form").submit())</script>` :
+        `<script>addEventListener("load", () => fetch("/auto-fetch-write", {
+          method: "POST", body: new URLSearchParams({note: "auto"})
+        }).then(() => true, () => false).then(ok => fetch("/approval-result?step=auto-fetch&ok=" + ok)))</script>`;
+      return new Response(page, { headers: { "content-type": "text/html" } });
+    }
+    if (path === "/approval-result") {
+      const query = new URL(request.url).searchParams;
+      steps.set(query.get("step") ?? "", query.get("ok") === "true");
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/worker.js") return new Response(`
+      self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
+      self.addEventListener("message", event => {
+        const path = event.data;
+        if (path !== "worker-write" && path !== "worker-deny") return;
+        event.waitUntil(fetch("/" + path, {
+          method: "POST", body: new URLSearchParams({note: "from worker"})
+        }).then(() => true, () => false).then(ok => event.source.postMessage({path, ok})));
+      });
+    `, { headers: { "content-type": "text/javascript" } });
+    if (path === "/approval") return new Response(`<!doctype html>
+      <title>Browser approval fixture</title>
+      <form method="post" action="/plain"><input name="note" value="before"><button>Send</button></form>
+      <script>
+        const form = document.querySelector("form");
+        const done = (step, ok) => fetch("/approval-result?" + new URLSearchParams({step, ok}));
+        navigator.serviceWorker.addEventListener("message", event => done(event.data.path, event.data.ok));
+        navigator.serviceWorker.register("/worker.js").then(() => navigator.serviceWorker.ready);
+        let previous = "";
+        setInterval(async () => {
+          const next = await (await fetch("/approval-next")).text();
+          if (!next || next === previous) return;
+          previous = next;
+          if (next === "plain" || next === "mutated") {
+            form.action = "/" + next;
+            form.onsubmit = () => { form.elements.note.value = next === "plain" ? "before" : "changed"; };
+            form.requestSubmit();
+          } else if (next.startsWith("worker-")) {
+            const worker = navigator.serviceWorker.controller ?? (await navigator.serviceWorker.ready).active;
+            worker.postMessage(next);
+          } else if (next === "beacon") {
+            navigator.sendBeacon("http://localhost:" + location.port + "/beacon", "beacon");
+          } else {
+            fetch("/" + next, {method: "POST", body: new URLSearchParams({note: "from page"})})
+              .then(() => done(next, true), () => done(next, false));
+          }
+        }, 100);
+      </script>
+    `, { headers: { "content-type": "text/html" } });
     if (path === "/native-click") {
       nativeClicks++;
       return new Response(null, { status: 204 });
@@ -66,6 +131,8 @@ try {
   });
   const foreground = watchForeground(browser.pid, "browser service");
   try {
+    const png = await waitFor("viewport PNG", 30_000, () => line("png "));
+    record("browser service: captures a viewport PNG", png === "true", png);
     const snapshot = await json<Snapshot>("snapshot");
     const button = snapshot.nodes.find((node) => node.role === "button" && node.name === "Mark ready");
     const input = snapshot.nodes.find((node) => node.role === "textbox" && node.name === "Note");
@@ -84,7 +151,7 @@ try {
       node.ref === input?.ref && node.value === "fixture notex"), JSON.stringify(press ?? actions));
 
     for (const method of ["DOMSnapshot.captureSnapshot", "Runtime.evaluate", "Network.getRequestPostData",
-      "Network.getCookies", "WebAuthn.enable", "Input.dispatchMouseEvent"]) {
+      "Network.getCookies", "WebAuthn.enable", "Input.dispatchMouseEvent", "Page.captureScreenshot"]) {
       const refusal = line(`raw ${method} `);
       record(`browser service: raw ${method} refused`, refusal === "Err(Denied)", refusal ?? "missing reply");
     }
@@ -100,6 +167,13 @@ try {
       stale.diffs.length === 0 && after.nodes.some((node) => node.ref === newButton.ref && node.name === "Mark ready"),
       JSON.stringify({ old: button?.ref, next: newButton?.ref, stale }));
 
+    const firstForm = await json("initial auto-form");
+    const firstFetch = await json("initial auto-fetch");
+    await waitFor("the first page fetch failed", 15_000, () => steps.has("auto-fetch"));
+    record("browser approval: the first page form and fetch stayed held",
+      !received.has("/auto-form-write") && !received.has("/auto-fetch-write") &&
+      steps.get("auto-fetch") === false, JSON.stringify({ firstForm, firstFetch }));
+
     const epoch = await waitFor("lease ready for takeover", 10_000, () => line("armed "));
     const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
     const [left, top, right, bottom] = ps("client", main.hwnd).split(/\s+/).map(Number);
@@ -107,8 +181,44 @@ try {
     const ended = await waitFor("the lease ending after the click", 10_000, () => line("ended "));
     await waitFor("trusted pointer input on the fixture", 10_000, () => nativeClicks > 0);
     record("browser service: posted click pauses the matching lease",
-      line("paused ") === epoch && ended === epoch && line("paused snapshot ") === "Err(Denied)",
+      line("paused ") === epoch && ended === epoch && line("paused snapshot ") === "Err(Denied)" &&
+      line("paused screenshot ") === "Err(Denied)",
       `fixture received trusted pointer input and lease ${epoch} paused and ended`);
+    await waitFor("guarded fixture lease", 10_000, () => line("approval armed "));
+    for (const path of ["plain", "mutated", "fetch", "worker-write", "deny", "worker-deny", "beacon", "end-held"]) {
+      step = path;
+      const denied = path.endsWith("deny") || path === "end-held";
+      if (denied) {
+        await waitFor(`the ${path} failure`, 15_000, () => steps.has(path));
+      } else {
+        await waitFor(`the ${path} request`, 15_000, () => received.has("/" + path));
+      }
+      const approval = path === "beacon" ? undefined : await json<{ fields: { name: string; value: string }[] }>(
+        `approval /${path}`,
+      );
+      const bodies = received.get("/" + path) ?? [];
+      record(`browser approval: ${path}`, denied ? steps.get(path) === false && bodies.length === 0 :
+        bodies.length === 1 && (path !== "beacon" || line("approval /beacon ") === undefined),
+        JSON.stringify({ bodies, approval, outcome: steps.get(path) }));
+      if (path === "plain" || path === "mutated") {
+        const expected = path === "plain" ? "before" : "changed";
+        record(`browser approval: ${path} displays the submitted field`,
+          approval?.fields.some((field) => field.name === "note" && field.value === expected) === true &&
+          new URLSearchParams(bodies[0]).get("note") === expected, JSON.stringify(approval));
+      }
+    }
+    record("browser approval: request IDs cannot be reused",
+      line("approval replay ") === "Err(Gone)", line("approval replay ") ?? "missing reply");
+    await waitFor("guarded lease restarted after denial", 10_000, () => line("approval rearmed "));
+    step = "takeover-held";
+    await json("approval /takeover-held");
+    record("browser approval: the request stays held before takeover",
+      !received.has("/takeover-held"), "the fixture server has received no POST");
+    ps("postclick", main.hwnd, Math.floor((right - left) * 0.65), Math.floor((bottom - top) * 0.65));
+    await waitFor("approval during takeover", 15_000, () => received.has("/takeover-held"));
+    record("browser approval: a held request can be approved during takeover",
+      !!line("approval takeover ") && received.get("/takeover-held")?.length === 1,
+      JSON.stringify(received.get("/takeover-held")));
   } catch (error) {
     record("browser service: fixture completed", false, String(error));
   } finally {

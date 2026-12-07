@@ -149,8 +149,21 @@ impl Render for ThreadView {
         let running = self.transcript.status == "running";
         let status = match self.transcript.status.as_str() {
             "" if self.request_error.is_none() => "Opening thread…",
-            "running" if !self.transcript.approvals.is_empty() => "Waiting for approval",
-            "running" => "Responding…",
+            "running"
+                if !self.transcript.approvals.is_empty()
+                    || self
+                        .transcript
+                        .browser
+                        .iter()
+                        .any(|work| !work.approvals.is_empty()) =>
+            {
+                "Waiting for approval"
+            }
+            "running" => self
+                .transcript
+                .browser_step
+                .as_deref()
+                .unwrap_or("Responding…"),
             "cancelled" | "interrupted" => "Stopped",
             "failed" => "Reply failed",
             _ => "",
@@ -174,7 +187,13 @@ impl Render for ThreadView {
                     div()
                         .text_color(theme.ink_3)
                         .text_size(px(12.))
-                        .child(if user { "You" } else { provider }),
+                        .child(if user {
+                            "You"
+                        } else if role == "browser" {
+                            "Browser"
+                        } else {
+                            provider
+                        }),
                 )
                 .child(div().min_w_0().whitespace_normal().child(text.clone()))
         });
@@ -260,6 +279,12 @@ impl Render for ThreadView {
                             .gap(px(18.))
                             .children(messages)
                             .children(approvals)
+                            .children(crate::thread_browser_view::work_rows(
+                                &self.transcript.browser,
+                                &self.thread.id,
+                                &self.shell,
+                                &theme,
+                            ))
                             .when(!status.is_empty(), |view| {
                                 view.child(div().px(px(16.)).text_color(theme.ink_3).child(status))
                             })

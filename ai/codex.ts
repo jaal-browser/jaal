@@ -121,13 +121,16 @@ export function codexProtocol(write: (frame: Frame) => void, emit: (event: Provi
 }
 
 export const codex: ProviderDriver = {
-  start({ cwd, prompt, nativeId, model, emit }) {
+  start({ cwd, prompt, nativeId, model, browserMcpUrl, emit }) {
     const env = { ...process.env };
     delete env.OPENAI_API_KEY;
     delete env.CODEX_API_KEY;
     delete env.CODEX_MANAGED_BY_NPM;
+    const mcp = browserMcpUrl
+      ? `mcp_servers={jaal={url=${JSON.stringify(browserMcpUrl)}}}`
+      : "mcp_servers={}";
     const proc = Bun.spawn([codexExecutable(), "app-server", "--stdio",
-      "-c", "mcp_servers={}", "-c", 'approval_policy="on-request"',
+      "-c", mcp, "-c", 'approval_policy="on-request"',
       "-c", 'sandbox_mode="read-only"', "-c", 'model_provider="openai"'], {
       cwd, env, stdin: "pipe", stdout: "pipe", stderr: "ignore",
     });

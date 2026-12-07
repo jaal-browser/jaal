@@ -803,6 +803,62 @@ fn browser_service_is_gated_and_delivers_a_json_reply() {
 }
 
 #[test]
+fn browser_screenshot_preserves_old_tables_and_decodes_png() {
+    unsafe extern "C" fn screenshot(
+        _tab: sys::jaal_handle,
+        epoch: u64,
+        reply: sys::jaal_browser_reply,
+        context: *mut c_void,
+    ) -> sys::jaal_status {
+        if epoch != 3 {
+            return sys::jaal_status::JAAL_ERR_GONE;
+        }
+        // SAFETY: the caller supplied its live callback context.
+        unsafe {
+            reply.unwrap()(
+                context,
+                sys::jaal_status::JAAL_OK,
+                c"{\"png\":\"iVBORw0KGgo=\"}".as_ptr(),
+            );
+        }
+        sys::jaal_status::JAAL_OK
+    }
+
+    let _guard = reset();
+    let table = sys::jaal_engine_api {
+        abi_minor: 21,
+        browser_screenshot: Some(screenshot),
+        ..*fake_table(ABI_MAJOR)
+    };
+    let tab = Tab(sys::jaal_handle {
+        slot: 4,
+        generation: 2,
+    });
+    let old = engine_with(Box::leak(Box::new(sys::jaal_engine_api {
+        abi_minor: 19,
+        struct_size: std::mem::offset_of!(sys::jaal_engine_api, browser_screenshot) as u32,
+        ..table
+    })))
+    .unwrap();
+    let lease = BrowserLease { tab, epoch: 3 };
+    assert_eq!(
+        old.browser_screenshot(lease, |_| panic!("unsupported callback")),
+        Err(Error::Unsupported),
+    );
+    let engine = engine_with(Box::leak(Box::new(table))).unwrap();
+    let (send, receive) = std::sync::mpsc::channel();
+    assert_eq!(
+        engine.browser_screenshot(lease, move |result| send.send(result).unwrap()),
+        Ok(()),
+    );
+    assert_eq!(receive.try_recv(), Ok(Ok("iVBORw0KGgo=".into())));
+    assert_eq!(
+        engine.browser_screenshot(BrowserLease { tab, epoch: 2 }, |_| panic!("stale callback")),
+        Err(Error::Gone),
+    );
+}
+
+#[test]
 fn browser_lease_event_requires_the_abi_and_full_field() {
     let tab = Tab(sys::jaal_handle {
         slot: 8,

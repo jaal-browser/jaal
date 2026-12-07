@@ -4,7 +4,7 @@ use gpui::{AnyElement, AppContext, Context, div, prelude::*, px, svg};
 use jaal_engine::{Error, Tab};
 use serde_json::{Value, json};
 
-use super::Shell;
+use super::{Shell, tab_element_id};
 use crate::{
     ai::{self, Thread},
     icons, log,
@@ -181,9 +181,13 @@ impl Shell {
         cx.notify();
     }
 
-    pub fn send_ai(&mut self, request: Value, cx: &mut Context<Self>) {
+    pub fn send_ai(&mut self, mut request: Value, cx: &mut Context<Self>) {
         let id = request["threadId"].as_str().map(str::to_owned);
-        let reply = self.ai.send(request);
+        let reply = if let Some(events) = self.prepare_thread_browser(&mut request, cx) {
+            self.ai.send_with_browser_events(request, events)
+        } else {
+            self.ai.send(request)
+        };
         cx.spawn(async move |this, cx| {
             let result = reply
                 .await
@@ -232,9 +236,11 @@ impl Shell {
         }
     }
 
-    fn update_thread(&self, cx: &mut Context<Self>) {
+    pub(super) fn update_thread(&self, cx: &mut Context<Self>) {
         if let (Some(view), Some(thread)) = (&self.thread_view, &self.selected_thread) {
-            let transcript = self.ai.transcript(&thread.id);
+            let mut transcript = self.ai.transcript(&thread.id);
+            transcript.browser = self.browser_thread_tabs(&thread.id);
+            transcript.browser_step = self.browser_thread_step(&thread.id);
             let theme = self.theme.clone();
             let error = self.thread_error.clone();
             if !transcript.status.is_empty() {
@@ -273,32 +279,105 @@ impl Shell {
                     .as_ref()
                     .is_some_and(|thread| thread.id == id);
                 div()
-                    .id(gpui::SharedString::from(format!("ai-thread-row-{id}")))
-                    .h(px(36.))
-                    .flex_none()
-                    .px(px(9.))
                     .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(px(10.))
-                    .text_size(px(12.5))
-                    .text_color(self.theme.ink)
-                    .when(selected, |row| row.bg(self.theme.fill))
-                    .hover(|row| row.bg(self.theme.fill_hover))
-                    .child(
-                        svg()
-                            .path(icons::FILE)
-                            .size(px(15.))
-                            .text_color(self.theme.accent_ink),
-                    )
+                    .flex_col()
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(thread.title.clone()),
+                            .id(gpui::SharedString::from(format!("ai-thread-row-{id}")))
+                            .relative()
+                            .h(px(36.))
+                            .flex_none()
+                            .px(px(9.))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .rounded(px(10.))
+                            .text_size(px(12.5))
+                            .text_color(self.theme.ink)
+                            .when(selected, |row| row.bg(self.theme.fill))
+                            .children(crate::thread_browser_view::fixture_target("thread"))
+                            .hover(|row| row.bg(self.theme.fill_hover))
+                            .child(
+                                svg()
+                                    .path(icons::FILE)
+                                    .size(px(15.))
+                                    .text_color(self.theme.accent_ink),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(thread.title.clone()),
+                            )
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)),
+                            ),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)))
+                    .children(
+                        self.browser_thread_tabs(&thread.id)
+                            .into_iter()
+                            .map(|work| {
+                                let tab = work.tab;
+                                let thread_id = thread.id.clone();
+                                let status = if work.paused {
+                                    "You took over"
+                                } else if work.approvals.is_empty() {
+                                    "Agent tab"
+                                } else {
+                                    "Waiting for approval"
+                                };
+                                div()
+                                    .id(gpui::SharedString::from(format!(
+                                        "agent-tab-{}",
+                                        tab_element_id(tab)
+                                    )))
+                                    .relative()
+                                    .ml(px(18.))
+                                    .px(px(9.))
+                                    .h(px(32.))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .rounded(px(8.))
+                                    .cursor_pointer()
+                                    .text_size(px(12.))
+                                    .text_color(self.theme.ink_2)
+                                    .hover(|row| row.bg(self.theme.fill_hover))
+                                    .child(div().truncate().flex_1().child(work.title))
+                                    .child(div().text_color(self.theme.accent_ink).child(status))
+                                    .children(crate::thread_browser_view::fixture_target(
+                                        "agent-tab",
+                                    ))
+                                    .when(work.paused && work.approvals.is_empty(), |row| {
+                                        row.child(
+                                            div()
+                                                .id(gpui::SharedString::from(format!(
+                                                    "agent-tab-give-back-{}",
+                                                    tab_element_id(tab)
+                                                )))
+                                                .relative()
+                                                .px(px(4.))
+                                                .underline()
+                                                .child("Give back")
+                                                .children(
+                                                    crate::thread_browser_view::fixture_target(
+                                                        "give-back",
+                                                    ),
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.give_back_browser_tab(&thread_id, tab, cx);
+                                                })),
+                                        )
+                                    })
+                                    .on_click(
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.activate_tab(tab, cx)
+                                        }),
+                                    )
+                            }),
+                    )
                     .into_any_element()
             })
             .collect()

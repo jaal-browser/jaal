@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 19
+#define JAAL_ENGINE_ABI_MINOR 21
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -348,6 +348,9 @@ typedef enum jaal_event_kind {
   JAAL_EVENT_COMPOSER_CATALOG = 24,
   JAAL_EVENT_COMPOSER_HISTORY_CLEARED = 25,
   JAAL_EVENT_COMPOSER_INPUT = 26,
+  // 1.21. The leased tab has a request awaiting user approval. `url`
+  // contains a JSON summary. `tab` and `lease_epoch` identify the lease.
+  JAAL_EVENT_BROWSER_APPROVAL = 27,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -918,6 +921,21 @@ typedef struct jaal_engine_api {
   // 1.19. Reads local history, bookmarks and site search templates. The
   // catalog arrives asynchronously as JAAL_EVENT_COMPOSER_CATALOG.
   jaal_status (*window_refresh_composer)(jaal_handle window);
+
+  // 1.21. Capture the viewport of a live leased tab. The callback receives
+  // {"png": "<base64>"} on success.
+  jaal_status (*browser_screenshot)(jaal_handle tab, uint64_t epoch,
+                                    jaal_browser_reply reply, void* user_data);
+  // 1.21. Starts a lease with request interception. Only GPUI may resolve
+  // the browser-issued request ID using the matching tab and epoch.
+  jaal_status (*browser_lease_start_guarded)(jaal_handle tab, uint64_t* out_epoch);
+  jaal_status (*browser_approval_resolve)(jaal_handle tab, uint64_t epoch,
+                                         const char* request_id, uint8_t approve);
+  // 1.21. Open a background tab and arm its lease before loading the target.
+  jaal_status (*browser_open_leased)(jaal_handle window, const char* url,
+                                     jaal_handle* out_tab, uint64_t* out_epoch);
+  // 1.21. Pause agent input while preserving an existing approval request.
+  jaal_status (*browser_lease_pause)(jaal_handle tab, uint64_t epoch);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

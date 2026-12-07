@@ -15,6 +15,10 @@ namespace base {
 class CommandLine;
 }
 
+namespace content {
+class NavigationThrottleRegistry;
+}
+
 class BrowserWindow;
 class BrowserWindowInterface;
 class ChromeBrowserMainParts;
@@ -63,5 +67,9 @@ extern bool g_jaal_skip_extension_post_install_dialog;
 using JaalShouldRecordClosedWindowHook =
     bool (*)(BrowserWindowInterface* browser);
 extern JaalShouldRecordClosedWindowHook g_jaal_should_record_closed_window;
+
+// chrome/browser/chrome_content_browser_client.cc.
+using JaalNavigationThrottleHook = void (*)(content::NavigationThrottleRegistry&);
+extern JaalNavigationThrottleHook g_jaal_navigation_throttle;
 
 #endif  // JAAL_HOOKS_H_

@@ -547,7 +547,8 @@ BrowserService* Engine::BrowserServiceForTab(jaal_handle handle) {
   return tab ? BrowserService::FromWebContents(tab->GetContents()) : nullptr;
 }
 
-jaal_status Engine::BrowserLeaseStart(jaal_handle handle, uint64_t* out_epoch) {
+jaal_status Engine::BrowserLeaseStart(jaal_handle handle, uint64_t* out_epoch,
+                                      bool guarded, const GURL* initial_url) {
   if (!out_epoch) {
     return JAAL_ERR_INVALID;
   }
@@ -559,6 +560,20 @@ jaal_status Engine::BrowserLeaseStart(jaal_handle handle, uint64_t* out_epoch) {
     return JAAL_ERR_DENIED;
   }
   auto* contents = tab->GetContents();
+  BrowserService::ApprovalEvent approval;
+  if (guarded) {
+    approval = base::BindRepeating(
+        [](base::WeakPtr<Engine> engine, jaal_handle tab, uint64_t epoch,
+           std::string summary) {
+          if (engine) {
+            engine->PostEvent({.kind = JAAL_EVENT_BROWSER_APPROVAL,
+                               .tab = tab,
+                               .url = std::move(summary),
+                               .lease_epoch = epoch});
+          }
+        },
+        weak_factory_.GetWeakPtr(), handle);
+  }
   BrowserService::CreateForWebContents(contents);
   const auto status = BrowserService::FromWebContents(contents)->Start(
       ++browser_lease_epoch_, base::BindRepeating(
@@ -567,7 +582,7 @@ jaal_status Engine::BrowserLeaseStart(jaal_handle handle, uint64_t* out_epoch) {
             if (engine) {
               engine->PostEvent({.kind = kind, .tab = tab, .lease_epoch = epoch});
             }
-          }, weak_factory_.GetWeakPtr(), handle));
+          }, weak_factory_.GetWeakPtr(), handle), std::move(approval), initial_url);
   if (status == JAAL_OK) {
     *out_epoch = browser_lease_epoch_;
   }
@@ -577,6 +592,45 @@ jaal_status Engine::BrowserLeaseStart(jaal_handle handle, uint64_t* out_epoch) {
 jaal_status Engine::BrowserLeaseEnd(jaal_handle tab, uint64_t epoch) {
   auto* service = BrowserServiceForTab(tab);
   return service ? service->End(epoch) : JAAL_ERR_GONE;
+}
+
+jaal_status Engine::BrowserLeasePause(jaal_handle tab, uint64_t epoch) {
+  auto* service = BrowserServiceForTab(tab);
+  return service ? service->Pause(epoch) : JAAL_ERR_GONE;
+}
+
+jaal_status Engine::BrowserOpenLeased(jaal_handle window, const char* url,
+                                    jaal_handle* out_tab, uint64_t* out_epoch) {
+  if (!url || !out_tab || !out_epoch) {
+    return JAAL_ERR_INVALID;
+  }
+  const GURL target(url);
+  if (!target.is_valid() || !target.SchemeIsHTTPOrHTTPS() ||
+      target.has_username() || target.has_password()) {
+    return JAAL_ERR_INVALID;
+  }
+  jaal_handle tab = {};
+  const auto open = TabOpen(window, "about:blank", false, &tab);
+  if (open != JAAL_OK) {
+    return open;
+  }
+  const auto lease = BrowserLeaseStart(tab, out_epoch, /*guarded=*/true, &target);
+  if (lease != JAAL_OK) {
+    TabClose(tab);
+    return lease;
+  }
+  *out_tab = tab;
+  return JAAL_OK;
+}
+
+jaal_status Engine::BrowserApprovalResolve(jaal_handle tab, uint64_t epoch,
+                                          const char* request_id, bool approve) {
+  if (!request_id) {
+    return JAAL_ERR_INVALID;
+  }
+  auto* service = BrowserServiceForTab(tab);
+  return service ? service->ResolveApproval(epoch, request_id, approve)
+                 : JAAL_ERR_GONE;
 }
 
 namespace {
@@ -610,6 +664,17 @@ jaal_status Engine::BrowserAct(jaal_handle tab, uint64_t epoch,
   }
   auto* service = BrowserServiceForTab(tab);
   return service ? service->Act(epoch, request, BrowserReply(reply, user_data))
+                 : JAAL_ERR_GONE;
+}
+
+jaal_status Engine::BrowserScreenshot(jaal_handle tab, uint64_t epoch,
+                                      jaal_browser_reply reply,
+                                      void* user_data) {
+  if (!reply) {
+    return JAAL_ERR_INVALID;
+  }
+  auto* service = BrowserServiceForTab(tab);
+  return service ? service->Screenshot(epoch, BrowserReply(reply, user_data))
                  : JAAL_ERR_GONE;
 }
 
@@ -2697,15 +2762,43 @@ jaal_status ApiBrowserLeaseStart(jaal_handle tab, uint64_t* out_epoch) {
   return Engine::Get().BrowserLeaseStart(tab, out_epoch);
 }
 
+jaal_status ApiBrowserLeaseStartGuarded(jaal_handle tab, uint64_t* out_epoch) {
+  ScopedApiCall call;
+  return Engine::Get().BrowserLeaseStart(tab, out_epoch, true);
+}
+
+jaal_status ApiBrowserApprovalResolve(jaal_handle tab, uint64_t epoch,
+                                      const char* request_id, uint8_t approve) {
+  ScopedApiCall call;
+  return Engine::Get().BrowserApprovalResolve(tab, epoch, request_id, approve != 0);
+}
+
+jaal_status ApiBrowserOpenLeased(jaal_handle window, const char* url,
+                                jaal_handle* out_tab, uint64_t* out_epoch) {
+  ScopedApiCall call;
+  return Engine::Get().BrowserOpenLeased(window, url, out_tab, out_epoch);
+}
+
 jaal_status ApiBrowserLeaseEnd(jaal_handle tab, uint64_t epoch) {
   ScopedApiCall call;
   return Engine::Get().BrowserLeaseEnd(tab, epoch);
+}
+
+jaal_status ApiBrowserLeasePause(jaal_handle tab, uint64_t epoch) {
+  ScopedApiCall call;
+  return Engine::Get().BrowserLeasePause(tab, epoch);
 }
 
 jaal_status ApiBrowserSnapshot(jaal_handle tab, uint64_t epoch,
                                 jaal_browser_reply reply, void* user_data) {
   ScopedApiCall call;
   return Engine::Get().BrowserSnapshot(tab, epoch, reply, user_data);
+}
+
+jaal_status ApiBrowserScreenshot(jaal_handle tab, uint64_t epoch,
+                                jaal_browser_reply reply, void* user_data) {
+  ScopedApiCall call;
+  return Engine::Get().BrowserScreenshot(tab, epoch, reply, user_data);
 }
 
 jaal_status ApiBrowserAct(jaal_handle tab, uint64_t epoch, const char* request,
@@ -2780,6 +2873,11 @@ constexpr jaal_engine_api kApi = {
     .get_pref = &ApiGetPref,
     .set_pref = &ApiSetPref,
     .window_refresh_composer = &ApiRefreshComposer,
+    .browser_screenshot = &ApiBrowserScreenshot,
+    .browser_lease_start_guarded = &ApiBrowserLeaseStartGuarded,
+    .browser_approval_resolve = &ApiBrowserApprovalResolve,
+    .browser_open_leased = &ApiBrowserOpenLeased,
+    .browser_lease_pause = &ApiBrowserLeasePause,
 };
 
 // The size of the first table version (1.0), which ends before the first

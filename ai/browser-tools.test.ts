@@ -1,0 +1,63 @@
+import { expect, test } from "bun:test";
+import { browserToolHandler, browserTools, serveBrowserTools } from "./browser-tools";
+
+test("browser tools validate arguments before dispatch", async () => {
+  const dispatched: unknown[] = [];
+  const call = browserToolHandler(async (request) => {
+    dispatched.push(request);
+    return request.method === "screenshot" ? "aW1hZ2U=" : { ok: true };
+  });
+  const actions = [{ type: "fill", ref: "e2", text: "Fixture" }];
+  const title = "Working on the fixture";
+  for (const [name, args, expected] of [
+    ["tabs", {}, { method: "tabs" }],
+    ["open", { url: "https://example.test" }, { method: "open", url: "https://example.test/" }],
+    ["snapshot", { tab: "a" }, { method: "snapshot", tab: "a" }],
+    ["act", { tab: "a", actions }, { method: "act", tab: "a", actions }],
+    ["read", { tab: "a" }, { method: "read", tab: "a" }],
+    ["find", { tab: "a", text: "Note" }, { method: "find", tab: "a", text: "Note" }],
+    ["sign_in", { tab: "a" }, { method: "sign_in", tab: "a" }],
+    ["request_takeover", { tab: "a" }, { method: "request_takeover", tab: "a" }],
+  ] as const) {
+    expect(await call(name, { ...args, title })).toEqual({ content: [{ type: "text", text: '{"ok":true}' }] });
+    expect(dispatched.at(-1)).toEqual({ ...expected, title });
+  }
+  expect(await call("screenshot", { tab: "a", title })).toEqual({
+    content: [{ type: "image", mimeType: "image/png", data: "aW1hZ2U=" }],
+  });
+  for (const method of ["DOMSnapshot.captureSnapshot", "Runtime.evaluate"]) {
+    expect((await call(method, { title })).isError).toBe(true);
+    expect((await call("act", { title, tab: "a", actions: [{ method }] })).isError).toBe(true);
+    expect((await call("act", { title, tab: "a", actions, method })).isError).toBe(true);
+  }
+  expect((await call("open", { title, url: "file:///private" })).isError).toBe(true);
+  expect((await call("tabs", {})).isError).toBe(true);
+  expect((await call("tabs", { title: "x".repeat(41) })).isError).toBe(true);
+  expect(dispatched).toHaveLength(9);
+});
+
+test("MCP advertises only the fixed tools with short descriptions", async () => {
+  const server = serveBrowserTools(async (call) => call);
+  const request = (method: string, params?: object, origin?: string) => fetch(server.url, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(origin && { origin }) },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  try {
+    expect((await (await request("initialize")).json()).result.capabilities).toEqual({ tools: {} });
+    const { result } = await (await request("tools/list")).json();
+    expect(result.tools.map((tool: { name: string }) => tool.name))
+      .toEqual(["tabs", "open", "snapshot", "act", "read", "find", "screenshot", "sign_in", "request_takeover"]);
+    // ASCII byte length is a conservative upper bound on byte-pair tokens.
+    const descriptionBudget = 375;
+    expect(Buffer.byteLength(browserTools.map((tool) => tool.description).join("\n")))
+      .toBeLessThanOrEqual(descriptionBudget);
+    expect((await request("tools/list", undefined, "https://example.test")).status).toBe(404);
+    const call = await request("tools/call", { name: "snapshot", arguments: { tab: "a", title: "Reading" } });
+    expect((await call.json()).result.content).toEqual([
+      { type: "text", text: '{"method":"snapshot","title":"Reading","tab":"a"}' },
+    ]);
+  } finally {
+    await server.close();
+  }
+});

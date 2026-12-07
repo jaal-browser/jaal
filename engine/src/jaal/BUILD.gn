@@ -9,6 +9,10 @@ source_set("hooks") {
 
 source_set("jaal") {
   sources = [
+    "browser_approval_navigation.cc",
+    "browser_approval_navigation.h",
+    "browser_request_guard.cc",
+    "browser_request_guard.h",
     "browser_service.cc",
     "browser_service.h",
     "browser_window.cc",
@@ -106,7 +110,9 @@ source_set("jaal") {
     "//ui/content_accelerators",
     "//ui/views/controls/webview",
     "//services/media_session/public/mojom",
+    "//crypto",
     "//net",
+    "//services/network/public/cpp",
     "//url",
   ]
 

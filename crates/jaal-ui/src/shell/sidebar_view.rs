@@ -1669,9 +1669,12 @@ impl Shell {
         let today: Vec<AnyElement> = self
             .today_tabs(space)
             .into_iter()
-            .filter_map(|tab| self.row_for(tab))
             .enumerate()
-            .map(|(index, row)| self.render_today_tab(index, row, cx))
+            .filter(|(_, tab)| !self.thread_browser.tabs.contains_key(tab))
+            .filter_map(|(index, tab)| {
+                self.row_for(tab)
+                    .map(|row| self.render_today_tab(index, row, cx))
+            })
             .collect();
         div()
             .id("lists")

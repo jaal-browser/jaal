@@ -20,6 +20,7 @@ export interface ProviderDriver {
     prompt: string;
     nativeId: string | null;
     model?: string;
+    browserMcpUrl?: string;
     emit: (event: ProviderEvent) => void;
   }): ProviderTurn;
 }

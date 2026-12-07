@@ -155,7 +155,12 @@ try {
     fresh().includes('ui: bar first row "Ask about this page", This tab: true'));
   ps("print", first.main.hwnd, join(artifacts, "ask-composer-light.png"));
   ps("postchars", bar.hwnd, prompt);
-  ps("postkey", bar.hwnd, "enter");
+  const enter = Number(ps("postkey", bar.hwnd, "enter", "timestamp"));
+  const thinking = await waitFor("Thinking painted in the thread", 6_000, () =>
+    fresh().match(/ui: Thinking painted at (\d+)/));
+  const feedbackMs = Number(thinking[1]) - enter;
+  record("Thinking paints within 300 ms of Enter", Number.isSafeInteger(feedbackMs) &&
+    feedbackMs >= 0 && feedbackMs <= 300, `${feedbackMs} ms from key dispatch to GPUI paint`);
   await waitFor("Ask selected without moving down", 6_000, () => fresh().includes("ui: bar picked Ask"));
   record("Ctrl+J selects Ask and attaches the page", true, artifacts);
   await waitFor("partial reply rendered", 25_000, () => /ui: AI thread rendered running \([1-9]\d* reply bytes\)/.test(readLog(log)));

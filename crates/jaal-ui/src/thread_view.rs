@@ -270,7 +270,39 @@ impl Render for ThreadView {
                             .children(messages)
                             .children(approvals)
                             .when(!status.is_empty(), |view| {
-                                view.child(div().px(px(16.)).text_color(theme.ink_3).child(status))
+                                view.child(
+                                    div()
+                                        .relative()
+                                        .px(px(16.))
+                                        .text_color(theme.ink_3)
+                                        .child(status)
+                                        .when(
+                                            status == "Thinking…" && self.thread.provider == "fake",
+                                            |line| {
+                                                line.child(
+                                                    gpui::canvas(
+                                                        |_, _, _| (),
+                                                        |bounds, (), _, _| {
+                                                            if bounds.size.height > px(0.) {
+                                                                let now =
+                                                                    std::time::SystemTime::now()
+                                                                        .duration_since(
+                                                                            std::time::UNIX_EPOCH,
+                                                                        )
+                                                                        .unwrap_or_default()
+                                                                        .as_millis();
+                                                                crate::log(&format!(
+                                                                    "ui: Thinking painted at {now}"
+                                                                ));
+                                                            }
+                                                        },
+                                                    )
+                                                    .absolute()
+                                                    .inset_0(),
+                                                )
+                                            },
+                                        ),
+                                )
                             })
                             .children(
                                 self.request_error

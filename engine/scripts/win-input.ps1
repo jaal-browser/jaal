@@ -414,7 +414,7 @@ switch ($Command) {
             $clip = [System.Drawing.Region]::FromHrgn($region)
             try {
               $clip.Translate($x, $y)
-              $canvas.SetClip($clip)
+              $canvas.SetClip($clip, [System.Drawing.Drawing2D.CombineMode]::Replace)
             } finally { $clip.Dispose() }
             foreach ($cx in @(0, ($width - 1))) {
               foreach ($cy in @(0, ($height - 1))) {

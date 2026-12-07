@@ -23,7 +23,7 @@ function fixture(files: string[]) {
   mkdirSync(patches);
   mkdirSync(join(engine, "src", "jaal"), { recursive: true });
   mkdirSync(join(engine, "public"));
-  for (const name of ["apply.ts", "check.ts", "lib.ts"]) copyFileSync(join(import.meta.dir, name), join(scripts, name));
+  for (const name of ["apply.ts", "check.ts", "lib.ts", "slot.ts"]) copyFileSync(join(import.meta.dir, name), join(scripts, name));
   const commit = run(["git", "rev-parse", "HEAD"], checkout).out.trim();
   writeFileSync(join(engine, "chromium.lock"), `version = "1.0"\ncommit = "${commit}"\n`);
   writeFileSync(join(engine, "public", "jaal_engine.h"), "// fixture header\n");

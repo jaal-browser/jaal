@@ -1,4 +1,7 @@
 mod bars;
+mod cleanup;
+mod cleanup_digest;
+mod cleanup_rules;
 mod downloads_view;
 mod library_ops;
 mod media_view;
@@ -305,6 +308,7 @@ pub struct Shell {
     info: Option<WindowInfo>,
     /// Favorites, spaces and pinned items, and where it is saved.
     layout: Layout,
+    cleanup: cleanup::Cleanup,
     layout_path: Option<PathBuf>,
     strip: Vec<Tab>,
     /// New Today tabs awaiting their move in Chromium, oldest first.
@@ -603,6 +607,7 @@ impl Shell {
             #[cfg(target_os = "windows")]
             update_restart: crate::updates::Restart::default(),
             ai: crate::ai::Ai::new(profile_dir.as_deref()),
+            cleanup: cleanup::Cleanup::new(learning_profile),
             thread_view: None,
             selected_thread: None,
             thread_clock: false,
@@ -683,6 +688,7 @@ impl Shell {
         if !this.ai.threads.is_empty() {
             this.start_thread_clock(cx);
         }
+        this.start_cleanup_clock(cx);
         this
     }
 
@@ -896,6 +902,9 @@ impl Shell {
         };
         self.track_page(state.tab, &state.url, &state.title);
         let same_page = self.tabs[index].url == state.url;
+        let new_web_tab = !(self.tabs[index].url.starts_with("http://")
+            || self.tabs[index].url.starts_with("https://"))
+            && (state.url.starts_with("http://") || state.url.starts_with("https://"));
         let current = self.tabs[index].favicon.take();
         if same_page
             && state.favicon.is_none()
@@ -945,6 +954,9 @@ impl Shell {
             self.on_active_changed(state.tab, cx);
             // Badges and icons are per tab.
             self.refresh_extensions(cx);
+        }
+        if new_web_tab {
+            self.route_cleanup_tab(state.tab);
         }
         self.sync_crash_view(cx);
         cx.notify();

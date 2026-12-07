@@ -121,7 +121,7 @@ export function codexProtocol(write: (frame: Frame) => void, emit: (event: Provi
 }
 
 export const codex: ProviderDriver = {
-  start({ cwd, prompt, nativeId, model, emit }) {
+  start({ cwd, prompt, nativeId, model, smallJob, emit }) {
     const env = { ...process.env };
     delete env.OPENAI_API_KEY;
     delete env.CODEX_API_KEY;
@@ -161,7 +161,7 @@ export const codex: ProviderDriver = {
       proc.stdin.flush();
       const { account } = await protocol.request("account/read", { refreshToken: false });
       if (account?.type !== "chatgpt") throw new Error("Run codex login with ChatGPT to use Ask.");
-      const options = { cwd, sandbox: "read-only", approvalPolicy: "on-request", ...(model ? { model } : {}) };
+      const options = { cwd, sandbox: "read-only", approvalPolicy: smallJob ? "never" : "on-request", ...(model ? { model } : {}) };
       const { thread } = nativeId
         ? await protocol.request("thread/resume", { ...options, threadId: nativeId })
         : await protocol.request("thread/start", options);

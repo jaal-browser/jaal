@@ -847,6 +847,17 @@ impl CommandBar {
     }
 
     fn accept(&mut self, disposition: Disposition, cx: &mut Context<Self>) {
+        if self.context.ai_available
+            && self.commands_mode
+            && let Some(words) = self.typed.trim().strip_prefix("rule ")
+        {
+            let words = words.to_owned();
+            self.close(true, cx);
+            let _ = self
+                .shell
+                .update(cx, |shell, cx| shell.review_cleanup_rule(&words, None, cx));
+            return;
+        }
         let picked = if disposition == Disposition::Ask {
             if !self.context.ai_available || self.typed.trim().is_empty() {
                 return;

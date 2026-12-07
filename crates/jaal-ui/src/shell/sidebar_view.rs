@@ -747,6 +747,7 @@ impl Shell {
             ],
             Node::Folder { .. } => vec![
                 Entry::item(None, "Rename", Action::RenameFolder(id)),
+                Entry::item(None, "What goes here", Action::CleanupFolderRule(id)),
                 Entry::item(None, "Change color", Action::RecolorFolder(id)),
                 Entry::item(
                     Some(icons::FOLDER),
@@ -893,6 +894,11 @@ impl Shell {
                 self.start_rename(id, cx);
             }
             Action::RenameFolder(id) => self.start_rename(id, cx),
+            Action::CleanupFolderRule(id) => {
+                if let Some(space) = self.layout.space_of_node(id) {
+                    self.open_cleanup_rule(Some((space, Some(id))), window, cx);
+                }
+            }
             Action::RecolorFolder(id) => {
                 if let Some(Node::Folder { color, .. }) = self.layout.node_mut(id) {
                     *color = color.next();
@@ -1041,6 +1047,11 @@ impl Shell {
                 };
                 match dragged {
                     Dragged::Tab(tab) => {
+                        if matches!(self.places.get(&tab), Some(Place::Today(_)))
+                            && let Spot::Into(folder) = spot
+                        {
+                            self.record_cleanup_move(tab, space, Some(folder));
+                        }
                         let saved = self.saved_from_tab(tab);
                         self.places.insert(tab, Place::Pinned(saved.id));
                         self.layout.put_node(space, Node::Item(saved), spot);
@@ -1093,6 +1104,10 @@ impl Shell {
             }
             Target::Space(space) => match dragged {
                 Dragged::Tab(tab) => {
+                    if matches!(self.places.get(&tab), Some(Place::Today(source)) if *source != space)
+                    {
+                        self.record_cleanup_move(tab, space, None);
+                    }
                     if self.places.get(&tab) == Some(&Place::Today(active))
                         && Some(tab) == self.active
                     {
@@ -1121,7 +1136,7 @@ impl Shell {
     }
 
     /// A favorite or pinned item for an open tab, from what it shows now.
-    fn saved_from_tab(&mut self, tab: Tab) -> Saved {
+    pub(super) fn saved_from_tab(&mut self, tab: Tab) -> Saved {
         let (url, title) = self
             .row_for(tab)
             .map(|row| (row.url.clone(), row.title.to_string()))
@@ -1566,6 +1581,7 @@ impl Shell {
             }))
             .child("Today")
             .child(div().flex_1().h(px(1.)).bg(theme.line))
+            .child(self.render_cleanup_button(cx))
             .child(
                 div()
                     .id("clear-today")
@@ -1685,6 +1701,7 @@ impl Shell {
             .child(self.render_pinned(cx))
             .children(self.render_archived_line(cx))
             .child(self.render_today_header(cx))
+            .children(self.render_cleanup_panel(cx))
             .child(
                 div()
                     .id("new-tab")

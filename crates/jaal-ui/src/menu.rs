@@ -42,6 +42,7 @@ pub enum Action {
     /// active space's.
     NewFolder(Option<Id>),
     RenameFolder(Id),
+    CleanupFolderRule(Id),
     /// Pins a tab into a folder, or moves a pinned item into one.
     MoveTabToFolder(Tab, Id),
     MoveNodeToFolder(Id, Id),

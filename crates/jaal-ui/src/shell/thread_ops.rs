@@ -14,6 +14,9 @@ use crate::{
 
 impl Shell {
     pub fn ask(&mut self, prompt: String, tab: Option<Tab>, cx: &mut Context<Self>) {
+        if !self.settings.ai_enabled {
+            return;
+        }
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,

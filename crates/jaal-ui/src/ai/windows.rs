@@ -21,12 +21,12 @@ use windows_sys::Win32::System::Pipes::{
 };
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
-type Job = (Value, oneshot::Sender<Result<(), String>>);
+type Job = (Value, oneshot::Sender<Result<Value, String>>);
 static WORKERS: OnceLock<Mutex<HashMap<PathBuf, mpsc::Sender<Job>>>> = OnceLock::new();
 const TIMEOUT: Duration = Duration::from_secs(36);
 const TICK: Duration = Duration::from_millis(20);
 
-pub(super) fn send(profile: &Path, request: Value) -> oneshot::Receiver<Result<(), String>> {
+pub(super) fn send(profile: &Path, request: Value) -> oneshot::Receiver<Result<Value, String>> {
     let mut workers = WORKERS.get_or_init(Mutex::default).lock().unwrap();
     let tx = workers.entry(profile.to_owned()).or_insert_with(|| {
         let (tx, rx) = mpsc::channel();
@@ -50,7 +50,7 @@ fn supervise(profile: &Path, jobs: mpsc::Receiver<Job>) {
         }
         match jobs.recv_timeout(Duration::from_secs(1)) {
             Ok((request, reply)) => {
-                let response = (|| -> io::Result<Result<(), String>> {
+                let response = (|| -> io::Result<Result<Value, String>> {
                     if worker.is_none() {
                         worker = Some(Worker::start(profile)?);
                     }
@@ -197,7 +197,7 @@ impl Worker {
         Ok(worker)
     }
 
-    fn submit(&mut self, mut request: Value) -> io::Result<Result<(), String>> {
+    fn submit(&mut self, mut request: Value) -> io::Result<Result<Value, String>> {
         let id = super::id();
         request["version"] = json!(1);
         request["id"] = json!(id);
@@ -210,7 +210,7 @@ impl Worker {
             if response["kind"] == "result" && response["id"] == id {
                 return Ok(match response["error"].as_str() {
                     Some(error) => Err(error.to_owned()),
-                    None => Ok(()),
+                    None => Ok(response["value"].clone()),
                 });
             }
         }

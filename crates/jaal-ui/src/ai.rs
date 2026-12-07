@@ -171,7 +171,7 @@ impl Ai {
         cfg!(windows) && self.profile.is_some()
     }
 
-    pub fn send(&self, request: Value) -> oneshot::Receiver<Result<(), String>> {
+    pub fn send(&self, request: Value) -> oneshot::Receiver<Result<Value, String>> {
         #[cfg(windows)]
         if let Some(profile) = &self.profile {
             return windows::send(profile, request);

@@ -6,7 +6,7 @@
     "pages": "bun scripts/make-pages.ts",
     "icons": "bun scripts/make-icons.ts",
     "lint": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings",
-    "test": "cargo test --workspace && bun test ./engine/scripts",
+    "test": "cargo test --workspace && bun test ./engine/scripts ./tools/board",
     "test:mock": "cargo test --locked -p jaal-engine --features mock && cargo test --locked -p jaal-ui --features mock-test mock::tests",
     "check": "bun scripts/check.ts"
   },

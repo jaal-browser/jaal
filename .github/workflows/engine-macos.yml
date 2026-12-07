@@ -79,6 +79,7 @@ jobs:
     env:
       ARGS: ${{ inputs.args }}
       N: ${{ inputs.n || github.run_number }}
+      RUSTC_WRAPPER: ''
     steps:
       - uses: actions/checkout@v4
 

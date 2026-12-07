@@ -79,6 +79,7 @@ jobs:
         shell: pwsh
     env:
       DEPOT_TOOLS_WIN_TOOLCHAIN: "0"
+      RUSTC_WRAPPER: ''
       ARGS: ${{ inputs.args }}
       N: ${{ inputs.n || github.run_number }}
     steps:

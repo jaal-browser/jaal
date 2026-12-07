@@ -10,10 +10,12 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { heavyJob } from "./heavy";
 import { ENGINE, checkTreeCommit, chromiumSrc, lock, ownFiles, patchedFiles, run, series } from "./lib";
 
 const src = chromiumSrc();
 checkTreeCommit(src);
+await heavyJob("engine");
 
 const patches = series();
 const paths = [...new Set(patches.flatMap(patchedFiles).map(({ path }) => path))];

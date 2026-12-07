@@ -26,6 +26,7 @@ test("apply reapplies overlapping patches and restores files dropped from the se
     mkdirSync(join(engine, "src"));
     mkdirSync(join(engine, "public"));
     copyFileSync(join(import.meta.dir, "apply.ts"), script);
+    copyFileSync(join(import.meta.dir, "heavy.ts"), join(scripts, "heavy.ts"));
     copyFileSync(join(import.meta.dir, "lib.ts"), join(scripts, "lib.ts"));
     const commit = run(["git", "rev-parse", "HEAD"], checkout).out.trim();
     writeFileSync(join(engine, "chromium.lock"), `version = "1.0"\ncommit = "${commit}"\n`);
@@ -41,7 +42,7 @@ test("apply reapplies overlapping patches and restores files dropped from the se
     const branchSeries = "first.patch\nsecond.patch\nbranch.patch\n";
     const apply = () => {
       const result = Bun.spawnSync([process.execPath, script], {
-        cwd: root, env: { ...process.env, JAAL_CHROMIUM_SRC: checkout },
+        cwd: root, env: { ...process.env, CI: "true", JAAL_CHROMIUM_SRC: checkout },
       });
       if (result.exitCode !== 0) throw new Error(result.stderr.toString());
     };

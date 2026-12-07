@@ -4,6 +4,7 @@
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { heavyJob } from "./heavy";
 import { ENGINE, REPO, chromiumSrc } from "./lib";
 
 /// The engine build the checks run. JAAL_ENGINE_OUT points them at another
@@ -61,7 +62,9 @@ function holdDesktopLock() {
   });
 }
 
-if (/^(acceptance|bench)/.test(entry) || entry === "check-daily.ts") holdDesktopLock();
+const benchmark = entry === "bench.ts";
+if (isBrowserCheck || benchmark) await heavyJob(benchmark ? "bench" : "regular");
+if (/^acceptance/.test(entry) || benchmark || entry === "check-daily.ts") holdDesktopLock();
 
 export type Rect = { left: number; top: number; right: number; bottom: number };
 

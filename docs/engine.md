@@ -47,7 +47,7 @@ Before changing the default, run the browser suite and M2 in both modes. Verify 
 
 ## Build and ship
 
-`bun engine/scripts/build.ts` builds `out/Release` on Windows. Use `--release` for the daily driver in `out/Daily`. The daily build expects Chrome and V8 PGO profiles. Fetch them through `sync.ts` for a new checkout. For an existing checkout, run these commands from the Chromium source root with `depot_tools` on PATH.
+`bun engine/scripts/build.ts --apply` applies and checks your worktree's changes, then builds `out/Release` on Windows. The same slot covers all three steps so another governed engine command cannot change the checkout during the build. Use `--release` for the daily driver in `out/Daily`. The daily build expects Chrome and V8 PGO profiles. Fetch them through `sync.ts` for a new checkout. For an existing checkout, run these commands from the Chromium source root with `depot_tools` on PATH.
 
 ```powershell
 python3 tools/update_pgo_profiles.py --target=win64 update --gs-url-base=chromium-optimization-profiles/pgo_profiles
@@ -56,13 +56,14 @@ python3 v8/tools/builtins-pgo/download_profiles.py download --depot-tools C:\src
 
 `package.ts` writes `jaal-engine-<chromium>-<n>-<os>-<arch>.tar.gz`, its checksum and manifest. See [Depot](depot.md) for packaging, artifacts and the update feed.
 
-For a local install, build `cargo build -p jaal-ui --release` and run `bun engine/scripts/install.ts`. Use the normal browser profile only for personal use.
+For a local install, build with `bun engine/scripts/heavy.ts -- cargo build -p jaal-ui --release` and run `bun engine/scripts/install.ts`. Use the normal browser profile only for personal use.
 
 ## Running the browser checks
 
-Build `jaal_ui.dll` with `cargo build -p jaal-ui --release`, then mirror the engine so checks have their own UI DLL.
+Build `jaal_ui.dll`, then mirror the engine so checks have their own UI DLL.
 
 ```powershell
+bun engine/scripts/heavy.ts -- cargo build -p jaal-ui --release
 bun engine/scripts/mirror-engine.ts
 $env:JAAL_ENGINE_OUT = (Resolve-Path target/engine-mirror).Path
 bun engine/scripts/checks.ts
@@ -71,7 +72,7 @@ bun engine/scripts/checks.ts --only address-bar,sidebar --jobs 1
 
 The mirror hardlinks engine files and copies the UI DLL. If replacing the DLL by hand, verify it is a separate file with `fsutil hardlink list`.
 
-The suite runs on inactive Windows desktops with fresh profiles, separate ports and capped concurrency across worktrees. A failed attempt retries alone. Both `FAIL` and `FLAKY` return a nonzero exit. Logs under `target/profiles/check-runs/` point to each check's artifacts. Run `bun engine/scripts/check-daily.ts` separately for the live-site soak. It needs network access and at least 3 GiB of available RAM, and writes under `target/daily/`.
+The suite runs on inactive Windows desktops with fresh profiles and separate ports. It holds one slot in the same local queue as Cargo and Chromium builds. The checks have their own concurrency and memory limits within that slot. A failed attempt retries alone. Both `FAIL` and `FLAKY` return a nonzero exit. Logs under `target/profiles/check-runs/` point to each check's artifacts. Run `bun engine/scripts/check-daily.ts` separately for the live-site soak. It needs network access and at least 3 GiB of available RAM, and writes under `target/daily/`.
 
 The following acceptance checks drive the foreground. Run one at a time with the desktop free. If a screen saver blocks input, use `engine/scripts/win-input.ps1 wake` before a run.
 

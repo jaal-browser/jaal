@@ -1,4 +1,4 @@
-// `bun engine/scripts/build.ts [--release] [--args <name> --out <dir>] [--jobs N]`:
+// `bun engine/scripts/build.ts [--apply] [--release] [--args <name> --out <dir>] [--jobs N]`:
 // build the engine in the Chromium checkout, after apply.ts: out/Release with
 // engine/args/windows-x64-dev.gn, or with --release out/Daily with
 // windows-x64-release.gn, the optimized build to use day to day (a first
@@ -13,6 +13,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { heavyJob } from "./heavy";
 import { ENGINE, chromiumSrc } from "./lib";
 
 const windows = process.platform === "win32";
@@ -32,6 +33,20 @@ const argsName = flag("--args") ?? (release ? "windows-x64-release" : "windows-x
 const outName = flag("--out") ?? (release ? "Daily" : flag("--args") ? argsName : "Release");
 const out = join(src, "out", outName);
 const args = readFileSync(join(ENGINE, "args", `${argsName}.gn`), "utf8");
+const requestedJobs = flag("--jobs");
+if (process.argv.includes("--jobs") && (!requestedJobs || !/^\d+$/.test(requestedJobs) || Number(requestedJobs) < 1)) {
+  throw new Error("--jobs needs a positive integer");
+}
+const limit = await heavyJob("engine");
+if (process.argv.includes("--apply")) {
+  for (const script of ["apply.ts", "check.ts"]) {
+    const step = Bun.spawn([process.execPath, join(import.meta.dir, script)], {
+      env: { ...process.env }, stdout: "inherit", stderr: "inherit",
+    });
+    const code = await step.exited;
+    if (code !== 0) process.exit(code);
+  }
+}
 mkdirSync(out, { recursive: true });
 // Changing args.gn makes GN regenerate and can rebuild everything, so only
 // write it when it differs.
@@ -40,8 +55,9 @@ if (!existsSync(join(out, "args.gn")) || readFileSync(join(out, "args.gn"), "utf
   console.log(`wrote ${join(out, "args.gn")}`);
 }
 
-// The laptop has 15 GB of RAM: 12 jobs left about 2 GB free in M0.
-const jobs = flag("--jobs") ?? String(Math.max(1, cpus().length - 4));
+const jobs = limit === undefined
+  ? requestedJobs ?? String(Math.max(1, cpus().length - 4))
+  : requestedJobs === undefined ? String(limit) : String(Math.min(Number(requestedJobs), limit));
 
 const depotTools =
   process.env.DEPOT_TOOLS ?? (windows ? "C:\\src\\depot_tools" : join(homedir(), "depot_tools"));

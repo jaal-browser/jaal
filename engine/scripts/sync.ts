@@ -15,12 +15,14 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { cpus, homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { heavyJob } from "./heavy";
 import { checkTreeCommit, chromiumSrc, lock } from "./lib";
 
 const windows = process.platform === "win32";
 const src = chromiumSrc();
 const root = dirname(src);
 const { version, commit } = lock();
+const limit = await heavyJob("engine");
 const depotTools =
   process.env.DEPOT_TOOLS ?? (windows ? "C:\\src\\depot_tools" : join(homedir(), "depot_tools"));
 const env: Record<string, string | undefined> = {
@@ -61,7 +63,7 @@ if (!existsSync(join(src, ".git"))) {
 }
 checkTreeCommit(src);
 
-const jobs = String(Math.min(32, cpus().length * 2));
+const jobs = String(limit ?? Math.min(32, cpus().length * 2));
 step(["gclient", "sync", "--no-history", "--nohooks", "--jobs", jobs], root);
 step(["gclient", "runhooks"], root);
 step(

@@ -1,0 +1,11 @@
+[build]
+rustc-wrapper = "sccache"
+incremental = false
+
+[env]
+# sccache 0.21 reads the root for each compile. Its default disk cache is
+# per user, so it is shared by worktrees without sharing their target dirs.
+SCCACHE_CACHE_SIZE = "20G"
+SCCACHE_BASEDIRS = { value = ".", relative = true }
+# jaal-shared's fixtures and GPUI's debug shaders open files at this path.
+SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS = "CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH"

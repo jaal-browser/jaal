@@ -5,6 +5,7 @@ import { availableParallelism, freemem } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { EXE, UI_LIBRARY, sleep } from "./accept";
+import { heavyJob } from "./heavy";
 import { REPO } from "./lib";
 
 const usage = "bun engine/scripts/checks.ts [--only address-bar,sidebar] [--jobs N] [--timeout SECONDS]";
@@ -44,12 +45,15 @@ async function main() {
   for (const name of names) {
     if (!scripts.includes(name)) throw new Error(`unknown check ${JSON.stringify(name)}. Run with --help to list the checks.`);
   }
-  const jobs = Math.min(names.length, positiveInteger(values.jobs, "--jobs"), 3, Math.max(1, Math.floor(availableParallelism() / 4)));
+  const requestedJobs = positiveInteger(values.jobs, "--jobs");
   const timeout = positiveInteger(values.timeout, "--timeout") * 1000;
   if (process.platform !== "win32") throw new Error("the native browser checks run on Windows");
   for (const path of [EXE, UI_LIBRARY]) {
     if (!existsSync(path)) throw new Error(`missing ${path}. Build the browser and UI or point JAAL_ENGINE_OUT at a mirror.`);
   }
+
+  const limit = await heavyJob();
+  const jobs = Math.min(names.length, requestedJobs, limit ?? 3, 3, Math.max(1, Math.floor(availableParallelism() / 4)));
 
   const root = join(REPO, "target", "profiles", "check-runs");
   mkdirSync(root, { recursive: true });
@@ -88,7 +92,7 @@ async function main() {
       const child = Bun.spawn([
         "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
         join(import.meta.dir, "check-desktop.ps1"), process.execPath, join(import.meta.dir, `check-${name}.ts`),
-      ], { stdout: fd, stderr: fd });
+      ], { env: { ...process.env }, stdout: fd, stderr: fd });
       active.add(child);
       const timer = setTimeout(() => {
         if (child.exitCode === null) {

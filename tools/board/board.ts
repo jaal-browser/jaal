@@ -1,6 +1,7 @@
 /*
- * jaal work board: one HTML page that shows every helper's work, the PRs, the builds,
- * the alpha and this laptop.
+ * jaal work board: one HTML page that answers "what do I need to know?" in order: what
+ * needs the developer, what is blocked or failing, what is moving, and what got done.
+ * Builds, the alpha and this laptop sit below; the laptop only speaks up when it's a problem.
  *
  *   bun tools/board/board.ts           write target/board/index.html once
  *   bun tools/board/board.ts --watch   rewrite it every 60 seconds; the open page reloads itself
@@ -23,13 +24,19 @@
  *         "pr": 75,                             PR number, if any
  *         "branch": "ui/real-favicons",         optional; finds the PR when "pr" is missing
  *         "now": "Draft PR: show real favicons for saved pages",   one line: what is happening now
- *         "updated": "2026-12-07T04:45:00-05:00"                   ISO time of the last change
+ *         "updated": "2026-12-07T04:45:00-05:00",                  ISO time of the last change
+ *         "needs": {                            only while the developer must act; the item
+ *           "kind": "try",                      then shows under "Needs you" and nowhere else
+ *           "ask": "Open jaal Dev and try Ask on a few pages"     decide | try | review | unblock
+ *         }
  *       }
  *     ]
  *   }
  *
- * For a blocked item, "now" says what it waits on. Unknown areas or statuses stop the script
- * with the item's title, so a typo shows up at once instead of as a missing row.
+ * For a blocked item, "now" says what it waits on. When only the developer can clear it (the
+ * Mac mini's SSD), add "needs" with kind "unblock". Draft GitHub releases show under "Needs you"
+ * on their own. Unknown areas, statuses or needs kinds stop the script with the item's title,
+ * so a typo shows up at once instead of as a missing row.
  */
 
 import { existsSync, readFileSync, renameSync, mkdirSync, statSync, statfsSync, writeFileSync, readdirSync } from "node:fs";
@@ -40,9 +47,11 @@ import { basename, dirname, join, parse, resolve } from "node:path";
 export const AREAS = ["AI", "engine", "UI", "extensions", "Mac", "build", "perf"] as const;
 export const STATUSES = ["queued", "working", "blocked", "in review", "merged", "done"] as const;
 export const MODELS = ["Sol", "Opus"] as const;
+export const NEEDS = ["decide", "try", "review", "unblock"] as const;
 
 type Area = (typeof AREAS)[number];
 type Status = (typeof STATUSES)[number];
+export type Needs = { kind: (typeof NEEDS)[number]; ask: string };
 
 export type Item = {
   title: string;
@@ -54,6 +63,7 @@ export type Item = {
   branch?: string;
   now: string;
   updated: string;
+  needs?: Needs;
 };
 export type Alpha = { name: string; release?: string; installer?: string };
 export type Work = { alpha?: Alpha; items: Item[] };
@@ -107,6 +117,9 @@ export function parseWork(text: string, file = "work.json"): Work {
     if (item.pr !== undefined && !Number.isInteger(item.pr)) throw new Error(`${file}: "${name}" has pr "${item.pr}"; use the PR number`);
     if (typeof item.now !== "string") throw new Error(`${file}: "${name}" needs a one-line "now"`);
     if (Number.isNaN(Date.parse(item.updated))) throw new Error(`${file}: "${name}" needs an ISO "updated" time`);
+    if (item.needs !== undefined && (!NEEDS.includes(item.needs?.kind) || typeof item.needs.ask !== "string" || !item.needs.ask)) {
+      throw new Error(`${file}: "${name}" has needs ${JSON.stringify(item.needs)}; use { "kind": one of ${NEEDS.join(", ")}, "ask": "what to do" }`);
+    }
   }
   return raw as Work;
 }
@@ -276,8 +289,9 @@ export function bytes(n: number): string {
   return `${Math.max(1, Math.round(n / 1e3))} KB`;
 }
 
-const ORDER: Record<Status, number> = { blocked: 0, working: 1, "in review": 2, queued: 3, merged: 4, done: 5 };
 const prUrl = (n: number) => `https://github.com/${REPO}/pull/${n}`;
+const RELEASES_URL = `https://github.com/${REPO}/releases`;
+const LOW_SHARE = 0.1;
 
 function runState(run: Run): { tone: string; word: string } {
   if (run.status === "none") return { tone: "queued", word: "no runs" };
@@ -287,123 +301,133 @@ function runState(run: Run): { tone: string; word: string } {
   return { tone: "blocked", word: "failed" };
 }
 
-const CHECK_WORD: Record<Check, string> = { passing: "checks pass", failing: "checks fail", running: "checks running", none: "no checks" };
-const CHECK_TONE: Record<Check, string> = { passing: "done", failing: "blocked", running: "working", none: "queued" };
+const NEED_WORD: Record<Needs["kind"], string> = { decide: "Decide", try: "Try", review: "Review", unblock: "Unblock" };
+const CHEVRON = `<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>`;
 
-const ICON = {
-  thread: `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10v7H7.5L4.5 13v-2.5H3z"/></svg>`,
-  pr: `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="12.5" r="1.5"/><path d="M4.5 5v6M11.5 11V7.5a2 2 0 0 0-2-2H7m1.5-1.5L7 5.5 8.5 7"/></svg>`,
-  out: `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3.5h-3v9h9v-3M9.5 2.5h4v4M13.5 2.5 8 8"/></svg>`,
-  down: `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>`,
-};
+type Ctx = { now: Date; open: OpenPr[]; openBy: Map<number, OpenPr>; mergedBy: Map<number, MergedPr> };
 
-function itemRow(item: Item, board: Board, openByNumber: Map<number, OpenPr>, mergedByNumber: Map<number, MergedPr>): string {
-  const open = Array.isArray(board.open) ? board.open : [];
-  const pr = item.pr ?? (item.branch ? open.find((p) => p.branch === item.branch)?.number : undefined);
-  let prChip = "";
-  if (pr) {
-    const live = openByNumber.get(pr);
-    const merged = mergedByNumber.get(pr);
-    const tone = live ? CHECK_TONE[live.checks] : merged ? "merged" : "queued";
-    const title = live ? `${live.draft ? "Draft, " : ""}${CHECK_WORD[live.checks]}` : merged ? `Merged ${ago(merged.mergedAt, board.generated)}` : "Pull request";
-    prChip = `<a class="chip pr" href="${prUrl(pr)}" title="${esc(title)}"><i class="dot ${tone}"></i>#${pr}</a>`;
-  }
-  const thread = item.thread
-    ? `<a class="icon-link" href="${esc(item.thread)}" title="Open the T3 thread" aria-label="Open the T3 thread for ${esc(item.title)}">${ICON.thread}</a>`
-    : `<span class="icon-link off" aria-hidden="true"></span>`;
-  const quiet = item.status === "done" || item.status === "merged" ? " quiet" : "";
-  return `<li class="item${quiet}">
-    <i class="dot ${item.status.replace(" ", "-")}" title="${esc(item.status)}"></i>
-    <div class="what"><span class="title">${esc(item.title)}</span><span class="now">${esc(item.now)}</span></div>
-    <span class="meta">
-      <span class="status-word ${item.status.replace(" ", "-")}">${esc(item.status)}</span>
-      ${item.model ? `<span class="chip model ${item.model.toLowerCase()}">${item.model}</span>` : `<span class="chip model none"></span>`}
-      ${prChip || `<span class="chip pr none"></span>`}
-      ${thread}
-      <time datetime="${esc(item.updated)}">${ago(item.updated, board.generated)}</time>
-    </span>
-  </li>`;
+const prFor = (item: Item, ctx: Ctx) => item.pr ?? (item.branch ? ctx.open.find((p) => p.branch === item.branch)?.number : undefined);
+
+// A PR's state in one or two words; failing checks beat everything else.
+function prState(n: number | undefined, ctx: Ctx): string {
+  if (!n) return "";
+  const live = ctx.openBy.get(n);
+  const [word, tone] = live
+    ? live.checks === "failing" ? ["checks failing", "bad"] : live.checks === "running" ? ["checks running", ""] : live.draft ? ["draft", ""] : ["ready", "good"]
+    : ctx.mergedBy.has(n) ? ["merged", "merged"] : ["", ""];
+  return `<a class="pr ${tone}" href="${prUrl(n)}"><span class="num">#${n}</span>${word ? ` ${word}` : ""}</a>`;
 }
 
-function section(label: string, body: string, extra = ""): string {
-  return `<section class="group"${extra}><h2 class="label">${label}</h2>${body}</section>`;
+function titleOf(item: Item): string {
+  return item.thread
+    ? `<a class="t" href="${esc(item.thread)}" title="${esc(item.now)}">${esc(item.title)}</a>`
+    : `<span class="t" title="${esc(item.now)}">${esc(item.title)}</span>`;
 }
 
-function gone(message: string): string {
-  return `<p class="empty">${esc(message)}</p>`;
+// Every work row shares one grid: dot, what, who, PR. A detail line, when given, sits under the title.
+function row(tone: string, title: string, detail: string, who: string, pr: string): string {
+  return `<li class="row"><i class="dot ${tone}"></i><span class="main">${title}${detail ? `<span class="d">${esc(detail)}</span>` : ""}</span><span class="who">${esc(who)}</span><span class="state">${pr}</span></li>`;
 }
+
+const itemRow = (item: Item, ctx: Ctx, detail = false) =>
+  row(item.status.replace(" ", "-"), titleOf(item), detail ? item.now : "", item.model ?? "", prState(prFor(item, ctx), ctx));
+
+function section(id: string, heading: string, count: number | "", body: string): string {
+  return `<section class="sec" id="${id}"><h2>${heading}${count ? `<span class="count">${count}</span>` : ""}</h2>${body}</section>`;
+}
+
+function disclosure(id: string, summary: string, body: string): string {
+  return `<details id="${id}"><summary>${CHEVRON}${summary}</summary>${body}</details>`;
+}
+
+const empty = (message: string) => `<p class="empty">${esc(message)}</p>`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const joinDots = (parts: string[]) => parts.filter(Boolean).join(`<span class="sep"> · </span>`);
 
 export function render(board: Board): string {
   const now = board.generated;
   const items = board.work.items;
-  const count = (s: Status) => items.filter((i) => i.status === s).length;
-  const openByNumber = new Map((Array.isArray(board.open) ? board.open : []).map((p) => [p.number, p]));
-  const mergedByNumber = new Map((Array.isArray(board.merged) ? board.merged : []).map((p) => [p.number, p]));
-  const row = (i: Item) => itemRow(i, board, openByNumber, mergedByNumber);
+  const open = Array.isArray(board.open) ? board.open : [];
+  const ctx: Ctx = {
+    now, open,
+    openBy: new Map(open.map((p) => [p.number, p])),
+    mergedBy: new Map((Array.isArray(board.merged) ? board.merged : []).map((p) => [p.number, p])),
+  };
+  const newest = (a: Item, b: Item) => b.updated.localeCompare(a.updated);
+  const finished = (i: Item) => i.status === "done" || i.status === "merged";
 
-  const engine = Array.isArray(board.runs) ? board.runs.find((r) => r.workflow === "Engine (Windows)") : undefined;
-  const engineState = engine ? runState(engine) : undefined;
-  const build = engine && engineState
-    ? `<a class="stat build" href="${esc(engine.url)}"><i class="dot ${engineState.tone}"></i><span><b>Engine build ${engineState.word}</b><small>${esc(engine.branch)} · ${ago(engine.ended ?? engine.started, now)}</small></span></a>`
-    : `<span class="stat build"><i class="dot queued"></i><span><b>Engine build unknown</b><small>${esc(typeof board.runs === "string" ? board.runs : "No run found")}</small></span></span>`;
+  // 1. Needs you: items the manager flagged, plus draft releases waiting to be published.
+  const needs = items.filter((i) => i.needs && !finished(i)).map((i) =>
+    need(i.needs!.kind, i.needs!.ask, joinDots([titleOf(i), esc(i.model ?? ""), prState(prFor(i, ctx), ctx)])));
+  const drafts = Array.isArray(board.releases) ? board.releases.filter((r) => r.draft) : [];
+  if (drafts.length) {
+    const ask = drafts.length === 1 ? `Publish or delete the draft release ${drafts[0].name}` : `Publish or delete ${drafts.length} draft releases`;
+    needs.push(need("review", ask, `<a class="t" href="${RELEASES_URL}">${esc(drafts.map((r) => r.name).join(", "))}</a>`));
+  }
 
-  const stats = (["working", "blocked", "in review"] as Status[]).map((s) =>
-    s === "blocked" && count(s)
-      ? `<a class="stat alarm" href="#blocked"><b class="n">${count(s)}</b><span>${s}</span></a>`
-      : `<span class="stat"><b class="n">${count(s)}</b><span>${s}</span></span>`).join("");
+  // 2. Blocked or failing: a failed workflow, a PR with failing checks, a blocked item.
+  const runs = Array.isArray(board.runs) ? board.runs : [];
+  const trouble = [
+    ...runs.filter((r) => runState(r).word === "failed")
+      .map((r) => row("blocked", `<a class="t" href="${esc(r.url)}">${esc(r.workflow)} failed</a>`, `${r.title} on ${r.branch}, ${ago(r.ended ?? r.started, now)}`, "", "")),
+    ...open.filter((p) => p.checks === "failing")
+      .map((p) => row("blocked", `<a class="t" href="${esc(p.url)}">${esc(p.title)}</a>`, `Checks fail on ${p.branch}`, "", prState(p.number, ctx))),
+    ...items.filter((i) => i.status === "blocked" && !i.needs).sort(newest).map((i) => itemRow(i, ctx, true)),
+  ];
 
-  const blocked = items.filter((i) => i.status === "blocked");
-  const blockedLane = blocked.length
-    ? `<section class="lane" id="blocked" aria-label="Blocked"><h2 class="label"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M4.2 11.8l7.6-7.6"/></svg>Blocked</h2><ul class="rows">${blocked.map(row).join("")}</ul></section>`
-    : "";
+  // 3. Moving now: one line per item in flight; hover a title for what it's doing.
+  const moving = items.filter((i) => (i.status === "working" || i.status === "in review") && !i.needs)
+    .sort((a, b) => (a.status === b.status ? 0 : a.status === "working" ? -1 : 1) || newest(a, b));
+  const queued = items.filter((i) => i.status === "queued" && !i.needs).sort(newest);
+  const linked = new Set(items.map((i) => prFor(i, ctx)).filter(Boolean));
+  const otherPrs = open.filter((p) => !linked.has(p.number) && p.checks !== "failing");
+  const later = [
+    queued.length ? disclosure("queued", `${queued.length} queued`, `<ul class="rows">${queued.map((i) => itemRow(i, ctx)).join("")}</ul>`) : "",
+    otherPrs.length
+      ? disclosure("other-prs", plural(otherPrs.length, "other open PR"), `<ul class="rows">${otherPrs.map((p) =>
+        row(p.draft ? "queued" : "in-review", `<a class="t" href="${esc(p.url)}">${esc(p.title)}</a>`, "", "", prState(p.number, ctx))).join("")}</ul>`)
+      : "",
+  ].join("");
 
-  const areas = AREAS.map((area) => {
-    const inArea = items.filter((i) => i.area === area && i.status !== "blocked").sort((a, b) => ORDER[a.status] - ORDER[b.status] || b.updated.localeCompare(a.updated));
-    if (!inArea.length) return "";
-    const active = inArea.filter((i) => i.status === "working" || i.status === "in review").length;
-    return section(`${esc(area)}<small>${active ? `${active} active` : ""}</small>`, `<ul class="rows">${inArea.map(row).join("")}</ul>`, ` id="area-${area.toLowerCase()}"`);
-  }).join("");
-
-  const openList = typeof board.open === "string" ? gone(board.open) : board.open.length
-    ? `<ul class="rows compact">${board.open.map((p) => `<li><a class="line" href="${esc(p.url)}"><i class="dot ${CHECK_TONE[p.checks]}" title="${CHECK_WORD[p.checks]}"></i><span class="num">#${p.number}</span><span class="t">${esc(p.title)}</span>${p.draft ? `<span class="chip">draft</span>` : ""}<span class="aside">${CHECK_WORD[p.checks]}</span><time>${ago(p.updated, now)}</time></a></li>`).join("")}</ul>`
-    : gone("No open pull requests.");
-
+  // 4. Done recently, folded into one line.
+  const done = items.filter(finished).sort(newest);
   const cutoff = now.getTime() - MERGED_DAYS * 86400e3;
   const recent = typeof board.merged === "string" ? board.merged : board.merged.filter((p) => Date.parse(p.mergedAt) >= cutoff);
-  const mergedList = typeof recent === "string" ? gone(recent) : recent.length
-    ? `<ul class="rows compact">${recent.slice(0, MERGED_SHOWN).map((p) => `<li><a class="line" href="${esc(p.url)}"><i class="dot merged"></i><span class="num">#${p.number}</span><span class="t">${esc(p.title)}</span><time>${ago(p.mergedAt, now)}</time></a></li>`).join("")}</ul>${recent.length > MERGED_SHOWN ? `<a class="more" href="https://github.com/${REPO}/pulls?q=is%3Apr+is%3Amerged">${recent.length - MERGED_SHOWN} more on GitHub</a>` : ""}`
-    : gone(`Nothing merged in the last ${MERGED_DAYS} days.`);
+  const mergedList = typeof recent === "string" ? empty(recent) : recent.length
+    ? `<ul class="merged-prs">${recent.map((p) => `<li><a href="${esc(p.url)}"><span class="num">#${p.number}</span><span class="t">${esc(p.title)}</span><time>${ago(p.mergedAt, now)}</time></a></li>`).join("")}</ul>`
+    : "";
+  const doneCount = joinDots([done.length ? plural(done.length, "item") : "", Array.isArray(recent) ? `${plural(recent.length, "PR")} merged in ${MERGED_DAYS} days` : ""]);
+  const doneBody = `${done.length ? `<ul class="rows">${done.map((i) => itemRow(i, ctx)).join("")}</ul>` : ""}${mergedList}`;
 
+  // Footer: builds, the alpha and this laptop, one line each.
+  const builds = typeof board.runs === "string"
+    ? `<span><i class="dot queued"></i>Engine build unknown: ${esc(board.runs)}</span>`
+    : board.runs.map((r) => {
+      const st = runState(r);
+      return `<a href="${esc(r.url)}" title="${esc(`${r.title} on ${r.branch}`)}"><i class="dot ${st.tone}"></i>${esc(r.workflow)} <span class="q">${st.word} ${ago(r.ended ?? r.started, now)}</span></a>`;
+    }).join("");
   const alpha = board.alpha;
-  const alphaCard = alpha ? `<section class="alpha" aria-label="Alpha">
-    <div class="alpha-head"><span class="eyebrow">Alpha</span>${alpha.version ? `<span class="ver">${esc(alpha.version)}</span>` : ""}</div>
-    <h2>${esc(alpha.name)}</h2>
-    ${alpha.installerBytes !== undefined
-      ? `<p class="sub">Installer built ${ago(alpha.installerDate, now)} · ${bytes(alpha.installerBytes)}</p><a class="file" href="${esc(pathUrl(dirname(alpha.installer!)))}" title="${esc(alpha.installer)}">${ICON.down}<span class="t">${esc(basename(alpha.installer!))}</span></a>`
-      : `<p class="sub">${alpha.installer ? `Installer not found at ${esc(alpha.installer)}` : "No installer yet"}</p>`}
-    ${alpha.releaseUrl ? `<div class="alpha-links"><a href="${esc(alpha.releaseUrl)}">Release page ${ICON.out}</a>${alpha.downloadUrl ? `<a href="${esc(alpha.downloadUrl)}">Download ${ICON.out}</a>` : ""}</div>` : ""}
-  </section>` : "";
-
-  const runsList = typeof board.runs === "string" ? gone(board.runs) : `<ul class="rows compact">${board.runs.map((r) => {
-    const st = runState(r);
-    const took = r.started ? duration(((r.ended ? Date.parse(r.ended) : now.getTime()) - Date.parse(r.started)) / 1000) : "";
-    return `<li><a class="line two" href="${esc(r.url)}"><i class="dot ${st.tone}"></i><span class="t"><b>${esc(r.workflow)}</b><small>${st.word}${took ? ` in ${took}` : ""}${r.branch ? ` · ${esc(r.branch)}` : ""}</small></span><time>${ago(r.ended ?? r.started, now)}</time></a></li>`;
-  }).join("")}</ul>`;
-
-  const releaseList = typeof board.releases === "string" ? gone(board.releases) : board.releases.length
-    ? `<ul class="rows compact">${board.releases.map((r) => `<li><a class="line" href="https://github.com/${REPO}/releases"><span class="t">${esc(r.name)}</span><span class="chip${r.draft ? "" : " live"}">${r.draft ? "draft" : r.prerelease ? "pre-release" : "published"}</span><time>${ago(r.date, now)}</time></a></li>`).join("")}</ul>`
-    : gone("No releases yet.");
+  const alphaLine = alpha ? `<span><i class="dot ${alpha.installerBytes !== undefined ? "done" : "queued"}"></i>${esc(alpha.name)}${alpha.version ? ` <code>${esc(alpha.version)}</code>` : ""}</span><span class="q">${joinDots([
+    alpha.installerBytes !== undefined ? `installer ${bytes(alpha.installerBytes)}, built ${ago(alpha.installerDate, now)}` : esc(alpha.installer ? `installer not found at ${alpha.installer}` : "no installer yet"),
+    alpha.installerBytes !== undefined ? `<a href="${esc(pathUrl(dirname(alpha.installer!)))}" title="${esc(alpha.installer)}">Folder</a>` : "",
+    alpha.releaseUrl ? `<a href="${esc(alpha.releaseUrl)}">Release</a>` : "",
+  ])}</span>` : "";
 
   const lap = board.laptop;
-  const meter = (label: string, free: number, total: number) => {
-    const used = total ? 1 - free / total : 0;
-    const tone = free / total < 0.1 ? " low" : "";
-    return `<div class="meter${tone}"><div class="meter-top"><span>${label}</span><span><b>${bytes(free)}</b> free of ${bytes(total)}</span></div><div class="bar"><i style="width:${(used * 100).toFixed(1)}%"></i></div></div>`;
-  };
-  const worktreeBytes = lap.worktrees.reduce((s, w) => s + w.bytes, 0);
-  const worktreeList = lap.worktrees.length
-    ? `<ul class="rows compact wt">${lap.worktrees.map((w) => `<li><span class="line" title="${esc(join(WORKTREES, w.name))}"><span class="t">${esc(w.branch)}</span>${w.merged ? `<span class="chip" title="This branch's PR is merged; the worktree can go">merged</span>` : ""}<span class="size">${bytes(w.bytes)}</span><time>${ago(w.created, now).replace(" ago", "")}</time></span></li>`).join("")}</ul>`
-    : gone(`No worktrees in ${WORKTREES}.`);
+  const mergedTrees = lap.worktrees.filter((w) => w.merged);
+  const treeBytes = lap.worktrees.reduce((s, w) => s + w.bytes, 0);
+  const problems = [
+    lap.freeRam / lap.totalRam < LOW_SHARE ? `${bytes(lap.freeRam)} of ${bytes(lap.totalRam)} memory free` : "",
+    lap.freeDisk / lap.totalDisk < LOW_SHARE ? `${bytes(lap.freeDisk)} free on ${esc(lap.drive)}` : "",
+    mergedTrees.length ? `${plural(mergedTrees.length, "merged worktree")} to remove` : "",
+  ].filter(Boolean);
+  const health = problems.length
+    ? `<span class="warn"><i class="dot blocked"></i>${joinDots(problems)}</span>`
+    : `<span class="q">${joinDots([`${bytes(lap.freeRam)} memory free`, `${bytes(lap.freeDisk)} free on ${esc(lap.drive)}`])}</span>`;
+  const trees = [...lap.worktrees].sort((a, b) => Number(b.merged) - Number(a.merged) || b.bytes - a.bytes);
+  const treeList = trees.length
+    ? `<ul class="trees">${trees.map((w) => `<li title="${esc(join(WORKTREES, w.name))}"><span class="t">${esc(w.branch)}</span>${w.merged ? `<span class="tag">merged</span>` : ""}<span class="size">${bytes(w.bytes)}</span></li>`).join("")}</ul>`
+    : empty(`No worktrees in ${WORKTREES}.`);
 
   const stamp = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
@@ -414,110 +438,114 @@ export function render(board: Board): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="${REFRESH_SECONDS}">
 <meta name="color-scheme" content="light dark">
-<title>${count("blocked") ? `${count("blocked")} blocked · ` : ""}${count("working")} working · jaal</title>
+<title>${needs.length ? `${needs.length} need you · ` : ""}${trouble.length ? `${trouble.length} blocked · ` : ""}jaal work</title>
 <style>${CSS}</style>
 </head>
 <body>
-<div class="window">
-  <aside class="side">
-    <header class="brand"><span class="mark" aria-hidden="true"></span><span>jaal <b>work</b></span><span class="grow"></span><span class="stamp" title="Refreshes every ${REFRESH_SECONDS} seconds">${stamp}</span></header>
-    ${alphaCard}
-    ${section("Builds", runsList)}
-    ${section("Releases", releaseList)}
-    ${section("This laptop", `${meter("Memory", lap.freeRam, lap.totalRam)}${meter(`Disk ${esc(lap.drive)}`, lap.freeDisk, lap.totalDisk)}`)}
-    ${section(`Worktrees<small>${lap.worktrees.length} · ${bytes(worktreeBytes)}</small>`, worktreeList)}
-  </aside>
-  <main class="page">
-    <header class="summary">
-      <h1>What's happening</h1>
-      <div class="stats">${stats}${build}</div>
-    </header>
-    ${blockedLane}
-    <div class="areas">${areas}</div>
-    <div class="prs">
-      ${section(`Open pull requests<small>${Array.isArray(board.open) ? board.open.length : ""}</small>`, openList)}
-      ${section(`Merged, last ${MERGED_DAYS} days<small>${Array.isArray(recent) ? recent.length : ""}</small>`, mergedList)}
-    </div>
-  </main>
-</div>
+<main class="page">
+  <header class="top"><span class="mark" aria-hidden="true"></span><span>jaal work</span><span class="grow"></span><span title="Refreshes every ${REFRESH_SECONDS} seconds">Updated ${stamp}</span></header>
+  ${section("needs", "Needs you", needs.length, needs.length ? `<ul class="needs">${needs.join("")}</ul>` : empty("Nothing needs you right now."))}
+  ${section("trouble", "Blocked or failing", trouble.length, trouble.length ? `<ul class="rows">${trouble.join("")}</ul>` : empty("Nothing is blocked or failing."))}
+  ${section("moving", "Moving now", moving.length, `${moving.length ? `<ul class="rows">${moving.map((i) => itemRow(i, ctx)).join("")}</ul>` : empty("Nothing is moving.")}${later}`)}
+  <section class="done-sec" id="done">${disclosure("done-list", `Done recently<span class="count">${doneCount}</span>`, doneBody)}</section>
+  <footer class="foot">
+    <div class="fl"><span class="k">Builds</span><span class="v">${builds}</span></div>
+    ${alpha ? `<div class="fl"><span class="k">Alpha</span><span class="v">${alphaLine}</span></div>` : ""}
+    <div class="fl laptop" id="laptop">${disclosure("worktrees", `<span class="k">Laptop</span><span class="v">${health}</span><span class="grow"></span><span class="q">${plural(lap.worktrees.length, "worktree")}${treeBytes ? `, ${bytes(treeBytes)}` : ""}</span>`, treeList)}</div>
+  </footer>
+</main>
+<script>
+// The page reloads every minute; keep each disclosure the way the developer left it.
+for (const d of document.querySelectorAll("details[id]")) {
+  try { if (localStorage.getItem("board:" + d.id) === "open") d.open = true; } catch {}
+  d.addEventListener("toggle", () => { try { localStorage.setItem("board:" + d.id, d.open ? "open" : "closed"); } catch {} });
+}
+</script>
 </body>
 </html>
 `;
+}
+
+function need(kind: Needs["kind"], ask: string, context: string): string {
+  return `<li class="need"><span class="kind">${NEED_WORD[kind]}</span><span class="main"><span class="ask">${esc(ask)}</span><span class="d">${context}</span></span></li>`;
 }
 
 function pathUrl(path: string): string {
   return "file:///" + path.replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/").replace(/^([A-Za-z])%3A/, "$1:");
 }
 
+// Three type sizes: 20px section heads, 14px rows, 12px for everything quiet.
 const CSS = `
 /* jaal's tokens, from docs/design/jaal.html: --h tints the chrome, --ha colors the accent. */
 :root {
   --h: 75; --ha: 42;
   --chrome-top: oklch(0.932 0.014 var(--h)); --chrome-bottom: oklch(0.9 0.02 var(--h));
   --ink: oklch(0.27 0.012 var(--h)); --ink-2: oklch(0.52 0.018 var(--h)); --ink-3: oklch(0.62 0.022 var(--h));
-  --fill: oklch(0.35 0.04 var(--h) / .085); --fill-hover: oklch(0.35 0.04 var(--h) / .05); --line: oklch(0.35 0.04 var(--h) / .14); --line-strong: oklch(0.35 0.04 var(--h) / .3);
-  --accent: oklch(0.58 0.15 var(--ha)); --accent-ink: oklch(0.47 0.14 var(--ha)); --accent-fill: oklch(0.58 0.15 var(--ha) / .14);
-  --danger: oklch(0.55 0.19 27); --danger-fill: oklch(0.55 0.19 27 / .09); --danger-line: oklch(0.55 0.19 27 / .28);
+  --fill-hover: oklch(0.35 0.04 var(--h) / .05); --line: oklch(0.35 0.04 var(--h) / .1); --line-strong: oklch(0.35 0.04 var(--h) / .3);
+  --accent: oklch(0.58 0.15 var(--ha)); --accent-ink: oklch(0.47 0.14 var(--ha)); --accent-fill: oklch(0.58 0.15 var(--ha) / .14); --accent-wash: oklch(0.58 0.15 var(--ha) / .055);
+  --danger: oklch(0.55 0.19 27);
   --review: oklch(0.62 0.13 85); --done: oklch(0.58 0.11 150); --merged: oklch(0.52 0.12 320);
-  --raised: #fff; --raised-shadow: 0 0 0 .5px oklch(0.3 0.04 var(--h) / .12), 0 1px 2.5px oklch(0.3 0.04 var(--h) / .16);
-  --page-shadow: 0 0 0 .5px oklch(0.3 0.04 var(--h) / .16), 0 2px 10px oklch(0.3 0.04 var(--h) / .12);
   --page: oklch(0.992 0.003 var(--h));
+  --page-shadow: 0 0 0 .5px oklch(0.3 0.04 var(--h) / .16), 0 2px 10px oklch(0.3 0.04 var(--h) / .12);
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --chrome-top: oklch(0.255 0.016 var(--h)); --chrome-bottom: oklch(0.215 0.018 var(--h));
     --ink: oklch(0.94 0.006 var(--h)); --ink-2: oklch(0.74 0.012 var(--h)); --ink-3: oklch(0.6 0.014 var(--h));
-    --fill: oklch(1 0 0 / .075); --fill-hover: oklch(1 0 0 / .045); --line: oklch(1 0 0 / .1); --line-strong: oklch(1 0 0 / .24);
-    --accent: oklch(0.76 0.13 var(--ha)); --accent-ink: oklch(0.83 0.11 var(--ha)); --accent-fill: oklch(0.76 0.13 var(--ha) / .2);
-    --danger: oklch(0.74 0.15 27); --danger-fill: oklch(0.74 0.15 27 / .1); --danger-line: oklch(0.74 0.15 27 / .3);
+    --fill-hover: oklch(1 0 0 / .045); --line: oklch(1 0 0 / .08); --line-strong: oklch(1 0 0 / .24);
+    --accent: oklch(0.76 0.13 var(--ha)); --accent-ink: oklch(0.83 0.11 var(--ha)); --accent-fill: oklch(0.76 0.13 var(--ha) / .2); --accent-wash: oklch(0.76 0.13 var(--ha) / .07);
+    --danger: oklch(0.74 0.15 27);
     --review: oklch(0.8 0.12 88); --done: oklch(0.76 0.12 150); --merged: oklch(0.74 0.1 320);
-    --raised: oklch(1 0 0 / .1); --raised-shadow: 0 0 0 .5px oklch(1 0 0 / .07), 0 1px 2px oklch(0 0 0 / .3);
-    --page-shadow: 0 0 0 .5px oklch(1 0 0 / .1), 0 2px 10px oklch(0 0 0 / .35);
     --page: oklch(0.235 0.012 var(--h));
+    --page-shadow: 0 0 0 .5px oklch(1 0 0 / .1), 0 2px 10px oklch(0 0 0 / .35);
   }
 }
 * { box-sizing: border-box; }
 html { background: var(--chrome-bottom); }
-body { margin: 0; min-height: 100vh; background: linear-gradient(180deg, var(--chrome-top), var(--chrome-bottom)) fixed; color: var(--ink); font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
+body { margin: 0; min-height: 100vh; padding: 24px 16px; background: linear-gradient(180deg, var(--chrome-top), var(--chrome-bottom)) fixed; color: var(--ink); font: 14px/22px "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
 a { color: inherit; text-decoration: none; }
-a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+a:hover { color: var(--accent-ink); }
+a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 ul { list-style: none; margin: 0; padding: 0; }
-h1, h2 { margin: 0; font: inherit; }
-.ic { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+h2 { margin: 0; font: inherit; }
+code { font: 12px ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--ink-3); }
 .grow { flex: 1; }
+.sep, .q { color: var(--ink-3); }
 
-/* The board is drawn as a jaal window: the sidebar on the chrome, the work on a raised page. */
-.window { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0 8px; max-width: 1480px; margin: 0 auto; padding: 8px 8px 8px 0; min-height: 100vh; }
-.side { padding: 0 10px 24px 14px; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-.page { background: var(--page); border-radius: 10px; box-shadow: var(--page-shadow); padding: 26px 32px 40px; min-width: 0; }
+/* One page, one column, like a jaal tab on the chrome gradient. */
+.page { max-width: 820px; margin: 0 auto; padding: 22px 44px 32px; background: var(--page); border-radius: 14px; box-shadow: var(--page-shadow); }
+.top { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); }
+.mark { width: 12px; height: 12px; border-radius: 4px; background: linear-gradient(135deg, var(--accent), oklch(0.66 0.13 calc(var(--ha) + 30))); }
 
-.brand { display: flex; align-items: center; gap: 9px; height: 42px; padding: 0 4px; color: var(--ink-2); font-size: 13px; }
-.brand b { color: var(--ink); font-weight: 600; }
-.mark { width: 16px; height: 16px; border-radius: 5px; background: linear-gradient(135deg, var(--accent), oklch(0.66 0.13 calc(var(--ha) + 30))); box-shadow: inset 0 0 0 .5px oklch(0 0 0 / .15); }
-.stamp { font-size: 11.5px; color: var(--ink-3); }
+.sec { margin-top: 36px; }
+.sec h2 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.012em; }
+.count { font-size: 12px; font-weight: 400; letter-spacing: 0; color: var(--ink-3); }
+.empty { margin: 0; color: var(--ink-3); }
 
-.label { display: flex; align-items: baseline; gap: 8px; height: 24px; padding: 0 9px; font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
-.label small { font-weight: 400; color: var(--ink-3); }
-.label .ic { align-self: center; color: var(--danger); margin-left: -1px; }
-.empty { margin: 2px 9px; color: var(--ink-3); font-size: 12px; }
+/* Needs you: the only tinted block. The ask leads; the item it belongs to follows, quietly. */
+.needs { border-radius: 12px; background: var(--accent-wash); }
+.need { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 14px; padding: 12px 16px; }
+.need + .need { border-top: 1px solid var(--line); }
+.kind { justify-self: start; align-self: start; height: 20px; margin-top: 1px; padding: 0 8px; border-radius: 6px; background: var(--accent-fill); color: var(--accent-ink); font-size: 12px; line-height: 20px; font-weight: 600; }
+.need .ask { display: block; font-weight: 600; }
 
-/* Sidebar rows: the same 30px rows as jaal's tab list. */
-.rows.compact li { display: block; }
-.line { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 9px; border-radius: 8px; min-width: 0; }
-a.line:hover { background: var(--fill-hover); }
-.line .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.line.two { padding-top: 5px; padding-bottom: 5px; align-items: flex-start; }
-.line.two .dot { margin-top: 5px; }
-.line.two b { display: block; font-weight: 500; }
-.line small, .line time, .line .aside, .line .size { font-size: 11.5px; color: var(--ink-3); }
-.line small { display: block; overflow: hidden; text-overflow: ellipsis; }
-.line time { flex: none; min-width: 52px; text-align: right; }
-.line .num { color: var(--ink-3); flex: none; min-width: 30px; }
-.line .size { flex: none; min-width: 48px; text-align: right; color: var(--ink-2); }
-.wt .line { min-height: 26px; }
-.wt time { min-width: 28px; }
+/* Work rows: dot, what, who, PR state. Columns line up across every section. */
+.row { display: grid; grid-template-columns: 8px minmax(0, 1fr) 40px 120px; align-items: baseline; gap: 14px; padding: 7px 0; }
+.row + .row { border-top: 1px solid var(--line); }
+.row .dot { align-self: start; margin-top: 7px; }
+.main { min-width: 0; }
+.main .t { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.main .d { display: block; font-size: 12px; line-height: 18px; color: var(--ink-3); }
+.need .main .d .t { display: inline; font-weight: 400; color: var(--ink-2); }
+.who { font-size: 12px; color: var(--ink-3); }
+.state { font-size: 12px; color: var(--ink-3); text-align: right; white-space: nowrap; }
+.pr .num { color: var(--ink-2); }
+.pr.bad, .pr.bad .num { color: var(--danger); }
+.pr.good { color: var(--done); }
+.pr.merged { color: var(--merged); }
+.need .pr { font-size: 12px; }
 
-.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--ink-3); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--ink-3); }
 .dot.working { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-fill); }
 .dot.blocked { background: var(--danger); }
 .dot.in-review { background: var(--review); }
@@ -525,100 +553,48 @@ a.line:hover { background: var(--fill-hover); }
 .dot.done { background: var(--done); }
 .dot.merged { background: var(--merged); }
 
-.chip { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 6px; background: var(--fill); color: var(--ink-2); font-size: 11px; font-weight: 500; }
-.chip.live { background: oklch(from var(--done) l c h / .16); color: var(--ink); }
-.chip .dot { width: 6px; height: 6px; box-shadow: none; }
+/* Disclosures fold the long lists into one quiet line each. */
+details > summary { display: flex; align-items: center; gap: 6px; padding: 5px 0; list-style: none; cursor: pointer; font-size: 12px; color: var(--ink-3); }
+details > summary::-webkit-details-marker { display: none; }
+details > summary:hover { color: var(--ink); }
+.chev { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s ease; }
+details[open] > summary .chev { transform: rotate(90deg); }
+#moving .rows + details, #moving details + details { margin-top: 6px; }
+details[open] > .rows { margin-bottom: 8px; }
 
-/* Alpha: the one raised card in the sidebar. */
-.alpha { background: var(--raised); box-shadow: var(--raised-shadow); border-radius: 10px; padding: 12px 12px 10px; display: flex; flex-direction: column; gap: 4px; }
-.alpha-head { display: flex; align-items: center; justify-content: space-between; }
-.eyebrow { font-size: 11px; font-weight: 600; color: var(--accent-ink); letter-spacing: .02em; }
-.ver { font: 500 11.5px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--ink-2); background: var(--fill); padding: 4px 6px; border-radius: 5px; }
-.alpha h2 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
-.alpha .sub { margin: 0; font-size: 11.5px; color: var(--ink-3); }
-.file { display: flex; align-items: center; gap: 8px; margin-top: 6px; height: 32px; padding: 0 9px; border-radius: 8px; background: var(--fill); color: var(--ink); font-size: 12.5px; }
-.file .ic { color: var(--accent-ink); }
-.file .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file:hover { background: var(--line); }
-.alpha-links { display: flex; gap: 14px; margin-top: 4px; padding: 0 2px; font-size: 12px; color: var(--ink-2); }
-.alpha-links a { display: inline-flex; align-items: center; gap: 4px; height: 24px; }
-.alpha-links a:hover { color: var(--accent-ink); }
-.alpha-links .ic { width: 12px; height: 12px; }
+.done-sec { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); }
+.done-sec > details > summary { font-size: 14px; font-weight: 600; color: var(--ink); }
+.done-sec .count { margin-left: 6px; }
+.merged-prs { columns: 2; column-gap: 28px; margin-top: 8px; }
+.merged-prs li { break-inside: avoid; }
+.merged-prs a { display: flex; gap: 8px; font-size: 12px; line-height: 26px; }
+.merged-prs .num { min-width: 30px; color: var(--ink-3); }
+.merged-prs .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.merged-prs time { color: var(--ink-3); }
 
-.meter { padding: 4px 9px 8px; }
-.meter-top { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-2); margin-bottom: 6px; }
-.meter-top b { color: var(--ink); font-weight: 600; }
-.bar { height: 4px; border-radius: 2px; background: var(--fill); overflow: hidden; }
-.bar i { display: block; height: 100%; border-radius: 2px; background: var(--ink-3); }
-.meter.low .bar i { background: var(--danger); }
-.meter.low .meter-top b { color: var(--danger); }
+/* Footer: builds, alpha and laptop as three quiet lines with one label column. */
+.foot { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-2); }
+.fl { display: flex; align-items: center; gap: 14px; min-height: 28px; }
+.fl > details { flex: 1; min-width: 0; }
+.fl summary { gap: 14px; padding: 3px 0; color: var(--ink-2); }
+.fl summary .chev { order: 9; }
+.fl summary > .q { white-space: nowrap; }
+.k { width: 52px; flex: none; color: var(--ink-3); }
+.v { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; min-width: 0; }
+.v .dot { width: 6px; height: 6px; margin-right: 7px; vertical-align: 1px; }
+.warn { color: var(--danger); }
+.trees { columns: 2; column-gap: 28px; padding: 6px 0 4px 66px; }
+.trees li { display: flex; gap: 8px; line-height: 24px; break-inside: avoid; }
+.trees .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trees .tag { color: var(--danger); }
+.trees .size { min-width: 48px; text-align: right; color: var(--ink-3); }
 
-/* Summary: the first thing on the page answers "what's happening". */
-.summary { margin-bottom: 26px; }
-.summary h1 { font-size: 12px; font-weight: 600; color: var(--ink-3); margin-bottom: 10px; }
-.stats { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
-.stat { display: flex; align-items: baseline; gap: 8px; padding: 10px 16px 10px 14px; border-radius: 10px; background: var(--fill-hover); color: var(--ink-2); font-size: 13px; }
-.stat:hover { background: var(--fill); }
-.stat .n { font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -.02em; color: var(--ink); }
-.stat.alarm { background: var(--danger-fill); color: var(--danger); }
-.stat.alarm .n { color: var(--danger); }
-.stat.build { align-items: center; gap: 10px; margin-left: auto; padding-right: 18px; }
-.stat.build b { display: block; color: var(--ink); font-weight: 600; }
-.stat.build small { display: block; font-size: 11.5px; color: var(--ink-3); }
-.stat.build .dot { width: 10px; height: 10px; }
-
-/* Work rows: status, what, then one column of meta so chips line up down the page. */
-.rows .item { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 8px; }
-.rows .item:hover { background: var(--fill-hover); }
-.item .what { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.item .title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item .now { color: var(--ink-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item .meta { display: grid; grid-template-columns: 70px 46px 58px 26px 56px; align-items: center; gap: 6px; justify-items: start; }
-.item .meta time { justify-self: end; font-size: 11.5px; color: var(--ink-3); }
-.status-word { font-size: 11.5px; color: var(--ink-3); }
-.status-word.working { color: var(--accent-ink); }
-.status-word.blocked { color: var(--danger); font-weight: 600; }
-.status-word.in-review { color: oklch(from var(--review) calc(l - .12) c h); }
-.chip.model.opus { background: var(--accent-fill); color: var(--accent-ink); }
-.chip.none { visibility: hidden; }
-.chip.pr:hover { background: var(--line); color: var(--ink); }
-.icon-link { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; color: var(--ink-3); }
-.icon-link:hover { background: var(--fill); color: var(--ink); }
-.icon-link .ic { width: 15px; height: 15px; }
-.item.quiet .title { color: var(--ink-2); font-weight: 400; }
-.item.quiet .dot { opacity: .7; }
-
-.areas { display: grid; gap: 22px; }
-.areas .group { border-top: 1px solid var(--line); padding-top: 12px; }
-.areas .group:first-child { border-top: 0; padding-top: 0; }
-.areas .label { margin-bottom: 2px; font-size: 12px; color: var(--ink); }
-
-/* The blocked lane sits above everything else and is the only red block on the page. */
-.lane { margin: 0 0 26px; padding: 10px 6px 6px; border-radius: 12px; background: var(--danger-fill); box-shadow: inset 0 0 0 1px var(--danger-line); }
-.lane .label { color: var(--danger); font-size: 12px; }
-.lane .item:hover { background: var(--danger-fill); }
-.lane .item .title { font-weight: 600; }
-.lane .item .now { color: var(--ink-2); white-space: normal; }
-
-.more { display: inline-block; margin: 4px 9px 0; font-size: 12px; color: var(--ink-2); }
-.more:hover { color: var(--accent-ink); }
-.prs { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 22px 28px; margin-top: 30px; padding-top: 16px; border-top: 1px solid var(--line); }
-
-@media (prefers-color-scheme: dark) {
-  .status-word.in-review { color: var(--review); }
-  .mark { box-shadow: inset 0 0 0 .5px oklch(1 0 0 / .2); }
-}
-@media (max-width: 1100px) {
-  .window { grid-template-columns: 260px minmax(0, 1fr); }
-  .page { padding: 22px 22px 32px; }
-  .item .meta { grid-template-columns: 46px 58px 26px 52px; }
-  .item .status-word { display: none; }
-}
-@media (max-width: 820px) {
-  .window { grid-template-columns: 1fr; padding: 8px; }
-  .page { order: -1; }
-  .side { padding: 8px 4px 24px; }
-  .stat.build { margin-left: 0; }
+@media (max-width: 720px) {
+  body { padding: 8px; }
+  .page { padding: 16px 18px 24px; }
+  .row { grid-template-columns: 8px minmax(0, 1fr) auto; }
+  .row .who { display: none; }
+  .merged-prs, .trees { columns: 1; padding-left: 0; }
 }
 `;
 

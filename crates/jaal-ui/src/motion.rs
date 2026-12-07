@@ -1,6 +1,12 @@
-//! Things that arrive overshoot
-//! a little and settle (about 320 ms); things that leave speed up and go
-//! (about 220 ms). When the system reduces motion, animations jump to the end.
+//! Motion tokens. Things that arrive overshoot a little and settle; things
+//! that leave speed up and go, faster than they came. Every duration is 150
+//! to 250 ms. When the system reduces motion, animations jump to the end.
+//!
+//! Use a [`Preset`] by what is happening, not by how it should look:
+//! OPEN for something appearing, CLOSE for it leaving, SWITCH for content
+//! replacing content (a section change), REORDER for a row moving to a new
+//! place, TOGGLE for a control changing value, HOVER for anything that
+//! follows the pointer and isn't a plain color change (those are instant).
 
 use gpui::Animation;
 use std::time::Duration;
@@ -22,9 +28,66 @@ pub fn ease_out(t: f32) -> f32 {
     cubic_bezier(0.2, 0.0, 0.0, 1.0, t)
 }
 
-pub const ARRIVE: Duration = Duration::from_millis(320);
-pub const POP: Duration = Duration::from_millis(260);
-pub const GO: Duration = Duration::from_millis(220);
+pub const FAST: Duration = Duration::from_millis(150);
+pub const BASE: Duration = Duration::from_millis(200);
+pub const SLOW: Duration = Duration::from_millis(250);
+
+/// A duration and the curve to play it on.
+#[derive(Clone, Copy)]
+pub struct Preset {
+    pub duration: Duration,
+    pub curve: fn(f32) -> f32,
+}
+
+impl Preset {
+    /// A GPUI animation of this length, linear: apply [`Preset::ease`] in
+    /// the animator, since GPUI requires its easing to stay in 0..=1 and a
+    /// spring passes 1.
+    pub fn animation(self) -> Animation {
+        Animation::new(duration(self.duration))
+    }
+
+    pub fn ease(self, t: f32) -> f32 {
+        (self.curve)(t)
+    }
+}
+
+/// A panel, a page such as the Library, or a menu appearing.
+pub const OPEN: Preset = Preset {
+    duration: SLOW,
+    curve: spring,
+};
+/// It leaving. Exits are quicker than entrances and never overshoot.
+pub const CLOSE: Preset = Preset {
+    duration: FAST,
+    curve: leave,
+};
+/// New content replacing old in the same place, such as a section change.
+pub const SWITCH: Preset = Preset {
+    duration: BASE,
+    curve: ease_out,
+};
+/// A row sliding to its new place in a list.
+pub const REORDER: Preset = Preset {
+    duration: SLOW,
+    curve: spring,
+};
+/// A switch's knob, a checkbox's mark.
+pub const TOGGLE: Preset = Preset {
+    duration: BASE,
+    curve: spring,
+};
+/// Something that follows the pointer beyond a color, such as a row's
+/// buttons fading in. Hover colors themselves change at once.
+pub const HOVER: Preset = Preset {
+    duration: FAST,
+    curve: ease_out,
+};
+
+/// Older names, kept for the sidebar's motion.
+pub const ARRIVE: Duration = SLOW;
+pub const POP: Duration = SLOW;
+pub const GO: Duration = BASE;
 
 /// `duration`, or next to nothing when the user turned animations off.
 pub fn duration(duration: Duration) -> Duration {
@@ -186,6 +249,17 @@ mod tests {
     fn leaving_starts_slow_and_colors_never_overshoot() {
         assert!(leave(0.25) < 0.1);
         assert!((1..100).all(|i| ease_out(i as f32 / 100.) <= 1.));
+    }
+
+    #[test]
+    fn every_preset_takes_150_to_250_ms_and_exits_are_quickest() {
+        for preset in [OPEN, CLOSE, SWITCH, REORDER, TOGGLE, HOVER] {
+            let ms = preset.duration.as_millis();
+            assert!((150..=250).contains(&ms), "{ms} ms");
+            assert_eq!(preset.ease(1.), 1.);
+        }
+        assert!(CLOSE.duration < OPEN.duration);
+        assert!((1..100).all(|i| CLOSE.ease(i as f32 / 100.) <= 1.));
     }
 
     #[test]

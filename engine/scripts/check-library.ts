@@ -1,6 +1,6 @@
 // `bun engine/scripts/check-library.ts`: the Library.
 //
-// A Today tab that closes leaves a task in the Library's Journal file,
+// A Today tab that closes leaves a task in the Library's History file,
 // named after its page. The Library button at the left of the foot opens
 // the Library as its own window over the page area, beside the sidebar,
 // and Esc closes it.
@@ -86,7 +86,7 @@ try {
     tasks().find((t) => t.pages.some((p) => p.url.includes("example.org"))),
   ).catch(() => undefined);
   record(
-    "library: a Today tab that closes leaves a task in the Journal, named after its page",
+    "library: a Today tab that closes leaves a task in History, named after its page",
     task !== undefined && task.how === "closed" && task.title.length > 0,
     task ? `"${task.title}", ${task.how}` : `no task in ${libraryFile}`,
   );

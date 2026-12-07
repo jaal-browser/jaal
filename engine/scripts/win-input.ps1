@@ -10,6 +10,7 @@
 #   win-input.ps1 type <text>              types the text into the focused window
 #   win-input.ps1 place <hwnd> <x> <y> <w> <h>   moves and resizes the window
 #   win-input.ps1 show <hwnd> <minimize|maximize|restore>
+#   win-input.ps1 postclickseries <hwnd> <clickhwnd> <x> <y> <prefix> <n>   click, then n frames of hwnd
 #   win-input.ps1 state <hwnd>             -> minimized, maximized or normal
 #   win-input.ps1 foreground               -> the foreground window's handle
 #   win-input.ps1 shot <hwnd> <png>        screenshot of the window's rectangle
@@ -444,6 +445,32 @@ switch ($Command) {
       $bmp.Save("$B-$i.png"); $bmp.Dispose()
       Start-Sleep -Milliseconds ([int]$D)
     }
+  }
+  "postclickseries" {
+    # Posts a click to window B at (C, D) in its client pixels, then takes
+    # F pictures of window A as fast as it can, as E-0.png, E-1.png...: an
+    # animation the click starts, from its first frame. One process, so
+    # PowerShell's start-up doesn't fall between the click and the frames.
+    $target = [IntPtr][long]$B
+    $lp = [IntPtr](([int]$D -shl 16) -bor ([int]$C -band 0xFFFF))
+    [void][JaalWin]::PostMessageW($target, 0x0200, [IntPtr]0, $lp)
+    [void][JaalWin]::PostMessageW($target, 0x0201, [IntPtr]1, $lp)
+    [void][JaalWin]::PostMessageW($target, 0x0202, [IntPtr]0, $lp)
+    $h = [IntPtr][long]$A
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $times = @()
+    for ($i = 0; $i -lt [int]$F; $i++) {
+      $r = New-Object JaalWin+RECT
+      [void][JaalWin]::GetWindowRect($h, [ref]$r)
+      $bmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, $r.Right - $r.Left)), ([Math]::Max(1, $r.Bottom - $r.Top))
+      $g = [System.Drawing.Graphics]::FromImage($bmp)
+      $dc = $g.GetHdc()
+      [void][JaalWin]::PrintWindow($h, $dc, 2)
+      $g.ReleaseHdc($dc); $g.Dispose()
+      $times += $clock.ElapsedMilliseconds
+      $bmp.Save("$E-$i.png"); $bmp.Dispose()
+    }
+    $times -join " "
   }
   "postmove" {
     # The pointer moving over the window at client pixel (B, C), with no

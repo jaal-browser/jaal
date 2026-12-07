@@ -61,7 +61,7 @@ function holdDesktopLock() {
   });
 }
 
-if (/^(acceptance|bench)/.test(entry) || entry === "check-daily.ts") holdDesktopLock();
+if (/^(acceptance|bench)/.test(entry) || entry === "check-daily.ts" || entry === "screens.ts") holdDesktopLock();
 
 export type Rect = { left: number; top: number; right: number; bottom: number };
 

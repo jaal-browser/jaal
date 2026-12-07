@@ -352,6 +352,8 @@ pub struct Shell {
     pub(crate) update_status: String,
     #[cfg(target_os = "windows")]
     pub(crate) update_restart: crate::updates::Restart,
+    /// The Library fading out after it closed, until its window goes.
+    library_leaving: Option<Hosted<crate::library_view::LibraryView>>,
     ai: crate::ai::Ai,
     thread_view: Option<Hosted<crate::thread_view::ThreadView>>,
     selected_thread: Option<crate::ai::Thread>,
@@ -602,6 +604,7 @@ impl Shell {
             update_status: String::new(),
             #[cfg(target_os = "windows")]
             update_restart: crate::updates::Restart::default(),
+            library_leaving: None,
             ai: crate::ai::Ai::new(profile_dir.as_deref()),
             thread_view: None,
             selected_thread: None,

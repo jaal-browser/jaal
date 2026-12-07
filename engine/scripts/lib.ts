@@ -87,6 +87,29 @@ export function matchesPatchedFile(want: Buffer, have: Buffer, binary: boolean):
   }
 }
 
+// Each path's bytes at `commit`, read with one git process. A path the
+// commit doesn't have, such as a file a patch creates, is left out.
+export function filesAtCommit(src: string, commit: string, paths: string[]): Map<string, Buffer> {
+  const r = Bun.spawnSync(["git", "cat-file", "--batch"], {
+    cwd: src, stdin: Buffer.from(paths.map((path) => `${commit}:${path}\n`).join("")), stdout: "pipe", stderr: "pipe",
+  });
+  if (r.exitCode !== 0) throw new Error(`git cat-file failed in ${src}: ${r.stderr.toString()}`);
+  const out = r.stdout;
+  const files = new Map<string, Buffer>();
+  let at = 0;
+  for (const path of paths) {
+    const end = out.indexOf(10, at);
+    const header = out.subarray(at, end).toString();
+    at = end + 1;
+    const blob = /^[0-9a-f]+ blob (\d+)$/.exec(header);
+    if (!blob) continue;
+    const size = Number(blob[1]);
+    files.set(path, Buffer.from(out.subarray(at, at + size)));
+    at += size + 1;
+  }
+  return files;
+}
+
 export function run(cmd: string[], cwd: string, opts: { allowFail?: boolean } = {}) {
   const r = Bun.spawnSync(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
   const out = r.stdout.toString();

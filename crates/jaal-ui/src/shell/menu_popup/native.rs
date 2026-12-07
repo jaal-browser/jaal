@@ -6,7 +6,7 @@ use windows_sys::Win32::{
             DWMNCRP_ENABLED, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE,
             DWMWCP_ROUND, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
         },
-        Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn},
+        Gdi::{CreateRoundRectRgn, DeleteObject, GetWindowRgnBox, SetWindowRgn},
     },
     UI::{
         Controls::MARGINS,
@@ -94,16 +94,19 @@ unsafe fn apply_region(hwnd: HWND) {
         if GetWindowRect(hwnd, &mut rect) == 0 {
             return;
         }
+        let width = rect.right - rect.left;
+        let height = rect.bottom - rect.top;
+        let mut current = RECT::default();
+        // SetWindowRgn itself sends a window-position message.
+        if GetWindowRgnBox(hwnd, &mut current) > 0
+            && current.right == width
+            && current.bottom == height
+        {
+            return;
+        }
         let scale = GetDpiForWindow(hwnd) as f32 / 96.;
         let diameter = (2. * crate::menu::RADIUS * scale).round() as i32;
-        let region = CreateRoundRectRgn(
-            0,
-            0,
-            rect.right - rect.left,
-            rect.bottom - rect.top,
-            diameter,
-            diameter,
-        );
+        let region = CreateRoundRectRgn(0, 0, width, height, diameter, diameter);
         if !region.is_null() && SetWindowRgn(hwnd, region, 1) == 0 {
             // Windows owns the region only after a successful SetWindowRgn.
             DeleteObject(region);

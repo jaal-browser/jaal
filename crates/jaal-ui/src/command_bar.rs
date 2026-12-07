@@ -847,23 +847,15 @@ impl CommandBar {
     }
 
     fn accept(&mut self, disposition: Disposition, cx: &mut Context<Self>) {
-        if disposition == Disposition::Ask {
+        let picked = if disposition == Disposition::Ask {
             if !self.context.ai_available || self.typed.trim().is_empty() {
                 return;
             }
-            let text = self.typed.trim().to_owned();
-            self.suggest_task = None;
-            self.context
-                .learning
-                .remember(&text, "ask", crate::library::now());
-            let _ = self.engine.stop_suggesting(self.engine_window);
-            log("ui: bar picked Ask");
-            let _ = self.shell.update(cx, |shell, cx| {
-                shell.close_command_bar(false, cx);
-                shell.ask(text, cx);
-            });
-            return;
-        }
+            Some(Pick::Ask(self.typed.trim().to_owned()))
+        } else {
+            self.selected
+                .and_then(|index| self.results.picks().get(index).map(|pick| (*pick).clone()))
+        };
         let new_tab = matches!(disposition, Disposition::NewTab | Disposition::Background);
         if new_tab
             && !self.original_address_selected
@@ -872,9 +864,6 @@ impl CommandBar {
         {
             return;
         }
-        let picked = self
-            .selected
-            .and_then(|index| self.results.picks().get(index).map(|pick| (*pick).clone()));
         let pick = match (picked, &self.context.this_tab) {
             // The top hit is still the typed text while Chrome answers for
             // the latest key, but the field shows a completion: Enter goes

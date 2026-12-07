@@ -623,7 +623,11 @@ fn engine_with(table: *const sys::jaal_engine_api) -> Result<Engine, Error> {
 }
 
 /// The table an older engine allocates: only the fields before `end`.
-fn older_table(table: sys::jaal_engine_api, end: usize, abi_minor: u32) -> *const sys::jaal_engine_api {
+fn older_table(
+    table: sys::jaal_engine_api,
+    end: usize,
+    abi_minor: u32,
+) -> *const sys::jaal_engine_api {
     let table = sys::jaal_engine_api {
         struct_size: end as u32,
         abi_minor,

@@ -608,7 +608,7 @@ impl Shell {
             #[cfg(target_os = "windows")]
             update_restart: crate::updates::Restart::default(),
             ai: crate::ai::Ai::new(profile_dir.as_deref()),
-            cleanup: cleanup::Cleanup::new(profile_dir.as_deref(), learning_profile.is_none()),
+            cleanup: cleanup::Cleanup::new(profile_dir.as_deref(), learning_profile.is_none(), cx),
             thread_view: None,
             selected_thread: None,
             thread_clock: false,

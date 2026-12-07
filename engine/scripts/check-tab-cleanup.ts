@@ -23,14 +23,15 @@ const fixture = Bun.serve({
   ),
 });
 
-async function exercise(theme: "light" | "dark") {
-  const profile = join(root, theme);
-  const log = join(root, `${theme}.log`);
+async function exercise(theme: "light" | "dark", narrow = false) {
+  const variant = narrow ? "narrow" : theme;
+  const profile = join(root, variant);
+  const log = join(root, `${variant}.log`);
   const file = join(profile, "Default", "jaal-sidebar.json");
   rmSync(log, { force: true });
   mkdirSync(join(profile, "Default"), { recursive: true });
   writeFileSync(file, JSON.stringify({
-    version: 1, next_id: 5, active_space: 1, tabs: [], compact: false,
+    version: 1, next_id: 5, active_space: 1, tabs: [], compact: false, sidebar_width: narrow ? 200 : 236,
     favorites: [{ id: 3, title: "Protected favorite", url: new URL("90", fixture.url).href }],
     spaces: [
       { id: 1, name: "Personal", icon: "user", pinned: [
@@ -57,7 +58,7 @@ async function exercise(theme: "light" | "dark") {
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
     env: {
       ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
-      JAAL_UI_CHECK_CLEANUP: "1", JAAL_UI_URL: "about:blank", JAAL_UI_THEME: theme, JAAL_UI_LOG: log,
+      JAAL_UI_CHECK_CLEANUP: "1", ...(narrow && { JAAL_UI_CHECK_CLEANUP_NARROW: "1" }), JAAL_UI_URL: "about:blank", JAAL_UI_THEME: theme, JAAL_UI_LOG: log,
     },
     stdout: "ignore", stderr: "ignore",
   });
@@ -90,6 +91,9 @@ async function exercise(theme: "light" | "dark") {
       ? sharedRegion(main.hwnd, log, "sidebar")
       : children(main.hwnd).find((view) => view.visible && view.className === "Zed::Window"
         && view.rect.right - view.rect.left < 300 * scale));
+    if (narrow && Math.abs((sidebar.rect.right - sidebar.rect.left) / scale - 200) > 1) {
+      throw new Error("The narrow check did not open a 200 pixel sidebar");
+    }
     const order = (event: "before" | "after undo") => {
       const marker = `ui: cleanup Today ${event} `;
       const line = readLog(log).split(/\r?\n/).findLast((line) => line.includes(marker));
@@ -108,7 +112,7 @@ async function exercise(theme: "light" | "dark") {
     }
     async function image(name: string) {
       await sleep(220);
-      const path = join(root, `${theme}-${name}.png`);
+      const path = join(root, `${variant}-${name}.png`);
       ps("print", main.hwnd, path);
       console.log(path);
     }
@@ -147,7 +151,7 @@ async function exercise(theme: "light" | "dark") {
     }
 
     await click("Clean up");
-    await click("Show me first: Off");
+    await click("Show me first");
     await waitFor("preview setting enabled", 5_000, () => readLog(log).includes("ui: cleanup preview setting changed"));
     await click("Clean up");
     await click("Clean up now");
@@ -181,6 +185,8 @@ try {
     await exercise(theme);
     record(`tab cleanup (${theme})`, true, "20 moves with reasons, exact undo and preview before apply");
   }
+  await exercise("dark", true);
+  record("tab cleanup (200 px)", true, "menu, preview, receipt and actions fit the narrow sidebar");
 } catch (error) {
   record("tab cleanup", false, String(error));
 } finally {

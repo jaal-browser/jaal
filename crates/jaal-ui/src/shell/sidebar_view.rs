@@ -1894,16 +1894,7 @@ impl Shell {
             .map(|(index, entry)| {
                 let id = if top_level { index } else { 1000 + index };
                 let row = |icon: &Option<&'static str>, label: &SharedString| {
-                    div()
-                        .id(("menu-item", id))
-                        .h(px(menu::ITEM_HEIGHT))
-                        .flex_none()
-                        .px(px(9.))
-                        .flex()
-                        .items_center()
-                        .gap(px(9.))
-                        .rounded(px(7.))
-                        .hover(|style| style.bg(theme.accent_fill))
+                    menu::row(("menu-item", id), &theme)
                         .child(match icon {
                             Some(icon) => svg()
                                 .path(*icon)
@@ -2018,23 +2009,8 @@ impl Shell {
     }
 
     fn menu_box(&self, id: &'static str, rows: Vec<AnyElement>) -> gpui::Stateful<gpui::Div> {
-        let theme = &self.theme;
-        div()
-            .id(id)
-            .occlude()
+        menu::surface(id, &self.theme, self.shared_overlay)
             .w(px(menu::WIDTH))
-            .flex()
-            .flex_col()
-            .p(px(menu::PADDING))
-            .rounded(px(menu::RADIUS))
-            .when(self.shared_overlay, |menu| {
-                menu.relative()
-                    .child(crate::overlay::body(id, menu::RADIUS, 0.))
-            })
-            .bg(theme.menu)
-            .border_1()
-            .border_color(theme.glass_edge)
-            .shadow(theme.glass_shadow.clone())
             .children(rows)
     }
 

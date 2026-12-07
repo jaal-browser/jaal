@@ -3,7 +3,10 @@ use std::{
     time::Duration,
 };
 
-use gpui::{AnyElement, AppContext, Context, Entity, Focusable, Stateful, div, prelude::*, px};
+use gpui::{
+    AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, ScrollHandle, Stateful, div,
+    point, prelude::*, px, svg,
+};
 use jaal_engine::{BrowserLease, Tab};
 use serde::Deserialize;
 use serde_json::json;
@@ -13,9 +16,10 @@ use super::{
     cleanup_rules::{self, Preferences, Rule, Schedule},
 };
 use crate::{
-    log,
+    icons, log, menu,
     sidebar::{FolderColor, Id, Layout, Node, Place, Spot},
     text_input::TextInput,
+    theme::sidebar_panel as ui,
 };
 
 #[derive(Clone)]
@@ -36,7 +40,7 @@ struct Move {
     folder: Option<Folder>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq, Eq)]
 #[serde(untagged)]
 enum Folder {
     Existing(Id),
@@ -84,10 +88,12 @@ pub(super) struct Cleanup {
     status: Option<String>,
     above_threshold: std::collections::HashSet<Id>,
     clock: bool,
+    menu_focus: FocusHandle,
+    preview_scroll: ScrollHandle,
 }
 
 impl Cleanup {
-    pub(super) fn new(profile: Option<&Path>, private: bool) -> Self {
+    pub(super) fn new(profile: Option<&Path>, private: bool, cx: &mut Context<Shell>) -> Self {
         let (prefs, path) = cleanup_rules::load(profile);
         Self {
             prefs,
@@ -104,6 +110,8 @@ impl Cleanup {
             status: None,
             above_threshold: std::collections::HashSet::new(),
             clock: false,
+            menu_focus: cx.focus_handle().tab_stop(true),
+            preview_scroll: ScrollHandle::new(),
         }
     }
 
@@ -161,6 +169,33 @@ pub(super) fn nest_under_opener_thread(
     {
         places.insert(tab, place);
     }
+}
+
+fn moved_title(layout: &Layout, moves: &[Move]) -> String {
+    let destinations: std::collections::BTreeSet<_> =
+        moves.iter().map(|item| item.destination).collect();
+    let count = moves.len();
+    let tabs = if count == 1 { "tab" } else { "tabs" };
+    if destinations.len() == 1
+        && let Some(space) = destinations.first().and_then(|id| layout.space(*id))
+    {
+        format!("Moved {count} {tabs} to {}", space.name)
+    } else {
+        format!("Moved {count} {tabs} to {} spaces", destinations.len())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum CleanupButtonStyle {
+    Quiet,
+    Secondary,
+    Primary,
+}
+
+enum MenuAccessory {
+    None,
+    Submenu,
+    Switch(bool),
 }
 
 fn valid_folder(layout: &Layout, space: Id, folder: Id) -> bool {
@@ -614,6 +649,9 @@ impl Shell {
                 "ui: cleanup preview {} moves with reasons",
                 moves.len()
             ));
+            self.cleanup
+                .preview_scroll
+                .set_offset(point(px(0.), px(0.)));
             self.cleanup.panel = Some(Panel::Preview { source, moves });
         } else {
             self.apply_cleanup_moves(source, moves, staged);
@@ -701,7 +739,7 @@ impl Shell {
             first.next_id.end = undo.next_id.end;
             undo = first;
         }
-        self.cleanup.status = Some(format!("Moved {} tabs", undo.moves.len()));
+        self.cleanup.status = Some(moved_title(&self.layout, &undo.moves));
         log(&format!("ui: cleanup applied {} moves", undo.moves.len()));
         self.cleanup.undo = Some(undo);
         self.save_layout();
@@ -1051,19 +1089,17 @@ impl Shell {
         cx.notify();
     }
 
-    fn cleanup_button(
+    fn cleanup_control(
         &self,
-        id: impl Into<gpui::ElementId>,
-        label: impl Into<gpui::SharedString>,
+        base: Stateful<gpui::Div>,
+        label: gpui::SharedString,
         cx: &mut Context<Self>,
         action: impl Fn(&mut Shell, &mut gpui::Window, &mut Context<Shell>) + 'static,
     ) -> Stateful<gpui::Div> {
-        let hover = self.theme.fill_hover;
-        let label = label.into();
-        let test_label = label.clone();
-        div()
-            .id(id)
-            .relative()
+        let action = std::rc::Rc::new(action);
+        let keyboard = action.clone();
+        let accent = self.theme.accent;
+        base.relative()
             .when(
                 std::env::var_os("JAAL_UI_CHECK_CLEANUP").is_some(),
                 |button| {
@@ -1072,7 +1108,7 @@ impl Shell {
                             move |bounds, _, _| {
                                 let x = f32::from(bounds.origin.x + bounds.size.width * 0.5);
                                 let y = f32::from(bounds.origin.y + bounds.size.height * 0.5);
-                                log(&format!("ui: cleanup control [{test_label}] {x} {y}"));
+                                log(&format!("ui: cleanup control [{label}] {x} {y}"));
                             },
                             |_, _, _, _| {},
                         )
@@ -1081,78 +1117,203 @@ impl Shell {
                     )
                 },
             )
-            .px(px(5.))
-            .py(px(3.))
-            .rounded(px(4.))
+            .focusable()
+            .tab_stop(true)
+            .focus(move |style| style.border_1().border_color(accent))
             .cursor_pointer()
-            .hover(move |style| style.bg(hover))
             .on_click(cx.listener(move |shell, _, window, cx| action(shell, window, cx)))
-            .child(label)
+            .on_key_down(
+                cx.listener(move |shell, event: &gpui::KeyDownEvent, window, cx| {
+                    if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                        cx.stop_propagation();
+                        window.prevent_default();
+                        keyboard(shell, window, cx);
+                    }
+                }),
+            )
+    }
+
+    fn cleanup_button(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        label: impl Into<gpui::SharedString>,
+        cx: &mut Context<Self>,
+        action: impl Fn(&mut Shell, &mut gpui::Window, &mut Context<Shell>) + 'static,
+    ) -> Stateful<gpui::Div> {
+        self.cleanup_button_styled(id, label, CleanupButtonStyle::Quiet, cx, action)
+    }
+
+    fn cleanup_button_styled(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        label: impl Into<gpui::SharedString>,
+        style: CleanupButtonStyle,
+        cx: &mut Context<Self>,
+        action: impl Fn(&mut Shell, &mut gpui::Window, &mut Context<Shell>) + 'static,
+    ) -> Stateful<gpui::Div> {
+        let label = label.into();
+        let theme = &self.theme;
+        let button = div()
+            .id(id)
+            .px(px(ui::GAP))
+            .h(px(ui::BUTTON_HEIGHT))
+            .min_w_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(ui::BUTTON_RADIUS))
+            .text_size(px(ui::CAPTION))
+            .hover(|row| row.bg(theme.fill_hover));
+        let button = match style {
+            CleanupButtonStyle::Quiet => button.text_color(theme.ink_2),
+            CleanupButtonStyle::Secondary => button.bg(theme.fill).text_color(theme.ink),
+            CleanupButtonStyle::Primary => button
+                .bg(theme.accent)
+                .text_color(theme.on_accent)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .hover(|row| row.bg(theme.accent).opacity(0.88)),
+        };
+        self.cleanup_control(button, label.clone(), cx, action)
+            .child(div().truncate().child(label))
+    }
+
+    fn cleanup_menu_row(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        icon: &'static str,
+        accessory: MenuAccessory,
+        cx: &mut Context<Self>,
+        action: impl Fn(&mut Shell, &mut gpui::Window, &mut Context<Shell>) + 'static,
+    ) -> Stateful<gpui::Div> {
+        let theme = &self.theme;
+        let row = menu::row(id, theme)
+            .text_size(px(ui::CAPTION))
+            .child(
+                svg()
+                    .path(icon)
+                    .size(px(16.))
+                    .flex_none()
+                    .text_color(theme.ink_2),
+            )
+            .child(div().flex_1().min_w_0().truncate().child(label));
+        let row = match accessory {
+            MenuAccessory::None => row,
+            MenuAccessory::Submenu => row.child(
+                svg()
+                    .path(icons::CHEVRON)
+                    .size(px(14.))
+                    .flex_none()
+                    .text_color(theme.ink_3),
+            ),
+            MenuAccessory::Switch(on) => row.child(
+                div()
+                    .w(px(30.))
+                    .h(px(18.))
+                    .flex_none()
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .px(px(2.))
+                    .bg(if on { theme.accent } else { theme.line_strong })
+                    .when(on, |track| track.justify_end())
+                    .child(div().size(px(14.)).rounded_full().bg(if on {
+                        theme.on_accent
+                    } else {
+                        theme.raised
+                    })),
+            ),
+        };
+        self.cleanup_control(row, label.into(), cx, action)
     }
 
     pub(super) fn render_cleanup_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        self.cleanup_button("cleanup", "Clean up", cx, |shell, _, cx| {
+        self.cleanup_button("cleanup", "Clean up", cx, |shell, window, cx| {
             if matches!(shell.cleanup.panel, Some(Panel::Loading)) {
                 return;
             }
             shell.cleanup.panel = if shell.cleanup.panel.is_some() {
                 None
             } else {
+                window.focus(&shell.cleanup.menu_focus);
                 Some(Panel::Menu)
             };
             shell.cleanup.status = shell
                 .cleanup
                 .undo
                 .as_ref()
-                .map(|undo| format!("Moved {} tabs", undo.moves.len()));
+                .map(|undo| moved_title(&shell.layout, &undo.moves));
             log("ui: cleanup menu toggled");
             cx.notify();
         })
     }
 
     pub(super) fn render_cleanup_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let mut body = div().flex().flex_col().gap(px(3.)).text_size(px(12.));
-        if !matches!(self.cleanup.panel, Some(Panel::Menu | Panel::Schedule))
-            && let Some(status) = &self.cleanup.status
-        {
-            body = body.child(status.clone());
-        }
-        if let Some(panel) = &self.cleanup.panel {
-            body = match panel {
-                Panel::Menu => body
-                    .child(self.cleanup_button(
-                        "cleanup-now",
-                        "Clean up now",
-                        cx,
-                        |shell, _, cx| shell.preview_cleanup(cx),
-                    ))
-                    .child(self.cleanup_button(
+        if matches!(self.cleanup.panel, Some(Panel::Menu | Panel::Schedule)) {
+            let mut surface = menu::surface("cleanup-menu", &self.theme, self.shared_overlay)
+                .flex_none()
+                .mx(px(8.))
+                .mb(px(ui::GAP))
+                .text_color(self.theme.ink)
+                .on_key_down(
+                    cx.listener(|shell, event: &gpui::KeyDownEvent, window, cx| {
+                        if event.keystroke.key == "escape" {
+                            shell.cleanup.panel = None;
+                            window.focus(&shell.focus_handle);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }),
+                );
+            if matches!(self.cleanup.panel, Some(Panel::Menu)) {
+                surface = surface
+                    .child(
+                        self.cleanup_menu_row(
+                            "cleanup-now",
+                            "Clean up now",
+                            icons::SPARKLE,
+                            MenuAccessory::None,
+                            cx,
+                            |shell, _, cx| shell.preview_cleanup(cx),
+                        )
+                        .track_focus(&self.cleanup.menu_focus),
+                    )
+                    .child(self.cleanup_menu_row(
                         "cleanup-add",
                         "Add a rule",
+                        icons::PLUS,
+                        MenuAccessory::None,
                         cx,
-                        |shell, window, cx| {
-                            shell.open_cleanup_rule(None, window, cx);
-                        },
+                        |shell, window, cx| shell.open_cleanup_rule(None, window, cx),
                     ))
-                    .child(
-                        self.cleanup_button("cleanup-rules", "Rules", cx, |shell, _, cx| {
+                    .child(self.cleanup_menu_row(
+                        "cleanup-rules",
+                        "Rules",
+                        icons::FILE,
+                        MenuAccessory::None,
+                        cx,
+                        |shell, _, cx| {
                             shell.cleanup.panel = Some(Panel::Rules);
                             cx.notify();
-                        }),
-                    )
-                    .child(
-                        self.cleanup_button("cleanup-auto", "Auto clean", cx, |shell, _, cx| {
-                            shell.cleanup.panel = Some(Panel::Schedule);
-                            cx.notify();
-                        }),
-                    )
-                    .child(self.cleanup_button(
-                        "cleanup-show-first",
-                        if self.cleanup.prefs.show_first {
-                            "Show me first: On"
-                        } else {
-                            "Show me first: Off"
                         },
+                    ))
+                    .child(self.cleanup_menu_row(
+                        "cleanup-auto",
+                        "Auto clean",
+                        icons::CLOCK,
+                        MenuAccessory::Submenu,
+                        cx,
+                        |shell, window, cx| {
+                            shell.cleanup.panel = Some(Panel::Schedule);
+                            window.focus(&shell.cleanup.menu_focus);
+                            cx.notify();
+                        },
+                    ))
+                    .child(self.cleanup_menu_row(
+                        "cleanup-show-first",
+                        "Show me first",
+                        icons::SITE,
+                        MenuAccessory::Switch(self.cleanup.prefs.show_first),
                         cx,
                         |shell, _, cx| {
                             shell.cleanup.prefs.show_first = !shell.cleanup.prefs.show_first;
@@ -1161,30 +1322,52 @@ impl Shell {
                             log("ui: cleanup preview setting changed");
                             cx.notify();
                         },
-                    )),
-                Panel::Schedule => {
-                    for (schedule, label) in Schedule::OPTIONS {
-                        let label = if schedule == self.cleanup.prefs.schedule {
-                            format!("ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“ {label}")
-                        } else {
-                            label.to_owned()
-                        };
-                        body = body.child(self.cleanup_button(
-                            ("cleanup-schedule", schedule as usize),
-                            label,
-                            cx,
-                            move |shell, _, cx| {
-                                shell.cleanup.prefs.schedule = schedule;
-                                shell.cleanup.above_threshold.clear();
-                                shell.cleanup.save();
-                                shell.cleanup.panel = None;
-                                shell.start_cleanup_clock(cx);
-                                cx.notify();
-                            },
-                        ));
-                    }
-                    body
+                    ));
+            } else {
+                for (index, (schedule, label)) in Schedule::OPTIONS.into_iter().enumerate() {
+                    let active = self.cleanup.prefs.schedule == schedule;
+                    let row = self.cleanup_menu_row(
+                        [
+                            "cleanup-schedule-off",
+                            "cleanup-schedule-tabs",
+                            "cleanup-schedule-evening",
+                        ][index],
+                        label,
+                        icons::CLOCK,
+                        MenuAccessory::Switch(active),
+                        cx,
+                        move |shell, _, cx| {
+                            shell.cleanup.prefs.schedule = schedule;
+                            shell.cleanup.above_threshold.clear();
+                            shell.cleanup.save();
+                            shell.cleanup.panel = None;
+                            shell.start_cleanup_clock(cx);
+                            cx.notify();
+                        },
+                    );
+                    surface = surface.child(
+                        row.when(index == 0, |row| row.track_focus(&self.cleanup.menu_focus)),
+                    );
                 }
+            }
+            return Some(surface.into_any_element());
+        }
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(ui::GAP * 2.))
+            .text_size(px(ui::BODY));
+        if let Some(status) = &self.cleanup.status {
+            body = body.child(
+                div()
+                    .text_size(px(ui::TITLE))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(status.clone()),
+            );
+        }
+        if let Some(panel) = &self.cleanup.panel {
+            body = match panel {
+                Panel::Menu | Panel::Schedule => unreachable!(),
                 Panel::Rules => {
                     if self.cleanup.prefs.rules.is_empty() {
                         body = body.child("No cleanup rules yet.");
@@ -1235,33 +1418,57 @@ impl Shell {
                     }
                     let target = *target;
                     let input = input.clone();
-                    body = body.child(div().bg(self.theme.fill_hover).rounded(px(4.)).p(px(5.)).child(input.clone()));
+                    body = body.child(
+                        div()
+                            .bg(self.theme.fill_hover)
+                            .rounded(px(4.))
+                            .p(px(5.))
+                            .child(input.clone()),
+                    );
                     if target.is_none() && (!self.settings.ai_enabled || !self.ai.available()) {
                         body = body.child("Move this domain to");
-                        for space in self.layout.spaces.iter().filter(|space| cleanup_space(&self.layout, space.id)) {
+                        for space in self
+                            .layout
+                            .spaces
+                            .iter()
+                            .filter(|space| cleanup_space(&self.layout, space.id))
+                        {
                             let space_id = space.id;
                             let input = input.clone();
-                            body = body.child(self.cleanup_button(("cleanup-rule-space", space_id as usize), space.name.clone(), cx,
+                            body = body.child(self.cleanup_button(
+                                ("cleanup-rule-space", space_id as usize),
+                                space.name.clone(),
+                                cx,
                                 move |shell, _, cx| {
                                     let words = input.read(cx).text().to_owned();
-                                    if let Some(mut rule) = Rule::parse_for(&words, &shell.layout, Some((space_id, None)))
-                                        && rule.domain.is_some()
+                                    if let Some(mut rule) = Rule::parse_for(
+                                        &words,
+                                        &shell.layout,
+                                        Some((space_id, None)),
+                                    ) && rule.domain.is_some()
                                     {
                                         rule.instruction = false;
                                         shell.cleanup.panel = Some(Panel::Confirm(rule));
                                         shell.cleanup.status = None;
                                     } else {
-                                        shell.cleanup.status = Some("Enter a domain such as github.com.".into());
+                                        shell.cleanup.status =
+                                            Some("Enter a domain such as github.com.".into());
                                     }
                                     cx.notify();
-                                }));
+                                },
+                            ));
                         }
                         body
                     } else {
-                        body.child(self.cleanup_button("cleanup-review-rule", "Review rule", cx, move |shell, _, cx| {
-                            let words = input.read(cx).text().to_owned();
-                            shell.review_cleanup_rule(&words, target, cx);
-                        }))
+                        body.child(self.cleanup_button(
+                            "cleanup-review-rule",
+                            "Review rule",
+                            cx,
+                            move |shell, _, cx| {
+                                let words = input.read(cx).text().to_owned();
+                                shell.review_cleanup_rule(&words, target, cx);
+                            },
+                        ))
                     }
                 }
                 Panel::Confirm(rule) => {
@@ -1306,9 +1513,17 @@ impl Shell {
                                     .is_none_or(|id| valid_folder(&shell.layout, rule.space, id))
                             {
                                 if rule.instruction {
-                                    shell.cleanup.prefs.rules.retain(|old| !(old.instruction && old.space == rule.space && old.folder == rule.folder));
+                                    shell.cleanup.prefs.rules.retain(|old| {
+                                        !(old.instruction
+                                            && old.space == rule.space
+                                            && old.folder == rule.folder)
+                                    });
                                     if rule.folder.is_none() {
-                                        shell.cleanup.prefs.instructions.insert(rule.space, rule.words.clone());
+                                        shell
+                                            .cleanup
+                                            .prefs
+                                            .instructions
+                                            .insert(rule.space, rule.words.clone());
                                     }
                                 }
                                 shell.cleanup.prefs.rules.push(rule.clone());
@@ -1319,88 +1534,111 @@ impl Shell {
                         },
                     ))
                 }
-                Panel::Loading => {
-                    body.child("Finding tabs to moveÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦")
-                }
+                Panel::Loading => body.child("Finding tabs to move..."),
                 Panel::Preview { moves, .. } => {
-                    body = if moves.is_empty() {
-                        body.child("No tabs to move.")
-                    } else {
-                        body.child(self.render_cleanup_moves(moves))
-                            .child(self.cleanup_button(
+                    let footer = div()
+                        .flex()
+                        .justify_end()
+                        .items_center()
+                        .gap(px(ui::GAP * 2.))
+                        .child(self.cleanup_button(
+                            "cleanup-cancel",
+                            "Cancel",
+                            cx,
+                            |shell, _, cx| {
+                                shell.cleanup.panel = None;
+                                shell.cleanup.hint = false;
+                                cx.notify();
+                            },
+                        ))
+                        .when(!moves.is_empty(), |footer| {
+                            footer.child(self.cleanup_button_styled(
                                 "cleanup-apply",
                                 "Apply moves",
+                                CleanupButtonStyle::Primary,
                                 cx,
                                 |shell, _, cx| shell.apply_cleanup(cx),
                             ))
-                    };
-                    body.child(self.cleanup_button(
-                        "cleanup-cancel",
-                        "Close",
-                        cx,
-                        |shell, _, cx| {
-                            shell.cleanup.panel = None;
-                            shell.cleanup.hint = false;
-                            cx.notify();
-                        },
-                    ))
+                        });
+                    body.child(self.render_cleanup_moves(moves, cx))
+                        .child(footer)
                 }
                 Panel::Details => {
                     if let Some(undo) = &self.cleanup.undo {
-                        body = body.child(self.render_cleanup_moves(&undo.moves));
+                        body = body.child(self.render_cleanup_moves(&undo.moves, cx));
                     }
                     body
                 }
             };
         }
-        if self.cleanup.undo.is_some()
+        if self.cleanup.hint {
+            body = body.child(div().text_size(px(ui::CAPTION)).text_color(self.theme.ink_2)
+                .child("Review the moves or use Undo to put tabs back. Add a rule to tell jaal what goes where."));
+        }
+        let receipt = self.cleanup.undo.is_some()
             && matches!(
                 self.cleanup.panel,
                 None | Some(Panel::Details | Panel::Loading)
-            )
-        {
-            body = body.child(
-                div()
-                    .flex()
-                    .gap(px(4.))
-                    .child(
-                        self.cleanup_button("cleanup-undo", "Undo", cx, |shell, _, cx| {
-                            shell.undo_cleanup(cx)
-                        }),
-                    )
-                    .child(self.cleanup_button(
-                        "cleanup-details",
-                        if matches!(self.cleanup.panel, Some(Panel::Details)) {
-                            "Hide moves"
-                        } else {
-                            "See what moved"
-                        },
-                        cx,
-                        |shell, _, cx| {
-                            shell.cleanup.panel =
-                                if matches!(shell.cleanup.panel, Some(Panel::Details)) {
-                                    None
-                                } else {
-                                    if let Some(undo) = &shell.cleanup.undo {
-                                        log(&format!(
-                                            "ui: cleanup details {} moves with reasons",
-                                            undo.moves.len()
-                                        ));
-                                    }
-                                    Some(Panel::Details)
-                                };
-                            cx.notify();
-                        },
-                    )),
             );
-        }
-        if self.cleanup.hint {
-            body = body.child(div().text_color(self.theme.ink_2)
-                .child("Review the moves or use Undo to put tabs back. Add a rule to tell jaal what goes where."))
-                .child(self.cleanup_button("cleanup-hint-dismiss", "Got it", cx, |shell, _, cx| {
-                    shell.cleanup.hint = false;
-                    cx.notify();
-                }));
+        if receipt || self.cleanup.hint {
+            let mut footer = div().flex().items_center().justify_end().gap(px(ui::GAP));
+            if receipt {
+                footer = footer
+                    .child(self.cleanup_button_styled(
+                        "cleanup-undo",
+                        "Undo",
+                        CleanupButtonStyle::Secondary,
+                        cx,
+                        |shell, _, cx| shell.undo_cleanup(cx),
+                    ))
+                    .when(
+                        !matches!(self.cleanup.panel, Some(Panel::Loading)),
+                        |footer| {
+                            footer.child(self.cleanup_button_styled(
+                                "cleanup-details",
+                                if matches!(self.cleanup.panel, Some(Panel::Details)) {
+                                    "Hide moves"
+                                } else {
+                                    "See what moved"
+                                },
+                                CleanupButtonStyle::Secondary,
+                                cx,
+                                |shell, _, cx| {
+                                    shell.cleanup.panel =
+                                        if matches!(shell.cleanup.panel, Some(Panel::Details)) {
+                                            None
+                                        } else {
+                                            if let Some(undo) = &shell.cleanup.undo {
+                                                log(&format!(
+                                                    "ui: cleanup details {} moves with reasons",
+                                                    undo.moves.len()
+                                                ));
+                                            }
+                                            shell
+                                                .cleanup
+                                                .preview_scroll
+                                                .set_offset(point(px(0.), px(0.)));
+                                            Some(Panel::Details)
+                                        };
+                                    cx.notify();
+                                },
+                            ))
+                        },
+                    );
+            }
+            if self.cleanup.hint {
+                footer = footer.child(self.cleanup_button_styled(
+                    "cleanup-hint-dismiss",
+                    "Got it",
+                    CleanupButtonStyle::Primary,
+                    cx,
+                    |shell, _, cx| {
+                        shell.cleanup.hint = false;
+                        cx.notify();
+                    },
+                ));
+            }
+            body = body.child(footer);
         }
         if let Some((_, examples)) = &self.cleanup.learned {
             body = body
@@ -1429,11 +1667,12 @@ impl Shell {
             || self.cleanup.undo.is_some()
             || self.cleanup.learned.is_some())
         .then(|| {
+            let narrow = self.sidebar_width() <= 200;
             body.flex_none()
-                .mx(px(8.))
-                .mb(px(4.))
-                .p(px(7.))
-                .rounded(px(8.))
+                .mx(px(if narrow { ui::GAP } else { ui::GAP * 2. }))
+                .mb(px(ui::GAP))
+                .p(px(if narrow { ui::GAP * 2. } else { ui::PADDING }))
+                .rounded(px(menu::RADIUS))
                 .bg(self.theme.menu)
                 .border_1()
                 .border_color(self.theme.glass_edge)
@@ -1441,40 +1680,130 @@ impl Shell {
                 .into_any_element()
         })
     }
-    fn render_cleanup_moves(&self, moves: &[Move]) -> impl IntoElement {
+    fn render_cleanup_moves(&self, moves: &[Move], cx: &mut Context<Self>) -> impl IntoElement {
+        let mut groups: Vec<(Id, Option<Folder>, Vec<&Move>)> = Vec::new();
+        for item in moves {
+            if let Some((_, _, entries)) = groups
+                .iter_mut()
+                .find(|(space, folder, _)| *space == item.destination && *folder == item.folder)
+            {
+                entries.push(item);
+            } else {
+                groups.push((item.destination, item.folder.clone(), vec![item]));
+            }
+        }
+        let scroll = &self.cleanup.preview_scroll;
+        let fold = ui::PREVIEW_HEIGHT - f32::from(scroll.offset().y);
+        let mut y = 0.;
+        let mut below = 0;
         let mut rows = div()
             .id("cleanup-moves")
-            .max_h(px(216.))
+            .max_h(px(ui::PREVIEW_HEIGHT))
             .overflow_y_scroll()
+            .track_scroll(scroll)
             .flex()
             .flex_col()
-            .gap(px(6.));
-        for item in moves {
-            if let Some(space) = self.layout.space(item.destination) {
-                let folder = match &item.folder {
-                    Some(Folder::New(name)) => Some(name.clone()),
-                    Some(Folder::Existing(id)) => crate::sidebar::folders(&space.pinned)
-                        .into_iter()
-                        .find(|(_, folder, _)| folder == id)
-                        .map(|(_, _, name)| name),
-                    None => None,
-                };
-                let target = folder.map_or_else(
-                    || space.name.clone(),
-                    |folder| format!("{} / {folder}", space.name),
-                );
-                rows = rows.child(
+            .gap(px(ui::GAP * 2.))
+            .on_scroll_wheel(cx.listener(|_, _: &gpui::ScrollWheelEvent, _, cx| cx.notify()));
+        for (destination, folder, entries) in groups {
+            let Some(space) = self.layout.space(destination) else {
+                continue;
+            };
+            let folder = match folder {
+                Some(Folder::New(name)) => Some(name),
+                Some(Folder::Existing(id)) => crate::sidebar::folders(&space.pinned)
+                    .into_iter()
+                    .find(|(_, folder, _)| *folder == id)
+                    .map(|(_, _, name)| name),
+                None => None,
+            };
+            let name = folder.map_or_else(
+                || space.name.clone(),
+                |folder| format!("{} / {folder}", space.name),
+            );
+            let count = entries.len();
+            let count = format!(
+                "\u{00b7} {count} {}",
+                if count == 1 { "tab" } else { "tabs" }
+            );
+            let mut group = div().flex_none().flex().flex_col().child(
+                div()
+                    .h(px(20.))
+                    .flex()
+                    .items_center()
+                    .gap(px(ui::GAP))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(ui::CAPTION))
+                            .text_color(self.theme.ink_2)
+                            .child(count),
+                    ),
+            );
+            y += 20.;
+            let mut reasons = std::collections::HashSet::new();
+            for item in &entries {
+                if reasons.insert(item.reason.as_str()) {
+                    group = group.child(
+                        div()
+                            .h(px(16.))
+                            .truncate()
+                            .text_size(px(ui::CAPTION))
+                            .text_color(self.theme.ink_2)
+                            .child(item.reason.clone()),
+                    );
+                    y += 16.;
+                }
+            }
+            for item in entries {
+                y += ui::ROW_HEIGHT;
+                below += usize::from(y > fold);
+                group = group.child(
                     div()
-                        .child(format!("{} \u{2192} {target}", item.candidate.title))
+                        .h(px(ui::ROW_HEIGHT))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(ui::GAP * 2.))
+                        .child(self.page_favicon(
+                            "cleanup",
+                            &item.candidate.url,
+                            self.row_for(item.candidate.tab),
+                        ))
                         .child(
                             div()
-                                .text_color(self.theme.ink_2)
-                                .child(item.reason.clone()),
+                                .min_w_0()
+                                .flex_1()
+                                .truncate()
+                                .child(item.candidate.title.clone()),
                         ),
                 );
             }
+            y += ui::GAP * 2.;
+            rows = rows.child(group);
         }
-        rows
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(ui::GAP))
+            .child(rows)
+            .when(moves.is_empty(), |list| list.child("No tabs to move."))
+            .when(below > 0, |list| {
+                list.child(
+                    div()
+                        .text_size(px(ui::CAPTION))
+                        .text_color(self.theme.ink_2)
+                        .child(format!("and {below} more")),
+                )
+            })
     }
 }
 

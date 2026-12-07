@@ -147,6 +147,7 @@ async function setup(browser: ReturnType<typeof start>) {
     const bar = await opened("command-bar");
     ps("postchars", bar.hwnd, text);
     ps("postkey", bar.hwnd, "enter");
+    await marker("ui: command bar closed", before);
   }
   async function searchAutoplay() {
     const before = current().length;
@@ -211,10 +212,10 @@ try {
   browser = start();
   const second = await setup(browser);
   await second.composer("jaal://settings");
-  const restarted = await second.opened("settings");
   await second.layout("General", "dark");
   const persistedSearch = await second.searchAutoplay();
   await second.marker(`ui: settings target autoplay-${!wasOn} `, persistedSearch);
+  const restarted = await second.opened("settings");
   ps("postkey", restarted.hwnd, "esc");
   await second.marker("ui: settings closed", persistedSearch);
   await second.composer("orchid garden");

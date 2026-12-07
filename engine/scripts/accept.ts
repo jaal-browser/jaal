@@ -5,6 +5,7 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { ENGINE, REPO, chromiumSrc } from "./lib";
+import { holdHeavy } from "./slot";
 
 /// The engine build the checks run. JAAL_ENGINE_OUT points them at another
 /// folder, such as a hardlinked copy of out/Release with this branch's
@@ -17,6 +18,9 @@ const helper = join(ENGINE, "scripts", "win-input.ps1");
 
 const entry = basename(Bun.main);
 const isBrowserCheck = /^check-.+\.ts$/.test(entry);
+// A check run on its own waits its turn like checks.ts does; under checks.ts
+// the suite already holds the slot.
+if (isBrowserCheck) await holdHeavy(`browser check: ${entry}`);
 let checkArtifacts: string | undefined;
 let inputWorker: { request: string; reply: string; errors: string } | undefined;
 

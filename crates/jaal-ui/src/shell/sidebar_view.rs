@@ -7,7 +7,7 @@
 //! file keeps track of each open tab's place and of the window's tab order,
 //! and saves both whenever they change.
 
-use super::{Shell, TabClose, TabRow, favicon, split_url};
+use super::{Shell, TabClose, TabRow};
 use crate::command_bar::BarMode;
 use crate::icons;
 use crate::log;
@@ -263,6 +263,16 @@ impl Shell {
         for tab in tabs {
             self.close_tab_in_place(tab);
         }
+        let threads: Vec<_> = self
+            .ai
+            .threads
+            .iter()
+            .filter(|thread| thread.space == space && !thread.closed)
+            .map(|thread| thread.id.clone())
+            .collect();
+        for id in threads {
+            self.shelve_thread(&id, cx);
+        }
         cx.notify();
     }
 
@@ -311,6 +321,7 @@ impl Shell {
             return;
         }
         if space != self.layout.active_space {
+            self.hide_thread(false, cx);
             log(&format!("ui: space {space}"));
             let place = |id: Id| self.layout.spaces.iter().position(|s| s.id == id);
             // Rows come in from the side the new space's button is on.
@@ -1162,10 +1173,7 @@ impl Shell {
                 let place = Place::Favorite(id);
                 let tab = self.tab_for(place);
                 let active = tab.is_some() && tab == self.active;
-                let (host, _) = split_url(&saved.url);
-                let image = tab
-                    .and_then(|tab| self.row_for(tab))
-                    .and_then(|row| row.favicon.as_ref().map(|(_, image)| image.clone()));
+                let live = tab.and_then(|tab| self.row_for(tab));
                 let url = saved.url.clone();
                 let tile = div()
                     .id(("favorite", id as usize))
@@ -1186,7 +1194,7 @@ impl Shell {
                             .hover(|style| style.bg(theme.tile_hover))
                     })
                     .on_click(cx.listener(move |this, _, _, cx| this.open_place(place, &url, cx)))
-                    .child(favicon(&host, image.as_ref(), &theme));
+                    .child(self.page_favicon(&saved.url, live));
                 self.interactive(
                     tile,
                     Dragged::Favorite(id),
@@ -1372,9 +1380,6 @@ impl Shell {
                 title = live
                     .map(|row| row.title.clone())
                     .unwrap_or_else(|| saved.title.clone().into());
-                let (host, _) = split_url(&saved.url);
-                let image =
-                    live.and_then(|row| row.favicon.as_ref().map(|(_, image)| image.clone()));
                 let url = saved.url.clone();
                 row.when(active, |row| {
                     row.bg(theme.raised).shadow(theme.raised_shadow.clone())
@@ -1386,7 +1391,7 @@ impl Shell {
                     div()
                         .flex_none()
                         .when(tab.is_none(), |icon| icon.opacity(0.45))
-                        .child(favicon(&host, image.as_ref(), &theme)),
+                        .child(self.page_favicon(&saved.url, live)),
                 )
                 .child(div().flex_1().truncate().child(title.clone()))
                 .child(self.close_button(
@@ -1491,7 +1496,6 @@ impl Shell {
         let theme = self.theme.clone();
         let tab = row.tab;
         let active = Some(tab) == self.active;
-        let (host, _) = split_url(&row.url);
         let element = div()
             .id(("tab", super::tab_element_id(tab)))
             .group("tab")
@@ -1508,11 +1512,7 @@ impl Shell {
             })
             .when(!active, |row| row.hover(|style| style.bg(theme.fill_hover)))
             .on_click(cx.listener(move |this, _, _, cx| this.activate_tab(tab, cx)))
-            .child(favicon(
-                &host,
-                row.favicon.as_ref().map(|(_, image)| image),
-                &theme,
-            ))
+            .child(self.page_favicon(&row.url, Some(row)))
             .child(div().flex_1().truncate().child(row.title.clone()))
             // Back from Later: an accent mark until it is looked at.
             .when(self.woke.contains(&tab), |row| {
@@ -1625,6 +1625,7 @@ impl Shell {
                             .child(crate::shortcut_label("Ctrl+T")),
                     ),
             )
+            .children(self.thread_rows(cx))
             .child(div().flex().flex_col().gap(px(2.)).children(today))
             // Empty room under Today takes drops too.
             .child({

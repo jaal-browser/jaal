@@ -551,6 +551,12 @@ impl Render for Shell {
         let crash = self.crash_view.as_ref().filter(|view| view.child.is_none());
         let page_view = library
             .map(|view| gpui::AnyView::from(view.entity.clone()))
+            .or_else(|| {
+                self.thread_view
+                    .as_ref()
+                    .filter(|view| view.child.is_none())
+                    .map(|view| gpui::AnyView::from(view.entity.clone()))
+            })
             .or_else(|| crash.map(|view| gpui::AnyView::from(view.entity.clone())))
             .map(|view| overlay::place(window, self.page_placement).child(view));
         let prompt = self

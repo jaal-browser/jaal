@@ -45,3 +45,33 @@ test("a browser restart waits for its own DevTools port", () => {
     rmSync(profile, { recursive: true, force: true });
   }
 });
+
+test.skipIf(process.platform !== "win32")("a locked DevTools port file is not ready", async () => {
+  const profile = mkdtempSync(join(tmpdir(), "jaal-devtools-lock-"));
+  const file = join(profile, "DevToolsActivePort");
+  writeFileSync(file, "50123\r\n/devtools/browser/test\r\n");
+  const lock = Bun.spawn([
+    "powershell", "-NoProfile", "-NonInteractive", "-Command",
+    `$ErrorActionPreference = 'Stop'
+     $file = [IO.File]::Open($env:JAAL_TEST_PORT_FILE, 'Open', 'ReadWrite', 'None')
+     try {
+       [Console]::Out.Write('locked')
+       [Console]::Out.Flush()
+       [void][Console]::ReadLine()
+     } finally { $file.Dispose() }`,
+  ], { env: { ...process.env, JAAL_TEST_PORT_FILE: file }, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+  const reader = lock.stdout.getReader();
+  try {
+    const { value } = await reader.read();
+    expect(new TextDecoder().decode(value)).toBe("locked");
+    expect(devToolsPort(profile)).toBeUndefined();
+    lock.stdin.end();
+    expect(await lock.exited).toBe(0);
+    expect(devToolsPort(profile)).toBe(50123);
+  } finally {
+    reader.releaseLock();
+    if (lock.exitCode === null) lock.kill();
+    await lock.exited;
+    rmSync(profile, { recursive: true, force: true });
+  }
+}, 15_000);

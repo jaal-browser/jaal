@@ -733,6 +733,129 @@ fn abi_1_14_keeps_restored_tabs_and_requires_1_15_for_overlays() {
 }
 
 #[test]
+fn browser_service_is_gated_and_delivers_a_json_reply() {
+    type Pending = (sys::jaal_browser_reply, *mut c_void);
+    thread_local! {
+        static PENDING: std::cell::Cell<Option<Pending>> = const { std::cell::Cell::new(None) };
+    }
+    unsafe extern "C" fn start(_tab: sys::jaal_handle, out: *mut u64) -> sys::jaal_status {
+        // SAFETY: browser_lease_start supplies writable epoch storage.
+        unsafe { out.write(41) };
+        sys::jaal_status::JAAL_OK
+    }
+    unsafe extern "C" fn snapshot(
+        _tab: sys::jaal_handle,
+        epoch: u64,
+        reply: sys::jaal_browser_reply,
+        context: *mut c_void,
+    ) -> sys::jaal_status {
+        if epoch != 41 {
+            return sys::jaal_status::JAAL_ERR_GONE;
+        }
+        PENDING.set(Some((reply, context)));
+        sys::jaal_status::JAAL_OK
+    }
+
+    let _guard = reset();
+    let mut table = *fake_table(ABI_MAJOR);
+    table.abi_minor = 15;
+    table.browser_lease_start = Some(start);
+    table.browser_snapshot = Some(snapshot);
+    let tab = Tab(sys::jaal_handle {
+        slot: 5,
+        generation: 9,
+    });
+    let older = engine_with(Box::leak(Box::new(table))).unwrap();
+    assert_eq!(older.browser_lease_start(tab), Err(Error::Unsupported));
+
+    table.abi_minor = 16;
+    let engine = engine_with(Box::leak(Box::new(table))).unwrap();
+    let lease = engine.browser_lease_start(tab).unwrap();
+    assert_eq!(lease, BrowserLease { tab, epoch: 41 });
+    let observed = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let browser_reply = observed.clone();
+    engine
+        .browser_snapshot(lease, move |result| {
+            *browser_reply.borrow_mut() = Some(result)
+        })
+        .unwrap();
+    assert!(observed.borrow().is_none());
+    let (reply, context) = PENDING.take().unwrap();
+    // SAFETY: this is the pending callback and a live C string for its reply.
+    unsafe {
+        reply.unwrap()(
+            context,
+            sys::jaal_status::JAAL_OK,
+            c"{\"nodes\":[]}".as_ptr(),
+        );
+    }
+    assert_eq!(
+        *observed.borrow(),
+        Some(Ok(serde_json::json!({"nodes": []})))
+    );
+    assert_eq!(
+        engine.browser_snapshot(BrowserLease { tab, epoch: 40 }, |_| panic!(
+            "stale callback"
+        )),
+        Err(Error::Gone),
+    );
+    assert!(PENDING.take().is_none());
+}
+
+#[test]
+fn browser_lease_event_requires_the_abi_and_full_field() {
+    let tab = Tab(sys::jaal_handle {
+        slot: 8,
+        generation: 2,
+    });
+    let mut event = sys::jaal_event {
+        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_BROWSER_LEASE_PAUSED,
+        tab: tab.raw(),
+        lease_epoch: 71,
+        ..Default::default()
+    };
+    // SAFETY: the raw test event is fully allocated and has no string pointers.
+    unsafe {
+        assert_eq!(
+            event_from_raw_for_abi(&event, 16),
+            Event::BrowserLeasePaused(BrowserLease { tab, epoch: 71 })
+        );
+        assert_eq!(
+            event_from_raw_for_abi(&event, 15),
+            Event::Unknown(event.kind.0)
+        );
+        event.struct_size = std::mem::offset_of!(sys::jaal_event, lease_epoch) as u32;
+        assert_eq!(
+            event_from_raw_for_abi(&event, 16),
+            Event::Unknown(event.kind.0)
+        );
+    }
+}
+
+#[cfg(feature = "mock")]
+#[test]
+fn browser_service_requires_chromium() {
+    let (mock, _) = mock::MockEngine::new();
+    let tab = Tab(sys::jaal_handle {
+        slot: 1,
+        generation: 1,
+    });
+    let lease = BrowserLease { tab, epoch: 1 };
+    let engine = mock.engine();
+    assert_eq!(engine.browser_lease_start(tab), Err(Error::NotInMock));
+    assert_eq!(engine.browser_lease_end(lease), Err(Error::NotInMock));
+    assert_eq!(
+        engine.browser_snapshot(lease, |_| {}),
+        Err(Error::NotInMock)
+    );
+    assert_eq!(
+        engine.browser_act(lease, &serde_json::json!([]), |_| {}),
+        Err(Error::NotInMock)
+    );
+}
+
+#[test]
 fn abi_1_13_keeps_address_bar_calls_without_the_restored_tab_call() {
     let _guard = reset();
     let prefix = std::mem::offset_of!(sys::jaal_engine_api, tab_open_restored);
@@ -1830,6 +1953,94 @@ fn a_tab_event_carries_its_zoom_and_crash() {
     };
     assert_eq!(state.zoom_percent, 125);
     assert_eq!(state.crash, Crash::OutOfMemory);
+}
+
+#[test]
+fn a_1_15_table_keeps_overlays_when_favicon_calls_are_absent() {
+    unsafe extern "C" fn attach(_window: sys::jaal_handle, _view: *mut c_void) -> sys::jaal_status {
+        sys::jaal_status::JAAL_OK
+    }
+
+    let _guard = reset();
+    let old = Box::leak(Box::new(sys::jaal_engine_api {
+        abi_minor: 15,
+        struct_size: std::mem::offset_of!(sys::jaal_engine_api, browser_lease_start) as u32,
+        window_attach_overlay: Some(attach),
+        ..*fake_table(ABI_MAJOR)
+    }));
+    let engine = engine_with(old).unwrap();
+    let window = engine.create_window().unwrap();
+    assert_eq!(
+        engine.attach_overlay(window, NativeView::from_raw(std::ptr::null_mut())),
+        Ok(())
+    );
+    assert_eq!(
+        engine.request_page_favicon(window, "https://example.test/"),
+        Err(Error::Unsupported)
+    );
+}
+
+#[test]
+fn a_1_16_table_keeps_existing_calls_before_the_favicon_suffix() {
+    unsafe extern "C" fn end(_tab: sys::jaal_handle, _epoch: u64) -> sys::jaal_status {
+        sys::jaal_status::JAAL_OK
+    }
+
+    let _guard = reset();
+    let old = Box::leak(Box::new(sys::jaal_engine_api {
+        abi_minor: 16,
+        struct_size: std::mem::offset_of!(sys::jaal_engine_api, tab_favicon_copy) as u32,
+        browser_lease_end: Some(end),
+        ..*fake_table(ABI_MAJOR)
+    }));
+    let engine = engine_with(old).unwrap();
+    let window = engine.create_window().unwrap();
+    let tab = engine
+        .open_tab(window, "https://example.test/", false)
+        .unwrap();
+    assert_eq!(
+        engine.browser_lease_end(BrowserLease { tab, epoch: 1 }),
+        Ok(())
+    );
+    assert_eq!(
+        engine.copy_tab_favicon(tab, ImageId(1)),
+        Err(Error::Unsupported)
+    );
+}
+
+#[test]
+fn the_favicon_event_copies_png_bytes_within_the_abi_boundary() {
+    let mut png = [137, 80, 78, 71];
+    let raw = sys::jaal_event {
+        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_PAGE_FAVICON,
+        window: sys::jaal_handle {
+            slot: 1,
+            generation: 2,
+        },
+        url: c"https://example.test/".as_ptr(),
+        favicon_png: png.as_ptr(),
+        favicon_png_size: png.len() as u32,
+        ..Default::default()
+    };
+    // SAFETY: raw borrows png and the static C string for the call.
+    let event = unsafe { event_from_raw(&raw) };
+    png.fill(0);
+    assert_eq!(
+        event,
+        Event::PageFavicon {
+            window: Window(raw.window),
+            url: "https://example.test/".into(),
+            png: vec![137, 80, 78, 71],
+        }
+    );
+
+    let old = sys::jaal_event {
+        struct_size: std::mem::offset_of!(sys::jaal_event, favicon_png) as u32,
+        ..raw
+    };
+    // SAFETY: the short prefix still has valid base fields.
+    assert_eq!(unsafe { event_from_raw(&old) }, Event::Unknown(raw.kind.0));
 }
 
 #[test]

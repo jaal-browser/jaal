@@ -137,9 +137,9 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
       content::NavigationThrottleRegistry& registry)
       : NavigationThrottle(registry) {}
 
-  ThrottleCheckResult WillStartRequest() override { return HoldRequest(); }
-  ThrottleCheckResult WillRedirectRequest() override { return HoldRequest(); }
-  const char* GetNameForLogging() override { return "JaalBrowserApproval"; }
+  ThrottleCheckResult WillStartRequest() override;
+  ThrottleCheckResult WillRedirectRequest() override;
+  const char* GetNameForLogging() override;
 
  private:
   ThrottleCheckResult HoldRequest() {
@@ -177,6 +177,20 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
 
   base::WeakPtrFactory<BrowserApprovalNavigation> weak_factory_{this};
 };
+
+content::NavigationThrottle::ThrottleCheckResult
+BrowserApprovalNavigation::WillStartRequest() {
+  return HoldRequest();
+}
+
+content::NavigationThrottle::ThrottleCheckResult
+BrowserApprovalNavigation::WillRedirectRequest() {
+  return HoldRequest();
+}
+
+const char* BrowserApprovalNavigation::GetNameForLogging() {
+  return "JaalBrowserApproval";
+}
 
 }  // namespace
 

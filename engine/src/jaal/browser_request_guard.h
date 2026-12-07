@@ -59,10 +59,9 @@ class BrowserRequestGuard : public content::DevToolsAgentHostClient,
                                base::span<const uint8_t> message) override;
   void AgentHostClosed(content::DevToolsAgentHost* host) override;
   bool MayAttachToURL(const GURL& url, bool is_webui) override;
-  bool IsTrusted() override { return false; }
-  bool MayReadLocalFiles() override { return false; }
-  bool MayWriteLocalFiles() override { return false; }
-  bool FailClosedOnFetchDetach() override { return true; }
+  bool IsTrusted() override;
+  bool MayReadLocalFiles() override;
+  bool MayWriteLocalFiles() override;
   void DevToolsAgentHostCreated(content::DevToolsAgentHost* host) override;
 
   const raw_ptr<BrowserService> service_;

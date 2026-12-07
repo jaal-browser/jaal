@@ -98,7 +98,6 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   bool IsTrusted() override;
   bool MayReadLocalFiles() override;
   bool MayWriteLocalFiles() override;
-  bool FailClosedOnFetchDetach() override { return true; }
   void AgentHostClosed(content::DevToolsAgentHost* host) override;
   void DispatchProtocolMessage(content::DevToolsAgentHost* host,
                                base::span<const uint8_t> message) override;

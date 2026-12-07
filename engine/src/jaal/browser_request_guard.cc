@@ -13,6 +13,7 @@
 #include "base/strings/string_util.h"
 #include "base/strings/string_view_util.h"
 #include "base/task/single_thread_task_runner.h"
+#include "content/public/browser/devtools_fetch_detach_policy.h"
 #include "content/public/browser/web_contents.h"
 #include "jaal/browser_approval_navigation.h"
 #include "jaal/browser_service.h"
@@ -74,6 +75,7 @@ BrowserRequestGuard::~BrowserRequestGuard() {
   for (auto& [host, target] : targets) {
     host->DetachClient(this);
   }
+  content::SetFailClosedFetchDetach(this, false);
 }
 
 void BrowserRequestGuard::Start() {
@@ -81,6 +83,7 @@ void BrowserRequestGuard::Start() {
     failed_ = true;
     return;
   }
+  content::SetFailClosedFetchDetach(this, true);
   failed_ = !Attach(page_.get());
   observing_ = true;
   content::DevToolsAgentHost::AddObserver(this);
@@ -135,9 +138,21 @@ void BrowserRequestGuard::DevToolsAgentHostCreated(
 }
 
 bool BrowserRequestGuard::MayAttachToURL(const GURL& url, bool is_webui) {
-  return !is_webui && (url.IsAboutBlank() || url.is_empty() ||
-                      (url.SchemeIsHTTPOrHTTPS() &&
-                       url::Origin::Create(url) == origin_));
+  return !is_webui &&
+         (url.IsAboutBlank() || url.is_empty() ||
+          (url.SchemeIsHTTPOrHTTPS() && url::Origin::Create(url) == origin_));
+}
+
+bool BrowserRequestGuard::IsTrusted() {
+  return false;
+}
+
+bool BrowserRequestGuard::MayReadLocalFiles() {
+  return false;
+}
+
+bool BrowserRequestGuard::MayWriteLocalFiles() {
+  return false;
 }
 
 void BrowserRequestGuard::AgentHostClosed(content::DevToolsAgentHost* host) {

@@ -1,29 +1,3 @@
-diff --git a/content/public/browser/devtools_agent_host_client.h b/content/public/browser/devtools_agent_host_client.h
---- a/content/public/browser/devtools_agent_host_client.h
-+++ b/content/public/browser/devtools_agent_host_client.h
-@@ -59,6 +59,10 @@
-   // that are already privileged, such as local automation clients.
-   virtual bool AllowUnsafeOperations();
-
-+  // In-process clients that require approval before sending requests can
-+  // fail paused Fetch requests when their session detaches.
-+  virtual bool FailClosedOnFetchDetach() { return false; }
-+
-   // A value to use as NavigationController::LoadURLParams::initiator_origin.
-   // If set, navigations would also be treated as renderer-initiated.
-   // This is useful e.g. for Chrome Extensions so that their calls to
-diff --git a/content/browser/devtools/protocol/fetch_handler.cc b/content/browser/devtools/protocol/fetch_handler.cc
---- a/content/browser/devtools/protocol/fetch_handler.cc
-+++ b/content/browser/devtools/protocol/fetch_handler.cc
-@@ -206,6 +206,8 @@
-                   return weak_this && weak_this->CanAccessCookie(cookie);
-                 },
-                 weak_factory_.GetWeakPtr()));
-+    interceptor_->set_fail_closed_on_detach(
-+        client_->FailClosedOnFetchDetach());
-   }
-   std::vector<DevToolsURLLoaderInterceptor::Pattern> interception_patterns;
-   Response response = ToInterceptionPatterns(patterns, &interception_patterns);
 diff --git a/content/browser/devtools/devtools_url_loader_interceptor.h b/content/browser/devtools/devtools_url_loader_interceptor.h
 --- a/content/browser/devtools/devtools_url_loader_interceptor.h
 +++ b/content/browser/devtools/devtools_url_loader_interceptor.h
@@ -90,3 +64,99 @@ diff --git a/content/browser/devtools/devtools_url_loader_interceptor_unittest.c
  // Verifies that a browser-initiated request using a renderer process ID
  // (such as a dedicated worker main script fetch via WorkerScriptFetcher)
  // with a negative request ID succeeds and is intercepted without error.
+diff --git a/content/public/browser/devtools_fetch_detach_policy.h b/content/public/browser/devtools_fetch_detach_policy.h
+new file mode 100644
+--- /dev/null
++++ b/content/public/browser/devtools_fetch_detach_policy.h
+@@ -0,0 +1,21 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CONTENT_PUBLIC_BROWSER_DEVTOOLS_FETCH_DETACH_POLICY_H_
++#define CONTENT_PUBLIC_BROWSER_DEVTOOLS_FETCH_DETACH_POLICY_H_
++
++#include "content/common/content_export.h"
++
++namespace content {
++
++class DevToolsAgentHostClient;
++
++// Sets a native client's Fetch detach policy. Call on the UI thread before
++// attaching. Clear the policy after detaching all sessions.
++CONTENT_EXPORT void SetFailClosedFetchDetach(DevToolsAgentHostClient* client,
++                                            bool enabled);
++
++}  // namespace content
++
++#endif  // CONTENT_PUBLIC_BROWSER_DEVTOOLS_FETCH_DETACH_POLICY_H_
+diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
+--- a/content/public/browser/BUILD.gn
++++ b/content/public/browser/BUILD.gn
+@@ -142,6 +142,7 @@
+     "devtools_agent_host.h",
+     "devtools_agent_host_client.cc",
+     "devtools_agent_host_client.h",
++    "devtools_fetch_detach_policy.h",
+     "devtools_agent_host_client_channel.h",
+     "devtools_agent_host_observer.cc",
+     "devtools_agent_host_observer.h",
+diff --git a/content/browser/devtools/protocol/fetch_handler.cc b/content/browser/devtools/protocol/fetch_handler.cc
+--- a/content/browser/devtools/protocol/fetch_handler.cc
++++ b/content/browser/devtools/protocol/fetch_handler.cc
+@@ -4,11 +4,13 @@
+ #include "content/browser/devtools/protocol/fetch_handler.h"
+
+ #include <memory>
++#include <set>
+ #include <utility>
+
+ #include "base/check_deref.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
++#include "base/no_destructor.h"
+ #include "base/strings/stringprintf.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "content/browser/devtools/devtools_agent_host_impl.h"
+@@ -17,6 +19,7 @@
+ #include "content/browser/devtools/devtools_url_loader_interceptor.h"
+ #include "content/browser/devtools/protocol/network_handler.h"
+ #include "content/public/browser/browser_thread.h"
++#include "content/public/browser/devtools_fetch_detach_policy.h"
+ #include "net/http/http_request_headers.h"
+ #include "net/http/http_response_headers.h"
+ #include "net/http/http_status_code.h"
+@@ -24,6 +27,24 @@
+ #include "services/network/public/cpp/header_util.h"
+
+ namespace content {
++namespace {
++
++auto& FailClosedFetchClients() {
++  static base::NoDestructor<std::set<const DevToolsAgentHostClient*>> clients;
++  return *clients;
++}
++
++}  // namespace
++
++void SetFailClosedFetchDetach(DevToolsAgentHostClient* client, bool enabled) {
++  DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  if (enabled) {
++    FailClosedFetchClients().insert(client);
++  } else {
++    FailClosedFetchClients().erase(client);
++  }
++}
++
+ namespace protocol {
+
+ // static
+@@ -206,6 +227,8 @@
+                   return weak_this && weak_this->CanAccessCookie(cookie);
+                 },
+                 weak_factory_.GetWeakPtr()));
++    interceptor_->set_fail_closed_on_detach(
++        FailClosedFetchClients().contains(client_.get()));
+   }
+   std::vector<DevToolsURLLoaderInterceptor::Pattern> interception_patterns;
+   Response response = ToInterceptionPatterns(patterns, &interception_patterns);

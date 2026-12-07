@@ -210,6 +210,14 @@ fn start_browser(
     // Tabs asked for at launch replace the last session, as in Chrome.
     // Otherwise the sidebar opens about:blank if the session brings nothing.
     if config.urls.is_empty()
+        && engine
+            .pref(window, "startup")
+            .is_ok_and(|pref| pref.value == 4)
+    {
+        // Explicit startup pages have no saved sidebar placements.
+        config.restore = false;
+    }
+    if config.urls.is_empty()
         && let Err(error) = engine.restore_session(window)
     {
         if error != jaal_engine::Error::Cancelled {
@@ -226,7 +234,7 @@ fn start_browser(
         options
     };
     cx.open_window(options, |gpui_window, cx| {
-        cx.new(|cx| {
+        cx.new(|cx: &mut gpui::Context<shell::Shell>| {
             if launch_settings {
                 let shell = cx.entity().downgrade();
                 cx.defer(move |cx| {

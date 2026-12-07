@@ -2003,7 +2003,9 @@ jaal_status Engine::WindowRestoreSession(jaal_handle handle) {
   // OnSessionRestored follows.
   SessionRestore::RestoreSession(profile, window->browser(),
                                  SessionRestore::RESTORE_BROWSER,
-                                 startup.ToStartupTabs());
+                                 startup.ShouldOpenUrls()
+                                     ? startup.ToStartupTabs()
+                                     : StartupTabs());
   return JAAL_OK;
 }
 

@@ -34,6 +34,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 
 ## Working with me
 
+- Update board status in the gitignored `tools/board/work.local.json`. Copy `tools/board/work.json` to create it.
 - Answer questions directly. When I ask for a plan, wait for my go before implementing.
 - Extend existing code with the smallest change that solves the problem. Explain unusual Chromium or GPUI behavior next to the code.
 - When I correct you for the same thing twice, add the rule here and enforce it with `/correct`.

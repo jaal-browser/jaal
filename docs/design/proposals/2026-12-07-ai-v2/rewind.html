@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jaal: Rewind</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+.rw { display: flex; flex-direction: column; }
+.rw-head { display: flex; align-items: center; gap: 4px; height: 56px; flex: none; padding: 0 16px 0 20px; }
+.rw-tab { display: flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 8px; color: var(--ink-2); }
+.rw-tab.on { background: var(--fill); color: var(--ink); font-weight: 600; }
+.rw-rec { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.rw-rec i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); }
+
+/* The one primary thing on the page. */
+.ask { display: flex; align-items: center; gap: 12px; width: 640px; height: 44px; flex: none; margin: 4px auto 0; padding: 0 12px 0 16px; border-radius: 12px; background: var(--fill-hover); box-shadow: inset 0 0 0 .5px var(--line); color: var(--ink-3); }
+.ask .ic { color: var(--ink-2); }
+.ask.focus { background: var(--raised); box-shadow: 0 0 0 2px var(--accent); color: var(--ink); }
+.ask .hint { display: flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.caret { display: inline-block; width: 1.5px; height: 18px; margin-left: 1px; vertical-align: -4px; background: var(--accent); }
+
+/* The moment: the page as it looked, and what was open. */
+.stage { flex: 1; min-height: 0; display: flex; align-items: center; gap: 32px; padding: 0 28px 0 40px; }
+.shotcard { position: relative; width: 800px; height: 450px; flex: none; border-radius: 12px; overflow: hidden; background: var(--pg-bg); box-shadow: var(--card-shadow); }
+.shotcard > div { position: absolute; left: 0; top: 0; width: 1120px; height: 630px; transform: scale(.71429); transform-origin: 0 0; }
+.shotcard::after { content: ""; position: absolute; right: 4px; top: calc(8px + (100% - 96px) * .14); width: 4px; height: 80px; border-radius: 2px; background: var(--pg-shape); }
+.mo { flex: 1; min-width: 0; align-self: center; }
+.mo-time { font-size: 22px; line-height: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: oklch(var(--tint-l) var(--tint-c) var(--sh)); }
+.mo-page { display: flex; gap: 12px; margin: 16px 0 8px; }
+.mo-page .fv { width: 20px; height: 20px; margin-top: 1px; }
+.mo-page b { display: block; font-weight: 600; }
+.mo-act { display: flex; gap: 8px; margin: 16px 0 24px; }
+.mo-sec { display: flex; justify-content: space-between; margin: 0 0 4px; padding: 0 8px; }
+.mo .row { height: 32px; margin: 0 -4px; padding: 0 8px; }
+.mo .row.cur { background: var(--fill); }
+.hit { margin: 0 -4px 4px; padding: 10px 12px; border-radius: 8px; }
+.hit.cur { background: var(--fill); }
+.hit-top { display: flex; align-items: center; gap: 8px; }
+.hit-top b { font-weight: 600; }
+.hit p { margin: 4px 0 0 24px; font-size: 12px; line-height: 16px; color: var(--ink-2); }
+mark { white-space: nowrap; padding: 0 2px; border-radius: 2px; background: var(--mark); color: inherit; }
+.keys { display: flex; align-items: center; gap: 4px; margin: 12px 0 0; padding: 0 8px; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.keys .key { margin-left: 8px; }
+.keys .key:first-child { margin-left: 0; }
+
+/* The day. */
+.tl { flex: none; padding: 0 40px 24px; }
+.tl-row { display: flex; align-items: center; gap: 4px; height: 32px; }
+.tl-row b { padding: 0 4px; font-weight: 600; }
+.tl-row .legend { display: flex; gap: 16px; margin-right: 16px; font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.tl-track { position: relative; height: 48px; margin-top: 44px; border-radius: 12px; background: var(--fill-hover); }
+.blk { position: absolute; top: 4px; bottom: 4px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 8px; overflow: hidden; background: oklch(var(--tint-l) var(--tint-c) var(--sh) / var(--tint-a)); }
+.blk.cur { background: oklch(var(--tint-l) var(--tint-c) var(--sh) / var(--tint-a-on)); box-shadow: inset 0 0 0 1px oklch(var(--tint-l) var(--tint-c) var(--sh) / .55); }
+.tl-visits { position: relative; height: 8px; margin-top: 6px; }
+.tl-visits i { position: absolute; top: 0; width: 2px; height: 8px; border-radius: 1px; background: oklch(var(--tint-l) var(--tint-c) var(--sh) / .6); }
+.tl-hours { position: relative; height: 16px; margin-top: 8px; font-size: 12px; line-height: 16px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.tl-hours span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.head { position: absolute; top: -36px; bottom: -14px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); }
+.head .tip { position: absolute; left: 50%; top: 0; transform: translateX(-50%); }
+.head .tip b { font-weight: 600; }
+.found { position: absolute; z-index: 1; top: -5px; width: 8px; height: 8px; margin-left: -4px; border-radius: 2px; transform: rotate(45deg); background: var(--mark); box-shadow: 0 0 0 .5px var(--line-strong); }
+.tl.ghost .tl-track { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+
+/* Rewind off: say what it does, what it keeps, and how to start. */
+.off { flex: 1; display: grid; place-content: center; justify-items: center; text-align: center; }
+.off .big { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 20px; border-radius: 12px; background: var(--fill); }
+.off .big .ic { width: 24px; height: 24px; }
+.off h2 { margin: 0 0 8px; font-size: 22px; line-height: 28px; font-weight: 600; }
+.off > p { max-width: 440px; margin: 0 0 24px; color: var(--ink-2); }
+.off ul { display: grid; gap: 12px; max-width: 440px; margin: 0 0 32px; padding: 0; list-style: none; text-align: left; color: var(--ink-2); }
+.off li { display: flex; gap: 12px; }
+.off li .ic { margin-top: 2px; }
+.off .mo-act { margin: 0; }
+
+/* The captured page: a course reading. */
+.rd { position: absolute; inset: 0; font: 17px/28px Georgia, "Times New Roman", serif; color: var(--pg-fg); }
+.rd-top { display: flex; align-items: center; gap: 28px; height: 56px; padding: 0 40px; border-bottom: 1px solid var(--pg-line); font: 14px/20px system-ui, "Segoe UI", sans-serif; color: var(--pg-mut); }
+.rd-top b { display: flex; align-items: center; gap: 10px; color: var(--pg-fg); font-weight: 600; }
+.rd-top .fv { width: 22px; height: 22px; }
+.rd-body { display: grid; grid-template-columns: 220px 640px; gap: 56px; padding: 32px 40px 0 48px; }
+.rd-toc { font: 13.5px/20px system-ui, "Segoe UI", sans-serif; color: var(--pg-mut); }
+.rd-toc div { padding: 6px 12px; border-radius: 6px; }
+.rd-toc div.on { background: var(--pg-sunk); color: var(--pg-fg); font-weight: 600; }
+.rd h1 { margin: 0 0 16px; font-size: 30px; line-height: 38px; font-weight: 700; letter-spacing: -0.01em; }
+.rd h2 { margin: 24px 0 8px; font: 600 18px/26px system-ui, "Segoe UI", sans-serif; }
+.rd p { margin: 0 0 14px; }
+.rd .kick { margin: 0 0 4px; font: 600 13px/20px system-ui, "Segoe UI", sans-serif; color: var(--pg-mut); }
+.rd-fig { display: flex; align-items: center; gap: 10px; margin: 20px 0 0; padding: 20px; border-radius: 8px; background: var(--pg-sunk); font: 13px/18px system-ui, "Segoe UI", sans-serif; }
+.rd-fig span { padding: 8px 12px; border-radius: 6px; background: var(--pg-bg); box-shadow: inset 0 0 0 1px var(--pg-shape); white-space: nowrap; }
+.rd-fig i { font-style: normal; color: var(--pg-mut); }
+</style>
+</head>
+<body>
+<script src="kit.js"></script>
+<script>
+const STATES = [['timeline', 'A moment'], ['search', 'Search'], ['off', 'Rewind off']];
+const state = STATES.some(([s]) => s === q.get('state')) ? q.get('state') : 'timeline';
+const HUE = Object.fromEntries(SPACES);
+
+// One day. Each stretch: space, start hour, end hour, sites, name.
+const DAY = [
+  ['Personal', 8.15, 8.7, ['mail', 'news', 'reddit'], 'Morning mail'],
+  ['Dev', 9, 10.5, ['gh', 'linear', 'mdn', 'vercel'], 'jaal: thread rows in Today'],
+  ['School', 10.75, 11.85, ['canvas', 'doc', 'read'], 'Problem set 6'],
+  ['Personal', 12.5, 13, ['yt', 'spotify'], 'Lunch'],
+  ['Dev', 13.35, 14.8, ['gh', 'cf', 'vercel', 'codex'], 'Vercel or Cloudflare'],
+  ['School', 15.15, 16.35, ['read', 'doc', 'google', 'canvas'], 'TLBs and paging'],
+  ['School', 16.7, 17.5, ['ets', 'shop'], 'GRE prep books'],
+  ['Personal', 19.5, 21, ['yt', 'reddit', 'shop', 'spotify'], 'Evening'],
+  ['Dev', 21.25, 22.5, ['gh', 'claude', 'codex'], 'jaal: sidebar drag'],
+];
+const NOW = 15 + 40 / 60, FIRST = 7, LAST = 23, W = 1100;
+const x = (t) => ((t - FIRST) / (LAST - FIRST)) * W;
+
+function timeline(ghost) {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const blocks = ghost ? '' : DAY.map(([sp, a, b, sites]) => {
+    const w = x(b) - x(a), fit = Math.max(1, Math.floor((w - 10) / 22));
+    return `<span class="blk${NOW >= a && NOW < b ? ' cur' : ''}" style="--sh:${HUE[sp]};left:${x(a)}px;width:${w}px">${sites.slice(0, fit).map(F).join('')}</span>`;
+  }).join('');
+  const visits = ghost ? '' : DAY.map(([sp, a, b]) => Array.from({ length: Math.round((b - a) * 10) }, () => `<i style="--sh:${HUE[sp]};left:${x(a + rnd() * (b - a)).toFixed(1)}px"></i>`).join('')).join('');
+  const hours = Array.from({ length: 8 }, (_, i) => 8 + i * 2).map((h) => `<span style="left:${x(h)}px">${h > 12 ? h - 12 : h} ${h >= 12 ? 'PM' : 'AM'}</span>`).join('');
+  const found = state === 'search' ? [10.97, 15.87].map((t) => `<i class="found" style="left:${x(t)}px"></i>`).join('') : '';
+  const head = ghost ? '' : `<span class="head" style="left:${x(NOW)}px"><span class="tip"><b class="num">3:40 PM</b>TLBs and paging</span></span>`;
+  const total = DAY.reduce((s, [, a, b]) => s + b - a, 0);
+  const legend = ['School', 'Dev', 'Personal'].map((n) => `<span><i class="dot" style="--sh:${HUE[n]}"></i>${n}</span>`).join('');
+  return `<div class="tl${ghost ? ' ghost' : ''}">
+    ${ghost ? '' : `<div class="tl-row"><button class="ib">${I('back')}</button><b>Tuesday, Dec 1</b><button class="ib">${I('fwd')}</button>
+      <span class="cap mut" style="margin-left:8px">${Math.floor(total)} h ${Math.round((total % 1) * 60)} min in ${DAY.length} stretches</span><span class="grow"></span>
+      <span class="legend">${legend}</span><button class="btn sm">Now</button></div>`}
+    <div class="tl-track">${blocks}${found}${head}</div><div class="tl-visits">${visits}</div><div class="tl-hours">${hours}</div></div>`;
+}
+
+function capture() {
+  const miss = state === 'search' ? '<mark>TLB miss</mark>' : 'TLB miss';
+  return `<div class="shotcard"><div><div class="rd">
+    <div class="rd-top"><b>${F('stateu')}CS 3410 · Readings</b><span>Schedule</span><span>Readings</span><span>Labs</span><span>Staff</span></div>
+    <div class="rd-body"><nav class="rd-toc"><div>17 Free space</div><div>18 Paging, the idea</div><div class="on">19 Faster translation</div><div>20 Smaller page tables</div><div>21 Swapping</div><div>22 Which page to evict</div></nav>
+    <article><p class="kick">Chapter 19</p><h1>Faster address translation with a TLB</h1>
+      <p>Every memory access needs a translation, and a page table kept in memory makes each one cost an extra lookup. A small cache inside the processor removes most of that cost.</p>
+      <h2>19.1 What happens on each access</h2>
+      <p>The hardware takes the page number from the address and looks for it in the cache. When the entry is there, the access continues at once.</p>
+      <p>When the entry is not there, we have a ${miss}. The processor walks the page table, stores the answer in the cache, and runs the instruction again.</p>
+      <div class="rd-fig"><span>Virtual address</span><i>→</i><span>Look in the TLB</span><i>→ miss →</i><span>Walk the page table</span><i>→</i><span>Update the TLB</span></div>
+      <h2>19.2 Who handles the miss</h2>
+      <p>On some processors the hardware does the walk itself. On others it raises a trap and the operating system fills the entry, which costs more time and gives the system more freedom.</p>
+    </article></div></div></div></div>`;
+}
+
+function moment() {
+  const tabs = [['read', 'Faster address translation with a TLB', 1], ['doc', 'Lecture 14: Paging and TLBs'], ['canvas', 'Problem Set 6 · Canvas'], ['google', 'tlb reach formula'], ['doc', 'CS 3410 notes'], ['yt', 'Page tables in 12 minutes'], ['spotify', 'Deep focus']];
+  return `<div class="mo"><div class="mo-time">3:40 PM</div><div class="cap">Tuesday, Dec 1 · <i class="dot" style="--sh:${HUE.School};margin-left:2px"></i>School</div>
+    <div class="mo-page">${F('read')}<span><b>Faster address translation with a TLB</b><span class="cap mut">cs3410.stateu.edu/readings/19</span></span></div>
+    <div class="cap">Read for 12 min. Opens where you stopped.</div>
+    <div class="mo-act"><button class="btn primary">Restore 7 tabs</button><button class="btn">Open page</button></div>
+    <div class="mo-sec cap mut"><span>Open at this moment</span></div>
+    ${tabs.map(([f, t, cur]) => `<div class="row${cur ? ' cur' : ''}">${F(f)}<span class="t">${t}</span></div>`).join('')}</div>`;
+}
+
+function results() {
+  const hits = [
+    ['read', 'Faster address translation with a TLB', '3:40 PM', 'When the entry is not there, we have a <mark>TLB miss</mark>. The processor walks the page table, stores the answer', 1],
+    ['doc', 'Lecture 14: Paging and TLBs', '3:52 PM', 'cost of a <mark>TLB miss</mark> is one page-table walk, about 100 ns on this machine'],
+    ['canvas', 'Problem Set 6 · Canvas', '10:58 AM', '3(b) Find the <mark>TLB miss</mark> rate for the loop below with 4 KB pages'],
+  ];
+  return `<div class="mo"><div class="mo-sec cap mut"><span>3 moments on Tuesday, Dec 1</span><span>All days</span></div>
+    ${hits.map(([f, t, when, text, cur]) => `<div class="hit${cur ? ' cur' : ''}"><div class="hit-top">${F(f)}<b class="t">${t}</b><span class="cap mut num">${when}</span></div><p>${text}</p></div>`).join('')}
+    <div class="keys"><span class="key">↑</span><span class="key" style="margin-left:4px">↓</span>Move<span class="key">↵</span>Open page</div></div>`;
+}
+
+function page() {
+  const tabs = ['History', 'Rewind', 'Later', 'Saved', 'Downloads'].map((t) => `<span class="rw-tab${t === 'Rewind' ? ' on' : ''}">${t}</span>`).join('');
+  const off = state === 'off';
+  const head = `<div class="rw-head">${tabs}<span class="grow"></span>${off ? '' : `<span class="rw-rec"><i></i>Recording on this device</span><button class="btn sm ghost">${I('pause')}Pause</button>`}<button class="ib">${I('more')}</button></div>`;
+  if (off) {
+    return `<div class="jp rw">${head}<div class="off"><span class="big">${I('rewind')}</span><h2>Go back to any moment of your day</h2>
+      <p>Rewind keeps the pages you visit, their text and one picture of each. Search them, move through a day, and reopen the tabs you had.</p>
+      <ul><li>${I('lock')}<span>Kept on this device, in this profile. Nothing syncs.</span></li>
+        <li>${I('eyeoff')}<span>Never records what you type, private windows, or pages with a password or payment field.</span></li>
+        <li>${I('trash')}<span>Delete a day, a site or everything at any time.</span></li></ul>
+      <div class="mo-act"><button class="btn primary">Turn on Rewind</button><button class="btn ghost">Choose what to record</button></div></div>${timeline(true)}</div>`;
+  }
+  const ask = state === 'search'
+    ? `<div class="ask focus">${I('search')}<span class="t">tlb miss<i class="caret"></i></span><span class="hint"><span class="key">Ctrl</span><span class="key">↵</span>Ask Sol</span></div>`
+    : `<div class="ask">${I('search')}<span class="t">Ask about anything you saw</span><span class="key">/</span></div>`;
+  return `<div class="jp rw">${head}${ask}<div class="stage">${capture()}${state === 'search' ? results() : moment()}</div>${timeline(false)}</div>`;
+}
+
+const today = `<div class="row thread"><span class="tg">${I('thread')}</span><span class="t">GRE prep books</span>${I('check', 'ok')}</div>
+  ${tab('gh', 'jaal #62 · Thread rows in Today')}${tab('doc', 'Lecture 14: Paging and TLBs')}${tab('canvas', 'Problem Set 6 · Canvas')}`;
+
+mount({
+  title: 'Rewind', states: STATES, state,
+  note: 'Library › Rewind. One box asks about anything you saw. The timeline holds the day as stretches of work, tinted by space. The area above shows the moment under the playhead: the page as it looked and the tabs that were open. Wheel, drag or arrow keys move through the day.',
+  render: () => sidebar({ addr: '<b>jaal</b>/library/rewind', today, library: true }) + `<main class="page">${page()}</main>`,
+});
+</script>
+</body>
+</html>

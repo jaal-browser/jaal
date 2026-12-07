@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jaal: browser-use live view</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+/* ---------- The site being driven: a library room booking form ---------- */
+.site { --site: #7a1f2b; position: absolute; inset: 0; font: 14px/22px system-ui, "Segoe UI", sans-serif; color: var(--pg-fg); }
+.win[data-theme="dark"] .site { --site: #a23a48; }
+.s-top { display: flex; align-items: center; gap: 32px; height: 56px; padding: 0 40px; border-bottom: 1px solid var(--pg-line); }
+.s-brand { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.s-brand .fv { width: 24px; height: 24px; }
+.s-top nav { display: flex; gap: 24px; color: var(--pg-mut); }
+.s-top .who { margin-left: auto; color: var(--pg-mut); }
+.s-body { display: grid; grid-template-columns: 560px 320px; gap: 56px; width: 936px; margin: 0 auto; padding-top: 24px; }
+.s-crumb { color: var(--pg-mut); font-size: 13px; }
+.site h1 { margin: 4px 0 24px; font-size: 28px; line-height: 36px; font-weight: 650; letter-spacing: -0.01em; }
+.s-label { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.s-days { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 24px; }
+.s-day { display: grid; place-content: center; height: 56px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--pg-shape); text-align: center; line-height: 18px; font-weight: 600; }
+.s-day small { display: block; font-size: 12px; font-weight: 400; color: var(--pg-mut); }
+.s-day.sel, .s-slot.sel { background: var(--site); color: #fff; box-shadow: none; }
+.s-day.sel small { color: rgb(255 255 255 / .8); }
+.s-slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 24px; }
+.s-slot { position: relative; display: grid; place-items: center; height: 40px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--pg-shape); }
+.s-slot.taken { background: var(--pg-sunk); box-shadow: none; color: var(--pg-mut); text-decoration: line-through; }
+.s-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+.s-field { position: relative; display: flex; align-items: center; justify-content: space-between; height: 40px; padding: 0 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--pg-shape); }
+.s-field.empty { color: var(--pg-mut); }
+.s-field.focus { box-shadow: inset 0 0 0 1.5px var(--site); }
+.s-field .ic { color: var(--pg-mut); }
+.s-caret { display: inline-block; width: 1.5px; height: 18px; margin-left: 1px; vertical-align: -4px; background: var(--pg-fg); }
+.s-rooms { display: grid; gap: 8px; margin-bottom: 24px; }
+.s-room { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--pg-shape); line-height: 18px; }
+.s-room > i { width: 16px; height: 16px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--pg-mut); }
+.s-room b { font-weight: 600; }
+.s-room small { display: block; font-size: 12.5px; color: var(--pg-mut); }
+.s-room .free { margin-left: auto; font-size: 12.5px; color: var(--pg-mut); }
+.s-go { margin-top: 24px; display: grid; place-items: center; height: 44px; border-radius: 8px; background: var(--site); color: #fff; font-weight: 600; }
+.s-sum { align-self: start; margin-top: 82px; padding: 20px; border-radius: 12px; background: var(--pg-sunk); }
+.s-sum h3 { margin: 0 0 12px; font-size: 15px; }
+.s-sum dl { display: grid; grid-template-columns: 72px 1fr; gap: 8px 12px; margin: 0; }
+.s-sum dt { color: var(--pg-mut); }
+.s-sum dd { margin: 0; }
+.s-sum p { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--pg-line); font-size: 12.5px; line-height: 18px; color: var(--pg-mut); }
+
+/* ---------- The overlay jaal draws above the page ---------- */
+/* Target highlight: lasts 600 ms on the element the agent uses. */
+.hl { position: absolute; inset: -4px; border-radius: 12px; box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-fill); pointer-events: none; animation: hl 1.8s ease-out .6s both; }
+@keyframes hl { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+/* The agent's cursor, tagged with who is driving. The tip sits at the element's box. */
+.acur { position: absolute; z-index: 4; left: 74%; top: 62%; display: flex; align-items: flex-start; pointer-events: none; animation: glide .2s cubic-bezier(.2, .8, .2, 1) .4s both; }
+@keyframes glide { from { transform: translate(-150px, -118px); } }
+.acur svg { width: 22px; height: 22px; flex: none; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .3)); }
+.acur span { margin: 14px 0 0 -2px; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: 600 12px/20px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; white-space: nowrap; }
+.acur::before { content: ""; position: absolute; left: -11px; top: -11px; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--accent); animation: ripple .5s ease-out .6s both; }
+@keyframes ripple { from { opacity: .8; transform: scale(.3); } to { opacity: 0; transform: scale(1.5); } }
+body.shot .hl, body.shot .acur { animation: none; }
+body.shot .acur::before { animation: none; opacity: .45; transform: scale(1); }
+.ucur { position: absolute; z-index: 4; left: 232px; top: 30px; width: 18px; height: 18px; pointer-events: none; filter: drop-shadow(0 1px 1px rgb(0 0 0 / .35)); }
+
+/* Agent bar: who is driving, the current step, and the two ways out.
+   It is docked in jaal's chrome above the page, so it never covers the site's own header
+   and Stop stays in one place. The page area is 40 px shorter while it shows. */
+.abar { position: absolute; left: 252px; right: 8px; top: 8px; display: flex; align-items: center; gap: 8px; height: 32px; padding-left: 4px; white-space: nowrap; }
+.abar > * { flex: none; }
+.abar > .grow { flex: 1; }
+.abar .tg { width: 20px; height: 20px; border-radius: 6px; background: var(--accent); color: var(--on-accent); }
+.abar .tg.you { background: var(--fill); color: var(--ink); }
+.abar b { font-weight: 600; }
+.abar .now { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 4px 0 8px; border-radius: 6px; color: var(--ink-2); }
+.abar .now.open { background: var(--fill); }
+.abar .now .ic { width: 12px; height: 12px; color: var(--ink-3); }
+.page.docked { top: 48px; }
+.steps { position: absolute; z-index: 6; top: 44px; left: 408px; width: 420px; padding: 8px; border-radius: 12px; }
+.steps div { display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 8px; color: var(--ink-2); }
+.steps div.cur { color: var(--ink); }
+.steps .ic { width: 14px; height: 14px; color: var(--ink-3); stroke-width: 1.8; }
+.steps .fv { width: 14px; height: 14px; margin-right: -4px; }
+.steps p { display: flex; justify-content: space-between; margin: 8px 8px 4px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.steps p span { color: var(--ink); font-weight: 600; }
+
+.row .fvw i { box-shadow: 0 0 0 1.5px var(--chrome-top); }
+.row.on .fvw i { box-shadow: 0 0 0 1.5px #fff; }
+.win[data-theme="dark"] .row.on .fvw i { box-shadow: 0 0 0 1.5px oklch(0.37 0.012 var(--h)); }
+
+/* ---------- Thread page: the live card ---------- */
+.th-head { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px; }
+.th-head h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--fill); font-size: 12px; line-height: 16px; color: var(--ink-2); white-space: nowrap; }
+.chip .fv, .chip .ic { width: 12px; height: 12px; }
+.th-col { width: 680px; margin: 24px auto 0; }
+.th-user { width: fit-content; max-width: 520px; margin: 0 0 24px auto; padding: 12px 16px; border-radius: 12px; background: var(--fill); }
+.th-user .chip { margin-top: 8px; background: var(--raised); box-shadow: var(--raised-shadow); }
+.th-step { display: flex; align-items: center; gap: 12px; height: 28px; color: var(--ink-2); }
+.th-step .ic { width: 14px; height: 14px; color: var(--ink-3); stroke-width: 1.8; }
+.th-step .fv { width: 14px; height: 14px; margin-right: -4px; }
+.th-step.cur { color: var(--ink); }
+.live { width: 448px; margin: 12px 0 0 26px; padding: 4px; border-radius: 12px; background: var(--raised); box-shadow: var(--card-shadow); }
+.live .thumb { position: relative; height: 248px; border-radius: 8px; overflow: hidden; background: var(--pg-bg); box-shadow: inset 0 0 0 2px var(--accent); }
+.live .thumb > div { position: absolute; left: 0; top: 0; width: 1180px; height: 884px; transform: scale(.3729); transform-origin: 0 0; }
+.live .thumb::after { content: ""; position: absolute; inset: 0; border-radius: 8px; box-shadow: inset 0 0 0 2px var(--accent); }
+.live .meta { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 4px 0 8px; }
+.th-box { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: 680px; height: 52px; padding: 0 10px 0 16px; border-radius: 12px; background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink-3); }
+</style>
+</head>
+<body>
+<script src="kit.js"></script>
+<script>
+const STATES = [['driving', 'Agent driving'], ['steps', 'Last steps'], ['takeover', 'You driving'], ['thread', 'From the thread']];
+const state = STATES.some(([s]) => s === q.get('state')) ? q.get('state') : 'driving';
+const mine = state === 'takeover';
+
+const cursor = '<span class="acur"><svg viewBox="0 0 20 20"><path d="M3.5 2.5 16 9.2l-5.6 1.6-2.6 5.2z" fill="var(--accent)" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg><span>Sol</span></span>';
+const userCursor = '<svg class="ucur" viewBox="0 0 18 18"><path d="M3 2v12.2l3.3-3 2 4.6 2-.9-2-4.5h4.5z" fill="#111" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+
+function site() {
+  const days = [['Mon', 7], ['Tue', 8], ['Wed', 9], ['Thu', 10], ['Fri', 11]];
+  const slots = [['1:00 PM', 'taken'], ['2:00 PM', ''], ['3:00 PM', 'taken'], ['4:00 PM', mine ? '' : 'target'], ['5:00 PM', mine ? 'sel' : ''], ['6:00 PM', ''], ['7:00 PM', ''], ['8:00 PM', 'taken']];
+  return `<div class="site">
+    <div class="s-top"><span class="s-brand">${F('stateu')}State University Libraries</span><nav><span>Hours</span><span>Study rooms</span><span>Research help</span><span>Borrowing</span></nav><span class="who">kn23</span></div>
+    <div class="s-body"><div>
+      <div class="s-crumb">Study rooms / Olin Hall, 2nd floor</div>
+      <h1>Reserve a study room</h1>
+      <p class="s-label">Date</p>
+      <div class="s-days">${days.map(([d, n]) => `<span class="s-day${n === 10 ? ' sel' : ''}">${d}<small>Dec ${n}</small></span>`).join('')}</div>
+      <p class="s-label">Start time</p>
+      <div class="s-slots">${slots.map(([t, k]) => `<span class="s-slot ${k === 'target' ? '' : k}">${t}${k === 'target' ? '<i class="hl"></i>' + cursor : ''}</span>`).join('')}</div>
+      <div class="s-two"><div><p class="s-label">Duration</p><div class="s-field">1 hour${I('chevd')}</div></div><div><p class="s-label">Group size</p><div class="s-field empty">Choose${I('chevd')}</div></div></div>
+      <p class="s-label">Room</p>
+      <div class="s-rooms">
+        <div class="s-room"><i></i><span><b>Room 204</b><small>6 seats · whiteboard · display</small></span><span class="free">Free 2:00 to 8:00 PM</span></div>
+        <div class="s-room"><i></i><span><b>Room 210</b><small>4 seats · whiteboard</small></span><span class="free">Free 4:00 to 7:00 PM</span></div>
+      </div>
+      <p class="s-label">Reservation name</p>
+      ${mine ? `<div class="s-field focus"><span>CS 3410 study group<i class="s-caret"></i></span>${userCursor}</div>` : '<div class="s-field empty">Shown on the door display</div>'}
+      <div class="s-go">Reserve room</div>
+    </div>
+    <aside class="s-sum"><h3>Your reservation</h3><dl><dt>Date</dt><dd>Thu, Dec 10</dd><dt>Time</dt><dd>${mine ? '5:00 PM' : 'Not picked'}</dd><dt>Room</dt><dd>Not picked</dd><dt>Name</dt><dd>${mine ? 'CS 3410 study group' : 'None'}</dd></dl>
+      <p>Signed in as kn23@stateu.edu. You can hold one room for up to 3 hours a day.</p></aside></div></div>`;
+}
+
+function bar() {
+  if (mine) {
+    return `<div class="abar"><span class="tg you">${I('hand')}</span><b>You're driving</b><span class="now">Sol paused at step 4 · you changed 2 fields</span><span class="grow"></span>
+      <button class="btn primary">Give back</button><button class="btn ghost">${I('stop')}Stop</button></div>`;
+  }
+  return `<div class="abar"><span class="tg">${I('thread')}</span><b>Book a study room</b><span class="now${state === 'steps' ? ' open' : ''}">Picking 4:00 PM on Thursday<span class="cap mut num">Step 4</span>${I('chevd')}</span><span class="grow"></span>
+    <button class="btn">${I('hand')}Take over</button><button class="btn ghost">${I('stop')}Stop</button></div>`;
+}
+const steps = () => `<div class="steps glass">
+  <div>${I('check')}${F('cal')}<span class="t">Read Thursday in Calendar. Free 3:30 to 6:30 PM</span><span class="cap mut num">2:14:02</span></div>
+  <div>${I('check')}${F('stateu')}<span class="t">Opened Study rooms</span><span class="cap mut num">2:14:05</span></div>
+  <div>${I('check')}${F('stateu')}<span class="t">Picked Thursday, Dec 10</span><span class="cap mut num">2:14:07</span></div>
+  <div class="cur"><i class="spin"></i>${F('stateu')}<span class="t">Picking 4:00 PM on Thursday</span><span class="cap mut num">now</span></div>
+  <p>Click or type in the page to take over. Scrolling doesn't.<span>Open thread</span></p></div>`;
+
+function thread() {
+  return `<div class="jp">
+    <div class="th-head"><span class="tg">${I('thread')}</span><h2>Book a study room</h2><span class="grow"></span><span class="chip">Sol${I('chevd')}</span><button class="ib">${I('more')}</button></div>
+    <div class="th-col">
+      <div class="th-user">Book a study room for my CS 3410 group Thursday afternoon. Two hours, with a whiteboard.<br><span class="chip">${F('cal')}Thursday · Calendar</span></div>
+      <div class="th-step">${I('check')}${F('cal')}<span class="t">Read Thursday in Calendar. Free 3:30 to 6:30 PM</span></div>
+      <div class="th-step">${I('check')}${F('stateu')}<span class="t">Opened Study rooms</span></div>
+      <div class="th-step">${I('check')}${F('stateu')}<span class="t">Picked Thursday, Dec 10</span></div>
+      <div class="th-step cur"><i class="spin"></i>${F('stateu')}<span class="t">Picking 4:00 PM on Thursday</span></div>
+      <div class="live"><div class="thumb"><div>${site()}</div></div>
+        <div class="meta">${F('stateu')}<span class="t">Reserve a room · Libraries</span><span class="cap mut">Live</span><button class="btn sm">${I('eye')}Watch</button><button class="btn sm ghost">${I('hand')}Take over</button></div></div>
+    </div>
+    <div class="th-box"><span class="t">Steer Sol, or @ a tab</span><span class="key">@</span><button class="btn sm">${I('stop')}Stop</button></div></div>`;
+}
+
+function today() {
+  const onTab = state !== 'thread';
+  const status = mine ? I('pause', 'ok') : '<i class="spin"></i>';
+  return `<div class="row thread${onTab ? '' : ' on'}"><span class="tg">${I('thread')}</span><span class="t">Book a study room</span>${status}</div>
+    <div class="kids"><div class="step">${mine ? "Paused. You're driving." : 'Picking 4:00 PM on Thursday'}</div>
+      ${tab('stateu', 'Reserve a room · Libraries', { on: onTab, mark: mine ? '<i class="held"></i>' : '<i class="pulse"></i>' })}
+      ${tab('cal', 'Thursday · Calendar', { tail: 'yours' })}</div>
+    <div class="row thread"><span class="tg">${I('thread')}</span><span class="t">GRE prep books</span>${I('check', 'ok')}</div>
+    ${tab('gh', 'jaal #62 · Thread rows in Today')}${tab('doc', 'Lecture 14: Paging and TLBs')}${tab('canvas', 'Problem Set 6 · Canvas')}`;
+}
+
+mount({
+  title: 'Browser-use live view', states: STATES, state,
+  note: 'An agent works in a tab while you watch. The agent bar is docked in jaal\'s chrome above the page, so it never covers the site and Stop stays in one place. jaal draws the edge, the cursor and the highlight above the page, so a site cannot read or fake them. A click or a key press in the page takes over. Give back hands the agent what you changed.',
+  render: () => sidebar({ addr: state === 'thread' ? '<b>jaal</b>/thread/book-a-study-room' : '<b>library.stateu.edu</b>/rooms/reserve', today: today() })
+    + (state === 'thread' ? `<main class="page">${thread()}</main>` : `${bar()}<main class="page docked${mine ? '' : ' driven'}">${site()}</main>${state === 'steps' ? steps() : ''}`),
+});
+</script>
+</body>
+</html>

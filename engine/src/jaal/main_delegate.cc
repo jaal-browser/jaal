@@ -154,16 +154,6 @@ std::optional<int> JaalMainDelegate::BasicStartupComplete() {
     command_line->AppendSwitch(switches::kNoDefaultBrowserCheck);
     command_line->AppendSwitch(switches::kNoStartupWindow);
 
-    // Make Chromium consult media.block_autoplay on desktop. The profile
-    // already registers this pref, including for users of Chrome's site UI.
-    std::string features =
-        command_line->GetSwitchValueASCII(switches::kEnableFeatures);
-    if (!features.empty()) {
-      features += ',';
-    }
-    features += "AutoplayDisableSettings";
-    command_line->AppendSwitchASCII(switches::kEnableFeatures, features);
-
     g_jaal_webui_browser_enabled = true;
     g_jaal_create_browser_window = &CreateJaalBrowserWindow;
     g_jaal_add_browser_main_parts = &AddBrowserMainParts;
@@ -172,6 +162,7 @@ std::optional<int> JaalMainDelegate::BasicStartupComplete() {
 #endif
     g_jaal_skip_extension_post_install_dialog = true;
     g_jaal_should_record_closed_window = &ShouldRecordClosedWindow;
+    g_jaal_autoplay_flags = &AutoplayFlagsForNavigation;
   }
   return ChromeMainDelegate::BasicStartupComplete();
 }

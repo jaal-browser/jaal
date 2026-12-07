@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Autoplay fixture</title>
+<button>Play both videos</button>
+<div>
+  <video autoplay muted loop playsinline preload="auto" src="/autoplay.webm"></video>
+  <video autoplay loop playsinline preload="auto" src="/autoplay.webm"></video>
+</div>
+<script>
+  // An audible Web Audio source exercises the same document activation policy.
+  window.fixtureAudio = new AudioContext();
+  const tone = fixtureAudio.createOscillator();
+  tone.connect(fixtureAudio.destination);
+  tone.start();
+  document.querySelector("button").addEventListener("click", () => {
+    for (const video of document.querySelectorAll("video")) video.play();
+    fixtureAudio.resume();
+  });
+</script>

@@ -48,6 +48,7 @@ import {
 import {
   EXE,
   SKIP_SETUP,
+  devToolsFlag,
   finish,
   freshDir,
   inBackground,
@@ -59,6 +60,7 @@ import {
   waitFor,
   watchForeground,
 } from "./accept";
+import { click, evaluate, FOCUS, pages, send } from "./devtools";
 
 const profile = profileDir("engine-import", "check");
 const fixtures = freshDir(join(profile, "..", "import-fixtures"));
@@ -355,7 +357,6 @@ firefoxLike(
 // Zen's saved logins. The first is for the page the check opens afterwards,
 // to see jaal fill it.
 const NSS_DIR = nssDir();
-const FILL_PORT = 9361;
 const FILL_SITE = 9362;
 const fillOrigin = `http://127.0.0.1:${FILL_SITE}`;
 writeFirefoxLogins(join(roaming, "zen", ...zenProfile.split("/")), NSS_DIR, [
@@ -816,36 +817,7 @@ try {
 // password. A page reads a filled password only after the user acts on it,
 // so DevTools clicks an empty spot first.
 
-type Target = { type: string; url: string; webSocketDebuggerUrl: string };
-function pageAt(path: string): Target | undefined {
-  const r = Bun.spawnSync(["curl", "-s", `http://127.0.0.1:${FILL_PORT}/json`], { stdout: "pipe" });
-  try {
-    return (JSON.parse(r.stdout.toString()) as Target[]).find((t) => t.type === "page" && t.url.endsWith(path));
-  } catch {
-    return undefined;
-  }
-}
-/// Runs DevTools commands in the page at `path`, one after the other.
-type Answer = { result?: { value?: string } };
-async function devtools(path: string, ...commands: { method: string; params?: object }[]): Promise<Answer[]> {
-  const target = pageAt(path);
-  if (!target) throw new Error(`no page at ${path}`);
-  const socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve) => (socket.onopen = resolve));
-  const answers: Answer[] = [];
-  for (const [index, command] of commands.entries()) {
-    const answer = new Promise<Answer>((resolve) => {
-      socket.onmessage = (message) => {
-        const data = JSON.parse(String(message.data));
-        if (data.id === index + 1) resolve(data.result ?? data.error);
-      };
-    });
-    socket.send(JSON.stringify({ id: index + 1, ...command }));
-    answers.push(await answer);
-  }
-  socket.close();
-  return answers;
-}
+const pageAt = (path: string) => pages(profile).find((t) => t.url.endsWith(path));
 
 const fillLog = join(profile, "..", "check-fill.log");
 rmSync(fillLog, { force: true });
@@ -861,7 +833,7 @@ const site = Bun.serve({
       { headers: { "content-type": "text/html" } },
     ),
 });
-const filler = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging-port=${FILL_PORT}`, ...inBackground()], {
+const filler = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
   env: { ...process.env, JAAL_UI_URL: `${fillOrigin}/login`, JAAL_UI_LOG: fillLog },
   stdout: "ignore",
   stderr: "ignore",
@@ -869,25 +841,11 @@ const filler = Bun.spawn([EXE, `--user-data-dir=${profile}`, `--remote-debugging
 const fillForeground = watchForeground(filler.pid, "import fill");
 try {
   await waitFor("the sign-in page", 30_000, () => pageAt("/login"));
-  const read = {
-    method: "Runtime.evaluate",
-    params: {
-      expression: `JSON.stringify([user.value, pass.value, user.matches(":autofill"), pass.matches(":autofill")])`,
-      returnByValue: true,
-    },
-  };
+  const read = evaluate(`JSON.stringify([user.value, pass.value, user.matches(":autofill"), pass.matches(":autofill")])`);
   let form: [string, string, boolean, boolean] = ["", "", false, false];
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
-    const [, , , answer] = await devtools(
-      "/login",
-      { method: "Emulation.setFocusEmulationEnabled", params: { enabled: true } },
-      ...["mousePressed", "mouseReleased"].map((type) => ({
-        method: "Input.dispatchMouseEvent",
-        params: { type, x: 400, y: 300, button: "left", clickCount: 1 },
-      })),
-      read,
-    );
+    const [, , , answer] = await send<{ result?: { value?: string } }>(pageAt("/login"), [FOCUS, ...click(400, 300), read]);
     form = JSON.parse(answer?.result?.value ?? "[]");
     if (form[0] && form[1]) break;
     await sleep(500);

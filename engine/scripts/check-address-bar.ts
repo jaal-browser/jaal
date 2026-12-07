@@ -44,6 +44,7 @@ import {
   waitFor,
   watchForeground,
 } from "./accept";
+import { CTRL, FOCUS, keyPress, pages as pagesOf, send, type Target } from "./devtools";
 
 const profile = profileDir("engine-address-bar", "check");
 const log = join(profile, "..", "check-ui.log");
@@ -87,40 +88,11 @@ const OTHER = `http://${HOST}/other-page`;
 // needs two, so use a different host at the root for this first-visit case.
 const UNVISITED = `http://localhost:${server.port}/`;
 
-type Target = { id: string; type: string; url: string; webSocketDebuggerUrl: string };
-function targets(): Target[] {
-  const r = devToolsHttp(profile, `/json`);
-  try {
-    return (JSON.parse(r) as Target[]).filter((t) => t.type === "page");
-  } catch {
-    return [];
-  }
-}
+const targets = () => pagesOf(profile);
 
-/// Ctrl and a key in the page at `url`, as a user's would reach it.
-async function ctrlKey(url: string, code: number) {
-  const target = targets().find((t) => t.url.startsWith(url));
-  if (!target) throw new Error(`no page at ${url}`);
-  const socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve) => (socket.onopen = resolve));
-  const commands = [
-    { method: "Emulation.setFocusEmulationEnabled", params: { enabled: true } },
-    ...["rawKeyDown", "keyUp"].map((type) => ({
-      method: "Input.dispatchKeyEvent",
-      params: { type, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, modifiers: 2 },
-    })),
-  ];
-  for (const [index, command] of commands.entries()) {
-    const answer = new Promise((resolve) => {
-      socket.onmessage = (message) => {
-        if (JSON.parse(String(message.data)).id === index + 1) resolve(undefined);
-      };
-    });
-    socket.send(JSON.stringify({ id: index + 1, ...command }));
-    await answer;
-  }
-  socket.close();
-}
+const ctrlKey = (url: string, code: number) =>
+  send(targets().find((t) => t.url.startsWith(url)), [FOCUS, ...keyPress(code, CTRL)]);
+
 const VK_L = 0x4c;
 const VK_T = 0x54;
 

@@ -8,7 +8,7 @@ export async function suggest(
   model?: string,
 ): Promise<unknown> {
   const instruction = task === "moves"
-    ? 'Suggest useful tab moves. Return a JSON array of {tab, space, folder, reason}, using numeric IDs from the input and a short reason per move. Use a folder ID for an existing folder, a name for a new folder, or null for Today. Use the space names and instructions, and group related tabs in a folder where helpful. If a space name alone fits, use \u0022Matches the space name\u0022 as the reason. Omit tabs that should stay.'
+    ? 'Suggest useful tab moves. Return a JSON array of {tab, space, folder, reason}, using numeric IDs from the input and a short reason per move. Use a folder ID for an existing folder, a name for a new folder, or null for Today. Use the space names and instructions, and group related tabs in a folder where helpful. If a space name alone fits, use "Matches the space name" as the reason. Omit tabs that should stay.'
     : 'Interpret the rule and return JSON {space, domain, keyword}, using a numeric space ID and lowercase hostname or title keyword. Use null for an unused matcher.';
   let turn: ProviderTurn | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;

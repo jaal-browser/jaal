@@ -1,0 +1,77 @@
+use std::{
+    ffi::{OsStr, OsString},
+    mem::ManuallyDrop,
+    os::windows::ffi::OsStrExt,
+};
+
+use velopack::locator::{LocationContext, auto_locate_app_manifest};
+use windows::Win32::{
+    Foundation::{HWND, PROPERTYKEY},
+    Storage::EnhancedStorage::{
+        PKEY_AppUserModel_ID, PKEY_AppUserModel_RelaunchCommand,
+        PKEY_AppUserModel_RelaunchDisplayNameResource,
+    },
+    System::{
+        Com::StructuredStorage::{PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0},
+        Variant::VT_LPWSTR,
+    },
+    UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
+};
+use windows::core::PWSTR;
+
+pub(crate) fn set_identity(hwnd: HWND) {
+    let Ok(install) = auto_locate_app_manifest(LocationContext::FromCurrentExe) else {
+        return;
+    };
+    let title = install.get_manifest_title();
+    let launcher = install.get_root_dir().join(format!("{title}.exe"));
+    if !launcher.is_file() {
+        return;
+    }
+    // Use the same stable root executable as the Velopack shortcut so a pin
+    // survives updates and opens the profile chosen by the launcher.
+    let mut command = OsString::from("\"");
+    command.push(launcher);
+    command.push("\"");
+    let id = install.get_app_user_model_id();
+    let apply = || -> windows::core::Result<()> {
+        // SAFETY: Chromium supplied this live top-level HWND on its UI thread.
+        let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(hwnd)? };
+        set_string(&store, &PKEY_AppUserModel_RelaunchCommand, &command)?;
+        set_string(
+            &store,
+            &PKEY_AppUserModel_RelaunchDisplayNameResource,
+            OsStr::new(&title),
+        )?;
+        // Assign the ID last so the taskbar sees the relaunch details when
+        // it first associates the window with the shortcut.
+        set_string(&store, &PKEY_AppUserModel_ID, OsStr::new(&id))
+    };
+    if let Err(error) = apply() {
+        crate::log(&format!("ui: could not set taskbar identity: {error}"));
+    }
+}
+
+fn set_string(
+    store: &IPropertyStore,
+    key: &PROPERTYKEY,
+    value: &OsStr,
+) -> windows::core::Result<()> {
+    let mut wide: Vec<u16> = value.encode_wide().chain(std::iter::once(0)).collect();
+    let property = ManuallyDrop::new(PROPVARIANT {
+        Anonymous: PROPVARIANT_0 {
+            Anonymous: ManuallyDrop::new(PROPVARIANT_0_0 {
+                vt: VT_LPWSTR,
+                wReserved1: 0,
+                wReserved2: 0,
+                wReserved3: 0,
+                Anonymous: PROPVARIANT_0_0_0 {
+                    pwszVal: PWSTR(wide.as_mut_ptr()),
+                },
+            }),
+        },
+    });
+    // SAFETY: SetValue copies the string before returning. The variant
+    // borrows the buffer, so PropVariantClear must not free it.
+    unsafe { store.SetValue(key, &*property) }
+}

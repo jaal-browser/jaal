@@ -114,7 +114,7 @@ export async function takeSlot(task: string, options: SlotOptions = {}): Promise
 // Heavy jobs: Rust builds through bun run, engine builds and the browser
 // suite. On Dec 7 a dozen cargo processes, a Chromium build and test
 // browsers ran at once with under 1 GiB free; links took 5x as long and no
-// browser check could reach its 3 GiB gate. A FIFO with a RAM test for the
+// browser check could reach its 3 GiB gate. A FIFO with a 4 GiB test for the
 // second slot keeps a waiting check from being overtaken by new builds.
 export const HEAVY_QUEUE = process.env.JAAL_HEAVY_QUEUE ?? join(dirname(chromiumSrc()), "jaal-heavy-queue");
 const GIB = 1024 ** 3;
@@ -125,7 +125,7 @@ export async function holdHeavy(task: string) {
   const capacity = Number(process.env.JAAL_HEAVY_JOBS ?? 2);
   if (process.env.JAAL_HEAVY_SLOT || process.env.GITHUB_ACTIONS === "true" || process.env.CI === "true" || capacity < 1) return;
   await takeSlot(task, {
-    dir: HEAVY_QUEUE, capacity, extraFree: 3 * GIB, pollMs: 2000, what: "a heavy-job slot", envName: "JAAL_HEAVY_SLOT",
+    dir: HEAVY_QUEUE, capacity, extraFree: 4 * GIB, pollMs: 2000, what: "a heavy-job slot", envName: "JAAL_HEAVY_SLOT",
   });
 }
 

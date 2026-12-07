@@ -9,7 +9,7 @@ Every task runs in its own worktree of this repo. The laptop has one Chromium ch
 
 ## Start
 
-1. `bun run setup`. It writes this worktree's untracked `.cargo/config.toml` so Rust dependencies come from the machine's sccache, then reports the engine, the build slot and free RAM. Done when every line starts with `ok`, or the `fix` lines are only RAM.
+1. `bun run setup`. It reports whether this worktree shares the machine's sccache (the queued cargo commands turn it on), the engine, the build slot and free RAM. Done when every line starts with `ok`, or the `fix` lines are only RAM.
 2. Decide which loop you're in.
    - **UI-only** (nothing under `engine/` changes): never build Chromium. `bun run ui`, then `bun engine/scripts/mirror-engine.ts`. It uses the saved engine built from your engine sources, or the newest one whose ABI covers your header.
    - **Engine** (anything under `engine/src`, `engine/public`, `engine/patches`, `engine/args`): `bun engine/scripts/build.ts`. It waits its turn in the build queue, applies and checks the tree, builds `out/Release`, and saves the engine for every worktree. Then mirror as above.
@@ -21,7 +21,7 @@ Every task runs in its own worktree of this repo. The laptop has one Chromium ch
 - `bun engine/scripts/build.ts --status` shows who holds the slot, the queue and the build's progress. Waiting is normal. Never stop another worktree's build.
 - A jaal-only engine change rebuilds in about 5 minutes plus the link. If a build recompiles hundreds of Chromium files, something rewrote a patched file. Check `out/Release/siso_explain` for the file named after "most recent input" and report it.
 - Point checks at the mirror (`JAAL_ENGINE_OUT`), never at `out/Release`. Chromium rewrites some files there in place during a build.
-- Build Rust through `bun run ui`, `bun run check` or `bun run check:changed`. They wait in the machine-wide heavy-job queue so a waiting browser check isn't overtaken; plain `cargo build` skips it. `build.ts --status` lists the queue.
+- Build Rust through `bun run ui`, `bun run check`, `bun run check:changed` or `bun scripts/heavy.ts cargo ...`. They wait in the machine-wide heavy-job queue (two jobs, the second only with 4 GiB free) at Idle priority, so a waiting browser check isn't overtaken; plain `cargo` skips it. `build.ts --status` lists the queue. Never stop another worktree's cargo; the queue takes over as its jobs finish.
 - Never copy another worktree's `target/`. sccache shares the dependencies; workspace crates compile in seconds to minutes.
 
 ## Cleanup

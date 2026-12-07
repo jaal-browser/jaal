@@ -1,7 +1,10 @@
 import { availableParallelism, freemem } from "node:os";
 import { holdHeavy } from "../engine/scripts/slot";
+import { shareCargoCache } from "./cargo-cache";
 
 // Waits its turn behind other worktrees' builds and checks (slot.ts).
+const cache = shareCargoCache();
+if (cache.wrote) console.log(cache.line);
 await holdHeavy(process.argv.includes("--changed") ? "check:changed" : "check");
 const env = { ...process.env };
 if (process.platform === "win32") {

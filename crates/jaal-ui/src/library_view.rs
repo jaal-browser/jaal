@@ -544,7 +544,7 @@ impl LibraryView {
                         thread.title.clone(),
                         &theme,
                     )
-                    .leading(ui::icon(icons::SPARKLE, theme.ink_3))
+                    .leading(ui::icon(icons::THREAD, theme.ink_3))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let id = id.clone();
                         this.call(cx, move |shell, cx| shell.reopen_thread(&id, cx));

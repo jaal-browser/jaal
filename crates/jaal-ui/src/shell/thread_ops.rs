@@ -375,9 +375,12 @@ impl Shell {
                 let bytes: usize = transcript.turns.iter().map(|turn| turn.reply.len()).sum();
                 let steps: usize = transcript.turns.iter().map(|turn| turn.steps.len()).sum();
                 log(&format!(
-                    "ui: AI thread rendered {} ({bytes} reply bytes, {steps} steps)",
+                    "ui: AI thread rendered {} ({bytes} reply bytes)",
                     transcript.status
                 ));
+                if steps > 0 {
+                    log(&format!("ui: AI thread steps {steps}"));
+                }
             }
             let entity = view.entity.clone();
             cx.defer(move |cx| {

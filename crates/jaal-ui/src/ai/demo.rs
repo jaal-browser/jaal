@@ -10,7 +10,7 @@ pub(crate) const ROOM: &str = "00000000-0000-4000-8000-000000000002";
 pub(crate) const BOOKS: &str = "00000000-0000-4000-8000-000000000003";
 
 pub(crate) fn providers() -> ProviderList {
-    ProviderList::parse(
+    serde_json::from_str(
         r#"{"version":1,"checkedAt":0,"instances":[
           {"id":"codex","driver":"codex","name":"ChatGPT","status":"signedIn",
            "account":"kai@example.com · Plus","models":[

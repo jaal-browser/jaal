@@ -526,6 +526,18 @@ fn picks_rerank_a_prefix_decay_and_clear() {
 }
 
 #[test]
+fn selecting_youtube_for_a_prefix_works_without_a_history_visit() {
+    let mut fixture = Fixture::new();
+    fixture.catalog.pages.clear();
+    let results = fixture.rank("yo");
+    let url = "https://www.youtube.com/";
+    assert_eq!(top(&results).pick, Pick::Search("yo".into()));
+    assert!(results.results.picks().contains(&&Pick::Go(url.into())));
+    fixture.learning.remember("yo", url, NOW);
+    assert_eq!(top(&fixture.rank("yo")).pick, Pick::Go(url.into()));
+}
+
+#[test]
 #[ignore = "microbenchmark; run optimized, without parallel tests"]
 fn ranks_each_keystroke_with_ten_thousand_history_entries() {
     use std::{

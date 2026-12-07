@@ -401,20 +401,25 @@ pub(crate) fn rank(input: Query<'_>) -> Ranked {
     // Useful even without a previous visit, and as a typo fallback. History
     // still decides which page of a known site to open.
     if !text.contains(char::is_whitespace) {
-        let site = ["youtube", "github", "wikipedia", "reddit"]
-            .into_iter()
-            .find(|site| typo(&needle, site));
-        if let Some(site) = (matches!(
-            needle.as_str(),
-            "yt" | "youtube" | "gh" | "github" | "wikipedia" | "reddit"
-        )
-        .then_some(needle.as_str())
-        .or(site))
+        const SITES: [&str; 4] = ["youtube", "github", "wikipedia", "reddit"];
+        let exact = matches!(needle.as_str(), "yt" | "gh") || SITES.contains(&needle.as_str());
+        let known = exact.then_some((needle.as_str(), 900)).or_else(|| {
+            SITES.into_iter().find_map(|site| {
+                if needle.len() >= 2 && site.starts_with(&needle) {
+                    Some((site, 430))
+                } else if typo(&needle, site) {
+                    Some((site, 575))
+                } else {
+                    None
+                }
+            })
+        });
+        if let Some((site, score)) = known
             && let Some(engine) = bangs::target(site, &input.catalog.engines)
         {
             offer(
                 &mut hits,
-                (if site == needle { 900 } else { 575 }) + boost(engine.home),
+                score + boost(engine.home),
                 Hit::Row(Row {
                     pick: Pick::Go(engine.home.into()),
                     lead: Lead::Page {

@@ -489,7 +489,7 @@ void Engine::DeliverEvent(PendingEvent event) {
   out.download_count = event.download_count;
   if (event.favicon_png) {
     out.favicon_png = event.favicon_png->data();
-    out.favicon_png_size = event.favicon_png->size();
+    out.favicon_png_size = static_cast<uint32_t>(event.favicon_png->size());
   }
   sink_(sink_user_data_.get(), &out);
 }
@@ -1424,11 +1424,12 @@ jaal_status Engine::TabFaviconCopy(jaal_handle handle,
     }
     known.png = std::move(*encoded);
   }
-  *out_size = known.png.size();
+  *out_size = static_cast<uint32_t>(known.png.size());
   if (png) {
     if (png_size < known.png.size()) {
       return JAAL_ERR_INVALID;
     }
+    // SAFETY: the caller supplies png_size writable bytes, checked above.
     UNSAFE_BUFFERS(base::span(png, known.png.size())).copy_from(known.png);
   }
   return JAAL_OK;

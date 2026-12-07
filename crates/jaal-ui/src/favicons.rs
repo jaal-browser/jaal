@@ -84,7 +84,8 @@ impl Favicons {
         let mut icons = self.icons.borrow_mut();
         if matches!(icons.get(page.as_str()), Some(Icon::Ready(known)) if Arc::ptr_eq(known, image))
         {
-            icons.remove(page.as_str());
+            // Keep a prior history reply from restoring the superseded icon.
+            icons.insert(page.into(), Icon::Missing);
             return true;
         }
         false

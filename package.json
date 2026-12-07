@@ -10,6 +10,8 @@
     "build:ai": "bun ai/build.ts",
     "check:codex-schema": "bun ai/schema.ts",
     "test:mock": "cargo test --locked -p jaal-engine --features mock && cargo test --locked -p jaal-ui --features mock-test mock::tests",
+    "setup": "bun scripts/setup.ts",
+    "ui": "bun scripts/heavy.ts cargo build --locked -p jaal-ui --release",
     "check": "bun scripts/check.ts",
     "check:changed": "bun scripts/check.ts --changed"
   },

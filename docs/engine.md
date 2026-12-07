@@ -31,7 +31,7 @@ Keep the Chromium checkout outside this repo. On Windows it defaults to `C:\src\
 
 - Keep new behavior in the jaal layer. Use narrow `g_jaal_*` hooks in [hooks.h](../engine/src/jaal/hooks.h). A null hook keeps Chromium's behavior.
 - Apply patches in series order without fuzz. Replace binaries by path. Record provenance for upstream patches and drop a backport once the pin contains its fix.
-- Run `bun engine/scripts/apply.ts` to copy the jaal layer and reapply the ordered patches from the lock. It writes only files whose bytes change, because the build compares mtimes: a new mtime on the patched `BRANDING` alone recompiles about 200 Chromium files. Run `bun engine/scripts/check.ts` before every engine PR to compare the checkout against that result.
+- `bun engine/scripts/build.ts` runs `apply.ts` (copy the jaal layer, reapply the ordered patches from the lock) and `check.ts` (compare the checkout against that result) before it builds. `apply.ts` writes only files whose bytes change, because the build compares mtimes: a new mtime on the patched `BRANDING` alone recompiles about 200 Chromium files.
 
 ## Windows overlays
 
@@ -47,7 +47,7 @@ Before changing the default, run the browser suite and M2 in both modes. Verify 
 
 ## Build and ship
 
-`bun engine/scripts/build.ts` builds `out/Release` on Windows. Use `--release` for the daily driver in `out/Daily`. The daily build expects Chrome and V8 PGO profiles. Fetch them through `sync.ts` for a new checkout. For an existing checkout, run these commands from the Chromium source root with `depot_tools` on PATH.
+`bun engine/scripts/build.ts` builds `out/Release` on Windows. Use `--release` for the daily driver in `out/Daily`. Worktrees share one checkout, so a build first waits for the build slot: `--status` prints who holds it, the queue and the build's progress. A standalone `apply.ts` waits for the slot too. A successful build is saved under `C:\src\chromium\jaal-engines\<key>`, where the key hashes `engine/src`, `engine/public`, `engine/patches`, `chromium.lock` and the args file. The newest four are kept. The daily build expects Chrome and V8 PGO profiles. Fetch them through `sync.ts` for a new checkout. For an existing checkout, run these commands from the Chromium source root with `depot_tools` on PATH.
 
 ```powershell
 python3 tools/update_pgo_profiles.py --target=win64 update --gs-url-base=chromium-optimization-profiles/pgo_profiles
@@ -60,7 +60,7 @@ For a local install, build `cargo build -p jaal-ui --release` and run `bun engin
 
 ## Running the browser checks
 
-Build `jaal_ui.dll` with `cargo build -p jaal-ui --release`, then mirror the engine so checks have their own UI DLL.
+Build `jaal_ui.dll` with `bun run ui`, then mirror the engine so checks have their own UI DLL. The mirror links the saved engine built from this worktree's engine sources, or else the newest saved engine whose ABI covers this worktree's header, which is right for UI-only work.
 
 ```powershell
 bun engine/scripts/mirror-engine.ts
@@ -69,7 +69,7 @@ bun engine/scripts/checks.ts
 bun engine/scripts/checks.ts --only address-bar,sidebar --jobs 1
 ```
 
-The mirror hardlinks engine files and copies the UI DLL. If replacing the DLL by hand, verify it is a separate file with `fsutil hardlink list`.
+The mirror hardlinks a saved engine and copies the UI DLL. Never point checks at `out/Release`: the build rewrites `chrome.exe`, `resources.pak` and the V8 snapshot in place, so a running check would mix two builds. If replacing the DLL by hand, verify it is a separate file with `fsutil hardlink list`.
 
 The suite runs on inactive Windows desktops with fresh profiles, separate ports and capped concurrency across worktrees. A failed attempt retries alone. Both `FAIL` and `FLAKY` return a nonzero exit. Logs under `target/profiles/check-runs/` point to each check's artifacts. Run `bun engine/scripts/check-daily.ts` separately for the live-site soak. It needs network access and at least 3 GiB of available RAM, and writes under `target/daily/`.
 

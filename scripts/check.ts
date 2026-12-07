@@ -1,5 +1,8 @@
 import { availableParallelism, freemem } from "node:os";
+import { holdHeavy } from "../engine/scripts/slot";
 
+// Waits its turn behind other worktrees' builds and checks (slot.ts).
+await holdHeavy(process.argv.includes("--changed") ? "check:changed" : "check");
 const env = { ...process.env };
 if (process.platform === "win32") {
   const gib = 1024 ** 3;

@@ -26,11 +26,13 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 
 ## Checks
 
+- Start every worktree with the [worktree-jaal skill](.agents/skills/worktree-jaal/SKILL.md): `bun run setup`. UI-only changes never build Chromium; `bun engine/scripts/mirror-engine.ts` finds a saved engine. Engine changes build with `bun engine/scripts/build.ts`, which queues for the one Chromium checkout. Never run `apply.ts`, `gn` or `autoninja` around it.
+- `bun run ui`, `bun run check`, `check:changed`, `build.ts` and `checks.ts` share one machine-wide queue for heavy jobs: two at a time, the second only with 3 GiB free. Prefer them to plain `cargo build`, which skips the queue.
 - Run `bun run check` for formatting, Clippy, Rust tests, mock tests and engine script tests. The Windows runner lowers priority and limits Cargo jobs.
 - Close jaal Dev before rebuilding it with `bun engine/scripts/dev-install.ts --run <Depot run ID>` or `--engine <Windows out folder built by build.ts>`.
 - Run `bun run check:changed` for the affected crates and script tests. Use the [verify-jaal skill](.agents/skills/verify-jaal/SKILL.md) to drive the visible feature.
 - Use `cargo run -p jaal-ui --features mock --bin jaal-mock` for UI work without Chromium. On Windows, append `-- --jaal-background` to open behind other windows.
-- For live checks, build `cargo build -p jaal-ui --release` and follow [Running the browser checks](docs/engine.md#running-the-browser-checks). For visual changes, inspect screenshots from the real browser.
+- For live checks, build the UI with `bun run ui` and follow [Running the browser checks](docs/engine.md#running-the-browser-checks). For visual changes, inspect screenshots from the real browser.
 - Use `inBackground()` from `engine/scripts/accept.ts` in every `check-*.ts` browser launch. Leave the developer's foreground alone. Keep foreground acceptance runs and benchmarks separate from the browser suite.
 - Test the behavior callers see. Never edit or delete a test to make it pass. Report skipped checks.
 - For performance comparisons, use `benchmark-checklist`. Run five times on the same idle machine and report the median and spread.

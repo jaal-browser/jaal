@@ -1696,7 +1696,7 @@ mod mock {
         }
 
         fn pin(window: gpui::WindowHandle<Shell>, cx: &mut TestAppContext) -> Tab {
-            window
+            let tab = window
                 .update(cx, |shell, _, cx| {
                     let tab = shell
                         .tabs()
@@ -1708,7 +1708,9 @@ mod mock {
                     shell.activate_tab(tab, cx);
                     tab
                 })
-                .unwrap()
+                .unwrap();
+            cx.run_until_parked();
+            tab
         }
 
         #[gpui::test]
@@ -1763,7 +1765,19 @@ mod mock {
                     window.focus(&shell.focus_handle);
                 })
                 .unwrap();
-            cx.simulate_keystrokes(window.into(), "tab enter");
+            cx.simulate_keystrokes(window.into(), "tab");
+            window
+                .update(cx, |_, window, cx| {
+                    // GPUI buttons activate on release.
+                    window.dispatch_event(
+                        gpui::PlatformInput::KeyUp(gpui::KeyUpEvent {
+                            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+                        }),
+                        cx,
+                    );
+                })
+                .unwrap();
+            cx.run_until_parked();
             window
                 .update(cx, |shell, _, _| {
                     assert!(shell.layout.active().pinned.is_empty());

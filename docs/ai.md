@@ -400,8 +400,9 @@ jaal never stores the 1Password account password, never automates the extension'
 
 ### Page context for every tab
 
-- jaal builds a **digest** for each tab on the device when the page has been visible for 3 s: title, address, description, the first heading, up to three more headings, and 300 characters of the main text. A digest is at most 120 tokens.
-- A sleeping tab keeps its last digest. A tab that never loaded has its title and address only.
+- jaal builds a **digest** for each tab on the device: title, address, description, the first heading, up to three more headings, and 300 characters of the main text. A digest is at most 120 tokens. The address goes without its query string or fragment. Form fields and their values are never read. A page with no main region uses its headings and first text.
+- jaal reads the digest when the user leaves a page that was visible for 3 s, the same moment Rewind reads page text. Clean up then waits for no page reads. The read is internal: it shows no agent bar, appears in no thread, and gives way if an agent holds the tab.
+- A sleeping tab keeps its last digest. A tab that never loaded, and the tab in front, have their title and address only.
 - Digests leave the device only when Clean up or an auto rule calls the small model. Tabs in private windows and on Rewind's skipped sites are sorted by domain rules alone.
 
 ### What the model gets and returns

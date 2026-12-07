@@ -34,6 +34,16 @@ test("browser tools validate arguments before dispatch", async () => {
   expect((await call("tabs", {})).isError).toBe(true);
   expect((await call("tabs", { title: "x".repeat(41) })).isError).toBe(true);
   expect(dispatched).toHaveLength(9);
+  await call("tabs", { title, attach: "9:2" });
+  expect(dispatched.at(-1)).toEqual({ method: "tabs", title, attach: "9:2" });
+});
+
+test("password input points the agent to sign-in", async () => {
+  const call = browserToolHandler(async () => ({ stopped: "Use sign_in", diffs: [] }));
+  expect(await call("act", {
+    title: "Entering a password", tab: "a",
+    actions: [{ type: "fill", ref: "e2", text: "fixture password" }],
+  })).toEqual({ isError: true, content: [{ type: "text", text: "Use sign_in" }] });
 });
 
 test("MCP advertises only the fixed tools with short descriptions", async () => {

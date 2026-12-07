@@ -138,6 +138,17 @@ export function browserToolHandler(dispatch: (request: BrowserRequest) => Promis
     try {
       const call = request(name, input);
       const result = await dispatch(call);
+      if (call.method === "act" && result && typeof result === "object" && "stopped" in result) {
+        if (result.stopped === "Use sign_in") {
+          return { isError: true, content: [{ type: "text", text: "Use sign_in" }] };
+        }
+        if (["page_blocked", "navigation_outside_grant", "unsupported_target"].includes(String(result.stopped))) {
+          return { content: [{
+            type: "text",
+            text: JSON.stringify({ ...result, note: "This browser action is blocked. Do not try another route." }),
+          }] };
+        }
+      }
       if (call.method === "screenshot" && typeof result === "string") {
         return { content: [{ type: "image", mimeType: "image/png", data: result }] };
       }

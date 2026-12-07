@@ -280,6 +280,7 @@ One `run` call can fill a form, walk five result pages and return three lines. T
 
 - **The browser approves the effect, not the model** (2A). A4 holds the real network request in the engine and fails closed.
 - **What counts as an effect.** A request caused by an agent action that sends a body to the page's site: a form submit, or a fetch with a body. Reading, searching and GET forms pass.
+- **Approval coverage.** A navigation throttle holds form writes before sending them. In-process Fetch interception holds same-site writes from page and service-worker targets. If jaal cannot attach to a worker, agent actions on the tab stay blocked. A worker approval can appear when another tab triggered the write. WebSocket messages are outside this coverage.
 - **The card** opens at the button. It shows the site, the signed-in account, the recipient or amount, and the fields. The choices are Approve once, Take over and Deny. Its menu has "Don't ask on this site in this thread". Payment forms always ask. If the site, account or payload changes, jaal asks again.
 - **Blocked places.** Agents can't lease `chrome://` pages, extension pages, the Web Store, jaal's own pages or local files. Settings › AI has a "Never for agents" site list.
 - **Receipt.** Each run keeps a short text record in its thread: pages, approved actions, sign-ins, and the site's confirmation or failure, marked confirmed, failed or uncertain. No screenshots are stored.

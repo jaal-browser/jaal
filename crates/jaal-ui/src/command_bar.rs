@@ -11,7 +11,7 @@ use crate::shell::Shell;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::Theme;
 use gpui::{
-    App, Bounds, Context, Entity, Focusable, KeyBinding, Subscription, WeakEntity, Window,
+    App, Bounds, Context, Entity, Focusable, KeyBinding, Subscription, Task, WeakEntity, Window,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions,
     div, point, prelude::*, px, size,
 };
@@ -136,6 +136,7 @@ pub struct CommandBar {
     prevent_inline: bool,
     /// Chrome's latest suggestions, which may be for text typed earlier.
     suggestions: Suggestions,
+    suggest_task: Option<Task<()>>,
     results: Results,
     bang: Option<BangChip>,
     bang_icon: Option<std::sync::Arc<gpui::RenderImage>>,
@@ -301,6 +302,7 @@ impl CommandBar {
             commands_mode: false,
             prevent_inline: false,
             suggestions: Suggestions::default(),
+            suggest_task: None,
             results: Results::default(),
             bang: None,
             bang_icon: None,
@@ -469,7 +471,7 @@ impl CommandBar {
                 top.kind, top.title, top.detail
             ));
         }
-        self.ask_chrome();
+        self.ask_chrome(cx);
     }
 
     pub(crate) fn buffered_input(
@@ -545,12 +547,13 @@ impl CommandBar {
         log(&format!("ui: bar placeholder {prompt}"));
     }
 
-    fn ask_chrome(&mut self) {
+    fn ask_chrome(&mut self, cx: &mut Context<Self>) {
+        self.suggest_task = None;
         let local_only = self.results.top_hit().is_some_and(|row| {
             matches!(row.kind.as_str(), "Command" | "Space" | "Ask")
                 || (row.kind == "Search" && matches!(row.lead, bar_model::Lead::Page { .. }))
         });
-        let asked = if self.commands_mode
+        if self.commands_mode
             || self.typed.trim().is_empty()
             || local_only
             || self
@@ -558,18 +561,26 @@ impl CommandBar {
                 .split_whitespace()
                 .any(|word| word.starts_with('!'))
         {
-            self.engine.stop_suggesting(self.engine_window)
-        } else {
-            self.engine.suggest(
-                self.engine_window,
-                &self.typed,
-                self.typed.len(),
-                self.prevent_inline,
-            )
-        };
-        if let Err(error) = asked {
-            log(&format!("ui: suggestions: {error}"));
+            let _ = self.engine.stop_suggesting(self.engine_window);
+            return;
         }
+        // Chromium starts its providers synchronously. Let the local list
+        // paint first, and skip requests superseded by the next keystroke.
+        self.suggest_task = Some(cx.spawn(async move |bar, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(20))
+                .await;
+            let _ = bar.update(cx, |bar, _| {
+                if let Err(error) = bar.engine.suggest(
+                    bar.engine_window,
+                    &bar.typed,
+                    bar.typed.len(),
+                    bar.prevent_inline,
+                ) {
+                    log(&format!("ui: suggestions: {error}"));
+                }
+            });
+        }));
     }
 
     fn show_completion(&mut self, completion: String, cx: &mut Context<Self>) {
@@ -605,8 +616,8 @@ impl CommandBar {
         let full = self.typed.clone();
         self.input.update(cx, |input, cx| input.set_text(full, cx));
         self.prevent_inline = true;
-        self.ask_chrome();
         self.show_results(cx);
+        self.ask_chrome(cx);
     }
 
     /// Tab: takes the completion, or fills in the selected entry's address.
@@ -627,9 +638,9 @@ impl CommandBar {
         self.typed = fill.clone();
         self.input.update(cx, |input, cx| input.set_text(fill, cx));
         self.prevent_inline = true;
-        self.ask_chrome();
         self.selected = Some(0);
         self.show_results(cx);
+        self.ask_chrome(cx);
     }
 
     pub fn set_suggestions(&mut self, suggestions: Suggestions, cx: &mut Context<Self>) {
@@ -822,6 +833,7 @@ impl CommandBar {
                 return;
             }
             let text = self.typed.trim().to_owned();
+            self.suggest_task = None;
             self.context
                 .learning
                 .remember(&text, "ask", crate::library::now());
@@ -897,6 +909,7 @@ impl CommandBar {
             (pick, self.context.mode)
         };
         let this_tab = self.context.this_tab.as_ref().map(|this_tab| this_tab.tab);
+        self.suggest_task = None;
         let _ = self.engine.stop_suggesting(self.engine_window);
         let _ = self.shell.update(cx, |shell, cx| {
             let search = matches!(&pick, Pick::Search(_));
@@ -943,6 +956,7 @@ impl CommandBar {
     }
 
     fn close(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
+        self.suggest_task = None;
         let _ = self.engine.stop_suggesting(self.engine_window);
         let _ = self
             .shell

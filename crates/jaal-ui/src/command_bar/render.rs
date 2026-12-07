@@ -518,6 +518,12 @@ impl Render for CommandBar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme.clone();
         let list = self.render_list(cx);
+        let attach_tab = self.context.ask_tab.is_some()
+            && self
+                .results
+                .picks()
+                .iter()
+                .any(|pick| matches!(pick, Pick::Ask(_)));
         let (hints, right) = self.hints();
         let hint = |key: &'static str, label: &'static str| {
             div()
@@ -684,6 +690,25 @@ impl Render for CommandBar {
                             .line_height(px(24.))
                             .child(lead)
                             .child(div().flex_1().min_w_0().child(self.input.clone()))
+                            .when(attach_tab, |row| {
+                                row.child(
+                                    div()
+                                        .id("remove-ask-tab")
+                                        .flex_none()
+                                        .cursor_pointer()
+                                        .rounded(px(6.))
+                                        .px(px(8.))
+                                        .bg(theme.fill)
+                                        .hover(|style| style.bg(theme.fill_hover))
+                                        .text_size(px(12.))
+                                        .text_color(theme.ink_2)
+                                        .child("This tab ×")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.context.ask_tab = None;
+                                            cx.notify();
+                                        })),
+                                )
+                            })
                             .child(self.render_destination()),
                     )
                     .when(!list.is_empty(), |bar| {

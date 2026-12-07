@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { freemem, getPriority, setPriority } from "node:os";
 import { basename, join } from "node:path";
 import {
-  EXE, UI_LIBRARY, children, finish, inBackground, ps, readLog, record,
+  EXE, UI_LIBRARY, children, devToolsFlag, finish, inBackground, ps, readDevToolsPortFile, readLog, record,
   sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground, width,
 } from "./accept";
 import { DevTools, Page, type Target } from "./daily-devtools";
@@ -65,7 +65,6 @@ mkdirSync(profiles, { recursive: true });
 const report = new DailyReport(mkdtempSync(join(runs, "run-")));
 const profile = join(profiles, basename(report.directory));
 const downloads = join(profile, "downloads");
-const debugPortFile = join(profile, "DevToolsActivePort");
 const tabs = new Map<string, string>();
 
 function result(name: string, ok: boolean, detail: string) {
@@ -85,6 +84,9 @@ async function check(name: string, run: () => Promise<string>, browser?: Browser
   }
 }
 
+class WaitTimeout extends Error {}
+class TemporarySiteError extends Error {}
+
 async function until<T>(what: string, duration: number, probe: () => Promise<T | false | undefined>): Promise<T> {
   const deadline = performance.now() + duration;
   do {
@@ -92,7 +94,7 @@ async function until<T>(what: string, duration: number, probe: () => Promise<T |
     if (value) return value;
     await sleep(200);
   } while (performance.now() < deadline);
-  throw new Error(`timed out waiting for ${what}`);
+  throw new WaitTimeout(`timed out waiting for ${what}`);
 }
 
 async function memory(pid: number, minute: number): Promise<Sample> {
@@ -140,12 +142,11 @@ function requireBrowser(browser: Browser, check?: string) {
 }
 
 async function start(label: string, initial: boolean) {
-  rmSync(debugPortFile, { force: true });
   const log = join(report.directory, `${label}-ui.log`);
   const engineLog = join(report.directory, `${label}-engine.log`);
   rmSync(log, { force: true });
   const running = Bun.spawn([
-    EXE, `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--lang=en-US", ...inBackground(),
+    EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), "--lang=en-US", ...inBackground(),
   ], {
     env: { ...process.env, JAAL_UI_URL: initial ? "about:blank" : "", JAAL_UI_LOG: log },
     stdout: "ignore", stderr: Bun.file(engineLog),
@@ -159,7 +160,7 @@ async function start(label: string, initial: boolean) {
     assert.equal(getPriority(running.pid), 19, "browser process must run at Idle priority");
     const [port, path] = await waitFor("the browser's DevTools endpoint", 45_000, () => {
       assert.equal(running.exitCode, null, `browser exited. See ${engineLog}`);
-      const lines = readLog(debugPortFile).trim().split(/\r?\n/);
+      const lines = readDevToolsPortFile(profile).trim().split(/\r?\n/);
       return lines.length === 2 && lines[1].startsWith("/devtools/browser/") ? lines : undefined;
     });
     cdp = await DevTools.connect(`ws://127.0.0.1:${port}${path}`);
@@ -221,13 +222,29 @@ async function newPage(browser: Browser) {
   return browser.cdp.page(targetId);
 }
 
-type DocumentState = { href: string; title: string; complete: boolean; status: number; hasContent: boolean };
+type DocumentState = {
+  href: string;
+  title: string;
+  timeOrigin: number;
+  complete: boolean;
+  status: number;
+  hasContent: boolean;
+};
 const documentState = (page: Page) => page.evaluate<DocumentState>(`(() => {
+  // Sites built with web components can render a page with an empty body.innerText.
+  function hasShadowContent(root) {
+    return [...root.querySelectorAll("*")].some((element) => {
+      const content = root instanceof ShadowRoot && (element.innerText?.trim() || element.matches("video, canvas"));
+      return (content && element.checkVisibility({ checkVisibilityCSS: true })) ||
+        (element.shadowRoot && hasShadowContent(element.shadowRoot));
+    });
+  }
   const nav = performance.getEntriesByType("navigation")[0];
   return {
-    href: location.href, title: document.title, status: nav?.responseStatus,
+    href: location.href, title: document.title, status: nav?.responseStatus, timeOrigin: performance.timeOrigin,
     complete: document.readyState === "complete" && nav?.loadEventEnd > 0,
-    hasContent: Boolean(document.body?.innerText.trim() || document.querySelector("video, canvas")),
+    hasContent: Boolean(document.body?.innerText.trim() || document.querySelector("video, canvas") ||
+      (document.body && hasShadowContent(document.body))),
   };
 })()`).catch((error: Error) => {
   // A site can replace the execution context between Page.navigate and the
@@ -237,15 +254,19 @@ const documentState = (page: Page) => page.evaluate<DocumentState>(`(() => {
 });
 
 async function visit(page: Page, site: Site) {
+  const previousDocument = (await documentState(page))?.timeOrigin;
   const { errorText } = await page.send<{ errorText?: string }>("Page.navigate", { url: site.url });
   assert.equal(errorText, undefined, `${site.url}: ${errorText}`);
   const hosts = [new URL(site.url).hostname, ...(site.redirects ?? [])];
-  const loaded = await until(`the load event on ${site.url}`, 25_000, async () => {
+  const loaded = await until(`the load event and page content on ${site.url}`, 45_000, async () => {
     const state = await documentState(page);
-    if (!state) return false;
+    if (!state || state.timeOrigin === previousDocument) return false;
     assert.ok(!state.href.startsWith("chrome-error:"), `Chromium error page for ${site.url}`);
     if (!state.complete || state.href === "about:blank") return false;
     assert.ok(hosts.includes(new URL(state.href).hostname), `unexpected redirect: ${state.href}`);
+    if (state.status === 429 || state.status >= 500) {
+      throw new TemporarySiteError(`HTTP ${state.status} at ${state.href}`);
+    }
     assert.ok(state.status >= 200 && state.status < 300, `HTTP ${state.status} at ${state.href}`);
     assert.ok(!/^(just a moment|attention required|access denied|request blocked|aw, snap|site can't be reached)/i.test(state.title),
       `blocked or error page at ${state.href} (${state.title})`);
@@ -254,6 +275,18 @@ async function visit(page: Page, site: Site) {
   });
   assert.equal(new URL(loaded.href).protocol, "https:", loaded.href);
   return loaded;
+}
+
+async function visitWithRetry(page: Page, site: Site) {
+  try {
+    return await visit(page, site);
+  } catch (error) {
+    if (!(error instanceof WaitTimeout || error instanceof TemporarySiteError)) throw error;
+    report.log(`load ${site.name}`, "INFO", `${error.message}. Retrying once.`);
+    console.log(`Retrying ${site.name}: ${error.message}`);
+    await sleep(10_000);
+    return visit(page, site);
+  }
 }
 
 async function screenshot(page: Page, name: string) {
@@ -625,11 +658,18 @@ async function quit(browser: Browser) {
 }
 
 async function removeExtensionWelcomeTab(browser: Browser) {
-  for (const target of await browser.cdp.pages()) {
-    if (target.url.startsWith("https://darkreader.org/help/") && ![...tabs.values()].includes(target.targetId)) {
-      await browser.cdp.send("Target.closeTarget", { targetId: target.targetId });
-    }
+  const siteIds = new Set(tabs.values());
+  const welcomeTabs = (await browser.cdp.pages()).filter(
+    ({ url, targetId }) => url.startsWith("https://darkreader.org/help/") && !siteIds.has(targetId),
+  );
+  if (welcomeTabs.length === 0) return;
+  const closingIds = new Set(welcomeTabs.map(({ targetId }) => targetId));
+  for (const targetId of closingIds) {
+    await browser.cdp.send("Target.closeTarget", { targetId });
   }
+  // Chromium acknowledges the close request before the target disappears.
+  await until("Dark Reader's welcome tab to close", 5_000, async () =>
+    !(await browser.cdp.pages()).some(({ targetId }) => closingIds.has(targetId)));
 }
 
 type SpaceTabs = [string[], string[]];
@@ -701,7 +741,7 @@ async function loadSites(browser: Browser) {
         const page = site.url === WIKIPEDIA ? await browser.cdp.page(target.targetId) : await newPage(browser);
         tabs.set(site.name, page.id);
         try {
-          const loaded = await visit(page, site);
+          const loaded = await visitWithRetry(page, site);
           if (site.name === "Wikipedia" || site.name === "GitHub") await screenshot(page, site.name.toLowerCase());
           return `HTTP ${loaded.status}, ${loaded.href}`;
         } finally {

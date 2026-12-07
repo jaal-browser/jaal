@@ -1,0 +1,138 @@
+diff --git a/third_party/blink/renderer/core/html/media/autoplay_policy.cc b/third_party/blink/renderer/core/html/media/autoplay_policy.cc
+--- a/third_party/blink/renderer/core/html/media/autoplay_policy.cc
++++ b/third_party/blink/renderer/core/html/media/autoplay_policy.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "build/build_config.h"
+ #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom-blink.h"
++#include "jaal/autoplay_flags.h"  // nogncheck
+ #include "third_party/blink/public/mojom/autoplay/autoplay.mojom-blink.h"
+ #include "third_party/blink/public/mojom/frame/lifecycle.mojom-blink.h"
+ #include "third_party/blink/public/mojom/webpreferences/web_preferences.mojom-blink.h"
+@@ -42,6 +43,12 @@
+ const char kErrorAutoplayFuncMobile[] =
+     "play() can only be initiated by a user gesture.";
+ 
++bool RequiresPageInteraction(const Document& document) {
++  return document.GetPage() &&
++         (document.GetPage()->AutoplayFlags() &
++          jaal::kAutoplayFlagRequirePageInteraction);
++}
++
+ // Return true if and only if the document settings specifies media playback
+ // requires user gesture on the element.
+ bool ComputeLockPendingUserGestureRequired(const Document& document) {
+@@ -68,6 +75,9 @@
+   if (!document.GetSettings())
+     return Type::kNoUserGestureRequired;
+ 
++  if (RequiresPageInteraction(document))
++    return Type::kDocumentUserActivationRequired;
++
+   if (document.IsInWebAppScope())
+     return Type::kNoUserGestureRequired;
+ 
+@@ -79,13 +89,11 @@
+ 
+ // static
+ bool AutoplayPolicy::IsDocumentAllowedToPlay(const Document& document) {
+-  if (DocumentHasForceAllowFlag(document))
+-    return true;
+-
+-  if (DocumentIsCapturingUserMedia(document))
+-    return true;
+-
+-  if (DocumentHasUserExceptionFlag(document)) {
++  const bool require_interaction = RequiresPageInteraction(document);
++  if (!require_interaction &&
++      (DocumentHasForceAllowFlag(document) ||
++       DocumentIsCapturingUserMedia(document) ||
++       DocumentHasUserExceptionFlag(document))) {
+     return true;
+   }
+ 
+@@ -99,12 +107,13 @@
+   for (Frame* frame = document.GetFrame(); frame;
+        frame = frame->Tree().Parent()) {
+     if (frame->HasStickyUserActivation() ||
+-        frame->HadStickyUserActivationBeforeNavigation()) {
++        (!require_interaction &&
++         frame->HadStickyUserActivationBeforeNavigation())) {
+       return true;
+     }
+ 
+-    if (RuntimeEnabledFeatures::
+-            MediaEngagementBypassAutoplayPoliciesEnabled() &&
++    if (!require_interaction &&
++        RuntimeEnabledFeatures::MediaEngagementBypassAutoplayPoliciesEnabled() &&
+         frame->IsOutermostMainFrame() &&
+         DocumentHasHighMediaEngagement(document)) {
+       return true;
+@@ -144,8 +153,10 @@
+ // static
+ bool AutoplayPolicy::DocumentShouldAutoplayMutedVideos(
+     const Document& document) {
+-  return GetAutoplayPolicyForDocument(document) !=
+-         AutoplayPolicy::Type::kNoUserGestureRequired;
++  // The usual document activation policy still exempts muted video.
++  return !RequiresPageInteraction(document) &&
++         GetAutoplayPolicyForDocument(document) !=
++             AutoplayPolicy::Type::kNoUserGestureRequired;
+ }
+ 
+ // static
+@@ -277,6 +288,10 @@
+     return true;
+   }
+ 
++  if (RequiresPageInteraction(element_->GetDocument())) {
++    return false;
++  }
++
+   Frame* opener = frame->Opener();
+   if (opener && opener->IsLocalFrame() &&
+       LocalFrame::HasTransientUserActivation(To<LocalFrame>(opener))) {
+diff --git a/chrome/browser/content_settings/sound_content_setting_observer.cc b/chrome/browser/content_settings/sound_content_setting_observer.cc
+--- a/chrome/browser/content_settings/sound_content_setting_observer.cc
++++ b/chrome/browser/content_settings/sound_content_setting_observer.cc
+@@ -21,11 +21,14 @@
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_view_host.h"
+ #include "content/public/common/url_constants.h"
++#include "jaal/hooks.h"  // nogncheck
+ #include "services/metrics/public/cpp/ukm_builders.h"
+ #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
+ #include "third_party/blink/public/mojom/autoplay/autoplay.mojom.h"
+ 
+ using content_settings::SettingSource;
++
++JaalAutoplayFlagsHook g_jaal_autoplay_flags = nullptr;
+ 
+ DEFINE_USER_DATA(SoundContentSettingObserver);
+ 
+@@ -68,6 +71,25 @@
+                  : navigation_handle->GetRenderFrameHost()
+                        ->GetOutermostMainFrame()
+                        ->GetLastCommittedURL();
++
++  if (g_jaal_autoplay_flags) {
++    Profile* profile =
++        Profile::FromBrowserContext(web_contents()->GetBrowserContext());
++    const int32_t flags = g_jaal_autoplay_flags(profile, url);
++    if (flags != blink::mojom::kAutoplayFlagNone) {
++      // Associate the flags with the final origin before the page's scripts
++      // run. Subframes use the top-level site's choice.
++      if (auto origin = navigation_handle->GetOriginToCommit()) {
++        mojo::AssociatedRemote<blink::mojom::AutoplayConfigurationClient>
++            client;
++        navigation_handle->GetRenderFrameHost()
++            ->GetRemoteAssociatedInterfaces()
++            ->GetInterface(&client);
++        client->AddAutoplayFlags(*origin, flags);
++      }
++      return;
++    }
++  }
+ 
+   content_settings::SettingInfo setting_info;
+   ContentSetting setting = host_content_settings_map_->GetContentSetting(

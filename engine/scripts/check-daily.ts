@@ -226,7 +226,6 @@ type DocumentState = {
   href: string;
   title: string;
   timeOrigin: number;
-  interactive: boolean;
   complete: boolean;
   status: number;
   hasContent: boolean;
@@ -242,7 +241,6 @@ const documentState = (page: Page) => page.evaluate<DocumentState>(`(() => {
   const nav = performance.getEntriesByType("navigation")[0];
   return {
     href: location.href, title: document.title, status: nav?.responseStatus, timeOrigin: performance.timeOrigin,
-    interactive: document.readyState !== "loading",
     complete: document.readyState === "complete" && nav?.loadEventEnd > 0,
     hasContent: !!document.body && hasContent(document.body),
   };
@@ -258,12 +256,11 @@ async function visit(page: Page, site: Site) {
   const { errorText } = await page.send<{ errorText?: string }>("Page.navigate", { url: site.url });
   assert.equal(errorText, undefined, `${site.url}: ${errorText}`);
   const hosts = [new URL(site.url).hostname, ...(site.redirects ?? [])];
-  // Visible content can be ready while ads or other subresources still load.
-  const loaded = await until(`the page content on ${site.url}`, 25_000, async () => {
+  const loaded = await until(`the load event and page content on ${site.url}`, 45_000, async () => {
     const state = await documentState(page);
     if (!state || state.timeOrigin === previousDocument) return false;
     assert.ok(!state.href.startsWith("chrome-error:"), `Chromium error page for ${site.url}`);
-    if (!state.interactive || state.href === "about:blank") return false;
+    if (!state.complete || state.href === "about:blank") return false;
     assert.ok(hosts.includes(new URL(state.href).hostname), `unexpected redirect: ${state.href}`);
     if (state.status === 429 || state.status >= 500) {
       throw new TemporarySiteError(`HTTP ${state.status} at ${state.href}`);

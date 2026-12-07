@@ -12,8 +12,41 @@ if (process.platform === "win32") {
   if (priority.exitCode !== 0) process.exit(priority.exitCode);
 }
 
-for (const script of ["lint", "test", "test:mock"]) {
-  const check = Bun.spawn([process.execPath, "run", script], { env, stdout: "inherit", stderr: "inherit" });
+async function run(command: string[]) {
+  const check = Bun.spawn(command, { env, stdout: "inherit", stderr: "inherit" });
   const code = await check.exited;
   if (code !== 0) process.exit(code);
+}
+
+const [mode, base = "origin/main"] = process.argv.slice(2);
+if (mode === "--changed") {
+  const mergeBase = Bun.spawnSync(["git", "merge-base", base, "HEAD"]);
+  if (mergeBase.exitCode !== 0) throw new Error(`Cannot resolve ${base}`);
+  const changed = Bun.spawnSync(["git", "diff", "--name-only", "--no-renames", "-z", mergeBase.stdout.toString().trim()]);
+  const untracked = Bun.spawnSync(["git", "ls-files", "--others", "--exclude-standard", "-z"]);
+  if (changed.exitCode !== 0 || untracked.exitCode !== 0) throw new Error("Cannot list changed files");
+  const paths = [...changed.stdout.toString().split("\0"), ...untracked.stdout.toString().split("\0")].filter(Boolean);
+  if (paths.some((path) => /^(Cargo\.(toml|lock)$|third_party\/gpui\/|\.cargo\/)/.test(path))) {
+    await run([process.execPath, "run", "check"]);
+    process.exit(0);
+  }
+  const crates = [...new Set(paths.flatMap((path) => /^crates\/([^/]+)\//.exec(path)?.[1] ?? []))];
+  if (crates.length) {
+    const packages = crates.flatMap((name) => ["-p", name]);
+    await run(["cargo", "fmt", "--all", "--check"]);
+    await run(["cargo", "clippy", "--locked", ...packages, "--all-targets", "--", "-D", "warnings"]);
+    await run(["cargo", "test", "--locked", ...packages]);
+    if (crates.includes("jaal-engine") || crates.includes("jaal-ui")) {
+      await run([process.execPath, "run", "test:mock"]);
+    }
+  }
+  if (paths.some((path) => /^(engine\/scripts\/|scripts\/|package\.json$|bun\.lock$)/.test(path))) {
+    await run([process.execPath, "test", "./engine/scripts"]);
+  }
+  if (paths.some((path) => path.startsWith("ai/"))) await run([process.execPath, "test", "./ai"]);
+  if (paths.some((path) => path.startsWith("tools/board/"))) await run([process.execPath, "test", "./tools/board"]);
+} else {
+  for (const script of ["lint", "test", "test:mock"]) {
+    await run([process.execPath, "run", script]);
+  }
 }

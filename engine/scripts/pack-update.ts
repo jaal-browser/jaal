@@ -10,11 +10,12 @@ type WindowsUpdate = {
   engine: string;
   ui: string;
   launcher: string;
+  ai?: string;
   dest: string;
   test?: { appId: string; version: string };
 };
 
-export function packWindowsUpdate({ engine, ui, launcher, dest, test }: WindowsUpdate) {
+export function packWindowsUpdate({ engine, ui, launcher, ai, dest, test }: WindowsUpdate) {
   if (process.platform !== "win32") throw new Error("pack-update.ts requires Windows");
   if (test && !/^jaal-update-test-[a-f0-9]+$/.test(test.appId)) throw new Error("invalid test app ID");
   const id = test?.appId ?? "jaal-browser";
@@ -28,6 +29,7 @@ export function packWindowsUpdate({ engine, ui, launcher, dest, test }: WindowsU
     copyWindowsEngine(engine, stage);
     copyFileSync(ui, join(stage, "jaal_ui.dll"));
     copyFileSync(launcher, join(stage, app));
+    if (ai) copyFileSync(ai, join(stage, "jaal-ai.exe"));
     const { out } = run([
       process.env.JAAL_VPK || "vpk", "pack",
       "--packId", id, "--packTitle", test ? id : "jaal",
@@ -49,11 +51,12 @@ if (import.meta.main) {
     args: Bun.argv.slice(2),
     options: {
       engine: { type: "string" }, ui: { type: "string" }, launcher: { type: "string" }, dest: { type: "string" },
+      ai: { type: "string" },
     },
   });
-  const { engine, ui, launcher, dest } = values;
+  const { engine, ui, launcher, ai, dest } = values;
   if (!engine || !ui || !launcher || !dest) {
-    throw new Error("usage: bun engine/scripts/pack-update.ts --engine <dir> --ui <dll> --launcher <exe> --dest <dir>");
+    throw new Error("usage: bun engine/scripts/pack-update.ts --engine <dir> --ui <dll> --launcher <exe> [--ai <exe>] --dest <dir>");
   }
-  packWindowsUpdate({ engine, ui, launcher, dest });
+  packWindowsUpdate({ engine, ui, launcher, ai, dest });
 }

@@ -172,6 +172,7 @@ impl Shell {
             tab: active.clone(),
         });
         BarContext {
+            ai_available: self.ai.available(),
             mode,
             tabs,
             icons,

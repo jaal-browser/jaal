@@ -432,6 +432,18 @@ impl State {
         Ok(())
     }
 
+    pub(super) fn refresh_composer(&mut self, window: Window) -> Result<(), Error> {
+        self.window(window)?;
+        let pages: Vec<_> = self.history.iter().map(|page| serde_json::json!({
+            "url": page.url, "title": page.title, "kind": "history", "visits": 1, "last_visit": 0,
+        })).collect();
+        self.emit(Event::ComposerCatalog {
+            window,
+            json: serde_json::json!({"pages": pages, "engines": []}).to_string(),
+        });
+        Ok(())
+    }
+
     pub(super) fn suggest(
         &mut self,
         window: Window,

@@ -239,6 +239,13 @@ pub(crate) fn rank(input: Query<'_>) -> Ranked {
     let explicit_url = answer.is_none()
         && !text.contains(char::is_whitespace)
         && jaal_shared::address_url(text).is_some();
+    // A one-letter final DNS label is still being typed. A known completion
+    // can win immediately even though the address parser accepts the text.
+    let incomplete_host = explicit_url
+        && !text.contains(['/', ':', '?', '#'])
+        && text.rsplit_once('.').is_some_and(|(_, label)| {
+            label.len() == 1 && label.as_bytes()[0].is_ascii_alphabetic()
+        });
     let ask = input.allow_ask && !explicit_url && bar_model::is_question(text);
     let learned = input.learning.scores(&needle, input.now);
     let boost = |action: &str| {
@@ -361,6 +368,7 @@ pub(crate) fn rank(input: Query<'_>) -> Ranked {
     for page in input.library.iter().chain(&input.catalog.pages) {
         let score = if page.address_key == needle && !page.url.is_empty()
             || page.url.eq_ignore_ascii_case(text)
+            || (incomplete_host && page.address_key.starts_with(&needle))
         {
             EXACT_URL + 10
         } else if page.title_key == needle || page.site_key == needle {

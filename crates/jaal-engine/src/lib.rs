@@ -1770,6 +1770,7 @@ impl Engine {
 
     /// Requests a fresh composer catalog using the local profile services.
     pub fn refresh_composer(&self, window: Window) -> Result<(), Error> {
+        mock_call!(self, refresh_composer(window));
         let api = self.api()?;
         if api.abi_minor < 19 {
             return Err(Error::Unsupported);

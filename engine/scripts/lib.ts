@@ -5,6 +5,24 @@ import { join, resolve } from "node:path";
 export const ENGINE = resolve(import.meta.dir, "..");
 export const REPO = resolve(ENGINE, "..");
 
+export const ENGINE_ABI_FILE = "jaal-engine-abi.json";
+
+export function readEngineAbi(path: string): { major: number; minor: number } {
+  const source = readFileSync(path, "utf8");
+  const value = (part: "MAJOR" | "MINOR") => {
+    const match = new RegExp(`JAAL_ENGINE_ABI_${part}(?:\\s*:\\s*u32\\s*=|\\s+)\\s*(\\d+)`).exec(source);
+    if (!match) throw new Error(`${path} has no JAAL_ENGINE_ABI_${part}`);
+    return Number(match[1]);
+  };
+  return { major: value("MAJOR"), minor: value("MINOR") };
+}
+
+export async function hashFile(path: string): Promise<string> {
+  const hash = new Bun.CryptoHasher("sha256");
+  for await (const chunk of Bun.file(path).stream()) hash.update(chunk);
+  return hash.digest("hex");
+}
+
 export function chromiumSrc(): string {
   const fromEnv = process.env.JAAL_CHROMIUM_SRC;
   if (fromEnv) return fromEnv;

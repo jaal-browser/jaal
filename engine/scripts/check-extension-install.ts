@@ -10,19 +10,16 @@
 // the foreground: the store's button is clicked over the DevTools protocol,
 // and Chrome's install dialog gets its click posted to its own window.
 
+import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { EXE, devToolsFlag, devToolsHttp, finish, inBackground, profileDir, ps, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 
 const EXTENSION = "eimadpbcbfnmbkopoojfekhnkhdbieeh"; // Dark Reader
 const STORE_PAGE = `https://chromewebstore.google.com/detail/dark-reader/${EXTENSION}`;
-// Chrome's install dialog is 579x266 DIPs at 100%; "Add extension" is
-// centered at (375, 206) in it.
-const ADD_BUTTON = { x: 375, y: 206 };
-
 const profile = profileDir("engine-extensions", "install");
 const installed = () => existsSync(join(profile, "Default", "Extensions", EXTENSION));
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), "--lang=en-US", ...inBackground()], {
   env: { ...process.env, JAAL_UI_URL: STORE_PAGE },
   stdout: "ignore",
   stderr: "ignore",
@@ -81,7 +78,9 @@ try {
   // Chrome ignores the install button for a moment after the dialog shows,
   // against click-jacking.
   await sleep(1500);
-  ps("postclick", dialog.hwnd, ADD_BUTTON.x, ADD_BUTTON.y);
+  const [x, y] = ps("buttonpoint", dialog.hwnd, "Add extension").split(/\s+/).map(Number);
+  assert.ok(Number.isFinite(x) && Number.isFinite(y), "no client coordinates for Add extension");
+  ps("postclick", dialog.hwnd, x, y);
   await waitFor("the extension to install", 30_000, installed);
   record("extension install: the extension installs from the Web Store", true, `Dark Reader is in the profile`);
 

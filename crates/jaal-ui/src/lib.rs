@@ -26,11 +26,15 @@
 //! - `JAAL_BENCH_LOG`, `JAAL_BENCH_FRAMES`, `JAAL_BENCH_SCROLL`: the
 //!   UI settings used by `engine/scripts/bench.ts`.
 
+mod ai;
 mod bar_model;
+#[cfg(target_os = "windows")]
+mod browser_service_check;
 mod close_prompt;
 pub mod command_bar;
 mod crash_view;
 pub mod downloads;
+mod favicons;
 mod find_bar;
 pub mod icons;
 #[cfg(any(target_os = "windows", test))]
@@ -52,6 +56,7 @@ pub mod space_icon;
 mod swipe;
 pub mod text_input;
 pub mod theme;
+mod thread_view;
 #[cfg(windows)]
 mod updates;
 
@@ -244,13 +249,19 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
     let browser_window = std::rc::Rc::new(std::cell::Cell::new(None));
     let closed_window = browser_window.clone();
     let mut import_hook = import_hook::ImportHook::from_env(engine, browser_window.clone());
+    let mut browser_service_check = browser_service_check::Check::from_env(engine, &args);
     engine
         .on_event(move |event| {
-            log(&format!("{event:?}"));
+            if !matches!(event, jaal_engine::Event::PageFavicon { .. }) {
+                log(&format!("{event:?}"));
+            }
             #[cfg(windows)]
             restart_on_quit.on_event(&event);
             if let Some(hook) = import_hook.as_mut() {
                 hook.on_event(&event);
+            }
+            if let Some(check) = browser_service_check.as_mut() {
+                check.on_event(&event);
             }
             // Handled here, not in the sidebar: the sidebar is a child of
             // the window and is gone by the time the window has closed.

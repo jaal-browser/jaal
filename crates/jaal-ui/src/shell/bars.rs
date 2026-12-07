@@ -87,12 +87,6 @@ impl Shell {
                 ),
             })
             .collect();
-        let icons = self
-            .tabs
-            .iter()
-            .filter_map(|row| Some((row.tab, row.favicon.as_ref()?.1.clone())))
-            .collect();
-
         let space = self.layout.active();
         let site = |place: Place, saved: &crate::sidebar::Saved| Site {
             place,
@@ -172,9 +166,10 @@ impl Shell {
             tab: active.clone(),
         });
         BarContext {
+            ai_available: self.ai.available(),
             mode,
             tabs,
-            icons,
+            favicons: self.favicons.clone(),
             sites,
             resume,
             commands,

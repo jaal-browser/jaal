@@ -9,6 +9,7 @@ mod shortcuts;
 mod sidebar_frame;
 mod sidebar_view;
 mod site_panel;
+mod thread_ops;
 mod window_layout;
 mod window_prompts;
 
@@ -19,6 +20,7 @@ use crate::overlay::{self, Hosted};
 use crate::close_prompt::ClosePrompt;
 use crate::command_bar::{BarMode, CommandBar};
 use crate::crash_view::CrashView;
+use crate::favicons::{self, Favicons};
 use crate::find_bar::FindBar;
 use crate::icons;
 use crate::log;
@@ -246,6 +248,7 @@ pub struct Shell {
     pub(crate) pending_update: Option<crate::updates::PendingUpdate>,
     view: NativeView,
     tabs: Vec<TabRow>,
+    favicons: Favicons,
     active: Option<Tab>,
     rows: Rc<[SharedString]>,
     scroll: UniformListScrollHandle,
@@ -306,6 +309,11 @@ pub struct Shell {
     library: crate::library::Library,
     library_path: Option<PathBuf>,
     library_view: Option<Hosted<crate::library_view::LibraryView>>,
+    ai: crate::ai::Ai,
+    thread_view: Option<Hosted<crate::thread_view::ThreadView>>,
+    selected_thread: Option<crate::ai::Thread>,
+    thread_clock: bool,
+    thread_error: Option<String>,
     /// What each open tab showed, for the Journal.
     tracks: HashMap<Tab, library_ops::Track>,
     toast: Option<library_ops::Toast>,
@@ -449,6 +457,7 @@ impl Shell {
             pending_update: None,
             view,
             tabs: Vec::new(),
+            favicons: Favicons::new(engine, engine_window),
             active: None,
             rows: jaal_shared::fake_rows(config.fake_rows)
                 .into_iter()
@@ -491,6 +500,11 @@ impl Shell {
             library,
             library_path,
             library_view: None,
+            ai: crate::ai::Ai::new(profile_dir.as_deref()),
+            thread_view: None,
+            selected_thread: None,
+            thread_clock: false,
+            thread_error: None,
             tracks: HashMap::new(),
             toast: None,
             woke: std::collections::HashSet::new(),
@@ -561,6 +575,9 @@ impl Shell {
                 .expect("style the window");
         }
         this.start_library_clock(cx);
+        if !this.ai.threads.is_empty() {
+            this.start_thread_clock(cx);
+        }
         this
     }
 
@@ -629,6 +646,12 @@ impl Shell {
                 }
             }
             Event::ExtensionsChanged => self.refresh_extensions(cx),
+            Event::PageFavicon { window, url, png } if window == self.engine_window => {
+                if self.favicons.remember_history(url, &png) {
+                    self.notify_favicon_views(cx);
+                    cx.notify();
+                }
+            }
             Event::SuggestionsChanged(changed) if changed == self.engine_window => {
                 if let Some(bar) = &self.command_bar {
                     match self.engine.suggestions(changed) {
@@ -723,8 +746,24 @@ impl Shell {
             }
         };
         self.track_page(state.tab, &state.url, &state.title);
+        let same_page = self.tabs[index].url == state.url;
         let current = self.tabs[index].favicon.take();
-        let favicon = self.favicon_for(state.favicon, current);
+        if same_page
+            && state.favicon.is_none()
+            && let Some((_, image)) = &current
+            && self.favicons.forget_tab_icon(&state.url, image)
+        {
+            self.notify_favicon_views(cx);
+        }
+        let previous_id = current.as_ref().map(|(id, _)| *id);
+        let favicon = self.favicon_for(state.tab, state.favicon, current.filter(|_| same_page));
+        if let Some((id, image)) = &favicon
+            && (!same_page || Some(*id) != previous_id)
+        {
+            self.favicons.remember_tab(&state.url, image.clone());
+            log(&format!("ui: favicon tab {}", state.url));
+            self.notify_favicon_views(cx);
+        }
         let row = &mut self.tabs[index];
         row.title = title;
         row.url = state.url;
@@ -744,6 +783,7 @@ impl Shell {
             self.on_tab_audio(state.tab, state.audible);
         }
         if state.active && self.active != Some(state.tab) {
+            self.hide_thread(false, cx);
             self.track_front(self.active, state.tab);
             if self.pending_library_close {
                 self.close_library(false, cx);
@@ -894,6 +934,7 @@ impl Shell {
 
     fn favicon_for(
         &self,
+        tab: Tab,
         id: Option<ImageId>,
         current: Option<(ImageId, Arc<RenderImage>)>,
     ) -> Option<(ImageId, Arc<RenderImage>)> {
@@ -901,14 +942,17 @@ impl Shell {
         if current.as_ref().is_some_and(|(known, _)| *known == id) {
             return current;
         }
-        match self.engine.copy_image(id) {
-            Ok(image) => match render_image(image) {
-                Some(render) => Some((id, render)),
-                None => {
-                    log(&format!("ui: favicon {} has a wrong size", id.0));
-                    current
-                }
-            },
+        let image = match self.engine.copy_tab_favicon(tab, id) {
+            Ok(png) => Ok(favicons::decode(&png)),
+            Err(jaal_engine::Error::Unsupported) => self.engine.copy_image(id).map(render_image),
+            Err(error) => Err(error),
+        };
+        match image {
+            Ok(Some(render)) => Some((id, render)),
+            Ok(None) => {
+                log(&format!("ui: favicon {} could not be decoded", id.0));
+                current
+            }
             // The icon changed again before this event arrived; the event
             // with the newer ID is already on its way. Keep what's shown.
             Err(jaal_engine::Error::Gone) => current,
@@ -917,6 +961,28 @@ impl Shell {
                 current
             }
         }
+    }
+
+    fn notify_favicon_views(&self, cx: &mut Context<Self>) {
+        if let Some(bar) = &self.command_bar {
+            bar.entity.update(cx, |_, cx| cx.notify());
+        }
+        if let Some(library) = &self.library_view {
+            library.entity.update(cx, |_, cx| cx.notify());
+        }
+    }
+
+    fn page_favicon(&self, url: &str, live: Option<&TabRow>) -> gpui::AnyElement {
+        let url = live.map_or(url, |row| row.url.as_str());
+        let image = match live {
+            Some(row) => row
+                .favicon
+                .as_ref()
+                .map(|(_, image)| image.clone())
+                .or_else(|| self.favicons.cached(url)),
+            None => self.favicons.image(url),
+        };
+        favicon(&split_url(url).0, image.as_ref(), &self.theme)
     }
 
     /// A scroll over the sidebar. Mostly sideways, it is a swipe between
@@ -968,7 +1034,13 @@ impl Shell {
         log(&format!("ui: shortcut {shortcut:?}"));
         match shortcut {
             Shortcut::NewTab => self.open_command_bar(BarMode::NewTab, cx),
-            Shortcut::CloseTab => self.close_active_tab(),
+            Shortcut::CloseTab => {
+                if let Some(thread) = &self.selected_thread {
+                    self.shelve_thread(&thread.id.clone(), cx);
+                } else {
+                    self.close_active_tab();
+                }
+            }
             Shortcut::ReopenClosedTab => match self.engine.restore_closed_tab(self.engine_window) {
                 Ok(()) => {}
                 Err(jaal_engine::Error::Cancelled) => log("ui: no closed tab to reopen"),
@@ -1126,6 +1198,7 @@ impl Shell {
 
     pub fn activate_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         if self.engine.activate_tab(tab).is_ok() {
+            self.hide_thread(false, cx);
             self.close_library(false, cx);
             let _ = self.engine.focus_page(self.engine_window);
         }
@@ -1516,11 +1589,10 @@ pub(crate) fn favicon_sized(
     size: f32,
 ) -> gpui::AnyElement {
     if let Some(image) = image {
-        // The engine sends the pixels for the window's scale; GPUI draws them
-        // into the 16 px box without resampling on a matching display.
         return img(image.clone())
             .size(px(size))
             .flex_none()
+            .rounded(px(size / 4.))
             .into_any_element();
     }
     let letter = host

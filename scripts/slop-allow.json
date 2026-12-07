@@ -3,7 +3,7 @@
     "crates/jaal-engine/src/lib.rs": 2167,
     "crates/jaal-engine/src/tests.rs": 2338,
     "crates/jaal-ui/src/bar_model.rs": 1051,
-    "crates/jaal-ui/src/command_bar.rs": 1114,
+    "crates/jaal-ui/src/command_bar.rs": 1115,
     "crates/jaal-ui/src/library.rs": 876,
     "crates/jaal-ui/src/library_view.rs": 1181,
     "crates/jaal-ui/src/onboarding/import.rs": 1526,

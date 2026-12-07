@@ -80,7 +80,7 @@ actions!(
         DevToolsInspect,
         ViewSource,
         TaskManager,
-        ShowDownloads,
+        OpenAsk,
         ClearBrowsingData,
         NextTab,
         PreviousTab,
@@ -130,7 +130,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-shift-c", DevToolsInspect, None),
         KeyBinding::new("secondary-u", ViewSource, None),
         KeyBinding::new("shift-escape", TaskManager, None),
-        KeyBinding::new("secondary-j", ShowDownloads, None),
+        KeyBinding::new("secondary-j", OpenAsk, None),
         KeyBinding::new("secondary-shift-delete", ClearBrowsingData, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-pagedown", NextTab, None),
@@ -1230,6 +1230,7 @@ impl Shell {
             Shortcut::GoForward => self.navigate_active(NavAction::Forward),
             Shortcut::ReloadHard => self.run_tab_command(TabCommand::ReloadHard),
             Shortcut::Command(command) => self.run_tab_command(command),
+            Shortcut::OpenAsk => self.open_command_bar(BarMode::Ask, cx),
             Shortcut::ShowDownloads => {
                 self.open_library(crate::library_view::Section::Downloads, cx)
             }

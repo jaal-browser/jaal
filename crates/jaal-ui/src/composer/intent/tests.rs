@@ -139,6 +139,21 @@ fn top(ranked: &Ranked) -> &Row {
 }
 
 #[test]
+fn questions_put_ask_ahead_of_search_without_swallowing_urls_or_bangs() {
+    let fixture = Fixture::new();
+    for text in [
+        "Who built it",
+        "Should we switch",
+        "Can GPUI do this",
+        "Compare these",
+    ] {
+        assert_eq!(top(&fixture.rank(text)).pick, Pick::Ask(text.into()));
+    }
+    assert_eq!(top(&fixture.rank("https://example.net/?")).kind, "Go");
+    assert_ne!(top(&fixture.rank("What happened !yt")).kind, "Ask");
+}
+
+#[test]
 fn typed_intent_table() {
     let fixture = Fixture::new();
     let mut count = 0;

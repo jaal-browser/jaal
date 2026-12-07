@@ -83,6 +83,7 @@ pub fn is_reserved_shortcut(key: Key) -> bool {
     key == ctrl(VK_T)
         || key == ctrl(VK_W)
         || key == ctrl(VK_L)
+        || key == ctrl(VK_J)
         || key == ctrl(VK_OEM_COMMA)
         || key == ctrl_shift(VK_T)
         || key == ctrl(VK_TAB)
@@ -113,6 +114,7 @@ pub enum Shortcut {
     GoForward,
     Command(TabCommand),
     ShowDownloads,
+    OpenAsk,
     ClearBrowsingData,
     NextTab,
     PreviousTab,
@@ -177,7 +179,7 @@ pub fn shortcut_for(key: Key) -> Option<Shortcut> {
     } else if key == shift(VK_ESCAPE) {
         Some(Shortcut::Command(TabCommand::TaskManager))
     } else if key == ctrl(VK_J) {
-        Some(Shortcut::ShowDownloads)
+        Some(Shortcut::OpenAsk)
     } else if key == ctrl_shift(VK_DELETE) {
         Some(Shortcut::ClearBrowsingData)
     } else if key == ctrl(VK_TAB) || key == ctrl(VK_NEXT) {
@@ -262,7 +264,7 @@ mod tests {
                 key(VK_ESCAPE, false, true),
                 Shortcut::Command(TabCommand::TaskManager),
             ),
-            (key(VK_J, true, false), Shortcut::ShowDownloads),
+            (key(VK_J, true, false), Shortcut::OpenAsk),
             (key(VK_DELETE, true, true), Shortcut::ClearBrowsingData),
             (key(VK_TAB, true, false), Shortcut::NextTab),
             (key(VK_NEXT, true, false), Shortcut::NextTab),
@@ -328,6 +330,7 @@ mod tests {
         assert!(is_reserved_shortcut(key(VK_T, true, false)));
         assert!(is_reserved_shortcut(key(VK_W, true, false)));
         assert!(is_reserved_shortcut(key(VK_L, true, false)));
+        assert!(is_reserved_shortcut(key(VK_J, true, false)));
         // Reopening a closed tab works whatever the page does, as in Chrome.
         assert!(is_reserved_shortcut(key(VK_T, true, true)));
         // Ctrl+K and Ctrl+H act only after the page left them.

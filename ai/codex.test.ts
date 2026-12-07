@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { codexProtocol } from "./codex";
+import { codexProtocol, createCodex } from "./codex";
 import { replay } from "./fake";
 import fixture from "./fixtures/codex-reply.jsonl" with { type: "text" };
 import { line, type Frame } from "./jsonl";
@@ -79,5 +79,70 @@ test("one SQLite thread keeps the provider ID, reply and close state across runs
     ]);
   } finally {
     store.db.close();
+  }
+});
+
+test("Ask warms one Codex process and reuses it for new threads and follow-ups", async () => {
+  const server = `
+    import { createInterface } from "node:readline";
+    const send = (frame) => console.log(JSON.stringify(frame));
+    let ids = 0;
+    let turns = 0;
+    const known = new Set();
+    for await (const row of createInterface({ input: process.stdin })) {
+      const { id, method, params } = JSON.parse(row);
+      const result = (result) => send({ id, result });
+      if (method === "initialize") result({});
+      else if (method === "account/read") result({ account: { type: "chatgpt" } });
+      else if (method === "config/read") result({ config: { mcp_servers: { fixture: {} } } });
+      else if (method === "thread/start") {
+        if (params.config.mcp_servers.fixture.enabled !== false) throw new Error("MCP enabled");
+        const id = "thread-" + ++ids;
+        known.add(id);
+        result({ thread: { id } });
+      } else if (method === "turn/start") {
+        const { threadId, effort } = params;
+        if (!known.has(threadId) || effort !== "low") throw new Error("Invalid Ask options");
+        const turn = { id: "turn-" + ++turns, status: "completed" };
+        result({ turn });
+        send({ method: "turn/started", params: { threadId, turn } });
+        send({ method: "item/agentMessage/delta", params: { threadId, turnId: turn.id,
+          itemId: "reply", delta: threadId + " " + turn.id } });
+        send({ method: "turn/completed", params: { threadId, turn } });
+      } else if (method !== "initialized") throw new Error("Unexpected request " + method);
+    }
+  `;
+  let processCount = 0;
+  const codex = createCodex((args, cwd, env) => {
+    expect(args).toContain("features.plugins=false");
+    expect(args).toContain("features.skip_host_skill_discovery=true");
+    expect(args).toContain("skills.include_instructions=false");
+    processCount++;
+    return Bun.spawn([process.execPath, "-e", server], {
+      cwd, env, stdin: "pipe", stdout: "pipe", stderr: "ignore",
+    });
+  });
+  const ask = (nativeId: string | null) => new Promise<string>((resolve, reject) => {
+    let text = "";
+    const turn = codex.driver.start({
+      cwd: ".", prompt: "A question", nativeId, emit(event) {
+        if (event.kind === "delta") text += event.text;
+        if (event.kind === "terminal") {
+          turn.close();
+          if (event.status === "completed") resolve(text);
+          else reject(new Error(event.error ?? event.status));
+        }
+      },
+    });
+  });
+  try {
+    await codex.warm(".");
+    expect(processCount).toBe(1);
+    expect(await ask(null)).toBe("thread-1 turn-1");
+    expect(await ask("thread-1")).toBe("thread-1 turn-2");
+    expect(await ask(null)).toBe("thread-2 turn-3");
+    expect(processCount).toBe(1);
+  } finally {
+    codex.close();
   }
 });

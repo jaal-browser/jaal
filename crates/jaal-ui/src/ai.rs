@@ -153,6 +153,10 @@ pub(crate) fn login_status() -> (String, String) {
     (codex.into(), claude.into())
 }
 
+pub(crate) fn is_web_page(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
+}
+
 impl Ai {
     pub fn new(profile: Option<&Path>) -> Self {
         let mut this = Self {
@@ -164,6 +168,10 @@ impl Ai {
             threads: Vec::new(),
         };
         this.refresh();
+        #[cfg(windows)]
+        if let Some(profile) = &this.profile {
+            drop(windows::send(profile, json!({ "method": "warm" })));
+        }
         this
     }
 

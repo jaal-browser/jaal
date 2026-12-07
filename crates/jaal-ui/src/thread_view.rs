@@ -148,9 +148,18 @@ impl Render for ThreadView {
         };
         let running = self.transcript.status == "running";
         let status = match self.transcript.status.as_str() {
-            "" if self.request_error.is_none() => "Opening thread…",
+            "" if self.request_error.is_none() => "Thinking…",
             "running" if !self.transcript.approvals.is_empty() => "Waiting for approval",
-            "running" => "Responding…",
+            "running"
+                if self
+                    .transcript
+                    .messages
+                    .last()
+                    .is_some_and(|(role, _)| role == "assistant") =>
+            {
+                "Responding…"
+            }
+            "running" => "Thinking…",
             "cancelled" | "interrupted" => "Stopped",
             "failed" => "Reply failed",
             _ => "",

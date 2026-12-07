@@ -74,6 +74,8 @@ pub enum BarMode {
     ThisTab,
     /// Ctrl+K: in this tab, starting empty.
     Navigate,
+    /// Ctrl+J: start a fresh Ask draft.
+    Ask,
 }
 
 pub(crate) struct BarContext {
@@ -283,6 +285,7 @@ impl CommandBar {
                 this.was_window_active = window.is_window_active();
             }),
         ];
+        let draft_route = (context.mode == BarMode::Ask).then_some("Ask");
         let mut bar = Self {
             shell,
             engine,
@@ -309,7 +312,7 @@ impl CommandBar {
             bang_icon: None,
             can_promote_chrome: false,
             manual_selection: false,
-            draft_route: None,
+            draft_route,
             scroll: gpui::ScrollHandle::new(),
             selected: None,
             logged_commands: String::new(),
@@ -321,6 +324,15 @@ impl CommandBar {
         bar.results = bar.list();
         bar.selected = (!original_address_selected && !bar.results.picks().is_empty()).then_some(0);
         if !original_address_selected {
+            if let Some(Block::Row(row)) = bar.results.blocks.first()
+                && matches!(row.pick, Pick::Ask(_))
+            {
+                log(&format!(
+                    "ui: bar first row {:?}, This tab: {}",
+                    row.title,
+                    bar.context.ask_tab.is_some()
+                ));
+            }
             let titles = |blocks: &[Block], tiles: bool| -> Vec<String> {
                 blocks
                     .iter()
@@ -376,14 +388,31 @@ impl CommandBar {
             }
             return commands;
         }
+        if self.typed.trim().is_empty() && !self.original_address_selected {
+            self.set_bang(None);
+            let mut results = bar_model::for_nothing(&self.context.sites, &self.context.resume);
+            if self.context.ai_available
+                && (self.context.ask_tab.is_some() || self.context.mode == BarMode::Ask)
+            {
+                results.blocks.insert(
+                    0,
+                    Block::Row(bar_model::ask_row(
+                        "",
+                        if self.context.ask_tab.is_some() {
+                            "Ask about this page"
+                        } else {
+                            "Ask"
+                        },
+                        "Ctrl+J",
+                    )),
+                );
+            }
+            return results;
+        }
         if self.original_address_selected
             && let Some(this_tab) = &self.context.this_tab
         {
             return bar_model::for_this_tab(this_tab.tab, &this_tab.url, this_tab.in_today);
-        }
-        if self.typed.trim().is_empty() {
-            self.set_bang(None);
-            return bar_model::for_nothing(&self.context.sites, &self.context.resume);
         }
         let ranked = composer::rank(composer::Query {
             text: &self.typed,
@@ -393,7 +422,7 @@ impl CommandBar {
             catalog: &self.context.catalog,
             library: &self.context.library,
             learning: &self.context.learning,
-            this_tab: self.context.mode != BarMode::NewTab,
+            this_tab: matches!(self.context.mode, BarMode::ThisTab | BarMode::Navigate),
             allow_ask: self.context.ai_available,
             now: crate::library::now(),
         });
@@ -437,7 +466,8 @@ impl CommandBar {
             self.suggestions = Suggestions::default();
         }
         if text.trim().is_empty() || self.commands_mode {
-            self.draft_route = None;
+            self.draft_route =
+                (self.context.mode == BarMode::Ask && !self.commands_mode).then_some("Ask");
         }
         let carried = if deleted || self.commands_mode {
             String::new()
@@ -687,7 +717,7 @@ impl CommandBar {
             &self.context.tabs,
             &self.suggestions,
             false,
-            self.context.mode != BarMode::NewTab,
+            matches!(self.context.mode, BarMode::ThisTab | BarMode::Navigate),
         );
         let before = self.list_height();
         let inline = bar_model::inline_completion(&self.typed, &self.suggestions);
@@ -832,17 +862,14 @@ impl CommandBar {
     }
 
     fn move_along_tiles(&mut self, right: bool, cx: &mut Context<Self>) {
-        let tiles = self.results.tiles();
-        match self.selected {
-            Some(index) if index < tiles => {
-                self.selected = Some(if right {
-                    (index + 1).min(tiles - 1)
-                } else {
-                    index.saturating_sub(1)
-                });
-                cx.notify();
-            }
-            _ => {}
+        let tiles = self.results.tile_range();
+        if let Some(index) = self.selected.filter(|index| tiles.contains(index)) {
+            self.selected = Some(if right {
+                (index + 1).min(tiles.end - 1)
+            } else {
+                index.saturating_sub(1).max(tiles.start)
+            });
+            cx.notify();
         }
     }
 
@@ -884,6 +911,11 @@ impl CommandBar {
             (None, _) if !self.typed.trim().is_empty() => Pick::Go(self.typed.clone()),
             (None, _) => return self.close(true, cx),
         };
+        if matches!(&pick, Pick::Ask(text) if text.is_empty()) {
+            self.draft_route = Some("Ask");
+            cx.notify();
+            return;
+        }
         let kind = self
             .selected
             .and_then(|index| self.results.kind_at(index))
@@ -946,7 +978,7 @@ impl CommandBar {
                         shell.hide_thread(false, cx);
                     }
                     match mode {
-                        BarMode::NewTab => shell.open_in_new_tab(&text, foreground),
+                        BarMode::NewTab | BarMode::Ask => shell.open_in_new_tab(&text, foreground),
                         // The tab Ctrl+L was pressed in, even if another became
                         // active while the bar was open.
                         BarMode::ThisTab => match this_tab {

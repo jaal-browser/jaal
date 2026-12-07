@@ -1113,9 +1113,8 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
 #[derive(Clone, Copy)]
 pub struct Engine {
     backend: Backend,
-    // A raw pointer is neither Send nor Sync, and so is anything holding one.
-    // Without it Engine could be both, and safe code
-    // could call the engine from a worker thread.
+    // A raw pointer is neither Send nor Sync, so safe code can't move Engine
+    // to a worker thread and call the engine from there.
     ui_thread_only: PhantomData<*const ()>,
 }
 

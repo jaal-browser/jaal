@@ -4,7 +4,10 @@
 source_set("hooks") {
   # Header only. Chrome's files include it with `// nogncheck`, and each hook
   # is defined in the Chrome file that reads it.
-  sources = [ "hooks.h" ]
+  sources = [
+    "autoplay_flags.h",
+    "hooks.h",
+  ]
 }
 
 source_set("jaal") {

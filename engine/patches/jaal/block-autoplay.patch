@@ -1,33 +1,28 @@
-diff --git a/third_party/blink/public/mojom/autoplay/autoplay.mojom b/third_party/blink/public/mojom/autoplay/autoplay.mojom
---- a/third_party/blink/public/mojom/autoplay/autoplay.mojom
-+++ b/third_party/blink/public/mojom/autoplay/autoplay.mojom
-@@ -18,6 +18,9 @@
- // user has added an exception for it.
- const int32 kAutoplayFlagUserException       = 0x00004;
- 
-+// Require interaction with this page before any media can autoplay.
-+const int32 kAutoplayFlagRequirePageInteraction = 0x00008;
-+
- interface AutoplayConfigurationClient {
-   // The browser tells the renderer that an origin has specific autoplay flags.
-   AddAutoplayFlags(url.mojom.Origin origin, int32 flags);
 diff --git a/third_party/blink/renderer/core/html/media/autoplay_policy.cc b/third_party/blink/renderer/core/html/media/autoplay_policy.cc
 --- a/third_party/blink/renderer/core/html/media/autoplay_policy.cc
 +++ b/third_party/blink/renderer/core/html/media/autoplay_policy.cc
-@@ -42,6 +42,12 @@
+@@ -6,6 +6,7 @@
+ 
+ #include "build/build_config.h"
+ #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom-blink.h"
++#include "jaal/autoplay_flags.h"  // nogncheck
+ #include "third_party/blink/public/mojom/autoplay/autoplay.mojom-blink.h"
+ #include "third_party/blink/public/mojom/frame/lifecycle.mojom-blink.h"
+ #include "third_party/blink/public/mojom/webpreferences/web_preferences.mojom-blink.h"
+@@ -42,6 +43,12 @@
  const char kErrorAutoplayFuncMobile[] =
      "play() can only be initiated by a user gesture.";
  
 +bool RequiresPageInteraction(const Document& document) {
 +  return document.GetPage() &&
 +         (document.GetPage()->AutoplayFlags() &
-+          mojom::blink::kAutoplayFlagRequirePageInteraction);
++          jaal::kAutoplayFlagRequirePageInteraction);
 +}
 +
  // Return true if and only if the document settings specifies media playback
  // requires user gesture on the element.
  bool ComputeLockPendingUserGestureRequired(const Document& document) {
-@@ -68,6 +74,9 @@
+@@ -68,6 +75,9 @@
    if (!document.GetSettings())
      return Type::kNoUserGestureRequired;
  
@@ -37,7 +32,7 @@ diff --git a/third_party/blink/renderer/core/html/media/autoplay_policy.cc b/thi
    if (document.IsInWebAppScope())
      return Type::kNoUserGestureRequired;
  
-@@ -79,13 +88,11 @@
+@@ -79,13 +89,11 @@
  
  // static
  bool AutoplayPolicy::IsDocumentAllowedToPlay(const Document& document) {
@@ -56,7 +51,7 @@ diff --git a/third_party/blink/renderer/core/html/media/autoplay_policy.cc b/thi
      return true;
    }
  
-@@ -99,12 +106,13 @@
+@@ -99,12 +107,13 @@
    for (Frame* frame = document.GetFrame(); frame;
         frame = frame->Tree().Parent()) {
      if (frame->HasStickyUserActivation() ||
@@ -73,7 +68,7 @@ diff --git a/third_party/blink/renderer/core/html/media/autoplay_policy.cc b/thi
          frame->IsOutermostMainFrame() &&
          DocumentHasHighMediaEngagement(document)) {
        return true;
-@@ -144,8 +152,10 @@
+@@ -144,8 +153,10 @@
  // static
  bool AutoplayPolicy::DocumentShouldAutoplayMutedVideos(
      const Document& document) {
@@ -86,7 +81,7 @@ diff --git a/third_party/blink/renderer/core/html/media/autoplay_policy.cc b/thi
  }
  
  // static
-@@ -277,6 +287,10 @@
+@@ -277,6 +288,10 @@
      return true;
    }
  

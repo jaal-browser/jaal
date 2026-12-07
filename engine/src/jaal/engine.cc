@@ -89,6 +89,7 @@
 #include "extensions/common/api/extension_action/action_info.h"
 #include "extensions/common/command.h"
 #include "extensions/common/extension.h"
+#include "jaal/autoplay_flags.h"
 #include "jaal/browser_service.h"
 #include "jaal/browser_window.h"
 #include "jaal/downloads.h"
@@ -183,7 +184,7 @@ int32_t AutoplayFlagsForNavigation(Profile* profile, const GURL& top_url) {
   if (settings && HasAutoplayException(*settings, top_url)) {
     return blink::mojom::kAutoplayFlagForceAllow;
   }
-  return blink::mojom::kAutoplayFlagRequirePageInteraction;
+  return kAutoplayFlagRequirePageInteraction;
 }
 
 // static

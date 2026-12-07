@@ -5,7 +5,7 @@ import { join } from "node:path";
 import {
   EXE, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish,
   inBackground, profileDir, ps, readLog, record, sharedOverlayRequested,
-  sharedRegion, sleep, topLevel, stopTree, waitFor, watchForeground,
+  sharedOverlay, sharedRegion, sleep, topLevel, stopTree, waitFor, watchForeground,
 } from "./accept";
 
 const profile = profileDir("engine-settings", "check");
@@ -84,6 +84,8 @@ async function shortcut(page: Target, code: number) {
 async function setup(browser: ReturnType<typeof start>) {
   const page = await waitFor("the fixture tab", 30_000, () => tabs().find((target) => target.url === startPage));
   const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((window) => window.owner === "0"));
+  await waitFor("the sidebar", 10_000, () => shared ? sharedOverlay(main.hwnd) :
+    children(main.hwnd).find((window) => window.visible && window.className === "Zed::Window"));
   const baseline = children(main.hwnd).map((window) => window.hwnd);
   const attached = () => children(main.hwnd).find((window) => window.visible &&
     window.className === "Zed::Window" && !baseline.includes(window.hwnd));
@@ -106,8 +108,9 @@ async function setup(browser: ReturnType<typeof start>) {
     await marker("ui: settings opened", before);
     return opened("settings");
   };
-  function capture(section: string, theme: string) {
+  async function capture(section: string, theme: string) {
     const file = join(screenshots, `${theme}-${section.toLowerCase()}.png`);
+    await sleep(150);
     ps("print", main.hwnd, file);
     return file;
   }
@@ -116,7 +119,7 @@ async function setup(browser: ReturnType<typeof start>) {
       const before = current().length;
       await click(`section-${section}`);
       await layout(section, theme, before);
-      capture(section, theme);
+      await capture(section, theme);
     }
   }
   async function select(setting: string, item: string) {
@@ -162,11 +165,11 @@ try {
   const beforeAppearance = first.current().length;
   await first.click("section-Appearance");
   await first.layout("Appearance", "light", beforeAppearance);
-  const light = first.capture("Appearance", "light");
+  const light = await first.capture("Appearance", "light");
   const beforeTheme = first.current().length;
   await first.select("Theme", "dark");
   await first.layout("Appearance", "dark", beforeTheme);
-  const dark = first.capture("Appearance", "dark");
+  const dark = await first.capture("Appearance", "dark");
   const x = settings.rect.left - first.main.rect.left + 12;
   const y = settings.rect.top - first.main.rect.top + 60;
   record("settings: changing the theme repaints the page", brightness(light, x, y) > 170 &&

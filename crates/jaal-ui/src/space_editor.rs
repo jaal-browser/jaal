@@ -920,6 +920,12 @@ impl SpaceEditor {
 
 impl Render for SpaceEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let instruction = self.shell.upgrade().and_then(|shell| {
+            shell
+                .read(cx)
+                .cleanup_space_instruction(self.space.id)
+                .map(str::to_owned)
+        });
         let theme = self.theme.clone();
         let editor = cx.entity().downgrade();
         let dragging = self.drag.is_some();
@@ -962,53 +968,57 @@ impl Render for SpaceEditor {
                     .font_weight(FontWeight::MEDIUM)
                     .child(self.name.clone()),
             );
-        let editor_box = div()
-            .id("space-editor")
-            // What is under it in the sidebar (the room under Today, which
-            // holds the window) must not take its clicks too.
-            .occlude()
-            .w(px(WIDTH))
-            .max_h(max_height)
-            .overflow_y_scroll()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .rounded(px(RADIUS))
-            .relative()
-            .child(crate::overlay::body("space-editor", RADIUS, 0.))
-            .bg(theme.menu)
-            .border_1()
-            .border_color(theme.glass_edge)
-            .shadow(theme.glass_shadow.clone())
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .p(px(PADDING))
-                    .child(head)
-                    .child(
-                        div()
-                            .id("space-cleanup-rule")
-                            .mb(px(8.))
-                            .px(px(6.))
-                            .py(px(4.))
-                            .rounded(px(5.))
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme.fill_press))
-                            .child("What goes here")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let space = this.space.id;
-                                let _ = this.shell.update(cx, |shell, cx| {
-                                    shell.close_space_editor(cx);
-                                    shell.open_cleanup_rule(Some((space, None)), window, cx);
-                                });
-                            })),
-                    )
-                    .child(self.render_pad(cx))
-                    .child(self.render_presets(cx))
-                    .child(self.render_feel(cx)),
-            );
+        let editor_box =
+            div()
+                .id("space-editor")
+                // What is under it in the sidebar (the room under Today, which
+                // holds the window) must not take its clicks too.
+                .occlude()
+                .w(px(WIDTH))
+                .max_h(max_height)
+                .overflow_y_scroll()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .rounded(px(RADIUS))
+                .relative()
+                .child(crate::overlay::body("space-editor", RADIUS, 0.))
+                .bg(theme.menu)
+                .border_1()
+                .border_color(theme.glass_edge)
+                .shadow(theme.glass_shadow.clone())
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                        .p(px(PADDING))
+                        .child(head)
+                        .child(
+                            div()
+                                .id("space-cleanup-rule")
+                                .mb(px(8.))
+                                .px(px(6.))
+                                .py(px(4.))
+                                .rounded(px(5.))
+                                .cursor_pointer()
+                                .hover(|style| style.bg(theme.fill_press))
+                                .child("What goes here")
+                                .children(instruction.map(|text| {
+                                    div().mt(px(2.)).text_color(theme.ink_2).child(text)
+                                }))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    let space = this.space.id;
+                                    let _ = this.shell.update(cx, |shell, cx| {
+                                        shell.close_space_editor(cx);
+                                        shell.open_cleanup_rule(Some((space, None)), window, cx);
+                                    });
+                                })),
+                        )
+                        .child(self.render_pad(cx))
+                        .child(self.render_presets(cx))
+                        .child(self.render_feel(cx)),
+                );
         div()
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)

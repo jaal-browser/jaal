@@ -27,3 +27,14 @@ test("an entire 40-tab batch retains each ID and stays within the request budget
   expect(Buffer.byteLength(JSON.stringify(input))).toBeLessThanOrEqual(5_300);
   expect(() => cleanupInput({ tabs: [...tabs, tabs[0]] })).toThrow("up to 40 tabs");
 });
+
+test("cleanup stops a provider after it exceeds the reply budget", async () => {
+  let closed = false;
+  await expect(suggest({
+    start({ emit }) {
+      emit({ kind: "delta", text: "x".repeat(1201), itemId: "oversize" });
+      return { async steer() {}, async interrupt() {}, answer() {}, close() { closed = true; } };
+    },
+  }, ".", "moves", {})).rejects.toThrow("output budget");
+  expect(closed).toBe(true);
+});

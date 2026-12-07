@@ -893,6 +893,14 @@ impl Shell {
         }
     }
 
+    pub(crate) fn cleanup_space_instruction(&self, space: Id) -> Option<&str> {
+        self.cleanup
+            .prefs
+            .instructions
+            .get(&space)
+            .map(String::as_str)
+    }
+
     pub(crate) fn open_cleanup_rule(
         &mut self,
         target: Option<(Id, Option<Id>)>,

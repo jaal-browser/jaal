@@ -5,7 +5,7 @@
  *   bun tools/board/board.ts           write target/board/index.html once
  *   bun tools/board/board.ts --watch   rewrite it every 60 seconds; the open page reloads itself
  *
- * The manager agent keeps tools/board/work.json. Its shape:
+ * The manager agent keeps tools/board/work.local.json, seeded from work.json. Its shape:
  *
  *   {
  *     "alpha": {
@@ -80,7 +80,6 @@ export type Board = {
 
 const REPO = "jaal-browser/jaal";
 const ROOT = resolve(import.meta.dir, "../..");
-const WORK_FILE = join(import.meta.dir, "work.json");
 const OUT_FILE = join(ROOT, "target/board/index.html");
 const WORKTREES = process.env.JAAL_WORKTREES ?? join(homedir(), ".t3/worktrees/jaal");
 const WORKFLOWS = [
@@ -91,18 +90,23 @@ const REFRESH_SECONDS = 60;
 const MERGED_DAYS = 3;
 const MERGED_SHOWN = 12;
 
-export function parseWork(text: string): Work {
+export function readWork(dir = import.meta.dir): Work {
+  const name = existsSync(join(dir, "work.local.json")) ? "work.local.json" : "work.json";
+  return parseWork(readFileSync(join(dir, name), "utf8"), name);
+}
+
+export function parseWork(text: string, file = "work.json"): Work {
   const raw = JSON.parse(text);
-  if (!Array.isArray(raw?.items)) throw new Error("work.json: \"items\" must be a list");
+  if (!Array.isArray(raw?.items)) throw new Error(`${file}: "items" must be a list`);
   for (const item of raw.items) {
     const name = item?.title ?? JSON.stringify(item);
-    if (typeof item.title !== "string" || !item.title) throw new Error(`work.json: an item has no title: ${name}`);
-    if (!AREAS.includes(item.area)) throw new Error(`work.json: "${name}" has area "${item.area}"; use one of ${AREAS.join(", ")}`);
-    if (!STATUSES.includes(item.status)) throw new Error(`work.json: "${name}" has status "${item.status}"; use one of ${STATUSES.join(", ")}`);
-    if (item.model !== undefined && !MODELS.includes(item.model)) throw new Error(`work.json: "${name}" has model "${item.model}"; use Sol or Opus`);
-    if (item.pr !== undefined && !Number.isInteger(item.pr)) throw new Error(`work.json: "${name}" has pr "${item.pr}"; use the PR number`);
-    if (typeof item.now !== "string") throw new Error(`work.json: "${name}" needs a one-line "now"`);
-    if (Number.isNaN(Date.parse(item.updated))) throw new Error(`work.json: "${name}" needs an ISO "updated" time`);
+    if (typeof item?.title !== "string" || !item.title) throw new Error(`${file}: an item has no title: ${name}`);
+    if (!AREAS.includes(item.area)) throw new Error(`${file}: "${name}" has area "${item.area}"; use one of ${AREAS.join(", ")}`);
+    if (!STATUSES.includes(item.status)) throw new Error(`${file}: "${name}" has status "${item.status}"; use one of ${STATUSES.join(", ")}`);
+    if (item.model !== undefined && !MODELS.includes(item.model)) throw new Error(`${file}: "${name}" has model "${item.model}"; use Sol or Opus`);
+    if (item.pr !== undefined && !Number.isInteger(item.pr)) throw new Error(`${file}: "${name}" has pr "${item.pr}"; use the PR number`);
+    if (typeof item.now !== "string") throw new Error(`${file}: "${name}" needs a one-line "now"`);
+    if (Number.isNaN(Date.parse(item.updated))) throw new Error(`${file}: "${name}" needs an ISO "updated" time`);
   }
   return raw as Work;
 }
@@ -238,7 +242,7 @@ async function laptop(mergedBranches: Set<string>): Promise<Laptop> {
 }
 
 export async function gather(): Promise<Board> {
-  const work = parseWork(readFileSync(WORK_FILE, "utf8"));
+  const work = readWork();
   const [open, merged, runs, rels, alpha] = await Promise.all([
     openPrs().catch(failed), mergedPrs().catch(failed), latestRuns().catch(failed), releases().catch(failed), alphaState(work.alpha),
   ]);

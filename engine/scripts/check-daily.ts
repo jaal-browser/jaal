@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { freemem, getPriority, setPriority } from "node:os";
 import { basename, join } from "node:path";
 import {
-  EXE, UI_LIBRARY, children, finish, inBackground, ps, readLog, record,
+  EXE, UI_LIBRARY, children, devToolsFlag, finish, inBackground, ps, readDevToolsPortFile, readLog, record,
   sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground, width,
 } from "./accept";
 import { DevTools, Page, type Target } from "./daily-devtools";
@@ -65,7 +65,6 @@ mkdirSync(profiles, { recursive: true });
 const report = new DailyReport(mkdtempSync(join(runs, "run-")));
 const profile = join(profiles, basename(report.directory));
 const downloads = join(profile, "downloads");
-const debugPortFile = join(profile, "DevToolsActivePort");
 const tabs = new Map<string, string>();
 
 function result(name: string, ok: boolean, detail: string) {
@@ -140,12 +139,11 @@ function requireBrowser(browser: Browser, check?: string) {
 }
 
 async function start(label: string, initial: boolean) {
-  rmSync(debugPortFile, { force: true });
   const log = join(report.directory, `${label}-ui.log`);
   const engineLog = join(report.directory, `${label}-engine.log`);
   rmSync(log, { force: true });
   const running = Bun.spawn([
-    EXE, `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--lang=en-US", ...inBackground(),
+    EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), "--lang=en-US", ...inBackground(),
   ], {
     env: { ...process.env, JAAL_UI_URL: initial ? "about:blank" : "", JAAL_UI_LOG: log },
     stdout: "ignore", stderr: Bun.file(engineLog),
@@ -159,7 +157,7 @@ async function start(label: string, initial: boolean) {
     assert.equal(getPriority(running.pid), 19, "browser process must run at Idle priority");
     const [port, path] = await waitFor("the browser's DevTools endpoint", 45_000, () => {
       assert.equal(running.exitCode, null, `browser exited. See ${engineLog}`);
-      const lines = readLog(debugPortFile).trim().split(/\r?\n/);
+      const lines = readDevToolsPortFile(profile).trim().split(/\r?\n/);
       return lines.length === 2 && lines[1].startsWith("/devtools/browser/") ? lines : undefined;
     });
     cdp = await DevTools.connect(`ws://127.0.0.1:${port}${path}`);

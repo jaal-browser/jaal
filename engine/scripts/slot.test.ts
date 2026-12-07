@@ -88,3 +88,56 @@ test("a second heavy job waits for free RAM, a third for a slot", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("build and browser-check launchers forward slot tokens assigned after startup", async () => {
+  const build = await Bun.file(join(import.meta.dir, "build.ts")).text();
+  expect(build).toMatch(/Bun\.spawnSync\(\[process\.execPath, join\(import\.meta\.dir, script\)\],\s*\{[^}]*env:\s*\{\s*\.\.\.process\.env\s*\}/);
+  const checks = await Bun.file(join(import.meta.dir, "checks.ts")).text();
+  expect(checks).toMatch(/join\(import\.meta\.dir, "check-desktop\.ps1"\)[\s\S]{0,300}\],\s*\{\s*env:\s*\{\s*\.\.\.process\.env\s*\}/);
+});
+
+test("a nested process skips its parent's Chromium and heavy queues", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jaal-slot-child-"));
+  const buildDir = join(dir, "build");
+  const heavyDir = join(dir, "heavy");
+  const original = {
+    JAAL_BUILD_SLOT: process.env.JAAL_BUILD_SLOT,
+    JAAL_HEAVY_SLOT: process.env.JAAL_HEAVY_SLOT,
+  };
+  const releaseBuild = await takeSlot("parent engine build", { dir: buildDir });
+  const releaseHeavy = await takeSlot("parent heavy job", {
+    dir: heavyDir, envName: "JAAL_HEAVY_SLOT",
+  });
+  const script = join(dir, "child.ts");
+  writeFileSync(script, [
+    'import { holdSlot, holdHeavy } from ' + JSON.stringify(join(import.meta.dir, "slot.ts")) + ';',
+    'await holdSlot("child apply", 20);',
+    'await holdHeavy("child browser check");',
+    'console.log("child reused both slots");',
+  ].join("\n"));
+  try {
+    const env = {
+      ...process.env, JAAL_BUILD_QUEUE: buildDir, JAAL_HEAVY_QUEUE: heavyDir,
+      CI: "false", GITHUB_ACTIONS: "false", JAAL_HEAVY_JOBS: "1",
+    };
+    const child = Bun.spawn([process.execPath, script], {
+      env, stdout: "pipe", stderr: "pipe", signal: AbortSignal.timeout(2_000),
+    });
+    const [output, error, code] = await Promise.all([
+      new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+    ]);
+    expect({ output: output.trim(), error, code }).toEqual({
+      output: "child reused both slots", error: "", code: 0,
+    });
+    expect(tickets(buildDir).map((entry) => entry.pid)).toEqual([process.pid]);
+    expect(tickets(heavyDir).map((entry) => entry.pid)).toEqual([process.pid]);
+  } finally {
+    releaseHeavy();
+    releaseBuild();
+    for (const [name, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

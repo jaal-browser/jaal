@@ -14,8 +14,8 @@ use crate::{
 
 impl Shell {
     pub fn ask(&mut self, prompt: String, tab: Option<Tab>, cx: &mut Context<Self>) {
-        if !self.settings.ai.enabled {
-            log("ui: Ask ignored because AI is off");
+        if !self.settings.ai.threads_on() {
+            log("ui: Ask ignored because AI threads are off");
             return;
         }
         let choice = self.ai_choice();

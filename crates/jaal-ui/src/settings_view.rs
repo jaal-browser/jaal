@@ -63,9 +63,6 @@ pub(crate) struct AiSnapshot {
     /// A provider being signed in or out, and what its row says meanwhile.
     pub busy: Option<(String, String)>,
     pub checking: bool,
-    /// The active space's name and its own model, if it has one.
-    pub space: String,
-    pub space_model: Option<crate::settings::ModelRef>,
 }
 
 pub(crate) struct SettingsView {
@@ -444,7 +441,7 @@ impl SettingsView {
                 description = (!value.is_empty()).then(|| value.clone());
                 if *enabled {
                     self.button(
-                        "run".into(),
+                        format!("run-{id:?}"),
                         label,
                         ai::Kind::Secondary,
                         cx.listener(move |this, _, _, cx| {

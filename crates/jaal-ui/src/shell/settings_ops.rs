@@ -196,12 +196,6 @@ impl Shell {
                 providers: self.providers.clone(),
                 busy: self.provider_busy.clone(),
                 checking: self.provider_checking,
-                space: self.layout.active().name.clone(),
-                space_model: self
-                    .settings
-                    .space_models
-                    .get(&self.layout.active_space)
-                    .cloned(),
             },
         }
     }
@@ -305,8 +299,9 @@ impl Shell {
             Bangs => Control::BangCatalog,
             Keywords => button("Manage", "Add your own site search shortcuts"),
             Autoplay => pref_switch("block_autoplay"),
-            AdBlocking | Rewind => status("Coming"),
-            AiEnabled | Codex | Claude | DefaultModel | SpaceModel | SmallModel | AiData => {
+            AdBlocking => status("Coming"),
+            AiEnabled | Codex | Claude | DefaultModel | SmallModel | AiThreads | AiBrowser
+            | AiCleanup | Rewind | AiOtherApps | AiTools | AiAgents | AiSites | AiData => {
                 Control::Ai
             }
             ClearData => button("Open", "History, cookies and cached files"),
@@ -372,31 +367,30 @@ impl Shell {
                 }
                 result
             }
-            Setting::SpaceModel if value.is_empty() => {
-                settings.space_models.remove(&self.layout.active_space);
-                self.save_settings(settings)
+            Setting::AiThreads
+            | Setting::AiBrowser
+            | Setting::AiCleanup
+            | Setting::Rewind
+            | Setting::AiOtherApps => {
+                let on = value == "true";
+                match id {
+                    Setting::AiThreads => settings.ai.threads = on,
+                    Setting::AiBrowser => settings.ai.browser_use = on,
+                    Setting::AiCleanup => settings.ai.cleanup = on,
+                    Setting::Rewind => settings.ai.rewind_ask = on,
+                    _ => settings.ai.other_apps = on,
+                }
+                let result = self.save_settings(settings);
+                if result.is_ok() && id == Setting::AiThreads && !on {
+                    self.hide_thread(false, cx);
+                }
+                result
             }
-            Setting::DefaultModel | Setting::SmallModel | Setting::SpaceModel => {
+            Setting::DefaultModel | Setting::SmallModel => {
                 // "provider\tmodel" from the model menu.
                 let (provider, model) = value.split_once('\t').unwrap_or((value, ""));
-                let known = self
-                    .providers
-                    .as_ref()
-                    .and_then(|list| list.instance(provider))
-                    .is_some_and(|instance| {
-                        model.is_empty() || instance.models.iter().any(|item| item.id == model)
-                    });
-                if !known {
+                if !self.offers_model(provider, model) {
                     Err("That model isn't offered by a signed-in provider.".into())
-                } else if id == Setting::SpaceModel {
-                    settings.space_models.insert(
-                        self.layout.active_space,
-                        crate::settings::ModelRef {
-                            provider: provider.into(),
-                            model: model.into(),
-                        },
-                    );
-                    self.save_settings(settings)
                 } else if id == Setting::DefaultModel {
                     settings.ai.provider = provider.into();
                     settings.ai.models.insert(provider.into(), model.into());
@@ -422,8 +416,18 @@ impl Shell {
                         self.save_settings(settings)
                     }
                     "sign-in" | "sign-out" => {
-                        self.sign_provider(provider, value == "sign-in", cx);
-                        Ok(())
+                        // Connecting an account is how AI gets turned on
+                        // (docs/ai.md, section 9).
+                        let saved = if value == "sign-in" && !settings.ai.enabled {
+                            settings.ai.enabled = true;
+                            self.save_settings(settings)
+                        } else {
+                            Ok(())
+                        };
+                        if saved.is_ok() {
+                            self.sign_provider(provider, value == "sign-in", cx);
+                        }
+                        saved
                     }
                     _ => return,
                 }
@@ -496,6 +500,51 @@ impl Shell {
         }
         self.settings = settings;
         Ok(())
+    }
+
+    /// Whether a checked provider lists this model. An empty model is the
+    /// account's default.
+    fn offers_model(&self, provider: &str, model: &str) -> bool {
+        self.providers
+            .as_ref()
+            .and_then(|list| list.instance(provider))
+            .is_some_and(|instance| {
+                model.is_empty() || instance.models.iter().any(|item| item.id == model)
+            })
+    }
+
+    /// "Model for this space" from the space editor. None follows the
+    /// default model.
+    pub(crate) fn set_space_model(
+        &mut self,
+        space: crate::sidebar::Id,
+        model: Option<crate::settings::ModelRef>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut settings = self.settings.clone();
+        match model {
+            Some(model) if self.offers_model(&model.provider, &model.model) => {
+                settings.space_models.insert(space, model);
+            }
+            Some(_) => return,
+            None => {
+                settings.space_models.remove(&space);
+            }
+        }
+        match self.save_settings(settings) {
+            Ok(()) => log(&format!(
+                "ui: space model {}",
+                self.settings
+                    .space_models
+                    .get(&space)
+                    .map_or("default".into(), |model| format!(
+                        "{}/{}",
+                        model.provider, model.model
+                    ))
+            )),
+            Err(error) => log(&format!("ui: space model not saved: {error}")),
+        }
+        cx.notify();
     }
 
     fn write_pref(&self, name: &str, value: serde_json::Value) -> Result<(), String> {

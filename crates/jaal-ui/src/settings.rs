@@ -39,12 +39,14 @@ pub(crate) struct ModelRef {
     pub model: String,
 }
 
-/// Which providers jaal's AI may use and the models it picks by default.
-/// Provider IDs are jaal-ai's instance IDs ("codex", "claude").
+/// Which providers jaal's AI may use, the models it picks by default, and
+/// which AI features are on. Provider IDs are jaal-ai's instance IDs
+/// ("codex", "claude"). jaal-ai reads the same file for `mcpServers`.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub(crate) struct AiSettings {
-    /// Off: jaal-ai never starts, and Ask and Clean up are hidden.
+    /// Off: jaal-ai never starts and every AI surface is removed
+    /// (docs/ai.md, section 9).
     pub enabled: bool,
     /// New threads use this provider.
     pub provider: String,
@@ -55,6 +57,18 @@ pub(crate) struct AiSettings {
     pub small_model: String,
     /// Providers the user turned off. Their threads stay readable.
     pub disabled: Vec<String>,
+    /// One switch per AI feature, under the main switch.
+    pub threads: bool,
+    pub browser_use: bool,
+    pub cleanup: bool,
+    pub rewind_ask: bool,
+    /// "Let other apps use jaal": off until the first pairing.
+    pub other_apps: bool,
+    /// The user's MCP servers in T3 Code's `mcpServers` shape, kept as
+    /// written. Secrets live in the OS credential store, never here.
+    pub mcp_servers: serde_json::Map<String, serde_json::Value>,
+    /// Sites agents never lease, such as a bank.
+    pub never_for_agents: Vec<String>,
 }
 
 impl Default for AiSettings {
@@ -66,11 +80,23 @@ impl Default for AiSettings {
             small_provider: String::new(),
             small_model: String::new(),
             disabled: Vec::new(),
+            threads: true,
+            browser_use: true,
+            cleanup: true,
+            rewind_ask: true,
+            other_apps: false,
+            mcp_servers: serde_json::Map::new(),
+            never_for_agents: Vec::new(),
         }
     }
 }
 
 impl AiSettings {
+    /// Whether the composer may start threads: AI and its Threads switch are on.
+    pub fn threads_on(&self) -> bool {
+        self.enabled && self.threads
+    }
+
     pub fn is_enabled(&self, provider: &str) -> bool {
         !self.disabled.iter().any(|id| id == provider)
     }
@@ -189,15 +215,24 @@ impl Settings {
 }
 
 impl AiSettings {
-    /// `<user data>/jaal-ai.json`, beside the profile folders.
+    /// `<user data>/jaal-ai/settings.json`, beside the profile folders and
+    /// jaal-ai's provider list.
     pub fn path(profile: &Path) -> PathBuf {
-        profile.parent().unwrap_or(profile).join("jaal-ai.json")
+        profile
+            .parent()
+            .unwrap_or(profile)
+            .join("jaal-ai")
+            .join("settings.json")
     }
 
     /// Profiles in one user data folder share one browser process, and
     /// settings are written on its UI thread, so writes don't race.
     pub fn save(&self, profile: &Path) -> io::Result<()> {
-        write_json(&Self::path(profile), self)
+        let path = Self::path(profile);
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        write_json(&path, self)
     }
 }
 
@@ -322,10 +357,16 @@ pub(crate) enum Setting {
     Codex,
     Claude,
     DefaultModel,
-    SpaceModel,
     SmallModel,
-    AiData,
+    AiThreads,
+    AiBrowser,
+    AiCleanup,
     Rewind,
+    AiOtherApps,
+    AiTools,
+    AiAgents,
+    AiSites,
+    AiData,
     Version,
     Channel,
     CheckUpdates,
@@ -516,13 +557,7 @@ pub(crate) const ROWS: &[Row] = {
             id: DefaultModel,
             section: Page::Ai,
             label: "Default model",
-            keywords: "threads ai model ask provider",
-        },
-        Row {
-            id: SpaceModel,
-            section: Page::Ai,
-            label: "Model for this space",
-            keywords: "space work account ai model",
+            keywords: "threads ai model ask provider space",
         },
         Row {
             id: SmallModel,
@@ -531,16 +566,58 @@ pub(crate) const ROWS: &[Row] = {
             keywords: "tab clean up titles fast ai model",
         },
         Row {
-            id: AiData,
+            id: AiThreads,
             section: Page::Ai,
-            label: "What jaal sends",
-            keywords: "ai privacy data openai anthropic",
+            label: "Threads",
+            keywords: "ask composer chat ai",
+        },
+        Row {
+            id: AiBrowser,
+            section: Page::Ai,
+            label: "Browser use",
+            keywords: "agent clicks forms tabs ai",
+        },
+        Row {
+            id: AiCleanup,
+            section: Page::Ai,
+            label: "AI in Clean up",
+            keywords: "tab cleanup tidy rules ai",
         },
         Row {
             id: Rewind,
             section: Page::Ai,
-            label: "Rewind",
-            keywords: "journal memory activity",
+            label: "Ask Rewind",
+            keywords: "rewind journal memory activity search ai",
+        },
+        Row {
+            id: AiOtherApps,
+            section: Page::Ai,
+            label: "Let other apps use jaal",
+            keywords: "claude code codex agents cli mcp pairing",
+        },
+        Row {
+            id: AiTools,
+            section: Page::Ai,
+            label: "Tools",
+            keywords: "mcp servers tools ai",
+        },
+        Row {
+            id: AiAgents,
+            section: Page::Ai,
+            label: "Connected agents",
+            keywords: "pairings apps claude code codex revoke",
+        },
+        Row {
+            id: AiSites,
+            section: Page::Ai,
+            label: "Never for agents",
+            keywords: "blocked sites bank agents browser use",
+        },
+        Row {
+            id: AiData,
+            section: Page::Ai,
+            label: "What jaal sends",
+            keywords: "ai privacy data openai anthropic",
         },
         Row {
             id: Version,
@@ -701,6 +778,35 @@ mod tests {
         assert_eq!(other.ai.provider, "claude");
         assert!(!other.ai.is_enabled("codex"));
         assert_eq!(other.ai.small_provider(), "claude");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn ai_settings_keep_the_users_mcp_servers_in_jaal_ais_file() {
+        let root = std::env::temp_dir().join(format!("jaal-ai-mcp-{}", std::process::id()));
+        let profile = root.join("Default");
+        std::fs::create_dir_all(root.join("jaal-ai")).unwrap();
+        std::fs::write(
+            AiSettings::path(&profile),
+            r#"{"cleanup": false, "mcpServers": {"linear": {"url": "https://mcp.linear.app/sse", "headers": {"Authorization": "Bearer ${LINEAR_TOKEN}"}}}}"#,
+        )
+        .unwrap();
+
+        let mut settings = Settings::default();
+        settings.load_ai(&profile).unwrap();
+        assert!(settings.ai.threads && settings.ai.browser_use && settings.ai.rewind_ask);
+        assert!(!settings.ai.cleanup && !settings.ai.other_apps);
+        settings.ai.never_for_agents.push("bank.example".into());
+        settings.ai.save(&profile).unwrap();
+
+        let written: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(AiSettings::path(&profile)).unwrap()).unwrap();
+        assert_eq!(
+            written["mcpServers"]["linear"]["headers"]["Authorization"],
+            "Bearer ${LINEAR_TOKEN}"
+        );
+        assert_eq!(written["neverForAgents"][0], "bank.example");
+        assert_eq!(written["browserUse"], true);
         std::fs::remove_dir_all(root).unwrap();
     }
 

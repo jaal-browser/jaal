@@ -1,8 +1,10 @@
-// Settings → AI with the recorded providers: Codex signed in, Claude signed
-// out. Signs Claude in, makes it the default, picks its model and turns AI
-// off, reading each result back from jaal-ai.json. Saves light and dark
-// captures of the section, the open model menu and AI off.
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+// Settings › AI with the recorded providers: Codex signed in, Claude signed
+// out. Signs Claude in, makes it the default, picks its model, turns Clean
+// up's AI off, gives the space its own model in the space editor and turns
+// AI off, reading each result back from the settings files. Saves light and
+// dark captures of the section, its lower lists, the open model menu, the
+// space editor's model list and AI off.
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish, inBackground,
@@ -16,7 +18,7 @@ const artifacts = join(profile, "..");
 const log = join(artifacts, "check-ui.log");
 const screenshots = join(artifacts, "ai-settings-screens");
 const sidecar = process.env.JAAL_AI_EXECUTABLE ?? join(artifacts, "jaal-ai.exe");
-const appSettings = join(profile, "jaal-ai.json");
+const appSettings = join(profile, "jaal-ai", "settings.json");
 const shared = sharedOverlayRequested();
 mkdirSync(screenshots, { recursive: true });
 rmSync(log, { force: true });
@@ -85,6 +87,14 @@ const marker = (prefix: string, after = 0, timeout = 8_000) =>
   waitFor(prefix, timeout, () => current().slice(after).split(/\r?\n/).findLast((line) => line.startsWith(prefix)));
 const traced = (target: string, after = 0, timeout = 8_000) => marker(`ui: settings target ${target} `, after, timeout);
 const ai = () => JSON.parse(readFileSync(appSettings, "utf8"));
+/** The profile's own settings, where each space's model is kept. */
+const profileSettings = () => {
+  for (const folder of readdirSync(profile)) {
+    const file = join(profile, folder, "jaal-settings.json");
+    if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
+  }
+  return {};
+};
 
 try {
   if (!process.env.JAAL_AI_EXECUTABLE) {
@@ -113,6 +123,27 @@ try {
     });
     ps("postclick", settings.hwnd, x, y);
   };
+  /** Turns the wheel over the settings view, without moving the pointer. */
+  const scroll = async (direction: "up" | "down", notches: number) => {
+    const settings = await waitFor("the settings view", 8_000, view);
+    const [left, top, right, bottom] = ps("client", settings.hwnd).trim().split(/\s+/).map(Number);
+    ps("postwheel", settings.hwnd, Math.floor((right - left) * 0.6), Math.floor((bottom - top) / 2), notches, direction);
+    await sleep(300);
+  };
+  /** Scrolls down a notch at a time until the target is drawn inside the view. */
+  const reveal = async (target: string) => {
+    const settings = await waitFor("the settings view", 8_000, view);
+    const [left, top, right, bottom] = ps("client", settings.hwnd).trim().split(/\s+/).map(Number);
+    for (let turn = 0; turn < 20; turn++) {
+      const after = current().length;
+      await sleep(250);
+      const line = current().slice(after).split(/\r?\n/).findLast((entry) => entry.startsWith(`ui: settings target ${target} `));
+      const [, y0, , y1] = (line ?? "").split(" ").slice(-4).map(Number);
+      if (line && y0 >= 0 && y1 <= bottom - top) return;
+      ps("postwheel", settings.hwnd, Math.floor((right - left) * 0.6), Math.floor((bottom - top) / 2), 1, "down");
+    }
+    throw new Error(`${target} never scrolled into view`);
+  };
   const capture = async (name: string) => {
     await sleep(250);
     const file = join(screenshots, `${name}.png`);
@@ -133,6 +164,11 @@ try {
   };
   const shoot = async (theme: string) => {
     await capture(`${theme}-ai`);
+    const lists = current().length;
+    await scroll("down", 15);
+    await traced("ai-empty-AiSites", lists);
+    await capture(`${theme}-ai-lists`);
+    await scroll("up", 15);
     const before = current().length;
     await click("select-DefaultModel");
     await traced("option-DefaultModel-codex-gpt-6-luna", before);
@@ -154,6 +190,11 @@ try {
   await traced("ai-provider-codex-signedIn-default", checked);
   await traced("ai-provider-claude-signedOut-other", checked);
   record("ai settings: Codex shows signed in and default, Claude signed out", true, "from the recorded providers");
+  const empty = current().length;
+  await scroll("down", 15);
+  for (const list of ["AiTools", "AiAgents", "AiSites"]) await traced(`ai-empty-${list}`, empty);
+  await scroll("up", 15);
+  record("ai settings: Tools, Connected agents and Never for agents show finished empty lists", true, "");
 
   await shoot("light");
   await setTheme("dark");
@@ -170,24 +211,67 @@ try {
   await traced("ai-provider-claude-signedIn-default", before);
   await traced("ai-provider-codex-signedIn-other", before);
   record("ai settings: Make default switches the default provider", ai().provider === "claude",
-    `jaal-ai.json provider is ${ai().provider}`);
+    `settings.json provider is ${ai().provider}`);
 
   before = current().length;
   await click("select-DefaultModel");
   await click("option-DefaultModel-claude-haiku", before);
   await marker("ui: settings changed DefaultModel", before);
   record("ai settings: the model menu saves the provider's model", ai().models?.claude === "haiku",
-    `jaal-ai.json models: ${JSON.stringify(ai().models)}`);
+    `settings.json models: ${JSON.stringify(ai().models)}`);
+
+  await reveal("ai-feature-AiCleanup-true");
+  before = current().length;
+  await click("ai-feature-AiCleanup-true");
+  await marker("ui: settings changed AiCleanup", before);
+  await traced("ai-feature-AiCleanup-false", before);
+  record("ai settings: Clean up's AI switch is saved", ai().cleanup === false, `settings.json cleanup is ${ai().cleanup}`);
+  await scroll("up", 15);
+
+  // The space editor opens from Settings › Tabs & Spaces and picks this
+  // space's own model beside it, where the icon picker opens.
+  before = current().length;
+  await click("section-Tabs");
+  await click("run-Spaces", before);
+  await marker("ui: settings closed", before);
+  const editorTarget = (target: string, after: number) => waitFor(target, 8_000, () => {
+    const line = current().slice(after).split(/\r?\n/).findLast((entry) => entry.startsWith(`ui: space editor target ${target} `));
+    if (!line) return;
+    const [x0, y0, x1, y1] = line.split(" ").slice(-4).map(Number);
+    if (x0 < x1 && y0 < y1) return { x: Math.floor((x0 + x1) / 2), y: Math.floor((y0 + y1) / 2) };
+  });
+  const sidebar = await waitFor("the sidebar", 8_000, () => shared ? sharedRegion(main.hwnd, log, "sidebar")
+    : children(main.hwnd).find((window) => window.visible && window.className === "Zed::Window"));
+  let point = await editorTarget("space-model-default", before);
+  ps("postclick", sidebar.hwnd, point.x, point.y);
+  await editorTarget("space-model-option-claude-haiku", before);
+  await capture("dark-space-model");
+  point = await editorTarget("space-model-option-codex-gpt-6-luna", before);
+  ps("postclick", sidebar.hwnd, point.x, point.y);
+  await marker("ui: space model codex/gpt-6-luna", before);
+  await editorTarget("space-model-codex-gpt-6-luna", before);
+  const spaceModels = profileSettings().space_models ?? {};
+  record("ai settings: the space editor saves the space's own model",
+    Object.values(spaceModels).some((model) => JSON.stringify(model) === JSON.stringify({ provider: "codex", model: "gpt-6-luna" })),
+    `space_models: ${JSON.stringify(spaceModels)}`);
+  before = current().length;
+  ps("postkey", sidebar.hwnd, "esc");
+  await sleep(300);
+  await shortcut(page, 0xbc);
+  await marker("ui: settings opened", before);
+  await openSection("Ai", "dark");
 
   before = current().length;
   await click("ai-master-true");
   await marker("ui: settings changed AiEnabled", before);
   await traced("ai-off", before);
+  await traced("ai-provider-claude-signedIn-default", before);
   await capture("dark-ai-off");
   await setTheme("light");
   await traced("ai-off");
   await capture("light-ai-off");
-  record("ai settings: AI off is saved app-wide", ai().enabled === false, `jaal-ai.json enabled is ${ai().enabled}`);
+  record("ai settings: AI off is saved app-wide and still lists the accounts", ai().enabled === false,
+    `settings.json enabled is ${ai().enabled}`);
   console.log(`AI settings screenshots: ${screenshots}`);
 
   const settings = await waitFor("the settings view", 8_000, view);
@@ -204,6 +288,6 @@ try {
   await browser.exited;
   stopForeground?.();
   fixture.stop(true);
-  if (!existsSync(appSettings)) console.log("jaal-ai.json was not written");
+  if (!existsSync(appSettings)) console.log("jaal-ai/settings.json was not written");
 }
 process.exit(finish());

@@ -1,18 +1,18 @@
-//! Settings → AI: the master switch, one row per provider (T3 Code's
-//! instances), the default and small-jobs models, and what is sent.
-use std::sync::Arc;
+//! Settings › AI: the main switch, one row per account (T3 Code's
+//! instances), the default and small-jobs models, a switch per feature,
+//! tools, connected agents, the sites agents never get, and what is sent.
+use std::rc::Rc;
 
-use gpui::{
-    AnyElement, Context, Corner, Image, SharedString, anchored, deferred, div, img, prelude::*, px,
-    svg,
-};
+use gpui::{AnyElement, Context, Corner, SharedString, anchored, deferred, div, prelude::*, px, svg};
 
 use super::{SettingsView, trace};
 use crate::{
-    ai::providers::{self, Instance, Status},
+    ai::{
+        model_menu::{Menu, logo},
+        providers::{self, Instance, Status},
+    },
     icons,
     settings::{Row, Setting},
-    space_icon::colored_svg,
     theme::{TypeScale, radius, size, space},
 };
 
@@ -39,59 +39,77 @@ fn install_url(provider: &str) -> &'static str {
     }
 }
 
-/// The provider's own mark, from T3 Code (third_party/t3code). Codex's is
-/// one color, drawn for each theme; Claude's keeps its color in both.
-fn logo(provider: &str, dark: bool, size: f32) -> AnyElement {
-    let svg: &str = match (provider, dark) {
-        ("claude", _) => include_str!("../ai/logos/claude.svg"),
-        (_, true) => include_str!("../ai/logos/codex-dark.svg"),
-        _ => include_str!("../ai/logos/codex-light.svg"),
-    };
-    let image: Arc<Image> = colored_svg(svg.to_owned());
-    img(image).size(px(size)).flex_none().into_any_element()
-}
-
 impl SettingsView {
-    /// The AI section's rows, or the ones a search matched.
+    /// The AI section's rows, or the ones a search matched, in the order of
+    /// docs/ai.md: accounts, the two models, a switch per feature, tools,
+    /// connected agents and the sites agents never get.
     pub(super) fn ai_section(&self, rows: &[&Row], cx: &mut Context<Self>) -> Vec<AnyElement> {
         let ai = &self.data.ai;
         let shows = |id: Setting| rows.iter().any(|row| row.id == id);
+        let pick = |ids: &[Setting]| -> Vec<Setting> {
+            ids.iter().copied().filter(|id| shows(*id)).collect()
+        };
         let mut out = Vec::new();
         if shows(Setting::AiEnabled) {
             out.push(self.ai_master(cx));
         }
-        if !ai.settings.enabled {
-            if rows.len() > 1 || shows(Setting::AiEnabled) {
-                out.push(self.ai_off());
-            }
-            return out;
+        let on = ai.settings.enabled;
+        if !on && (rows.len() > 1 || shows(Setting::AiEnabled)) {
+            out.push(self.ai_off());
         }
-        let providers: Vec<_> = [Setting::Codex, Setting::Claude]
-            .into_iter()
-            .filter(|id| shows(*id))
-            .collect();
-        if !providers.is_empty() {
-            out.push(
-                self.group(
-                    "Providers",
-                    ai.checking
-                        .then_some("Checking…")
-                        .or(ai.providers.is_none().then_some("Not checked yet")),
-                ),
-            );
-            for id in providers {
+        // With AI off, Settings still lists the accounts: connecting one
+        // turns AI on (docs/ai.md, section 9).
+        let accounts = pick(&[Setting::Codex, Setting::Claude]);
+        if !accounts.is_empty() {
+            let note = match (on && ai.checking, &ai.providers) {
+                (true, _) => Some("Checking…"),
+                (false, None) => Some("Not checked yet"),
+                _ => None,
+            };
+            out.push(self.group("Accounts", note));
+            for id in accounts {
                 out.push(self.provider_row(id, cx));
             }
         }
-        let models: Vec<_> = [Setting::DefaultModel, Setting::SpaceModel, Setting::SmallModel]
-            .into_iter()
-            .filter(|id| shows(*id))
-            .collect();
+        if !on {
+            return out;
+        }
+        let models = pick(&[Setting::DefaultModel, Setting::SmallModel]);
         if !models.is_empty() {
             out.push(self.group("Models", None));
             for id in models {
                 out.push(self.model_row(id, cx));
             }
+        }
+        let features = pick(&[
+            Setting::AiThreads,
+            Setting::AiBrowser,
+            Setting::AiCleanup,
+            Setting::Rewind,
+            Setting::AiOtherApps,
+        ]);
+        if !features.is_empty() {
+            out.push(self.group("Use AI for", None));
+            for id in features {
+                out.push(self.feature_row(id, cx));
+            }
+        }
+        if shows(Setting::AiTools) {
+            out.push(self.group("Tools", None));
+            out.push(self.tools_list());
+        }
+        if shows(Setting::AiAgents) {
+            out.push(self.group("Connected agents", None));
+            out.push(self.empty_list(
+                Setting::AiAgents,
+                "No apps connected",
+                "When Claude Code, Codex or another agent pairs with jaal, it shows here \
+                 with what it may do, and you can disconnect it.",
+            ));
+        }
+        if shows(Setting::AiSites) {
+            out.push(self.group("Never for agents", None));
+            out.push(self.sites_list());
         }
         if shows(Setting::AiData) {
             out.push(self.group("Privacy", None));
@@ -113,6 +131,136 @@ impl SettingsView {
             .text_color(theme.ink_3)
             .child(label)
             .children(note.map(|note| div().regular().child(note)))
+            .into_any_element()
+    }
+
+    /// One AI feature's switch, under the main switch.
+    fn feature_row(&self, id: Setting, cx: &mut Context<Self>) -> AnyElement {
+        let ai = &self.data.ai.settings;
+        let (label, detail, on) = match id {
+            Setting::AiThreads => (
+                "Threads",
+                "Ask from the address bar with Ctrl+Enter, on your default model.",
+                ai.threads,
+            ),
+            Setting::AiBrowser => (
+                "Browser use",
+                "Threads can open and act on their tabs. Sending or buying waits for you.",
+                ai.browser_use,
+            ),
+            Setting::AiCleanup => (
+                "Clean up",
+                "Sorts tabs with the small-jobs model. Off, Clean up uses your rules.",
+                ai.cleanup,
+            ),
+            Setting::Rewind => (
+                "Asking Rewind",
+                "Ask about pages you've seen. Searching Rewind works without it.",
+                ai.rewind_ask,
+            ),
+            _ => (
+                "Other apps",
+                "Claude Code, Codex and other agents can use jaal once you pair them.",
+                ai.other_apps,
+            ),
+        };
+        self.ai_row(
+            id,
+            None,
+            div().body().child(label).into_any_element(),
+            self.caption_text(detail),
+            vec![
+                self.switch(id, on, true, cx)
+                    .children(trace(format!("ai-feature-{id:?}-{on}")))
+                    .into_any_element(),
+            ],
+        )
+    }
+
+    /// A list with nothing in it yet: what will show here and why.
+    fn empty_list(&self, id: Setting, title: &'static str, detail: &'static str) -> AnyElement {
+        let theme = &self.data.theme;
+        div()
+            .id(SharedString::from(format!("setting-{id:?}")))
+            .mt(px(space::S1))
+            .px(px(space::S4))
+            .py(px(space::S3))
+            .rounded(px(radius::LARGE))
+            .bg(theme.surface_2)
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(div().body().text_color(theme.ink_2).child(title))
+            .child(div().caption().text_color(theme.ink_3).child(detail))
+            .children(trace(format!("ai-empty-{id:?}")))
+            .into_any_element()
+    }
+
+    /// A read-only row of a list: a name and one line under it.
+    fn list_row(&self, key: String, name: String, detail: String) -> AnyElement {
+        let theme = &self.data.theme;
+        div()
+            .id(SharedString::from(key))
+            .min_h(px(size::ROW + space::S2))
+            .py(px(space::S2))
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(px(2.))
+            .border_b_1()
+            .border_color(theme.line)
+            .child(div().body().truncate().child(name))
+            .child(self.caption_text(detail))
+            .into_any_element()
+    }
+
+    /// The user's MCP servers from jaal-ai's settings file.
+    fn tools_list(&self) -> AnyElement {
+        let servers = &self.data.ai.settings.mcp_servers;
+        if servers.is_empty() {
+            return self.empty_list(
+                Setting::AiTools,
+                "No tools yet",
+                "MCP servers you add show here. Every thread can use them, and you can \
+                 turn one off for a space.",
+            );
+        }
+        div()
+            .id("setting-AiTools")
+            .flex()
+            .flex_col()
+            .children(servers.iter().map(|(name, server)| {
+                let detail = server["url"]
+                    .as_str()
+                    .or_else(|| server["command"].as_str())
+                    .unwrap_or("MCP server")
+                    .to_string();
+                self.list_row(format!("mcp-{name}"), name.clone(), detail)
+            }))
+            .into_any_element()
+    }
+
+    fn sites_list(&self) -> AnyElement {
+        let sites = &self.data.ai.settings.never_for_agents;
+        if sites.is_empty() {
+            return self.empty_list(
+                Setting::AiSites,
+                "No sites blocked",
+                "Agents never open jaal's own pages, extensions or your files. Sites you \
+                 add here, such as your bank, are kept from them too.",
+            );
+        }
+        div()
+            .id("setting-AiSites")
+            .flex()
+            .flex_col()
+            .children(sites.iter().map(|site| {
+                self.list_row(
+                    format!("site-{site}"),
+                    site.clone(),
+                    "Agents can't open or read it".into(),
+                )
+            }))
             .into_any_element()
     }
 
@@ -206,8 +354,8 @@ impl SettingsView {
                     .gap(px(space::S1))
                     .child(div().body().strong().child("AI is off"))
                     .child(div().caption().text_color(theme.ink_2).child(
-                        "jaal won't start its AI process. Ask and Clean up are hidden \
-                                 until you turn AI back on. Your threads stay in the Library.",
+                        "jaal won't start its AI process, and Ask is hidden. Your threads \
+                         stay in the Library. Signing in to an account turns AI back on.",
                     )),
             )
             .children(trace("ai-off".into()))
@@ -411,17 +559,11 @@ impl SettingsView {
         let theme = &self.data.theme;
         let ai = &self.data.ai;
         let small = id == Setting::SmallModel;
-        let choice = match id {
-            Setting::SmallModel => providers::small_choice(&ai.settings, ai.providers.as_ref()),
-            Setting::SpaceModel => providers::choice(
-                &ai.settings,
-                ai.providers.as_ref(),
-                ai.space_model.as_ref(),
-            ),
-            _ => self.current_choice(),
+        let choice = if small {
+            providers::small_choice(&ai.settings, ai.providers.as_ref())
+        } else {
+            self.current_choice()
         };
-        // A space without its own model says so instead of naming the default.
-        let follows_default = id == Setting::SpaceModel && ai.space_model.is_none();
         let usable: Vec<&Instance> = ai
             .providers
             .as_ref()
@@ -437,23 +579,20 @@ impl SettingsView {
                     .find(|model| model.id == choice.model)
             })
             .map(|model| model.name.clone());
-        let (label, detail): (SharedString, &str) = match id {
-            Setting::SmallModel => (
-                "Model for small jobs".into(),
-                "Thread titles and tab Clean up. A fast model keeps them quick.",
-            ),
-            Setting::SpaceModel => (
-                format!("Model for {}", ai.space).into(),
-                "Threads in this space use it, such as a work account in Work.",
-            ),
-            _ => (
-                "Default model".into(),
-                "New threads start on this. You can switch for one thread as you ask.",
-            ),
+        let (label, detail) = if small {
+            (
+                "Model for small jobs",
+                "Thread titles, Clean up and Rewind's search. A fast model keeps them quick.",
+            )
+        } else {
+            (
+                "Default model",
+                "New threads start on it. A space can pick its own in its editor.",
+            )
         };
         let open = self.model_menu == Some(id);
         let picker = if usable.is_empty() {
-            self.caption_text("Sign in to a provider first")
+            self.caption_text("Sign in to an account first")
         } else {
             let button = div()
                 .id(SharedString::from(format!("ai-model-{id:?}")))
@@ -462,8 +601,7 @@ impl SettingsView {
                     button.focus(|style| style.border_1().border_color(theme.accent))
                 })
                 .h(px(size::CONTROL))
-                .pl(px(space::S2))
-                .pr(px(space::S2))
+                .px(px(space::S2))
                 .flex()
                 .items_center()
                 .gap(px(space::S2))
@@ -472,14 +610,13 @@ impl SettingsView {
                 .hover(|style| style.bg(theme.fill_hover))
                 .cursor_pointer()
                 .body()
-                .when(!follows_default, |button| {
-                    button.child(logo(&choice.provider, theme.dark, 14.))
-                })
-                .child(div().max_w(px(180.)).truncate().child(if follows_default {
-                    "Same as default".into()
-                } else {
-                    model_name.unwrap_or_else(|| "Provider default".into())
-                }))
+                .child(logo(&choice.provider, theme.dark, 14.))
+                .child(
+                    div()
+                        .max_w(px(180.))
+                        .truncate()
+                        .child(model_name.unwrap_or_else(|| "Provider default".into())),
+                )
                 .child(
                     svg()
                         .path(icons::CHEVRON_DOWN)
@@ -503,12 +640,7 @@ impl SettingsView {
                             anchored()
                                 .anchor(Corner::TopRight)
                                 .snap_to_window_with_margin(px(space::S2))
-                                                .child(self.model_menu(
-                                    id,
-                                    &usable,
-                                    (!follows_default).then_some(&choice),
-                                    cx,
-                                )),
+                                .child(self.model_menu(id, &usable, &choice, cx)),
                         )
                         .with_priority(1),
                     )
@@ -528,40 +660,28 @@ impl SettingsView {
         &self,
         id: Setting,
         usable: &[&Instance],
-        choice: Option<&providers::Choice>,
+        choice: &providers::Choice,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = &self.data.theme;
-        let small = id == Setting::SmallModel;
-        let same = (id == Setting::SpaceModel).then(|| {
-            let current = choice.is_none();
-            div()
-                .id("same-as-default")
-                .h(px(size::CONTROL))
-                .px(px(space::S2))
-                .flex()
-                .items_center()
-                .gap(px(space::S2))
-                .rounded(px(radius::MEDIUM))
-                .cursor_pointer()
-                .body()
-                .when(current, |item| item.bg(theme.selected))
-                .hover(|style| style.bg(theme.fill_hover))
-                .child(div().flex_1().child("Same as default"))
-                .child(div().size(px(size::ICON)).flex_none().when(current, |slot| {
-                    slot.child(
-                        svg()
-                            .path(icons::CHECK)
-                            .size(px(size::ICON))
-                            .text_color(theme.accent_ink),
-                    )
-                }))
-                .children(trace(format!("option-{id:?}-default")))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.model_menu = None;
-                    this.set(id, String::new(), cx);
-                }))
-        });
+        let view = cx.entity().downgrade();
+        let prefix = format!("option-{id:?}");
+        let menu = Menu {
+            theme,
+            usable,
+            current: Some(choice),
+            small: id == Setting::SmallModel,
+            follow_default: false,
+            prefix: &prefix,
+            trace: |target| trace(target).map(IntoElement::into_any_element),
+        };
+        let rows = menu.rows(Rc::new(move |pick, _, cx| {
+            let Some(pick) = pick else { return };
+            let _ = view.update(cx, |this, cx| {
+                this.model_menu = None;
+                this.set(id, format!("{}\t{}", pick.provider, pick.model), cx);
+            });
+        }));
         div()
             .id("ai-model-menu")
             .occlude()
@@ -579,82 +699,7 @@ impl SettingsView {
                 this.model_menu = None;
                 cx.notify();
             }))
-            .children(same)
-            .children(usable.iter().map(|instance| {
-                let provider = instance.id.clone();
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .px(px(space::S2))
-                            .pt(px(space::S2))
-                            .pb(px(space::S1))
-                            .flex()
-                            .items_center()
-                            .gap(px(space::S2))
-                            .caption()
-                            .strong()
-                            .text_color(theme.ink_3)
-                            .child(logo(&provider, theme.dark, 12.))
-                            .child(instance.name.clone()),
-                    )
-                    .children(instance.models.iter().map(|model| {
-                        let current = choice.is_some_and(|choice| {
-                            choice.provider == provider && choice.model == model.id
-                        });
-                        let value = format!("{provider}\t{}", model.id);
-                        let note = if small && model.small {
-                            Some("Fast")
-                        } else if !small && model.default {
-                            Some("Recommended")
-                        } else {
-                            None
-                        };
-                        div()
-                            .id(SharedString::from(format!("{provider}-{}", model.id)))
-                            .h(px(size::CONTROL))
-                            .px(px(space::S2))
-                            .flex()
-                            .items_center()
-                            .gap(px(space::S2))
-                            .rounded(px(radius::MEDIUM))
-                            .cursor_pointer()
-                            .body()
-                            .when(current, |item| item.bg(theme.selected))
-                            .hover(|style| style.bg(theme.fill_hover))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(model.name.clone()),
-                            )
-                            .children(
-                                note.map(|note| {
-                                    div().caption().text_color(theme.ink_3).child(note)
-                                }),
-                            )
-                            .child(
-                                div()
-                                    .size(px(size::ICON))
-                                    .flex_none()
-                                    .when(current, |slot| {
-                                        slot.child(
-                                            svg()
-                                                .path(icons::CHECK)
-                                                .size(px(size::ICON))
-                                                .text_color(theme.accent_ink),
-                                        )
-                                    }),
-                            )
-                            .children(trace(format!("option-{id:?}-{provider}-{}", model.id)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.model_menu = None;
-                                this.set(id, value.clone(), cx);
-                            }))
-                    }))
-            }))
+            .children(rows)
             .into_any_element()
     }
 

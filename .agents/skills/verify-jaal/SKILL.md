@@ -10,7 +10,7 @@ Run commands from this checkout. Use `bun run check:changed` while editing and `
 ## Pick the browser
 
 - **Mock.** Use for sidebar layout and GPUI interactions. Run `cargo run -p jaal-ui --features mock --bin jaal-mock -- --jaal-background`. The mock uses in-memory state by default. Use the real engine for storage, navigation, native windows, and release evidence.
-- **Real.** Use PowerShell on Windows. Confirm the Chromium release build exists. Build `cargo build -j 4 -p jaal-ui --release` at Idle priority. Run `bun engine/scripts/mirror-engine.ts` (add `--engine <folder>` to mirror a saved engine instead of out/Release) and set `$env:JAAL_ENGINE_OUT = (Resolve-Path target/engine-mirror).Path`. Wait for 3 GiB available RAM before starting a browser check.
+- **Real.** Use PowerShell on Windows. After an engine change, build it first with `bun engine/scripts/build.ts` ([worktree-jaal](../worktree-jaal/SKILL.md)); UI-only changes skip that. Build the UI with `bun run ui`; it waits its turn in the heavy-job queue and runs at Idle priority. Run `bun engine/scripts/mirror-engine.ts` and set `$env:JAAL_ENGINE_OUT = (Resolve-Path target/engine-mirror).Path`. Read the line saying which engine it mirrored. Wait for 3 GiB available RAM before starting a browser check.
 
 ## Drive the change
 

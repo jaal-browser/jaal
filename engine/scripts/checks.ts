@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { EXE, UI_LIBRARY, sleep } from "./accept";
 import { REPO } from "./lib";
+import { holdHeavy } from "./slot";
 
 const usage = "bun engine/scripts/checks.ts [--only address-bar,sidebar] [--jobs N] [--timeout SECONDS] [--runner-desktop]";
 const scripts = readdirSync(import.meta.dir)
@@ -55,6 +56,8 @@ async function main() {
     if (!existsSync(path)) throw new Error(`missing ${path}. Build the browser and UI or point JAAL_ENGINE_OUT at a mirror.`);
   }
 
+  // One ticket for the whole suite; its checks share it.
+  await holdHeavy(`browser checks: ${values.only ?? "all"}`);
   const root = join(REPO, "target", "profiles", "check-runs");
   mkdirSync(root, { recursive: true });
   const logs = mkdtempSync(join(root, "run-"));

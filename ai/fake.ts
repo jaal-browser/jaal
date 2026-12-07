@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { claudeProtocol } from "./claude";
+import { CLAUDE_MODELS, claudeProtocol } from "./claude";
 import { codexProtocol } from "./codex";
 import claudeFixture from "./fixtures/claude-reply.jsonl" with { type: "text" };
 import fixture from "./fixtures/codex-sidebar.jsonl" with { type: "text" };
@@ -85,13 +85,6 @@ const FAKE_CODEX_MODELS: Model[] = [
   { id: "gpt-6.1-terra", name: "GPT-6.1 Terra" },
   { id: "gpt-6-luna", name: "GPT-6-Luna", small: true },
 ];
-const FAKE_CLAUDE_MODELS: Model[] = [
-  { id: "default", name: "Default (recommended)", default: true },
-  { id: "opus", name: "Opus 5.5" },
-  { id: "fable", name: "Fable 5.2" },
-  { id: "sonnet", name: "Sonnet 5.5" },
-  { id: "haiku", name: "Haiku 5.5", small: true },
-];
 
 /**
  * Providers for checks and screenshots: Codex signed in, Claude signed out
@@ -121,6 +114,6 @@ export function fakeDrivers(root: string): Drivers {
   });
   return {
     codex: driver("codex", "Codex", "kai@example.com · Plus", FAKE_CODEX_MODELS, fake),
-    claude: driver("claude", "Claude Code", "kai@example.com · Max", FAKE_CLAUDE_MODELS, replayClaude(claudeFixture)),
+    claude: driver("claude", "Claude Code", "kai@example.com · Max", CLAUDE_MODELS, replayClaude(claudeFixture)),
   };
 }

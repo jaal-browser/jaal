@@ -41,30 +41,62 @@ export function claudeEnvironment(): Record<string, string | undefined> {
 }
 
 const TOOL_TITLES: Record<string, string> = {
-  WebFetch: "Open a page?",
   WebSearch: "Search the web?",
 };
-/** Claude gets the web, behind an approval, and nothing on this computer. */
+/**
+ * Every built-in tool is denied except web search: a thread reads untrusted
+ * pages, so it must not hold a shell or files (docs/ai.md, section 2).
+ */
 export const CLAUDE_TOOLS = Object.keys(TOOL_TITLES);
+
+type Terminal = Extract<ProviderEvent, { kind: "terminal" }>;
+
+/** Claude Code's "limit reached|<unix seconds>" and "You've hit your limit" texts. */
+const LIMIT_TEXT = /usage limit|hit your limit|limit reached|rate.?limit/i;
+
+/** Reset times arrive in Unix seconds; jaal's events use milliseconds. */
+const millis = (value: number) => value < 1e12 ? value * 1000 : value;
 
 /**
  * Maps the SDK's messages to jaal's thread events. Every turn ends with one
- * terminal event, as in codexProtocol.
+ * terminal event, as in codexProtocol, and every way of ending first settles
+ * the open approvals and tool calls (T3's provider rules).
  */
-export function claudeProtocol(emit: (event: ProviderEvent) => void) {
+export function claudeProtocol(emit: (event: ProviderEvent) => void, onTurnStart: () => void = () => {}) {
   let terminal = false;
   let nativeId: string | undefined;
   let turnId: string | undefined;
   let messageId: string | undefined;
   let interrupting = false;
+  let limit: { resetsAt?: number } | undefined;
   const pending = new Set<string>();
   const approvals = new Map<string, (accept: boolean) => void>();
-  const finish = (event: Extract<ProviderEvent, { kind: "terminal" }>) => {
+  const tools = new Map<string, string>();
+  const settleTool = (itemId: string, status: "completed" | "failed") => {
+    const title = tools.get(itemId);
+    if (title === undefined) return;
+    tools.delete(itemId);
+    emit({ kind: "tool", itemId, title, status });
+  };
+  const finish = (event: Terminal) => {
     if (terminal) return;
     terminal = true;
-    emit(event);
-    for (const resolve of approvals.values()) resolve(false);
+    for (const [requestId, resolve] of approvals) {
+      emit({ kind: "resolved", requestId });
+      resolve(false);
+    }
     approvals.clear();
+    for (const itemId of [...tools.keys()]) settleTool(itemId, "failed");
+    emit(event);
+  };
+  const failure = (error: string): Terminal => {
+    if (!limit && !LIMIT_TEXT.test(error)) return { kind: "terminal", status: "failed", error };
+    const stamp = limit?.resetsAt ?? Number(/\|(\d{9,})/.exec(error)?.[1]);
+    return {
+      kind: "terminal", status: "failed", errorKind: "usage_limit",
+      error: "You've reached your Claude usage limit.",
+      ...(Number.isFinite(stamp) && stamp > 0 ? { resetsAt: millis(stamp) } : {}),
+    };
   };
   return {
     finish,
@@ -86,11 +118,29 @@ export function claudeProtocol(emit: (event: ProviderEvent) => void) {
           if (turnId === undefined) {
             turnId = messageId;
             emit({ kind: "turn", turnId });
+            onTurnStart();
+          }
+        } else if (event.type === "content_block_start") {
+          const block = event.content_block;
+          if (block.type === "tool_use" || block.type === "server_tool_use") {
+            tools.set(block.id, block.name === "WebSearch" || block.name === "web_search" ? "Searched the web" : block.name);
+            emit({ kind: "tool", itemId: block.id, title: tools.get(block.id)!, status: "running" });
+          } else if ("tool_use_id" in block && typeof block.tool_use_id === "string") {
+            settleTool(block.tool_use_id, "completed");
           }
         } else if (event.type === "content_block_delta" && event.delta.type === "text_delta" && messageId) {
           // One item per text block, so a reply after a web search starts a new paragraph.
           emit({ kind: "delta", text: event.delta.text, itemId: `${messageId}:${event.index}` });
         }
+      } else if (message.type === "user" && Array.isArray(message.message.content)) {
+        for (const block of message.message.content) {
+          if (block.type === "tool_result") settleTool(block.tool_use_id, block.is_error ? "failed" : "completed");
+        }
+      } else if (message.type === "rate_limit_event") {
+        const info = message.rate_limit_info;
+        if (info.status === "rejected") limit = { resetsAt: info.resetsAt };
+      } else if (message.type === "assistant" && message.error === "rate_limit") {
+        limit ??= {};
       } else if (message.type === "result") {
         const answered = message.user_message_uuids ?? (message.user_message_uuid ? [message.user_message_uuid] : []);
         if (answered.length) for (const uuid of answered) pending.delete(uuid);
@@ -101,10 +151,10 @@ export function claudeProtocol(emit: (event: ProviderEvent) => void) {
         else {
           const detail = "errors" in message && message.errors?.length ? message.errors.join("; ")
             : "result" in message && typeof message.result === "string" ? message.result : message.subtype;
-          finish({ kind: "terminal", status: "failed", error: detail || "Claude Code turn failed" });
+          finish(failure(detail || "Claude Code turn failed"));
         }
       } else if (message.type === "auth_status" && message.error) {
-        finish({ kind: "terminal", status: "failed", error: "Sign in to Claude Code in Settings, AI." });
+        finish({ kind: "terminal", status: "failed", errorKind: "auth", error: "Sign in to Claude Code in Settings › AI." });
       }
     },
     approval(tool: string, input: Record<string, unknown>): Promise<boolean> {
@@ -158,7 +208,13 @@ const loadQuery = async (): Promise<QueryFunction> => (await import("@anthropic-
 export function claudeDriver(load: () => Promise<QueryFunction> = loadQuery): ProviderDriver {
   return {
     start({ cwd, prompt, nativeId, model, emit }) {
-      const protocol = claudeProtocol(emit);
+      let running: Query | undefined;
+      // An interrupt sent before Claude starts the turn is lost, so Stop waits
+      // for the turn's first message (T3's provider rules).
+      let stopWhenStarted = false;
+      const protocol = claudeProtocol(emit, () => {
+        if (stopWhenStarted) void running?.interrupt();
+      });
       const abort = new AbortController();
       const messages = inbox();
       const user = (text: string): SDKUserMessage => {
@@ -167,7 +223,6 @@ export function claudeDriver(load: () => Promise<QueryFunction> = loadQuery): Pr
         return { type: "user", uuid, session_id: "", parent_tool_use_id: null, message: { role: "user", content: text } };
       };
       messages.push(user(prompt));
-      let running: Query | undefined;
       const run = async () => {
         const query = await load();
         if (abort.signal.aborted) return;
@@ -179,7 +234,9 @@ export function claudeDriver(load: () => Promise<QueryFunction> = loadQuery): Pr
             env: claudeEnvironment(),
             abortController: abort,
             includePartialMessages: true,
-            ...(model ? { model } : {}),
+            // "default" names the account's own default; Claude Code picks it
+            // when no model is sent.
+            ...(model && model !== "default" ? { model } : {}),
             ...(nativeId ? { resume: nativeId } : {}),
             // The user's CLAUDE.md, hooks and plugins are for their coding
             // sessions, not for a browser thread.
@@ -211,13 +268,14 @@ export function claudeDriver(load: () => Promise<QueryFunction> = loadQuery): Pr
           messages.push(user(text));
         },
         async interrupt() {
-          if (!protocol.started || !running) {
+          if (!running) {
             protocol.finish({ kind: "terminal", status: "cancelled" });
             abort.abort();
             return;
           }
           protocol.interrupting();
-          await running.interrupt();
+          if (protocol.started) await running.interrupt();
+          else stopWhenStarted = true;
         },
         answer: protocol.answer,
         close() {
@@ -232,9 +290,16 @@ export function claudeDriver(load: () => Promise<QueryFunction> = loadQuery): Pr
 
 export const claude = claudeDriver();
 
-const FALLBACK_MODELS: Model[] = [
+/**
+ * Claude Code's model aliases. They always name the newest model of each
+ * family, so the list stays right without asking Claude Code: a status check
+ * never opens a session (T3's provider rules). "default" is the account's
+ * own default and is never sent as a model.
+ */
+export const CLAUDE_MODELS: Model[] = [
   { id: "default", name: "Default", default: true },
   { id: "opus", name: "Opus" },
+  { id: "fable", name: "Fable" },
   { id: "sonnet", name: "Sonnet" },
   { id: "haiku", name: "Haiku", small: true },
 ];
@@ -249,56 +314,29 @@ async function run(args: string[], timeout: number, stdin: "ignore" | "inherit" 
   return { stdout, code };
 }
 
-/** Sign-in status from `claude auth status`, and the models Claude Code offers this account. */
-export async function claudeProbe(load: () => Promise<QueryFunction> = loadQuery): Promise<ProbeResult> {
+type Runner = (args: string[], timeout: number) => Promise<{ stdout: string; code: number }>;
+
+/** Sign-in status from `claude auth status`. Runs nothing else. */
+export async function claudeProbe(exec: Runner = run): Promise<ProbeResult> {
   try {
     claudeExecutable();
   } catch {
-    return { status: "missing", detail: "Install Claude Code, then sign in.", models: FALLBACK_MODELS };
+    return { status: "missing", detail: "Install Claude Code, then sign in.", models: CLAUDE_MODELS };
   }
-  const { stdout, code } = await run(["auth", "status", "--json"], 20_000);
-  let status: { loggedIn?: boolean; email?: string; subscriptionType?: string; apiProvider?: string };
+  const { stdout, code } = await exec(["auth", "status", "--json"], 20_000);
+  let status: { loggedIn?: boolean; email?: string; subscriptionType?: string };
   try {
     status = JSON.parse(stdout);
   } catch {
-    return { status: "error", detail: code === 0 ? "Claude Code gave an unexpected status." : "Claude Code didn't answer.", models: FALLBACK_MODELS };
+    return {
+      status: "error", models: CLAUDE_MODELS,
+      detail: code === 0 ? "Claude Code gave an unexpected status." : "Claude Code didn't answer.",
+    };
   }
-  if (!status.loggedIn) return { status: "signedOut", models: FALLBACK_MODELS };
+  if (!status.loggedIn) return { status: "signedOut", models: CLAUDE_MODELS };
   const plan = status.subscriptionType ? status.subscriptionType[0]!.toUpperCase() + status.subscriptionType.slice(1) : undefined;
   const account = [status.email, plan].filter(Boolean).join(" · ") || undefined;
-  return { status: "signedIn", account, models: await claudeModels(load).catch(() => FALLBACK_MODELS) };
-}
-
-/** Starts Claude Code without a prompt only to read its model list. Nothing is sent to a model. */
-async function claudeModels(load: () => Promise<QueryFunction>): Promise<Model[]> {
-  const query = await load();
-  const messages = inbox();
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), 20_000);
-  const session = query({
-    prompt: messages,
-    options: {
-      pathToClaudeCodeExecutable: claudeExecutable(), env: claudeEnvironment(), abortController: abort,
-      settingSources: [], mcpServers: {}, strictMcpConfig: true, tools: [], persistSession: false,
-    },
-  });
-  try {
-    const models = await session.supportedModels();
-    // The aliases always point at the newest model of each family; the
-    // dated IDs Claude Code also lists would make the picker a wall.
-    const list = models.filter((model) => !model.value.startsWith("claude-")).map((model): Model => ({
-      id: model.value,
-      name: model.displayName || model.value,
-      ...(model.value === "default" ? { default: true } : {}),
-      ...(/haiku/i.test(model.value + " " + (model.resolvedModel ?? "")) ? { small: true } : {}),
-    }));
-    return list.length ? list : FALLBACK_MODELS;
-  } finally {
-    clearTimeout(timer);
-    messages.close();
-    session.close();
-    abort.abort();
-  }
+  return { status: "signedIn", account, models: CLAUDE_MODELS };
 }
 
 /** Runs Anthropic's own sign-in. Claude Code opens the browser and finishes on its localhost callback. */

@@ -928,6 +928,7 @@ unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
 }
 
 // The caller supplies the producer's ABI minor and a valid event for it.
+#[expect(clippy::too_many_lines, reason = "one arm per event kind")]
 unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) -> Event {
     macro_rules! field {
         ($name:ident) => {

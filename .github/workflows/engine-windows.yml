@@ -380,6 +380,7 @@ jobs:
             target/profiles/check-runs
             target/profiles/engine-*/run-*/*.log
             target/profiles/engine-*/run-*/*.png
+            target/profiles/engine-*/run-*/shots/*.png
             target/profiles/jaal-setup.log
             target/daily
           if-no-files-found: ignore

@@ -32,6 +32,7 @@ import {
   sharedRegion,
   finish,
   freshDir,
+  height,
   inBackground,
   profileDir,
   ps,
@@ -251,10 +252,12 @@ try {
   const look = await waitLog("the look step", "ui: setup screen Look");
   await sleep(600);
   shot("A6-look");
-  // Dark, then Moss.
-  click(260, 300);
+  // The controls are centered in the panel. Shorter Windows work areas
+  // shrink the setup window, shifting both rows by half the height change.
+  const lookOffset = (height(setup.rect) / scale - 680) / 2;
+  click(260, 286 + lookOffset); // Dark
   await sleep(400);
-  click(340, 428);
+  click(340, 427 + lookOffset); // Moss
   await sleep(600);
   shot("A6-look-dark-moss");
   record(

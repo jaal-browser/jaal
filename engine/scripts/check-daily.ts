@@ -84,6 +84,9 @@ async function check(name: string, run: () => Promise<string>, browser?: Browser
   }
 }
 
+class WaitTimeout extends Error {}
+class TemporarySiteError extends Error {}
+
 async function until<T>(what: string, duration: number, probe: () => Promise<T | false | undefined>): Promise<T> {
   const deadline = performance.now() + duration;
   do {
@@ -91,7 +94,7 @@ async function until<T>(what: string, duration: number, probe: () => Promise<T |
     if (value) return value;
     await sleep(200);
   } while (performance.now() < deadline);
-  throw new Error(`timed out waiting for ${what}`);
+  throw new WaitTimeout(`timed out waiting for ${what}`);
 }
 
 async function memory(pid: number, minute: number): Promise<Sample> {
@@ -219,7 +222,15 @@ async function newPage(browser: Browser) {
   return browser.cdp.page(targetId);
 }
 
-type DocumentState = { href: string; title: string; complete: boolean; status: number; hasContent: boolean };
+type DocumentState = {
+  href: string;
+  title: string;
+  timeOrigin: number;
+  interactive: boolean;
+  complete: boolean;
+  status: number;
+  hasContent: boolean;
+};
 const documentState = (page: Page) => page.evaluate<DocumentState>(`(() => {
   // Sites built with web components can render a page with an empty body.innerText.
   function hasContent(root) {
@@ -230,7 +241,8 @@ const documentState = (page: Page) => page.evaluate<DocumentState>(`(() => {
   }
   const nav = performance.getEntriesByType("navigation")[0];
   return {
-    href: location.href, title: document.title, status: nav?.responseStatus,
+    href: location.href, title: document.title, status: nav?.responseStatus, timeOrigin: performance.timeOrigin,
+    interactive: document.readyState !== "loading",
     complete: document.readyState === "complete" && nav?.loadEventEnd > 0,
     hasContent: !!document.body && hasContent(document.body),
   };
@@ -242,15 +254,20 @@ const documentState = (page: Page) => page.evaluate<DocumentState>(`(() => {
 });
 
 async function visit(page: Page, site: Site) {
+  const previousDocument = (await documentState(page))?.timeOrigin;
   const { errorText } = await page.send<{ errorText?: string }>("Page.navigate", { url: site.url });
   assert.equal(errorText, undefined, `${site.url}: ${errorText}`);
   const hosts = [new URL(site.url).hostname, ...(site.redirects ?? [])];
-  const loaded = await until(`the load event on ${site.url}`, 25_000, async () => {
+  // Visible content can be ready while ads or other subresources still load.
+  const loaded = await until(`the page content on ${site.url}`, 25_000, async () => {
     const state = await documentState(page);
-    if (!state) return false;
+    if (!state || state.timeOrigin === previousDocument) return false;
     assert.ok(!state.href.startsWith("chrome-error:"), `Chromium error page for ${site.url}`);
-    if (!state.complete || state.href === "about:blank") return false;
+    if (!state.interactive || state.href === "about:blank") return false;
     assert.ok(hosts.includes(new URL(state.href).hostname), `unexpected redirect: ${state.href}`);
+    if (state.status === 429 || state.status >= 500) {
+      throw new TemporarySiteError(`HTTP ${state.status} at ${state.href}`);
+    }
     assert.ok(state.status >= 200 && state.status < 300, `HTTP ${state.status} at ${state.href}`);
     assert.ok(!/^(just a moment|attention required|access denied|request blocked|aw, snap|site can't be reached)/i.test(state.title),
       `blocked or error page at ${state.href} (${state.title})`);
@@ -259,6 +276,18 @@ async function visit(page: Page, site: Site) {
   });
   assert.equal(new URL(loaded.href).protocol, "https:", loaded.href);
   return loaded;
+}
+
+async function visitWithRetry(page: Page, site: Site) {
+  try {
+    return await visit(page, site);
+  } catch (error) {
+    if (!(error instanceof WaitTimeout || error instanceof TemporarySiteError)) throw error;
+    report.log(`load ${site.name}`, "INFO", `${error.message}. Retrying once.`);
+    console.log(`Retrying ${site.name}: ${error.message}`);
+    await sleep(10_000);
+    return visit(page, site);
+  }
 }
 
 async function screenshot(page: Page, name: string) {
@@ -713,7 +742,7 @@ async function loadSites(browser: Browser) {
         const page = site.url === WIKIPEDIA ? await browser.cdp.page(target.targetId) : await newPage(browser);
         tabs.set(site.name, page.id);
         try {
-          const loaded = await visit(page, site);
+          const loaded = await visitWithRetry(page, site);
           if (site.name === "Wikipedia" || site.name === "GitHub") await screenshot(page, site.name.toLowerCase());
           return `HTTP ${loaded.status}, ${loaded.href}`;
         } finally {

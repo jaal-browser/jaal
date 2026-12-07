@@ -25,6 +25,7 @@
 #include "jaal/public/jaal_engine.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 
+class PrefChangeRegistrar;
 class Profile;
 
 namespace ui {
@@ -161,6 +162,8 @@ class Engine : public TabStripModelObserver,
                      int key_code,
                      int blink_modifiers,
                      bool before_page);
+  void OnComposerInput(JaalBrowserWindow* window, std::string text,
+                       uint32_t key_code, uint32_t modifiers);
 
   // True while the app is inside one of the calls below. Anything that would
   // send a window message to the app's own views waits for the next task
@@ -171,6 +174,9 @@ class Engine : public TabStripModelObserver,
 
   // The C API, one method per call.
   jaal_status SetEventSink(jaal_event_sink sink, void* user_data);
+  jaal_status GetPref(jaal_handle window, const char* name, char* json,
+                      uint32_t json_size, uint32_t* out_size);
+  jaal_status SetPref(jaal_handle window, const char* name, const char* json);
   jaal_status Quit();
   jaal_status WindowCreate(jaal_handle* out_window);
   jaal_status WindowClose(jaal_handle window);
@@ -226,6 +232,7 @@ class Engine : public TabStripModelObserver,
                            const char* text,
                            uint32_t cursor,
                            uint8_t prevent_inline);
+  jaal_status RefreshComposer(jaal_handle window);
   jaal_status SuggestStop(jaal_handle window);
   jaal_status SuggestionsList(jaal_handle window,
                               char* json,
@@ -397,6 +404,8 @@ class Engine : public TabStripModelObserver,
   // Never delivers synchronously: the app must not see a callback while it is
   // inside a call.
   void PostEvent(PendingEvent event);
+  void WatchPrefs(Profile* profile);
+  void OnPrefChanged(Profile* profile, const char* name);
   void DeliverEvent(PendingEvent event);
   PendingEvent TabStateEvent(tabs::TabInterface* tab, jaal_handle window);
   std::optional<jaal_handle> WindowHandleForTab(tabs::TabInterface* tab);
@@ -450,6 +459,9 @@ class Engine : public TabStripModelObserver,
   // providers can report many times while one query runs.
   std::set<JaalBrowserWindow*> suggestions_event_pending_;
   void OnSuggestionsChanged(JaalBrowserWindow* window);
+  WindowSuggestions& SuggestionsFor(JaalBrowserWindow* window);
+  void OnComposerCatalog(JaalBrowserWindow* window, std::string json);
+  void OnComposerHistoryCleared(JaalBrowserWindow* window);
   // Other browsers' data, from the first import_scan on.
   std::unique_ptr<Importer> importer_;
   Importer& ImporterInstance();
@@ -461,6 +473,7 @@ class Engine : public TabStripModelObserver,
   bool downloads_event_pending_ = false;
   base::ScopedMultiSourceObservation<Profile, ProfileObserver>
       profile_observations_{this};
+  std::map<Profile*, std::unique_ptr<PrefChangeRegistrar>> pref_registrars_;
   bool extensions_event_pending_ = false;
 
   // Windows whose Ctrl+Shift+T came before Chrome had read the closed tabs

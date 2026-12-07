@@ -34,6 +34,7 @@ const VK_NUMPAD0: u32 = 0x60;
 // The keys right of 0 on a US keyboard: =/+ and -/_. Ctrl and + is Ctrl,
 // Shift and = there.
 const VK_OEM_PLUS: u32 = 0xbb;
+const VK_OEM_COMMA: u32 = 0xbc;
 const VK_OEM_MINUS: u32 = 0xbd;
 
 fn ctrl(code: u32) -> Key {
@@ -82,6 +83,7 @@ pub fn is_reserved_shortcut(key: Key) -> bool {
     key == ctrl(VK_T)
         || key == ctrl(VK_W)
         || key == ctrl(VK_L)
+        || key == ctrl(VK_OEM_COMMA)
         || key == ctrl_shift(VK_T)
         || key == ctrl(VK_TAB)
         || key == ctrl_shift(VK_TAB)
@@ -93,6 +95,7 @@ pub fn is_reserved_shortcut(key: Key) -> bool {
 /// before the page saw them; the rest only after the page left them alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shortcut {
+    OpenSettings,
     NewTab,
     CloseTab,
     FocusAddress,
@@ -120,7 +123,9 @@ pub enum Shortcut {
 }
 
 pub fn shortcut_for(key: Key) -> Option<Shortcut> {
-    if key == ctrl(VK_T) {
+    if key == ctrl(VK_OEM_COMMA) {
+        Some(Shortcut::OpenSettings)
+    } else if key == ctrl(VK_T) {
         Some(Shortcut::NewTab)
     } else if key == ctrl_shift(VK_T) {
         Some(Shortcut::ReopenClosedTab)

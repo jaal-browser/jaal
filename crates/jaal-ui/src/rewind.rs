@@ -8,6 +8,18 @@ const TEXT_LIMIT: usize = 20_000;
 const CHECKPOINT_INTERVAL_MS: i64 = 15 * 60 * 1_000;
 const RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1_000;
 const TEXT_BUDGET: i64 = 2_000_000_000;
+const DEFAULT_SKIPPED_SITES: &[&str] = &[
+    "mail.google.com",
+    "outlook.live.com",
+    "outlook.office.com",
+    "mail.yahoo.com",
+    "slack.com",
+    "discord.com",
+    "web.whatsapp.com",
+    "bankofamerica.com",
+    "chase.com",
+    "wellsfargo.com",
+];
 
 pub struct Visit<'a> {
     pub url: &'a str,
@@ -33,7 +45,10 @@ impl Default for RecordingPolicy {
             enabled: false,
             paused: false,
             index_text: true,
-            skipped_sites: HashSet::new(),
+            skipped_sites: DEFAULT_SKIPPED_SITES
+                .iter()
+                .map(|site| (*site).into())
+                .collect(),
         }
     }
 }
@@ -49,10 +64,16 @@ pub enum DocumentPrivacy {
 
 impl RecordingPolicy {
     fn permits(&self, site: &str, privacy: DocumentPrivacy) -> bool {
+        let site = site.trim_end_matches('.');
         self.enabled
             && !self.paused
             && matches!(privacy, DocumentPrivacy::Cleared)
-            && !self.skipped_sites.contains(site)
+            && !self.skipped_sites.iter().any(|skipped| {
+                site == skipped
+                    || site
+                        .strip_suffix(skipped)
+                        .is_some_and(|prefix| prefix.ends_with('.'))
+            })
     }
 }
 
@@ -377,5 +398,18 @@ mod tests {
         assert_eq!(record(&policy, DocumentPrivacy::Cleared), None);
         assert!(store.search("torque").unwrap().is_empty());
         assert_eq!(store.delete(Delete::Site("first.test")).unwrap(), 0);
+    }
+
+    #[test]
+    fn default_skips_cover_subdomains_and_are_editable() {
+        let mut policy = RecordingPolicy {
+            enabled: true,
+            ..RecordingPolicy::default()
+        };
+        assert!(!policy.permits("work.slack.com", DocumentPrivacy::Cleared));
+        assert!(!policy.permits("work.slack.com.", DocumentPrivacy::Cleared));
+        assert!(policy.permits("notslack.com", DocumentPrivacy::Cleared));
+        policy.skipped_sites.remove("slack.com");
+        assert!(policy.permits("work.slack.com", DocumentPrivacy::Cleared));
     }
 }

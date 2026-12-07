@@ -478,6 +478,8 @@ Never recorded: typed text, private windows, the Agent profile, tabs an agent is
 ### Privacy
 
 - Recording shows as one quiet line with Pause, on the Rewind page and in the site panel. The site panel has "Skip this site".
+- The editable skip list starts with Gmail, Outlook, Yahoo Mail, Slack, Discord, WhatsApp Web, Bank of America, Chase and Wells Fargo.
+- Rewind excludes current editable field values and includes text the site renders as page content, such as a sent message or a search term in results.
 - Delete by day, by site or by stretch. A delete removes the captures, the text and the index entries together.
 - The Rewind page lists what is recorded, where, and how much disk it uses.
 - Outside agents get no Rewind access unless a pairing grants it.

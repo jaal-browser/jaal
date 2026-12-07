@@ -39,6 +39,7 @@ pub(super) struct AgentTab {
     id: String,
     pub(super) lease: Option<BrowserLease>,
     pub(super) paused: bool,
+    opening: bool,
     queue: VecDeque<Value>,
     active: Option<Value>,
     dispatch_serial: u64,
@@ -54,6 +55,7 @@ impl AgentTab {
             id: ai::id(),
             lease: None,
             paused: false,
+            opening: false,
             queue: VecDeque::new(),
             active: None,
             dispatch_serial: 0,
@@ -63,7 +65,7 @@ impl AgentTab {
     }
 
     fn next_call(&mut self) -> Option<Value> {
-        if self.paused || self.active.is_some() || !self.approvals.is_empty() {
+        if self.opening || self.paused || self.active.is_some() || !self.approvals.is_empty() {
             return None;
         }
         self.queue.pop_front()
@@ -231,10 +233,11 @@ impl Shell {
                         let tab = lease.tab;
                         let mut entry = AgentTab::new(run_id.to_owned(), thread);
                         entry.lease = Some(lease);
-                        entry.queue.push_back(frame);
+                        entry.opening = true;
+                        let id = entry.id.clone();
                         self.thread_browser.tabs.insert(tab, entry);
                         self.places.insert(tab, Place::Today(space));
-                        self.pump_browser_tab(tab, cx);
+                        self.browser_reply(&frame, Ok(json!({"tab": id})));
                         cx.notify();
                     }
                     Err(Error::Denied) => self.browser_reply(&frame, Err(BLOCKED.into())),
@@ -350,31 +353,6 @@ impl Shell {
                         lease
                     }
                 };
-                if method == "open" {
-                    for _ in 0..40 {
-                        let ready = this.update(cx, |shell, _| {
-                            shell
-                                .thread_browser
-                                .tabs
-                                .get(&tab)
-                                .filter(|owned| owned.id == identity)?;
-                            Some(shell.row_for(tab).is_some_and(|row| {
-                                !row.loading
-                                    && (row.url.starts_with("http://")
-                                        || row.url.starts_with("https://"))
-                            }))
-                        });
-                        match ready {
-                            Ok(Some(true)) => return Ok(json!({"tab": identity})),
-                            Ok(Some(false)) => {}
-                            _ => return Err(Error::Gone),
-                        }
-                        cx.background_executor()
-                            .timer(Duration::from_millis(125))
-                            .await;
-                    }
-                    return Err(Error::Cancelled);
-                }
                 let (send, receive) = futures::channel::oneshot::channel();
                 let reply = move |result| {
                     let _ = send.send(result);
@@ -521,6 +499,13 @@ impl Shell {
             Event::TabInserted(state) | Event::TabState(state)
                 if !state.loading && !state.url.is_empty() =>
             {
+                if let Some(tab) = self.thread_browser.tabs.get_mut(&state.tab)
+                    && tab.opening
+                    && (state.url.starts_with("http://") || state.url.starts_with("https://"))
+                {
+                    tab.opening = false;
+                    self.pump_browser_tab(state.tab, cx);
+                }
                 if let Some(tab) = self.thread_browser.tabs.get(&state.tab)
                     && let Some(run) = self.thread_browser.runs.get_mut(&tab.run)
                     && run.pages.last() != Some(&state.url)

@@ -1677,7 +1677,7 @@ mod mock {
         use crate::library::How;
         use crate::menu::Action;
         use crate::sidebar::Node;
-        use gpui::TestAppContext;
+        use gpui::{KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
         use jaal_engine::mock::MockEngine;
         use sidebar_view::{Dragged, Target};
 
@@ -1744,15 +1744,18 @@ mod mock {
                 })
                 .unwrap();
             cx.simulate_keystrokes(window.into(), "secondary-shift-t");
+            cx.simulate_keystrokes(window.into(), "secondary-shift-t");
             window
                 .update(cx, |shell, _, _| {
                     assert!(shell.layout.active().pinned.is_empty());
                     let today = shell.today_tabs(shell.layout.active_space);
-                    assert!(
+                    assert_eq!(
                         shell
                             .tabs()
                             .iter()
-                            .any(|row| row.url == PINNED && today.contains(&row.tab))
+                            .filter(|row| row.url == PINNED && today.contains(&row.tab))
+                            .count(),
+                        1
                     );
                 })
                 .unwrap();
@@ -1780,18 +1783,10 @@ mod mock {
                 })
                 .unwrap();
             cx.simulate_keystrokes(window.into(), "tab");
-            window
-                .update(cx, |_, window, cx| {
-                    // GPUI buttons activate on release.
-                    window.dispatch_event(
-                        gpui::PlatformInput::KeyUp(gpui::KeyUpEvent {
-                            keystroke: gpui::Keystroke::parse("enter").unwrap(),
-                        }),
-                        cx,
-                    );
-                })
-                .unwrap();
-            cx.run_until_parked();
+            // GPUI buttons activate on release.
+            VisualTestContext::from_window(window.into(), cx).simulate_event(KeyUpEvent {
+                keystroke: Keystroke::parse("enter").unwrap(),
+            });
             window
                 .update(cx, |shell, _, _| {
                     assert!(shell.layout.active().pinned.is_empty());

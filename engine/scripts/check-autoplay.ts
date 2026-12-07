@@ -225,9 +225,8 @@ let cdp: DevTools | undefined;
 let foreground: (() => void) | undefined;
 try {
   assert.ok(freemem() >= 3 * 1024 ** 3, "at least 3 GiB of free RAM is required");
-  const url = origin + "/";
   browser = Bun.spawn([EXE, "--user-data-dir=" + profile, devToolsFlag(profile), ...inBackground()], {
-    env: { ...process.env, JAAL_UI_URL: url, JAAL_UI_LOG: log },
+    env: { ...process.env, JAAL_UI_URL: "about:blank", JAAL_UI_LOG: log },
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -235,10 +234,14 @@ try {
   const version = await waitFor("DevTools", 30_000, () => devToolsHttp(profile, "/json/version"));
   cdp = await DevTools.connect(JSON.parse(version).webSocketDebuggerUrl);
   const devtools = cdp;
-  const target = await until("the test tab", async () => (await devtools.pages()).find(
-    tab => tab.url === url,
+  const target = await until("the blank launch tab", async () => (await devtools.pages()).find(
+    tab => tab.url === "about:blank",
   ), 30_000);
+  await waitFor("the browser shell to open", 10_000, () => readLog(log).includes("ui: layout"));
   const page = await cdp.page(target.targetId);
+  // Chromium can finish a startup fixture navigation with an empty document.
+  // Post the navigation after its browser shell and DevTools are both ready.
+  await navigate(page, origin + "/");
   if (youtube) {
     const { errorText } = await page.send<{ errorText?: string }>("Page.navigate", { url: watchUrl });
     assert.equal(errorText, undefined);

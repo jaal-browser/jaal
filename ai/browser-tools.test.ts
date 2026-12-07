@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { browserToolHandler, browserTools, serveBrowserTools } from "./browser-tools";
+import { fake } from "./fake";
+import type { ProviderEvent, ProviderTurn } from "./provider";
 
 test("browser tools validate arguments before dispatch", async () => {
   const dispatched: unknown[] = [];
@@ -36,6 +38,47 @@ test("browser tools validate arguments before dispatch", async () => {
   expect(dispatched).toHaveLength(9);
   await call("tabs", { title, attach: "9:2" });
   expect(dispatched.at(-1)).toEqual({ method: "tabs", title, attach: "9:2" });
+});
+
+test("the browser fixture fills the note and waits for the takeover state", async () => {
+  const sent: unknown[] = [];
+  let scans = 0;
+  const server = serveBrowserTools(async (request) => {
+    if (request.method === "open") return { tab: "fixture" };
+    if (request.method === "snapshot") {
+      scans++;
+      return { nodes: [
+        { name: "Fixture note", ref: "e1" },
+        { name: scans < 3 ? "Submit before takeover" : "Submit after takeover", ref: "e2" },
+      ] };
+    }
+    if (request.method === "act") {
+      sent.push(...request.actions);
+      return {};
+    }
+    throw new Error("Unexpected tool in browser fixture");
+  });
+  const previous = process.env.JAAL_AI_BROWSER_FIXTURE_URL;
+  process.env.JAAL_AI_BROWSER_FIXTURE_URL = "http://127.0.0.1:1/form";
+  let turn: ProviderTurn | undefined;
+  try {
+    const done = Promise.withResolvers<ProviderEvent>();
+    turn = fake.start({
+      cwd: ".", prompt: "Browser fixture", nativeId: null, browserMcpUrl: server.url,
+      emit(event) { if (event.kind === "terminal") done.resolve(event); },
+    });
+    expect(await done.promise).toEqual({ kind: "terminal", status: "completed" });
+    expect(scans).toBe(3);
+    expect(sent).toEqual([
+      { type: "fill", ref: "e1", text: "from the agent" },
+      { type: "click", ref: "e2" },
+    ]);
+  } finally {
+    turn?.close();
+    await server.close();
+    if (previous === undefined) delete process.env.JAAL_AI_BROWSER_FIXTURE_URL;
+    else process.env.JAAL_AI_BROWSER_FIXTURE_URL = previous;
+  }
 });
 
 test("password input points the agent to sign-in", async () => {

@@ -8,6 +8,19 @@ import { devToolsFlag, devToolsPort } from "./accept";
 
 const checks = readdirSync(import.meta.dir).filter((name) => /^check-.+\.ts$/.test(name));
 
+test("every browser check parses before it is scheduled", () => {
+  const transpiler = new Bun.Transpiler({ loader: "ts" });
+  const invalid = checks.filter((name) => {
+    try {
+      transpiler.transformSync(readFileSync(join(import.meta.dir, name), "utf8"));
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  expect(invalid).toEqual([]);
+});
+
 // The checks run on the laptop while it is in use. A browser they start in
 // front of everything covered the user's work and caught their typing.
 test("every check that starts the browser starts it in the background", () => {

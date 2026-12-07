@@ -67,8 +67,9 @@ async function journey(theme: "light" | "dark", sidecar: string) {
   });
   const foreground = watchForeground(browser.pid, `AI browser ${theme}`);
   try {
-    const scale = Number((await waitFor("browser scale", 30_000, () =>
-      readLog(log).match(/scale: ([\d.]+)/))?.[1]);
+    const size = await waitFor("browser scale", 30_000, () =>
+      readLog(log).match(/scale: ([\d.]+)/));
+    const scale = Number(size[1]);
     const main = await waitFor("browser window", 15_000, () =>
       topLevel(browser.pid).find((item) => item.owner === "0"));
     const views = () => children(main.hwnd).filter((item) => item.visible && item.className === "Zed::Window");

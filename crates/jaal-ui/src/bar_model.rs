@@ -304,6 +304,20 @@ impl Results {
         None
     }
 
+    pub(crate) fn page_url(&self, index: usize) -> Option<&str> {
+        match self.blocks.get(self.block_of(index)?)? {
+            Block::TopHit(Row {
+                lead: Lead::Page { url, .. },
+                ..
+            })
+            | Block::Row(Row {
+                lead: Lead::Page { url, .. },
+                ..
+            }) => Some(url),
+            _ => None,
+        }
+    }
+
     /// Where Up or Down goes from `selected`. The tiles are one row: Down
     /// from any tile goes to the first entry under them, and Up from there
     /// comes back to the first tile.

@@ -822,6 +822,10 @@ impl CommandBar {
                 return;
             }
             let text = self.typed.trim().to_owned();
+            self.context
+                .learning
+                .remember(&text, "ask", crate::library::now());
+            let _ = self.engine.stop_suggesting(self.engine_window);
             log("ui: bar picked Ask");
             let _ = self.shell.update(cx, |shell, cx| {
                 shell.close_command_bar(false, cx);
@@ -878,7 +882,14 @@ impl CommandBar {
         let (pick, mode) = if new_tab && matches!(pick, Pick::Search(_)) {
             (pick, BarMode::NewTab)
         } else if new_tab {
-            let Some(url) = bar_model::new_tab_address(pick, &self.context.tabs) else {
+            let url = if matches!(pick, Pick::Reopen(_)) {
+                self.selected
+                    .and_then(|index| self.results.page_url(index))
+                    .map(str::to_owned)
+            } else {
+                bar_model::new_tab_address(pick, &self.context.tabs)
+            };
+            let Some(url) = url else {
                 return;
             };
             (Pick::Go(url), BarMode::NewTab)

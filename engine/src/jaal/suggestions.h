@@ -1,9 +1,11 @@
 #ifndef JAAL_SUGGESTIONS_H_
 #define JAAL_SUGGESTIONS_H_
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
+#include "base/callback_list.h"
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
@@ -48,6 +50,7 @@ class WindowSuggestions : public AutocompleteController::Observer,
                           const history::DeletionInfo& deletion) override;
   void HistoryServiceBeingDeleted(history::HistoryService* service) override;
   void PublishComposer(history::QueryResults results);
+  void DeliverComposer(uint64_t generation, std::string json);
 
   raw_ptr<Profile> profile_;
   base::RepeatingClosure on_changed_;
@@ -59,6 +62,8 @@ class WindowSuggestions : public AutocompleteController::Observer,
                           history::HistoryServiceObserver>
       history_observation_{this};
   base::CancelableTaskTracker composer_queries_;
+  base::CallbackListSubscription templates_loaded_;
+  uint64_t composer_generation_ = 0;
   base::WeakPtrFactory<WindowSuggestions> weak_factory_{this};
 };
 

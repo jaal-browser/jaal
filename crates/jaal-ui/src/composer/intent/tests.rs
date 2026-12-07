@@ -142,10 +142,12 @@ fn top(ranked: &Ranked) -> &Row {
 fn typed_intent_table() {
     let fixture = Fixture::new();
     let mut count = 0;
+    let mut bangs = 0;
     let mut assert_cases = |inputs: &[&str], kind, pick: Pick| {
         count += inputs.len();
         for input in inputs {
             let ranked = fixture.rank(input);
+            bangs += usize::from(ranked.bang.is_some());
             let row = top(&ranked);
             assert_eq!((&*row.kind, &row.pick), (kind, &pick), "{input:?}");
         }
@@ -215,6 +217,14 @@ fn typed_intent_table() {
         Pick::Run(Run::CloseTabs {
             host: "example.com".into(),
             tabs: vec![tab(2)],
+        }),
+    );
+    assert_cases(
+        &["close tabs from example.net"],
+        "Command",
+        Pick::Run(Run::CloseTabs {
+            host: "example.net".into(),
+            tabs: vec![tab(3)],
         }),
     );
     assert_cases(
@@ -415,7 +425,7 @@ fn typed_intent_table() {
         "treat!yout",
         "research 日本語",
         "ice cream",
-        "close tabs from example.net",
+        "close tabs from nowhere.example",
         "very unusual words",
     ] {
         assert_cases(&[input], "Search", Pick::Search(input.into()));
@@ -446,7 +456,8 @@ fn typed_intent_table() {
         count += 1;
     }
     assert!(count >= 120, "only {count} typed cases");
-    println!("{count} typed cases");
+    assert!(bangs >= 20, "only {bangs} recognized bang cases");
+    println!("{count} typed cases, including {bangs} recognized bangs");
 }
 
 #[test]
@@ -478,7 +489,9 @@ fn a_history_host_has_an_inline_suffix_before_chrome_suggests() {
 #[test]
 fn picks_rerank_a_prefix_decay_and_clear() {
     let fixture = Fixture::new();
-    let path = std::env::temp_dir().join(format!("jaal-composer-learning-{}", std::process::id()));
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/profiles")
+        .join(format!("composer-learning-{}", std::process::id()));
     std::fs::create_dir_all(&path).unwrap();
     let choice = "https://www.youtube.com/";
     assert_eq!(

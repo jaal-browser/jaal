@@ -7,6 +7,7 @@
 #include "base/json/json_writer.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/thread_pool.h"
 #include "chrome/browser/autocomplete/chrome_autocomplete_provider_client.h"
 #include "chrome/browser/autocomplete/chrome_autocomplete_scheme_classifier.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
@@ -56,6 +57,33 @@ const char* SuggestionKind(const AutocompleteMatch& match) {
     default:
       return AutocompleteMatch::IsSearchType(match.type) ? "search" : "other";
   }
+}
+
+void AddComposerPage(base::ListValue& pages, const GURL& url,
+                     std::u16string_view title, const char* kind, int visits,
+                     base::Time last_visit) {
+  if (!url.SchemeIsHTTPOrHTTPS() || url.has_username() || url.has_password()) {
+    return;
+  }
+  pages.Append(base::DictValue()
+                   .Set("url", url.spec())
+                   .Set("title", base::UTF16ToUTF8(title))
+                   .Set("kind", kind)
+                   .Set("visits", visits)
+                   .Set("last_visit", last_visit.InSecondsFSinceUnixEpoch()));
+}
+
+std::string SerializeComposer(history::QueryResults results,
+                              base::ListValue pages,
+                              base::ListValue engines) {
+  for (const auto& result : results) {
+    AddComposerPage(pages, result.url(), result.title(), "history",
+                    result.visit_count(), result.last_visit());
+  }
+  return base::WriteJson(base::DictValue()
+                             .Set("pages", std::move(pages))
+                             .Set("engines", std::move(engines)))
+      .value_or("");
 }
 
 }  // namespace
@@ -141,7 +169,11 @@ void WindowSuggestions::RefreshComposer() {
   if (composer_queries_.HasTrackedTasks()) {
     return;
   }
-  if (auto* templates = TemplateURLServiceFactory::GetForProfile(profile_)) {
+  ++composer_generation_;
+  if (auto* templates = TemplateURLServiceFactory::GetForProfile(profile_);
+      templates && !templates->loaded()) {
+    templates_loaded_ = templates->RegisterOnLoadedCallback(base::BindOnce(
+        &WindowSuggestions::RefreshComposer, weak_factory_.GetWeakPtr()));
     templates->Load();
   }
   auto* service = HistoryServiceFactory::GetForProfile(
@@ -170,25 +202,13 @@ void WindowSuggestions::OnHistoryDeletions(
 }
 
 void WindowSuggestions::HistoryServiceBeingDeleted(history::HistoryService*) {
+  ++composer_generation_;
   history_observation_.Reset();
   composer_queries_.TryCancelAll();
 }
 
 void WindowSuggestions::PublishComposer(history::QueryResults results) {
   base::ListValue pages;
-  auto add = [&](const GURL& url, std::u16string_view title,
-                 const char* kind, int visits, base::Time last_visit) {
-    if (!url.SchemeIsHTTPOrHTTPS() || url.has_username() || url.has_password()) {
-      return;
-    }
-    pages.Append(base::DictValue().Set("url", url.spec())
-        .Set("title", base::UTF16ToUTF8(title)).Set("kind", kind)
-        .Set("visits", visits).Set("last_visit", last_visit.InSecondsFSinceUnixEpoch()));
-  };
-  for (const auto& result : results) {
-    add(result.url(), result.title(), "history", result.visit_count(),
-        result.last_visit());
-  }
   if (auto* bookmarks = BookmarkModelFactory::GetForBrowserContext(profile_);
       bookmarks && bookmarks->loaded()) {
     std::vector<const bookmarks::BookmarkNode*> pending{bookmarks->root_node()};
@@ -196,7 +216,8 @@ void WindowSuggestions::PublishComposer(history::QueryResults results) {
       const auto* node = pending.back();
       pending.pop_back();
       if (node->is_url()) {
-        add(node->url(), node->GetTitle(), "bookmark", 0, node->date_added());
+        AddComposerPage(pages, node->url(), node->GetTitle(), "bookmark", 0,
+                        node->date_added());
       }
       for (const auto& child : node->children()) {
         pending.push_back(child.get());
@@ -229,10 +250,19 @@ void WindowSuggestions::PublishComposer(history::QueryResults results) {
           .Set("template", pattern));
     }
   }
-  auto json = base::WriteJson(base::DictValue().Set("pages", std::move(pages))
-      .Set("engines", std::move(engines)));
-  if (json) {
-    on_catalog_.Run(std::move(*json));
+  // History can fill the entire catalog. Serialize its rows away from the
+  // UI thread so a refresh can't delay a keystroke.
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::TaskPriority::USER_VISIBLE},
+      base::BindOnce(&SerializeComposer, std::move(results), std::move(pages),
+                     std::move(engines)),
+      base::BindOnce(&WindowSuggestions::DeliverComposer,
+                     weak_factory_.GetWeakPtr(), composer_generation_));
+}
+
+void WindowSuggestions::DeliverComposer(uint64_t generation, std::string json) {
+  if (generation == composer_generation_ && !json.empty()) {
+    on_catalog_.Run(std::move(json));
   }
 }
 

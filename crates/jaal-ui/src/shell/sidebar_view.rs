@@ -827,22 +827,17 @@ impl Shell {
             log(&format!("ui: could not keep the window open: {error}"));
             return;
         }
-        let active = Some(tab) == self.active;
-        if active {
-            self.hold_space = true;
-        }
-        self.pending_tab_closes.insert(tab, request);
         let result = if pinned {
             self.engine.close_tab_without_history(tab)
         } else {
             self.engine.close_tab(tab)
         };
-        if let Err(error) = result {
-            if active {
-                self.hold_space = false;
+        match result {
+            Ok(()) => {
+                self.hold_space |= Some(tab) == self.active;
+                self.pending_tab_closes.insert(tab, request);
             }
-            self.pending_tab_closes.remove(&tab);
-            log(&format!("ui: could not close tab: {error}"));
+            Err(error) => log(&format!("ui: could not close tab: {error}")),
         }
     }
 

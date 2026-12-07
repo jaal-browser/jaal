@@ -170,12 +170,12 @@ pub(crate) struct Ranked {
     pub can_promote_chrome: bool,
 }
 
-// Exact tab matches retain their Switch row ahead of the typed routes.
+// Exact tab matches, local answers and commands take precedence over typed routes.
 const EXACT_TAB: i32 = 1_500;
 const EXACT_URL: i32 = 1_400;
 const COMMAND: i32 = 1_250;
 const BANG: i32 = 1_600;
-const ASK: i32 = 1_450;
+const ASK: i32 = 1_240;
 const SEARCH: i32 = 500;
 
 enum Hit<'a> {

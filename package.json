@@ -5,11 +5,13 @@
   "scripts": {
     "pages": "bun scripts/make-pages.ts",
     "icons": "bun scripts/make-icons.ts",
-    "lint": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings",
-    "test": "cargo test --workspace && bun test ./engine/scripts ./ai ./tools/board",
+    "lint": "cargo fmt --all --check && bun scripts/heavy.ts cargo clippy --workspace --all-targets -- -D warnings",
+    "test": "bun scripts/heavy.ts cargo test --workspace && bun test ./engine/scripts ./ai ./tools/board",
     "build:ai": "bun ai/build.ts",
     "check:codex-schema": "bun ai/schema.ts",
-    "test:mock": "cargo test --locked -p jaal-engine --features mock && cargo test --locked -p jaal-ui --features mock-test mock::tests",
+    "test:mock": "bun scripts/heavy.ts cargo test --locked -p jaal-engine --features mock && bun scripts/heavy.ts cargo test --locked -p jaal-ui --features mock-test mock::tests",
+    "setup": "bun scripts/setup.ts",
+    "ui": "bun scripts/heavy.ts cargo build --locked -p jaal-ui --release",
     "check": "bun scripts/check.ts",
     "check:changed": "bun scripts/check.ts --changed"
   },

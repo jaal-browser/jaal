@@ -160,6 +160,14 @@ fn closing_a_window_invalidates_its_handles_and_chromium_calls_explain_the_limit
         Err(Error::NotInMock)
     );
     assert_eq!(engine.native_handle(window), Err(Error::NotInMock));
+    assert_eq!(
+        engine.site_autoplay(window, START_PAGES[0]),
+        Err(Error::NotInMock)
+    );
+    assert_eq!(
+        engine.set_site_autoplay(window, START_PAGES[0], true),
+        Err(Error::NotInMock)
+    );
     engine.close_window(window).unwrap();
     assert_eq!(
         next(&mut events),

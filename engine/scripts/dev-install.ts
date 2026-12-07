@@ -2,6 +2,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, re
 import { isAbsolute, join, resolve } from "node:path";
 import { ENGINE_ABI_FILE, REPO, hashFile, readEngineAbi, run } from "./lib";
 import { copyWindowsEngine } from "./package";
+import { grantSandboxAccess } from "./windows-sandbox";
 
 type EngineManifest = {
   abi?: { major: number; minor: number };
@@ -88,16 +89,6 @@ async function build(command: string[]) {
   if (await result.exited !== 0) throw new Error(`${command.join(" ")} failed`);
 }
 
-function grantSandboxAccess(stage: string) {
-  // Match the AppContainer capability grants in install-app.ps1.
-  powershell(`
-    $chromeFiles = '*S-1-15-3-1024-3424233489-972189580-2057154623-747635277-1604371224-316187997-3786583170-1043257646:(OI)(CI)(RX)'
-    $lpacChromeFiles = '*S-1-15-3-1024-2302894289-466761758-1166120688-1039016420-2430351297-4240214049-4028510897-3317428798:(OI)(CI)(RX)'
-    & "$env:SystemRoot/System32/icacls.exe" $env:JAAL_DEV_APP /grant:r $chromeFiles $lpacChromeFiles /Q
-    if ($LASTEXITCODE -ne 0) { throw "Could not grant Chromium sandbox access to $env:JAAL_DEV_APP" }
-  `, stage);
-}
-
 function install(app: string, stage: string, previous: string, profile: string) {
   const lock = join(app, "..", "install.lock");
   try {
@@ -156,7 +147,8 @@ async function main() {
     }
     console.log(`Engine ABI ${abi.major}.${abi.minor}${manifest.jaal ? ` (${manifest.jaal.commit})` : ""}`);
 
-    await build(["cargo", "build", "--locked", "--release", "-p", "jaal-ui", "--target-dir", target]);
+    // In the heavy-job queue, at Idle priority (scripts/heavy.ts).
+    await build([process.execPath, join(REPO, "scripts", "heavy.ts"), "cargo", "build", "--locked", "--release", "-p", "jaal-ui", "--target-dir", target]);
     mkdirSync(profile, { recursive: true });
     const work = mkdtempSync(join(root, "install-"));
     const stage = join(work, "Application");

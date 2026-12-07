@@ -264,10 +264,11 @@ fn undo_moves(
         }
     }
     if layout.next_id == undo.next_id.end
-        && undo
-            .next_id
-            .clone()
-            .all(|id| layout.space_of_node(id).is_none() && layout.saved(id).is_none())
+        && undo.next_id.clone().all(|id| {
+            layout.space(id).is_none()
+                && layout.space_of_node(id).is_none()
+                && layout.saved(id).is_none()
+        })
     {
         layout.next_id = undo.next_id.start;
     }
@@ -323,6 +324,9 @@ impl Shell {
 
     fn cleanup_tick(&mut self, cx: &mut Context<Self>) -> bool {
         let space = self.layout.active_space;
+        if !cleanup_space(&self.layout, space) && self.cleanup.prefs.schedule != Schedule::Off {
+            return true;
+        }
         let due = match self.cleanup.prefs.schedule {
             Schedule::Off => {
                 self.cleanup.clock = false;
@@ -583,7 +587,7 @@ impl Shell {
             && self
                 .cleanup_candidate(item.candidate.tab)
                 .is_some_and(|current| {
-                    current.origin == item.candidate.origin && current.title == item.candidate.title
+                    current.url == item.candidate.url && current.title == item.candidate.title
                 })
     }
 

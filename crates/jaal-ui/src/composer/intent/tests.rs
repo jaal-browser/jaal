@@ -478,12 +478,27 @@ fn a_bang_exposes_the_sites_own_url_as_soon_as_it_matches() {
 #[test]
 fn a_history_host_has_an_inline_suffix_before_chrome_suggests() {
     let fixture = Fixture::new();
-    for (typed, expected) in [("bak", "ery.foo"), ("bakery.f", "oo")] {
+    for (typed, expected) in [
+        ("bak", "ery.foo"),
+        ("bakery.f", "oo"),
+        ("https://bak", "ery.foo/"),
+    ] {
         let results = fixture.rank(typed);
         assert_eq!(top(&results).pick, Pick::Go("https://bakery.foo/".into()));
         assert_eq!(
             results.results.fill(0).and_then(|fill| suffix(typed, fill)),
             Some(expected)
+        );
+    }
+    for typed in ["book.test/tax", "https://book.test/tax"] {
+        let results = fixture.rank(typed);
+        assert_eq!(
+            top(&results).pick,
+            Pick::Go("https://book.test/taxes".into())
+        );
+        assert_eq!(
+            results.results.fill(0).and_then(|fill| suffix(typed, fill)),
+            Some("es")
         );
     }
 }

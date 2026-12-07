@@ -450,6 +450,17 @@ impl CommandBar {
         self.manual_selection = false;
         self.selected = Some(0);
         self.show_results(cx);
+        self.show_local_completion(carried, cx);
+        if let Some(top) = self.results.top_hit() {
+            log(&format!(
+                "ui: composer local {} {:?} {}",
+                top.kind, top.title, top.detail
+            ));
+        }
+        self.ask_chrome(cx);
+    }
+
+    fn show_local_completion(&mut self, carried: String, cx: &mut Context<Self>) {
         if !self.prevent_inline && !self.commands_mode && self.selected == Some(0) {
             let suffix = self
                 .results
@@ -468,13 +479,6 @@ impl CommandBar {
                 );
             self.show_completion(suffix, cx);
         }
-        if let Some(top) = self.results.top_hit() {
-            log(&format!(
-                "ui: composer local {} {:?} {}",
-                top.kind, top.title, top.detail
-            ));
-        }
-        self.ask_chrome(cx);
     }
 
     pub(crate) fn buffered_input(
@@ -531,11 +535,22 @@ impl CommandBar {
         let previous_bang = self.bang.clone();
         let can_promote = self.can_promote_chrome;
         let results = self.list();
-        // A newly loaded custom bang can resolve before the user moves off
-        // the default. Other catalog rows arrive below the current choices.
+        let resolved_bang = previous_bang != self.bang && self.bang.is_some();
+        let resolved_address = can_promote
+            && !self.can_promote_chrome
+            && results
+                .fill(0)
+                .and_then(|full| composer::suffix(&self.typed, full))
+                .is_some();
+        // A provisional default can finish resolving while the user is
+        // still on it. Once the user moves, append below existing choices.
         let before = self.list_height();
-        if previous_bang != self.bang && self.bang.is_some() && !self.manual_selection {
+        if (resolved_bang || resolved_address)
+            && !self.manual_selection
+            && self.draft_route.is_none()
+        {
             self.results = results;
+            self.show_local_completion(String::new(), cx);
         } else {
             self.can_promote_chrome = can_promote;
             self.append_suggestions(results);

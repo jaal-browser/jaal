@@ -236,15 +236,28 @@ pub(crate) fn rank(input: Query<'_>) -> Ranked {
     let mut hits = Vec::with_capacity(MAX_ROWS + 2);
     let mut bang = None;
     let answer = answers::answer(text, &needle, input.now);
-    let explicit_url = answer.is_none()
-        && !text.contains(char::is_whitespace)
-        && jaal_shared::address_url(text).is_some();
-    // A one-letter final DNS label is still being typed. A known completion
-    // can win immediately even though the address parser accepts the text.
-    let incomplete_host = explicit_url
-        && !text.contains(['/', ':', '?', '#'])
-        && text.rsplit_once('.').is_some_and(|(_, label)| {
-            label.len() == 1 && label.as_bytes()[0].is_ascii_alphabetic()
+    let address = (answer.is_none() && !text.contains(char::is_whitespace))
+        .then(|| jaal_shared::address_url(text))
+        .flatten();
+    let explicit_url = address.is_some();
+    let has_scheme = text.contains("://");
+    let can_complete_url = address
+        .and_then(|address| url::Url::parse(&address).ok())
+        .is_some_and(|url| {
+            if !matches!(url.scheme(), "http" | "https")
+                || text.ends_with('/')
+                || url.query().is_some()
+                || url.fragment().is_some()
+            {
+                return false;
+            }
+            let partial_host = url.domain().is_some_and(|host| {
+                (has_scheme && !host.contains('.') && host != "localhost")
+                    || host.rsplit_once('.').is_some_and(|(_, label)| {
+                        label.len() == 1 && label.as_bytes()[0].is_ascii_alphabetic()
+                    })
+            });
+            partial_host || url.path() != "/"
         });
     let ask = input.allow_ask && !explicit_url && bar_model::is_question(text);
     let learned = input.learning.scores(&needle, input.now);
@@ -380,10 +393,19 @@ pub(crate) fn rank(input: Query<'_>) -> Ranked {
     }
 
     for page in input.library.iter().chain(&input.catalog.pages) {
-        let score = if page.address_key == needle && !page.url.is_empty()
-            || page.url.eq_ignore_ascii_case(text)
-            || (incomplete_host && page.address_key.starts_with(&needle))
-        {
+        let exact = (!has_scheme && page.address_key == needle && !page.url.is_empty())
+            || page.url.eq_ignore_ascii_case(text);
+        let completes = can_complete_url
+            && if has_scheme {
+                starts_ascii(&page.url, text)
+            } else {
+                page.address_key.starts_with(&needle)
+            };
+        let score = if exact {
+            EXACT_URL + 20
+        } else if completes {
+            // A known suffix can fill a partial URL right away. For a
+            // path prefix this includes the whole authority and slash.
             EXACT_URL + 10
         } else if page.title_key == needle || page.site_key == needle {
             1_080
@@ -486,6 +508,12 @@ pub(crate) fn rank(input: Query<'_>) -> Ranked {
     for (i, (_, hit)) in hits.into_iter().enumerate() {
         let mut row = hit.row();
         if i == 0 {
+            if has_scheme
+                && let Lead::Page { url, .. } = &row.lead
+                && starts_ascii(url, text)
+            {
+                row.fill.clone_from(url);
+            }
             if matches!(row.pick, Pick::SwitchTo(_)) {
                 row = bar_model::top_hit(row, false, input.this_tab);
             }
@@ -503,6 +531,11 @@ pub(crate) fn rank(input: Query<'_>) -> Ranked {
         bang,
         can_promote_chrome,
     }
+}
+
+fn starts_ascii(full: &str, prefix: &str) -> bool {
+    full.get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
 }
 
 pub(crate) fn suffix<'a>(text: &str, full: &'a str) -> Option<&'a str> {

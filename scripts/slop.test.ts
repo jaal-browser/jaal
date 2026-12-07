@@ -95,6 +95,7 @@ test("flags public Rust functions and constants only tests use", () => {
       "}",
     ].join("\n"),
     "crates/a/src/tests.rs": "fn t() { super::LIMIT; }",
+    "crates/a/tests/design.rs": "pub fn scan() { a::only_tested(); }",
     "crates/c/src/lib.rs": [
       "pub fn helper() {}",
       "#[cfg(test)]",

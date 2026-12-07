@@ -102,7 +102,7 @@ function withoutTestModules(text: string): string {
 
 export function deadRust(files: Record<string, string>): Finding[] {
   const code = Object.entries(files)
-    .filter(([path]) => !/(^|\/)tests\.rs$/.test(path))
+    .filter(([path]) => !/(^|\/)tests(\.rs$|\/)/.test(path))
     .map(([path, text]) => [path, withoutTestModules(text)] as const);
   const uses = new Map<string, number>();
   for (const [, text] of code) for (const word of text.match(/[A-Za-z_]\w*/g) ?? []) uses.set(word, (uses.get(word) ?? 0) + 1);

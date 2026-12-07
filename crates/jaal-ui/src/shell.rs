@@ -283,6 +283,8 @@ pub struct Shell {
     layout_path: Option<PathBuf>,
     strip: Vec<Tab>,
     places: HashMap<Tab, Place>,
+    /// Pins to keep when the engine finishes closing their live tab.
+    unloading_pins: std::collections::HashSet<Tab>,
     /// The last session's places by position, until it is back.
     restoring: Option<Vec<Place>>,
     /// The tab each space showed last.
@@ -478,6 +480,7 @@ impl Shell {
             layout_path,
             strip: Vec::new(),
             places: HashMap::new(),
+            unloading_pins: std::collections::HashSet::new(),
             restoring,
             last_active: HashMap::new(),
             hold_space: false,
@@ -609,8 +612,9 @@ impl Shell {
                 tab,
                 window_closing,
             } => {
-                self.journal_tab(tab, window_closing, cx);
-                self.on_tab_removed(tab, window_closing);
+                let keep_pin = self.unloading_pins.remove(&tab);
+                self.journal_tab(tab, window_closing || keep_pin, cx);
+                self.on_tab_removed(tab, window_closing, keep_pin);
                 if self.find_bar_tab() == Some(tab) {
                     self.close_find_bar(false, cx);
                 }
@@ -1650,5 +1654,133 @@ mod tests {
             })
             .is_none()
         );
+    }
+}
+
+#[cfg(all(test, feature = "mock-test"))]
+mod mock {
+    mod tests {
+        use super::super::*;
+        use crate::library::How;
+        use crate::menu::Action;
+        use gpui::TestAppContext;
+        use jaal_engine::mock::MockEngine;
+        use sidebar_view::{Dragged, Target};
+
+        const PINNED: &str = "https://example.org/";
+        const OTHER: &str = "https://example.com/";
+
+        fn browser(cx: &mut TestAppContext) -> (MockEngine, gpui::WindowHandle<Shell>) {
+            let (mock, events) = MockEngine::new();
+            let window = cx.update(|cx| {
+                crate::bind_keys(cx);
+                crate::start_browser(
+                    mock.engine(),
+                    Config {
+                        urls: vec![OTHER.into(), PINNED.into()],
+                        restore: false,
+                        fake_rows: 0,
+                        dark: Some(false),
+                        frameless: false,
+                        shared_overlay: false,
+                        bench: Default::default(),
+                    },
+                    events,
+                    Default::default(),
+                    cx,
+                )
+                .expect("mock browser window")
+            });
+            cx.run_until_parked();
+            (mock, window)
+        }
+
+        fn pin(window: gpui::WindowHandle<Shell>, cx: &mut TestAppContext) -> Tab {
+            window
+                .update(cx, |shell, _, cx| {
+                    let tab = shell
+                        .tabs()
+                        .iter()
+                        .find(|row| row.url == PINNED)
+                        .unwrap()
+                        .tab;
+                    shell.drop_on(Target::PinnedEnd, Dragged::Tab(tab), cx);
+                    shell.activate_tab(tab, cx);
+                    tab
+                })
+                .unwrap()
+        }
+
+        #[gpui::test]
+        fn closing_a_pinned_tab_removes_the_pin_and_reopens_in_today(cx: &mut TestAppContext) {
+            let (_mock, window) = browser(cx);
+            pin(window, cx);
+            cx.simulate_keystrokes(window.into(), "secondary-w");
+            window
+                .update(cx, |shell, _, _| {
+                    assert!(shell.layout.active().pinned.is_empty());
+                    assert!(shell.tabs().iter().all(|row| row.url != PINNED));
+                    let [task] = shell.library.tasks.as_slice() else {
+                        panic!("expected one closed task");
+                    };
+                    assert_eq!(task.how, How::Closed);
+                    assert_eq!(task.last_page().unwrap().url, PINNED);
+                })
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), "secondary-shift-t");
+            window
+                .update(cx, |shell, _, _| {
+                    assert!(shell.layout.active().pinned.is_empty());
+                    let today = shell.today_tabs(shell.layout.active_space);
+                    assert!(
+                        shell
+                            .tabs()
+                            .iter()
+                            .any(|row| row.url == PINNED && today.contains(&row.tab))
+                    );
+                })
+                .unwrap();
+        }
+
+        #[gpui::test]
+        fn unloaded_pin_stays_until_its_close_button_is_used(cx: &mut TestAppContext) {
+            let (_mock, window) = browser(cx);
+            let tab = pin(window, cx);
+            window
+                .update(cx, |shell, window, cx| {
+                    shell.run_menu_action(Action::UnloadTab(tab), window, cx);
+                })
+                .unwrap();
+            cx.run_until_parked();
+            window
+                .update(cx, |shell, window, _| {
+                    let [sidebar::Node::Item(pin)] = shell.layout.active().pinned.as_slice() else {
+                        panic!("expected the pin to stay");
+                    };
+                    assert_eq!(pin.url, PINNED);
+                    assert!(shell.tabs().iter().all(|row| row.url != PINNED));
+                    assert!(shell.library.tasks.is_empty());
+                    window.focus(&shell.focus_handle);
+                })
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), "tab enter");
+            window
+                .update(cx, |shell, _, _| {
+                    assert!(shell.layout.active().pinned.is_empty());
+                    let [task] = shell.library.tasks.as_slice() else {
+                        panic!("expected one closed task");
+                    };
+                    assert_eq!(task.how, How::Closed);
+                    assert_eq!(task.last_page().unwrap().url, PINNED);
+                })
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), "secondary-shift-t");
+            window
+                .update(cx, |shell, _, _| {
+                    assert!(shell.layout.active().pinned.is_empty());
+                    assert!(shell.tabs().iter().any(|row| row.url == PINNED));
+                })
+                .unwrap();
+        }
     }
 }

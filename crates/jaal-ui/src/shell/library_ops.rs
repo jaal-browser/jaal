@@ -181,13 +181,12 @@ impl Shell {
         }
     }
 
-    /// A Today tab left: the Journal keeps what it showed. Pinned tabs and
-    /// favorites stay in the sidebar, and tabs leaving with their window
-    /// come back with the session. A tab the shell snoozed or put to sleep
-    /// was recorded when it did.
-    pub(super) fn journal_tab(&mut self, tab: Tab, window_closing: bool, cx: &mut Context<Self>) {
+    /// The Journal keeps what a Today or pinned tab showed when it closed.
+    /// Unloading keeps the pin, and closing the window saves its session.
+    /// Snoozed and auto-archived tabs were recorded before closing.
+    pub(super) fn journal_tab(&mut self, tab: Tab, skip: bool, cx: &mut Context<Self>) {
         self.woke.remove(&tab);
-        if window_closing || self.closing {
+        if skip || self.closing {
             self.tracks.remove(&tab);
             return;
         }
@@ -199,7 +198,11 @@ impl Shell {
         let Some(mut track) = self.tracks.remove(&tab) else {
             return;
         };
-        let Some(Place::Today(space)) = self.places.get(&tab).copied() else {
+        let Some(space) = self
+            .places
+            .get(&tab)
+            .and_then(|place| self.space_of(*place))
+        else {
             return;
         };
         if let (Some(since), Some(page)) = (track.front_since.take(), track.pages.last_mut()) {

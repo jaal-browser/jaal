@@ -5,17 +5,14 @@ use futures::{
     future::{Either, select},
 };
 use gpui::BackgroundExecutor;
-use jaal_engine::{Engine, Tab};
+use jaal_engine::{BrowserLease, Engine};
 use serde_json::Value;
 
 pub(super) async fn read(
     engine: Engine,
-    tab: Tab,
+    lease: BrowserLease,
     executor: &BackgroundExecutor,
 ) -> Option<String> {
-    // The engine refuses leases for unloaded, discarded or already leased tabs.
-    // A snapshot lease never navigates, activates a tab or sends page input.
-    let lease = engine.browser_lease_start(tab).ok()?;
     let (send, receive) = oneshot::channel();
     let snapshot = if engine
         .browser_snapshot(lease, move |snapshot| {

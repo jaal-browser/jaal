@@ -592,7 +592,7 @@ impl Shell {
             settings_error,
             settings_view: None,
             settings_status: None,
-            provider_status: ("Checking…".into(), "Checking…".into()),
+            provider_status: ("Checkingâ€¦".into(), "Checkingâ€¦".into()),
             #[cfg(target_os = "windows")]
             build_info: crate::updates::build_info(),
             #[cfg(not(target_os = "windows"))]
@@ -941,6 +941,7 @@ impl Shell {
             self.on_tab_audio(state.tab, state.audible);
         }
         if state.active && self.active != Some(state.tab) {
+            self.end_cleanup_digest_on_activation(state.tab);
             self.hide_thread(false, cx);
             self.track_front(self.active, state.tab);
             if self.pending_library_close {

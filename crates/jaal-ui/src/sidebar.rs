@@ -176,6 +176,8 @@ pub enum Place {
     Pinned(Id),
     /// A tab in a space's Today list.
     Today(Id),
+    /// An open tab the user attached to an AI thread.
+    Thread { space: Id, owner: [u8; 16] },
 }
 
 /// Where a dragged entry lands in a list: before an entry, inside a folder,

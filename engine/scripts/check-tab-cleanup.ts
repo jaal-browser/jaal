@@ -90,6 +90,11 @@ async function exercise(theme: "light" | "dark") {
       ? sharedRegion(main.hwnd, log, "sidebar")
       : children(main.hwnd).find((view) => view.visible && view.className === "Zed::Window"
         && view.rect.right - view.rect.left < 300 * scale));
+    const order = (event: "before" | "after undo") => {
+      const marker = `ui: cleanup Today ${event} `;
+      const line = readLog(log).split(/\r?\n/).findLast((line) => line.includes(marker));
+      return line?.slice(line.indexOf(marker) + marker.length);
+    };
     let logStart = 0;
     async function click(label: string) {
       const [x, y] = await waitFor(`control ${label}`, 5_000, () => {
@@ -113,13 +118,16 @@ async function exercise(theme: "light" | "dark") {
     await click("Clean up now");
     await waitFor("20 moves applied by default", 20_000, () => readLog(log).includes("ui: cleanup applied 20 moves"));
     await waitFor("tabs moved to Dev", 5_000, moved);
+    const originalOrder = order("before");
+    if (!originalOrder || new Set(JSON.parse(originalOrder)).size !== 20) throw new Error("Expected 20 distinct Today titles");
     if (readLog(log).includes("ui: cleanup preview")) throw new Error("Default cleanup requested approval");
     await image("first-use");
     await click("See what moved");
     await waitFor("20 moves with reasons", 5_000, () => readLog(log).includes("ui: cleanup details 20 moves with reasons"));
     await image("details");
     await click("Undo");
-    await waitFor("undo restores complete sidebar layout", 5_000, () => JSON.stringify(layout()) === JSON.stringify(before));
+    await waitFor("undo restores complete sidebar layout and Today order", 5_000, () =>
+      JSON.stringify(layout()) === JSON.stringify(before) && order("after undo") === originalOrder);
 
     await click("Clean up");
     await click("Show me first: Off");
@@ -133,7 +141,8 @@ async function exercise(theme: "light" | "dark") {
     await waitFor("preview applied", 5_000, () => readLog(log).split("ui: cleanup applied 20 moves").length === 3);
     await waitFor("preview moves reached Dev", 5_000, moved);
     await click("Undo");
-    await waitFor("preview undo restores complete sidebar layout", 5_000, () => JSON.stringify(layout()) === JSON.stringify(before));
+    await waitFor("preview undo restores complete sidebar layout and Today order", 5_000, () =>
+      JSON.stringify(layout()) === JSON.stringify(before) && order("after undo") === originalOrder);
     await closeDevToolsBrowser(profile);
     const exited = await Promise.race([browser.exited.then(() => true), sleep(15_000).then(() => false)]);
     if (!exited) throw new Error("Browser did not shut down");

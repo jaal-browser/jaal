@@ -121,7 +121,7 @@ impl Shell {
     /// The space a tab's place is in. Favorites are in every space.
     pub(super) fn space_of(&self, place: Place) -> Option<Id> {
         match place {
-            Place::Today(space) => Some(space),
+            Place::Today(space) | Place::Thread { space, .. } => Some(space),
             Place::Pinned(id) => self.layout.space_of_node(id),
             Place::Favorite(_) => None,
         }
@@ -164,6 +164,12 @@ impl Shell {
     fn place_is_free(&self, place: Place) -> bool {
         match place {
             Place::Today(space) => self.layout.space(space).is_some(),
+            Place::Thread { space, owner } => {
+                self.layout.space(space).is_some()
+                    && self.ai.threads.iter().any(|thread| {
+                        thread.space == space && !thread.closed && thread.owner_key() == Some(owner)
+                    })
+            }
             Place::Pinned(id) | Place::Favorite(id) => {
                 self.layout.saved(id).is_some() && self.tab_for(place).is_none()
             }
@@ -324,6 +330,14 @@ impl Shell {
                     .iter()
                     .filter_map(|(_, node)| self.tab_for(Place::Pinned(node.id()))),
             );
+        }
+        for thread in self
+            .ai
+            .threads
+            .iter()
+            .filter(|thread| !thread.closed && thread.space == self.layout.active_space)
+        {
+            order.extend(self.owned_thread_tabs(thread));
         }
         order.extend(self.today_tabs(self.layout.active_space));
         order
@@ -498,6 +512,9 @@ impl Shell {
         };
         log(&format!("ui: deleted space {}", space.name));
         let mut closing = self.today_tabs(id);
+        closing.extend(self.strip.iter().copied().filter(
+            |tab| matches!(self.places.get(tab), Some(Place::Thread { space, .. }) if *space == id),
+        ));
         for (_, node) in sidebar::visible(&space.pinned) {
             if let Some(tab) = self.tab_for(Place::Pinned(node.id())) {
                 closing.push(tab);
@@ -595,7 +612,7 @@ impl Shell {
         }
     }
 
-    /// "Move to space ›": every space but the one it is in.
+    /// "Move to space â€º": every space but the one it is in.
     fn move_entries(&self, from: Option<Id>, action: impl Fn(Id) -> Action) -> Option<Entry> {
         let others: Vec<Entry> = self
             .layout
@@ -613,7 +630,7 @@ impl Shell {
         (!others.is_empty()).then(|| Entry::submenu(Some(icons::SPACES), "Move to space", others))
     }
 
-    /// "Move to folder ›": the folders of `space`, nested ones indented,
+    /// "Move to folder â€º": the folders of `space`, nested ones indented,
     /// leaving out `skip` and what is inside it.
     fn folder_entries(
         &self,

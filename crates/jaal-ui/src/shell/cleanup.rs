@@ -4,7 +4,7 @@ use std::{
 };
 
 use gpui::{AnyElement, AppContext, Context, Entity, Focusable, Stateful, div, prelude::*, px};
-use jaal_engine::Tab;
+use jaal_engine::{BrowserLease, Tab};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -71,6 +71,7 @@ pub(super) struct Cleanup {
     recent: Vec<ManualMove>,
     learned: Option<(Rule, Vec<String>)>,
     digests: std::collections::HashMap<String, String>,
+    digest_lease: Option<BrowserLease>,
     status: Option<String>,
     above_threshold: std::collections::HashSet<Id>,
     clock: bool,
@@ -88,6 +89,7 @@ impl Cleanup {
             recent: Vec::new(),
             learned: None,
             digests: std::collections::HashMap::new(),
+            digest_lease: None,
             status: None,
             above_threshold: std::collections::HashSet::new(),
             clock: false,
@@ -120,6 +122,45 @@ struct Undo {
     next_id: std::ops::Range<Id>,
 }
 
+fn cleanup_space(layout: &Layout, id: Id) -> bool {
+    layout
+        .space(id)
+        .is_some_and(|space| !space.name.trim().eq_ignore_ascii_case("Agents"))
+}
+
+fn related_to_thread(thread: &str, title: &str, host: &str) -> bool {
+    fn terms(text: &str) -> std::collections::HashSet<String> {
+        text.split(|ch: char| !ch.is_alphanumeric())
+            .map(str::to_lowercase)
+            .filter(|term| {
+                term.len() >= 3
+                    && !matches!(
+                        term.as_str(),
+                        "the"
+                            | "and"
+                            | "for"
+                            | "this"
+                            | "that"
+                            | "with"
+                            | "how"
+                            | "what"
+                            | "about"
+                            | "help"
+                            | "please"
+                            | "www"
+                            | "com"
+                    )
+            })
+            .collect()
+    }
+    let thread = terms(thread);
+    let page = terms(&format!("{title} {host}"));
+    let mut shared = thread.intersection(&page);
+    shared
+        .next()
+        .is_some_and(|word| (thread.len() == 1 && word.len() >= 5) || shared.next().is_some())
+}
+
 fn valid_folder(layout: &Layout, space: Id, folder: Id) -> bool {
     layout.space(space).is_some_and(|space| {
         crate::sidebar::folders(&space.pinned)
@@ -135,7 +176,7 @@ fn match_rule<'a>(
     domains_only: bool,
 ) -> Option<&'a Rule> {
     rules.iter().find(|rule| {
-        layout.space(rule.space).is_some()
+        cleanup_space(layout, rule.space)
             && rule
                 .folder
                 .is_none_or(|id| valid_folder(layout, rule.space, id))
@@ -173,7 +214,8 @@ fn space_name_move(
     let text = format!(" {} {} ", words(&candidate.title), words(&candidate.host));
     let mut spaces = layout.spaces.iter().filter(|space| {
         let name = words(&space.name);
-        !name.is_empty()
+        cleanup_space(layout, space.id)
+            && !name.is_empty()
             && text.contains(&format!(" {name} "))
             && !rules
                 .iter()
@@ -198,7 +240,13 @@ fn undo_moves(
     undo: &Undo,
 ) {
     for (tab, applied) in &undo.applied {
-        if let Some(place) = places.get_mut(tab)
+        let destination = match applied {
+            Place::Today(space) => Some(*space),
+            Place::Pinned(id) => layout.space_of_node(*id),
+            _ => None,
+        };
+        if destination.is_some_and(|space| cleanup_space(layout, space))
+            && let Some(place) = places.get_mut(tab)
             && place == applied
         {
             *place = Place::Today(undo.source);
@@ -310,6 +358,7 @@ impl Shell {
         self.layout
             .spaces
             .iter()
+            .filter(|space| cleanup_space(&self.layout, space.id))
             .map(|space| {
                 json!({
                     "id": space.id, "name": space.name,
@@ -323,8 +372,26 @@ impl Shell {
             .collect()
     }
 
+    fn trace_cleanup_order(&self, event: &str, source: Id) {
+        if std::env::var_os("JAAL_UI_CHECK_CLEANUP").is_some() {
+            let tabs: Vec<_> = self
+                .today_tabs(source)
+                .into_iter()
+                .filter_map(|tab| self.row_for(tab).map(|row| row.title.to_string()))
+                .collect();
+            log(&format!("ui: cleanup Today {event} {}", json!(tabs)));
+        }
+    }
+
     fn preview_cleanup(&mut self, cx: &mut Context<Self>) {
         let source = self.layout.active_space;
+        if !cleanup_space(&self.layout, source) {
+            self.cleanup.panel = None;
+            self.cleanup.status = Some("Clean up keeps Agents tabs in their space.".into());
+            cx.notify();
+            return;
+        }
+        self.trace_cleanup_order("before", source);
         let tabs: Vec<_> = self
             .today_tabs(source)
             .into_iter()
@@ -378,8 +445,23 @@ impl Shell {
                 if let Some((true, cached, url)) = state {
                     text = cached;
                     if text.is_none() {
-                        text = super::cleanup_digest::read(engine, candidate.tab, cx.background_executor()).await;
+                        // The engine declines leases on unloaded or already leased tabs.
+                        // Only a background tab can enter this path.
+                        let lease = this.update(cx, |shell, _| {
+                            if shell.active == Some(candidate.tab) || !shell.settings.ai_enabled {
+                                return None;
+                            }
+                            let lease = engine.browser_lease_start(candidate.tab).ok()?;
+                            shell.cleanup.digest_lease = Some(lease);
+                            Some(lease)
+                        }).ok().flatten();
+                        if let Some(lease) = lease {
+                            text = super::cleanup_digest::read(engine, lease, cx.background_executor()).await;
+                        }
                         let current = this.update(cx, |shell, _| {
+                            if shell.cleanup.digest_lease == lease {
+                                shell.cleanup.digest_lease = None;
+                            }
                             if !shell.settings.ai_enabled || shell.active == Some(candidate.tab)
                                 || !shell.row_for(candidate.tab).is_some_and(|row| row.url == url && !row.loading)
                             {
@@ -426,7 +508,7 @@ impl Shell {
                     for item in suggestions {
                         let reason = item.reason.split_whitespace().collect::<Vec<_>>().join(" ");
                         if let Some(candidate) = unmatched.get(item.tab)
-                            && shell.layout.space(item.space).is_some()
+                            && cleanup_space(&shell.layout, item.space)
                             && !reason.is_empty()
                             && seen.insert(item.tab)
                         {
@@ -477,8 +559,9 @@ impl Shell {
     }
 
     fn cleanup_move_is_current(&self, source: Id, item: &Move) -> bool {
-        self.places.get(&item.candidate.tab) == Some(&Place::Today(source))
-            && self.layout.space(item.destination).is_some()
+        cleanup_space(&self.layout, source)
+            && self.places.get(&item.candidate.tab) == Some(&Place::Today(source))
+            && cleanup_space(&self.layout, item.destination)
             && match item.folder {
                 Some(Folder::Existing(id)) => valid_folder(&self.layout, item.destination, id),
                 _ => true,
@@ -595,23 +678,39 @@ impl Shell {
 
     fn undo_cleanup(&mut self, cx: &mut Context<Self>) {
         if let Some(undo) = self.cleanup.undo.take()
-            && self.layout.space(undo.source).is_some()
+            && cleanup_space(&self.layout, undo.source)
         {
             undo_moves(&mut self.layout, &mut self.places, &undo);
             self.save_layout();
             self.cleanup.panel = None;
             self.cleanup.hint = false;
             self.cleanup.status = Some("Cleanup undone".into());
+            self.trace_cleanup_order("after undo", undo.source);
             log("ui: cleanup undone");
         }
         cx.notify();
+    }
+
+    pub(super) fn end_cleanup_digest_on_activation(&mut self, tab: Tab) {
+        if self
+            .cleanup
+            .digest_lease
+            .is_some_and(|lease| lease.tab == tab)
+            && let Some(lease) = self.cleanup.digest_lease.take()
+        {
+            let _ = self.engine.browser_lease_end(lease);
+        }
     }
 
     pub(super) fn route_cleanup_tab(&mut self, tab: Tab) {
         if self.restoring.is_some() {
             return;
         }
-        let Some(Place::Today(source)) = self.places.get(&tab).copied() else {
+        let Some(Place::Today(source)) =
+            self.places.get(&tab).copied().filter(
+                |place| matches!(place, Place::Today(id) if cleanup_space(&self.layout, *id)),
+            )
+        else {
             return;
         };
         let Some(candidate) = self.cleanup_candidate(tab) else {
@@ -629,6 +728,19 @@ impl Shell {
             self.place_cleanup_tab(&item, folder);
             self.save_layout();
         }
+    }
+
+    pub(super) fn related_tabs_to_thread(&self, thread: &crate::ai::Thread) -> Vec<Tab> {
+        if thread.closed || !cleanup_space(&self.layout, thread.space) {
+            return Vec::new();
+        }
+        self.today_tabs(thread.space)
+            .into_iter()
+            .filter(|tab| {
+                self.cleanup_candidate(*tab)
+                    .is_some_and(|page| related_to_thread(&thread.title, &page.title, &page.host))
+            })
+            .collect()
     }
 
     pub(super) fn record_cleanup_move(&mut self, tab: Tab, space: Id, folder: Option<Id>) {
@@ -750,7 +862,9 @@ impl Shell {
                                 let (space, folder) = target.or_else(|| {
                                     value["space"].as_u64().map(|space| (space, None))
                                 })?;
-                                shell.layout.space(space)?;
+                                if !cleanup_space(&shell.layout, space) {
+                                    return None;
+                                }
                                 let matcher = |name: &str| {
                                     value[name]
                                         .as_str()
@@ -905,7 +1019,7 @@ impl Shell {
                 Panel::Schedule => {
                     for (schedule, label) in Schedule::OPTIONS {
                         let label = if schedule == self.cleanup.prefs.schedule {
-                            format!("ÃƒÂ¢Ã…â€œÃ¢â‚¬Å“ {label}")
+                            format!("ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“ {label}")
                         } else {
                             label.to_owned()
                         };
@@ -970,6 +1084,9 @@ impl Shell {
                     body
                 }
                 Panel::Edit(input, target) => {
+                    if target.is_none() && self.settings.ai_enabled && self.ai.available() {
+                        body = body.child("Ask in words");
+                    }
                     let target = *target;
                     let input = input.clone();
                     body.child(
@@ -1025,7 +1142,7 @@ impl Shell {
                         "Save rule",
                         cx,
                         move |shell, _, cx| {
-                            if shell.layout.space(rule.space).is_some()
+                            if cleanup_space(&shell.layout, rule.space)
                                 && rule
                                     .folder
                                     .is_none_or(|id| valid_folder(&shell.layout, rule.space, id))
@@ -1038,7 +1155,9 @@ impl Shell {
                         },
                     ))
                 }
-                Panel::Loading => body.child("Finding tabs to moveÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦"),
+                Panel::Loading => {
+                    body.child("Finding tabs to moveÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦")
+                }
                 Panel::Preview { moves, .. } => {
                     body = if moves.is_empty() {
                         body.child("No tabs to move.")
@@ -1201,6 +1320,58 @@ mod tests {
             slot,
             generation: 1,
         })
+    }
+
+    #[test]
+    fn thread_suggestions_require_shared_subject_words() {
+        assert!(related_to_thread(
+            "Chromium Windows overlays",
+            "Windows overlays in Chromium",
+            "example.org"
+        ));
+        assert!(related_to_thread(
+            "Chromium",
+            "Chromium API documentation",
+            "example.org"
+        ));
+        assert!(!related_to_thread(
+            "How Chromium overlays work",
+            "How cooking works",
+            "example.org"
+        ));
+        assert!(!related_to_thread(
+            "Chromium Windows overlays",
+            "Windows passwords",
+            "example.org"
+        ));
+    }
+
+    #[test]
+    fn offline_matching_uses_domains_and_unambiguous_space_names() {
+        let mut layout = Layout::default();
+        let school = layout.add_space();
+        layout.space_mut(school).unwrap().name = "School".into();
+        let agents = layout.add_space();
+        layout.space_mut(agents).unwrap().name = "Agents".into();
+        let candidate = Candidate {
+            tab: tab(1),
+            title: "School assignments".into(),
+            host: "example.org".into(),
+            origin: "https://example.org".into(),
+            url: "https://example.org/assignments".into(),
+        };
+        let rules = [
+            Rule::parse("Keep assignments in School", &layout).unwrap(),
+            Rule::parse("Keep example.org in Agents", &layout).unwrap(),
+        ];
+        assert!(match_rule(&candidate, &layout, &rules, true).is_none());
+        assert_eq!(
+            space_name_move(&candidate, layout.active_space, &layout, &rules)
+                .unwrap()
+                .destination,
+            school
+        );
+        assert!(!cleanup_space(&layout, agents));
     }
 
     #[test]

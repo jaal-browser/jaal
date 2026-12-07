@@ -66,6 +66,14 @@ pub(crate) struct Thread {
     pub closed: bool,
 }
 
+impl Thread {
+    pub fn owner_key(&self) -> Option<[u8; 16]> {
+        u128::from_str_radix(&self.id.replace('-', ""), 16)
+            .ok()
+            .map(u128::to_be_bytes)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Transcript {
     pub messages: Vec<(String, String)>,
@@ -145,9 +153,9 @@ pub(crate) fn login_status() -> (String, String) {
     let claude =
         match claude.and_then(|result| serde_json::from_slice::<Value>(&result.stdout).ok()) {
             Some(status) if status["loggedIn"].as_bool() == Some(true) => {
-                "CLI signed in · Integration pending"
+                "CLI signed in Â· Integration pending"
             }
-            Some(_) => "CLI signed out · Integration pending",
+            Some(_) => "CLI signed out Â· Integration pending",
             None => "Integration pending",
         };
     (codex.into(), claude.into())

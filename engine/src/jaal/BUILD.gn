@@ -9,6 +9,8 @@ source_set("hooks") {
 
 source_set("jaal") {
   sources = [
+    "browser_service.cc",
+    "browser_service.h",
     "browser_window.cc",
     "browser_window.h",
     "downloads.cc",
@@ -42,6 +44,7 @@ source_set("jaal") {
     "//chrome/browser",
     "//chrome/browser/content_settings:content_settings_factory",
     "//chrome/browser/extensions",
+    "//chrome/browser/favicon",
     "//chrome/browser/prefs:util",
     "//chrome/browser/profiles:profile",
     "//chrome/browser/sessions",
@@ -54,6 +57,8 @@ source_set("jaal") {
     "//components/download/content/public",
     "//components/download/public/common:public",
     "//components/favicon/content",
+    "//components/favicon/core",
+    "//components/favicon_base",
     "//components/find_in_page",
     "//components/sessions",
     "//components/input",
@@ -78,6 +83,7 @@ source_set("jaal") {
     "//components/password_manager/core/browser",
     "//components/password_manager/core/browser/import:importer",
     "//components/password_manager/core/browser/ui",
+    "//components/password_manager/core/common",
     "//components/keyed_service/core",
     "//components/search_engines",
     "//components/user_data_importer/common",
@@ -96,6 +102,7 @@ source_set("jaal") {
     "//ui/base",
     "//ui/display",
     "//ui/gfx",
+    "//ui/gfx/codec",
     "//ui/gfx/geometry",
     "//ui/native_theme",
     "//ui/views",

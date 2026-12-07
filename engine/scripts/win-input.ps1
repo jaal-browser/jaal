@@ -36,6 +36,8 @@
 #   win-input.ps1 buttonpoint <hwnd> <name> -> client pixel at the named button's center
 #   win-input.ps1 print <hwnd> <png>       screenshot of the window itself
 #                                          (PrintWindow), even behind other windows
+#   win-input.ps1 image-contrast <png> <x> <y> <radius>
+#                                          largest channel range in a square
 #   win-input.ps1 postright <hwnd> <x> <y> right click, posted the same way
 #   win-input.ps1 postdrag <hwnd> <x1> <y1> <x2> <y2>   left-button drag from
 #                                          one client point to another, posted
@@ -357,12 +359,40 @@ switch ($Command) {
     $g.ReleaseHdc($dc); $g.Dispose()
     $bmp.Save($B); $bmp.Dispose()
   }
+  "image-contrast" {
+    $bmp = [System.Drawing.Bitmap]::new($A)
+    try {
+      $min = @(255, 255, 255); $max = @(0, 0, 0)
+      for ($y = [int]$C - [int]$D; $y -le [int]$C + [int]$D; $y++) {
+        for ($x = [int]$B - [int]$D; $x -le [int]$B + [int]$D; $x++) {
+          $pixel = $bmp.GetPixel($x, $y)
+          $channels = @($pixel.R, $pixel.G, $pixel.B)
+          for ($i = 0; $i -lt 3; $i++) {
+            $min[$i] = [Math]::Min([int]$min[$i], [int]$channels[$i])
+            $max[$i] = [Math]::Max([int]$max[$i], [int]$channels[$i])
+          }
+        }
+      }
+      [Math]::Max($max[0] - $min[0], [Math]::Max($max[1] - $min[1], $max[2] - $min[2]))
+    } finally {
+      $bmp.Dispose()
+    }
+  }
   "postclick" {
     $h = [IntPtr][long]$A
     $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))
     [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]0, $lp)  # WM_MOUSEMOVE
     [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr]1, $lp)  # WM_LBUTTONDOWN
     [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, $lp)  # WM_LBUTTONUP
+  }
+  "pngpixel" {
+    $bitmap = [System.Drawing.Bitmap]::new($A)
+    try {
+      $color = $bitmap.GetPixel([int]$B, [int]$C)
+      "$($color.R) $($color.G) $($color.B)"
+    } finally {
+      $bitmap.Dispose()
+    }
   }
   "postdoubleclick" {
     # Two clicks close enough together to count as a double click.

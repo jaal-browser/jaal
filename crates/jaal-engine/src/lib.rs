@@ -11,12 +11,17 @@ use std::marker::PhantomData;
 
 pub use jaal_engine_sys as sys;
 
+mod browser_service;
+pub use browser_service::BrowserLease;
+
 #[cfg(feature = "mock")]
 pub mod mock;
 
 pub const ABI_MAJOR: u32 = sys::JAAL_ENGINE_ABI_MAJOR;
 const OVERLAY_ABI_MINOR: u32 = 15;
-const AUTOPLAY_ABI_MINOR: u32 = 16;
+const AUTOPLAY_ABI_MINOR: u32 = 20;
+const FAVICON_ABI_MINOR: u32 = 17;
+const PREF_ABI_MINOR: u32 = 18;
 
 /// Why a call failed. The engine never reports an unfinished feature as an
 /// empty success; it answers [`Error::Unsupported`].
@@ -796,6 +801,10 @@ pub enum NavAction {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
+    PrefChanged {
+        window: Window,
+        name: String,
+    },
     Started,
     /// Every window passed its beforeunload checks; the process is ending.
     WillQuit,
@@ -810,6 +819,12 @@ pub enum Event {
         window_closing: bool,
     },
     TabState(TabState),
+    /// A local history lookup completed. Empty bytes mean no icon is stored.
+    PageFavicon {
+        window: Window,
+        url: String,
+        png: Vec<u8>,
+    },
     /// A key went down while a page had focus. `reserved` keys are the ones
     /// the shortcut filter claimed, which the page never saw; the others are
     /// keys the page left unhandled.
@@ -852,6 +867,18 @@ pub enum Event {
     /// What [`Engine::suggestions`] reports for the window changed (ABI
     /// 1.11). Changes close together arrive as one event.
     SuggestionsChanged(Window),
+    /// Local history, bookmarks and site search engines for the composer.
+    ComposerCatalog {
+        window: Window,
+        json: String,
+    },
+    ComposerHistoryCleared(Window),
+    /// Input received by Chromium before Ctrl+T handed focus to the UI.
+    ComposerInput {
+        window: Window,
+        text: String,
+        key: Key,
+    },
     /// Closing `window` would cancel `downloads` running downloads (ABI
     /// 1.10). Chrome waits for [`Engine::confirm_close`].
     CloseWithDownloads {
@@ -868,8 +895,18 @@ pub enum Event {
         window: Window,
         active: bool,
     },
+    /// The user took control of a leased tab (ABI 1.16).
+    BrowserLeasePaused(BrowserLease),
+    /// A leased tab lost or released its lease (ABI 1.16).
+    BrowserLeaseEnded(BrowserLease),
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct Pref {
+    pub value: serde_json::Value,
+    pub editable: bool,
 }
 
 fn raw_window(window: Option<Window>) -> sys::jaal_handle {
@@ -948,7 +985,13 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
     // start past an older engine's struct and its padding.
     let has_1_9_fields =
         abi_minor >= 9 && size >= std::mem::offset_of!(sys::jaal_event, reserved_1_10);
-    let has_1_10_fields = abi_minor >= 10 && size >= std::mem::size_of::<sys::jaal_event>();
+    let before_lease_epoch = std::mem::offset_of!(sys::jaal_event, lease_epoch);
+    let has_1_10_fields = abi_minor >= 10 && size >= before_lease_epoch;
+    let has_lease_epoch = abi_minor >= browser_service::ABI_MINOR
+        && size >= before_lease_epoch + std::mem::size_of::<u64>();
+    let has_favicon_data = abi_minor >= FAVICON_ABI_MINOR
+        && size
+            >= std::mem::offset_of!(sys::jaal_event, favicon_png_size) + std::mem::size_of::<u32>();
     // Only these two kinds carry an index; the field is 0 on the others.
     let carries_index = matches!(
         field!(kind),
@@ -983,6 +1026,12 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
     };
     match field!(kind) {
         sys::jaal_event_kind::JAAL_EVENT_STARTED => Event::Started,
+        sys::jaal_event_kind::JAAL_EVENT_PREF_CHANGED if abi_minor >= PREF_ABI_MINOR => {
+            Event::PrefChanged {
+                window: Window(field!(window)),
+                name: text(field!(title)),
+            }
+        }
         sys::jaal_event_kind::JAAL_EVENT_WILL_QUIT => Event::WillQuit,
         sys::jaal_event_kind::JAAL_EVENT_QUIT_CANCELLED => Event::QuitCancelled,
         sys::jaal_event_kind::JAAL_EVENT_WINDOW_CLOSED => {
@@ -1020,8 +1069,51 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
                 active: field!(active) != 0,
             }
         }
+        sys::jaal_event_kind::JAAL_EVENT_PAGE_FAVICON if has_favicon_data => {
+            let data = field!(favicon_png);
+            let len = field!(favicon_png_size) as usize;
+            let png = if data.is_null() || len == 0 {
+                Vec::new()
+            } else {
+                // SAFETY: the engine lends these bytes for the event callback.
+                unsafe { std::slice::from_raw_parts(data, len) }.to_vec()
+            };
+            Event::PageFavicon {
+                window: Window(field!(window)),
+                url: text(field!(url)),
+                png,
+            }
+        }
+        sys::jaal_event_kind::JAAL_EVENT_BROWSER_LEASE_PAUSED if has_lease_epoch => {
+            Event::BrowserLeasePaused(BrowserLease {
+                tab: Tab(field!(tab)),
+                epoch: field!(lease_epoch),
+            })
+        }
+        sys::jaal_event_kind::JAAL_EVENT_BROWSER_LEASE_ENDED if has_lease_epoch => {
+            Event::BrowserLeaseEnded(BrowserLease {
+                tab: Tab(field!(tab)),
+                epoch: field!(lease_epoch),
+            })
+        }
         sys::jaal_event_kind::JAAL_EVENT_SUGGESTIONS => {
             Event::SuggestionsChanged(Window(field!(window)))
+        }
+        sys::jaal_event_kind::JAAL_EVENT_COMPOSER_CATALOG if abi_minor >= 19 => {
+            Event::ComposerCatalog {
+                window: Window(field!(window)),
+                json: text(field!(url)),
+            }
+        }
+        sys::jaal_event_kind::JAAL_EVENT_COMPOSER_HISTORY_CLEARED if abi_minor >= 19 => {
+            Event::ComposerHistoryCleared(Window(field!(window)))
+        }
+        sys::jaal_event_kind::JAAL_EVENT_COMPOSER_INPUT if abi_minor >= 19 && has_1_1_fields => {
+            Event::ComposerInput {
+                window: Window(field!(window)),
+                text: text(field!(url)),
+                key: Key::from_raw(field!(key_code), field!(modifiers)),
+            }
         }
         sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED if index.is_some() => Event::TabMoved {
             tab: Tab(field!(tab)),
@@ -1144,7 +1236,12 @@ impl Engine {
         let before_defaults = std::mem::offset_of!(sys::jaal_engine_api, set_default_search);
         let before_restored_tab = std::mem::offset_of!(sys::jaal_engine_api, tab_open_restored);
         let before_overlays = std::mem::offset_of!(sys::jaal_engine_api, window_attach_overlay);
-        let before_autoplay = std::mem::offset_of!(sys::jaal_engine_api, get_block_autoplay);
+        let before_browser_service =
+            std::mem::offset_of!(sys::jaal_engine_api, browser_lease_start);
+        let before_favicons = std::mem::offset_of!(sys::jaal_engine_api, tab_favicon_copy);
+        let before_prefs = std::mem::offset_of!(sys::jaal_engine_api, get_pref);
+        let before_composer = std::mem::offset_of!(sys::jaal_engine_api, window_refresh_composer);
+        let before_autoplay = std::mem::offset_of!(sys::jaal_engine_api, get_site_autoplay);
         if major != ABI_MAJOR || table_size < before_imports {
             return Err(Error::Unsupported);
         }
@@ -1157,6 +1254,14 @@ impl Engine {
             let mut old = Box::<sys::jaal_engine_api>::default();
             let prefix = if table_size >= before_autoplay {
                 before_autoplay
+            } else if table_size >= before_composer {
+                before_composer
+            } else if table_size >= before_prefs {
+                before_prefs
+            } else if table_size >= before_favicons {
+                before_favicons
+            } else if table_size >= before_browser_service {
+                before_browser_service
             } else if table_size >= before_overlays {
                 before_overlays
             } else if table_size >= before_restored_tab {
@@ -1422,6 +1527,28 @@ impl Engine {
         Ok(Tab(out))
     }
 
+    /// Reads a setting from the engine's allow-list.
+    pub fn pref(&self, window: Window, name: &str) -> Result<Pref, Error> {
+        let api = self.api()?;
+        let get = api.get_pref.ok_or(Error::Unsupported)?;
+        let name = CString::new(name).map_err(|_| Error::Invalid)?;
+        read_json(|out, size, written| unsafe { get(window.0, name.as_ptr(), out, size, written) })
+    }
+
+    /// Writes a setting through Chromium's profile services.
+    pub fn set_pref(
+        &self,
+        window: Window,
+        name: &str,
+        value: &serde_json::Value,
+    ) -> Result<(), Error> {
+        let api = self.api()?;
+        let set = api.set_pref.ok_or(Error::Unsupported)?;
+        let name = CString::new(name).map_err(|_| Error::Invalid)?;
+        let value = CString::new(value.to_string()).map_err(|_| Error::Invalid)?;
+        check(unsafe { set(window.0, name.as_ptr(), value.as_ptr()) })
+    }
+
     /// Selects a built-in search engine for the window's profile.
     pub fn set_default_search(&self, window: Window, engine_id: &str) -> Result<(), Error> {
         let api = self.api()?;
@@ -1450,29 +1577,7 @@ impl Engine {
         Ok(api)
     }
 
-    /// Reads the profile's autoplay switch (ABI 1.16).
-    pub fn block_autoplay(&self, window: Window) -> Result<bool, Error> {
-        let get = self
-            .autoplay_api()?
-            .get_block_autoplay
-            .ok_or(Error::Unsupported)?;
-        let mut blocked = 0;
-        // SAFETY: blocked is writable for the duration of the call.
-        check(unsafe { get(window.0, &mut blocked) })?;
-        Ok(blocked != 0)
-    }
-
-    /// Changes the profile's autoplay switch for future page loads (ABI 1.16).
-    pub fn set_block_autoplay(&self, window: Window, blocked: bool) -> Result<(), Error> {
-        let set = self
-            .autoplay_api()?
-            .set_block_autoplay
-            .ok_or(Error::Unsupported)?;
-        // SAFETY: The engine validates the window handle.
-        check(unsafe { set(window.0, blocked.into()) })
-    }
-
-    /// Reads the explicit autoplay exception for an HTTP(S) origin (ABI 1.16).
+    /// Reads the explicit autoplay exception for an HTTP(S) origin (ABI 1.20).
     pub fn site_autoplay(&self, window: Window, url: &str) -> Result<bool, Error> {
         let get = self
             .autoplay_api()?
@@ -1485,7 +1590,7 @@ impl Engine {
         Ok(allowed != 0)
     }
 
-    /// Sets or removes the autoplay exception for an HTTP(S) origin (ABI 1.16).
+    /// Sets or removes the autoplay exception for an HTTP(S) origin (ABI 1.20).
     pub fn set_site_autoplay(&self, window: Window, url: &str, allowed: bool) -> Result<(), Error> {
         let set = self
             .autoplay_api()?
@@ -1573,6 +1678,12 @@ impl Engine {
         let close = self.api()?.tab_close.ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
         check(unsafe { close(tab.0) })
+    }
+
+    /// Closes a tab whose restore entry is managed by the caller.
+    pub fn close_tab_without_history(&self, tab: Tab) -> Result<(), Error> {
+        mock_call!(self, close_tab_without_history(tab));
+        self.close_tab(tab)
     }
 
     pub fn activate_tab(&self, tab: Tab) -> Result<(), Error> {
@@ -1739,6 +1850,18 @@ impl Engine {
         let stop = self.api()?.suggest_stop.ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
         check(unsafe { stop(window.0) })
+    }
+
+    /// Requests a fresh composer catalog using the local profile services.
+    pub fn refresh_composer(&self, window: Window) -> Result<(), Error> {
+        mock_call!(self, refresh_composer(window));
+        let api = self.api()?;
+        if api.abi_minor < 19 {
+            return Err(Error::Unsupported);
+        }
+        let refresh = api.window_refresh_composer.ok_or(Error::Unsupported)?;
+        // SAFETY: the handle is passed by value on the UI thread.
+        check(unsafe { refresh(window.0) })
     }
 
     /// The window's suggestions for the last [`Engine::suggest`].
@@ -2060,6 +2183,44 @@ impl Engine {
             height,
             bgra,
         })
+    }
+
+    fn favicon_api(&self) -> Result<&'static sys::jaal_engine_api, Error> {
+        let api = self.api()?;
+        if api.abi_minor < FAVICON_ABI_MINOR {
+            return Err(Error::Unsupported);
+        }
+        Ok(api)
+    }
+
+    /// Copies PNG bytes for the tab's current favicon at 2x scale. A stale
+    /// tab handle or image ID returns [`Error::Gone`].
+    pub fn copy_tab_favicon(&self, tab: Tab, id: ImageId) -> Result<Vec<u8>, Error> {
+        let copy = self
+            .favicon_api()?
+            .tab_favicon_copy
+            .ok_or(Error::Unsupported)?;
+        let mut size = 0;
+        // SAFETY: the null buffer asks for the byte count only.
+        check(unsafe { copy(tab.0, id.0, std::ptr::null_mut(), 0, &mut size) })?;
+        let mut png = vec![0; size as usize];
+        let mut copied = 0;
+        // SAFETY: png has room for size writable bytes.
+        check(unsafe { copy(tab.0, id.0, png.as_mut_ptr(), size, &mut copied) })?;
+        png.truncate(copied as usize);
+        Ok(png)
+    }
+
+    /// Starts a local favicon lookup for a page. The result arrives as
+    /// [`Event::PageFavicon`].
+    pub fn request_page_favicon(&self, window: Window, url: &str) -> Result<(), Error> {
+        let request = self
+            .favicon_api()?
+            .request_page_favicon
+            .ok_or(Error::Unsupported)?;
+        let url = CString::new(url).map_err(|_| Error::Invalid)?;
+        // SAFETY: url is NUL-terminated and valid for the call.
+        check(unsafe { request(window.0, url.as_ptr()) })
     }
 }
 

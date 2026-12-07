@@ -10,7 +10,7 @@ Chromium owns the browser process, native Views windows, tabs and profiles. `Jaa
 2. Post events and replies to the loop to avoid re-entering a GPUI update. The reserved-shortcut filter is synchronous and must return its decision inline. Defer a Views change if it can send GPUI a synchronous resize or focus message.
 3. Handles use slots and generations. Stale handles return `JAAL_ERR_GONE`. Chromium tab and window IDs are separate from jaal handles.
 4. Use C structs for frequent calls and JSON for infrequent data queries such as `extensions_list`. Follow the size/copy contract in the header.
-5. Strings passed into a call are borrowed for that call. Event strings are borrowed until the callback returns. Copy data the recipient keeps. Use image IDs and `image_copy` for icons.
+5. Strings passed into a call are borrowed for that call. Event strings and bytes are borrowed until the callback returns. Copy data the recipient keeps. Use image IDs for the current icon of a tab or extension. ABI 1.17 adds `tab_favicon_copy` for a tab's PNG and `request_page_favicon` for a PNG from local history.
 6. Chromium's tab model owns tabs, including popups, extension-created tabs and restored tabs. Follow its lifecycle events and preserve the real tab so its navigation state and opener survive.
 7. Return `JAAL_ERR_UNSUPPORTED` for unimplemented capabilities. Keep other failures distinguishable with the status codes in the header.
 
@@ -31,7 +31,7 @@ Keep the Chromium checkout outside this repo. On Windows it defaults to `C:\src\
 
 - Keep new behavior in the jaal layer. Use narrow `g_jaal_*` hooks in [hooks.h](../engine/src/jaal/hooks.h). A null hook keeps Chromium's behavior.
 - Apply patches in series order without fuzz. Replace binaries by path. Record provenance for upstream patches and drop a backport once the pin contains its fix.
-- Run `bun engine/scripts/apply.ts` to copy the jaal layer and reapply the ordered patches from the lock. Run `bun engine/scripts/check.ts` before every engine PR to compare the checkout against that result.
+- Run `bun engine/scripts/apply.ts` to copy the jaal layer and reapply the ordered patches from the lock. It writes only files whose bytes change, because the build compares mtimes: a new mtime on the patched `BRANDING` alone recompiles about 200 Chromium files. Run `bun engine/scripts/check.ts` before every engine PR to compare the checkout against that result.
 
 ## Windows overlays
 

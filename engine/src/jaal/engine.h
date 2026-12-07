@@ -10,9 +10,11 @@
 
 #include "base/callback_list.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/ref_counted_memory.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_multi_source_observation.h"
 #include "base/scoped_observation.h"
+#include "base/task/cancelable_task_tracker.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection.h"
 #include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
@@ -24,6 +26,7 @@
 #include "third_party/skia/include/core/SkBitmap.h"
 
 class GURL;
+class PrefChangeRegistrar;
 class Profile;
 
 namespace ui {
@@ -38,6 +41,7 @@ class TabInterface;
 namespace jaal {
 
 class Importer;
+class BrowserService;
 class JaalBrowserWindow;
 class ProfileDownloads;
 class ProfileExtensions;
@@ -161,6 +165,8 @@ class Engine : public TabStripModelObserver,
                      int key_code,
                      int blink_modifiers,
                      bool before_page);
+  void OnComposerInput(JaalBrowserWindow* window, std::string text,
+                       uint32_t key_code, uint32_t modifiers);
 
   // True while the app is inside one of the calls below. Anything that would
   // send a window message to the app's own views waits for the next task
@@ -171,8 +177,9 @@ class Engine : public TabStripModelObserver,
 
   // The C API, one method per call.
   jaal_status SetEventSink(jaal_event_sink sink, void* user_data);
-  jaal_status GetBlockAutoplay(jaal_handle window, uint8_t* out_blocked);
-  jaal_status SetBlockAutoplay(jaal_handle window, uint8_t blocked);
+  jaal_status GetPref(jaal_handle window, const char* name, char* json,
+                      uint32_t json_size, uint32_t* out_size);
+  jaal_status SetPref(jaal_handle window, const char* name, const char* json);
   jaal_status GetSiteAutoplay(jaal_handle window, const char* url,
                               uint8_t* out_allowed);
   jaal_status SetSiteAutoplay(jaal_handle window, const char* url,
@@ -232,6 +239,7 @@ class Engine : public TabStripModelObserver,
                            const char* text,
                            uint32_t cursor,
                            uint8_t prevent_inline);
+  jaal_status RefreshComposer(jaal_handle window);
   jaal_status SuggestStop(jaal_handle window);
   jaal_status SuggestionsList(jaal_handle window,
                               char* json,
@@ -242,6 +250,13 @@ class Engine : public TabStripModelObserver,
   jaal_status ImportStart(jaal_handle window, const char* request);
   jaal_status ImportPasswordsCsv(jaal_handle window, const char* path);
   jaal_status ImportStatus(char* json, uint32_t json_size, uint32_t* out_size);
+
+  jaal_status BrowserLeaseStart(jaal_handle tab, uint64_t* out_epoch);
+  jaal_status BrowserLeaseEnd(jaal_handle tab, uint64_t epoch);
+  jaal_status BrowserSnapshot(jaal_handle tab, uint64_t epoch,
+                             jaal_browser_reply reply, void* user_data);
+  jaal_status BrowserAct(jaal_handle tab, uint64_t epoch, const char* request,
+                        jaal_browser_reply reply, void* user_data);
   jaal_status WindowSetPaint(jaal_handle window,
                              const jaal_window_paint* paint);
   jaal_status WindowSetStyle(jaal_handle window,
@@ -253,6 +268,12 @@ class Engine : public TabStripModelObserver,
                         int32_t* out_height,
                         uint8_t* pixels,
                         uint32_t pixels_size);
+  jaal_status TabFaviconCopy(jaal_handle tab,
+                             uint32_t id,
+                             uint8_t* png,
+                             uint32_t png_size,
+                             uint32_t* out_size);
+  jaal_status RequestPageFavicon(jaal_handle window, const char* url);
   jaal_status ExtensionsList(jaal_handle tab,
                              char* json,
                              uint32_t json_size,
@@ -334,6 +355,8 @@ class Engine : public TabStripModelObserver,
     int client_width = 0;
     int client_height = 0;
     float scale = 1.0f;
+    uint64_t lease_epoch = 0;
+    scoped_refptr<base::RefCountedMemory> favicon_png;
   };
 
   Engine();
@@ -388,6 +411,8 @@ class Engine : public TabStripModelObserver,
   // Never delivers synchronously: the app must not see a callback while it is
   // inside a call.
   void PostEvent(PendingEvent event);
+  void WatchPrefs(Profile* profile);
+  void OnPrefChanged(Profile* profile, const char* name);
   void DeliverEvent(PendingEvent event);
   PendingEvent TabStateEvent(tabs::TabInterface* tab, jaal_handle window);
   std::optional<jaal_handle> WindowHandleForTab(tabs::TabInterface* tab);
@@ -410,6 +435,8 @@ class Engine : public TabStripModelObserver,
   HandleRegistry<JaalBrowserWindow> windows_;
   std::vector<std::string> pending_shell_urls_;
   HandleRegistry<tabs::TabInterface> tabs_;
+  BrowserService* BrowserServiceForTab(jaal_handle tab);
+  uint64_t browser_lease_epoch_ = 0;
 
   // Each tab's favicon as the app last heard of it. `generation` is the
   // bitmap's Skia generation ID, so an icon that didn't change keeps its
@@ -417,8 +444,10 @@ class Engine : public TabStripModelObserver,
   struct Favicon {
     uint32_t generation = 0;
     uint32_t image = 0;
+    std::vector<uint8_t> png;
   };
   std::map<tabs::TabInterface*, Favicon> favicons_;
+  base::CancelableTaskTracker favicon_requests_;
   // Each extension's action icon, the same way: the ID changes with the icon.
   std::map<std::string, Favicon> extension_icons_;
   // Only current images: image_copy answers JAAL_ERR_GONE for the rest.
@@ -437,6 +466,9 @@ class Engine : public TabStripModelObserver,
   // providers can report many times while one query runs.
   std::set<JaalBrowserWindow*> suggestions_event_pending_;
   void OnSuggestionsChanged(JaalBrowserWindow* window);
+  WindowSuggestions& SuggestionsFor(JaalBrowserWindow* window);
+  void OnComposerCatalog(JaalBrowserWindow* window, std::string json);
+  void OnComposerHistoryCleared(JaalBrowserWindow* window);
   // Other browsers' data, from the first import_scan on.
   std::unique_ptr<Importer> importer_;
   Importer& ImporterInstance();
@@ -448,6 +480,7 @@ class Engine : public TabStripModelObserver,
   bool downloads_event_pending_ = false;
   base::ScopedMultiSourceObservation<Profile, ProfileObserver>
       profile_observations_{this};
+  std::map<Profile*, std::unique_ptr<PrefChangeRegistrar>> pref_registrars_;
   bool extensions_event_pending_ = false;
 
   // Windows whose Ctrl+Shift+T came before Chrome had read the closed tabs

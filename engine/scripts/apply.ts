@@ -1,16 +1,21 @@
 // `bun engine/scripts/apply.ts`: put jaal into the Chromium checkout.
 //
 // 1. Checks the tree is at chromium.lock's commit.
-// 2. Restores the files touched by this series and the last applied series,
-//    then applies patches/series in order.
+// 2. Applies patches/series in order to clean copies, from the lock commit,
+//    of the files this series and the last applied series touch. Then writes
+//    each file whose bytes differ from the tree's, and deletes files only a
+//    patch had created. Unchanged files keep their mtime: the build compares
+//    mtimes, and a fresh one on BRANDING alone recompiles about 200 files.
+//    A patch that fails leaves the tree as it was.
 // 3. Copies engine/src into the tree (//jaal), writing only files that
 //    changed so the build doesn't recompile what it doesn't need to.
 //
 // Safe to run again after editing engine/src or a patch.
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { ENGINE, checkTreeCommit, chromiumSrc, lock, ownFiles, patchedFiles, run, series } from "./lib";
+import { ENGINE, checkTreeCommit, chromiumSrc, filesAtCommit, lock, matchesPatchedFile, ownFiles, patchedFiles, run, series } from "./lib";
 
 const src = chromiumSrc();
 checkTreeCommit(src);
@@ -26,17 +31,53 @@ const savePaths = (paths: string[]) => {
   renameSync(temporary, manifest);
 };
 
-// Keep both sets until the series succeeds so a later run can recover from a
-// partially applied series, even if it comes from a different branch.
+// Keep both sets until the tree is written so a later run also restores
+// files a crash left half done, even if it comes from a different branch.
 savePaths(resetPaths);
-if (resetPaths.length > 0) {
-  run(["git", "--literal-pathspecs", "checkout", lock().commit, "--", ...resetPaths], src);
+const stock = filesAtCommit(src, lock().commit, resetPaths);
+const binary = new Set(patches.flatMap(patchedFiles).filter((f) => f.binary).map((f) => f.path));
+// Outside any git repo, so `git apply` works there as a plain patch tool.
+const clean = mkdtempSync(join(tmpdir(), "jaal-apply-"));
+let written = 0;
+let removed = 0;
+try {
+  for (const [path, data] of stock) {
+    mkdirSync(dirname(join(clean, path)), { recursive: true });
+    writeFileSync(join(clean, path), data);
+  }
+  for (const patch of patches) {
+    // The user's core.autocrlf would turn LF into CRLF here.
+    run(["git", "-c", "core.autocrlf=false", "apply", join(ENGINE, "patches", patch)], clean);
+    console.log(`applied          ${patch}`);
+  }
+  for (const path of resetPaths) {
+    const target = join(src, path);
+    const want = existsSync(join(clean, path)) ? readFileSync(join(clean, path)) : undefined;
+    const have = existsSync(target) ? readFileSync(target) : undefined;
+    if (want === undefined) {
+      if (have !== undefined) {
+        rmSync(target);
+        removed++;
+      }
+      continue;
+    }
+    // A Windows checkout with core.autocrlf has CRLF in text files where the
+    // patched copy has LF; that counts as unchanged, as in check.ts.
+    if (have !== undefined && matchesPatchedFile(want, have, binary.has(path))) continue;
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, want);
+    written++;
+  }
+} finally {
+  rmSync(clean, { recursive: true, force: true });
 }
-for (const patch of patches) {
-  run(["git", "apply", join(ENGINE, "patches", patch)], src);
-  console.log(`applied          ${patch}`);
-}
+// The index of a touched path goes back to the lock commit, as
+// `git checkout <lock> -- <path>` used to leave it. A file only a patch
+// creates stays untracked.
+const tracked = resetPaths.filter((path) => stock.has(path));
+if (tracked.length > 0) run(["git", "--literal-pathspecs", "reset", "-q", lock().commit, "--", ...tracked], src);
 savePaths(paths);
+console.log(`patched files: ${written} written, ${removed} removed, ${resetPaths.length - written - removed} unchanged`);
 
 const files = ownFiles(src);
 let copied = 0;

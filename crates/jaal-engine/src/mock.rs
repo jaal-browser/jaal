@@ -267,6 +267,14 @@ impl State {
     }
 
     pub(super) fn close_tab(&mut self, tab: Tab) -> Result<(), Error> {
+        self.remove_tab(tab, true)
+    }
+
+    pub(super) fn close_tab_without_history(&mut self, tab: Tab) -> Result<(), Error> {
+        self.remove_tab(tab, false)
+    }
+
+    fn remove_tab(&mut self, tab: Tab, keep_history: bool) -> Result<(), Error> {
         let state = self.tabs.remove(&tab).ok_or(Error::Gone)?;
         let state = MockTab {
             find: None,
@@ -279,7 +287,9 @@ impl State {
             .position(|&item| item == tab)
             .ok_or(Error::Internal)?;
         window.tabs.remove(index);
-        window.closed.push((index, state));
+        if keep_history {
+            window.closed.push((index, state));
+        }
         let activated = if window.active == Some(tab) {
             window.active = window
                 .tabs
@@ -429,6 +439,18 @@ impl State {
         for tab in loading {
             self.emit(Event::TabState(self.tab_state(tab, None)));
         }
+        Ok(())
+    }
+
+    pub(super) fn refresh_composer(&mut self, window: Window) -> Result<(), Error> {
+        self.window(window)?;
+        let pages: Vec<_> = self.history.iter().map(|page| serde_json::json!({
+            "url": page.url, "title": page.title, "kind": "history", "visits": 1, "last_visit": 0,
+        })).collect();
+        self.emit(Event::ComposerCatalog {
+            window,
+            json: serde_json::json!({"pages": pages, "engines": []}).to_string(),
+        });
         Ok(())
     }
 

@@ -5,6 +5,24 @@ import { join, resolve } from "node:path";
 export const ENGINE = resolve(import.meta.dir, "..");
 export const REPO = resolve(ENGINE, "..");
 
+export const ENGINE_ABI_FILE = "jaal-engine-abi.json";
+
+export function readEngineAbi(path: string): { major: number; minor: number } {
+  const source = readFileSync(path, "utf8");
+  const value = (part: "MAJOR" | "MINOR") => {
+    const match = new RegExp(`JAAL_ENGINE_ABI_${part}(?:\\s*:\\s*u32\\s*=|\\s+)\\s*(\\d+)`).exec(source);
+    if (!match) throw new Error(`${path} has no JAAL_ENGINE_ABI_${part}`);
+    return Number(match[1]);
+  };
+  return { major: value("MAJOR"), minor: value("MINOR") };
+}
+
+export async function hashFile(path: string): Promise<string> {
+  const hash = new Bun.CryptoHasher("sha256");
+  for await (const chunk of Bun.file(path).stream()) hash.update(chunk);
+  return hash.digest("hex");
+}
+
 export function chromiumSrc(): string {
   const fromEnv = process.env.JAAL_CHROMIUM_SRC;
   if (fromEnv) return fromEnv;
@@ -67,6 +85,29 @@ export function matchesPatchedFile(want: Buffer, have: Buffer, binary: boolean):
   } catch {
     return false;
   }
+}
+
+// Each path's bytes at `commit`, read with one git process. A path the
+// commit doesn't have, such as a file a patch creates, is left out.
+export function filesAtCommit(src: string, commit: string, paths: string[]): Map<string, Buffer> {
+  const r = Bun.spawnSync(["git", "cat-file", "--batch"], {
+    cwd: src, stdin: Buffer.from(paths.map((path) => `${commit}:${path}\n`).join("")), stdout: "pipe", stderr: "pipe",
+  });
+  if (r.exitCode !== 0) throw new Error(`git cat-file failed in ${src}: ${r.stderr.toString()}`);
+  const out = r.stdout;
+  const files = new Map<string, Buffer>();
+  let at = 0;
+  for (const path of paths) {
+    const end = out.indexOf(10, at);
+    const header = out.subarray(at, end).toString();
+    at = end + 1;
+    const blob = /^[0-9a-f]+ blob (\d+)$/.exec(header);
+    if (!blob) continue;
+    const size = Number(blob[1]);
+    files.set(path, Buffer.from(out.subarray(at, at + size)));
+    at += size + 1;
+  }
+  return files;
 }
 
 export function run(cmd: string[], cwd: string, opts: { allowFail?: boolean } = {}) {

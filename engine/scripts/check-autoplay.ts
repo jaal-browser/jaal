@@ -4,14 +4,14 @@ import { freemem } from "node:os";
 import { join } from "node:path";
 import {
   EXE, children, devToolsFlag, devToolsHttp, finish, inBackground, profileDir,
-  ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground,
+  ps, readLog, record, sharedOverlay, sharedOverlayRequested, sharedRegion,
+  sleep, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
 import { DevTools, type Page } from "./daily-devtools";
 
 // The suite runs the local fixture. Pass --youtube for the separate live probe.
 const youtube = process.argv.includes("--youtube");
 const watchUrl = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
-const soundSettings = "chrome://settings/content/sound";
 
 const media = Bun.file(join(import.meta.dir, "../test/autoplay.webm"));
 const fixture = Bun.file(join(import.meta.dir, "../test/autoplay.html"));
@@ -88,16 +88,29 @@ async function bothPlay(page: Page) {
   });
 }
 
-// Settings uses nested shadow roots. Drive its actual toggle so this also
-// checks the WebUI handler and profile preference.
-const findToggle = [
-  "const find = root => root.querySelector('#blockAutoplaySetting') ||",
-  "  [...root.querySelectorAll('*')].map(el => el.shadowRoot && find(el.shadowRoot)).find(Boolean);",
-  "const toggle = find(document);",
-].join("\n");
-const toggleValue = (page: Page) => page.evaluate<boolean | null>(
-  "(() => {" + findToggle + "return toggle && !toggle.hidden ? toggle.pref?.value ?? null : null;})()",
-);
+async function turnOffAutoplayBlocking(page: Page, hwnd: string) {
+  const baseline = children(hwnd).map(window => window.hwnd);
+  const after = readLog(log).length;
+  const marker = (prefix: string, offset = after) => readLog(log)
+    .slice(offset).split(/\r?\n/).findLast(line => line.startsWith(prefix));
+  await page.key(",", 0xbc, 2);
+  await waitFor("Settings to open", 8_000, () => marker("ui: settings opened"));
+  const settings = await waitFor("the Settings view", 8_000, () =>
+    sharedOverlayRequested() ? sharedRegion(hwnd, log, "settings") :
+      children(hwnd).find(window => window.visible && window.className === "Zed::Window" &&
+        !baseline.includes(window.hwnd)),
+  );
+  ps("postchars", settings.hwnd, "autoplay");
+  await waitFor("the Settings search result", 8_000, () => marker("ui: settings target results-Autoplay "));
+  const checked = await waitFor("the checked Block autoplay switch", 8_000, () => marker("ui: settings target autoplay-true "));
+  const [left, top, right, bottom] = checked.split(" ").slice(-4).map(Number);
+  assert.ok(left < right && top < bottom, checked);
+  const beforeToggle = readLog(log).length;
+  ps("postclick", settings.hwnd, Math.floor((left + right) / 2), Math.floor((top + bottom) / 2));
+  await waitFor("the unchecked Block autoplay switch", 8_000, () => marker("ui: settings target autoplay-false ", beforeToggle));
+  ps("postkey", settings.hwnd, "esc");
+  await waitFor("Settings to close", 8_000, () => marker("ui: settings closed", beforeToggle));
+}
 
 async function checkFixture(page: Page, pid: number) {
   await blocked(page);
@@ -115,7 +128,7 @@ async function checkFixture(page: Page, pid: number) {
 
   const scale = Number((await waitFor("the window's scale", 10_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
   const main = await waitFor("the browser window", 10_000, () => topLevel(pid).find(w => w.owner === "0"));
-  const side = () => children(main.hwnd)
+  const side = () => sharedOverlayRequested() ? sharedOverlay(main.hwnd)?.hwnd : children(main.hwnd)
     .filter(c => c.visible && c.className === "Zed::Window")
     .sort((a, b) => (b.rect.bottom - b.rect.top) - (a.rect.bottom - a.rect.top))[0]?.hwnd;
   const px = (dip: number) => Math.round(dip * scale);
@@ -136,12 +149,7 @@ async function checkFixture(page: Page, pid: number) {
   await blocked(page);
   record("autoplay site panel allows autoplay for one origin", true, "both videos play without a click on the allowed origin");
 
-  await navigate(page, soundSettings);
-  await until("the checked Block autoplay switch", async () => (await toggleValue(page)) === true);
-  await page.evaluate(
-    "(() => {" + findToggle + "toggle.shadowRoot.querySelector('cr-toggle').click();})()",
-  );
-  await until("the unchecked Block autoplay switch", async () => (await toggleValue(page)) === false);
+  await turnOffAutoplayBlocking(page, main.hwnd);
   await navigate(page, origin.replace("127.0.0.1", "localhost") + "/?chrome-default");
   await loadedFixture(page);
   await until("Chrome's muted autoplay", async () => playing((await sample(page)).videos[0]));

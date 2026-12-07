@@ -44,6 +44,25 @@ pub fn for_commands(query: &str, commands: &[Command]) -> Results {
     Results { blocks: rows }
 }
 
+pub fn for_setting(text: &str) -> Option<Results> {
+    let (section, query) = crate::settings::composer_target(text)?;
+    Some(Results {
+        blocks: vec![Block::Row(Row {
+            pick: Pick::Run(Run::Settings(section, query)),
+            lead: Lead::Glyph(section.icon()),
+            title: if query.is_empty() { "Settings" } else { query }.into(),
+            detail: if query.is_empty() {
+                String::new()
+            } else {
+                format!("Settings › {}", section.label())
+            },
+            kind: String::new(),
+            keys: "",
+            fill: String::new(),
+        })],
+    })
+}
+
 pub struct CommandState {
     pub sidebar_hidden: bool,
     pub space_name: String,
@@ -123,9 +142,16 @@ pub fn commands(state: &CommandState) -> Vec<Command> {
             icons::DOWNLOAD,
         ),
         command(
-            Run::OpenPage("chrome://settings"),
+            Run::Settings(crate::settings::Section::General, ""),
             "Settings",
             "preferences options",
+            "Ctrl ,",
+            icons::SITE,
+        ),
+        command(
+            Run::SetDarkMode,
+            "Dark mode",
+            "dark theme|enable dark mode",
             "",
             icons::SITE,
         ),
@@ -244,12 +270,26 @@ pub fn commands(state: &CommandState) -> Vec<Command> {
                 "Ctrl W",
                 icons::CLOSE,
             ),
+            command(
+                Run::Menu(Action::MuteTab(*tab, true)),
+                "Mute tab",
+                "mute this tab|mute this",
+                "",
+                icons::SITE,
+            ),
+            command(
+                Run::Menu(Action::MuteTab(*tab, false)),
+                "Unmute tab",
+                "unmute this tab|unmute this",
+                "",
+                icons::SITE,
+            ),
         ]);
         if *in_today {
             list.push(command(
                 Run::Menu(Action::PinTab(*tab)),
                 "Pin this tab",
-                "",
+                "pin this",
                 "",
                 icons::PIN,
             ));
@@ -260,6 +300,31 @@ pub fn commands(state: &CommandState) -> Vec<Command> {
                 "",
                 icons::STAR,
             ));
+            for choice in crate::library::snooze_choices(
+                crate::library::now(),
+                crate::library::local_offset(),
+            ) {
+                let when = choice.label.to_lowercase();
+                let title = if when.starts_with("in ")
+                    || when.starts_with("this ")
+                    || when.starts_with("next ")
+                    || when == "indefinitely"
+                {
+                    format!("Snooze this {when}")
+                } else {
+                    format!("Snooze this until {when}")
+                };
+                list.push(Command {
+                    detail: choice.when,
+                    ..command(
+                        Run::Menu(Action::Snooze(*tab, choice.wake, choice.label)),
+                        &title,
+                        "later",
+                        "",
+                        icons::CLOCK,
+                    )
+                });
+            }
         }
     }
     for (id, name) in &state.other_spaces {

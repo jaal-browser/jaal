@@ -29,6 +29,7 @@ import {
   displayVersion,
   jaalVersion,
   lock,
+  readEngineAbi,
   run,
 } from "./lib";
 
@@ -80,12 +81,6 @@ export function copyWindowsEngine(out: string, folder: string): string[] {
     else missing.push(`${dir}/`);
   }
   return missing;
-}
-
-function abi(): { major: number; minor: number } {
-  const header = readFileSync(join(ENGINE, "public", "jaal_engine.h"), "utf8");
-  const value = (name: string) => Number(header.match(new RegExp(`#define ${name} (\\d+)`))?.[1]);
-  return { major: value("JAAL_ENGINE_ABI_MAJOR"), minor: value("JAAL_ENGINE_ABI_MINOR") };
 }
 
 function sha256File(path: string): string {
@@ -142,7 +137,7 @@ if (import.meta.main) {
     build: n,
     chromium: { version, commit },
     jaal: { version: jaalVersion(), commit: run(["git", "rev-parse", "HEAD"], REPO).out.trim() },
-    abi: abi(),
+    abi: readEngineAbi(join(ENGINE, "public", "jaal_engine.h")),
     gn_args: readFileSync(join(out, "args.gn"), "utf8"),
     ui_library: uiLibrary,
     missing,
@@ -174,6 +169,7 @@ if (import.meta.main) {
     const uiPath = join(appFolder, uiLibrary.dir, uiLibrary.file);
     cpSync(ui, uiPath);
     if (os === "windows") {
+      if (process.argv.includes("--ai")) cpSync(flag("--ai"), join(appFolder, "jaal-ai.exe"));
       cpSync(join(ENGINE, "scripts", "install-app.ps1"), join(appFolder, "install.ps1"));
     } else {
       const symbols = run(["nm", "-gU", uiPath], REPO).out;

@@ -6,6 +6,7 @@ use gpui::{
 use jaal_engine::TabCommand;
 use jaal_shared::bench::{frames_enabled, mark};
 
+use super::sidebar_view::{NextSidebarControl, PreviousSidebarControl, SIDEBAR_CONTEXT};
 use super::window_layout::SidebarReveal;
 use super::{
     ClearBrowsingData, CloseTab, DevTools, DevToolsConsole, DevToolsInspect, EDGE, Find, FindNext,
@@ -112,9 +113,23 @@ impl Shell {
             .text_size(px(13.))
             .line_height(px(17.))
             .text_color(theme.ink)
+            .key_context(SIDEBAR_CONTEXT)
             .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &NextSidebarControl, window, _| {
+                if this.menu.is_none() && this.renaming.is_none() {
+                    window.focus_next();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &PreviousSidebarControl, window, _| {
+                if this.menu.is_none() && this.renaming.is_none() {
+                    window.focus_prev();
+                }
+            }))
             .on_action(cx.listener(|this, _: &NewTab, window, cx| {
                 this.run_shortcut(Shortcut::NewTab, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &super::OpenSettings, window, cx| {
+                this.run_shortcut(Shortcut::OpenSettings, window, cx)
             }))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
                 this.run_shortcut(Shortcut::CloseTab, window, cx)
@@ -236,10 +251,15 @@ impl Shell {
                 div()
                     .relative()
                     .flex_none()
-                    .child(match self.render_library_address(cx) {
-                        Some(library) => library,
-                        None => self.render_address(cx).into_any_element(),
-                    })
+                    .child(
+                        match self
+                            .render_settings_address(cx)
+                            .or_else(|| self.render_library_address(cx))
+                        {
+                            Some(library) => library,
+                            None => self.render_address(cx).into_any_element(),
+                        },
+                    )
                     .child(
                         canvas(
                             move |bounds, _, _| {
@@ -537,8 +557,18 @@ impl Render for Shell {
             .as_ref()
             .filter(|view| view.child.is_none());
         let crash = self.crash_view.as_ref().filter(|view| view.child.is_none());
-        let page_view = library
+        let page_view = self
+            .settings_view
+            .as_ref()
+            .filter(|view| view.child.is_none())
             .map(|view| gpui::AnyView::from(view.entity.clone()))
+            .or_else(|| library.map(|view| gpui::AnyView::from(view.entity.clone())))
+            .or_else(|| {
+                self.thread_view
+                    .as_ref()
+                    .filter(|view| view.child.is_none())
+                    .map(|view| gpui::AnyView::from(view.entity.clone()))
+            })
             .or_else(|| crash.map(|view| gpui::AnyView::from(view.entity.clone())))
             .map(|view| overlay::place(window, self.page_placement).child(view));
         let prompt = self

@@ -146,7 +146,8 @@ const since = () => {
   mark = readLog(log).length;
 };
 
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), `--google-base-url=http://${HOST}/`, ...inBackground()], {
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), `--google-base-url=http://${HOST}/`,
+  "--host-resolver-rules=MAP example.com 127.0.0.1, MAP unrelated.example 127.0.0.1", "--no-proxy-server", ...inBackground()], {
   env: { ...process.env, JAAL_UI_URL: GARDEN, JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",
@@ -389,6 +390,63 @@ try {
   ps("print", main.hwnd, shot);
   record("address bar: Chromium's calculator answer appears in a card", servedAnswer && answer === true, shot);
   ps("postkey", calculator.hwnd, "esc");
+  await closed(calculator.hwnd);
+
+  const compose = async (text: string, page = GARDEN) => {
+    since();
+    await ctrlKey(page, VK_T);
+    const bar = await openBar(`the composer for ${text}`);
+    ps("postchars", bar.hwnd, text);
+    return bar;
+  };
+
+  const siteSearch = await compose("yt lofi");
+  const youtube = await waitFor("the local YouTube search", 5_000, () =>
+    fresh().includes('ui: composer local Search "lofi" Search YouTube'),
+  ).catch(() => false);
+  record("composer: yt lofi puts YouTube search first", youtube === true, "Search YouTube · lofi");
+  ps("postkey", siteSearch.hwnd, "esc");
+  await closed(siteSearch.hwnd);
+
+  const bang = await compose("lofi !yt");
+  const bangSearch = await waitFor("the trailing YouTube bang", 5_000, () =>
+    fresh().includes('ui: composer local Search "lofi" Search YouTube'),
+  ).catch(() => false);
+  record("composer: a trailing !yt resolves to YouTube search", bangSearch === true, "lofi !yt");
+  ps("postkey", bang.hwnd, "esc");
+  await closed(bang.hwnd);
+
+  const question = await compose("what is a tab group");
+  const ask = await waitFor("Ask for a question without punctuation", 5_000, () =>
+    fresh().includes('ui: composer local Ask "what is a tab group"'),
+  ).catch(() => false);
+  record("composer: a question offers Ask", ask === true, "what is a tab group");
+  ps("postkey", question.hwnd, "esc");
+  await closed(question.hwnd);
+
+  const fixtures = ["example.com/garden-notes", "example.com/other-page", "unrelated.example/"].map((address) =>
+    `http://${address.replace("/", `:${server.port}/`)}`,
+  );
+  const fixtureTabs = [];
+  for (const url of fixtures) {
+    devToolsHttp(profile, `/json/new?${encodeURIComponent(url)}`, "PUT");
+    fixtureTabs.push(await waitFor(`the tab at ${url}`, 10_000, () => targets().find((tab) => tab.url === url)));
+  }
+  const lastTarget = fixtureTabs[2];
+  const close = await compose("close tabs from example.com", lastTarget.url);
+  const count = await waitFor("the close count", 5_000, () =>
+    fresh().includes('ui: composer local Command "Close 2 tabs from example.com" Press Enter to close'),
+  );
+  const beforeClose = targets();
+  ps("postkey", close.hwnd, "enter");
+  const remaining = await waitFor("only the two matching tabs to close", 10_000, () => {
+    const tabs = targets();
+    return tabs.length === beforeClose.length - 2 &&
+      beforeClose.every(({ id }) => tabs.some((tab) => tab.id === id) === !fixtureTabs.slice(0, 2).some((tab) => tab.id === id));
+  }).catch(() => false);
+  record("composer: close tabs from example.com previews and closes exactly two tabs", count && remaining === true,
+    targets().map((tab) => tab.url).join(", "));
+  await closed(close.hwnd);
 
   // Chrome keeps DevTools running after the last window closes. Ask it to
   // quit so it flushes history and releases its exclusive database lock.

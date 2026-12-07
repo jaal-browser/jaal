@@ -8,7 +8,7 @@ use gpui::{
 };
 use jaal_engine::{MediaAction, Tab};
 
-use super::{Shell, favicon, split_url};
+use super::{Shell, split_url};
 use crate::icons;
 use crate::log;
 
@@ -76,7 +76,6 @@ impl Shell {
         let row = self.row_for(media.tab)?;
         let theme = &self.theme;
         let (host, _) = split_url(&row.url);
-        let image = row.favicon.as_ref().map(|(_, image)| image.clone());
         let button = |id: &'static str, icon: &'static str| {
             div()
                 .id(id)
@@ -113,7 +112,7 @@ impl Shell {
                 .border_1()
                 .border_color(theme.tile_edge)
                 .on_click(cx.listener(move |this, _, _, cx| this.activate_tab(tab, cx)))
-                .child(favicon(&host, image.as_ref(), theme))
+                .child(self.page_favicon("media", &row.url, Some(row)))
                 .child(
                     div()
                         .flex_1()

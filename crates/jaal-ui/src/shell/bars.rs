@@ -1,9 +1,11 @@
 use gpui::{AppContext, Context};
 use jaal_engine::Tab;
+use std::rc::Rc;
 
 use super::{LayoutMode, Shell, Shortcut};
 use crate::bar_model::{self, ActiveTab, CommandState, OpenTab, Resume, Run, Site};
 use crate::command_bar::{BarContext, BarMode, CommandBar};
+use crate::composer::{Entry, Source};
 use crate::{find_bar::FindBar, log, overlay::Hosted, sidebar::Place};
 
 impl Shell {
@@ -17,7 +19,10 @@ impl Shell {
         if self.native_modal || self.layout_mode == Some(LayoutMode::PageAlone) {
             return;
         }
+        self.close_settings(false, cx);
         self.close_command_bar(false, cx);
+        self.composer_input = (mode == BarMode::NewTab).then(Vec::new);
+        let _ = self.engine.refresh_composer(self.engine_window);
         let shell = cx.entity().downgrade();
         let context = self.bar_context(mode);
         let owned_popup = self.shared_overlay
@@ -26,6 +31,9 @@ impl Shell {
                 .is_some_and(|info| info.client_width < crate::command_bar::BAR_WIDTH);
         if self.engine.is_mock() || (self.shared_overlay && !owned_popup) {
             self.later_in_window(cx, move |this, window, cx| {
+                if mode == BarMode::NewTab && this.composer_input.is_none() {
+                    return;
+                }
                 let theme = this.theme.clone();
                 let insets = (this.page_left(), this.page_right());
                 let bar = cx.new(|cx| {
@@ -43,6 +51,7 @@ impl Shell {
                 });
                 crate::activate(window);
                 this.command_bar = Some(Hosted::inline(bar));
+                this.replay_composer_input(cx);
                 log(&format!("ui: command bar opened ({mode:?})"));
                 cx.notify();
             });
@@ -63,9 +72,55 @@ impl Shell {
             Some(bar) => {
                 log(&format!("ui: command bar opened ({mode:?})"));
                 self.command_bar = Some(bar);
+                self.replay_composer_input(cx);
             }
-            None => log("ui: could not open the command bar"),
+            None => {
+                self.composer_input = None;
+                log("ui: could not open the command bar");
+            }
         }
+    }
+
+    fn replay_composer_input(&mut self, cx: &mut Context<Self>) {
+        let Some(queue) = self.composer_input.take() else {
+            return;
+        };
+        let Some(bar) = self.command_bar.as_ref().map(|bar| bar.entity.clone()) else {
+            return;
+        };
+        if !queue.is_empty() {
+            // Replaying Enter or Escape can close the bar and update Shell.
+            // Run after Shell's current update has released the entity.
+            cx.defer(move |cx| {
+                for (text, key) in queue {
+                    if bar.update(cx, |bar, cx| bar.buffered_input(&text, key, cx)) {
+                        break;
+                    }
+                }
+            });
+        }
+    }
+
+    pub(super) fn update_composer_catalog(&mut self, json: String, cx: &mut Context<Self>) {
+        let parse = cx
+            .background_executor()
+            .spawn(async move { crate::composer::Catalog::from_engine(&json) });
+        self.composer_catalog_task = Some(cx.spawn(async move |shell, cx| {
+            let catalog = match parse.await {
+                Ok(catalog) => Rc::new(catalog),
+                Err(error) => {
+                    log(&format!("ui: composer catalog: {error}"));
+                    return;
+                }
+            };
+            let _ = shell.update(cx, |shell, cx| {
+                shell.composer_catalog = catalog.clone();
+                if let Some(bar) = &shell.command_bar {
+                    bar.entity
+                        .update(cx, |bar, cx| bar.set_catalog(catalog, cx));
+                }
+            });
+        }));
     }
 
     fn bar_context(&self, mode: BarMode) -> BarContext {
@@ -73,10 +128,9 @@ impl Shell {
         let is_today = |tab: Tab| matches!(place_of(tab), Some(Place::Today(_)));
         // Loading into this tab, the tab itself is no place to switch to.
         let loads_here = mode != BarMode::NewTab;
-        let tabs = self
+        let close_targets: Vec<_> = self
             .tabs
             .iter()
-            .filter(|row| !(loads_here && Some(row.tab) == self.active))
             .map(|row| OpenTab {
                 tab: row.tab,
                 title: row.title.to_string(),
@@ -87,12 +141,11 @@ impl Shell {
                 ),
             })
             .collect();
-        let icons = self
-            .tabs
+        let tabs = close_targets
             .iter()
-            .filter_map(|row| Some((row.tab, row.favicon.as_ref()?.1.clone())))
+            .filter(|row| !(loads_here && Some(row.tab) == self.active))
+            .cloned()
             .collect();
-
         let space = self.layout.active();
         let site = |place: Place, saved: &crate::sidebar::Saved| Site {
             place,
@@ -171,16 +224,74 @@ impl Shell {
                 .collect(),
             tab: active.clone(),
         });
+        let library = sites
+            .iter()
+            .map(|site| {
+                Entry::new(
+                    Source::Saved,
+                    site.title.clone(),
+                    site.url.clone(),
+                    bar_model::Pick::OpenSite(site.place, site.url.clone()),
+                    1,
+                    0,
+                )
+            })
+            .chain(self.library.tasks.iter().rev().filter_map(|task| {
+                let last = task.last_page()?;
+                Some(Entry::new(
+                    if task.later.is_some() {
+                        Source::Later
+                    } else if task.saved {
+                        Source::Saved
+                    } else {
+                        Source::Journal
+                    },
+                    task.title.clone(),
+                    last.url.clone(),
+                    bar_model::Pick::Reopen(task.id),
+                    1,
+                    task.closed,
+                ))
+            }))
+            .chain(
+                self.downloads
+                    .iter()
+                    .filter(|file| {
+                        file.state == jaal_engine::DownloadState::Complete
+                            && !file.dangerous
+                            && file.file_exists
+                    })
+                    .map(|file| {
+                        Entry::new(
+                            Source::Download,
+                            file.name.clone(),
+                            String::new(),
+                            bar_model::Pick::Run(Run::OpenDownload(file.id)),
+                            1,
+                            0,
+                        )
+                    }),
+            )
+            .collect();
         BarContext {
+            ai_available: self.ai.available(),
             mode,
             tabs,
-            icons,
+            close_targets,
+            catalog: self.composer_catalog.clone(),
+            learning: self.composer_learning.clone(),
+            library,
+            favicons: self.favicons.clone(),
             sites,
             resume,
             commands,
             space_name: space.name.clone(),
             space_icon: space.icon.clone(),
             space_hue: space.look.accent_hue(),
+            ask_tab: self
+                .active_row()
+                .filter(|row| row.url.starts_with("https://") || row.url.starts_with("http://"))
+                .map(|row| row.tab),
             this_tab: active,
         }
     }
@@ -191,11 +302,27 @@ impl Shell {
         self.later_in_window(cx, move |this, window, cx| {
             log(&format!("ui: bar runs {run:?}"));
             match run {
+                Run::Settings(section, query) => this.open_settings(section, query.into(), cx),
                 Run::Shortcut(shortcut) => this.run_shortcut(shortcut, window, cx),
                 Run::Menu(action) => this.run_menu_action(action, window, cx),
                 Run::ClearToday => this.clear_today(cx),
                 Run::OpenPage(url) => this.open_tab(url, cx),
                 Run::SwitchSpace(id) => this.set_active_space(id, true, cx),
+                Run::SetDarkMode => {
+                    this.change_setting(crate::settings::Setting::Theme, "dark", cx)
+                }
+                Run::CloseTabs { host, tabs } => {
+                    for tab in tabs {
+                        if this.tabs.iter().any(|open| {
+                            open.tab == tab && crate::composer::matches_domain(&open.url, &host)
+                        }) {
+                            this.close_tab_in_place(tab);
+                        }
+                    }
+                }
+                Run::OpenDownload(id) => {
+                    this.act_on_download(id, jaal_engine::DownloadAction::Open, cx)
+                }
                 Run::SetUpAgain => this.open_setup(crate::onboarding::steps::Mode::Again, cx),
                 Run::ImportFromBrowser => {
                     this.open_setup(crate::onboarding::steps::Mode::ImportOnly, cx)
@@ -211,6 +338,7 @@ impl Shell {
     }
 
     pub fn close_command_bar(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
+        self.composer_input = None;
         let Some(bar) = self.command_bar.take() else {
             return;
         };

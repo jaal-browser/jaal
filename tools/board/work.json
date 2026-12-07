@@ -1,0 +1,144 @@
+{
+  "alpha": {
+    "name": "Private Alpha 1",
+    "release": "private-alpha-1",
+    "installer": "C:\\Users\\kaust\\Downloads\\jaal-alpha\\depot-47753623024\\jaal-browser-alpha-Setup.exe"
+  },
+  "items": [
+    {
+      "title": "Land #72, #68, #69",
+      "area": "build",
+      "model": "Sol",
+      "status": "working",
+      "thread": "t3-thread://v2/8ee5c7b6-5d37-449d-acac-4dc08b456bd2/thread:delegated-task:command%3Amcp%3A7465dad5-c070-4e1d-8401-89b1deb7e3f2%3Adelegate-task%3A0a9a4e8d-2456-4b9b-b0ee-0448d952f6d2",
+      "pr": 72,
+      "now": "Reviewing and merging #72, #68 and #69, checking main after each",
+      "updated": "2026-12-07T04:45:00-05:00"
+    },
+    {
+      "title": "Real site favicons",
+      "area": "UI",
+      "model": "Sol",
+      "status": "working",
+      "thread": "t3-thread://v2/8ee5c7b6-5d37-449d-acac-4dc08b456bd2/thread:delegated-task:command%3Amcp%3Abc1e526c-63ce-487b-b9c5-55dda4ed0e50%3Adelegate-task%3A1b9e6b2a-a6d7-4441-be1e-066c873dc5bd",
+      "pr": 75,
+      "branch": "ui/real-favicons",
+      "now": "Draft PR: show real favicons for saved pages",
+      "updated": "2026-12-07T04:45:00-05:00"
+    },
+    {
+      "title": "Pinned tabs: X closes",
+      "area": "UI",
+      "model": "Sol",
+      "status": "working",
+      "thread": "t3-thread://v2/8ee5c7b6-5d37-449d-acac-4dc08b456bd2/thread:delegated-task:command%3Amcp%3Aaaba1739-b2dd-4994-b5f0-532719114dd3%3Adelegate-task%3A39cffc0f-1d63-439f-ad6d-e0eb5a00b9af",
+      "pr": 74,
+      "branch": "ui/pinned-close",
+      "now": "PR open with checks passing: X closes a pinned tab into the Library",
+      "updated": "2026-12-07T04:45:00-05:00"
+    },
+    {
+      "title": "Block autoplay like Zen",
+      "area": "engine",
+      "model": "Sol",
+      "status": "working",
+      "thread": "t3-thread://v2/8ee5c7b6-5d37-449d-acac-4dc08b456bd2/thread:delegated-task:command%3Amcp%3Aaaba1739-b2dd-4994-b5f0-532719114dd3%3Adelegate-task%3A046b1173-b7fb-4a35-a45b-677ced21304d",
+      "pr": 76,
+      "branch": "engine/block-autoplay",
+      "now": "Draft PR: block page autoplay by default",
+      "updated": "2026-12-07T04:45:00-05:00"
+    },
+    {
+      "title": "Helium patches and built-in uBlock Origin plan",
+      "area": "extensions",
+      "model": "Opus",
+      "status": "working",
+      "thread": "t3-thread://v2/8ee5c7b6-5d37-449d-acac-4dc08b456bd2/thread:delegated-task:command%3Amcp%3Aaaba1739-b2dd-4994-b5f0-532719114dd3%3Adelegate-task%3A0e4adeb1-106f-41a6-8cf3-2394996e5d7b",
+      "branch": "docs/helium-ubo-plan",
+      "now": "Writing the plan: which Helium patches to take and how uBO ships",
+      "updated": "2026-12-07T04:45:00-05:00"
+    },
+    {
+      "title": "Tab drag feel and multi-select",
+      "area": "UI",
+      "model": "Opus",
+      "status": "working",
+      "thread": "t3-thread://v2/8ee5c7b6-5d37-449d-acac-4dc08b456bd2/thread:delegated-task:command%3Amcp%3Af1800d22-3091-48e4-91b2-b6692dfb4b72%3Adelegate-task%3Ac1b558b7-1e10-45c6-bcc5-83a1cc6c4065",
+      "branch": "ui/drag-feel",
+      "now": "Working on ui/drag-feel; no PR yet",
+      "updated": "2026-12-07T04:45:00-05:00"
+    },
+    {
+      "title": "Faster and lighter: memory and FPS",
+      "area": "perf",
+      "model": "Sol",
+      "status": "working",
+      "thread": "t3-thread://v2/8ee5c7b6-5d37-449d-acac-4dc08b456bd2/thread:delegated-task:command%3Amcp%3A88baa859-e2af-41df-8634-332cf401a15b%3Adelegate-task%3A2850d5ba-73f0-4cc8-9a4b-33386cfa6b7b",
+      "branch": "perf/memory-fps",
+      "now": "Working on perf/memory-fps; no PR yet",
+      "updated": "2026-12-07T04:45:00-05:00"
+    },
+    {
+      "title": "Extensions faster and lighter",
+      "area": "extensions",
+      "model": "Sol",
+      "status": "working",
+      "thread": "t3-thread://v2/8ee5c7b6-5d37-449d-acac-4dc08b456bd2/thread:delegated-task:command%3Amcp%3A88baa859-e2af-41df-8634-332cf401a15b%3Adelegate-task%3Aaa3d486f-6793-44fd-b58e-324adc6d8418",
+      "branch": "perf/extensions",
+      "now": "Working on perf/extensions; no PR yet",
+      "updated": "2026-12-07T04:45:00-05:00"
+    },
+    {
+      "title": "Parallel agents: build cache, governor, Mac offload",
+      "area": "build",
+      "model": "Sol",
+      "status": "working",
+      "thread": "t3-thread://v2/8ee5c7b6-5d37-449d-acac-4dc08b456bd2/thread:delegated-task:command%3Amcp%3A88baa859-e2af-41df-8634-332cf401a15b%3Adelegate-task%3Af29d0b81-49ff-4fc1-a6da-ac6badb86a09",
+      "branch": "build/parallel-agents",
+      "now": "Working on build/parallel-agents; no PR yet",
+      "updated": "2026-12-07T04:45:00-05:00"
+    },
+    {
+      "title": "jaal Dev install",
+      "area": "build",
+      "model": "Sol",
+      "status": "in review",
+      "thread": "t3-thread://v2/8ee5c7b6-5d37-449d-acac-4dc08b456bd2/thread:delegated-task:command%3Amcp%3Abc1e526c-63ce-487b-b9c5-55dda4ed0e50%3Adelegate-task%3Aa01a91a8-7574-4cc7-8856-4f97166b533a",
+      "pr": 73,
+      "branch": "t3/jaal-dev-ai-install",
+      "now": "A separate Windows install for jaal Dev, next to the alpha",
+      "updated": "2026-12-07T04:45:00-05:00"
+    },
+    {
+      "title": "AI A2: tab cleanup",
+      "area": "AI",
+      "status": "queued",
+      "now": "Clean up button and plain-word rules, from docs/ai.md",
+      "updated": "2026-12-07T04:45:00-05:00"
+    },
+    {
+      "title": "AI A4: browser use",
+      "area": "AI",
+      "status": "queued",
+      "now": "The agent drives tabs through the A3 browser service",
+      "updated": "2026-12-07T04:45:00-05:00"
+    },
+    {
+      "title": "Mac port",
+      "area": "Mac",
+      "status": "blocked",
+      "now": "The Mac mini needs an external SSD and Xcode before the Chromium build",
+      "updated": "2026-12-07T04:45:00-05:00",
+      "needs": { "kind": "unblock", "ask": "Plug an external SSD into the Mac mini and install Xcode" }
+    },
+    {
+      "title": "Private Alpha 1",
+      "area": "build",
+      "model": "Sol",
+      "status": "done",
+      "thread": "t3-thread://v2/8ee5c7b6-5d37-449d-acac-4dc08b456bd2/thread:delegated-task:command%3Amcp%3Af49f87c2-8a40-43cb-abc7-0f95d45ec8b8%3Adelegate-task%3A9c530a55-852b-4639-997e-eb016758f0b0",
+      "now": "Installer built on Depot and saved under Downloads\\jaal-alpha",
+      "updated": "2026-12-07T04:45:00-05:00"
+    }
+  ]
+}

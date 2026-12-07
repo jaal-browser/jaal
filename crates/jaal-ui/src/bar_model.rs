@@ -1,8 +1,9 @@
 mod commands;
 mod suggestions;
 
-pub use commands::{CommandState, commands, for_commands};
+pub use commands::{CommandState, commands, for_commands, for_setting};
 pub use suggestions::{carry_completion, for_typed, inline_completion};
+pub(crate) use suggestions::{same_page, tab_row, top_hit, typed_row};
 
 use crate::menu::Action;
 use crate::shell::Shortcut;
@@ -60,11 +61,15 @@ pub struct Resume {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Run {
+    Settings(crate::settings::Section, &'static str),
     Shortcut(Shortcut),
     Menu(Action),
     ClearToday,
     OpenPage(&'static str),
     SwitchSpace(Id),
+    SetDarkMode,
+    CloseTabs { host: String, tabs: Vec<Tab> },
+    OpenDownload(u32),
     SetUpAgain,
     ImportFromBrowser,
 }
@@ -88,6 +93,8 @@ pub enum Pick {
     /// A page or a search to load: in a new tab or in this one, by the bar's
     /// mode. The text may be an address or a raw search query.
     Go(String),
+    Search(String),
+    Ask(String),
     /// A favorite's or pinned item's page: its tab, or a new one in its
     /// place.
     OpenSite(Place, String),
@@ -95,9 +102,73 @@ pub enum Pick {
     Run(Run),
 }
 
+/// Keep Chrome's navigation matches and add Ask to the same keyboard list.
+#[cfg(test)]
+fn with_ask(mut results: Results, text: &str) -> Results {
+    let text = text.trim();
+    if text.is_empty() {
+        return results;
+    }
+    let ask = Row {
+        pick: Pick::Ask(text.to_owned()),
+        lead: Lead::Glyph(crate::icons::SPARKLE),
+        title: text.to_owned(),
+        detail: "Ask Codex in a new thread".into(),
+        kind: "Ask".into(),
+        keys: "",
+        fill: String::new(),
+    };
+    if is_question(text)
+        && matches!(results.blocks.first(), Some(Block::TopHit(row)) if row.kind == "Search")
+    {
+        if let Block::TopHit(search) = results.blocks.remove(0) {
+            results.blocks.insert(0, Block::Row(search));
+        }
+        results.blocks.insert(0, Block::TopHit(ask));
+    } else {
+        let at = usize::from(!results.blocks.is_empty());
+        results.blocks.insert(at, Block::Row(ask));
+    }
+    results
+}
+
+pub fn is_question(text: &str) -> bool {
+    let text = text.trim();
+    let folded = text.to_lowercase();
+    (text.ends_with('?')
+        && (text.contains(char::is_whitespace) || jaal_shared::address_url(text).is_none()))
+        || [
+            "who is ",
+            "who was ",
+            "what is ",
+            "what are ",
+            "what's ",
+            "when did ",
+            "when is ",
+            "where is ",
+            "why ",
+            "how do ",
+            "how can ",
+            "how to ",
+            "can you ",
+            "could you ",
+            "summarize ",
+            "summarise ",
+            "explain ",
+            "find me ",
+            "compare ",
+            "help me ",
+            "write me ",
+            "tell me ",
+            "translate ",
+        ]
+        .iter()
+        .any(|prefix| folded.starts_with(prefix))
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Lead {
-    /// A page's favicon: its open tab's, or its site's letter.
+    /// A page's favicon, with its open tab when available.
     Page {
         url: String,
         tab: Option<Tab>,
@@ -174,6 +245,14 @@ pub struct Results {
 }
 
 impl Results {
+    pub fn kind_at(&self, selected: usize) -> Option<&str> {
+        match self.blocks.get(self.block_of(selected)?)? {
+            Block::TopHit(row) | Block::Row(row) | Block::Answer(row) => Some(&row.kind),
+            Block::Chips(_) => Some("Search"),
+            _ => None,
+        }
+    }
+
     pub fn picks(&self) -> Vec<&Pick> {
         self.blocks.iter().flat_map(Block::picks).collect()
     }
@@ -226,6 +305,20 @@ impl Results {
         None
     }
 
+    pub(crate) fn page_url(&self, index: usize) -> Option<&str> {
+        match self.blocks.get(self.block_of(index)?)? {
+            Block::TopHit(Row {
+                lead: Lead::Page { url, .. },
+                ..
+            })
+            | Block::Row(Row {
+                lead: Lead::Page { url, .. },
+                ..
+            }) => Some(url),
+            _ => None,
+        }
+    }
+
     /// Where Up or Down goes from `selected`. The tiles are one row: Down
     /// from any tile goes to the first entry under them, and Up from there
     /// comes back to the first tile.
@@ -264,6 +357,7 @@ pub fn placeholder(commands: bool) -> &'static str {
 pub fn new_tab_address(pick: Pick, tabs: &[OpenTab]) -> Option<String> {
     match pick {
         Pick::Go(url) => Some(url),
+        Pick::OpenSite(_, url) => Some(url),
         Pick::SwitchTo(tab) => tabs
             .iter()
             .find(|hit| hit.tab == tab)
@@ -789,7 +883,10 @@ mod tests {
             find("Downloads").run,
             Run::Shortcut(Shortcut::ShowDownloads)
         );
-        assert_eq!(find("Settings").run, Run::OpenPage("chrome://settings"));
+        assert_eq!(
+            find("Settings").run,
+            Run::Settings(crate::settings::Section::General, "")
+        );
         assert_eq!(find("Set up jaal again").run, Run::SetUpAgain);
         assert_eq!(
             find("Import from another browser").run,
@@ -928,5 +1025,27 @@ mod tests {
         assert_eq!(results.fill(1), Some("speed.cloudflare.com"));
         assert_eq!(results.fill(2), Some("speed"));
         assert_eq!(results.fill(3), None);
+    }
+
+    #[test]
+    fn composer_ranks_an_address_a_search_and_a_question_locally() {
+        let ranked = |text| {
+            with_ask(
+                for_typed(text, &[], &Suggestions::default(), false, false),
+                text,
+            )
+        };
+        let address = ranked("example.org");
+        assert_eq!(
+            address.picks(),
+            vec![
+                &Pick::Go("example.org".into()),
+                &Pick::Ask("example.org".into()),
+            ]
+        );
+        assert_eq!(ranked("browser tabs").kind_at(0), Some("Search"));
+        let question = ranked("Why do tabs pile up?");
+        assert_eq!(question.top_hit().unwrap().kind, "Ask");
+        assert_eq!(question.kind_at(1), Some("Search"));
     }
 }

@@ -24,8 +24,10 @@ const EDGE: f32 = 8.;
 /// What a menu item does. The shell carries it out.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
+    Settings,
     CopyLink(String),
     CloseTab(Tab),
+    UnloadTab(Tab),
     /// Pins a Today tab in the space it is in.
     PinTab(Tab),
     /// Moves a pinned item's tab back to Today and forgets the item.

@@ -1,5 +1,6 @@
-# Launch one check on a desktop that never becomes the user's input desktop.
-param([string]$Executable, [string]$Script)
+# Confine one check and its browser processes to a job. On a developer's
+# machine, give them a desktop that never becomes the input desktop.
+param([string]$Executable, [string]$Script, [switch]$UseRunnerDesktop)
 
 $ErrorActionPreference = 'Stop'
 [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal'
@@ -80,7 +81,7 @@ public static class JaalCheckDesktop {
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
 
-    public static int Run(string executable, string script) {
+    public static int Run(string executable, string script, bool useRunnerDesktop) {
         // Other worktrees use these slots too. Windows releases the slot if
         // its launcher exits, including when the runner kills a timed-out check.
         int capacity = Math.Min(3, Math.Max(1, Environment.ProcessorCount / 4));
@@ -95,7 +96,7 @@ public static class JaalCheckDesktop {
                     try { acquired = slot.WaitOne(0); }
                     catch (AbandonedMutexException) { acquired = true; }
                     if (!acquired) continue;
-                    try { return RunOnDesktop(executable, script); }
+                    try { return useRunnerDesktop ? RunWithJob(executable, script, null) : RunOnDesktop(executable, script); }
                     finally { slot.ReleaseMutex(); }
                 }
             }
@@ -110,20 +111,24 @@ public static class JaalCheckDesktop {
         IntPtr desktop = CreateDesktop(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero); // GENERIC_ALL
         if (desktop == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateDesktop");
         try {
-            IntPtr job = CreateJobObject(IntPtr.Zero, null);
-            if (job == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateJobObject");
-            try {
-                var limits = new ExtendedJobLimits { Basic = new JobLimits { Flags = 0x2000 } }; // KILL_ON_JOB_CLOSE
-                const int JobObjectExtendedLimitInformation = 9;
-                if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref limits, (uint)Marshal.SizeOf(typeof(ExtendedJobLimits))))
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), "SetInformationJobObject");
-                return RunInJob(executable, script, name, job);
-            } finally {
-                // Also covers a crash, a hung check, or subprocesses that outlive Bun.
-                CloseHandle(job);
-            }
+            return RunWithJob(executable, script, name);
         } finally {
             CloseDesktop(desktop);
+        }
+    }
+
+    private static int RunWithJob(string executable, string script, string desktop) {
+        IntPtr job = CreateJobObject(IntPtr.Zero, null);
+        if (job == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateJobObject");
+        try {
+            var limits = new ExtendedJobLimits { Basic = new JobLimits { Flags = 0x2000 } }; // KILL_ON_JOB_CLOSE
+            const int JobObjectExtendedLimitInformation = 9;
+            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref limits, (uint)Marshal.SizeOf(typeof(ExtendedJobLimits))))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "SetInformationJobObject");
+            return RunInJob(executable, script, desktop, job);
+        } finally {
+            // Also covers a crash, a hung check, or subprocesses that outlive Bun.
+            CloseHandle(job);
         }
     }
 
@@ -169,4 +174,7 @@ public static class JaalCheckDesktop {
 }
 "@
 
-exit [JaalCheckDesktop]::Run($Executable, $Script)
+if ($UseRunnerDesktop -and $env:GITHUB_ACTIONS -ne 'true') {
+    throw '-UseRunnerDesktop requires a GitHub Actions runner.'
+}
+exit [JaalCheckDesktop]::Run($Executable, $Script, $UseRunnerDesktop.IsPresent)

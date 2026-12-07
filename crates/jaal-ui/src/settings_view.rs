@@ -705,7 +705,7 @@ impl Render for SettingsView {
                     rows.extend(
                         matched
                             .iter()
-                            .filter(|row| !ai_rows.contains(row))
+                            .filter(|row| !ai_rows.iter().any(|ai| ai.id == row.id))
                             .filter_map(|row| {
                                 self.data
                                     .controls

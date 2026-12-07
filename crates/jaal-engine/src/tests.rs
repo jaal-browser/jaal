@@ -835,7 +835,7 @@ fn browser_screenshot_preserves_old_tables_and_decodes_png() {
         generation: 2,
     });
     let old = engine_with(Box::leak(Box::new(sys::jaal_engine_api {
-        abi_minor: 19,
+        abi_minor: 20,
         struct_size: std::mem::offset_of!(sys::jaal_engine_api, browser_screenshot) as u32,
         ..table
     })))
@@ -909,6 +909,47 @@ fn browser_service_requires_chromium() {
         engine.browser_act(lease, &serde_json::json!([]), |_| {}),
         Err(Error::NotInMock)
     );
+}
+
+#[test]
+fn abi_1_19_keeps_composer_and_requires_1_20_for_site_autoplay() {
+    unsafe extern "C" fn refresh(_window: sys::jaal_handle) -> sys::jaal_status {
+        sys::jaal_status::JAAL_OK
+    }
+
+    unsafe extern "C" fn site_autoplay(
+        _window: sys::jaal_handle,
+        url: *const c_char,
+        out: *mut u8,
+    ) -> sys::jaal_status {
+        // SAFETY: the getter supplies a C string and writable output storage.
+        unsafe {
+            out.write(u8::from(
+                CStr::from_ptr(url).to_bytes() == b"https://example.test/",
+            ));
+        }
+        sys::jaal_status::JAAL_OK
+    }
+
+    let _guard = reset();
+    let mut table = *fake_table(ABI_MAJOR);
+    table.window_refresh_composer = Some(refresh);
+    table.get_site_autoplay = Some(site_autoplay);
+    table.abi_minor = 19;
+    table.struct_size = std::mem::offset_of!(sys::jaal_engine_api, get_site_autoplay) as u32;
+    let old = engine_with(&raw const table).unwrap();
+    let window = old.create_window().unwrap();
+    let url = "https://example.test/";
+    assert_eq!(old.refresh_composer(window), Ok(()));
+    assert_eq!(old.site_autoplay(window, url), Err(Error::Unsupported));
+
+    table.struct_size = std::mem::size_of_val(&table) as u32;
+    let padded = engine_with(Box::leak(Box::new(table))).unwrap();
+    assert_eq!(padded.site_autoplay(window, url), Err(Error::Unsupported));
+
+    table.abi_minor = 20;
+    let engine = engine_with(Box::leak(Box::new(table))).unwrap();
+    assert_eq!(engine.site_autoplay(window, url), Ok(true));
 }
 
 #[test]

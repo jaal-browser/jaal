@@ -922,6 +922,15 @@ typedef struct jaal_engine_api {
   // catalog arrives asynchronously as JAAL_EVENT_COMPOSER_CATALOG.
   jaal_status (*window_refresh_composer)(jaal_handle window);
 
+  // ABI 1.20. Autoplay exception for the HTTP(S) origin of url.
+  // False removes the exception. Changes take effect on the next load.
+  jaal_status (*get_site_autoplay)(jaal_handle window,
+                                  const char* url,
+                                  uint8_t* out_allowed);
+  jaal_status (*set_site_autoplay)(jaal_handle window,
+                                  const char* url,
+                                  uint8_t allowed);
+
   // 1.21. Capture the viewport of a live leased tab. The callback receives
   // {"png": "<base64>"} on success.
   jaal_status (*browser_screenshot)(jaal_handle tab, uint64_t epoch,

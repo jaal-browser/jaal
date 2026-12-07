@@ -809,6 +809,20 @@ pub struct jaal_engine_api {
     >,
     pub window_refresh_composer:
         ::core::option::Option<unsafe extern "C" fn(window: jaal_handle) -> jaal_status>,
+    pub get_site_autoplay: ::core::option::Option<
+        unsafe extern "C" fn(
+            window: jaal_handle,
+            url: *const ::core::ffi::c_char,
+            out_allowed: *mut u8,
+        ) -> jaal_status,
+    >,
+    pub set_site_autoplay: ::core::option::Option<
+        unsafe extern "C" fn(
+            window: jaal_handle,
+            url: *const ::core::ffi::c_char,
+            allowed: u8,
+        ) -> jaal_status,
+    >,
     pub browser_screenshot: ::core::option::Option<
         unsafe extern "C" fn(
             tab: jaal_handle,
@@ -841,7 +855,7 @@ pub struct jaal_engine_api {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of jaal_engine_api"][::core::mem::size_of::<jaal_engine_api>() - 552usize];
+    ["Size of jaal_engine_api"][::core::mem::size_of::<jaal_engine_api>() - 568usize];
     ["Alignment of jaal_engine_api"][::core::mem::align_of::<jaal_engine_api>() - 8usize];
     ["Offset of field: jaal_engine_api::struct_size"]
         [::core::mem::offset_of!(jaal_engine_api, struct_size) - 0usize];
@@ -973,16 +987,20 @@ const _: () = {
         [::core::mem::offset_of!(jaal_engine_api, set_pref) - 496usize];
     ["Offset of field: jaal_engine_api::window_refresh_composer"]
         [::core::mem::offset_of!(jaal_engine_api, window_refresh_composer) - 504usize];
+    ["Offset of field: jaal_engine_api::get_site_autoplay"]
+        [::core::mem::offset_of!(jaal_engine_api, get_site_autoplay) - 512usize];
+    ["Offset of field: jaal_engine_api::set_site_autoplay"]
+        [::core::mem::offset_of!(jaal_engine_api, set_site_autoplay) - 520usize];
     ["Offset of field: jaal_engine_api::browser_screenshot"]
-        [::core::mem::offset_of!(jaal_engine_api, browser_screenshot) - 512usize];
+        [::core::mem::offset_of!(jaal_engine_api, browser_screenshot) - 528usize];
     ["Offset of field: jaal_engine_api::browser_lease_start_guarded"]
-        [::core::mem::offset_of!(jaal_engine_api, browser_lease_start_guarded) - 520usize];
+        [::core::mem::offset_of!(jaal_engine_api, browser_lease_start_guarded) - 536usize];
     ["Offset of field: jaal_engine_api::browser_approval_resolve"]
-        [::core::mem::offset_of!(jaal_engine_api, browser_approval_resolve) - 528usize];
+        [::core::mem::offset_of!(jaal_engine_api, browser_approval_resolve) - 544usize];
     ["Offset of field: jaal_engine_api::browser_open_leased"]
-        [::core::mem::offset_of!(jaal_engine_api, browser_open_leased) - 536usize];
+        [::core::mem::offset_of!(jaal_engine_api, browser_open_leased) - 552usize];
     ["Offset of field: jaal_engine_api::browser_lease_pause"]
-        [::core::mem::offset_of!(jaal_engine_api, browser_lease_pause) - 544usize];
+        [::core::mem::offset_of!(jaal_engine_api, browser_lease_pause) - 560usize];
 };
 pub type jaal_engine_get_api_fn = ::core::option::Option<
     unsafe extern "C" fn(abi_major: u32, struct_size: u32) -> *const jaal_engine_api,

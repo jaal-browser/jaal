@@ -22,7 +22,8 @@ const otherUrl = new URL("/other", server.url).href;
 const root = profileDir("engine-pinned-close", "check");
 
 // Sidebar coordinates in DIPs, with two Today tabs and no favorites.
-const TODAY_SECOND = 192 + 36;
+const TODAY_FIRST = 192;
+const TODAY_SECOND = TODAY_FIRST + 36;
 const SPACE_LABEL = 101;
 const PINNED_ROW = 130;
 const CLOSE_X = 210;
@@ -72,9 +73,9 @@ async function check(theme: "light" | "dark") {
     const x = (dip: number) => px(dip) + ("x" in side ? Number(side.x) : 0);
     const y = (dip: number) => px(dip) + ("y" in side ? Number(side.y) : 0);
     const click = (left: number, top: number) => ps("postclick", side.hwnd, x(left), y(top));
-    const pin = async () => {
-      ps("postdrag", side.hwnd, x(100), y(TODAY_SECOND), x(100), y(SPACE_LABEL));
-      return waitFor("the second Today tab pinned", 5_000, () => pins().find((pin) => pin.url === pinnedUrl));
+    const pin = async (row: number) => {
+      ps("postdrag", side.hwnd, x(100), y(row), x(100), y(SPACE_LABEL));
+      return waitFor("the fixture page pinned", 5_000, () => pins().find((pin) => pin.url === pinnedUrl));
     };
     // Commit the fixture pages once the browser is ready. On a cold Windows
     // start Chromium can restart its network service during the first load.
@@ -90,7 +91,7 @@ async function check(theme: "light" | "dark") {
       }
     }
     const other = await waitFor("both pages", 20_000, () => target(pinnedUrl)?.title === "Pinned page" && target(otherUrl));
-    await pin();
+    await pin(TODAY_SECOND);
     const shot = (state: string) => {
       const path = join(root, `pinned-${state}-${theme}.png`);
       ps("print", side.hwnd, path);
@@ -130,13 +131,26 @@ async function check(theme: "light" | "dark") {
           type: "rawKeyDown", windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, modifiers,
         });
       };
+      const restoreMark = readLog(log).length;
       await key(0x54, 10);
       await waitFor("Ctrl+Shift+T to reopen the tab in Today", 10_000, () =>
         target(pinnedUrl) && pins().length === 0 && layout()?.tabs.every((tab) => tab.kind === "today"),
       );
       record(`pinned close (${theme}): Ctrl+Shift+T restores the page in Today`, true, pinnedUrl);
 
-      const pinBeforeUnload = await pin();
+      // The restored tab may stay where Chrome inserted it or move with
+      // the new-tabs-at-top preference. Use its settled position in Today.
+      const restoredRow = await waitFor("the restored tab's Today row", 5_000, () => {
+        const lines = readLog(log).slice(restoreMark).split(/\r?\n/);
+        const inserted = lines.find((line) => line.startsWith("TabInserted(") && line.includes(`url: "${pinnedUrl}"`));
+        const tab = inserted?.match(/tab: (Tab\(jaal_handle \{[^}]+\}\))/)?.[1];
+        if (!tab || !lines.some((line) => line.startsWith("TabState(") && line.includes(`tab: ${tab},`) && line.includes("loading: false"))) return;
+        const moved = lines.findLast((line) => line.startsWith(`TabMoved { tab: ${tab}, index: `));
+        const index = moved?.match(/index: (\d+)/)?.[1] ?? inserted?.match(/index: Some\((\d+)\)/)?.[1];
+        if (index === "0") return TODAY_FIRST;
+        if (index === "1") return TODAY_SECOND;
+      });
+      const pinBeforeUnload = await pin(restoredRow);
       ps("postright", side.hwnd, x(100), y(PINNED_ROW));
       await sleep(500);
       // Copy link, Unpin, Add to favorites, New folder, separator, Unload.

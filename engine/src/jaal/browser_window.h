@@ -12,6 +12,7 @@
 #include "ui/views/controls/webview/unhandled_keyboard_event_handler.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/time/time.h"
 #include "build/build_config.h"
 #include "chrome/browser/ui/browser_window.h"
 #include "chrome/browser/ui/exclusive_access/exclusive_access_context.h"
@@ -327,6 +328,9 @@ class JaalBrowserWindow : public BrowserWindow,
   base::CallbackListSubscription paint_as_active_subscription_;
   // True while one of the app's views has keyboard focus (Windows).
   bool app_view_has_focus_ = false;
+  // The page can still receive native key messages between Ctrl+T and the
+  // composer taking focus. Keep those messages in the UI event stream.
+  base::TimeTicks composer_input_until_;
   // No system title bar: see jaal_window_options.
   bool frameless_ = false;
   // True while a wheel message is being handed to one of the app's views.

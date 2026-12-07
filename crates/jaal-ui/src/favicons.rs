@@ -167,12 +167,16 @@ fn page_url(url: &str) -> Option<Url> {
 }
 
 pub(crate) fn decode(png: &[u8]) -> Option<Arc<RenderImage>> {
-    let mut pixels = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+    let pixels = image::load_from_memory_with_format(png, image::ImageFormat::Png)
         .ok()?
         .into_rgba8();
+    Some(render_image(pixels))
+}
+
+pub(crate) fn render_image(mut pixels: image::RgbaImage) -> Arc<RenderImage> {
     // GPUI's RenderImage stores straight-alpha BGRA.
     for pixel in pixels.pixels_mut() {
         pixel.0.swap(0, 2);
     }
-    Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
+    Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
 }

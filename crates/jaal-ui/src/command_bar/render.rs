@@ -2,9 +2,10 @@ use gpui::{AnimationExt, AnyElement, Context, FontWeight, Window, div, prelude::
 use jaal_engine::Tab;
 
 use super::{
-    AcceptCompletion, BAR_RADIUS, BAR_WIDTH, BLUR, BarMode, CONTEXT, CommandBar, FOOTER_HEIGHT,
-    INPUT_HEIGHT, LIST_GAP, MARGIN, OpenInNewTab, PADDING, SelectNext, SelectPrevious, TILE_GAP,
-    TILE_ROW_PADDING, TILE_WIDTH, bar_height, glass_shadow,
+    AcceptCompletion, AskDraft, BAR_RADIUS, BAR_WIDTH, BLUR, BarMode, CONTEXT, CommandBar,
+    Disposition, FOOTER_HEIGHT, INPUT_HEIGHT, LIST_GAP, MARGIN, OpenInBackground, OpenInNewTab,
+    PADDING, SelectNext, SelectPrevious, TILE_GAP, TILE_ROW_PADDING, TILE_WIDTH, bar_height,
+    glass_shadow,
 };
 use crate::bar_model::{self, Block, Chip, Lead, Pick, Row, Tile};
 use crate::{
@@ -271,6 +272,7 @@ impl CommandBar {
         {
             Some(Pick::CopyAnswer(_)) => "Copy",
             Some(Pick::Ask(_)) => "Ask",
+            Some(Pick::Search(_)) => "Search",
             Some(Pick::Go(_))
                 if self.context.ai_available
                     && self.selected.and_then(|index| self.results.kind_at(index))
@@ -359,9 +361,12 @@ impl CommandBar {
         let clickable = |element: gpui::Div, at: usize, cx: &mut Context<Self>| {
             element
                 .id(("pick", at))
+                .on_hover(cx.listener(|this, over, _, _| {
+                    this.manual_selection |= *over;
+                }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.selected = Some(at);
-                    this.accept(false, cx);
+                    this.accept(Disposition::Current, cx);
                 }))
                 .into_any_element()
         };
@@ -518,6 +523,12 @@ impl Render for CommandBar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme.clone();
         let list = self.render_list(cx);
+        let attach_tab = self.context.ask_tab.is_some()
+            && self
+                .results
+                .picks()
+                .iter()
+                .any(|pick| matches!(pick, Pick::Ask(_)));
         let (hints, right) = self.hints();
         let hint = |key: &'static str, label: &'static str| {
             div()
@@ -547,6 +558,32 @@ impl Render for CommandBar {
                         .text_color(theme.accent_ink),
                 )
                 .child("Commands")
+                .into_any_element()
+        } else if let Some(bang) = &self.bang {
+            let image = self
+                .bang_icon
+                .clone()
+                .or_else(|| self.context.favicons.image(&bang.url));
+            div()
+                .h(px(28.))
+                .flex_none()
+                .px(px(9.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(9.))
+                .bg(theme.fill_hover)
+                .border_1()
+                .border_color(theme.tile_edge)
+                .text_size(px(12.5))
+                .child(self.context.favicons.render_page(
+                    "composer-chip",
+                    &bang.url,
+                    image.as_ref(),
+                    theme.ink_3,
+                    16.,
+                ))
+                .child(bang.text.clone())
                 .into_any_element()
         } else {
             svg()
@@ -589,7 +626,15 @@ impl Render for CommandBar {
                     .on_action(
                         cx.listener(|this, _: &SelectPrevious, _, cx| this.select(false, cx)),
                     )
-                    .on_action(cx.listener(|this, _: &OpenInNewTab, _, cx| this.accept(true, cx)))
+                    .on_action(cx.listener(|this, _: &OpenInNewTab, _, cx| {
+                        this.accept(Disposition::NewTab, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &OpenInBackground, _, cx| {
+                        this.accept(Disposition::Background, cx)
+                    }))
+                    .on_action(
+                        cx.listener(|this, _: &AskDraft, _, cx| this.accept(Disposition::Ask, cx)),
+                    )
                     .on_action(cx.listener(|this, _: &AcceptCompletion, _, cx| this.on_tab(cx)))
                     // The field lets these through only while it is empty.
                     .on_action(cx.listener(|this, _: &text_input::Left, _, cx| {
@@ -651,6 +696,25 @@ impl Render for CommandBar {
                             .line_height(px(24.))
                             .child(lead)
                             .child(div().flex_1().min_w_0().child(self.input.clone()))
+                            .when(attach_tab, |row| {
+                                row.child(
+                                    div()
+                                        .id("remove-ask-tab")
+                                        .flex_none()
+                                        .cursor_pointer()
+                                        .rounded(px(6.))
+                                        .px(px(8.))
+                                        .bg(theme.fill)
+                                        .hover(|style| style.bg(theme.fill_hover))
+                                        .text_size(px(12.))
+                                        .text_color(theme.ink_2)
+                                        .child("This tab ×")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.context.ask_tab = None;
+                                            cx.notify();
+                                        })),
+                                )
+                            })
                             .child(self.render_destination()),
                     )
                     .when(!list.is_empty(), |bar| {

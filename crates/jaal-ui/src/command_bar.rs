@@ -333,7 +333,8 @@ impl CommandBar {
 
     fn list(&self) -> Results {
         if self.commands_mode {
-            return bar_model::for_commands(&self.typed, &self.context.commands);
+            return bar_model::for_setting(&self.typed)
+                .unwrap_or_else(|| bar_model::for_commands(&self.typed, &self.context.commands));
         }
         if self.original_address_selected
             && let Some(this_tab) = &self.context.this_tab
@@ -342,6 +343,9 @@ impl CommandBar {
         }
         if self.typed.trim().is_empty() {
             return bar_model::for_nothing(&self.context.sites, &self.context.resume);
+        }
+        if let Some(settings) = bar_model::for_setting(&self.typed) {
+            return settings;
         }
         let results = bar_model::for_typed(
             &self.typed,
@@ -407,7 +411,10 @@ impl CommandBar {
     }
 
     fn ask_chrome(&mut self) {
-        let asked = if self.commands_mode || self.typed.trim().is_empty() {
+        let asked = if self.commands_mode
+            || self.typed.trim().is_empty()
+            || crate::settings::composer_target(&self.typed).is_some()
+        {
             self.engine.stop_suggesting(self.engine_window)
         } else {
             self.engine.suggest(

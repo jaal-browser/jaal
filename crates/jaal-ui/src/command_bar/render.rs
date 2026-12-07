@@ -606,6 +606,9 @@ impl Render for CommandBar {
                     .on_action(cx.listener(|this, _: &crate::shell::FocusAddress, _, cx| {
                         this.hand_to_shell(crate::shell::Shortcut::FocusAddress, cx)
                     }))
+                    .on_action(cx.listener(|this, _: &crate::shell::OpenSettings, _, cx| {
+                        this.hand_to_shell(crate::shell::Shortcut::OpenSettings, cx)
+                    }))
                     .on_action(cx.listener(|this, _: &crate::shell::ToggleSidebar, _, cx| {
                         this.close(true, cx);
                         this.hand_to_shell(crate::shell::Shortcut::ToggleSidebar, cx)

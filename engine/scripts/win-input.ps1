@@ -375,12 +375,18 @@ switch ($Command) {
     $top = ($windows | ForEach-Object { $_.Rect.Top } | Measure-Object -Minimum).Minimum
     $right = ($windows | ForEach-Object { $_.Rect.Right } | Measure-Object -Maximum).Maximum
     $bottom = ($windows | ForEach-Object { $_.Rect.Bottom } | Measure-Object -Maximum).Maximum
-    $image = [System.Drawing.Bitmap]::new($right - $left, $bottom - $top)
+    $width = [int]($right - $left)
+    $height = [int]($bottom - $top)
+    if ($width -lt 1 -or $height -lt 1) { throw "invalid menu capture bounds ${left},${top} to ${right},${bottom}" }
+    $image = [System.Drawing.Bitmap]::new($width, $height)
     $canvas = [System.Drawing.Graphics]::FromImage($image)
     try {
       foreach ($window in $windows) {
         $r = $window.Rect
-        $surface = [System.Drawing.Bitmap]::new($r.Right - $r.Left, $r.Bottom - $r.Top)
+        $width = [int]($r.Right - $r.Left)
+        $height = [int]($r.Bottom - $r.Top)
+        if ($width -lt 1 -or $height -lt 1) { throw "invalid capture size ${width}x${height} for $($window.Handle)" }
+        $surface = [System.Drawing.Bitmap]::new($width, $height)
         $view = [System.Drawing.Graphics]::FromImage($surface)
         $dc = $view.GetHdc()
         try {

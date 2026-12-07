@@ -87,6 +87,7 @@ impl Shell {
         self.menu_reach = info.client_width;
         self.apply_layout(cx);
         self.menu_previous_focus = window.focused(cx);
+        crate::activate(window);
         window.focus(&self.menu_focus);
         cx.notify();
         true

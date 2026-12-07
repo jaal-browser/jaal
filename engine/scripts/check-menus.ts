@@ -54,11 +54,13 @@ async function check(mode: "light" | "dark", right: boolean, narrow: boolean) {
     const sidebar = () => children(main.hwnd).find(w => w.visible && w.className === "Zed::Window");
     const side = await waitFor("sidebar", 10_000, sidebar);
     const client = rectOf(ps("client", main.hwnd));
-    const menuX = (right ? client.right - px(236) : client.left) - side.rect.left + px(224);
+    const menuX = (right ? client.right - px(236) : client.left) - side.rect.left + px(190);
     const menus = () => owned(main.hwnd).filter(w => w.className === "Zed::Window");
     const open = async () => {
       ps("postright", side.hwnd, menuX, px(192));
-      return await waitFor("root menu", 5_000, () => menus()[0]);
+      const popup = await waitFor("root menu", 5_000, () => menus()[0]);
+      await sleep(180);
+      return popup;
     };
     const root = await open();
     ps("postmove", root.hwnd, px(55), px(112));

@@ -507,6 +507,18 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let root = div()
+            .id("shell")
+            .relative()
+            .size_full()
+            .when(self.menu.is_some(), |root| {
+                root.key_context(MENU_CONTEXT)
+                    .track_focus(&self.menu_focus)
+                    .on_key_down(cx.listener(Self::popup_key))
+                    .on_action(cx.listener(|this, _: &DismissMenu, _, cx| {
+                        this.dismiss_popup_level(cx);
+                    }))
+            });
         let menu_catcher = self.menu.as_ref().is_some().then(|| {
             gpui::deferred(
                 div()
@@ -514,12 +526,6 @@ impl Render for Shell {
                     .absolute()
                     .inset_0()
                     .block_mouse_except_scroll()
-                    .key_context(MENU_CONTEXT)
-                    .track_focus(&self.menu_focus)
-                    .on_key_down(cx.listener(Self::popup_key))
-                    .on_action(cx.listener(|this, _: &DismissMenu, _, cx| {
-                        this.dismiss_popup_level(cx);
-                    }))
                     .on_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
                         this.fade_popup_menu(cx);
@@ -531,9 +537,7 @@ impl Render for Shell {
             .with_priority(8)
         });
         if !self.shared_overlay && !self.engine.is_mock() {
-            return div()
-                .relative()
-                .size_full()
+            return root
                 .child(self.render_sidebar(window, cx))
                 .children(menu_catcher)
                 .children(self.inline_menus(cx))
@@ -645,10 +649,7 @@ impl Render for Shell {
         } else {
             (None, sidebar)
         };
-        div()
-            .size_full()
-            .relative()
-            .children(mock_content)
+        root.children(mock_content)
             .children(page_view)
             .children(outside)
             .children(sidebar)

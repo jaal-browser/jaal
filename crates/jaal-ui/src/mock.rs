@@ -161,6 +161,7 @@ mod tests {
                 crate::shell::Config {
                     urls: START_PAGES.iter().map(|url| (*url).to_owned()).collect(),
                     restore: false,
+                    startup_pages: false,
                     fake_rows: 0,
                     dark: Some(false),
                     frameless: false,

@@ -44,6 +44,25 @@ pub fn for_commands(query: &str, commands: &[Command]) -> Results {
     Results { blocks: rows }
 }
 
+pub fn for_setting(text: &str) -> Option<Results> {
+    let (section, query) = crate::settings::composer_target(text)?;
+    Some(Results {
+        blocks: vec![Block::Row(Row {
+            pick: Pick::Run(Run::Settings(section, query)),
+            lead: Lead::Glyph(section.icon()),
+            title: if query.is_empty() { "Settings" } else { query }.into(),
+            detail: if query.is_empty() {
+                String::new()
+            } else {
+                format!("Settings › {}", section.label())
+            },
+            kind: String::new(),
+            keys: "",
+            fill: String::new(),
+        })],
+    })
+}
+
 pub struct CommandState {
     pub sidebar_hidden: bool,
     pub space_name: String,
@@ -123,10 +142,10 @@ pub fn commands(state: &CommandState) -> Vec<Command> {
             icons::DOWNLOAD,
         ),
         command(
-            Run::OpenPage("chrome://settings"),
+            Run::Settings(crate::settings::Section::General, ""),
             "Settings",
             "preferences options",
-            "",
+            "Ctrl ,",
             icons::SITE,
         ),
         command(

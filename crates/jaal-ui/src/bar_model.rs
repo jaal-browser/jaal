@@ -1,7 +1,7 @@
 mod commands;
 mod suggestions;
 
-pub use commands::{CommandState, commands, for_commands};
+pub use commands::{CommandState, commands, for_commands, for_setting};
 pub use suggestions::{carry_completion, for_typed, inline_completion};
 
 use crate::menu::Action;
@@ -60,6 +60,7 @@ pub struct Resume {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Run {
+    Settings(crate::settings::Section, &'static str),
     Shortcut(Shortcut),
     Menu(Action),
     ClearToday,
@@ -833,7 +834,10 @@ mod tests {
             find("Downloads").run,
             Run::Shortcut(Shortcut::ShowDownloads)
         );
-        assert_eq!(find("Settings").run, Run::OpenPage("chrome://settings"));
+        assert_eq!(
+            find("Settings").run,
+            Run::Settings(crate::settings::Section::General, "")
+        );
         assert_eq!(find("Set up jaal again").run, Run::SetUpAgain);
         assert_eq!(
             find("Import from another browser").run,

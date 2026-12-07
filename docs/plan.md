@@ -14,4 +14,5 @@ The alpha targets Windows and Apple Silicon. Chromium owns browser services and 
 - Use Velopack for automatic updates from GitHub Releases. The [Windows update feed](depot.md#windows-update-feed) is in place.
 - Ship the alpha without production code signing. Apple Silicon tester bundles use ad-hoc signatures.
 - Sync is outside alpha scope.
+- jaal's distributed app is GPL-3.0. It carries Helium's patches and a built-in uBlock Origin, both GPL-3.0, as Ardia does. See the [Helium plan](engine-helium.md).
 - Publish the alpha for Mac and Windows.

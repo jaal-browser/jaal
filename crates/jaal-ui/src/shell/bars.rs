@@ -17,6 +17,7 @@ impl Shell {
         if self.native_modal || self.layout_mode == Some(LayoutMode::PageAlone) {
             return;
         }
+        self.close_settings(false, cx);
         self.close_command_bar(false, cx);
         let shell = cx.entity().downgrade();
         let context = self.bar_context(mode);
@@ -186,6 +187,7 @@ impl Shell {
         self.later_in_window(cx, move |this, window, cx| {
             log(&format!("ui: bar runs {run:?}"));
             match run {
+                Run::Settings(section, query) => this.open_settings(section, query.into(), cx),
                 Run::Shortcut(shortcut) => this.run_shortcut(shortcut, window, cx),
                 Run::Menu(action) => this.run_menu_action(action, window, cx),
                 Run::ClearToday => this.clear_today(cx),

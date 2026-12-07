@@ -1452,12 +1452,13 @@ impl Shell {
             .rounded(px(6.))
             .focusable()
             .tab_stop(true)
+            // GPUI skips hidden elements when collecting tab stops.
             .when(!active, |close| {
                 close
-                    .invisible()
-                    .group_hover(group, |style| style.visible())
+                    .opacity(0.)
+                    .group_hover(group, |style| style.opacity(1.))
             })
-            .focus(|style| style.visible().border_1().border_color(theme.accent))
+            .focus(|style| style.opacity(1.).border_1().border_color(theme.accent))
             .hover(|style| style.bg(theme.fill))
             .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
                 cx.stop_propagation();

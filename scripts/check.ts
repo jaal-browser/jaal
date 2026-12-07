@@ -44,6 +44,7 @@ if (mode === "--changed") {
     await run([process.execPath, "test", "./engine/scripts"]);
   }
   if (paths.some((path) => path.startsWith("ai/"))) await run([process.execPath, "test", "./ai"]);
+  if (paths.some((path) => path.startsWith("tools/board/"))) await run([process.execPath, "test", "./tools/board"]);
 } else {
   for (const script of ["lint", "test", "test:mock"]) {
     await run([process.execPath, "run", script]);

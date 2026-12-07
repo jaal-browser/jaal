@@ -532,16 +532,15 @@ impl Shell {
             }
         }
         match self.save_settings(settings) {
-            Ok(()) => log(&format!(
-                "ui: space model {}",
-                self.settings
-                    .space_models
-                    .get(&space)
-                    .map_or("default".into(), |model| format!(
-                        "{}/{}",
-                        model.provider, model.model
-                    ))
-            )),
+            Ok(()) => {
+                log(&format!(
+                    "ui: space model {}",
+                    self.settings.space_models.get(&space).map_or(
+                        "default".into(),
+                        |model| format!("{}/{}", model.provider, model.model)
+                    )
+                ))
+            }
             Err(error) => log(&format!("ui: space model not saved: {error}")),
         }
         cx.notify();

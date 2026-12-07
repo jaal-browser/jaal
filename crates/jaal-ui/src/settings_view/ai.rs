@@ -3,7 +3,9 @@
 //! tools, connected agents, the sites agents never get, and what is sent.
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, Corner, SharedString, anchored, deferred, div, prelude::*, px, svg};
+use gpui::{
+    AnyElement, Context, Corner, SharedString, anchored, deferred, div, prelude::*, px, svg,
+};
 
 use super::{SettingsView, trace};
 use crate::{
@@ -552,7 +554,11 @@ impl SettingsView {
     }
 
     fn current_choice(&self) -> providers::Choice {
-        providers::choice(&self.data.ai.settings, self.data.ai.providers.as_ref(), None)
+        providers::choice(
+            &self.data.ai.settings,
+            self.data.ai.providers.as_ref(),
+            None,
+        )
     }
 
     fn model_row(&self, id: Setting, cx: &mut Context<Self>) -> AnyElement {

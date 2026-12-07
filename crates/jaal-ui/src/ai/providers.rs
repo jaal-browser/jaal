@@ -279,7 +279,10 @@ mod tests {
             provider: "codex".into(),
             model: "gpt-6-luna".into(),
         };
-        assert_eq!(choice(&settings, Some(&list), Some(&work)).model, "gpt-6-luna");
+        assert_eq!(
+            choice(&settings, Some(&list), Some(&work)).model,
+            "gpt-6-luna"
+        );
         let claude = ModelRef {
             provider: "claude".into(),
             model: "haiku".into(),

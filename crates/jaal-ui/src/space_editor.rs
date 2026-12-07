@@ -17,8 +17,8 @@ use std::rc::Rc;
 use crate::ai::model_menu::{Menu, logo};
 use crate::ai::providers::{self, Choice, Instance, ProviderList};
 use crate::icons;
-use crate::settings::{AiSettings, ModelRef};
 use crate::look::{Dot, Look, MAX_COLORS, MIN_OPACITY, Mode as LookMode, PRESETS};
+use crate::settings::{AiSettings, ModelRef};
 use crate::shell::Shell;
 use crate::sidebar::{SPACE_ICONS, Space};
 use crate::space_icon::{self, EMOJI, PLANETS};
@@ -1002,14 +1002,20 @@ impl SpaceEditor {
         }
         let theme = &self.theme;
         let open = self.side == Some(Side::Model);
-        let own = ai.model.as_ref().map(|model| {
-            providers::choice(&ai.settings, ai.providers.as_ref(), Some(model))
-        });
+        let own = ai
+            .model
+            .as_ref()
+            .map(|model| providers::choice(&ai.settings, ai.providers.as_ref(), Some(model)));
         let name = own.as_ref().map_or("Default".to_string(), |choice| {
             usable
                 .iter()
                 .find(|instance| instance.id == choice.provider)
-                .and_then(|instance| instance.models.iter().find(|model| model.id == choice.model))
+                .and_then(|instance| {
+                    instance
+                        .models
+                        .iter()
+                        .find(|model| model.id == choice.model)
+                })
                 .map_or_else(|| "Provider default".into(), |model| model.name.clone())
         });
         Some(
@@ -1043,7 +1049,10 @@ impl SpaceEditor {
                         .cursor_pointer()
                         .caption()
                         .text_color(theme.ink)
-                        .children(own.as_ref().map(|choice| logo(&choice.provider, theme.dark, 12.)))
+                        .children(
+                            own.as_ref()
+                                .map(|choice| logo(&choice.provider, theme.dark, 12.)),
+                        )
                         .child(div().max_w(px(150.)).truncate().child(name))
                         .child(
                             svg()

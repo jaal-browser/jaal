@@ -123,24 +123,28 @@ impl Shell {
         }));
     }
 
-    fn bar_context(&self, mode: BarMode) -> BarContext {
-        let place_of = |tab: Tab| self.places.get(&tab).copied();
-        let is_today = |tab: Tab| matches!(place_of(tab), Some(Place::Today(_)));
-        // Loading into this tab, the tab itself is no place to switch to.
-        let loads_here = mode != BarMode::NewTab;
-        let close_targets: Vec<_> = self
-            .tabs
+    /// The window's open tabs, for switching to and for `@`.
+    pub(super) fn open_tabs(&self) -> Vec<OpenTab> {
+        self.tabs
             .iter()
             .map(|row| OpenTab {
                 tab: row.tab,
                 title: row.title.to_string(),
                 url: row.url.clone(),
                 pinned: matches!(
-                    place_of(row.tab),
+                    self.places.get(&row.tab),
                     Some(Place::Pinned(_) | Place::Favorite(_))
                 ),
             })
-            .collect();
+            .collect()
+    }
+
+    fn bar_context(&self, mode: BarMode) -> BarContext {
+        let place_of = |tab: Tab| self.places.get(&tab).copied();
+        let is_today = |tab: Tab| matches!(place_of(tab), Some(Place::Today(_)));
+        // Loading into this tab, the tab itself is no place to switch to.
+        let loads_here = mode != BarMode::NewTab;
+        let close_targets = self.open_tabs();
         let tabs = close_targets
             .iter()
             .filter(|row| !(loads_here && Some(row.tab) == self.active))

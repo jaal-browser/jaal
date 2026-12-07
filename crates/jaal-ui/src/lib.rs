@@ -43,6 +43,7 @@ mod import_hook;
 pub mod library;
 pub mod library_view;
 pub mod look;
+mod markdown;
 mod menu;
 #[cfg(feature = "mock")]
 pub mod mock;

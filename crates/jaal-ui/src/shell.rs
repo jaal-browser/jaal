@@ -365,6 +365,8 @@ pub struct Shell {
     selected_thread: Option<crate::ai::Thread>,
     thread_clock: bool,
     thread_error: Option<String>,
+    /// Threads whose reply finished while they weren't on screen.
+    unseen: std::collections::HashSet<String>,
     /// What each open tab showed, for the Journal.
     tracks: HashMap<Tab, library_ops::Track>,
     toast: Option<library_ops::Toast>,
@@ -628,6 +630,7 @@ impl Shell {
             selected_thread: None,
             thread_clock: false,
             thread_error: None,
+            unseen: std::collections::HashSet::new(),
             tracks: HashMap::new(),
             toast: None,
             woke: std::collections::HashSet::new(),

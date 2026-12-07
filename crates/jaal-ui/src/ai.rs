@@ -1,4 +1,6 @@
 //! Profile-local AI threads. Chromium owns the pages underneath this UI.
+#[cfg(feature = "mock")]
+pub(crate) mod demo;
 pub(crate) mod model_menu;
 pub(crate) mod providers;
 #[cfg(windows)]
@@ -70,31 +72,153 @@ fn page_json(page: &PageAttachment, snapshot: Option<&Value>) -> Value {
     json!({ "url": page.url, "title": page.title, "text": text })
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Thread {
     pub id: String,
     pub space: u64,
     pub title: String,
     pub provider: String,
     pub closed: bool,
+    /// The model its last run used, empty for the provider's default.
+    pub model: String,
+    pub activity: Activity,
 }
 
-#[derive(Default)]
+/// Where a thread's latest run stands, for its sidebar row.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Activity {
+    pub run: String,
+    /// running, completed, interrupted, cancelled or failed.
+    pub status: String,
+    /// The step running now, which the row shows under its title.
+    pub step: Option<String>,
+    /// Approvals and questions waiting for the user.
+    pub waiting: usize,
+}
+
+impl Activity {
+    pub fn running(&self) -> bool {
+        self.status == "running"
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Transcript {
-    pub messages: Vec<(String, String)>,
+    pub turns: Vec<Turn>,
     pub approvals: Vec<Approval>,
+    /// Tabs an agent is driving in the latest turn. Browser use (A4c)
+    /// fills this from the engine's action events; until then only
+    /// jaal-mock's demo has any.
+    pub working: Vec<WorkingTab>,
+    /// The latest turn's status, empty before the first one starts.
     pub status: String,
     pub error: Option<String>,
 }
 
+/// One run: what the user asked, the steps the agent took, and its reply.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Turn {
+    pub run: String,
+    pub prompt: String,
+    /// What the user added while it ran.
+    pub steers: Vec<String>,
+    pub steps: Vec<Step>,
+    pub reply: String,
+    pub status: String,
+    pub error: Option<String>,
+    pub sent: Option<Sent>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Step {
+    pub title: String,
+    pub url: Option<String>,
+    /// running, completed or failed.
+    pub status: String,
+}
+
+/// The exact text that left the device for one run, and the pages in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+pub(crate) struct Sent {
+    pub model: String,
+    pub text: String,
+    pub pages: Vec<SentPage>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub(crate) struct SentPage {
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct WorkingTab {
+    pub title: String,
+    pub url: String,
+    /// The action it is on.
+    pub step: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Approval {
     pub id: String,
     pub title: String,
     pub detail: String,
 }
 
+/// Messages, steps and runs as the store keeps them, in order, folded into
+/// turns. The first user message of a run is its prompt; later ones are
+/// what the user steered with.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn turns(
+    runs: Vec<(String, String, Option<String>, Option<String>)>,
+    messages: Vec<(String, String, String, String)>,
+    steps: Vec<(String, Step)>,
+) -> Vec<Turn> {
+    let mut turns: Vec<Turn> = runs
+        .into_iter()
+        .map(|(run, status, error, sent)| Turn {
+            sent: sent.and_then(|sent| serde_json::from_str(&sent).ok()),
+            run,
+            status,
+            error,
+            ..Turn::default()
+        })
+        .collect();
+    let find = |run: &str| turns.iter().position(|turn| turn.run == run);
+    let mut placed = Vec::new();
+    for (run, item, role, text) in messages {
+        if let Some(at) = find(&run) {
+            placed.push((at, item == run, role, text));
+        }
+    }
+    let steps: Vec<(usize, Step)> = steps
+        .into_iter()
+        .filter_map(|(run, step)| Some((find(&run)?, step)))
+        .collect();
+    for (at, first, role, text) in placed {
+        let turn = &mut turns[at];
+        match role.as_str() {
+            "user" if first => turn.prompt = text,
+            "user" => turn.steers.push(text),
+            _ if turn.reply.is_empty() => turn.reply = text,
+            _ => {
+                turn.reply.push_str("\n\n");
+                turn.reply.push_str(&text);
+            }
+        }
+    }
+    for (at, step) in steps {
+        turns[at].steps.push(step);
+    }
+    turns
+}
+
 pub(crate) struct Ai {
     profile: Option<PathBuf>,
+    /// Made-up threads for jaal-mock, which has no profile or sidecar.
+    #[cfg(feature = "mock")]
+    demo: bool,
     #[cfg(windows)]
     db: Option<rusqlite::Connection>,
     #[cfg(windows)]
@@ -113,6 +237,8 @@ impl Ai {
     pub fn new(profile: Option<&Path>) -> Self {
         let mut this = Self {
             profile: profile.map(Path::to_owned),
+            #[cfg(feature = "mock")]
+            demo: false,
             #[cfg(windows)]
             db: None,
             #[cfg(windows)]
@@ -120,6 +246,14 @@ impl Ai {
             threads: Vec::new(),
         };
         this.refresh();
+        this
+    }
+
+    #[cfg(feature = "mock")]
+    pub fn demo(space: u64) -> Self {
+        let mut this = Self::new(None);
+        this.demo = true;
+        this.threads = demo::threads(space);
         this
     }
 
@@ -173,11 +307,12 @@ impl Ai {
             if self.revision == revision {
                 return false;
             }
-            let threads = (|| -> rusqlite::Result<Vec<Thread>> {
-                let mut query = db.prepare(
-                    "SELECT id,space,title,provider,closed FROM threads ORDER BY rowid DESC",
-                )?;
-                query
+            // Each thread with its latest run, the step running in it and
+            // what waits for the user. A store from before steps were kept
+            // has no steps table or model column until jaal-ai next starts;
+            // its threads read without them.
+            let read = |query: &str| -> rusqlite::Result<Vec<Thread>> {
+                db.prepare(query)?
                     .query_map([], |row| {
                         Ok(Thread {
                             id: row.get(0)?,
@@ -185,10 +320,34 @@ impl Ai {
                             title: row.get(2)?,
                             provider: row.get(3)?,
                             closed: row.get(4)?,
+                            model: row.get(5)?,
+                            activity: Activity {
+                                run: row.get::<_, Option<String>>(6)?.unwrap_or_default(),
+                                status: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
+                                step: row.get(8)?,
+                                waiting: row.get(9)?,
+                            },
                         })
                     })?
                     .collect()
-            })();
+            };
+            let threads = read(
+                "SELECT t.id,t.space,t.title,t.provider,t.closed,coalesce(t.model,''),r.id,r.status,
+                   (SELECT s.title FROM steps s WHERE s.run_id=r.id AND s.status='running'
+                    ORDER BY s.rowid DESC LIMIT 1),
+                   (SELECT count(*) FROM approvals a WHERE a.run_id=r.id)
+                 FROM threads t LEFT JOIN runs r
+                   ON r.rowid=(SELECT max(rowid) FROM runs WHERE thread_id=t.id)
+                 ORDER BY t.rowid DESC",
+            )
+            .or_else(|_| {
+                read(
+                    "SELECT t.id,t.space,t.title,t.provider,t.closed,'',r.id,r.status,NULL,0
+                     FROM threads t LEFT JOIN runs r
+                       ON r.rowid=(SELECT max(rowid) FROM runs WHERE thread_id=t.id)
+                     ORDER BY t.rowid DESC",
+                )
+            });
             if let Ok(threads) = threads {
                 self.revision = revision;
                 self.threads = threads;
@@ -199,16 +358,51 @@ impl Ai {
     }
 
     pub fn transcript(&self, id: &str) -> Transcript {
+        #[cfg(feature = "mock")]
+        if self.demo {
+            return demo::transcript(id);
+        }
         #[cfg(windows)]
         if let Some(db) = &self.db {
             let read = || -> rusqlite::Result<Transcript> {
-                let mut messages = db.prepare(
-                    "SELECT m.role,m.text FROM messages m JOIN runs r ON r.id=m.run_id
-                     WHERE r.thread_id=? ORDER BY m.rowid",
-                )?;
-                let messages = messages
-                    .query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?
-                    .collect::<rusqlite::Result<_>>()?;
+                let runs = db
+                    .prepare("SELECT id,status,error,sent FROM runs WHERE thread_id=? ORDER BY rowid")
+                    .or_else(|_| {
+                        db.prepare(
+                            "SELECT id,status,error,NULL FROM runs WHERE thread_id=? ORDER BY rowid",
+                        )
+                    })?
+                    .query_map([id], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let messages = db
+                    .prepare(
+                        "SELECT m.run_id,m.item_id,m.role,m.text FROM messages m
+                         JOIN runs r ON r.id=m.run_id WHERE r.thread_id=? ORDER BY m.rowid",
+                    )?
+                    .query_map([id], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let steps = (|| {
+                    db.prepare(
+                        "SELECT s.run_id,s.title,s.url,s.status FROM steps s
+                         JOIN runs r ON r.id=s.run_id WHERE r.thread_id=? ORDER BY s.rowid",
+                    )?
+                    .query_map([id], |row| {
+                        Ok((
+                            row.get(0)?,
+                            Step {
+                                title: row.get(1)?,
+                                url: row.get(2)?,
+                                status: row.get(3)?,
+                            },
+                        ))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                })()
+                .unwrap_or_default();
                 let mut approvals = db.prepare(
                     "SELECT a.id,a.title,a.detail FROM approvals a JOIN runs r ON r.id=a.run_id
                      WHERE r.thread_id=? ORDER BY a.rowid",
@@ -222,16 +416,14 @@ impl Ai {
                         })
                     })?
                     .collect::<rusqlite::Result<_>>()?;
-                let (status, error) = db.query_row(
-                    "SELECT status,error FROM runs WHERE thread_id=? ORDER BY rowid DESC LIMIT 1",
-                    [id],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )?;
+                let turns = turns(runs, messages, steps);
+                let last = turns.last().cloned().unwrap_or_default();
                 Ok(Transcript {
-                    messages,
+                    turns,
                     approvals,
-                    status,
-                    error,
+                    working: Vec::new(),
+                    status: last.status,
+                    error: last.error,
                 })
             };
             return read().unwrap_or_default();
@@ -245,6 +437,48 @@ impl Ai {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn stored_rows_fold_into_turns_with_steps_steers_and_what_was_sent() {
+        let s = |text: &str| text.to_owned();
+        let step = |title: &str, status: &str| Step {
+            title: title.into(),
+            url: None,
+            status: status.into(),
+        };
+        let sent = r#"{"model":"gpt-6.2-sol","text":"Q1 and a page","pages":[{"title":"Pricing","url":"https://vercel.com/pricing"}]}"#;
+        let turns = turns(
+            vec![
+                (s("r1"), s("completed"), None, Some(s(sent))),
+                (s("r2"), s("running"), None, None),
+            ],
+            vec![
+                (s("r1"), s("r1"), s("user"), s("Q1")),
+                (s("r1"), s("reply"), s("assistant"), s("A1")),
+                (s("r2"), s("r2"), s("user"), s("Q2")),
+                (s("r2"), s("x"), s("user"), s("Shorter, please")),
+                (s("r2"), s("a"), s("assistant"), s("One")),
+                (s("r2"), s("b"), s("assistant"), s("Two")),
+                (s("gone"), s("gone"), s("user"), s("Not in any run")),
+            ],
+            vec![
+                (s("r1"), step("Read vercel.com", "completed")),
+                (s("r2"), step("Searching the web", "running")),
+            ],
+        );
+        assert_eq!(turns.len(), 2);
+        assert_eq!(turns[0].prompt, "Q1");
+        assert_eq!(turns[0].reply, "A1");
+        assert_eq!(turns[0].steps, [step("Read vercel.com", "completed")]);
+        let sent = turns[0].sent.as_ref().expect("the sent record parses");
+        assert_eq!((sent.model.as_str(), sent.text.as_str()), ("gpt-6.2-sol", "Q1 and a page"));
+        assert_eq!(sent.pages[0].url, "https://vercel.com/pricing");
+        assert_eq!(turns[1].prompt, "Q2");
+        assert_eq!(turns[1].steers, ["Shorter, please"]);
+        assert_eq!(turns[1].reply, "One\n\nTwo");
+        assert_eq!(turns[1].status, "running");
+        assert_eq!(turns[1].sent, None);
+    }
 
     #[test]
     fn ask_request_includes_readable_page_content() {

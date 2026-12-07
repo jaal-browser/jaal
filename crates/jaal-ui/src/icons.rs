@@ -50,6 +50,12 @@ pub const WINDOW_MINIMIZE: &str = "icons/window-minimize.svg";
 pub const WINDOW_MAXIMIZE: &str = "icons/window-maximize.svg";
 pub const WINDOW_RESTORE: &str = "icons/window-restore.svg";
 pub const WINDOW_CLOSE: &str = "icons/window-close.svg";
+/// A quarter-open ring; spun, it says something is running.
+pub const SPINNER: &str = "icons/spinner.svg";
+pub const THREAD: &str = "icons/thread.svg";
+pub const AT: &str = "icons/at.svg";
+pub const STOP: &str = "icons/stop.svg";
+pub const EYE: &str = "icons/eye.svg";
 
 /// The design's space icons, by the names sidebar::SPACE_ICONS uses.
 pub fn space_icon(name: &str) -> &'static str {
@@ -106,6 +112,17 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
             outline(r#"<path d="M12.5 8a4.5 4.5 0 1 1-1.4-3.25"/><path d="M12.7 2.8v2.7H10"/>"#)
         }
         PLUS => outline(r#"<path d="M8 3.5v9M3.5 8h9"/>"#),
+        SPINNER => outline(r#"<path d="M8 2.5A5.5 5.5 0 1 1 2.5 8"/>"#),
+        THREAD => outline(
+            r#"<path d="M3 4.2c0-.9.7-1.6 1.6-1.6h6.8c.9 0 1.6.7 1.6 1.6v5c0 .9-.7 1.6-1.6 1.6H7.2L4.4 13v-2.2h0c-.8 0-1.4-.7-1.4-1.6z"/><path d="M5.8 6.2h4.4M5.8 8.2h2.6"/>"#,
+        ),
+        AT => outline(
+            r#"<circle cx="8" cy="8" r="2.4"/><path d="M10.4 5.6v3.2c0 1 .7 1.7 1.6 1.7s1.5-.9 1.5-2.5a5.5 5.5 0 1 0-2.2 4.4"/>"#,
+        ),
+        STOP => outline(r#"<rect x="4" y="4" width="8" height="8" rx="1.6"/>"#),
+        EYE => outline(
+            r#"<path d="M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8z"/><circle cx="8" cy="8" r="2"/>"#,
+        ),
         MINUS => outline(r#"<path d="M3.5 8h9"/>"#),
         PRINT => outline(
             r#"<path d="M4.8 6V2.8h6.4V6"/><path d="M4.8 11.2H3.2a.9.9 0 0 1-.9-.9V6.9a.9.9 0 0 1 .9-.9h9.6a.9.9 0 0 1 .9.9v3.4a.9.9 0 0 1-.9.9h-1.6"/><path d="M4.8 9.2h6.4v4H4.8z"/>"#,
@@ -404,6 +421,11 @@ mod tests {
             BOOKMARK,
             PAUSE,
             NEXT,
+            SPINNER,
+            THREAD,
+            AT,
+            STOP,
+            EYE,
         ]
         .into_iter()
         .chain([

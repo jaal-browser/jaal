@@ -4,6 +4,7 @@ import { CLAUDE_MODELS, claudeProtocol } from "./claude";
 import { codexProtocol } from "./codex";
 import claudeFixture from "./fixtures/claude-reply.jsonl" with { type: "text" };
 import fixture from "./fixtures/codex-sidebar.jsonl" with { type: "text" };
+import steps from "./fixtures/codex-steps.jsonl" with { type: "text" };
 import type { Driver, Drivers, Model, ProviderDriver } from "./provider";
 
 export function replay(traffic: string, delay = 180): ProviderDriver {
@@ -27,7 +28,8 @@ export function replay(traffic: string, delay = 180): ProviderDriver {
         const frame = JSON.parse(row);
         protocol.ingest(encoder.encode(row + "\n"));
         if (frame.id !== undefined && frame.method?.endsWith("/requestApproval")) resume = next;
-        else timer = setTimeout(next, delay);
+        // A step stays on screen long enough to see it running.
+        else timer = setTimeout(next, frame.method === "item/started" ? delay * 8 : delay);
       };
       timer = setTimeout(() => {
         protocol.session(nativeId ?? "fixture-thread");
@@ -47,6 +49,13 @@ export function replay(traffic: string, delay = 180): ProviderDriver {
 }
 
 export const fake = replay(fixture, 85);
+
+/**
+ * `codex-steps.jsonl` is written by hand in the pinned protocol's shapes:
+ * four web steps, then a Markdown reply with a table, a list and code.
+ * Screenshots and thread-page checks set JAAL_AI_FAKE=steps.
+ */
+const fakeCodex = () => process.env.JAAL_AI_FAKE === "steps" ? replay(steps, 85) : fake;
 
 /** Replays recorded Claude Agent SDK messages through the real decoder. */
 export function replayClaude(traffic: string, delay = 85): ProviderDriver {
@@ -113,7 +122,7 @@ export function fakeDrivers(root: string): Drivers {
     async signOut() { set(id, false); },
   });
   return {
-    codex: driver("codex", "Codex", "kai@example.com · Plus", FAKE_CODEX_MODELS, fake),
+    codex: driver("codex", "Codex", "kai@example.com · Plus", FAKE_CODEX_MODELS, fakeCodex()),
     claude: driver("claude", "Claude Code", "kai@example.com · Max", CLAUDE_MODELS, replayClaude(claudeFixture)),
   };
 }

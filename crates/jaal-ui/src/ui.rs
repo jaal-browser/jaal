@@ -27,6 +27,25 @@ pub fn icon(path: &'static str, color: Rgba) -> Svg {
         .text_color(color)
 }
 
+/// A 16 px ring turning once every 900 ms: something is running. It
+/// holds still when the system asks for less motion.
+pub fn spinner(id: impl Into<ElementId>, color: Rgba) -> AnyElement {
+    let ring = icon(icons::SPINNER, color);
+    if motion::reduced() {
+        return ring.into_any_element();
+    }
+    ring.with_animation(
+        id,
+        gpui::Animation::new(std::time::Duration::from_millis(900)).repeat(),
+        |ring, turn| {
+            ring.with_transformation(gpui::Transformation::rotate(gpui::radians(
+                turn * std::f32::consts::TAU,
+            )))
+        },
+    )
+    .into_any_element()
+}
+
 /// A list's group label, such as "Today": quiet, small, strong, with more
 /// space above than below so it reads with the rows under it.
 pub fn section_header(label: impl Into<SharedString>, theme: &Theme) -> Div {

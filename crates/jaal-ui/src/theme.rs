@@ -27,6 +27,12 @@ pub const FONT: &str = "Segoe UI Variable Text";
 #[cfg(target_os = "macos")]
 pub const FONT: &str = ".AppleSystemUIFont";
 
+/// Code in a reply. Cascadia ships with Windows 11; Menlo with macOS.
+#[cfg(not(target_os = "macos"))]
+pub const MONO: &str = "Cascadia Mono";
+#[cfg(target_os = "macos")]
+pub const MONO: &str = "Menlo";
+
 /// Four sizes and two weights. Each size has one job.
 pub mod text {
     use gpui::FontWeight;

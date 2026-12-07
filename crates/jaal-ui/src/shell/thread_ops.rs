@@ -1,15 +1,17 @@
 use std::time::Duration;
 
-use gpui::{AnyElement, AppContext, Context, div, prelude::*, px, svg};
+use gpui::{AnyElement, AppContext, Context, SharedString, div, prelude::*, px};
 use jaal_engine::{Error, Tab};
 use serde_json::{Value, json};
 
 use super::Shell;
 use crate::{
-    ai::{self, Thread},
+    ai::{self, Thread, providers::Choice},
     icons, log,
     overlay::Hosted,
-    thread_view::ThreadView,
+    theme::{TypeScale, space},
+    thread_view::{ThreadContext, ThreadView},
+    ui,
 };
 
 impl Shell {
@@ -30,11 +32,56 @@ impl Shell {
             space: self.layout.active_space,
             title: prompt.trim().chars().take(88).collect(),
             provider: choice.provider.clone(),
-            closed: false,
+            model: choice.model.clone(),
+            ..Thread::default()
         };
+        self.show_thread(thread.clone(), cx);
+        self.start_run(thread, prompt, context.tabs, choice, cx);
+    }
+
+    /// A follow-up from the thread page: on the thread's provider, with the
+    /// model picked there or the one it last used.
+    pub(crate) fn follow_up(
+        &mut self,
+        id: &str,
+        prompt: String,
+        tabs: Vec<Tab>,
+        model: Option<Choice>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(thread) = self
+            .ai
+            .threads
+            .iter()
+            .chain(self.selected_thread.as_ref())
+            .find(|thread| thread.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        let choice = model.unwrap_or_else(|| Choice {
+            provider: thread.provider.clone(),
+            model: if thread.model.is_empty() {
+                self.settings.ai.model(&thread.provider)
+            } else {
+                thread.model.clone()
+            },
+        });
+        self.start_run(thread, prompt, tabs, choice, cx);
+    }
+
+    /// Sends one run: the prompt, and the readable text of each web page
+    /// among `tabs`, snapshotted now.
+    fn start_run(
+        &mut self,
+        thread: Thread,
+        prompt: String,
+        tabs: Vec<Tab>,
+        choice: Choice,
+        cx: &mut Context<Self>,
+    ) {
         // Only web pages: a tab on a jaal page or a file has nothing to give.
-        let pages: Vec<(Tab, ai::PageAttachment)> = context
-            .tabs
+        let pages: Vec<(Tab, ai::PageAttachment)> = tabs
             .into_iter()
             .filter_map(|tab| {
                 let row = self.row_for(tab)?;
@@ -49,7 +96,6 @@ impl Shell {
                 })
             })
             .collect();
-        self.show_thread(thread.clone(), cx);
         let run = ai::id();
         let engine = self.engine;
         let request =
@@ -160,6 +206,7 @@ impl Shell {
         self.close_find_bar(false, cx);
         self.hide_thread(false, cx);
         self.start_thread_clock(cx);
+        self.unseen.remove(&thread.id);
         self.selected_thread = Some(thread.clone());
         let shell = cx.entity().downgrade();
         if self.shared_overlay || self.engine.is_mock() {
@@ -167,8 +214,8 @@ impl Shell {
                 if this.selected_thread.as_ref().map(|selected| &selected.id) != Some(&thread.id) {
                     return;
                 }
-                let theme = this.theme.clone();
-                let page = cx.new(|cx| ThreadView::new(shell, thread, theme, window, cx));
+                let context = this.thread_context();
+                let page = cx.new(|cx| ThreadView::new(shell, thread, context, window, cx));
                 crate::activate(window);
                 this.thread_view = Some(Hosted::inline(page));
                 this.update_thread(cx);
@@ -181,7 +228,7 @@ impl Shell {
                 self.engine,
                 self.engine_window,
                 thread,
-                self.theme.clone(),
+                self.thread_context(),
                 self.page_placement,
                 cx,
             )
@@ -282,34 +329,60 @@ impl Shell {
     }
 
     fn refresh_threads(&mut self, cx: &mut Context<Self>) {
+        let running: Vec<String> = self
+            .ai
+            .threads
+            .iter()
+            .filter(|thread| thread.activity.running())
+            .map(|thread| thread.id.clone())
+            .collect();
         if self.ai.refresh() {
+            // A reply that finished out of sight gets a check on its row
+            // until the thread is opened.
+            let shown = self.selected_thread.as_ref().map(|thread| &thread.id);
+            for thread in &self.ai.threads {
+                if running.contains(&thread.id)
+                    && thread.activity.status == "completed"
+                    && shown != Some(&thread.id)
+                {
+                    self.unseen.insert(thread.id.clone());
+                }
+            }
             self.push_library(cx);
             self.update_thread(cx);
             cx.notify();
         }
     }
 
+    /// What the thread page shows beside the transcript: accounts for model
+    /// names, and open tabs for `@`.
+    fn thread_context(&self) -> ThreadContext {
+        ThreadContext {
+            theme: self.theme.clone(),
+            providers: self.signed_in_providers().cloned().collect(),
+            tabs: self.open_tabs(),
+            this_tab: self.active,
+            favicons: self.favicons.clone(),
+        }
+    }
+
     fn update_thread(&self, cx: &mut Context<Self>) {
         if let (Some(view), Some(thread)) = (&self.thread_view, &self.selected_thread) {
             let transcript = self.ai.transcript(&thread.id);
-            let theme = self.theme.clone();
+            let context = self.thread_context();
             let error = self.thread_error.clone();
             if !transcript.status.is_empty() {
-                let bytes: usize = transcript
-                    .messages
-                    .iter()
-                    .filter(|(role, _)| role == "assistant")
-                    .map(|(_, text)| text.len())
-                    .sum();
+                let bytes: usize = transcript.turns.iter().map(|turn| turn.reply.len()).sum();
+                let steps: usize = transcript.turns.iter().map(|turn| turn.steps.len()).sum();
                 log(&format!(
-                    "ui: AI thread rendered {} ({bytes} reply bytes)",
+                    "ui: AI thread rendered {} ({bytes} reply bytes, {steps} steps)",
                     transcript.status
                 ));
             }
             let entity = view.entity.clone();
             cx.defer(move |cx| {
                 entity.update(cx, |view, cx| {
-                    view.update(transcript, theme, cx);
+                    view.update(transcript, context, cx);
                     if let Some(error) = error {
                         view.error(error, cx);
                     }
@@ -318,7 +391,14 @@ impl Shell {
         }
     }
 
+    /// Today's thread rows, newest first. Each says where its run stands
+    /// at the right: a spinner while it works, with the step under the
+    /// title; an amber "Needs you" when it waits; a check when it finished
+    /// out of sight; nothing once seen.
     pub(super) fn thread_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        use super::sidebar_view::ROW;
+        let theme = &self.theme;
+        let hover = theme.fill_hover;
         self.ai
             .threads
             .iter()
@@ -329,32 +409,74 @@ impl Shell {
                     .selected_thread
                     .as_ref()
                     .is_some_and(|thread| thread.id == id);
-                div()
-                    .id(gpui::SharedString::from(format!("ai-thread-row-{id}")))
-                    .h(px(36.))
-                    .flex_none()
-                    .px(px(9.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(px(10.))
-                    .text_size(px(12.5))
-                    .text_color(self.theme.ink)
-                    .when(selected, |row| row.bg(self.theme.fill))
-                    .hover(|row| row.bg(self.theme.fill_hover))
-                    .child(
-                        svg()
-                            .path(icons::FILE)
-                            .size(px(15.))
-                            .text_color(self.theme.accent_ink),
+                let activity = &thread.activity;
+                let waiting = activity.waiting > 0;
+                let status: Option<AnyElement> = if waiting {
+                    Some(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(space::S1))
+                            .caption()
+                            .text_color(theme.ink_2)
+                            .child(
+                                div()
+                                    .size(px(space::S2))
+                                    .rounded_full()
+                                    .bg(theme.folder(crate::sidebar::FolderColor::Amber)),
+                            )
+                            .child("Needs you")
+                            .into_any_element(),
                     )
+                } else if activity.running() {
+                    Some(ui::spinner(
+                        SharedString::from(format!("ai-thread-spin-{id}")),
+                        theme.ink_3,
+                    ))
+                } else if self.unseen.contains(&id) {
+                    Some(ui::icon(icons::CHECK, theme.ink_3).into_any_element())
+                } else {
+                    None
+                };
+                let caption = activity
+                    .step
+                    .clone()
+                    .filter(|_| activity.running() && !waiting);
+                div()
+                    .id(SharedString::from(format!("ai-thread-row-{id}")))
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .rounded(px(10.))
+                    .body()
+                    .text_color(theme.ink)
+                    .when(selected, |row| {
+                        row.bg(theme.raised).shadow(theme.raised_shadow.clone())
+                    })
+                    .when(!selected, |row| row.hover(move |style| style.bg(hover)))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(thread.title.clone()),
+                            .h(px(ROW))
+                            .px(px(9.))
+                            .flex()
+                            .items_center()
+                            .gap(px(9.))
+                            .child(ui::icon(icons::THREAD, theme.accent_ink))
+                            .child(div().flex_1().min_w_0().truncate().child(thread.title.clone()))
+                            .children(status),
                     )
+                    .children(caption.map(|step| {
+                        // Under the title, where the title's text starts.
+                        div()
+                            .mt(px(-space::S2))
+                            .pb(px(space::S2))
+                            .pl(px(9. + 16. + 9.))
+                            .pr(px(9.))
+                            .caption()
+                            .text_color(theme.ink_3)
+                            .truncate()
+                            .child(step)
+                    }))
                     .on_click(cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)))
                     .into_any_element()
             })

@@ -1,6 +1,8 @@
-//! A one-line text field. GPUI 0.2.2 ships no text input, so this is its
+//! A text field. GPUI 0.2.2 ships no text input, so this is its
 //! `examples/input.rs`, trimmed, plus events for Enter, Escape and every
-//! edit.
+//! edit. One line unless made with `multiline` (wrapped.rs).
+
+mod wrapped;
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
@@ -29,10 +31,14 @@ actions!(
         Copy,
         Submit,
         Cancel,
+        Newline,
+        LineUp,
+        LineDown,
     ]
 );
 
 const CONTEXT: &str = "TextInput";
+const MULTILINE: &str = "TextInput && multiline";
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -50,6 +56,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("end", End, Some(CONTEXT)),
         KeyBinding::new("enter", Submit, Some(CONTEXT)),
         KeyBinding::new("escape", Cancel, Some(CONTEXT)),
+        KeyBinding::new("shift-enter", Newline, Some(MULTILINE)),
+        KeyBinding::new("up", LineUp, Some(MULTILINE)),
+        KeyBinding::new("down", LineDown, Some(MULTILINE)),
     ]);
 }
 
@@ -79,6 +88,11 @@ pub struct TextInput {
     /// The command bar asks Chrome for no inline completion after one, as
     /// Chrome's own field does.
     last_edit_deleted: bool,
+    /// Rows a multi-line field grows to before it scrolls; 1 for one line.
+    max_lines: usize,
+    rows: Vec<wrapped::Row>,
+    line_height: Pixels,
+    scroll_y: Pixels,
 }
 
 impl EventEmitter<TextInputEvent> for TextInput {}
@@ -106,7 +120,22 @@ impl TextInput {
             scroll_x: px(0.),
             is_selecting: false,
             last_edit_deleted: false,
+            max_lines: 1,
+            rows: Vec::new(),
+            line_height: px(20.),
+            scroll_y: px(0.),
         }
+    }
+
+    /// Wraps at the field's width, and Shift+Enter adds a line. The field
+    /// grows to `max_lines` rows, then scrolls.
+    pub fn multiline(mut self, max_lines: usize) -> Self {
+        self.max_lines = max_lines.max(2);
+        self
+    }
+
+    fn is_multiline(&self) -> bool {
+        self.max_lines > 1
     }
 
     pub fn text(&self) -> &str {
@@ -229,6 +258,18 @@ impl TextInput {
         cx.emit(TextInputEvent::Cancel);
     }
 
+    fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
+        self.replace_text_in_range(None, "\n", window, cx);
+    }
+
+    fn line_up(&mut self, _: &LineUp, _: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(wrapped::vertical(self, self.cursor_offset(), false), cx);
+    }
+
+    fn line_down(&mut self, _: &LineDown, _: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(wrapped::vertical(self, self.cursor_offset(), true), cx);
+    }
+
     fn on_mouse_down(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.is_selecting = true;
         if event.modifiers.shift {
@@ -250,7 +291,12 @@ impl TextInput {
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.replace_text_in_range(None, &text.replace('\n', " "), window, cx);
+            let text = if self.is_multiline() {
+                text.replace("\r\n", "\n")
+            } else {
+                text.replace('\n', " ")
+            };
+            self.replace_text_in_range(None, &text, window, cx);
         }
     }
 
@@ -287,6 +333,13 @@ impl TextInput {
     fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
         if self.content.is_empty() {
             return 0;
+        }
+        if self.is_multiline() {
+            let Some(bounds) = self.last_bounds else {
+                return 0;
+            };
+            let at = position - bounds.origin + point(px(0.), self.scroll_y);
+            return wrapped::index_at(&self.rows, at, self.line_height);
         }
         let (Some(bounds), Some(line)) = (self.last_bounds.as_ref(), self.last_layout.as_ref())
         else {
@@ -456,8 +509,14 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let last_layout = self.last_layout.as_ref()?;
         let range = self.range_from_utf16(&range_utf16);
+        if self.is_multiline() {
+            // The IME's candidate window opens under the composed text.
+            let at = wrapped::position(&self.rows, range.start, self.line_height);
+            let origin = bounds.origin + at - point(px(0.), self.scroll_y);
+            return Some(Bounds::new(origin, size(px(1.), self.line_height)));
+        }
+        let last_layout = self.last_layout.as_ref()?;
         let origin_x = bounds.left() - self.scroll_x;
         Some(Bounds::from_corners(
             point(
@@ -477,6 +536,11 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
+        if self.is_multiline() {
+            self.last_bounds?.localize(&point)?;
+            let index = self.index_for_mouse_position(point);
+            return Some(self.offset_to_utf16(index));
+        }
         let line_point = self.last_bounds?.localize(&point)?;
         let last_layout = self.last_layout.as_ref()?;
         let utf8_index = last_layout.index_for_x(line_point.x + self.scroll_x)?;
@@ -674,11 +738,16 @@ impl Element for TextElement {
 
 impl Render for TextInput {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let multiline = self.is_multiline();
         div()
             .flex()
             .w_full()
             .overflow_hidden()
-            .key_context(CONTEXT)
+            .key_context(if multiline {
+                "TextInput multiline"
+            } else {
+                CONTEXT
+            })
             .track_focus(&self.focus_handle(cx))
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(Self::backspace))
@@ -695,11 +764,23 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::submit))
             .on_action(cx.listener(Self::cancel))
+            .when(multiline, |field| {
+                field
+                    .on_action(cx.listener(Self::newline))
+                    .on_action(cx.listener(Self::line_up))
+                    .on_action(cx.listener(Self::line_down))
+            })
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .child(TextElement { input: cx.entity() })
+            .map(|field| {
+                if multiline {
+                    field.child(wrapped::WrappedText { input: cx.entity() })
+                } else {
+                    field.child(TextElement { input: cx.entity() })
+                }
+            })
     }
 }
 

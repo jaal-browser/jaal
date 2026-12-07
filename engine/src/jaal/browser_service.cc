@@ -188,6 +188,12 @@ bool BrowserService::HoldApproval(base::DictValue request,
   }
   std::string id = base::Uuid::GenerateRandomV4().AsLowercaseString();
   request.Set("id", id);
+  if (action_index_ < actions_.size() && actions_[action_index_].type == "click") {
+    const auto target = tree_.nodes.find(actions_[action_index_].ref);
+    if (target != tree_.nodes.end() && Text(target->second.json, "role") == "button") {
+      request.Set("button", Text(target->second.json, "name"));
+    }
+  }
   std::string payload;
   if (!base::JSONWriter::Write(request, &payload)) {
     return false;

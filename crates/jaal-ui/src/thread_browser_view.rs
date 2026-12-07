@@ -144,6 +144,21 @@ pub(crate) fn work_rows(
                             .child("Approve browser request?"),
                     )
                     .child(format!("{method} {url}"))
+                    .children(
+                        request["button"]
+                            .as_str()
+                            .filter(|text| !text.is_empty())
+                            .map(|text| {
+                                div()
+                                    .text_color(theme.ink_2)
+                                    .child(format!("Button · {text}"))
+                            }),
+                    )
+                    .children(request["worker"].as_str().map(|worker| {
+                        div()
+                            .text_color(theme.ink_2)
+                            .child(format!("Service worker · {worker}"))
+                    }))
                     .children(fields)
                     .child(div().flex().gap(px(8.)).children(actions))
                     .into_any_element(),

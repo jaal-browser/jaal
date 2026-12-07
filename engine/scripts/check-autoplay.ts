@@ -160,37 +160,64 @@ async function checkFixture(page: Page, pid: number) {
 }
 
 async function checkYouTube(page: Page) {
-  const samplePlayer = () => page.evaluate<Media | null>(
-    "(() => { const video = document.querySelector('video'); return video && " +
-    "{ paused: video.paused, currentTime: video.currentTime, readyState: video.readyState," +
-    "error: video.error?.code ?? null }; })()",
+  type Player = { url: string; video: Media | null; active: boolean; error: string | null };
+  const samplePlayer = () => page.evaluate<Player>(
+    `(() => {
+      const video = document.querySelector("#movie_player video");
+      return {
+        url: location.href,
+        active: navigator.userActivation.hasBeenActive,
+        error: document.querySelector("#movie_player .ytp-error")?.innerText ?? null,
+        video: video && {
+          paused: video.paused, currentTime: video.currentTime,
+          readyState: video.readyState, error: video.error?.code ?? null,
+        },
+      };
+    })()`,
   );
-  let video: Media;
+  let latest: Player | undefined;
+  let watchPage: Player;
   try {
-    video = await until("YouTube video to buffer", async () => {
-      const sample = await samplePlayer();
-      return sample && sample.readyState >= 2 ? sample : false;
-    }, 25_000);
+    let readySince = 0;
+    let url = "";
+    watchPage = await until("the YouTube watch page to settle", async () => {
+      latest = await samplePlayer().catch(() => undefined);
+      if (!latest?.video || latest.video.readyState < 2) {
+        readySince = 0;
+        return false;
+      }
+      if (url !== latest.url || readySince === 0) {
+        url = latest.url;
+        readySince = performance.now();
+      }
+      assert.ok(stopped(latest.video), JSON.stringify(latest));
+      return performance.now() - readySince >= 2_000 && latest;
+    }, 30_000);
   } catch {
-    const detail = await page.evaluate<string>("location.href + ' | ' + document.title");
-    record("YouTube autoplay on a watch page", false, "live page did not load playable media: " + detail);
-    return;
+    throw new Error("YouTube watch page did not settle with video paused: " + JSON.stringify(latest));
   }
-  assert.ok(stopped(video), JSON.stringify(video));
-  await sleep(2000);
-  assert.ok(stopped((await samplePlayer())!));
-  const point = await page.evaluate<{ x: number; y: number } | null>(
-    "(() => { const player = document.querySelector('#movie_player'); if (!player) return null;" +
-    "const rect = player.getBoundingClientRect();" +
-    "return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }; })()",
+  record("YouTube watch-page video stays paused at zero", true, watchPage.url);
+  await page.evaluate("document.querySelector('#movie_player')?.scrollIntoView({block:'nearest'})");
+  const point = await until("a visible YouTube Play button", async () =>
+    page.evaluate<{ x: number; y: number } | false>(`(() => {
+      for (const button of document.querySelectorAll("#movie_player .ytp-large-play-button, #movie_player .ytp-play-button")) {
+        const rect = button.getBoundingClientRect();
+        const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+        if (rect.width && rect.height && button.contains(document.elementFromPoint(x, y))) return { x, y };
+      }
+      return false;
+    })()`),
   );
-  assert.ok(point, "YouTube player is missing");
   await page.click(point.x, point.y);
-  await until("YouTube playback after a click", async () => {
-    const sample = await samplePlayer();
-    return sample && playing(sample);
-  });
-  record("YouTube autoplay on a watch page", true, "video stayed paused at 0 until a trusted player click");
+  try {
+    await until("YouTube playback after a click", async () => {
+      latest = await samplePlayer().catch(() => undefined);
+      return latest?.video && playing(latest.video);
+    });
+  } catch {
+    throw new Error("YouTube did not play after clicking Play: " + JSON.stringify(latest));
+  }
+  record("YouTube plays after clicking Play", true, "video advanced after a trusted click");
 }
 
 let browser: ReturnType<typeof Bun.spawn> | undefined;
@@ -198,7 +225,7 @@ let cdp: DevTools | undefined;
 let foreground: (() => void) | undefined;
 try {
   assert.ok(freemem() >= 3 * 1024 ** 3, "at least 3 GiB of free RAM is required");
-  const url = youtube ? watchUrl : origin + "/";
+  const url = origin + "/";
   browser = Bun.spawn([EXE, "--user-data-dir=" + profile, devToolsFlag(profile), ...inBackground()], {
     env: { ...process.env, JAAL_UI_URL: url, JAAL_UI_LOG: log },
     stdout: "ignore",
@@ -209,11 +236,16 @@ try {
   cdp = await DevTools.connect(JSON.parse(version).webSocketDebuggerUrl);
   const devtools = cdp;
   const target = await until("the test tab", async () => (await devtools.pages()).find(
-    tab => tab.url.startsWith(youtube ? "https://" : origin),
+    tab => tab.url === url,
   ), 30_000);
   const page = await cdp.page(target.targetId);
-  if (youtube) await checkYouTube(page);
-  else await checkFixture(page, browser.pid);
+  if (youtube) {
+    const { errorText } = await page.send<{ errorText?: string }>("Page.navigate", { url: watchUrl });
+    assert.equal(errorText, undefined);
+    await checkYouTube(page);
+  } else {
+    await checkFixture(page, browser.pid);
+  }
 } catch (error) {
   record("autoplay", false, String(error instanceof Error ? error.message : error));
 } finally {

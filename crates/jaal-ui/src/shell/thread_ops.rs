@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use gpui::{AnyElement, AppContext, Context, div, prelude::*, px, svg};
+use jaal_engine::Tab;
 use serde_json::{Value, json};
 
 use super::Shell;
@@ -12,7 +13,7 @@ use crate::{
 };
 
 impl Shell {
-    pub fn ask(&mut self, prompt: String, cx: &mut Context<Self>) {
+    pub fn ask(&mut self, prompt: String, tab: Option<(Tab, String)>, cx: &mut Context<Self>) {
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,
@@ -20,12 +21,74 @@ impl Shell {
             provider: std::env::var("JAAL_AI_PROVIDER").unwrap_or_else(|_| "codex".into()),
             closed: false,
         };
-        let request = json!({
-            "method": "ask", "threadId": thread.id, "space": thread.space,
-            "runId": ai::id(), "text": prompt,
+        let page = tab.and_then(|(tab, url)| {
+            self.active_row()
+                .filter(|row| row.tab == tab && row.url == url)
+                .map(|row| {
+                    (
+                        tab,
+                        ai::PageAttachment {
+                            url: row.url.clone(),
+                            title: row.title.to_string(),
+                        },
+                    )
+                })
         });
-        self.show_thread(thread, cx);
-        self.send_ai(request, cx);
+        self.show_thread(thread.clone(), cx);
+        let run = ai::id();
+        let engine = self.engine;
+        let Some((tab, page)) = page else {
+            self.send_ai(
+                ai::ask_request(&thread.id, thread.space, &run, &prompt, None),
+                cx,
+            );
+            return;
+        };
+        let lease = match engine.browser_lease_start(tab) {
+            Ok(lease) => lease,
+            Err(error) => {
+                // A denied lease can mean this is a private window.
+                let metadata = matches!(
+                    error,
+                    jaal_engine::Error::Unsupported | jaal_engine::Error::Cancelled
+                )
+                .then_some((&page, None));
+                self.send_ai(
+                    ai::ask_request(&thread.id, thread.space, &run, &prompt, metadata),
+                    cx,
+                );
+                return;
+            }
+        };
+        let (send, receive) = futures::channel::oneshot::channel();
+        let _ = engine.browser_snapshot(lease, move |snapshot| {
+            let _ = send.send(snapshot.ok());
+        });
+        cx.spawn(async move |this, cx| {
+            let snapshot = receive.await.ok().flatten();
+            // Leave the engine callback before closing its DevTools session.
+            let _ = engine.browser_lease_end(lease);
+            let _ = this.update(cx, |shell, cx| {
+                // The snapshot may complete after navigation in the same tab.
+                let snapshot = snapshot.as_ref().filter(|_| {
+                    shell
+                        .tabs
+                        .iter()
+                        .any(|row| row.tab == tab && row.url == page.url)
+                });
+                shell.send_ai(
+                    ai::ask_request(
+                        &thread.id,
+                        thread.space,
+                        &run,
+                        &prompt,
+                        Some((&page, snapshot)),
+                    ),
+                    cx,
+                );
+            });
+        })
+        .detach();
     }
 
     pub fn reopen_thread(&mut self, id: &str, cx: &mut Context<Self>) {

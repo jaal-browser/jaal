@@ -80,6 +80,7 @@ pub(crate) struct BarContext {
     pub space_icon: String,
     pub space_hue: f32,
     pub this_tab: Option<ActiveTab>,
+    pub ask_tab: Option<jaal_engine::Tab>,
 }
 
 pub fn bar_height(list: i32) -> i32 {
@@ -647,12 +648,18 @@ impl CommandBar {
             (pick, self.context.mode)
         };
         let this_tab = self.context.this_tab.as_ref().map(|this_tab| this_tab.tab);
+        let ask_tab = self
+            .context
+            .this_tab
+            .as_ref()
+            .filter(|tab| self.context.ask_tab == Some(tab.tab))
+            .map(|tab| (tab.tab, tab.url.clone()));
         let _ = self.engine.stop_suggesting(self.engine_window);
         let _ = self.shell.update(cx, |shell, cx| {
             match pick {
                 Pick::Ask(text) => {
                     shell.close_command_bar(false, cx);
-                    shell.ask(text, cx);
+                    shell.ask(text, ask_tab, cx);
                     return;
                 }
                 Pick::CopyAnswer(value) => {

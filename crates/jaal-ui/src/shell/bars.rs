@@ -176,6 +176,10 @@ impl Shell {
             space_name: space.name.clone(),
             space_icon: space.icon.clone(),
             space_hue: space.look.accent_hue(),
+            ask_tab: self
+                .active_row()
+                .filter(|row| row.url.starts_with("https://") || row.url.starts_with("http://"))
+                .map(|row| row.tab),
             this_tab: active,
         }
     }

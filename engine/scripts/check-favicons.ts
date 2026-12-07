@@ -1,6 +1,6 @@
 // Two pages on one origin have different icons. Closing the pinned tab and
 // restarting leaves a saved row that can only get its icon from local history.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import {
@@ -62,6 +62,7 @@ const watchers: (() => void)[] = [];
 
 function start(theme: "light" | "dark") {
   const log = join(profile, "..", `${theme}-ui.log`);
+  rmSync(log, { force: true });
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
     env: {
       ...process.env, JAAL_UI_LOG: log, JAAL_UI_THEME: theme,

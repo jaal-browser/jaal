@@ -16,9 +16,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { ENGINE, checkTreeCommit, chromiumSrc, filesAtCommit, lock, matchesPatchedFile, ownFiles, patchedFiles, run, series } from "./lib";
+import { holdSlot } from "./slot";
 
 const src = chromiumSrc();
 checkTreeCommit(src);
+// Rewriting the tree under someone else's compile breaks their build.
+await holdSlot("apply");
 
 const patches = series();
 const paths = [...new Set(patches.flatMap(patchedFiles).map(({ path }) => path))];

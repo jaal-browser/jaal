@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 19
+#define JAAL_ENGINE_ABI_MINOR 20
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -918,6 +918,15 @@ typedef struct jaal_engine_api {
   // 1.19. Reads local history, bookmarks and site search templates. The
   // catalog arrives asynchronously as JAAL_EVENT_COMPOSER_CATALOG.
   jaal_status (*window_refresh_composer)(jaal_handle window);
+
+  // ABI 1.20. Autoplay exception for the HTTP(S) origin of url.
+  // False removes the exception. Changes take effect on the next load.
+  jaal_status (*get_site_autoplay)(jaal_handle window,
+                                  const char* url,
+                                  uint8_t* out_allowed);
+  jaal_status (*set_site_autoplay)(jaal_handle window,
+                                  const char* url,
+                                  uint8_t allowed);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

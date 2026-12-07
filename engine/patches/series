@@ -17,6 +17,9 @@ jaal/address-promo-without-browser-view.patch
 jaal/branding-jaal.patch
 jaal/app-icon-jaal.patch
 jaal/firefox-primary-password-check.patch
+# Chromium's document activation policy exempts muted video and uses past
+# engagement. The autoplay switch needs to require interaction on this page.
+jaal/block-autoplay.patch
 # Upstream fixes that landed after our milestone, with their bug. Drop each
 # at the rebase that has it.
 upstream/webauthn-opaque-caller.patch

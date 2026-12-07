@@ -314,29 +314,75 @@ jobs:
           path: target\release\jaal_ui.dll
           if-no-files-found: error
 
-      - name: Install the packaged browser for verification
-        id: install
+      - name: Verify the fallback ZIP installs
         env:
           APP: ${{ steps.package.outputs.app }}
         run: |
-          $testInstall = "$env:GITHUB_WORKSPACE\target\profiles\optimized-install"
-          & "$env:RUNNER_TEMP\dist\$env:APP\install.ps1" -Destination $testInstall -NoShortcuts -RegistryRoot 'HKCU:\Software\JaalBuildVerify'
-          "JAAL_ENGINE_OUT=$testInstall\Application" >> $env:GITHUB_ENV
+          $zipInstall = "$env:RUNNER_TEMP\zip-install"
+          & "$env:RUNNER_TEMP\dist\$env:APP\install.ps1" -Destination $zipInstall -NoShortcuts -RegistryRoot 'HKCU:\Software\JaalBuildVerify'
 
+      - name: Install the Windows release for verification
+        id: install
+        env:
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          $channel = if ($env:VERSION.Contains('-')) { 'alpha' } else { 'stable' }
+          $setup = "$env:RUNNER_TEMP\updates\jaal-browser-$channel-Setup.exe"
+          $testInstall = "$env:RUNNER_TEMP\release-install"
+          $evidence = New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\target\profiles"
+          $log = Join-Path $evidence.FullName 'jaal-setup.log'
+          $process = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @(
+            '--silent', '--installto', "`"$testInstall`"", '--log', "`"$log`""
+          )
+          if ($process.ExitCode -ne 0) { throw "Setup.exe failed with exit code $($process.ExitCode)" }
+          $installed = [xml](Get-Content "$testInstall\current\sq.version" -Raw)
+          if ($installed.package.metadata.version -ne $env:VERSION) {
+            throw "Expected $env:VERSION in sq.version, found $($installed.package.metadata.version)"
+          }
+          foreach ($file in 'jaal.exe', 'Update.exe', 'current\chrome.exe', 'current\jaal_ui.dll') {
+            if (-not (Test-Path -LiteralPath "$testInstall\$file" -PathType Leaf)) {
+              throw "Setup.exe did not install $file"
+            }
+          }
+          "JAAL_ENGINE_OUT=$testInstall\current" >> $env:GITHUB_ENV
+
+      - name: Enable animation effects for the sidebar check
+        run: |
+          Add-Type -Namespace Jaal -Name AnimationEffects -MemberDefinition @'
+          [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+          public static extern bool Get(uint action, uint unused, out int enabled, uint flags);
+          [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+          public static extern bool Set(uint action, uint unused, IntPtr enabled, uint flags);
+          '@
+          $enabled = 0
+          if (-not [Jaal.AnimationEffects]::Get(0x1042, 0, [ref]$enabled, 0)) { throw 'Could not read Windows animation effects' }
+          "Windows animation effects before setup: $enabled"
+          if (-not $enabled -and -not [Jaal.AnimationEffects]::Set(0x1043, 0, [IntPtr]1, 0)) {
+            throw 'Could not enable Windows animation effects'
+          }
+          if (-not [Jaal.AnimationEffects]::Get(0x1042, 0, [ref]$enabled, 0) -or -not $enabled) {
+            throw 'Windows animation effects are disabled'
+          }
+
+      # On an inactive desktop Chromium's network service can die during startup.
       - name: Check the optimized browser
-        run: bun engine/scripts/checks.ts --jobs 2
+        run: bun engine/scripts/checks.ts --jobs 1 --runner-desktop
 
       - name: Run the daily-use check
         if: '!cancelled() && steps.install.outcome == ''success'''
         run: bun engine/scripts/check-daily.ts
 
       - name: Upload browser check evidence
-        if: '!cancelled() && steps.install.outcome == ''success'''
+        if: '!cancelled() && (steps.install.outcome == ''success'' || steps.install.outcome == ''failure'')'
         uses: actions/upload-artifact@v4
         with:
           name: windows-browser-checks
           path: |
             target/profiles/check-runs
+            target/profiles/engine-*/run-*/*.log
+            target/profiles/engine-*/run-*/*.png
+            target/profiles/engine-*/run-*/shots/*.png
+            target/profiles/jaal-setup.log
             target/daily
           if-no-files-found: ignore
 

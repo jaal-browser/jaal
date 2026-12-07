@@ -168,8 +168,19 @@ export function devToolsFlag(profile: string): string {
   return "--remote-debugging-port=0";
 }
 
+export function readDevToolsPortFile(profile: string): string {
+  try {
+    return readFileSync(join(profile, "DevToolsActivePort"), "utf8");
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    // Chromium can create the file before Windows lets other processes read it.
+    if (code === "ENOENT" || code === "EBUSY") return "";
+    throw error;
+  }
+}
+
 export function devToolsPort(profile: string): number | undefined {
-  const port = Number(readLog(join(profile, "DevToolsActivePort")).split(/\r?\n/, 1)[0]);
+  const port = Number(readDevToolsPortFile(profile).split(/\r?\n/, 1)[0]);
   return Number.isInteger(port) && port > 0 && port <= 65_535 ? port : undefined;
 }
 

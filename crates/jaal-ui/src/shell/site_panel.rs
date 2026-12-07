@@ -307,6 +307,7 @@ impl Shell {
             Connection::Local => (icons::SITE, "Browser page"),
         };
         let more_url = settings_url.clone();
+        let autoplay = self.engine.site_autoplay(self.engine_window, &url).ok();
 
         // The page's tools, Chrome's own commands: zoom, then print,
         // DevTools, the source and the task manager.
@@ -453,6 +454,57 @@ impl Shell {
             )
             .child(div().flex().flex_wrap().gap(px(GAP)).children(tiles))
             .child(div().pt(px(6.)).child(heading("Site")))
+            .when_some(autoplay, |contents, allowed| {
+                contents.child(
+                    div()
+                        .id("panel-site-autoplay")
+                        .h(px(40.))
+                        .px(px(8.))
+                        .mx(px(-4.))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .rounded(px(9.))
+                        .hover(|style| style.bg(theme.fill_hover))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            match this
+                                .engine
+                                .set_site_autoplay(this.engine_window, &url, !allowed)
+                            {
+                                Ok(()) => log(if allowed {
+                                    "ui: site autoplay exception removed"
+                                } else {
+                                    "ui: site autoplay allowed"
+                                }),
+                                Err(error) => log(&format!("ui: site autoplay: {error}")),
+                            }
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .flex_1()
+                                .flex()
+                                .flex_col()
+                                .child("Allow autoplay on this site")
+                                .child(
+                                    div()
+                                        .text_size(px(11.5))
+                                        .text_color(theme.ink_3)
+                                        .child("Applies on the next page load"),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(if allowed {
+                                    theme.accent_ink
+                                } else {
+                                    theme.ink_3
+                                })
+                                .child(if allowed { "On" } else { "Off" }),
+                        ),
+                )
+            })
             .child(
                 div()
                     .id("panel-site-settings")

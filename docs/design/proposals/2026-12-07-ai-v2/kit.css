@@ -1,0 +1,135 @@
+/* Shared by rewind.html and live-view.html.
+   Tokens are copied from docs/design/jaal.html. Sizes follow the jaal-design rules:
+   4 px grid, rows 36, controls 32, chips 20, icons 16, radius 6 / 8 / 12. */
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: #e9e7e2; color: #1d1d1f; font: 13.5px/20px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+body[data-theme="dark"] { background: #111113; color: #ececef; }
+.sheet { max-width: 1480px; margin: 0 auto; padding: 16px 20px 40px; }
+.sheet-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
+.sheet-head h1 { margin: 0 8px 0 0; font-size: 16px; line-height: 22px; font-weight: 600; }
+.sheet-head .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgb(0 0 0 / .06); }
+body[data-theme="dark"] .sheet-head .seg { background: rgb(255 255 255 / .08); }
+.sheet-head .seg a { padding: 2px 10px; border-radius: 6px; color: inherit; opacity: .7; text-decoration: none; font-size: 12px; line-height: 20px; }
+.sheet-head .seg a[aria-current="true"] { background: #fff; opacity: 1; font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+body[data-theme="dark"] .sheet-head .seg a[aria-current="true"] { background: #2e2e32; }
+.sheet-note { max-width: 96ch; margin: 0 0 12px; opacity: .75; }
+body.shot { background: #000; }
+body.shot .sheet { max-width: none; padding: 0; }
+body.shot .sheet-head, body.shot .sheet-note { display: none; }
+
+/* ---------- Tokens, from docs/design/jaal.html ---------- */
+.win {
+  --h: 75; --ha: 42;
+  --chrome-top: oklch(0.932 0.014 var(--h)); --chrome-bottom: oklch(0.9 0.02 var(--h));
+  --ink: oklch(0.27 0.012 var(--h)); --ink-2: oklch(0.52 0.018 var(--h)); --ink-3: oklch(0.69 0.022 var(--h));
+  --fill: oklch(0.35 0.04 var(--h) / .085); --fill-hover: oklch(0.35 0.04 var(--h) / .05); --line: oklch(0.35 0.04 var(--h) / .14); --line-strong: oklch(0.35 0.04 var(--h) / .3);
+  --accent: oklch(0.58 0.15 var(--ha)); --accent-ink: oklch(0.47 0.14 var(--ha)); --accent-fill: oklch(0.58 0.15 var(--ha) / .14); --on-accent: #fff;
+  --danger: oklch(0.55 0.19 27);
+  --raised: #fff; --raised-shadow: 0 0 0 .5px oklch(0.3 0.04 var(--h) / .12), 0 1px 2.5px oklch(0.3 0.04 var(--h) / .16);
+  --card-shadow: 0 0 0 .5px oklch(0.3 0.04 var(--h) / .16), 0 2px 10px oklch(0.3 0.04 var(--h) / .12);
+  --glass: oklch(0.975 0.006 var(--h) / .74); --glass-shadow: 0 0 0 .5px oklch(0.25 0.03 var(--h) / .24), 0 2px 6px oklch(0.25 0.03 var(--h) / .08), 0 28px 64px oklch(0.25 0.03 var(--h) / .32);
+  --pop-shadow: 0 0 0 .5px oklch(0.25 0.03 var(--h) / .24), 0 2px 6px oklch(0.25 0.03 var(--h) / .08), 0 14px 34px oklch(0.25 0.03 var(--h) / .24);
+  --win-shadow: 0 0 0 1px oklch(0.3 0.03 var(--h) / .2), 0 10px 26px oklch(0.25 0.03 var(--h) / .18);
+  --mark: oklch(0.91 0.13 98);
+  --pg-bg: #fff; --pg-fg: #1d1d1f; --pg-mut: #6e6e73; --pg-sunk: #f5f5f3; --pg-line: #ececea; --pg-shape: #e4e4e0;
+}
+.win[data-theme="dark"] {
+  --chrome-top: oklch(0.255 0.016 var(--h)); --chrome-bottom: oklch(0.215 0.018 var(--h));
+  --ink: oklch(0.94 0.006 var(--h)); --ink-2: oklch(0.74 0.012 var(--h)); --ink-3: oklch(0.55 0.014 var(--h));
+  --fill: oklch(1 0 0 / .075); --fill-hover: oklch(1 0 0 / .045); --line: oklch(1 0 0 / .1); --line-strong: oklch(1 0 0 / .24);
+  --accent: oklch(0.76 0.13 var(--ha)); --accent-ink: oklch(0.83 0.11 var(--ha)); --accent-fill: oklch(0.76 0.13 var(--ha) / .2); --on-accent: oklch(0.2 0.04 var(--ha));
+  --danger: oklch(0.74 0.15 27);
+  --raised: oklch(1 0 0 / .15); --raised-shadow: 0 0 0 .5px oklch(1 0 0 / .07), 0 1px 2px oklch(0 0 0 / .3);
+  --card-shadow: 0 0 0 .5px oklch(1 0 0 / .1), 0 2px 10px oklch(0 0 0 / .35);
+  --glass: oklch(0.27 0.014 var(--h) / .72); --glass-shadow: 0 0 0 .5px oklch(1 0 0 / .18), 0 28px 64px oklch(0 0 0 / .55);
+  --pop-shadow: 0 0 0 .5px oklch(1 0 0 / .18), 0 14px 34px oklch(0 0 0 / .5);
+  --win-shadow: 0 0 0 1px oklch(0 0 0 / .6), 0 10px 26px oklch(0 0 0 / .3);
+  --mark: oklch(0.52 0.1 98);
+  --pg-bg: #1b1b1d; --pg-fg: #f2f2f4; --pg-mut: #a0a0a6; --pg-sunk: #262628; --pg-line: #2e2e31; --pg-shape: #3b3b3f;
+}
+/* Added for these two screens. A space's tint is one hue through the same two formulas. */
+.win {
+  --amber: oklch(0.74 0.14 75);
+  --tint-l: 0.6; --tint-c: 0.13; --tint-a: .16; --tint-a-on: .3;
+  --page-ink: var(--pg-fg);
+}
+.win[data-theme="dark"] { --amber: oklch(0.8 0.13 78); --tint-l: 0.76; --tint-c: 0.11; --tint-a: .2; --tint-a-on: .36; }
+
+/* ---------- Window ---------- */
+.win { position: relative; width: 1440px; height: 900px; overflow: hidden; border-radius: 12px; background: linear-gradient(180deg, var(--chrome-top), var(--chrome-bottom)); color: var(--ink); box-shadow: var(--win-shadow); cursor: default; user-select: none; transform-origin: 0 0; }
+body.shot .win { border-radius: 0; box-shadow: none; }
+:where(.win) button { font: inherit; color: inherit; border: 0; padding: 0; background: none; }
+.ic { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.fv { width: 16px; height: 16px; flex: none; display: block; }
+.t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.grow { flex: 1; }
+.cap { font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.mut { color: var(--ink-3); }
+.num { font-variant-numeric: tabular-nums; }
+
+.side { position: absolute; inset: 0 auto 0 0; width: 252px; padding: 0 8px; display: flex; flex-direction: column; }
+.page { position: absolute; left: 252px; top: 8px; right: 8px; bottom: 8px; border-radius: 8px; overflow: hidden; background: var(--pg-bg); color: var(--pg-fg); box-shadow: var(--card-shadow); }
+/* An agent holds the lease on this tab. */
+.page.driven { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-fill); }
+
+.ib { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 8px; color: var(--ink-2); }
+.ib.off { opacity: .4; }
+.ib.on { background: var(--fill); color: var(--ink); }
+.wb { width: 32px; height: 32px; display: grid; place-items: center; color: var(--ink-2); }
+.wb svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.top { display: flex; align-items: center; height: 44px; }
+.url { display: flex; align-items: center; height: 36px; padding: 0 12px; border-radius: 8px; background: var(--fill); color: var(--ink-2); white-space: nowrap; overflow: hidden; }
+.url b { font-weight: 400; color: var(--ink); }
+.favs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 8px; }
+.tile { height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--fill-hover); box-shadow: inset 0 0 0 .5px var(--line); }
+.tile .fv { width: 20px; height: 20px; }
+.row { position: relative; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 12px; border-radius: 8px; color: var(--ink); }
+.row.on { background: var(--raised); box-shadow: var(--raised-shadow); }
+.row.quiet { color: var(--ink-2); }
+.row .n { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.row .tail { font-size: 12px; line-height: 16px; color: var(--ink-3); white-space: nowrap; }
+.row.folder .ic { color: var(--ink-2); }
+.divider { display: flex; align-items: center; gap: 12px; height: 28px; padding: 0 8px 0 12px; font-size: 12px; color: var(--ink-3); }
+.divider hr { flex: 1; height: 1px; margin: 0; border: 0; background: var(--line); }
+.kids { position: relative; margin-left: 16px; }
+.kids::before { content: ""; position: absolute; left: -5px; top: 4px; bottom: 4px; width: 1px; background: var(--line-strong); }
+.foot { display: flex; align-items: center; height: 44px; }
+.spaces { display: flex; align-items: center; gap: 4px; }
+.sp { position: relative; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; }
+.sp.on { background: var(--fill); }
+.sp i { width: 12px; height: 12px; border-radius: 50%; background: oklch(var(--tint-l) var(--tint-c) var(--sh)); }
+.sp u { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 1.5px var(--chrome-bottom); }
+
+/* Thread rows */
+.tg { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border-radius: 4px; background: var(--accent-fill); color: var(--accent-ink); }
+.tg .ic { width: 12px; height: 12px; stroke-width: 1.6; }
+.row.thread { font-weight: 600; }
+.row.thread .ic.ok { width: 14px; height: 14px; color: var(--ink-2); stroke-width: 2; }
+.step { display: flex; align-items: center; height: 24px; padding: 0 8px 0 12px; font-size: 12px; line-height: 16px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fvw { position: relative; width: 16px; height: 16px; flex: none; }
+.fvw i { position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px var(--raised); }
+.fvw i.pulse::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--accent); animation: pulse 1.6s ease-out infinite; }
+.fvw i.held { background: var(--ink-3); }
+@keyframes pulse { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(2.6); } }
+.spin { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 1.5px solid var(--accent); border-right-color: transparent; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+body.shot .spin { animation: none; transform: rotate(40deg); }
+body.shot .fvw i.pulse::after { animation: none; opacity: .28; transform: scale(2); }
+
+/* Controls */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 8px; background: var(--fill); font-weight: 600; white-space: nowrap; color: var(--ink); }
+.btn .ic { width: 14px; height: 14px; }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.ghost { background: transparent; color: var(--ink-2); font-weight: 400; }
+.btn.sm { height: 28px; padding: 0 10px; border-radius: 6px; font-size: 12px; }
+.key { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 6px; background: var(--fill); font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.glass { background: var(--glass); -webkit-backdrop-filter: blur(28px) saturate(1.6); backdrop-filter: blur(28px) saturate(1.6); box-shadow: var(--pop-shadow); color: var(--ink); }
+.tip { display: inline-flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--ink); color: var(--chrome-top); font-size: 12px; line-height: 16px; white-space: nowrap; }
+
+/* jaal's own pages (Library, thread) sit on the page card and use the chrome's ink. */
+.jp { position: absolute; inset: 0; background: var(--pg-bg); color: var(--ink); }
+.win[data-theme="dark"] .jp { background: oklch(0.19 0.008 var(--h)); }
+
+@media (prefers-reduced-motion: reduce) { .spin, .fvw i.pulse::after { animation: none; } }

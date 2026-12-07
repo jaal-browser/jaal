@@ -3,17 +3,19 @@ use std::collections::{HashMap, hash_map::Entry};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::RenderImage;
+use gpui::{AnyElement, IntoElement, RenderImage, Rgba, Styled, img, px, svg};
 use jaal_engine::{Engine, Window};
 use url::Url;
 
-use crate::log;
+use crate::{icons, log};
 
 enum Icon {
     Pending,
     Missing,
     Ready(Arc<RenderImage>),
 }
+
+type RenderTrace = Rc<RefCell<HashMap<(&'static str, String), bool>>>;
 
 /// Shared by one window's sidebar, Library and command bar. Exact pages
 /// get their own entry even when they share an origin.
@@ -22,6 +24,7 @@ pub(crate) struct Favicons {
     engine: Engine,
     window: Window,
     icons: Rc<RefCell<HashMap<String, Icon>>>,
+    trace: Option<RenderTrace>,
 }
 
 impl Favicons {
@@ -30,7 +33,26 @@ impl Favicons {
             engine,
             window,
             icons: Rc::default(),
+            trace: std::env::var_os("JAAL_UI_TRACE_FAVICONS").map(|_| Rc::default()),
         }
+    }
+
+    pub(crate) fn render_page(
+        &self,
+        surface: &'static str,
+        url: &str,
+        image: Option<&Arc<RenderImage>>,
+        ink: Rgba,
+        size: f32,
+    ) -> AnyElement {
+        if let Some(trace) = &self.trace {
+            let real = image.is_some();
+            if trace.borrow_mut().insert((surface, url.to_owned()), real) != Some(real) {
+                let kind = if real { "image" } else { "globe" };
+                log(&format!("ui: favicon rendered {surface} {kind} {url}"));
+            }
+        }
+        render(image, ink, size)
     }
 
     pub(crate) fn cached(&self, url: &str) -> Option<Arc<RenderImage>> {
@@ -118,6 +140,24 @@ impl Favicons {
     }
 }
 
+/// Keep the same icon slot before a page's image arrives and on pages with no image.
+pub(crate) fn render(image: Option<&Arc<RenderImage>>, ink: Rgba, size: f32) -> AnyElement {
+    if let Some(image) = image {
+        img(image.clone())
+            .size(px(size))
+            .flex_none()
+            .rounded(px(size / 4.))
+            .into_any_element()
+    } else {
+        svg()
+            .path(icons::space_icon("globe"))
+            .size(px(size))
+            .flex_none()
+            .text_color(ink)
+            .into_any_element()
+    }
+}
+
 fn page_url(url: &str) -> Option<Url> {
     let mut page = Url::parse(url).ok()?;
     // Chromium drops credentials when writing the favicon database key.
@@ -127,12 +167,16 @@ fn page_url(url: &str) -> Option<Url> {
 }
 
 pub(crate) fn decode(png: &[u8]) -> Option<Arc<RenderImage>> {
-    let mut pixels = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+    let pixels = image::load_from_memory_with_format(png, image::ImageFormat::Png)
         .ok()?
         .into_rgba8();
+    Some(render_image(pixels))
+}
+
+pub(crate) fn render_image(mut pixels: image::RgbaImage) -> Arc<RenderImage> {
     // GPUI's RenderImage stores straight-alpha BGRA.
     for pixel in pixels.pixels_mut() {
         pixel.0.swap(0, 2);
     }
-    Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
+    Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
 }

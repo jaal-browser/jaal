@@ -370,12 +370,7 @@ impl Shell {
                     self.woke.insert(tab);
                 }
                 if woke || (source == Reopen::Library && self.settings.new_tabs_at_top) {
-                    // Before the space's other Today tabs.
-                    if let Some(first) = self.strip.iter().position(|other| {
-                        self.places.get(other) == Some(&Place::Today(space)) && *other != tab
-                    }) {
-                        let _ = self.engine.move_tab(tab, first);
-                    }
+                    self.new_today.push(tab);
                 }
             }
             Err(error) => {

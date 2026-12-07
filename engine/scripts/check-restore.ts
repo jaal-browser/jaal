@@ -3,20 +3,28 @@
 // restart, and that Ctrl+H opens history.
 //
 // Needs a built engine and the UI library in out/Release (see
-// acceptance-m2.ts), and the network. It never moves the pointer or takes
+// acceptance-m2.ts). It never moves the pointer or takes
 // the foreground: tabs open and close over the DevTools protocol, keys go in
 // through it as if typed in the page, and the window gets a posted WM_CLOSE.
 
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { EXE, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
+import { DevTools } from "./daily-devtools";
 
-const KEPT = ["https://example.com/", "https://example.org/"];
-const CLOSED_BEFORE_RESTART = "https://www.wikipedia.org/";
+const fixture = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch: (request) => new Response(`<!doctype html><title>${new URL(request.url).pathname.slice(1)}</title>`, {
+    headers: { "Content-Type": "text/html" },
+  }),
+});
+const KEPT = ["first", "second"].map((path) => new URL(path, fixture.url).href);
+const CLOSED_BEFORE_RESTART = new URL("closed", fixture.url).href;
 const profile = profileDir("engine-restore", "check");
 const log = join(profile, "..", "check-ui.log");
 
-type Target = { id: string; type: string; url: string; webSocketDebuggerUrl: string };
+type Target = { id: string; type: string; url: string; title: string; webSocketDebuggerUrl: string };
 
 function targets(): Target[] {
   const r = devToolsHttp(profile, `/json`);
@@ -33,6 +41,22 @@ const close = (url: string) => {
   const target = targets().find((t) => t.url === url);
   if (target) devToolsHttp(profile, `/json/close/${target.id}`);
 };
+
+async function committed(url: string) {
+  const title = new URL(url).pathname.slice(1);
+  const target = await waitFor(`the tab for ${title}`, 20_000, () => targets().find((tab) => tab.url === url));
+  if (target.title !== title) {
+    // A cold Windows launch can restart the network service during the
+    // first navigation. Wait for a committed page before saving its session.
+    const page = await DevTools.connect(target.webSocketDebuggerUrl);
+    try {
+      await page.send("Page.navigate", { url });
+    } finally {
+      page.close();
+    }
+  }
+  await waitFor(`the committed page ${title}`, 20_000, () => targets().some((tab) => tab.url === url && tab.title === title));
+}
 
 /// A key typed in a page, as Chrome's key path sees it: jaal's shortcut
 /// filter gets it before the page, the app after the page left it alone.
@@ -90,9 +114,9 @@ async function quit(browser: ReturnType<typeof start>) {
 let browser = start({ JAAL_UI_URL: KEPT.join("|") });
 try {
   // First run: two tabs to keep, and one closed before quitting.
-  await waitFor("the first run's tabs", 30_000, () => KEPT.every((url) => urls().includes(url)));
+  for (const url of KEPT) await committed(url);
   open(CLOSED_BEFORE_RESTART);
-  await waitFor("the tab to close", 30_000, () => urls().includes(CLOSED_BEFORE_RESTART));
+  await committed(CLOSED_BEFORE_RESTART);
   await sleep(2000);
   close(CLOSED_BEFORE_RESTART);
   await waitFor("the tab to go", 10_000, () => !urls().includes(CLOSED_BEFORE_RESTART));
@@ -148,6 +172,7 @@ try {
   record("restore", false, String(error instanceof Error ? error.message : error));
 } finally {
   if (!(await quit(browser))) stopTree(browser.pid);
+  fixture.stop(true);
 }
 for (const watcher of watchers) watcher();
 process.exit(finish());

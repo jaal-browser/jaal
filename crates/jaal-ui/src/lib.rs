@@ -34,6 +34,7 @@ mod bar_model;
 mod browser_service_check;
 mod close_prompt;
 pub mod command_bar;
+mod composer;
 mod crash_view;
 mod drag;
 pub mod downloads;
@@ -163,6 +164,7 @@ fn launch_config(args: &[String]) -> shell::Config {
     };
     shell::Config {
         restore: urls.is_empty(),
+        startup_pages: false,
         urls,
         fake_rows: std::env::var("JAAL_UI_FAKE_ROWS")
             .ok()
@@ -205,28 +207,37 @@ fn start_browser(
     if launch_settings && config.urls.is_empty() {
         config.restore = true;
     }
-    for (index, url) in config.urls.iter().enumerate() {
-        if let Err(error) = engine.open_tab(window, url, index == 0) {
-            log(&format!("could not open {url}: {error}"));
-        }
-    }
+    let launch_urls = !config.urls.is_empty();
+    let mut first = true;
+    config
+        .urls
+        .retain(|url| match engine.open_tab(window, url, first) {
+            Ok(_) => {
+                first = false;
+                true
+            }
+            Err(error) => {
+                log(&format!("could not open {url}: {error}"));
+                false
+            }
+        });
     // Tabs asked for at launch replace the last session, as in Chrome.
     // Otherwise the sidebar opens about:blank if the session brings nothing.
-    if config.urls.is_empty()
+    if !launch_urls
         && engine
             .pref(window, "startup")
             .is_ok_and(|pref| pref.value == 4)
     {
         // Explicit startup pages have no saved sidebar placements.
         config.restore = false;
+        config.startup_pages = true;
     }
-    if config.urls.is_empty()
-        && let Err(error) = engine.restore_session(window)
-    {
+    if !launch_urls && let Err(error) = engine.restore_session(window) {
         if error != jaal_engine::Error::Cancelled {
             log(&format!("could not restore the last session: {error}"));
         }
         config.restore = false;
+        config.startup_pages = false;
         let _ = engine.open_tab(window, "about:blank", true);
     }
     let options = command_bar::child_window_options(theme::SIDEBAR_WIDTH, 600);
@@ -286,7 +297,12 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
     let mut browser_service_check = browser_service_check::Check::from_env(engine, &args);
     engine
         .on_event(move |event| {
-            if !matches!(event, jaal_engine::Event::PageFavicon { .. }) {
+            if !matches!(
+                event,
+                jaal_engine::Event::PageFavicon { .. }
+                    | jaal_engine::Event::ComposerCatalog { .. }
+                    | jaal_engine::Event::ComposerInput { .. }
+            ) {
                 log(&format!("{event:?}"));
             }
             #[cfg(windows)]

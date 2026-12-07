@@ -5,7 +5,57 @@ mod windows;
 use std::path::{Path, PathBuf};
 
 use futures::channel::oneshot;
-use serde_json::Value;
+use serde_json::{Value, json};
+
+#[derive(Clone)]
+pub(crate) struct PageAttachment {
+    pub url: String,
+    pub title: String,
+}
+
+pub(crate) fn ask_request(
+    thread: &str,
+    space: u64,
+    run: &str,
+    prompt: &str,
+    model: &str,
+    page: Option<(&PageAttachment, Option<&Value>)>,
+) -> Value {
+    let mut request = json!({
+        "method": "ask", "threadId": thread, "space": space,
+        "runId": run, "text": prompt, "model": model,
+    });
+    if let Some((page, snapshot)) = page {
+        let mut text = String::new();
+        let nodes = snapshot.and_then(|snapshot| snapshot["nodes"].as_array());
+        for node in nodes.into_iter().flatten() {
+            // StaticText carries the readable words without the duplicate
+            // InlineTextBox fragments or the values of form controls.
+            if node["role"] != "StaticText" {
+                continue;
+            }
+            let Some(name) = node["name"].as_str() else {
+                continue;
+            };
+            let remaining = 12_000usize.saturating_sub(text.len());
+            if remaining < 5 {
+                break;
+            }
+            let end = name.floor_char_boundary(remaining - 1);
+            let line = name[..end].split_whitespace().collect::<Vec<_>>().join(" ");
+            if !line.is_empty() {
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(&line);
+            }
+        }
+        request["page"] = json!({
+            "url": page.url, "title": page.title, "text": text,
+        });
+    }
+    request
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Thread {
@@ -219,5 +269,43 @@ impl Ai {
         }
         let _ = id;
         Transcript::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn ask_request_includes_readable_page_content() {
+        let snapshot = json!({"nodes": [
+            {"role": "heading", "name": "The page heading"},
+            {"role": "StaticText", "name": "The page heading"},
+            {"role": "InlineTextBox", "name": "The page heading"},
+            {"role": "StaticText", "name": "The page's   main text."},
+            {"role": "textbox", "value": "Private form input"}
+        ]});
+        let page = PageAttachment {
+            url: "https://example.org/article".into(),
+            title: "Example article".into(),
+        };
+        let request = ask_request(
+            "thread",
+            1,
+            "run",
+            "Summarize this page",
+            "test-model",
+            Some((&page, Some(&snapshot))),
+        );
+
+        assert_eq!(request["text"], "Summarize this page");
+        assert_eq!(request["model"], "test-model");
+        assert_eq!(request["page"]["url"], "https://example.org/article");
+        assert_eq!(request["page"]["title"], "Example article");
+        assert_eq!(
+            request["page"]["text"],
+            "The page heading\nThe page's main text."
+        );
     }
 }

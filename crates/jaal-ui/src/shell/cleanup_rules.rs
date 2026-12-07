@@ -108,7 +108,7 @@ pub(super) struct Preferences {
     pub schedule: Schedule,
     pub explained: bool,
     pub show_first: bool,
-    pub last_evening: Option<(u16, u16, u16)>,
+    pub last_evening: Option<(i16, i8, i8)>,
 }
 
 pub(super) fn load(profile: Option<&Path>) -> (Preferences, Option<PathBuf>) {

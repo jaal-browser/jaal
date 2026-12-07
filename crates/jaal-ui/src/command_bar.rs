@@ -4,19 +4,18 @@
 mod render;
 
 use crate::bar_model::{self, ActiveTab, Block, Command, OpenTab, Pick, Results, Resume, Site};
+use crate::favicons::Favicons;
 use crate::log;
 use crate::shell::Shell;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::Theme;
 use gpui::{
-    App, Bounds, Context, Entity, Focusable, KeyBinding, RenderImage, Subscription, WeakEntity,
-    Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
-    actions, div, point, prelude::*, px, size,
+    App, Bounds, Context, Entity, Focusable, KeyBinding, Subscription, WeakEntity, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions,
+    div, point, prelude::*, px, size,
 };
 use jaal_engine::NativeView;
-use jaal_engine::{Engine, Placement, Suggestions, Tab, ViewOptions};
-use std::collections::HashMap;
-use std::sync::Arc;
+use jaal_engine::{Engine, Placement, Suggestions, ViewOptions};
 
 pub const BAR_WIDTH: i32 = 620;
 // The shadow is dropped 28 DIPs down and fades out over three deviations of
@@ -68,11 +67,12 @@ pub enum BarMode {
 }
 
 pub(crate) struct BarContext {
+    pub ai_available: bool,
     pub mode: BarMode,
     /// The window's open tabs, without the active one when the bar loads
     /// into it.
     pub tabs: Vec<OpenTab>,
-    pub icons: HashMap<Tab, Arc<RenderImage>>,
+    pub favicons: Favicons,
     pub sites: Vec<Site>,
     pub resume: Vec<Resume>,
     pub commands: Vec<Command>,
@@ -122,6 +122,7 @@ pub struct CommandBar {
     /// Chrome's latest suggestions, which may be for text typed earlier.
     suggestions: Suggestions,
     results: Results,
+    draft_route: Option<&'static str>,
     scroll: gpui::ScrollHandle,
     selected: Option<usize>,
     logged_commands: String,
@@ -281,6 +282,7 @@ impl CommandBar {
             prevent_inline: false,
             suggestions: Suggestions::default(),
             results: Results::default(),
+            draft_route: None,
             scroll: gpui::ScrollHandle::new(),
             selected: None,
             logged_commands: String::new(),
@@ -340,13 +342,18 @@ impl CommandBar {
         if self.typed.trim().is_empty() {
             return bar_model::for_nothing(&self.context.sites, &self.context.resume);
         }
-        bar_model::for_typed(
+        let results = bar_model::for_typed(
             &self.typed,
             &self.context.tabs,
             &self.suggestions,
             !self.completion.is_empty(),
             self.context.mode != BarMode::NewTab,
-        )
+        );
+        if self.context.ai_available {
+            bar_model::with_ask(results, &self.typed)
+        } else {
+            results
+        }
     }
 
     fn on_typed(&mut self, text: &str, deleted: bool, cx: &mut Context<Self>) {
@@ -372,6 +379,9 @@ impl CommandBar {
             // completion; until it answers again without, its top hit is
             // the page just deleted from the field.
             self.suggestions = Suggestions::default();
+        }
+        if text.trim().is_empty() || self.commands_mode {
+            self.draft_route = None;
         }
         let carried = if deleted || self.commands_mode {
             String::new()
@@ -524,13 +534,16 @@ impl CommandBar {
         let picks = self.results.picks();
         // A row below the top hit stays selected as Chrome's answers reorder
         // the list, so Enter opens what the user moved to.
-        self.selected = match was_selected {
+        let draft = self.draft_route.and_then(|route| {
+            (0..picks.len()).find(|index| self.results.kind_at(*index) == Some(route))
+        });
+        self.selected = draft.or(match was_selected {
             Some(pick) => Some(picks.iter().position(|p| **p == pick).unwrap_or(0)),
             None => self
                 .selected
                 .filter(|_| !picks.is_empty())
                 .map(|index| index.min(picks.len() - 1)),
-        };
+        });
         if self.commands_mode {
             let titles: Vec<String> = self
                 .results
@@ -569,6 +582,11 @@ impl CommandBar {
             Some(index) => self.results.step(index, down),
             None => 0,
         });
+        self.draft_route = match self.selected.and_then(|index| self.results.kind_at(index)) {
+            Some("Ask") => Some("Ask"),
+            Some("Search") => Some("Search"),
+            _ => None,
+        };
         self.reveal_selected();
         cx.notify();
     }
@@ -615,7 +633,11 @@ impl CommandBar {
             (None, _) if !self.typed.trim().is_empty() => Pick::Go(self.typed.clone()),
             (None, _) => return self.close(true, cx),
         };
-        log(&format!("ui: bar picked {pick:?}"));
+        if matches!(pick, Pick::Ask(_)) {
+            log("ui: bar picked Ask");
+        } else {
+            log(&format!("ui: bar picked {pick:?}"));
+        }
         let (pick, mode) = if new_tab {
             let Some(url) = bar_model::new_tab_address(pick, &self.context.tabs) else {
                 return;
@@ -628,20 +650,28 @@ impl CommandBar {
         let _ = self.engine.stop_suggesting(self.engine_window);
         let _ = self.shell.update(cx, |shell, cx| {
             match pick {
+                Pick::Ask(text) => {
+                    shell.close_command_bar(false, cx);
+                    shell.ask(text, cx);
+                    return;
+                }
                 Pick::CopyAnswer(value) => {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(value))
                 }
                 Pick::SwitchTo(tab) => shell.activate_tab(tab, cx),
-                Pick::Go(text) => match mode {
-                    BarMode::NewTab => shell.open_in_new_tab(&text),
-                    // The tab Ctrl+L was pressed in, even if another became
-                    // active while the bar was open.
-                    BarMode::ThisTab => match this_tab {
-                        Some(tab) => shell.navigate_in(tab, &text),
-                        None => shell.navigate(&text, cx),
-                    },
-                    BarMode::Navigate => shell.navigate(&text, cx),
-                },
+                Pick::Go(text) => {
+                    shell.hide_thread(false, cx);
+                    match mode {
+                        BarMode::NewTab => shell.open_in_new_tab(&text),
+                        // The tab Ctrl+L was pressed in, even if another became
+                        // active while the bar was open.
+                        BarMode::ThisTab => match this_tab {
+                            Some(tab) => shell.navigate_in(tab, &text),
+                            None => shell.navigate(&text, cx),
+                        },
+                        BarMode::Navigate => shell.navigate(&text, cx),
+                    }
+                }
                 Pick::OpenSite(place, url) => shell.open_place(place, &url, cx),
                 Pick::Reopen(task) => shell.open_task(task, cx),
                 Pick::Run(run) => shell.run_bar_command(run, cx),

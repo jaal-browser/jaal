@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 15
+#define JAAL_ENGINE_ABI_MINOR 17
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -334,6 +334,13 @@ typedef enum jaal_event_kind {
   // Added in 1.15. Whether a Chromium tab-modal dialog owns the active page.
   // The app suspends its page overlays while active is true.
   JAAL_EVENT_NATIVE_MODAL = 19,
+  // ABI 1.16. A user interacted with the leased tab. End this lease before
+  // asking for a new one. The event carries `tab` and `lease_epoch`.
+  JAAL_EVENT_BROWSER_LEASE_PAUSED = 20,
+  // ABI 1.16. The lease ended. Carries `tab` and `lease_epoch`.
+  JAAL_EVENT_BROWSER_LEASE_ENDED = 21,
+  // Added in 1.17. A favicon request completed for `window` and `url`.
+  JAAL_EVENT_PAGE_FAVICON = 22,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -405,9 +412,22 @@ typedef struct jaal_event {
   int32_t crash_status;
   // JAAL_EVENT_CLOSE_WITH_DOWNLOADS: how many downloads would be cancelled.
   int32_t download_count;
+  // ABI 1.16. The 64-bit field starts after the 1.15 struct and its padding.
+  uint64_t lease_epoch;
+  // Added in 1.17. JAAL_EVENT_PAGE_FAVICON: PNG bytes borrowed until the
+  // callback returns, or null and size 0 when the profile has no icon.
+  const uint8_t* favicon_png;
+  uint32_t favicon_png_size;
 } jaal_event;
 
 typedef void (*jaal_event_sink)(void* user_data, const jaal_event* event);
+
+// An accepted browser request calls this once on the UI loop, after the
+// initiating call returns. UTF-8 JSON is borrowed until the callback returns.
+// On error `json` is null. A request rejected inline never calls the reply.
+typedef void (*jaal_browser_reply)(void* user_data,
+                                   jaal_status status,
+                                   const char* json);
 
 // Answers 1 when a key down is one of the app's reserved shortcuts (Ctrl+T,
 // Ctrl+W, Ctrl+L), so the page must not get it. This is the one call the
@@ -832,6 +852,44 @@ typedef struct jaal_engine_api {
                                              void* native_view,
                                              const jaal_view_options* options,
                                              uint8_t passive);
+
+  // ABI 1.16. Lease a live HTTP(S) document in a regular tab. The browser
+  // grants its committed origin. Epochs and refs may not be reused, even on
+  // the same tab. A paused lease can be ended with its original epoch.
+  jaal_status (*browser_lease_start)(jaal_handle tab, uint64_t* out_epoch);
+  jaal_status (*browser_lease_end)(jaal_handle tab, uint64_t epoch);
+
+  // Snapshot the primary document as {nodes: [{ref, role, name, children,
+  // ...}]}, in tree order. Only one snapshot or batch can run per lease.
+  jaal_status (*browser_snapshot)(jaal_handle tab,
+                                  uint64_t epoch,
+                                  jaal_browser_reply reply,
+                                  void* user_data);
+
+  // `request` is a JSON array of {type, ref, ...}. Types are click, fill
+  // (text), press (key), select (label), and scroll (delta_x, delta_y).
+  // Each completed action adds {upsert: [node], removed: [ref]} to `diffs`.
+  // A stopped batch includes `stopped` with an error, such as `stale_ref`,
+  // alongside the completed diffs. A raw CDP {method: ...} request is denied.
+  jaal_status (*browser_act)(jaal_handle tab,
+                             uint64_t epoch,
+                             const char* request,
+                             jaal_browser_reply reply,
+                             void* user_data);
+
+  // 1.17. Copies the current tab favicon at 32 px. Use the image ID from
+  // a tab state event to avoid reading the icon of a later navigation.
+  // Pass a null buffer to get the byte count. A stale tab or image ID
+  // returns JAAL_ERR_GONE and a short buffer returns JAAL_ERR_INVALID.
+  jaal_status (*tab_favicon_copy)(jaal_handle tab,
+                                  uint32_t id,
+                                  uint8_t* png,
+                                  uint32_t png_size,
+                                  uint32_t* out_size);
+  // Looks up the page in the window's local profile. Every successful call
+  // posts one JAAL_EVENT_PAGE_FAVICON with the original URL. No network
+  // request is made. Only HTTP and HTTPS page URLs are supported.
+  jaal_status (*request_page_favicon)(jaal_handle window, const char* url);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

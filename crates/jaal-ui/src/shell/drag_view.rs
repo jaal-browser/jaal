@@ -48,6 +48,20 @@ pub(super) enum Mark {
     Space(Id),
 }
 
+impl Mark {
+    /// In the scrolling lists. The favorites stay put above them.
+    fn scrolls(self) -> bool {
+        matches!(
+            self,
+            Mark::Row(Dragged::Tab(_) | Dragged::Node(_))
+                | Mark::Gap
+                | Mark::Label
+                | Mark::TodayTop
+                | Mark::TodayEnd
+        )
+    }
+}
+
 /// Where each row sits, frame to frame, and where it is drawn.
 #[derive(Default)]
 pub(super) struct Motion {
@@ -59,14 +73,16 @@ pub(super) struct Motion {
     /// sidebar resize or a scroll never lags behind the pointer.
     live: bool,
     springs: HashMap<Mark, Slid>,
-    /// Where rows about to appear start from: the dropped card.
+    /// Where rows about to appear start from, in window DIPs: the dropped
+    /// card.
     seeds: HashMap<Mark, (Point<f32>, Instant)>,
     /// This frame's layout, in window DIPs, in the order prepainted.
     marks: Vec<(Mark, Bounds<Pixels>)>,
     /// What each list row's place means for a drop beside it.
     kinds: HashMap<Mark, SlotKind>,
-    /// The lists' scroll. Springs work in the lists' own coordinates, so a
-    /// scroll moves every row at once instead of springing them.
+    /// The lists' scroll. Springs in the lists work in the lists' own
+    /// coordinates, so a scroll moves every row at once instead of springing
+    /// them.
     pub scroll: ScrollHandle,
     /// The pressed row follows the pointer before the press becomes a drag.
     nudge: Option<(Mark, Point<Pixels>)>,
@@ -126,13 +142,18 @@ impl Motion {
         if !self.live {
             return nudge;
         }
-        let scroll = self.scroll.offset();
-        let natural = point(
-            f32::from(bounds.origin.x - scroll.x),
-            f32::from(bounds.origin.y - scroll.y),
-        );
+        let scroll = if mark.scrolls() {
+            self.scroll.offset()
+        } else {
+            Point::default()
+        };
+        let (sx, sy) = (f32::from(scroll.x), f32::from(scroll.y));
+        let natural = point(f32::from(bounds.origin.x) - sx, f32::from(bounds.origin.y) - sy);
         let (frame, dt) = (self.frame, self.dt);
-        let seed = self.seeds.remove(&mark).map(|(at, _)| at);
+        let seed = self
+            .seeds
+            .remove(&mark)
+            .map(|(at, _)| point(at.x - sx, at.y - sy));
         let slid = self
             .springs
             .entry(mark)
@@ -337,6 +358,9 @@ pub(super) struct DragView {
     /// The card fading out after its rows went to another space.
     leaving: Option<(Lift, Instant)>,
     live_until: Option<Instant>,
+    /// How far the lists were scrolled and where the favorites were, as
+    /// last logged.
+    logged: Option<(i32, Option<i32>)>,
 }
 
 /// How long rows keep sliding after a drop.
@@ -390,7 +414,7 @@ impl Shell {
 
     /// The active tab's row, where a Shift range starts when nothing was
     /// clicked.
-    fn active_row(&self) -> Option<Dragged> {
+    fn active_selectable(&self) -> Option<Dragged> {
         let tab = self.active?;
         match self.places.get(&tab)? {
             Place::Today(_) => Some(Dragged::Tab(tab)),
@@ -461,6 +485,25 @@ impl Shell {
         if !self.drag.settling.is_empty() || self.drag.leaving.is_some() {
             window.request_animation_frame();
         }
+        // The sidebar checks read that the favorites stay put while the
+        // lists scroll under them.
+        let placed = {
+            let motion = self.drag.motion.borrow();
+            let scrolled = (-f32::from(motion.scroll.offset().y)).round() as i32;
+            let favorites = motion
+                .marks
+                .iter()
+                .find(|(mark, _)| *mark == Mark::Favorites)
+                .map(|(_, bounds)| f32::from(bounds.top()).round() as i32);
+            (scrolled, favorites)
+        };
+        if self.drag.logged != Some(placed) {
+            self.drag.logged = Some(placed);
+            log(&format!(
+                "ui: lists scrolled {}, favorites at {:?}",
+                placed.0, placed.1
+            ));
+        }
         let live = self.drag.lift.is_some() || self.drag.live_until.is_some_and(|until| now < until);
         self.drag.motion.borrow_mut().begin_frame(live);
         if !self.selection.is_empty() {
@@ -527,7 +570,10 @@ impl Shell {
     /// pressed, and the lifted card.
     pub(super) fn render_drag_layer(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut layer = Vec::new();
-        if self.drag.lift.is_some() {
+        {
+            // Registered every frame, not only once a row is pressed: a quick
+            // click's button-up can arrive before the frame after the press
+            // is painted, and would leave the press hanging.
             let shell = cx.entity().downgrade();
             layer.push(
                 canvas(
@@ -575,9 +621,12 @@ impl Shell {
         let scale = 1. + (drag::LIFT_SCALE - 1.) * lift_t.clamp(0., 1.);
         let width = f32::from(lift.size.width) * scale;
         let height = f32::from(lift.size.height) * scale;
+        // It rises off the row a little to the right and up, as the
+        // design's `.row.drag` does, so the row's place shows under it.
+        let t = lift_t.clamp(0., 1.);
         let origin = point(
-            lift.pointer.x - lift.grab.x * scale,
-            lift.pointer.y - lift.grab.y * scale,
+            lift.pointer.x - lift.grab.x * scale + px(drag::LIFT_SHIFT.0 * t),
+            lift.pointer.y - lift.grab.y * scale + px(drag::LIFT_SHIFT.1 * t),
         );
         let card = &lift.card;
         let count = lift.rows.len();
@@ -663,7 +712,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.drag.lift.is_some() || self.renaming.is_some() {
+        if self.dragging() || self.renaming.is_some() {
             return;
         }
         // Esc and Shift+arrows reach the sidebar from here on.
@@ -827,7 +876,7 @@ impl Shell {
         }
     }
 
-    fn lifted_has_folder(&self) -> bool {
+    pub(super) fn lifted_has_folder(&self) -> bool {
         self.drag.lift.as_ref().is_some_and(|lift| {
             lift.rows.iter().any(|row| {
                 matches!(row, Dragged::Node(id) if matches!(self.layout.node(*id), Some(Node::Folder { .. })))
@@ -875,10 +924,9 @@ impl Shell {
             }
         };
         // The rows come down from where the card was, each to its place.
-        let scroll = self.drag.motion.borrow().scroll.offset();
         let at = point(
-            f32::from(lift.pointer.x - lift.grab.x - scroll.x),
-            f32::from(lift.pointer.y - lift.grab.y - scroll.y),
+            f32::from(lift.pointer.x - lift.grab.x),
+            f32::from(lift.pointer.y - lift.grab.y),
         );
         {
             let mut motion = self.drag.motion.borrow_mut();
@@ -919,7 +967,7 @@ impl Shell {
             self.selection.toggle(row);
         } else if modifiers.shift && row.section() != drag::Section::Favorites {
             let order = self.row_order();
-            let active = self.active_row();
+            let active = self.active_selectable();
             self.selection.extend(row, &order, active);
         } else {
             if !self.selection.is_empty() {
@@ -951,7 +999,7 @@ impl Shell {
         let plain_shift = modifiers.shift && !modifiers.control && !modifiers.alt && !modifiers.platform;
         if (key == "up" || key == "down") && plain_shift && self.focus_handle.is_focused(window) {
             let order = self.row_order();
-            let active = self.active_row();
+            let active = self.active_selectable();
             self.selection.step(key == "down", &order, active);
             log(&format!("ui: {} rows selected", self.selection.len()));
             cx.stop_propagation();
@@ -1096,19 +1144,24 @@ impl Shell {
         for row in rows {
             match row {
                 Dragged::Tab(tab) => today.push(tab),
-                Dragged::Node(id) => pinned.extend(self.tab_for(Place::Pinned(id))),
-                Dragged::Favorite(_) => {}
+                Dragged::Node(id) if matches!(self.layout.node(id), Some(Node::Item(_))) => {
+                    pinned.push(id)
+                }
+                Dragged::Node(_) | Dragged::Favorite(_) => {}
             }
         }
-        log(&format!("ui: close {} selected tabs", today.len() + pinned.len()));
-        // Pinned ones first, so Undo, which reopens the last closed, brings
-        // back Today's.
-        for tab in pinned.into_iter().chain(today.iter().copied()) {
+        let count = today.len() + pinned.len();
+        log(&format!("ui: close {count} selected tabs"));
+        // Pinned ones close into the Library as the row's X does. Undo
+        // reopens the last closes, pins included, as Ctrl+Shift+T does.
+        for id in pinned {
+            self.close_pin(id, cx);
+        }
+        for tab in today {
             self.close_tab_in_place(tab);
         }
         self.selection.clear();
-        if !today.is_empty() {
-            let count = today.len();
+        if count > 0 {
             self.show_toast(
                 if count == 1 {
                     "Closed a tab".into()

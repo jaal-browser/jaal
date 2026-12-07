@@ -21,10 +21,13 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 | `docs/brand/icon` | Icon assets. Regenerate with `bun run icons` |
 | `bakeoff/pages` | Local benchmark fixtures. Regenerate with `bun run pages` |
 | `target/acceptance/m2/screens` | Optional M2 screenshot export from `--save-screens` |
+| `tools/board` | Work board. `bun tools/board/board.ts --watch` writes `target/board/index.html` from `work.json`, GitHub and this laptop. The manager keeps `work.json` current; its schema is at the top of `board.ts` |
 
 ## Checks
 
 - Run `bun run check` for formatting, Clippy, Rust tests, mock tests and engine script tests. The Windows runner lowers priority and limits Cargo jobs.
+- Close jaal Dev before rebuilding it with `bun engine/scripts/dev-install.ts --run <Depot run ID>` or `--engine <Windows out folder built by build.ts>`.
+- Run `bun run check:changed` for the affected crates and script tests. Use the [verify-jaal skill](.agents/skills/verify-jaal/SKILL.md) to drive the visible feature.
 - Use `cargo run -p jaal-ui --features mock --bin jaal-mock` for UI work without Chromium. On Windows, append `-- --jaal-background` to open behind other windows.
 - For live checks, build `cargo build -p jaal-ui --release` and follow [Running the browser checks](docs/engine.md#running-the-browser-checks). For visual changes, inspect screenshots from the real browser.
 - Use `inBackground()` from `engine/scripts/accept.ts` in every `check-*.ts` browser launch. Leave the developer's foreground alone. Keep foreground acceptance runs and benchmarks separate from the browser suite.
@@ -33,6 +36,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 
 ## Working with me
 
+- Update board status in the gitignored `tools/board/work.local.json`. Copy `tools/board/work.json` to create it.
 - Answer questions directly. When I ask for a plan, wait for my go before implementing.
 - Extend existing code with the smallest change that solves the problem. Explain unusual Chromium or GPUI behavior next to the code.
 - When I correct you for the same thing twice, add the rule here and enforce it with `/correct`.
@@ -43,4 +47,4 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Keep `~/Documents`, `~/Desktop` and `~/Downloads` on the Mac mini untouched. A permission prompt can hang the run.
 - Quit each app you launch on the Mac mini. Never leave a dialog waiting for input. Stop only processes you started, by the PID you captured.
 - Depot costs money. Start a build only with my go and keep both workflows manual.
-- Open a PR and wait for CI and my review.
+- Open a PR for every change. Merge it yourself with `gh pr merge --merge` once CI, `bun run check` and the relevant browser checks pass; I review after. Depot builds and publishing a release still need my go.

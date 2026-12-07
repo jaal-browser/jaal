@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { EXE, UI_LIBRARY, sleep } from "./accept";
 import { REPO } from "./lib";
 
-const usage = "bun engine/scripts/checks.ts [--only address-bar,sidebar] [--jobs N] [--timeout SECONDS]";
+const usage = "bun engine/scripts/checks.ts [--only address-bar,sidebar] [--jobs N] [--timeout SECONDS] [--runner-desktop]";
 const scripts = readdirSync(import.meta.dir)
   // The nightly soak runs separately and exceeds the suite's timeout.
   .filter((file) => file !== "check-daily.ts")
@@ -31,6 +31,7 @@ async function main() {
       only: { type: "string" },
       jobs: { type: "string", default: "3" },
       timeout: { type: "string", default: "180" },
+      "runner-desktop": { type: "boolean" },
       help: { type: "boolean" },
     },
   });
@@ -46,6 +47,9 @@ async function main() {
   }
   const jobs = Math.min(names.length, positiveInteger(values.jobs, "--jobs"), 3, Math.max(1, Math.floor(availableParallelism() / 4)));
   const timeout = positiveInteger(values.timeout, "--timeout") * 1000;
+  if (values["runner-desktop"] && process.env.GITHUB_ACTIONS !== "true") {
+    throw new Error("--runner-desktop requires a GitHub Actions runner");
+  }
   if (process.platform !== "win32") throw new Error("the native browser checks run on Windows");
   for (const path of [EXE, UI_LIBRARY]) {
     if (!existsSync(path)) throw new Error(`missing ${path}. Build the browser and UI or point JAAL_ENGINE_OUT at a mirror.`);
@@ -88,6 +92,7 @@ async function main() {
       const child = Bun.spawn([
         "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
         join(import.meta.dir, "check-desktop.ps1"), process.execPath, join(import.meta.dir, `check-${name}.ts`),
+        ...(values["runner-desktop"] ? ["-UseRunnerDesktop"] : []),
       ], { stdout: fd, stderr: fd });
       active.add(child);
       const timer = setTimeout(() => {

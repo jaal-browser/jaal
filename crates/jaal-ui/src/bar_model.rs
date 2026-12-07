@@ -88,11 +88,47 @@ pub enum Pick {
     /// A page or a search to load: in a new tab or in this one, by the bar's
     /// mode. The text may be an address or a raw search query.
     Go(String),
+    Ask(String),
     /// A favorite's or pinned item's page: its tab, or a new one in its
     /// place.
     OpenSite(Place, String),
     Reopen(Id),
     Run(Run),
+}
+
+/// Keep Chrome's navigation matches and add Ask to the same keyboard list.
+pub fn with_ask(mut results: Results, text: &str) -> Results {
+    let text = text.trim();
+    if text.is_empty() {
+        return results;
+    }
+    let ask = Row {
+        pick: Pick::Ask(text.to_owned()),
+        lead: Lead::Glyph(crate::icons::SPARKLE),
+        title: text.to_owned(),
+        detail: "Ask Codex in a new thread".into(),
+        kind: "Ask".into(),
+        keys: "",
+        fill: String::new(),
+    };
+    if is_question(text)
+        && matches!(results.blocks.first(), Some(Block::TopHit(row)) if row.kind == "Search")
+    {
+        if let Block::TopHit(search) = results.blocks.remove(0) {
+            results.blocks.insert(0, Block::Row(search));
+        }
+        results.blocks.insert(0, Block::TopHit(ask));
+    } else {
+        let at = usize::from(!results.blocks.is_empty());
+        results.blocks.insert(at, Block::Row(ask));
+    }
+    results
+}
+
+pub fn is_question(text: &str) -> bool {
+    let text = text.trim();
+    text.ends_with('?')
+        && (text.contains(char::is_whitespace) || jaal_shared::address_url(text).is_none())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -174,6 +210,14 @@ pub struct Results {
 }
 
 impl Results {
+    pub fn kind_at(&self, selected: usize) -> Option<&str> {
+        match self.blocks.get(self.block_of(selected)?)? {
+            Block::TopHit(row) | Block::Row(row) | Block::Answer(row) => Some(&row.kind),
+            Block::Chips(_) => Some("Search"),
+            _ => None,
+        }
+    }
+
     pub fn picks(&self) -> Vec<&Pick> {
         self.blocks.iter().flat_map(Block::picks).collect()
     }
@@ -928,5 +972,27 @@ mod tests {
         assert_eq!(results.fill(1), Some("speed.cloudflare.com"));
         assert_eq!(results.fill(2), Some("speed"));
         assert_eq!(results.fill(3), None);
+    }
+
+    #[test]
+    fn composer_ranks_an_address_a_search_and_a_question_locally() {
+        let ranked = |text| {
+            with_ask(
+                for_typed(text, &[], &Suggestions::default(), false, false),
+                text,
+            )
+        };
+        let address = ranked("example.org");
+        assert_eq!(
+            address.picks(),
+            vec![
+                &Pick::Go("example.org".into()),
+                &Pick::Ask("example.org".into()),
+            ]
+        );
+        assert_eq!(ranked("browser tabs").kind_at(0), Some("Search"));
+        let question = ranked("Why do tabs pile up?");
+        assert_eq!(question.top_hit().unwrap().kind, "Ask");
+        assert_eq!(question.kind_at(1), Some("Search"));
     }
 }

@@ -428,17 +428,15 @@ impl Layout {
 
 /// The space between favorites' tiles, in DIPs.
 pub const FAVORITE_GAP: f32 = 7.;
+/// The narrowest a favorite's tile gets: a favicon with room around it.
+pub const FAVORITE_MIN_WIDTH: f32 = 60.;
 
-/// How many columns of favorites a grid `width` DIPs wide holds: three, or
-/// four once four tiles are still wide enough to tap, as in Arc. Every
-/// column has the same width, so a short last row lines up with the rows
-/// above it.
+/// How many equal columns of favorites a grid `width` DIPs wide holds: as
+/// many as stay at least `FAVORITE_MIN_WIDTH` wide. Every column has the
+/// same width, so a short last row lines up with the rows above it.
 pub fn favorite_columns(width: f32) -> usize {
-    // Wider tiles than this look like bars; four narrower ones still fit a
-    // favicon with room around it.
-    const WIDEST: f32 = 96.;
-    let fit = ((width + FAVORITE_GAP) / (WIDEST + FAVORITE_GAP)).ceil();
-    (fit.max(0.) as usize).clamp(3, 4)
+    let fit = (width + FAVORITE_GAP) / (FAVORITE_MIN_WIDTH + FAVORITE_GAP);
+    (fit.floor().max(1.)) as usize
 }
 
 /// The pages a folder holds, at any depth.
@@ -597,16 +595,19 @@ fn dissolve(nodes: &mut Vec<Node>, id: Id) -> bool {
 mod tests {
 
     #[test]
-    fn favorites_take_three_columns_until_four_fit() {
-        // The sidebar's lists run from 216 DIPs (the narrowest sidebar) to
-        // 460 (the widest).
-        for (width, columns) in [(216., 3), (260., 3), (302., 3), (304., 4), (380., 4), (460., 4)] {
+    fn favorites_fill_each_row_with_as_many_tiles_as_fit() {
+        // The sidebar's lists are its width less 20 DIPs of padding:
+        // 216 at the narrowest sidebar, 460 at the widest.
+        for (width, columns) in [(216., 3), (260., 3), (261., 4), (300., 4), (380., 5), (460., 6)] {
             assert_eq!(favorite_columns(width), columns, "at {width}");
         }
-        for width in [216f32, 260., 302., 304., 380., 460.] {
+        for width in 216..=460 {
+            let width = width as f32;
             let columns = favorite_columns(width) as f32;
             let tile = (width - FAVORITE_GAP * (columns - 1.)) / columns;
-            assert!((62. ..=96.).contains(&tile), "{tile} DIP tiles at {width}");
+            assert!(tile >= FAVORITE_MIN_WIDTH, "{tile} DIP tiles at {width}");
+            let more = (width - FAVORITE_GAP * columns) / (columns + 1.);
+            assert!(more < FAVORITE_MIN_WIDTH, "one more column fits at {width}");
         }
     }
 

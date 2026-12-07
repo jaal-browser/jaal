@@ -8,7 +8,7 @@
 //! and saves both whenever they change.
 
 use super::drag_view::{Mark, lifted_shadow};
-use super::{Shell, TabRow, favicon, split_url};
+use super::{Shell, TabClose, TabRow};
 use crate::command_bar::BarMode;
 use crate::drag::{self, Dragged, PinRow, SlotKind, Target};
 use crate::icons;
@@ -25,16 +25,25 @@ use gpui::{
     prelude::*, px, svg,
 };
 
-actions!(sidebar_menu, [DismissMenu]);
+actions!(
+    sidebar_menu,
+    [DismissMenu, NextSidebarControl, PreviousSidebarControl]
+);
 
 /// The key context of everything that floats in the sidebar and closes
 /// with Esc: menus and the downloads popover.
 pub(super) const MENU_CONTEXT: &str = "SidebarMenu";
+pub(super) const SIDEBAR_CONTEXT: &str = "Sidebar";
 
 pub fn bind_keys(cx: &mut gpui::App) {
-    cx.bind_keys([KeyBinding::new("escape", DismissMenu, Some(MENU_CONTEXT))]);
+    cx.bind_keys([
+        KeyBinding::new("escape", DismissMenu, Some(MENU_CONTEXT)),
+        KeyBinding::new("tab", NextSidebarControl, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("shift-tab", PreviousSidebarControl, Some(SIDEBAR_CONTEXT)),
+    ]);
 }
 use jaal_engine::Tab;
+use std::collections::HashSet;
 
 /// A row in the sidebar's lists: the design's 34 DIPs, as asked on
 /// 2026-12-03 ("the tabs' text and height a little larger").
@@ -42,9 +51,8 @@ pub(super) const ROW: f32 = 34.;
 /// Their titles.
 pub(super) const ROW_TEXT: f32 = 13.5;
 
-/// Favorites are big tiles, three to a row.
-const FAVORITE_COLUMNS: usize = 3;
-const FAVORITE_GAP: f32 = 7.;
+/// Favorites are big tiles; sidebar::favorite_columns says how many to a
+/// row.
 const FAVORITE_HEIGHT: f32 = 44.;
 impl Shell {
     // Places and tab order ------------------------------------------------
@@ -100,10 +108,9 @@ impl Shell {
         }
     }
 
-    pub(super) fn on_tab_removed(&mut self, tab: Tab, window_closing: bool) {
+    pub(super) fn on_tab_removed(&mut self, tab: Tab, window_closing: bool, keep_pin: bool) {
         self.strip.retain(|other| *other != tab);
-        // A favorite or pinned item stays, asleep.
-        self.places.remove(&tab);
+        let place = self.places.remove(&tab);
         self.last_active.retain(|_, other| *other != tab);
         // The window's tabs leave one by one as it closes, and the session
         // brings them all back: the saved places must stay as they were.
@@ -111,6 +118,11 @@ impl Shell {
             self.closing = true;
         }
         if !self.closing {
+            if let Some(Place::Pinned(id)) = place
+                && !keep_pin
+            {
+                self.layout.take_node(id);
+            }
             self.save_layout();
         }
     }
@@ -209,6 +221,16 @@ impl Shell {
         for tab in tabs {
             self.close_tab_in_place(tab);
         }
+        let threads: Vec<_> = self
+            .ai
+            .threads
+            .iter()
+            .filter(|thread| thread.space == space && !thread.closed)
+            .map(|thread| thread.id.clone())
+            .collect();
+        for id in threads {
+            self.shelve_thread(&id, cx);
+        }
         cx.notify();
     }
 
@@ -257,6 +279,7 @@ impl Shell {
             return;
         }
         if space != self.layout.active_space {
+            self.hide_thread(false, cx);
             log(&format!("ui: space {space}"));
             let place = |id: Id| self.layout.spaces.iter().position(|s| s.id == id);
             // Rows come in from the side the new space's button is on.
@@ -625,8 +648,8 @@ impl Shell {
             entries.push(Entry::Separator);
             entries.push(Entry::item(
                 Some(icons::CLOSE),
-                "Close tab",
-                Action::CloseTab(tab),
+                "Unload",
+                Action::UnloadTab(tab),
             ));
         }
         entries
@@ -682,6 +705,7 @@ impl Shell {
                 self.open_tab(&format!("chrome://extensions/?id={id}"), cx)
             }
             Action::CloseTab(tab) => self.close_tab_in_place(tab),
+            Action::UnloadTab(tab) => self.request_tab_close(tab, TabClose::Unload),
             Action::MoveTabToFolder(tab, folder) => {
                 self.drop_on(Target::Into(folder), Dragged::Tab(tab), cx);
             }
@@ -761,10 +785,40 @@ impl Shell {
     /// Closes a tab. When the engine then picks a tab from another space,
     /// the sidebar stays in this one.
     pub(super) fn close_tab_in_place(&mut self, tab: Tab) {
-        if Some(tab) == self.active {
-            self.hold_space = true;
+        self.request_tab_close(tab, TabClose::Close);
+    }
+
+    fn request_tab_close(&mut self, tab: Tab, request: TabClose) {
+        let pinned = matches!(self.places.get(&tab), Some(Place::Pinned(_)));
+        if pinned
+            && self.strip.len() == 1
+            && let Err(error) = self
+                .engine
+                .open_tab(self.engine_window, "about:blank", false)
+        {
+            log(&format!("ui: could not keep the window open: {error}"));
+            return;
         }
-        let _ = self.engine.close_tab(tab);
+        let result = if pinned {
+            self.engine.close_tab_without_history(tab)
+        } else {
+            self.engine.close_tab(tab)
+        };
+        match result {
+            Ok(()) => {
+                self.hold_space |= Some(tab) == self.active;
+                self.pending_tab_closes.insert(tab, request);
+            }
+            Err(error) => log(&format!("ui: could not close tab: {error}")),
+        }
+    }
+
+    pub(super) fn close_pin(&mut self, id: Id, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tab_for(Place::Pinned(id)) {
+            self.close_tab_in_place(tab);
+        } else {
+            self.close_unloaded_pin(id, cx);
+        }
     }
 
     pub(super) fn start_rename(&mut self, id: Id, cx: &mut Context<Self>) {
@@ -1034,156 +1088,207 @@ impl Shell {
 
     // Rendering -----------------------------------------------------------
 
-    /// Drag, drop and right-click for one sidebar entry.
+    /// Press (which may become a drag) and right-click for one sidebar row.
+    /// A right-click on a row of a selection opens the selection's menu.
     fn interactive(
         &self,
         element: gpui::Stateful<gpui::Div>,
-        dragged: Dragged,
-        target: Target,
-        title: SharedString,
+        row: Dragged,
         menu: Vec<Entry>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let theme = self.theme.clone();
-        let accent_fill = self.theme.accent_fill;
         element
-            .on_drag(dragged, move |_, _, _, cx| {
-                let title = title.clone();
-                let theme = theme.clone();
-                cx.new(|_| DragPreview { title, theme })
-            })
-            .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill))
-            .on_drop(
-                cx.listener(move |this, dragged: &Dragged, _, cx| {
-                    this.drop_on(target, *dragged, cx)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.press_row(row, event, window, cx)
                 }),
             )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.open_menu(menu.clone(), event, window, cx)
+                    let entries = if this.selection.len() > 1 && this.selection.contains(row) {
+                        this.selection_menu()
+                    } else {
+                        menu.clone()
+                    };
+                    this.open_menu(entries, event, window, cx)
                 }),
             )
     }
 
-    /// A drop zone that shows only while something is dragged.
-    fn drop_zone(
+    /// A list row's surface: raised when its tab is the active one, tinted
+    /// when selected, and, just after a drop, still a little lifted.
+    fn row_surface(
         &self,
-        id: &'static str,
-        text: &'static str,
-        target: Target,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+        element: gpui::Stateful<gpui::Div>,
+        row: Dragged,
+        active: bool,
+    ) -> gpui::Stateful<gpui::Div> {
         let theme = &self.theme;
-        let accent_fill = theme.accent_fill;
-        div()
-            .id(id)
-            .h(px(30.))
-            .flex_none()
+        let selected = self.selection.contains(row);
+        let settle = self.settle_lift(row);
+        let (raised, raised_shadow, fill_hover) =
+            (theme.raised, theme.raised_shadow.clone(), theme.fill_hover);
+        element
+            .when(active, |row| row.bg(raised).shadow(raised_shadow))
+            .when(selected, |row| row.bg(theme.accent_fill))
+            .when(!active && !selected, |row| {
+                row.hover(move |style| style.bg(fill_hover))
+            })
+            .when_some(settle.filter(|_| !active && !selected), |row, t| {
+                let mut surface = raised;
+                surface.a *= t;
+                row.bg(surface)
+            })
+            .when_some(settle, |row, t| row.shadow(lifted_shadow(theme, t)))
+    }
+
+    /// Where the lifted rows would land in a list: a row-sized slot tinted
+    /// with the accent, at the depth of the folder it would land in.
+    fn render_gap(&self, depth: usize) -> AnyElement {
+        self.slide(
+            Mark::Gap,
+            div()
+                .h(px(ROW))
+                .flex_none()
+                .ml(px(drag::INDENT * depth as f32))
+                .rounded(px(10.))
+                .bg(self.theme.accent_fill)
+                .into_any_element(),
+        )
+    }
+
+    /// The favorites, fixed above the scrolling lists: equal tiles, as many
+    /// to a row as fit the sidebar. Each row of tiles is its own flex row
+    /// whose cells share its width, so a fraction of a pixel never wraps a
+    /// tile onto the next row, as flex-wrap with computed widths did.
+    pub(super) fn render_favorites(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let ids: Vec<Id> = self.layout.favorites.iter().map(|saved| saved.id).collect();
+        let lifted: HashSet<Id> = self
+            .lifted_rows()
+            .into_iter()
+            .filter_map(|row| match row {
+                Dragged::Favorite(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        let tiles = drag::favorite_tiles(&ids, &lifted, self.drop_target());
+        if tiles.is_empty() {
+            return None;
+        }
+        let columns = sidebar::favorite_columns(self.sidebar_width() as f32 - 20.);
+        let mut cells = tiles.into_iter().map(|tile| match tile {
+            Some(id) => self.render_favorite(id, cx),
+            None => self.slide(
+                Mark::TileGap,
+                div()
+                    .w_full()
+                    .h(px(FAVORITE_HEIGHT))
+                    .rounded(px(11.))
+                    .bg(self.theme.accent_fill)
+                    .into_any_element(),
+            ),
+        });
+        let mut rows = Vec::new();
+        loop {
+            let row: Vec<AnyElement> = cells.by_ref().take(columns).collect();
+            if row.is_empty() {
+                break;
+            }
+            let empty = columns - row.len();
+            rows.push(
+                div()
+                    .flex()
+                    .gap(px(sidebar::FAVORITE_GAP))
+                    .children(
+                        row.into_iter()
+                            .map(|cell| div().flex_1().min_w_0().child(cell)),
+                    )
+                    .children((0..empty).map(|_| div().flex_1().min_w_0())),
+            );
+        }
+        Some(
+            div()
+                .id("favorites")
+                .relative()
+                .flex_none()
+                .mt(px(10.))
+                .mb(px(2.))
+                .flex()
+                .flex_col()
+                .gap(px(sidebar::FAVORITE_GAP))
+                .children(rows)
+                .child(self.measure(Mark::Favorites))
+                .into_any_element(),
+        )
+    }
+
+    fn render_favorite(&self, id: Id, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme.clone();
+        let Some(saved) = self.layout.favorites.iter().find(|saved| saved.id == id) else {
+            return div().into_any_element();
+        };
+        let place = Place::Favorite(id);
+        let tab = self.tab_for(place);
+        let active = tab.is_some() && tab == self.active;
+        let live = tab.and_then(|tab| self.row_for(tab));
+        let url = saved.url.clone();
+        let row = Dragged::Favorite(id);
+        let tile = div()
+            .id(("favorite", id as usize))
+            .w_full()
+            .h(px(FAVORITE_HEIGHT))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(8.))
-            .border_1()
-            .border_dashed()
-            .border_color(theme.line)
-            .text_size(px(12.))
-            .text_color(theme.ink_3)
-            .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill))
-            .on_drop(
-                cx.listener(move |this, dragged: &Dragged, _, cx| {
-                    this.drop_on(target, *dragged, cx)
-                }),
-            )
-            .child(text)
-    }
-
-    fn render_favorites(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme.clone();
-        if self.layout.favorites.is_empty() {
-            // While a drag is on, render_favorite_drop shows where to drop.
-            return div().into_any_element();
-        }
-        let inner = self.sidebar_width() as f32 - 20.;
-        let width =
-            (inner - FAVORITE_GAP * (FAVORITE_COLUMNS as f32 - 1.)) / FAVORITE_COLUMNS as f32;
-        let tiles: Vec<AnyElement> = self
-            .layout
-            .favorites
-            .iter()
-            .map(|saved| {
-                let id = saved.id;
-                let place = Place::Favorite(id);
-                let tab = self.tab_for(place);
-                let active = tab.is_some() && tab == self.active;
-                let (host, _) = split_url(&saved.url);
-                let image = tab
-                    .and_then(|tab| self.row_for(tab))
-                    .and_then(|row| row.favicon.as_ref().map(|(_, image)| image.clone()));
-                let url = saved.url.clone();
-                let tile = div()
-                    .id(("favorite", id as usize))
-                    .w(px(width))
-                    .h(px(FAVORITE_HEIGHT))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(11.))
-                    .when(active, |tile| {
-                        tile.bg(theme.raised).shadow(theme.raised_shadow.clone())
-                    })
-                    .when(!active, |tile| {
-                        tile.bg(theme.tile)
-                            .border_1()
-                            .border_color(theme.tile_edge)
-                            .hover(|style| style.bg(theme.tile_hover))
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_place(place, &url, cx)))
-                    .child(favicon(&host, image.as_ref(), &theme));
-                self.interactive(
-                    tile,
-                    Dragged::Favorite(id),
-                    Target::Favorite(id),
-                    saved.title.clone().into(),
-                    self.favorite_menu(saved),
-                    cx,
-                )
-                .with_animation(("favorite-in", id as usize), motion::pop_in(), |tile, t| {
-                    let t = motion::pop(t);
-                    tile.opacity(t.clamp(0., 1.))
-                        .relative()
-                        .top(px(motion::mix(4., 0., t)))
-                })
-                .into_any_element()
+            .rounded(px(11.))
+            .when(active, |tile| {
+                tile.bg(theme.raised).shadow(theme.raised_shadow.clone())
             })
-            .collect();
-        let accent_fill = theme.accent_fill;
-        div()
-            .id("favorites")
-            .mt(px(10.))
-            .mb(px(2.))
-            .flex()
-            .flex_wrap()
-            .gap(px(FAVORITE_GAP))
-            .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill).rounded(px(10.)))
-            .on_drop(cx.listener(|this, dragged: &Dragged, _, cx| {
-                this.drop_on(Target::FavoritesEnd, *dragged, cx)
+            .when(!active, |tile| {
+                tile.bg(theme.tile)
+                    .border_1()
+                    .border_color(theme.tile_edge)
+                    .hover(|style| style.bg(theme.tile_hover))
+            })
+            .when_some(self.settle_lift(row), |tile, t| {
+                tile.shadow(lifted_shadow(&theme, t))
+            })
+            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                if !this.click_row(row, event.modifiers(), cx) {
+                    this.open_place(place, &url, cx)
+                }
             }))
-            .children(tiles)
-            .into_any_element()
+            .child(self.page_favicon(&saved.url, live));
+        let tile = self
+            .interactive(tile, row, self.favorite_menu(saved), cx)
+            .with_animation(("favorite-in", id as usize), motion::pop_in(), |tile, t| {
+                let t = motion::pop(t);
+                tile.opacity(t.clamp(0., 1.))
+                    .relative()
+                    .top(px(motion::mix(4., 0., t)))
+            });
+        self.slide(Mark::Row(row), tile.into_any_element())
     }
 
     fn render_space_label(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
         let space = self.layout.active();
         let id = space.id;
-        let accent_fill = theme.accent_fill;
+        let lifted = self.lifted_rows();
+        let first = space
+            .pinned
+            .iter()
+            .map(|node| node.id())
+            .find(|id| !lifted.contains(&Dragged::Node(*id)));
+        self.mark_kind(Mark::Label, SlotKind::Label { first });
         // With nothing pinned there is no list to drop into: while a tab is
         // dragged, the name says it takes one.
-        let drop_hint = space.pinned.is_empty() && cx.has_active_drag();
+        let drop_hint = space.pinned.is_empty() && self.dragging();
         div()
             .id("space-label")
+            .relative()
             .mt(px(14.))
             .h(px(24.))
             .flex_none()
@@ -1195,10 +1300,6 @@ impl Shell {
             .text_size(px(11.5))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(theme.ink_2)
-            .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill))
-            .on_drop(cx.listener(|this, dragged: &Dragged, _, cx| {
-                this.drop_on(Target::PinnedEnd, *dragged, cx)
-            }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -1229,19 +1330,38 @@ impl Shell {
                         .child("Drop to pin"),
                 )
             })
+            .child(self.measure(Mark::Label))
     }
 
+    /// The active space's pinned list, without the lifted rows, with a gap
+    /// where they would land.
     fn render_pinned(&self, cx: &mut Context<Self>) -> AnyElement {
         let space = self.layout.active();
-        if space.pinned.is_empty() {
+        let lifted: HashSet<Id> = self
+            .lifted_rows()
+            .into_iter()
+            .filter_map(|row| match row {
+                Dragged::Node(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        let rows = drag::pinned_rows(&space.pinned, &lifted, self.drop_target());
+        if rows.is_empty() {
             // Nothing pinned takes no room, as in Arc and Zen. The space's
             // name above is where a tab drops to be pinned.
             return div().into_any_element();
         }
-        let rows: Vec<AnyElement> = sidebar::visible(&space.pinned)
+        let rows: Vec<AnyElement> = rows
             .into_iter()
             .enumerate()
-            .map(|(index, (depth, node))| self.render_node(index, depth, node, cx))
+            .map(|(index, row)| match row {
+                PinRow::Node { depth, node, facts } => {
+                    let id = node.id();
+                    self.mark_kind(Mark::Row(Dragged::Node(id)), SlotKind::Node { id, depth, facts });
+                    self.render_node(index, depth, node, cx)
+                }
+                PinRow::Gap { depth } => self.render_gap(depth),
+            })
             .collect();
         div()
             .flex()
@@ -1260,19 +1380,19 @@ impl Shell {
     ) -> AnyElement {
         let theme = self.theme.clone();
         let id = node.id();
+        let dragged = Dragged::Node(id);
         let row = div()
             .id(("node", id as usize))
             .group("node")
             .h(px(ROW))
             .flex_none()
-            .ml(px(16. * depth as f32))
+            .ml(px(drag::INDENT * depth as f32))
             .px(px(9.))
             .flex()
             .items_center()
             .gap(px(9.))
             .rounded(px(10.))
             .text_size(px(ROW_TEXT));
-        let title: SharedString;
         let element = match node {
             Node::Folder {
                 title: name,
@@ -1282,29 +1402,35 @@ impl Shell {
                 ..
             } => {
                 let (open, color) = (*open, *color);
-                title = name.clone().into();
+                let title: SharedString = name.clone().into();
                 let renaming = self
                     .renaming
                     .as_ref()
                     .filter(|(renamed, ..)| *renamed == id)
                     .map(|(_, input, _)| input.clone());
-                row.hover(|style| style.bg(theme.fill_hover))
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                // Rows held over a folder's middle go into it.
+                let into = self.drop_target() == Some(Target::Into(id));
+                self.row_surface(row, dragged, false)
+                    .when(into, |row| row.bg(theme.accent_fill))
+                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                        if this.click_row(dragged, event.modifiers(), cx) {
+                            return;
+                        }
                         if let Some(Node::Folder { open, .. }) = this.layout.node_mut(id) {
                             *open = !*open;
                         }
                         this.save_layout();
                         cx.notify();
                     }))
-                    .text_color(theme.ink)
+                    .text_color(if into { theme.accent_ink } else { theme.ink })
                     .font_weight(FontWeight::MEDIUM)
-                    .child(crate::space_icon::folder(theme.folder(color), open, 16.))
+                    .child(crate::space_icon::folder(theme.folder(color), open || into, 16.))
                     .child(match renaming {
                         Some(input) => div().flex_1().child(input).into_any_element(),
                         None => div()
                             .flex_1()
                             .truncate()
-                            .child(title.clone())
+                            .child(title)
                             .into_any_element(),
                     })
                     // Closed, a folder says how many pages it holds.
@@ -1323,46 +1449,38 @@ impl Shell {
                 let tab = self.tab_for(place);
                 let live = tab.and_then(|tab| self.row_for(tab));
                 let active = tab.is_some() && tab == self.active;
-                title = live
+                let title = live
                     .map(|row| row.title.clone())
                     .unwrap_or_else(|| saved.title.clone().into());
-                let (host, _) = split_url(&saved.url);
-                let image =
-                    live.and_then(|row| row.favicon.as_ref().map(|(_, image)| image.clone()));
                 let url = saved.url.clone();
-                row.when(active, |row| {
-                    row.bg(theme.raised).shadow(theme.raised_shadow.clone())
-                })
-                .when(!active, |row| row.hover(|style| style.bg(theme.fill_hover)))
-                .when(tab.is_none(), |row| row.text_color(theme.ink_2))
-                .on_click(cx.listener(move |this, _, _, cx| this.open_place(place, &url, cx)))
-                .child(
-                    div()
-                        .flex_none()
-                        .when(tab.is_none(), |icon| icon.opacity(0.45))
-                        .child(favicon(&host, image.as_ref(), &theme)),
-                )
-                .child(div().flex_1().truncate().child(title.clone()))
-                .when_some(tab, |row, tab| {
-                    row.child(self.close_button(
+                self.row_surface(row, dragged, active)
+                    .when(tab.is_none(), |row| row.text_color(theme.ink_2))
+                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                        if !this.click_row(dragged, event.modifiers(), cx) {
+                            this.open_place(place, &url, cx)
+                        }
+                    }))
+                    .child(
+                        div()
+                            .flex_none()
+                            .when(tab.is_none(), |icon| icon.opacity(0.45))
+                            .child(self.page_favicon(&saved.url, live)),
+                    )
+                    .child(div().flex_1().truncate().child(title))
+                    .child(self.close_button(
                         ("close-node", id as usize),
-                        tab,
                         active,
                         "node",
+                        move |this, cx| this.close_pin(id, cx),
                         cx,
                     ))
-                })
             }
         };
-        let row = self.interactive(
-            element,
-            Dragged::Node(id),
-            Target::Node(id),
-            title,
-            self.node_menu(node),
-            cx,
-        );
-        self.arrive(row, ("node-in", id as usize), index)
+        let row = self.interactive(element, dragged, self.node_menu(node), cx);
+        self.slide(
+            Mark::Row(dragged),
+            self.arrive(row, ("node-in", id as usize), index),
+        )
     }
 
     /// The cross that closes a row's tab. It shows on the active row and on
@@ -1370,9 +1488,9 @@ impl Shell {
     fn close_button(
         &self,
         id: impl Into<gpui::ElementId>,
-        tab: Tab,
         active: bool,
         group: &'static str,
+        close: impl Fn(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = &self.theme;
@@ -1385,15 +1503,20 @@ impl Shell {
             .items_center()
             .justify_center()
             .rounded(px(6.))
+            .focusable()
+            .tab_stop(true)
+            // GPUI skips hidden elements when collecting tab stops.
             .when(!active, |close| {
                 close
-                    .invisible()
-                    .group_hover(group, |style| style.visible())
+                    .opacity(0.)
+                    .group_hover(group, |style| style.opacity(1.))
             })
+            .focus(|style| style.opacity(1.).border_1().border_color(theme.accent))
             .hover(|style| style.bg(theme.fill))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
                 cx.stop_propagation();
-                this.close_tab_in_place(tab);
+                window.focus(&this.focus_handle);
+                close(this, cx);
             }))
             .child(
                 svg()
@@ -1405,7 +1528,6 @@ impl Shell {
 
     fn render_today_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
-        let accent_fill = theme.accent_fill;
         div()
             .id("today")
             .h(px(28.))
@@ -1416,10 +1538,6 @@ impl Shell {
             .gap(px(8.))
             .text_size(px(11.))
             .text_color(theme.ink_3)
-            .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill))
-            .on_drop(cx.listener(|this, dragged: &Dragged, _, cx| {
-                this.drop_on(Target::TodayEnd, *dragged, cx)
-            }))
             .child("Today")
             .child(div().flex_1().h(px(1.)).bg(theme.line))
             .child(
@@ -1433,16 +1551,19 @@ impl Shell {
             )
     }
 
-    pub(super) fn render_today_tab(
+    /// A Today tab. `next` is the tab shown below it, past any gap.
+    fn render_today_tab(
         &self,
         index: usize,
         row: &TabRow,
+        next: Option<Tab>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme.clone();
         let tab = row.tab;
+        let dragged = Dragged::Tab(tab);
+        self.mark_kind(Mark::Row(dragged), SlotKind::Tab { tab, next });
         let active = Some(tab) == self.active;
-        let (host, _) = split_url(&row.url);
         let element = div()
             .id(("tab", super::tab_element_id(tab)))
             .group("tab")
@@ -1453,17 +1574,15 @@ impl Shell {
             .items_center()
             .gap(px(9.))
             .rounded(px(10.))
-            .text_size(px(ROW_TEXT))
-            .when(active, |row| {
-                row.bg(theme.raised).shadow(theme.raised_shadow.clone())
-            })
-            .when(!active, |row| row.hover(|style| style.bg(theme.fill_hover)))
-            .on_click(cx.listener(move |this, _, _, cx| this.activate_tab(tab, cx)))
-            .child(favicon(
-                &host,
-                row.favicon.as_ref().map(|(_, image)| image),
-                &theme,
-            ))
+            .text_size(px(ROW_TEXT));
+        let element = self
+            .row_surface(element, dragged, active)
+            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                if !this.click_row(dragged, event.modifiers(), cx) {
+                    this.activate_tab(tab, cx)
+                }
+            }))
+            .child(self.page_favicon(&row.url, Some(row)))
             .child(div().flex_1().truncate().child(row.title.clone()))
             // Back from Later: an accent mark until it is looked at.
             .when(self.woke.contains(&tab), |row| {
@@ -1477,20 +1596,16 @@ impl Shell {
             })
             .child(self.close_button(
                 ("close", super::tab_element_id(tab)),
-                tab,
                 active,
                 "tab",
+                move |this, _| this.close_tab_in_place(tab),
                 cx,
             ));
-        let element = self.interactive(
-            element,
-            Dragged::Tab(tab),
-            Target::TodayTab(tab),
-            row.title.clone(),
-            self.tab_menu(tab),
-            cx,
-        );
-        self.arrive(element, ("today-in", super::tab_element_id(tab)), index)
+        let element = self.interactive(element, dragged, self.tab_menu(tab), cx);
+        self.slide(
+            Mark::Row(dragged),
+            self.arrive(element, ("today-in", super::tab_element_id(tab)), index),
+        )
     }
 
     /// A row that slides in and fades up the first time it shows: a new
@@ -1512,7 +1627,8 @@ impl Shell {
         .into_any_element()
     }
 
-    /// Favorites, the space's pinned list, and Today, in one scrolling list.
+    /// The space's pinned list and Today, in one scrolling list under the
+    /// favorites.
     pub(super) fn render_lists(
         &mut self,
         window: &mut Window,
@@ -1527,61 +1643,90 @@ impl Shell {
         }
         let theme = self.theme.clone();
         let space = self.layout.active_space;
-        let today: Vec<AnyElement> = self
-            .today_tabs(space)
+        let lifted: HashSet<Tab> = self
+            .lifted_rows()
             .into_iter()
-            .filter_map(|tab| self.row_for(tab))
-            .enumerate()
-            .map(|(index, row)| self.render_today_tab(index, row, cx))
+            .filter_map(|row| match row {
+                Dragged::Tab(tab) => Some(tab),
+                _ => None,
+            })
             .collect();
-        div()
+        let rows = drag::today_rows(&self.today_tabs(space), &lifted, self.drop_target());
+        let first = rows.iter().flatten().next().copied();
+        self.mark_kind(Mark::TodayTop, SlotKind::TodayTop { first });
+        self.mark_kind(Mark::TodayEnd, SlotKind::TodayEnd);
+        let today: Vec<AnyElement> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| match row {
+                Some(tab) => {
+                    let next = rows[index + 1..].iter().flatten().next().copied();
+                    let row = self.row_for(*tab)?;
+                    Some(self.render_today_tab(index, row, next, cx))
+                }
+                None => Some(self.render_gap(0)),
+            })
+            .collect();
+        let scroll = self.drag.motion.borrow().scroll.clone();
+        // Once the lists scroll under the favorites, a hairline marks where
+        // they go under.
+        let under = !self.layout.favorites.is_empty() && f32::from(scroll.offset().y) < -0.5;
+        let lists = div()
             .id("lists")
-            .flex_1()
-            .min_h_0()
+            .size_full()
             .overflow_y_scroll()
+            .track_scroll(&scroll)
             .flex()
             .flex_col()
-            .child(self.render_favorites(cx))
             .child(self.render_space_label(cx))
             .child(self.render_pinned(cx))
             .children(self.render_archived_line(cx))
-            .child(self.render_today_header(cx))
             .child(
                 div()
-                    .id("new-tab")
-                    .h(px(ROW))
+                    .relative()
                     .flex_none()
-                    .px(px(9.))
                     .flex()
-                    .items_center()
-                    .gap(px(9.))
-                    .rounded(px(10.))
-                    .text_size(px(ROW_TEXT))
-                    .text_color(theme.ink_2)
-                    .hover(|style| style.bg(theme.fill_hover))
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.open_command_bar(BarMode::NewTab, cx)),
-                    )
-                    .child(
-                        svg()
-                            .path(icons::PLUS)
-                            .size(px(16.))
-                            .text_color(theme.ink_3),
-                    )
-                    .child(div().flex_1().child("New tab"))
+                    .flex_col()
+                    .child(self.render_today_header(cx))
                     .child(
                         div()
-                            .text_size(px(11.))
-                            .text_color(theme.ink_3)
-                            .child(crate::shortcut_label("Ctrl+T")),
-                    ),
+                            .id("new-tab")
+                            .h(px(ROW))
+                            .flex_none()
+                            .px(px(9.))
+                            .flex()
+                            .items_center()
+                            .gap(px(9.))
+                            .rounded(px(10.))
+                            .text_size(px(ROW_TEXT))
+                            .text_color(theme.ink_2)
+                            .hover(|style| style.bg(theme.fill_hover))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_command_bar(BarMode::NewTab, cx)
+                            }))
+                            .child(
+                                svg()
+                                    .path(icons::PLUS)
+                                    .size(px(16.))
+                                    .text_color(theme.ink_3),
+                            )
+                            .child(div().flex_1().child("New tab"))
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme.ink_3)
+                                    .child(crate::shortcut_label("Ctrl+T")),
+                            ),
+                    )
+                    .children(self.thread_rows(cx))
+                    .child(self.measure(Mark::TodayTop)),
             )
             .child(div().flex().flex_col().gap(px(2.)).children(today))
             // Empty room under Today takes drops too.
-            .child({
-                let accent_fill = theme.accent_fill;
+            .child(
                 div()
                     .id("today-end")
+                    .relative()
                     .flex_1()
                     .min_h(px(30.))
                     .rounded(px(8.))
@@ -1600,17 +1745,30 @@ impl Shell {
                             this.open_menu(entries, event, window, cx)
                         }),
                     )
-                    .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill))
-                    .on_drop(cx.listener(|this, dragged: &Dragged, _, cx| {
-                        this.drop_on(Target::TodayEnd, *dragged, cx)
-                    }))
+                    .child(self.measure(Mark::TodayEnd)),
+            );
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(lists)
+            .when(under, |wrap| {
+                wrap.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(px(4.))
+                        .right(px(4.))
+                        .h(px(1.))
+                        .bg(theme.line),
+                )
             })
     }
 
     /// The space switcher and the + that makes a space.
     pub(super) fn render_foot(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme.clone();
-        let accent_fill = theme.accent_fill;
+        let target = self.drop_target();
         let spaces: Vec<AnyElement> = self
             .layout
             .spaces
@@ -1618,6 +1776,8 @@ impl Shell {
             .map(|space| {
                 let id = space.id;
                 let on = id == self.layout.active_space;
+                // Rows held over another space's button go to that space.
+                let drop = target == Some(Target::Space(id));
                 div()
                     .id(("space", id as usize))
                     .relative()
@@ -1627,14 +1787,11 @@ impl Shell {
                     .items_center()
                     .justify_center()
                     .rounded(px(7.))
-                    .when(on, |button| button.bg(theme.fill))
-                    .when(!on, |button| {
+                    .when(on && !drop, |button| button.bg(theme.fill))
+                    .when(drop, |button| button.bg(theme.accent_fill))
+                    .when(!on && !drop, |button| {
                         button.hover(|style| style.bg(theme.fill_hover))
                     })
-                    .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill))
-                    .on_drop(cx.listener(move |this, dragged: &Dragged, _, cx| {
-                        this.drop_on(Target::Space(id), *dragged, cx)
-                    }))
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.set_active_space(id, true, cx)),
                     )
@@ -1649,7 +1806,7 @@ impl Shell {
                         &space.icon,
                         space.look.accent_hue(),
                         18.,
-                        if on { theme.accent_ink } else { theme.ink_3 },
+                        if on || drop { theme.accent_ink } else { theme.ink_3 },
                     ))
                     // A tab came back from Later in this space.
                     .when(
@@ -1669,6 +1826,7 @@ impl Shell {
                             )
                         },
                     )
+                    .child(self.measure(Mark::Space(id)))
                     .into_any_element()
             })
             .collect();
@@ -1969,10 +2127,12 @@ impl Shell {
 
     /// With no favorites yet, a drag shows where to drop one: over the
     /// address field, so nothing in the lists moves under the pointer.
-    pub(super) fn render_favorite_drop(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.layout.favorites.is_empty() || !cx.has_active_drag() {
+    pub(super) fn render_favorite_drop(&self) -> Option<AnyElement> {
+        if !self.layout.favorites.is_empty() || !self.dragging() || self.lifted_has_folder() {
             return None;
         }
+        let theme = &self.theme;
+        let over = self.drop_target().is_some_and(Target::is_favorites);
         Some(
             div()
                 .absolute()
@@ -1983,14 +2143,27 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .justify_center()
-                .bg(self.theme.chrome_top)
+                .bg(theme.chrome_top)
                 .rounded(px(9.))
-                .child(self.drop_zone(
-                    "favorites-drop",
-                    "Drop here to add a favorite",
-                    Target::FavoritesEnd,
-                    cx,
-                ))
+                .child(
+                    div()
+                        .id("favorites-drop")
+                        .relative()
+                        .h(px(30.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_dashed()
+                        .border_color(if over { theme.accent } else { theme.line_strong })
+                        .when(over, |zone| zone.bg(theme.accent_fill))
+                        .text_size(px(12.))
+                        .text_color(if over { theme.accent_ink } else { theme.ink_3 })
+                        .child("Drop here to add a favorite")
+                        .child(self.measure(Mark::Favorites)),
+                )
                 .into_any_element(),
         )
     }

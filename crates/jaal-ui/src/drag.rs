@@ -85,10 +85,6 @@ impl Target {
         }
     }
 
-    pub fn is_today(self) -> bool {
-        matches!(self, Target::TodayTab(_) | Target::TodayEnd)
-    }
-
     pub fn is_favorites(self) -> bool {
         matches!(self, Target::Favorite(_) | Target::FavoritesEnd)
     }
@@ -99,6 +95,8 @@ impl Target {
 pub const THRESHOLD: f32 = 3.5;
 /// The lifted row grows this much.
 pub const LIFT_SCALE: f32 = 1.02;
+/// And moves this far from where it was picked up, in DIPs.
+pub const LIFT_SHIFT: (f32, f32) = (6., -2.);
 /// How long the lift and the settle's shadow take, in seconds.
 pub const LIFT_SECS: f32 = 0.11;
 pub const SETTLE_SECS: f32 = 0.22;
@@ -1109,7 +1107,8 @@ mod tests {
 
     #[test]
     fn a_folders_middle_takes_rows_into_it_and_its_edges_go_beside() {
-        let rows = pinned_rows(&[item(1), folder(2, false, vec![]), item(3)], &none(), None);
+        let pinned = [item(1), folder(2, false, vec![]), item(3)];
+        let rows = pinned_rows(&pinned, &none(), None);
         let slots = stack(
             rows.into_iter()
                 .map(|row| match row {

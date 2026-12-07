@@ -3,6 +3,7 @@ mod suggestions;
 
 pub use commands::{CommandState, commands, for_commands, for_setting};
 pub use suggestions::{carry_completion, for_typed, inline_completion};
+pub(crate) use suggestions::{same_page, tab_row, top_hit, typed_row};
 
 use crate::menu::Action;
 use crate::shell::Shortcut;
@@ -66,6 +67,9 @@ pub enum Run {
     ClearToday,
     OpenPage(&'static str),
     SwitchSpace(Id),
+    SetDarkMode,
+    CloseTabs { host: String, tabs: Vec<Tab> },
+    OpenDownload(u32),
     SetUpAgain,
     ImportFromBrowser,
 }
@@ -89,6 +93,7 @@ pub enum Pick {
     /// A page or a search to load: in a new tab or in this one, by the bar's
     /// mode. The text may be an address or a raw search query.
     Go(String),
+    Search(String),
     Ask(String),
     /// A favorite's or pinned item's page: its tab, or a new one in its
     /// place.
@@ -98,7 +103,8 @@ pub enum Pick {
 }
 
 /// Keep Chrome's navigation matches and add Ask to the same keyboard list.
-pub fn with_ask(mut results: Results, text: &str) -> Results {
+#[cfg(test)]
+fn with_ask(mut results: Results, text: &str) -> Results {
     let text = text.trim();
     if text.is_empty() {
         return results;
@@ -128,13 +134,41 @@ pub fn with_ask(mut results: Results, text: &str) -> Results {
 
 pub fn is_question(text: &str) -> bool {
     let text = text.trim();
-    text.ends_with('?')
-        && (text.contains(char::is_whitespace) || jaal_shared::address_url(text).is_none())
+    let folded = text.to_lowercase();
+    (text.ends_with('?')
+        && (text.contains(char::is_whitespace) || jaal_shared::address_url(text).is_none()))
+        || [
+            "who is ",
+            "who was ",
+            "what is ",
+            "what are ",
+            "what's ",
+            "when did ",
+            "when is ",
+            "where is ",
+            "why ",
+            "how do ",
+            "how can ",
+            "how to ",
+            "can you ",
+            "could you ",
+            "summarize ",
+            "summarise ",
+            "explain ",
+            "find me ",
+            "compare ",
+            "help me ",
+            "write me ",
+            "tell me ",
+            "translate ",
+        ]
+        .iter()
+        .any(|prefix| folded.starts_with(prefix))
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Lead {
-    /// A page's favicon: its open tab's, or its site's letter.
+    /// A page's favicon, with its open tab when available.
     Page {
         url: String,
         tab: Option<Tab>,
@@ -271,6 +305,20 @@ impl Results {
         None
     }
 
+    pub(crate) fn page_url(&self, index: usize) -> Option<&str> {
+        match self.blocks.get(self.block_of(index)?)? {
+            Block::TopHit(Row {
+                lead: Lead::Page { url, .. },
+                ..
+            })
+            | Block::Row(Row {
+                lead: Lead::Page { url, .. },
+                ..
+            }) => Some(url),
+            _ => None,
+        }
+    }
+
     /// Where Up or Down goes from `selected`. The tiles are one row: Down
     /// from any tile goes to the first entry under them, and Up from there
     /// comes back to the first tile.
@@ -309,6 +357,7 @@ pub fn placeholder(commands: bool) -> &'static str {
 pub fn new_tab_address(pick: Pick, tabs: &[OpenTab]) -> Option<String> {
     match pick {
         Pick::Go(url) => Some(url),
+        Pick::OpenSite(_, url) => Some(url),
         Pick::SwitchTo(tab) => tabs
             .iter()
             .find(|hit| hit.tab == tab)

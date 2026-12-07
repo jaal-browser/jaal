@@ -204,7 +204,7 @@ pub struct Theme {
     /// The selected row or tab, in a list: neutral, never the accent.
     pub selected: Rgba,
     /// A small tile behind a favicon that would vanish on this theme, such
-    /// as GitHub's white mark in light mode (ui::favicon decides).
+    /// as GitHub's white mark in light mode (favicons::render decides).
     pub icon_plate: Rgba,
     /// The one color for the next action, focus and the current choice.
     pub accent: Rgba,

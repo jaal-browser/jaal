@@ -397,17 +397,11 @@ impl SettingsView {
                             .gap(px(4.))
                             .children(crate::search_bangs::builtin_bangs().map(|site| {
                                 let favicon = self.data.favicons.image(site.home);
-                                let icon = match favicon.as_ref() {
-                                    Some(image) => {
-                                        crate::shell::favicon(site.name, Some(image), theme)
-                                            .into_any_element()
-                                    }
-                                    None => svg()
-                                        .path(icons::SITE)
-                                        .size(px(15.))
-                                        .text_color(theme.ink_3)
-                                        .into_any_element(),
-                                };
+                                let icon = crate::favicons::render(
+                                    favicon.as_ref(),
+                                    crate::favicons::Ground::of(theme),
+                                    16.,
+                                );
                                 let aliases = site
                                     .aliases
                                     .split_ascii_whitespace()

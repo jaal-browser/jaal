@@ -3,17 +3,20 @@ use std::collections::{HashMap, hash_map::Entry};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::RenderImage;
+use gpui::{AnyElement, IntoElement, ParentElement, RenderImage, Rgba, Styled, div, img, px, svg};
 use jaal_engine::{Engine, Window};
 use url::Url;
 
-use crate::log;
+use crate::theme::Theme;
+use crate::{icons, log};
 
 enum Icon {
     Pending,
     Missing,
     Ready(Arc<RenderImage>),
 }
+
+type RenderTrace = Rc<RefCell<HashMap<(&'static str, String), bool>>>;
 
 /// Shared by one window's sidebar, Library and command bar. Exact pages
 /// get their own entry even when they share an origin.
@@ -30,6 +33,7 @@ pub(crate) struct Favicons {
     icons: Rc<RefCell<HashMap<String, Icon>>>,
     /// The latest icon seen for each host and each registrable domain.
     by_site: Rc<RefCell<HashMap<String, Arc<RenderImage>>>>,
+    trace: Option<RenderTrace>,
 }
 
 impl Favicons {
@@ -39,7 +43,26 @@ impl Favicons {
             window,
             icons: Rc::default(),
             by_site: Rc::default(),
+            trace: std::env::var_os("JAAL_UI_TRACE_FAVICONS").map(|_| Rc::default()),
         }
+    }
+
+    pub(crate) fn render_page(
+        &self,
+        surface: &'static str,
+        url: &str,
+        image: Option<&Arc<RenderImage>>,
+        ground: Ground,
+        size: f32,
+    ) -> AnyElement {
+        if let Some(trace) = &self.trace {
+            let real = image.is_some();
+            if trace.borrow_mut().insert((surface, url.to_owned()), real) != Some(real) {
+                let kind = if real { "image" } else { "globe" };
+                log(&format!("ui: favicon rendered {surface} {kind} {url}"));
+            }
+        }
+        render(image, ground, size)
     }
 
     pub(crate) fn cached(&self, url: &str) -> Option<Arc<RenderImage>> {
@@ -176,8 +199,136 @@ fn site(host: &str) -> Option<String> {
             second,
             "co" | "com" | "org" | "net" | "gov" | "edu" | "ac" | "ne" | "or" | "go"
         );
-    let keep = if country_level && labels.len() >= 3 { 3 } else { 2 };
+    let keep = if country_level && labels.len() >= 3 {
+        3
+    } else {
+        2
+    };
     Some(labels[labels.len() - keep..].join("."))
+}
+
+/// What an icon is drawn on: the globe's ink, the row's surface, and the
+/// plate behind a mark that would vanish on it.
+#[derive(Clone, Copy)]
+pub(crate) struct Ground {
+    pub ink: Rgba,
+    pub surface: Rgba,
+    pub plate: Rgba,
+}
+
+impl Ground {
+    pub(crate) fn of(theme: &Theme) -> Self {
+        Self {
+            ink: theme.ink_3,
+            surface: theme.surface,
+            plate: theme.icon_plate,
+        }
+    }
+}
+
+/// The one way to draw a page's icon: the site's own favicon, or a neutral
+/// globe in the same slot before it arrives and for pages with none. Never
+/// a letter tile or a made-up color.
+///
+/// Some sites ship one-color icons that follow the system theme, and the
+/// engine stores one variant: GitHub's white mark is invisible on a light
+/// row. An icon that would barely show on `ground` sits on a small
+/// contrasting plate, as Arc and Chrome do.
+pub(crate) fn render(image: Option<&Arc<RenderImage>>, ground: Ground, size: f32) -> AnyElement {
+    match image {
+        Some(image) if plated(image, ground.surface) => div()
+            .size(px(size))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(size / 4.))
+            .bg(ground.plate)
+            .child(img(image.clone()).size(px((size - 4.).max(10.))))
+            .into_any_element(),
+        Some(image) => img(image.clone())
+            .size(px(size))
+            .flex_none()
+            .rounded(px(size / 4.))
+            .into_any_element(),
+        None => svg()
+            .path(icons::space_icon("globe"))
+            .size(px(size))
+            .flex_none()
+            .text_color(ground.ink)
+            .into_any_element(),
+    }
+}
+
+/// [`needs_plate`] for a decoded icon on `surface`, worked out once per
+/// image and surface.
+fn plated(image: &Arc<RenderImage>, surface: Rgba) -> bool {
+    thread_local! {
+        static DECIDED: RefCell<HashMap<(gpui::ImageId, [u32; 3]), bool>> = RefCell::default();
+    }
+    let key = (
+        image.id,
+        [
+            surface.r.to_bits(),
+            surface.g.to_bits(),
+            surface.b.to_bits(),
+        ],
+    );
+    if let Some(known) = DECIDED.with(|decided| decided.borrow().get(&key).copied()) {
+        return known;
+    }
+    // GPUI keeps images as straight-alpha BGRA.
+    let plate = image.as_bytes(0).is_some_and(|bytes| {
+        let pixels: Vec<[u8; 4]> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&[b, g, r, a]| [r, g, b, a])
+            .collect();
+        needs_plate(&pixels, [surface.r, surface.g, surface.b])
+    });
+    DECIDED.with(|decided| decided.borrow_mut().insert(key, plate));
+    plate
+}
+
+/// Whether an icon (straight-alpha RGBA pixels) would barely show on
+/// `background` (sRGB, 0 to 1): fewer than one in ten of its solid pixels
+/// stand out from it by a contrast ratio of 1.8 or more. A white mark on
+/// white fails; a black W on a white tile, or an orange square, passes.
+pub(crate) fn needs_plate(pixels: &[[u8; 4]], background: [f32; 3]) -> bool {
+    let linear = |c: f32| {
+        if c <= 0.040_45 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let luminance =
+        |rgb: [f32; 3]| 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2]);
+    let behind = luminance(background);
+    let (mut solid, mut standing_out) = (0usize, 0usize);
+    for &[r, g, b, a] in pixels {
+        let alpha = a as f32 / 255.;
+        if alpha < 0.5 {
+            continue;
+        }
+        solid += 1;
+        let over = |c: u8, back: f32| c as f32 / 255. * alpha + back * (1. - alpha);
+        let shown = luminance([
+            over(r, background[0]),
+            over(g, background[1]),
+            over(b, background[2]),
+        ]);
+        let (light, dark) = if shown > behind {
+            (shown, behind)
+        } else {
+            (behind, shown)
+        };
+        if (light + 0.05) / (dark + 0.05) >= 1.8 {
+            standing_out += 1;
+        }
+    }
+    solid > 0 && standing_out * 10 < solid
 }
 
 fn page_url(url: &str) -> Option<Url> {
@@ -189,19 +340,23 @@ fn page_url(url: &str) -> Option<Url> {
 }
 
 pub(crate) fn decode(png: &[u8]) -> Option<Arc<RenderImage>> {
-    let mut pixels = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+    let pixels = image::load_from_memory_with_format(png, image::ImageFormat::Png)
         .ok()?
         .into_rgba8();
+    Some(render_image(pixels))
+}
+
+pub(crate) fn render_image(mut pixels: image::RgbaImage) -> Arc<RenderImage> {
     // GPUI's RenderImage stores straight-alpha BGRA.
     for pixel in pixels.pixels_mut() {
         pixel.0.swap(0, 2);
     }
-    Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
+    Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::site;
+    use super::{needs_plate, site};
 
     #[test]
     fn a_host_borrows_from_its_registrable_domain() {
@@ -214,5 +369,50 @@ mod tests {
         assert_eq!(site("www.bbc.co.uk").as_deref(), Some("bbc.co.uk"));
         assert_eq!(site("127.0.0.1"), None);
         assert_eq!(site("localhost"), None);
+    }
+
+    const WHITE: [f32; 3] = [1., 1., 1.];
+    const DARK: [f32; 3] = [0.08, 0.08, 0.09];
+
+    /// A 16 by 16 icon: `mark` on the pixels `inside` picks, `tile` elsewhere.
+    fn icon(mark: [u8; 4], tile: [u8; 4], inside: impl Fn(usize, usize) -> bool) -> Vec<[u8; 4]> {
+        (0..256)
+            .map(|i| if inside(i % 16, i / 16) { mark } else { tile })
+            .collect()
+    }
+
+    fn round_mark(x: usize, y: usize) -> bool {
+        let (dx, dy) = (x as f32 - 7.5, y as f32 - 7.5);
+        dx * dx + dy * dy < 49.
+    }
+
+    #[test]
+    fn a_white_mark_gets_a_plate_on_light_rows_only() {
+        let github_dark_variant = icon([255, 255, 255, 255], [0, 0, 0, 0], round_mark);
+        assert!(needs_plate(&github_dark_variant, WHITE));
+        assert!(!needs_plate(&github_dark_variant, DARK));
+    }
+
+    #[test]
+    fn a_black_mark_gets_a_plate_on_dark_rows_only() {
+        let github_light_variant = icon([24, 23, 23, 255], [0, 0, 0, 0], round_mark);
+        assert!(needs_plate(&github_light_variant, DARK));
+        assert!(!needs_plate(&github_light_variant, WHITE));
+    }
+
+    #[test]
+    fn colored_icons_and_dark_letters_on_white_tiles_stand_on_their_own() {
+        let orange_square = icon([255, 102, 0, 255], [255, 102, 0, 255], |_, _| true);
+        assert!(!needs_plate(&orange_square, WHITE));
+        assert!(!needs_plate(&orange_square, DARK));
+        // Wikipedia: a black W on a white tile. A quarter of it is the W.
+        let wikipedia = icon([0, 0, 0, 255], [255, 255, 255, 255], |x, _| x % 4 == 0);
+        assert!(!needs_plate(&wikipedia, WHITE));
+        assert!(!needs_plate(&wikipedia, DARK));
+    }
+
+    #[test]
+    fn an_empty_icon_needs_nothing() {
+        assert!(!needs_plate(&[[0, 0, 0, 0]; 4], WHITE));
     }
 }

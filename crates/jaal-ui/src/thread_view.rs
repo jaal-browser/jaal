@@ -286,7 +286,12 @@ impl Render for ThreadView {
                                 &theme,
                             ))
                             .when(!status.is_empty(), |view| {
-                                view.child(div().px(px(16.)).text_color(theme.ink_3).child(status))
+                                view.child(
+                                    div()
+                                        .px(px(16.))
+                                        .text_color(theme.ink_3)
+                                        .child(status.to_owned()),
+                                )
                             })
                             .children(
                                 self.request_error

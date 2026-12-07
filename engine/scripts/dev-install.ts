@@ -147,7 +147,8 @@ async function main() {
     }
     console.log(`Engine ABI ${abi.major}.${abi.minor}${manifest.jaal ? ` (${manifest.jaal.commit})` : ""}`);
 
-    await build(["cargo", "build", "--locked", "--release", "-p", "jaal-ui", "--target-dir", target]);
+    // In the heavy-job queue, at Idle priority (scripts/heavy.ts).
+    await build([process.execPath, join(REPO, "scripts", "heavy.ts"), "cargo", "build", "--locked", "--release", "-p", "jaal-ui", "--target-dir", target]);
     mkdirSync(profile, { recursive: true });
     const work = mkdtempSync(join(root, "install-"));
     const stage = join(work, "Application");

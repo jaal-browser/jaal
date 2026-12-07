@@ -1,10 +1,15 @@
 // `bun engine/scripts/build.ts [--release] [--args <name> --out <dir>] [--jobs N]`:
-// build the engine in the Chromium checkout, after apply.ts: out/Release with
+// build the engine in the Chromium checkout: out/Release with
 // engine/args/windows-x64-dev.gn, or with --release out/Daily with
 // windows-x64-release.gn, the optimized build to use day to day (a first
 // build takes most of a day; it needs Chrome's PGO profile, see
 // docs/engine.md). --args and --out name any other args file and output
 // folder; the Depot workflows use them (docs/depot.md).
+//
+// On this laptop the build waits its turn for the checkout (slot.ts), then
+// runs apply.ts and check.ts, builds, and saves the result for
+// mirror-engine.ts (engines.ts). `--status` prints the queue. CI runners own
+// their checkout and run apply.ts and check.ts as their own steps.
 //
 // Keeps going past failures (-k 0) so one run shows every compile error.
 // Runs on Windows and, for the Depot Mac build, on macOS. Output and timing
@@ -13,7 +18,9 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { BUILD_INFO, ENGINES, buildInfo, describe, saveEngine } from "./engines";
 import { ENGINE, ENGINE_ABI_FILE, chromiumSrc, hashFile, readEngineAbi } from "./lib";
+import { HEAVY_QUEUE, holdHeavy, holdSlot, outsideBuilds, tickets } from "./slot";
 
 const windows = process.platform === "win32";
 if (!windows && process.platform !== "darwin") {
@@ -27,11 +34,38 @@ function flag(name: string): string | undefined {
 }
 
 const src = chromiumSrc();
+
+if (process.argv.includes("--status")) {
+  const queue = tickets();
+  const outside = outsideBuilds(src);
+  if (!queue.length && !outside.length) console.log("The Chromium build slot is free.");
+  queue.forEach((t, i) => console.log(`${i === 0 ? "building" : `waiting ${i}`}  ${t.branch}  ${t.task}  pid ${t.pid}  queued ${t.queued}  ${t.worktree}`));
+  for (const busy of outside) console.log(`building outside the queue: ${busy}`);
+  const heavy = tickets(HEAVY_QUEUE);
+  if (heavy.length) console.log(`heavy jobs, two run at once: ${heavy.map((t) => `${t.branch} (${t.task})`).join(", ")}`);
+  const log = join(dirname(src), "build.log");
+  if ((queue.length || outside.length) && existsSync(log)) {
+    console.log(`out/Release: ${readFileSync(log, "utf8").trimEnd().split("\n").at(-1)}`);
+  }
+  const current = buildInfo(join(src, "out", "Release"));
+  console.log(`out/Release holds ${describe(current)}. Saved engines: ${ENGINES}`);
+  process.exit(0);
+}
+
 const release = process.argv.includes("--release");
 const argsName = flag("--args") ?? (release ? "windows-x64-release" : "windows-x64-dev");
 const outName = flag("--out") ?? (release ? "Daily" : flag("--args") ? argsName : "Release");
 const out = join(src, "out", outName);
 const args = readFileSync(join(ENGINE, "args", `${argsName}.gn`), "utf8");
+const local = process.env.GITHUB_ACTIONS !== "true";
+if (local) {
+  await holdSlot(`build out/${outName}`);
+  await holdHeavy(`engine build out/${outName}`);
+  for (const script of ["apply.ts", "check.ts"]) {
+    const step = Bun.spawnSync([process.execPath, join(import.meta.dir, script)], { stdout: "inherit", stderr: "inherit" });
+    if (step.exitCode !== 0) process.exit(step.exitCode ?? 1);
+  }
+}
 mkdirSync(out, { recursive: true });
 // Changing args.gn makes GN regenerate and can rebuild everything, so only
 // write it when it differs.
@@ -77,6 +111,7 @@ if (!existsSync(join(out, "build.ninja"))) {
 const abiPath = join(out, ENGINE_ABI_FILE);
 const abi = windows ? readEngineAbi(join(src, "jaal", "public", "jaal_engine.h")) : undefined;
 if (abi) rmSync(abiPath, { force: true });
+rmSync(join(out, BUILD_INFO), { force: true });
 
 const proc = Bun.spawn(shell(["autoninja", "-C", out, "chrome", "-j", jobs, "-k", "0"]), {
   cwd: src,
@@ -100,6 +135,7 @@ if (code === 0 && abi) {
   const chromeSha256 = await hashFile(join(out, "chrome.dll"));
   writeFileSync(abiPath, `${JSON.stringify({ abi, chromeSha256 })}\n`);
 }
+if (code === 0 && local && windows) console.log(`saved the engine in ${saveEngine(out, argsName)}`);
 const minutes = ((Date.now() - started.getTime()) / 60000).toFixed(1);
 appendFileSync(log, `exit ${code} after ${minutes} min\n`);
 console.log(`exit ${code} after ${minutes} min`);

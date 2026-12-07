@@ -12,7 +12,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ENGINE, checkTreeCommit, chromiumSrc, matchesPatchedFile, modifiedTrackedFiles, ownFiles, patchedFiles, run, series } from "./lib";
+import { ENGINE, checkTreeCommit, chromiumSrc, filesAtCommit, matchesPatchedFile, modifiedTrackedFiles, ownFiles, patchedFiles, run, series } from "./lib";
 
 const src = chromiumSrc();
 const problems: string[] = [];
@@ -28,11 +28,11 @@ for (const { path, binary } of patches.flatMap(patchedFiles)) {
 // works as a plain patch tool there.
 const clean = mkdtempSync(join(tmpdir(), "jaal-check-"));
 try {
-  for (const path of touched.keys()) {
+  // A path the commit doesn't have is a file a patch creates.
+  for (const [path, data] of filesAtCommit(src, "HEAD", [...touched.keys()])) {
     // As bytes: a patch may change a binary file, such as the app's icon.
-    const original = Bun.spawnSync(["git", "show", `HEAD:${path}`], { cwd: src, stdout: "pipe" }).stdout;
     mkdirSync(dirname(join(clean, path)), { recursive: true });
-    writeFileSync(join(clean, path), original);
+    writeFileSync(join(clean, path), data);
   }
   for (const patch of patches) {
     const r = run(["git", "apply", join(ENGINE, "patches", patch)], clean, {
@@ -44,6 +44,11 @@ try {
     // Byte for byte, or else as text without CR: a Windows checkout with
     // core.autocrlf has CRLF in its working files, while `git show` and the
     // patches use LF.
+    if (!existsSync(join(clean, path))) continue; // its patch failed, reported above
+    if (!existsSync(join(src, path))) {
+      problems.push(`${path} is missing; run engine/scripts/apply.ts`);
+      continue;
+    }
     const wantBytes = readFileSync(join(clean, path));
     const haveBytes = readFileSync(join(src, path));
     if (!matchesPatchedFile(wantBytes, haveBytes, binary)) {

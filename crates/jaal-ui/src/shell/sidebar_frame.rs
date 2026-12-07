@@ -6,6 +6,7 @@ use gpui::{
 use jaal_engine::TabCommand;
 use jaal_shared::bench::{frames_enabled, mark};
 
+use super::sidebar_view::{NextSidebarControl, PreviousSidebarControl, SIDEBAR_CONTEXT};
 use super::window_layout::SidebarReveal;
 use super::{
     ClearBrowsingData, CloseTab, DevTools, DevToolsConsole, DevToolsInspect, EDGE, Find, FindNext,
@@ -112,7 +113,18 @@ impl Shell {
             .text_size(px(13.))
             .line_height(px(17.))
             .text_color(theme.ink)
+            .key_context(SIDEBAR_CONTEXT)
             .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &NextSidebarControl, window, _| {
+                if this.menu.is_none() && this.renaming.is_none() {
+                    window.focus_next();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &PreviousSidebarControl, window, _| {
+                if this.menu.is_none() && this.renaming.is_none() {
+                    window.focus_prev();
+                }
+            }))
             .on_action(cx.listener(|this, _: &NewTab, window, cx| {
                 this.run_shortcut(Shortcut::NewTab, window, cx)
             }))

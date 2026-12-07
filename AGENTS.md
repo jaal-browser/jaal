@@ -6,6 +6,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Before changing Chromium integration, patches or the C API, read the [engine guide](docs/engine.md).
 - Before starting the Apple Silicon port, read the [Mac port plan](docs/engine-mac.md).
 - Before packaging or starting a cloud build, read the [Depot runbook](docs/depot.md).
+- Before changing Helium's patches or the built-in uBlock Origin, read the [Helium plan](docs/engine-helium.md).
 - Before any AI, agent, MCP or browser-use work, read the [AI plan](docs/ai.md).
 - Before any UI work (a screen, row, menu, animation or mockup), load [jaal-design](.agents/skills/jaal-design/SKILL.md). Build from its tokens and `ui.rs` components, and finish its before-merge checklist.
 
@@ -48,4 +49,4 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Keep `~/Documents`, `~/Desktop` and `~/Downloads` on the Mac mini untouched. A permission prompt can hang the run.
 - Quit each app you launch on the Mac mini. Never leave a dialog waiting for input. Stop only processes you started, by the PID you captured.
 - Depot costs money. Start a build only with my go and keep both workflows manual.
-- Open a PR and wait for CI and my review.
+- Open a PR for every change. Merge it yourself with `gh pr merge --merge` once CI, `bun run check` and the relevant browser checks pass; I review after. Depot builds and publishing a release still need my go.

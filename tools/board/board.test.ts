@@ -33,6 +33,14 @@ describe("work.json", () => {
   test("an unknown area is refused", () => {
     expect(() => parseWork(JSON.stringify({ items: [item({ area: "docs" as Item["area"] })] }))).toThrow('has area "docs"');
   });
+
+  test("needs takes a known kind and an ask", () => {
+    const ok = item({ needs: { kind: "try", ask: "Open jaal Dev and try Ask" } });
+    expect(parseWork(JSON.stringify({ items: [ok] })).items[0].needs).toEqual({ kind: "try", ask: "Open jaal Dev and try Ask" });
+    const typo = item({ needs: { kind: "test" as "try", ask: "Try it" } });
+    expect(() => parseWork(JSON.stringify({ items: [typo] }))).toThrow('"Real site favicons" has needs {"kind":"test","ask":"Try it"}; use { "kind": one of decide, try, review, unblock, "ask": "what to do" }');
+    expect(() => parseWork(JSON.stringify({ items: [item({ needs: { kind: "decide", ask: "" } })] }))).toThrow("has needs");
+  });
 });
 
 describe("local work file", () => {
@@ -74,30 +82,89 @@ describe("checks state", () => {
 });
 
 describe("page", () => {
-  test("the top line counts working, blocked and in review, and shows the engine build", () => {
-    const html = render(board([item({}), item({ title: "Mac port", area: "Mac", status: "blocked", now: "Needs an SSD" }), item({ title: "Dev install", status: "in review" })]));
-    expect(html).toContain('<b class="n">1</b><span>working</span>');
-    expect(html).toContain('<a class="stat alarm" href="#blocked"><b class="n">1</b><span>blocked</span></a>');
-    expect(html).toContain('<b class="n">1</b><span>in review</span>');
-    expect(html).toContain("Engine build passed");
+  // The HTML of one section, from its id to the next section, so a test can say where a row landed.
+  const part = (html: string, id: string) => {
+    const from = html.indexOf(`id="${id}"`);
+    expect(from).toBeGreaterThan(-1);
+    const next = html.indexOf("<section", from);
+    return html.slice(from, next === -1 ? undefined : next);
+  };
+
+  test("sections come in priority order: needs you, blocked or failing, moving, done", () => {
+    const html = render(board([item({})]));
+    const order = ["needs", "trouble", "moving", "done"].map((id) => html.indexOf(`id="${id}"`));
+    expect(order.every((at) => at > -1)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html).toContain('<meta http-equiv="refresh" content="60">');
   });
 
-  test("blocked work gets its own lane with what it waits on", () => {
-    const html = render(board([item({ title: "Mac port", area: "Mac", status: "blocked", now: "Needs an SSD" })]));
-    const lane = html.slice(html.indexOf('<section class="lane"'), html.indexOf('<div class="areas">'));
-    expect(lane).toContain("Mac port");
-    expect(lane).toContain("Needs an SSD");
+  test("an item that needs the developer shows its ask under Needs you and nowhere else", () => {
+    const mac = item({ title: "Mac port", area: "Mac", status: "blocked", now: "Waits on hardware", needs: { kind: "unblock", ask: "Plug an SSD into the Mac mini" } });
+    const html = render(board([mac, item({ title: "Tab drag" })], { open: [] }));
+    expect(part(html, "needs")).toContain("Unblock");
+    expect(part(html, "needs")).toContain("Plug an SSD into the Mac mini");
+    expect(part(html, "trouble")).not.toContain("Mac port");
+    expect(part(html, "moving")).not.toContain("Mac port");
+    expect(html).toContain("<title>1 need you · jaal work</title>");
   });
 
-  test("an item finds its PR by branch and shows that PR's checks", () => {
-    const html = render(board([item({ branch: "ui/real-favicons" })]));
-    expect(html).toContain('<a class="chip pr" href="https://github.com/jaal-browser/jaal/pull/75" title="Draft, checks fail"><i class="dot blocked"></i>#75</a>');
+  test("a draft release is not an ask", () => {
+    const html = render(board([], { releases: [{ tag: "private-alpha-1", name: "Private Alpha 1", draft: true, prerelease: true, date: "2026-12-07T09:00:00Z" }] }));
+    expect(part(html, "needs")).toContain("Nothing needs you right now.");
+  });
+
+  test("with nothing to do the page says so", () => {
+    const html = render(board([], { open: [] }));
+    expect(part(html, "needs")).toContain("Nothing needs you right now.");
+    expect(part(html, "trouble")).toContain("Nothing is blocked or failing.");
+  });
+
+  test("blocked work, failing PRs and failed builds share one section, with what blocked work waits on", () => {
+    const failedRun = { workflow: "Engine (Windows)", title: "Engine (Windows)", branch: "main", status: "completed", conclusion: "failure", started: "2026-12-07T05:00:00Z", ended: "2026-12-07T06:10:00Z", url: "https://github.com/jaal-browser/jaal/actions/runs/2" };
+    const html = render(board([item({ title: "Library redesign", status: "blocked", now: "Paused by request" })], { runs: [failedRun] }));
+    const trouble = part(html, "trouble");
+    expect(trouble).toContain("Library redesign");
+    expect(trouble).toContain("Paused by request");
+    expect(trouble).toContain("Engine (Windows) failed");
+    expect(trouble).toContain("Show real favicons");
+    expect(trouble).toContain("checks failing");
+  });
+
+  test("a moving item is one line: title, who and PR state, found by branch", () => {
+    const html = render(board([item({ branch: "ui/real-favicons", now: "Draft PR up" })]));
+    const moving = part(html, "moving");
+    expect(moving).toContain('<span class="t" title="Draft PR up">Real site favicons</span>');
+    expect(moving).toContain('<span class="who">Sol</span>');
+    expect(moving).toContain('<a class="pr bad" href="https://github.com/jaal-browser/jaal/pull/75"><span class="num">#75</span> checks failing</a>');
+  });
+
+  test("done work and merged PRs fold into one counted line", () => {
+    const merged = [{ number: 70, title: "Check both toolchains", branch: "build/msvc", mergedAt: "2026-12-07T08:00:00Z", url: "https://github.com/jaal-browser/jaal/pull/70" }];
+    const html = render(board([item({ title: "Private Alpha 1", status: "done" })], { merged }));
+    const done = part(html, "done");
+    expect(done).toContain('<details id="done-list">');
+    expect(done).toContain("1 item<span class=\"sep\"> · </span>1 PR merged in 3 days");
+    expect(done).toContain("Check both toolchains");
+    expect(part(html, "moving")).not.toContain("Private Alpha 1");
+  });
+
+  test("a healthy laptop is one quiet line; low memory, low disk and merged worktrees speak up", () => {
+    const calm = render(board([]));
+    expect(calm).toContain("4.0 GB memory free");
+    expect(calm).not.toContain('class="warn"');
+    expect(calm).toContain("0 worktrees</span>");
+    const worktrees = [{ name: "t3-1", branch: "ui/old", created: "2026-12-06T00:00:00Z", bytes: 9e9, merged: true }];
+    const busy = render(board([], { laptop: { freeRam: 3e8, totalRam: 16e9, freeDisk: 13e9, totalDisk: 700e9, drive: "C:", worktrees } }));
+    expect(busy).toContain('<span class="warn">');
+    expect(busy).toContain("300 MB of 16 GB memory free");
+    expect(busy).toContain("13 GB free on C:");
+    expect(busy).toContain("1 merged worktree to remove");
   });
 
   test("text from work.json is escaped", () => {
-    const html = render(board([item({ title: "<script>alert(1)</script>" })]));
+    const html = render(board([item({ title: "<script>alert(1)</script>", needs: { kind: "decide", ask: "<b>pick</b>" } })]));
     expect(html).not.toContain("<script>alert(1)</script>");
+    expect(html).not.toContain("<b>pick</b>");
     expect(html).toContain("&#60;script&#62;");
   });
 

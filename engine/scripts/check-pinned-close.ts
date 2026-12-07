@@ -125,12 +125,19 @@ async function check(theme: "light" | "dark") {
       );
       record(`pinned close (${theme}): Ctrl+Shift+T restores the page in Today`, true, pinnedUrl);
 
-      // Settings puts a reopened tab first in Today. Wait for that move
-      // before dragging the restored first row.
-      await waitFor("the restored tab at the top of Today", 5_000, () =>
-        /TabMoved \{[^\r\n]+index: 0 \}/.test(readLog(log).slice(restoreMark)),
-      );
-      const pinBeforeUnload = await pin(TODAY_FIRST);
+      // The restored tab may stay where Chrome inserted it or move with
+      // the new-tabs-at-top preference. Use its settled position in Today.
+      const restoredRow = await waitFor("the restored tab's Today row", 5_000, () => {
+        const lines = readLog(log).slice(restoreMark).split(/\r?\n/);
+        const inserted = lines.find((line) => line.startsWith("TabInserted(") && line.includes(`url: "${pinnedUrl}"`));
+        const tab = inserted?.match(/tab: (Tab\(jaal_handle \{[^}]+\}\))/)?.[1];
+        if (!tab || !lines.some((line) => line.startsWith("TabState(") && line.includes(`tab: ${tab},`) && line.includes("loading: false"))) return;
+        const moved = lines.findLast((line) => line.startsWith(`TabMoved { tab: ${tab}, index: `));
+        const index = moved?.match(/index: (\d+)/)?.[1] ?? inserted?.match(/index: Some\((\d+)\)/)?.[1];
+        if (index === "0") return TODAY_FIRST;
+        if (index === "1") return TODAY_SECOND;
+      });
+      const pinBeforeUnload = await pin(restoredRow);
       ps("postright", side.hwnd, x(100), y(PINNED_ROW));
       await sleep(500);
       // Copy link, Unpin, Add to favorites, New folder, separator, Unload.

@@ -267,6 +267,14 @@ impl State {
     }
 
     pub(super) fn close_tab(&mut self, tab: Tab) -> Result<(), Error> {
+        self.remove_tab(tab, true)
+    }
+
+    pub(super) fn close_tab_without_history(&mut self, tab: Tab) -> Result<(), Error> {
+        self.remove_tab(tab, false)
+    }
+
+    fn remove_tab(&mut self, tab: Tab, keep_history: bool) -> Result<(), Error> {
         let state = self.tabs.remove(&tab).ok_or(Error::Gone)?;
         let state = MockTab {
             find: None,
@@ -279,7 +287,9 @@ impl State {
             .position(|&item| item == tab)
             .ok_or(Error::Internal)?;
         window.tabs.remove(index);
-        window.closed.push((index, state));
+        if keep_history {
+            window.closed.push((index, state));
+        }
         let activated = if window.active == Some(tab) {
             window.active = window
                 .tabs

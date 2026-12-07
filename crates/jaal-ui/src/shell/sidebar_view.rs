@@ -7,7 +7,7 @@
 //! file keeps track of each open tab's place and of the window's tab order,
 //! and saves both whenever they change.
 
-use super::{Shell, TabRow};
+use super::{Shell, TabClose, TabRow};
 use crate::command_bar::BarMode;
 use crate::icons;
 use crate::log;
@@ -23,14 +23,22 @@ use gpui::{
     prelude::*, px, svg,
 };
 
-actions!(sidebar_menu, [DismissMenu]);
+actions!(
+    sidebar_menu,
+    [DismissMenu, NextSidebarControl, PreviousSidebarControl]
+);
 
 /// The key context of everything that floats in the sidebar and closes
 /// with Esc: menus and the downloads popover.
 pub(super) const MENU_CONTEXT: &str = "SidebarMenu";
+pub(super) const SIDEBAR_CONTEXT: &str = "Sidebar";
 
 pub fn bind_keys(cx: &mut gpui::App) {
-    cx.bind_keys([KeyBinding::new("escape", DismissMenu, Some(MENU_CONTEXT))]);
+    cx.bind_keys([
+        KeyBinding::new("escape", DismissMenu, Some(MENU_CONTEXT)),
+        KeyBinding::new("tab", NextSidebarControl, Some(SIDEBAR_CONTEXT)),
+        KeyBinding::new("shift-tab", PreviousSidebarControl, Some(SIDEBAR_CONTEXT)),
+    ]);
 }
 use jaal_engine::Tab;
 
@@ -111,7 +119,7 @@ impl Shell {
     }
 
     /// The space a tab's place is in. Favorites are in every space.
-    fn space_of(&self, place: Place) -> Option<Id> {
+    pub(super) fn space_of(&self, place: Place) -> Option<Id> {
         match place {
             Place::Today(space) => Some(space),
             Place::Pinned(id) => self.layout.space_of_node(id),
@@ -161,10 +169,9 @@ impl Shell {
         }
     }
 
-    pub(super) fn on_tab_removed(&mut self, tab: Tab, window_closing: bool) {
+    pub(super) fn on_tab_removed(&mut self, tab: Tab, window_closing: bool, keep_pin: bool) {
         self.strip.retain(|other| *other != tab);
-        // A favorite or pinned item stays, asleep.
-        self.places.remove(&tab);
+        let place = self.places.remove(&tab);
         self.last_active.retain(|_, other| *other != tab);
         // The window's tabs leave one by one as it closes, and the session
         // brings them all back: the saved places must stay as they were.
@@ -172,6 +179,11 @@ impl Shell {
             self.closing = true;
         }
         if !self.closing {
+            if let Some(Place::Pinned(id)) = place
+                && !keep_pin
+            {
+                self.layout.take_node(id);
+            }
             self.save_layout();
         }
     }
@@ -692,8 +704,8 @@ impl Shell {
             entries.push(Entry::Separator);
             entries.push(Entry::item(
                 Some(icons::CLOSE),
-                "Close tab",
-                Action::CloseTab(tab),
+                "Unload",
+                Action::UnloadTab(tab),
             ));
         }
         entries
@@ -752,6 +764,7 @@ impl Shell {
                 self.open_tab(&format!("chrome://extensions/?id={id}"), cx)
             }
             Action::CloseTab(tab) => self.close_tab_in_place(tab),
+            Action::UnloadTab(tab) => self.request_tab_close(tab, TabClose::Unload),
             Action::MoveTabToFolder(tab, folder) => {
                 self.drop_on(Target::Node(folder), Dragged::Tab(tab), cx)
             }
@@ -828,10 +841,40 @@ impl Shell {
     /// Closes a tab. When the engine then picks a tab from another space,
     /// the sidebar stays in this one.
     pub(super) fn close_tab_in_place(&mut self, tab: Tab) {
-        if Some(tab) == self.active {
-            self.hold_space = true;
+        self.request_tab_close(tab, TabClose::Close);
+    }
+
+    fn request_tab_close(&mut self, tab: Tab, request: TabClose) {
+        let pinned = matches!(self.places.get(&tab), Some(Place::Pinned(_)));
+        if pinned
+            && self.strip.len() == 1
+            && let Err(error) = self
+                .engine
+                .open_tab(self.engine_window, "about:blank", false)
+        {
+            log(&format!("ui: could not keep the window open: {error}"));
+            return;
         }
-        let _ = self.engine.close_tab(tab);
+        let result = if pinned {
+            self.engine.close_tab_without_history(tab)
+        } else {
+            self.engine.close_tab(tab)
+        };
+        match result {
+            Ok(()) => {
+                self.hold_space |= Some(tab) == self.active;
+                self.pending_tab_closes.insert(tab, request);
+            }
+            Err(error) => log(&format!("ui: could not close tab: {error}")),
+        }
+    }
+
+    fn close_pin(&mut self, id: Id, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tab_for(Place::Pinned(id)) {
+            self.close_tab_in_place(tab);
+        } else {
+            self.close_unloaded_pin(id, cx);
+        }
     }
 
     fn start_rename(&mut self, id: Id, cx: &mut Context<Self>) {
@@ -1368,15 +1411,13 @@ impl Shell {
                         .child(self.page_favicon(&saved.url, live)),
                 )
                 .child(div().flex_1().truncate().child(title.clone()))
-                .when_some(tab, |row, tab| {
-                    row.child(self.close_button(
-                        ("close-node", id as usize),
-                        tab,
-                        active,
-                        "node",
-                        cx,
-                    ))
-                })
+                .child(self.close_button(
+                    ("close-node", id as usize),
+                    active,
+                    "node",
+                    move |this, cx| this.close_pin(id, cx),
+                    cx,
+                ))
             }
         };
         let row = self.interactive(
@@ -1395,9 +1436,9 @@ impl Shell {
     fn close_button(
         &self,
         id: impl Into<gpui::ElementId>,
-        tab: Tab,
         active: bool,
         group: &'static str,
+        close: impl Fn(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = &self.theme;
@@ -1410,15 +1451,20 @@ impl Shell {
             .items_center()
             .justify_center()
             .rounded(px(6.))
+            .focusable()
+            .tab_stop(true)
+            // GPUI skips hidden elements when collecting tab stops.
             .when(!active, |close| {
                 close
-                    .invisible()
-                    .group_hover(group, |style| style.visible())
+                    .opacity(0.)
+                    .group_hover(group, |style| style.opacity(1.))
             })
+            .focus(|style| style.opacity(1.).border_1().border_color(theme.accent))
             .hover(|style| style.bg(theme.fill))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
                 cx.stop_propagation();
-                this.close_tab_in_place(tab);
+                window.focus(&this.focus_handle);
+                close(this, cx);
             }))
             .child(
                 svg()
@@ -1497,9 +1543,9 @@ impl Shell {
             })
             .child(self.close_button(
                 ("close", super::tab_element_id(tab)),
-                tab,
                 active,
                 "tab",
+                move |this, _| this.close_tab_in_place(tab),
                 cx,
             ));
         let element = self.interactive(

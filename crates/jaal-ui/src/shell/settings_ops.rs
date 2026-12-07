@@ -138,11 +138,42 @@ impl Shell {
         if let Some(view) = self.settings_view.take() {
             view.close(self.engine, self.engine_window, cx);
             log("ui: settings closed");
+            if let Some((prompt, mut context)) = self.pending_ask.take() {
+                // Connected while the prompt waited: it goes now, on the
+                // new default.
+                if let Some(model) = self.ai.models(&self.settings.default_model).first() {
+                    context.model = Some(model.clone());
+                    self.ask(prompt, context, cx);
+                    return;
+                }
+                log("ui: Ask still has no provider");
+            }
             if refocus {
                 self.refocus_page(cx);
             }
             cx.notify();
         }
+    }
+
+    /// Ctrl+Enter with no provider: Settings › AI, and the prompt after.
+    pub(crate) fn ask_after_connecting(
+        &mut self,
+        prompt: String,
+        context: crate::command_bar::AskContext,
+        cx: &mut Context<Self>,
+    ) {
+        self.pending_ask = Some((prompt, context));
+        self.open_settings(Section::Ai, String::new(), cx);
+    }
+
+    /// The model list's "Make default": what the chip offers after.
+    pub(crate) fn make_default_model(
+        &mut self,
+        model: &str,
+        cx: &mut Context<Self>,
+    ) -> Vec<crate::ai::ModelChoice> {
+        self.change_setting(Setting::DefaultModel, model, cx);
+        self.ai.models(&self.settings.default_model)
     }
 
     pub(crate) fn refresh_settings(&mut self, cx: &mut Context<Self>) {

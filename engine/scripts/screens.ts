@@ -1,8 +1,10 @@
-// `bun engine/scripts/screens.ts [--out DIR] [--sections]`: screenshots for a
-// design review, from the real browser. For each theme (light, dark) and
-// width (laptop 1366, wide 1920) it saves the window with a page and the
-// sidebar, then with the Library open, plus a frame strip of the Library
-// opening. With --sections it also saves each Library section.
+// `bun engine/scripts/screens.ts [--out DIR] [--sections] [--composer]`:
+// screenshots for a design review, from the real browser. For each theme
+// (light, dark) and width (laptop 1366, wide 1920) it saves the window with
+// a page and the sidebar, then with the Library open, plus a frame strip of
+// the Library opening. With --sections it also saves each Library section.
+// With --composer it saves the composer instead of the Library: empty, with
+// typed text, giving tabs with `@`, and its model list.
 //
 // The profile under target/profiles/screens has a Library of realistic tasks;
 // the tabs it opens are real sites, so their favicons load (needs the
@@ -26,6 +28,21 @@ const arg = (name: string) => {
 };
 const OUT = resolve(arg("--out") ?? join(REPO, "target", "screens"));
 const SECTIONS = process.argv.includes("--sections");
+const COMPOSER = process.argv.includes("--composer");
+
+// Settings → AI's list of providers, as two signed-in accounts would leave
+// it, so the composer's model chip and list have something to show.
+const PROVIDERS = {
+  version: 1,
+  instances: [
+    { id: "codex", driver: "codex", name: "ChatGPT", status: "ready", models: [
+      { id: "sol", name: "Sol", default: true }, { id: "sol-mini", name: "Sol mini" },
+    ] },
+    { id: "claude", driver: "claude", name: "Claude", status: "ready", models: [
+      { id: "claude-opus-5-5", name: "Opus 5.5" }, { id: "claude-sonnet-5-5", name: "Sonnet 5.5" },
+    ] },
+  ],
+};
 mkdirSync(OUT, { recursive: true });
 
 const SITES = [
@@ -97,6 +114,8 @@ async function shoot({ theme, width, height }: Shot) {
   rmSync(profile, { recursive: true, force: true });
   mkdirSync(join(profile, "Default"), { recursive: true });
   writeFileSync(join(profile, "Default", "jaal-library.json"), JSON.stringify(fixture(Math.floor(Date.now() / 1000))));
+  mkdirSync(join(profile, "Default", "jaal-ai"), { recursive: true });
+  writeFileSync(join(profile, "Default", "jaal-ai", "providers.json"), JSON.stringify(PROVIDERS));
   const log = join(profile, "..", `screens-${name}.log`);
   rmSync(log, { force: true });
   while (freemem() < 3 * 1024 ** 3) {
@@ -121,6 +140,11 @@ async function shoot({ theme, width, height }: Shot) {
     const views = () => children(main.hwnd).filter((c) => c.visible && c.className === "Zed::Window");
     const sidebar = () => views().sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
     ps("print", main.hwnd, join(OUT, `${name}-sidebar.png`));
+    if (COMPOSER) {
+      await composer(main.hwnd, sidebar().hwnd, views, log, px, name);
+      console.log(`${name}: saved`);
+      return;
+    }
 
     // The Library's button: the foot's first, as check-library.ts clicks it.
     const before = views().map((v) => v.hwnd);
@@ -149,6 +173,66 @@ async function shoot({ theme, width, height }: Shot) {
     stopTree(browser.pid);
     running = undefined;
   }
+}
+
+/// The composer over the page: empty, typed, `@` with two tabs given, and
+/// the model list.
+async function composer(
+  main: string,
+  side: string,
+  views: () => ReturnType<typeof children>,
+  log: string,
+  px: (v: number) => number,
+  name: string,
+) {
+  const lines = () => readLog(log).split("\n").length;
+  const since = (from: number) => readLog(log).split("\n").slice(from).join("\n");
+  const open = async () => {
+    const from = lines();
+    // New tab, the row above Today's first, as check-ai-thread.ts clicks it.
+    ps("postclick", side, px(68), px(156));
+    await waitFor("the composer", 5_000, () => since(from).includes("ui: command bar opened"));
+    // The bar's window: as wide as the bar and its shadow's margins.
+    return waitFor("the composer's window", 5_000, () => views().find((v) => Math.abs(v.rect.right - v.rect.left - px(876)) < 4));
+  };
+  const shot = async (what: string) => {
+    await sleep(500);
+    ps("print", main, join(OUT, `${name}-composer-${what}.png`));
+  };
+  const close = async (bar: { hwnd: string }) => {
+    const from = lines();
+    ps("postkey", bar.hwnd, "esc");
+    ps("postkey", bar.hwnd, "esc");
+    ps("postkey", bar.hwnd, "esc");
+    await waitFor("the composer to close", 5_000, () => since(from).includes("ui: command bar closed"));
+  };
+
+  let bar = await open();
+  await shot("empty");
+  let from = lines();
+  ps("postchars", bar.hwnd, "git");
+  await waitFor("results for git", 8_000, () => since(from).includes(`ui: suggestions for "git"`));
+  await shot("typed");
+  await close(bar);
+
+  bar = await open();
+  from = lines();
+  ps("postchars", bar.hwnd, "Compare these two @");
+  // The tab list comes from the bar alone, without Chrome.
+  await sleep(300);
+  await shot("mention");
+  from = lines();
+  ps("postkey", bar.hwnd, "enter");
+  ps("postkey", bar.hwnd, "enter");
+  await waitFor("two tabs given", 5_000, () => (since(from).match(/ui: bar mentioned/g) ?? []).length >= 2);
+  await shot("mention-chips");
+  // The model chip ends the field's row: its chevron is 20 DIPs in from
+  // the bar's right edge (margin 128, padding 12).
+  from = lines();
+  ps("postclick", bar.hwnd, px(876 - 128 - 12 - 12), px(128 + 1 + 26));
+  await waitFor("the model list", 5_000, () => since(from).includes("ui: bar model list true"));
+  await shot("models");
+  await close(bar);
 }
 
 /// The browser being shot, stopped if the script ends before its run does.

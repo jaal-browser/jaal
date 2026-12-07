@@ -6,6 +6,7 @@ use super::{
 use crate::{
     bar_model::{self, Block, Command, Lead, MAX_ROWS, OpenTab, Pick, Results, Row, Run},
     icons,
+    library_view::Section,
 };
 
 #[cfg(test)]
@@ -24,6 +25,9 @@ pub(crate) enum Source {
 #[derive(Clone)]
 pub(crate) struct Entry {
     source: Source,
+    /// The words at the row's right end, such as "Closed 4:20 PM" or
+    /// "Later · tomorrow"; the source's name when not set.
+    label: Option<String>,
     title: String,
     url: String,
     title_key: String,
@@ -54,6 +58,7 @@ impl Entry {
             .unwrap_or_default();
         Self {
             source,
+            label: None,
             title_key: title.to_lowercase(),
             address_key,
             site_key,
@@ -65,14 +70,42 @@ impl Entry {
         }
     }
 
+    pub fn with_label(mut self, label: String) -> Self {
+        self.label = Some(label);
+        self
+    }
+
+    /// A Library task, rather than a page Chrome remembers or a favorite.
+    pub fn is_task(&self) -> bool {
+        matches!(self.pick, Pick::Reopen(_))
+    }
+
+    /// Kept by the Library, so it leads the Library row's counts.
+    pub fn in_library(&self) -> bool {
+        self.is_task() || self.source == Source::Download
+    }
+
+    pub fn source(&self) -> Source {
+        self.source
+    }
+
+    /// Every typed word is in the title or the address, as the Library's
+    /// own search matches.
+    pub fn matches_words(&self, words: &[String]) -> bool {
+        words
+            .iter()
+            .all(|word| self.title_key.contains(word) || self.address_key.contains(word))
+    }
+
     fn row(&self) -> Row {
         let (kind, icon) = match self.source {
             Source::History => ("History", icons::CLOCK),
             Source::Bookmark => ("Bookmark", icons::BOOKMARK),
             Source::Later => ("Later", icons::CLOCK),
             Source::Saved => ("Saved", icons::BOOKMARK),
-            Source::Journal => ("Journal", icons::CLOCK),
-            Source::Download => ("Download", icons::DOWNLOAD),
+            Source::Journal => ("Closed", icons::CLOCK),
+            // A file, never a page's favicon.
+            Source::Download => ("Download", icons::FILE),
         };
         Row {
             pick: self.pick.clone(),
@@ -89,8 +122,8 @@ impl Entry {
             } else {
                 self.title.clone()
             },
-            detail: bar_model::plain_address(&self.url).into(),
-            kind: kind.into(),
+            detail: crate::shell::split_url(&self.url).0,
+            kind: self.label.clone().unwrap_or_else(|| kind.into()),
             keys: "",
             fill: bar_model::plain_address(&self.url).into(),
         }
@@ -193,6 +226,10 @@ impl Hit<'_> {
         }
     }
 
+    fn in_library(&self) -> bool {
+        matches!(self, Self::Page(page) if page.in_library())
+    }
+
     fn url(&self) -> Option<&str> {
         match self {
             Self::Tab(tab) => Some(tab.url.as_str()),
@@ -207,7 +244,7 @@ impl Hit<'_> {
     }
 }
 
-fn offer<'a>(hits: &mut Vec<(i32, Hit<'a>)>, score: i32, hit: Hit<'a>) {
+fn offer<'a>(hits: &mut Vec<(i32, Hit<'a>)>, mut score: i32, hit: Hit<'a>) {
     if hits.len() == MAX_ROWS + 2 && hits.last().is_some_and(|(last, _)| *last >= score) {
         return;
     }
@@ -216,10 +253,22 @@ fn offer<'a>(hits: &mut Vec<(i32, Hit<'a>)>, score: i32, hit: Hit<'a>) {
             .iter()
             .position(|(_, old)| old.url().is_some_and(|old| bar_model::same_page(old, url)))
     {
-        if hits[at].0 >= score {
-            return;
+        // One row per page. A Library entry keeps its own kind and pick,
+        // at the better of the two scores.
+        match (hits[at].1.in_library(), hit.in_library()) {
+            (true, false) => {
+                if hits[at].0 < score {
+                    let (_, library) = hits.remove(at);
+                    offer(hits, score, library);
+                }
+                return;
+            }
+            (false, true) => score = score.max(hits.remove(at).0),
+            _ if hits[at].0 >= score => return,
+            _ => {
+                hits.remove(at);
+            }
         }
-        hits.remove(at);
     }
     let at = hits.partition_point(|(old, _)| *old >= score);
     if at <= MAX_ROWS + 1 {
@@ -504,7 +553,22 @@ pub(crate) fn rank(input: Query<'_>) -> Ranked {
         );
     }
     let can_promote_chrome = hits[0].0 <= SEARCH || (hits[0].0 == EXACT_URL && bang.is_none());
-    let mut blocks = Vec::with_capacity(hits.len());
+    let library = library_row(text, &hits, input.library);
+    // At most three Library rows under the top hit, so the web still shows.
+    let mut from_library = 0;
+    let hits: Vec<_> = hits
+        .into_iter()
+        .enumerate()
+        .filter(|(i, (_, hit))| {
+            if *i == 0 || !hit.in_library() {
+                return true;
+            }
+            from_library += 1;
+            from_library <= MAX_LIBRARY_ROWS
+        })
+        .map(|(_, hit)| hit)
+        .collect();
+    let mut blocks = Vec::with_capacity(hits.len() + 1);
     for (i, (_, hit)) in hits.into_iter().enumerate() {
         let mut row = hit.row();
         if i == 0 {
@@ -526,11 +590,72 @@ pub(crate) fn rank(input: Query<'_>) -> Ranked {
             blocks.push(Block::Row(row));
         }
     }
+    blocks.extend(library.map(Block::Library));
     Ranked {
         results: Results { blocks },
         bang,
         can_promote_chrome,
     }
+}
+
+pub(crate) const MAX_LIBRARY_ROWS: usize = 3;
+
+/// The last row once two characters are typed and the Library holds a
+/// match: `Search the Library for "rust"`, with what each section would
+/// list, opening at the section of the best-ranked Library match.
+fn library_row(text: &str, hits: &[(i32, Hit<'_>)], library: &[Entry]) -> Option<Row> {
+    if text.chars().count() < 2 {
+        return None;
+    }
+    let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+    let (mut history, mut later, mut saved, mut downloads) = (0, 0, 0, 0);
+    for entry in library.iter().filter(|entry| entry.in_library()) {
+        if !entry.matches_words(&words) {
+            continue;
+        }
+        match entry.source() {
+            Source::Download => downloads += 1,
+            source => {
+                history += 1;
+                later += usize::from(source == Source::Later);
+                saved += usize::from(source == Source::Saved);
+            }
+        }
+    }
+    if history + downloads == 0 {
+        return None;
+    }
+    let best = hits.iter().find_map(|(_, hit)| match hit {
+        Hit::Page(page) if page.in_library() => Some(page.source()),
+        _ => None,
+    });
+    let section = match best {
+        Some(Source::Later) => Section::Later,
+        Some(Source::Saved) => Section::Saved,
+        Some(Source::Download) => Section::Downloads,
+        Some(_) => Section::History,
+        None if history > 0 => Section::History,
+        None => Section::Downloads,
+    };
+    let counts: Vec<String> = [
+        (history, "History"),
+        (later, "Later"),
+        (saved, "Saved"),
+        (downloads, "Downloads"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, name)| format!("{count} in {name}"))
+    .collect();
+    Some(Row {
+        pick: Pick::OpenLibrary(section, text.to_owned()),
+        lead: Lead::Glyph(icons::LIBRARY),
+        title: format!("Search the Library for \u{201c}{text}\u{201d}"),
+        detail: counts.join(" \u{b7} "),
+        kind: String::new(),
+        keys: "Ctrl Shift Enter",
+        fill: String::new(),
+    })
 }
 
 fn starts_ascii(full: &str, prefix: &str) -> bool {

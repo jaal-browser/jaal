@@ -27,15 +27,17 @@ const BAR_TOP: i32 = 104;
 const BAR_RADIUS: f32 = 12.;
 const BLUR: f32 = 28.;
 
-const INPUT_HEIGHT: i32 = 56;
-const LIST_GAP: i32 = 6;
-const FOOTER_HEIGHT: i32 = 36;
-const MAX_LIST_HEIGHT: i32 = 8 * bar_model::ROW_HEIGHT;
-const PADDING: i32 = 8;
-const TILE_ROW_PADDING: i32 = 2;
-const TILE_GAP: i32 = 6;
+const INPUT_HEIGHT: i32 = 52;
+/// Under a hairline: what Enter and Ctrl+Enter do.
+const FOOTER_HEIGHT: i32 = 32;
+/// Around the list, inside the glass: the rows' selection keeps this much
+/// of the bar's edge, so its radius is the bar's less this.
+const LIST_PADDING: i32 = 4;
+const MAX_LIST_HEIGHT: i32 = 9 * bar_model::ROW_HEIGHT;
+const TILE_ROW_PADDING: i32 = 8;
+const TILE_GAP: i32 = 8;
 const TILE_COLUMNS: i32 = bar_model::MAX_TILES as i32;
-const TILE_ROW_WIDTH: i32 = BAR_WIDTH - 2 * (1 + PADDING + TILE_ROW_PADDING);
+const TILE_ROW_WIDTH: i32 = BAR_WIDTH - 2 * (1 + LIST_PADDING + TILE_ROW_PADDING);
 const TILE_WIDTH: f32 =
     (TILE_ROW_WIDTH - (TILE_COLUMNS - 1) * TILE_GAP) as f32 / TILE_COLUMNS as f32;
 
@@ -47,7 +49,9 @@ actions!(
         AcceptCompletion,
         OpenInNewTab,
         OpenInBackground,
-        AskDraft
+        AskDraft,
+        SearchLibrary,
+        ChooseModel
     ]
 );
 
@@ -60,6 +64,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-enter", OpenInNewTab, Some(CONTEXT)),
         KeyBinding::new("shift-enter", OpenInBackground, Some(CONTEXT)),
         KeyBinding::new("secondary-enter", AskDraft, Some(CONTEXT)),
+        KeyBinding::new("secondary-shift-enter", SearchLibrary, Some(CONTEXT)),
+        KeyBinding::new("secondary-shift-m", ChooseModel, Some(CONTEXT)),
         // The field has no Tab of its own, so it reaches the bar.
         KeyBinding::new("tab", AcceptCompletion, Some(CONTEXT)),
     ]);
@@ -90,16 +96,28 @@ pub(crate) struct BarContext {
     pub sites: Vec<Site>,
     pub resume: Vec<Resume>,
     pub commands: Vec<Command>,
-    pub space_name: String,
-    pub space_icon: String,
-    pub space_hue: f32,
     pub this_tab: Option<ActiveTab>,
     pub ask_tab: Option<jaal_engine::Tab>,
+    /// What the model chip offers, the default first.
+    pub models: Vec<crate::ai::ModelChoice>,
 }
 
+/// What an Ask takes from the bar besides its words.
+pub(crate) struct AskContext {
+    /// The This tab chip, then each `@` tab, in order.
+    pub tabs: Vec<jaal_engine::Tab>,
+    pub model: Option<crate::ai::ModelChoice>,
+}
+
+/// The field, then under a hairline the list in its padding, then under
+/// another the footer, inside the glass's 1 DIP edge.
 pub fn bar_height(list: i32) -> i32 {
-    let list = if list == 0 { 0 } else { LIST_GAP + list };
-    INPUT_HEIGHT + list + FOOTER_HEIGHT + PADDING
+    let list = if list == 0 {
+        0
+    } else {
+        1 + 2 * LIST_PADDING + list
+    };
+    2 + INPUT_HEIGHT + list + 1 + FOOTER_HEIGHT
 }
 
 fn view_options(list: i32, (page_left, page_right): (i32, i32)) -> ViewOptions {
@@ -144,6 +162,16 @@ pub struct CommandBar {
     can_promote_chrome: bool,
     manual_selection: bool,
     draft_route: Option<&'static str>,
+    /// Tabs given to the thread with `@`.
+    mentions: Vec<OpenTab>,
+    /// The words after an `@` being typed: the list shows open tabs.
+    mention: Option<String>,
+    /// Which of `context.models` this Ask uses.
+    model: usize,
+    /// The model chip was clicked: the list shows the models.
+    choosing_model: bool,
+    /// Ctrl+Enter with no provider signed in: the list offers Settings › AI.
+    needs_provider: bool,
     scroll: gpui::ScrollHandle,
     selected: Option<usize>,
     logged_commands: String,
@@ -226,9 +254,10 @@ impl CommandBar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let ask = context.ai_available;
         let input = cx.new(|cx| {
             TextInput::new(
-                bar_model::placeholder(false),
+                bar_model::placeholder_with_ask(false, ask),
                 theme.ink.into(),
                 theme.ink_3.into(),
                 theme.accent.into(),
@@ -260,7 +289,7 @@ impl CommandBar {
                         this.on_typed(text, deleted, cx)
                     }
                     TextInputEvent::Submit(_) => this.accept(Disposition::Current, cx),
-                    TextInputEvent::Cancel => this.close(true, cx),
+                    TextInputEvent::Cancel => this.cancel(cx),
                 },
             ),
             // Right or End at the end of a completion takes it, as Tab does.
@@ -310,6 +339,11 @@ impl CommandBar {
             can_promote_chrome: false,
             manual_selection: false,
             draft_route: None,
+            mentions: Vec::new(),
+            mention: None,
+            model: 0,
+            choosing_model: false,
+            needs_provider: false,
             scroll: gpui::ScrollHandle::new(),
             selected: None,
             logged_commands: String::new(),
@@ -359,6 +393,33 @@ impl CommandBar {
 
     fn list(&mut self) -> Results {
         self.can_promote_chrome = false;
+        if self.choosing_model {
+            self.set_bang(None);
+            return self.model_list();
+        }
+        if self.needs_provider {
+            self.set_bang(None);
+            return Results {
+                blocks: vec![Block::Row(bar_model::Row {
+                    pick: Pick::ConnectAi,
+                    lead: bar_model::Lead::Glyph(crate::icons::SPARKLE),
+                    title: "Connect ChatGPT or Claude".into(),
+                    detail: "Settings \u{203a} AI. Your prompt waits here.".into(),
+                    kind: String::new(),
+                    keys: "",
+                    fill: String::new(),
+                })],
+            };
+        }
+        if let Some(query) = self.mention.clone() {
+            self.set_bang(None);
+            return composer::mention_rows(
+                &query,
+                &self.context.close_targets,
+                &self.mentioned(),
+                self.context.this_tab.as_ref().map(|this_tab| this_tab.tab),
+            );
+        }
         if self.commands_mode {
             self.set_bang(None);
             if let Some(settings) = bar_model::for_setting(&self.typed) {
@@ -383,7 +444,11 @@ impl CommandBar {
         }
         if self.typed.trim().is_empty() {
             self.set_bang(None);
-            return bar_model::for_nothing(&self.context.sites, &self.context.resume);
+            let mut results = bar_model::for_nothing(&self.context.sites, &self.context.resume);
+            results
+                .blocks
+                .push(Block::Library(bar_model::open_library_row()));
+            return results;
         }
         let ranked = composer::rank(composer::Query {
             text: &self.typed,
@@ -400,6 +465,91 @@ impl CommandBar {
         self.set_bang(ranked.bang);
         self.can_promote_chrome = ranked.can_promote_chrome;
         ranked.results
+    }
+
+    /// The models under their providers' names; a pick is for this thread
+    /// only, and the last row makes it the default.
+    fn model_list(&self) -> Results {
+        let mut blocks = Vec::new();
+        let mut provider = None;
+        for (at, choice) in self.context.models.iter().enumerate() {
+            if provider != Some(&choice.provider) {
+                provider = Some(&choice.provider);
+                blocks.push(Block::Group(choice.provider_name.clone()));
+            }
+            blocks.push(Block::Row(bar_model::Row {
+                pick: Pick::Model(at),
+                lead: bar_model::Lead::Glyph(crate::icons::SPARKLE),
+                title: if choice.model.is_empty() {
+                    "Provider default".into()
+                } else {
+                    choice.name.clone()
+                },
+                detail: String::new(),
+                kind: if at == self.model {
+                    "This thread".into()
+                } else if at == 0 {
+                    "Default".into()
+                } else {
+                    String::new()
+                },
+                keys: "",
+                fill: String::new(),
+            }));
+        }
+        if let Some(choice) = self
+            .context
+            .models
+            .get(self.model)
+            .filter(|_| self.model > 0)
+        {
+            blocks.push(Block::Library(bar_model::Row {
+                pick: Pick::MakeDefault(self.model),
+                lead: bar_model::Lead::Glyph(crate::icons::STAR),
+                title: "Make default".into(),
+                detail: format!("New threads use {}", choice.short()),
+                kind: String::new(),
+                keys: "",
+                fill: String::new(),
+            }));
+        }
+        Results { blocks }
+    }
+
+    /// The tabs this Ask takes: the This tab chip, then each `@` tab.
+    fn mentioned(&self) -> Vec<jaal_engine::Tab> {
+        self.context
+            .ask_tab
+            .into_iter()
+            .chain(self.mentions.iter().map(|open| open.tab))
+            .collect()
+    }
+
+    /// The Ask route shows the model chip and the context chips.
+    pub(crate) fn on_ask_route(&self) -> bool {
+        !self.mentions.is_empty()
+            || self.mention.is_some()
+            || self
+                .selected
+                .and_then(|index| self.results.kind_at(index))
+                .is_some_and(|kind| kind == "Ask")
+    }
+
+    pub(crate) fn current_model(&self) -> Option<&crate::ai::ModelChoice> {
+        self.context
+            .models
+            .get(self.model)
+            .or(self.context.models.first())
+    }
+
+    fn choose_model(&mut self, cx: &mut Context<Self>) {
+        if self.context.models.len() < 2 {
+            return;
+        }
+        self.choosing_model = !self.choosing_model;
+        self.selected = Some(if self.choosing_model { self.model } else { 0 });
+        self.show_results(cx);
+        log(&format!("ui: bar model list {}", self.choosing_model));
     }
 
     fn set_bang(&mut self, bang: Option<BangChip>) {
@@ -439,6 +589,21 @@ impl CommandBar {
         if text.trim().is_empty() || self.commands_mode {
             self.draft_route = None;
         }
+        // Backspace in the empty field takes back the last tab given.
+        if !self.commands_mode && deleted && text.is_empty() && self.typed.is_empty() {
+            if let Some(open) = self.mentions.pop() {
+                log(&format!("ui: bar removed {:?}", open.title));
+            } else if self.on_ask_route() {
+                self.context.ask_tab = None;
+            }
+        }
+        // `@` at the start of the last word lists the open tabs.
+        self.mention = (!self.commands_mode && self.context.ai_available)
+            .then(|| composer::mention_query(&text))
+            .flatten()
+            .map(str::to_owned);
+        self.choosing_model = false;
+        self.needs_provider = false;
         let carried = if deleted || self.commands_mode {
             String::new()
         } else {
@@ -503,7 +668,7 @@ impl CommandBar {
                 true
             }
             27 => {
-                self.close(true, cx);
+                self.cancel(cx);
                 true
             }
             8 => {
@@ -560,7 +725,7 @@ impl CommandBar {
     }
 
     fn update_placeholder(&self, cx: &mut Context<Self>) {
-        let prompt = bar_model::placeholder(self.commands_mode);
+        let prompt = bar_model::placeholder_with_ask(self.commands_mode, self.context.ai_available);
         self.input
             .update(cx, |input, cx| input.set_placeholder(prompt, cx));
         log(&format!("ui: bar placeholder {prompt}"));
@@ -739,7 +904,29 @@ impl CommandBar {
     }
 
     fn append_suggestions(&mut self, extra: Results) {
+        let library = match self.results.blocks.last() {
+            Some(Block::Library(_)) => self.results.blocks.pop(),
+            _ => None,
+        };
+        let shown: Vec<String> = self
+            .results
+            .blocks
+            .iter()
+            .filter_map(|block| match block {
+                Block::TopHit(row) | Block::Row(row) => match &row.lead {
+                    bar_model::Lead::Page { url, .. } => Some(url.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
         for block in extra.blocks {
+            if let Block::Row(row) | Block::TopHit(row) = &block
+                && let bar_model::Lead::Page { url, .. } = &row.lead
+                && shown.iter().any(|old| bar_model::same_page(old, url))
+            {
+                continue;
+            }
             let block = match block {
                 Block::TopHit(row) => Block::Row(row),
                 other => other,
@@ -757,6 +944,7 @@ impl CommandBar {
                 self.results.blocks.push(block);
             }
         }
+        self.results.blocks.extend(library);
     }
 
     fn show_results(&mut self, cx: &mut Context<Self>) {
@@ -846,10 +1034,190 @@ impl CommandBar {
         }
     }
 
+    /// Picked `@` tabs: they become chips, and the list stays open for
+    /// more until Esc or a send.
+    fn add_mention(&mut self, tabs: &[jaal_engine::Tab], cx: &mut Context<Self>) {
+        for &tab in tabs {
+            let Some(open) = self
+                .context
+                .close_targets
+                .iter()
+                .find(|open| open.tab == tab)
+                .cloned()
+            else {
+                continue;
+            };
+            log(&format!("ui: bar mentioned {:?}", open.title));
+            if self.context.this_tab.as_ref().map(|this_tab| this_tab.tab) == Some(tab) {
+                // "This tab" again, after its chip was taken away.
+                self.context.ask_tab = Some(tab);
+            } else if Some(tab) != self.context.ask_tab
+                && !self.mentions.iter().any(|m| m.tab == tab)
+            {
+                self.mentions.push(open);
+            }
+        }
+        let rest = composer::without_mention(&self.typed);
+        let text = match (tabs.len(), rest.is_empty()) {
+            (1, true) => "@".to_owned(),
+            (1, false) => format!("{rest} @"),
+            _ => rest,
+        };
+        self.input
+            .update(cx, |input, cx| input.set_text(text.clone(), cx));
+        self.on_typed(&text, true, cx);
+        // A thread with tabs is an Ask: Enter on it starts the thread.
+        self.draft_route = Some("Ask");
+        self.show_results(cx);
+    }
+
+    pub(crate) fn remove_context(&mut self, tab: jaal_engine::Tab, cx: &mut Context<Self>) {
+        if self.context.ask_tab == Some(tab) {
+            self.context.ask_tab = None;
+        }
+        self.mentions.retain(|open| open.tab != tab);
+        cx.notify();
+    }
+
+    /// Esc leaves the model list or an `@` before it closes the bar.
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        if self.choosing_model {
+            return self.choose_model(cx);
+        }
+        if self.needs_provider {
+            self.needs_provider = false;
+            return self.show_results(cx);
+        }
+        if self.mention.is_some() {
+            let text = composer::without_mention(&self.typed);
+            self.input
+                .update(cx, |input, cx| input.set_text(text.clone(), cx));
+            return self.on_typed(&text, true, cx);
+        }
+        self.close(true, cx);
+    }
+
+    fn search_library(&mut self, cx: &mut Context<Self>) {
+        let query = self.typed.trim().to_owned();
+        let pick = self
+            .results
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::Library(row) if !query.is_empty() => Some(row.pick.clone()),
+                _ => None,
+            })
+            .unwrap_or(Pick::OpenLibrary(
+                crate::library_view::Section::History,
+                query,
+            ));
+        self.finish(pick, cx);
+    }
+
+    fn finish(&mut self, pick: Pick, cx: &mut Context<Self>) {
+        self.suggest_task = None;
+        let _ = self.engine.stop_suggesting(self.engine_window);
+        let prompt = self.typed.trim().to_owned();
+        let ask = self.ask_context();
+        let _ = self.shell.update(cx, |shell, cx| match pick {
+            Pick::OpenLibrary(section, query) => {
+                log(&format!(
+                    "ui: bar opens the Library at {section:?} for {query:?}"
+                ));
+                shell.close_command_bar(false, cx);
+                shell.open_library_query(section, query, cx);
+            }
+            Pick::ConnectAi => {
+                log("ui: bar asks to connect a provider");
+                shell.close_command_bar(false, cx);
+                shell.ask_after_connecting(prompt, ask, cx);
+            }
+            _ => {}
+        });
+    }
+
+    fn ask_context(&self) -> AskContext {
+        AskContext {
+            tabs: self.mentioned(),
+            model: self.current_model().cloned(),
+        }
+    }
+
+    /// The model list's last row: this model for new threads too.
+    fn make_default(&mut self, at: usize, cx: &mut Context<Self>) {
+        let Some(choice) = self.context.models.get(at).cloned() else {
+            return;
+        };
+        if let Ok(models) = self
+            .shell
+            .update(cx, |shell, cx| shell.make_default_model(&choice.model, cx))
+        {
+            self.context.models = models;
+            self.model = 0;
+        }
+        log(&format!("ui: bar default model {}", choice.label()));
+        self.choosing_model = false;
+        self.draft_route = Some("Ask");
+        self.show_results(cx);
+    }
+
     fn accept(&mut self, disposition: Disposition, cx: &mut Context<Self>) {
+        // With AI off there is nothing to ask: Ctrl+Enter is Enter.
+        let disposition = if disposition == Disposition::Ask && !self.context.ai_available {
+            Disposition::Current
+        } else {
+            disposition
+        };
+        let chosen = self
+            .selected
+            .and_then(|index| self.results.picks().get(index).map(|pick| (*pick).clone()));
+        match chosen {
+            Some(Pick::Model(at)) if disposition != Disposition::Ask => {
+                self.model = at;
+                log(&format!(
+                    "ui: bar model {}",
+                    self.context
+                        .models
+                        .get(at)
+                        .map(|m| m.label())
+                        .unwrap_or_default()
+                ));
+                self.choosing_model = false;
+                self.draft_route = Some("Ask");
+                return self.show_results(cx);
+            }
+            Some(Pick::Mention(tab)) if disposition != Disposition::Ask => {
+                return self.add_mention(&[tab], cx);
+            }
+            Some(Pick::MentionAll(tabs)) if disposition != Disposition::Ask => {
+                return self.add_mention(&tabs, cx);
+            }
+            Some(Pick::MakeDefault(at)) if disposition != Disposition::Ask => {
+                return self.make_default(at, cx);
+            }
+            Some(pick @ Pick::OpenLibrary(..)) if disposition != Disposition::Ask => {
+                return self.finish(pick, cx);
+            }
+            Some(pick @ Pick::ConnectAi) => return self.finish(pick, cx),
+            _ => {}
+        }
+        if self.choosing_model || self.mention.is_some() {
+            if disposition != Disposition::Ask {
+                return;
+            }
+            self.choosing_model = false;
+            let text = composer::without_mention(&self.typed);
+            self.typed = text;
+        }
         let picked = if disposition == Disposition::Ask {
             if !self.context.ai_available || self.typed.trim().is_empty() {
                 return;
+            }
+            if self.context.models.is_empty() {
+                // Nothing to ask yet: offer to connect, keeping the words.
+                self.needs_provider = true;
+                self.selected = Some(0);
+                return self.show_results(cx);
             }
             Some(Pick::Ask(self.typed.trim().to_owned()))
         } else {
@@ -917,7 +1285,7 @@ impl CommandBar {
             (pick, self.context.mode)
         };
         let this_tab = self.context.this_tab.as_ref().map(|this_tab| this_tab.tab);
-        let ask_tab = self.context.ask_tab;
+        let ask = self.ask_context();
         self.suggest_task = None;
         let _ = self.engine.stop_suggesting(self.engine_window);
         let _ = self.shell.update(cx, |shell, cx| {
@@ -925,9 +1293,16 @@ impl CommandBar {
             match pick {
                 Pick::Ask(text) => {
                     shell.close_command_bar(false, cx);
-                    shell.ask(text, ask_tab, cx);
+                    shell.ask(text, ask, cx);
                     return;
                 }
+                // Handled above, without leaving the bar.
+                Pick::Model(_)
+                | Pick::MakeDefault(_)
+                | Pick::Mention(_)
+                | Pick::MentionAll(_)
+                | Pick::OpenLibrary(..)
+                | Pick::ConnectAi => return,
                 Pick::CopyAnswer(value) => {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(value))
                 }
@@ -1060,12 +1435,13 @@ mod tests {
 
     #[test]
     fn the_bar_grows_with_its_list() {
-        // Just the field and the footer.
-        assert_eq!(bar_height(0), 100);
-        // A top hit and two rows.
+        // Just the field and the footer. The 2026-12-07 design made the
+        // field 52 and the footer 32, each under a hairline.
+        assert_eq!(bar_height(0), 87);
+        // A top hit and two rows, under a hairline, in the list's padding.
         assert_eq!(
             bar_height(bar_model::TOP_HIT_HEIGHT + 2 * bar_model::ROW_HEIGHT),
-            246
+            232
         );
     }
 
@@ -1079,7 +1455,7 @@ mod tests {
                 right: Some(8),
                 width: Some(876),
                 top: Some(-24),
-                height: Some(482),
+                height: Some(472),
                 bottom: None,
             }
         );
@@ -1107,7 +1483,7 @@ mod tests {
     fn six_tiles_fill_the_bars_width() {
         // Six tiles and five gaps, inside the bar's edge, its padding and
         // the row's.
-        let inside = (BAR_WIDTH - 2 - 2 * PADDING) as f32;
-        assert!((6. * TILE_WIDTH + 5. * 6. + 4. - inside).abs() < 0.01);
+        let inside = (BAR_WIDTH - 2 - 2 * LIST_PADDING) as f32;
+        assert!((6. * TILE_WIDTH + 5. * 8. + 16. - inside).abs() < 0.01);
     }
 }

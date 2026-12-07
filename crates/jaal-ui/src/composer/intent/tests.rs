@@ -289,7 +289,9 @@ fn typed_intent_table() {
     );
     assert_cases(
         &["old errand", "OLD ERRAND", "journal.test"],
-        "Journal",
+        // The polish spec's L1: a closed task says "Closed", with its time
+        // when the shell knows it.
+        "Closed",
         Pick::Reopen(32),
     );
     assert_cases(

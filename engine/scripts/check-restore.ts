@@ -162,12 +162,14 @@ try {
   const nothing = readLog(log).includes("ui: no closed tab to reopen") && urls().length === before;
   record("restore: Ctrl+Shift+T with nothing closed reopens nothing", nothing, `tabs: ${urls().join(", ")}`);
 
+  // Ctrl+H opens the Library at History (docs/design/2026-12-07-polish.md,
+  // L4); chrome://history stays reachable as the "Chrome history" command.
   await press(0x48, { ctrl: true });
-  const history = await waitFor("the history page", 15_000, () => urls().some((url) => url.startsWith("chrome://history"))).then(
+  const history = await waitFor("the Library's History", 15_000, () => readLog(log).includes("ui: library opened (History)")).then(
     () => true,
     () => false,
   );
-  record("restore: Ctrl+H opens history", history, `tabs: ${urls().join(", ")}`);
+  record("restore: Ctrl+H opens the Library at History", history, `tabs: ${urls().join(", ")}`);
 } catch (error) {
   record("restore", false, String(error instanceof Error ? error.message : error));
 } finally {

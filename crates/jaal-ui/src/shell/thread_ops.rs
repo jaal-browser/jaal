@@ -13,19 +13,37 @@ use crate::{
 };
 
 impl Shell {
-    pub fn ask(&mut self, prompt: String, tab: Option<Tab>, cx: &mut Context<Self>) {
+    pub(crate) fn ask(
+        &mut self,
+        prompt: String,
+        context: crate::command_bar::AskContext,
+        cx: &mut Context<Self>,
+    ) {
+        let provider = context
+            .model
+            .as_ref()
+            .map(|choice| choice.provider.clone())
+            .unwrap_or_else(|| {
+                std::env::var("JAAL_AI_PROVIDER").unwrap_or_else(|_| "codex".into())
+            });
+        let model = context.model.as_ref().map_or_else(
+            || self.settings.default_model.clone(),
+            |choice| choice.model.clone(),
+        );
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,
             title: prompt.trim().chars().take(88).collect(),
-            provider: std::env::var("JAAL_AI_PROVIDER").unwrap_or_else(|_| "codex".into()),
+            provider,
             closed: false,
         };
-        let page = tab.and_then(|tab| {
-            self.active_row()
-                .filter(|row| row.tab == tab)
-                .filter(|row| row.url.starts_with("https://") || row.url.starts_with("http://"))
-                .map(|row| {
+        // Only web pages: a tab on a jaal page or a file has nothing to give.
+        let pages: Vec<(Tab, ai::PageAttachment)> = context
+            .tabs
+            .into_iter()
+            .filter_map(|tab| {
+                let row = self.row_for(tab)?;
+                (row.url.starts_with("https://") || row.url.starts_with("http://")).then(|| {
                     (
                         tab,
                         ai::PageAttachment {
@@ -34,64 +52,85 @@ impl Shell {
                         },
                     )
                 })
-        });
+            })
+            .collect();
         self.show_thread(thread.clone(), cx);
         let run = ai::id();
         let engine = self.engine;
-        let model = self.settings.default_model.clone();
-        let Some((tab, page)) = page else {
-            self.send_ai(
-                ai::ask_request(&thread.id, thread.space, &run, &prompt, &model, None),
-                cx,
-            );
-            return;
+        // The provider instance the chip chose; the sidecar checks it.
+        let provider = thread.provider.clone();
+        let request = move || {
+            let mut request =
+                ai::ask_request(&thread.id, thread.space, &run, &prompt, &model, None);
+            request["provider"] = json!(provider);
+            request
         };
+        if pages.is_empty() {
+            self.send_ai(request(), cx);
+            return;
+        }
         cx.spawn(async move |this, cx| {
-            let mut lease = engine.browser_lease_start(tab);
-            // A3 refuses to start a lease while the page is loading. Give
-            // this document a moment to finish before using metadata alone.
-            for _ in 0..20 {
-                if !matches!(lease, Err(Error::Cancelled)) {
-                    break;
+            let mut attached = Vec::with_capacity(pages.len());
+            for (tab, page) in pages {
+                let mut lease = engine.browser_lease_start(tab);
+                // A3 refuses to start a lease while the page is loading. Give
+                // this document a moment to finish before using metadata alone.
+                for _ in 0..20 {
+                    if !matches!(lease, Err(Error::Cancelled)) {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(250))
+                        .await;
+                    let same_page = this.update(cx, |shell, _| {
+                        shell.row_for(tab).is_some_and(|row| row.url == page.url)
+                    });
+                    if !matches!(same_page, Ok(true)) {
+                        break;
+                    }
+                    lease = engine.browser_lease_start(tab);
                 }
-                cx.background_executor()
-                    .timer(Duration::from_millis(250))
-                    .await;
-                let same_page = this.update(cx, |shell, _| {
-                    shell.row_for(tab).is_some_and(|row| row.url == page.url)
-                });
-                if !matches!(same_page, Ok(true)) {
-                    break;
+                // A denied lease can mean this is a private window.
+                if !matches!(lease, Ok(_) | Err(Error::Unsupported | Error::Cancelled)) {
+                    continue;
                 }
-                lease = engine.browser_lease_start(tab);
-            }
-            // A denied lease can mean this is a private window.
-            let include_metadata =
-                matches!(lease, Ok(_) | Err(Error::Unsupported | Error::Cancelled));
-            let snapshot = if let Ok(lease) = lease {
-                let (send, receive) = futures::channel::oneshot::channel();
-                let _ = engine.browser_snapshot(lease, move |snapshot| {
-                    let _ = send.send(snapshot.ok());
-                });
-                let snapshot = receive.await.ok().flatten();
-                // Leave the engine callback before closing its DevTools session.
-                let _ = engine.browser_lease_end(lease);
-                snapshot
-            } else {
-                None
-            };
-            let _ = this.update(cx, |shell, cx| {
-                // The snapshot may complete after navigation in the same tab.
-                let snapshot = snapshot
-                    .as_ref()
-                    .filter(|_| shell.row_for(tab).is_some_and(|row| row.url == page.url));
-                let attachment = include_metadata.then_some((&page, snapshot));
-                let request =
-                    ai::ask_request(&thread.id, thread.space, &run, &prompt, &model, attachment);
-                if let Some(text) = request["page"]["text"].as_str() {
-                    log(&format!("ui: Ask attached {} page text bytes", text.len()));
+                let snapshot = if let Ok(lease) = lease {
+                    let (send, receive) = futures::channel::oneshot::channel();
+                    let _ = engine.browser_snapshot(lease, move |snapshot| {
+                        let _ = send.send(snapshot.ok());
+                    });
+                    let snapshot = receive.await.ok().flatten();
+                    // Leave the engine callback before closing its DevTools session.
+                    let _ = engine.browser_lease_end(lease);
+                    snapshot
                 } else {
+                    None
+                };
+                // The snapshot may complete after navigation in the same tab.
+                let current = this
+                    .update(cx, |shell, _| {
+                        shell.row_for(tab).is_some_and(|row| row.url == page.url)
+                    })
+                    .unwrap_or(false);
+                attached.push((page, snapshot.filter(|_| current)));
+            }
+            let _ = this.update(cx, |shell, cx| {
+                let mut request = request();
+                if attached.is_empty() {
                     log("ui: Ask could not attach the selected tab");
+                } else {
+                    ai::attach_pages(&mut request, &attached);
+                    let bytes: usize = request["pages"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|page| page["text"].as_str())
+                        .map(str::len)
+                        .sum();
+                    log(&format!(
+                        "ui: Ask attached {} tabs, {bytes} page text bytes",
+                        attached.len()
+                    ));
                 }
                 shell.send_ai(request, cx);
             });

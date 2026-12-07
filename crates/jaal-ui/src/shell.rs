@@ -171,7 +171,6 @@ const SLIDE_SHADOW: i32 = 24;
 
 const HIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(350);
 
-const HISTORY_URL: &str = "chrome://history";
 const CLEAR_DATA_URL: &str = "chrome://settings/clearBrowserData";
 
 pub fn split_url(url: &str) -> (String, String) {
@@ -345,6 +344,9 @@ pub struct Shell {
     settings_view: Option<Hosted<crate::settings_view::SettingsView>>,
     settings_status: Option<String>,
     provider_status: (String, String),
+    /// An Ask sent before any provider was signed in: it goes once Settings
+    /// closes with one.
+    pending_ask: Option<(String, crate::command_bar::AskContext)>,
     build_info: (String, String),
     #[cfg(target_os = "windows")]
     pub(crate) update_checking: bool,
@@ -591,6 +593,7 @@ impl Shell {
             settings_view: None,
             settings_status: None,
             provider_status: ("Checking…".into(), "Checking…".into()),
+            pending_ask: None,
             #[cfg(target_os = "windows")]
             build_info: crate::updates::build_info(),
             #[cfg(not(target_os = "windows"))]
@@ -1213,7 +1216,7 @@ impl Shell {
                 }
             }
             Shortcut::ReopenClosedTab => self.reopen_closed_tab(cx),
-            Shortcut::ShowHistory => self.open_tab(HISTORY_URL, cx),
+            Shortcut::ShowHistory => self.open_library(crate::library_view::Section::History, cx),
             Shortcut::Find => self.open_find_bar(cx),
             Shortcut::ToggleSidebar => self.toggle_sidebar(cx),
             Shortcut::FindNext | Shortcut::FindPrevious => {

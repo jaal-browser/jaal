@@ -2,6 +2,7 @@ mod answers;
 mod bangs;
 mod intent;
 mod learning;
+mod mention;
 
 pub(crate) use bangs::builtin_icon;
 pub(crate) use intent::{
@@ -9,3 +10,4 @@ pub(crate) use intent::{
     suffix,
 };
 pub(crate) use learning::Learning;
+pub(crate) use mention::{mention_query, mention_rows, without_mention};

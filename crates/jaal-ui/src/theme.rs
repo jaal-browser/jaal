@@ -377,6 +377,13 @@ impl Theme {
     pub fn of_space(space: &crate::sidebar::Space, system_dark: bool) -> Self {
         Self::from_look(&space.look, system_dark)
     }
+
+    /// The command bar's fill. Light glass reads well over any page; dark
+    /// glass over a white page turns mid-grey and dims every line on it,
+    /// so in dark the bar takes the menus' nearly opaque fill.
+    pub fn bar_fill(&self) -> Rgba {
+        if self.dark { self.menu } else { self.glass }
+    }
 }
 
 #[cfg(test)]

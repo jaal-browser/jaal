@@ -26,35 +26,154 @@ pub(crate) fn ask_request(
         "runId": run, "text": prompt, "model": model,
     });
     if let Some((page, snapshot)) = page {
-        let mut text = String::new();
-        let nodes = snapshot.and_then(|snapshot| snapshot["nodes"].as_array());
-        for node in nodes.into_iter().flatten() {
-            // StaticText carries the readable words without the duplicate
-            // InlineTextBox fragments or the values of form controls.
-            if node["role"] != "StaticText" {
-                continue;
-            }
-            let Some(name) = node["name"].as_str() else {
-                continue;
-            };
-            let remaining = 12_000usize.saturating_sub(text.len());
-            if remaining < 5 {
-                break;
-            }
-            let end = name.floor_char_boundary(remaining - 1);
-            let line = name[..end].split_whitespace().collect::<Vec<_>>().join(" ");
-            if !line.is_empty() {
-                if !text.is_empty() {
-                    text.push('\n');
-                }
-                text.push_str(&line);
-            }
-        }
-        request["page"] = json!({
-            "url": page.url, "title": page.title, "text": text,
-        });
+        request["page"] = page_json(page, snapshot);
     }
     request
+}
+
+/// Several tabs for one Ask, as `@` and the This tab chip give them, each
+/// with the readable text of its snapshot.
+pub(crate) fn attach_pages(request: &mut Value, pages: &[(PageAttachment, Option<Value>)]) {
+    request["pages"] = pages
+        .iter()
+        .map(|(page, snapshot)| page_json(page, snapshot.as_ref()))
+        .collect();
+}
+
+fn page_json(page: &PageAttachment, snapshot: Option<&Value>) -> Value {
+    let mut text = String::new();
+    let nodes = snapshot.and_then(|snapshot| snapshot["nodes"].as_array());
+    for node in nodes.into_iter().flatten() {
+        // StaticText carries the readable words without the duplicate
+        // InlineTextBox fragments or the values of form controls.
+        if node["role"] != "StaticText" {
+            continue;
+        }
+        let Some(name) = node["name"].as_str() else {
+            continue;
+        };
+        let remaining = 12_000usize.saturating_sub(text.len());
+        if remaining < 5 {
+            break;
+        }
+        let end = name.floor_char_boundary(remaining - 1);
+        let line = name[..end].split_whitespace().collect::<Vec<_>>().join(" ");
+        if !line.is_empty() {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&line);
+        }
+    }
+    json!({ "url": page.url, "title": page.title, "text": text })
+}
+
+/// One model the composer's chip offers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ModelChoice {
+    /// The provider instance, such as "codex".
+    pub provider: String,
+    pub provider_name: String,
+    /// Empty for the provider's own default.
+    pub model: String,
+    pub name: String,
+}
+
+impl ModelChoice {
+    /// What the chip says: "Codex · GPT-5", or just "Codex" for its default.
+    pub fn label(&self) -> String {
+        if self.model.is_empty() {
+            self.provider_name.clone()
+        } else {
+            format!("{} \u{b7} {}", self.provider_name, self.name)
+        }
+    }
+
+    /// What the chip and the footer say: the model, or the provider for
+    /// its own default.
+    pub fn short(&self) -> &str {
+        if self.model.is_empty() {
+            &self.provider_name
+        } else {
+            &self.name
+        }
+    }
+}
+
+/// The signed-in providers' models, from the list Settings → AI keeps in
+/// `<profile>/jaal-ai/providers.json`, grouped by provider. Without that
+/// list, the one provider Ask runs today, on `default_model`; with it and
+/// nothing signed in, none. The default comes first.
+pub(crate) fn model_choices(profile: Option<&Path>, default_model: &str) -> Vec<ModelChoice> {
+    let provider = std::env::var("JAAL_AI_PROVIDER").unwrap_or_else(|_| "codex".into());
+    let listed = profile
+        .and_then(|profile| std::fs::read(profile.join("jaal-ai").join("providers.json")).ok())
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    choices_from(listed.as_ref(), provider, default_model)
+}
+
+/// `listed` is providers.json; `provider` is the sidecar's own.
+fn choices_from(listed: Option<&Value>, provider: String, default_model: &str) -> Vec<ModelChoice> {
+    let mut choices: Vec<ModelChoice> = listed
+        .into_iter()
+        .flat_map(|list| list["instances"].as_array().into_iter().flatten())
+        // docs/ai.md says "ready"; the first Settings build wrote "signedIn".
+        .filter(|instance| matches!(instance["status"].as_str(), Some("ready" | "signedIn")))
+        .flat_map(|instance| {
+            let id = instance["id"].as_str().unwrap_or_default().to_owned();
+            let name = instance["name"].as_str().unwrap_or(&id).to_owned();
+            instance["models"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(move |model| {
+                    Some(ModelChoice {
+                        provider: id.clone(),
+                        provider_name: name.clone(),
+                        model: model["id"].as_str()?.to_owned(),
+                        name: model["name"].as_str()?.to_owned(),
+                    })
+                })
+        })
+        .filter(|choice| provider != "fake" || choice.provider == "fake")
+        .collect();
+    let listed_none = listed.is_some() && provider != "fake";
+    if choices.is_empty() && !listed_none {
+        choices.push(ModelChoice {
+            provider_name: match provider.as_str() {
+                "fake" => "Recorded Codex".into(),
+                "claude" => "Claude".into(),
+                _ => "Codex".into(),
+            },
+            provider,
+            model: default_model.to_owned(),
+            name: default_model.to_owned(),
+        });
+    }
+    // Until the user picks, the first ready provider's own default.
+    let listed_default = listed
+        .into_iter()
+        .flat_map(|list| list["instances"].as_array().into_iter().flatten())
+        .filter(|instance| matches!(instance["status"].as_str(), Some("ready" | "signedIn")))
+        .flat_map(|instance| instance["models"].as_array().into_iter().flatten())
+        .find(|model| model["default"] == true)
+        .and_then(|model| model["id"].as_str());
+    let default_model = if default_model.is_empty() {
+        listed_default.unwrap_or_default()
+    } else {
+        default_model
+    };
+    if let Some(at) = choices
+        .iter()
+        .position(|choice| !default_model.is_empty() && choice.model == default_model)
+    {
+        // The default's provider first, its other models after it.
+        let default = choices.remove(at);
+        let provider = default.provider.clone();
+        choices.insert(0, default);
+        choices[1..].sort_by_key(|choice| choice.provider != provider);
+    }
+    choices
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -171,6 +290,10 @@ impl Ai {
         cfg!(windows) && self.profile.is_some()
     }
 
+    pub fn models(&self, default_model: &str) -> Vec<ModelChoice> {
+        model_choices(self.profile.as_deref(), default_model)
+    }
+
     pub fn send(&self, request: Value) -> oneshot::Receiver<Result<(), String>> {
         #[cfg(windows)]
         if let Some(profile) = &self.profile {
@@ -276,6 +399,49 @@ impl Ai {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_model_chip_offers_signed_in_models_by_provider_default_first() {
+        let listed = json!({ "version": 1, "instances": [
+            { "id": "codex", "name": "Codex", "status": "signedIn", "models": [
+                { "id": "gpt-5", "name": "GPT-5" },
+                { "id": "gpt-5-mini", "name": "GPT-5 mini" },
+            ]},
+            { "id": "claude", "name": "Claude", "status": "ready", "models": [
+                { "id": "opus", "name": "Opus", "default": true },
+                { "id": "sonnet", "name": "Sonnet" },
+            ]},
+            { "id": "gemini", "name": "Gemini", "status": "signed_out", "models": [
+                { "id": "pro", "name": "Pro" },
+            ]},
+        ]});
+        let names = |default: &str| -> Vec<String> {
+            choices_from(Some(&listed), "codex".into(), default)
+                .iter()
+                .map(ModelChoice::label)
+                .collect()
+        };
+        assert_eq!(
+            names("sonnet"),
+            [
+                "Claude \u{b7} Sonnet",
+                "Claude \u{b7} Opus",
+                "Codex \u{b7} GPT-5",
+                "Codex \u{b7} GPT-5 mini",
+            ]
+        );
+        // Before any pick, the first ready provider's own default.
+        assert_eq!(names("")[0], "Claude \u{b7} Opus");
+        // A list with nothing signed in offers nothing: Ask says to connect.
+        let signed_out = json!({ "version": 1, "instances": [
+            { "id": "codex", "name": "Codex", "status": "signedOut", "models": [] },
+        ]});
+        assert!(choices_from(Some(&signed_out), "codex".into(), "").is_empty());
+        // No list yet: the sidecar's provider on the default model.
+        let fallback = choices_from(None, "codex".into(), "gpt-5");
+        assert_eq!(fallback.len(), 1);
+        assert_eq!(fallback[0].short(), "gpt-5");
+    }
 
     #[test]
     fn ask_request_includes_readable_page_content() {

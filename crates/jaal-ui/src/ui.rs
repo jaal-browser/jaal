@@ -705,3 +705,22 @@ impl RenderOnce for MenuItem {
             .when_some(self.on_click, |item, handler| item.on_click(handler))
     }
 }
+
+/// A key as a hint beside the action it runs: "Ctrl+H", "↵". Words in
+/// `keys` are separate caps' labels joined the way the platform writes
+/// them.
+pub fn keycap(keys: &'static str, theme: &Theme) -> Div {
+    div()
+        .h(px(size::CHIP))
+        .min_w(px(size::CHIP))
+        .flex_none()
+        .px(px(space::S1 + 2.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(radius::SMALL - 1.))
+        .bg(theme.fill)
+        .caption()
+        .text_color(theme.ink_2)
+        .child(crate::shortcut_label(keys).replace(' ', "+"))
+}

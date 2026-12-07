@@ -232,17 +232,19 @@ type DocumentState = {
 };
 const documentState = (page: Page) => page.evaluate<DocumentState>(`(() => {
   // Sites built with web components can render a page with an empty body.innerText.
-  function hasContent(root) {
-    const elements = root instanceof ShadowRoot ? [...root.children] : [root];
-    if (elements.some((element) => element.innerText?.trim() || element.matches("video, canvas"))) return true;
-    if (root.querySelector("video, canvas")) return true;
-    return [...root.querySelectorAll("*")].some((element) => element.shadowRoot && hasContent(element.shadowRoot));
+  function hasShadowContent(root) {
+    return [...root.querySelectorAll("*")].some((element) => {
+      const content = root instanceof ShadowRoot && (element.innerText?.trim() || element.matches("video, canvas"));
+      return (content && element.checkVisibility({ checkVisibilityCSS: true })) ||
+        (element.shadowRoot && hasShadowContent(element.shadowRoot));
+    });
   }
   const nav = performance.getEntriesByType("navigation")[0];
   return {
     href: location.href, title: document.title, status: nav?.responseStatus, timeOrigin: performance.timeOrigin,
     complete: document.readyState === "complete" && nav?.loadEventEnd > 0,
-    hasContent: !!document.body && hasContent(document.body),
+    hasContent: Boolean(document.body?.innerText.trim() || document.querySelector("video, canvas") ||
+      (document.body && hasShadowContent(document.body))),
   };
 })()`).catch((error: Error) => {
   // A site can replace the execution context between Page.navigate and the

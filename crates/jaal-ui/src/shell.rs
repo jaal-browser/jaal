@@ -522,10 +522,9 @@ impl Shell {
         .detach();
 
         log(&format!("ui: {} test rows", config.fake_rows));
-        let learning_profile = engine
-            .refresh_composer(engine_window)
-            .ok()
-            .and(profile_dir.as_deref());
+        let composer_access = engine.refresh_composer(engine_window);
+        let private_window = matches!(composer_access, Err(jaal_engine::Error::Denied));
+        let learning_profile = composer_access.ok().and(profile_dir.as_deref());
         let mut this = Self {
             engine,
             engine_window,
@@ -565,7 +564,9 @@ impl Shell {
             extension_buttons: Rc::default(),
             info: None,
             layout,
-            layout_path,
+            // An off-the-record window can read its regular profile's rules.
+            // Its cleanup moves and folder items stay in memory.
+            layout_path: layout_path.filter(|_| !private_window),
             strip: Vec::new(),
             new_today: Vec::new(),
             tab_strip_sync_scheduled: false,

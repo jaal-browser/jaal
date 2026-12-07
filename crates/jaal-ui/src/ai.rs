@@ -46,6 +46,55 @@ pub(crate) fn id() -> String {
     String::new()
 }
 
+/// Ask the providers for status without opening their credential stores or
+/// keeping account details in the browser profile.
+pub(crate) fn login_status() -> (String, String) {
+    fn output(program: &str, args: &[&str]) -> Option<std::process::Output> {
+        let mut command = std::process::Command::new(program);
+        command.args(args).stdin(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        command.output().ok()
+    }
+    let codex = output("codex", &["login", "status"]).or_else(|| {
+        cfg!(windows)
+            .then(|| output("codex.cmd", &["login", "status"]))
+            .flatten()
+    });
+    let codex = match codex {
+        Some(result) if result.status.success() => {
+            if [result.stdout, result.stderr].iter().any(|stream| {
+                String::from_utf8_lossy(stream)
+                    .to_lowercase()
+                    .contains("chatgpt")
+            }) {
+                "Signed in with ChatGPT"
+            } else {
+                "ChatGPT sign-in needed"
+            }
+        }
+        Some(_) => "Sign in with codex login",
+        None => "Codex CLI unavailable",
+    };
+    let claude = output("claude", &["auth", "status"]).or_else(|| {
+        cfg!(windows)
+            .then(|| output("claude.cmd", &["auth", "status"]))
+            .flatten()
+    });
+    let claude =
+        match claude.and_then(|result| serde_json::from_slice::<Value>(&result.stdout).ok()) {
+            Some(status) if status["loggedIn"].as_bool() == Some(true) => {
+                "CLI signed in · Integration pending"
+            }
+            Some(_) => "CLI signed out · Integration pending",
+            None => "Integration pending",
+        };
+    (codex.into(), claude.into())
+}
+
 impl Ai {
     pub fn new(profile: Option<&Path>) -> Self {
         let mut this = Self {

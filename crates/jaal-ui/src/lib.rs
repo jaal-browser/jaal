@@ -48,6 +48,9 @@ pub mod mock;
 mod motion;
 pub mod onboarding;
 mod overlay;
+mod search_bangs;
+mod settings;
+mod settings_view;
 pub mod shell;
 pub mod sidebar;
 pub mod site_controls;
@@ -132,6 +135,9 @@ fn shell_launch_url(args: &[String]) -> Option<String> {
     let [target] = &args[separator + 1..] else {
         return None;
     };
+    if settings::is_settings_url(target) {
+        return Some(target.clone());
+    }
     if let Ok(url) = url::Url::parse(target)
         && matches!(url.scheme(), "http" | "https" | "file")
     {
@@ -191,6 +197,11 @@ fn start_browser(
         }
     };
     browser_window.set(Some(window));
+    let launch_settings = config.urls.iter().any(|url| settings::is_settings_url(url));
+    config.urls.retain(|url| !settings::is_settings_url(url));
+    if launch_settings && config.urls.is_empty() {
+        config.restore = true;
+    }
     for (index, url) in config.urls.iter().enumerate() {
         if let Err(error) = engine.open_tab(window, url, index == 0) {
             log(&format!("could not open {url}: {error}"));
@@ -213,7 +224,13 @@ fn start_browser(
         options
     };
     cx.open_window(options, |gpui_window, cx| {
-        cx.new(|cx| shell::Shell::new(engine, window, &config, receiver, gpui_window, cx))
+        cx.new(|cx| {
+            let mut shell = shell::Shell::new(engine, window, &config, receiver, gpui_window, cx);
+            if launch_settings {
+                shell.open_settings(settings::Section::General, String::new(), cx);
+            }
+            shell
+        })
     })
     .map_err(|error| log(&format!("could not open the sidebar: {error}")))
     .ok()
@@ -327,6 +344,7 @@ fn bind_keys(cx: &mut gpui::App) {
     shell::bind_keys(cx);
     command_bar::bind_keys(cx);
     library_view::bind_keys(cx);
+    settings_view::bind_keys(cx);
     space_editor::bind_keys(cx);
     find_bar::bind_keys(cx);
     close_prompt::bind_keys(cx);

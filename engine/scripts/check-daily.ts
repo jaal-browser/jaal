@@ -221,12 +221,12 @@ async function newPage(browser: Browser) {
   return browser.cdp.page(targetId);
 }
 
-type DocumentState = { href: string; title: string; complete: boolean; status: number; hasContent: boolean };
+type DocumentState = { href: string; title: string; ready: boolean; status: number; hasContent: boolean };
 const documentState = (page: Page) => page.evaluate<DocumentState>(`(() => {
   const nav = performance.getEntriesByType("navigation")[0];
   return {
     href: location.href, title: document.title, status: nav?.responseStatus,
-    complete: document.readyState === "complete" && nav?.loadEventEnd > 0,
+    ready: nav?.domContentLoadedEventEnd > 0,
     hasContent: Boolean(document.body?.innerText.trim() || document.querySelector("video, canvas")),
   };
 })()`).catch((error: Error) => {
@@ -240,11 +240,12 @@ async function visit(page: Page, site: Site) {
   const { errorText } = await page.send<{ errorText?: string }>("Page.navigate", { url: site.url });
   assert.equal(errorText, undefined, `${site.url}: ${errorText}`);
   const hosts = [new URL(site.url).hostname, ...(site.redirects ?? [])];
-  const loaded = await until(`the load event on ${site.url}`, 25_000, async () => {
+  // The page can be used before third-party resources finish loading.
+  const loaded = await until(`the document on ${site.url}`, 25_000, async () => {
     const state = await documentState(page);
     if (!state) return false;
     assert.ok(!state.href.startsWith("chrome-error:"), `Chromium error page for ${site.url}`);
-    if (!state.complete || state.href === "about:blank") return false;
+    if (!state.ready || state.href === "about:blank") return false;
     assert.ok(hosts.includes(new URL(state.href).hostname), `unexpected redirect: ${state.href}`);
     assert.ok(state.status >= 200 && state.status < 300, `HTTP ${state.status} at ${state.href}`);
     assert.ok(!/^(just a moment|attention required|access denied|request blocked|aw, snap|site can't be reached)/i.test(state.title),
@@ -625,11 +626,18 @@ async function quit(browser: Browser) {
 }
 
 async function removeExtensionWelcomeTab(browser: Browser) {
-  for (const target of await browser.cdp.pages()) {
-    if (target.url.startsWith("https://darkreader.org/help/") && ![...tabs.values()].includes(target.targetId)) {
-      await browser.cdp.send("Target.closeTarget", { targetId: target.targetId });
-    }
+  const siteIds = new Set(tabs.values());
+  const welcomeTabs = (await browser.cdp.pages()).filter(
+    ({ url, targetId }) => url.startsWith("https://darkreader.org/help/") && !siteIds.has(targetId),
+  );
+  if (welcomeTabs.length === 0) return;
+  const closingIds = new Set(welcomeTabs.map(({ targetId }) => targetId));
+  for (const targetId of closingIds) {
+    await browser.cdp.send("Target.closeTarget", { targetId });
   }
+  // Chromium acknowledges the close request before the target disappears.
+  await until("Dark Reader's welcome tab to close", 5_000, async () =>
+    !(await browser.cdp.pages()).some(({ targetId }) => closingIds.has(targetId)));
 }
 
 type SpaceTabs = [string[], string[]];

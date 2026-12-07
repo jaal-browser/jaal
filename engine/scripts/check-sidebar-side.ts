@@ -98,6 +98,11 @@ try {
   );
   ps("print", main.hwnd, join(profile, "..", "right.png"));
   record("sidebar side: the choice is saved with the sidebar", saved().sidebar_right === true, `sidebar_right: ${saved().sidebar_right}`);
+
+  // A killed browser can still hold the profile when the next one starts,
+  // and that one then hands its window to the dying process and quits.
+  ps("close", main.hwnd);
+  await Promise.race([run.browser.exited, sleep(20_000)]);
 } catch (error) {
   record("sidebar side", false, String(error instanceof Error ? error.message : error));
 } finally {

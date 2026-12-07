@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use gpui::{AnyElement, AppContext, Context, div, prelude::*, px, svg};
-use jaal_engine::Tab;
+use jaal_engine::{Error, Tab};
 use serde_json::{Value, json};
 
 use super::Shell;
@@ -44,48 +44,51 @@ impl Shell {
             );
             return;
         };
-        let lease = match engine.browser_lease_start(tab) {
-            Ok(lease) => lease,
-            Err(error) => {
-                // A denied lease can mean this is a private window.
-                let metadata = matches!(
-                    error,
-                    jaal_engine::Error::Unsupported | jaal_engine::Error::Cancelled
-                )
-                .then_some((&page, None));
-                self.send_ai(
-                    ai::ask_request(&thread.id, thread.space, &run, &prompt, metadata),
-                    cx,
-                );
-                return;
-            }
-        };
-        let (send, receive) = futures::channel::oneshot::channel();
-        let _ = engine.browser_snapshot(lease, move |snapshot| {
-            let _ = send.send(snapshot.ok());
-        });
         cx.spawn(async move |this, cx| {
-            let snapshot = receive.await.ok().flatten();
-            // Leave the engine callback before closing its DevTools session.
-            let _ = engine.browser_lease_end(lease);
+            let mut lease = engine.browser_lease_start(tab);
+            // A3 refuses to start a lease while the page is loading. Give
+            // this document a moment to finish before using metadata alone.
+            for _ in 0..20 {
+                if !matches!(lease, Err(Error::Cancelled)) {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
+                let same_page = this.update(cx, |shell, _| {
+                    shell.row_for(tab).is_some_and(|row| row.url == page.url)
+                });
+                if !matches!(same_page, Ok(true)) {
+                    lease = Err(Error::Gone);
+                    break;
+                }
+                lease = engine.browser_lease_start(tab);
+            }
+            // A denied lease can mean this is a private window.
+            let include_metadata =
+                matches!(lease, Ok(_) | Err(Error::Unsupported | Error::Cancelled));
+            let snapshot = if let Ok(lease) = lease {
+                let (send, receive) = futures::channel::oneshot::channel();
+                let _ = engine.browser_snapshot(lease, move |snapshot| {
+                    let _ = send.send(snapshot.ok());
+                });
+                let snapshot = receive.await.ok().flatten();
+                // Leave the engine callback before closing its DevTools session.
+                let _ = engine.browser_lease_end(lease);
+                snapshot
+            } else {
+                None
+            };
             let _ = this.update(cx, |shell, cx| {
                 // The snapshot may complete after navigation in the same tab.
-                let snapshot = snapshot.as_ref().filter(|_| {
-                    shell
-                        .tabs
-                        .iter()
-                        .any(|row| row.tab == tab && row.url == page.url)
-                });
-                shell.send_ai(
-                    ai::ask_request(
-                        &thread.id,
-                        thread.space,
-                        &run,
-                        &prompt,
-                        Some((&page, snapshot)),
-                    ),
-                    cx,
-                );
+                let attachment = (include_metadata
+                    && shell.row_for(tab).is_some_and(|row| row.url == page.url))
+                .then_some((&page, snapshot.as_ref()));
+                let request = ai::ask_request(&thread.id, thread.space, &run, &prompt, attachment);
+                if let Some(text) = request["page"]["text"].as_str() {
+                    log(&format!("ui: Ask attached {} page text bytes", text.len()));
+                }
+                shell.send_ai(request, cx);
             });
         })
         .detach();

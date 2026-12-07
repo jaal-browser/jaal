@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE,
+  EXE, menuPopup,
   devToolsFlag,
   devToolsHttp,
   children,
@@ -120,17 +120,18 @@ try {
   // Snooze example.com's tab from its menu: right-click its Today row (the
   // first, 192 DIPs down), then Later, under Copy link, Pin and Add to
   // favorites and a separator, which opens its times beside the menu; the
-  // second is "In 3 hours".
+  // selected item is "In 3 hours".
   const TODAY_FIRST = 192;
   ps("postright", sidebar().hwnd, px(100), px(TODAY_FIRST));
-  await sleep(700);
+  const menu = await waitFor("tab menu", 5_000, () => menuPopup(main.hwnd));
+  await sleep(200);
   const laterRow = 5 + 3 * 28 + 9;
-  ps("postclick", sidebar().hwnd, px(100), px(TODAY_FIRST + laterRow + 14));
-  await sleep(700);
+  ps("postclick", menu.hwnd, px(100), px(laterRow + 14));
+  const laterMenu = await waitFor("Later submenu", 5_000, () => menuPopup(main.hwnd, menu.hwnd));
+  await sleep(150);
   ps("print", main.hwnd, join(profile, "..", "later-menu.png"));
-  // The menu sits 8 DIPs in; its submenu 220 - 4 DIPs right of it, level
-  // with the Later row.
-  ps("postclick", sidebar().hwnd, px(8 + 216 + 100), px(TODAY_FIRST + laterRow - 5 + 5 + 28 + 14));
+  const threeHoursRow = new Date().getHours() < 17 ? 2 : 1;
+  ps("postclick", laterMenu.hwnd, px(100), px(5 + threeHoursRow * 28 + 14));
   const snoozed = await waitFor("the snooze", 10_000, () =>
     tasks().find((t) => t.how === "snoozed" && t.pages.some((p) => p.url.includes("example.com"))),
   ).catch(() => undefined);

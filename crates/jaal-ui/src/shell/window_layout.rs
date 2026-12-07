@@ -75,12 +75,14 @@ impl Shell {
         let width = self.sidebar_width();
         // While the site panel is open the sidebar's window reaches over the
         // page for it; outside the sidebar it is clear.
-        let reach = if self.site_panel_open {
+        let reach = if self.menu_reach > 0 {
+            self.menu_reach
+        } else if self.site_panel_open {
             site_panel::reach()
         } else if self.space_editor.is_some() {
             crate::space_editor::reach(self.space_editor_picker)
         } else {
-            self.menu_reach
+            0
         };
         let right = self.layout.sidebar_right;
         if self.layout_mode == Some(mode)

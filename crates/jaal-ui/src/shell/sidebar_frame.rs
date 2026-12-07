@@ -6,7 +6,9 @@ use gpui::{
 use jaal_engine::TabCommand;
 use jaal_shared::bench::{frames_enabled, mark};
 
-use super::sidebar_view::{NextSidebarControl, PreviousSidebarControl, SIDEBAR_CONTEXT};
+use super::sidebar_view::{
+    DismissMenu, MENU_CONTEXT, NextSidebarControl, PreviousSidebarControl, SIDEBAR_CONTEXT,
+};
 use super::window_layout::SidebarReveal;
 use super::{
     ClearBrowsingData, CloseTab, DevTools, DevToolsConsole, DevToolsInspect, EDGE, Find, FindNext,
@@ -505,8 +507,41 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let root = div()
+            .id("shell")
+            .relative()
+            .size_full()
+            .when(self.menu.is_some(), |root| {
+                root.key_context(MENU_CONTEXT)
+                    .track_focus(&self.menu_focus)
+                    .on_key_down(cx.listener(Self::popup_key))
+                    .on_action(cx.listener(|this, _: &DismissMenu, _, cx| {
+                        this.dismiss_popup_level(cx);
+                    }))
+            });
+        let menu_catcher = self.menu.as_ref().is_some().then(|| {
+            gpui::deferred(
+                div()
+                    .id("menu-click-catcher")
+                    .absolute()
+                    .inset_0()
+                    .block_mouse_except_scroll()
+                    .on_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.fade_popup_menu(cx);
+                    }))
+                    .when(self.shared_overlay, |catcher| {
+                        catcher.child(overlay::dismiss_area())
+                    }),
+            )
+            .with_priority(8)
+        });
         if !self.shared_overlay && !self.engine.is_mock() {
-            return self.render_sidebar(window, cx);
+            return root
+                .child(self.render_sidebar(window, cx))
+                .children(menu_catcher)
+                .children(self.inline_menus(cx))
+                .into_any_element();
         }
         let sidebar = if self.engine.is_mock() {
             Some(
@@ -614,10 +649,7 @@ impl Render for Shell {
         } else {
             (None, sidebar)
         };
-        div()
-            .size_full()
-            .relative()
-            .children(mock_content)
+        root.children(mock_content)
             .children(page_view)
             .children(outside)
             .children(sidebar)
@@ -625,6 +657,8 @@ impl Render for Shell {
             .children(command_bar)
             .children(prompt_scrim)
             .children(prompt)
+            .children(menu_catcher)
+            .children(self.inline_menus(cx))
             .into_any_element()
     }
 }

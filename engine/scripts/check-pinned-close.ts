@@ -3,7 +3,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, children, devToolsFlag, devToolsHttp, finish, inBackground, profileDir,
+  EXE, menuPopup, children, devToolsFlag, devToolsHttp, finish, inBackground, profileDir,
   ps, readLog, record, sharedOverlayRequested, sharedRegion, sleep, stopTree,
   topLevel, waitFor, watchForeground,
 } from "./accept";
@@ -152,9 +152,10 @@ async function check(theme: "light" | "dark") {
       });
       const pinBeforeUnload = await pin(restoredRow);
       ps("postright", side.hwnd, x(100), y(PINNED_ROW));
-      await sleep(500);
+      const menu = await waitFor("pinned tab menu", 5_000, () => menuPopup(main.hwnd));
+      await sleep(200);
       // Copy link, Unpin, Add to favorites, New folder, separator, Unload.
-      click(100, PINNED_ROW + 5 + 4 * 28 + 9 + 14);
+      ps("postclick", menu.hwnd, px(100), px(5 + 4 * 28 + 9 + 14));
       await waitFor("Unload to remove the live tab", 10_000, () => !target(pinnedUrl) && layout()?.tabs.length === 1);
       record(
         `pinned close (${theme}): the context menu's Unload keeps the pin out of the closed list`,

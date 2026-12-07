@@ -11,7 +11,7 @@ use super::{Shell, TabClose, TabRow};
 use crate::command_bar::BarMode;
 use crate::icons;
 use crate::log;
-use crate::menu::{self, Action, Entry, OpenMenu};
+use crate::menu::{Action, Entry};
 use crate::motion;
 use crate::sidebar::{self, Id, Node, Place, Saved, Spot};
 use crate::space_editor::{self, Mode, SpaceEditor};
@@ -523,15 +523,20 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.menu = None;
+        self.close_menu(cx);
+        self.refresh_transparency(cx);
         let Some(space) = self.layout.space(id).cloned() else {
             return;
         };
         let shell = cx.entity().downgrade();
         let system_dark = self.dark;
         let right = self.layout.sidebar_right;
-        self.space_editor =
-            Some(cx.new(|cx| SpaceEditor::new(shell, space, mode, system_dark, right, window, cx)));
+        let transparency_enabled = self.transparency_enabled;
+        self.space_editor = Some(cx.new(|cx| {
+            let mut editor = SpaceEditor::new(shell, space, mode, system_dark, right, window, cx);
+            editor.set_transparency(transparency_enabled, cx);
+            editor
+        }));
         self.space_editor_picker = false;
         self.apply_layout(cx);
         cx.notify();
@@ -560,33 +565,26 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_menu_at(entries, event.position, window, cx);
+    }
+
+    fn open_menu_at(
+        &mut self,
+        entries: Vec<Entry>,
+        position: gpui::Point<gpui::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.close_space_editor(cx);
-        let height = window.viewport_size().height.into();
-        let sidebar_offset = if self.shared_overlay && self.layout.sidebar_right {
-            (f32::from(window.viewport_size().width) - self.sidebar_width() as f32).max(0.)
-        } else {
-            0.
-        };
-        let origin = menu::box_origin(
-            (
-                f32::from(event.position.x) - sidebar_offset,
-                event.position.y.into(),
-            ),
-            menu::box_height(&entries),
-            height,
-            self.sidebar_width() as f32,
-        );
-        self.menu = Some(OpenMenu {
-            entries,
-            origin,
-            sub: None,
-        });
-        window.focus(&self.menu_focus);
-        cx.notify();
+        self.close_menu(cx);
+        self.open_popup_menu(&entries, position, window, cx);
     }
 
     pub fn close_menu(&mut self, cx: &mut Context<Self>) {
         if self.menu.take().is_some() {
+            self.menu_tab = None;
+            self.hide_menu_popups(cx);
+            self.restore_menu_focus(cx);
             if self.menu_reach != 0 {
                 self.menu_reach = 0;
                 self.apply_layout(cx);
@@ -1192,7 +1190,45 @@ impl Shell {
     ) -> gpui::Stateful<gpui::Div> {
         let theme = self.theme.clone();
         let accent_fill = self.theme.accent_fill;
+        let keyboard_menu = menu.clone();
         element
+            .when_some(
+                match dragged {
+                    Dragged::Tab(tab) => Some(tab),
+                    _ => None,
+                },
+                |row, tab| {
+                    let anchor = std::rc::Rc::new(std::cell::Cell::new(None));
+                    let measured = anchor.clone();
+                    row.relative()
+                        .focusable()
+                        .tab_stop(true)
+                        .focus(|row| row.bg(accent_fill))
+                        .child(
+                            gpui::canvas(
+                                move |bounds, _, _| {
+                                    measured
+                                        .set(Some(point(bounds.left(), bounds.bottom() + px(4.))));
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .inset_0(),
+                        )
+                        .on_key_down(cx.listener(
+                            move |this, event: &gpui::KeyDownEvent, window, cx| {
+                                let key = &event.keystroke;
+                                if (key.key == "menu" || (key.key == "f10" && key.modifiers.shift))
+                                    && let Some(anchor) = anchor.get()
+                                {
+                                    cx.stop_propagation();
+                                    this.open_menu_at(keyboard_menu.clone(), anchor, window, cx);
+                                    this.menu_tab = Some(tab);
+                                }
+                            },
+                        ))
+                },
+            )
             .on_drag(dragged, move |_, _, _, cx| {
                 let title = title.clone();
                 let theme = theme.clone();
@@ -1207,7 +1243,10 @@ impl Shell {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.open_menu(menu.clone(), event, window, cx)
+                    this.open_menu(menu.clone(), event, window, cx);
+                    if let Dragged::Tab(tab) = dragged {
+                        this.menu_tab = Some(tab);
+                    }
                 }),
             )
     }
@@ -1601,6 +1640,7 @@ impl Shell {
                 row.bg(theme.raised).shadow(theme.raised_shadow.clone())
             })
             .when(!active, |row| row.hover(|style| style.bg(theme.fill_hover)))
+            .when(self.menu_tab == Some(tab), |row| row.bg(theme.fill))
             .on_click(cx.listener(move |this, _, _, cx| this.activate_tab(tab, cx)))
             .child(self.page_favicon("today", &row.url, Some(row)))
             .child(div().flex_1().truncate().child(row.title.clone()))
@@ -1843,270 +1883,6 @@ impl Shell {
             )
     }
 
-    /// The open menu, at its place over the lists.
-    /// The rows of one menu box. `top_level` rows open and close the
-    /// submenu as the pointer passes over them.
-    fn menu_rows(
-        &self,
-        entries: &[Entry],
-        top_level: bool,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let theme = self.theme.clone();
-        let open_sub = self.menu.as_ref().and_then(|menu| menu.sub);
-        entries
-            .iter()
-            .enumerate()
-            .map(|(index, entry)| {
-                let id = if top_level { index } else { 1000 + index };
-                let row = |icon: &Option<&'static str>, label: &SharedString| {
-                    div()
-                        .id(("menu-item", id))
-                        .h(px(menu::ITEM_HEIGHT))
-                        .flex_none()
-                        .px(px(9.))
-                        .flex()
-                        .items_center()
-                        .gap(px(9.))
-                        .rounded(px(7.))
-                        .hover(|style| style.bg(theme.accent_fill))
-                        .child(match icon {
-                            Some(icon) => svg()
-                                .path(*icon)
-                                .size(px(16.))
-                                .flex_none()
-                                .text_color(theme.ink_2)
-                                .into_any_element(),
-                            // Top-level rows keep the icons' column; a
-                            // submenu of times has none.
-                            None if top_level => div().size(px(16.)).flex_none().into_any_element(),
-                            None => div().into_any_element(),
-                        })
-                        .child(div().flex_1().truncate().child(label.clone()))
-                };
-                match entry {
-                    Entry::Separator => div()
-                        .h(px(menu::SEPARATOR_HEIGHT))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .px(px(9.))
-                        .child(div().flex_1().h(px(1.)).bg(theme.line))
-                        .into_any_element(),
-                    Entry::Item {
-                        icon,
-                        label,
-                        shortcut,
-                        action,
-                    } => {
-                        let action = action.clone();
-                        row(icon, label)
-                            .when(top_level, |row| {
-                                row.on_hover(cx.listener(
-                                    move |this, hovered: &bool, window, cx| {
-                                        if *hovered {
-                                            this.open_submenu(None, window, cx);
-                                        }
-                                    },
-                                ))
-                            })
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.close_menu(cx);
-                                this.run_menu_action(action.clone(), window, cx);
-                            }))
-                            .when_some(shortcut.clone(), |item, keys| {
-                                item.child(
-                                    div().text_size(px(12.)).text_color(theme.ink_3).child(keys),
-                                )
-                            })
-                            .into_any_element()
-                    }
-                    Entry::Submenu { icon, label, .. } => {
-                        let open = open_sub == Some(index);
-                        row(icon, label)
-                            .when(open, |row| row.bg(theme.accent_fill))
-                            .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
-                                if *hovered {
-                                    this.open_submenu(Some(index), window, cx);
-                                }
-                            }))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_submenu(Some(index), window, cx);
-                            }))
-                            .child(
-                                svg()
-                                    .path(icons::CHEVRON)
-                                    .size(px(14.))
-                                    .flex_none()
-                                    .text_color(theme.ink_3),
-                            )
-                            .into_any_element()
-                    }
-                }
-            })
-            .collect()
-    }
-
-    /// Opens the submenu of the open menu's row `index`, or closes it. The
-    /// sidebar's window reaches over the page for it.
-    fn open_submenu(&mut self, index: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        let width = self.sidebar_width();
-        let right = self.layout.sidebar_right;
-        let Some(menu) = self.menu.as_mut() else {
-            return;
-        };
-        if menu.sub == index {
-            return;
-        }
-        menu.sub = index;
-        self.menu_reach = match index.and_then(|index| Some((index, menu.entries.get(index)?))) {
-            Some((index, Entry::Submenu { entries, .. })) => {
-                let height: f32 = window.viewport_size().height.into();
-                let (x, _) = menu::submenu_origin(
-                    menu.origin,
-                    menu::entry_top(&menu.entries, index),
-                    menu::box_height(entries),
-                    height,
-                    right,
-                );
-                // Room for the box and its shadow, beyond the sidebar.
-                let room = 24.;
-                if right {
-                    width + (room - x).max(0.).ceil() as i32
-                } else {
-                    (x + menu::WIDTH + room).ceil() as i32
-                }
-            }
-            _ => 0,
-        };
-        self.apply_layout(cx);
-        cx.notify();
-    }
-
-    fn menu_box(&self, id: &'static str, rows: Vec<AnyElement>) -> gpui::Stateful<gpui::Div> {
-        let theme = &self.theme;
-        div()
-            .id(id)
-            .occlude()
-            .w(px(menu::WIDTH))
-            .flex()
-            .flex_col()
-            .p(px(menu::PADDING))
-            .rounded(px(menu::RADIUS))
-            .when(self.shared_overlay, |menu| {
-                menu.relative()
-                    .child(crate::overlay::body(id, menu::RADIUS, 0.))
-            })
-            .bg(theme.menu)
-            .border_1()
-            .border_color(theme.glass_edge)
-            .shadow(theme.glass_shadow.clone())
-            .children(rows)
-    }
-
-    fn render_menu(
-        &self,
-        menu: &OpenMenu,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        // Menus are placed in the sidebar's DIPs. With the sidebar on the
-        // right, its window reaches left over the page for a submenu, and
-        // the sidebar sits at that window's right end.
-        let viewport: f32 = window.viewport_size().width.into();
-        let shift = if self.layout.sidebar_right {
-            (viewport - self.sidebar_width() as f32).max(0.)
-        } else {
-            0.
-        };
-        let height: f32 = window.viewport_size().height.into();
-        let rows = self.menu_rows(&menu.entries, true, cx);
-        let main = deferred(
-            anchored()
-                .position(point(px(menu.origin.0 + shift), px(menu.origin.1)))
-                .child(
-                    self.menu_box("menu", rows)
-                        .key_context(MENU_CONTEXT)
-                        .track_focus(&self.menu_focus)
-                        .on_action(cx.listener(|this, _: &DismissMenu, _, cx| this.close_menu(cx)))
-                        .on_mouse_down_out(cx.listener(
-                            |this, event: &MouseDownEvent, window, cx| {
-                                // A press in the submenu is not outside.
-                                if !this.in_submenu(event.position, window) {
-                                    this.close_menu(cx)
-                                }
-                            },
-                        ))
-                        .with_animation("menu-in", motion::pop_in(), |menu, t| {
-                            let t = motion::pop(t);
-                            menu.opacity(t.clamp(0., 1.))
-                                .relative()
-                                .top(px(motion::mix(-6., 0., t)))
-                        }),
-                ),
-        )
-        .with_priority(1);
-        let sub = menu.sub.and_then(|index| match menu.entries.get(index) {
-            Some(Entry::Submenu { entries, .. }) => {
-                let (x, y) = menu::submenu_origin(
-                    menu.origin,
-                    menu::entry_top(&menu.entries, index),
-                    menu::box_height(entries),
-                    height,
-                    self.layout.sidebar_right,
-                );
-                let rows = self.menu_rows(entries, false, cx);
-                Some(
-                    deferred(anchored().position(point(px(x + shift), px(y))).child(
-                        self.menu_box("submenu", rows).with_animation(
-                            ("submenu-in", index),
-                            motion::pop_in(),
-                            |menu, t| menu.opacity(motion::pop(t).clamp(0., 1.)),
-                        ),
-                    ))
-                    .with_priority(2),
-                )
-            }
-            _ => None,
-        });
-        div()
-            .children(
-                [
-                    Some(main.into_any_element()),
-                    sub.map(|sub| sub.into_any_element()),
-                ]
-                .into_iter()
-                .flatten(),
-            )
-            .into_any_element()
-    }
-
-    /// Whether a point (in the sidebar window's DIPs) is on the open submenu.
-    fn in_submenu(&self, position: gpui::Point<gpui::Pixels>, window: &Window) -> bool {
-        let Some(menu) = &self.menu else { return false };
-        let Some(index) = menu.sub else { return false };
-        let Some(Entry::Submenu { entries, .. }) = menu.entries.get(index) else {
-            return false;
-        };
-        let height: f32 = window.viewport_size().height.into();
-        let viewport: f32 = window.viewport_size().width.into();
-        let shift = if self.layout.sidebar_right {
-            (viewport - self.sidebar_width() as f32).max(0.)
-        } else {
-            0.
-        };
-        let sub_height = menu::box_height(entries);
-        let (x, y) = menu::submenu_origin(
-            menu.origin,
-            menu::entry_top(&menu.entries, index),
-            sub_height,
-            height,
-            self.layout.sidebar_right,
-        );
-        let (px_, py) = (f32::from(position.x) - shift, f32::from(position.y));
-        px_ >= x && px_ <= x + menu::WIDTH && py >= y && py <= y + sub_height
-    }
-
     /// With no favorites yet, a drag shows where to drop one: over the
     /// address field, so nothing in the lists moves under the pointer.
     pub(super) fn render_favorite_drop(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -2155,8 +1931,8 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if let Some(menu) = &self.menu {
-            return Some(self.render_menu(menu, window, cx));
+        if self.menu.is_some() {
+            return None;
         }
         if self.downloads_open {
             return Some(self.render_downloads(window, cx));

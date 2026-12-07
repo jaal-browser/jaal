@@ -13,7 +13,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE,
+  EXE, menuPopup,
   children,
   finish,
   inBackground,
@@ -112,8 +112,9 @@ try {
   ps("postclick", sidebar(), px(236 - 10 - 9 + 3 - 11), px(42 + 16));
   await sleep(700);
   ps("postright", sidebar(), px(tile.x), px(tile.y));
-  await sleep(500);
-  ps("postclick", sidebar(), px(tile.x + 20), px(tile.y + 5 + 14));
+  const menu = await waitFor("extension tile menu", 5_000, () => menuPopup(main.hwnd));
+  await sleep(200);
+  ps("postclick", menu.hwnd, px(20), px(5 + 14));
   const pinned = await waitFor("the pin", 5_000, () => /ui: extension \w+ pinned true/.test(readLog(log))).catch(() => false);
   record(
     "site panel: the right-click menu on a tile pins the extension to the address",

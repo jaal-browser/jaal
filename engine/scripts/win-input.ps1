@@ -92,6 +92,10 @@ public static class JaalWin {
   [DllImport("user32.dll", EntryPoint="GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int index);
   [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  [DllImport("user32.dll")] public static extern int GetWindowRgn(IntPtr h, IntPtr region);
+  [DllImport("gdi32.dll")] public static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+  [DllImport("gdi32.dll")] public static extern bool PtInRegion(IntPtr region, int x, int y);
+  [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr obj);
   public static string ClassName(IntPtr h) {
     System.Text.StringBuilder name = new System.Text.StringBuilder(256);
     GetClassNameW(h, name, 256);
@@ -346,6 +350,11 @@ switch ($Command) {
   }
   "toplevel" { [JaalWin]::TopLevel([uint32]$A, [IntPtr]::Zero) }
   "owned" { [JaalWin]::TopLevel(0, [IntPtr][long]$A) }
+  "workarea" {
+    Add-Type -AssemblyName System.Windows.Forms
+    $r = [System.Windows.Forms.Screen]::FromHandle([IntPtr][long]$A).WorkingArea
+    "$($r.Left) $($r.Top) $($r.Right) $($r.Bottom)"
+  }
   "enabled" { if ([JaalWin]::IsWindowEnabled([IntPtr][long]$A)) { 1 } else { 0 } }
   "print" {
     $h = [IntPtr][long]$A
@@ -358,6 +367,79 @@ switch ($Command) {
     [void][JaalWin]::PrintWindow($h, $dc, 2)
     $g.ReleaseHdc($dc); $g.Dispose()
     $bmp.Save($B); $bmp.Dispose()
+  }
+  "print-menu-layout" {
+    $windows = @($A, $B, $C) | ForEach-Object {
+      $handle = [IntPtr][long]$_
+      $rect = New-Object JaalWin+RECT
+      if (![JaalWin]::GetWindowRect($handle, [ref]$rect)) { throw "window $_ is gone" }
+      @{ Handle = $handle; Rect = $rect }
+    }
+    $left = ($windows | ForEach-Object { $_.Rect.Left } | Measure-Object -Minimum).Minimum
+    $top = ($windows | ForEach-Object { $_.Rect.Top } | Measure-Object -Minimum).Minimum
+    $right = ($windows | ForEach-Object { $_.Rect.Right } | Measure-Object -Maximum).Maximum
+    $bottom = ($windows | ForEach-Object { $_.Rect.Bottom } | Measure-Object -Maximum).Maximum
+    $width = [int]($right - $left)
+    $height = [int]($bottom - $top)
+    if ($width -lt 1 -or $height -lt 1) { throw "invalid menu capture bounds ${left},${top} to ${right},${bottom}" }
+    $image = [System.Drawing.Bitmap]::new($width, $height)
+    $canvas = [System.Drawing.Graphics]::FromImage($image)
+    $clearCorners = 0
+    $isOwner = $true
+    try {
+      foreach ($window in $windows) {
+        $r = $window.Rect
+        $width = [int]($r.Right - $r.Left)
+        $height = [int]($r.Bottom - $r.Top)
+        if ($width -lt 1 -or $height -lt 1) { throw "invalid capture size ${width}x${height} for $($window.Handle)" }
+        $surface = [System.Drawing.Bitmap]::new($width, $height)
+        $view = [System.Drawing.Graphics]::FromImage($surface)
+        $dc = $view.GetHdc()
+        try {
+          if (![JaalWin]::PrintWindow($window.Handle, $dc, 2)) { throw "PrintWindow failed for $($window.Handle)" }
+        } finally {
+          $view.ReleaseHdc($dc); $view.Dispose()
+        }
+        $x = [int]($r.Left - $left)
+        $y = [int]($r.Top - $top)
+        $region = [JaalWin]::CreateRectRgn(0, 0, 0, 0)
+        $clipped = !$isOwner -and [JaalWin]::GetWindowRgn($window.Handle, $region) -gt 0 -and
+          [JaalWin]::PtInRegion($region, [int]($width / 2), [int]($height / 2))
+        $state = $canvas.Save()
+        try {
+          $samples = @()
+          if ($clipped) {
+            # PrintWindow does not include compositor clipping or shadows.
+            # Use the HWND's real region, including that region's hit shape.
+            $clip = [System.Drawing.Region]::FromHrgn($region)
+            try {
+              $clip.Translate($x, $y)
+              $canvas.SetClip($clip, [System.Drawing.Drawing2D.CombineMode]::Replace)
+            } finally { $clip.Dispose() }
+            foreach ($cx in @(0, ($width - 1))) {
+              foreach ($cy in @(0, ($height - 1))) {
+                if (![JaalWin]::PtInRegion($region, $cx, $cy)) {
+                  $samples += @{ X = ($x + $cx); Y = ($y + $cy); Color = $image.GetPixel($x + $cx, $y + $cy).ToArgb() }
+                }
+              }
+            }
+          }
+          $canvas.DrawImageUnscaled($surface, $x, $y)
+          foreach ($sample in $samples) {
+            if ($image.GetPixel($sample.X, $sample.Y).ToArgb() -eq $sample.Color) { $clearCorners++ }
+          }
+        } finally {
+          $canvas.Restore($state)
+          if ($region -ne [IntPtr]::Zero) { [void][JaalWin]::DeleteObject($region) }
+          $surface.Dispose()
+        }
+        $isOwner = $false
+      }
+      $image.Save($D)
+      "$clearCorners of 8 corners"
+    } finally {
+      $canvas.Dispose(); $image.Dispose()
+    }
   }
   "image-contrast" {
     $bmp = [System.Drawing.Bitmap]::new($A)

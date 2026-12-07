@@ -10,7 +10,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE,
+  EXE, menuPopup,
   children,
   sharedOverlayRequested,
   sharedRegion,
@@ -70,8 +70,9 @@ try {
 
   // The sidebar button, first in the top row; its menu's one entry.
   ps("postright", sidebar().hwnd, px(10 + 13), px(21));
-  await sleep(700);
-  ps("postclick", sidebar().hwnd, px(100), px(21 + 5 + 14));
+  const menu = await waitFor("sidebar button menu", 5_000, () => menuPopup(main.hwnd));
+  await sleep(200);
+  ps("postclick", menu.hwnd, px(100), px(5 + 14));
   const moved = await waitFor("the move", 5_000, () => readLog(log).includes("ui: sidebar on the right")).catch(() => false);
   await sleep(800);
   const side = sidebar();
@@ -103,8 +104,9 @@ try {
   );
   const sidebarX = sharedOverlayRequested() ? sharedRegion(main.hwnd, log, "sidebar")!.x : 0;
   ps("postright", after.hwnd, sidebarX + px(10 + 13), px(21));
-  await sleep(700);
-  ps("postclick", sidebar().hwnd, sidebarX + px(100), px(21 + 5 + 14));
+  const menu = await waitFor("sidebar button menu", 5_000, () => menuPopup(main.hwnd));
+  await sleep(200);
+  ps("postclick", menu.hwnd, px(100), px(5 + 14));
   const back = await waitFor("the move back", 5_000, () => readLog(log).includes("ui: sidebar on the left")).catch(() => false);
   await sleep(800);
   record(

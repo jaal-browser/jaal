@@ -803,7 +803,18 @@ impl Shell {
 
     /// The tab menu's snoozes, with when each ends at the right.
     pub(super) fn snooze_entries(&self, tab: Tab) -> Vec<crate::menu::Entry> {
-        let choices = library::snooze_choices(library::now(), library::local_offset());
+        Self::snooze_entries_at(tab, library::now(), library::local_offset())
+    }
+
+    pub(super) fn snooze_entries_at(tab: Tab, now: i64, offset: i64) -> Vec<crate::menu::Entry> {
+        let mut choices = library::snooze_choices(now, offset);
+        // Keep the existing three-hour choice after the evening shortcut.
+        if choices
+            .get(2)
+            .is_some_and(|choice| choice.label == "This evening")
+        {
+            choices.swap(1, 2);
+        }
         let mut entries = Vec::new();
         for choice in choices {
             if choice.wake == library::NEVER {

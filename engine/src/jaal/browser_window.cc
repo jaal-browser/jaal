@@ -90,6 +90,9 @@
 
 #include <dwmapi.h>
 
+#include "base/logging.h"
+#include "base/memory/raw_ptr_exclusion.h"
+#include "base/win/windows_version.h"
 #include "ui/aura/window.h"
 #include "ui/views/win/hwnd_util.h"
 #endif
@@ -102,6 +105,40 @@ const char kJaalBrowserWindowKey[] = "__JAAL_BROWSER_WINDOW__";
 #if BUILDFLAG(IS_WIN)
 // Synchronous, geometry-only message handled by the shared GPUI child.
 constexpr UINT kOverlayWheelHit = WM_APP + 0x4a;
+
+bool SetGlassAccent(HWND hwnd, bool glass, bool dark) {
+  // The accent policy keeps the desktop blur when an owned window is inactive.
+  // Windows does not expose this attribute in the SDK.
+  struct AccentPolicy {
+    int state;
+    DWORD flags;
+    DWORD gradient_color;
+    DWORD animation;
+  };
+  struct CompositionData {
+    int attribute;
+    // This layout is passed across the user32 ABI and borrows a local policy.
+    RAW_PTR_EXCLUSION void* data;
+    SIZE_T size;
+  };
+  using SetCompositionAttribute = BOOL(WINAPI*)(HWND, CompositionData*);
+  static const auto set_attribute = reinterpret_cast<SetCompositionAttribute>(
+      ::GetProcAddress(::GetModuleHandleW(L"user32.dll"),
+                       "SetWindowCompositionAttribute"));
+  const int build = base::win::OSInfo::GetInstance()->version_number().build;
+  if (build < 17763 || !set_attribute) {
+    return false;
+  }
+  constexpr int kAccentPolicy = 19;
+  constexpr int kDisabled = 0;
+  constexpr int kBlurBehind = 3;
+  constexpr int kAcrylicBlurBehind = 4;
+  const int blur_state = build >= 22000 ? kAcrylicBlurBehind : kBlurBehind;
+  AccentPolicy policy{glass ? blur_state : kDisabled, 0,
+                      glass ? (dark ? 0x6B000000u : 0x73FFFFFFu) : 0u, 0};
+  CompositionData data{kAccentPolicy, &policy, sizeof(policy)};
+  return set_attribute(hwnd, &data) != FALSE;
+}
 #endif
 
 // One axis of a jaal_placement: `start` and `end` are distances from the two
@@ -1036,23 +1073,32 @@ void JaalBrowserWindow::SetPaint(const jaal_window_paint& paint) {
   page_area_->SetPaint(paint);
 #if BUILDFLAG(IS_WIN)
   const HWND hwnd = views::HWNDForWidget(widget_.get());
-  const bool blur = paint.blur_behind && paint.opacity < 1.f;
-  if (blur != blurs_behind_) {
-    blurs_behind_ = blur;
+  const bool glass = paint.blur_behind && paint.opacity < 1.f;
+  if (!glass_dark_ || glass != blurs_behind_ ||
+      (glass && *glass_dark_ != !!paint.dark)) {
+    blurs_behind_ = glass;
+    glass_dark_ = !!paint.dark;
     // The system backdrop is drawn in the window's frame. Spread over the
     // whole client area, it shows wherever the paint lets it: Chrome draws
     // this window's contents with alpha (the native frame needs it).
     // Spread up from the bottom edge, not as a "sheet of glass" (-1): a
     // frame spread from the top brings Windows' own caption buttons with
     // it, and they showed through the clear sidebar at the top right.
-    MARGINS margins = blur ? MARGINS{0, 0, 0, 32767} : MARGINS{0, 0, 0, 0};
+    if (!glass) {
+      SetGlassAccent(hwnd, false, paint.dark);
+    }
+    MARGINS margins = glass ? MARGINS{0, 0, 0, 32767} : MARGINS{0, 0, 0, 0};
     ::DwmExtendFrameIntoClientArea(hwnd, &margins);
-    // Acrylic, the blur of what is behind the window. Chrome's default is
-    // Mica, a tint taken from the wallpaper.
     DWM_SYSTEMBACKDROP_TYPE backdrop =
-        blur ? DWMSBT_TRANSIENTWINDOW : DWMSBT_MAINWINDOW;
+        glass ? DWMSBT_NONE : DWMSBT_MAINWINDOW;
     ::DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop,
                             sizeof(backdrop));
+    if (glass && !SetGlassAccent(hwnd, true, paint.dark)) {
+      LOG(WARNING) << "jaal: accent policy unavailable";
+      backdrop = DWMSBT_TRANSIENTWINDOW;
+      ::DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop,
+                              sizeof(backdrop));
+    }
   }
   // The blur takes a light or dark tint of its own.
   BOOL dark = paint.dark ? TRUE : FALSE;

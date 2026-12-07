@@ -93,14 +93,26 @@ async function setup(browser: ReturnType<typeof start>) {
   const opened = (name: string) => waitFor(`the ${name} view`, 8_000, () => view(name));
   const current = () => readLog(log);
   const marker = (prefix: string, after: number) =>
-    waitFor(prefix, 7_000, () => current().slice(after).split(/\r?\n/).find((line) => line.startsWith(prefix)));
+    waitFor(prefix, 7_000, () => current().slice(after).split(/\r?\n/).findLast((line) => line.startsWith(prefix)));
   const layout = (section: string, theme: string, after = 0) =>
     marker(`ui: settings target layout-${section}-${theme} `, after);
   const click = async (target: string, after = 0) => {
-    const [left, top, right, bottom] = (await marker(`ui: settings target ${target} `, after))
-      .split(" ").slice(-4).map(Number);
     const settings = await opened("settings");
-    ps("postclick", settings.hwnd, Math.floor((left + right) / 2), Math.floor((top + bottom) / 2));
+    const [left, top, right, bottom] = ps("client", settings.hwnd).trim().split(/\s+/).map(Number);
+    const prefix = `ui: settings target ${target} `;
+    // GPUI can log preliminary positions before the HWND is attached and also
+    // while the search text is still changing. Click the latest visible frame.
+    const { x, y } = await waitFor(prefix, 7_000, () => {
+      const line = current().slice(after).split(/\r?\n/).findLast((entry) => entry.startsWith(prefix));
+      if (!line) return;
+      const [x0, y0, x1, y1] = line.split(" ").slice(-4).map(Number);
+      const x = Math.floor((x0 + x1) / 2);
+      const y = Math.floor((y0 + y1) / 2);
+      if (x0 < x1 && y0 < y1 && x >= 0 && x < right - left && y >= 0 && y < bottom - top) {
+        return { x, y };
+      }
+    });
+    ps("postclick", settings.hwnd, x, y);
   };
   const settings = async () => {
     const before = current().length;
@@ -157,6 +169,7 @@ try {
   const search = await first.searchAutoplay();
   const original = await first.marker("ui: settings target autoplay-", search);
   const wasOn = original.startsWith("ui: settings target autoplay-true ");
+  await first.capture("autoplay-filter", "light");
   const beforeToggle = first.current().length;
   await first.click(`autoplay-${wasOn}`, search);
   await first.marker(`ui: settings target autoplay-${!wasOn} `, beforeToggle);

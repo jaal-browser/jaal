@@ -84,14 +84,17 @@ async function check(theme: "light" | "dark") {
       return path;
     };
     const contrast = (path: string) => Number(ps("image-contrast", path, x(CLOSE_X), y(PINNED_ROW), px(4)));
-    ps("postmove", side.hwnd, x(100), y(PINNED_ROW + 25));
-    await sleep(300);
-    const idle = contrast(shot("idle"));
-    ps("postmove", side.hwnd, x(100), y(PINNED_ROW));
-    await sleep(300);
-    const hover = shot("hover");
-    const shown = contrast(hover);
-    record(`pinned close (${theme}): hover reveals the close X on an inactive pin`, idle < 10 && shown > idle + 12, hover);
+    const checkHover = async (state: "inactive" | "unloaded") => {
+      ps("postmove", side.hwnd, x(100), y(PINNED_ROW + 25));
+      await sleep(300);
+      const idle = contrast(shot(`${state}-idle`));
+      ps("postmove", side.hwnd, x(100), y(PINNED_ROW));
+      await sleep(300);
+      const hover = shot(`${state}-hover`);
+      const shown = contrast(hover);
+      record(`pinned close (${theme}): hover reveals the close X on an ${state} pin`, idle < 10 && shown > idle + 12, hover);
+    };
+    await checkHover("inactive");
 
     click(CLOSE_X, PINNED_ROW);
     const task = await waitFor("the pin gone and the closed page in the Library", 10_000, () =>
@@ -131,6 +134,7 @@ async function check(theme: "light" | "dark") {
         /ui: menu UnloadTab/.test(readLog(log)) && pins()[0]?.id === pinBeforeUnload.id && closed().length === 1,
         pinnedUrl,
       );
+      await checkHover("unloaded");
 
       click(100, PINNED_ROW);
       await waitFor("the pin's page to load again", 10_000, () => target(pinnedUrl) && layout()?.tabs.some((tab) => tab.kind === "pinned"));

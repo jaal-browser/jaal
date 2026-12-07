@@ -116,32 +116,6 @@ jobs:
           git config --global --add safe.directory '*'
           try { Add-MpPreference -ExclusionPath $env:CHROMIUM_ROOT -ErrorAction Stop } catch { "Defender exclusion not set: $_" }
 
-      # Chromium 156 needs Visual Studio 2026 (18.x) and Windows SDK
-      # 10.0.28000 with its Debugging Tools (docs/windows_build_instructions.md
-      # in the checkout). GitHub's Windows Server 2025 image, which Depot
-      # follows, has Visual Studio 2022 and SDK 10.0.26100.
-      - name: Install Visual Studio 2026 Build Tools
-        run: |
-          $existing = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\18" -Directory -ErrorAction SilentlyContinue |
-            Where-Object { Test-Path "$($_.FullName)\VC\Tools\MSVC" } | Select-Object -First 1
-          if ($existing) {
-            $vs = $existing.FullName
-            "using $vs"
-          } else {
-            $vs = "C:\Program Files\Microsoft Visual Studio\18\BuildTools"
-            Invoke-WebRequest https://aka.ms/vs/stable/vs_buildtools.exe -OutFile "$env:RUNNER_TEMP\vs_buildtools.exe"
-            $p = Start-Process -Wait -PassThru "$env:RUNNER_TEMP\vs_buildtools.exe" -ArgumentList @(
-              '--quiet', '--wait', '--norestart', '--nocache', '--installPath', "`"$vs`"",
-              '--add', 'Microsoft.VisualStudio.Workload.VCTools',
-              '--add', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
-              '--add', 'Microsoft.VisualStudio.Component.VC.ATLMFC',
-              '--includeRecommended')
-            # 3010: installed, a restart is pending; nothing here needs it.
-            if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "Build Tools install failed with $($p.ExitCode)" }
-            if (-not (Test-Path "$vs\VC\Tools\MSVC")) { throw "no MSVC in $vs after the install" }
-          }
-          "vs2026_install=$vs" >> $env:GITHUB_ENV
-
       - name: Install Windows SDK 10.0.28000 with Debugging Tools
         run: |
           $kits = "${env:ProgramFiles(x86)}\Windows Kits\10"
@@ -157,6 +131,51 @@ jobs:
           }
           foreach ($file in $header, $dbghelp) { if (-not (Test-Path $file)) { throw "missing $file" } }
           (Get-Item $dbghelp).VersionInfo.FileVersion
+
+      # Match Chromium's vcvarsall invocation for both architectures. GN
+      # configures x86 even for an x64 build.
+      - name: Install Visual Studio 2026 Build Tools
+        run: |
+          function Test-VisualStudioToolchain($path) {
+            $vcvars = "$path\VC\Auxiliary\Build\vcvarsall.bat"
+            if (-not (Test-Path -LiteralPath $vcvars)) { return $false }
+
+            foreach ($arch in 'x86', 'x64') {
+              $target = if ($arch -eq 'x86') { 'amd64_x86' } else { 'amd64' }
+              $command = 'call "{0}" {1} 10.0.28000.0 2>&1 && where.exe cl.exe 2>&1' -f $vcvars, $target
+              $output = cmd.exe /d /c $command
+              $code = $LASTEXITCODE
+              # vcvarsall can succeed without setting up a compiler. Check
+              # the first cl.exe on PATH, which is the one Chromium uses.
+              $compiler = $output | Where-Object { $_ -like '*\cl.exe' } | Select-Object -First 1
+              if ($code -ne 0 -or $compiler -notlike "$path\VC\Tools\MSVC\*\bin\Hostx64\$arch\cl.exe") {
+                Write-Host "$path cannot configure the $arch toolchain:"
+                $output | ForEach-Object { Write-Host $_ }
+                return $false
+              }
+            }
+            return $true
+          }
+
+          $existing = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\18" -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-VisualStudioToolchain $_.FullName } | Select-Object -First 1
+          if ($existing) {
+            $vs = $existing.FullName
+            "using $vs"
+          } else {
+            $vs = "C:\Program Files\Microsoft Visual Studio\18\BuildTools"
+            Invoke-WebRequest https://aka.ms/vs/stable/vs_buildtools.exe -OutFile "$env:RUNNER_TEMP\vs_buildtools.exe"
+            $p = Start-Process -Wait -PassThru "$env:RUNNER_TEMP\vs_buildtools.exe" -ArgumentList @(
+              '--quiet', '--wait', '--norestart', '--nocache', '--installPath', "`"$vs`"",
+              '--add', 'Microsoft.VisualStudio.Workload.VCTools',
+              '--add', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+              '--add', 'Microsoft.VisualStudio.Component.VC.ATLMFC',
+              '--includeRecommended')
+            # 3010: installed, a restart is pending; nothing here needs it.
+            if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "Build Tools install failed with $($p.ExitCode)" }
+            if (-not (Test-VisualStudioToolchain $vs)) { throw "Build Tools cannot configure x86 and x64 in $vs" }
+          }
+          "vs2026_install=$vs" >> $env:GITHUB_ENV
 
       - name: depot_tools
         run: |
@@ -294,29 +313,75 @@ jobs:
           path: target\release\jaal_ui.dll
           if-no-files-found: error
 
-      - name: Install the packaged browser for verification
-        id: install
+      - name: Verify the fallback ZIP installs
         env:
           APP: ${{ steps.package.outputs.app }}
         run: |
-          $testInstall = "$env:GITHUB_WORKSPACE\target\profiles\optimized-install"
-          & "$env:RUNNER_TEMP\dist\$env:APP\install.ps1" -Destination $testInstall -NoShortcuts -RegistryRoot 'HKCU:\Software\JaalBuildVerify'
-          "JAAL_ENGINE_OUT=$testInstall\Application" >> $env:GITHUB_ENV
+          $zipInstall = "$env:RUNNER_TEMP\zip-install"
+          & "$env:RUNNER_TEMP\dist\$env:APP\install.ps1" -Destination $zipInstall -NoShortcuts -RegistryRoot 'HKCU:\Software\JaalBuildVerify'
 
+      - name: Install the Windows release for verification
+        id: install
+        env:
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          $channel = if ($env:VERSION.Contains('-')) { 'alpha' } else { 'stable' }
+          $setup = "$env:RUNNER_TEMP\updates\jaal-browser-$channel-Setup.exe"
+          $testInstall = "$env:RUNNER_TEMP\release-install"
+          $evidence = New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\target\profiles"
+          $log = Join-Path $evidence.FullName 'jaal-setup.log'
+          $process = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @(
+            '--silent', '--installto', "`"$testInstall`"", '--log', "`"$log`""
+          )
+          if ($process.ExitCode -ne 0) { throw "Setup.exe failed with exit code $($process.ExitCode)" }
+          $installed = [xml](Get-Content "$testInstall\current\sq.version" -Raw)
+          if ($installed.package.metadata.version -ne $env:VERSION) {
+            throw "Expected $env:VERSION in sq.version, found $($installed.package.metadata.version)"
+          }
+          foreach ($file in 'jaal.exe', 'Update.exe', 'current\chrome.exe', 'current\jaal_ui.dll') {
+            if (-not (Test-Path -LiteralPath "$testInstall\$file" -PathType Leaf)) {
+              throw "Setup.exe did not install $file"
+            }
+          }
+          "JAAL_ENGINE_OUT=$testInstall\current" >> $env:GITHUB_ENV
+
+      - name: Enable animation effects for the sidebar check
+        run: |
+          Add-Type -Namespace Jaal -Name AnimationEffects -MemberDefinition @'
+          [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+          public static extern bool Get(uint action, uint unused, out int enabled, uint flags);
+          [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+          public static extern bool Set(uint action, uint unused, IntPtr enabled, uint flags);
+          '@
+          $enabled = 0
+          if (-not [Jaal.AnimationEffects]::Get(0x1042, 0, [ref]$enabled, 0)) { throw 'Could not read Windows animation effects' }
+          "Windows animation effects before setup: $enabled"
+          if (-not $enabled -and -not [Jaal.AnimationEffects]::Set(0x1043, 0, [IntPtr]1, 0)) {
+            throw 'Could not enable Windows animation effects'
+          }
+          if (-not [Jaal.AnimationEffects]::Get(0x1042, 0, [ref]$enabled, 0) -or -not $enabled) {
+            throw 'Windows animation effects are disabled'
+          }
+
+      # On an inactive desktop Chromium's network service can die during startup.
       - name: Check the optimized browser
-        run: bun engine/scripts/checks.ts --jobs 2
+        run: bun engine/scripts/checks.ts --jobs 1 --runner-desktop
 
       - name: Run the daily-use check
         if: '!cancelled() && steps.install.outcome == ''success'''
         run: bun engine/scripts/check-daily.ts
 
       - name: Upload browser check evidence
-        if: '!cancelled() && steps.install.outcome == ''success'''
+        if: '!cancelled() && (steps.install.outcome == ''success'' || steps.install.outcome == ''failure'')'
         uses: actions/upload-artifact@v4
         with:
           name: windows-browser-checks
           path: |
             target/profiles/check-runs
+            target/profiles/engine-*/run-*/*.log
+            target/profiles/engine-*/run-*/*.png
+            target/profiles/engine-*/run-*/shots/*.png
+            target/profiles/jaal-setup.log
             target/daily
           if-no-files-found: ignore
 

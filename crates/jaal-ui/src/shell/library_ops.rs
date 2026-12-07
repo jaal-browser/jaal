@@ -113,7 +113,10 @@ impl Shell {
             .tracks
             .iter()
             .filter(|(tab, track)| {
-                now - track.last_seen >= library::ARCHIVE_AFTER_SECS
+                self.settings
+                    .archive
+                    .seconds()
+                    .is_some_and(|seconds| now - track.last_seen >= seconds)
                     && Some(**tab) != self.active
                     && matches!(self.places.get(tab), Some(Place::Today(_)))
                     && !self.row_for(**tab).is_some_and(|row| row.audible)
@@ -277,6 +280,8 @@ impl Shell {
                 self.places.insert(tab, Place::Today(space));
                 if woke {
                     self.woke.insert(tab);
+                }
+                if woke || self.settings.new_tabs_at_top {
                     // Before the space's other Today tabs.
                     if let Some(first) = self.strip.iter().position(|other| {
                         self.places.get(other) == Some(&Place::Today(space)) && *other != tab
@@ -369,6 +374,7 @@ impl Shell {
     }
 
     pub(super) fn open_library(&mut self, section: Section, cx: &mut Context<Self>) {
+        self.close_settings(false, cx);
         self.hide_thread(false, cx);
         if let Some(library) = &self.library_view {
             if let Some((window, _)) = library.child {
@@ -453,6 +459,17 @@ impl Shell {
     /// Keeps the Library over the page as the layout changes.
     pub(super) fn place_library(&mut self, placement: Placement) {
         self.page_placement = placement;
+        if let Some((_, view)) = self
+            .settings_view
+            .as_ref()
+            .and_then(|settings| settings.child)
+        {
+            let _ = self.engine.update_view(
+                self.engine_window,
+                view,
+                jaal_engine::ViewOptions::opaque(placement),
+            );
+        }
         if let Some((_, view)) = self.thread_view.as_ref().and_then(|thread| thread.child) {
             let _ = self.engine.update_view(
                 self.engine_window,

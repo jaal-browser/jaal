@@ -364,6 +364,20 @@ pub(crate) fn rank(input: Query<'_>) -> Ranked {
     if let Some(row) = close_tabs(&needle, input.close_targets) {
         offer(&mut hits, COMMAND, Hit::Row(row));
     }
+    if let Some(settings) = bar_model::for_setting(text)
+        && let Some(Block::Row(mut row)) = settings.blocks.into_iter().next()
+        && !hits
+            .iter()
+            .any(|(_, hit)| matches!(hit, Hit::Row(current) if current.pick == row.pick))
+    {
+        row.kind = "Command".into();
+        let score = if crate::settings::is_settings_url(text) {
+            EXACT_URL + 20
+        } else {
+            COMMAND - 1
+        };
+        offer(&mut hits, score, Hit::Row(row));
+    }
 
     for page in input.library.iter().chain(&input.catalog.pages) {
         let score = if page.address_key == needle && !page.url.is_empty()

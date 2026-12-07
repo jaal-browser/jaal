@@ -124,6 +124,8 @@ impl Shell {
     pub(super) fn on_tab_inserted(&mut self, tab: Tab, index: Option<usize>) {
         let index = index.unwrap_or(self.strip.len()).min(self.strip.len());
         self.strip.insert(index, tab);
+        let launching = self.launch_tabs > 0;
+        self.launch_tabs = self.launch_tabs.saturating_sub(1);
         if self.places.contains_key(&tab) {
             self.save_layout();
             return;
@@ -135,6 +137,16 @@ impl Shell {
             .filter(|place| self.place_is_free(*place));
         let place = restored.unwrap_or(Place::Today(self.layout.active_space));
         self.places.insert(tab, place);
+        if !launching
+            && self.restoring.is_none()
+            && self.settings.new_tabs_at_top
+            && let Place::Today(space) = place
+            && let Some(first) = self.strip[..index]
+                .iter()
+                .position(|other| self.places.get(other) == Some(&Place::Today(space)))
+        {
+            let _ = self.engine.move_tab(tab, first);
+        }
         self.save_layout();
     }
 
@@ -363,7 +375,7 @@ impl Shell {
     /// The window's colors follow the active space.
     pub(super) fn apply_space_theme(&mut self) {
         let space = self.layout.active();
-        self.theme = Theme::of_space(space, self.dark);
+        self.theme = self.settings_theme(&space.look);
         self.apply_window_style();
         // The space editor recolors itself; this often runs inside its own
         // update, where the sidebar can't reach it.
@@ -624,6 +636,8 @@ impl Shell {
             ),
             Entry::item(Some(icons::SIDEBAR), "Hide sidebar", Action::HideSidebar)
                 .with_shortcut(crate::shortcut_label("Ctrl+S")),
+            Entry::item(Some(icons::SITE), "Settings", Action::Settings)
+                .with_shortcut(crate::shortcut_label("Ctrl+,")),
         ]
     }
 
@@ -729,6 +743,9 @@ impl Shell {
     pub fn run_menu_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         log(&format!("ui: menu {action:?}"));
         match action {
+            Action::Settings => {
+                self.open_settings(crate::settings::Section::General, String::new(), cx)
+            }
             Action::CopyLink(url) => cx.write_to_clipboard(ClipboardItem::new_string(url)),
             Action::PinExtension(id, pinned) => self.set_extension_pinned(&id, pinned, cx),
             Action::ManageExtension(id) => {

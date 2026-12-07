@@ -160,9 +160,9 @@ fn typed_intent_table() {
         Pick::Run(Run::Menu(Action::NewSpace)),
     );
     assert_cases(
-        &["settings", "Settings", " settings "],
+        &["settings", "Settings", " settings ", "jaal://settings"],
         "Command",
-        Pick::Run(Run::OpenPage("chrome://settings")),
+        Pick::Run(Run::Settings(crate::settings::Section::General, "")),
     );
     assert_cases(
         &["clear today", "Clear Today in Home", "CLEAR TODAY"],
@@ -545,7 +545,8 @@ fn ranks_each_keystroke_with_ten_thousand_history_entries() {
         time::{Duration, Instant},
     };
     let mut fixture = Fixture::new();
-    for n in 0..(10_000 - fixture.catalog.pages.len()) {
+    fixture.catalog.pages.clear();
+    for n in 0..10_000 {
         let url = format!("https://site{n}.example.org/garden/{n}");
         fixture.catalog.pages.push(page(
             Source::History,

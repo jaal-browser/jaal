@@ -139,6 +139,81 @@ fn check() -> Result<Option<Ready>, velopack::Error> {
     Ok(None)
 }
 
+pub(crate) fn build_info() -> (String, String) {
+    match auto_locate_app_manifest(LocationContext::FromCurrentExe) {
+        Ok(locator) => (
+            locator.get_manifest_version().to_string(),
+            locator.get_manifest_channel(),
+        ),
+        Err(_) => (
+            crate::settings::APP_VERSION.trim().into(),
+            "Development".into(),
+        ),
+    }
+}
+
+fn start_check() -> Result<
+    futures::channel::oneshot::Receiver<Result<Option<Ready>, velopack::Error>>,
+    std::io::Error,
+> {
+    let (send, receive) = futures::channel::oneshot::channel();
+    std::thread::Builder::new()
+        .name("jaal-update".into())
+        .spawn(move || {
+            use windows_sys::Win32::System::Threading::{
+                GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+            };
+            // Windows background mode lowers both CPU and I/O priority.
+            unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
+            let _ = send.send(check());
+        })?;
+    Ok(receive)
+}
+
+impl crate::shell::Shell {
+    fn finish_update_check(
+        &mut self,
+        result: Result<Option<Ready>, String>,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        self.update_checking = false;
+        self.update_status = match result {
+            Ok(Some(ready)) => {
+                let message = format!("Version {} is ready to install.", ready.package.Version);
+                crate::log(&format!("update: ready {}", ready.package.Version));
+                self.pending_update = Some(PendingUpdate {
+                    ready,
+                    restart: self.update_restart.clone(),
+                });
+                message
+            }
+            Ok(None) => "No updates found.".into(),
+            Err(error) => {
+                crate::log(&format!("update: check failed: {error}"));
+                "Could not check for updates.".into()
+            }
+        };
+        self.refresh_settings(cx);
+        cx.notify();
+    }
+}
+
+async fn receive_check() -> Result<Option<Ready>, String> {
+    start_check()
+        .map_err(|error| error.to_string())?
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
+}
+
+pub(crate) fn check_now(cx: &mut gpui::Context<crate::shell::Shell>) {
+    cx.spawn(async move |shell, cx| {
+        let result = receive_check().await;
+        let _ = shell.update(cx, |shell, cx| shell.finish_update_check(result, cx));
+    })
+    .detach();
+}
+
 pub(crate) fn watch(
     shell: gpui::WindowHandle<crate::shell::Shell>,
     args: &[String],
@@ -146,6 +221,7 @@ pub(crate) fn watch(
     restart: Restart,
     cx: &mut gpui::App,
 ) {
+    let _ = shell.update(cx, |shell, _, _| shell.update_restart = restart);
     let mut delays = check_delays(first_run, args).peekable();
     if delays.peek().is_none() {
         return;
@@ -158,33 +234,22 @@ pub(crate) fn watch(
     cx.spawn(async move |cx| {
         for delay in delays {
             clock.timer(delay).await;
-            let (send, receive) = futures::channel::oneshot::channel();
-            let worker = std::thread::Builder::new()
-                .name("jaal-update".into())
-                .spawn(move || {
-                    use windows_sys::Win32::System::Threading::{
-                        GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
-                    };
-                    // Windows background mode lowers both CPU and I/O priority.
-                    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
-                    let result = check();
-                    let _ = send.send(result);
-                });
-            if let Err(error) = worker {
-                crate::log(&format!("update: could not start check: {error}"));
-                continue;
-            }
-            match receive.await {
-                Ok(Ok(Some(ready))) => {
-                    let _ = shell.update(cx, |shell, _, cx| {
-                        crate::log(&format!("update: ready {}", ready.package.Version));
-                        shell.pending_update = Some(PendingUpdate { ready, restart });
-                        cx.notify();
-                    });
-                    break;
+            match shell.update(cx, |shell, _, _| {
+                if shell.pending_update.is_some() || shell.update_checking {
+                    return false;
                 }
-                Ok(Err(error)) => crate::log(&format!("update: check failed: {error}")),
-                _ => {}
+                shell.update_checking = true;
+                true
+            }) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(_) => break,
+            }
+            let result = receive_check().await;
+            let ready = matches!(result, Ok(Some(_)));
+            let _ = shell.update(cx, |shell, _, cx| shell.finish_update_check(result, cx));
+            if ready {
+                break;
             }
         }
     })

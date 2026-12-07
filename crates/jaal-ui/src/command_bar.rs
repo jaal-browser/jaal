@@ -360,6 +360,9 @@ impl CommandBar {
         self.can_promote_chrome = false;
         if self.commands_mode {
             self.set_bang(None);
+            if let Some(settings) = bar_model::for_setting(&self.typed) {
+                return settings;
+            }
             let mut commands = bar_model::for_commands(&self.typed, &self.context.commands);
             if let Some(row) = composer::close_tabs(
                 &self.typed.trim().to_lowercase(),

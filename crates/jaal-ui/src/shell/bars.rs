@@ -19,6 +19,7 @@ impl Shell {
         if self.native_modal || self.layout_mode == Some(LayoutMode::PageAlone) {
             return;
         }
+        self.close_settings(false, cx);
         self.close_command_bar(false, cx);
         self.composer_input = (mode == BarMode::NewTab).then(Vec::new);
         let _ = self.engine.refresh_composer(self.engine_window);
@@ -297,22 +298,14 @@ impl Shell {
         self.later_in_window(cx, move |this, window, cx| {
             log(&format!("ui: bar runs {run:?}"));
             match run {
+                Run::Settings(section, query) => this.open_settings(section, query.into(), cx),
                 Run::Shortcut(shortcut) => this.run_shortcut(shortcut, window, cx),
                 Run::Menu(action) => this.run_menu_action(action, window, cx),
                 Run::ClearToday => this.clear_today(cx),
                 Run::OpenPage(url) => this.open_tab(url, cx),
                 Run::SwitchSpace(id) => this.set_active_space(id, true, cx),
                 Run::SetDarkMode => {
-                    let id = this.layout.active_space;
-                    if let Some(space) = this.layout.spaces.iter_mut().find(|space| space.id == id)
-                    {
-                        space.look.mode = crate::look::Mode::Dark;
-                    }
-                    this.color_change = None;
-                    this.theme = crate::theme::Theme::of_space(this.layout.active(), this.dark);
-                    this.apply_window_style();
-                    this.save_layout();
-                    cx.notify();
+                    this.change_setting(crate::settings::Setting::Theme, "dark", cx)
                 }
                 Run::CloseTabs { host, tabs } => {
                     for tab in tabs {

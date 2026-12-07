@@ -1,6 +1,6 @@
 use std::sync::{Arc, LazyLock};
 
-use crate::search_bangs::{BuiltinBang, builtin_bangs};
+use crate::search_bangs::builtin_bangs;
 
 #[derive(Debug, Clone, serde::Deserialize)]
 pub(crate) struct KeywordEngine {
@@ -42,8 +42,6 @@ impl SiteQuery<'_> {
     }
 }
 
-static BUILTINS: LazyLock<Vec<BuiltinBang>> = LazyLock::new(|| builtin_bangs().collect());
-
 pub(crate) fn builtin_icon(home: &str) -> Option<Arc<gpui::RenderImage>> {
     // Each 32 px cell is the site's public favicon in catalog order, sourced
     // from the Google favicon cache and the DuckDuckGo cache. Bundling them
@@ -58,7 +56,7 @@ pub(crate) fn builtin_icon(home: &str) -> Option<Arc<gpui::RenderImage>> {
         .expect("bundled bang icons are PNG pixels")
         .into_rgba8()
     });
-    let n = BUILTINS.iter().position(|entry| entry.home == home)? as u32;
+    let n = builtin_bangs().position(|entry| entry.home == home)? as u32;
     let pixels =
         image::imageops::crop_imm(&*ICONS, n % COLUMNS * SIZE, n / COLUMNS * SIZE, SIZE, SIZE)
             .to_image();
@@ -82,7 +80,7 @@ fn custom<'a>(name: &str, engines: &'a [KeywordEngine]) -> Option<Engine<'a>> {
 
 pub(super) fn target<'a>(name: &str, engines: &'a [KeywordEngine]) -> Option<Engine<'a>> {
     custom(name, engines).or_else(|| {
-        BUILTINS.iter().find_map(|engine| {
+        builtin_bangs().find_map(|engine| {
             engine
                 .aliases
                 .split_ascii_whitespace()

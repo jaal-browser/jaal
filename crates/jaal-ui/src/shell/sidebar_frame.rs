@@ -116,7 +116,7 @@ impl Shell {
             .on_action(cx.listener(|this, _: &NewTab, window, cx| {
                 this.run_shortcut(Shortcut::NewTab, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+            .on_action(cx.listener(|this, _: &super::OpenSettings, window, cx| {
                 this.run_shortcut(Shortcut::OpenSettings, window, cx)
             }))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {

@@ -212,7 +212,9 @@ fn start_browser(
     if config.urls.is_empty()
         && let Err(error) = engine.restore_session(window)
     {
-        log(&format!("could not restore the last session: {error}"));
+        if error != jaal_engine::Error::Cancelled {
+            log(&format!("could not restore the last session: {error}"));
+        }
         config.restore = false;
         let _ = engine.open_tab(window, "about:blank", true);
     }
@@ -225,11 +227,15 @@ fn start_browser(
     };
     cx.open_window(options, |gpui_window, cx| {
         cx.new(|cx| {
-            let mut shell = shell::Shell::new(engine, window, &config, receiver, gpui_window, cx);
             if launch_settings {
-                shell.open_settings(settings::Section::General, String::new(), cx);
+                let shell = cx.entity().downgrade();
+                cx.defer(move |cx| {
+                    let _ = shell.update(cx, |shell, cx| {
+                        shell.open_settings(settings::Section::General, String::new(), cx);
+                    });
+                });
             }
-            shell
+            shell::Shell::new(engine, window, &config, receiver, gpui_window, cx)
         })
     })
     .map_err(|error| log(&format!("could not open the sidebar: {error}")))

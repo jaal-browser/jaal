@@ -504,7 +504,7 @@ impl Render for SettingsView {
         let background = if theme.dark {
             oklch(0.17, 0.006, theme.hue, 1.)
         } else {
-            gpui::white()
+            oklch(1., 0., 0., 1.)
         };
         let layout = format!(
             "layout-{:?}-{}",

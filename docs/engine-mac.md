@@ -9,7 +9,7 @@ Target Apple Silicon. Keep Chromium's launcher, Views window, AppKit loop and ta
 - Keep Chromium in charge of `NSApp` and its delegate. Port GPUI's attached-mode startup and bridge activation, URL opens, Dock reopen and quit through Chromium's controller. Defer focus and geometry work that would re-enter GPUI. Use [Ardia's attached mode][gpui-mac] and [lifetime hooks][lifetime] as references.
 - Keep the existing C function table and borrowed handle lifetimes. Implement Mac native handles, attach/update/detach, focus and window drag in the platform adapter. Recheck ABI sizes and the Rust wrapper on arm64.
 - Reuse Chromium's tab, download, autocomplete, extension and prompt services. Verify AppKit popup anchors, modal sheets and default-browser registration. Add Mac import discovery under `~/Library/Application Support` with bundle IDs and Launch Services. Use fixture profiles and CSV for locked passwords.
-- Review individual Ardia hunks for provenance before copying. Attribute Apache-2.0 excerpts and their exact source SHAs in [third_party/ardia/NOTICE](../third_party/ardia/NOTICE), with the required license and notices. Keep Helium and uBlock Origin code out of the port. [Ardia's NOTICE][notice]
+- Review individual Ardia hunks for provenance before copying. Attribute Apache-2.0 excerpts and their exact source SHAs in [third_party/ardia/NOTICE](../third_party/ardia/NOTICE), with the required license and notices. Helium's patches and uBlock Origin are part of jaal under GPL-3.0; the [Helium plan](engine-helium.md) says which patches and how uBO loads on the Mac. [Ardia's NOTICE][notice]
 
 ## Build and package
 

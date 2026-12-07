@@ -2,6 +2,7 @@ mod bars;
 mod downloads_view;
 mod library_ops;
 mod media_view;
+mod menu_popup;
 #[cfg(feature = "mock")]
 mod mock_view;
 mod settings_ops;
@@ -315,6 +316,10 @@ pub struct Shell {
     /// The window is closing: nothing more is saved.
     closing: bool,
     menu: Option<OpenMenu>,
+    menu_tab: Option<Tab>,
+    menu_previous_focus: Option<gpui::FocusHandle>,
+    menu_popups: [Option<menu_popup::Popup>; 2],
+    menu_hover_task: Option<gpui::Task<()>>,
     menu_focus: FocusHandle,
     space_editor: Option<Entity<SpaceEditor>>,
     /// Whether the space editor's icon picker is open: the window reaches
@@ -388,6 +393,7 @@ pub struct Shell {
     /// The window's colors fading from the last space's hues, since when.
     color_change: Option<(Look, std::time::Instant)>,
     theme: Theme,
+    transparency_enabled: bool,
     bench: BenchConfig,
     first_load_marked: bool,
     #[cfg(feature = "mock")]
@@ -438,7 +444,9 @@ impl Shell {
             }
             None => (crate::settings::Settings::default(), None),
         };
-        let theme = Self::theme_with_settings(&layout.active().look, dark, &settings);
+        let transparency_enabled = crate::look::transparency_enabled(engine.is_mock());
+        let theme =
+            Self::theme_with_settings(&layout.active().look, dark, &settings, transparency_enabled);
         let restoring = config.restore.then(|| layout.tabs.clone());
         let view = if engine.is_mock() {
             NativeView::from_raw(std::ptr::null_mut())
@@ -460,7 +468,9 @@ impl Shell {
             // floats over the sidebar closes, as a menu does on a click
             // outside it.
             cx.observe_window_activation(window, |this, window, cx| {
-                if !window.is_window_active() {
+                if window.is_window_active() {
+                    this.refresh_transparency(cx);
+                } else {
                     this.close_site_panel(cx);
                     this.close_menu(cx);
                     this.close_downloads(cx);
@@ -553,6 +563,10 @@ impl Shell {
             hold_space: false,
             closing: false,
             menu: None,
+            menu_tab: None,
+            menu_previous_focus: None,
+            menu_popups: [None, None],
+            menu_hover_task: None,
             menu_focus: cx.focus_handle(),
             space_editor: None,
             space_editor_picker: false,
@@ -612,6 +626,7 @@ impl Shell {
             swipe: crate::swipe::Swipe::default(),
             color_change: None,
             theme,
+            transparency_enabled,
             bench: config.bench.clone(),
             first_load_marked: false,
             #[cfg(feature = "mock")]
@@ -794,7 +809,13 @@ impl Shell {
                 }
             }
             Event::WindowState(info) if info.window == self.engine_window => {
+                let was_active = self.info.is_some_and(|info| info.active);
                 self.info = Some(info);
+                if info.active && !was_active {
+                    self.refresh_transparency(cx);
+                } else if was_active && !info.active {
+                    self.close_menu(cx);
+                }
                 self.apply_layout(cx);
                 cx.notify();
             }
@@ -1101,6 +1122,18 @@ impl Shell {
 
     fn theme_hues(&self) -> Look {
         self.layout.active().look.clone()
+    }
+
+    fn refresh_transparency(&mut self, cx: &mut Context<Self>) {
+        let enabled = crate::look::transparency_enabled(self.engine.is_mock());
+        if enabled != self.transparency_enabled {
+            self.transparency_enabled = enabled;
+            self.apply_space_theme();
+            if let Some(editor) = &self.space_editor {
+                editor.update(cx, |editor, cx| editor.set_transparency(enabled, cx));
+            }
+            cx.notify();
+        }
     }
 
     fn start_color_change(&mut self, from: Look) {
@@ -1881,6 +1914,136 @@ mod mock {
                 .unwrap();
             cx.run_until_parked();
             tab
+        }
+
+        #[gpui::test]
+        fn keyboard_opens_later_and_snoozes_a_tab(cx: &mut TestAppContext) {
+            use crate::menu::Entry;
+            let (_mock, window) = browser(cx);
+            let open = |cx: &mut TestAppContext| {
+                window
+                    .update(cx, |shell, window, cx| {
+                        let tab = shell.tabs()[0].tab;
+                        let entries = vec![
+                            Entry::item(None, "Copy link", Action::CopyLink(OTHER.into())),
+                            Entry::item(None, "Pin in Personal", Action::PinTab(tab)),
+                            Entry::item(None, "Add to favorites", Action::FavoriteTab(tab)),
+                            Entry::Separator,
+                            Entry::submenu(
+                                None,
+                                "Later",
+                                vec![
+                                    Entry::item(
+                                        None,
+                                        "In an hour",
+                                        Action::Snooze(
+                                            tab,
+                                            library::now() + 3600,
+                                            "In an hour".into(),
+                                        ),
+                                    ),
+                                    Entry::item(
+                                        None,
+                                        "This evening",
+                                        Action::Snooze(
+                                            tab,
+                                            library::now() + 7200,
+                                            "This evening".into(),
+                                        ),
+                                    ),
+                                ],
+                            ),
+                        ];
+                        assert!(shell.open_popup_menu(
+                            &entries,
+                            gpui::point(px(90.), px(160.)),
+                            window,
+                            cx
+                        ));
+                    })
+                    .unwrap();
+                cx.run_until_parked();
+            };
+            open(cx);
+            cx.simulate_keystrokes(window.into(), "down down down down right escape");
+            window
+                .update(cx, |shell, _, _| {
+                    assert!(shell.menu.as_ref().is_some_and(|menu| menu.sub.is_none()));
+                })
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), "escape");
+            window
+                .update(cx, |shell, _, _| assert!(shell.menu.is_none()))
+                .unwrap();
+            open(cx);
+            cx.simulate_keystrokes(window.into(), "down down down down right down enter");
+            cx.run_until_parked();
+            window
+                .update(cx, |shell, _, _| {
+                    assert!(shell.menu.is_none());
+                    let waiting = shell.library.waiting();
+                    assert_eq!(waiting.len(), 1);
+                    assert_eq!(waiting[0].later.as_ref().unwrap().label, "This evening");
+                })
+                .unwrap();
+        }
+
+        #[gpui::test]
+        fn diagonal_pointer_movement_preserves_later_until_the_aim_hold_expires(
+            cx: &mut TestAppContext,
+        ) {
+            use crate::menu::Entry;
+            use gpui::{Modifiers, point};
+            use std::time::Duration;
+
+            let (_mock, window) = browser(cx);
+            window
+                .update(cx, |shell, window, cx| {
+                    let tab = shell.tabs()[0].tab;
+                    let entries = vec![
+                        Entry::submenu(
+                            None,
+                            "Later",
+                            vec![
+                                Entry::item(None, "First", Action::NewTab),
+                                Entry::item(None, "Second", Action::NewTab),
+                                Entry::item(None, "Third", Action::NewTab),
+                            ],
+                        ),
+                        Entry::item(None, "Mute tab", Action::MuteTab(tab, true)),
+                    ];
+                    assert!(shell.open_popup_menu(&entries, point(px(30.), px(60.)), window, cx));
+                })
+                .unwrap();
+            cx.run_until_parked();
+            let hovered = |cx: &mut TestAppContext, x, y| {
+                VisualTestContext::from_window(window.into(), cx).simulate_mouse_move(
+                    point(px(x), px(y)),
+                    None,
+                    Modifiers::default(),
+                );
+            };
+            let advance = |cx: &mut TestAppContext, ms| {
+                cx.executor().advance_clock(Duration::from_millis(ms));
+                cx.run_until_parked();
+            };
+            let submenu_open = |cx: &mut TestAppContext| {
+                window
+                    .update(cx, |shell, _, _| {
+                        shell.menu.as_ref().unwrap().sub == Some(0)
+                    })
+                    .unwrap()
+            };
+            hovered(cx, 130., 80.);
+            advance(cx, 119);
+            assert!(!submenu_open(cx));
+            advance(cx, 1);
+            assert!(submenu_open(cx));
+            hovered(cx, 218., 110.);
+            advance(cx, 200);
+            assert!(submenu_open(cx));
+            advance(cx, 60);
+            assert!(!submenu_open(cx));
         }
 
         #[gpui::test]

@@ -337,6 +337,11 @@ export function owned(hwnd: string): TopLevelWindow[] {
   return parseTopLevel(ps("owned", hwnd));
 }
 
+/// A passive GPUI menu is owned by the native browser window.
+export function menuPopup(hwnd: string, except?: string): TopLevelWindow | undefined {
+  return owned(hwnd).find(window => window.className === "Zed::Window" && window.hwnd !== except);
+}
+
 /// The visible top-level windows of a process.
 export function topLevel(pid: number): TopLevelWindow[] {
   return parseTopLevel(ps("toplevel", pid));

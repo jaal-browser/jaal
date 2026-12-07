@@ -98,6 +98,7 @@ pub struct SpaceEditor {
     name: Entity<TextInput>,
     /// Whether the system is dark: the space's own mode decides the rest.
     system_dark: bool,
+    transparency_enabled: bool,
     /// The sidebar is on the right: the picker opens left of the editor.
     sidebar_right: bool,
     theme: Theme,
@@ -112,6 +113,15 @@ pub struct SpaceEditor {
 }
 
 impl SpaceEditor {
+    pub(crate) fn set_transparency(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.transparency_enabled = enabled;
+        self.theme = Theme::of_space(&self.space, self.system_dark, enabled);
+        if !enabled && matches!(self.drag, Some(Drag::Dial { .. })) {
+            self.drag = None;
+        }
+        cx.notify();
+    }
+
     /// A new editor for `space`, with the keyboard in its name.
     pub fn new(
         shell: WeakEntity<Shell>,
@@ -122,7 +132,7 @@ impl SpaceEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let theme = Theme::of_space(&space, system_dark);
+        let theme = Theme::of_space(&space, system_dark, true);
         let name = cx.new(|cx| {
             let mut input = TextInput::new(
                 "Name",
@@ -160,6 +170,7 @@ impl SpaceEditor {
             mode,
             name,
             system_dark,
+            transparency_enabled: true,
             sidebar_right,
             theme,
             picker_open: false,
@@ -182,7 +193,7 @@ impl SpaceEditor {
             .shell
             .update(cx, |shell, cx| shell.update_space(space, save, cx));
         // The editor follows the space's colors, as the window does.
-        self.theme = Theme::of_space(&self.space, self.system_dark);
+        self.theme = Theme::of_space(&self.space, self.system_dark, self.transparency_enabled);
         cx.notify();
     }
 
@@ -627,6 +638,7 @@ impl SpaceEditor {
         let theme = &self.theme;
         let grain = self.space.look.grain;
         let opacity = self.space.look.opacity.clamp(MIN_OPACITY, 1.);
+        let transparency_enabled = self.transparency_enabled;
         let (dim, lit) = (theme.line_strong, theme.ink_3);
         let bounds = self.wave_bounds.clone();
         let wave = div()
@@ -701,7 +713,8 @@ impl SpaceEditor {
             .id("opacity")
             .size(px(DIAL))
             .flex_none()
-            .cursor_ns_resize()
+            .when(transparency_enabled, |dial| dial.cursor_ns_resize())
+            .when(!transparency_enabled, |dial| dial.opacity(0.35))
             .child(
                 canvas(
                     |_, _, _| {},
@@ -750,6 +763,9 @@ impl SpaceEditor {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    if !this.transparency_enabled {
+                        return;
+                    }
                     this.drag = Some(Drag::Dial {
                         from_y: f32::from(event.position.y),
                         from: opacity,
@@ -757,12 +773,12 @@ impl SpaceEditor {
                     cx.notify();
                 }),
             );
-        let value = |name: &'static str, share: f32| {
+        let value = |name: &'static str, value: String| {
             div().flex().gap(px(4.)).child(name).child(
                 div()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.ink_2)
-                    .child(format!("{}%", (share * 100.).round())),
+                    .child(value),
             )
         };
         div()
@@ -785,9 +801,24 @@ impl SpaceEditor {
                     .justify_between()
                     .text_size(px(11.5))
                     .text_color(theme.ink_3)
-                    .child(value("Grain", grain))
-                    .child(value("Opacity", opacity)),
+                    .child(value("Grain", format!("{}%", (grain * 100.).round())))
+                    .child(value(
+                        "Opacity",
+                        match opacity {
+                            0. => "Glass".into(),
+                            1. => "Solid".into(),
+                            _ => format!("{}%", (opacity * 100.).round()),
+                        },
+                    )),
             )
+            .when(!transparency_enabled, |column| {
+                column.child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(theme.ink_3)
+                        .child("Transparency effects are off in Windows"),
+                )
+            })
     }
 
     fn render_picker(&self, max_height: Pixels, cx: &mut Context<Self>) -> impl IntoElement {

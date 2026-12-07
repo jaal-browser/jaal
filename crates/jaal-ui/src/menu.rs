@@ -2,11 +2,7 @@
 //! view): "every menu is the command bar's glass, one size down, and the
 //! pointed row takes the accent tint".
 //!
-//! A menu is drawn inside the sidebar's own window, on top of its lists, not
-//! in a window of its own over the page like the site controls. Windows
-//! clips a child window wherever a sibling covers it, even where the sibling
-//! is see-through, so a menu window would blank the sidebar rows around it.
-//! The menu fits the sidebar's width, so it stays inside it.
+//! Each menu box is placed in browser client DIPs and shown above the page.
 
 use crate::sidebar::Id;
 use gpui::SharedString;
@@ -20,6 +16,72 @@ pub const SEPARATOR_HEIGHT: f32 = 9.;
 pub const RADIUS: f32 = 11.;
 /// How far a menu stays from the window's edges.
 const EDGE: f32 = 8.;
+const SUBMENU_GAP: f32 = 2.;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl Rect {
+    pub fn right(self) -> f32 {
+        self.x + self.width
+    }
+
+    pub fn bottom(self) -> f32 {
+        self.y + self.height
+    }
+}
+
+/// Places a box in the monitor's work area, in browser client DIPs.
+/// A submenu's anchor is the top of its parent row.
+pub fn place_menu(
+    anchor: (f32, f32),
+    size: (f32, f32),
+    work_area: Rect,
+    parent: Option<Rect>,
+) -> Rect {
+    let left = work_area.x + EDGE;
+    let top = work_area.y + EDGE;
+    let right = (work_area.right() - EDGE).max(left);
+    let bottom = (work_area.bottom() - EDGE).max(top);
+    let mut width = size.0.min(right - left);
+    let height = size.1.min(bottom - top);
+    let (mut x, mut y) = anchor;
+
+    if let Some(parent) = parent {
+        let right_start = parent.right() + SUBMENU_GAP;
+        let left_end = parent.x - SUBMENU_GAP;
+        let right_room = (right - right_start).max(0.);
+        let left_room = (left_end - left).max(0.);
+        let open_right = right_room >= width || (left_room < width && right_room >= left_room);
+        // On an unusually narrow work area, keep the boxes disjoint even
+        // when the submenu must truncate more of its labels.
+        width = width.min(if open_right { right_room } else { left_room });
+        x = if open_right {
+            right_start
+        } else {
+            left_end - width
+        };
+        y -= PADDING;
+    } else {
+        if x + width > right {
+            x -= width;
+        }
+        if y + height > bottom {
+            y -= height;
+        }
+    }
+    Rect {
+        x: x.clamp(left, right - width),
+        y: y.clamp(top, bottom - height),
+        width,
+        height,
+    }
+}
 
 /// What a menu item does. The shell carries it out.
 #[derive(Debug, Clone, PartialEq)]
@@ -131,14 +193,26 @@ impl Entry {
     }
 }
 
-/// An open menu: what it lists and where its box's top-left corner is, in
-/// the sidebar's DIPs.
+/// The entries and selection shared by the root menu and submenu.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenMenu {
     pub entries: Vec<Entry>,
-    pub origin: (f32, f32),
     /// The submenu that is open: its row's index.
     pub sub: Option<usize>,
+    pub popup: PopupMenu,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PopupMenu {
+    pub root: Rect,
+    pub root_corner: (bool, bool),
+    pub work_area: Rect,
+    pub submenu: Option<Rect>,
+    pub highlight: [Option<usize>; 2],
+    pub keyboard_level: usize,
+    pub keyboard_pointer: Option<(f32, f32)>,
+    pub pointer: Option<(f32, f32)>,
+    pub aim: Option<((f32, f32), std::time::Instant)>,
 }
 
 pub fn box_height(entries: &[Entry]) -> f32 {
@@ -157,68 +231,46 @@ pub fn entry_top(entries: &[Entry], index: usize) -> f32 {
     PADDING + box_height(&entries[..index.min(entries.len())]) - 2. * PADDING
 }
 
-/// Where a submenu's box goes, in the sidebar's DIPs: beside the menu, its
-/// first row level with the row that opened it, kept inside the window's
-/// height. It opens toward the page: right of the menu, or left of it when
-/// the sidebar is on the right. The sidebar's window reaches over the page
-/// for it.
-pub fn submenu_origin(
-    menu_origin: (f32, f32),
-    row_top: f32,
-    sub_height: f32,
-    height: f32,
-    sidebar_right: bool,
-) -> (f32, f32) {
-    // A few DIPs of overlap, so the pointer crosses no gap.
-    const OVERLAP: f32 = 4.;
-    let x = if sidebar_right {
-        menu_origin.0 - WIDTH + OVERLAP
-    } else {
-        menu_origin.0 + WIDTH - OVERLAP
-    };
-    let y = (menu_origin.1 + row_top - PADDING)
-        .min(height - EDGE - sub_height)
-        .max(EDGE);
-    (x, y)
-}
-
-/// Where the box goes for a click at `at` in a sidebar `height` DIPs tall:
-/// down and right of the pointer, kept inside the sidebar, and above the
-/// pointer where the sidebar ends.
-pub fn box_origin(at: (f32, f32), menu_height: f32, height: f32, sidebar_width: f32) -> (f32, f32) {
-    let (x, y) = at;
-    let left = x.min(sidebar_width - EDGE - WIDTH).max(EDGE);
-    let top = if y + menu_height > height - EDGE {
-        (y - menu_height).max(EDGE)
-    } else {
-        y
-    };
-    (left, top)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_submenu_opens_beside_its_row_toward_the_page() {
-        let entries = vec![
-            Entry::item(None, "Copy link", Action::NewSpace),
-            Entry::Separator,
-            Entry::submenu(None, "Later", vec![]),
-        ];
-        assert_eq!(entry_top(&entries, 0), 5.);
-        assert_eq!(entry_top(&entries, 2), 5. + 28. + 9.);
-        // Left sidebar: to the right, level with the row.
-        assert_eq!(
-            submenu_origin((8., 200.), 42., 100., 800., false),
-            (8. + 220. - 4., 200. + 42. - 5.)
-        );
-        // Right sidebar: to the left. Near the bottom it moves up.
-        assert_eq!(
-            submenu_origin((8., 700.), 42., 100., 800., true),
-            (8. - 220. + 4., 800. - 8. - 100.)
-        );
+    fn popup_placement_flips_at_the_right_edge() {
+        let work = Rect {
+            x: 0.,
+            y: 0.,
+            width: 1000.,
+            height: 700.,
+        };
+        for (anchor, right) in [(40., false), (980., true)] {
+            let root = place_menu((anchor, 200.), (220., 180.), work, None);
+            let child = place_menu((root.x, 290.), (220., 160.), work, Some(root));
+            assert_eq!(child.y, 285.);
+            if right {
+                assert_eq!(root.right(), anchor);
+                assert_eq!(child.right() + 2., root.x);
+            } else {
+                assert_eq!(root.x, anchor);
+                assert_eq!(root.right() + 2., child.x);
+            }
+        }
+    }
+
+    #[test]
+    fn popup_placement_moves_up_and_limits_tall_menus_to_the_work_area() {
+        let work = Rect {
+            x: -40.,
+            y: -20.,
+            width: 800.,
+            height: 600.,
+        };
+        let root = place_menu((120., 550.), (220., 160.), work, None);
+        assert_eq!(root.bottom(), 550.);
+        let sub = place_menu((root.x, 520.), (220., 1000.), work, Some(root));
+        assert_eq!(sub.y, -12.);
+        assert_eq!(sub.bottom(), 572.);
+        assert_eq!(sub.x, root.right() + 2.);
     }
 
     #[test]
@@ -229,23 +281,5 @@ mod tests {
             Entry::item(None, "Close tab", Action::NewSpace),
         ];
         assert_eq!(box_height(&entries), 2. * 5. + 28. + 9. + 28.);
-    }
-
-    #[test]
-    fn a_menu_fills_the_sidebar_at_the_pointers_height_and_flips_up_at_the_bottom() {
-        // 220 DIPs in a 236 DIP sidebar: always 8 DIPs in from its edge.
-        assert_eq!(box_origin((10., 200.), 100., 800., 236.), (8., 200.));
-        assert_eq!(box_origin((200., 200.), 100., 800., 236.), (8., 200.));
-        // Near the bottom it opens above the pointer.
-        assert_eq!(box_origin((10., 750.), 100., 800., 236.), (8., 650.));
-    }
-
-    #[test]
-    fn in_a_wider_sidebar_a_menu_opens_at_the_pointer_and_stays_inside() {
-        assert_eq!(box_origin((60., 200.), 100., 800., 360.), (60., 200.));
-        assert_eq!(
-            box_origin((300., 200.), 100., 800., 360.),
-            (360. - 8. - 220., 200.)
-        );
     }
 }

@@ -178,12 +178,16 @@ fn shadow(color: Rgba, y: f32, blur: f32, spread: f32) -> BoxShadow {
 
 impl Theme {
     /// Resolve the space palette against the current system appearance.
-    pub fn from_look(look: &Look, system_dark: bool) -> Self {
+    pub fn from_look(look: &Look, system_dark: bool, transparency_enabled: bool) -> Self {
         let h = look.hue();
         let ha = look.accent_hue();
         let dark = look.is_dark(system_dark);
         let (chrome_top, chrome_bottom) = look.solid(system_dark);
-        let paint = look.paint(system_dark);
+        let mut paint = look.paint(system_dark);
+        if !transparency_enabled {
+            paint.opacity = 1.;
+            paint.blur_behind = false;
+        }
         let white = |alpha: f32| oklch(1., 0., 0., alpha);
         let black = |alpha: f32| oklch(0., 0., 0., alpha);
         if dark {
@@ -270,8 +274,12 @@ impl Theme {
     }
 
     /// The theme `space` asks for.
-    pub fn of_space(space: &crate::sidebar::Space, system_dark: bool) -> Self {
-        Self::from_look(&space.look, system_dark)
+    pub fn of_space(
+        space: &crate::sidebar::Space,
+        system_dark: bool,
+        transparency_enabled: bool,
+    ) -> Self {
+        Self::from_look(&space.look, system_dark, transparency_enabled)
     }
 }
 
@@ -287,6 +295,17 @@ mod tests {
     // Reference values from the same formulas in JavaScript, which match what
     // a browser paints for these `oklch()` colors in docs/design/jaal.html.
     #[test]
+    fn windows_transparency_setting_forces_solid_paint() {
+        let look = Look {
+            opacity: 0.,
+            ..Look::default()
+        };
+        let theme = Theme::from_look(&look, false, false);
+        assert_eq!(theme.paint.opacity, 1.);
+        assert!(!theme.paint.blur_behind);
+    }
+
+    #[test]
     fn oklch_tokens_convert_to_the_srgb_a_browser_paints() {
         assert_eq!(hex(oklch(1., 0., 0., 1.)), "#ffffff");
         assert_eq!(hex(oklch(0., 0., 0., 1.)), "#000000");
@@ -300,20 +319,20 @@ mod tests {
     #[test]
     fn a_space_can_be_dark_on_a_light_system() {
         let mut look = Look::new(Dot(0.7, 0.55));
-        assert!(!Theme::from_look(&look, false).dark);
-        assert!(Theme::from_look(&look, true).dark);
+        assert!(!Theme::from_look(&look, false, true).dark);
+        assert!(Theme::from_look(&look, true, true).dark);
         look.mode = Mode::Dark;
-        let dark = Theme::from_look(&look, false);
+        let dark = Theme::from_look(&look, false, true);
         assert!(dark.dark);
         assert!(dark.paint.dark);
         look.mode = Mode::Light;
-        assert!(!Theme::from_look(&look, true).dark);
+        assert!(!Theme::from_look(&look, true, true).dark);
     }
 
     #[test]
     fn the_work_space_has_the_designs_ink_and_accent() {
         // The Work space uses hue 252.
-        let light = Theme::from_look(&Look::new(Dot(0.7, 0.55)), false);
+        let light = Theme::from_look(&Look::new(Dot(0.7, 0.55)), false, true);
         assert_eq!(hex(light.ink), hex(oklch(0.24, 0.012, 252., 1.)));
         assert_eq!(hex(light.accent), hex(oklch(0.57, 0.15, 252., 1.)));
         assert_eq!(light.paint.opacity, 0.5);

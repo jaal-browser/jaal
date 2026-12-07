@@ -346,6 +346,11 @@ switch ($Command) {
   }
   "toplevel" { [JaalWin]::TopLevel([uint32]$A, [IntPtr]::Zero) }
   "owned" { [JaalWin]::TopLevel(0, [IntPtr][long]$A) }
+  "workarea" {
+    Add-Type -AssemblyName System.Windows.Forms
+    $r = [System.Windows.Forms.Screen]::FromHandle([IntPtr][long]$A).WorkingArea
+    "$($r.Left) $($r.Top) $($r.Right) $($r.Bottom)"
+  }
   "enabled" { if ([JaalWin]::IsWindowEnabled([IntPtr][long]$A)) { 1 } else { 0 } }
   "print" {
     $h = [IntPtr][long]$A
@@ -358,6 +363,38 @@ switch ($Command) {
     [void][JaalWin]::PrintWindow($h, $dc, 2)
     $g.ReleaseHdc($dc); $g.Dispose()
     $bmp.Save($B); $bmp.Dispose()
+  }
+  "print-menu-layout" {
+    $windows = @($A, $B, $C) | ForEach-Object {
+      $handle = [IntPtr][long]$_
+      $rect = New-Object JaalWin+RECT
+      if (![JaalWin]::GetWindowRect($handle, [ref]$rect)) { throw "window $_ is gone" }
+      @{ Handle = $handle; Rect = $rect }
+    }
+    $left = ($windows | ForEach-Object { $_.Rect.Left } | Measure-Object -Minimum).Minimum
+    $top = ($windows | ForEach-Object { $_.Rect.Top } | Measure-Object -Minimum).Minimum
+    $right = ($windows | ForEach-Object { $_.Rect.Right } | Measure-Object -Maximum).Maximum
+    $bottom = ($windows | ForEach-Object { $_.Rect.Bottom } | Measure-Object -Maximum).Maximum
+    $image = [System.Drawing.Bitmap]::new($right - $left, $bottom - $top)
+    $canvas = [System.Drawing.Graphics]::FromImage($image)
+    try {
+      foreach ($window in $windows) {
+        $r = $window.Rect
+        $surface = [System.Drawing.Bitmap]::new($r.Right - $r.Left, $r.Bottom - $r.Top)
+        $view = [System.Drawing.Graphics]::FromImage($surface)
+        $dc = $view.GetHdc()
+        try {
+          if (![JaalWin]::PrintWindow($window.Handle, $dc, 2)) { throw "PrintWindow failed for $($window.Handle)" }
+        } finally {
+          $view.ReleaseHdc($dc); $view.Dispose()
+        }
+        try { $canvas.DrawImageUnscaled($surface, $r.Left - $left, $r.Top - $top) }
+        finally { $surface.Dispose() }
+      }
+      $image.Save($D)
+    } finally {
+      $canvas.Dispose(); $image.Dispose()
+    }
   }
   "image-contrast" {
     $bmp = [System.Drawing.Bitmap]::new($A)

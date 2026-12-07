@@ -42,8 +42,60 @@ pub enum Mode {
 }
 
 pub const MAX_COLORS: usize = 3;
-/// The dial's range: under 15% the sidebar's words lose their ground.
-pub const MIN_OPACITY: f32 = 0.15;
+/// At the bottom of the dial the system blur and veil are visible.
+pub const MIN_OPACITY: f32 = 0.0;
+
+pub(crate) fn transparency_enabled(mock: bool) -> bool {
+    if mock {
+        return true;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::System::Registry::{
+            HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
+        };
+
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
+        let mut build = [0u16; 16];
+        let mut bytes = size_of_val(&build) as u32;
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                wide(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion").as_ptr(),
+                wide("CurrentBuildNumber").as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                build.as_mut_ptr().cast(),
+                &mut bytes,
+            )
+        };
+        if status == 0
+            && String::from_utf16_lossy(&build)
+                .trim_end_matches('\0')
+                .parse::<u32>()
+                .is_ok_and(|number| number < 17763)
+        {
+            return false;
+        }
+
+        let mut enabled = 1u32;
+        let mut bytes = size_of_val(&enabled) as u32;
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize").as_ptr(),
+                wide("EnableTransparency").as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&mut enabled as *mut u32).cast(),
+                &mut bytes,
+            )
+        };
+        status != 0 || enabled != 0
+    }
+    #[cfg(not(target_os = "windows"))]
+    true
+}
 pub const DEFAULT_OPACITY: f32 = 0.5;
 pub const DEFAULT_GRAIN: f32 = 0.3;
 /// Stars in the galaxy, per 520 by 700 DIPs.
@@ -391,7 +443,8 @@ mod tests {
         look.opacity = 1.;
         assert!(!look.paint(false).blur_behind);
         look.opacity = 0.;
-        assert_eq!(look.paint(false).opacity, MIN_OPACITY);
+        assert_eq!(look.paint(false).opacity, 0.);
+        assert!(look.paint(false).blur_behind);
     }
 
     #[test]

@@ -12,7 +12,7 @@
 
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, children, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
+import { EXE, menuPopup, children, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 
 const URLS = ["https://example.com/", "https://example.org/", "https://www.wikipedia.org/"];
 const profile = profileDir("engine-sidebar", "check");
@@ -56,7 +56,7 @@ async function sidebarOf(browser: ReturnType<typeof start>) {
   const height = Number(state[1]);
   const scale = Number(state[2]);
   const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
-  // The tallest of the app's windows; menus draw inside it.
+  // The tallest of the app's child windows is the sidebar.
   const hwnd = () =>
     children(main.hwnd)
       .filter((c) => c.visible && c.className === "Zed::Window")
@@ -65,6 +65,7 @@ async function sidebarOf(browser: ReturnType<typeof start>) {
   return {
     main,
     height,
+    px,
     click: (x: number, y: number) => ps("postclick", hwnd(), px(x), px(y)),
     right: (x: number, y: number) => ps("postright", hwnd(), px(x), px(y)),
     drag: (x1: number, y1: number, x2: number, y2: number) => ps("postdrag", hwnd(), px(x1), px(y1), px(x2), px(y2)),
@@ -118,8 +119,9 @@ try {
 
   // The pinned tab's menu: Copy link, Unpin, Add to favorites, New folder.
   side.right(100, PINNED);
+  const menu = await waitFor("pinned tab menu", 5_000, () => menuPopup(side.main.hwnd));
   await settle();
-  side.click(100, PINNED + 5 + 14 + 3 * 28);
+  ps("postclick", menu.hwnd, side.px(100), side.px(5 + 14 + 3 * 28));
   await settle();
   pinned = layout().spaces[0].pinned;
   record(

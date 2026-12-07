@@ -44,13 +44,14 @@ const SEARCH: &[OptionItem] = &[
 
 impl Shell {
     pub(super) fn settings_theme(&self, look: &Look) -> Theme {
-        Self::theme_with_settings(look, self.dark, &self.settings)
+        Self::theme_with_settings(look, self.dark, &self.settings, self.transparency_enabled)
     }
 
     pub(super) fn theme_with_settings(
         look: &Look,
         dark: bool,
         settings: &crate::settings::Settings,
+        transparency_enabled: bool,
     ) -> Theme {
         let mut look = look.clone();
         if let Some(mode) = settings.theme {
@@ -62,7 +63,7 @@ impl Shell {
         if settings.opaque {
             look.opacity = 1.;
         }
-        Theme::from_look(&look, dark)
+        Theme::from_look(&look, dark, transparency_enabled)
     }
 
     pub(crate) fn open_settings(

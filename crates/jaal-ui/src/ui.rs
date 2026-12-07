@@ -5,12 +5,9 @@
 //! made, so a list of a thousand rows doesn't clone the theme a thousand
 //! times.
 
-use std::sync::Arc;
-
 use gpui::{
     AnimationExt, AnyElement, App, ClickEvent, Div, ElementId, Entity, IntoElement, ParentElement,
-    RenderImage, RenderOnce, Rgba, SharedString, Styled, Svg, Window, div, img, prelude::*, px,
-    relative, svg,
+    RenderOnce, Rgba, SharedString, Styled, Svg, Window, div, prelude::*, px, relative, svg,
 };
 
 use crate::icons;
@@ -28,24 +25,6 @@ pub fn icon(path: &'static str, color: Rgba) -> Svg {
         .size(px(size::ICON))
         .flex_none()
         .text_color(color)
-}
-
-/// A page's icon: the site's own favicon, or a neutral globe while it has
-/// none. Never a letter tile or a made-up color.
-pub fn favicon(image: Option<&Arc<RenderImage>>, side: f32, theme: &Theme) -> AnyElement {
-    match image {
-        Some(image) => img(image.clone())
-            .size(px(side))
-            .flex_none()
-            .rounded(px(side / 4.))
-            .into_any_element(),
-        None => svg()
-            .path(icons::space_icon("globe"))
-            .size(px(side))
-            .flex_none()
-            .text_color(theme.ink_3)
-            .into_any_element(),
-    }
 }
 
 /// A list's group label, such as "Today": quiet, small, strong, with more

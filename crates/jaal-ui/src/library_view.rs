@@ -17,7 +17,7 @@ use gpui::{
 use jaal_engine::{Download, DownloadAction, DownloadState, Engine, NativeView};
 
 use crate::downloads;
-use crate::favicons::Favicons;
+use crate::favicons::{Favicons, Ground};
 use crate::icons;
 use crate::library::{self, Library, SnoozeChoice, Task};
 use crate::log;
@@ -390,7 +390,13 @@ impl LibraryView {
 
     fn page_favicon(&self, url: &str) -> AnyElement {
         let image = self.data.favicons.image(url);
-        ui::favicon(image.as_ref(), sizes::ICON, &self.data.theme)
+        self.data.favicons.render_page(
+            "library",
+            url,
+            image.as_ref(),
+            Ground::of(&self.data.theme),
+            sizes::ICON,
+        )
     }
 }
 

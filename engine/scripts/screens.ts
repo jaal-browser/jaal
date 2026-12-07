@@ -1,14 +1,16 @@
 // `bun engine/scripts/screens.ts [--out DIR] [--sections] [--composer]`:
 // screenshots for a design review, from the real browser. For each theme
-// (light, dark) and width (laptop 1366, wide 1920) it saves the window with
-// a page and the sidebar, then with the Library open, plus a frame strip of
-// the Library opening. With --sections it also saves each Library section.
-// With --composer it saves the composer instead of the Library: empty, with
-// typed text, giving tabs with `@`, and its model list.
+// (light, dark) and width (laptop 1366, wide 1920, plus a narrow light
+// window under the Library's 760 DIP details breakpoint) it saves the
+// window with a page and the sidebar, then with the Library open, plus a
+// frame strip of the Library opening. With --sections it also saves each
+// Library section. With --composer it saves the composer instead of the
+// Library: empty, with typed text, giving tabs with `@`, and its model list.
 //
-// The profile under target/profiles/screens has a Library of realistic tasks;
-// the tabs it opens are real sites, so their favicons load (needs the
-// network). Pages it never visited show the neutral globe, as in daily use.
+// The profile under target/profiles/screens has a Library of realistic tasks
+// and three downloads (two finished, one still running). The tabs it opens
+// are real sites, one for every host in the Library, so their favicons load
+// (needs the network) and rows show the site's icon as in daily use.
 //
 // Like the checks, it never takes the foreground: clicks are posted to the
 // windows. Set JAAL_ENGINE_OUT to an engine mirror to shoot a worktree's UI.
@@ -19,7 +21,21 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
 import { join, resolve } from "node:path";
-import { EXE, children, inBackground, profileDir, ps, readLog, rectOf, sleep, stopTree, topLevel, waitFor } from "./accept";
+import {
+  EXE,
+  children,
+  devToolsFlag,
+  devToolsHttp,
+  inBackground,
+  profileDir,
+  ps,
+  readLog,
+  rectOf,
+  sleep,
+  stopTree,
+  topLevel,
+  waitFor,
+} from "./accept";
 import { REPO } from "./lib";
 
 const arg = (name: string) => {
@@ -52,6 +68,18 @@ const SITES = [
   ["https://news.ycombinator.com/", "Hacker News"],
   ["https://docs.rs/gpui/latest/gpui/", "gpui - Rust"],
 ] as const;
+
+// The Library's other hosts, open in the background so each has its icon,
+// as it would after a person visited them.
+const MORE_SITES = [
+  "https://www.google.com/travel/flights",
+  "https://oklch.com/",
+  "https://evilmartians.com/chronicles/oklch-in-css-why-quit-rgb-hsl",
+  "https://chromium.googlesource.com/chromium/src/+/main/docs/ui/views/overview.md",
+  "https://resources.arc.net/hc/en-us/articles/19230317960215-Library",
+  "https://www.newyorker.com/",
+  "https://vercel.com/",
+];
 
 // A Library a person might have after a few days: tasks over today,
 // yesterday and earlier in the week, some with several pages, one saved,
@@ -101,7 +129,36 @@ const SHOTS: Shot[] = [
   { theme: "dark", width: 1366, height: 800 },
   { theme: "light", width: 1920, height: 1080 },
   { theme: "dark", width: 1920, height: 1080 },
+  // Narrower than the details panel needs: a click opens the task.
+  { theme: "light", width: 960, height: 760 },
 ];
+
+// Downloads served from this script: two that finish and one that never does.
+const REPORT = "%PDF-1.4\n".padEnd(180 * 1024, " ");
+const files = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch(request) {
+    const name = new URL(request.url).pathname.slice(1);
+    const attachment = (body: BodyInit, extra: Record<string, string> = {}) =>
+      new Response(body, { headers: { "content-disposition": `attachment; filename="${name}"`, ...extra } });
+    if (name === "kolam-patterns.pdf") return attachment(REPORT);
+    if (name === "flight-itinerary.ics") return attachment("BEGIN:VCALENDAR\nEND:VCALENDAR\n");
+    if (name === "chromium-src.tar.gz") {
+      // 200 MB promised, a little sent: it stays in progress for the shots.
+      const stream = new ReadableStream({
+        async start(controller) {
+          controller.enqueue(new Uint8Array(4 * 1024 * 1024));
+          await sleep(120_000);
+          controller.close();
+        },
+      });
+      return attachment(stream, { "content-length": String(200 * 1024 * 1024) });
+    }
+    return new Response("not found", { status: 404 });
+  },
+});
+const DOWNLOADS = ["kolam-patterns.pdf", "flight-itinerary.ics", "chromium-src.tar.gz"];
 
 // The Library's sections across its top bar, by the middle of each label in
 // DIPs from the Library's left edge, and the bar's middle.
@@ -116,14 +173,27 @@ async function shoot({ theme, width, height }: Shot) {
   writeFileSync(join(profile, "Default", "jaal-library.json"), JSON.stringify(fixture(Math.floor(Date.now() / 1000))));
   mkdirSync(join(profile, "Default", "jaal-ai"), { recursive: true });
   writeFileSync(join(profile, "Default", "jaal-ai", "providers.json"), JSON.stringify(PROVIDERS));
+  // Downloads land in the profile's own folder, without asking.
+  const saved = join(profile, "..", `screens-${name}-saved`);
+  rmSync(saved, { recursive: true, force: true });
+  mkdirSync(saved, { recursive: true });
+  writeFileSync(
+    join(profile, "Default", "Preferences"),
+    JSON.stringify({ download: { default_directory: saved, prompt_for_download: false, directory_upgrade: true } }),
+  );
   const log = join(profile, "..", `screens-${name}.log`);
   rmSync(log, { force: true });
   while (freemem() < 3 * 1024 ** 3) {
     console.log(`waiting for 3 GiB of free memory (${(freemem() / 1024 ** 3).toFixed(1)} GiB)`);
     await sleep(10_000);
   }
-  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
-    env: { ...process.env, JAAL_UI_URL: SITES.map(([url]) => url).join("|"), JAAL_UI_LOG: log, JAAL_UI_THEME: theme },
+  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
+    env: {
+      ...process.env,
+      JAAL_UI_URL: [...SITES.map(([url]) => url), ...MORE_SITES].join("|"),
+      JAAL_UI_LOG: log,
+      JAAL_UI_THEME: theme,
+    },
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -139,6 +209,20 @@ async function shoot({ theme, width, height }: Shot) {
     const px = (v: number) => Math.round(v * scale);
     const views = () => children(main.hwnd).filter((c) => c.visible && c.className === "Zed::Window");
     const sidebar = () => views().sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
+
+    // Each download from a new tab, as a link would start it (a second one
+    // from the same page would wait on Chrome's multiple-files prompt).
+    for (const file of DOWNLOADS) {
+      devToolsHttp(profile, `/json/new?http://127.0.0.1:${files.port}/${file}`, "PUT");
+      await sleep(700);
+    }
+    const listed = () => [...readLog(log).matchAll(/ui: downloads: (.*)/g)].at(-1)?.[1] ?? "";
+    await waitFor("the downloads", 15_000, () => DOWNLOADS.every((file) => listed().includes(file))).catch(() =>
+      console.log(`${name}: downloads listed: ${listed() || "none"}`),
+    );
+    // The downloads popover opened for them; Esc closes it.
+    ps("postkey", sidebar().hwnd, "esc");
+    await sleep(400);
     ps("print", main.hwnd, join(OUT, `${name}-sidebar.png`));
     if (COMPOSER) {
       await composer(main.hwnd, sidebar().hwnd, views, log, px, name);
@@ -245,6 +329,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 process.on("exit", () => {
   if (running) stopTree(running);
+  files.stop(true);
 });
 
 const FRAMES = 8;
@@ -271,4 +356,5 @@ for ($i = 0; $i -lt ${count}; $i++) { Remove-Item "${prefix}-$i.png" }
 
 const only = arg("--only");
 for (const shot of SHOTS.filter((s) => !only || `${s.theme}-${s.width}` === only)) await shoot(shot);
+files.stop(true);
 console.log(`screens in ${OUT}`);

@@ -66,12 +66,21 @@ fn icon(path: &'static str, size: f32, color: Rgba) -> gpui::Svg {
 pub(super) static ICONS_LOADED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// What setup's icons sit on: its tiles, with the globe in its quiet ink.
+pub(super) fn icon_ground(p: &Palette) -> crate::favicons::Ground {
+    crate::favicons::Ground {
+        ink: p.ink_3,
+        surface: p.tile,
+        plate: p.ink_2,
+    }
+}
+
 /// A browser's own app icon when Windows can supply it.
 fn browser_icon(p: &Palette, id: &str, size: f32) -> AnyElement {
     let loaded = super::browser_icon::icon(id, || {
         ICONS_LOADED.store(true, std::sync::atomic::Ordering::SeqCst);
     });
-    crate::favicons::render(loaded.as_ref(), p.ink_3, size)
+    crate::favicons::render(loaded.as_ref(), icon_ground(p), size)
 }
 
 fn profile_icon(p: &Palette, size: f32) -> impl IntoElement {

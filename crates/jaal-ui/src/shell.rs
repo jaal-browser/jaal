@@ -338,6 +338,8 @@ pub struct Shell {
     library: crate::library::Library,
     library_path: Option<PathBuf>,
     library_view: Option<Hosted<crate::library_view::LibraryView>>,
+    /// The Library fading out after it closed, until its window goes.
+    library_leaving: Option<Hosted<crate::library_view::LibraryView>>,
     settings: crate::settings::Settings,
     settings_path: Option<PathBuf>,
     settings_error: Option<String>,
@@ -354,8 +356,6 @@ pub struct Shell {
     pub(crate) update_status: String,
     #[cfg(target_os = "windows")]
     pub(crate) update_restart: crate::updates::Restart,
-    /// The Library fading out after it closed, until its window goes.
-    library_leaving: Option<Hosted<crate::library_view::LibraryView>>,
     ai: crate::ai::Ai,
     thread_view: Option<Hosted<crate::thread_view::ThreadView>>,
     selected_thread: Option<crate::ai::Thread>,
@@ -587,6 +587,7 @@ impl Shell {
             library,
             library_path,
             library_view: None,
+            library_leaving: None,
             settings,
             settings_path,
             settings_error,
@@ -607,7 +608,6 @@ impl Shell {
             update_status: String::new(),
             #[cfg(target_os = "windows")]
             update_restart: crate::updates::Restart::default(),
-            library_leaving: None,
             ai: crate::ai::Ai::new(profile_dir.as_deref()),
             thread_view: None,
             selected_thread: None,
@@ -1066,7 +1066,11 @@ impl Shell {
                 .absolute()
                 .size_full(),
             )
-            .child(favicons::render(row.icon.as_ref(), theme.ink_3, 16.))
+            .child(favicons::render(
+                row.icon.as_ref(),
+                favicons::Ground::of(theme),
+                16.,
+            ))
             .when(!badge.is_empty(), |button| {
                 // Chrome's badge: the extension's color, white text, over the
                 // icon's bottom-right corner.
@@ -1150,8 +1154,13 @@ impl Shell {
                 .or_else(|| self.favicons.cached(url)),
             None => self.favicons.image(url),
         };
-        self.favicons
-            .render_page(surface, url, image.as_ref(), self.theme.ink_3, 16.)
+        self.favicons.render_page(
+            surface,
+            url,
+            image.as_ref(),
+            favicons::Ground::of(&self.theme),
+            16.,
+        )
     }
 
     /// A scroll over the sidebar. Mostly sideways, it is a swipe between

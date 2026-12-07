@@ -46,9 +46,13 @@ impl CommandBar {
         } else {
             self.context.favicons.image(page)
         };
-        self.context
-            .favicons
-            .render_page(surface, page, image.as_ref(), self.theme.ink_3, side)
+        self.context.favicons.render_page(
+            surface,
+            page,
+            image.as_ref(),
+            crate::favicons::Ground::of(&self.theme),
+            side,
+        )
     }
 
     fn lead(&self, lead: &Lead) -> AnyElement {
@@ -367,7 +371,7 @@ impl CommandBar {
                     "composer-chip",
                     &bang.url,
                     image.as_ref(),
-                    theme.ink_3,
+                    crate::favicons::Ground::of(theme),
                     14.,
                 ))
                 .child(bang.site.clone())

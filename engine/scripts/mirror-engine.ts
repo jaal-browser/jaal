@@ -1,5 +1,5 @@
-// `bun engine/scripts/mirror-engine.ts [--ui <jaal_ui.dll>]`: a copy of the
-// checkout's out/Release under this worktree's target/engine-mirror, with this
+// `bun engine/scripts/mirror-engine.ts [--ui <jaal_ui.dll>] [--engine <dir>]`:
+// a copy of the checkout's out/Release (or a saved engine folder) under this worktree's target/engine-mirror, with this
 // worktree's UI library in it, so checks can run while another agent owns
 // out/Release. Point the checks at it with JAAL_ENGINE_OUT=<mirror>.
 //
@@ -13,10 +13,13 @@ import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, rmSync, sta
 import { join } from "node:path";
 import { REPO, chromiumSrc } from "./lib";
 
-const source = join(chromiumSrc(), "out", "Release");
+const arg = (name: string) => {
+  const at = process.argv.indexOf(name);
+  return at > 0 ? process.argv[at + 1] : undefined;
+};
+const source = arg("--engine") ?? join(chromiumSrc(), "out", "Release");
 const mirror = join(REPO, "target", "engine-mirror");
-const uiArg = process.argv.indexOf("--ui");
-const ui = uiArg > 0 ? process.argv[uiArg + 1] : join(REPO, "target", "release", "jaal_ui.dll");
+const ui = arg("--ui") ?? join(REPO, "target", "release", "jaal_ui.dll");
 
 if (!existsSync(join(source, "chrome.exe"))) {
   console.error(`no engine build at ${source}`);

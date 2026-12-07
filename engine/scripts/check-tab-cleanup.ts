@@ -48,11 +48,11 @@ async function exercise(theme: "light" | "dark", narrow = false) {
     const saved = layout();
     const dev = saved?.spaces.find((space) => space.id === 2);
     const folder = dev?.pinned.find((node) => node.title === "Fixture notes");
-    if (!saved || !folder || folder.children?.length !== 10) return false;
+    if (!saved || !folder || folder.children?.length !== 3) return false;
     const items = new Set(folder.children.map((item) => item.id));
     return saved.tabs.length === 20
-      && saved.tabs.filter((tab) => tab.kind === "today" && tab.id === 2).length === 10
-      && saved.tabs.filter((tab) => tab.kind === "pinned" && items.has(tab.id)).length === 10
+      && saved.tabs.filter((tab) => tab.kind === "today" && tab.id === 2).length === 17
+      && saved.tabs.filter((tab) => tab.kind === "pinned" && items.has(tab.id)).length === 3
       && saved.favorites[0]?.id === 3 && saved.spaces[0]?.pinned[0]?.id === 4;
   };
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {

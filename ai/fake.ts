@@ -51,7 +51,7 @@ export const fake: ProviderDriver = {
       const moves = space === undefined ? [] : (data.tabs ?? [])
         .filter((tab: { title: string }) => tab.title.startsWith("Fixture"))
         .map((tab: { id: number; title: string }) => [
-          tab.id, space, Number(tab.title.slice("Fixture ".length)) % 2 === 0 ? "Fixture notes" : null,
+          tab.id, space, Number(tab.title.slice("Fixture ".length)) >= 18 ? "Fixture notes" : null,
           "Fixture belongs in Dev",
         ]);
       const result = data.words

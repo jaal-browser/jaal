@@ -1932,26 +1932,11 @@ mod mock {
                             Entry::submenu(
                                 None,
                                 "Later",
-                                vec![
-                                    Entry::item(
-                                        None,
-                                        "In an hour",
-                                        Action::Snooze(
-                                            tab,
-                                            library::now() + 3600,
-                                            "In an hour".into(),
-                                        ),
-                                    ),
-                                    Entry::item(
-                                        None,
-                                        "This evening",
-                                        Action::Snooze(
-                                            tab,
-                                            library::now() + 7200,
-                                            "This evening".into(),
-                                        ),
-                                    ),
-                                ],
+                                Shell::snooze_entries_at(
+                                    tab,
+                                    (library::now().div_euclid(86_400) + 1) * 86_400 + 36_000,
+                                    0,
+                                ),
                             ),
                         ];
                         assert!(shell.open_popup_menu(

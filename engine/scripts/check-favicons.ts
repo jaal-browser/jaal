@@ -8,6 +8,7 @@ import {
   inBackground, profileDir, ps, readLog, record, sharedOverlayRequested,
   sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
+import { DevTools } from "./daily-devtools";
 
 function icon(red: boolean): Uint8Array {
   const chunk = (type: string, data: Uint8Array) => {
@@ -72,7 +73,7 @@ function start(theme: "light" | "dark") {
     env: {
       ...process.env, JAAL_UI_LOG: log, JAAL_UI_THEME: theme,
       JAAL_UI_TRACE_FAVICONS: "1",
-      JAAL_UI_URL: theme === "light" ? `${pinned}|${today}|${journal}|${plain}` : "",
+      JAAL_UI_URL: theme === "light" ? "about:blank" : "",
     },
     stdout: "ignore",
     stderr: "ignore",
@@ -105,6 +106,32 @@ async function realIcon(run: Run, url: string, source: "tab" | "history") {
   record(`favicons: ${source} supplied a real icon`, true, url);
 }
 
+async function openFixtures(run: Run) {
+  await sidebar(run);
+  const url = await waitFor("the DevTools endpoint", 15_000, () => {
+    try { return JSON.parse(devToolsHttp(profile, "/json/version")).webSocketDebuggerUrl as string; }
+    catch { return undefined; }
+  });
+  const cdp = await DevTools.connect(url);
+  try {
+    const blank = (await cdp.pages()).find((page) => page.url === "about:blank");
+    if (!blank) throw new Error("Missing the launch tab");
+    for (const page of [plain, journal, today, pinned]) {
+      await cdp.send("Target.createTarget", { url: page, background: true });
+      await waitFor(`the fixture ${page}`, 15_000, () =>
+        readLog(run.log).split(/\r?\n/).some((line) =>
+          line.startsWith("TabState") && line.includes(`url: "${page}"`) &&
+            line.includes("loading: false") && !line.includes('title: ""'),
+        ),
+      );
+    }
+    await cdp.send("Target.closeTarget", { targetId: blank.targetId });
+    await waitFor("the launch tab to close", 10_000, () => !targets().some((target) => target.id === blank.targetId));
+  } finally {
+    cdp.close();
+  }
+}
+
 async function screenshot(run: Run, theme: string) {
   const side = await sidebar(run);
   const png = join(profile, "..", `sidebar-${theme}.png`);
@@ -122,7 +149,7 @@ async function rendered(run: Run, surface: string, kind: "image" | "globe", url:
   const usesOnlyIcons = readLog(run.log).split(/\r?\n/)
     .filter((line) => line.startsWith(prefix) && line.endsWith(` ${url}`))
     .every((line) => line === `${prefix}image ${url}` || line === `${prefix}globe ${url}`);
-  record(`favicons: the ${surface} renders a ${kind} with no letter fallback`, usesOnlyIcons, url);
+  record(`favicons: the ${surface} renders the ${kind} with no letter fallback`, usesOnlyIcons, url);
 }
 
 async function composerAndLibrary(run: Run, theme: string) {
@@ -146,7 +173,11 @@ async function composerAndLibrary(run: Run, theme: string) {
     ? sharedRegion(main.hwnd, run.log, "command-bar")
     : views().find((view) => Math.abs(view.rect.right - view.rect.left - px(876)) < 4),
   );
-  ps("postchars", bar.hwnd, today);
+  // Match the open tab by title so the favicon stays in the results.
+  ps("postchars", bar.hwnd, "today");
+  await waitFor("Chrome's completed suggestions for today", 10_000, () =>
+    readLog(run.log).includes('ui: suggestions for "today"'),
+  );
   await rendered(run, "composer-row", "image", today);
   await capture("composer");
   ps("postkey", bar.hwnd, "esc");
@@ -166,6 +197,7 @@ async function composerAndLibrary(run: Run, theme: string) {
 try {
   const light = start("light");
   browsers.push(light);
+  await openFixtures(light);
   await realIcon(light, pinned, "tab");
   await realIcon(light, today, "tab");
   await realIcon(light, journal, "tab");

@@ -25,7 +25,7 @@ const STORE = `https://chromewebstore.google.com/detail/dark-reader/${EXTENSION}
 const MIB = 1024 ** 2;
 const SOAK_MINUTES = 30;
 
-type Site = { name: string; url: string; redirects?: string[]; title?: RegExp; timeoutMs?: number };
+type Site = { name: string; url: string; redirects?: string[] };
 const spaces: Site[][] = [
   [
     { name: "Wikipedia", url: WIKIPEDIA, redirects: ["en.wikipedia.org"] },
@@ -40,7 +40,7 @@ const spaces: Site[][] = [
     { name: "NPR", url: "https://www.npr.org/" },
     { name: "OpenStreetMap", url: "https://www.openstreetmap.org/" },
     { name: "NASA", url: "https://www.nasa.gov/" },
-    { name: "Internet Archive", url: "https://archive.org/", title: /^Internet Archive:/, timeoutMs: 60_000 },
+    { name: "Internet Archive", url: "https://archive.org/" },
   ],
   [
     { name: "GitHub", url: "https://github.com/" },
@@ -219,14 +219,20 @@ async function newPage(browser: Browser) {
   return browser.cdp.page(targetId);
 }
 
-type DocumentState = { href: string; title: string; ready: boolean; complete: boolean; status: number; hasContent: boolean };
+type DocumentState = { href: string; title: string; complete: boolean; status: number; hasContent: boolean };
 const documentState = (page: Page) => page.evaluate<DocumentState>(`(() => {
+  // Sites built with web components can render a page with an empty body.innerText.
+  function hasContent(root) {
+    const elements = root instanceof ShadowRoot ? [...root.children] : [root];
+    if (elements.some((element) => element.innerText?.trim() || element.matches("video, canvas"))) return true;
+    if (root.querySelector("video, canvas")) return true;
+    return [...root.querySelectorAll("*")].some((element) => element.shadowRoot && hasContent(element.shadowRoot));
+  }
   const nav = performance.getEntriesByType("navigation")[0];
   return {
     href: location.href, title: document.title, status: nav?.responseStatus,
-    ready: document.readyState !== "loading",
     complete: document.readyState === "complete" && nav?.loadEventEnd > 0,
-    hasContent: Boolean(document.body?.innerText.trim() || document.querySelector("video, canvas")),
+    hasContent: !!document.body && hasContent(document.body),
   };
 })()`).catch((error: Error) => {
   // A site can replace the execution context between Page.navigate and the
@@ -239,17 +245,16 @@ async function visit(page: Page, site: Site) {
   const { errorText } = await page.send<{ errorText?: string }>("Page.navigate", { url: site.url });
   assert.equal(errorText, undefined, `${site.url}: ${errorText}`);
   const hosts = [new URL(site.url).hostname, ...(site.redirects ?? [])];
-  // The page can be used before third-party resources finish loading.
-  const loaded = await until(`the document on ${site.url}`, site.timeoutMs ?? 25_000, async () => {
+  const loaded = await until(`the load event on ${site.url}`, 25_000, async () => {
     const state = await documentState(page);
     if (!state) return false;
     assert.ok(!state.href.startsWith("chrome-error:"), `Chromium error page for ${site.url}`);
-    if (!state.ready || state.href === "about:blank") return false;
+    if (!state.complete || state.href === "about:blank") return false;
     assert.ok(hosts.includes(new URL(state.href).hostname), `unexpected redirect: ${state.href}`);
     assert.ok(state.status >= 200 && state.status < 300, `HTTP ${state.status} at ${state.href}`);
     assert.ok(!/^(just a moment|attention required|access denied|request blocked|aw, snap|site can't be reached)/i.test(state.title),
       `blocked or error page at ${state.href} (${state.title})`);
-    if (!state.hasContent || (site.title && !site.title.test(state.title))) return false;
+    if (!state.hasContent) return false;
     return state;
   });
   assert.equal(new URL(loaded.href).protocol, "https:", loaded.href);

@@ -45,13 +45,15 @@ export function describe(info: BuildInfo | undefined) {
   return info ? `${info.branch} at ${info.commit.slice(0, 9)}, built ${info.builtAt}` : "an unknown build";
 }
 
-/// What the browser loads at run time: the installer's files, the other
-/// libraries and data next to chrome.exe, and the data folders. Leaves out
-/// build tools (mksnapshot.exe and the like) and hand-made backups.
+/// What the browser needs next to chrome.exe: everything the build writes
+/// there except build tools (mksnapshot.exe and the like), symbols, build
+/// bookkeeping and hand-made backups. Keep small files such as "First Run":
+/// without it Chromium runs its first-run flow and a check never starts.
 const FOLDERS = ["locales", "MEIPreload", "PrivacySandboxAttestationsPreloaded", "resources", "angledata", "extensions"];
 const runtimeFile = (name: string) =>
-  WINDOWS_APP_FILES.includes(name) ||
-  (/\.(dll|pak|bin|dat|json|manifest)$/i.test(name) && !/^(\.|siso)|\.(old|bak)|before-|\.tmp/i.test(name));
+  !/^(\.|siso)|\.(old|bak)|before-|\.tmp/i.test(name) &&
+  !/\.(pdb|info|lib|exp|ilk|runtime_deps|ninja|ninja\.d|stamp|rsp|txt|gn)$/i.test(name) &&
+  (!/\.exe$/i.test(name) || WINDOWS_APP_FILES.includes(name));
 
 function copyTree(from: string, to: string) {
   mkdirSync(to, { recursive: true });
@@ -102,6 +104,15 @@ function git(...args: string[]) {
   return result.ok ? result.out.trim() : "?";
 }
 
+/// Chromium's sandboxed processes run in an AppContainer and can read only
+/// files that grant ALL RESTRICTED APPLICATION PACKAGES access, as files
+/// under out/ inherit. A copy without it dies at startup in sandbox_win.cc.
+function grantSandboxRead(folder: string) {
+  mkdirSync(folder, { recursive: true });
+  if (process.platform !== "win32") return;
+  run(["icacls", folder, "/grant", "*S-1-15-2-2:(OI)(CI)(RX)", "/Q"], folder);
+}
+
 /// Records which sources built `out` and saves a copy of it. `info`
 /// overrides the recorded fields, for a build of unknown sources.
 export function saveEngine(out: string, args: string, info: Partial<BuildInfo> = {}): string {
@@ -110,6 +121,7 @@ export function saveEngine(out: string, args: string, info: Partial<BuildInfo> =
     key: engineKey(args), args, branch: git("rev-parse", "--abbrev-ref", "HEAD"), commit: git("rev-parse", "HEAD") + dirty,
     builtAt: new Date().toISOString(), ...info,
   };
+  grantSandboxRead(ENGINES);
   const target = join(ENGINES, record.key);
   const staging = `${target}.${process.pid}.tmp`;
   rmSync(staging, { recursive: true, force: true });

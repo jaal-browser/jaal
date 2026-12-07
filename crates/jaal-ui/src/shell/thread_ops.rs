@@ -278,6 +278,7 @@ impl Shell {
                     .selected_thread
                     .as_ref()
                     .is_some_and(|thread| thread.id == id);
+                let step = self.browser_thread_step(&thread.id);
                 div()
                     .flex()
                     .flex_col()
@@ -310,6 +311,14 @@ impl Shell {
                                     .truncate()
                                     .child(thread.title.clone()),
                             )
+                            .children(step.map(|step| {
+                                div()
+                                    .max_w(px(108.))
+                                    .truncate()
+                                    .text_size(px(10.))
+                                    .text_color(self.theme.ink_3)
+                                    .child(step)
+                            }))
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)),
                             ),

@@ -198,7 +198,14 @@ bool BrowserService::HoldApproval(base::DictValue request,
       FROM_HERE, base::Minutes(10),
       base::BindOnce(
           [](BrowserService* service, uint64_t epoch, std::string id) {
-            service->ResolveApproval(epoch, id, false);
+            if (service->ResolveApproval(epoch, id, false) == JAAL_OK) {
+              std::string payload;
+              if (base::JSONWriter::Write(
+                      base::DictValue().Set("id", id).Set("outcome", "timed_out"),
+                      &payload)) {
+                service->approval_event_.Run(epoch, std::move(payload));
+              }
+            }
           },
           base::Unretained(this), epoch_, id));
   approvals_.emplace(std::move(id), std::move(approval));

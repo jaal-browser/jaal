@@ -127,10 +127,14 @@ export const codex: ProviderDriver = {
     delete env.CODEX_API_KEY;
     delete env.CODEX_MANAGED_BY_NPM;
     const mcp = browserMcpUrl
-      ? `mcp_servers={jaal={url=${JSON.stringify(browserMcpUrl)}}}`
+      ? `mcp_servers={jaal={url=${JSON.stringify(browserMcpUrl)},tool_timeout_sec=620}}`
       : "mcp_servers={}";
+    const permissions = browserMcpUrl
+      ? ["-c", 'approval_policy="never"', "-c", "features.shell_tool=false",
+        "-c", "features.unified_exec=false"]
+      : ["-c", 'approval_policy="on-request"'];
     const proc = Bun.spawn([codexExecutable(), "app-server", "--stdio",
-      "-c", mcp, "-c", 'approval_policy="on-request"',
+      "-c", mcp, ...permissions,
       "-c", 'sandbox_mode="read-only"', "-c", 'model_provider="openai"'], {
       cwd, env, stdin: "pipe", stdout: "pipe", stderr: "ignore",
     });

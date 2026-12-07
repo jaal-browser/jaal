@@ -531,14 +531,45 @@ impl Shell {
                 return;
             }
             Event::BrowserApproval { lease, json } => {
+                let Ok(approval) = serde_json::from_str::<Value>(json) else {
+                    return;
+                };
                 if let Some(owned) = self
                     .thread_browser
                     .tabs
                     .get_mut(&lease.tab)
                     .filter(|owned| owned.lease == Some(*lease))
-                    && let Ok(approval) = serde_json::from_str(json)
                 {
-                    owned.approvals.push(approval);
+                    if approval["outcome"] == "timed_out" {
+                        if let Some(index) = owned
+                            .approvals
+                            .iter()
+                            .position(|item| item["id"] == approval["id"])
+                        {
+                            let request = owned.approvals.remove(index);
+                            if let Some(run) = self.thread_browser.runs.get_mut(&owned.run) {
+                                let url = request["url"].as_str().unwrap_or("");
+                                let method = request["method"].as_str().unwrap_or("");
+                                run.effects
+                                    .push(format!("{method} {url} · denied (timed out)"));
+                            }
+                        }
+                        if owned.approvals.is_empty()
+                            && owned.result.take().is_some()
+                            && let Some(frame) = owned.active.take()
+                        {
+                            self.browser_reply(
+                                &frame,
+                                Err(
+                                    "The browser request was denied after the approval timed out"
+                                        .into(),
+                                ),
+                            );
+                        }
+                        self.pump_browser_tab(lease.tab, cx);
+                    } else {
+                        owned.approvals.push(approval);
+                    }
                 }
             }
             Event::BrowserLeasePaused(lease) => {

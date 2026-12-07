@@ -2,9 +2,10 @@ use gpui::{AnimationExt, AnyElement, Context, FontWeight, Window, div, prelude::
 use jaal_engine::Tab;
 
 use super::{
-    AcceptCompletion, BAR_RADIUS, BAR_WIDTH, BLUR, BarMode, CONTEXT, CommandBar, FOOTER_HEIGHT,
-    INPUT_HEIGHT, LIST_GAP, MARGIN, OpenInNewTab, PADDING, SelectNext, SelectPrevious, TILE_GAP,
-    TILE_ROW_PADDING, TILE_WIDTH, bar_height, glass_shadow,
+    AcceptCompletion, AskDraft, BAR_RADIUS, BAR_WIDTH, BLUR, BarMode, CONTEXT, CommandBar,
+    Disposition, FOOTER_HEIGHT, INPUT_HEIGHT, LIST_GAP, MARGIN, OpenInBackground, OpenInNewTab,
+    PADDING, SelectNext, SelectPrevious, TILE_GAP, TILE_ROW_PADDING, TILE_WIDTH, bar_height,
+    glass_shadow,
 };
 use crate::bar_model::{self, Block, Chip, Lead, Pick, Row, Tile};
 use crate::{
@@ -266,6 +267,7 @@ impl CommandBar {
         {
             Some(Pick::CopyAnswer(_)) => "Copy",
             Some(Pick::Ask(_)) => "Ask",
+            Some(Pick::Search(_)) => "Search",
             Some(Pick::Go(_))
                 if self.context.ai_available
                     && self.selected.and_then(|index| self.results.kind_at(index))
@@ -354,9 +356,12 @@ impl CommandBar {
         let clickable = |element: gpui::Div, at: usize, cx: &mut Context<Self>| {
             element
                 .id(("pick", at))
+                .on_hover(cx.listener(|this, over, _, _| {
+                    this.manual_selection |= *over;
+                }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.selected = Some(at);
-                    this.accept(false, cx);
+                    this.accept(Disposition::Current, cx);
                 }))
                 .into_any_element()
         };
@@ -549,6 +554,31 @@ impl Render for CommandBar {
                 )
                 .child("Commands")
                 .into_any_element()
+        } else if let Some(bang) = &self.bang {
+            let image = self
+                .bang_icon
+                .clone()
+                .or_else(|| self.context.favicons.image(&bang.url));
+            div()
+                .h(px(28.))
+                .flex_none()
+                .px(px(9.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(9.))
+                .bg(theme.fill_hover)
+                .border_1()
+                .border_color(theme.tile_edge)
+                .text_size(px(12.5))
+                .child(crate::shell::favicon_sized(
+                    &bang.site,
+                    image.as_ref(),
+                    &theme,
+                    16.,
+                ))
+                .child(bang.text.clone())
+                .into_any_element()
         } else {
             svg()
                 .path(icons::SEARCH)
@@ -590,7 +620,15 @@ impl Render for CommandBar {
                     .on_action(
                         cx.listener(|this, _: &SelectPrevious, _, cx| this.select(false, cx)),
                     )
-                    .on_action(cx.listener(|this, _: &OpenInNewTab, _, cx| this.accept(true, cx)))
+                    .on_action(cx.listener(|this, _: &OpenInNewTab, _, cx| {
+                        this.accept(Disposition::NewTab, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &OpenInBackground, _, cx| {
+                        this.accept(Disposition::Background, cx)
+                    }))
+                    .on_action(
+                        cx.listener(|this, _: &AskDraft, _, cx| this.accept(Disposition::Ask, cx)),
+                    )
                     .on_action(cx.listener(|this, _: &AcceptCompletion, _, cx| this.on_tab(cx)))
                     // The field lets these through only while it is empty.
                     .on_action(cx.listener(|this, _: &text_input::Left, _, cx| {

@@ -21,6 +21,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 | `docs/brand/icon` | Icon assets. Regenerate with `bun run icons` |
 | `bakeoff/pages` | Local benchmark fixtures. Regenerate with `bun run pages` |
 | `target/acceptance/m2/screens` | Optional M2 screenshot export from `--save-screens` |
+| `tools/board` | Work board. `bun tools/board/board.ts --watch` writes `target/board/index.html` from `work.json`, GitHub and this laptop. The manager keeps `work.json` current; its schema is at the top of `board.ts` |
 
 ## Checks
 

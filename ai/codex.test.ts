@@ -82,7 +82,7 @@ test("one SQLite thread keeps the provider ID, reply and close state across runs
   }
 });
 
-test("Ask warms one Codex process and reuses it for new threads and follow-ups", async () => {
+test("Ask reuses its warmed Codex process and reconnects after it exits", async () => {
   const server = `
     import { createInterface } from "node:readline";
     const send = (frame) => console.log(JSON.stringify(frame));
@@ -100,8 +100,12 @@ test("Ask warms one Codex process and reuses it for new threads and follow-ups",
         const id = "thread-" + ++ids;
         known.add(id);
         result({ thread: { id } });
+      } else if (method === "thread/resume") {
+        known.add(params.threadId);
+        result({ thread: { id: params.threadId } });
       } else if (method === "turn/start") {
-        const { threadId, effort } = params;
+        const { threadId, effort, input } = params;
+        if (input[0].text === "Disconnect during this ask") process.exit(1);
         if (!known.has(threadId) || effort !== "low") throw new Error("Invalid Ask options");
         const turn = { id: "turn-" + ++turns, status: "completed" };
         result({ turn });
@@ -122,10 +126,10 @@ test("Ask warms one Codex process and reuses it for new threads and follow-ups",
       cwd, env, stdin: "pipe", stdout: "pipe", stderr: "ignore",
     });
   });
-  const ask = (nativeId: string | null) => new Promise<string>((resolve, reject) => {
+  const ask = (nativeId: string | null, prompt = "A question") => new Promise<string>((resolve, reject) => {
     let text = "";
     const turn = codex.driver.start({
-      cwd: ".", prompt: "A question", nativeId, emit(event) {
+      cwd: ".", prompt, nativeId, emit(event) {
         if (event.kind === "delta") text += event.text;
         if (event.kind === "terminal") {
           turn.close();
@@ -142,6 +146,9 @@ test("Ask warms one Codex process and reuses it for new threads and follow-ups",
     expect(await ask("thread-1")).toBe("thread-1 turn-2");
     expect(await ask(null)).toBe("thread-2 turn-3");
     expect(processCount).toBe(1);
+    await expect(ask("thread-2", "Disconnect during this ask")).rejects.toThrow("Codex app-server disconnected");
+    expect(await ask("thread-2")).toBe("thread-2 turn-1");
+    expect(processCount).toBe(2);
   } finally {
     codex.close();
   }

@@ -166,11 +166,21 @@ function launch(cwd: string, spawn: typeof spawnCodex) {
     return protocol;
   };
   const disconnect = (error: unknown) => {
+    if (disconnected) return;
     disconnected = true;
     for (const protocol of protocols) protocol.finish({ kind: "terminal", status: "failed", error: String(error) });
     protocols.clear();
     if (proc.exitCode === null) proc.kill();
   };
+  const reader = proc.stdout.getReader();
+  // On Windows a crashed process can leave the stdout read pending.
+  // Fail its active turn promptly and leave the next Ask free to reconnect.
+  void proc.exited.then((code) => {
+    if (code !== 0 && !disconnected) {
+      disconnect("Codex app-server disconnected");
+      void reader.cancel().catch(() => {});
+    }
+  }, disconnect);
   const ingest = jsonLines((frame) => {
     if (typeof frame.method === "string" && frame.id != null) {
       const owner = [...protocols].find((protocol) => protocol.owns(frame.params?.threadId));
@@ -181,7 +191,6 @@ function launch(cwd: string, spawn: typeof spawnCodex) {
     }
   });
   void (async () => {
-    const reader = proc.stdout.getReader();
     try {
       for (;;) {
         const { done, value } = await reader.read();

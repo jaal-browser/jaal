@@ -25,6 +25,7 @@
 #include "jaal/public/jaal_engine.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 
+class GURL;
 class PrefChangeRegistrar;
 class Profile;
 
@@ -45,6 +46,8 @@ class JaalBrowserWindow;
 class ProfileDownloads;
 class ProfileExtensions;
 class WindowSuggestions;
+
+int32_t AutoplayFlagsForNavigation(Profile* profile, const GURL& top_url);
 
 // Maps objects to jaal_handle values: a slot plus a generation, so a handle
 // used after its object is gone answers JAAL_ERR_GONE instead of reaching
@@ -177,6 +180,10 @@ class Engine : public TabStripModelObserver,
   jaal_status GetPref(jaal_handle window, const char* name, char* json,
                       uint32_t json_size, uint32_t* out_size);
   jaal_status SetPref(jaal_handle window, const char* name, const char* json);
+  jaal_status GetSiteAutoplay(jaal_handle window, const char* url,
+                              uint8_t* out_allowed);
+  jaal_status SetSiteAutoplay(jaal_handle window, const char* url,
+                              uint8_t allowed);
   jaal_status Quit();
   jaal_status WindowCreate(jaal_handle* out_window);
   jaal_status WindowClose(jaal_handle window);

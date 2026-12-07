@@ -482,31 +482,21 @@ pub(crate) enum Control {
     Status(String),
 }
 
-/// Exact setting names and single, unambiguous keywords get a composer
-/// shortcut. Longer free-form searches still go to the search engine.
+/// Exact setting names and known short names open Settings. The Keywords
+/// column is for searching within Settings.
 pub(crate) fn composer_target(text: &str) -> Option<(Section, &'static str)> {
     let query = text.trim().to_lowercase();
     if query == "settings" || is_settings_url(&query) {
         return Some((Section::General, ""));
     }
-    if let Some(row) = ROWS
-        .iter()
-        .find(|row| row.label.eq_ignore_ascii_case(&query))
-    {
-        return Some((row.section, row.label));
-    }
-    if query.is_empty() || query.split_whitespace().count() != 1 {
-        return None;
-    }
-    let mut matches = ROWS.iter().filter(|row| {
-        row.keywords.split_whitespace().any(|word| word == query)
-            || row
-                .label
-                .split_whitespace()
-                .any(|word| word.eq_ignore_ascii_case(&query))
-    });
-    let row = matches.next()?;
-    matches.next().is_none().then_some((row.section, row.label))
+    let query = if query == "autoplay" {
+        "block autoplay"
+    } else {
+        &query
+    };
+    ROWS.iter()
+        .find(|row| row.label.eq_ignore_ascii_case(query))
+        .map(|row| (row.section, row.label))
 }
 
 pub(crate) fn is_settings_url(text: &str) -> bool {
@@ -563,5 +553,6 @@ mod tests {
             Some((Section::Appearance, "Sidebar side"))
         );
         assert_eq!(composer_target("how do birds fly"), None);
+        assert_eq!(composer_target("google"), None);
     }
 }

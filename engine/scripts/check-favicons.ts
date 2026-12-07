@@ -1,4 +1,4 @@
-// Two pages on one origin have different icons. Closing the pinned tab and
+// Two pages on one origin have different icons. Unloading the pinned tab and
 // restarting leaves a saved row that can only get its icon from local history.
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -184,10 +184,15 @@ try {
   await screenshot(light, "light");
   await composerAndLibrary(light, "light");
 
-  const target = await waitFor("the pinned tab", 10_000, () => targets().find((t) => t.type === "page" && t.url === pinned));
-  devToolsHttp(profile, `/json/close/${target.id}`);
-  await waitFor("the pinned tab to close", 10_000, () => targets().some((t) => t.url === today) &&
-    !targets().some((t) => t.url === pinned));
+  // The Unload action keeps the saved pin available after its live tab closes.
+  const pinnedRow = 130;
+  ps("postright", side.hwnd, px(100), px(pinnedRow));
+  await sleep(500);
+  ps("postclick", side.hwnd, px(100), px(pinnedRow + 5 + 4 * 28 + 9 + 14));
+  await waitFor("the pinned tab to unload", 10_000, () =>
+    readLog(light.log).includes("ui: menu UnloadTab") &&
+    targets().some((t) => t.url === today) && !targets().some((t) => t.url === pinned),
+  );
   const main = await waitFor("the first browser window", 10_000, () => mainWindow(light));
   ps("close", main.hwnd);
   await waitFor("the first browser window to close", 10_000, () => !mainWindow(light));

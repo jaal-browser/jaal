@@ -128,7 +128,8 @@
       "area": "Mac",
       "status": "blocked",
       "now": "The Mac mini needs an external SSD and Xcode before the Chromium build",
-      "updated": "2026-12-07T04:45:00-05:00"
+      "updated": "2026-12-07T04:45:00-05:00",
+      "needs": { "kind": "unblock", "ask": "Plug an external SSD into the Mac mini and install Xcode" }
     },
     {
       "title": "Private Alpha 1",

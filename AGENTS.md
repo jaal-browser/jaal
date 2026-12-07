@@ -47,4 +47,4 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Keep `~/Documents`, `~/Desktop` and `~/Downloads` on the Mac mini untouched. A permission prompt can hang the run.
 - Quit each app you launch on the Mac mini. Never leave a dialog waiting for input. Stop only processes you started, by the PID you captured.
 - Depot costs money. Start a build only with my go and keep both workflows manual.
-- Open a PR and wait for CI and my review.
+- Open a PR for every change. Merge it yourself with `gh pr merge --merge` once CI, `bun run check` and the relevant browser checks pass; I review after. Depot builds and publishing a release still need my go.

@@ -26,6 +26,7 @@ const EDGE: f32 = 8.;
 pub enum Action {
     CopyLink(String),
     CloseTab(Tab),
+    UnloadTab(Tab),
     /// Pins a Today tab in the space it is in.
     PinTab(Tab),
     /// Moves a pinned item's tab back to Today and forgets the item.

@@ -10,13 +10,13 @@ use gpui::{
 };
 use jaal_engine::{Placement, Tab};
 
-use super::Shell;
+use super::{RecentClose, Shell, TabClose};
 use crate::downloads;
 use crate::icons;
 use crate::library::{self, How, Later, Library, Page};
 use crate::library_view::{LibraryView, Section, Snapshot};
 use crate::log;
-use crate::sidebar::{Id, Place};
+use crate::sidebar::{Id, Node, Place};
 
 /// How often snoozed tabs and sleepy tabs are looked at.
 const TICK: Duration = Duration::from_secs(30);
@@ -96,7 +96,6 @@ impl Shell {
         let woken = self.library.wake_due(now);
         for task in &woken {
             self.reopen(
-                task.id,
                 task.space,
                 task.last_page().map(|page| page.url.clone()),
                 true,
@@ -125,7 +124,7 @@ impl Shell {
             self.archived_line += sleepy.len();
             for tab in sleepy {
                 self.record_tab(tab, Some(Leaving::Archived), cx);
-                let _ = self.engine.close_tab(tab);
+                self.close_tab_in_place(tab);
             }
             cx.notify();
         }
@@ -181,13 +180,89 @@ impl Shell {
         }
     }
 
-    /// A Today tab left: the Journal keeps what it showed. Pinned tabs and
-    /// favorites stay in the sidebar, and tabs leaving with their window
-    /// come back with the session. A tab the shell snoozed or put to sleep
-    /// was recorded when it did.
-    pub(super) fn journal_tab(&mut self, tab: Tab, window_closing: bool, cx: &mut Context<Self>) {
+    pub(super) fn remember_tab_close(&mut self, tab: Tab, request: Option<TabClose>) {
+        match request {
+            Some(TabClose::Close) => {
+                if let Some(Place::Pinned(id)) = self.places.get(&tab)
+                    && let Some(space) = self.layout.space_of_node(*id)
+                    && let Some(pin) = self.layout.saved(*id)
+                {
+                    let url = self
+                        .row_for(tab)
+                        .filter(|row| !row.url.is_empty())
+                        .map_or_else(|| pin.url.clone(), |row| row.url.clone());
+                    self.recent_closes.push(RecentClose::Pin { space, url });
+                }
+            }
+            // Close events that came from Chrome may have added a newer
+            // native restore entry. Let Chrome handle those first.
+            None if !self.recent_closes.is_empty() => self.recent_closes.push(RecentClose::Chrome),
+            _ => {}
+        }
+    }
+
+    pub(super) fn close_unloaded_pin(&mut self, id: Id, cx: &mut Context<Self>) {
+        let Some(space) = self.layout.space_of_node(id) else {
+            return;
+        };
+        let Some(Node::Item(pin)) = self.layout.take_node(id) else {
+            return;
+        };
+        let page = Page {
+            url: pin.url.clone(),
+            title: pin.title,
+            front_secs: 0,
+        };
+        let now = library::now();
+        self.library
+            .record(space, vec![page], now, now, How::Closed);
+        self.recent_closes.push(RecentClose::Pin {
+            space,
+            url: pin.url,
+        });
+        self.save_library(cx);
+        self.save_layout();
+        cx.notify();
+    }
+
+    pub(super) fn reopen_closed_tab(&mut self, cx: &mut Context<Self>) {
+        // The engine closes UI-requested pins without adding them to
+        // Chromium's restore history. Keep them in the shortcut's order
+        // with closes that Chrome did record.
+        while matches!(self.recent_closes.last(), Some(RecentClose::Chrome)) {
+            match self.engine.restore_closed_tab(self.engine_window) {
+                Ok(()) => {
+                    self.recent_closes.pop();
+                    return;
+                }
+                Err(jaal_engine::Error::Cancelled) => {
+                    self.recent_closes.pop();
+                }
+                Err(error) => {
+                    log(&format!("ui: could not reopen a closed tab: {error}"));
+                    return;
+                }
+            }
+        }
+        if let Some(RecentClose::Pin { space, url }) = self.recent_closes.last().cloned() {
+            if self.reopen(space, Some(url), false, cx) {
+                self.recent_closes.pop();
+            }
+            return;
+        }
+        match self.engine.restore_closed_tab(self.engine_window) {
+            Ok(()) => {}
+            Err(jaal_engine::Error::Cancelled) => log("ui: no closed tab to reopen"),
+            Err(error) => log(&format!("ui: could not reopen a closed tab: {error}")),
+        }
+    }
+
+    /// The Journal keeps what a Today or pinned tab showed when it closed.
+    /// Unloading keeps the pin, and closing the window saves its session.
+    /// Snoozed and auto-archived tabs were recorded before closing.
+    pub(super) fn journal_tab(&mut self, tab: Tab, skip: bool, cx: &mut Context<Self>) {
         self.woke.remove(&tab);
-        if window_closing || self.closing {
+        if skip || self.closing {
             self.tracks.remove(&tab);
             return;
         }
@@ -199,7 +274,11 @@ impl Shell {
         let Some(mut track) = self.tracks.remove(&tab) else {
             return;
         };
-        let Some(Place::Today(space)) = self.places.get(&tab).copied() else {
+        let Some(space) = self
+            .places
+            .get(&tab)
+            .and_then(|place| self.space_of(*place))
+        else {
             return;
         };
         if let (Some(since), Some(page)) = (track.front_since.take(), track.pages.last_mut()) {
@@ -260,13 +339,12 @@ impl Shell {
     /// it as back from Later, at the top of Today, without taking the front.
     fn reopen(
         &mut self,
-        _id: Id,
         space: Id,
         url: Option<String>,
         woke: bool,
         cx: &mut Context<Self>,
-    ) {
-        let Some(url) = url else { return };
+    ) -> bool {
+        let Some(url) = url else { return false };
         let space = if self.layout.space(space).is_some() {
             space
         } else {
@@ -280,9 +358,13 @@ impl Shell {
                     self.woke.insert(tab);
                 }
             }
-            Err(error) => log(&format!("ui: could not open {url}: {error}")),
+            Err(error) => {
+                log(&format!("ui: could not open {url}: {error}"));
+                return false;
+            }
         }
         cx.notify();
+        true
     }
 
     // What the Library asks for ---------------------------------------------
@@ -295,7 +377,7 @@ impl Shell {
         let (space, url) = (task.space, task.last_page().map(|page| page.url.clone()));
         log(&format!("ui: library opened task {id}"));
         self.close_library(false, cx);
-        self.reopen(id, space, url, false, cx);
+        self.reopen(space, url, false, cx);
         self.save_library(cx);
     }
 
@@ -305,7 +387,7 @@ impl Shell {
         };
         let space = task.space;
         self.close_library(false, cx);
-        self.reopen(id, space, Some(url.to_string()), false, cx);
+        self.reopen(space, Some(url.to_string()), false, cx);
     }
 
     pub fn snooze_task(&mut self, id: Id, wake: i64, label: &str, cx: &mut Context<Self>) {

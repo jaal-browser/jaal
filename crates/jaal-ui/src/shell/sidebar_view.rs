@@ -1673,7 +1673,8 @@ impl Shell {
         let under = !self.layout.favorites.is_empty() && f32::from(scroll.offset().y) < -0.5;
         let lists = div()
             .id("lists")
-            .size_full()
+            .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&scroll)
             .flex()
@@ -1751,6 +1752,8 @@ impl Shell {
             .relative()
             .flex_1()
             .min_h_0()
+            .flex()
+            .flex_col()
             .child(lists)
             .when(under, |wrap| {
                 wrap.child(

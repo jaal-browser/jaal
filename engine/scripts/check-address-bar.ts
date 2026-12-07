@@ -90,7 +90,6 @@ const UNVISITED = `http://localhost:${server.port}/`;
 
 const targets = () => pagesOf(profile);
 
-/// Ctrl and a key in the page at `url`, as a user's would reach it.
 const ctrlKey = (url: string, code: number) =>
   send(targets().find((t) => t.url.startsWith(url)), [FOCUS, ...keyPress(code, CTRL)]);
 

@@ -52,12 +52,18 @@ async function windows(pid: number) {
   const main = await waitFor("the browser window", 10_000, () => topLevel(pid).find((w) => w.owner === "0"));
   await waitFor("the page", 30_000, () => /TabState.*example\.com/.test(readLog(log)));
   await sleep(1500);
-  const sidebar = () => sharedOverlayRequested()
-    ? sharedRegion(main.hwnd, log, "sidebar")! : children(main.hwnd)
+  const find = () => sharedOverlayRequested()
+    ? sharedRegion(main.hwnd, log, "sidebar") : children(main.hwnd)
       .filter((c) => c.visible && c.className === "Zed::Window")
       .sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
+  await waitFor("the sidebar", 5_000, find);
+  const sidebar = () => find()!;
   const px = (v: number) => Math.round(v * scale);
-  const width = () => Math.round((sidebar().rect.right - sidebar().rect.left) / scale);
+  // A relayout can briefly leave no sidebar window; 0 lets waits retry.
+  const width = () => {
+    const found = find();
+    return found ? Math.round((found.rect.right - found.rect.left) / scale) : 0;
+  };
   return { main, sidebar, px, width, middle: (main.rect.left + main.rect.right) / 2 };
 }
 

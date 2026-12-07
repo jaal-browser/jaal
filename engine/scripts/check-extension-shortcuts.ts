@@ -58,7 +58,6 @@ writeFileSync(join(extension, "popup.html"), "<!doctype html><body style='width:
 
 const targets = () => allTargets(profile);
 
-/// A key chord typed in the page, on Chrome's real key path.
 const press = (code: number) =>
   send(targets().find((t) => t.type === "page" && t.url.startsWith("data:") && t.title === "start"), [
     FOCUS,

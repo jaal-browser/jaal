@@ -628,12 +628,14 @@ fn older_table(
     end: usize,
     abi_minor: u32,
 ) -> *const sys::jaal_engine_api {
+    let word = std::mem::size_of::<usize>();
+    assert!(end.is_multiple_of(word) && end <= std::mem::size_of::<sys::jaal_engine_api>());
     let table = sys::jaal_engine_api {
         struct_size: end as u32,
         abi_minor,
         ..table
     };
-    let mut old = vec![0_usize; end / std::mem::size_of::<usize>()];
+    let mut old = vec![0_usize; end / word];
     // SAFETY: `old` holds `end` pointer-aligned bytes, all inside `table`.
     unsafe {
         std::ptr::copy_nonoverlapping(

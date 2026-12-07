@@ -82,7 +82,6 @@ const PAGE = `http://127.0.0.1:${server.port}/`;
 const page = () => targets(profile).find((t) => t.type === "page" && t.url.startsWith(PAGE));
 
 
-/// A key pressed in the page, as a user's would be.
 const key = (code: number, modifiers = 0) => send(page(), [FOCUS, ...keyPress(code, modifiers)]);
 
 const zooms = () => [...readLog(log).matchAll(/zoom_percent: (\d+)/g)].map((m) => Number(m[1]));

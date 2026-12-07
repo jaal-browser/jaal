@@ -3,7 +3,6 @@ import { devToolsHttp } from "./accept";
 export type Target = { id: string; type: string; url: string; title: string; webSocketDebuggerUrl: string };
 type Command = { method: string; params?: object };
 
-/// The browser's DevTools targets: pages, workers and extension pages.
 /// Empty until the browser's DevTools port answers.
 export function targets(profile: string): Target[] {
   try {
@@ -15,27 +14,42 @@ export function targets(profile: string): Target[] {
 
 export const pages = (profile: string) => targets(profile).filter((target) => target.type === "page");
 
-/// Sends the commands to the target one after the other and returns each
-/// one's result, or its error. With `skipLastAnswer`, the last command is
-/// sent and not waited for, because Page.crash never answers.
+/// A target can close between the /json read and the connect, and a key the
+/// browser swallows may never be answered, so every wait is bounded and a
+/// check fails with the command's name instead of hanging. With
+/// `skipLastAnswer`, the last command isn't waited for: Page.crash never
+/// answers.
 export async function send<T = unknown>(target: Target | undefined, commands: Command[], skipLastAnswer = false): Promise<T[]> {
   if (!target) throw new Error("no DevTools target to send to");
   const socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve) => (socket.onopen = resolve));
-  const answers: T[] = [];
-  for (const [index, command] of commands.entries()) {
-    const answer = new Promise<T>((resolve) => {
-      socket.onmessage = (message) => {
-        const data = JSON.parse(String(message.data));
-        if (data.id === index + 1) resolve(data.result ?? data.error);
-      };
-    });
-    socket.send(JSON.stringify({ id: index + 1, ...command }));
-    if (skipLastAnswer && index === commands.length - 1) await Bun.sleep(300);
-    else answers.push(await answer);
+  const replies = new Map<number, (data: { result?: T; error?: T }) => void>();
+  socket.onmessage = (message) => {
+    const data = JSON.parse(String(message.data));
+    replies.get(data.id)?.(data);
+  };
+  const within = <R>(what: string, promise: Promise<R>) => {
+    let timer: Timer | undefined;
+    return Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`DevTools: no answer to ${what} in 10 s`)), 10_000);
+        socket.addEventListener("close", () => reject(new Error(`DevTools: ${target.url} closed during ${what}`)));
+      }),
+    ]).finally(() => clearTimeout(timer));
+  };
+  try {
+    await within("the connect", new Promise((resolve) => (socket.onopen = resolve)));
+    const answers: T[] = [];
+    for (const [index, command] of commands.entries()) {
+      const answer = new Promise<T>((resolve) => replies.set(index + 1, (data) => resolve((data.result ?? data.error) as T)));
+      socket.send(JSON.stringify({ id: index + 1, ...command }));
+      if (skipLastAnswer && index === commands.length - 1) await Bun.sleep(300);
+      else answers.push(await within(command.method, answer));
+    }
+    return answers;
+  } finally {
+    socket.close();
   }
-  socket.close();
-  return answers;
 }
 
 /// An inactive page drops DevTools' keys and clicks, and the check's window

@@ -1096,8 +1096,6 @@ impl Shell {
         cx: &mut Context<Self>,
         action: impl Fn(&mut Shell, &mut gpui::Window, &mut Context<Shell>) + 'static,
     ) -> Stateful<gpui::Div> {
-        let action = std::rc::Rc::new(action);
-        let keyboard = action.clone();
         let accent = self.theme.accent;
         base.relative()
             .when(
@@ -1122,15 +1120,6 @@ impl Shell {
             .focus(move |style| style.border_1().border_color(accent))
             .cursor_pointer()
             .on_click(cx.listener(move |shell, _, window, cx| action(shell, window, cx)))
-            .on_key_down(
-                cx.listener(move |shell, event: &gpui::KeyDownEvent, window, cx| {
-                    if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                        cx.stop_propagation();
-                        window.prevent_default();
-                        keyboard(shell, window, cx);
-                    }
-                }),
-            )
     }
 
     fn cleanup_button(

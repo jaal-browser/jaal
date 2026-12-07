@@ -191,16 +191,23 @@ fn start_browser(
         }
     };
     browser_window.set(Some(window));
-    for (index, url) in config.urls.iter().enumerate() {
-        if let Err(error) = engine.open_tab(window, url, index == 0) {
-            log(&format!("could not open {url}: {error}"));
-        }
-    }
+    let launch_urls = !config.urls.is_empty();
+    let mut first = true;
+    config
+        .urls
+        .retain(|url| match engine.open_tab(window, url, first) {
+            Ok(_) => {
+                first = false;
+                true
+            }
+            Err(error) => {
+                log(&format!("could not open {url}: {error}"));
+                false
+            }
+        });
     // Tabs asked for at launch replace the last session, as in Chrome.
     // Otherwise the sidebar opens about:blank if the session brings nothing.
-    if config.urls.is_empty()
-        && let Err(error) = engine.restore_session(window)
-    {
+    if !launch_urls && let Err(error) = engine.restore_session(window) {
         log(&format!("could not restore the last session: {error}"));
         config.restore = false;
         let _ = engine.open_tab(window, "about:blank", true);

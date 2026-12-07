@@ -133,7 +133,7 @@ pub fn is_question(text: &str) -> bool {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Lead {
-    /// A page's favicon: its open tab's, or its site's letter.
+    /// A page's favicon, with its open tab when available.
     Page {
         url: String,
         tab: Option<Tab>,

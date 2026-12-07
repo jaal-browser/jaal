@@ -17,7 +17,7 @@ use crate::favicons::Favicons;
 use crate::icons;
 use crate::library::{self, Library, Named, SnoozeChoice, Task};
 use crate::log;
-use crate::shell::{Shell, favicon, split_url};
+use crate::shell::{Shell, split_url};
 use crate::sidebar::Id;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::{FONT, PAGE_RADIUS, Theme, oklch};
@@ -396,9 +396,11 @@ impl LibraryView {
             ))
     }
 
-    fn page_favicon(&self, url: &str, host: &str) -> AnyElement {
+    fn page_favicon(&self, url: &str) -> AnyElement {
         let image = self.data.favicons.image(url);
-        favicon(host, image.as_ref(), &self.data.theme)
+        self.data
+            .favicons
+            .render_page("library", url, image.as_ref(), self.data.theme.ink_3, 16.)
     }
 
     fn render_row(&self, task: &Task, cx: &mut Context<Self>) -> AnyElement {
@@ -443,7 +445,7 @@ impl LibraryView {
                 }
                 cx.notify();
             }))
-            .child(self.page_favicon(url, &host))
+            .child(self.page_favicon(url))
             .child(
                 div()
                     .flex_1()
@@ -712,7 +714,7 @@ impl LibraryView {
                         .flex()
                         .items_center()
                         .gap(px(9.))
-                        .child(self.page_favicon(&page.url, &host))
+                        .child(self.page_favicon(&page.url))
                         .child(
                             div()
                                 .truncate()
@@ -755,7 +757,7 @@ impl LibraryView {
                         let url = url.clone();
                         this.call(cx, move |shell, cx| shell.open_task_page(id, &url, cx));
                     }))
-                    .child(self.page_favicon(&page.url, &host))
+                    .child(self.page_favicon(&page.url))
                     .child(
                         div()
                             .flex_1()

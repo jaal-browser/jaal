@@ -13,7 +13,13 @@ use crate::{
 };
 
 impl CommandBar {
-    fn page_icon(&self, url: &str, tab: Option<Tab>, size: f32) -> AnyElement {
+    fn page_icon(
+        &self,
+        surface: &'static str,
+        url: &str,
+        tab: Option<Tab>,
+        size: f32,
+    ) -> AnyElement {
         let page = tab
             .and_then(|tab| self.context.tabs.iter().find(|open| open.tab == tab))
             .map_or(url, |open| open.url.as_str());
@@ -26,18 +32,17 @@ impl CommandBar {
         } else {
             self.context.favicons.image(page)
         };
-        crate::shell::favicon_sized(
-            &crate::shell::split_url(url).0,
-            image.as_ref(),
-            &self.theme,
-            size,
-        )
+        self.context
+            .favicons
+            .render_page(surface, page, image.as_ref(), self.theme.ink_3, size)
     }
 
     fn lead(&self, lead: &Lead, big: bool) -> AnyElement {
         let theme = &self.theme;
         match lead {
-            Lead::Page { url, tab } => self.page_icon(url, *tab, if big { 26. } else { 16. }),
+            Lead::Page { url, tab } => {
+                self.page_icon("composer-row", url, *tab, if big { 26. } else { 16. })
+            }
             Lead::Glyph(path) if big => div()
                 .size(px(26.))
                 .flex_none()
@@ -204,7 +209,7 @@ impl CommandBar {
             .hover(|style| style.bg(theme.tile_hover))
             .text_size(px(11.5))
             .text_color(theme.ink_2)
-            .child(self.page_icon(url, tab, 22.))
+            .child(self.page_icon("composer-tile", url, tab, 22.))
             .child(div().max_w_full().truncate().child(tile.title.clone()))
     }
 
@@ -240,7 +245,7 @@ impl CommandBar {
                 .child(self.context.space_name.clone())
                 .into_any_element(),
             (_, Some(this_tab)) => pill
-                .child(self.page_icon(&this_tab.url, Some(this_tab.tab), 14.))
+                .child(self.page_icon("composer-chip", &this_tab.url, Some(this_tab.tab), 14.))
                 .child("This tab")
                 .into_any_element(),
             (_, None) => pill

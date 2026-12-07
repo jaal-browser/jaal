@@ -275,14 +275,9 @@ impl Shell {
         match self.engine.open_tab(self.engine_window, &url, !woke) {
             Ok(tab) => {
                 self.places.insert(tab, Place::Today(space));
+                self.new_today.push(tab);
                 if woke {
                     self.woke.insert(tab);
-                    // Before the space's other Today tabs.
-                    if let Some(first) = self.strip.iter().position(|other| {
-                        self.places.get(other) == Some(&Place::Today(space)) && *other != tab
-                    }) {
-                        let _ = self.engine.move_tab(tab, first);
-                    }
                 }
             }
             Err(error) => log(&format!("ui: could not open {url}: {error}")),

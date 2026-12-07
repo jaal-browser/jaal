@@ -184,13 +184,48 @@ mod tests {
                 })
                 .unwrap()
         };
+        let order = |cx: &mut TestAppContext| {
+            window
+                .update(cx, |shell, _, _| {
+                    shell
+                        .tab_order()
+                        .into_iter()
+                        .map(|tab| {
+                            shell
+                                .tabs()
+                                .iter()
+                                .find(|row| row.tab == tab)
+                                .unwrap()
+                                .url
+                                .clone()
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap()
+        };
+        let active = |cx: &mut TestAppContext| {
+            window
+                .update(cx, |shell, _, _| shell.active_row().unwrap().url.clone())
+                .unwrap()
+        };
         assert_eq!(tabs(cx), START_PAGES);
+        assert_eq!(order(cx), START_PAGES);
         cx.simulate_keystrokes(window.into(), "secondary-t");
         cx.simulate_keystrokes(window.into(), "e x a m p l e . o");
         cx.simulate_keystrokes(window.into(), "enter");
         let mut expected = START_PAGES.to_vec();
         expected.push("https://example.org/");
         assert_eq!(tabs(cx), expected);
+        let newest_first = [&["https://example.org/"], START_PAGES].concat();
+        assert_eq!(order(cx), newest_first);
+        cx.simulate_keystrokes(window.into(), "ctrl-tab");
+        assert_eq!(active(cx), START_PAGES[0]);
+        cx.simulate_keystrokes(window.into(), "ctrl-shift-tab");
+        assert_eq!(active(cx), "https://example.org/");
+        cx.simulate_keystrokes(window.into(), "secondary-2");
+        assert_eq!(active(cx), START_PAGES[0]);
+        cx.simulate_keystrokes(window.into(), "secondary-1");
+        assert_eq!(active(cx), "https://example.org/");
         cx.simulate_keystrokes(window.into(), "secondary-w");
         assert_eq!(tabs(cx), START_PAGES);
         cx.simulate_keystrokes(window.into(), "secondary-shift-t");

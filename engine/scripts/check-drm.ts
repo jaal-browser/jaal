@@ -44,28 +44,33 @@ const server = Bun.serve({
 });
 
 const started = performance.now();
+const cdmFiles = new Bun.Glob("*/_platform_specific/*/widevinecdm.dll");
+let download: { version: string; seconds: string } | undefined;
 let browser: ReturnType<typeof Bun.spawn> | undefined;
 let foreground: (() => void) | undefined;
 try {
   if (existsSync(component)) throw new Error("test profile already has Widevine");
-  const launched = browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
+  const launched = browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, "--enable-logging=stderr", ...inBackground()], {
     env: { ...process.env, JAAL_UI_URL: server.url.href },
     stdout: "ignore",
     stderr: Bun.file(join(profile, "..", "browser-stderr.log")),
   });
   foreground = watchForeground(launched.pid, "drm");
   // Chromium allows a minute before its first scheduled component update.
-  await waitFor("Widevine EME and CDM initialization", 150_000, () => {
+  const ready = await waitFor("Widevine download and MediaKeys", 150_000, () => {
     if (launched.exitCode !== null) throw new Error(`browser exited with code ${launched.exitCode}`);
-    return probe?.keySystem === keySystem;
+    if (!download && existsSync(component)) {
+      const file = cdmFiles.scanSync(component).next().value;
+      if (file) download = { version: file.split(/[\\/]/, 1)[0], seconds: ((performance.now() - started) / 1000).toFixed(1) };
+    }
+    return probe?.keySystem === keySystem && download;
   });
-  const cdms = [...new Bun.Glob("*/_platform_specific/*/widevinecdm.dll").scanSync(component)];
-  if (cdms.length === 0) throw new Error("EME answered but the profile has no downloaded Widevine CDM");
   const seconds = ((performance.now() - started) / 1000).toFixed(1);
-  record("drm", true, `downloaded Widevine ${cdms[0].split("/")[0]} and created MediaKeys in ${seconds}s after launch`);
+  record("drm", true, `Widevine ${ready.version} arrived ${ready.seconds}s after launch and MediaKeys was ready after ${seconds}s`);
 } catch (error) {
-  const last = probe?.error ?? "no EME rejection received";
-  record("drm", false, `${error instanceof Error ? error.message : error}. Last probe: ${last}`);
+  const last = probe?.error ?? probe?.keySystem ?? "no EME result received";
+  const installed = download ? `Widevine ${download.version} arrived after ${download.seconds}s` : "no Widevine download observed";
+  record("drm", false, `${error instanceof Error ? error.message : error}. ${installed}. Last probe: ${last}`);
 } finally {
   if (browser?.exitCode === null) stopTree(browser.pid);
   await browser?.exited;

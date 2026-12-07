@@ -50,12 +50,13 @@ const COMPOSER = process.argv.includes("--composer");
 // it, so the composer's model chip and list have something to show.
 const PROVIDERS = {
   version: 1,
+  checkedAt: 0,
   instances: [
-    { id: "codex", driver: "codex", name: "ChatGPT", status: "ready", models: [
-      { id: "sol", name: "Sol", default: true }, { id: "sol-mini", name: "Sol mini" },
+    { id: "codex", driver: "codex", name: "ChatGPT", status: "signedIn", models: [
+      { id: "gpt-6.2-sol", name: "Sol", default: true }, { id: "gpt-6-luna", name: "Luna", small: true },
     ] },
-    { id: "claude", driver: "claude", name: "Claude", status: "ready", models: [
-      { id: "claude-opus-5-5", name: "Opus 5.5" }, { id: "claude-sonnet-5-5", name: "Sonnet 5.5" },
+    { id: "claude", driver: "claude", name: "Claude", status: "signedIn", models: [
+      { id: "opus", name: "Opus 5.5", default: true }, { id: "sonnet", name: "Sonnet 5.5" },
     ] },
   ],
 };
@@ -171,8 +172,9 @@ async function shoot({ theme, width, height }: Shot) {
   rmSync(profile, { recursive: true, force: true });
   mkdirSync(join(profile, "Default"), { recursive: true });
   writeFileSync(join(profile, "Default", "jaal-library.json"), JSON.stringify(fixture(Math.floor(Date.now() / 1000))));
-  mkdirSync(join(profile, "Default", "jaal-ai"), { recursive: true });
-  writeFileSync(join(profile, "Default", "jaal-ai", "providers.json"), JSON.stringify(PROVIDERS));
+  // Installed-wide, beside the profiles, where jaal-ai caches it.
+  mkdirSync(join(profile, "jaal-ai"), { recursive: true });
+  writeFileSync(join(profile, "jaal-ai", "providers.json"), JSON.stringify(PROVIDERS));
   // Downloads land in the profile's own folder, without asking.
   const saved = join(profile, "..", `screens-${name}-saved`);
   rmSync(saved, { recursive: true, force: true });

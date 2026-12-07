@@ -44,28 +44,6 @@ pub fn address_url(text: &str) -> Option<String> {
     None
 }
 
-/// Resolves addresses or searches with the legacy default on older engines.
-pub fn normalize_url(text: &str) -> Option<String> {
-    let text = text.trim();
-    if text.is_empty() {
-        return None;
-    }
-    if let Some(url) = address_url(text) {
-        return Some(url);
-    }
-    let query: String = text
-        .bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            b' ' => "+".to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect();
-    Some(format!("https://duckduckgo.com/?q={query}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,26 +65,17 @@ mod tests {
     #[test]
     fn full_urls_load_as_typed() {
         assert_eq!(
-            normalize_url(" file:///tmp/a.html "),
+            address_url(" file:///tmp/a.html "),
             Some("file:///tmp/a.html".into())
         );
-        assert_eq!(normalize_url("about:blank"), Some("about:blank".into()));
+        assert_eq!(address_url("about:blank"), Some("about:blank".into()));
     }
 
     #[test]
     fn bare_hosts_get_https() {
         assert_eq!(
-            normalize_url("docs.rs/gpui"),
+            address_url("docs.rs/gpui"),
             Some("https://docs.rs/gpui".into())
         );
-    }
-
-    #[test]
-    fn other_text_is_a_search() {
-        assert_eq!(
-            normalize_url("rust gpui & cef"),
-            Some("https://duckduckgo.com/?q=rust+gpui+%26+cef".into())
-        );
-        assert_eq!(normalize_url("   "), None);
     }
 }

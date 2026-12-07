@@ -4,8 +4,7 @@ use super::super::import::{self, Browser};
 use super::super::sound::Sfx;
 use super::super::{Setup, and_list, plural};
 use super::{
-    COMPUTER, OTHER_COMPUTER, Palette, badge, browser_icon_or_initial, checkbox, icon,
-    initial_avatar, ring,
+    COMPUTER, OTHER_COMPUTER, Palette, badge, browser_icon, checkbox, icon, profile_icon, ring,
 };
 
 impl Setup {
@@ -63,7 +62,7 @@ impl Setup {
                     }
                 })
                 .map(|el| self.act(el, false, cx, move |this, cx| this.toggle_browser(&id, cx)))
-                .child(browser_icon_or_initial(p, &browser.id, &browser.name, 26.))
+                .child(browser_icon(p, &browser.id, 26.))
                 .child(
                     div()
                         .flex_1()
@@ -88,12 +87,12 @@ impl Setup {
                                 .whitespace_nowrap()
                                 .when_some(avatars, |d, names| {
                                     d.child(div().flex().children(names.iter().enumerate().map(
-                                        |(i, n)| {
+                                        |(i, _)| {
                                             div()
                                                 .when(i > 0, |d| d.ml(px(-4.)))
                                                 .rounded_full()
                                                 .shadow(vec![ring(p.ring_bg, 1.5)])
-                                                .child(initial_avatar(n, 16.))
+                                                .child(profile_icon(p, 16.))
                                         },
                                     )))
                                 })
@@ -151,7 +150,7 @@ impl Setup {
                                     this.toggle_profile(&b, &d, cx)
                                 })
                             })
-                            .child(initial_avatar(&profile.name, 18.))
+                            .child(profile_icon(p, 18.))
                             .child(
                                 div()
                                     .max_w(px(110.))

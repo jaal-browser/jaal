@@ -893,6 +893,7 @@ mod tests {
         assert!(!allowed(&args(&["jaal.exe", "--jaal-background"])));
         assert!(!allowed(&args(&["jaal.exe", "--mute-audio"])));
         let sound = Sound::start(&args(&["jaal.exe", "--jaal-background", "--mute-audio"]));
+        // Silence has no observable output, so check that no audio device opened.
         assert!(sound.shared.is_none());
         // Playing on a silent handle is harmless.
         sound.play(Sfx::Finish);

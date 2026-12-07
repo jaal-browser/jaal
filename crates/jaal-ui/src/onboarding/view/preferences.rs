@@ -7,7 +7,7 @@ use super::super::import;
 use super::super::sound::Sfx;
 use super::super::steps::{CLAY, DefaultStage, ENGINES, SWATCHES, Theme};
 use super::super::{Setup, plural};
-use super::{Palette, icon, initial_avatar, planet, radio, ring, shadow};
+use super::{Palette, icon, planet, profile_icon, radio, ring, shadow};
 use crate::{icons, theme::oklch};
 
 impl Setup {
@@ -263,17 +263,6 @@ impl Setup {
             order.retain(|e| *e != first);
             order.insert(0, first);
         }
-        let engine_color = |key: &str| -> (u32, &'static str) {
-            match key {
-                "google" => (0x4285f4, "G"),
-                "bing" => (0x138a8a, "b"),
-                "ddg" => (0xde5833, "D"),
-                "brave" => (0xf0582f, "B"),
-                "ecosia" => (0x2f8f5b, "e"),
-                "kagi" => (0xe3a92a, "K"),
-                _ => (0x5b6ee1, "S"),
-            }
-        };
         let mut rows: Vec<AnyElement> = Vec::new();
         for (index, key) in order.iter().enumerate() {
             if first.is_some() && index == 1 {
@@ -297,7 +286,6 @@ impl Setup {
                 .find(|(k, _)| k == key)
                 .map_or("", |(_, n)| *n);
             let on = self.flow.engine == *key;
-            let (color, letter) = engine_color(key);
             let key = *key;
             let sound = self.hover_sound();
             rows.push(
@@ -319,19 +307,7 @@ impl Setup {
                         }
                     })
                     .map(|el| self.act(el, false, cx, move |this, cx| this.set_engine(key, cx)))
-                    .child(
-                        div()
-                            .size(px(22.))
-                            .rounded_full()
-                            .bg(gpui::rgb(color))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_color(gpui::rgb(0xffffff))
-                            .text_size(px(11.5))
-                            .font_weight(FontWeight::BOLD)
-                            .child(letter),
-                    )
+                    .child(crate::favicons::render(None, p.ink_3, 22.))
                     .child(
                         div()
                             .flex_1()
@@ -490,7 +466,7 @@ impl Setup {
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_size(px(12.))
                                             .text_color(p.ink)
-                                            .child(initial_avatar("Maya", 20.))
+                                            .child(profile_icon(p, 20.))
                                             .child("Maya"),
                                     )
                                     .child(div().text_color(p.ink_2).child(message)),

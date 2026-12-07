@@ -68,7 +68,12 @@ impl Shell {
         }
     }
 
-    fn act_on_download(&mut self, id: u32, action: DownloadAction, cx: &mut Context<Self>) {
+    pub(super) fn act_on_download(
+        &mut self,
+        id: u32,
+        action: DownloadAction,
+        cx: &mut Context<Self>,
+    ) {
         log(&format!("ui: download {id} {action:?}"));
         if let Err(error) = self.engine.act_on_download(self.engine_window, id, action) {
             log(&format!("ui: could not {action:?} download {id}: {error}"));

@@ -124,4 +124,4 @@ try {
   }
   foreground?.();
 }
-finish();
+process.exit(finish());

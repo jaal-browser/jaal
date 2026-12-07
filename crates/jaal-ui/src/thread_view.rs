@@ -164,7 +164,6 @@ impl Render for ThreadView {
             let user = role == "user";
             div()
                 .min_w_0()
-                .w_full()
                 .flex()
                 .flex_col()
                 .gap(px(5.))
@@ -177,7 +176,7 @@ impl Render for ThreadView {
                         .text_size(px(12.))
                         .child(if user { "You" } else { provider }),
                 )
-                .child(text.clone())
+                .child(div().min_w_0().whitespace_normal().child(text.clone()))
         });
         let approvals = self.transcript.approvals.iter().map(|request| {
             let accept_id = request.id.clone();
@@ -244,12 +243,16 @@ impl Render for ThreadView {
                     .id("ai-transcript")
                     .flex_1()
                     .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .items_center()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .child(
                         div()
+                            .w_full()
                             .max_w(px(760.))
-                            .mx_auto()
+                            .flex_none()
                             .px(px(24.))
                             .py(px(28.))
                             .flex()

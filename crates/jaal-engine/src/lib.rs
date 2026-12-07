@@ -11,6 +11,9 @@ use std::marker::PhantomData;
 
 pub use jaal_engine_sys as sys;
 
+mod browser_service;
+pub use browser_service::BrowserLease;
+
 #[cfg(feature = "mock")]
 pub mod mock;
 
@@ -867,6 +870,10 @@ pub enum Event {
         window: Window,
         active: bool,
     },
+    /// The user took control of a leased tab (ABI 1.16).
+    BrowserLeasePaused(BrowserLease),
+    /// A leased tab lost or released its lease (ABI 1.16).
+    BrowserLeaseEnded(BrowserLease),
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
 }
@@ -947,7 +954,10 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
     // start past an older engine's struct and its padding.
     let has_1_9_fields =
         abi_minor >= 9 && size >= std::mem::offset_of!(sys::jaal_event, reserved_1_10);
-    let has_1_10_fields = abi_minor >= 10 && size >= std::mem::size_of::<sys::jaal_event>();
+    let before_lease_epoch = std::mem::offset_of!(sys::jaal_event, lease_epoch);
+    let has_1_10_fields = abi_minor >= 10 && size >= before_lease_epoch;
+    let has_lease_epoch = abi_minor >= browser_service::ABI_MINOR
+        && size >= before_lease_epoch + std::mem::size_of::<u64>();
     // Only these two kinds carry an index; the field is 0 on the others.
     let carries_index = matches!(
         field!(kind),
@@ -1018,6 +1028,18 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
                 window: Window(field!(window)),
                 active: field!(active) != 0,
             }
+        }
+        sys::jaal_event_kind::JAAL_EVENT_BROWSER_LEASE_PAUSED if has_lease_epoch => {
+            Event::BrowserLeasePaused(BrowserLease {
+                tab: Tab(field!(tab)),
+                epoch: field!(lease_epoch),
+            })
+        }
+        sys::jaal_event_kind::JAAL_EVENT_BROWSER_LEASE_ENDED if has_lease_epoch => {
+            Event::BrowserLeaseEnded(BrowserLease {
+                tab: Tab(field!(tab)),
+                epoch: field!(lease_epoch),
+            })
         }
         sys::jaal_event_kind::JAAL_EVENT_SUGGESTIONS => {
             Event::SuggestionsChanged(Window(field!(window)))
@@ -1143,6 +1165,8 @@ impl Engine {
         let before_defaults = std::mem::offset_of!(sys::jaal_engine_api, set_default_search);
         let before_restored_tab = std::mem::offset_of!(sys::jaal_engine_api, tab_open_restored);
         let before_overlays = std::mem::offset_of!(sys::jaal_engine_api, window_attach_overlay);
+        let before_browser_service =
+            std::mem::offset_of!(sys::jaal_engine_api, browser_lease_start);
         if major != ABI_MAJOR || table_size < before_imports {
             return Err(Error::Unsupported);
         }
@@ -1153,7 +1177,9 @@ impl Engine {
             // Preserve the complete older prefix and leave new calls absent. Engine
             // handles share the resulting table for the lifetime of the process.
             let mut old = Box::<sys::jaal_engine_api>::default();
-            let prefix = if table_size >= before_overlays {
+            let prefix = if table_size >= before_browser_service {
+                before_browser_service
+            } else if table_size >= before_overlays {
                 before_overlays
             } else if table_size >= before_restored_tab {
                 before_restored_tab

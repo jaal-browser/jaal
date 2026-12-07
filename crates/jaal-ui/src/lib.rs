@@ -31,6 +31,7 @@ mod close_prompt;
 pub mod command_bar;
 mod crash_view;
 pub mod downloads;
+mod favicons;
 mod find_bar;
 pub mod icons;
 #[cfg(any(target_os = "windows", test))]
@@ -246,7 +247,9 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
     let mut import_hook = import_hook::ImportHook::from_env(engine, browser_window.clone());
     engine
         .on_event(move |event| {
-            log(&format!("{event:?}"));
+            if !matches!(event, jaal_engine::Event::PageFavicon { .. }) {
+                log(&format!("{event:?}"));
+            }
             #[cfg(windows)]
             restart_on_quit.on_event(&event);
             if let Some(hook) = import_hook.as_mut() {

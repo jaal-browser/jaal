@@ -175,6 +175,7 @@ impl Shell {
             mode,
             tabs,
             icons,
+            favicons: self.favicons.clone(),
             sites,
             resume,
             commands,

@@ -350,6 +350,7 @@ impl Shell {
                 .map(|space| (space.id, space.name.clone()))
                 .collect(),
             theme: self.theme.clone(),
+            favicons: self.favicons.clone(),
         }
     }
 

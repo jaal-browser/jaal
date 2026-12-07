@@ -4,6 +4,7 @@
 mod render;
 
 use crate::bar_model::{self, ActiveTab, Block, Command, OpenTab, Pick, Results, Resume, Site};
+use crate::favicons::Favicons;
 use crate::log;
 use crate::shell::Shell;
 use crate::text_input::{TextInput, TextInputEvent};
@@ -73,6 +74,7 @@ pub(crate) struct BarContext {
     /// into it.
     pub tabs: Vec<OpenTab>,
     pub icons: HashMap<Tab, Arc<RenderImage>>,
+    pub favicons: Favicons,
     pub sites: Vec<Site>,
     pub resume: Vec<Resume>,
     pub commands: Vec<Command>,

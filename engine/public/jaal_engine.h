@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 15
+#define JAAL_ENGINE_ABI_MINOR 16
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -334,6 +334,8 @@ typedef enum jaal_event_kind {
   // Added in 1.15. Whether a Chromium tab-modal dialog owns the active page.
   // The app suspends its page overlays while active is true.
   JAAL_EVENT_NATIVE_MODAL = 19,
+  // Added in 1.16. A favicon request completed for `window` and `url`.
+  JAAL_EVENT_PAGE_FAVICON = 20,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -405,6 +407,10 @@ typedef struct jaal_event {
   int32_t crash_status;
   // JAAL_EVENT_CLOSE_WITH_DOWNLOADS: how many downloads would be cancelled.
   int32_t download_count;
+  // Added in 1.16. JAAL_EVENT_PAGE_FAVICON: PNG bytes borrowed until the
+  // callback returns, or null and size 0 when the profile has no icon.
+  const uint8_t* favicon_png;
+  uint32_t favicon_png_size;
 } jaal_event;
 
 typedef void (*jaal_event_sink)(void* user_data, const jaal_event* event);
@@ -832,6 +838,20 @@ typedef struct jaal_engine_api {
                                              void* native_view,
                                              const jaal_view_options* options,
                                              uint8_t passive);
+
+  // 1.16. Copies the current tab favicon at 32 px. Use the image ID from
+  // a tab state event to avoid reading the icon of a later navigation.
+  // Pass a null buffer to get the byte count. A stale tab or image ID
+  // returns JAAL_ERR_GONE and a short buffer returns JAAL_ERR_INVALID.
+  jaal_status (*tab_favicon_copy)(jaal_handle tab,
+                                  uint32_t id,
+                                  uint8_t* png,
+                                  uint32_t png_size,
+                                  uint32_t* out_size);
+  // Looks up the page in the window's local profile. Every successful call
+  // posts one JAAL_EVENT_PAGE_FAVICON with the original URL. No network
+  // request is made. Only HTTP and HTTPS page URLs are supported.
+  jaal_status (*request_page_favicon)(jaal_handle window, const char* url);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

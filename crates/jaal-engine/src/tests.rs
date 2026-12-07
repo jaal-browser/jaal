@@ -1833,6 +1833,66 @@ fn a_tab_event_carries_its_zoom_and_crash() {
 }
 
 #[test]
+fn a_1_15_table_keeps_overlays_when_favicon_calls_are_absent() {
+    unsafe extern "C" fn attach(_window: sys::jaal_handle, _view: *mut c_void) -> sys::jaal_status {
+        sys::jaal_status::JAAL_OK
+    }
+
+    let _guard = reset();
+    let old = Box::leak(Box::new(sys::jaal_engine_api {
+        abi_minor: 15,
+        struct_size: std::mem::offset_of!(sys::jaal_engine_api, tab_favicon_copy) as u32,
+        window_attach_overlay: Some(attach),
+        ..*fake_table(ABI_MAJOR)
+    }));
+    let engine = engine_with(old).unwrap();
+    let window = engine.create_window().unwrap();
+    assert_eq!(
+        engine.attach_overlay(window, NativeView::from_raw(std::ptr::null_mut())),
+        Ok(())
+    );
+    assert_eq!(
+        engine.request_page_favicon(window, "https://example.test/"),
+        Err(Error::Unsupported)
+    );
+}
+
+#[test]
+fn the_favicon_event_copies_png_bytes_within_the_abi_boundary() {
+    let mut png = [137, 80, 78, 71];
+    let raw = sys::jaal_event {
+        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_PAGE_FAVICON,
+        window: sys::jaal_handle {
+            slot: 1,
+            generation: 2,
+        },
+        url: c"https://example.test/".as_ptr(),
+        favicon_png: png.as_ptr(),
+        favicon_png_size: png.len() as u32,
+        ..Default::default()
+    };
+    // SAFETY: raw borrows png and the static C string for the call.
+    let event = unsafe { event_from_raw(&raw) };
+    png.fill(0);
+    assert_eq!(
+        event,
+        Event::PageFavicon {
+            window: Window(raw.window),
+            url: "https://example.test/".into(),
+            png: vec![137, 80, 78, 71],
+        }
+    );
+
+    let old = sys::jaal_event {
+        struct_size: std::mem::offset_of!(sys::jaal_event, favicon_png) as u32,
+        ..raw
+    };
+    // SAFETY: the short prefix still has valid base fields.
+    assert_eq!(unsafe { event_from_raw(&old) }, Event::Unknown(raw.kind.0));
+}
+
+#[test]
 fn an_older_engines_event_never_reads_the_newer_fields() {
     // A 1.9 engine's event ends where 1.10's padding starts; whatever sits
     // past it is not the engine's.

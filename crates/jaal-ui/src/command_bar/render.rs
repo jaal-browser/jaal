@@ -14,18 +14,17 @@ use crate::{
 
 impl CommandBar {
     fn page_icon(&self, url: &str, tab: Option<Tab>, size: f32) -> AnyElement {
-        let image = tab
-            .and_then(|tab| self.context.icons.get(&tab))
-            .or_else(|| {
-                self.context
-                    .tabs
-                    .iter()
-                    .find(|open| {
-                        bar_model::plain_address(&open.url) == bar_model::plain_address(url)
-                    })
-                    .and_then(|open| self.context.icons.get(&open.tab))
-            });
-        crate::shell::favicon_sized(&crate::shell::split_url(url).0, image, &self.theme, size)
+        let image = self
+            .context
+            .favicons
+            .image(url)
+            .or_else(|| tab.and_then(|tab| self.context.icons.get(&tab).cloned()));
+        crate::shell::favicon_sized(
+            &crate::shell::split_url(url).0,
+            image.as_ref(),
+            &self.theme,
+            size,
+        )
     }
 
     fn lead(&self, lead: &Lead, big: bool) -> AnyElement {

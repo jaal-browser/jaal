@@ -350,7 +350,6 @@ fn bind_keys(cx: &mut gpui::App) {
     shell::bind_keys(cx);
     command_bar::bind_keys(cx);
     library_view::bind_keys(cx);
-    settings_view::bind_keys(cx);
     space_editor::bind_keys(cx);
     find_bar::bind_keys(cx);
     close_prompt::bind_keys(cx);

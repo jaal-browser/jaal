@@ -98,6 +98,7 @@ actions!(
 
 pub fn bind_keys(cx: &mut App) {
     sidebar_view::bind_keys(cx);
+    crate::settings_view::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("secondary-t", NewTab, None),
         KeyBinding::new("secondary-w", CloseTab, None),

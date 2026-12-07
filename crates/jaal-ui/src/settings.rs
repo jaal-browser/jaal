@@ -114,7 +114,7 @@ impl Settings {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) enum Section {
+pub enum Section {
     #[default]
     General,
     Appearance,

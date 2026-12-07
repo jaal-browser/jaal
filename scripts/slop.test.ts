@@ -33,6 +33,12 @@ test("flags type escapes only in TypeScript", () => {
   ].join("\n");
   expect(rules("engine/scripts/x.ts", source)).toEqual(["1 type escape", "2 type escape", "3 type escape", "4 type escape"]);
   expect(rules("crates/x/src/lib.rs", "let any = 1; // as any")).toEqual([]);
+  expect(rules("engine/scripts/x.ts", 'record("onboarding: any browser (any kind)", ok); // first match (any kind)')).toEqual([]);
+});
+
+test("markers count only in comments", () => {
+  expect(rules("engine/scripts/x.ts", 'const url = "https://example.com/HACK"; // fetch it')).toEqual([]);
+  expect(rules("engine/src/x.cc", "int x = 1;  // FIXME: overflow")).toEqual(["1 leftover marker"]);
 });
 
 test("a slop-ok exception needs a reason and is counted", () => {
@@ -89,7 +95,15 @@ test("flags public Rust functions and constants only tests use", () => {
       "}",
     ].join("\n"),
     "crates/a/src/tests.rs": "fn t() { super::LIMIT; }",
-    "crates/b/src/lib.rs": "fn run() { a::used(); }",
+    "crates/c/src/lib.rs": [
+      "pub fn helper() {}",
+      "#[cfg(test)]",
+      "mod tests {",
+      "    fn t() { if true { helper(); } }",
+      "}",
+      "pub fn caller() { helper(); }",
+    ].join("\n"),
+    "crates/b/src/lib.rs": "fn run() { a::used(); c::caller(); }",
   };
   expect(deadRust(files).map((f) => f.text)).toEqual(["only_tested", "LIMIT"]);
 });

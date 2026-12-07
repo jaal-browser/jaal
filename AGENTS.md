@@ -41,16 +41,17 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 
 | Rule | Enforced by |
 |---|---|
-| Functions stay under 100 lines and files under 800 | Clippy `too_many_lines`; `scripts/slop.ts` with `scripts/slop-allow.json`, which only shrinks |
+| Rust functions stay under 100 lines | Clippy `too_many_lines` |
+| Source files stay under 800 lines | `scripts/slop.ts` with `scripts/slop-allow.json`, which only shrinks |
 | No `unwrap()` outside tests. Handle the error, or name the invariant with `expect` | Clippy `unwrap_used` |
 | Silence a lint only with `#[expect(lint, reason = "...")]` on the item | Clippy `allow_attributes` |
 | No `dbg!`, `todo!`, TODO notes, commented-out code or narrating comments | Clippy; `scripts/slop.ts` |
 | Strict TypeScript, with no `any`, `as any` or `@ts-ignore` | `tsc -p .`; `scripts/slop.ts` |
-| No dead code: unused locals and exports, public Rust items only tests call | rustc, `tsc`; `scripts/slop.ts` |
+| No dead code: unused locals, unused script exports, public Rust functions and constants only tests call | rustc, `tsc`; `scripts/slop.ts` |
 | A test fails when the behavior it names breaks | Review |
 | Comments say why, never what | Review |
 
-CI prints the PR's net lines per area. A PR that grows the code says why in its description.
+CI runs on Linux, so it never lints Windows-only Rust. Run `bun run check` on Windows before merging a change to Windows code. CI prints the PR's net lines per area. A PR that grows the code says why in its description.
 
 ## Working with me
 

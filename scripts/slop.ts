@@ -9,10 +9,12 @@ const SOURCE = /\.(rs|ts|cc|h|mm)$/;
 const SKIPPED = /^(third_party\/|crates\/jaal-engine-sys\/src\/bindings\.rs$|scripts\/slop(\.test)?\.ts$)|\.d\.ts$/;
 const SCRIPTS = /^(engine\/scripts|ai|tools|scripts)\/.*\.ts$/;
 
-const MARKER = /\b(TODO|FIXME|XXX|HACK)\b/;
+const MARKER = /(\/\/|\/\*)\s.*\b(TODO|FIXME|XXX|HACK)\b/;
 const CODE = /^(let|const|var|fn|pub|use|import|export|return|if|for|while|match|auto|struct|class|impl)\b.*[;{]$|^[\w.:>-]+\(.*\);$|^[{}]$/;
 const NARRATION = /^(Now (we|the|it)|Here (we|is)|First,|Next,|Then we|Finally,|Step \d|This (function|method|helper)|Previously|No longer|Changed (to|from)|Updated (to|from)|Fixed:|We (now|then)|Let's)\b/;
-const TS_ESCAPE = /@ts-(ignore|nocheck|expect-error)|eslint-disable|biome-ignore|\bas any\b|[:<,(]\s*any\b/;
+const TS_SUPPRESSION = /@ts-(ignore|nocheck|expect-error)|eslint-disable|biome-ignore/;
+const TS_ANY = /\bas any\b|[:<,(|]\s*any\b/;
+const STRINGS_AND_COMMENTS = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/.*$/g;
 const EXCEPTION = /\/\/ slop-ok: \S+ \S+ \S+/;
 
 export type Finding = { path: string; line: number; rule: string; text?: string };
@@ -25,10 +27,11 @@ export function scanText(path: string, text: string): Finding[] {
     const found = (rule: string) => findings.push({ path, line: index + 1, rule, text: source.trim() });
     const comment = /^\s*\/\/(\/|!)?\s?(.*)$/.exec(source);
     const body = comment?.[2]?.trim() ?? "";
-    if (MARKER.test(source) && /\/\/|\/\*|#/.test(source)) found("leftover marker: finish the work or delete the note");
+    if (MARKER.test(source)) found("leftover marker: finish the work or delete the note");
     if (comment && !comment[1] && CODE.test(body)) found("commented-out code: delete it, git keeps history");
     if (comment && NARRATION.test(body)) found("narrating comment: say why, or delete it");
-    if (path.endsWith(".ts") && TS_ESCAPE.test(source)) found("type escape: give it a real type");
+    const code = source.replace(STRINGS_AND_COMMENTS, '""');
+    if (path.endsWith(".ts") && (TS_SUPPRESSION.test(source) || TS_ANY.test(code))) found("type escape: give it a real type");
   });
   return findings;
 }
@@ -86,10 +89,21 @@ export function unusedExports(files: Record<string, string>, others: string): Fi
   return findings;
 }
 
+function withoutTestModules(text: string): string {
+  const start = /^\s*#\[cfg\(test\)\]\s*\n\s*mod tests\s*\{/m.exec(text);
+  if (!start) return text;
+  let depth = 0;
+  for (let at = start.index + start[0].length - 1; at < text.length; at++) {
+    if (text[at] === "{") depth++;
+    if (text[at] === "}" && --depth === 0) return text.slice(0, start.index) + withoutTestModules(text.slice(at + 1));
+  }
+  return text.slice(0, start.index);
+}
+
 export function deadRust(files: Record<string, string>): Finding[] {
   const code = Object.entries(files)
     .filter(([path]) => !/(^|\/)tests\.rs$/.test(path))
-    .map(([path, text]) => [path, text.split(/^#\[cfg\(test\)\]\s*\nmod tests\b/m)[0]!] as const);
+    .map(([path, text]) => [path, withoutTestModules(text)] as const);
   const uses = new Map<string, number>();
   for (const [, text] of code) for (const word of text.match(/[A-Za-z_]\w*/g) ?? []) uses.set(word, (uses.get(word) ?? 0) + 1);
   const findings: Finding[] = [];

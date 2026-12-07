@@ -26,6 +26,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       - name: Net lines
         if: github.event_name == 'pull_request'
+        shell: bash
         run: bun scripts/net-lines.ts HEAD^1 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install Rust and Linux libraries
         run: |

@@ -34,7 +34,7 @@ if (mode === "--changed") {
   const untracked = Bun.spawnSync(["git", "ls-files", "--others", "--exclude-standard", "-z"]);
   if (changed.exitCode !== 0 || untracked.exitCode !== 0) throw new Error("Cannot list changed files");
   const paths = [...changed.stdout.toString().split("\0"), ...untracked.stdout.toString().split("\0")].filter(Boolean);
-  if (paths.some((path) => /^(Cargo\.(toml|lock)$|third_party\/gpui\/|\.cargo\/)/.test(path))) {
+  if (paths.some((path) => /^(Cargo\.(toml|lock)$|clippy\.toml$|third_party\/gpui\/|\.cargo\/)/.test(path))) {
     await run([process.execPath, "run", "check"]);
     process.exit(0);
   }

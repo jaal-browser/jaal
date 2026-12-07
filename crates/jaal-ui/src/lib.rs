@@ -48,6 +48,9 @@ pub mod mock;
 pub mod motion;
 pub mod onboarding;
 mod overlay;
+mod search_bangs;
+mod settings;
+mod settings_view;
 pub mod shell;
 pub mod sidebar;
 pub mod site_controls;
@@ -133,6 +136,9 @@ fn shell_launch_url(args: &[String]) -> Option<String> {
     let [target] = &args[separator + 1..] else {
         return None;
     };
+    if settings::is_settings_url(target) {
+        return Some(target.clone());
+    }
     if let Ok(url) = url::Url::parse(target)
         && matches!(url.scheme(), "http" | "https" | "file")
     {
@@ -192,6 +198,11 @@ fn start_browser(
         }
     };
     browser_window.set(Some(window));
+    let launch_settings = config.urls.iter().any(|url| settings::is_settings_url(url));
+    config.urls.retain(|url| !settings::is_settings_url(url));
+    if launch_settings && config.urls.is_empty() {
+        config.restore = true;
+    }
     for (index, url) in config.urls.iter().enumerate() {
         if let Err(error) = engine.open_tab(window, url, index == 0) {
             log(&format!("could not open {url}: {error}"));
@@ -200,9 +211,19 @@ fn start_browser(
     // Tabs asked for at launch replace the last session, as in Chrome.
     // Otherwise the sidebar opens about:blank if the session brings nothing.
     if config.urls.is_empty()
+        && engine
+            .pref(window, "startup")
+            .is_ok_and(|pref| pref.value == 4)
+    {
+        // Explicit startup pages have no saved sidebar placements.
+        config.restore = false;
+    }
+    if config.urls.is_empty()
         && let Err(error) = engine.restore_session(window)
     {
-        log(&format!("could not restore the last session: {error}"));
+        if error != jaal_engine::Error::Cancelled {
+            log(&format!("could not restore the last session: {error}"));
+        }
         config.restore = false;
         let _ = engine.open_tab(window, "about:blank", true);
     }
@@ -214,7 +235,17 @@ fn start_browser(
         options
     };
     cx.open_window(options, |gpui_window, cx| {
-        cx.new(|cx| shell::Shell::new(engine, window, &config, receiver, gpui_window, cx))
+        cx.new(|cx: &mut gpui::Context<shell::Shell>| {
+            if launch_settings {
+                let shell = cx.entity().downgrade();
+                cx.defer(move |cx| {
+                    let _ = shell.update(cx, |shell, cx| {
+                        shell.open_settings(settings::Section::General, String::new(), cx);
+                    });
+                });
+            }
+            shell::Shell::new(engine, window, &config, receiver, gpui_window, cx)
+        })
     })
     .map_err(|error| log(&format!("could not open the sidebar: {error}")))
     .ok()

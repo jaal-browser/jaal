@@ -22,7 +22,7 @@ impl Shell {
         };
         let request = json!({
             "method": "ask", "threadId": thread.id, "space": thread.space,
-            "runId": ai::id(), "text": prompt,
+            "runId": ai::id(), "text": prompt, "model": self.settings.default_model,
         });
         self.show_thread(thread, cx);
         self.send_ai(request, cx);
@@ -56,6 +56,7 @@ impl Shell {
     }
 
     fn show_thread(&mut self, thread: Thread, cx: &mut Context<Self>) {
+        self.close_settings(false, cx);
         self.close_library(false, cx);
         self.close_find_bar(false, cx);
         self.hide_thread(false, cx);

@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 17
+#define JAAL_ENGINE_ABI_MINOR 18
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -341,6 +341,8 @@ typedef enum jaal_event_kind {
   JAAL_EVENT_BROWSER_LEASE_ENDED = 21,
   // Added in 1.17. A favicon request completed for `window` and `url`.
   JAAL_EVENT_PAGE_FAVICON = 22,
+  // The window's effective preference changed. `title` holds its API name.
+  JAAL_EVENT_PREF_CHANGED = 23,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -890,6 +892,23 @@ typedef struct jaal_engine_api {
   // posts one JAAL_EVENT_PAGE_FAVICON with the original URL. No network
   // request is made. Only HTTP and HTTPS page URLs are supported.
   jaal_status (*request_page_favicon)(jaal_handle window, const char* url);
+
+  // ABI 1.18. Allow-listed settings for the window's profile. Uses the
+  // extensions_list size/copy convention. get_pref returns
+  // {"value": <JSON value>, "editable": <bool>}.
+  // Names: default_search (display name on read, set_default_search ID on
+  // write), startup (Chrome's integer mode), download_directory (absolute
+  // path), block_autoplay, https_first, save_passwords (booleans), and
+  // cookie_controls (Chrome's integer mode). Unknown names and invalid
+  // values are rejected. Policy-controlled and private profiles are read-only.
+  jaal_status (*get_pref)(jaal_handle window,
+                          const char* name,
+                          char* json,
+                          uint32_t json_size,
+                          uint32_t* out_size);
+  jaal_status (*set_pref)(jaal_handle window,
+                          const char* name,
+                          const char* json);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

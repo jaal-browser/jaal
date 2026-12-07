@@ -652,6 +652,7 @@ fn profile(dir: &str, name: &str, email: &str, counts: [i64; 5], passwords: &str
 }
 
 /// The design's five browsers, with `now` for their "used" times.
+#[expect(clippy::too_many_lines, reason = "predates the slop gates")]
 pub fn fake_sources(now: i64) -> Sources {
     let chromium = |more: &[&str]| {
         let mut items: Vec<String> = [

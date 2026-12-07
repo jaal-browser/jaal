@@ -134,7 +134,7 @@ pub struct CommandBar {
 }
 
 impl CommandBar {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "predates the slop gates")]
     pub(crate) fn open(
         shell: WeakEntity<Shell>,
         engine: Engine,
@@ -193,7 +193,8 @@ impl CommandBar {
         Some((bar, view))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "predates the slop gates")]
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(crate) fn new(
         shell: WeakEntity<Shell>,
         engine: Engine,

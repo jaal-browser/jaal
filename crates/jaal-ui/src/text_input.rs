@@ -646,10 +646,10 @@ impl Element for TextElement {
         if let Some(selection) = prepaint.selection.take() {
             window.paint_quad(selection)
         }
-        let line = prepaint.line.take().unwrap();
+        let line = prepaint.line.take().expect("prepaint shapes the line");
         let origin = point(bounds.left() - prepaint.scroll_x, bounds.top());
         line.paint(origin, window.line_height(), window, cx)
-            .unwrap();
+            .expect("a shaped line paints");
 
         if focus_handle.is_focused(window)
             && let Some(cursor) = prepaint.cursor.take()

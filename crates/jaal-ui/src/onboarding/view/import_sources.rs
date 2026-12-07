@@ -28,6 +28,7 @@ impl Setup {
         (None, with_when("1 profile".into()))
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(super) fn import_screen(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         if self.scanning {
             return div()

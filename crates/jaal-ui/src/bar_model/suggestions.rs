@@ -156,6 +156,7 @@ fn top_hit(mut row: Row, completed: bool, this_tab: bool) -> Row {
     row
 }
 
+#[expect(clippy::too_many_lines, reason = "predates the slop gates")]
 pub fn for_typed(
     query: &str,
     tabs: &[OpenTab],

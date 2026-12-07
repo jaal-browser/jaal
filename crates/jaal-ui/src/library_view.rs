@@ -475,6 +475,7 @@ impl LibraryView {
             .into_any_element()
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_list(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.data.theme;
         let tasks = self.visible();
@@ -623,6 +624,7 @@ impl LibraryView {
             .into_any_element()
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_detail(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.data.theme;
         let Some(task) = self
@@ -995,6 +997,7 @@ impl LibraryView {
             .into_any_element()
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_downloads(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.data.theme;
         let rows: Vec<AnyElement> = self

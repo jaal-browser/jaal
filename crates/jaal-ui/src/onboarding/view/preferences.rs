@@ -11,6 +11,7 @@ use super::{Palette, icon, initial_avatar, planet, radio, ring, shadow};
 use crate::{icons, theme::oklch};
 
 impl Setup {
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(super) fn look_screen(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let swatch = &SWATCHES[self.flow.swatch];
         let mini = |theme: Theme| {
@@ -247,6 +248,7 @@ impl Setup {
             .into_any_element()
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(super) fn search_screen(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let first = self.imported_engine();
         let from = first.and_then(|_| {
@@ -385,6 +387,7 @@ impl Setup {
             .into_any_element()
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(super) fn default_screen(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let (line, dots) = (gpui::rgb(0xc4502a), gpui::rgb(0x2a1d16));
         let t = self.screen_time_and_name().1.elapsed().as_secs_f32();

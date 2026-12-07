@@ -30,6 +30,7 @@ Regenerate the [Rust bindings](../crates/jaal-engine-sys/src/bindings.rs) after 
 Keep the Chromium checkout outside this repo. On Windows it defaults to `C:\src\chromium\src`. Set `JAAL_CHROMIUM_SRC` to override it. Edit the jaal layer and patches here.
 
 - Keep new behavior in the jaal layer. Use narrow `g_jaal_*` hooks in [hooks.h](../engine/src/jaal/hooks.h). A null hook keeps Chromium's behavior.
+- Patching a widely included `content/public` header rebuilds most of `//content` when the patch is added and again when it is removed. Keep new hooks in `//jaal` headers.
 - Apply patches in series order without fuzz. Replace binaries by path. Record provenance for upstream patches and drop a backport once the pin contains its fix.
 - `bun engine/scripts/build.ts` runs `apply.ts` (copy the jaal layer, reapply the ordered patches from the lock) and `check.ts` (compare the checkout against that result) before it builds. `apply.ts` writes only files whose bytes change, because the build compares mtimes: a new mtime on the patched `BRANDING` alone recompiles about 200 Chromium files.
 

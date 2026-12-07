@@ -7,17 +7,25 @@ use std::{
 use velopack::locator::{LocationContext, auto_locate_app_manifest};
 use windows::Win32::{
     Foundation::{HWND, PROPERTYKEY},
-    Storage::EnhancedStorage::{
-        PKEY_AppUserModel_ID, PKEY_AppUserModel_RelaunchCommand,
-        PKEY_AppUserModel_RelaunchDisplayNameResource,
-    },
     System::{
         Com::StructuredStorage::{PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0},
         Variant::VT_LPWSTR,
     },
     UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
 };
-use windows::core::PWSTR;
+use windows::core::{GUID, PWSTR};
+
+// System.AppUserModel keys from the Windows SDK's propkey.h.
+const fn app_user_model_key(pid: u32) -> PROPERTYKEY {
+    PROPERTYKEY {
+        fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3),
+        pid,
+    }
+}
+
+const RELAUNCH_COMMAND: PROPERTYKEY = app_user_model_key(2);
+const RELAUNCH_DISPLAY_NAME: PROPERTYKEY = app_user_model_key(4);
+const APP_ID: PROPERTYKEY = app_user_model_key(5);
 
 pub(crate) fn set_identity(hwnd: HWND) {
     let Ok(install) = auto_locate_app_manifest(LocationContext::FromCurrentExe) else {
@@ -37,15 +45,11 @@ pub(crate) fn set_identity(hwnd: HWND) {
     let apply = || -> windows::core::Result<()> {
         // SAFETY: Chromium supplied this live top-level HWND on its UI thread.
         let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(hwnd)? };
-        set_string(&store, &PKEY_AppUserModel_RelaunchCommand, &command)?;
-        set_string(
-            &store,
-            &PKEY_AppUserModel_RelaunchDisplayNameResource,
-            OsStr::new(&title),
-        )?;
+        set_string(&store, &RELAUNCH_COMMAND, &command)?;
+        set_string(&store, &RELAUNCH_DISPLAY_NAME, OsStr::new(&title))?;
         // Assign the ID last so the taskbar sees the relaunch details when
         // it first associates the window with the shortcut.
-        set_string(&store, &PKEY_AppUserModel_ID, OsStr::new(&id))
+        set_string(&store, &APP_ID, OsStr::new(&id))
     };
     if let Err(error) = apply() {
         crate::log(&format!("ui: could not set taskbar identity: {error}"));

@@ -19,6 +19,7 @@ export interface ProviderDriver {
     cwd: string;
     prompt: string;
     nativeId: string | null;
+    model?: string;
     emit: (event: ProviderEvent) => void;
   }): ProviderTurn;
 }

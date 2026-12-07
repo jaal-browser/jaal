@@ -161,6 +161,7 @@ std::optional<int> JaalMainDelegate::BasicStartupComplete() {
 #endif
     g_jaal_skip_extension_post_install_dialog = true;
     g_jaal_should_record_closed_window = &ShouldRecordClosedWindow;
+    g_jaal_autoplay_flags = &AutoplayFlagsForNavigation;
   }
   return ChromeMainDelegate::BasicStartupComplete();
 }

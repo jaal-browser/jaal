@@ -733,6 +733,39 @@ fn abi_1_14_keeps_restored_tabs_and_requires_1_15_for_overlays() {
 }
 
 #[test]
+fn abi_1_15_keeps_overlay_calls_and_requires_1_16_for_autoplay() {
+    unsafe extern "C" fn attach(_window: sys::jaal_handle, _view: *mut c_void) -> sys::jaal_status {
+        sys::jaal_status::JAAL_OK
+    }
+
+    unsafe extern "C" fn get_blocked(_window: sys::jaal_handle, out: *mut u8) -> sys::jaal_status {
+        // SAFETY: the autoplay getter provides writable output storage.
+        unsafe { out.write(1) };
+        sys::jaal_status::JAAL_OK
+    }
+
+    let _guard = reset();
+    let mut table = *fake_table(ABI_MAJOR);
+    table.window_attach_overlay = Some(attach);
+    table.get_block_autoplay = Some(get_blocked);
+    table.abi_minor = 15;
+    table.struct_size = std::mem::offset_of!(sys::jaal_engine_api, get_block_autoplay) as u32;
+    let old = engine_with(&raw const table).unwrap();
+    let window = old.create_window().unwrap();
+    let view = NativeView::from_raw(std::ptr::null_mut());
+    assert_eq!(old.attach_overlay(window, view), Ok(()));
+    assert_eq!(old.block_autoplay(window), Err(Error::Unsupported));
+
+    table.struct_size = std::mem::size_of_val(&table) as u32;
+    let padded = engine_with(Box::leak(Box::new(table))).unwrap();
+    assert_eq!(padded.block_autoplay(window), Err(Error::Unsupported));
+
+    table.abi_minor = 16;
+    let engine = engine_with(Box::leak(Box::new(table))).unwrap();
+    assert_eq!(engine.block_autoplay(window), Ok(true));
+}
+
+#[test]
 fn abi_1_13_keeps_address_bar_calls_without_the_restored_tab_call() {
     let _guard = reset();
     let prefix = std::mem::offset_of!(sys::jaal_engine_api, tab_open_restored);

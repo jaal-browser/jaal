@@ -16,6 +16,7 @@ pub mod mock;
 
 pub const ABI_MAJOR: u32 = sys::JAAL_ENGINE_ABI_MAJOR;
 const OVERLAY_ABI_MINOR: u32 = 15;
+const AUTOPLAY_ABI_MINOR: u32 = 16;
 
 /// Why a call failed. The engine never reports an unfinished feature as an
 /// empty success; it answers [`Error::Unsupported`].
@@ -1143,6 +1144,7 @@ impl Engine {
         let before_defaults = std::mem::offset_of!(sys::jaal_engine_api, set_default_search);
         let before_restored_tab = std::mem::offset_of!(sys::jaal_engine_api, tab_open_restored);
         let before_overlays = std::mem::offset_of!(sys::jaal_engine_api, window_attach_overlay);
+        let before_autoplay = std::mem::offset_of!(sys::jaal_engine_api, get_block_autoplay);
         if major != ABI_MAJOR || table_size < before_imports {
             return Err(Error::Unsupported);
         }
@@ -1153,7 +1155,9 @@ impl Engine {
             // Preserve the complete older prefix and leave new calls absent. Engine
             // handles share the resulting table for the lifetime of the process.
             let mut old = Box::<sys::jaal_engine_api>::default();
-            let prefix = if table_size >= before_overlays {
+            let prefix = if table_size >= before_autoplay {
+                before_autoplay
+            } else if table_size >= before_overlays {
                 before_overlays
             } else if table_size >= before_restored_tab {
                 before_restored_tab
@@ -1436,6 +1440,60 @@ impl Engine {
                 && api.window_set_overlay_blurs.is_some()
                 && api.window_attach_overlay_popup.is_some()
         })
+    }
+
+    fn autoplay_api(&self) -> Result<&'static sys::jaal_engine_api, Error> {
+        let api = self.api()?;
+        if api.abi_minor < AUTOPLAY_ABI_MINOR {
+            return Err(Error::Unsupported);
+        }
+        Ok(api)
+    }
+
+    /// Reads the profile's autoplay switch (ABI 1.16).
+    pub fn block_autoplay(&self, window: Window) -> Result<bool, Error> {
+        let get = self
+            .autoplay_api()?
+            .get_block_autoplay
+            .ok_or(Error::Unsupported)?;
+        let mut blocked = 0;
+        // SAFETY: blocked is writable for the duration of the call.
+        check(unsafe { get(window.0, &mut blocked) })?;
+        Ok(blocked != 0)
+    }
+
+    /// Changes the profile's autoplay switch for future page loads (ABI 1.16).
+    pub fn set_block_autoplay(&self, window: Window, blocked: bool) -> Result<(), Error> {
+        let set = self
+            .autoplay_api()?
+            .set_block_autoplay
+            .ok_or(Error::Unsupported)?;
+        // SAFETY: The engine validates the window handle.
+        check(unsafe { set(window.0, blocked.into()) })
+    }
+
+    /// Reads the explicit autoplay exception for an HTTP(S) origin (ABI 1.16).
+    pub fn site_autoplay(&self, window: Window, url: &str) -> Result<bool, Error> {
+        let get = self
+            .autoplay_api()?
+            .get_site_autoplay
+            .ok_or(Error::Unsupported)?;
+        let url = CString::new(url).map_err(|_| Error::Invalid)?;
+        let mut allowed = 0;
+        // SAFETY: url and allowed are valid for the duration of the call.
+        check(unsafe { get(window.0, url.as_ptr(), &mut allowed) })?;
+        Ok(allowed != 0)
+    }
+
+    /// Sets or removes the autoplay exception for an HTTP(S) origin (ABI 1.16).
+    pub fn set_site_autoplay(&self, window: Window, url: &str, allowed: bool) -> Result<(), Error> {
+        let set = self
+            .autoplay_api()?
+            .set_site_autoplay
+            .ok_or(Error::Unsupported)?;
+        let url = CString::new(url).map_err(|_| Error::Invalid)?;
+        // SAFETY: url is NUL-terminated and borrowed for the call.
+        check(unsafe { set(window.0, url.as_ptr(), allowed.into()) })
     }
 
     fn overlay_api(&self) -> Result<&'static sys::jaal_engine_api, Error> {

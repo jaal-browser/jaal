@@ -9,6 +9,8 @@
 #ifndef JAAL_HOOKS_H_
 #define JAAL_HOOKS_H_
 
+#include <stdint.h>
+
 #include <memory>
 
 namespace base {
@@ -18,6 +20,8 @@ class CommandLine;
 class BrowserWindow;
 class BrowserWindowInterface;
 class ChromeBrowserMainParts;
+class GURL;
+class Profile;
 struct BrowserWindowDeleter;
 
 // chrome/browser/ui/webui_browser/webui_browser.cc: when true,
@@ -63,5 +67,10 @@ extern bool g_jaal_skip_extension_post_install_dialog;
 using JaalShouldRecordClosedWindowHook =
     bool (*)(BrowserWindowInterface* browser);
 extern JaalShouldRecordClosedWindowHook g_jaal_should_record_closed_window;
+
+// Asked before a frame commits, with the top-level URL. Zero leaves Chrome's
+// autoplay rules in effect.
+using JaalAutoplayFlagsHook = int32_t (*)(Profile*, const GURL&);
+extern JaalAutoplayFlagsHook g_jaal_autoplay_flags;
 
 #endif  // JAAL_HOOKS_H_

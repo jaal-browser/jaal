@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 15
+#define JAAL_ENGINE_ABI_MINOR 16
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -832,6 +832,17 @@ typedef struct jaal_engine_api {
                                              void* native_view,
                                              const jaal_view_options* options,
                                              uint8_t passive);
+
+  // ABI 1.16. Autoplay rules for the window's profile, applied on page load.
+  jaal_status (*get_block_autoplay)(jaal_handle window, uint8_t* out_blocked);
+  jaal_status (*set_block_autoplay)(jaal_handle window, uint8_t blocked);
+  // HTTP(S) origin of url. False removes the explicit allow exception.
+  jaal_status (*get_site_autoplay)(jaal_handle window,
+                                  const char* url,
+                                  uint8_t* out_allowed);
+  jaal_status (*set_site_autoplay)(jaal_handle window,
+                                  const char* url,
+                                  uint8_t allowed);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "base/check.h"
+#include "base/command_line.h"
 #include "base/compiler_specific.h"
 #include "base/containers/span.h"
 #include "base/files/file_path.h"
@@ -21,6 +22,7 @@
 #include "base/values.h"
 #include "build/build_config.h"
 #include "chrome/app/chrome_command_ids.h"
+#include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/extensions/commands/command_service.h"
 #include "chrome/browser/extensions/extension_action_runner.h"
 #include "chrome/browser/extensions/extension_view_host.h"
@@ -47,12 +49,16 @@
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/startup/startup_tab.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/common/pref_names.h"
+#include "components/content_settings/core/browser/host_content_settings_map.h"
+#include "components/content_settings/core/common/content_settings.h"
 #include "components/favicon/content/content_favicon_driver.h"
 #include "components/find_in_page/find_notification_details.h"
 #include "components/find_in_page/find_tab_helper.h"
 #include "components/find_in_page/find_types.h"
 #include "components/keep_alive_registry/keep_alive_types.h"
 #include "components/keep_alive_registry/scoped_keep_alive.h"
+#include "components/prefs/pref_service.h"
 #include "components/search_engines/template_url.h"
 #include "components/search_engines/template_url_prepopulate_data_resolver.h"
 #include "components/search_engines/template_url_service.h"
@@ -80,6 +86,8 @@
 #include "jaal/extensions.h"
 #include "jaal/importer.h"
 #include "jaal/suggestions.h"
+#include "media/base/media_switches.h"
+#include "third_party/blink/public/mojom/autoplay/autoplay.mojom.h"
 #include "third_party/skia/include/core/SkImageInfo.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/page_transition_types.h"
@@ -88,6 +96,7 @@
 #include "ui/gfx/image/image_skia.h"
 #include "ui/gfx/image/image_skia_rep.h"
 #include "url/gurl.h"
+#include "url/url_constants.h"
 
 #if BUILDFLAG(IS_WIN)
 #include "ui/views/win/hwnd_util.h"
@@ -110,7 +119,37 @@ class ScopedApiCall {
   ~ScopedApiCall() { Engine::Get().LeaveApiCall(); }
 };
 
+bool HasAutoplayException(HostContentSettingsMap& settings, const GURL& url) {
+  content_settings::SettingInfo info;
+  return settings.GetContentSetting(url, url, ContentSettingsType::AUTOPLAY,
+                                    &info) == CONTENT_SETTING_ALLOW &&
+         !info.primary_pattern.MatchesAllHosts();
+}
+
 }  // namespace
+
+int32_t AutoplayFlagsForNavigation(Profile* profile, const GURL& top_url) {
+  // Preserve Chromium's explicit developer override used by the media check.
+  if (base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
+          switches::kAutoplayPolicy) ==
+      switches::autoplay::kNoUserGestureRequiredPolicy) {
+    return blink::mojom::kAutoplayFlagNone;
+  }
+  if (!profile->GetPrefs()->GetBoolean(prefs::kBlockAutoplayEnabled)) {
+    return blink::mojom::kAutoplayFlagNone;
+  }
+
+  // Keep browser pages and extension UI under their normal policy.
+  if (!(top_url.SchemeIsHTTPOrHTTPS() || top_url.SchemeIsFile() ||
+        top_url.SchemeIs(url::kDataScheme) || top_url.SchemeIsBlob())) {
+    return blink::mojom::kAutoplayFlagNone;
+  }
+  auto* settings = HostContentSettingsMapFactory::GetForProfile(profile);
+  if (settings && HasAutoplayException(*settings, top_url)) {
+    return blink::mojom::kAutoplayFlagForceAllow;
+  }
+  return blink::mojom::kAutoplayFlagRequirePageInteraction;
+}
 
 // static
 Engine& Engine::Get() {
@@ -694,6 +733,69 @@ jaal_status Engine::TabOpenRestored(jaal_handle handle,
     return JAAL_ERR_INTERNAL;
   }
   *out_tab = tabs_.Add(tabs::TabInterface::GetFromContents(contents));
+  return JAAL_OK;
+}
+
+jaal_status Engine::GetBlockAutoplay(jaal_handle handle, uint8_t* out_blocked) {
+  JAAL_CHECK_UI_THREAD();
+  if (!out_blocked) {
+    return JAAL_ERR_INVALID;
+  }
+  auto* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  *out_blocked = window->browser()->GetProfile()->GetPrefs()->GetBoolean(
+      prefs::kBlockAutoplayEnabled);
+  return JAAL_OK;
+}
+
+jaal_status Engine::SetBlockAutoplay(jaal_handle handle, uint8_t blocked) {
+  JAAL_CHECK_UI_THREAD();
+  auto* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  window->browser()->GetProfile()->GetPrefs()->SetBoolean(
+      prefs::kBlockAutoplayEnabled, blocked != 0);
+  return JAAL_OK;
+}
+
+jaal_status Engine::GetSiteAutoplay(jaal_handle handle,
+                                   const char* raw_url,
+                                   uint8_t* out_allowed) {
+  JAAL_CHECK_UI_THREAD();
+  GURL url(raw_url ? raw_url : "");
+  if (!out_allowed || !url.SchemeIsHTTPOrHTTPS() || !url.is_valid()) {
+    return JAAL_ERR_INVALID;
+  }
+  auto* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  auto* settings = HostContentSettingsMapFactory::GetForProfile(
+      window->browser()->GetProfile());
+  *out_allowed = HasAutoplayException(*settings, url);
+  return JAAL_OK;
+}
+
+jaal_status Engine::SetSiteAutoplay(jaal_handle handle,
+                                   const char* raw_url,
+                                   uint8_t allowed) {
+  JAAL_CHECK_UI_THREAD();
+  GURL url(raw_url ? raw_url : "");
+  if (!url.SchemeIsHTTPOrHTTPS() || !url.is_valid()) {
+    return JAAL_ERR_INVALID;
+  }
+  auto* window = windows_.Get(handle);
+  if (!window) {
+    return JAAL_ERR_GONE;
+  }
+  auto* settings = HostContentSettingsMapFactory::GetForProfile(
+      window->browser()->GetProfile());
+  settings->SetContentSettingDefaultScope(
+      url, url, ContentSettingsType::AUTOPLAY,
+      allowed ? CONTENT_SETTING_ALLOW : CONTENT_SETTING_DEFAULT);
   return JAAL_OK;
 }
 
@@ -2239,6 +2341,28 @@ jaal_status ApiSetDefaultSearch(jaal_handle window, const char* engine_id) {
   return Engine::Get().SetDefaultSearch(window, engine_id);
 }
 
+jaal_status ApiGetBlockAutoplay(jaal_handle window, uint8_t* out_blocked) {
+  ScopedApiCall call;
+  return Engine::Get().GetBlockAutoplay(window, out_blocked);
+}
+
+jaal_status ApiSetBlockAutoplay(jaal_handle window, uint8_t blocked) {
+  ScopedApiCall call;
+  return Engine::Get().SetBlockAutoplay(window, blocked);
+}
+
+jaal_status ApiGetSiteAutoplay(jaal_handle window, const char* url,
+                               uint8_t* out_allowed) {
+  ScopedApiCall call;
+  return Engine::Get().GetSiteAutoplay(window, url, out_allowed);
+}
+
+jaal_status ApiSetSiteAutoplay(jaal_handle window, const char* url,
+                               uint8_t allowed) {
+  ScopedApiCall call;
+  return Engine::Get().SetSiteAutoplay(window, url, allowed);
+}
+
 jaal_status ApiTabOpenTyped(jaal_handle window, const char* url,
                            uint8_t foreground, jaal_handle* out_tab) {
   ScopedApiCall call;
@@ -2316,6 +2440,10 @@ constexpr jaal_engine_api kApi = {
     .window_attach_overlay = &ApiWindowAttachOverlay,
     .window_set_overlay_blurs = &ApiWindowSetOverlayBlurs,
     .window_attach_overlay_popup = &ApiWindowAttachOverlayPopup,
+    .get_block_autoplay = &ApiGetBlockAutoplay,
+    .set_block_autoplay = &ApiSetBlockAutoplay,
+    .get_site_autoplay = &ApiGetSiteAutoplay,
+    .set_site_autoplay = &ApiSetSiteAutoplay,
 };
 
 // The size of the first table version (1.0), which ends before the first

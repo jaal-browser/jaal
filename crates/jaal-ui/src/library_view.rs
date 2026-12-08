@@ -17,7 +17,6 @@ use gpui::{
 use jaal_engine::{Download, DownloadState, Engine, NativeView};
 
 use crate::favicons::{Favicons, Ground};
-use crate::icons;
 use crate::library::{self, Library, Task};
 use crate::log;
 use crate::motion;
@@ -619,9 +618,10 @@ impl LibraryView {
                         NavItem::new(section.id(), section.label(), theme)
                             .selected(self.section == section && !searching)
                             .when(n > 0, |item| item.badge(ui::count(n, theme)))
-                            .when(section == Section::Rewind, |item| {
-                                item.children(self.rewind_nav_chip())
-                            })
+                            .when_some(
+                                self.rewind_nav_chip().filter(|_| section == Section::Rewind),
+                                |item, chip| item.badge(chip),
+                            )
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.query
                                     .update(cx, |input, cx| input.set_text(String::new(), cx));

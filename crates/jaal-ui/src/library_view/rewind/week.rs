@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use gpui::{AnyElement, Context, IntoElement, deferred, div, prelude::*, px};
+use gpui::{AnimationExt, AnyElement, Context, IntoElement, deferred, div, prelude::*, px};
 
 use super::model::{self, day_of};
 use super::{Lane, now_ms, pointer};

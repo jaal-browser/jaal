@@ -5,6 +5,7 @@ use super::super::*;
 use crate::library_view::rewind::fixture::{MOMENT_TABS, MOMENT_THREAD, MOMENT_URL};
 use crate::library_view::rewind::source::Source;
 use crate::library_view::rewind::{Seen, model};
+use crate::library;
 use crate::library_view::{LibraryView, Section};
 use crate::sidebar::Node;
 use gpui::{Entity, TestAppContext};
@@ -150,7 +151,7 @@ fn restore_opens_the_tabs_in_a_new_folder_and_leaves_today_alone(cx: &mut TestAp
             let toast = shell.toast.as_ref().expect("a toast");
             assert_eq!(
                 toast.text,
-                format!("Restored 7 tabs from {}, 3:40 PM", yesterday().split(',').next().unwrap())
+                format!("Restored 7 tabs from {}, 3:40 PM", yesterday().split(',').next().expect("a weekday"))
             );
             assert_eq!(toast.action.map(|(label, _)| label), Some("Undo"));
             *id
@@ -194,7 +195,7 @@ fn searching_finds_the_phrase_and_enter_puts_the_playhead_on_it(cx: &mut TestApp
     assert!(seen.hits.is_empty(), "Enter ends the search");
     assert_eq!(seen.date, yesterday());
     assert_eq!(seen.time, "3:40 PM");
-    library.read_with(cx, |view, _| assert!(view.query_text.is_empty()));
+    assert!(seen.query.is_empty());
 }
 
 #[gpui::test]
@@ -266,7 +267,7 @@ fn rewind_off_offers_its_own_switch(cx: &mut TestAppContext) {
         .update(cx, |shell, _, _| shell.settings.rewind.enabled = false)
         .expect("shell");
     let library = open_rewind(window, cx);
-    library.read_with(cx, |view, _| assert_eq!(view.section, Section::Rewind));
+    assert_eq!(seen(&library, cx).section, Section::Rewind);
     window
         .update(cx, |shell, _, cx| shell.set_rewind_enabled(true, cx))
         .expect("shell");

@@ -1,11 +1,12 @@
 //! Rewind's search, opening what it shows, Restore and Delete.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{Context, RenderImage};
+use gpui::{Context, Focusable, RenderImage, prelude::*};
 
-use super::model::{self, Visit, day_of};
-use super::{Popover, Restore};
+use super::model::{Visit, day_of};
+use super::{CAPTURES_KEPT, DECODE_AHEAD, Popover, Restore};
 use crate::library_view::LibraryView;
 use crate::text_input::TextInput;
 
@@ -203,7 +204,10 @@ impl LibraryView {
                 crate::text_input::TextInputEvent::Changed(_) => {}
             },
         );
-        self.rewind.popover = Some(Popover::Restore(input, answers));
+        self.rewind.popover = Some(Popover::Restore {
+            input,
+            _answers: answers,
+        });
         cx.notify();
     }
 

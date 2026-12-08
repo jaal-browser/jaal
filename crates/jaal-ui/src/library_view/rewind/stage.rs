@@ -38,7 +38,7 @@ impl LibraryView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let panel = if width + BESIDE < 1600. { PANEL } else { PANEL_WIDE };
-        let card = (width >= CARD_FROM).then(|| width - 2. * space::S4 - space::S8 - panel);
+        let card = (width >= CARD_FROM).then_some(width - 2. * space::S4 - space::S8 - panel);
         let page = &self.rewind;
         let side = if page.searching() {
             self.rewind_results(cx)
@@ -173,7 +173,7 @@ impl LibraryView {
     fn rewind_actions(&self, tabs: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.data.theme;
         let confirm = match &self.rewind.popover {
-            Some(Popover::Restore(input, _)) => Some(self.rewind_confirm(input, window, cx)),
+            Some(Popover::Restore { input, .. }) => Some(self.rewind_confirm(input, window, cx)),
             _ => None,
         };
         div()

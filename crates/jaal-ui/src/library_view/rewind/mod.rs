@@ -31,6 +31,8 @@ mod stage;
 mod timeline;
 mod week;
 
+pub(crate) use overlays::nearest_folder;
+
 use model::{DAY, Day, Hit, Stretch, Visit, day_of, day_start};
 use source::{Recording, Source};
 
@@ -120,7 +122,10 @@ pub struct Restore {
 
 pub(super) enum Popover {
     /// The confirmation, with the folder's name and what it says.
-    Restore(Entity<TextInput>, gpui::Subscription),
+    Restore {
+        input: Entity<TextInput>,
+        _answers: gpui::Subscription,
+    },
     More,
 }
 
@@ -223,15 +228,6 @@ impl Page {
             logged: String::new(),
             anchors: pointer::Anchors::default(),
         }
-    }
-
-    /// Swaps where the records come from, as tests do.
-    pub fn set_source(&mut self, source: Source) {
-        self.source = source;
-        self.loaded = None;
-        self.loading = None;
-        self.captures.clear();
-        self.decoding.clear();
     }
 
     fn today(&self) -> i64 {
@@ -523,12 +519,12 @@ impl LibraryView {
     }
 
     fn rewind_page_day(&mut self, step: i64, cx: &mut Context<Self>) {
-        let page = &self.rewind;
+        let page = &mut self.rewind;
         let today = page.today();
         if page.week {
             let shown = (page.shown + step * 7).min(today);
-            self.rewind.shown = shown;
-            self.rewind.playhead = self.rewind.playhead.clamp(
+            page.shown = shown;
+            page.playhead = page.playhead.clamp(
                 day_start(shown - 6, page.offset),
                 day_start(shown, page.offset) + DAY - 1,
             );
@@ -537,7 +533,7 @@ impl LibraryView {
             return;
         }
         let day = page.shown + step;
-        if day > today || (step < 0 && !self.rewind.has_before(page.shown)) {
+        if day > today || (step < 0 && !page.has_before(page.shown)) {
             return;
         }
         let time_of_day = page.playhead - day_start(page.shown, page.offset);
@@ -583,12 +579,6 @@ impl LibraryView {
             return true;
         }
         false
-    }
-
-    /// Replaces where Rewind reads from, for tests.
-    pub(crate) fn set_rewind_source(&mut self, source: Source, cx: &mut Context<Self>) {
-        self.rewind.set_source(source);
-        self.rewind_load(cx);
     }
 }
 
@@ -644,7 +634,7 @@ impl Page {
 }
 
 /// What the page shows, for the browser's own tests.
-#[cfg(test)]
+#[cfg(all(test, feature = "mock-test"))]
 #[derive(Debug)]
 pub(crate) struct Seen {
     pub date: String,
@@ -659,10 +649,23 @@ pub(crate) struct Seen {
     pub paused_spans: usize,
     pub first_day: bool,
     pub status: Option<String>,
+    pub section: Section,
+    pub query: String,
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mock-test"))]
 impl LibraryView {
+    /// Replaces where Rewind reads from.
+    pub(crate) fn set_rewind_source(&mut self, source: Source, cx: &mut Context<Self>) {
+        let page = &mut self.rewind;
+        page.source = source;
+        page.loaded = None;
+        page.loading = None;
+        page.captures.clear();
+        page.decoding.clear();
+        self.rewind_load(cx);
+    }
+
     pub(crate) fn rewind_seen(&self) -> Seen {
         let page = &self.rewind;
         let moment = page.moment();
@@ -676,7 +679,7 @@ impl LibraryView {
             tabs: moment.tabs.iter().map(|tab| tab.url.clone()).collect(),
             threads: page.threads_shown(&moment),
             hits: page.hits.iter().map(|hit| hit.visit.url.clone()).collect(),
-            restoring: matches!(page.popover, Some(Popover::Restore(..))),
+            restoring: matches!(page.popover, Some(Popover::Restore { .. })),
             at_now: page.follow_now,
             paused_spans: page.day.pauses.len(),
             first_day: page.first_visit.is_none() && page.loaded.is_some(),
@@ -685,6 +688,8 @@ impl LibraryView {
                 .since
                 .filter(|_| page.first_visit.is_none())
                 .map(|since| format!("Recording since {}", model::clock(since, page.offset))),
+            section: self.section,
+            query: self.query_text.clone(),
         }
     }
 }

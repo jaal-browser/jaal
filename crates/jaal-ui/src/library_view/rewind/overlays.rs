@@ -2,7 +2,8 @@
 //! Restore confirmation and the More menu.
 
 use gpui::{
-    AnyElement, Context, Entity, IntoElement, Window, deferred, div, prelude::*, px,
+    AnimationExt, AnyElement, Context, Entity, Focusable, IntoElement, Window, deferred, div,
+    prelude::*, px,
 };
 
 use super::{
@@ -200,7 +201,7 @@ impl LibraryView {
                     .gap(px(space::S2))
                     .child(Button::primary("rewind-confirm", "Restore", theme).on_click(cx.listener(
                         |this, _, _, cx| {
-                            if let Some(Popover::Restore(input, _)) = &this.rewind.popover {
+                            if let Some(Popover::Restore { input, .. }) = &this.rewind.popover {
                                 let name = input.read(cx).text().to_string();
                                 this.rewind_restore(name, cx);
                             }

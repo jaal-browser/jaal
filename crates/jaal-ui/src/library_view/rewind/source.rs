@@ -16,7 +16,7 @@ use std::sync::Arc;
 use rusqlite::{Connection, OpenFlags, params};
 
 use super::fixture::{self, Week};
-use super::model::{Checkpoint, DAY, Day, HOUR, Hit, MARK_END, MARK_START, MINUTE, Visit};
+use super::model::{Checkpoint, Day, HOUR, Hit, MARK_END, MARK_START, MINUTE, Visit};
 
 /// Search lists at most this many moments.
 pub const HITS: usize = 50;
@@ -425,6 +425,7 @@ fn webp(png: &Path) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library_view::rewind::model::DAY;
 
     #[test]
     fn the_store_reads_back_the_fixture_it_was_written_with() {

@@ -1367,7 +1367,7 @@ impl Shell {
         // Rows held over a folder's middle go into it.
         let into = self.drop_target() == Some(Target::Into(id));
         self.row_surface(row, dragged, false)
-            .when_some(self.folder_fill(id, into, theme), |row, fill| row.bg(fill))
+            .when_some(self.folder_fill(id, into, &theme), |row, fill| row.bg(fill))
             .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
                 if this.click_row(dragged, event.modifiers(), cx) {
                     return;

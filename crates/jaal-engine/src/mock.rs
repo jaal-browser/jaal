@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
 use crate::{
-    Backend, Crash, Engine, Error, Event, NavAction, Suggestion, Suggestions, Tab, TabCommand,
-    TabState, Window,
+    Backend, Crash, Engine, Error, Event, FieldBox, NavAction, Suggestion, Suggestions, Tab,
+    TabCommand, TabState, VaultAccount, VaultAccounts, VaultLogin, Window,
 };
 
 pub const START_PAGES: &[&str] = &[
@@ -24,6 +24,16 @@ const SAMPLE_HISTORY: &[(&str, &str)] = &[
         "The Rust Programming Language",
     ),
     ("https://example.org/", "Example Domain"),
+];
+
+/// Saved logins in the mock's vault: id, origin, username. The mock keeps
+/// no passwords at all; a fill only seals the tab.
+const SAMPLE_LOGINS: &[(&str, &str, &str)] = &[
+    ("login-gh-1", "https://github.com", "ada@example.com"),
+    ("login-gh-2", "https://github.com", "ada-work"),
+    ("login-lin", "https://linear.app", "ada@example.com"),
+    ("login-fig", "https://www.figma.com", "ada@example.com"),
+    ("login-ex", "https://example.org", "ada"),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -53,6 +63,8 @@ impl MockEngine {
                 .map(|(url, title)| Page::new(url, title))
                 .collect(),
             events,
+            sealed: Default::default(),
+            vault_locked: false,
         };
         state.emit(Event::Started);
         ENGINES.with_borrow_mut(|engines| engines.insert(id, state));
@@ -127,6 +139,8 @@ pub(super) struct State {
     tabs: HashMap<Tab, MockTab>,
     history: VecDeque<Page>,
     events: UnboundedSender<Event>,
+    sealed: std::collections::HashSet<Tab>,
+    vault_locked: bool,
 }
 
 impl State {
@@ -164,6 +178,7 @@ impl State {
             self.emit(Event::TabRemoved {
                 tab,
                 window_closing: true,
+                closed_before_commit: false,
             });
         }
         self.emit(Event::WindowClosed(window));
@@ -276,6 +291,7 @@ impl State {
 
     fn remove_tab(&mut self, tab: Tab, keep_history: bool) -> Result<(), Error> {
         let state = self.tabs.remove(&tab).ok_or(Error::Gone)?;
+        self.sealed.remove(&tab);
         let state = MockTab {
             find: None,
             ..state
@@ -303,6 +319,7 @@ impl State {
         self.emit(Event::TabRemoved {
             tab,
             window_closing: false,
+            closed_before_commit: false,
         });
         if let Some(active) = activated {
             self.emit(Event::TabState(self.tab_state(active, None)));
@@ -350,6 +367,9 @@ impl State {
     }
 
     pub(super) fn navigate(&mut self, tab: Tab, action: NavAction) -> Result<(), Error> {
+        if action != NavAction::Stop && self.sealed.remove(&tab) {
+            self.emit(Event::VaultSeal { tab, sealed: false });
+        }
         let state = self.tab(tab)?;
         match action {
             NavAction::Back if state.index > 0 => state.index -= 1,
@@ -444,9 +464,22 @@ impl State {
 
     pub(super) fn refresh_composer(&mut self, window: Window) -> Result<(), Error> {
         self.window(window)?;
-        let pages: Vec<_> = self.history.iter().map(|page| serde_json::json!({
-            "url": page.url, "title": page.title, "kind": "history", "visits": 1, "last_visit": 0,
-        })).collect();
+        // Visits spread back from now, two hours apart, so the Library's
+        // History has days to group.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs() as i64);
+        let pages: Vec<_> = self
+            .history
+            .iter()
+            .enumerate()
+            .map(|(index, page)| {
+                serde_json::json!({
+                    "url": page.url, "title": page.title, "kind": "history", "visits": 1,
+                    "last_visit": now - index as i64 * 2 * 3600,
+                })
+            })
+            .collect();
         self.emit(Event::ComposerCatalog {
             window,
             json: serde_json::json!({"pages": pages, "engines": []}).to_string(),
@@ -515,6 +548,107 @@ impl State {
         Ok(())
     }
 
+    fn origin_of(&mut self, tab: Tab) -> Result<String, Error> {
+        let url = self.tab(tab)?.page().url.clone();
+        let rest = url
+            .strip_prefix("https://")
+            .or_else(|| url.strip_prefix("http://"))
+            .ok_or(Error::Denied)?;
+        let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+        Ok(format!("{}{host}", &url[..url.len() - rest.len()]))
+    }
+
+    pub(super) fn vault_list_accounts(&mut self, tab: Tab) -> Result<VaultAccounts, Error> {
+        let origin = self.origin_of(tab)?;
+        let url = self.tab(tab)?.page().url.to_ascii_lowercase();
+        let form = ["login", "signin", "sign-in", "session"]
+            .iter()
+            .any(|word| url.contains(word));
+        let accounts = SAMPLE_LOGINS
+            .iter()
+            .filter(|(_, site, _)| *site == origin)
+            .map(|(id, site, username)| VaultAccount {
+                id: (*id).into(),
+                username: (*username).into(),
+                label: label(site),
+                source: "jaal".into(),
+            })
+            .collect();
+        Ok(VaultAccounts {
+            origin,
+            form,
+            field: form.then_some(FieldBox {
+                x: 420.,
+                y: 236.,
+                width: 320.,
+                height: 36.,
+            }),
+            accounts,
+        })
+    }
+
+    pub(super) fn vault_list_logins(&mut self, window: Window) -> Result<Vec<VaultLogin>, Error> {
+        self.window(window)?;
+        Ok(SAMPLE_LOGINS
+            .iter()
+            .map(|(id, origin, username)| VaultLogin {
+                id: (*id).into(),
+                origin: (*origin).into(),
+                username: (*username).into(),
+                label: label(origin),
+            })
+            .collect())
+    }
+
+    /// A fake fill: the same checks as the engine's, then a seal.
+    pub(super) fn vault_fill(
+        &mut self,
+        tab: Tab,
+        account: &str,
+        _submit: bool,
+    ) -> Result<&'static str, Error> {
+        if self.vault_locked {
+            return Ok("locked");
+        }
+        let found = self.vault_list_accounts(tab)?;
+        if !found.form {
+            return Ok("no_signin_form");
+        }
+        if !found.accounts.iter().any(|item| item.id == account) {
+            return Ok(if SAMPLE_LOGINS.iter().any(|(id, _, _)| *id == account) {
+                "wrong_site"
+            } else {
+                "no_account"
+            });
+        }
+        if self.sealed.insert(tab) {
+            self.emit(Event::VaultSeal { tab, sealed: true });
+        }
+        Ok("signed_in")
+    }
+
+    pub(super) fn vault_clear(&mut self, tab: Tab) -> Result<(), Error> {
+        self.tab(tab).map(|_| ())
+    }
+
+    pub(super) fn vault_sealed(&mut self, tab: Tab) -> Result<bool, Error> {
+        self.tab(tab)?;
+        Ok(self.sealed.contains(&tab))
+    }
+
+    pub(super) fn vault_authenticate(&mut self, window: Window) -> Result<bool, Error> {
+        self.window(window)?;
+        self.vault_locked = false;
+        Ok(true)
+    }
+
+    pub(super) fn vault_lock(&mut self, window: Window) -> Result<(), Error> {
+        self.window(window)?;
+        self.vault_locked = true;
+        self.emit(Event::VaultLocked(window));
+        Ok(())
+    }
+
     pub(super) fn suggestions(&mut self, window: Window) -> Result<Suggestions, Error> {
         Ok(self.window(window)?.suggestions.clone())
     }
@@ -522,3 +656,8 @@ impl State {
 
 #[cfg(test)]
 mod tests;
+
+fn label(origin: &str) -> String {
+    let host = origin.split("://").nth(1).unwrap_or(origin);
+    host.strip_prefix("www.").unwrap_or(host).to_owned()
+}

@@ -6,7 +6,7 @@
     "pages": "bun scripts/make-pages.ts",
     "icons": "bun scripts/make-icons.ts",
     "lint": "bun scripts/slop.ts && tsc -p . && cargo fmt --all --check && bun scripts/heavy.ts cargo clippy --workspace --all-targets -- -D warnings",
-    "test": "bun scripts/heavy.ts cargo test --workspace && bun test ./engine/scripts ./ai ./tools/board ./scripts",
+    "test": "bun scripts/heavy.ts cargo test --workspace && bun scripts/heavy.ts cargo build --locked -p jaal-quickjs && bun test ./engine/scripts ./ai ./tools/board ./scripts",
     "build:ai": "bun ai/build.ts",
     "check:codex-schema": "bun ai/schema.ts",
     "test:mock": "bun scripts/heavy.ts cargo test --locked -p jaal-engine --features mock && bun scripts/heavy.ts cargo test --locked -p jaal-ui --features mock-test mock::tests",
@@ -21,6 +21,7 @@
     "typescript": "7.0.2"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "0.3.337"
+    "@anthropic-ai/claude-agent-sdk": "0.3.337",
+    "js-tiktoken": "1.0.21"
   }
 }

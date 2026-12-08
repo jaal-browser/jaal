@@ -88,6 +88,8 @@ impl Shell {
             && self.applied_reach == reach
             && self.applied_right == right
         {
+            // The same layout in a resized window.
+            self.refit_command_bar(cx);
             return;
         }
         self.applied_right = right;
@@ -150,6 +152,7 @@ impl Shell {
         if mode == LayoutMode::PageAlone {
             self.close_command_bar(false, cx);
         }
+        self.refit_command_bar(cx);
         cx.notify();
     }
 
@@ -201,9 +204,14 @@ impl Shell {
     }
 
     pub(crate) fn sidebar_width(&self) -> i32 {
-        self.layout
-            .sidebar_width
-            .clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
+        // Cleanup's narrow screenshot exercises the layout below the normal
+        // resize limit without changing the browser's supported width range.
+        let minimum = if std::env::var_os("JAAL_UI_CHECK_CLEANUP_NARROW").is_some() {
+            200
+        } else {
+            SIDEBAR_MIN_WIDTH
+        };
+        self.layout.sidebar_width.clamp(minimum, SIDEBAR_MAX_WIDTH)
     }
 
     pub(super) fn resize_sidebar_to(&mut self, x: f32, cx: &mut Context<Self>) {
@@ -332,7 +340,8 @@ impl Shell {
                     || this.menu.is_some()
                     || this.space_editor.is_some()
                     || this.renaming.is_some()
-                    || cx.has_active_drag();
+                    || cx.has_active_drag()
+                    || this.dragging();
                 if this.sidebar_out && !in_use {
                     this.slide_sidebar_away(cx);
                 }

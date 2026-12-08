@@ -1,6 +1,6 @@
-//! The Library covers the page area beside the sidebar: History, Rewind,
-//! Later, Saved and Downloads. A list fills the width; at laptop widths and
-//! up, the selected task's details sit in a panel on the right.
+//! The Library covers the page area beside the sidebar: History, Archive,
+//! Rewind, Later, Saved and Downloads. Each is one list across the width; a
+//! row's actions show at its right end on hover or when it is selected.
 //!
 //! It is a GPUI window of its own that the engine keeps over the page, as
 //! the command bar is. The shell owns the records (library.rs) and sends a
@@ -9,52 +9,84 @@
 //! Built from the components in ui.rs and the tokens in theme.rs, as the
 //! jaal-design skill describes; it is the example new pages follow.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::{
     AnimationExt, AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding,
-    ScrollHandle, Subscription, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowHandle, WindowKind, WindowOptions, actions, div, point, prelude::*, px, size,
+    Pixels, ScrollHandle, Subscription, WeakEntity, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, canvas, div, point, prelude::*,
+    px, size,
 };
-use jaal_engine::{Download, DownloadAction, DownloadState, Engine, NativeView};
+use jaal_engine::{Download, Engine, NativeView};
 
-use crate::downloads;
 use crate::favicons::{Favicons, Ground};
 use crate::icons;
-use crate::library::{self, Library, SnoozeChoice, Task};
+use crate::library::{self, Library, Task};
 use crate::log;
 use crate::motion;
-use crate::shell::{Shell, split_url};
+use crate::shell::Shell;
 use crate::sidebar::Id;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::{FONT, PAGE_RADIUS, Theme, TypeScale, size as sizes, space};
-use crate::ui::{self, Button, EmptyState, ListRow, MenuItem, NavItem};
+use crate::ui::{self, EmptyState};
 
 actions!(
     library_view,
-    [CloseLibrary, SelectNext, SelectPrevious, OpenSelected]
+    [
+        CloseLibrary,
+        SelectNext,
+        SelectPrevious,
+        OpenSelected,
+        RemoveSelected,
+        ExpandSelected,
+        CollapseSelected
+    ]
 );
 
+mod downloads_list;
+mod history;
+mod later_menu;
+mod sections;
+mod tasks;
+
 const CONTEXT: &str = "Library";
-/// Below this width the details panel would squeeze the list, so it goes
-/// away and a click on a row opens it.
-const DETAILS_FROM: f32 = 760.;
-/// The details panel's width: a third of the Library, within these.
-const DETAILS_MIN: f32 = 320.;
-const DETAILS_MAX: f32 = 440.;
+/// From this width the search sits at the right of the sections; below it,
+/// on a row of its own, so a narrow window never hides a section.
+const SEARCH_BESIDE_FROM: f32 = 760.;
+/// The search's width beside the sections: a third of the Library, within
+/// these.
+const SEARCH_MIN: f32 = 280.;
+const SEARCH_MAX: f32 = 400.;
 /// Below this width a row drops its host to keep the title readable.
 const HOST_FROM: f32 = 480.;
-
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("escape", CloseLibrary, Some(CONTEXT)),
         KeyBinding::new("down", SelectNext, Some(CONTEXT)),
         KeyBinding::new("up", SelectPrevious, Some(CONTEXT)),
         KeyBinding::new("enter", OpenSelected, Some(CONTEXT)),
+        KeyBinding::new("delete", RemoveSelected, Some(CONTEXT)),
+        KeyBinding::new("right", ExpandSelected, Some(CONTEXT)),
+        KeyBinding::new("left", CollapseSelected, Some(CONTEXT)),
     ]);
+}
+
+/// The row whose Later menu is open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum LaterFor {
+    Task(Id),
+    /// A page in History, by its URL: the list can change under an open
+    /// menu when a fresh history arrives.
+    Page(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
+    /// Chrome's history: every page visited, by day.
     History,
+    /// Tabs that went to the Library, archived or closed: jaal's tasks.
+    Archive,
     /// docs/ai.md's Rewind, still being built: the section says what it
     /// will do.
     Rewind,
@@ -64,8 +96,9 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [Section; 5] = [
+    const ALL: [Section; 6] = [
         Self::History,
+        Self::Archive,
         Self::Rewind,
         Self::Later,
         Self::Saved,
@@ -75,6 +108,7 @@ impl Section {
     fn label(self) -> &'static str {
         match self {
             Self::History => "History",
+            Self::Archive => "Archive",
             Self::Rewind => "Rewind",
             Self::Later => "Later",
             Self::Saved => "Saved",
@@ -85,12 +119,21 @@ impl Section {
     fn id(self) -> &'static str {
         match self {
             Self::History => "library-history",
+            Self::Archive => "library-archive",
             Self::Rewind => "library-rewind",
             Self::Later => "library-later",
             Self::Saved => "library-saved",
             Self::Downloads => "library-downloads",
         }
     }
+}
+
+/// A page in Chrome's history, at its latest visit (Unix seconds).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Visit {
+    pub url: String,
+    pub title: String,
+    pub at: i64,
 }
 
 #[derive(Clone)]
@@ -101,6 +144,8 @@ pub struct Snapshot {
     pub theme: Theme,
     pub(crate) favicons: Favicons,
     pub(crate) threads: Vec<crate::ai::Thread>,
+    /// Newest first.
+    pub history: std::rc::Rc<Vec<Visit>>,
 }
 
 pub struct LibraryView {
@@ -111,10 +156,22 @@ pub struct LibraryView {
     data: Snapshot,
     section: Section,
     selected: Option<Id>,
+    /// The picked page in History, by its URL.
+    picked_page: Option<String>,
+    /// Tasks showing their pages under their rows.
+    expanded: Vec<Id>,
     query: Entity<TextInput>,
     query_text: String,
-    renaming: Option<Entity<TextInput>>,
-    later_menu: bool,
+    renaming: Option<(Id, Entity<TextInput>)>,
+    later_for: Option<LaterFor>,
+    /// The More menu of sections that didn't fit on the row is open.
+    sections_menu: bool,
+    /// Where More was last drawn: a press there toggles its menu rather
+    /// than counting as a press outside it.
+    more_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The Library's own width as last laid out. Hosted inline, the
+    /// window is wider than the Library.
+    laid_out_width: Rc<Cell<f32>>,
     /// Set when the shell has closed the Library and it is fading out. It
     /// takes no more actions.
     leaving: bool,
@@ -207,7 +264,8 @@ impl LibraryView {
                 TextInputEvent::Changed(text) => {
                     this.query_text = text.clone();
                     this.selected = None;
-                    this.later_menu = false;
+                    this.picked_page = None;
+                    this.later_for = None;
                     cx.notify();
                 }
                 TextInputEvent::Submit(_) => this.open_selected(cx),
@@ -223,10 +281,15 @@ impl LibraryView {
             data,
             section,
             selected: None,
+            picked_page: None,
+            expanded: Vec::new(),
             query,
             query_text: String::new(),
             renaming: None,
-            later_menu: false,
+            later_for: None,
+            sections_menu: false,
+            more_bounds: Rc::default(),
+            laid_out_width: Rc::default(),
             leaving: false,
             list_scroll: ScrollHandle::new(),
             reveal_selected: false,
@@ -243,7 +306,9 @@ impl LibraryView {
     pub fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.section = section;
         self.selected = None;
-        self.later_menu = false;
+        self.picked_page = None;
+        self.later_for = None;
+        self.sections_menu = false;
         self.renaming = None;
         cx.notify();
     }
@@ -252,7 +317,7 @@ impl LibraryView {
         window.focus(&self.query.focus_handle(cx));
     }
 
-    /// The command bar's Library row: arrive with its words in the search.
+    /// The composer's "Search the Library for …": the words in the field.
     pub fn search_for(&mut self, query: String, cx: &mut Context<Self>) {
         self.query
             .update(cx, |input, cx| input.set_text(query.clone(), cx));
@@ -264,7 +329,8 @@ impl LibraryView {
     /// The shell closed the Library: fade out, and take no more actions.
     pub fn leave(&mut self, cx: &mut Context<Self>) {
         self.leaving = true;
-        self.later_menu = false;
+        self.later_for = None;
+        self.sections_menu = false;
         cx.notify();
     }
 
@@ -283,7 +349,12 @@ impl LibraryView {
         });
     }
 
+    /// Escape closes an open menu first, then the Library.
     fn close(&mut self, cx: &mut Context<Self>) {
+        if self.later_for.take().is_some() || std::mem::take(&mut self.sections_menu) {
+            cx.notify();
+            return;
+        }
         self.call(cx, |shell, cx| shell.close_library(true, cx));
     }
 
@@ -291,13 +362,24 @@ impl LibraryView {
         !self.query_text.trim().is_empty()
     }
 
+    /// History lists pages, not tasks, and searches its own pages.
+    fn in_history(&self) -> bool {
+        self.section == Section::History
+    }
+
+    /// The tasks a search across the Library looks through: everywhere
+    /// but History, which searches its pages.
+    fn searching_tasks(&self) -> bool {
+        self.searching() && !self.in_history()
+    }
+
     fn visible(&self) -> Vec<&Task> {
         let library = &self.data.library;
-        if self.searching() {
+        if self.searching_tasks() {
             return library.search(&self.query_text);
         }
         match self.section {
-            Section::History => library.tasks.iter().rev().collect(),
+            Section::Archive => library.archived(),
             Section::Later => library.waiting(),
             Section::Saved => library
                 .tasks
@@ -305,7 +387,7 @@ impl LibraryView {
                 .rev()
                 .filter(|task| task.saved)
                 .collect(),
-            Section::Rewind | Section::Downloads => Vec::new(),
+            Section::History | Section::Rewind | Section::Downloads => Vec::new(),
         }
     }
 
@@ -319,26 +401,76 @@ impl LibraryView {
     }
 
     fn move_selection(&mut self, step: isize, cx: &mut Context<Self>) {
+        if self.in_history() {
+            let urls: Vec<String> = self.pages().iter().map(|visit| visit.url.clone()).collect();
+            let at = self
+                .picked_page
+                .as_ref()
+                .and_then(|picked| urls.iter().position(|url| url == picked))
+                .map_or(-1, |at| at as isize);
+            if !urls.is_empty() {
+                let next = (at + step).clamp(0, urls.len() as isize - 1) as usize;
+                self.picked_page = Some(urls[next].clone());
+                self.reveal_selected = true;
+                cx.notify();
+            }
+            return;
+        }
         let ids: Vec<Id> = self.visible().iter().map(|task| task.id).collect();
         if ids.is_empty() {
             return;
         }
+        // With nothing picked yet, the first move picks the first row.
         let at = self
-            .current()
-            .and_then(|task| ids.iter().position(|id| *id == task.id))
-            .unwrap_or(0) as isize;
+            .selected
+            .and_then(|selected| ids.iter().position(|id| *id == selected))
+            .map_or(-1, |at| at as isize);
         let next = (at + step).clamp(0, ids.len() as isize - 1) as usize;
         self.selected = Some(ids[next]);
-        self.later_menu = false;
+        self.later_for = None;
         self.renaming = None;
         self.reveal_selected = true;
         cx.notify();
     }
 
     fn open_selected(&mut self, cx: &mut Context<Self>) {
+        if self.in_history() {
+            let pages = self.pages();
+            let picked = self.picked_page.as_ref();
+            if let Some(url) = pages
+                .iter()
+                .find(|visit| Some(&visit.url) == picked)
+                .or(pages.first())
+                .map(|visit| visit.url.clone())
+            {
+                self.call(cx, move |shell, cx| shell.open_history_page(&url, cx));
+            }
+            return;
+        }
         if let Some(id) = self.current().map(|task| task.id) {
             self.call(cx, move |shell, cx| shell.open_task(id, cx));
         }
+    }
+
+    /// Delete forgets the selected task, and the next one down takes its
+    /// place. History has no way yet to delete a page from Chrome's
+    /// history, so Delete does nothing there.
+    fn remove_selected(&mut self, cx: &mut Context<Self>) {
+        if self.in_history() {
+            return;
+        }
+        let Some(id) = self.selected else {
+            return;
+        };
+        let ids: Vec<Id> = self.visible().iter().map(|task| task.id).collect();
+        let at = ids.iter().position(|each| *each == id);
+        self.selected = at.and_then(|at| {
+            ids.get(at + 1)
+                .or_else(|| ids.get(at.checked_sub(1)?))
+                .copied()
+        });
+        self.call(cx, move |shell, cx| shell.forget_task(id, cx));
+        cx.notify();
     }
 
     fn space_name(&self, id: Id) -> String {
@@ -348,6 +480,28 @@ impl LibraryView {
             .find(|(space, _)| *space == id)
             .map(|(_, name)| name.clone())
             .unwrap_or_else(|| "A deleted space".into())
+    }
+
+    /// Right shows the selected task's pages, Left hides them.
+    fn expand_selected(&mut self, expand: bool, cx: &mut Context<Self>) {
+        let Some(id) = self.current().map(|task| task.id) else {
+            return;
+        };
+        if self.in_history() || self.expanded.contains(&id) == expand {
+            return;
+        }
+        self.selected = Some(id);
+        self.toggle_expanded(id, cx);
+    }
+
+    fn toggle_expanded(&mut self, id: Id, cx: &mut Context<Self>) {
+        match self.expanded.iter().position(|each| *each == id) {
+            Some(at) => {
+                self.expanded.remove(at);
+            }
+            None => self.expanded.push(id),
+        }
+        cx.notify();
     }
 
     fn start_rename(&mut self, task: &Task, window: &mut Window, cx: &mut Context<Self>) {
@@ -384,7 +538,7 @@ impl LibraryView {
                 TextInputEvent::Changed(_) => {}
             },
         ));
-        self.renaming = Some(input);
+        self.renaming = Some((id, input));
         cx.notify();
     }
 
@@ -407,230 +561,65 @@ impl Focusable for LibraryView {
 }
 
 impl LibraryView {
-    /// The sections on the left of the top bar, the search on the right.
-    /// `search_width` matches the details panel below it, so the two share
-    /// both edges.
+    /// The sections on the left of the top bar, the search on the right at
+    /// `search_width`, or on its own row under the sections when `None`.
     fn render_bar(
-        &self,
-        search_width: f32,
+        &mut self,
+        width: f32,
+        search_width: Option<f32>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let theme = &self.data.theme;
-        let searching = self.searching();
-        let library = &self.data.library;
-        let count = |section: Section| match section {
-            Section::Later => library.waiting().len(),
-            Section::Downloads => self
-                .data
-                .downloads
-                .iter()
-                .filter(|download| download.state == DownloadState::InProgress)
-                .count(),
-            _ => 0,
-        };
+        let available =
+            width - 2. * space::S4 - search_width.map_or(0., |search| search + space::S4);
+        let sections = self.render_sections(width, available, window, cx);
         let focused = self.query.focus_handle(cx).is_focused(window);
+        let search = div()
+            .when_some(search_width, |search, width| {
+                search.w(px(width)).flex_shrink().min_w(px(160.))
+            })
+            .child(ui::search_field(&self.query, focused, &self.data.theme));
         div()
             .flex_none()
             .px(px(space::S4))
             .pt(px(space::S4))
             .pb(px(space::S2))
             .flex()
-            .items_center()
-            .gap(px(space::S4))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::S1))
-                    .overflow_hidden()
-                    .children(Section::ALL.into_iter().map(|section| {
-                        let n = count(section);
-                        NavItem::new(section.id(), section.label(), theme)
-                            .selected(self.section == section && !searching)
-                            .when(n > 0, |item| item.badge(ui::count(n, theme)))
-                            .when(section == Section::Rewind, |item| {
-                                item.badge(ui::chip("Soon", theme))
-                            })
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.query
-                                    .update(cx, |input, cx| input.set_text(String::new(), cx));
-                                this.query_text.clear();
-                                this.show_section(section, cx);
-                                window.focus(&this.focus_handle);
-                            }))
-                    })),
-            )
-            .child(
-                div()
-                    .w(px(search_width))
-                    .flex_shrink()
-                    .min_w(px(160.))
-                    .child(ui::search_field(&self.query, focused, theme)),
-            )
-    }
-
-    fn render_task_row(
-        &self,
-        task: &Task,
-        selected: bool,
-        show_host: bool,
-        opens_on_click: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = &self.data.theme;
-        let url = task.last_page().map_or("", |page| page.url.as_str());
-        let (host, _) = split_url(url);
-        let detail = match task.pages.len() {
-            0 | 1 => host,
-            count => format!("{count} pages"),
-        };
-        let id = task.id;
-        let offset = library::local_offset();
-        let meta = if self.section == Section::Later && !self.searching() {
-            None
-        } else {
-            Some(library::clock_12(task.closed, offset))
-        };
-        ListRow::new(("task", id as usize), task.title.clone(), theme)
-            .leading(self.page_favicon(url))
-            .when(show_host && !detail.is_empty(), |row| row.detail(detail))
-            .when(task.saved && self.section != Section::Saved, |row| {
-                row.trailing(ui::icon(icons::BOOKMARK, theme.ink_3))
-            })
-            .when_some(meta, |row, meta| row.meta(meta))
-            .selected(selected)
-            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
-                this.selected = Some(id);
-                this.later_menu = false;
-                this.renaming = None;
-                if opens_on_click || event.click_count() >= 2 {
-                    this.call(cx, move |shell, cx| shell.open_task(id, cx));
-                }
-                cx.notify();
-            }))
-            .into_any_element()
-    }
-
-    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
-    fn render_list(
-        &mut self,
-        width: f32,
-        with_details: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = self.data.theme.clone();
-        let searching = self.searching();
-        let show_host = width >= HOST_FROM;
-        let now = library::now();
-        let offset = library::local_offset();
-        let mut children: Vec<AnyElement> = Vec::new();
-        if self.section == Section::History || searching {
-            let query = self.query_text.trim().to_lowercase();
-            let threads: Vec<_> = self
-                .data
-                .threads
-                .iter()
-                .filter(|thread| thread.title.to_lowercase().contains(&query))
-                .cloned()
-                .collect();
-            if !threads.is_empty() {
-                children.push(ui::section_header("Threads", &theme).into_any_element());
-                children.extend(threads.into_iter().map(|thread| {
-                    let id = thread.id.clone();
-                    ListRow::new(
-                        gpui::SharedString::from(format!("library-ai-thread-{id}")),
-                        thread.title.clone(),
-                        &theme,
-                    )
-                    .leading(ui::icon(icons::THREAD, theme.ink_3))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let id = id.clone();
-                        this.call(cx, move |shell, cx| shell.reopen_thread(&id, cx));
-                    }))
-                    .into_any_element()
-                }));
-            }
-        }
-        let tasks = self.visible();
-        let current = self.current().map(|task| task.id);
-        if tasks.is_empty() && children.is_empty() {
-            let empty = if searching {
-                EmptyState::new(
-                    icons::SEARCH,
-                    "No matches",
-                    format!(
-                        "Nothing in History, Later or Saved matches “{}”.",
-                        self.query_text.trim()
-                    ),
-                    &theme,
-                )
+            .when(search_width.is_some(), |bar| bar.items_center())
+            .when(search_width.is_none(), |bar| bar.flex_col())
+            .gap(px(if search_width.is_some() {
+                space::S4
             } else {
-                match self.section {
-                    Section::Later => EmptyState::new(
-                        icons::CLOCK,
-                        "Nothing waiting",
-                        "Snooze a tab from its menu. It closes now and comes back at the time you pick.",
-                        &theme,
-                    ),
-                    Section::Saved => EmptyState::new(
-                        icons::BOOKMARK,
-                        "Nothing saved yet",
-                        "Save a task from its details in History to keep it here.",
-                        &theme,
-                    ),
-                    _ => EmptyState::new(
-                        icons::LIBRARY,
-                        "No history yet",
-                        "Tabs you close, and tabs that go to sleep, show up here by day.",
-                        &theme,
-                    ),
+                space::S2
+            }))
+            .child(sections)
+            .child(search)
+    }
+
+    /// Keeps `laid_out_width` current, and draws again when it changed.
+    fn measure_width(&self) -> impl IntoElement {
+        let laid_out = self.laid_out_width.clone();
+        canvas(
+            move |bounds, window, _| {
+                let width = f32::from(bounds.size.width);
+                if (laid_out.get() - width).abs() > 0.5 {
+                    laid_out.set(width);
+                    window.refresh();
                 }
-            };
-            return div()
-                .id("library-list")
-                .flex_1()
-                .min_w_0()
-                .child(empty)
-                .into_any_element();
-        }
-        let mut last_header = String::new();
-        let mut selected_index = None;
-        let rows: Vec<(String, Id)> = tasks
-            .iter()
-            .map(|task| {
-                let heading = if self.section == Section::Later && !searching {
-                    task.later
-                        .as_ref()
-                        .map(library::comes_back)
-                        .unwrap_or_default()
-                } else {
-                    library::day_label(task.closed, now, offset)
-                };
-                (heading, task.id)
-            })
-            .collect();
-        for (heading, id) in rows {
-            if heading != last_header {
-                children.push(ui::section_header(heading.clone(), &theme).into_any_element());
-                last_header = heading;
-            }
-            let Some(task) = self.data.library.task(id) else {
-                continue;
-            };
-            let selected = with_details && current == Some(id);
-            if selected {
-                selected_index = Some(children.len());
-            }
-            children.push(self.render_task_row(task, selected, show_host, !with_details, cx));
-        }
-        if self.reveal_selected {
-            self.reveal_selected = false;
-            if let Some(index) = selected_index {
-                self.list_scroll.scroll_to_item(index);
-            }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+    }
+
+    /// A section's rows in a scrolling column. After a keyboard move, the
+    /// child at `picked` scrolls into view.
+    fn scroll_list(&mut self, children: Vec<AnyElement>, picked: Option<usize>) -> AnyElement {
+        if std::mem::take(&mut self.reveal_selected)
+            && let Some(index) = picked
+        {
+            self.list_scroll.scroll_to_item(index);
         }
         div()
             .id("library-list")
@@ -647,250 +636,13 @@ impl LibraryView {
             .into_any_element()
     }
 
-    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
-    fn render_details(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = &self.data.theme;
-        let task = self.current()?;
-        let id = task.id;
-        let offset = library::local_offset();
-        let now = library::now();
-        let minutes = match task.minutes() {
-            0 => "under a minute".to_string(),
-            minutes => format!("{minutes} min"),
-        };
-        let facts = format!(
-            "{}, {} · {minutes} · {}",
-            library::day_label(task.closed, now, offset),
-            time_range(task.opened, task.closed, offset),
-            self.space_name(task.space)
-        );
-        let title: AnyElement = match &self.renaming {
-            Some(input) => div()
-                .h(px(sizes::CONTROL))
-                .px(px(space::S2))
-                .flex()
-                .items_center()
-                .rounded(px(crate::theme::radius::MEDIUM))
-                .bg(theme.surface)
-                .border_1()
-                .border_color(theme.accent)
-                .title()
-                .child(input.clone())
-                .into_any_element(),
-            None => div()
-                .id("task-title")
-                .mx(px(-space::S2))
-                .px(px(space::S2))
-                .py(px(space::S1))
-                .rounded(px(crate::theme::radius::MEDIUM))
-                .title()
-                .text_color(theme.ink)
-                .hover(|style| style.bg(theme.fill_hover))
-                .child(task.title.clone())
-                .on_click({
-                    let task = task.clone();
-                    cx.listener(move |this, _, window, cx| this.start_rename(&task, window, cx))
-                })
-                .into_any_element(),
-        };
-        let choices = library::snooze_choices(now, offset);
-        let later_menu = self.later_menu.then(|| {
-            ui::menu(theme)
-                .absolute()
-                .top(px(sizes::CONTROL + space::S1))
-                .left_0()
-                .w(px(crate::menu::WIDTH))
-                .occlude()
-                .children(choices.into_iter().enumerate().map(
-                    |(index, SnoozeChoice { label, wake, when })| {
-                        let name = label.clone();
-                        MenuItem::new(("snooze-choice", index), label, theme)
-                            .hint(when)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.later_menu = false;
-                                let label = name.clone();
-                                this.call(cx, move |shell, cx| {
-                                    shell.snooze_task(id, wake, &label, cx)
-                                });
-                                cx.notify();
-                            }))
-                    },
-                ))
-        });
-        let open_label = if task.later.is_some() {
-            "Open now"
-        } else if task.pages.len() > 1 {
-            "Resume"
-        } else {
-            "Open"
-        };
-        let actions = div()
-            .mt(px(space::S4))
-            .flex()
-            .items_center()
-            .gap(px(space::S2))
-            .child(
-                Button::primary("task-open", open_label, theme)
-                    .icon(icons::PLAY)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.call(cx, move |shell, cx| shell.open_task(id, cx));
-                    })),
-            )
-            .when(task.later.is_none(), |actions| {
-                actions.child(
-                    div()
-                        .relative()
-                        .child(
-                            Button::secondary("task-later", "Later", theme)
-                                .icon(icons::CLOCK)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.later_menu = !this.later_menu;
-                                    cx.notify();
-                                })),
-                        )
-                        .children(later_menu),
-                )
-            })
-            .child(
-                Button::secondary(
-                    "task-save",
-                    if task.saved { "Saved" } else { "Save" },
-                    theme,
-                )
-                .icon(icons::BOOKMARK)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.call(cx, move |shell, cx| shell.toggle_task_saved(id, cx));
-                })),
-            );
-        // Forgetting is rare and can't be undone: away from the actions
-        // used every day, under what it would forget.
-        let forget = Button::ghost("task-forget", "Forget this task", theme).on_click(cx.listener(
-            move |this, _, _, cx| {
-                this.selected = None;
-                this.call(cx, move |shell, cx| shell.forget_task(id, cx));
-            },
-        ));
-        let pages: Vec<AnyElement> = task
-            .pages
-            .iter()
-            .rev()
-            .enumerate()
-            .map(|(index, page)| {
-                let url = page.url.clone();
-                let (host, _) = split_url(&page.url);
-                ListRow::new(("task-page", index), page.title.clone(), theme)
-                    .leading(self.page_favicon(&page.url))
-                    .detail(host)
-                    .when(index == 0 && task.pages.len() > 1, |row| {
-                        row.meta("Last open")
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let url = url.clone();
-                        this.call(cx, move |shell, cx| shell.open_task_page(id, &url, cx));
-                    }))
-                    .into_any_element()
-            })
-            .collect();
-        let details = div()
-            .flex()
-            .flex_col()
-            .child(div().caption().text_color(theme.ink_3).child(facts))
-            .child(div().mt(px(space::S2)).child(title))
-            .children(task.later.as_ref().map(|later| {
-                div()
-                    .mt(px(space::S1))
-                    .flex()
-                    .items_center()
-                    .gap(px(space::S2))
-                    .text_color(theme.ink_2)
-                    .child(ui::icon(icons::CLOCK, theme.ink_3))
-                    .child(library::comes_back(later))
-            }))
-            .child(actions)
-            .child(
-                div()
-                    .mt(px(space::S4))
-                    .mx(px(-space::S2))
-                    .flex()
-                    .flex_col()
-                    .child(ui::section_header("Pages", theme))
-                    .children(pages),
-            )
-            .child(div().mt(px(space::S4)).ml(px(-space::S3)).child(forget));
-        // A new selection fades in rather than blinking.
-        Some(
-            details
-                .with_animation(
-                    ("library-details", id as usize),
-                    motion::SWITCH.animation(),
-                    |details, t| details.opacity(motion::SWITCH.ease(t)),
-                )
-                .into_any_element(),
-        )
-    }
-
-    fn render_downloads(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = &self.data.theme;
-        if self.data.downloads.is_empty() {
-            return EmptyState::new(
-                icons::DOWNLOAD,
-                "No downloads",
-                "Files you download show up here, newest first.",
-                theme,
-            )
-            .into_any_element();
-        }
-        let rows = self.data.downloads.iter().map(|download| {
-            let id = download.id;
-            let done = download.state == DownloadState::Complete;
-            let act = |action: DownloadAction| {
-                cx.listener(move |this: &mut Self, _, _, cx| {
-                    log(&format!("ui: download {id} {action:?}"));
-                    if let Err(error) = this.engine.act_on_download(this.engine_window, id, action)
-                    {
-                        log(&format!("ui: could not {action:?} download {id}: {error}"));
-                    }
-                    this.call(cx, |shell, cx| shell.refresh_downloads(cx));
-                })
-            };
-            let row = ListRow::new(
-                ("library-download", id as usize),
-                download.name.clone(),
-                theme,
-            )
-            .leading(ui::icon(icons::FILE, theme.ink_3))
-            .detail(downloads::status(download));
-            let row = if done && download.file_exists {
-                row.trailing(
-                    Button::ghost(
-                        ("library-download-folder", id as usize),
-                        "Show in folder",
-                        theme,
-                    )
-                    .on_click(act(DownloadAction::ShowInFolder)),
-                )
-                .on_click(act(DownloadAction::Open))
-            } else if download.state == DownloadState::InProgress {
-                row.trailing(
-                    Button::ghost(("library-download-cancel", id as usize), "Cancel", theme)
-                        .on_click(act(DownloadAction::Cancel)),
-                )
-            } else {
-                row
-            };
-            row.into_any_element()
-        });
+    /// An empty section's message, in the list's place.
+    fn empty_list(&self, empty: EmptyState) -> AnyElement {
         div()
-            .id("library-downloads-list")
+            .id("library-list")
             .flex_1()
-            .h_full()
-            .px(px(space::S2))
-            .pt(px(space::S2))
-            .pb(px(space::S6))
-            .flex()
-            .flex_col()
-            .overflow_y_scroll()
-            .children(rows)
+            .min_w_0()
+            .child(empty)
             .into_any_element()
     }
 
@@ -907,54 +659,20 @@ impl LibraryView {
 }
 
 impl Render for LibraryView {
-    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.data.theme.clone();
-        let width = f32::from(window.viewport_size().width);
+        let width = match self.laid_out_width.get() {
+            laid_out if laid_out > 0. => laid_out,
+            _ => f32::from(window.viewport_size().width),
+        };
         let searching = self.searching();
-        let with_details = width >= DETAILS_FROM;
-        let details_width = (width / 3.).clamp(DETAILS_MIN, DETAILS_MAX);
-        // The details panel's own width, inside its right margin.
-        let search_width = if with_details {
-            details_width - space::S4
-        } else {
-            280.
-        };
-        let list_width = if with_details {
-            width - details_width
-        } else {
-            width
-        };
+        let search_width =
+            (width >= SEARCH_BESIDE_FROM).then(|| (width / 3.).clamp(SEARCH_MIN, SEARCH_MAX));
         let body: AnyElement = match self.section {
+            Section::History => self.render_history(width, cx),
             Section::Downloads if !searching => self.render_downloads(cx),
             Section::Rewind if !searching => self.render_rewind(),
-            _ => {
-                let list = self.render_list(list_width, with_details, cx);
-                let details =
-                    with_details
-                        .then(|| self.render_details(cx))
-                        .flatten()
-                        .map(|details| {
-                            div()
-                                .id("library-detail")
-                                .w(px(details_width - space::S4))
-                                .flex_none()
-                                .mr(px(space::S4))
-                                .mb(px(space::S4))
-                                .p(px(space::S6))
-                                .rounded(px(crate::theme::radius::LARGE))
-                                .bg(theme.surface_2)
-                                .overflow_y_scroll()
-                                .child(details)
-                        });
-                div()
-                    .size_full()
-                    .flex()
-                    .gap(px(space::S2))
-                    .child(list)
-                    .children(details)
-                    .into_any_element()
-            }
+            _ => self.render_list(width, cx),
         };
         // A section change slides the new content up a little as it fades
         // in, so the eye follows it; the bar above stays still.
@@ -962,7 +680,7 @@ impl Render for LibraryView {
             .iter()
             .position(|section| *section == self.section)
             .unwrap_or(0)
-            + if searching { 10 } else { 0 };
+            + if self.searching_tasks() { 10 } else { 0 };
         let body = div()
             .flex_1()
             .min_h_0()
@@ -981,7 +699,7 @@ impl Render for LibraryView {
             .relative()
             .flex()
             .flex_col()
-            .child(self.render_bar(search_width, window, cx))
+            .child(self.render_bar(width, search_width, window, cx))
             .child(body);
         // Opening rises the whole page into place; leaving fades it out
         // faster than it came.
@@ -1012,9 +730,17 @@ impl Render for LibraryView {
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_selection(1, cx)))
             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.move_selection(-1, cx)))
             .on_action(cx.listener(|this, _: &OpenSelected, _, cx| this.open_selected(cx)))
+            .on_action(cx.listener(|this, _: &RemoveSelected, _, cx| this.remove_selected(cx)))
+            .on_action(
+                cx.listener(|this, _: &ExpandSelected, _, cx| this.expand_selected(true, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &CollapseSelected, _, cx| this.expand_selected(false, cx)),
+            )
             .size_full()
             .rounded(px(PAGE_RADIUS))
             .relative()
+            .child(self.measure_width())
             .child(crate::overlay::body("library", PAGE_RADIUS, 0.))
             .bg(theme.surface)
             .font_family(FONT)

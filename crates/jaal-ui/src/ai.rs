@@ -102,14 +102,20 @@ impl Activity {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+impl Thread {
+    pub fn owner_key(&self) -> Option<[u8; 16]> {
+        u128::from_str_radix(&self.id.replace('-', ""), 16)
+            .ok()
+            .map(u128::to_be_bytes)
+    }
+}
+
+#[derive(Default)]
 pub(crate) struct Transcript {
     pub turns: Vec<Turn>,
     pub approvals: Vec<Approval>,
-    /// Tabs an agent is driving in the latest turn. Browser use (A4c)
-    /// fills this from the engine's action events; until then only
-    /// jaal-mock's demo has any.
-    pub working: Vec<WorkingTab>,
+    pub browser: Vec<crate::thread_browser_view::TabWork>,
+    pub browser_step: Option<String>,
     /// The latest turn's status, empty before the first one starts.
     pub status: String,
     pub error: Option<String>,
@@ -124,6 +130,9 @@ pub(crate) struct Turn {
     pub steers: Vec<String>,
     pub steps: Vec<Step>,
     pub reply: String,
+    /// What a tool handed back on the user's behalf: Rewind's pages and
+    /// browser actions, each its own row rather than part of the reply.
+    pub receipts: Vec<Receipt>,
     pub status: String,
     pub error: Option<String>,
     pub sent: Option<Sent>,
@@ -152,11 +161,12 @@ pub(crate) struct SentPage {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct WorkingTab {
-    pub title: String,
-    pub url: String,
-    /// The action it is on.
-    pub step: String,
+pub(crate) struct Receipt {
+    /// Its place among the thread's messages, which keys what is expanded.
+    pub index: usize,
+    /// "rewind" or "browser".
+    pub role: String,
+    pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,20 +198,21 @@ fn turns(runs: Vec<RunRow>, messages: Vec<MessageRow>, steps: Vec<(String, Step)
         .collect();
     let find = |run: &str| turns.iter().position(|turn| turn.run == run);
     let mut placed = Vec::new();
-    for (run, item, role, text) in messages {
+    for (index, (run, item, role, text)) in messages.into_iter().enumerate() {
         if let Some(at) = find(&run) {
-            placed.push((at, item == run, role, text));
+            placed.push((at, index, item == run, role, text));
         }
     }
     let steps: Vec<(usize, Step)> = steps
         .into_iter()
         .filter_map(|(run, step)| Some((find(&run)?, step)))
         .collect();
-    for (at, first, role, text) in placed {
+    for (at, index, first, role, text) in placed {
         let turn = &mut turns[at];
         match role.as_str() {
             "user" if first => turn.prompt = text,
             "user" => turn.steers.push(text),
+            "rewind" | "browser" => turn.receipts.push(Receipt { index, role, text }),
             _ if turn.reply.is_empty() => turn.reply = text,
             _ => {
                 turn.reply.push_str("\n\n");
@@ -220,11 +231,17 @@ pub(crate) struct Ai {
     /// Made-up threads for jaal-mock, which has no profile or sidecar.
     #[cfg(feature = "mock")]
     demo: bool,
+    #[cfg(all(test, feature = "mock-test"))]
+    pub(crate) requests: Option<std::cell::RefCell<Vec<Value>>>,
     #[cfg(windows)]
     db: Option<rusqlite::Connection>,
     #[cfg(windows)]
     revision: i64,
     pub threads: Vec<Thread>,
+    /// An Ask sent with no provider; it goes once Settings closes with one.
+    pub pending_ask: Option<(String, crate::command_bar::ask::AskContext)>,
+    /// Threads whose reply finished off screen.
+    pub unseen: std::collections::HashSet<String>,
 }
 
 pub(crate) fn id() -> String {
@@ -232,6 +249,10 @@ pub(crate) fn id() -> String {
     return uuid::Uuid::new_v4().to_string();
     #[cfg(not(windows))]
     String::new()
+}
+
+pub(crate) fn is_web_page(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
 }
 
 impl Ai {
@@ -244,42 +265,83 @@ impl Ai {
             .collect()
     }
 
-    pub fn new(profile: Option<&Path>) -> Self {
+    pub fn new(
+        profile: Option<&Path>,
+        settings: &crate::settings::AiSettings,
+        private: bool,
+    ) -> Self {
         let mut this = Self {
             profile: profile.map(Path::to_owned),
             #[cfg(feature = "mock")]
             demo: false,
+            #[cfg(all(test, feature = "mock-test"))]
+            requests: None,
             #[cfg(windows)]
             db: None,
             #[cfg(windows)]
             revision: -1,
             threads: Vec::new(),
+            pending_ask: None,
+            unseen: std::collections::HashSet::new(),
         };
         this.refresh();
+        if !private
+            && this.available()
+            && settings.threads_on()
+            && settings.is_enabled(&settings.provider)
+        {
+            drop(this.send(json!({
+                "method": "warm", "provider": settings.provider, "model": settings.model(&settings.provider),
+            })));
+        }
         this
     }
 
     #[cfg(feature = "mock")]
     pub fn demo(space: u64) -> Self {
-        let mut this = Self::new(None);
+        let mut this = Self::new(None, &crate::settings::AiSettings::default(), true);
         this.demo = true;
         this.threads = demo::threads(space);
         this
     }
 
     pub fn available(&self) -> bool {
+        #[cfg(all(test, feature = "mock-test"))]
+        if self.requests.is_some() {
+            return true;
+        }
         cfg!(windows) && self.profile.is_some()
     }
 
-    pub fn send(&self, request: Value) -> oneshot::Receiver<Result<(), String>> {
+    pub fn send(&self, request: Value) -> oneshot::Receiver<Result<Value, String>> {
+        #[cfg(all(test, feature = "mock-test"))]
+        if let Some(requests) = &self.requests {
+            requests.borrow_mut().push(request);
+            let (send, receive) = oneshot::channel();
+            let _ = send.send(Ok(Value::Null));
+            return receive;
+        }
         #[cfg(windows)]
         if let Some(profile) = &self.profile {
-            return windows::send(profile, request);
+            return windows::send(profile, request, None);
         }
         let _ = request;
         let (send, receive) = oneshot::channel();
         let _ = send.send(Err("Ask needs a regular Windows profile.".into()));
         receive
+    }
+
+    pub fn send_with_browser_events(
+        &self,
+        request: Value,
+        events: futures::channel::mpsc::UnboundedSender<Value>,
+    ) -> oneshot::Receiver<Result<Value, String>> {
+        #[cfg(windows)]
+        if let Some(profile) = &self.profile {
+            return windows::send(profile, request, Some(events));
+        }
+        drop(events);
+        self.send(request)
     }
 
     /// Stops jaal-ai when the user turns AI off. A running reply ends as
@@ -431,7 +493,8 @@ impl Ai {
                 Ok(Transcript {
                     turns,
                     approvals,
-                    working: Vec::new(),
+                    browser: Vec::new(),
+                    browser_step: None,
                     status: last.status,
                     error: last.error,
                 })

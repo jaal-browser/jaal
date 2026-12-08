@@ -1,0 +1,125 @@
+diff --git a/content/browser/devtools/devtools_url_loader_interceptor.h b/content/browser/devtools/devtools_url_loader_interceptor.h
+--- a/content/browser/devtools/devtools_url_loader_interceptor.h
++++ b/content/browser/devtools/devtools_url_loader_interceptor.h
+@@ -206,6 +206,10 @@
+
+   void SetPatterns(std::vector<Pattern> patterns, bool handle_auth);
+
++  void set_fail_closed_on_detach(bool enabled) {
++    fail_closed_on_detach_ = enabled;
++  }
++
+   void GetResponseBody(
+       const std::string& interception_id,
+       std::unique_ptr<GetResponseBodyForInterceptionCallback> callback);
+@@ -295,6 +299,7 @@
+
+   std::vector<Pattern> patterns_;
+   bool handle_auth_ = false;
++  bool fail_closed_on_detach_ = false;
+   // Maps DevTools protocol interception IDs to active jobs.
+   std::map<std::string, raw_ptr<InterceptionJob, CtnExperimental>> jobs_;
+   // Maps originating (process_id, request_id) to active jobs for collision
+diff --git a/content/browser/devtools/devtools_url_loader_interceptor.cc b/content/browser/devtools/devtools_url_loader_interceptor.cc
+--- a/content/browser/devtools/devtools_url_loader_interceptor.cc
++++ b/content/browser/devtools/devtools_url_loader_interceptor.cc
+@@ -1320,8 +1320,16 @@
+
+ void InterceptionJob::Detach() {
+   stages_.Clear();
++  const bool fail_closed = interceptor_->fail_closed_on_detach_;
+   interceptor_ = nullptr;
+   if (waiting_for_resolution_ == ResolutionState::kNone) {
++    return;
++  }
++  // An approval client can detach before the paused event is delivered.
++  // Continuing here would send a request the user never approved.
++  if (fail_closed && state_ != State::kAuthRequired) {
++    InnerContinueRequest(
++        std::make_unique<Modifications>(net::ERR_BLOCKED_BY_CLIENT));
+     return;
+   }
+   if (state_ == State::kAuthRequired) {
+diff --git a/content/browser/devtools/devtools_url_loader_interceptor_unittest.cc b/content/browser/devtools/devtools_url_loader_interceptor_unittest.cc
+--- a/content/browser/devtools/devtools_url_loader_interceptor_unittest.cc
++++ b/content/browser/devtools/devtools_url_loader_interceptor_unittest.cc
+@@ -222,6 +222,20 @@
+   base::OnceClosure on_intercepted_;
+ };
+
++TEST_F(DevToolsURLLoaderInterceptorTest, FailClosedDetachBlocksPausedRequest) {
++  interceptor_->set_fail_closed_on_detach(true);
++  auto factory = CreateFactoryForProcess(/*process_id=*/42);
++  StartedLoader request = StartRequestAndExpectInterception(
++      factory.get(), /*request_id=*/1, GURL("https://example.test/form"));
++
++  interceptor_.reset();
++  request.client->RunUntilComplete();
++
++  EXPECT_EQ(net::ERR_BLOCKED_BY_CLIENT,
++            request.client->completion_status().error_code);
++  EXPECT_EQ(0, target_factory_.NumPending());
++}
++
+ // Verifies that a browser-initiated request using a renderer process ID
+ // (such as a dedicated worker main script fetch via WorkerScriptFetcher)
+ // with a negative request ID succeeds and is intercepted without error.
+diff --git a/content/browser/devtools/protocol/fetch_handler.cc b/content/browser/devtools/protocol/fetch_handler.cc
+--- a/content/browser/devtools/protocol/fetch_handler.cc
++++ b/content/browser/devtools/protocol/fetch_handler.cc
+@@ -4,11 +4,13 @@
+ #include "content/browser/devtools/protocol/fetch_handler.h"
+
+ #include <memory>
++#include <set>
+ #include <utility>
+
+ #include "base/check_deref.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
++#include "base/no_destructor.h"
+ #include "base/strings/stringprintf.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "content/browser/devtools/devtools_agent_host_impl.h"
+@@ -17,6 +19,7 @@
+ #include "content/browser/devtools/devtools_url_loader_interceptor.h"
+ #include "content/browser/devtools/protocol/network_handler.h"
+ #include "content/public/browser/browser_thread.h"
++#include "jaal/fetch_detach_policy.h"  // nogncheck
+ #include "net/http/http_request_headers.h"
+ #include "net/http/http_response_headers.h"
+ #include "net/http/http_status_code.h"
+@@ -24,6 +27,24 @@
+ #include "services/network/public/cpp/header_util.h"
+
+ namespace content {
++namespace {
++
++auto& FailClosedFetchClients() {
++  static base::NoDestructor<std::set<const DevToolsAgentHostClient*>> clients;
++  return *clients;
++}
++
++}  // namespace
++
++void SetFailClosedFetchDetach(DevToolsAgentHostClient* client, bool enabled) {
++  DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  if (enabled) {
++    FailClosedFetchClients().insert(client);
++  } else {
++    FailClosedFetchClients().erase(client);
++  }
++}
++
+ namespace protocol {
+
+ // static
+@@ -206,6 +227,8 @@
+                   return weak_this && weak_this->CanAccessCookie(cookie);
+                 },
+                 weak_factory_.GetWeakPtr()));
++    interceptor_->set_fail_closed_on_detach(
++        FailClosedFetchClients().contains(client_.get()));
+   }
+   std::vector<DevToolsURLLoaderInterceptor::Pattern> interception_patterns;
+   Response response = ToInterceptionPatterns(patterns, &interception_patterns);

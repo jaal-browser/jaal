@@ -1,0 +1,50 @@
+  // 1.21. Capture the viewport of a live leased tab. The callback receives
+  // {"png": "<base64>"} on success.
+  jaal_status (*browser_screenshot)(jaal_handle tab, uint64_t epoch,
+                                    jaal_browser_reply reply, void* user_data);
+  // 1.21. Starts a lease with request interception. Only GPUI may resolve
+  // the browser-issued request ID using the matching tab and epoch.
+  jaal_status (*browser_lease_start_guarded)(jaal_handle tab, uint64_t* out_epoch);
+  jaal_status (*browser_approval_resolve)(jaal_handle tab, uint64_t epoch,
+                                         const char* request_id, uint8_t approve);
+  // 1.21. Open a background tab and arm its lease before loading the target.
+  jaal_status (*browser_open_leased)(jaal_handle window, const char* url,
+                                     jaal_handle* out_tab, uint64_t* out_epoch);
+  // 1.21. Pause agent input while preserving an existing approval request.
+  jaal_status (*browser_lease_pause)(jaal_handle tab, uint64_t epoch);
+
+  // 1.22. Read a privacy-cleared document matching the expected committed URL.
+  // Width is zero for text only, or 480 or 640 for an optional WebP.
+  // The reply contains {text, x, y} and optional borrowed WebP bytes.
+  // Unknown documents are denied.
+  jaal_status (*rewind_read_page)(jaal_handle tab, const char* expected_url,
+                                 uint32_t width, jaal_rewind_reply reply,
+                                 void* user_data);
+
+  // 1.24. The vault: agent sign-in. JSON shapes and statuses are in
+  // docs/engine.md "The vault". The engine fills secrets into the page
+  // itself; no call, reply or event carries a password, one-time code,
+  // passkey or cookie. Private profiles answer JAAL_ERR_DENIED. Sizes work
+  // as in extensions_list. list_accounts answers JAAL_ERR_CANCELLED while
+  // the page's logins load, and list_logins until the profile's first load.
+  jaal_status (*vault_list_accounts)(jaal_handle tab, uint64_t epoch,
+                                     char* json, uint32_t json_size,
+                                     uint32_t* out_size);
+  jaal_status (*vault_list_logins)(jaal_handle window, char* json,
+                                   uint32_t json_size, uint32_t* out_size);
+  // Fills `account_id` and submits when `submit` is 1, after checking the
+  // origin again. Replies {"status": "..."} and seals the tab.
+  // JAAL_EVENT_VAULT_SEAL's `active` is 1 from a fill until the tab leaves
+  // the filled document, then 0. JAAL_EVENT_VAULT_LOCKED: `window`'s profile
+  // locked (Windows lock or vault_lock); fills answer "locked" until
+  // vault_authenticate succeeds.
+  jaal_status (*vault_fill)(jaal_handle tab, uint64_t epoch,
+                            const char* account_id, uint8_t submit,
+                            jaal_browser_reply reply, void* user_data);
+  jaal_status (*vault_clear)(jaal_handle tab, uint64_t epoch);
+  jaal_status (*vault_seal_state)(jaal_handle tab, uint8_t* out_sealed);
+  // Windows Hello with `reason` (UTF-8). Replies {"ok": bool}; answers
+  // JAAL_ERR_UNSUPPORTED when the system can't confirm the user.
+  jaal_status (*vault_authenticate)(jaal_handle window, const char* reason,
+                                    jaal_browser_reply reply, void* user_data);
+  jaal_status (*vault_lock)(jaal_handle window);

@@ -137,6 +137,23 @@ pub(crate) struct Catalog {
 }
 
 impl Catalog {
+    /// Chrome's history, newest visit first: what the Library's History
+    /// lists. Bookmarks are left out.
+    pub fn visits(&self) -> Vec<crate::library_view::Visit> {
+        let mut visits: Vec<_> = self
+            .pages
+            .iter()
+            .filter(|page| page.source == Source::History && !page.url.is_empty())
+            .map(|page| crate::library_view::Visit {
+                url: page.url.clone(),
+                title: page.title.clone(),
+                at: page.last_visit,
+            })
+            .collect();
+        visits.sort_by_key(|visit| std::cmp::Reverse(visit.at));
+        visits
+    }
+
     pub fn from_engine(json: &str) -> Result<Self, serde_json::Error> {
         #[derive(serde::Deserialize)]
         struct CatalogJson {
@@ -203,12 +220,12 @@ pub(crate) struct Ranked {
     pub can_promote_chrome: bool,
 }
 
-// Exact URLs and tab matches always beat Ask and learned preferences.
+// Exact tab matches, local answers and commands take precedence over typed routes.
 const EXACT_TAB: i32 = 1_500;
 const EXACT_URL: i32 = 1_400;
 const COMMAND: i32 = 1_250;
 const BANG: i32 = 1_600;
-const ASK: i32 = 1_030;
+const ASK: i32 = 1_240;
 const SEARCH: i32 = 500;
 
 enum Hit<'a> {
@@ -253,21 +270,28 @@ fn offer<'a>(hits: &mut Vec<(i32, Hit<'a>)>, mut score: i32, hit: Hit<'a>) {
             .iter()
             .position(|(_, old)| old.url().is_some_and(|old| bar_model::same_page(old, url)))
     {
-        // One row per page. A Library entry keeps its own kind and pick,
-        // at the better of the two scores.
-        match (hits[at].1.in_library(), hit.in_library()) {
-            (true, false) => {
-                if hits[at].0 < score {
-                    let (_, library) = hits.remove(at);
-                    offer(hits, score, library);
-                }
-                return;
+        // One row per page, at the better of the two scores. An open tab
+        // keeps it, so Enter switches to the tab instead of reopening a
+        // copy; then a Library entry, with its own kind and pick.
+        let rank = |hit: &Hit<'_>| match hit {
+            Hit::Tab(_) => 2,
+            hit if hit.in_library() => 1,
+            _ => 0,
+        };
+        let (old_score, old_rank, new_rank) = (hits[at].0, rank(&hits[at].1), rank(&hit));
+        if old_rank > new_rank {
+            if old_score < score {
+                let (_, old) = hits.remove(at);
+                offer(hits, score, old);
             }
-            (false, true) => score = score.max(hits.remove(at).0),
-            _ if hits[at].0 >= score => return,
-            _ => {
-                hits.remove(at);
-            }
+            return;
+        }
+        if old_rank < new_rank {
+            score = score.max(hits.remove(at).0);
+        } else if old_score >= score {
+            return;
+        } else {
+            hits.remove(at);
         }
     }
     let at = hits.partition_point(|(old, _)| *old >= score);
@@ -282,6 +306,26 @@ fn offer<'a>(hits: &mut Vec<(i32, Hit<'a>)>, mut score: i32, hit: Hit<'a>) {
 #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
 pub(crate) fn rank(input: Query<'_>) -> Ranked {
     let text = input.text.trim();
+    if !input.allow_ask
+        && let Some(filter) = text.strip_prefix('@')
+    {
+        let filter = filter.trim_start().to_lowercase();
+        let blocks = input
+            .tabs
+            .iter()
+            .filter(|tab| {
+                tab.title.to_lowercase().contains(&filter)
+                    || tab.url.to_lowercase().contains(&filter)
+            })
+            .take(MAX_ROWS)
+            .map(|tab| Block::Row(bar_model::tab_row(tab)))
+            .collect();
+        return Ranked {
+            results: Results { blocks },
+            bang: None,
+            can_promote_chrome: false,
+        };
+    }
     let needle = text.to_lowercase();
     let mut hits = Vec::with_capacity(MAX_ROWS + 2);
     let mut bang = None;
@@ -538,19 +582,14 @@ pub(crate) fn rank(input: Query<'_>) -> Ranked {
         Hit::Row(bar_model::top_hit(typed, false, input.this_tab)),
     );
     if input.allow_ask {
-        let row = Row {
-            pick: Pick::Ask(text.into()),
-            lead: Lead::Glyph(icons::SPARKLE),
-            title: text.into(),
-            detail: "Ask Codex in a new thread".into(),
-            kind: "Ask".into(),
-            keys: "",
-            fill: String::new(),
-        };
         offer(
             &mut hits,
-            if ask { ASK } else { 450 } + boost("ask"),
-            Hit::Row(row),
+            if ask && bang.is_none() {
+                ASK
+            } else {
+                450 + boost("ask")
+            },
+            Hit::Row(bar_model::ask_row(text, text, "")),
         );
     }
     let can_promote_chrome = hits[0].0 <= SEARCH || (hits[0].0 == EXACT_URL && bang.is_none());
@@ -609,21 +648,20 @@ fn library_row(text: &str, hits: &[(i32, Hit<'_>)], library: &[Entry]) -> Option
         return None;
     }
     let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
-    let (mut history, mut later, mut saved, mut downloads) = (0, 0, 0, 0);
+    // Closed and archived tasks list in Archive; the Library's History is Chrome's.
+    let (mut archive, mut later, mut saved, mut downloads) = (0, 0, 0, 0);
     for entry in library.iter().filter(|entry| entry.in_library()) {
         if !entry.matches_words(&words) {
             continue;
         }
         match entry.source() {
             Source::Download => downloads += 1,
-            source => {
-                history += 1;
-                later += usize::from(source == Source::Later);
-                saved += usize::from(source == Source::Saved);
-            }
+            Source::Later => later += 1,
+            Source::Saved => saved += 1,
+            _ => archive += 1,
         }
     }
-    if history + downloads == 0 {
+    if archive + later + saved + downloads == 0 {
         return None;
     }
     let best = hits.iter().find_map(|(_, hit)| match hit {
@@ -634,12 +672,14 @@ fn library_row(text: &str, hits: &[(i32, Hit<'_>)], library: &[Entry]) -> Option
         Some(Source::Later) => Section::Later,
         Some(Source::Saved) => Section::Saved,
         Some(Source::Download) => Section::Downloads,
-        Some(_) => Section::History,
-        None if history > 0 => Section::History,
+        Some(_) => Section::Archive,
+        None if archive > 0 => Section::Archive,
+        None if later > 0 => Section::Later,
+        None if saved > 0 => Section::Saved,
         None => Section::Downloads,
     };
     let counts: Vec<String> = [
-        (history, "History"),
+        (archive, "Archive"),
         (later, "Later"),
         (saved, "Saved"),
         (downloads, "Downloads"),

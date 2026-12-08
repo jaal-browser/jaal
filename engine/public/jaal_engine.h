@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 20
+#define JAAL_ENGINE_ABI_MINOR 24
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -309,8 +309,7 @@ typedef enum jaal_event_kind {
   JAAL_EVENT_FIND_RESULT = 12,
   // Added in 1.8. Something downloads_list reports may have changed: a
   // download started, moved on, finished, failed or left the list. Several
-  // changes close together arrive as one event. The app calls
-  // downloads_list again.
+  // changes close together arrive as one event.
   JAAL_EVENT_DOWNLOADS_CHANGED = 13,
   // Added in 1.8. The user or a page started a download in `window`'s
   // profile, where Chrome would open its download bubble.
@@ -324,8 +323,7 @@ typedef enum jaal_event_kind {
   // suggestions arrived for the text suggest_start was given, or they are
   // done. Several changes close together arrive as one event.
   JAAL_EVENT_SUGGESTIONS = 16,
-  // Added in 1.12. The scan import_scan started is done: import_sources
-  // has its answer.
+  // Added in 1.12. import_scan finished: import_sources has its answer.
   JAAL_EVENT_IMPORT_SOURCES = 17,
   // Added in 1.12. What import_status reports changed: the import that
   // import_start or import_passwords_csv started moved on or ended.
@@ -348,6 +346,11 @@ typedef enum jaal_event_kind {
   JAAL_EVENT_COMPOSER_CATALOG = 24,
   JAAL_EVENT_COMPOSER_HISTORY_CLEARED = 25,
   JAAL_EVENT_COMPOSER_INPUT = 26,
+  // 1.21. A leased tab's request awaits approval; `url` is a JSON summary.
+  JAAL_EVENT_BROWSER_APPROVAL = 27,
+  // 1.24 (1.23 was skipped; the Agent profile is 1.25). See vault_fill.
+  JAAL_EVENT_VAULT_SEAL = 28,
+  JAAL_EVENT_VAULT_LOCKED = 29,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -357,18 +360,18 @@ typedef struct jaal_event {
   jaal_event_kind kind;
   jaal_handle window;
   jaal_handle tab;
+  // JAAL_EVENT_TAB_REMOVED: an empty string means the initial blank tab
+  // closed before a page committed. Null means no such information.
   const char* url;
   const char* title;
   uint8_t loading;
   uint8_t active;
-  // Added in 1.1. Check `struct_size` before reading them from an older
-  // engine.
+  // Check `struct_size` before reading fields added in 1.1.
   // JAAL_EVENT_KEY: a Windows virtual-key code and JAAL_MOD_* bits.
   uint32_t key_code;
   uint32_t modifiers;
   uint8_t key_reserved;
-  // JAAL_EVENT_WINDOW_STATE: the client area in DIPs, physical pixels per
-  // DIP, and whether the window is the active one.
+  // JAAL_EVENT_WINDOW_STATE: client area in DIPs, scale and activation.
   uint8_t window_active;
   jaal_window_state window_state;
   int32_t client_width;
@@ -448,6 +451,8 @@ typedef uint8_t (*jaal_shortcut_filter)(void* user_data,
 
 // The engine's calls. Check `struct_size` before using a call added in a later
 // minor version.
+#include "jaal_engine_rewind_reply.inc"
+
 typedef struct jaal_engine_api {
   uint32_t struct_size;
   uint32_t abi_major;
@@ -617,8 +622,8 @@ typedef struct jaal_engine_api {
   // ("in_progress", "complete", "cancelled" or "interrupted"), "paused",
   // "received" and "total" (bytes; total 0 when unknown), "seconds_left"
   // (-1 when unknown), "dangerous" (Chrome holds it until download_act
-  // keeps or discards it), "can_resume" and "file_exists". Sizes work as in
-  // extensions_list.
+  // keeps or discards it), "can_resume", "file_exists" and, from Dec 2026
+  // engines, "started" (Unix seconds). Sizes work as in extensions_list.
   jaal_status (*downloads_list)(jaal_handle window,
                                 char* json,
                                 uint32_t json_size,
@@ -868,21 +873,15 @@ typedef struct jaal_engine_api {
 
   // Snapshot the primary document as {nodes: [{ref, role, name, children,
   // ...}]}, in tree order. Only one snapshot or batch can run per lease.
-  jaal_status (*browser_snapshot)(jaal_handle tab,
-                                  uint64_t epoch,
-                                  jaal_browser_reply reply,
-                                  void* user_data);
+  jaal_status (*browser_snapshot)(jaal_handle tab, uint64_t epoch, jaal_browser_reply reply, void* user_data);
 
   // `request` is a JSON array of {type, ref, ...}. Types are click, fill
   // (text), press (key), select (label), and scroll (delta_x, delta_y).
   // Each completed action adds {upsert: [node], removed: [ref]} to `diffs`.
   // A stopped batch includes `stopped` with an error, such as `stale_ref`,
   // alongside the completed diffs. A raw CDP {method: ...} request is denied.
-  jaal_status (*browser_act)(jaal_handle tab,
-                             uint64_t epoch,
-                             const char* request,
-                             jaal_browser_reply reply,
-                             void* user_data);
+  jaal_status (*browser_act)(jaal_handle tab, uint64_t epoch, const char* request,
+                             jaal_browser_reply reply, void* user_data);
 
   // 1.17. Copies the current tab favicon at 32 px. Use the image ID from
   // a tab state event to avoid reading the icon of a later navigation.
@@ -921,12 +920,10 @@ typedef struct jaal_engine_api {
 
   // ABI 1.20. Autoplay exception for the HTTP(S) origin of url.
   // False removes the exception. Changes take effect on the next load.
-  jaal_status (*get_site_autoplay)(jaal_handle window,
-                                  const char* url,
-                                  uint8_t* out_allowed);
-  jaal_status (*set_site_autoplay)(jaal_handle window,
-                                  const char* url,
-                                  uint8_t allowed);
+  jaal_status (*get_site_autoplay)(jaal_handle window, const char* url, uint8_t* out_allowed);
+  jaal_status (*set_site_autoplay)(jaal_handle window, const char* url, uint8_t allowed);
+
+#include "jaal_engine_tail.inc"
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 
 use crate::sidebar::Id;
 
+mod kept;
+
 const VERSION: u32 = 1;
 const FILE: &str = "jaal-library.json";
 /// A Today tab no one looked at for this long goes to the Library, as in
@@ -76,6 +78,10 @@ pub struct Task {
     snooze_count: u32,
     #[serde(default)]
     pub saved: bool,
+    /// Saved or put off from History; never a tab. A field, not a `How`,
+    /// so an older build still reads the file.
+    #[serde(default)]
+    pub kept: bool,
 }
 
 impl Task {
@@ -92,11 +98,6 @@ impl Task {
     pub fn clear_later(&mut self) {
         self.snooze_count = self.snooze_count();
         self.later = None;
-    }
-
-    /// Minutes between opening and closing, for "40 min".
-    pub fn minutes(&self) -> i64 {
-        ((self.closed - self.opened) / 60).max(0)
     }
 }
 
@@ -158,15 +159,10 @@ pub fn name_for(pages: &[Page]) -> (String, Named) {
             Some(best) if best.front_secs >= page.front_secs => Some(best),
             _ => Some(page),
         });
-    let title = longest
-        .map(|page| {
-            if page.title.trim().is_empty() {
-                page.url.clone()
-            } else {
-                page.title.clone()
-            }
-        })
-        .unwrap_or_default();
+    let title = longest.map_or_else(String::new, |page| match page.title.trim() {
+        "" => page.url.clone(),
+        _ => page.title.clone(),
+    });
     (title, Named::Longest)
 }
 
@@ -249,6 +245,7 @@ impl Library {
             later: None,
             snooze_count,
             saved: false,
+            kept: false,
         });
         // Old tasks go, unless the user saved them or they are waiting.
         self.tasks

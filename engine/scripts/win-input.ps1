@@ -40,6 +40,14 @@
 #   win-input.ps1 image-contrast <png> <x> <y> <radius>
 #                                          largest channel range in a square
 #   win-input.ps1 postright <hwnd> <x> <y> right click, posted the same way
+#   win-input.ps1 postmodclick <hwnd> <x> <y> <ctrl|shift>
+#                                          left click with Ctrl or Shift held,
+#                                          as the button messages' MK_ flags
+#   win-input.ps1 postwheel <hwnd> <x> <y> <notches> <up|down>
+#                                          a vertical wheel turn, posted
+#   win-input.ps1 postdraghold <hwnd> <x1> <y1> <x2> <y2>
+#                                          postdrag without the release
+#   win-input.ps1 postrelease <hwnd> <x> <y> releases the left button
 #   win-input.ps1 postdrag <hwnd> <x1> <y1> <x2> <y2>   left-button drag from
 #                                          one client point to another, posted
 #   win-input.ps1 close <hwnd>             asks the window to close, as its close
@@ -405,6 +413,16 @@ switch ($Command) {
       [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, $lp)  # WM_LBUTTONUP
     }
   }
+  "postmodclick" {
+    # The button messages carry the held keys in wParam. The keyboard itself
+    # is never touched, so nothing else sees Ctrl or Shift go down.
+    $h = [IntPtr][long]$A
+    $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))
+    $key = switch ($D) { "ctrl" { 0x0008 } "shift" { 0x0004 } default { throw "postmodclick: ctrl or shift, not $D" } }
+    [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]$key, $lp)        # WM_MOUSEMOVE
+    [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr](1 -bor $key), $lp)  # WM_LBUTTONDOWN
+    [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]$key, $lp)        # WM_LBUTTONUP
+  }
   "postright" {
     $h = [IntPtr][long]$A
     $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))
@@ -428,6 +446,26 @@ switch ($Command) {
     }
     Start-Sleep -Milliseconds 120
     [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, (& $at $to[0] $to[1]))
+  }
+  "postdraghold" {
+    # The same press and moves as postdrag, with the button still down, for
+    # a picture of a drag or a key pressed during one.
+    $h = [IntPtr][long]$A
+    $from = @([int]$B, [int]$C); $to = @([int]$D, [int]$E)
+    $at = { param($x, $y) [IntPtr](([int]$y -shl 16) -bor ([int]$x -band 0xFFFF)) }
+    [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]0, (& $at $from[0] $from[1]))
+    [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr]1, (& $at $from[0] $from[1]))
+    Start-Sleep -Milliseconds 80
+    for ($i = 1; $i -le 12; $i++) {
+      $x = $from[0] + ($to[0] - $from[0]) * $i / 12
+      $y = $from[1] + ($to[1] - $from[1]) * $i / 12
+      [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]1, (& $at $x $y))  # WM_MOUSEMOVE, MK_LBUTTON
+      Start-Sleep -Milliseconds 30
+    }
+  }
+  "postrelease" {
+    $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))
+    [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x0202, [IntPtr]0, $lp)  # WM_LBUTTONUP
   }
   "close" { [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_CLOSE
   "printseries" {
@@ -542,6 +580,7 @@ switch ($Command) {
     # A key without modifiers, by name (enter, esc, f3...).
     $h = [IntPtr][long]$A
     $vk = VirtualKey $B.ToLower()
+    if ($C -eq "timestamp") { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
     [void][JaalWin]::PostMessageW($h, 0x0100, [IntPtr][int]$vk, [IntPtr]1)  # WM_KEYDOWN
     [void][JaalWin]::PostMessageW($h, 0x0101, [IntPtr][int]$vk, [IntPtr]0xC0000001L)  # WM_KEYUP
   }

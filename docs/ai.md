@@ -285,7 +285,9 @@ The hard limit is 5 s, after which the reply says `settled: false`. The reply al
 
 ### `run`
 
-`run` executes JavaScript in a QuickJS sandbox inside `jaal-ai` or the `jaal` command. The sandbox has no file, network or process access. It has the browser calls only: `tabs()`, `open(url)`, `tab.snapshot()`, `tab.act([...])`, `tab.click(ref)`, `tab.fill({e12: "text"})`, `tab.read()`, `tab.find(text)`, `tab.wait(...)`, `signIn(tab)` and `takeover(tab, reason)`. Variables last for the thread. One call runs at most 60 s. It never evaluates script inside a page.
+`run` executes JavaScript in a QuickJS sandbox inside `jaal-ai` or the `jaal` command. The sandbox has no file, network or process access. It has the browser calls only: `tabs()`, `open(url)`, `tab.snapshot()`, `tab.act([...])`, `tab.click(ref)`, `tab.fill({e12: "text"})`, `tab.read()`, `tab.find(text)`, `tab.refs(text, role?)`, `tab.wait(...)`, `signIn(tab)` and `takeover(tab, reason)`. Put JSON data in `state` to keep it across calls in the current thread. Each script gets a fresh QuickJS context. One call runs for at most 60 seconds, with 250 ms of continuous execution between browser replies, a 16 MiB QuickJS heap, and a 1,000-token result cap. It never evaluates script inside a page.
+
+The worker runs inside `jaal-ai` and uses `rquickjs` 0.15.0. The binding and its bundled QuickJS are MIT licensed and compatible with jaal's GPL-3.0. Their notices ship in the sidecar executable.
 
 One `run` call can fill a form, walk five result pages and return three lines. The fixed tools stay for hosts whose models write code badly.
 
@@ -293,6 +295,7 @@ One `run` call can fill a form, walk five result pages and return three lines. T
 
 - **The browser approves the effect, not the model** (2A). A4 holds the real network request in the engine and fails closed.
 - **What counts as an effect.** A request caused by an agent action that sends a body to the page's site: a form submit, or a fetch with a body. Reading, searching and GET forms pass.
+- **Approval coverage.** A navigation throttle holds form writes before sending them. In-process Fetch interception holds same-site writes from page and service-worker targets. If jaal cannot attach to a worker, agent actions on the tab stay blocked. A worker approval can appear when another tab triggered the write. WebSocket messages are outside this coverage.
 - **The card** opens at the button. It shows the site, the signed-in account, the recipient or amount, and the fields. The choices are Approve once, Take over and Deny. Its menu has "Don't ask on this site in this thread". Payment forms always ask. If the site, account or payload changes, jaal asks again.
 - **Blocked places.** Agents can't lease `chrome://` pages, extension pages, the Web Store, jaal's own pages or local files. Settings › AI has a "Never for agents" site list.
 - **Receipt.** Each run keeps a short text record in its thread: pages, approved actions, sign-ins, and the site's confirmation or failure, marked confirmed, failed or uncertain. No screenshots are stored.
@@ -305,7 +308,7 @@ Mockup: [live view](design/proposals/2026-12-07-ai-v2/live-view.html), with four
 - **The agent bar.** A 32 px bar docked in jaal's chrome, above the page: thread title, step title and step count on the left, Take over and Stop on the right. A click on the step opens the last five steps.
   - It sits outside the page, so it never covers the site's own header or a control the agent needs. A floating pill did both. A pill that moves out of the way also moves Stop away from where the user reaches for it.
   - The page area gets 40 px shorter while the bar shows. jaal resizes the page once, before the turn's first action on a visible tab, and once more when the turn ends. The bar stays through a takeover, so the page doesn't resize between actions.
-- **In the tab.** GPUI draws the rest above the page in a click-through overlay. Nothing is injected into the page, so a site can't read, move or fake it.
+- **In the tab.** GPUI draws the bar in the strip above the page and the edge in the frame around it. The engine draws the cursor and highlight in a click-through layer above the page, because it sends the input and knows the element's box at that moment. Nothing is injected into the page, so a site can't read, move or fake it. Details are in the [A4c spec](design/2026-12-08/a4c-live-view.md).
   - A 2 px accent edge around the page while an agent holds the lease.
   - The agent's cursor, tagged with the model's short name, or the client's name for an outside agent. It glides to each target in 200 ms and shows a ripple on click.
   - A highlight on the element being used, for 600 ms. Filled text appears at once. There is no fake typing.
@@ -313,7 +316,7 @@ Mockup: [live view](design/proposals/2026-12-07-ai-v2/live-view.html), with four
 - **Take over.** A click or a key press in the page, or the button, pauses the lease at once. The edge and cursor go away. The bar reads "You're driving", says where the agent paused and how many fields the user changed, and makes **Give back** its main button. Scrolling and moving the mouse don't take over, so the user can read along.
 - **Give back.** jaal takes a fresh snapshot and tells the agent what the user did and how the page changed. The agent then continues.
 - **From the thread page.** Each working tab shows a live card: a small picture refreshed after each action, and the step title. A click opens the tab. Pictures stay in memory.
-- **Engine addition.** An action event with the tab, the action type, the ref, the element's box in page coordinates and the title. It takes the next free ABI minor at merge.
+- **Engine addition.** An action event, a user-edit event during a pause, and calls to style the overlay, list the person's changes and resume the lease. The [A4c spec](design/2026-12-08/a4c-live-view.md) names them. They take the first free ABI minor on main when the work starts.
 - Sites that offer WebMCP tools get used before clicking through their UI.
 
 ### Targets
@@ -332,7 +335,7 @@ Measured on fixtures under `engine/test`, five runs each, median and spread, wit
 | F5 the page re-renders between snapshot and act | at most one extra step |
 | Tokens on F1 to F4 against Playwright MCP 0.0.86, same actions | at most half |
 
-A step is one model turn that calls a tool. Token counts run with scripted calls and no model, so they are exact and run in CI. Step counts need a model and are an opt-in eval.
+A step is one model turn that calls a tool. Token counts run with scripted calls and no model, so they are exact and run in CI. Step counts need a model and are an opt-in eval. Build the debug sandbox with `bun scripts/heavy.ts cargo build --locked -p jaal-quickjs`, then run `bun ai/browser-run-eval.ts --live-model` using the signed-in Codex account. The eval uses synthetic page data and models approval and vault replies. The live fake-provider browser journey checks the real approval path.
 
 ## 5. The `jaal` command and MCP
 
@@ -384,11 +387,12 @@ The agent never sees a password, a one-time code, a passkey or a cookie. It asks
   ```
 
   `status` is `signed_in`, `filled`, `needs_code`, `needs_user`, `denied`, `no_account`, `no_signin_form`, `wrong_site` or `locked`. An agent can't list the whole vault.
-- **Filling.** jaal drives Chromium's actor login (`ActorLoginService`), which fills only on the exact or affiliated origin and never on a lookalike. If `//jaal` can't build that service without Chrome's agent code, jaal writes a small filler on `PasswordManagerDriver::FillField` with the same origin checks.
+- **Filling.** jaal fills with its own small filler on `PasswordManagerDriver::FillField`, with the same origin checks as Chromium's actor login: the exact origin or a strongly affiliated one, never a PSL or grouped match, never a lookalike. The spike below explains why it doesn't drive `ActorLoginService`. The engine side is specified in the [engine guide](engine.md#the-vault).
+- **Spike, 2026-12-07** (Chromium 156.0.8078.88). `ActorLoginServiceImpl` itself is a plain component target with no visibility list (`components/password_manager/core/browser/actor_login/BUILD.gn:64`), and Chrome already builds it, constructing one per actor task (`chrome/browser/actor/execution_engine.cc:744`). But every call takes an `ActorLoginDelegateClient`, whose class lives in `internal:delegate`, visible only to Chrome's, the component's and iOS's targets (`actor_login/internal/BUILD.gn:29`). Chrome's only client CHECKs a `GlicKeyedService` and reads the acting `actor::ActorTask` from `ActorKeyedService` (`chrome/browser/password_manager/actor_login/chrome_actor_login_delegate_client.cc:162`, `:188`). Driving it from `//jaal` means a `BUILD.gn` visibility patch plus a client for a 14-method `internal/` interface added in 2026, so it would break on most Chromium bumps. What jaal needs from it is public: the origin and affiliation check (`actor_login_credential_filler.cc:162-209`), no PSL or grouped matches (`:366-412`), the frame check `IsValidFrameAndOriginToFill` in the public `actor_login:frame_util` target (`actor_login_frame_util.h:32`), and `PasswordManagerDriver::FillField` (`password_manager_driver.h:95`). Actor login never submits; its agent clicks the button, and `TriggerFormSubmission` (`:144`) is Android-only. jaal's filler clicks the form's submit button from Chrome's isolated world. So jaal writes the filler and Helium's `disable-ai` patch is taken ([section 10](#10-helium-patches-and-ublock-origin)).
 - **Permission** (option A). The account picker opens at the login field as jaal's own overlay that reaches past the page's edge, so a page can't fake it. The same request shows as a card in the thread. Approve asks for Windows Hello.
 - **Grant scopes.** Once. This thread, which ends with the thread or after 30 idle minutes. Always for this site, per agent, site and account, which lapses after 30 unused days.
 - **Per-login policy** in Settings › Passwords › Agent access: Ask (the default), Always allow, or Never. Payment cards always ask. Private windows get no fills.
-- **What a grant is tied to.** The profile, the top-level origin, the frame, the account and the thread. It ends on navigation away, tab close, thread end or vault lock.
+- **What a grant is tied to.** The agent, the profile, the top-level origin, the frame and the account; Once and This thread grants also the thread. A Once grant covers one sign-in in one tab and ends when it signs in, the tab leaves the site or closes, the thread ends or the vault locks. A thread grant ends with the thread, after 30 idle minutes or when the vault locks. A site grant outlives both and ends only after 30 unused days, on Revoke or when the login is set to Never. While the vault is locked nothing fills, whatever the grant. Rules and site grants live in the profile's `jaal-vault.json`, the log in `jaal-vault-log.jsonl`.
 - **Sealing.** From the fill until the tab leaves the filled document, the tab is sealed. `read`, `find` and `screenshot` are refused, the snapshot masks every field that has ever been a password or code field, and a failed sign-in clears the fields before the agent's next read. A check proves the password appears in nothing the agent received.
 - **One-time codes.** When the vault has the seed, jaal fills the code under the same grant and returns `signed_in`. The code never enters a tool result. Email and SMS codes go to the user with Take over. Email codes never go to the agent: a prompt injection on Comet stole one that way.
 - **Passkeys** always go to the user. The agent pauses, the tab asks the user to take over, and Windows Hello shows its own dialog.
@@ -456,15 +460,15 @@ Keys: Ctrl+Shift+H opens Rewind. Left and Right step one page visit. Shift steps
 |---|---|---|
 | Activity | tab opens, closes, moves and activations; a sidebar checkpoint every 15 minutes and after big changes; per visit the address, title, start, end, active time, scroll position, space and opener | on |
 | Page text | the visible main text when the user leaves the page, up to 20 KB, in SQLite full-text search | on, own switch |
-| Captures | one picture per visit, taken after 5 s in front and again at leaving if the page scrolled; 640 px wide WebP | on, own switch |
+| Captures | one picture per visit, taken after 5 s in front and again at leaving if the page scrolled; 960 px wide WebP (A7b review, 2026-12-08) | on, own switch |
 
 Never recorded: typed text, private windows, the Agent profile, tabs an agent is driving (those stay with their thread), pages showing a password or payment field, and skipped sites. A capture paints over every text field the user typed in.
 
 ### Disk
 
-- The estimate is 300 visits a day at about 35 KB per capture and 6 KB of text, so about 15 MB a day.
+- The estimate is 300 visits a day at about 35 KB per 640 px capture and 6 KB of text, so about 15 MB a day. A 960 px capture has 2.25 times the pixels, so A7a measures again at 960.
 - Rewind keeps 90 days or 2 GB, whichever comes first. It drops the oldest captures first, then text. Activity stays for as long as History does.
-- A7 measures three real days first. If a day passes 25 MB, captures drop to 480 px.
+- A7 measures three real days first. If a day passes 25 MB, captures drop to 640 px, then 480 px. If 960 px doesn't fit the budget on a typical day, captures stay at 640 px and the Rewind page never shows them wider than they are ([A7b spec](design/2026-12-08/a7b-rewind.md#change-to-a7a-captures-are-960-px-wide)).
 - Files sit in the profile folder with the same protection as history. Nothing syncs.
 
 ### Asking
@@ -477,6 +481,8 @@ Never recorded: typed text, private windows, the Agent profile, tabs an agent is
 ### Privacy
 
 - Recording shows as one quiet line with Pause, on the Rewind page and in the site panel. The site panel has "Skip this site".
+- The editable skip list starts with Gmail, Outlook, Yahoo Mail, Slack, Discord, WhatsApp Web, Bank of America, Chase and Wells Fargo.
+- Rewind excludes current editable field values and includes text the site renders as page content, such as a sent message or a search term in results.
 - Delete by day, by site or by stretch. A delete removes the captures, the text and the index entries together.
 - The Rewind page lists what is recorded, where, and how much disk it uses.
 - Outside agents get no Rewind access unless a pairing grants it.
@@ -506,7 +512,7 @@ The [Helium plan](engine-helium.md) adds privacy patches and a built-in uBlock O
 - **Agents can't change blocking.** Extension pages, uBO's dashboard and the Web Store can't be leased, and agents can't install extensions.
 - **An agent tab looks like the user's browser.** jaal sets no automation flag and doesn't change the user agent, and the per-site fingerprint noise stays on. jaal also doesn't try to defeat bot checks. A CAPTCHA goes to the user with Take over.
 - **Third-party cookies are blocked by default**, so some embedded sign-ins fail in agent tabs as they do for the user. `sign_in` returns `needs_user`, and the site panel has the switch.
-- **`disable-ai`** from ungoogled-chromium edits Chrome's actor code. It stays skipped until the A6 spike says whether jaal uses `ActorLoginService`. If jaal ends up with its own filler, take the patch.
+- **`disable-ai`** from ungoogled-chromium is taken. The A6 spike (section 6) found jaal fills with its own filler and needs none of Chrome's actor or Glic code. The patch also stops applying the password manager's ML form predictions (`components/autofill/core/browser/foundations/autofill_manager.cc`), so Chrome and jaal's filler find sign-in forms with the regex parser alone, as Helium does.
 - **No AI telemetry.** jaal sends nothing about threads, pages or Rewind to any jaal server. Model requests go from the user's own Codex or Claude Code to the user's own account.
 - **History older than 90 days is kept** (Helium decision 3). Rewind's 90 days is its own limit and applies to text and captures only.
 
@@ -523,26 +529,26 @@ Each step ends with a check that passes or fails. "In flight" names work that st
 
 | Step | Work | State | Done when |
 |---|---|---|---|
-| A0 | `verify-jaal` skill, changed-files check | done | |
+| A0 | `verify-jaal` skill, changed-files check | done, #69 | |
 | A1 | `jaal-ai` with the fake and Codex providers, Ask, threads in Today | done, #69 | |
 | A3 | Browser service in the engine | done, #68 | |
 | A1b | Composer and thread system (section 3, section 1) | in flight, Opus | Ctrl+Enter starts a thread on the default model. Two tabs added with `@` nest under it and return to their places when the thread closes. The thread survives a restart. |
-| A1c | Settings › AI and the Claude Code provider | in flight, Opus | Settings lists both instances with status and account. A thread on Claude streams a reply. The space editor's model overrides the default. |
-| A1d | Ask latency | in flight, Sol | Ctrl+Enter to first token is within 2 s warm and 5 s cold, median of five runs, spread reported. |
+| A1c | Settings › AI and the Claude Code provider | done, #103 | Settings lists both instances with status and account. A thread on Claude streams a reply. The space editor's model overrides the default. |
+| A1d | Ask latency | latency improvements merged, #100. Timing target pending | Ctrl+Enter to first token is within 2 s warm and 5 s cold, median of five runs, spread reported. |
 | A1e | Core v2: the event table, runtime requests, per-thread MCP config, tool limits, skills | new, Sol | A replayed Codex and a replayed Claude run both render steps and an approval. A thread's agent has no shell tool. A skill with `sites:` is listed only on its site. |
-| A2 | Tab cleanup with digests, rules and space instructions | in flight, Sol | Clean up on 40 fixture tabs moves them, the toast's Undo restores the sidebar, a rule made from words matches the tabs it showed, and no tab under a thread moved. |
-| A4 | Browser use from threads: tools, approval held in the engine, receipts | in flight, Sol | A thread fills a fixture form, the submit waits for approval, Deny sends nothing, and the receipt says confirmed. |
-| A4b | Page format, net diffs, settle, `read`, `find`, budgets | new, Sol | The budget test passes. On F1 to F4 the scripted token totals meet section 4's targets, including half of Playwright MCP's. |
-| A4c | Live view: agent bar, overlay, sidebar status, Take over and Give back | new, Opus designs and reviews, Sol builds the engine event on the next free ABI minor | In a real-browser screenshot the bar, cursor and highlight match the mockup in both themes, and the bar covers no page pixel. A click in the page pauses the agent within one action, and Give back resumes it with a diff. |
-| A4d | `run` in a QuickJS sandbox | new, Sol | F1 to F4 meet the `run` step targets in the opt-in eval. A script that tries file or network access fails. |
+| A2 | Tab cleanup with digests, rules and space instructions | done, #97, #131 | Clean up on 40 fixture tabs moves them, the toast's Undo restores the sidebar, a rule made from words matches the tabs it showed, and no tab under a thread moved. |
+| A4 | Browser use from threads: tools, approval held in the engine, receipts | done, #102 | A thread fills a fixture form, the submit waits for approval, Deny sends nothing, and the receipt says confirmed. |
+| A4b | Page format, net diffs, settle, `read`, `find`, budgets | done, #116 | The budget test passes. On F1 to F4 the scripted token totals meet section 4's targets, including half of Playwright MCP's. |
+| A4c | Live view: agent bar, overlay, sidebar status, Take over and Give back. Spec: [a4c-live-view.md](design/2026-12-08/a4c-live-view.md) | design merged, #118. Build in flight | In a real-browser screenshot the bar, cursor and highlight match the mockup in both themes, and the bar covers no page pixel. A click in the page pauses the agent within one action, and Give back resumes it with a diff. |
+| A4d | `run` in a QuickJS sandbox | done, #125 | F1 to F4 meet the `run` step targets in the opt-in eval. A script that tries file or network access fails. |
 | A5 | `jaal` CLI, `jaal mcp`, pairing, the Agent profile, skill install | new, Sol, with Opus for the pairing card | Claude Code and Codex finish F1 through the CLI and through MCP. The session shows as a thread in the Agents space. An unpaired process gets nothing. |
 | A6 | Vault: `sign_in`, the picker, grants, sealing, the log | new, Opus | An agent signs in to a fixture site. A check tries every read path and the password appears in none. A lookalike origin gets `wrong_site`. |
 | A6b | 1Password: fill with the extension, the CLI path, one-time codes | new, Opus | With the extension, the user's fill resumes the thread. With `op`, a 1Password item appears in the picker and fills with its code. Neither value appears in any tool result. |
-| A7a | Rewind recorder, store, limits, and the three-day disk measurement | new, Sol | A scripted day of 300 visits is recorded. Skipped sites and password pages leave no text and no capture. The measured size is reported. |
-| A7b | Rewind page: timeline, moment view, restore | new, Opus | Scrubbing to Tuesday 3:40 PM shows that page and its tabs. Restore opens them in a new folder and Today is unchanged. Screenshots match the mockup in both themes. |
+| A7a | Rewind recorder, store, limits, and the three-day disk measurement | recorder and checks merged, #101, #126, #130. Three-day measurement pending | A scripted day of 300 visits is recorded. Skipped sites and password pages leave no text and no capture. The measured size is reported. |
+| A7b | Rewind page: timeline, moment view, restore. Spec: [a7b-rewind.md](design/2026-12-08/a7b-rewind.md) | design merged, #120. Build in flight | Scrubbing to Tuesday 3:40 PM shows that page and its tabs. Restore opens them in a new folder and Today is unchanged. Screenshots match the mockup in both themes. |
 | A7c | Rewind ask and recaps | new, Sol | "What was I reading about TLBs?" returns the fixture page with its excerpt, and the thread shows exactly the excerpts sent. |
 | A8 | Remote callers and more providers | later | Chitti on the Mac mini runs a task in the laptop's jaal over Tailscale. |
-| A9 | AI off | new, Sol builds the check, Opus reviews the screens | `check-ai-off` finds no `jaal-ai` process and no pipe, and each screen in section 9 shows no AI control and no gap. |
+| A9 | AI off | done, #115, #117 | `check-ai-off` finds no `jaal-ai` process and no pipe, and each screen in section 9 shows no AI control and no gap. |
 | A10 | Teach by doing and recipes from Rewind | later | A takeover's steps save as a skill, and the next run on that site uses it. |
 
 A4b, A5 and A7a can start now. A4c and A4d follow A4. A6 follows A4. A7b follows the Library redesign (#80).
@@ -554,9 +560,9 @@ A4b, A5 and A7a can start now. A4c and A4d follow A4. A6 follows A4. A7b follows
 - Page text is untrusted. A page can tell an agent to do anything. The browser-side approvals, the per-thread tab rule, sealing and the blocked read paths are the defense. Instructions in a prompt are not.
 - A built-in thread works in the user's own profile, so it can open any site the user is signed in to. Approvals stop effects, not reading. The "Never for agents" list and the Agent profile are the answer for sites the user wants kept away.
 - The 1Password CLI path depends on `op` reading a one-time code through the desktop app on Windows. A6b checks it first. If it fails, 1Password users keep the extension path and import.
-- Actor login may need Chrome's agent code that jaal doesn't build. A6 starts with that spike.
+- jaal's filler copies actor login's origin rules by hand. A Chromium bump that tightens them upstream won't reach jaal on its own. Each bump diffs `actor_login_credential_filler.cc` against the last one read.
 - Rewind's disk estimate is a guess until A7a measures it.
-- The overlay sits in an owned popup in the default Windows mode. Its stacking over native prompts needs the same checks as the shared overlay in the [engine guide](engine.md#windows-overlays).
+- The approval card and the change list sit in an owned popup in the default Windows mode. Their stacking over native prompts needs the same checks as the shared overlay in the [engine guide](engine.md#windows-overlays). The cursor and highlight are an engine layer and hide while a native modal is up.
 - `jaal-ai` adds a Bun runtime of about 90 MB on disk. Measure its memory with `benchmark-checklist` before calling it light.
 
 ## Research behind this plan

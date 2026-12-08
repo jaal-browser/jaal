@@ -75,6 +75,12 @@ impl AiSettings {
         self.enabled && self.threads
     }
 
+    /// Whether Clean up may ask a model: AI and its Clean up switch are on.
+    /// Off, Clean up uses the user's rules alone.
+    pub fn cleanup_on(&self) -> bool {
+        self.enabled && self.cleanup
+    }
+
     pub fn is_enabled(&self, provider: &str) -> bool {
         !self.disabled.iter().any(|id| id == provider)
     }
@@ -118,6 +124,24 @@ impl AiSettings {
 mod tests {
     use super::*;
     use crate::settings::Settings;
+
+    #[test]
+    fn ai_master_switch_overrides_both_features() {
+        let mut settings = AiSettings {
+            enabled: false,
+            ..AiSettings::default()
+        };
+        assert!(!settings.threads_on());
+        assert!(!settings.cleanup_on());
+        settings.enabled = true;
+        assert!(settings.threads_on());
+        assert!(settings.cleanup_on());
+        settings.threads = false;
+        assert!(!settings.threads_on());
+        assert!(settings.cleanup_on());
+        settings.cleanup = false;
+        assert!(!settings.cleanup_on());
+    }
 
     #[test]
     fn ai_settings_keep_the_users_mcp_servers_in_jaal_ais_file() {

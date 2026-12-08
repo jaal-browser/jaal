@@ -1,4 +1,4 @@
-//! A thread's turns: the prompt, one quiet line per step, live tabs, the reply, what was sent, and approvals.
+//! A thread's turns: the prompt, one quiet line per step, receipts, the reply, what was sent, and approvals.
 
 use super::*;
 
@@ -22,7 +22,8 @@ impl ThreadView {
             .context
             .providers
             .iter()
-            .any(|instance| instance.id == self.thread.provider && instance.models.len() > 1);
+            .any(|instance| instance.id == self.thread.provider && instance.models.len() > 1)
+            && self.context.can_reply;
         div()
             .flex_none()
             .h(px(space::S12 + space::S2))
@@ -64,14 +65,22 @@ impl ThreadView {
                 )
             })
             .child(
-                Button::ghost("close-ai-thread", "Close thread", theme)
-                    .icon(icons::CLOSE)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let id = this.thread.id.clone();
-                        let _ = this
-                            .shell
-                            .update(cx, |shell, cx| shell.shelve_thread(&id, cx));
-                    })),
+                Button::ghost(
+                    "close-ai-thread",
+                    if self.context.can_reply {
+                        "Close thread"
+                    } else {
+                        "Close"
+                    },
+                    theme,
+                )
+                .icon(icons::CLOSE)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let id = this.thread.id.clone();
+                    let _ = this
+                        .shell
+                        .update(cx, |shell, cx| shell.shelve_thread(&id, cx));
+                })),
             )
             .into_any_element()
     }
@@ -168,9 +177,22 @@ impl ThreadView {
     ) -> AnyElement {
         let theme = &self.theme;
         let hover = theme.fill_hover;
-        let running = status == "running";
+        let running = matches!(status, "running" | "waiting");
         let mark = match status {
             "running" => ui::spinner(SharedString::from(format!("{id}-spin")), theme.ink_2),
+            "waiting" => div()
+                .size(px(size::ICON))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .size(px(space::S2))
+                        .rounded_full()
+                        .bg(theme.folder(crate::sidebar::FolderColor::Amber)),
+                )
+                .into_any_element(),
             "failed" => ui::icon(icons::CLOSE, theme.ink_3).into_any_element(),
             _ => ui::icon(icons::CHECK, theme.ink_3).into_any_element(),
         };
@@ -184,8 +206,10 @@ impl ThreadView {
             None => div().size(px(size::ICON)).flex_none().into_any_element(),
         };
         let link = url.map(str::to_owned);
+        let probe = (title == "Thinking").then(thinking_probe).flatten();
         div()
             .id(SharedString::from(id))
+            .relative()
             .h(px(ui::MENU_ITEM))
             .px(px(space::S2))
             .flex()
@@ -197,79 +221,12 @@ impl ThreadView {
             .child(mark)
             .child(lead)
             .child(div().min_w_0().truncate().child(title.to_owned()))
+            .children(probe)
             .when_some(link, |line, url| {
                 line.cursor_pointer()
                     .hover(move |style| style.bg(hover))
                     .on_click(cx.listener(move |this, _, _, cx| this.open_url(&url, cx)))
             })
-            .into_any_element()
-    }
-
-    /// A tab the agent drives: its latest picture, the action, and the two
-    /// ways in. The picture is a placeholder until browser use (A4c) sends
-    /// one after each action.
-    pub(super) fn live_card(
-        &self,
-        index: usize,
-        tab: &WorkingTab,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = &self.theme;
-        let url = tab.url.clone();
-        let take_over = tab.url.clone();
-        div()
-            .w(px(COLUMN * 0.62))
-            .ml(px(space::S8))
-            .flex()
-            .flex_col()
-            .rounded(px(radius::LARGE))
-            .border_1()
-            .border_color(theme.line)
-            .bg(theme.surface)
-            .overflow_hidden()
-            .child(
-                div()
-                    .h(px(240.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(space::S2))
-                    .bg(theme.surface_2)
-                    .caption()
-                    .text_color(theme.ink_3)
-                    .child(self.favicon(&tab.url, size::ICON_LARGE))
-                    .child(tab.step.clone()),
-            )
-            .child(
-                div()
-                    .h(px(space::S12))
-                    .px(px(space::S3))
-                    .flex()
-                    .items_center()
-                    .gap(px(space::S2))
-                    .body()
-                    .child(self.favicon(&tab.url, size::ICON))
-                    .child(div().flex_1().min_w_0().truncate().child(tab.title.clone()))
-                    .child(div().caption().text_color(theme.ink_3).child("Live"))
-                    .child(
-                        Button::secondary(
-                            SharedString::from(format!("watch-{index}")),
-                            "Watch",
-                            theme,
-                        )
-                        .icon(icons::EYE)
-                        .on_click(cx.listener(move |this, _, _, cx| this.open_url(&url, cx))),
-                    )
-                    .child(
-                        Button::ghost(
-                            SharedString::from(format!("take-over-{index}")),
-                            "Take over",
-                            theme,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| this.open_url(&take_over, cx))),
-                    ),
-            )
             .into_any_element()
     }
 
@@ -382,9 +339,7 @@ impl ThreadView {
             .map(|page| (page.title.clone(), page.url.clone()))
             .collect();
         let running = turn.status == "running";
-        let thinking = running
-            && turn.reply.is_empty()
-            && !turn.steps.iter().any(|step| step.status == "running");
+        let activity = if last { self.activity(turn) } else { None };
         let on_link: reply::OnLink = {
             let view = cx.entity().downgrade();
             Rc::new(move |url: &str, _: &mut Window, cx: &mut App| {
@@ -399,7 +354,7 @@ impl ThreadView {
             .children(turn.steers.iter().enumerate().map(|(steer, text)| {
                 self.prompt_bubble(&format!("{id}-steer-{steer}"), text, &[])
             }));
-        if !turn.steps.is_empty() || thinking {
+        if !turn.steps.is_empty() || activity.is_some() {
             column = column.child(
                 div()
                     .flex()
@@ -413,26 +368,22 @@ impl ThreadView {
                             cx,
                         )
                     }))
-                    .when(thinking, |steps| {
+                    .when_some(activity, |steps, (title, status)| {
                         steps.child(self.step_line(
-                            format!("{id}-thinking"),
-                            "Thinking",
+                            format!("{id}-activity"),
+                            &title,
                             None,
-                            "running",
+                            status,
                             cx,
                         ))
                     }),
             );
         }
-        if last {
-            column = column.children(
-                self.transcript
-                    .working
-                    .iter()
-                    .enumerate()
-                    .map(|(card, tab)| self.live_card(card, tab, cx)),
-            );
-        }
+        column = column.children(
+            turn.receipts
+                .iter()
+                .map(|receipt| self.receipt(receipt, cx)),
+        );
         if !turn.reply.is_empty() {
             column = column.child(reply::render(
                 &format!("{id}-reply"),
@@ -515,6 +466,51 @@ impl ThreadView {
             .into_any_element()
     }
 
+    /// What the latest turn is doing now that its steps don't show, as a
+    /// step line's title and status.
+    fn activity(&self, turn: &Turn) -> Option<(String, &'static str)> {
+        if turn.status != "running" {
+            return None;
+        }
+        let waiting = !self.transcript.approvals.is_empty()
+            || self
+                .transcript
+                .browser
+                .iter()
+                .any(|work| !work.approvals.is_empty() || work.sign_in.is_some());
+        if waiting {
+            return Some(("Waiting for approval".into(), "waiting"));
+        }
+        if let Some(step) = &self.transcript.browser_step {
+            return Some((step.clone(), "running"));
+        }
+        (turn.reply.is_empty() && !turn.steps.iter().any(|step| step.status == "running"))
+            .then(|| ("Thinking".into(), "running"))
+    }
+
+    /// What Rewind or the browser handed the model during a turn.
+    fn receipt(&self, receipt: &Receipt, cx: &mut Context<Self>) -> AnyElement {
+        if receipt.role == "rewind" {
+            return self
+                .rewind_receipt(receipt.index, &receipt.text, cx)
+                .into_any_element();
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(space::S1))
+            .child(ui::section_header("Browser", &self.theme))
+            .child(
+                div()
+                    .px(px(space::S2))
+                    .body()
+                    .text_color(self.theme.ink_2)
+                    .whitespace_normal()
+                    .child(receipt.text.clone()),
+            )
+            .into_any_element()
+    }
+
     /// A failed or stopped turn says so; the last one offers Retry.
     fn failure(
         &self,
@@ -541,7 +537,7 @@ impl ThreadView {
                 .body()
                 .text_color(theme.ink_2)
                 .child(div().min_w_0().child(words))
-                .when(last, |line| {
+                .when(last && self.context.can_reply, |line| {
                     line.child(
                         Button::ghost(SharedString::from(format!("{id}-retry")), "Retry", theme)
                             .icon(icons::RELOAD)

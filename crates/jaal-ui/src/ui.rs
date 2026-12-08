@@ -10,13 +10,15 @@ use gpui::{
     RenderOnce, Rgba, SharedString, Styled, Svg, Window, div, prelude::*, px, relative, svg,
 };
 
-use crate::icons;
-use crate::motion;
 use crate::text_input::TextInput;
 use crate::theme::{Theme, TypeScale, radius, size, space};
+use crate::{icons, motion};
+
+mod icon_button;
+
+pub use icon_button::IconButton;
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
-type OnToggle = Box<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
 /// A 16 px icon from icons.rs.
 pub fn icon(path: &'static str, color: Rgba) -> Svg {
@@ -59,9 +61,65 @@ pub fn section_header(label: impl Into<SharedString>, theme: &Theme) -> Div {
         .child(label.into())
 }
 
+pub(crate) fn excerpt_row(
+    id: impl Into<ElementId>,
+    leading: AnyElement,
+    title: String,
+    caption: String,
+    excerpt: String,
+    theme: &Theme,
+    open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    div()
+        .id(id)
+        .tab_index(0)
+        .flex()
+        .items_start()
+        .gap(px(space::S3))
+        .p(px(space::S2))
+        .rounded(px(radius::MEDIUM))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.fill_hover))
+        .focus(|style| style.bg(theme.selected))
+        .active(|style| style.bg(theme.selected))
+        .on_click(open)
+        .child(
+            div()
+                .flex_none()
+                .size(px(size::ICON))
+                .mt(px(space::S1))
+                .child(leading),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .child(div().body().text_color(theme.ink).child(title))
+                .child(div().caption().text_color(theme.ink_3).child(caption))
+                .child(
+                    div()
+                        .mt(px(space::S2))
+                        .px(px(space::S3))
+                        .py(px(space::S2))
+                        .rounded(px(radius::SMALL))
+                        .bg(theme.surface_2)
+                        .body()
+                        .text_color(theme.ink_2)
+                        .whitespace_normal()
+                        .child(excerpt),
+                ),
+        )
+        .into_any_element()
+}
+
 /// One line in a list: icon, title, quiet detail, then a right-aligned
 /// meta such as a time. The icon slot is always 16 px, so titles line up
 /// whether or not a row has an icon yet.
+///
+/// A row's [`IconButton`]s show at its right end, over the meta, while the
+/// pointer is on the row or the row is selected.
 #[derive(IntoElement)]
 pub struct ListRow {
     id: ElementId,
@@ -70,13 +128,17 @@ pub struct ListRow {
     detail: Option<SharedString>,
     trailing: Vec<AnyElement>,
     meta: Option<SharedString>,
+    actions: Vec<AnyElement>,
     selected: bool,
     ink: Rgba,
     quiet: Rgba,
     hover: Rgba,
     selected_fill: Rgba,
+    ground: Rgba,
     on_click: Option<OnClick>,
 }
+
+const ROW_GROUP: &str = "jaal-row";
 
 impl ListRow {
     pub fn new(id: impl Into<ElementId>, title: impl Into<SharedString>, theme: &Theme) -> Self {
@@ -87,11 +149,13 @@ impl ListRow {
             detail: None,
             trailing: Vec::new(),
             meta: None,
+            actions: Vec::new(),
             selected: false,
             ink: theme.ink,
             quiet: theme.ink_3,
             hover: theme.fill_hover,
             selected_fill: theme.selected,
+            ground: theme.surface,
             on_click: None,
         }
     }
@@ -120,6 +184,13 @@ impl ListRow {
         self
     }
 
+    /// An [`IconButton`] at the row's right end, shown on hover or while
+    /// the row is selected.
+    pub fn action(mut self, element: impl IntoElement) -> Self {
+        self.actions.push(element.into_any_element());
+        self
+    }
+
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -137,8 +208,16 @@ impl ListRow {
 impl RenderOnce for ListRow {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let hover = self.hover;
+        let has_actions = !self.actions.is_empty();
+        let fill = if self.selected {
+            self.selected_fill
+        } else {
+            hover
+        };
         div()
             .id(self.id)
+            .group(ROW_GROUP)
+            .relative()
             .h(px(size::ROW))
             .flex_none()
             .px(px(space::S2))
@@ -168,11 +247,11 @@ impl RenderOnce for ListRow {
                     .gap(px(space::S2))
                     .child(div().min_w_0().truncate().child(self.title))
                     .children(self.detail.map(|detail| {
-                        let mut detail_box = div().min_w_0().max_w(relative(0.4));
-                        // When the row is short of room, the detail gives way
-                        // long before the title does.
-                        detail_box.style().flex_shrink = Some(16.);
-                        detail_box
+                        // A domain reads only whole, so the title gives way
+                        // first; only a detail over 40% of the row ellipsizes.
+                        div()
+                            .flex_none()
+                            .max_w(relative(0.4))
                             .truncate()
                             .caption()
                             .text_color(self.quiet)
@@ -186,9 +265,45 @@ impl RenderOnce for ListRow {
                     .caption()
                     .text_color(self.quiet)
                     .child(meta)
+                    .when(has_actions && self.selected, |meta| meta.invisible())
+                    .when(has_actions, |meta| {
+                        meta.group_hover(ROW_GROUP, |style| style.invisible())
+                    })
             }))
+            .when(has_actions, |row| {
+                row.child(row_actions(self.actions, self.ground, fill, self.selected))
+            })
             .when_some(self.on_click, |row, handler| row.on_click(handler))
     }
+}
+
+/// The actions sit on the row's own color, so they cover the title and
+/// meta beneath them instead of mixing with the text.
+fn row_actions(actions: Vec<AnyElement>, ground: Rgba, fill: Rgba, shown: bool) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right_0()
+        .rounded_r(px(radius::MEDIUM))
+        .bg(ground)
+        .when(!shown, |actions| {
+            actions
+                .invisible()
+                .group_hover(ROW_GROUP, |style| style.visible())
+        })
+        .child(
+            div()
+                .h_full()
+                .pl(px(space::S2))
+                .pr(px(space::S1))
+                .flex()
+                .items_center()
+                .gap(px(space::S1 / 2.))
+                .rounded_r(px(radius::MEDIUM))
+                .bg(fill)
+                .children(actions),
+        )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -211,6 +326,9 @@ pub struct Button {
     fill: Rgba,
     hover: Rgba,
     ink: Rgba,
+    /// Ink and fill under the pointer, for a destructive action that stays
+    /// quiet until then.
+    danger: Option<(Rgba, Rgba)>,
     on_click: Option<OnClick>,
 }
 
@@ -239,6 +357,7 @@ impl Button {
             fill,
             hover,
             ink,
+            danger: None,
             on_click: None,
         }
     }
@@ -268,6 +387,16 @@ impl Button {
         self
     }
 
+    /// Turns the danger color only under the pointer, like Forget.
+    pub fn danger_on_hover(mut self, theme: &Theme) -> Self {
+        let fill = Rgba {
+            a: 0.1,
+            ..theme.danger
+        };
+        self.danger = Some((theme.danger, fill));
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -286,8 +415,10 @@ impl RenderOnce for Button {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let primary = self.kind == ButtonKind::Primary;
         let hover = self.hover;
+        let danger = self.danger;
         div()
             .id(self.id)
+            .group("jaal-button")
             .h(px(size::CONTROL))
             .flex_none()
             .px(px(space::S3))
@@ -299,7 +430,11 @@ impl RenderOnce for Button {
             .bg(self.fill)
             .text_color(self.ink)
             .when(primary, |button| button.strong())
-            .children(self.icon.map(|path| icon(path, self.ink)))
+            .children(self.icon.map(|path| {
+                icon(path, self.ink).when_some(danger, |icon, (ink, _)| {
+                    icon.group_hover("jaal-button", move |style| style.text_color(ink))
+                })
+            }))
             .child(self.label)
             .when(self.disabled, |button| button.opacity(0.45))
             .when(!self.disabled, |button| {
@@ -307,9 +442,21 @@ impl RenderOnce for Button {
                     // The accent has no darker step; a primary button
                     // answers the pointer by dimming a touch instead.
                     .when(primary, |button| button.hover(|style| style.opacity(0.9)))
-                    .when(!primary, |button| button.hover(|style| style.bg(hover)))
+                    .when(!primary, |button| match danger {
+                        Some((ink, fill)) => {
+                            button.hover(move |style| style.bg(fill).text_color(ink))
+                        }
+                        None => button.hover(|style| style.bg(hover)),
+                    })
                     .active(|style| style.opacity(0.8))
-                    .when_some(self.on_click, |button, handler| button.on_click(handler))
+                    .when_some(self.on_click, |button, handler| {
+                        // A button on a clickable row, such as Show in folder
+                        // on a download, acts alone.
+                        button.on_click(move |event, window, cx| {
+                            cx.stop_propagation();
+                            handler(event, window, cx);
+                        })
+                    })
             })
     }
 }
@@ -339,6 +486,7 @@ pub struct NavItem {
     icon: Option<&'static str>,
     badge: Option<AnyElement>,
     selected: bool,
+    compact: bool,
     ink: Rgba,
     quiet: Rgba,
     hover: Rgba,
@@ -354,6 +502,7 @@ impl NavItem {
             icon: None,
             badge: None,
             selected: false,
+            compact: false,
             ink: theme.ink,
             quiet: theme.ink_2,
             hover: theme.fill_hover,
@@ -378,6 +527,12 @@ impl NavItem {
         self
     }
 
+    /// Tighter sides, for a row of items in a narrow view.
+    pub fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
+        self
+    }
+
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -395,7 +550,7 @@ impl RenderOnce for NavItem {
             .id(self.id)
             .h(px(size::CONTROL))
             .flex_none()
-            .px(px(space::S3))
+            .px(px(if self.compact { space::S2 } else { space::S3 }))
             .flex()
             .items_center()
             .gap(px(space::S2))
@@ -417,87 +572,6 @@ pub fn count(value: usize, theme: &Theme) -> Div {
         .caption()
         .text_color(theme.ink_3)
         .child(value.to_string())
-}
-
-/// An on/off switch. The knob slides when the value changes; it doesn't
-/// move on the first frame a switch is shown.
-#[derive(IntoElement)]
-pub struct Switch {
-    id: ElementId,
-    on: bool,
-    track_on: Rgba,
-    track_off: Rgba,
-    knob: Rgba,
-    shadow: Vec<gpui::BoxShadow>,
-    on_toggle: Option<OnToggle>,
-}
-
-impl Switch {
-    pub fn new(id: impl Into<ElementId>, on: bool, theme: &Theme) -> Self {
-        Self {
-            id: id.into(),
-            on,
-            track_on: theme.accent,
-            track_off: theme.line_strong,
-            knob: theme.raised,
-            shadow: theme.raised_shadow.clone(),
-            on_toggle: None,
-        }
-    }
-
-    /// Called with the new value.
-    pub fn on_toggle(mut self, handler: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
-        self.on_toggle = Some(Box::new(handler));
-        self
-    }
-}
-
-const SWITCH_WIDTH: f32 = 32.;
-const SWITCH_HEIGHT: f32 = 20.;
-const KNOB: f32 = 16.;
-
-impl RenderOnce for Switch {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let on = self.on;
-        // What the switch showed last frame, to slide from it.
-        let shown = window.use_keyed_state(self.id.clone(), cx, |_, _| on);
-        let from = *shown.read(cx);
-        if from != on {
-            shown.update(cx, |shown, _| *shown = on);
-        }
-        let left = |on: bool| if on { SWITCH_WIDTH - KNOB - 2. } else { 2. };
-        let (start, end) = (left(from), left(on));
-        let knob = div()
-            .absolute()
-            .top(px(2.))
-            .left(px(end))
-            .size(px(KNOB))
-            .rounded_full()
-            .bg(self.knob)
-            .shadow(self.shadow);
-        let knob: AnyElement = if start == end {
-            knob.into_any_element()
-        } else {
-            let id = ElementId::Name(format!("switch-knob-{on}").into());
-            knob.with_animation(id, motion::TOGGLE.animation(), move |knob, t| {
-                knob.left(px(motion::mix(start, end, motion::TOGGLE.ease(t))))
-            })
-            .into_any_element()
-        };
-        let toggle = self.on_toggle;
-        div()
-            .id(self.id)
-            .relative()
-            .w(px(SWITCH_WIDTH))
-            .h(px(SWITCH_HEIGHT))
-            .flex_none()
-            .rounded_full()
-            .bg(if on { self.track_on } else { self.track_off })
-            .child(knob)
-            .when_some(toggle, |switch, toggle| {
-                switch.on_click(move |_, window, cx| toggle(!on, window, cx))
-            })
-    }
 }
 
 /// A search box around a TextInput: a search icon, the field, and a 1 px

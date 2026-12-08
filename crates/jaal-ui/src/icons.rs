@@ -30,6 +30,13 @@ pub const UP: &str = "icons/up.svg";
 pub const SIDEBAR: &str = "icons/sidebar.svg";
 pub const DOWNLOAD: &str = "icons/download.svg";
 pub const FILE: &str = "icons/file.svg";
+pub const DOCUMENT: &str = "icons/document.svg";
+pub const ARCHIVE: &str = "icons/archive.svg";
+pub const CALENDAR: &str = "icons/calendar.svg";
+pub const IMAGE: &str = "icons/image.svg";
+pub const VIDEO: &str = "icons/video.svg";
+pub const AUDIO: &str = "icons/audio.svg";
+pub const APP: &str = "icons/app.svg";
 pub const DOWN: &str = "icons/down.svg";
 pub const STAR: &str = "icons/space-star.svg";
 pub const SPARKLE: &str = "icons/sparkle.svg";
@@ -44,6 +51,8 @@ pub const SOUND: &str = "icons/sound.svg";
 pub const MUTE: &str = "icons/mute.svg";
 pub const CLOCK: &str = "icons/clock.svg";
 pub const BOOKMARK: &str = "icons/bookmark.svg";
+pub const OPEN: &str = "icons/open.svg";
+pub const RESTORE: &str = "icons/restore.svg";
 pub const PAUSE: &str = "icons/pause.svg";
 pub const NEXT: &str = "icons/next.svg";
 pub const WINDOW_MINIMIZE: &str = "icons/window-minimize.svg";
@@ -161,6 +170,23 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         UP => outline(r#"<path d="M4.5 9.8 8 6.3l3.5 3.5"/>"#),
         DOWNLOAD => outline(r#"<path d="M8 3v7m0 0L5.2 7.3M8 10l2.8-2.7M3.5 12.5h9"/>"#),
         FILE => outline(r#"<path d="M4.5 2.5H9l3 3v8H4.5zM9 2.5v3h3"/>"#),
+        DOCUMENT => outline(r#"<path d="M4.5 2.5H9l3 3v8H4.5zM9 2.5v3h3M6.5 8.5h3M6.5 10.8h3"/>"#),
+        ARCHIVE => outline(r#"<path d="M8 2.5 13 5v6l-5 2.5L3 11V5zM3 5l5 2.5L13 5M8 7.5v6"/>"#),
+        CALENDAR => outline(
+            r#"<rect x="2.5" y="3.5" width="11" height="10" rx="2"/><path d="M2.5 6.8h11M5.5 2v3M10.5 2v3"/>"#,
+        ),
+        IMAGE => outline(
+            r#"<rect x="2.5" y="3" width="11" height="10" rx="2"/><circle cx="6" cy="6.5" r="1.1"/><path d="m2.8 11.4 3.4-3.1 2.6 2.3 1.8-1.5 2.7 2.4"/>"#,
+        ),
+        VIDEO => outline(
+            r#"<rect x="2.5" y="3.5" width="11" height="9" rx="2"/><path d="m7 6.2 3 1.8-3 1.8z"/>"#,
+        ),
+        AUDIO => outline(
+            r#"<path d="M6 11.5V4l6-1.5V10"/><circle cx="4.6" cy="11.6" r="1.4"/><circle cx="10.6" cy="10.1" r="1.4"/>"#,
+        ),
+        APP => outline(
+            r#"<rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M2.5 6h11M4.6 4.5h.1M6.4 4.5h.1"/>"#,
+        ),
         SIDEBAR => {
             outline(r#"<rect x="2" y="3" width="12" height="10" rx="2.5"/><path d="M6.2 3v10"/>"#)
         }
@@ -188,6 +214,10 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
             outline(r#"<path d="m8 2.8 5.3 2.9L8 8.6 2.7 5.7z"/><path d="m2.7 9 5.3 2.9L13.3 9"/>"#)
         }
         CHEVRON => outline(r#"<path d="m6 4 4 4-4 4"/>"#),
+        OPEN => outline(
+            r#"<path d="M9.5 2.5h4v4M13.5 2.5 8 8M11.5 9.5v2.5a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V6A1.5 1.5 0 0 1 4 4.5h2.5"/>"#,
+        ),
+        RESTORE => outline(r#"<path d="M3 3v3.5h3.5"/><path d="M3.4 6.5A5 5 0 1 1 3.6 10"/>"#),
         CHEVRON_DOWN => outline(r#"<path d="m4 6 4 4 4-4"/>"#),
         CHECK => outline(r#"<path d="m3.5 8.5 3 3 6-7"/>"#),
         "icons/space-code.svg" => {
@@ -386,6 +416,13 @@ mod tests {
     #[test]
     fn every_named_icon_loads_as_an_svg() {
         for path in [
+            DOCUMENT,
+            ARCHIVE,
+            CALENDAR,
+            IMAGE,
+            VIDEO,
+            AUDIO,
+            APP,
             BACK,
             FORWARD,
             RELOAD,
@@ -420,6 +457,8 @@ mod tests {
             MUTE,
             CLOCK,
             BOOKMARK,
+            OPEN,
+            RESTORE,
             PAUSE,
             NEXT,
             SPINNER,

@@ -33,15 +33,20 @@ const DEBT: &[(&str, usize)] = &[
     ("close_prompt.rs", 4),
     ("crash_view.rs", 7),
     ("find_bar.rs", 2),
-    ("shell.rs", 6),
+    ("shell.rs", 4),
+    // The address field, moved out of shell.rs with its 12.5 px and medium
+    // host.
+    ("shell/address_view.rs", 2),
     ("shell/downloads_view.rs", 7),
+    ("shell/drag_view.rs", 5),
     // The Library's address matches the address field's 12.5 px.
-    ("shell/library_ops.rs", 1),
+    ("shell/library_button.rs", 1),
     ("shell/media_view.rs", 3),
     ("shell/mock_view.rs", 1),
     ("shell/settings_ops.rs", 1),
     ("shell/sidebar_frame.rs", 2),
-    ("shell/sidebar_view.rs", 14),
+    ("shell/sidebar_view.rs", 12),
+    ("shell/sidebar_view/favorites.rs", 1),
     ("shell/site_panel.rs", 14),
     ("space_editor.rs", 18),
 ];

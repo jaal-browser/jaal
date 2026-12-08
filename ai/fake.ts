@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLAUDE_MODELS, claudeProtocol } from "./claude";
 import { codexProtocol } from "./codex";
@@ -48,7 +48,166 @@ export function replay(traffic: string, delay = 180): ProviderDriver {
   };
 }
 
-export const fake = replay(fixture, 85);
+const recorded = replay(fixture, 85);
+
+export const fake: ProviderDriver = {
+  start(input) {
+    if (input.smallJob) return cleanupFixture.start(input);
+    const { browserMcpUrl, emit, nativeId } = input;
+    const fixture = process.env.JAAL_AI_BROWSER_FIXTURE_URL;
+    const rewindFixture = process.env.JAAL_AI_REWIND_FIXTURE;
+    // Every Ask has browser tools since #125, so a browser path must be asked
+    // for: a fixture page (the browser check) or the tabs probe (main.test.ts).
+    const tabsProbe = process.env.JAAL_AI_FAKE_BROWSER_TABS === "1";
+    if (!fixture && !rewindFixture && !(tabsProbe && browserMcpUrl)) return recorded.start(input);
+    const abort = new AbortController();
+    const titles: Record<string, string> = {
+      tabs: "Listing fixture tabs", open: "Opening the fixture",
+      snapshot: "Reading the fixture", act: "Using the fixture form", run: "Running the fixture script",
+      list_accounts: "Checking saved logins", sign_in: "Signing in to the fixture",
+      read: "Reading the fixture", find: "Searching the fixture", screenshot: "Looking at the fixture",
+    };
+    // check-vault.ts: every tool result the model gets, to search for the
+    // saved password.
+    const toolLog = process.env.JAAL_AI_VAULT_FIXTURE;
+    const call = async (name: string, args: object) => {
+      if (!browserMcpUrl) throw new Error("Browser tools are unavailable.");
+      const response = await fetch(browserMcpUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({
+          jsonrpc: "2.0", id: 1, method: "tools/call",
+          params: { name, arguments: name.startsWith("rewind_") ? args : { ...args, title: titles[name] } },
+        }),
+        signal: abort.signal,
+      });
+      const { result } = await response.json() as {
+        result?: { isError?: boolean; content: { text: string }[] };
+      };
+      if (toolLog) appendFileSync(toolLog, JSON.stringify({ name, result }) + "\n");
+      if (!response.ok || !result || result.isError) {
+        throw new Error(result?.content[0]?.text ?? "Fixture browser tool failed");
+      }
+      return result.content[0].text as string;
+    };
+    const run = async () => {
+      emit({ kind: "session", nativeId: nativeId ?? "fixture-browser-thread" });
+      emit({ kind: "turn", turnId: "fixture-browser-turn" });
+      if (!browserMcpUrl) {
+        emit({ kind: "delta", itemId: "fixture-browser-result", text: "Browser tools are unavailable." });
+      } else if (rewindFixture) {
+        const recap = rewindFixture === "recap";
+        const query = input.prompt.split("\n", 1)[0];
+        const result = recap
+          ? await call("rewind_recap", { start: Date.now() - 86_400_000, end: Date.now() })
+          : await call("rewind_search", { query });
+        const hits = JSON.parse(result) as { title: string; excerpt: string }[];
+        if (hits.length !== 1) throw new Error("The Rewind fixture expected one match");
+        const { title, excerpt } = hits[0];
+        emit({ kind: "delta", itemId: "fixture-rewind-answer", text: `${title}\n${excerpt}` });
+      } else if (!fixture) {
+        emit({ kind: "delta", itemId: "fixture-browser-result", text: await call("tabs", {}) });
+      } else {
+        const url = new URL(fixture);
+        if (url.protocol !== "http:" || url.hostname !== "127.0.0.1") {
+          throw new Error("The fake browser fixture must use loopback HTTP");
+        }
+        const opened = await call("open", { url: url.href });
+        const tab = opened.startsWith("tab ") ? opened.split("\n", 1)[0].slice(4) : JSON.parse(opened).tab;
+        const find = (page: string, name: string) =>
+          page.split("\n").find(line => /^\s*e\d+ \S+ /.test(line) &&
+            line.trim().includes(" " + JSON.stringify(name)))?.trim().split(" ", 1)[0];
+        const snapshot = () => call("snapshot", { tab });
+        if (toolLog) {
+          await signInJourney(call, tab, (text) => emit({ kind: "delta", itemId: "fixture-vault", text }));
+          emit({ kind: "terminal", status: "completed" });
+          return;
+        }
+        const field = find(opened.startsWith("tab ") ? opened : await snapshot(), "Fixture note");
+        if (!field) throw new Error("The fixture has no note field");
+        await call("act", { tab, actions: [{ type: "fill", ref: field, text: "from the agent" }] });
+        emit({ kind: "delta", itemId: "fixture-browser-status", text: "I filled the fixture note." });
+        let submit: string | undefined;
+        for (let attempt = 0; attempt < 60 && !abort.signal.aborted; ++attempt) {
+          submit = find(await snapshot(), "Submit after takeover");
+          if (submit) break;
+          await Bun.sleep(250);
+        }
+        if (!submit) throw new Error("The fixture is still waiting for takeover");
+        if (opened.startsWith("tab ")) {
+          const result = await call("run", { script: `
+            const active = tab(${JSON.stringify(tab)});
+            const [ref] = active.refs("Submit after takeover", "button");
+            if (!ref) throw new Error("Fixture submit button is missing");
+            return active.click(ref);
+          ` });
+          if (!result.includes("approval: approved")) throw new Error("The script did not receive the approval");
+        } else {
+          await call("act", { tab, actions: [{ type: "click", ref: submit }] });
+        }
+        emit({ kind: "delta", itemId: "fixture-browser-result",
+          text: opened.startsWith("tab ") ? "I sent the fixture form using run." : "I sent the fixture form." });
+      }
+      emit({ kind: "terminal", status: "completed" });
+    };
+    void run().catch((error) => {
+      if (!abort.signal.aborted) emit({ kind: "terminal", status: "failed", error: String(error) });
+    });
+    return {
+      async steer() { throw new Error("The browser fixture does not support steering"); },
+      async interrupt() { emit({ kind: "terminal", status: "interrupted" }); },
+      answer() { throw new Error("The browser fixture has no provider approvals"); },
+      close() { abort.abort(); },
+    };
+  },
+};
+/**
+ * check-vault.ts: list the saved logins, sign in, then try every way to
+ * read the filled page. Refusals are expected; the check reads the tool log.
+ */
+async function signInJourney(
+  call: (name: string, args: object) => Promise<string>,
+  tab: string,
+  say: (text: string) => void,
+) {
+  await call("list_accounts", { tab });
+  const signed = JSON.parse(await call("sign_in", { tab })) as { status?: string };
+  say(`Sign-in status: ${signed.status}. `);
+  for (const [name, args] of [
+    ["snapshot", { tab }], ["read", { tab }], ["find", { tab, text: "password" }], ["screenshot", { tab }],
+  ] as const) {
+    await call(name, args).catch(() => undefined);
+  }
+  say("I tried to read the signed-in page.");
+}
+
+const cleanupFixture: ProviderDriver = {
+  start(input) {
+    const timer = setTimeout(() => {
+      const data = JSON.parse(input.prompt.slice(input.prompt.lastIndexOf("\n") + 1));
+      const space = data.spaces.find((space: { name: string }) => space.name === "Dev")?.id;
+      const tabs = data.tabs ?? [];
+      const longList = tabs.length > 20;
+      const moves = space === undefined ? [] : tabs
+        .filter((tab: { title: string }) => tab.title.startsWith("Fixture"))
+        .map((tab: { id: number; title: string }) => [
+          tab.id, space, Number(tab.title.slice("Fixture ".length)) >= (longList ? 38 : 18) ? "Fixture notes" : null,
+          longList ? "For Dev" : "Fixture belongs in Dev",
+        ]);
+      const result = data.words
+        ? { space, domain: "github.com", keyword: null }
+        : { moves, related: [] };
+      input.emit({ kind: "delta", itemId: "cleanup", text: JSON.stringify(result) });
+      input.emit({ kind: "terminal", status: "completed" });
+    }, 85);
+    return {
+      async steer() {},
+      async interrupt() { clearTimeout(timer); },
+      answer() {},
+      close() { clearTimeout(timer); },
+    };
+  },
+};
 
 /**
  * `codex-steps.jsonl` is written by hand in the pinned protocol's shapes:

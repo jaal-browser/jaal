@@ -2,7 +2,7 @@
 //! can be built without a profile or jaal-ai. `JAAL_MOCK_AI=1` shows them;
 //! `JAAL_MOCK_AI=<thread id>` also opens that thread.
 
-use super::{Activity, Approval, Sent, SentPage, Step, Thread, Transcript, Turn, WorkingTab};
+use super::{Activity, Approval, Sent, SentPage, Step, Thread, Transcript, Turn};
 use crate::ai::providers::ProviderList;
 
 pub(crate) const PRICING: &str = "00000000-0000-4000-8000-000000000001";
@@ -225,20 +225,15 @@ pub(crate) fn transcript(id: &str) -> Transcript {
     } else {
         Vec::new()
     };
-    let working = if id == ROOM {
-        vec![WorkingTab {
-            title: "Reserve a room · Libraries".into(),
-            url: "https://library.stateu.edu/rooms/reserve".into(),
-            step: "Picking 4:00 PM on Thursday".into(),
-        }]
-    } else {
-        Vec::new()
-    };
+    // jaal-mock has no engine tabs for the browser panel, so the room
+    // booking shows only the step it is on.
+    let browser_step = (id == ROOM).then(|| "Picking 4:00 PM on Thursday".to_owned());
     let last = turns.last().cloned().unwrap_or_default();
     Transcript {
         turns,
         approvals,
-        working,
+        browser: Vec::new(),
+        browser_step,
         status: last.status,
         error: last.error,
     }

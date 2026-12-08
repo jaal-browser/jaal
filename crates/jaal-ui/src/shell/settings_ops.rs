@@ -108,6 +108,7 @@ impl Shell {
                 crate::activate(window);
                 this.settings_view = Some(Hosted::inline(view));
                 log(&format!("ui: settings opened ({section:?})"));
+                this.sync_vault_picker(cx);
                 cx.notify();
             });
         } else if let Ok(handle) = cx.open_window(child_window_options(900, 640), |window, cx| {
@@ -126,14 +127,13 @@ impl Shell {
             if let Ok(Ok(view)) = attached {
                 self.settings_view = Hosted::attached(handle, view, cx);
                 log(&format!("ui: settings opened ({section:?})"));
+                self.sync_vault_picker(cx);
             } else {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
                 log("ui: could not attach settings");
             }
         }
-        if self.settings.ai.enabled {
-            self.check_providers(cx);
-        }
+        self.check_providers(cx);
         cx.notify();
     }
 
@@ -141,7 +141,10 @@ impl Shell {
         if let Some(view) = self.settings_view.take() {
             view.close(self.engine, self.engine_window, cx);
             log("ui: settings closed");
-            if let Some((prompt, context)) = self.pending_ask.take() {
+            self.sync_vault_picker(cx);
+            // Only the user's own close answers a waiting Ask. A close caused by
+            // a tab, the Library or a "Get it" link opening leaves it waiting.
+            if refocus && let Some((prompt, context)) = self.ai.pending_ask.take() {
                 // Connected while the prompt waited: it goes now, on the
                 // default.
                 if self.signed_in_providers().next().is_some() {
@@ -155,26 +158,6 @@ impl Shell {
             }
             cx.notify();
         }
-    }
-
-    /// Ctrl+Enter with no provider: Settings › AI, and the prompt after.
-    pub(crate) fn ask_after_connecting(
-        &mut self,
-        prompt: String,
-        context: crate::command_bar::ask::AskContext,
-        cx: &mut Context<Self>,
-    ) {
-        self.pending_ask = Some((prompt, context));
-        self.open_settings(Section::Ai, String::new(), cx);
-    }
-
-    /// The providers a new thread may use, for the composer's model chip.
-    pub(crate) fn signed_in_providers(
-        &self,
-    ) -> impl Iterator<Item = &crate::ai::providers::Instance> {
-        self.providers
-            .iter()
-            .flat_map(|list| list.usable(&self.settings.ai))
     }
 
     pub(crate) fn refresh_settings(&mut self, cx: &mut Context<Self>) {
@@ -212,12 +195,23 @@ impl Shell {
     }
 
     fn settings_snapshot(&self) -> Snapshot {
+        let vault = self.vault_settings();
         Snapshot {
             theme: self.theme.clone(),
             favicons: self.favicons.clone(),
             controls: ROWS
                 .iter()
-                .map(|row| (row.id, self.setting_control(row.id)))
+                .map(|row| {
+                    let mut control = self.setting_control(row.id);
+                    if let Control::Button { value, .. } = &mut control {
+                        match row.id {
+                            Setting::AgentAccess => *value = vault.access_summary(),
+                            Setting::AgentActivity => *value = vault.activity_summary(),
+                            _ => {}
+                        }
+                    }
+                    (row.id, control)
+                })
                 .collect(),
             status: self.settings_status.clone(),
             ai: AiSnapshot {
@@ -226,6 +220,7 @@ impl Shell {
                 busy: self.provider_busy.clone(),
                 checking: self.provider_checking,
             },
+            vault,
         }
     }
 
@@ -343,6 +338,8 @@ impl Shell {
             HttpsFirst => pref_switch("https_first"),
             PasswordManager => button("Open", "Passwords and passkeys saved in this profile"),
             SavePasswords => pref_switch("save_passwords"),
+            // The summary comes from the vault, in `settings_snapshot`.
+            AgentAccess | AgentActivity => button("Open", ""),
             Import => button("Import", "Bring passwords from another browser"),
             Extensions => button("Manage", "Enable, configure or remove extensions"),
             Version => status(&self.build_info.0),
@@ -466,6 +463,7 @@ impl Shell {
                     } else {
                         self.ai.stop();
                         self.hide_thread(false, cx);
+                        self.dismiss_cleanup_panel();
                     }
                 }
                 result
@@ -486,6 +484,9 @@ impl Shell {
                 let result = self.save_settings(settings);
                 if result.is_ok() && id == Setting::AiThreads && !on {
                     self.hide_thread(false, cx);
+                }
+                if result.is_ok() && id == Setting::AiCleanup && !on {
+                    self.dismiss_cleanup_panel();
                 }
                 result
             }
@@ -570,6 +571,19 @@ impl Shell {
             .is_some_and(|instance| {
                 model.is_empty() || instance.models.iter().any(|item| item.id == model)
             })
+    }
+
+    /// A Clean up request for jaal-ai, on the small-jobs provider and model.
+    pub(crate) fn cleanup_request(
+        &self,
+        task: &str,
+        input: serde_json::Value,
+    ) -> serde_json::Value {
+        let small = crate::ai::providers::small_choice(&self.settings.ai, self.providers.as_ref());
+        serde_json::json!({
+            "method": "cleanup", "task": task, "input": input,
+            "provider": small.provider, "model": small.model,
+        })
     }
 
     /// What the space editor's Model row shows. None while threads are off.
@@ -710,12 +724,12 @@ impl Shell {
     /// Asks jaal-ai for each provider's status and models. Settings shows
     /// the cached list until the answer arrives.
     fn check_providers(&mut self, cx: &mut Context<Self>) {
+        if !self.settings.ai.enabled || self.provider_checking {
+            return;
+        }
         let Some(profile) = self.ai.profile().map(std::path::Path::to_owned) else {
             return;
         };
-        if self.provider_checking {
-            return;
-        }
         self.provider_checking = true;
         let task = cx
             .background_executor()

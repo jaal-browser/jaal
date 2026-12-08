@@ -1,0 +1,160 @@
+import { expect, test } from "bun:test";
+import { browserToolHandler, browserTools } from "./browser-tools";
+import { tokens, type Node } from "./browser-format";
+import { fixtureTree, fixtures } from "./browser-budget-fixtures";
+
+const title = "Drive fixture";
+const tab = "1";
+const limits = [60, 60, 150, 220, 80, 60, 60, 60, 80, 50];
+test("fixed tool descriptions and schemas fit their token budgets", () => {
+  for (const [index, tool] of browserTools.entries()) {
+    expect(tokens(tool.description)).toBeLessThanOrEqual(limits[index]);
+  }
+  expect(tokens(JSON.stringify(browserTools))).toBeLessThanOrEqual(1500);
+});
+
+function ref(text: string, name: string) {
+  const line = text.split("\n").find(line => /^\s*e\d+ /.test(line) && line.includes(JSON.stringify(name)));
+  if (!line) throw new Error("Missing ref for " + name);
+  return line.trim().split(" ", 1)[0];
+}
+
+test("scripted browser journeys fit the budget", async () => {
+  const all: number[] = [];
+  const baseline = process.env.JAAL_PLAYWRIGHT_BUDGET
+    ? await Bun.file(process.env.JAAL_PLAYWRIGHT_BUDGET).json() as Record<string, number>
+    : undefined;
+  for (const fixture of fixtures) {
+    let state = fixture.start;
+    let document = 1;
+    let index = 0;
+    let checked = false;
+    const call = browserToolHandler(async request => {
+      const step = fixture.steps[index];
+      if (request.method === "open") return { ...fixtureTree(state, document), tab };
+      if (request.method === "snapshot" || request.method === "read" || request.method === "find") {
+        return fixtureTree(state, document, checked);
+      }
+      if (request.method !== step.method) throw new Error("Expected " + step.method + ", got " + request.method);
+      if (request.method === "sign_in") {
+        state = step.next!;
+        document++;
+        return { status: "signed_in" };
+      }
+      if (request.method !== "act") throw new Error("Unexpected browser call");
+      const known = fixtureTree(state, document).nodes;
+      const actionNames = request.actions.map(action => [action.type, known.find(node => node.ref === action.ref)?.name]);
+      expect(actionNames).toEqual([
+        ...Object.keys(step.fill ?? {}).map(name => ["fill", name]),
+        ...(step.click ? [["click", step.click]] : []),
+      ]);
+      expect(request.actions.filter(action => action.type === "fill").map(action => action.text))
+        .toEqual(Object.values(step.fill ?? {}));
+      if (step.click === "Enable weekly summary") checked = true;
+      if (step.next) {
+        state = step.next;
+        document++;
+      }
+      if (fixture.id === "F1") {
+        return {
+          diffs: request.actions.slice(0, -1).map(() => ({})),
+          stopped: "approval_required", approval: "approved",
+        };
+      }
+      return { diffs: request.actions.map(() => ({})) };
+    });
+    const counts: number[] = [];
+    async function invoke(method: string, args: object, shows: string) {
+      const result = await call(method, { title, ...args });
+      expect("isError" in result && result.isError).toBe(false);
+      const text = result.content[0]?.text;
+      expect(text).toContain(shows);
+      // Freeze the two runtime fields before measuring the replay.
+      const stable = text!.replace(/(<\/?page )[a-f0-9]{8}>/g, (_match, marker) => marker + "01234567>")
+        .replace(/(settled: (?:true|false) · )\d+ ms/, (_match, label) => label + "100 ms");
+      counts.push(tokens(stable));
+      return text!;
+    }
+    let page = await invoke("open", { url: "http://127.0.0.1:38419/" + state }, "tab 1");
+    if (fixture.id === "F3") expect(page).toContain("Member 1-5");
+    for (const [i, step] of fixture.steps.entries()) {
+      index = i;
+      if (step.method === "act") {
+        const actions = Object.entries(step.fill ?? {}).map(([name, text]) => ({ type: "fill", ref: ref(page, name), text }));
+        const batch = [...actions, ...(step.click ? [{ type: "click", ref: ref(page, step.click) }] : [])];
+        const result = await invoke("act", { tab, actions: batch }, step.shows);
+        if (step.next) page = result;
+        if (fixture.id === "F3") expect(page).toContain(`Member ${i + 2}-5`);
+      } else {
+        await invoke(step.method, { tab, ...(step.text && { text: step.text }) }, step.shows);
+        if (step.method === "sign_in") page = await invoke("snapshot", { tab }, "Save settings");
+      }
+    }
+    expect(counts.length).toBeLessThanOrEqual(fixture.limit);
+    all.push(...counts);
+    const total = counts.reduce((a, b) => a + b, 0);
+    console.log(fixture.id, counts.join(" + "), "=", total);
+    if (baseline) expect(total * 2).toBeLessThanOrEqual(baseline[fixture.id]);
+  }
+  all.sort((a, b) => a - b);
+  expect(all[Math.ceil(all.length / 2) - 1]).toBeLessThanOrEqual(600);
+  expect(all[Math.ceil(all.length * 0.9) - 1]).toBeLessThanOrEqual(1600);
+});
+
+test("scoped reads, find, and snapshots respect budgets without returning editable values", async () => {
+  const nodes: Node[] = [
+    { ref: "e1", role: "textbox", name: "Password", password: true, value: "secret", children: ["e2"] },
+    { ref: "e2", role: "StaticText", name: "secret" },
+    { ref: "e3", role: "heading", name: "Find this text" },
+    ...Array.from({ length: 250 }, (_, i) => ({
+      ref: "e" + (i + 4), role: "StaticText", name: "Find this " + i + " 😃".repeat(75),
+    })),
+  ];
+  const call = browserToolHandler(async () => ({ nodes }));
+  async function output(method: string, args: object) {
+    return (await call(method, { title, tab, ...args })).content[0]!.text!;
+  }
+  expect(await output("snapshot", { within: "e1" })).toContain('e1 textbox "Password" password');
+  expect(await output("snapshot", { within: "e2", mode: "full" })).not.toContain("secret");
+  const page = await output("snapshot", { mode: "full", max_bytes: 300 });
+  expect(Buffer.byteLength(page)).toBeLessThanOrEqual(300);
+  expect(page).toContain("more nodes");
+  const first = await output("read", {});
+  expect(first).not.toContain("secret");
+  expect(tokens(first)).toBeLessThanOrEqual(2000);
+  const from = Number(first.match(/Read from=(\d+)/)?.[1]);
+  expect(from).toBeGreaterThan(0);
+  expect(await output("read", { from })).not.toContain("# Find this text");
+  const found = await output("find", { text: "find this" });
+  expect(found).toContain("more matches");
+  expect(tokens(found)).toBeLessThanOrEqual(300);
+  expect(await output("find", { text: "secret" })).toBe("No matches.");
+});
+
+test("acts return only the settled change across the batch", async () => {
+  const button = { ref: "e1", role: "button", name: "Run" };
+  const status = { ref: "e2", role: "heading", name: "Starting" };
+  const transient = { ref: "e3", role: "heading", name: "Intermediate" };
+  const final = { ...status, name: "Finished" };
+  const untouched = Array.from({ length: 10 }, (_, index) => ({
+    ref: "e" + (index + 4), role: "link", name: "Unchanged link " + index,
+  }));
+  let samples = 0;
+  const call = browserToolHandler(async request => {
+    if (request.method === "act") {
+      return { diffs: [{ upsert: [transient] }, { removed: ["e3"] }] };
+    }
+    const state = [status, { ...status, name: "Updating" }][samples++] ?? final;
+    return { nodes: [button, state, ...untouched] };
+  });
+  await call("snapshot", { title, tab });
+  const result = await call("act", { title, tab, actions: [
+    { type: "click", ref: "e1" }, { type: "click", ref: "e1" },
+  ] });
+  const text = result.content[0]?.text;
+  expect(text).toContain("settled: true");
+  expect(text).toContain('~ e2 heading "Finished"');
+  expect(text).not.toContain("Intermediate");
+  expect(text).not.toContain("Unchanged link");
+  expect(samples).toBe(4);
+});

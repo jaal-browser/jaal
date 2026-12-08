@@ -30,6 +30,7 @@ import {
   topLevel,
   waitFor,
   watchForeground,
+  barWindowWidth,
 } from "./accept";
 import { CTRL, FOCUS, keyPress, pages, send } from "./devtools";
 
@@ -122,11 +123,10 @@ try {
   // middle of the page (the address bar's option B), so the hidden sidebar
   // stays hidden.
   await send(pages(profile).find((t) => t.url.includes("example.com")), [FOCUS, ...keyPress(0x4c, CTRL)]);
-  // The bar's window: 620 DIPs wide plus 128 on each side for its shadow.
-  const bar = await waitFor("the command bar with the address", 5_000, () =>
+    const bar = await waitFor("the command bar with the address", 5_000, () =>
     readLog(log).includes("ui: command bar opened (ThisTab)") &&
     (shared ? sharedRegion(side.main.hwnd, log, "command-bar") : children(side.main.hwnd).find(
-      (c) => c.visible && c.className === "Zed::Window" && Math.abs(c.rect.right - c.rect.left - (620 + 256) * side.scale) < 4,
+      (c) => c.visible && c.className === "Zed::Window" && Math.abs(c.rect.right - c.rect.left - barWindowWidth(log, side.scale)) < 4,
     )),
   ).catch(() => undefined);
   await sleep(800);

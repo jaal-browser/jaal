@@ -1,20 +1,50 @@
+mod agent_rows;
 use std::time::Duration;
 
 use gpui::{AnyElement, AppContext, Context, SharedString, div, prelude::*, px};
 use jaal_engine::{Error, Tab};
 use serde_json::{Value, json};
 
-use super::Shell;
+use super::{Shell, tab_element_id};
 use crate::{
     ai::{self, Thread, providers::Choice},
     icons, log,
     overlay::Hosted,
+    sidebar::Place,
     theme::{TypeScale, space},
     thread_view::{ThreadContext, ThreadView},
     ui,
 };
 
 impl Shell {
+    pub(crate) fn rewind_page_icon(&self, url: &str, theme: &crate::theme::Theme) -> AnyElement {
+        crate::favicons::render(
+            self.favicons.image(url).as_ref(),
+            crate::favicons::Ground::of(theme),
+            crate::theme::size::ICON,
+        )
+    }
+
+    /// Ctrl+Enter with no provider: Settings › AI, and the prompt after.
+    pub(crate) fn ask_after_connecting(
+        &mut self,
+        prompt: String,
+        context: crate::command_bar::ask::AskContext,
+        cx: &mut Context<Self>,
+    ) {
+        self.ai.pending_ask = Some((prompt, context));
+        self.open_settings(crate::settings::Section::Ai, String::new(), cx);
+    }
+
+    /// The providers a new thread may use, for the composer's model chip.
+    pub(crate) fn signed_in_providers(
+        &self,
+    ) -> impl Iterator<Item = &crate::ai::providers::Instance> {
+        self.providers
+            .iter()
+            .flat_map(|list| list.usable(&self.settings.ai))
+    }
+
     pub(crate) fn ask(
         &mut self,
         prompt: String,
@@ -85,7 +115,7 @@ impl Shell {
             .into_iter()
             .filter_map(|tab| {
                 let row = self.row_for(tab)?;
-                (row.url.starts_with("https://") || row.url.starts_with("http://")).then(|| {
+                ai::is_web_page(&row.url).then(|| {
                     (
                         tab,
                         ai::PageAttachment {
@@ -95,6 +125,7 @@ impl Shell {
                     )
                 })
             })
+            .take(crate::composer::MAX_TABS)
             .collect();
         let run = ai::id();
         let engine = self.engine;
@@ -182,7 +213,7 @@ impl Shell {
             .cloned()
         {
             self.set_active_space(thread.space, false, cx);
-            if thread.closed {
+            if thread.closed && self.settings.ai.threads_on() {
                 self.send_ai(
                     json!({ "method": "shelve", "threadId": id, "closed": false }),
                     cx,
@@ -193,6 +224,26 @@ impl Shell {
     }
 
     pub fn shelve_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.end_thread_grants(id);
+        if !self.settings.ai.threads_on() {
+            self.hide_thread(true, cx);
+            return;
+        }
+        if let Some(thread) = self.ai.threads.iter().find(|thread| thread.id == id)
+            && let Some(owner) = thread.owner_key()
+        {
+            for place in self.places.values_mut() {
+                if let Place::Thread {
+                    space,
+                    owner: existing,
+                } = *place
+                    && existing == owner
+                {
+                    *place = Place::Today(space);
+                }
+            }
+            self.save_layout();
+        }
         self.send_ai(
             json!({ "method": "shelve", "threadId": id, "closed": true }),
             cx,
@@ -206,8 +257,10 @@ impl Shell {
         self.close_find_bar(false, cx);
         self.hide_thread(false, cx);
         self.start_thread_clock(cx);
-        self.unseen.remove(&thread.id);
+        self.ai.unseen.remove(&thread.id);
         self.selected_thread = Some(thread.clone());
+        // The thread's card asks instead of the picker over the page.
+        self.sync_vault_picker(cx);
         let shell = cx.entity().downgrade();
         if self.shared_overlay || self.engine.is_mock() {
             self.later_in_window(cx, move |this, window, cx| {
@@ -250,6 +303,7 @@ impl Shell {
         if let Some(view) = self.thread_view.take() {
             view.close(self.engine, self.engine_window, cx);
         }
+        self.sync_vault_picker(cx);
         if refocus_page {
             self.refocus_page(cx);
         }
@@ -287,7 +341,18 @@ impl Shell {
                 request["model"] = self.settings.ai.model(&provider).into();
             }
         }
-        let reply = self.ai.send(request);
+        let events = self.prepare_thread_browser(&mut request, cx);
+        if request["method"] == "ask" && std::env::var_os("JAAL_UI_CHECK_AI_SETTINGS").is_some() {
+            log(&format!(
+                "ui: Ask browser tools {}",
+                request["browserTools"].as_bool().unwrap_or(false)
+            ));
+        }
+        let reply = if let Some(events) = events {
+            self.ai.send_with_browser_events(request, events)
+        } else {
+            self.ai.send(request)
+        };
         cx.spawn(async move |this, cx| {
             let result = reply
                 .await
@@ -345,7 +410,7 @@ impl Shell {
                     && thread.activity.status == "completed"
                     && shown != Some(&thread.id)
                 {
-                    self.unseen.insert(thread.id.clone());
+                    self.ai.unseen.insert(thread.id.clone());
                 }
             }
             self.push_library(cx);
@@ -355,7 +420,7 @@ impl Shell {
     }
 
     /// What the thread page shows beside the transcript: accounts for model
-    /// names, and open tabs for `@`.
+    /// names, open tabs for `@`, and whether AI is on to reply.
     fn thread_context(&self) -> ThreadContext {
         ThreadContext {
             theme: self.theme.clone(),
@@ -363,14 +428,21 @@ impl Shell {
             tabs: self.open_tabs(),
             this_tab: self.active,
             favicons: self.favicons.clone(),
+            can_reply: self.settings.ai.threads_on(),
         }
     }
 
-    fn update_thread(&self, cx: &mut Context<Self>) {
+    pub(super) fn update_thread(&self, cx: &mut Context<Self>) {
         if let (Some(view), Some(thread)) = (&self.thread_view, &self.selected_thread) {
-            let transcript = self.ai.transcript(&thread.id);
+            let mut transcript = self.ai.transcript(&thread.id);
+            transcript.browser = self.browser_thread_tabs(&thread.id);
+            transcript.browser_step = self.browser_thread_step(&thread.id);
             let context = self.thread_context();
             let error = self.thread_error.clone();
+            let can_reply = self.settings.ai.threads_on();
+            if !can_reply {
+                log("ui: AI thread is read-only");
+            }
             if !transcript.status.is_empty() {
                 let bytes: usize = transcript.turns.iter().map(|turn| turn.reply.len()).sum();
                 let steps: usize = transcript.turns.iter().map(|turn| turn.steps.len()).sum();
@@ -394,14 +466,50 @@ impl Shell {
         }
     }
 
-    /// Today's thread rows, newest first. Each says where its run stands
-    /// at the right: a spinner while it works, with the step under the
-    /// title; an amber "Needs you" when it waits; a check when it finished
-    /// out of sight; nothing once seen.
+    pub(super) fn owned_thread_tabs(&self, thread: &Thread) -> Vec<Tab> {
+        let Some(owner) = thread.owner_key() else {
+            return Vec::new();
+        };
+        let place = Place::Thread {
+            space: thread.space,
+            owner,
+        };
+        self.strip
+            .iter()
+            .copied()
+            .filter(|tab| self.places.get(tab) == Some(&place))
+            .collect()
+    }
+
+    fn attach_related_tabs(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(thread) = self
+            .ai
+            .threads
+            .iter()
+            .find(|thread| thread.id == id && !thread.closed)
+        else {
+            return;
+        };
+        let Some(owner) = thread.owner_key() else {
+            return;
+        };
+        let place = Place::Thread {
+            space: thread.space,
+            owner,
+        };
+        for tab in self.related_tabs_to_thread(thread) {
+            self.places.insert(tab, place);
+        }
+        self.save_layout();
+        cx.notify();
+    }
+
+    /// Today's thread rows, newest first, each with the tabs it owns
+    /// under it.
     pub(super) fn thread_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        use super::sidebar_view::ROW;
-        let theme = &self.theme;
-        let hover = theme.fill_hover;
+        if !self.settings.ai.threads_on() {
+            return Vec::new();
+        }
         self.ai
             .threads
             .iter()
@@ -412,84 +520,140 @@ impl Shell {
                     .selected_thread
                     .as_ref()
                     .is_some_and(|thread| thread.id == id);
-                let activity = &thread.activity;
-                let waiting = activity.waiting > 0;
-                let status: Option<AnyElement> = if waiting {
-                    Some(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(space::S1))
-                            .caption()
-                            .text_color(theme.ink_2)
-                            .child(
-                                div()
-                                    .size(px(space::S2))
-                                    .rounded_full()
-                                    .bg(theme.folder(crate::sidebar::FolderColor::Amber)),
-                            )
-                            .child("Needs you")
-                            .into_any_element(),
-                    )
-                } else if activity.running() {
-                    Some(ui::spinner(
-                        SharedString::from(format!("ai-thread-spin-{id}")),
-                        theme.ink_3,
-                    ))
-                } else if self.unseen.contains(&id) {
-                    Some(ui::icon(icons::CHECK, theme.ink_3).into_any_element())
-                } else {
-                    None
-                };
-                let caption = activity
-                    .step
-                    .clone()
-                    .filter(|_| activity.running() && !waiting);
+                let children: Vec<_> = self
+                    .owned_thread_tabs(thread)
+                    .into_iter()
+                    .filter(|tab| !self.is_agent_tab(*tab))
+                    .filter_map(|tab| self.row_for(tab))
+                    .enumerate()
+                    .map(|(index, row)| self.render_today_tab(index, row, None, cx))
+                    .collect();
+                let count = self.related_tabs_to_thread(thread).len();
                 div()
-                    .id(SharedString::from(format!("ai-thread-row-{id}")))
-                    .flex_none()
                     .flex()
                     .flex_col()
-                    .rounded(px(10.))
-                    .body()
-                    .text_color(theme.ink)
-                    .when(selected, |row| {
-                        row.bg(theme.raised).shadow(theme.raised_shadow.clone())
+                    .child(self.thread_row(thread, selected, cx))
+                    .child(div().pl(px(12.)).children(children))
+                    .children(self.agent_tab_rows(&thread.id, cx))
+                    .when(count > 0, |group| {
+                        let thread_id = thread.id.clone();
+                        let label = if count == 1 {
+                            "Add 1 related tab".into()
+                        } else {
+                            format!("Add {count} related tabs")
+                        };
+                        group.child(
+                            div()
+                                .id(gpui::SharedString::from(format!(
+                                    "ai-thread-related-{thread_id}"
+                                )))
+                                .pl(px(18.))
+                                .py(px(4.))
+                                .caption()
+                                .text_color(self.theme.ink_2)
+                                .rounded(px(4.))
+                                .cursor_pointer()
+                                .hover(|style| style.bg(self.theme.fill_hover))
+                                .child(label)
+                                .on_click(cx.listener(move |shell, _, _, cx| {
+                                    shell.attach_related_tabs(&thread_id, cx)
+                                })),
+                        )
                     })
-                    .when(!selected, |row| row.hover(move |style| style.bg(hover)))
-                    .child(
-                        div()
-                            .h(px(ROW))
-                            .px(px(9.))
-                            .flex()
-                            .items_center()
-                            .gap(px(9.))
-                            .child(ui::icon(icons::THREAD, theme.accent_ink))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(thread.title.clone()),
-                            )
-                            .children(status),
-                    )
-                    .children(caption.map(|step| {
-                        // Under the title, where the title's text starts.
-                        div()
-                            .mt(px(-space::S2))
-                            .pb(px(space::S2))
-                            .pl(px(9. + 16. + 9.))
-                            .pr(px(9.))
-                            .caption()
-                            .text_color(theme.ink_3)
-                            .truncate()
-                            .child(step)
-                    }))
-                    .on_click(cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)))
                     .into_any_element()
             })
             .collect()
+    }
+
+    /// A thread's own row. It says where its run stands at the right: a
+    /// spinner while it works, with the step under the title; an amber
+    /// "Needs you" when it waits; a check when it finished out of sight;
+    /// nothing once seen.
+    fn thread_row(&self, thread: &Thread, selected: bool, cx: &mut Context<Self>) -> AnyElement {
+        use super::sidebar_view::ROW;
+        let theme = &self.theme;
+        let hover = theme.fill_hover;
+        let id = thread.id.clone();
+        let activity = &thread.activity;
+        let waiting = activity.waiting > 0;
+        let status: Option<AnyElement> = if waiting {
+            Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::S1))
+                    .caption()
+                    .text_color(theme.ink_2)
+                    .child(
+                        div()
+                            .size(px(space::S2))
+                            .rounded_full()
+                            .bg(theme.folder(crate::sidebar::FolderColor::Amber)),
+                    )
+                    .child("Needs you")
+                    .into_any_element(),
+            )
+        } else if activity.running() {
+            Some(ui::spinner(
+                SharedString::from(format!("ai-thread-spin-{id}")),
+                theme.ink_3,
+            ))
+        } else if self.ai.unseen.contains(&id) {
+            Some(ui::icon(icons::CHECK, theme.ink_3).into_any_element())
+        } else {
+            None
+        };
+        // The browser's step names the page work; otherwise the provider's.
+        let caption = self
+            .browser_thread_step(&id)
+            .or_else(|| activity.step.clone())
+            .filter(|_| activity.running() && !waiting);
+        div()
+            .id(SharedString::from(format!("ai-thread-row-{id}")))
+            .relative()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .rounded(px(10.))
+            .body()
+            .text_color(theme.ink)
+            .when(selected, |row| {
+                row.bg(theme.raised).shadow(theme.raised_shadow.clone())
+            })
+            .when(!selected, |row| row.hover(move |style| style.bg(hover)))
+            .children(crate::thread_browser_view::fixture_target("thread"))
+            .children(crate::overlay::trace_ai_off_target("sidebar thread"))
+            .child(
+                div()
+                    .h(px(ROW))
+                    .px(px(9.))
+                    .flex()
+                    .items_center()
+                    .gap(px(9.))
+                    .child(ui::icon(icons::THREAD, theme.accent_ink))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(thread.title.clone()),
+                    )
+                    .children(status),
+            )
+            .children(caption.map(|step| {
+                // Under the title, where the title's text starts.
+                div()
+                    .mt(px(-space::S2))
+                    .pb(px(space::S2))
+                    .pl(px(9. + 16. + 9.))
+                    .pr(px(9.))
+                    .caption()
+                    .text_color(theme.ink_3)
+                    .truncate()
+                    .child(step)
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)))
+            .into_any_element()
     }
 }
 

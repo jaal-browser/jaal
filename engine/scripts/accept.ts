@@ -2,10 +2,11 @@
 // window through win-input.ps1, and starting and stopping the engine.
 
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freemem, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { ENGINE, REPO, chromiumSrc } from "./lib";
 import { holdHeavy } from "./slot";
+import { requireSandboxAccess } from "./windows-sandbox";
 
 /// The engine build the checks run. JAAL_ENGINE_OUT points them at another
 /// folder, such as a hardlinked copy of out/Release with this branch's
@@ -14,19 +15,35 @@ export const OUT = process.env.JAAL_ENGINE_OUT || join(chromiumSrc(), "out", "Re
 export const EXE = join(OUT, "chrome.exe");
 /// Where the engine looks for the UI library.
 export const UI_LIBRARY = join(OUT, "jaal_ui.dll");
+export function checkEngineFiles() {
+  try {
+    for (const path of [EXE, UI_LIBRARY]) {
+      if (!existsSync(path)) throw new Error(`missing ${path}. Build the browser and UI or point JAAL_ENGINE_OUT at a mirror.`);
+    }
+    requireSandboxAccess(OUT);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+}
 const helper = join(ENGINE, "scripts", "win-input.ps1");
 
 const entry = basename(Bun.main);
 const isBrowserCheck = /^check-.+\.ts$/.test(entry);
 // A check run on its own waits its turn like checks.ts does; under checks.ts
 // the suite already holds the slot.
-if (isBrowserCheck) await holdHeavy(`browser check: ${entry}`);
+if (isBrowserCheck) {
+  checkEngineFiles();
+  await holdHeavy(`browser check: ${entry}`);
+}
 let checkArtifacts: string | undefined;
 let inputWorker: { request: string; reply: string; errors: string } | undefined;
 
+const DESKTOP_LOCK = join(tmpdir(), "jaal-checks.lock");
+
 /// Keep the foreground acceptance and benchmark runs out of each other's way.
-function holdDesktopLock() {
-  const lock = join(tmpdir(), "jaal-checks.lock");
+/// Returns a function that lets go; exiting lets go too.
+function holdDesktopLock(lock = DESKTOP_LOCK): () => void {
   const owner = join(lock, "pid");
   const alive = (pid: number) => {
     try {
@@ -58,14 +75,33 @@ function holdDesktopLock() {
       Bun.sleepSync(1000);
     }
   }
-  process.on("exit", () => {
+  const release = () => {
     if (existsSync(owner) && readFileSync(owner, "utf8") === String(process.pid)) {
       rmSync(lock, { recursive: true, force: true });
     }
-  });
+  };
+  process.on("exit", release);
+  return release;
 }
 
-if (/^(acceptance|bench)/.test(entry) || entry === "check-daily.ts" || entry === "screens.ts") holdDesktopLock();
+if (/^(acceptance|bench)/.test(entry) || entry === "check-daily.ts") holdDesktopLock();
+
+/// Waits until `bytes` of memory are free, then takes the desktop lock and
+/// returns the function that lets it go. The lock waits for the memory, not
+/// the other way round: a run waiting on memory while it held the lock kept
+/// every other browser check out for an hour.
+export async function holdDesktopWhenFree(
+  bytes: number,
+  options: { lock?: string; free?: () => number; wait?: (ms: number) => Promise<void> } = {},
+): Promise<() => void> {
+  const free = options.free ?? freemem;
+  const wait = options.wait ?? ((ms: number) => Bun.sleep(ms));
+  while (free() < bytes) {
+    console.log(`waiting for ${(bytes / 1024 ** 3).toFixed(0)} GiB of free memory (${(free() / 1024 ** 3).toFixed(1)} GiB)`);
+    await wait(10_000);
+  }
+  return holdDesktopLock(options.lock);
+}
 
 export type Rect = { left: number; top: number; right: number; bottom: number };
 
@@ -369,4 +405,18 @@ export function pixel(x: number, y: number): [number, number, number] {
 
 export function readLog(path: string): string {
   return existsSync(path) ? readFileSync(path, "utf8") : "";
+}
+
+/// The last command bar the log saw open: its width and its shadow's margin
+/// on each side, in DIPs. The margin shrinks to keep the bar's window off
+/// the sidebar, so a narrower page gets a narrower window.
+export function barFit(log: string): { width: number; margin: number } | undefined {
+  const opened = [...readLog(log).matchAll(/ui: command bar opened \(\w+\), (\d+) wide, margin (\d+)/g)].at(-1);
+  return opened && { width: Number(opened[1]), margin: Number(opened[2]) };
+}
+
+/// The command bar's window width in pixels: the bar and both margins.
+export function barWindowWidth(log: string, scale: number): number {
+  const fit = barFit(log);
+  return fit ? (fit.width + 2 * fit.margin) * scale : Number.NaN;
 }

@@ -1,7 +1,7 @@
 use gpui::{
-    Context, DispatchPhase, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
-    MouseUpEvent, ScrollWheelEvent, Window, canvas, div, linear_color_stop, linear_gradient,
-    prelude::*, px, uniform_list,
+    Context, DispatchPhase, KeyDownEvent, MouseButton, MouseDownEvent, MouseExitEvent,
+    MouseMoveEvent, MouseUpEvent, ScrollWheelEvent, Window, canvas, div, linear_color_stop,
+    linear_gradient, prelude::*, px, uniform_list,
 };
 use jaal_engine::TabCommand;
 use jaal_shared::bench::{frames_enabled, mark};
@@ -10,10 +10,10 @@ use super::sidebar_view::{NextSidebarControl, PreviousSidebarControl, SIDEBAR_CO
 use super::window_layout::SidebarReveal;
 use super::{
     ClearBrowsingData, CloseTab, DevTools, DevToolsConsole, DevToolsInspect, EDGE, Find, FindNext,
-    FindPrevious, FocusAddress, GoBack, GoForward, LayoutMode, NewTab, NextTab, PreviousTab, Print,
-    ROW_HEIGHT, Reload, ReloadHard, ReopenClosedTab, SelectLastTab, SelectTab1, SelectTab2,
-    SelectTab3, SelectTab4, SelectTab5, SelectTab6, SelectTab7, SelectTab8, Shell, Shortcut,
-    ShowDownloads, ShowHistory, TaskManager, ToggleCommandBar, ToggleFullscreen, ToggleSidebar,
+    FindPrevious, FocusAddress, GoBack, GoForward, LayoutMode, NewTab, NextTab, OpenAsk,
+    PreviousTab, Print, ROW_HEIGHT, Reload, ReloadHard, ReopenClosedTab, SelectLastTab, SelectTab1,
+    SelectTab2, SelectTab3, SelectTab4, SelectTab5, SelectTab6, SelectTab7, SelectTab8, Shell,
+    Shortcut, ShowHistory, TaskManager, ToggleCommandBar, ToggleFullscreen, ToggleSidebar,
     ViewSource, ZoomIn, ZoomOut, ZoomReset, bounds_to_rect,
 };
 use crate::{close_prompt, find_bar, log, overlay, theme};
@@ -37,6 +37,9 @@ impl Shell {
         if self.step_color_change() {
             window.request_animation_frame();
         }
+        // The drag's clock, auto-scroll and hover beats, before the rows
+        // are laid out and measure themselves again.
+        self.drag_frame(window, cx);
         let theme = self.theme.clone();
         let rows = self.rows.clone();
         let row_ink = theme.ink_2;
@@ -116,6 +119,9 @@ impl Shell {
             .text_color(theme.ink)
             .key_context(SIDEBAR_CONTEXT)
             .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                this.sidebar_key(event, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &NextSidebarControl, window, _| {
                 if this.menu.is_none() && this.renaming.is_none() {
                     window.focus_next();
@@ -201,8 +207,8 @@ impl Shell {
             .on_action(cx.listener(|this, _: &TaskManager, window, cx| {
                 this.run_shortcut(Shortcut::Command(TabCommand::TaskManager), window, cx)
             }))
-            .on_action(cx.listener(|this, _: &ShowDownloads, window, cx| {
-                this.run_shortcut(Shortcut::ShowDownloads, window, cx)
+            .on_action(cx.listener(|this, _: &OpenAsk, window, cx| {
+                this.run_shortcut(Shortcut::OpenAsk, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ClearBrowsingData, window, cx| {
                 this.run_shortcut(Shortcut::ClearBrowsingData, window, cx)
@@ -277,6 +283,7 @@ impl Shell {
                         .size_full(),
                     )
             })
+            .children(self.render_favorites(cx))
             .child(self.render_lists(window, cx))
             .when(!rows.is_empty(), |sidebar| {
                 sidebar
@@ -343,7 +350,8 @@ impl Shell {
                 })
             })
             .child(self.render_foot(cx))
-            .children(self.render_favorite_drop(cx))
+            .children(self.render_favorite_drop())
+            .children(self.render_drag_layer(cx))
             .when(!self.native_modal, |sidebar| {
                 sidebar.children(self.render_overlay(window, cx))
             })
@@ -551,6 +559,23 @@ impl Render for Shell {
                 gpui::deferred(overlay::place(window, placement).child(bar.entity.clone()))
                     .with_priority(3)
             });
+        let vault_picker = self
+            .thread_browser
+            .picker
+            .as_ref()
+            .filter(|(picker, _)| picker.child.is_none())
+            .map(|(picker, _)| {
+                let pending = &picker.entity.read(cx).pending;
+                let size = window.viewport_size();
+                let placement = crate::vault_view::placement(
+                    pending.field,
+                    pending.accounts.len(),
+                    self.page_left(),
+                    (f32::from(size.width) as i32, f32::from(size.height) as i32),
+                );
+                gpui::deferred(overlay::place(window, placement).child(picker.entity.clone()))
+                    .with_priority(3)
+            });
         let library = self
             .library_view
             .as_ref()
@@ -622,6 +647,7 @@ impl Render for Shell {
             .children(outside)
             .children(sidebar)
             .children(find_bar)
+            .children(vault_picker)
             .children(command_bar)
             .children(prompt_scrim)
             .children(prompt)

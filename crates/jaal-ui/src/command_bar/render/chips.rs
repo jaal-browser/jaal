@@ -2,6 +2,37 @@
 
 use super::*;
 
+/// A mention chip's title stops here with an ellipsis. The width goes on
+/// the text itself: GPUI clips a shrunk flex child without one.
+const CHIP_TITLE: f32 = 100.;
+
+/// A page title without the site's own name, so "GitHub - zed-industries/zed"
+/// reads "zed-industries/zed".
+pub(crate) fn short_title(title: &str, host: &str) -> String {
+    let site: String = host
+        .split('.')
+        .next()
+        .unwrap_or(host)
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    let named = |part: &str| {
+        let plain: String = part.chars().filter(char::is_ascii_alphanumeric).collect();
+        !site.is_empty() && plain.eq_ignore_ascii_case(&site)
+    };
+    let parts = [" | ", " · ", " — ", " – "]
+        .iter()
+        .fold(title.to_owned(), |title, separator| {
+            title.replace(separator, " - ")
+        });
+    parts
+        .split(" - ")
+        .map(str::trim)
+        .find(|part| !part.is_empty() && !named(part))
+        .unwrap_or(title)
+        .to_owned()
+}
+
 impl CommandBar {
     /// The tabs this Ask takes, as chips at the field's right end: the
     /// This tab chip, then each `@` tab, two at most and a count for more.
@@ -19,10 +50,11 @@ impl CommandBar {
             tabs.push((tab, "This tab".into(), url));
         }
         tabs.extend(self.mentions.iter().map(|open| {
+            let host = crate::shell::split_url(&open.url).0;
             let title = if open.title.is_empty() {
-                crate::shell::split_url(&open.url).0
+                host
             } else {
-                open.title.clone()
+                short_title(&open.title, &host)
             };
             (open.tab, title, open.url.clone())
         }));
@@ -34,7 +66,6 @@ impl CommandBar {
                 div()
                     .id(("context-chip", tab.raw().slot as usize))
                     .h(px(24.))
-                    .max_w(px(150.))
                     .flex_none()
                     .pl(px(space::S1 + 2.))
                     .pr(px(space::S1 / 2.))
@@ -46,7 +77,7 @@ impl CommandBar {
                     .caption()
                     .text_color(theme.ink_2)
                     .child(self.page_icon("composer-chip", &url, Some(tab), 14.))
-                    .child(div().min_w_0().truncate().child(title))
+                    .child(div().max_w(px(CHIP_TITLE)).truncate().child(title))
                     .child(
                         div()
                             .id(("remove-context", tab.raw().slot as usize))

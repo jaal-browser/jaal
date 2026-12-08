@@ -146,7 +146,7 @@ pub fn commands(state: &CommandState) -> Vec<Command> {
             Run::Shortcut(Shortcut::ShowDownloads),
             "Downloads",
             "files library",
-            "Ctrl J",
+            "",
             icons::DOWNLOAD,
         ),
         command(

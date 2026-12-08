@@ -492,7 +492,7 @@ fn with_nothing_typed_the_sites_are_tiles_then_continue() {
         kind: "Closed".into(),
     }];
     let results = for_nothing(&sites, &resume);
-    assert_eq!(results.tiles(), MAX_TILES);
+    assert_eq!(results.tile_range().len(), MAX_TILES);
     assert_eq!(results.blocks[1], Block::Section("Continue"));
     assert_eq!(results.picks().last(), Some(&&Pick::Reopen(3)));
     assert_eq!(

@@ -1,14 +1,14 @@
 //! A thread's page, drawn over the page area like the Library (design 1A).
 //! Its one job is the conversation: what the user asked, the steps the
-//! agent took as quiet lines, a live card for each tab it drives, the
-//! reply in Markdown, and the follow-up box, whose Enter is the primary
-//! action.
+//! agent took as quiet lines, the tabs it drives, the reply in Markdown,
+//! and the follow-up box, whose Enter is the primary action.
 
 mod composer;
 mod reply;
+mod rewind;
 mod transcript;
 
-use std::rc::Rc;
+use std::{collections::HashSet, rc::Rc};
 
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Entity, Focusable, ScrollHandle, SharedString,
@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use crate::{
     ai::{
-        Thread, Transcript, Turn, WorkingTab, model_menu,
+        Receipt, Thread, Transcript, Turn, model_menu,
         providers::{Choice, Instance},
     },
     bar_model::{Block, Lead, OpenTab, Pick},
@@ -45,6 +45,8 @@ pub(crate) struct ThreadContext {
     pub tabs: Vec<OpenTab>,
     pub this_tab: Option<Tab>,
     pub favicons: Favicons,
+    /// False while AI is off: the thread is read-only.
+    pub can_reply: bool,
 }
 
 pub(crate) struct ThreadView {
@@ -55,6 +57,8 @@ pub(crate) struct ThreadView {
     transcript: Transcript,
     prompt: Entity<TextInput>,
     scroll: ScrollHandle,
+    /// A sign-in card just arrived; scroll its header into view.
+    reveal_sign_in: bool,
     request_error: Option<String>,
     /// A model picked here, for this thread's next turns.
     model: Option<Choice>,
@@ -69,6 +73,7 @@ pub(crate) struct ThreadView {
     queued: Vec<String>,
     /// The run whose sent text is open.
     sent_open: Option<String>,
+    expanded_rewind: HashSet<usize>,
     _prompt_events: Subscription,
 }
 
@@ -139,6 +144,7 @@ impl ThreadView {
             context,
             prompt,
             scroll: ScrollHandle::new(),
+            reveal_sign_in: false,
             transcript: Transcript::default(),
             request_error: None,
             model: None,
@@ -148,6 +154,7 @@ impl ThreadView {
             mention_index: 0,
             queued: Vec::new(),
             sent_open: None,
+            expanded_rewind: HashSet::new(),
             _prompt_events,
         }
     }
@@ -159,8 +166,13 @@ impl ThreadView {
         cx: &mut Context<Self>,
     ) {
         let theme = context.theme.clone();
-        // Follow the reply while the reader is at the bottom.
-        if self.scroll.max_offset().height + self.scroll.offset().y <= px(32.) {
+        let signing_in =
+            |transcript: &Transcript| transcript.browser.iter().any(|work| work.sign_in.is_some());
+        // A waiting sign-in holds the scroll at its card instead of
+        // following new output to the bottom.
+        if signing_in(&transcript) {
+            self.reveal_sign_in |= !signing_in(&self.transcript);
+        } else if self.scroll.max_offset().height + self.scroll.offset().y <= px(32.) {
             self.scroll.scroll_to_bottom();
         }
         let ended = self.transcript.status == "running" && transcript.status != "running";
@@ -174,6 +186,10 @@ impl ThreadView {
         self.transcript = transcript;
         self.theme = theme;
         self.context = context;
+        if !self.context.can_reply {
+            self.queued.clear();
+            self.choosing_model = false;
+        }
         if ended && !self.queued.is_empty() {
             let text = std::mem::take(&mut self.queued).join("\n\n");
             self.follow_up(text, Vec::new(), cx);
@@ -200,6 +216,9 @@ impl ThreadView {
     }
 
     fn follow_up(&mut self, text: String, tabs: Vec<Tab>, cx: &mut Context<Self>) {
+        if !self.context.can_reply {
+            return;
+        }
         self.request_error = None;
         let model = self.model.clone();
         let id = self.thread.id.clone();
@@ -209,6 +228,9 @@ impl ThreadView {
     }
 
     fn submit(&mut self, text: String, cx: &mut Context<Self>) {
+        if !self.context.can_reply {
+            return;
+        }
         // Enter picks from the `@` list while it offers something.
         if self.mention.is_some()
             && let Some(pick) = self.mention_picks().into_iter().nth(self.mention_index)
@@ -338,6 +360,115 @@ impl ThreadView {
                 (_, model) => model.into(),
             })
     }
+
+    /// The scroll's children, each one lane of the reading column. They sit
+    /// directly in the scroll so a new sign-in card can be scrolled to with
+    /// its header in view.
+    fn lanes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = self.theme.clone();
+        let lane = || {
+            div()
+                .w_full()
+                .max_w(px(COLUMN + 2. * space::S6))
+                .flex_none()
+                .px(px(space::S6))
+                .flex()
+                .flex_col()
+                .gap(px(space::S8))
+        };
+        let count = self.transcript.turns.len();
+        let turns: Vec<AnyElement> = self
+            .transcript
+            .turns
+            .clone()
+            .iter()
+            .enumerate()
+            .map(|(index, turn)| self.turn(index, turn, index + 1 == count, cx))
+            .collect();
+        let approvals: Vec<AnyElement> = if self.context.can_reply {
+            (0..self.transcript.approvals.len())
+                .map(|index| self.approval(index, cx))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let has_history = !turns.is_empty() || !approvals.is_empty();
+        // The tabs the agent drives, under the latest turn. A4c's live view
+        // replaces these rows here.
+        let work = crate::thread_browser_view::work_rows(
+            &self.transcript.browser,
+            &self.thread.id,
+            &self.shell,
+            &theme,
+        );
+        // GPUI measures "top of item" against the scroll's bounds from the
+        // last frame, which are empty on the thread's first frame; scrolling
+        // then would land at the bottom. Wait a frame for real bounds.
+        if self.reveal_sign_in && !work.is_empty() {
+            if self.scroll.bounds().size.height > px(0.) {
+                self.reveal_sign_in = false;
+                self.scroll.scroll_to_top_of_item(usize::from(has_history));
+            } else {
+                window.request_animation_frame();
+            }
+        }
+        let opening = count == 0 && self.request_error.is_none();
+        let error = self
+            .request_error
+            .clone()
+            .filter(|_| self.transcript.error.is_none());
+        let mut lanes = Vec::new();
+        if has_history {
+            lanes.push(
+                lane()
+                    .children(turns)
+                    .children(approvals)
+                    .into_any_element(),
+            );
+        }
+        if !work.is_empty() {
+            lanes.push(lane().gap(px(space::S3)).children(work).into_any_element());
+        }
+        if opening || error.is_some() {
+            lanes.push(
+                lane()
+                    .when(opening, |lane| {
+                        lane.child(self.step_line(
+                            "opening".into(),
+                            "Thinking",
+                            None,
+                            "running",
+                            cx,
+                        ))
+                    })
+                    .children(error.map(|error| div().text_color(theme.ink_2).child(error)))
+                    .into_any_element(),
+            );
+        }
+        lanes
+    }
+
+    /// Instead of the follow-up box while AI is off.
+    fn read_only_footer(&self) -> AnyElement {
+        div()
+            .flex_none()
+            .w_full()
+            .max_w(px(COLUMN + 2. * space::S6))
+            .mx_auto()
+            .px(px(space::S6))
+            .pb(px(space::S6))
+            .child(
+                div()
+                    .px(px(space::S4))
+                    .py(px(space::S3))
+                    .rounded(px(radius::LARGE))
+                    .bg(self.theme.fill)
+                    .body()
+                    .text_color(self.theme.ink_2)
+                    .child("AI is off"),
+            )
+            .into_any_element()
+    }
 }
 
 fn placeholder(status: &str, thread: &Thread) -> &'static str {
@@ -362,26 +493,32 @@ fn relative_width() -> gpui::DefiniteLength {
     gpui::relative(0.4)
 }
 
+/// With the fake provider, logs when a "Thinking" line first paints, which
+/// the AI latency check measures.
+fn thinking_probe() -> Option<AnyElement> {
+    (std::env::var("JAAL_AI_PROVIDER").as_deref() == Ok("fake")).then(|| {
+        gpui::canvas(
+            |_, _, _| (),
+            |bounds, (), _, _| {
+                if bounds.size.height > px(0.) {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis();
+                    crate::log(&format!("ui: Thinking painted at {now}"));
+                }
+            },
+        )
+        .absolute()
+        .inset_0()
+        .into_any_element()
+    })
+}
+
 impl Render for ThreadView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme.clone();
-        let count = self.transcript.turns.len();
-        let turns: Vec<AnyElement> = self
-            .transcript
-            .turns
-            .clone()
-            .iter()
-            .enumerate()
-            .map(|(index, turn)| self.turn(index, turn, index + 1 == count, cx))
-            .collect();
-        let approvals: Vec<_> = (0..self.transcript.approvals.len())
-            .map(|index| self.approval(index, cx))
-            .collect();
-        let opening = count == 0 && self.request_error.is_none();
-        let error = self
-            .request_error
-            .clone()
-            .filter(|_| self.transcript.error.is_none());
+        let lanes = self.lanes(window, cx);
         div()
             .size_full()
             .relative()
@@ -414,36 +551,21 @@ impl Render for ThreadView {
                     .id("ai-transcript")
                     .flex_1()
                     .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .items_center()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    .child(
-                        div()
-                            .w_full()
-                            .max_w(px(COLUMN + 2. * space::S6))
-                            .mx_auto()
-                            .px(px(space::S6))
-                            .pt(px(space::S4))
-                            .pb(px(space::S8))
-                            .flex()
-                            .flex_col()
-                            .gap(px(space::S8))
-                            .children(turns)
-                            .children(approvals)
-                            .when(opening, |column| {
-                                column.child(self.step_line(
-                                    "opening".into(),
-                                    "Starting",
-                                    None,
-                                    "running",
-                                    cx,
-                                ))
-                            })
-                            .children(
-                                error.map(|error| div().text_color(theme.ink_2).child(error)),
-                            ),
-                    ),
+                    .pt(px(space::S4))
+                    .pb(px(space::S8))
+                    .gap(px(space::S8))
+                    .children(lanes),
             )
-            .child(self.composer(cx))
+            .child(if self.context.can_reply {
+                self.composer(cx)
+            } else {
+                self.read_only_footer()
+            })
             .when(self.choosing_model, |page| page.child(self.model_menu(cx)))
     }
 }

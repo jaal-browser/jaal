@@ -15,6 +15,7 @@
 #include "base/scoped_multi_source_observation.h"
 #include "base/scoped_observation.h"
 #include "base/task/cancelable_task_tracker.h"
+#include "base/timer/timer.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection.h"
 #include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection_observer.h"
@@ -42,6 +43,7 @@ namespace jaal {
 
 class Importer;
 class BrowserService;
+class VaultTab;
 class JaalBrowserWindow;
 class ProfileDownloads;
 class ProfileExtensions;
@@ -251,12 +253,34 @@ class Engine : public TabStripModelObserver,
   jaal_status ImportPasswordsCsv(jaal_handle window, const char* path);
   jaal_status ImportStatus(char* json, uint32_t json_size, uint32_t* out_size);
 
-  jaal_status BrowserLeaseStart(jaal_handle tab, uint64_t* out_epoch);
+  jaal_status BrowserLeaseStart(jaal_handle tab, uint64_t* out_epoch,
+                               bool guarded = false,
+                               const GURL* initial_url = nullptr);
   jaal_status BrowserLeaseEnd(jaal_handle tab, uint64_t epoch);
+  jaal_status BrowserLeasePause(jaal_handle tab, uint64_t epoch);
   jaal_status BrowserSnapshot(jaal_handle tab, uint64_t epoch,
-                             jaal_browser_reply reply, void* user_data);
+                              jaal_browser_reply reply, void* user_data);
+  jaal_status RewindReadPage(jaal_handle tab, const char* url, uint32_t width,
+                            jaal_rewind_reply reply, void* user_data);
   jaal_status BrowserAct(jaal_handle tab, uint64_t epoch, const char* request,
                         jaal_browser_reply reply, void* user_data);
+  jaal_status BrowserScreenshot(jaal_handle tab, uint64_t epoch,
+                                jaal_browser_reply reply, void* user_data);
+  jaal_status BrowserApprovalResolve(jaal_handle tab, uint64_t epoch,
+                                      const char* request_id, bool approve);
+  jaal_status BrowserOpenLeased(jaal_handle window, const char* url,
+                                jaal_handle* out_tab, uint64_t* out_epoch);
+  jaal_status VaultListAccounts(jaal_handle tab, uint64_t epoch, char* json,
+                                uint32_t json_size, uint32_t* out_size);
+  jaal_status VaultListLogins(jaal_handle window, char* json,
+                              uint32_t json_size, uint32_t* out_size);
+  jaal_status VaultFill(jaal_handle tab, uint64_t epoch, const char* account_id,
+                        bool submit, jaal_browser_reply reply, void* user_data);
+  jaal_status VaultClear(jaal_handle tab, uint64_t epoch);
+  jaal_status VaultSealState(jaal_handle tab, uint8_t* out_sealed);
+  jaal_status VaultAuthenticate(jaal_handle window, const char* reason,
+                                jaal_browser_reply reply, void* user_data);
+  jaal_status VaultLock(jaal_handle window);
   jaal_status WindowSetPaint(jaal_handle window,
                              const jaal_window_paint* paint);
   jaal_status WindowSetStyle(jaal_handle window,
@@ -342,6 +366,7 @@ class Engine : public TabStripModelObserver,
     uint32_t favicon = 0;
     int index = -1;
     bool window_closing = false;
+    bool closed_before_commit = false;
     int find_matches = 0;
     int find_active = 0;
     bool find_final = false;
@@ -438,6 +463,16 @@ class Engine : public TabStripModelObserver,
   BrowserService* BrowserServiceForTab(jaal_handle tab);
   uint64_t browser_lease_epoch_ = 0;
 
+  // The tab's vault once its lease checks out, or null with `status` set.
+  VaultTab* VaultForLease(jaal_handle tab, uint64_t epoch, jaal_status& status);
+  // Locks `profile`'s vault and tells each of its windows.
+  void LockVault(Profile* profile);
+  // Locking Windows locks every vault. Polled: Chrome has no lock event on
+  // every platform, and ui::CheckIdleStateIsLocked is cheap.
+  void WatchScreenLock();
+  base::RepeatingTimer screen_lock_timer_;
+  bool screen_locked_ = false;
+
   // Each tab's favicon as the app last heard of it. `generation` is the
   // bitmap's Skia generation ID, so an icon that didn't change keeps its
   // image ID and the app doesn't copy it again.
@@ -511,6 +546,16 @@ class Engine : public TabStripModelObserver,
       browser_collection_observation_{this};
 
   base::WeakPtrFactory<Engine> weak_factory_{this};
+};
+
+// Marks the time the app spends inside one engine call. Every Api* entry
+// point holds one.
+class ScopedApiCall {
+ public:
+  ScopedApiCall() { Engine::Get().EnterApiCall(); }
+  ScopedApiCall(const ScopedApiCall&) = delete;
+  ScopedApiCall& operator=(const ScopedApiCall&) = delete;
+  ~ScopedApiCall() { Engine::Get().LeaveApiCall(); }
 };
 
 }  // namespace jaal

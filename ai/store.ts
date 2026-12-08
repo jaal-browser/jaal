@@ -73,6 +73,16 @@ export class Store {
     this.db.run("INSERT INTO messages (run_id,item_id,role,text) VALUES (?,?,'user',?)", [runId, crypto.randomUUID(), text]);
   }
 
+  browserReceipt(threadId: string, runId: string, text: string) {
+    this.db.run(`INSERT INTO messages (run_id,item_id,role,text)
+      SELECT id,'browser-receipt','browser',? FROM runs WHERE id=? AND thread_id=?
+      ON CONFLICT(run_id,item_id) DO UPDATE SET text=excluded.text`, [text, runId, threadId]);
+  }
+
+  rewindSent(runId: string, text: string) {
+    this.db.run("INSERT INTO messages (run_id,item_id,role,text) VALUES (?,?,'rewind',?)", [runId, crypto.randomUUID(), text]);
+  }
+
   disconnect() {
     this.db.transaction(() => {
       this.db.exec(`

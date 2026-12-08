@@ -19,6 +19,7 @@ Every task runs in its own worktree of this repo. The laptop has one Chromium ch
 
 - Never run `gn`, `autoninja` or `siso` in the Chromium checkout yourself, and never edit files there. `build.ts` and `apply.ts` hold the build slot; a direct run rewrites the tree under someone else's compile.
 - `bun engine/scripts/build.ts --status` shows who holds the slot, the queue and the build's progress. Waiting is normal. Never stop another worktree's build.
+- For a Windows Depot build, use the [Depot runbook](../../../docs/depot.md). The queued `bun engine/scripts/build.ts --compile-check` compiles jaal's C++ and patched Chromium sources, then records the clean commit.
 - A jaal-only engine change rebuilds in about 5 minutes plus the link. If a build recompiles hundreds of Chromium files, something rewrote a patched file. Check `out/Release/siso_explain` for the file named after "most recent input" and report it.
 - Point checks at the mirror (`JAAL_ENGINE_OUT`), never at `out/Release`. Chromium rewrites some files there in place during a build.
 - Build Rust through `bun run ui`, `bun run check`, `bun run check:changed` or `bun scripts/heavy.ts cargo ...`. They wait in the machine-wide heavy-job queue (two jobs, the second only with 4 GiB free) at Idle priority, so a waiting browser check isn't overtaken; plain `cargo` skips it. `build.ts --status` lists the queue. Never stop another worktree's cargo; the queue takes over as its jobs finish.

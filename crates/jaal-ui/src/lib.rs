@@ -12,9 +12,14 @@
 //! - `JAAL_UI_FAKE_ROWS`: how many fixture rows to show in the sidebar
 //!   for the scroll benchmark (default none).
 //! - `JAAL_UI_THEME`: `light` or `dark` (default: the system's).
+//! - `JAAL_UI_MOCK_PROFILE`: a folder the mock reads and saves its sidebar
+//!   layout and Library in, as a profile folder (default: memory only).
 //! - `JAAL_UI_FRAME=system`: keep the system title bar.
 //! - `JAAL_UI_OVERLAYS=gpui` or `--jaal-overlays=gpui`: use the shared client overlay.
 //! - `JAAL_UI_LOG`: a file that gets one line per engine event and UI action.
+//! - `JAAL_UI_VAULT_DEMO` (mock only): `picker`, `card`, `access` or
+//!   `activity` shows that vault surface with sample data
+//!   (shell/vault_ops.rs).
 //! - Setup (onboarding/), which a fresh profile shows before the browser
 //!   window unless `--jaal-skip-setup` is passed: `JAAL_UI_FAKE_IMPORT=1`
 //!   lists the design's fake browsers (`JAAL_UI_FAKE_IMPORT_MS`, how long
@@ -35,6 +40,7 @@ pub mod command_bar;
 mod composer;
 mod crash_view;
 pub mod downloads;
+mod drag;
 mod favicons;
 mod find_bar;
 pub mod icons;
@@ -50,8 +56,10 @@ pub mod mock;
 pub mod motion;
 pub mod onboarding;
 mod overlay;
+pub mod rewind;
 mod search_bangs;
 mod settings;
+mod settings_vault;
 mod settings_view;
 pub mod shell;
 pub mod sidebar;
@@ -59,12 +67,17 @@ pub mod site_controls;
 pub mod space_editor;
 pub mod space_icon;
 mod swipe;
+#[cfg(windows)]
+mod taskbar;
 pub mod text_input;
 pub mod theme;
+mod thread_browser_view;
 mod thread_view;
 pub mod ui;
 #[cfg(windows)]
 mod updates;
+mod vault;
+mod vault_view;
 
 #[cfg(target_os = "windows")]
 use jaal_engine::{ABI_MAJOR, sys};
@@ -200,6 +213,12 @@ fn start_browser(
             return None;
         }
     };
+    #[cfg(windows)]
+    if let Ok(hwnd) = engine.native_handle(window)
+        && !hwnd.is_null()
+    {
+        taskbar::set_identity(windows::Win32::Foundation::HWND(hwnd));
+    }
     browser_window.set(Some(window));
     let launch_settings = config.urls.iter().any(|url| settings::is_settings_url(url));
     config.urls.retain(|url| !settings::is_settings_url(url));
@@ -296,13 +315,14 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
     let mut browser_service_check = browser_service_check::Check::from_env(engine, &args);
     engine
         .on_event(move |event| {
-            if !matches!(
-                event,
+            match &event {
                 jaal_engine::Event::PageFavicon { .. }
-                    | jaal_engine::Event::ComposerCatalog { .. }
-                    | jaal_engine::Event::ComposerInput { .. }
-            ) {
-                log(&format!("{event:?}"));
+                | jaal_engine::Event::ComposerCatalog { .. }
+                | jaal_engine::Event::ComposerInput { .. } => {}
+                jaal_engine::Event::BrowserApproval { lease, json } => {
+                    log(&vault::submit::log_line(lease, json));
+                }
+                _ => log(&format!("{event:?}")),
             }
             #[cfg(windows)]
             restart_on_quit.on_event(&event);

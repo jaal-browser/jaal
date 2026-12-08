@@ -77,7 +77,7 @@ async function shortcut(page: Target, code: number) {
 const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
   env: {
     ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
-    JAAL_UI_URL: startPage, JAAL_UI_THEME: "light", JAAL_UI_LOG: log,
+    JAAL_UI_URL: startPage, JAAL_UI_THEME: "light", JAAL_UI_LOG: log, JAAL_UI_CHECK_AI_SETTINGS: "1",
   },
   stdout: "ignore", stderr: "ignore",
 });
@@ -134,13 +134,17 @@ try {
   const reveal = async (target: string) => {
     const settings = await waitFor("the settings view", 8_000, view);
     const [left, top, right, bottom] = ps("client", settings.hwnd).trim().split(/\s+/).map(Number);
+    const prefix = `ui: settings target ${target} `;
+    const latest = (after: number) => current().slice(after).split(/\r?\n/).findLast((entry) => entry.startsWith(prefix));
+    // A busy machine repaints late, so each turn waits for the repaint its
+    // wheel caused rather than a fixed time.
+    let line = latest(0);
     for (let turn = 0; turn < 20; turn++) {
-      const after = current().length;
-      await sleep(250);
-      const line = current().slice(after).split(/\r?\n/).findLast((entry) => entry.startsWith(`ui: settings target ${target} `));
       const [, y0, , y1] = (line ?? "").split(" ").slice(-4).map(Number);
       if (line && y0 >= 0 && y1 <= bottom - top) return;
+      const after = current().length;
       ps("postwheel", settings.hwnd, Math.floor((right - left) * 0.6), Math.floor((bottom - top) / 2), 1, "down");
+      line = await waitFor(`${target} to repaint`, 4_000, () => latest(after));
     }
     throw new Error(`${target} never scrolled into view`);
   };
@@ -154,6 +158,35 @@ try {
     const before = current().length;
     await click(`section-${section}`);
     await traced(`layout-${section}-${theme}`, before);
+  };
+  const askWithBrowserSwitch = async (enabled: boolean) => {
+    const target = `ai-feature-AiBrowser-${!enabled}`;
+    await reveal(target);
+    const changed = current().length;
+    await click(target);
+    await traced(`ai-feature-AiBrowser-${enabled}`, changed);
+    const settings = await waitFor("the settings view", 8_000, view);
+    ps("postkey", settings.hwnd, "esc");
+    await marker("ui: settings closed", changed);
+    const beforeAsk = current().length;
+    await shortcut(page, 0x4a);
+    await marker("ui: command bar opened (Ask)", beforeAsk);
+    const scale = Number((await waitFor("browser scale", 8_000, () => current().match(/scale: ([\d.]+)/)))[1]);
+    const bar = await waitFor("the command bar", 8_000, () => shared
+      ? sharedRegion(main.hwnd, log, "command-bar")
+      : children(main.hwnd).find((window) => window.visible && window.className === "Zed::Window"
+        && Math.abs(window.rect.right - window.rect.left - 876 * scale) < 4));
+    const prompt = "What is on this page?";
+    ps("postchars", bar.hwnd, prompt);
+    await marker(`ui: composer local Ask "${prompt}"`, beforeAsk);
+    ps("postkey", bar.hwnd, "enter");
+    const request = await marker("ui: Ask browser tools ", beforeAsk);
+    record(`ai settings: the next Ask honors Browser use ${enabled ? "on" : "off"}`,
+      request.trimEnd() === `ui: Ask browser tools ${enabled}`, request);
+    const reopening = current().length;
+    await shortcut(page, 0xbc);
+    await marker("ui: settings opened", reopening);
+    await openSection("Ai", "dark");
   };
   const setTheme = async (theme: "light" | "dark") => {
     await openSection("Appearance", theme === "dark" ? "light" : "dark");
@@ -186,7 +219,9 @@ try {
   await marker("ui: settings opened", opened);
   await openSection("Ai", "light");
   await marker("ui: AI providers checked", opened, 20_000);
-  const checked = current().length;
+  // The rows repaint as soon as the check lands, often before the wait
+  // above returns, so read on from the check's own line.
+  const checked = current().lastIndexOf("ui: AI providers checked");
   await traced("ai-provider-codex-signedIn-default", checked);
   await traced("ai-provider-claude-signedOut-other", checked);
   record("ai settings: Codex shows signed in and default, Claude signed out", true, "from the recorded providers");
@@ -260,6 +295,9 @@ try {
   await shortcut(page, 0xbc);
   await marker("ui: settings opened", before);
   await openSection("Ai", "dark");
+
+  await askWithBrowserSwitch(false);
+  await askWithBrowserSwitch(true);
 
   before = current().length;
   await click("ai-master-true");

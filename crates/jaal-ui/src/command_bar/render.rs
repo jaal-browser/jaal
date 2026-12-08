@@ -2,14 +2,14 @@
 //! column of text: the field's icon, every row's icon and the chips line up
 //! on the same left edge, and each row says on its right what it is.
 
-mod chips;
+pub(super) mod chips;
 
 use gpui::{AnimationExt, AnyElement, Context, Window, div, prelude::*, px, svg};
 use jaal_engine::Tab;
 
 use super::{
     AcceptCompletion, AskDraft, BAR_RADIUS, BLUR, BarMode, CONTEXT, ChooseModel, CommandBar,
-    Disposition, FOOTER_HEIGHT, INPUT_HEIGHT, LIST_PADDING, MARGIN, OpenInBackground, OpenInNewTab,
+    Disposition, FOOTER_HEIGHT, INPUT_HEIGHT, LIST_PADDING, OpenInBackground, OpenInNewTab,
     SearchLibrary, SelectNext, SelectPrevious, TILE_GAP, TILE_ROW_PADDING, bar_height,
     glass_shadow,
 };
@@ -92,8 +92,21 @@ impl CommandBar {
             .into_any_element()
     }
 
+    /// An Ask row names the model on the chip, as the footer does.
+    fn detail(&self, row: &Row) -> String {
+        if matches!(row.pick, Pick::Ask(_)) && !row.detail.is_empty() && !self.no_provider() {
+            format!(
+                "Ask {} in a new thread",
+                self.model_name(&self.current_model())
+            )
+        } else {
+            row.detail.clone()
+        }
+    }
+
     fn render_row(&self, row: &Row, top: bool, selected: bool) -> gpui::Div {
         let theme = &self.theme;
+        let detail_text = self.detail(row);
         let text = if top {
             div()
                 .flex_1()
@@ -107,7 +120,7 @@ impl CommandBar {
                             .truncate()
                             .caption()
                             .text_color(theme.ink_3)
-                            .child(row.detail.clone()),
+                            .child(detail_text),
                     )
                 })
         } else {
@@ -117,7 +130,7 @@ impl CommandBar {
                 .truncate()
                 .caption()
                 .text_color(theme.ink_3)
-                .child(row.detail.clone());
+                .child(detail_text);
             // When the row is short of room, the detail gives way long
             // before the title does.
             detail.style().flex_shrink = Some(16.);
@@ -298,22 +311,36 @@ impl CommandBar {
         } else {
             format!("Ask {}", self.model_name(&self.current_model()))
         };
-        let enter = picked.as_ref().map(|pick| match pick {
-            Pick::Ask(_) => ask_word.clone(),
-            _ => action_word(pick, kind, self.context.mode),
-        });
+        // With AI off a new tab's bar only opens things.
+        let simple = !self.context.ai_available
+            && self.context.mode == BarMode::NewTab
+            && !self.commands_mode;
+        let enter = if simple {
+            Some("Open".to_owned())
+        } else {
+            picked.as_ref().map(|pick| match pick {
+                Pick::Ask(_) => ask_word.clone(),
+                _ => action_word(pick, kind, self.context.mode),
+            })
+        };
         let can_ask = self.context.ai_available
             && !self.commands_mode
             && !self.choosing_model
             && !self.needs_provider
             && !matches!(picked, Some(Pick::Ask(_)));
-        let left = if self.mention.is_some() {
-            Some(hint("Esc", "Done adding tabs".into()))
+        let left = if simple {
+            None
+        } else if self.mention.is_some() && !self.choosing_model {
+            Some(("Esc", "Done adding tabs"))
         } else if self.typed.is_empty() && !self.commands_mode && !self.choosing_model {
-            Some(hint(">", "Commands".into()))
+            Some((">", "Commands"))
         } else {
             None
         };
+        if std::env::var_os("JAAL_UI_CHECK_AI_OFF").is_some() {
+            self.log_controls(left, enter.as_deref(), can_ask.then_some(ask_word.as_str()));
+        }
+        let left = left.map(|(keys, word)| hint(keys, word.into()));
         div()
             .h(px(FOOTER_HEIGHT as f32))
             .flex_none()
@@ -333,6 +360,34 @@ impl CommandBar {
                     .child("\u{b7}")
                     .child(hint("Ctrl \u{21b5}", ask_word.clone()))
             })
+    }
+}
+
+impl CommandBar {
+    /// The footer's hints and the list's kinds, for the AI-off check.
+    fn log_controls(&self, left: Option<(&str, &str)>, enter: Option<&str>, ask: Option<&str>) {
+        let hints: Vec<(&str, &str)> = left
+            .into_iter()
+            .chain(
+                enter
+                    .filter(|word| !word.is_empty())
+                    .map(|word| ("\u{21b5}", word)),
+            )
+            .chain(ask.map(|word| ("Ctrl \u{21b5}", word)))
+            .collect();
+        let kinds: Vec<_> = (0..self.results.picks().len())
+            .filter_map(|index| self.results.kind_at(index))
+            .collect();
+        let attachment = self.context.ask_tab.is_some()
+            && self
+                .results
+                .picks()
+                .iter()
+                .any(|pick| matches!(pick, Pick::Ask(_)));
+        crate::log(&format!(
+            "ui: composer controls {:?} {hints:?} {kinds:?} attachment={attachment}",
+            self.typed
+        ));
     }
 }
 
@@ -542,17 +597,16 @@ impl Render for CommandBar {
             .flatten();
         let footer = self.footer();
         let height = bar_height(self.list_height()) as f32;
+        let margin = self.fit.margin as f32;
 
         div()
             .size_full()
-            .when(self.engine.is_mock(), |bar| {
-                bar.h(px(height + 2. * MARGIN as f32))
-            })
+            .when(self.engine.is_mock(), |bar| bar.h(px(height + 2. * margin)))
             .relative()
             // Room for the shadow. A click here is a click outside the bar.
-            .p(px(MARGIN as f32))
+            .p(px(margin))
             .children(glass_shadow(
-                MARGIN as f32,
+                margin,
                 self.fit.width as f32,
                 height,
                 BAR_RADIUS,
@@ -603,6 +657,9 @@ impl Render for CommandBar {
                     .on_action(cx.listener(|this, _: &crate::shell::NewTab, _, cx| {
                         this.hand_to_shell(crate::shell::Shortcut::NewTab, cx)
                     }))
+                    .on_action(cx.listener(|this, _: &crate::shell::OpenAsk, _, cx| {
+                        this.hand_to_shell(crate::shell::Shortcut::OpenAsk, cx)
+                    }))
                     .on_action(cx.listener(|this, _: &crate::shell::FocusAddress, _, cx| {
                         this.hand_to_shell(crate::shell::Shortcut::FocusAddress, cx)
                     }))
@@ -627,7 +684,7 @@ impl Render for CommandBar {
                     })
                     // The glass: a tint over the page the engine blurred, with
                     // the design's hairline as its edge.
-                    .bg(if self.engine.is_mock() {
+                    .bg(if self.engine.is_mock() || self.fit.over_sidebar {
                         theme.menu
                     } else {
                         theme.bar_fill()

@@ -372,7 +372,8 @@ jobs:
 
       - name: Run the daily-use check
         if: '!cancelled() && steps.install.outcome == ''success'''
-        timeout-minutes: 20
+        # check-daily includes a 30-minute soak after its smoke checks.
+        timeout-minutes: 45
         run: bun engine/scripts/check-daily.ts
 
       - name: Upload browser check evidence

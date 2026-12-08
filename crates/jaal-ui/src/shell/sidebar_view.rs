@@ -70,58 +70,6 @@ impl Shell {
         self.tabs.iter().find(|row| row.tab == tab)
     }
 
-    /// The space a tab's place is in. Favorites are in every space.
-    pub(super) fn space_of(&self, place: Place) -> Option<Id> {
-        match place {
-            Place::Today(space) => Some(space),
-            Place::Pinned(id) => self.layout.space_of_node(id),
-            Place::Favorite(_) => None,
-        }
-    }
-
-    /// A new tab: where the last session had it, where the sidebar asked for
-    /// it, or in the active space's Today.
-    pub(super) fn on_tab_inserted(
-        &mut self,
-        tab: Tab,
-        index: Option<usize>,
-        cx: &mut Context<Self>,
-    ) {
-        let index = index.unwrap_or(self.strip.len()).min(self.strip.len());
-        self.strip.insert(index, tab);
-        let launching = self.launch_tabs > 0;
-        self.launch_tabs = self.launch_tabs.saturating_sub(1);
-        let restored = self
-            .restoring
-            .as_ref()
-            .and_then(|places| places.get(index).copied())
-            .filter(|place| self.place_is_free(*place));
-        let place = restored.unwrap_or(Place::Today(self.layout.active_space));
-        if let std::collections::hash_map::Entry::Vacant(entry) = self.places.entry(tab) {
-            entry.insert(place);
-            if self.restoring.is_none()
-                && !launching
-                && !self.startup_pages
-                && self.settings.new_tabs_at_top
-            {
-                self.new_today.push(tab);
-            }
-        }
-        self.save_layout();
-        self.schedule_tab_strip_sync(cx);
-    }
-
-    /// Whether a restored tab may take this place: its item or space still
-    /// exists, and no other tab has it.
-    fn place_is_free(&self, place: Place) -> bool {
-        match place {
-            Place::Today(space) => self.layout.space(space).is_some(),
-            Place::Pinned(id) | Place::Favorite(id) => {
-                self.layout.saved(id).is_some() && self.tab_for(place).is_none()
-            }
-        }
-    }
-
     pub(super) fn on_tab_removed(&mut self, tab: Tab, window_closing: bool, keep_pin: bool) {
         self.strip.retain(|other| *other != tab);
         self.new_today.retain(|other| *other != tab);
@@ -284,6 +232,14 @@ impl Shell {
                     .iter()
                     .filter_map(|(_, node)| self.tab_for(Place::Pinned(node.id()))),
             );
+        }
+        for thread in self
+            .ai
+            .threads
+            .iter()
+            .filter(|thread| !thread.closed && thread.space == self.layout.active_space)
+        {
+            order.extend(self.owned_thread_tabs(thread));
         }
         order.extend(self.today_tabs(self.layout.active_space));
         order
@@ -458,6 +414,9 @@ impl Shell {
         };
         log(&format!("ui: deleted space {}", space.name));
         let mut closing = self.today_tabs(id);
+        closing.extend(self.strip.iter().copied().filter(
+            |tab| matches!(self.places.get(tab), Some(Place::Thread { space, .. }) if *space == id),
+        ));
         for (_, node) in sidebar::visible(&space.pinned) {
             if let Some(tab) = self.tab_for(Place::Pinned(node.id())) {
                 closing.push(tab);
@@ -488,10 +447,10 @@ impl Shell {
             return;
         };
         let shell = cx.entity().downgrade();
-        let system_dark = self.dark;
-        let right = self.layout.sidebar_right;
-        self.space_editor =
-            Some(cx.new(|cx| SpaceEditor::new(shell, space, mode, system_dark, right, window, cx)));
+        let (system_dark, right, ai) = (self.dark, self.layout.sidebar_right, self.space_ai(id));
+        self.space_editor = Some(cx.new(|cx| {
+            SpaceEditor::new(shell, space, mode, system_dark, right, window, cx).with_ai(ai)
+        }));
         self.space_editor_picker = false;
         self.apply_layout(cx);
         cx.notify();
@@ -555,7 +514,7 @@ impl Shell {
         }
     }
 
-    /// "Move to space ›": every space but the one it is in.
+    /// "Move to space â€º": every space but the one it is in.
     fn move_entries(&self, from: Option<Id>, action: impl Fn(Id) -> Action) -> Option<Entry> {
         let others: Vec<Entry> = self
             .layout
@@ -573,7 +532,7 @@ impl Shell {
         (!others.is_empty()).then(|| Entry::submenu(Some(icons::SPACES), "Move to space", others))
     }
 
-    /// "Move to folder ›": the folders of `space`, nested ones indented,
+    /// "Move to folder â€º": the folders of `space`, nested ones indented,
     /// leaving out `skip` and what is inside it.
     fn folder_entries(
         &self,
@@ -707,6 +666,7 @@ impl Shell {
             ],
             Node::Folder { .. } => vec![
                 Entry::item(None, "Rename", Action::RenameFolder(id)),
+                Entry::item(None, "What goes here", Action::CleanupFolderRule(id)),
                 Entry::item(None, "Change color", Action::RecolorFolder(id)),
                 Entry::item(
                     Some(icons::FOLDER),
@@ -826,6 +786,11 @@ impl Shell {
                 self.start_rename(id, cx);
             }
             Action::RenameFolder(id) => self.start_rename(id, cx),
+            Action::CleanupFolderRule(id) => {
+                if let Some(space) = self.layout.space_of_node(id) {
+                    self.open_cleanup_rule(Some((space, Some(id))), window, cx);
+                }
+            }
             Action::RecolorFolder(id) => {
                 if let Some(Node::Folder { color, .. }) = self.layout.node_mut(id) {
                     *color = color.next();
@@ -985,6 +950,11 @@ impl Shell {
                 let spot = target.spot();
                 match dragged {
                     Dragged::Tab(tab) => {
+                        if matches!(self.places.get(&tab), Some(Place::Today(_)))
+                            && let Spot::Into(folder) = spot
+                        {
+                            self.record_cleanup_move(tab, space, Some(folder));
+                        }
                         let saved = self.saved_from_tab(tab);
                         let id = saved.id;
                         self.places.insert(tab, Place::Pinned(id));
@@ -1046,6 +1016,10 @@ impl Shell {
             Target::Space(space) => {
                 match dragged {
                     Dragged::Tab(tab) => {
+                        if matches!(self.places.get(&tab), Some(Place::Today(source)) if *source != space)
+                        {
+                            self.record_cleanup_move(tab, space, None);
+                        }
                         if self.places.get(&tab) == Some(&Place::Today(active))
                             && Some(tab) == self.active
                             && space != active
@@ -1094,7 +1068,7 @@ impl Shell {
     }
 
     /// A favorite or pinned item for an open tab, from what it shows now.
-    fn saved_from_tab(&mut self, tab: Tab) -> Saved {
+    pub(super) fn saved_from_tab(&mut self, tab: Tab) -> Saved {
         let (url, title) = self
             .row_for(tab)
             .map(|row| (row.url.clone(), row.title.to_string()))
@@ -1211,21 +1185,6 @@ impl Shell {
                 row.bg(surface)
             })
             .when_some(settle, |row, t| row.shadow(lifted_shadow(theme, t)))
-    }
-
-    /// Where the lifted rows would land in a list: a row-sized slot tinted
-    /// with the accent, at the depth of the folder it would land in.
-    fn render_gap(&self, depth: usize) -> AnyElement {
-        self.slide(
-            Mark::Gap,
-            div()
-                .h(px(ROW))
-                .flex_none()
-                .ml(px(drag::INDENT * depth as f32))
-                .rounded(px(10.))
-                .bg(self.theme.accent_fill)
-                .into_any_element(),
-        )
     }
 
     fn render_space_label(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1515,6 +1474,7 @@ impl Shell {
             .text_color(theme.ink_3)
             .child("Today")
             .child(div().flex_1().h(px(1.)).bg(theme.line))
+            .child(self.render_cleanup_button(cx))
             .child(
                 div()
                     .id("clear-today")
@@ -1526,18 +1486,21 @@ impl Shell {
             )
     }
 
-    /// A Today tab. `next` is the tab shown below it, past any gap.
-    fn render_today_tab(
+    /// A tab's row. `slot` is the tab shown below it, past any gap, when
+    /// the row is a place in Today; a thread's tabs have none.
+    pub(super) fn render_today_tab(
         &self,
         index: usize,
         row: &TabRow,
-        next: Option<Tab>,
+        slot: Option<Option<Tab>>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme.clone();
         let tab = row.tab;
         let dragged = Dragged::Tab(tab);
-        self.mark_kind(Mark::Row(dragged), SlotKind::Tab { tab, next });
+        if let Some(next) = slot {
+            self.mark_kind(Mark::Row(dragged), SlotKind::Tab { tab, next });
+        }
         let active = Some(tab) == self.active;
         let element = div()
             .id(("tab", super::tab_element_id(tab)))
@@ -1577,10 +1540,11 @@ impl Shell {
                 cx,
             ));
         let element = self.interactive(element, dragged, self.tab_menu(tab), cx);
-        self.slide(
-            Mark::Row(dragged),
-            self.arrive(element, ("today-in", super::tab_element_id(tab)), index),
-        )
+        let element = self.arrive(element, ("today-in", super::tab_element_id(tab)), index);
+        match slot {
+            Some(_) => self.slide(Mark::Row(dragged), element),
+            None => element,
+        }
     }
 
     /// A row that slides in and fades up the first time it shows: a new
@@ -1623,7 +1587,7 @@ impl Shell {
                 Some(tab) => {
                     let next = rows[index + 1..].iter().flatten().next().copied();
                     let row = self.row_for(*tab)?;
-                    Some(self.render_today_tab(index, row, next, cx))
+                    Some(self.render_today_tab(index, row, Some(next), cx))
                 }
                 None => Some(self.render_gap(0)),
             })
@@ -1694,6 +1658,7 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .child(self.render_today_header(cx))
+                    .children(self.render_cleanup_panel(cx))
                     .child(
                         div()
                             .id("new-tab")
@@ -1866,16 +1831,7 @@ impl Shell {
             .map(|(index, entry)| {
                 let id = if top_level { index } else { 1000 + index };
                 let row = |icon: &Option<&'static str>, label: &SharedString| {
-                    div()
-                        .id(("menu-item", id))
-                        .h(px(menu::ITEM_HEIGHT))
-                        .flex_none()
-                        .px(px(9.))
-                        .flex()
-                        .items_center()
-                        .gap(px(9.))
-                        .rounded(px(7.))
-                        .hover(|style| style.bg(theme.accent_fill))
+                    menu::row(("menu-item", id), &theme)
                         .child(match icon {
                             Some(icon) => svg()
                                 .path(*icon)
@@ -1990,23 +1946,8 @@ impl Shell {
     }
 
     fn menu_box(&self, id: &'static str, rows: Vec<AnyElement>) -> gpui::Stateful<gpui::Div> {
-        let theme = &self.theme;
-        div()
-            .id(id)
-            .occlude()
+        menu::surface(id, &self.theme, self.shared_overlay)
             .w(px(menu::WIDTH))
-            .flex()
-            .flex_col()
-            .p(px(menu::PADDING))
-            .rounded(px(menu::RADIUS))
-            .when(self.shared_overlay, |menu| {
-                menu.relative()
-                    .child(crate::overlay::body(id, menu::RADIUS, 0.))
-            })
-            .bg(theme.menu)
-            .border_1()
-            .border_color(theme.glass_edge)
-            .shadow(theme.glass_shadow.clone())
             .children(rows)
     }
 

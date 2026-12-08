@@ -176,6 +176,8 @@ pub enum Place {
     Pinned(Id),
     /// A tab in a space's Today list.
     Today(Id),
+    /// An open tab the user attached to an AI thread.
+    Thread { space: Id, owner: [u8; 16] },
 }
 
 /// Where a dragged entry lands in a list: before an entry, inside a folder,
@@ -194,6 +196,9 @@ pub struct Layout {
     pub favorites: Vec<Saved>,
     pub spaces: Vec<Space>,
     pub active_space: Id,
+    /// Set when the Agent profile creates its own space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_space: Option<Id>,
     /// Each open tab's place, in the window's tab order when last saved.
     pub tabs: Vec<Place>,
     /// The sidebar hides and slides back over the page at the window's left
@@ -231,6 +236,7 @@ impl Default for Layout {
                 pinned: Vec::new(),
             }],
             active_space: 1,
+            agent_space: None,
             tabs: Vec::new(),
             compact: false,
             sidebar_width: default_sidebar_width(),

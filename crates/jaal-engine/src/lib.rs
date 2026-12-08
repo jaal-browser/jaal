@@ -5,17 +5,17 @@
 //! main thread), and events arrive later from the top of the loop, never from
 //! inside a call. See docs/engine.md › The C API.
 
+pub use jaal_engine_sys as sys;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::fmt;
 use std::marker::PhantomData;
 
-pub use jaal_engine_sys as sys;
-
 mod browser_service;
 pub use browser_service::BrowserLease;
-
 #[cfg(feature = "mock")]
 pub mod mock;
+#[cfg(windows)]
+mod windows;
 
 pub const ABI_MAJOR: u32 = sys::JAAL_ENGINE_ABI_MAJOR;
 const OVERLAY_ABI_MINOR: u32 = 15;

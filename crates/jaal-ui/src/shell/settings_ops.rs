@@ -4,13 +4,14 @@ use serde_json::json;
 
 use super::Shell;
 use crate::{
+    ai::providers,
     command_bar::child_window_options,
     icons, log,
     look::{Look, Mode},
     onboarding::{steps, system},
     overlay::Hosted,
     settings::{Archive, Control, OptionItem, ROWS, Section, Setting},
-    settings_view::{SettingsView, Snapshot},
+    settings_view::{AiSnapshot, SettingsView, Snapshot},
     theme::{SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, Theme},
 };
 
@@ -130,7 +131,9 @@ impl Shell {
                 log("ui: could not attach settings");
             }
         }
-        self.check_provider_status(cx);
+        if self.settings.ai.enabled {
+            self.check_providers(cx);
+        }
         cx.notify();
     }
 
@@ -188,6 +191,12 @@ impl Shell {
                 .map(|row| (row.id, self.setting_control(row.id)))
                 .collect(),
             status: self.settings_status.clone(),
+            ai: AiSnapshot {
+                settings: self.settings.ai.clone(),
+                providers: self.providers.clone(),
+                busy: self.provider_busy.clone(),
+                checking: self.provider_checking,
+            },
         }
     }
 
@@ -291,7 +300,11 @@ impl Shell {
             Bangs => Control::BangCatalog,
             Keywords => button("Manage", "Add your own site search shortcuts"),
             Autoplay => pref_switch("block_autoplay"),
-            AdBlocking | Rewind => status("Coming"),
+            AdBlocking => status("Coming"),
+            AiEnabled | Codex | Claude | DefaultModel | SmallModel | AiThreads | AiBrowser
+            | AiCleanup | Rewind | AiOtherApps | AiTools | AiAgents | AiSites | AiData => {
+                Control::Ai
+            }
             ClearData => button("Open", "History, cookies and cached files"),
             Cookies => pref("cookie_controls", &|pref| Control::Switch {
                 on: pref.value.as_i64() == Some(1),
@@ -303,13 +316,6 @@ impl Shell {
             SavePasswords => pref_switch("save_passwords"),
             Import => button("Import", "Bring passwords from another browser"),
             Extensions => button("Manage", "Enable, configure or remove extensions"),
-            Codex => status(&self.provider_status.0),
-            Claude => status(&self.provider_status.1),
-            DefaultModel => text(
-                self.settings.default_model.clone(),
-                "Provider default",
-                true,
-            ),
             Version => status(&self.build_info.0),
             Channel => status(&self.build_info.1),
             CheckUpdates => self.update_control(),
@@ -349,18 +355,20 @@ impl Shell {
                 settings.new_tabs_at_top = value == "true";
                 self.save_settings(settings)
             }
-            Setting::DefaultModel => {
-                let value = value.trim();
-                if value.len() > 100
-                    || !value
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_.:/".contains(&byte))
-                {
-                    Err("Enter a model ID, or leave it empty to use the provider default.".into())
-                } else {
-                    settings.default_model = value.into();
-                    self.save_settings(settings)
-                }
+            Setting::AiEnabled
+            | Setting::AiThreads
+            | Setting::AiBrowser
+            | Setting::AiCleanup
+            | Setting::Rewind
+            | Setting::AiOtherApps
+            | Setting::DefaultModel
+            | Setting::SmallModel
+            | Setting::Codex
+            | Setting::Claude => {
+                let Some(result) = self.change_ai_setting(id, value, settings, cx) else {
+                    return;
+                };
+                result
             }
             Setting::SidebarSide => {
                 self.set_sidebar_right(value == "right", cx);
@@ -411,6 +419,98 @@ impl Shell {
         cx.notify();
     }
 
+    /// Settings › AI's rows. None when the value means nothing to the row.
+    fn change_ai_setting(
+        &mut self,
+        id: Setting,
+        value: &str,
+        mut settings: crate::settings::Settings,
+        cx: &mut Context<Self>,
+    ) -> Option<Result<(), String>> {
+        let result = match id {
+            Setting::AiEnabled => {
+                settings.ai.enabled = value == "true";
+                let result = self.save_settings(settings);
+                if result.is_ok() {
+                    if self.settings.ai.enabled {
+                        self.check_providers(cx);
+                    } else {
+                        self.ai.stop();
+                        self.hide_thread(false, cx);
+                    }
+                }
+                result
+            }
+            Setting::AiThreads
+            | Setting::AiBrowser
+            | Setting::AiCleanup
+            | Setting::Rewind
+            | Setting::AiOtherApps => {
+                let on = value == "true";
+                match id {
+                    Setting::AiThreads => settings.ai.threads = on,
+                    Setting::AiBrowser => settings.ai.browser_use = on,
+                    Setting::AiCleanup => settings.ai.cleanup = on,
+                    Setting::Rewind => settings.ai.rewind_ask = on,
+                    _ => settings.ai.other_apps = on,
+                }
+                let result = self.save_settings(settings);
+                if result.is_ok() && id == Setting::AiThreads && !on {
+                    self.hide_thread(false, cx);
+                }
+                result
+            }
+            Setting::DefaultModel | Setting::SmallModel => {
+                // "provider\tmodel" from the model menu.
+                let (provider, model) = value.split_once('\t').unwrap_or((value, ""));
+                if !self.offers_model(provider, model) {
+                    Err("That model isn't offered by a signed-in provider.".into())
+                } else if id == Setting::DefaultModel {
+                    settings.ai.provider = provider.into();
+                    settings.ai.models.insert(provider.into(), model.into());
+                    self.save_settings(settings)
+                } else {
+                    settings.ai.small_provider = provider.into();
+                    settings.ai.small_model = model.into();
+                    self.save_settings(settings)
+                }
+            }
+            Setting::Codex | Setting::Claude => {
+                let provider = id.provider().unwrap_or_default();
+                match value {
+                    "enable" | "disable" => {
+                        settings.ai.disabled.retain(|item| item != provider);
+                        if value == "disable" {
+                            settings.ai.disabled.push(provider.into());
+                        }
+                        self.save_settings(settings)
+                    }
+                    "default" => {
+                        settings.ai.provider = provider.into();
+                        self.save_settings(settings)
+                    }
+                    "sign-in" | "sign-out" => {
+                        // Connecting an account is how AI gets turned on
+                        // (docs/ai.md, section 9).
+                        let saved = if value == "sign-in" && !settings.ai.enabled {
+                            settings.ai.enabled = true;
+                            self.save_settings(settings)
+                        } else {
+                            Ok(())
+                        };
+                        if saved.is_ok() {
+                            self.sign_provider(provider, value == "sign-in", cx);
+                        }
+                        saved
+                    }
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        Some(result)
+    }
+
     fn save_settings(&mut self, settings: crate::settings::Settings) -> Result<(), String> {
         if let Some(error) = &self.settings_error {
             return Err(error.clone());
@@ -419,9 +519,89 @@ impl Shell {
             settings
                 .save(path)
                 .map_err(|error| format!("Could not save settings ({error})."))?;
+            if settings.ai != self.settings.ai
+                && let Some(profile) = path.parent()
+            {
+                settings
+                    .ai
+                    .save(profile)
+                    .map_err(|error| format!("Could not save AI settings ({error})."))?;
+            }
         }
         self.settings = settings;
         Ok(())
+    }
+
+    /// Whether a checked provider lists this model. An empty model is the
+    /// account's default.
+    fn offers_model(&self, provider: &str, model: &str) -> bool {
+        self.providers
+            .as_ref()
+            .and_then(|list| list.instance(provider))
+            .is_some_and(|instance| {
+                model.is_empty() || instance.models.iter().any(|item| item.id == model)
+            })
+    }
+
+    /// A Clean up request for jaal-ai, on the small-jobs provider and model.
+    pub(crate) fn cleanup_request(
+        &self,
+        task: &str,
+        input: serde_json::Value,
+    ) -> serde_json::Value {
+        let small = crate::ai::providers::small_choice(&self.settings.ai, self.providers.as_ref());
+        serde_json::json!({
+            "method": "cleanup", "task": task, "input": input,
+            "provider": small.provider, "model": small.model,
+        })
+    }
+
+    /// What the space editor's Model row shows. None while threads are off.
+    pub(crate) fn space_ai(
+        &self,
+        space: crate::sidebar::Id,
+    ) -> Option<crate::space_editor::SpaceAi> {
+        self.settings
+            .ai
+            .threads_on()
+            .then(|| crate::space_editor::SpaceAi {
+                settings: self.settings.ai.clone(),
+                providers: self.providers.clone(),
+                model: self.settings.space_models.get(&space).cloned(),
+            })
+    }
+
+    /// "Model for this space" from the space editor. None follows the
+    /// default model.
+    pub(crate) fn set_space_model(
+        &mut self,
+        space: crate::sidebar::Id,
+        model: Option<crate::settings::ModelRef>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut settings = self.settings.clone();
+        match model {
+            Some(model) if self.offers_model(&model.provider, &model.model) => {
+                settings.space_models.insert(space, model);
+            }
+            Some(_) => return,
+            None => {
+                settings.space_models.remove(&space);
+            }
+        }
+        match self.save_settings(settings) {
+            Ok(()) => {
+                log(&format!(
+                    "ui: space model {}",
+                    self.settings.space_models.get(&space).map_or(
+                        "default".into(),
+                        |model| format!("{}/{}", model.provider, model.model)
+                    )
+                ))
+            }
+            Err(error) => log(&format!("ui: space model not saved: {error}")),
+        }
+        cx.notify();
     }
 
     fn write_pref(&self, name: &str, value: serde_json::Value) -> Result<(), String> {
@@ -511,14 +691,67 @@ impl Shell {
         let _ = cx;
     }
 
-    fn check_provider_status(&mut self, cx: &mut Context<Self>) {
+    /// Asks jaal-ai for each provider's status and models. Settings shows
+    /// the cached list until the answer arrives.
+    fn check_providers(&mut self, cx: &mut Context<Self>) {
+        let Some(profile) = self.ai.profile().map(std::path::Path::to_owned) else {
+            return;
+        };
+        if self.provider_checking {
+            return;
+        }
+        self.provider_checking = true;
         let task = cx
             .background_executor()
-            .spawn(async { crate::ai::login_status() });
+            .spawn(async move { providers::probe(&profile) });
         cx.spawn(async move |shell, cx| {
-            let status = task.await;
+            let result = task.await;
             let _ = shell.update(cx, |this, cx| {
-                this.provider_status = status;
+                this.provider_checking = false;
+                match result {
+                    Ok(list) => {
+                        log("ui: AI providers checked");
+                        this.providers = Some(list);
+                    }
+                    Err(error) => this.settings_status = Some(error),
+                }
+                this.refresh_settings(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Runs the provider's own sign-in (it opens the browser) or sign-out,
+    /// then checks again.
+    fn sign_provider(&mut self, provider: &str, sign_in: bool, cx: &mut Context<Self>) {
+        let Some(profile) = self.ai.profile().map(std::path::Path::to_owned) else {
+            return;
+        };
+        if self.provider_busy.is_some() {
+            return;
+        }
+        let message = if sign_in {
+            "Finish signing in in your browser…"
+        } else {
+            "Signing out…"
+        };
+        self.provider_busy = Some((provider.into(), message.into()));
+        let id = provider.to_owned();
+        let task = cx
+            .background_executor()
+            .spawn(async move { providers::sign(&profile, &id, sign_in) });
+        cx.spawn(async move |shell, cx| {
+            let result = task.await;
+            let _ = shell.update(cx, |this, cx| {
+                this.provider_busy = None;
+                if let Err(error) = result {
+                    this.settings_status = Some(error);
+                }
+                log(&format!(
+                    "ui: AI provider {} finished",
+                    if sign_in { "sign-in" } else { "sign-out" }
+                ));
+                this.check_providers(cx);
                 this.refresh_settings(cx);
             });
         })

@@ -519,6 +519,22 @@ switch ($Command) {
     $wp = [IntPtr](($amount -band 0xFFFF) -shl 16)
     [void][JaalWin]::PostMessageW($h, 0x020E, $wp, $lp)  # WM_MOUSEHWHEEL
   }
+  "postwheel" {
+    # D notches of the wheel at client pixel (B, C), E "up" or "down",
+    # posted so the pointer and the foreground stay the user's. Wheel
+    # messages carry screen coordinates.
+    $h = [IntPtr][long]$A
+    $p = New-Object JaalWin+POINT
+    $p.X = [int]$B; $p.Y = [int]$C
+    [void][JaalWin]::ClientToScreen($h, [ref]$p)
+    $lp = [IntPtr](([int]$p.Y -shl 16) -bor ([int]$p.X -band 0xFFFF))
+    $amount = if ($E -eq "up") { 120 } else { -120 }
+    $wp = [IntPtr](($amount -band 0xFFFF) -shl 16)
+    for ($i = 0; $i -lt [int]$D; $i++) {
+      [void][JaalWin]::PostMessageW($h, 0x020A, $wp, $lp)  # WM_MOUSEWHEEL
+      Start-Sleep -Milliseconds 15
+    }
+  }
   "postxbutton" {
     # The mouse's back (D = 1) or forward (D = 2) button at client pixel
     # (B, C), pressed and let go.

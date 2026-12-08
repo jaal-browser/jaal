@@ -131,7 +131,7 @@ impl Shell {
         match self.places.get(&tab)? {
             Place::Today(_) => Some(Dragged::Tab(tab)),
             Place::Pinned(id) => Some(Dragged::Node(*id)),
-            Place::Favorite(_) => None,
+            Place::Favorite(_) | Place::Thread { .. } => None,
         }
     }
 
@@ -150,6 +150,21 @@ impl Shell {
     /// What a drop beside `mark` means, for this frame's hit tests.
     pub(super) fn mark_kind(&self, mark: Mark, kind: SlotKind) {
         self.drag.motion.borrow_mut().kinds.insert(mark, kind);
+    }
+
+    /// Where the lifted rows would land in a list: a row-sized slot tinted
+    /// with the accent, at the depth of the folder it would land in.
+    pub(super) fn render_gap(&self, depth: usize) -> AnyElement {
+        self.slide(
+            Mark::Gap,
+            div()
+                .h(px(super::sidebar_view::ROW))
+                .flex_none()
+                .ml(px(drag::INDENT * depth as f32))
+                .rounded(px(10.))
+                .bg(self.theme.accent_fill)
+                .into_any_element(),
+        )
     }
 
     /// Records where its parent is drawn. The parent must be `relative`.

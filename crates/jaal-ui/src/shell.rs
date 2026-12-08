@@ -1,4 +1,8 @@
+mod address_view;
 mod bars;
+mod cleanup;
+mod cleanup_digest;
+mod cleanup_rules;
 mod downloads_view;
 mod drag_view;
 mod library_ops;
@@ -9,6 +13,7 @@ mod settings_ops;
 mod setup;
 mod shortcuts;
 mod sidebar_frame;
+mod sidebar_placement;
 mod sidebar_view;
 mod site_panel;
 mod thread_ops;
@@ -306,6 +311,7 @@ pub struct Shell {
     info: Option<WindowInfo>,
     /// Favorites, spaces and pinned items, and where it is saved.
     layout: Layout,
+    cleanup: cleanup::Cleanup,
     layout_path: Option<PathBuf>,
     strip: Vec<Tab>,
     /// New Today tabs awaiting their move in Chromium, oldest first.
@@ -345,7 +351,11 @@ pub struct Shell {
     settings_error: Option<String>,
     settings_view: Option<Hosted<crate::settings_view::SettingsView>>,
     settings_status: Option<String>,
-    provider_status: (String, String),
+    /// jaal-ai's provider list: the cached one at start, then each check's.
+    pub(crate) providers: Option<crate::ai::providers::ProviderList>,
+    /// A provider being signed in or out, and what the row says meanwhile.
+    provider_busy: Option<(String, String)>,
+    provider_checking: bool,
     build_info: (String, String),
     #[cfg(target_os = "windows")]
     pub(crate) update_checking: bool,
@@ -452,18 +462,9 @@ impl Shell {
         let (library, library_path) = Shell::load_library(profile_dir.as_deref());
         let layout = layout_path.as_deref().map(Layout::load).unwrap_or_default();
         let settings_path = profile_dir.as_deref().map(crate::settings::Settings::path);
-        let (settings, settings_error) = match settings_path
+        let (settings, settings_error) = profile_dir
             .as_deref()
-            .map(crate::settings::Settings::load)
-        {
-            Some(Ok(settings)) => (settings, None),
-            Some(Err(error)) => {
-                let message = format!("Could not read settings ({error}).");
-                log(&message);
-                (crate::settings::Settings::default(), Some(message))
-            }
-            None => (crate::settings::Settings::default(), None),
-        };
+            .map_or_else(Default::default, crate::settings::Settings::load_profile);
         let theme = Self::theme_with_settings(&layout.active().look, dark, &settings);
         let restoring = config.restore.then(|| layout.tabs.clone());
         let view = if engine.is_mock() {
@@ -537,10 +538,9 @@ impl Shell {
         .detach();
 
         log(&format!("ui: {} test rows", config.fake_rows));
-        let learning_profile = engine
-            .refresh_composer(engine_window)
-            .ok()
-            .and(profile_dir.as_deref());
+        let composer_access = engine.refresh_composer(engine_window);
+        let private_window = matches!(composer_access, Err(jaal_engine::Error::Denied));
+        let learning_profile = composer_access.ok().and(profile_dir.as_deref());
         let mut this = Self {
             engine,
             engine_window,
@@ -580,7 +580,9 @@ impl Shell {
             extension_buttons: Rc::default(),
             info: None,
             layout,
-            layout_path,
+            // An off-the-record window can read its regular profile's rules.
+            // Its cleanup moves and folder items stay in memory.
+            layout_path: layout_path.filter(|_| !private_window),
             strip: Vec::new(),
             new_today: Vec::new(),
             tab_strip_sync_scheduled: false,
@@ -607,7 +609,11 @@ impl Shell {
             settings_error,
             settings_view: None,
             settings_status: None,
-            provider_status: ("Checking…".into(), "Checking…".into()),
+            providers: profile_dir
+                .as_deref()
+                .and_then(crate::ai::providers::cached),
+            provider_busy: None,
+            provider_checking: false,
             #[cfg(target_os = "windows")]
             build_info: crate::updates::build_info(),
             #[cfg(not(target_os = "windows"))]
@@ -622,6 +628,7 @@ impl Shell {
             #[cfg(target_os = "windows")]
             update_restart: crate::updates::Restart::default(),
             ai: crate::ai::Ai::new(profile_dir.as_deref()),
+            cleanup: cleanup::Cleanup::new(profile_dir.as_deref(), learning_profile.is_none(), cx),
             thread_view: None,
             selected_thread: None,
             thread_clock: false,
@@ -705,6 +712,7 @@ impl Shell {
         if !this.ai.threads.is_empty() {
             this.start_thread_clock(cx);
         }
+        this.start_cleanup_clock(cx);
         this
     }
 
@@ -727,6 +735,9 @@ impl Shell {
             _ => EventKind::Other,
         };
         match event {
+            Event::BrowserLeasePaused(lease) | Event::BrowserLeaseEnded(lease)
+                if self.is_internal_cleanup_lease(lease) => {}
+
             #[cfg(feature = "mock")]
             Event::WindowClosed(closed)
                 if self.engine.is_mock() && closed == self.engine_window =>
@@ -919,6 +930,9 @@ impl Shell {
         };
         self.track_page(state.tab, &state.url, &state.title);
         let same_page = self.tabs[index].url == state.url;
+        let new_web_tab = !(self.tabs[index].url.starts_with("http://")
+            || self.tabs[index].url.starts_with("https://"))
+            && (state.url.starts_with("http://") || state.url.starts_with("https://"));
         let current = self.tabs[index].favicon.take();
         if same_page
             && state.favicon.is_none()
@@ -955,12 +969,21 @@ impl Shell {
             self.on_tab_audio(state.tab, state.audible);
         }
         if state.active && self.active != Some(state.tab) {
+            self.end_cleanup_digest_on_activation(state.tab);
             self.hide_thread(false, cx);
-            self.track_front(self.active, state.tab);
+            let previous_tab = self.active;
+            let previous_was_visible = previous_tab
+                .and_then(|tab| self.tracks.get(&tab))
+                .and_then(|track| track.front_since)
+                .is_some_and(|since| since.elapsed() >= std::time::Duration::from_secs(3));
+            self.track_front(previous_tab, state.tab);
             if self.pending_library_close {
                 self.close_library(false, cx);
             }
             self.active = Some(state.tab);
+            if previous_was_visible && let Some(previous) = previous_tab {
+                self.schedule_cleanup_digest(previous, cx);
+            }
             // Find belongs to the page it searched, as in Chrome's tabs.
             if self.find_bar_tab().is_some_and(|tab| tab != state.tab) {
                 self.close_find_bar(false, cx);
@@ -968,6 +991,9 @@ impl Shell {
             self.on_active_changed(state.tab, cx);
             // Badges and icons are per tab.
             self.refresh_extensions(cx);
+        }
+        if new_web_tab {
+            self.route_cleanup_tab(state.tab);
         }
         self.sync_crash_view(cx);
         cx.notify();
@@ -1618,113 +1644,6 @@ impl Shell {
                             )),
                         ),
                 )
-            })
-    }
-
-    fn render_address(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = &self.theme;
-        let field = div()
-            .id("address")
-            .h(px(32.))
-            .flex_none()
-            .px(px(9.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .rounded(px(9.))
-            .text_size(px(12.5))
-            .line_height(px(18.))
-            .overflow_hidden();
-        let (host, path) = self
-            .active_row()
-            .map(|row| split_url(&row.url))
-            .unwrap_or_default();
-        let loading = self.active_row().is_some_and(|row| row.loading);
-        field
-            .relative()
-            .when(loading, |field| {
-                // The design's loading mark: an accent line along the
-                // field's bottom edge.
-                field.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .bottom_0()
-                        .h(px(2.))
-                        .w(gpui::relative(0.55))
-                        .bg(theme.accent),
-                )
-            })
-            .bg(theme.fill)
-            .hover(|style| style.bg(theme.line))
-            .on_click(cx.listener(|this, _, _, cx| this.edit_address(cx)))
-            .child(if host.is_empty() {
-                div()
-                    .flex_1()
-                    .truncate()
-                    .text_color(theme.ink_3)
-                    .child("Search or enter address")
-            } else {
-                div()
-                    .flex_1()
-                    .flex()
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .flex_none()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.ink)
-                            .child(host),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(theme.ink_2)
-                            .child(path),
-                    )
-            })
-            // Pinned extensions, after the address as in Chrome's toolbar and
-            // Zen's.
-            .children(
-                self.extensions
-                    .iter()
-                    .filter(|row| row.info.pinned)
-                    .map(|row| self.render_extension_button(row, cx).into_any_element())
-                    .collect::<Vec<_>>(),
-            )
-            // The site panel's button at the right end, as in Zen.
-            .child({
-                let site_button = self.site_button.clone();
-                div()
-                    .id("site-controls")
-                    .relative()
-                    .size(px(22.))
-                    .mr(px(-3.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(6.))
-                    .when(self.site_panel_open, |button| button.bg(theme.line))
-                    .hover(|style| style.bg(theme.line))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.toggle_site_panel(window, cx);
-                    }))
-                    .child(
-                        canvas(move |bounds, _, _| site_button.set(bounds), |_, _, _, _| {})
-                            .absolute()
-                            .size_full(),
-                    )
-                    .child(
-                        svg()
-                            .path(icons::SITE)
-                            .size(px(16.))
-                            .flex_none()
-                            .text_color(theme.ink_2),
-                    )
             })
     }
 }

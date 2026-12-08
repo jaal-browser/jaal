@@ -21,12 +21,12 @@ use windows_sys::Win32::System::Pipes::{
 };
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
-type Job = (Value, oneshot::Sender<Result<(), String>>);
+type Job = (Value, oneshot::Sender<Result<Value, String>>);
 static WORKERS: OnceLock<Mutex<HashMap<PathBuf, mpsc::Sender<Job>>>> = OnceLock::new();
 const TIMEOUT: Duration = Duration::from_secs(36);
 const TICK: Duration = Duration::from_millis(20);
 
-pub(super) fn send(profile: &Path, request: Value) -> oneshot::Receiver<Result<(), String>> {
+pub(super) fn send(profile: &Path, request: Value) -> oneshot::Receiver<Result<Value, String>> {
     let mut workers = WORKERS
         .get_or_init(Mutex::default)
         .lock()
@@ -42,6 +42,17 @@ pub(super) fn send(profile: &Path, request: Value) -> oneshot::Receiver<Result<(
     rx
 }
 
+/// Drops the profile's worker: its thread sees the closed channel, and the
+/// Worker's Drop stops jaal-ai.
+pub(super) fn stop(profile: &Path) {
+    if let Some(workers) = WORKERS.get() {
+        workers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(profile);
+    }
+}
+
 fn supervise(profile: &Path, jobs: mpsc::Receiver<Job>) {
     let mut worker: Option<Worker> = None;
     loop {
@@ -53,7 +64,7 @@ fn supervise(profile: &Path, jobs: mpsc::Receiver<Job>) {
         }
         match jobs.recv_timeout(Duration::from_secs(1)) {
             Ok((request, reply)) => {
-                let response = (|| -> io::Result<Result<(), String>> {
+                let response = (|| -> io::Result<Result<Value, String>> {
                     if worker.is_none() {
                         worker = Some(Worker::start(profile)?);
                     }
@@ -142,12 +153,7 @@ impl Worker {
     fn start(profile: &Path) -> io::Result<Self> {
         let name = format!(r"\\.\pipe\jaal-ai-v1-{}", super::id());
         let pipe = create_pipe(&name)?;
-        let executable = if let Some(path) = std::env::var_os("JAAL_AI_EXECUTABLE") {
-            PathBuf::from(path)
-        } else {
-            std::env::current_exe()?.with_file_name("jaal-ai.exe")
-        };
-        let process = Command::new(executable)
+        let process = Command::new(super::providers::executable())
             .arg(name)
             .arg(profile)
             .arg(std::env::var("JAAL_AI_PROVIDER").unwrap_or_else(|_| "codex".into()))
@@ -200,7 +206,7 @@ impl Worker {
         Ok(worker)
     }
 
-    fn submit(&mut self, mut request: Value) -> io::Result<Result<(), String>> {
+    fn submit(&mut self, mut request: Value) -> io::Result<Result<Value, String>> {
         let id = super::id();
         request["version"] = json!(1);
         request["id"] = json!(id);
@@ -213,7 +219,7 @@ impl Worker {
             if response["kind"] == "result" && response["id"] == id {
                 return Ok(match response["error"].as_str() {
                     Some(error) => Err(error.to_owned()),
-                    None => Ok(()),
+                    None => Ok(response["value"].clone()),
                 });
             }
         }

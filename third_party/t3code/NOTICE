@@ -6,4 +6,18 @@ Codex event mapping from these T3 Code sources:
 https://github.com/pingdotgg/t3code/blob/645ab08c53204f41c628ccfcb7339aef2de80fa7/packages/effect-codex-app-server/src/protocol.ts
 https://github.com/pingdotgg/t3code/blob/645ab08c53204f41c628ccfcb7339aef2de80fa7/apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts
 
+ai/claude.ts, ai/provider.ts and Settings → AI adapt these T3 Code sources at
+a154aa719262b714f65e043f020516cfb3764ef1: running the user's own Claude Code
+through the Claude Agent SDK, finding its executable on Windows, signing in
+with `claude auth login`, and splitting providers into drivers and instances
+with a status, an account and a model list.
+https://github.com/pingdotgg/t3code/blob/a154aa719262b714f65e043f020516cfb3764ef1/apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
+https://github.com/pingdotgg/t3code/blob/a154aa719262b714f65e043f020516cfb3764ef1/apps/server/src/provider/ClaudeAuth.ts
+https://github.com/pingdotgg/t3code/blob/a154aa719262b714f65e043f020516cfb3764ef1/apps/server/src/provider/Drivers/ClaudeExecutable.ts
+https://github.com/pingdotgg/t3code/blob/a154aa719262b714f65e043f020516cfb3764ef1/packages/contracts/src/providerInstance.ts
+
+crates/jaal-ui/src/ai/logos/ holds T3 Code's provider marks from
+apps/mobile-nitro/src/features/modelPicker/icons/ at the same revision. The
+marks belong to OpenAI and Anthropic and name their products.
+
 Copyright (c) 2026 T3 Tools Inc. See LICENSE in this directory.

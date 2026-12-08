@@ -1,4 +1,6 @@
 //! Profile-local AI threads. Chromium owns the pages underneath this UI.
+pub(crate) mod model_menu;
+pub(crate) mod providers;
 #[cfg(windows)]
 mod windows;
 
@@ -18,12 +20,12 @@ pub(crate) fn ask_request(
     space: u64,
     run: &str,
     prompt: &str,
-    model: &str,
+    choice: &providers::Choice,
     page: Option<(&PageAttachment, Option<&Value>)>,
 ) -> Value {
     let mut request = json!({
-        "method": "ask", "threadId": thread, "space": space,
-        "runId": run, "text": prompt, "model": model,
+        "method": "ask", "threadId": thread, "space": space, "runId": run,
+        "text": prompt, "provider": choice.provider, "model": choice.model,
     });
     if let Some((page, snapshot)) = page {
         let mut text = String::new();
@@ -66,6 +68,14 @@ pub(crate) struct Thread {
     pub closed: bool,
 }
 
+impl Thread {
+    pub fn owner_key(&self) -> Option<[u8; 16]> {
+        u128::from_str_radix(&self.id.replace('-', ""), 16)
+            .ok()
+            .map(u128::to_be_bytes)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Transcript {
     pub messages: Vec<(String, String)>,
@@ -96,63 +106,6 @@ pub(crate) fn id() -> String {
     String::new()
 }
 
-/// Ask the providers for status without opening their credential stores or
-/// keeping account details in the browser profile.
-pub(crate) fn login_status() -> (String, String) {
-    fn output(program: &str, args: &[&str]) -> Option<std::process::Output> {
-        // Resolve the installed CLI explicitly. The browser's working
-        // directory can be the folder a document was opened from.
-        let path = std::env::var_os("PATH")?;
-        let executable = std::env::split_paths(&path)
-            .filter(|folder| folder.is_absolute())
-            .map(|folder| folder.join(program))
-            .find(|file| file.is_file())?;
-        let mut command = std::process::Command::new(executable);
-        command.args(args).stdin(std::process::Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
-        command.output().ok()
-    }
-    #[cfg(windows)]
-    let codex = output("codex.exe", &["login", "status"])
-        .or_else(|| output("codex.cmd", &["login", "status"]));
-    #[cfg(not(windows))]
-    let codex = output("codex", &["login", "status"]);
-    let codex = match codex {
-        Some(result) if result.status.success() => {
-            if [result.stdout, result.stderr].iter().any(|stream| {
-                String::from_utf8_lossy(stream)
-                    .to_lowercase()
-                    .contains("chatgpt")
-            }) {
-                "Signed in with ChatGPT"
-            } else {
-                "ChatGPT sign-in needed"
-            }
-        }
-        Some(_) => "Sign in with codex login",
-        None => "Codex CLI unavailable",
-    };
-    #[cfg(windows)]
-    let claude = output("claude.exe", &["auth", "status"])
-        .or_else(|| output("claude.cmd", &["auth", "status"]));
-    #[cfg(not(windows))]
-    let claude = output("claude", &["auth", "status"]);
-    let claude =
-        match claude.and_then(|result| serde_json::from_slice::<Value>(&result.stdout).ok()) {
-            Some(status) if status["loggedIn"].as_bool() == Some(true) => {
-                "CLI signed in · Integration pending"
-            }
-            Some(_) => "CLI signed out · Integration pending",
-            None => "Integration pending",
-        };
-    (codex.into(), claude.into())
-}
-
 impl Ai {
     pub fn new(profile: Option<&Path>) -> Self {
         let mut this = Self {
@@ -171,7 +124,7 @@ impl Ai {
         cfg!(windows) && self.profile.is_some()
     }
 
-    pub fn send(&self, request: Value) -> oneshot::Receiver<Result<(), String>> {
+    pub fn send(&self, request: Value) -> oneshot::Receiver<Result<Value, String>> {
         #[cfg(windows)]
         if let Some(profile) = &self.profile {
             return windows::send(profile, request);
@@ -180,6 +133,19 @@ impl Ai {
         let (send, receive) = oneshot::channel();
         let _ = send.send(Err("Ask needs a regular Windows profile.".into()));
         receive
+    }
+
+    /// Stops jaal-ai when the user turns AI off. A running reply ends as
+    /// failed, as when the process exits.
+    pub fn stop(&self) {
+        #[cfg(windows)]
+        if let Some(profile) = &self.profile {
+            windows::stop(profile);
+        }
+    }
+
+    pub fn profile(&self) -> Option<&Path> {
+        self.profile.as_deref()
     }
 
     pub fn refresh(&mut self) -> bool {
@@ -290,16 +256,21 @@ mod tests {
             url: "https://example.org/article".into(),
             title: "Example article".into(),
         };
+        let choice = providers::Choice {
+            provider: "claude".into(),
+            model: "test-model".into(),
+        };
         let request = ask_request(
             "thread",
             1,
             "run",
             "Summarize this page",
-            "test-model",
+            &choice,
             Some((&page, Some(&snapshot))),
         );
 
         assert_eq!(request["text"], "Summarize this page");
+        assert_eq!(request["provider"], "claude");
         assert_eq!(request["model"], "test-model");
         assert_eq!(request["page"]["url"], "https://example.org/article");
         assert_eq!(request["page"]["title"], "Example article");

@@ -384,6 +384,79 @@ impl Shell {
                 settings.new_tabs_at_top = value == "true";
                 self.save_settings(settings)
             }
+            Setting::AiEnabled
+            | Setting::AiThreads
+            | Setting::AiBrowser
+            | Setting::AiCleanup
+            | Setting::Rewind
+            | Setting::AiOtherApps
+            | Setting::DefaultModel
+            | Setting::SmallModel
+            | Setting::Codex
+            | Setting::Claude => {
+                let Some(result) = self.change_ai_setting(id, value, settings, cx) else {
+                    return;
+                };
+                result
+            }
+            Setting::SidebarSide => {
+                self.set_sidebar_right(value == "right", cx);
+                Ok(())
+            }
+            Setting::SidebarWidth => match value.trim().parse::<i32>() {
+                Ok(width) if (SIDEBAR_MIN_WIDTH..=SIDEBAR_MAX_WIDTH).contains(&width) => {
+                    self.layout.sidebar_width = width;
+                    self.apply_layout(cx);
+                    self.save_layout();
+                    Ok(())
+                }
+                _ => Err(format!(
+                    "Enter a width from {SIDEBAR_MIN_WIDTH} to {SIDEBAR_MAX_WIDTH} pixels."
+                )),
+            },
+            Setting::Compact => {
+                if self.layout.compact != (value == "true") {
+                    self.toggle_sidebar(cx);
+                }
+                Ok(())
+            }
+            Setting::Startup => {
+                self.write_pref("startup", json!(value.parse::<i32>().unwrap_or(-1)))
+            }
+            Setting::Downloads => self.write_pref("download_directory", json!(value.trim())),
+            Setting::DefaultSearch => self.write_pref("default_search", json!(value)),
+            Setting::Autoplay => self.write_pref("block_autoplay", json!(value == "true")),
+            Setting::Cookies => self.write_pref(
+                "cookie_controls",
+                json!(if value == "true" { 1 } else { 2 }),
+            ),
+            Setting::HttpsFirst => self.write_pref("https_first", json!(value == "true")),
+            Setting::SavePasswords => self.write_pref("save_passwords", json!(value == "true")),
+            _ => return,
+        };
+        match result {
+            Ok(()) => {
+                if matches!(id, Setting::Theme | Setting::Transparency) {
+                    self.color_change = None;
+                    self.apply_space_theme();
+                }
+                log(&format!("ui: settings changed {id:?}"));
+            }
+            Err(error) => self.settings_status = Some(error),
+        }
+        self.refresh_settings(cx);
+        cx.notify();
+    }
+
+    /// Settings › AI's rows. None when the value means nothing to the row.
+    fn change_ai_setting(
+        &mut self,
+        id: Setting,
+        value: &str,
+        mut settings: crate::settings::Settings,
+        cx: &mut Context<Self>,
+    ) -> Option<Result<(), String>> {
+        let result = match id {
             Setting::AiEnabled => {
                 settings.ai.enabled = value == "true";
                 let result = self.save_settings(settings);
@@ -459,56 +532,12 @@ impl Shell {
                         }
                         saved
                     }
-                    _ => return,
+                    _ => return None,
                 }
             }
-            Setting::SidebarSide => {
-                self.set_sidebar_right(value == "right", cx);
-                Ok(())
-            }
-            Setting::SidebarWidth => match value.trim().parse::<i32>() {
-                Ok(width) if (SIDEBAR_MIN_WIDTH..=SIDEBAR_MAX_WIDTH).contains(&width) => {
-                    self.layout.sidebar_width = width;
-                    self.apply_layout(cx);
-                    self.save_layout();
-                    Ok(())
-                }
-                _ => Err(format!(
-                    "Enter a width from {SIDEBAR_MIN_WIDTH} to {SIDEBAR_MAX_WIDTH} pixels."
-                )),
-            },
-            Setting::Compact => {
-                if self.layout.compact != (value == "true") {
-                    self.toggle_sidebar(cx);
-                }
-                Ok(())
-            }
-            Setting::Startup => {
-                self.write_pref("startup", json!(value.parse::<i32>().unwrap_or(-1)))
-            }
-            Setting::Downloads => self.write_pref("download_directory", json!(value.trim())),
-            Setting::DefaultSearch => self.write_pref("default_search", json!(value)),
-            Setting::Autoplay => self.write_pref("block_autoplay", json!(value == "true")),
-            Setting::Cookies => self.write_pref(
-                "cookie_controls",
-                json!(if value == "true" { 1 } else { 2 }),
-            ),
-            Setting::HttpsFirst => self.write_pref("https_first", json!(value == "true")),
-            Setting::SavePasswords => self.write_pref("save_passwords", json!(value == "true")),
-            _ => return,
+            _ => return None,
         };
-        match result {
-            Ok(()) => {
-                if matches!(id, Setting::Theme | Setting::Transparency) {
-                    self.color_change = None;
-                    self.apply_space_theme();
-                }
-                log(&format!("ui: settings changed {id:?}"));
-            }
-            Err(error) => self.settings_status = Some(error),
-        }
-        self.refresh_settings(cx);
-        cx.notify();
+        Some(result)
     }
 
     fn save_settings(&mut self, settings: crate::settings::Settings) -> Result<(), String> {
@@ -540,6 +569,21 @@ impl Shell {
             .and_then(|list| list.instance(provider))
             .is_some_and(|instance| {
                 model.is_empty() || instance.models.iter().any(|item| item.id == model)
+            })
+    }
+
+    /// What the space editor's Model row shows. None while threads are off.
+    pub(crate) fn space_ai(
+        &self,
+        space: crate::sidebar::Id,
+    ) -> Option<crate::space_editor::SpaceAi> {
+        self.settings
+            .ai
+            .threads_on()
+            .then(|| crate::space_editor::SpaceAi {
+                settings: self.settings.ai.clone(),
+                providers: self.providers.clone(),
+                model: self.settings.space_models.get(&space).cloned(),
             })
     }
 

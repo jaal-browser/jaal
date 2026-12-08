@@ -7,11 +7,13 @@ use gpui::{
     AnyElement, Context, Corner, SharedString, anchored, deferred, div, prelude::*, px, svg,
 };
 
+mod accounts;
+
 use super::{SettingsView, trace};
 use crate::{
     ai::{
-        model_menu::{Menu, logo},
-        providers::{self, Instance, Status},
+        model_menu::{Menu, logo, model_name},
+        providers::{self, Instance},
     },
     icons,
     settings::{Row, Setting},
@@ -32,14 +34,6 @@ const PRIVACY_LINKS: [(&str, &str); 3] = [
         "https://github.com/jaal-browser/jaal/blob/main/docs/ai.md",
     ),
 ];
-
-/// Where to get a provider that isn't installed.
-fn install_url(provider: &str) -> &'static str {
-    match provider {
-        "claude" => "https://code.claude.com/docs/en/setup",
-        _ => "https://developers.openai.com/codex/cli",
-    }
-}
 
 impl SettingsView {
     /// The AI section's rows, or the ones a search matched, in the order of
@@ -364,195 +358,6 @@ impl SettingsView {
             .into_any_element()
     }
 
-    fn provider_row(&self, id: Setting, cx: &mut Context<Self>) -> AnyElement {
-        let theme = &self.data.theme;
-        let ai = &self.data.ai;
-        let provider = id.provider().unwrap_or_default();
-        let instance: Option<&Instance> = ai
-            .providers
-            .as_ref()
-            .and_then(|list| list.instance(provider));
-        let name = instance.map_or_else(
-            || {
-                if provider == "claude" {
-                    "Claude Code".to_string()
-                } else {
-                    "Codex".to_string()
-                }
-            },
-            |instance| instance.name.clone(),
-        );
-        let status = instance.map(|instance| instance.status);
-        let enabled = ai.settings.is_enabled(provider);
-        let signed_in = status == Some(Status::SignedIn);
-        let is_default = signed_in && enabled && self.current_choice().provider == provider;
-        let busy = ai
-            .busy
-            .as_ref()
-            .filter(|(busy, _)| busy == provider)
-            .map(|(_, message)| message.clone());
-        let confirming = self.confirm == Some(id);
-        let detail: SharedString = if let Some(message) = &busy {
-            message.clone().into()
-        } else if confirming {
-            format!("Signs {name} out on this computer, in your terminal too.").into()
-        } else {
-            match (status, instance) {
-                (Some(Status::SignedIn), Some(instance)) if !enabled => instance
-                    .account
-                    .as_ref()
-                    .map_or("Off".into(), |account| format!("Off · {account}").into()),
-                (Some(Status::SignedIn), Some(instance)) => instance
-                    .account
-                    .clone()
-                    .unwrap_or_else(|| "Signed in".into())
-                    .into(),
-                (Some(Status::SignedOut), _) => if provider == "claude" {
-                    "Signed out · Uses your Claude plan through Claude Code"
-                } else {
-                    "Signed out · Uses your ChatGPT plan through Codex"
-                }
-                .into(),
-                (Some(Status::Missing), Some(instance)) => instance
-                    .detail
-                    .clone()
-                    .unwrap_or_else(|| "Not installed".into())
-                    .into(),
-                (Some(Status::Error), Some(instance)) => instance
-                    .detail
-                    .clone()
-                    .unwrap_or_else(|| "Couldn't check".into())
-                    .into(),
-                _ => "Checking…".into(),
-            }
-        };
-        let danger = matches!(status, Some(Status::Error)) && busy.is_none() && !confirming;
-        let mut controls = Vec::new();
-        if busy.is_some() {
-        } else if confirming {
-            controls.push(self.button(
-                format!("ai-cancel-{provider}"),
-                "Cancel",
-                Kind::Ghost,
-                cx.listener(move |this, _, _, cx| {
-                    this.confirm = None;
-                    cx.notify();
-                }),
-            ));
-            controls.push(self.button(
-                format!("ai-signout-{provider}"),
-                "Sign out",
-                Kind::Danger,
-                cx.listener(move |this, _, _, cx| {
-                    this.confirm = None;
-                    this.set(id, "sign-out".into(), cx);
-                }),
-            ));
-        } else {
-            match status {
-                Some(Status::SignedIn) => {
-                    if enabled && !is_default {
-                        controls.push(self.button(
-                            format!("ai-default-{provider}"),
-                            "Make default",
-                            Kind::Secondary,
-                            cx.listener(move |this, _, _, cx| this.set(id, "default".into(), cx)),
-                        ));
-                    }
-                    controls.push(self.button(
-                        format!("ai-confirm-{provider}"),
-                        "Sign out",
-                        Kind::Ghost,
-                        cx.listener(move |this, _, _, cx| {
-                            this.confirm = Some(id);
-                            cx.notify();
-                        }),
-                    ));
-                }
-                Some(Status::SignedOut | Status::Installed | Status::Error) => {
-                    controls.push(self.button(
-                        format!("ai-signin-{provider}"),
-                        "Sign in",
-                        Kind::Primary,
-                        cx.listener(move |this, _, _, cx| this.set(id, "sign-in".into(), cx)),
-                    ));
-                }
-                Some(Status::Missing) => {
-                    let url = install_url(provider);
-                    controls.push(self.button(
-                        format!("ai-install-{provider}"),
-                        "Get it",
-                        Kind::Secondary,
-                        cx.listener(move |this, _, _, cx| {
-                            this.call(cx, move |shell, cx| shell.open_settings_link(url, cx))
-                        }),
-                    ));
-                }
-                None => {}
-            }
-            controls.push(
-                self.switch(id, enabled, status.is_some(), cx)
-                    .children(trace(format!("ai-enable-{provider}-{enabled}")))
-                    .into_any_element(),
-            );
-        }
-        let tile = div()
-            .size(px(size::CONTROL))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(radius::MEDIUM))
-            .bg(theme.fill)
-            .when(!enabled, |tile| tile.opacity(0.5))
-            .child(logo(provider, theme.dark, 18.))
-            .into_any_element();
-        let state = match status {
-            Some(Status::SignedIn) => "signedIn",
-            Some(Status::SignedOut) => "signedOut",
-            Some(Status::Missing) => "missing",
-            Some(Status::Installed) => "installed",
-            Some(Status::Error) => "error",
-            None => "unknown",
-        };
-        let label = div()
-            .flex()
-            .items_center()
-            .gap(px(space::S2))
-            .child(
-                div()
-                    .body()
-                    .when(!enabled, |label| label.text_color(theme.ink_3))
-                    .child(name),
-            )
-            .when(is_default, |label| {
-                label.child(
-                    div()
-                        .h(px(size::CHIP))
-                        .px(px(6.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(radius::SMALL))
-                        .bg(theme.selected)
-                        .caption()
-                        .text_color(theme.ink_2)
-                        .child("Default"),
-                )
-            })
-            .children(trace(format!(
-                "ai-provider-{provider}-{state}-{}",
-                if is_default { "default" } else { "other" }
-            )))
-            .into_any_element();
-        let detail = div()
-            .caption()
-            .truncate()
-            .text_color(if danger { theme.danger } else { theme.ink_3 })
-            .child(detail)
-            .into_any_element();
-        self.ai_row(id, Some(tile), label, detail, controls)
-    }
-
     fn current_choice(&self) -> providers::Choice {
         providers::choice(
             &self.data.ai.settings,
@@ -575,16 +380,6 @@ impl SettingsView {
             .as_ref()
             .map(|list| list.usable(&ai.settings).collect())
             .unwrap_or_default();
-        let model_name = usable
-            .iter()
-            .find(|instance| instance.id == choice.provider)
-            .and_then(|instance| {
-                instance
-                    .models
-                    .iter()
-                    .find(|model| model.id == choice.model)
-            })
-            .map(|model| model.name.clone());
         let (label, detail) = if small {
             (
                 "Model for small jobs",
@@ -621,7 +416,7 @@ impl SettingsView {
                     div()
                         .max_w(px(180.))
                         .truncate()
-                        .child(model_name.unwrap_or_else(|| "Provider default".into())),
+                        .child(model_name(&usable, &choice)),
                 )
                 .child(
                     svg()
@@ -742,60 +537,6 @@ impl SettingsView {
                             }))
                     })),
             )
-            .into_any_element()
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Kind {
-    Primary,
-    Secondary,
-    Ghost,
-    Danger,
-}
-
-impl SettingsView {
-    pub(super) fn button(
-        &self,
-        id: String,
-        label: &'static str,
-        kind: Kind,
-        on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-    ) -> AnyElement {
-        let theme = &self.data.theme;
-        let (bg, ink, hover) = match kind {
-            Kind::Primary => (Some(theme.accent), theme.on_accent, theme.accent),
-            Kind::Secondary => (Some(theme.fill), theme.ink, theme.fill_hover),
-            Kind::Ghost => (None, theme.ink_2, theme.fill_hover),
-            Kind::Danger => (Some(theme.fill), theme.danger, theme.fill_hover),
-        };
-        div()
-            .id(SharedString::from(id.clone()))
-            .tab_index(0)
-            .when(self.keyboard, |button| {
-                button.focus(|style| style.border_1().border_color(theme.accent))
-            })
-            .h(px(size::CONTROL - 4.))
-            .px(px(space::S3))
-            .flex()
-            .items_center()
-            .rounded(px(radius::MEDIUM))
-            .body()
-            .when(kind == Kind::Primary, |button| button.strong())
-            .text_color(ink)
-            .when_some(bg, |button, bg| button.bg(bg))
-            .cursor_pointer()
-            .hover(move |style| {
-                if kind == Kind::Primary {
-                    style.opacity(0.9)
-                } else {
-                    style.bg(hover)
-                }
-            })
-            .active(|style| style.opacity(0.8))
-            .child(label)
-            .children(trace(id))
-            .on_click(on_click)
             .into_any_element()
     }
 }

@@ -154,6 +154,11 @@ std::optional<int> JaalMainDelegate::BasicStartupComplete() {
     command_line->AppendSwitch(switches::kNoFirstRun);
     command_line->AppendSwitch(switches::kNoDefaultBrowserCheck);
     command_line->AppendSwitch(switches::kNoStartupWindow);
+    // Chromium deletes visits older than 90 days and refuses to add older
+    // ones, so history imported from Arc or Zen would lose its old pages.
+    // The switch comes from ungoogled-chromium's
+    // add-flag-to-disable-local-history-expiration.patch.
+    command_line->AppendSwitch("keep-old-history");
 
     g_jaal_webui_browser_enabled = true;
     g_jaal_create_browser_window = &CreateJaalBrowserWindow;

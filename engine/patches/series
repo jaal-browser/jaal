@@ -72,6 +72,7 @@ helium/patches/helium-windows/ungoogled-chromium/windows/windows-disable-machine
 helium/patches/helium-windows/ungoogled-chromium/windows/windows-disable-rlz.patch
 helium/patches/helium-macos/helium/macos/prevent-reset-on-keychain-unavailability.patch
 # helium:end
+jaal/helium-fixups.patch
 jaal/chrome-dll-links-jaal.patch
 jaal/chrome-main-jaal-delegate.patch
 jaal/browser-main-parts-hook.patch

@@ -61,6 +61,8 @@ async function journey(theme: "light" | "dark", sidecar: string) {
   mkdirSync(roots, { recursive: true });
   writeFileSync(csv, `name,url,username,password\nfixture,${origin}/login,${USER},${SECRET}\n`);
   const before = posts.length;
+  rmSync(log, { force: true });
+  rmSync(toolLog, { force: true });
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, SKIP_SETUP, ...inBackground()], {
     env: {
       ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,

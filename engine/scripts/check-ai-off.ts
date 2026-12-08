@@ -1,7 +1,7 @@
 // A saved thread and a cleanup rule in a fresh Windows profile with AI off.
 import assert from "node:assert/strict";
 import { Database } from "bun:sqlite";
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE, children, devToolsFlag, devToolsHttp, finish, inBackground, profileDir, ps,
@@ -25,6 +25,12 @@ const shared = sharedOverlayRequested();
 function seed(profile: string) {
   mkdirSync(join(profile, "jaal-ai"), { recursive: true });
   writeFileSync(join(profile, "jaal-ai", "settings.json"), '{"enabled":false}');
+  writeFileSync(join(profile, "jaal-ai", "providers.json"), JSON.stringify({
+    version: 1, checkedAt: 0, instances: [
+      { id: "codex", name: "Codex", status: "signedIn", account: "Fixture account" },
+      { id: "claude", name: "Claude Code", status: "signedOut" },
+    ],
+  }));
   const defaults = join(profile, "Default");
   mkdirSync(join(defaults, "jaal-ai"), { recursive: true });
   writeFileSync(join(defaults, "jaal-sidebar.json"), JSON.stringify({
@@ -208,16 +214,25 @@ async function exercise(theme: "light" | "dark") {
     await page.key(",", 0xbc, 2);
     await line("ui: settings opened");
     const settings = await view("settings", extra);
-    const clickSection = async (name: string) => {
-      const [x0, y0, x1, y1] = (await line(`ui: settings target section-${name} `)).split(" ").slice(-4).map(Number);
+    const clickSetting = async (target: string) => {
+      const [x0, y0, x1, y1] = (await line(`ui: settings target ${target} `)).split(" ").slice(-4).map(Number);
       click(settings.hwnd, (x0 + x1) / 2, (y0 + y1) / 2);
+    };
+    const clickSection = async (name: string) => {
+      await clickSetting(`section-${name}`);
       await line(`ui: settings target layout-${name}-${theme} `);
     };
     await clickSection("Ai");
     await line("ui: settings target ai-master-false ");
-    for (const provider of ["codex", "claude"]) await line(`ui: settings target ai-provider-${provider}-`);
+    await line("ui: settings target ai-provider-codex-signedIn-default ");
+    await line("ui: settings target ai-provider-claude-signedOut-other ");
     assert(!/ui: settings target (ai-feature-|select-DefaultModel|select-SmallModel)/.test(current()));
     await capture("settings-ai");
+    await clickSetting("ai-enable-codex-true");
+    await line("ui: settings target ai-enable-codex-false ");
+    const saved = JSON.parse(readFileSync(join(profile, "jaal-ai", "settings.json"), "utf8"));
+    assert.equal(saved.enabled, false);
+    assert.deepEqual(saved.disabled, ["codex"]);
     await clickSection("Passwords");
     await capture("settings-passwords");
     assertNoWorker(browser.pid, existingPipes, log);

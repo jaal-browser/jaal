@@ -5,12 +5,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Context, Div, FontWeight, RenderImage, SharedString, WeakEntity, div,
-    prelude::*, px,
+    AnyElement, App, Context, Div, RenderImage, SharedString, WeakEntity, div, prelude::*, px,
 };
 
 use crate::shell::Shell;
-use crate::theme::Theme;
+use crate::theme::{Theme, TypeScale};
 use crate::vault::{self, Kind, Policy, Scope, Status};
 
 const S1: f32 = 4.;
@@ -18,10 +17,6 @@ const S2: f32 = 8.;
 const S3: f32 = 12.;
 const S4: f32 = 16.;
 const S6: f32 = 24.;
-const CAPTION: f32 = 12.;
-const CAPTION_LINE: f32 = 16.;
-const TITLE: f32 = 16.;
-const TITLE_LINE: f32 = 22.;
 const ROW: f32 = 48.;
 const CHIP: f32 = 24.;
 const CONTROL: f32 = 32.;
@@ -163,11 +158,7 @@ fn icon(image: Option<&Arc<RenderImage>>, theme: &Theme) -> AnyElement {
 }
 
 fn caption(theme: &Theme, text: impl Into<SharedString>) -> Div {
-    div()
-        .text_size(px(CAPTION))
-        .line_height(px(CAPTION_LINE))
-        .text_color(theme.ink_3)
-        .child(text.into())
+    div().caption().text_color(theme.ink_3).child(text.into())
 }
 
 fn header(
@@ -189,20 +180,14 @@ fn header(
                 .flex()
                 .items_center()
                 .h(px(CHIP))
-                .text_size(px(CAPTION))
+                .caption()
                 .text_color(theme.ink_3)
                 .cursor_pointer()
                 .hover(|style| style.text_color(theme.ink))
                 .child("‹ Passwords")
                 .on_click(move |_, _, cx| back(cx)),
         )
-        .child(
-            div()
-                .text_size(px(TITLE))
-                .line_height(px(TITLE_LINE))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
-        )
+        .child(div().title().child(title))
         .child(caption(theme, about))
 }
 
@@ -210,9 +195,8 @@ fn section(theme: &Theme, title: impl Into<SharedString>) -> Div {
     div()
         .pt(px(S6))
         .pb(px(S1))
-        .text_size(px(CAPTION))
-        .line_height(px(CAPTION_LINE))
-        .font_weight(FontWeight::SEMIBOLD)
+        .caption()
+        .strong()
         .text_color(theme.ink_3)
         .child(title.into())
 }
@@ -312,12 +296,12 @@ fn login_row(
             .flex()
             .items_center()
             .rounded(px(RADIUS_SMALL))
-            .text_size(px(CAPTION))
+            .caption()
             .cursor_pointer()
             .when(on, |chip| {
                 chip.bg(theme.raised)
                     .text_color(theme.ink)
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .strong()
                     .shadow(theme.raised_shadow.clone())
             })
             .when(!on, |chip| {
@@ -508,7 +492,7 @@ fn activity_page(data: &VaultSettings, theme: &Theme, actions: &Actions) -> Div 
                     div()
                         .w(px(64.))
                         .flex_none()
-                        .text_size(px(CAPTION))
+                        .caption()
                         .text_color(theme.ink_3)
                         .child(crate::library::clock_12(entry.at, data.offset)),
                 )

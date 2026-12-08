@@ -98,9 +98,10 @@ impl RecordingPolicy {
     pub(crate) fn allows_site(&self, site: &str) -> bool {
         let site = site.trim_end_matches('.');
         !self.skipped_sites.iter().any(|skipped| {
+            let skipped = skipped.trim_end_matches('.').to_ascii_lowercase();
             site == skipped
                 || site
-                    .strip_suffix(skipped)
+                    .strip_suffix(&skipped)
                     .is_some_and(|prefix| prefix.ends_with('.'))
         })
     }

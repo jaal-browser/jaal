@@ -1,6 +1,7 @@
 ﻿import { expect, test } from "bun:test";
 import { rewindToolHandler } from "./rewind-tools";
 import { Store } from "./store";
+import { serveBrowserTools } from "./browser-tools";
 
 test("Rewind records the exact excerpt payload sent to the model", async () => {
   const store = new Store(":memory:");
@@ -30,4 +31,18 @@ test("Rewind open only accepts a visit shown in the current run", async () => {
   await call("rewind_recap", { start: 0, end: 200 });
   await call("rewind_open", { visit: 7 });
   expect(opened).toEqual([7]);
+});
+
+test("Rewind tools are unavailable without the thread capability", async () => {
+  const server = serveBrowserTools(async () => { throw new Error("Unexpected dispatch"); }, undefined, { browser: false });
+  try {
+    const response = await fetch(server.url, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "rewind_search", arguments: { query: "TLBs" } } }),
+    });
+    expect(await response.json()).toMatchObject({ result: { isError: true } });
+  } finally {
+    await server.close();
+  }
 });

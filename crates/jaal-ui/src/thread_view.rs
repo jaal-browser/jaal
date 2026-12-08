@@ -191,6 +191,15 @@ impl Render for ThreadView {
         } else {
             "Codex"
         };
+        if std::env::var_os("JAAL_AI_REWIND_FIXTURE").is_some()
+            && self
+                .transcript
+                .messages
+                .iter()
+                .any(|(role, _)| role == "rewind")
+        {
+            crate::log("ui: Rewind excerpts rendered in the thread");
+        }
         let messages = self.transcript.messages.iter().map(|(role, text)| {
             let user = role == "user";
             div()

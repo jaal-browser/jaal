@@ -108,7 +108,12 @@ impl Store {
         offset: u32,
         policy: &RecordingPolicy,
     ) -> rusqlite::Result<Vec<Excerpt>> {
-        let skips = serde_json::to_string(&policy.skipped_sites).unwrap_or_else(|_| "[]".into());
+        let skips = policy
+            .skipped_sites
+            .iter()
+            .map(|site| site.trim_end_matches('.').to_ascii_lowercase())
+            .collect::<Vec<_>>();
+        let skips = serde_json::to_string(&skips).unwrap_or_else(|_| "[]".into());
         let (filter, order, text, match_query) = match query.map(keywords) {
             Some(query) if query.is_empty() => return Ok(Vec::new()),
             Some(query) => (

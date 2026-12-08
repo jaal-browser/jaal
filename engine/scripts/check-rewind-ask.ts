@@ -91,6 +91,8 @@ try {
       row.text.includes(pageTitle) && row.text.includes(excerpt)), pageTitle);
     record("Thread contains the exact sent excerpt and excludes skipped pages",
       rows.filter(row => row.role === "rewind").map(row => row.text).join("") === expected, screenshot);
+    await waitFor("the thread renders the Rewind excerpts", 8_000, () =>
+      readLog(log).includes("ui: Rewind excerpts rendered in the thread"));
     ps("print", main.hwnd, screenshot);
   } finally {
     if (browser.exitCode === null) stopTree(browser.pid);

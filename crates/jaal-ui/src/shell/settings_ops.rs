@@ -131,9 +131,7 @@ impl Shell {
                 log("ui: could not attach settings");
             }
         }
-        if self.settings.ai.enabled {
-            self.check_providers(cx);
-        }
+        self.check_providers(cx);
         cx.notify();
     }
 
@@ -437,6 +435,7 @@ impl Shell {
                     } else {
                         self.ai.stop();
                         self.hide_thread(false, cx);
+                        self.dismiss_cleanup_panel();
                     }
                 }
                 result
@@ -457,6 +456,9 @@ impl Shell {
                 let result = self.save_settings(settings);
                 if result.is_ok() && id == Setting::AiThreads && !on {
                     self.hide_thread(false, cx);
+                }
+                if result.is_ok() && id == Setting::AiCleanup && !on {
+                    self.dismiss_cleanup_panel();
                 }
                 result
             }
@@ -694,12 +696,12 @@ impl Shell {
     /// Asks jaal-ai for each provider's status and models. Settings shows
     /// the cached list until the answer arrives.
     fn check_providers(&mut self, cx: &mut Context<Self>) {
+        if !self.settings.ai.enabled || self.provider_checking {
+            return;
+        }
         let Some(profile) = self.ai.profile().map(std::path::Path::to_owned) else {
             return;
         };
-        if self.provider_checking {
-            return;
-        }
         self.provider_checking = true;
         let task = cx
             .background_executor()

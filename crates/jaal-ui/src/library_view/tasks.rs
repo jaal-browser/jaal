@@ -89,6 +89,10 @@ impl LibraryView {
                     theme,
                 )
                 .leading(ui::icon(icons::SPARKLE, theme.ink_3))
+                .when_some(
+                    crate::overlay::trace_ai_off_target("library thread"),
+                    |row, trace| row.trailing(trace),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let id = id.clone();
                     this.call(cx, move |shell, cx| shell.reopen_thread(&id, cx));

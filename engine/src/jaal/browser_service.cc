@@ -503,6 +503,7 @@ jaal_status BrowserService::Pause(uint64_t epoch) {
   }
   paused_ = true;
   InvalidateRefs();
+  lease_event_.Run(JAAL_EVENT_BROWSER_LEASE_PAUSED, epoch_);
   if (!actions_.empty()) {
     FinishBatch("taken_over");
   } else {
@@ -511,7 +512,6 @@ jaal_status BrowserService::Pause(uint64_t epoch) {
   if (!approval_event_) {
     ReleaseSession();
   }
-  lease_event_.Run(JAAL_EVENT_BROWSER_LEASE_PAUSED, epoch_);
   return JAAL_OK;
 }
 

@@ -225,7 +225,12 @@ const spawnCodex = (args: string[], cwd: string, env: Record<string, string | un
   });
 
 function launch(cwd: string, spawn: typeof spawnCodex, smallJob = false, warmModel?: string, browserMcpUrl?: string) {
-  const proc = spawn(["app-server", "--stdio",
+  const mcp = browserMcpUrl ? [
+    "-c", `mcp_servers.jaal.url=${JSON.stringify(browserMcpUrl)}`,
+    "-c", "mcp_servers.jaal.enabled=true",
+    "-c", "mcp_servers.jaal.tool_timeout_sec=620",
+  ] : [];
+  const proc = spawn(["app-server", "--stdio", ...mcp,
     "-c", 'model_provider="openai"',
     "-c", "features.plugins=false", "-c", "features.apps=false",
     "-c", "features.skip_host_skill_discovery=true",

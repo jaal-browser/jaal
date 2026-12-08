@@ -433,6 +433,14 @@ impl Shell {
                 receive.await.unwrap_or(Err(Error::Cancelled))
             }
             .await;
+            if result == Err(Error::Denied) {
+                // ABI 1.21 queues the interrupted snapshot reply before the
+                // takeover event. Let that event reach the shell before completing
+                // the agent call so Give back can replay a read safely.
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+            }
             let _ = this.update(cx, |shell, cx| {
                 shell.finish_browser_tool(tab, &identity, serial, result, cx)
             });

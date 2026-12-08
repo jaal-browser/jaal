@@ -307,7 +307,7 @@ impl Setup {
                         }
                     })
                     .map(|el| self.act(el, false, cx, move |this, cx| this.set_engine(key, cx)))
-                    .child(crate::favicons::render(None, p.ink_3, 22.))
+                    .child(crate::favicons::render(None, super::icon_ground(p), 22.))
                     .child(
                         div()
                             .flex_1()

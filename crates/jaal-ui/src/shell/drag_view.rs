@@ -404,7 +404,7 @@ impl Shell {
                     "drag",
                     &card.url,
                     card.image.as_ref(),
-                    theme.ink_3,
+                    crate::favicons::Ground::of(theme),
                     16.,
                 ),
             })

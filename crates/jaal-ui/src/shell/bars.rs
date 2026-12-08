@@ -146,7 +146,9 @@ impl Shell {
                 }
             };
             let _ = shell.update(cx, |shell, cx| {
+                shell.history_visits = Rc::new(catalog.visits());
                 shell.composer_catalog = catalog.clone();
+                shell.push_library(cx);
                 if let Some(bar) = &shell.command_bar {
                     bar.entity
                         .update(cx, |bar, cx| bar.set_catalog(catalog, cx));
@@ -232,6 +234,7 @@ impl Shell {
                     kind: match (&task.later, task.how) {
                         (Some(later), _) => format!("Later \u{b7} {}", later.label),
                         (None, crate::library::How::Archived) => "Archived".into(),
+                        (None, _) if task.kept => "Saved".into(),
                         (None, _) => "Closed".into(),
                     },
                 })

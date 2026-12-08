@@ -88,7 +88,8 @@ base::ListValue ProfileDownloads::List() {
             .Set("dangerous",
                  in_progress && (item->IsDangerous() || item->IsInsecure()))
             .Set("can_resume", item->CanResume())
-            .Set("file_exists", !item->GetFileExternallyRemoved()));
+            .Set("file_exists", !item->GetFileExternallyRemoved())
+            .Set("started", item->GetStartTime().InSecondsFSinceUnixEpoch()));
   }
   return list;
 }

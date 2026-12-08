@@ -374,7 +374,7 @@ impl SettingsView {
                                 let favicon = self.data.favicons.image(site.home);
                                 let icon = crate::favicons::render(
                                     favicon.as_ref(),
-                                    theme.ink_3,
+                                    crate::favicons::Ground::of(theme),
                                     size::ICON,
                                 );
                                 let aliases = site

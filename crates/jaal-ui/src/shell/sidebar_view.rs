@@ -1301,7 +1301,7 @@ impl Shell {
                 let place = Place::Pinned(id);
                 let tab = self.tab_for(place);
                 let live = tab.and_then(|tab| self.row_for(tab));
-                let active = tab.is_some() && tab == self.active;
+                let active = self.library_view.is_none() && tab.is_some() && tab == self.active;
                 let title = live
                     .map(|row| row.title.clone())
                     .unwrap_or_else(|| saved.title.clone().into());
@@ -1319,7 +1319,7 @@ impl Shell {
                             .when(tab.is_none(), |icon| icon.opacity(0.45))
                             .child(self.page_favicon("pinned", &saved.url, live)),
                     )
-                    .child(div().flex_1().truncate().child(title))
+                    .child(div().flex_1().min_w_0().truncate().child(title))
                     .child(self.close_button(
                         ("close-node", id as usize),
                         active,
@@ -1485,7 +1485,7 @@ impl Shell {
         if let Some(next) = slot {
             self.mark_kind(Mark::Row(dragged), SlotKind::Tab { tab, next });
         }
-        let active = Some(tab) == self.active;
+        let active = self.library_view.is_none() && Some(tab) == self.active;
         let element = div()
             .id(("tab", super::tab_element_id(tab)))
             .group("tab")
@@ -1505,7 +1505,7 @@ impl Shell {
                 }
             }))
             .child(self.page_favicon("today", &row.url, Some(row)))
-            .child(div().flex_1().truncate().child(row.title.clone()))
+            .child(div().flex_1().min_w_0().truncate().child(row.title.clone()))
             // Back from Later: an accent mark until it is looked at.
             .when(self.woke.contains(&tab), |row| {
                 row.child(

@@ -3,12 +3,11 @@
 
 use std::time::{Duration, Instant};
 
-use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, ParentElement, Styled, div, prelude::*, px,
-};
+use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled, div, prelude::*, px};
 
 use super::Shell;
 use crate::sidebar::Id;
+use crate::theme::TypeScale;
 
 const TOAST_FOR: Duration = Duration::from_millis(6500);
 
@@ -93,13 +92,13 @@ impl Shell {
                 .rounded(px(11.))
                 .bg(if theme.dark { theme.raised } else { theme.ink })
                 .text_color(if theme.dark { theme.ink } else { theme.raised })
-                .text_size(px(12.5))
+                .caption()
                 // min_w_0 lets a long line wrap inside the sidebar.
                 .child(div().flex_1().min_w_0().child(toast.text.clone()))
                 .children(toast.action.map(|(label, action)| {
                     div()
                         .id("toast-action")
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .strong()
                         .child(label)
                         .on_click(cx.listener(move |this, _, _, cx| this.run_toast(action, cx)))
                 }))

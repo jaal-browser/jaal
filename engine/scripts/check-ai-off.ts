@@ -220,10 +220,12 @@ async function exercise(theme: "light" | "dark") {
 
     const [top, bottom] = ps("client", sidebar.hwnd).trim().split(/\s+/).map(Number).filter((_, i) => i % 2 === 1);
     click(sidebar.hwnd, 30 * scale, bottom - top - 21 * scale);
-    await line("ui: library opened (Journal)");
+    await line("ui: library opened (History)");
     const library = await view("library", extra);
+    // Threads are listed in Archive, the second section: 126 DIPs in, 32 down.
+    click(library.hwnd, 126 * scale, 32 * scale);
     const [threadX, threadY] = (await line("ui: library thread target ")).split(" ").slice(-2).map(Number);
-    await capture("library-journal");
+    await capture("library-archive");
     click(library.hwnd, threadX, threadY);
     await line("ui: AI thread page opened");
     await line("ui: AI thread is read-only");

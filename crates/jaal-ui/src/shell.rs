@@ -5,6 +5,8 @@ mod cleanup_digest;
 mod cleanup_rules;
 mod downloads_view;
 mod drag_view;
+mod favicon_ops;
+mod library_button;
 mod library_ops;
 mod media_view;
 #[cfg(feature = "mock")]
@@ -284,6 +286,8 @@ pub struct Shell {
     native_modal: bool,
     command_bar: Option<Hosted<CommandBar>>,
     composer_catalog: Rc<crate::composer::Catalog>,
+    /// The catalog's history pages, for the Library's History.
+    history_visits: Rc<Vec<crate::library_view::Visit>>,
     composer_catalog_task: Option<Task<()>>,
     composer_learning: crate::composer::Learning,
     composer_input: Option<Vec<(String, jaal_engine::Key)>>,
@@ -346,6 +350,8 @@ pub struct Shell {
     library: crate::library::Library,
     library_path: Option<PathBuf>,
     library_view: Option<Hosted<crate::library_view::LibraryView>>,
+    /// The Library fading out after it closed, until its window goes.
+    library_leaving: Option<Hosted<crate::library_view::LibraryView>>,
     settings: crate::settings::Settings,
     settings_path: Option<PathBuf>,
     settings_error: Option<String>,
@@ -562,6 +568,7 @@ impl Shell {
             native_modal: false,
             command_bar: None,
             composer_catalog: Rc::default(),
+            history_visits: Rc::default(),
             composer_catalog_task: None,
             composer_learning: crate::composer::Learning::open(learning_profile),
             composer_input: None,
@@ -604,6 +611,7 @@ impl Shell {
             library,
             library_path,
             library_view: None,
+            library_leaving: None,
             ai: crate::ai::Ai::new(profile_dir.as_deref(), &settings.ai, private_window),
             settings,
             settings_path,
@@ -1109,7 +1117,11 @@ impl Shell {
                 .absolute()
                 .size_full(),
             )
-            .child(favicons::render(row.icon.as_ref(), theme.ink_3, 16.))
+            .child(favicons::render(
+                row.icon.as_ref(),
+                favicons::Ground::of(theme),
+                16.,
+            ))
             .when(!badge.is_empty(), |button| {
                 // Chrome's badge: the extension's color, white text, over the
                 // icon's bottom-right corner.
@@ -1133,68 +1145,6 @@ impl Shell {
                         .child(badge),
                 )
             })
-    }
-
-    fn favicon_for(
-        &self,
-        tab: Tab,
-        id: Option<ImageId>,
-        current: Option<(ImageId, Arc<RenderImage>)>,
-    ) -> Option<(ImageId, Arc<RenderImage>)> {
-        let id = id?;
-        if current.as_ref().is_some_and(|(known, _)| *known == id) {
-            return current;
-        }
-        let image = match self.engine.copy_tab_favicon(tab, id) {
-            Ok(png) => Ok(favicons::decode(&png)),
-            Err(jaal_engine::Error::Unsupported) => self.engine.copy_image(id).map(render_image),
-            Err(error) => Err(error),
-        };
-        match image {
-            Ok(Some(render)) => Some((id, render)),
-            Ok(None) => {
-                log(&format!("ui: favicon {} could not be decoded", id.0));
-                current
-            }
-            // The icon changed again before this event arrived; the event
-            // with the newer ID is already on its way. Keep what's shown.
-            Err(jaal_engine::Error::Gone) => current,
-            Err(error) => {
-                log(&format!("ui: could not copy favicon {}: {error}", id.0));
-                current
-            }
-        }
-    }
-
-    fn notify_favicon_views(&self, cx: &mut Context<Self>) {
-        if let Some(bar) = &self.command_bar {
-            bar.entity.update(cx, |_, cx| cx.notify());
-        }
-        if let Some(library) = &self.library_view {
-            library.entity.update(cx, |_, cx| cx.notify());
-        }
-        if let Some(settings) = &self.settings_view {
-            settings.entity.update(cx, |_, cx| cx.notify());
-        }
-    }
-
-    fn page_favicon(
-        &self,
-        surface: &'static str,
-        url: &str,
-        live: Option<&TabRow>,
-    ) -> gpui::AnyElement {
-        let url = live.map_or(url, |row| row.url.as_str());
-        let image = match live {
-            Some(row) => row
-                .favicon
-                .as_ref()
-                .map(|(_, image)| image.clone())
-                .or_else(|| self.favicons.cached(url)),
-            None => self.favicons.image(url),
-        };
-        self.favicons
-            .render_page(surface, url, image.as_ref(), self.theme.ink_3, 16.)
     }
 
     /// A scroll over the sidebar. Mostly sideways, it is a swipe between

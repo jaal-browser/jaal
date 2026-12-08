@@ -565,6 +565,7 @@ impl Render for Shell {
         let library = self
             .library_view
             .as_ref()
+            .or(self.library_leaving.as_ref())
             .filter(|view| view.child.is_none());
         let crash = self.crash_view.as_ref().filter(|view| view.child.is_none());
         let page_view = self

@@ -109,7 +109,7 @@ impl Shell {
         };
         let place = Place::Favorite(id);
         let tab = self.tab_for(place);
-        let active = tab.is_some() && tab == self.active;
+        let active = self.library_view.is_none() && tab.is_some() && tab == self.active;
         let live = tab.and_then(|tab| self.row_for(tab));
         let url = saved.url.clone();
         let row = Dragged::Favorite(id);

@@ -49,7 +49,7 @@ pub mod look;
 mod menu;
 #[cfg(feature = "mock")]
 pub mod mock;
-mod motion;
+pub mod motion;
 pub mod onboarding;
 mod overlay;
 mod search_bangs;
@@ -66,6 +66,7 @@ mod taskbar;
 pub mod text_input;
 pub mod theme;
 mod thread_view;
+pub mod ui;
 #[cfg(windows)]
 mod updates;
 

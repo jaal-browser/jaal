@@ -14,24 +14,30 @@ impl Shell {
                     return None;
                 }
                 let row = self.tabs().iter().find(|row| row.tab == tab);
+                let page = row
+                    .map(|row| (row.url.as_str(), row.title.as_ref()))
+                    .or_else(|| {
+                        owned
+                            .page
+                            .as_ref()
+                            .filter(|(url, _)| url != "about:blank")
+                            .map(|(url, title)| (url.as_str(), title.as_str()))
+                    });
                 // A page without a title shows its site, not a cut-off URL.
-                let title = row.map_or_else(
+                let title = page.map_or_else(
                     || "Opening page".into(),
-                    |row| match row.title.as_ref() {
-                        "" => crate::shell::split_url(&row.url).0,
-                        title if title == row.url => crate::shell::split_url(&row.url).0,
+                    |(url, title)| match title {
+                        "" => crate::shell::split_url(url).0,
+                        title if title == url => crate::shell::split_url(url).0,
                         title => title.to_owned(),
                     },
                 );
                 Some(crate::thread_browser_view::TabWork {
                     tab,
                     title,
-                    icon: row.and_then(|row| {
-                        row.favicon
-                            .as_ref()
-                            .map(|(_, image)| image.clone())
-                            .or_else(|| self.favicons.image(&row.url))
-                    }),
+                    icon: row
+                        .and_then(|row| row.favicon.as_ref().map(|(_, image)| image.clone()))
+                        .or_else(|| page.and_then(|(url, _)| self.favicons.image(url))),
                     paused: owned.paused,
                     approvals: owned.approvals.clone(),
                     sign_in: owned.sign_in.clone(),

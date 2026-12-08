@@ -23,7 +23,7 @@ impl ThreadView {
             .providers
             .iter()
             .any(|instance| instance.id == self.thread.provider && instance.models.len() > 1)
-            && self.context.can_reply;
+            && self.replies();
         div()
             .flex_none()
             .h(px(space::S12 + space::S2))
@@ -40,6 +40,10 @@ impl ThreadView {
                     .title()
                     .child(self.thread.title.clone()),
             )
+            // The title names the client; this says it isn't jaal's own agent.
+            .when(self.outside(), |header| {
+                header.child(div().body().text_color(theme.ink_3).child("Outside agent"))
+            })
             .when(usable, |header| {
                 header.child(
                     div()
@@ -537,7 +541,7 @@ impl ThreadView {
                 .body()
                 .text_color(theme.ink_2)
                 .child(div().min_w_0().child(words))
-                .when(last && self.context.can_reply, |line| {
+                .when(last && self.replies(), |line| {
                     line.child(
                         Button::ghost(SharedString::from(format!("{id}-retry")), "Retry", theme)
                             .icon(icons::RELOAD)

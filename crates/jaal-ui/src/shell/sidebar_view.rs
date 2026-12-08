@@ -1607,7 +1607,7 @@ impl Shell {
                                     .child(crate::shortcut_label("Ctrl+T")),
                             ),
                     )
-                    .children(self.thread_rows(cx))
+                    .children(self.sidebar_agent_rows(cx))
                     .child(self.measure(Mark::TodayTop)),
             )
             .child(div().flex().flex_col().gap(px(2.)).children(today))

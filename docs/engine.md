@@ -18,6 +18,8 @@ Regenerate the [Rust bindings](../crates/jaal-engine-sys/src/bindings.rs) after 
 
 ABI 1.21 adds guarded leases. `browser_open_leased` starts the lease before loading the URL in a background tab. `browser_screenshot` returns `{"png":"<base64>"}` through the reply callback. `browser_lease_pause` pauses agent input while preserving held requests. Resolve each browser-issued request ID once using its tab and lease epoch. See the [approval rules](ai.md) for covered requests.
 
+ABI 1.25 adds `open_agent_window` after the vault calls. It opens an inactive window in the dedicated `Jaal Agent` profile and creates that profile on first use. It accepts no profile or path argument. An accepted call replies once on the browser UI thread with `{"window":{"slot":N,"generation":N}}` or an error.
+
 ## The vault
 
 ABI 1.24 adds agent sign-in ([docs/ai.md section 6](ai.md#6-the-vault)). The engine fills secrets into the page itself. No call, reply or event carries a password, a one-time code, a passkey or a cookie, and GPUI never holds one. GPUI owns the policy: grants, per-login rules, the picker, the approval card and the log. The engine owns the secrets and refuses a fill that its own checks don't allow, whatever GPUI asked.

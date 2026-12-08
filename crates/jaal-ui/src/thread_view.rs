@@ -191,7 +191,7 @@ impl ThreadView {
         self.transcript = transcript;
         self.theme = theme;
         self.context = context;
-        if !self.context.can_reply {
+        if !self.replies() {
             self.queued.clear();
             self.choosing_model = false;
         }
@@ -220,8 +220,18 @@ impl ThreadView {
         self.transcript.status == "running"
     }
 
+    /// An outside agent's session takes no follow-ups; it talks over MCP.
+    fn outside(&self) -> bool {
+        self.thread.provider == "outside"
+    }
+
+    /// The user can write to this thread: AI is on and jaal runs it.
+    fn replies(&self) -> bool {
+        self.context.can_reply && !self.outside()
+    }
+
     fn follow_up(&mut self, text: String, tabs: Vec<Tab>, cx: &mut Context<Self>) {
-        if !self.context.can_reply {
+        if !self.replies() {
             return;
         }
         self.request_error = None;
@@ -234,7 +244,7 @@ impl ThreadView {
     }
 
     fn submit(&mut self, text: String, cx: &mut Context<Self>) {
-        if !self.context.can_reply {
+        if !self.replies() {
             return;
         }
         // Enter picks from the `@` list while it offers something.
@@ -454,8 +464,11 @@ impl ThreadView {
         lanes
     }
 
-    /// Instead of the follow-up box while AI is off.
-    fn read_only_footer(&self) -> AnyElement {
+    /// Instead of the follow-up box while AI is off, or under an outside
+    /// agent's session, which the user can only stop.
+    fn read_only_footer(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = &self.theme;
+        let outside = self.context.can_reply && self.outside();
         div()
             .flex_none()
             .w_full()
@@ -465,13 +478,29 @@ impl ThreadView {
             .pb(px(space::S6))
             .child(
                 div()
+                    .min_h(px(space::S12))
                     .px(px(space::S4))
-                    .py(px(space::S3))
+                    .flex()
+                    .items_center()
+                    .gap(px(space::S2))
                     .rounded(px(radius::LARGE))
-                    .bg(self.theme.fill)
+                    .bg(theme.fill)
                     .body()
-                    .text_color(self.theme.ink_2)
-                    .child("AI is off"),
+                    .text_color(theme.ink_2)
+                    .child(div().flex_1().min_w_0().child(if outside {
+                        "An outside agent runs this thread"
+                    } else {
+                        "AI is off"
+                    }))
+                    .when(outside && self.running(), |footer| {
+                        footer.child(
+                            Button::secondary("stop-outside", "Stop", theme)
+                                .icon(icons::STOP)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.request(json!({ "method": "interrupt" }), cx);
+                                })),
+                        )
+                    }),
             )
             .into_any_element()
     }
@@ -574,10 +603,10 @@ impl Render for ThreadView {
                     .gap(px(space::S8))
                     .children(lanes),
             )
-            .child(if self.context.can_reply {
+            .child(if self.replies() {
                 self.composer(cx)
             } else {
-                self.read_only_footer()
+                self.read_only_footer(cx)
             })
             .when(self.choosing_model, |page| page.child(self.model_menu(cx)))
     }

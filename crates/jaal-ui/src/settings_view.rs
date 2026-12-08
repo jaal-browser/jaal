@@ -1,3 +1,4 @@
+pub(crate) mod agents;
 mod ai;
 mod controls;
 mod vault_page;
@@ -58,6 +59,8 @@ pub(crate) struct Snapshot {
     pub status: Option<String>,
     pub ai: AiSnapshot,
     pub vault: crate::settings_vault::VaultSettings,
+    #[cfg(windows)]
+    pub agents: Vec<agents::ConnectedAgent>,
 }
 
 #[derive(Clone)]
@@ -604,6 +607,11 @@ impl Render for SettingsView {
                         .pb(px(space::S6))
                         .child(div().pb(px(space::S2)).title().child(section.label()))
                         .children(rows)
+                        .children(
+                            (section == Section::Ai && self.data.ai.settings.enabled)
+                                .then(|| self.connected_agents(cx))
+                                .flatten(),
+                        )
                         .when(section != Section::Ai, |section_body| {
                             section_body.child(
                                 div()

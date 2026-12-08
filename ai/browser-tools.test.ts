@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { browserToolHandler, browserTools, serveBrowserTools } from "./browser-tools";
+import { browserToolHandler, browserTools, normalizeBrowserToolResult, serveBrowserTools } from "./browser-tools";
 import { fake } from "./fake";
 import type { ProviderEvent, ProviderTurn } from "./provider";
 
@@ -93,6 +93,40 @@ test("password input points the agent to sign-in", async () => {
     title: "Entering a password", tab: "a",
     actions: [{ type: "fill", ref: "e2", text: "fixture password" }],
   })).toEqual({ isError: true, content: [{ type: "text", text: "Use sign_in" }] });
+});
+
+test("an outside snapshot lists the page's controls, not every accessibility node", () => {
+  // The engine's tree for <label>Field 1<input></label>: the label's text
+  // comes before the textbox and carries the same name.
+  const page = {
+    tab: "t1",
+    nodes: [
+      { ref: "e1", role: "RootWebArea", name: "A5 form", children: ["e2"] },
+      { ref: "e2", role: "form", name: "", children: ["e3", "e13"] },
+      { ref: "e3", role: "LabelText", name: "", children: ["e14", "e15"] },
+      { ref: "e13", role: "button", name: "Submit fixture", actionable: true, children: ["e30"] },
+      { ref: "e14", role: "StaticText", name: "Field 1", actionable: true, children: ["e31"] },
+      { ref: "e15", role: "textbox", name: "Field 1", actionable: true, value: "typed by the user" },
+      { ref: "e30", role: "StaticText", name: "Submit fixture", actionable: true },
+      { ref: "e31", role: "InlineTextBox", name: "Field 1", actionable: false },
+    ],
+  };
+  for (const call of [
+    { method: "open", url: "http://127.0.0.1/", title: "Open" },
+    { method: "snapshot", tab: "t1", title: "Read" },
+  ] as const) {
+    const result = normalizeBrowserToolResult(call, page) as { tab: string; nodes: { ref: string; role: string; name?: string }[] };
+    expect(result.tab).toBe("t1");
+    expect(result.nodes.map(({ ref, role, name }) => [ref, role, name])).toEqual([
+      ["e2", "form", undefined], ["e15", "textbox", "Field 1"], ["e13", "button", "Submit fixture"],
+    ]);
+    expect(JSON.stringify(result)).not.toContain("typed by the user");
+  }
+  const scoped = normalizeBrowserToolResult({ method: "snapshot", tab: "t1", title: "Read", within: "e3" }, page) as
+    { nodes: { ref: string }[] };
+  expect(scoped.nodes.map(({ ref }) => ref)).toEqual(["e3", "e15"]);
+  expect(() => normalizeBrowserToolResult({ method: "snapshot", tab: "t1", title: "Read", within: "e99" }, page))
+    .toThrow("Stale ref");
 });
 
 test("MCP advertises only the fixed tools with short descriptions", async () => {

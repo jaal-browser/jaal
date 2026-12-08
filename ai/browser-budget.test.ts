@@ -35,7 +35,7 @@ test("scripted browser journeys fit the budget", async () => {
       if (request.method === "snapshot" || request.method === "read" || request.method === "find") {
         return fixtureTree(state, document, checked);
       }
-      expect(request.method).toBe(step.method);
+      if (request.method !== step.method) throw new Error("Expected " + step.method + ", got " + request.method);
       if (request.method === "sign_in") {
         state = step.next!;
         document++;

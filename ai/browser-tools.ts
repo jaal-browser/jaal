@@ -126,7 +126,7 @@ function request(name: unknown, input: unknown): BrowserRequest {
           max_bytes < snapshotOptions.max_bytes.minimum || max_bytes > snapshotOptions.max_bytes.maximum)) {
       throw new Error("Invalid snapshot options");
     }
-    return { method: name, title, tab: args.tab, ...args.mode && { mode },
+    return { method: name, title, tab: args.tab, ...mode && { mode },
       ...typeof within === "string" && { within }, ...typeof max_bytes === "number" && { max_bytes } };
   }
   if (name === "read") {
@@ -164,14 +164,21 @@ function request(name: unknown, input: unknown): BrowserRequest {
   return { method: name, title, tab: args.tab, actions: parsed };
 }
 
-const textResult = (text: string) => ({ content: [{ type: "text", text }] });
+type BrowserToolResult = {
+  isError?: boolean;
+  content: ({ type: "text"; text: string } | {
+    type: "image"; mimeType: string; data: string; text?: never;
+  })[];
+};
+
+const textResult = (text: string) => ({ content: [{ type: "text" as const, text }] });
 
 export function browserToolHandler(dispatch: (request: BrowserRequest) => Promise<unknown>) {
   const pages = new Map<string, NonNullable<ReturnType<typeof tree>>>();
   const samples = new Map<string, NonNullable<ReturnType<typeof tree>>>();
   const pending = new Map<string, Promise<unknown>>();
 
-  async function present(call: BrowserRequest) {
+  async function present(call: BrowserRequest): Promise<BrowserToolResult> {
     const result = await dispatch(call);
     if (call.method === "screenshot" && typeof result === "string") {
       return { content: [{ type: "image", mimeType: "image/png", data: result }] };
@@ -251,7 +258,7 @@ export function browserToolHandler(dispatch: (request: BrowserRequest) => Promis
     return textResult(tokens(text) <= budget ? text : "[? truncated]");
   }
 
-  return async (name: unknown, input: unknown) => {
+  return async (name: unknown, input: unknown): Promise<BrowserToolResult> => {
     try {
       const call = request(name, input);
       if (!("tab" in call) || call.method === "request_takeover" || call.method === "sign_in") {

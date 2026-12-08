@@ -1,7 +1,7 @@
 // A saved thread and a cleanup rule in a fresh Windows profile with AI off.
 import assert from "node:assert/strict";
 import { Database } from "bun:sqlite";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE, children, devToolsFlag, devToolsHttp, finish, inBackground, profileDir, ps,
@@ -79,6 +79,7 @@ function assertNoWorker(pid: number, existingPipes: Set<string>, log: string) {
 async function exercise(theme: "light" | "dark") {
   const profile = join(root, theme);
   const log = join(root, `${theme}.log`);
+  rmSync(log, { force: true });
   seed(profile);
   const existingPipes = new Set(pipes());
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {

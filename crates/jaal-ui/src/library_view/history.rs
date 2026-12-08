@@ -54,7 +54,7 @@ impl LibraryView {
                 children.push(ui::section_header(heading.clone(), &theme).into_any_element());
                 last_header = heading;
             }
-            if self.picked_page == Some(index) {
+            if self.picked_page.as_ref() == Some(&visit.url) {
                 picked = Some(children.len());
             }
             children.push(self.history_row(index, visit, show_host, cx));
@@ -116,8 +116,9 @@ impl LibraryView {
             .library
             .kept(&visit.url)
             .is_some_and(|task| task.saved);
-        let picked =
-            self.picked_page == Some(index) || self.later_for == Some(LaterFor::Page(index));
+        let later = LaterFor::Page(visit.url.clone());
+        let picked = self.picked_page.as_ref() == Some(&visit.url)
+            || self.later_for.as_ref() == Some(&later);
         let (url, page_title) = (visit.url.clone(), visit.title.clone());
         ListRow::new(("history-page", index), title, theme)
             .leading(self.page_favicon(&visit.url))
@@ -134,7 +135,7 @@ impl LibraryView {
                     "Open in new tab",
                     theme,
                 )
-                .on_click(Self::open_page(index, &visit.url, cx)),
+                .on_click(Self::open_page(&visit.url, cx)),
             )
             .action(
                 IconButton::new(
@@ -150,15 +151,15 @@ impl LibraryView {
                     });
                 })),
             )
-            .action(self.later_button(LaterFor::Page(index), cx))
-            .on_click(Self::open_page(index, &visit.url, cx))
+            .action(self.later_button(later, index, cx))
+            .on_click(Self::open_page(&visit.url, cx))
             .into_any_element()
     }
 
-    fn open_page(index: usize, url: &str, cx: &mut Context<Self>) -> OpenPage {
+    fn open_page(url: &str, cx: &mut Context<Self>) -> OpenPage {
         let url = url.to_string();
         Box::new(cx.listener(move |this, _, _, cx| {
-            this.picked_page = Some(index);
+            this.picked_page = Some(url.clone());
             let url = url.clone();
             this.call(cx, move |shell, cx| shell.open_history_page(&url, cx));
         }))

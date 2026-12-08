@@ -90,9 +90,14 @@ impl Favicons {
         if let Icon::Ready(image) = self.lookup(&mut icons, page.as_str()) {
             return Some(image.clone());
         }
-        let host = page.host_str()?.to_owned();
+        let host = host_key(&page)?;
         if let Some(image) = self.by_site.borrow().get(&host) {
             return Some(image.clone());
+        }
+        // A port names its own app (localhost:3000 is not localhost:8080),
+        // so a page with one borrows from nothing wider than its origin.
+        if page.port().is_some() {
+            return None;
         }
         let domain = site(&host)?;
         if domain != host {
@@ -106,14 +111,14 @@ impl Favicons {
 
     /// Lets other pages on `url`'s host and domain borrow its icon.
     fn share(&self, url: &str, image: &Arc<RenderImage>) {
-        let Some(host) = Url::parse(url)
-            .ok()
-            .and_then(|url| url.host_str().map(str::to_owned))
-        else {
+        let Some(url) = Url::parse(url).ok() else {
+            return;
+        };
+        let Some(host) = host_key(&url) else {
             return;
         };
         let mut by_site = self.by_site.borrow_mut();
-        if let Some(domain) = site(&host) {
+        if let Some(domain) = site(&host).filter(|_| url.port().is_none()) {
             by_site.insert(domain, image.clone());
         }
         by_site.insert(host, image.clone());
@@ -181,9 +186,42 @@ impl Favicons {
     }
 }
 
+/// The host a page's icon is shared under, with its port when it has one.
+fn host_key(url: &Url) -> Option<String> {
+    let host = url.host_str()?;
+    Some(match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
+    })
+}
+
+/// Domains whose subdomains belong to different people, from the public
+/// suffix list's hosting section: alice.github.io is not bob.github.io.
+const SHARED_HOSTING: &[&str] = &[
+    "github.io",
+    "gitlab.io",
+    "vercel.app",
+    "netlify.app",
+    "pages.dev",
+    "workers.dev",
+    "web.app",
+    "firebaseapp.com",
+    "herokuapp.com",
+    "blogspot.com",
+    "appspot.com",
+    "azurewebsites.net",
+    "cloudfront.net",
+    "glitch.me",
+    "neocities.org",
+    "substack.com",
+    "wordpress.com",
+    "tumblr.com",
+];
+
 /// The registrable domain of `host`, near enough for borrowing an icon:
 /// the last two labels, or three under a country's second level such as
-/// co.uk or com.au. None for an IP address or a single label.
+/// co.uk or com.au. None for an IP address, a single label, or a host on a
+/// shared hosting domain.
 fn site(host: &str) -> Option<String> {
     if host.parse::<std::net::IpAddr>().is_ok() || host.starts_with('[') {
         return None;
@@ -204,7 +242,8 @@ fn site(host: &str) -> Option<String> {
     } else {
         2
     };
-    Some(labels[labels.len() - keep..].join("."))
+    let domain = labels[labels.len() - keep..].join(".");
+    (!SHARED_HOSTING.contains(&domain.as_str())).then_some(domain)
 }
 
 /// What an icon is drawn on: the globe's ink, the row's surface, and the
@@ -356,7 +395,7 @@ pub(crate) fn render_image(mut pixels: image::RgbaImage) -> Arc<RenderImage> {
 
 #[cfg(test)]
 mod tests {
-    use super::{needs_plate, site};
+    use super::{Url, host_key, needs_plate, site};
 
     #[test]
     fn a_host_borrows_from_its_registrable_domain() {
@@ -369,6 +408,19 @@ mod tests {
         assert_eq!(site("www.bbc.co.uk").as_deref(), Some("bbc.co.uk"));
         assert_eq!(site("127.0.0.1"), None);
         assert_eq!(site("localhost"), None);
+    }
+
+    #[test]
+    fn sites_on_shared_hosting_and_other_ports_keep_their_own_icons() {
+        assert_eq!(site("alice.github.io"), None);
+        assert_eq!(site("my-app.vercel.app"), None);
+        let key = |url: &str| Url::parse(url).ok().and_then(|url| host_key(&url));
+        assert_eq!(
+            key("http://localhost:3000/a").as_deref(),
+            Some("localhost:3000")
+        );
+        assert_ne!(key("http://localhost:3000/"), key("http://localhost:8080/"));
+        assert_eq!(key("https://github.com/x").as_deref(), Some("github.com"));
     }
 
     const WHITE: [f32; 3] = [1., 1., 1.];

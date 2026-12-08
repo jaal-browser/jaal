@@ -68,6 +68,7 @@ impl Shell {
     }
 
     fn save_library(&mut self, cx: &mut Context<Self>) {
+        self.library.drop_loose_kept();
         if let Some(path) = &self.library_path
             && let Err(error) = self.library.save(path)
         {
@@ -492,7 +493,7 @@ impl Shell {
     pub(super) fn open_library(&mut self, section: Section, cx: &mut Context<Self>) {
         self.close_settings(false, cx);
         self.hide_thread(false, cx);
-        self.finish_library_exit(cx);
+        self.finish_library_exit(None, cx);
         if let Some(library) = &self.library_view {
             if let Some((window, _)) = library.child {
                 cx.defer(move |cx| {
@@ -575,14 +576,15 @@ impl Shell {
         log("ui: library closed");
         // It fades out over the page for motion::CLOSE, taking no more
         // actions, while the keyboard goes back to the page at once.
-        self.finish_library_exit(cx);
+        self.finish_library_exit(None, cx);
         library.entity.update(cx, |view, cx| view.leave(cx));
+        let leaving = library.entity.entity_id();
         self.library_leaving = Some(library);
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(motion::duration(motion::CLOSE.duration))
                 .await;
-            let _ = this.update(cx, |this, cx| this.finish_library_exit(cx));
+            let _ = this.update(cx, |this, cx| this.finish_library_exit(Some(leaving), cx));
         })
         .detach();
         if refocus_page {
@@ -591,9 +593,14 @@ impl Shell {
         cx.notify();
     }
 
-    /// Removes the Library that is fading out, if one is.
-    fn finish_library_exit(&mut self, cx: &mut Context<Self>) {
-        if let Some(library) = self.library_leaving.take() {
+    /// Removes the Library that is fading out, if one is. A fade's timer
+    /// passes its own Library, so an earlier close's timer leaves a later
+    /// fade alone.
+    fn finish_library_exit(&mut self, only: Option<gpui::EntityId>, cx: &mut Context<Self>) {
+        let ours = |library: &crate::overlay::Hosted<LibraryView>| {
+            only.is_none_or(|id| library.entity.entity_id() == id)
+        };
+        if let Some(library) = self.library_leaving.take_if(|library| ours(library)) {
             library.close(self.engine, self.engine_window, cx);
             cx.notify();
         }

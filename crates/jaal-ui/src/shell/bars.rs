@@ -234,7 +234,7 @@ impl Shell {
                     kind: match (&task.later, task.how) {
                         (Some(later), _) => format!("Later \u{b7} {}", later.label),
                         (None, crate::library::How::Archived) => "Archived".into(),
-                        (None, crate::library::How::Kept) => "Saved".into(),
+                        (None, _) if task.kept => "Saved".into(),
                         (None, _) => "Closed".into(),
                     },
                 })

@@ -20,7 +20,6 @@ mod icon_button;
 pub use icon_button::IconButton;
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
-type OnToggle = Box<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
 /// A 16 px icon from icons.rs.
 pub fn icon(path: &'static str, color: Rgba) -> Svg {
@@ -379,7 +378,14 @@ impl RenderOnce for Button {
                         None => button.hover(|style| style.bg(hover)),
                     })
                     .active(|style| style.opacity(0.8))
-                    .when_some(self.on_click, |button, handler| button.on_click(handler))
+                    .when_some(self.on_click, |button, handler| {
+                        // A button on a clickable row, such as Show in folder
+                        // on a download, acts alone.
+                        button.on_click(move |event, window, cx| {
+                            cx.stop_propagation();
+                            handler(event, window, cx);
+                        })
+                    })
             })
     }
 }
@@ -487,87 +493,6 @@ pub fn count(value: usize, theme: &Theme) -> Div {
         .caption()
         .text_color(theme.ink_3)
         .child(value.to_string())
-}
-
-/// An on/off switch. The knob slides when the value changes; it doesn't
-/// move on the first frame a switch is shown.
-#[derive(IntoElement)]
-pub struct Switch {
-    id: ElementId,
-    on: bool,
-    track_on: Rgba,
-    track_off: Rgba,
-    knob: Rgba,
-    shadow: Vec<gpui::BoxShadow>,
-    on_toggle: Option<OnToggle>,
-}
-
-impl Switch {
-    pub fn new(id: impl Into<ElementId>, on: bool, theme: &Theme) -> Self {
-        Self {
-            id: id.into(),
-            on,
-            track_on: theme.accent,
-            track_off: theme.line_strong,
-            knob: theme.raised,
-            shadow: theme.raised_shadow.clone(),
-            on_toggle: None,
-        }
-    }
-
-    /// Called with the new value.
-    pub fn on_toggle(mut self, handler: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
-        self.on_toggle = Some(Box::new(handler));
-        self
-    }
-}
-
-const SWITCH_WIDTH: f32 = 32.;
-const SWITCH_HEIGHT: f32 = 20.;
-const KNOB: f32 = 16.;
-
-impl RenderOnce for Switch {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let on = self.on;
-        // What the switch showed last frame, to slide from it.
-        let shown = window.use_keyed_state(self.id.clone(), cx, |_, _| on);
-        let from = *shown.read(cx);
-        if from != on {
-            shown.update(cx, |shown, _| *shown = on);
-        }
-        let left = |on: bool| if on { SWITCH_WIDTH - KNOB - 2. } else { 2. };
-        let (start, end) = (left(from), left(on));
-        let knob = div()
-            .absolute()
-            .top(px(2.))
-            .left(px(end))
-            .size(px(KNOB))
-            .rounded_full()
-            .bg(self.knob)
-            .shadow(self.shadow);
-        let knob: AnyElement = if start == end {
-            knob.into_any_element()
-        } else {
-            let id = ElementId::Name(format!("switch-knob-{on}").into());
-            knob.with_animation(id, motion::TOGGLE.animation(), move |knob, t| {
-                knob.left(px(motion::mix(start, end, motion::TOGGLE.ease(t))))
-            })
-            .into_any_element()
-        };
-        let toggle = self.on_toggle;
-        div()
-            .id(self.id)
-            .relative()
-            .w(px(SWITCH_WIDTH))
-            .h(px(SWITCH_HEIGHT))
-            .flex_none()
-            .rounded_full()
-            .bg(if on { self.track_on } else { self.track_off })
-            .child(knob)
-            .when_some(toggle, |switch, toggle| {
-                switch.on_click(move |_, window, cx| toggle(!on, window, cx))
-            })
-    }
 }
 
 /// A search box around a TextInput: a search icon, the field, and a 1 px

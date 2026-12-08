@@ -48,8 +48,6 @@ pub enum How {
     Closed,
     Archived,
     Snoozed,
-    /// A page saved or put off from History; it never was a tab.
-    Kept,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -80,6 +78,10 @@ pub struct Task {
     snooze_count: u32,
     #[serde(default)]
     pub saved: bool,
+    /// Saved or put off from History; never a tab. A field, not a `How`,
+    /// so an older build still reads the file.
+    #[serde(default)]
+    pub kept: bool,
 }
 
 impl Task {
@@ -96,11 +98,6 @@ impl Task {
     pub fn clear_later(&mut self) {
         self.snooze_count = self.snooze_count();
         self.later = None;
-    }
-
-    /// Minutes between opening and closing, for "40 min".
-    pub fn minutes(&self) -> i64 {
-        ((self.closed - self.opened) / 60).max(0)
     }
 }
 
@@ -248,6 +245,7 @@ impl Library {
             later: None,
             snooze_count,
             saved: false,
+            kept: false,
         });
         // Old tasks go, unless the user saved them or they are waiting.
         self.tasks

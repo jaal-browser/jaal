@@ -1,6 +1,6 @@
 //! Pages kept from History with Save or Later. They are tasks of their own
-//! (How::Kept), so Saved and Later list them, but Archive doesn't: they
-//! never were tabs.
+//! (`Task::kept`), so Saved and Later list them, but Archive doesn't: they
+//! never were tabs. One that is neither saved nor waiting any more goes.
 
 use super::{How, Library, Page, Task};
 use crate::sidebar::Id;
@@ -8,9 +8,10 @@ use crate::sidebar::Id;
 impl Library {
     /// The task that keeps `url` from History, if there is one.
     pub fn kept(&self, url: &str) -> Option<&Task> {
-        self.tasks.iter().rev().find(|task| {
-            task.how == How::Kept && task.last_page().is_some_and(|page| page.url == url)
-        })
+        self.tasks
+            .iter()
+            .rev()
+            .find(|task| task.kept && task.last_page().is_some_and(|page| page.url == url))
     }
 
     /// Saves a page from History, or takes it out of Saved when it is
@@ -19,7 +20,7 @@ impl Library {
         let Some(id) = self
             .kept(&page.url)
             .map(|task| task.id)
-            .or_else(|| self.record(space, vec![page], now, now, How::Kept))
+            .or_else(|| self.record_kept(space, page, now))
         else {
             return false;
         };
@@ -27,11 +28,22 @@ impl Library {
             return false;
         };
         task.saved = !task.saved;
-        let (saved, waiting) = (task.saved, task.later.is_some());
-        if !saved && !waiting {
-            self.forget(id);
-        }
+        let saved = task.saved;
+        self.drop_loose_kept();
         saved
+    }
+
+    fn record_kept(&mut self, space: Id, page: Page, now: i64) -> Option<Id> {
+        let id = self.record(space, vec![page], now, now, How::Closed)?;
+        self.task_mut(id)?.kept = true;
+        Some(id)
+    }
+
+    /// Forgets kept pages that are neither saved nor waiting: opened from
+    /// Later, or taken out of Saved. No section would show them.
+    pub fn drop_loose_kept(&mut self) {
+        self.tasks
+            .retain(|task| !task.kept || task.saved || task.later.is_some());
     }
 
     /// Puts a page from History in Later until `wake`.
@@ -45,18 +57,14 @@ impl Library {
     ) -> Option<u32> {
         let id = match self.kept(&page.url) {
             Some(task) => task.id,
-            None => self.record(space, vec![page], now, now, How::Kept)?,
+            None => self.record_kept(space, page, now)?,
         };
         self.snooze(id, wake, label)
     }
 
     /// Archive: the tabs that left the sidebar, newest first.
     pub fn archived(&self) -> Vec<&Task> {
-        self.tasks
-            .iter()
-            .rev()
-            .filter(|task| task.how != How::Kept)
-            .collect()
+        self.tasks.iter().rev().filter(|task| !task.kept).collect()
     }
 }
 
@@ -109,9 +117,35 @@ mod tests {
 
         let waiting = library.waiting();
         assert_eq!(waiting.len(), 1);
-        assert_eq!(waiting[0].how, How::Kept);
+        assert!(waiting[0].kept);
         assert!(!waiting[0].saved);
         assert!(library.archived().is_empty());
+    }
+
+    #[test]
+    fn a_kept_page_opened_from_later_goes() {
+        let mut library = Library::default();
+        library.keep_for_later(1, page(), 30, 3_600, "In an hour");
+        let id = library.kept(URL).expect("the page waits").id;
+
+        library.task_mut(id).expect("the task").clear_later();
+        library.drop_loose_kept();
+
+        assert!(library.tasks.is_empty());
+    }
+
+    #[test]
+    fn an_older_build_reads_a_library_with_kept_pages() {
+        let mut library = Library::default();
+        library.toggle_kept(1, page(), 30);
+        let text = serde_json::to_string(&library).expect("the library saves");
+
+        let mut old: serde_json::Value = serde_json::from_str(&text).expect("it is JSON");
+        let task = &mut old["tasks"][0];
+        assert_eq!(task["how"], "closed");
+        task.as_object_mut().expect("a task").remove("kept");
+        let read: Library = serde_json::from_value(old).expect("it reads without the field");
+        assert_eq!(read.tasks.len(), 1);
     }
 
     #[test]

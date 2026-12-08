@@ -15,22 +15,29 @@ impl LibraryView {
     /// The Later button; under it, while open, the snoozes to pick from.
     /// Opening it selects the row, so its actions stay in view while the
     /// pointer moves into the menu.
-    pub(super) fn later_button(&self, target: LaterFor, cx: &mut Context<Self>) -> AnyElement {
+    /// `key` tells this row's button from the others'.
+    pub(super) fn later_button(
+        &self,
+        target: LaterFor,
+        key: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let id = match target {
-            LaterFor::Task(id) => ("task-later", id as usize),
-            LaterFor::Page(index) => ("history-later", index),
+            LaterFor::Task(_) => ("task-later", key),
+            LaterFor::Page(_) => ("history-later", key),
         };
-        let menu = (self.later_for == Some(target)).then(|| self.later_menu(target, cx));
+        let menu =
+            (self.later_for.as_ref() == Some(&target)).then(|| self.later_menu(target.clone(), cx));
         div()
             .relative()
             .child(
                 IconButton::new(id, icons::CLOCK, "Later", &self.data.theme).on_click(cx.listener(
                     move |this, _, _, cx| {
-                        this.later_for = Some(target);
-                        match target {
-                            LaterFor::Task(id) => this.selected = Some(id),
-                            LaterFor::Page(index) => this.picked_page = Some(index),
+                        match &target {
+                            LaterFor::Task(id) => this.selected = Some(*id),
+                            LaterFor::Page(url) => this.picked_page = Some(url.clone()),
                         }
+                        this.later_for = Some(target.clone());
                         cx.notify();
                     },
                 )),
@@ -48,11 +55,12 @@ impl LibraryView {
                 .enumerate()
                 .map(|(index, SnoozeChoice { label, wake, when })| {
                     let name = label.clone();
+                    let target = target.clone();
                     MenuItem::new(("snooze-choice", index), label, theme)
                         .hint(when)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.later_for = None;
-                            this.snooze(target, wake, name.clone(), cx);
+                            this.snooze(target.clone(), wake, name.clone(), cx);
                             cx.notify();
                         }))
                 });
@@ -88,8 +96,14 @@ impl LibraryView {
             LaterFor::Task(id) => {
                 self.call(cx, move |shell, cx| shell.snooze_task(id, wake, &label, cx));
             }
-            LaterFor::Page(index) => {
-                let Some(visit) = self.pages().get(index).map(|visit| (*visit).clone()) else {
+            LaterFor::Page(url) => {
+                let Some(visit) = self
+                    .data
+                    .history
+                    .iter()
+                    .find(|visit| visit.url == url)
+                    .cloned()
+                else {
                     return;
                 };
                 self.call(cx, move |shell, cx| {

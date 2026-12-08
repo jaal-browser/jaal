@@ -17,6 +17,8 @@
 #include "ui/gfx/animation/animation.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/font_list.h"
+#include "ui/gfx/shadow_value.h"
+#include "ui/gfx/skia_paint_util.h"
 #if defined(USE_AURA)
 #include "ui/aura/window.h"
 #include "ui/aura/window_observer.h"
@@ -24,17 +26,17 @@
 
 namespace jaal {
 
-class JaalAgentOverlay::Painter final : public ui::LayerDelegate
 #if defined(USE_AURA)
-    ,
-                                        public aura::WindowObserver
+class JaalAgentOverlay::Painter final : public ui::LayerDelegate,
+                                        public aura::WindowObserver {
+#else
+class JaalAgentOverlay::Painter final : public ui::LayerDelegate {
 #endif
-{
  public:
   Painter() {
-    layer_.set_delegate(this);
-    layer_.SetFillsBoundsOpaquely(false);
-    layer_.SetMasksToBounds(true);
+    layer_->set_delegate(this);
+    layer_->SetFillsBoundsOpaquely(false);
+    layer_->SetMasksToBounds(true);
   }
 
   void Style(const jaal_agent_overlay& style) {
@@ -59,6 +61,9 @@ class JaalAgentOverlay::Painter final : public ui::LayerDelegate
         target_.right() - 6,
         click || waiting ? target_.bottom() - 6 : target_.CenterPoint().y());
     start_tip_ = first || reduce_motion_ ? destination_ : old_tip;
+    if (first) {
+      appearance_time_ = now;
+    }
     target_time_ = now;
     animation_.Stop();
     if (!target_.IsEmpty() && (!waiting_ || !reduce_motion_)) {
@@ -79,14 +84,14 @@ class JaalAgentOverlay::Painter final : public ui::LayerDelegate
         page_.Reset();
         page_.Observe(page);
       }
-      if (layer_.parent() != parent) {
-        parent->Add(&layer_);
+      if (layer_->parent() != parent) {
+        parent->Add(layer_.get());
       }
-      layer_.SetBounds(gfx::Rect(page->bounds().size()));
-      parent->StackAtTop(&layer_);
+      layer_->SetBounds(gfx::Rect(page->bounds().size()));
+      parent->StackAtTop(layer_.get());
     }
 #endif
-    layer_.SetVisible(visible && layer_.parent());
+    layer_->SetVisible(visible && layer_->parent());
   }
 
  private:
@@ -95,14 +100,14 @@ class JaalAgentOverlay::Painter final : public ui::LayerDelegate
                              const gfx::Rect& old_bounds,
                              const gfx::Rect& new_bounds,
                              ui::PropertyChangeReason reason) override {
-    layer_.SetBounds(gfx::Rect(new_bounds.size()));
+    layer_->SetBounds(gfx::Rect(new_bounds.size()));
     Repaint();
   }
 
   void OnWindowDestroying(aura::Window* window) override {
     page_.Reset();
-    if (layer_.parent()) {
-      layer_.parent()->Remove(&layer_);
+    if (layer_->parent()) {
+      layer_->parent()->Remove(layer_.get());
     }
   }
 #endif
@@ -126,7 +131,7 @@ class JaalAgentOverlay::Painter final : public ui::LayerDelegate
     Repaint();
   }
 
-  void Repaint() { layer_.SchedulePaint(gfx::Rect(layer_.size())); }
+  void Repaint() { layer_->SchedulePaint(gfx::Rect(layer_->size())); }
 
   void OnDeviceScaleFactorChanged(float old_scale, float new_scale) override {
     Repaint();
@@ -136,7 +141,7 @@ class JaalAgentOverlay::Painter final : public ui::LayerDelegate
     if (target_.IsEmpty()) {
       return;
     }
-    ui::PaintRecorder recorder(context, layer_.size());
+    ui::PaintRecorder recorder(context, layer_->size());
     auto* canvas = recorder.canvas();
     cc::PaintFlags paint;
     paint.setAntiAlias(true);
@@ -159,9 +164,9 @@ class JaalAgentOverlay::Painter final : public ui::LayerDelegate
     }
     const auto tip = Tip(now);
     const int x =
-        std::clamp(static_cast<int>(tip.x()), 0, layer_.size().width());
+        std::clamp(static_cast<int>(tip.x()), 0, layer_->size().width());
     const int y =
-        std::clamp(static_cast<int>(tip.y()), 0, layer_.size().height());
+        std::clamp(static_cast<int>(tip.y()), 0, layer_->size().height());
     if (ripple_ && elapsed < 500) {
       const double progress = elapsed / 500;
       paint.setStyle(cc::PaintFlags::kStroke_Style);
@@ -169,41 +174,54 @@ class JaalAgentOverlay::Painter final : public ui::LayerDelegate
       paint.setColor(SkColorSetA(accent_, 204 * (1 - progress)));
       canvas->DrawCircle(gfx::Point(x, y), 13 * (0.3 + 1.2 * progress), paint);
     }
+    const float appearance =
+        reduce_motion_
+            ? 1.0f
+            : std::clamp((now - appearance_time_).InMillisecondsF() / 120, 0.0,
+                         1.0);
+    const float scale = 0.8f + 0.2f * appearance;
+    const auto alpha = static_cast<uint8_t>(255 * appearance);
+    const auto with_alpha = [alpha](SkColor color) {
+      return SkColorSetA(color, alpha * SkColorGetA(color) / 255);
+    };
     SkPathBuilder arrow;
     arrow.moveTo(x, y)
-        .lineTo(x + 12.5f, y + 6.7f)
-        .lineTo(x + 6.9f, y + 8.3f)
-        .lineTo(x + 4.3f, y + 13.5f)
+        .lineTo(x + 12.5f * scale, y + 6.7f * scale)
+        .lineTo(x + 6.9f * scale, y + 8.3f * scale)
+        .lineTo(x + 4.3f * scale, y + 13.5f * scale)
         .close();
     const auto path = arrow.detach();
     paint.setStyle(cc::PaintFlags::kFill_Style);
-    paint.setColor(accent_);
+    paint.setColor(with_alpha(accent_));
+    paint.setLooper(gfx::CreateShadowDrawLooper({gfx::ShadowValue(
+        gfx::Vector2d(0, 1), 2, with_alpha(SkColorSetA(SK_ColorBLACK, 89)))}));
     canvas->DrawPath(path, paint);
+    paint.setLooper(nullptr);
     paint.setStyle(cc::PaintFlags::kStroke_Style);
-    paint.setColor(SK_ColorWHITE);
+    paint.setColor(with_alpha(SK_ColorWHITE));
     paint.setStrokeWidth(1.4);
     paint.setStrokeJoin(cc::PaintFlags::kRound_Join);
     canvas->DrawPath(path, paint);
 
     gfx::FontList font("Segoe UI, 12px");
     const int width = font.GetExpectedTextWidth(label_.size()) + 16;
-    const int right = std::max(0, layer_.size().width() - width);
-    const int bottom = std::max(0, layer_.size().height() - 20);
+    const int right = std::max(0, layer_->size().width() - width);
+    const int bottom = std::max(0, layer_->size().height() - 20);
     gfx::Rect label(std::min(x + 13, right), std::min(y + 12, bottom), width,
                     20);
     paint.setStyle(cc::PaintFlags::kStroke_Style);
     paint.setStrokeWidth(1.5);
-    paint.setColor(dark_ ? SkColorSetA(SK_ColorBLACK, 140)
-                         : SkColorSetA(SK_ColorWHITE, 230));
+    paint.setColor(with_alpha(dark_ ? SkColorSetA(SK_ColorBLACK, 140)
+                                    : SkColorSetA(SK_ColorWHITE, 230)));
     canvas->DrawRoundRect(label, 10, paint);
     paint.setStyle(cc::PaintFlags::kFill_Style);
-    paint.setColor(accent_);
+    paint.setColor(with_alpha(accent_));
     canvas->DrawRoundRect(label, 10, paint);
-    canvas->DrawStringRectWithFlags(label_, font, on_accent_, label,
+    canvas->DrawStringRectWithFlags(label_, font, with_alpha(on_accent_), label,
                                     gfx::Canvas::TEXT_ALIGN_CENTER);
   }
 
-  ui::Layer layer_{ui::LAYER_TEXTURED};
+  std::unique_ptr<ui::Layer> layer_ = ui::Layer::Create(ui::LAYER_TEXTURED);
 #if defined(USE_AURA)
   base::ScopedObservation<aura::Window, aura::WindowObserver> page_{this};
 #endif
@@ -220,6 +238,7 @@ class JaalAgentOverlay::Painter final : public ui::LayerDelegate
   gfx::PointF start_tip_;
   gfx::PointF destination_;
   base::TimeTicks target_time_;
+  base::TimeTicks appearance_time_;
   base::RepeatingTimer animation_;
 };
 
@@ -244,7 +263,8 @@ jaal_status BrowserService::SetOverlay(uint64_t epoch,
     return JAAL_ERR_GONE;
   }
   if (!style) {
-    overlay_.reset();
+    overlay_enabled_ = false;
+    UpdateOverlay();
     return JAAL_OK;
   }
   if (style->struct_size < sizeof(*style) || !style->label ||
@@ -258,6 +278,7 @@ jaal_status BrowserService::SetOverlay(uint64_t epoch,
   if (!overlay_) {
     overlay_ = std::make_unique<JaalAgentOverlay>();
   }
+  overlay_enabled_ = true;
   overlay_->Style(*style);
   UpdateOverlay();
   return JAAL_OK;
@@ -267,7 +288,8 @@ jaal_status BrowserService::SetOverlay(uint64_t epoch,
 void BrowserService::UpdateOverlay() {
   if (overlay_) {
     const auto* tab = tabs::TabInterface::MaybeGetFromContents(web_contents());
-    overlay_->Update(*web_contents(), !paused_ && tab && tab->IsActivated() &&
+    overlay_->Update(*web_contents(), overlay_enabled_ && !paused_ && tab &&
+                                          tab->IsActivated() &&
                                           !tab->IsBlocked() &&
                                           web_contents()->GetVisibility() ==
                                               content::Visibility::VISIBLE);

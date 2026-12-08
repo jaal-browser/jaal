@@ -183,6 +183,7 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   jaal_rect action_rect_{};
   bool action_dispatched_ = false;
   std::unique_ptr<JaalAgentOverlay> overlay_;
+  bool overlay_enabled_ = false;
   base::RepeatingTimer edits_timer_;
   base::ListValue changed_fields_;
   base::ListValue previous_document_edits_;

@@ -13,6 +13,7 @@
 #include "jaal/browser_request_guard.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
+#include "ui/gfx/geometry/rect.h"
 
 namespace jaal {
 namespace {
@@ -21,7 +22,7 @@ namespace {
 constexpr std::u16string_view kReadControls =
     uR"JS(
 (baseline => {
-  const state = globalThis.__jaalPausedControls ??= new Map();
+  const state = globalThis[Symbol.for("jaal.pausedControls")] ??= new Map();
   if (baseline) state.clear();
   const changes = [];
   const controls = document.querySelectorAll('input, textarea, select');
@@ -230,7 +231,7 @@ void BrowserService::ResetEditTracking() {
   if (frame && frame->IsRenderFrameLive() &&
       Allows(frame->GetLastCommittedURL())) {
     frame->ExecuteJavaScriptInIsolatedWorld(
-        u"globalThis.__jaalPausedControls?.clear()", {},
+        uR"JS(globalThis[Symbol.for("jaal.pausedControls")]?.clear())JS", {},
         ISOLATED_WORLD_ID_CHROME_INTERNAL);
   }
 }

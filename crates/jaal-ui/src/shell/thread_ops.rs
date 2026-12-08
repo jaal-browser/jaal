@@ -133,6 +133,7 @@ impl Shell {
     }
 
     pub fn shelve_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.end_thread_grants(id);
         if !self.settings.ai.threads_on() {
             self.hide_thread(true, cx);
             return;
@@ -166,6 +167,8 @@ impl Shell {
         self.hide_thread(false, cx);
         self.start_thread_clock(cx);
         self.selected_thread = Some(thread.clone());
+        // The thread's card asks instead of the picker over the page.
+        self.sync_vault_picker(cx);
         let shell = cx.entity().downgrade();
         if self.shared_overlay || self.engine.is_mock() {
             self.later_in_window(cx, move |this, window, cx| {
@@ -208,6 +211,7 @@ impl Shell {
         if let Some(view) = self.thread_view.take() {
             view.close(self.engine, self.engine_window, cx);
         }
+        self.sync_vault_picker(cx);
         if refocus_page {
             self.refocus_page(cx);
         }

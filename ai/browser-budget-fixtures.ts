@@ -31,7 +31,7 @@ export const fixtures: { id: string; start: string; steps: Step[]; limit: number
     })),
   ] },
   { id: "F4", start: "login", limit: 6, steps: [
-    { method: "sign_in", next: "settings", shows: "Signed in" },
+    { method: "sign_in", next: "settings", shows: "signed_in" },
     { method: "act", click: "Enable weekly summary", shows: "checked" },
     { method: "act", click: "Save settings", next: "saved", shows: "Settings saved" },
   ] },

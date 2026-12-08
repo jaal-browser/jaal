@@ -176,7 +176,7 @@ impl Engine {
     }
 }
 
-fn send(
+pub(crate) fn send(
     reply: impl FnOnce(Result<Value, Error>) + 'static,
     call: impl FnOnce(*mut c_void) -> sys::jaal_status,
 ) -> Result<(), Error> {
@@ -190,7 +190,7 @@ fn send(
     accepted
 }
 
-unsafe extern "C" fn on_reply(
+pub(crate) unsafe extern "C" fn on_reply(
     user_data: *mut c_void,
     status: sys::jaal_status,
     json: *const c_char,

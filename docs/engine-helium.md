@@ -6,7 +6,7 @@ The developer asked for this on 2026-12-07: "I want to add patches from Helium a
 
 What this plan settles:
 
-- Helium 0.20.3, its Chromium 156 release, has 399 patches across helium, helium-windows and helium-macos, including the ungoogled-chromium patches it carries. jaal takes 66 (62 as they are, 4 adapted) and skips 333. Each one is listed below with its reason.
+- Helium 0.20.3, its Chromium 156 release, has 399 patches across helium, helium-windows and helium-macos, including the ungoogled-chromium patches it carries. jaal takes 67 (63 as they are, 4 adapted) and skips 332. Each one is listed below with its reason.
 - uBlock Origin (uBO) ships as upstream's MV2 release, pinned by version and SHA-256, beside the engine. jaal loads it as a component extension in every profile, with the privileges Chrome gives component extensions taken away. It's on by default and never touches the Web Store.
 - Sol workers build it in the order of [Build steps](#build-steps), each with a pass or fail check.
 
@@ -89,7 +89,7 @@ Applies says how the patch went in the dry run: "applies" with `git apply` as it
 
 ### Patches Helium carries from ungoogled-chromium, Inox, Iridium, Bromite, Debian, Brave and upstream
 
-90 patches: 39 take, 2 adapt, 49 skip.
+90 patches: 40 take, 2 adapt, 48 skip.
 
 | Patch | Decision | Applies | Why |
 |---|---|---|---|
@@ -112,7 +112,7 @@ Applies says how the patch went in the dry run: "applies" with `git apply` as it
 | `ungoogled-chromium/disable-webstore-urls.patch` | skip |  | Breaks Web Store update checks and the store's dedicated process |
 | `ungoogled-chromium/fix-learn-doubleclick-hsts.patch` | skip |  | Only needed with domain substitution, which jaal doesn't run |
 | `ungoogled-chromium/disable-webrtc-log-uploader.patch` | take | applies | No WebRTC log uploads |
-| `ungoogled-chromium/disable-ai.patch` | skip |  | Edits Chrome's actor code (chrome/browser/actor/actor_keyed_service.cc), which docs/ai.md A6 plans to use for agent sign-in. Glic already needs a Google sign-in jaal never does. Revisit after the A6 spike |
+| `ungoogled-chromium/disable-ai.patch` | take | applies | Removes Chrome's on-device AI, Glic and actor hooks. The A6 spike found jaal's vault uses its own filler, not `ActorLoginService` ([docs/ai.md](ai.md) section 6). Checked alone on the locked tree with jaal's patches on 2026-12-07; step 1's refresh confirms it in series order |
 | `ungoogled-chromium/fix-building-with-prunned-binaries.patch` | skip |  | Only needed after binary pruning, which jaal doesn't run |
 | `ungoogled-chromium/disable-network-time-tracker.patch` | take | applies | No time checks against Google servers |
 | `ungoogled-chromium/disable-mei-preload.patch` | skip |  | Local data, no network; keeps the MEIPreload folder package.ts expects |
@@ -290,7 +290,7 @@ Applies says how the patch went in the dry run: "applies" with `git apply` as it
 | `helium/core/shift-right-click-context-menu.patch` | skip |  | No jaal use |
 | `helium/core/crash-reporter-privacy-tweaks.patch` | skip |  | Helium's crash server |
 | `helium/core/crash-reporting-prefs.patch` | skip |  | Helium's crash server |
-| `helium/core/remove-unused-ai-resources.patch` | skip |  | Companion of disable-ai |
+| `helium/core/remove-unused-ai-resources.patch` | skip |  | Companion of disable-ai that only deletes resources; disable-ai works without it |
 | `helium/core/remove-experimental-webui.patch` | skip |  | Touches omnibox code the composer relies on |
 | `helium/core/rbe-nativelink-config.patch` | skip |  | Helium's remote build |
 | `helium/core/disable-non-standard-auth-features.patch` | take | applies | WebOTP, Digital Credentials and email verification off; WebAuthn and passkeys unchanged |
@@ -485,10 +485,10 @@ Almost free. uBO sets its toolbar badge to the number of requests it blocked on 
 
 - **Web Store and extensions.** jaal skips every patch that changes store URLs, update checks or download routing (`disable-webstore-urls`, `proxy-extension-downloads`, `spoof-extension-downloader-platform`, the extstore fix-ups). uBO as a component could script the store page without `ublock-component.patch`, and the patch stops that. `check-extension-install` guards both. `extensions-manifestv2` changes only how MV2 extensions are reported.
 - **Google services lost.** Browser-level Google sign-in (`disable-gaia`), GCM and with it Web Push, variations, network time, domain reliability, Lens and Gemini menu entries, autofill crowdsourcing and the Privacy Sandbox ad APIs. Web Push and sync already need Google API keys, which jaal doesn't have. Signing in to Google websites, the Web Store, Google search and suggestions, Chrome's password manager and Translate keep working.
-- **Patch rot.** 66 patches, 3,058 added and 2,261 removed lines across 254 files, against jaal's 17. The flag patches all append to the same tables (`about_flags.cc`, `ungoogled_flag_entries.h`, `helium_flag_entries.h`), so most bumps will need the refresh's fuzz for them, and `helium.ts refresh` rewrites them. Skipping the Safe Browsing compile-out, sync and all UI patches keeps out the largest and most often changed parts of Helium's series. New upstream patches can't slip in: the refresh fails until each one has a decision.
+- **Patch rot.** 67 patches, 3,068 added and 2,956 removed lines across at most 314 files (disable-ai alone removes 695 lines across 60), against jaal's 17. The flag patches all append to the same tables (`about_flags.cc`, `ungoogled_flag_entries.h`, `helium_flag_entries.h`), so most bumps will need the refresh's fuzz for them, and `helium.ts refresh` rewrites them. Skipping the Safe Browsing compile-out, sync and all UI patches keeps out the largest and most often changed parts of Helium's series. New upstream patches can't slip in: the refresh fails until each one has a decision.
 - **Build time.** One near-full rebuild on Depot after the merge, then incremental. uBO adds a 6 MB download per clean build and 28 MB to the app.
 - **Import.** jaal's importer is unchanged. `modify-default-prefs` is taken without its password and autofill files, and `disable-unsupported-importers`, which drops password import, is skipped. The history decision (3) makes imported old history survive.
-- **AI plan.** ungoogled's `disable-ai` edits `chrome/browser/actor/actor_keyed_service.cc`, and [docs/ai.md](ai.md) A6 plans to use Chrome's actor login. So `disable-ai` is skipped until the A6 spike says whether jaal needs that code. Nothing else taken touches jaal-ai's process, MCP or the Library.
+- **AI plan.** ungoogled's `disable-ai` is taken: the A6 spike ([docs/ai.md](ai.md) section 6) found the vault fills with jaal's own filler and needs none of Chrome's actor or Glic code. It also drops the password manager's ML form predictions, so sign-in forms are found by the regex parser alone, as in Helium. It edits `chrome/browser/browser_process.h`, which much of `//chrome` includes, so it lands with step 2's near-full rebuild. Nothing else taken touches jaal-ai's process, MCP or the Library.
 - **Composer.** Search suggestions, preloading and the @history, @tabs and @bookmarks starter pack stay. `remove-navigation-source-param` drops a tracking parameter from search URLs, and `disable-google-host-detection` stops Chrome treating Google as special (no X-Client-Data header). Google stays a normal search engine with suggestions. `check-suggestions` and `check-address-bar` guard it.
 - **Sites breaking.** uBO, third-party cookie blocking and fingerprint noise can each break a site. The site panel's uBO entry and Settings › Privacy are where users turn them off. A per-site "Allow ads on this site" is a follow-up.
 
@@ -499,7 +499,7 @@ For Sol workers. Do the steps in order on one branch from `main`, one commit per
 Inputs: Chromium at `C:\src\chromium\src` at the lock's commit, with `depot_tools` on PATH. Helium's three repos at the tags in [Sources](#sources), as data, under `C:\src\helium-ref\`. Never run their scripts.
 
 1. **Vendor the patches.** Write `engine/patches/helium/` as in [Vendoring](#vendoring): copy `LICENSE` and `LICENSE.ungoogled_chromium` from the helium tag, write `NOTICE` and `helium.lock`, and write `decisions.tsv` from [Every patch](#every-patch), one row per patch, 399 rows, same decisions, reasons and dropped files. Write `engine/scripts/helium.ts` with `refresh` and `--check`, plus a `helium.test.ts` that checks `--check` fails on a missing patch file, an extra file and a reordered series. Add `--check` to `scripts/check.ts`. Run `refresh`.
-   Done when `bun engine/scripts/helium.ts --check` prints ok, `refresh` reports the same 14 patches needing fuzz as the table's "refresh" rows, `engine/patches/helium/patches/` holds 65 files (the 66 take and adapt patches minus `ublock-reconfigure-defaults`), and `bun run check` passes.
+   Done when `bun engine/scripts/helium.ts --check` prints ok, `refresh` reports the same 14 patches needing fuzz as the table's "refresh" rows, `engine/patches/helium/patches/` holds 66 files (the 67 take and adapt patches minus `ublock-reconfigure-defaults`), and `bun run check` passes.
 2. **Fix-ups and the package list.** `apply.ts` and `check.ts` already handle files a patch creates ([apply.ts, check.ts and the Depot workflows](#applyts-checkts-and-the-depot-workflows)). Write `jaal/helium-fixups.patch` removing the `channel_selection.h` include from `chrome/browser/helium_flag_choices.h`, add it to the series after `# helium:end`, and remove `PrivacySandboxAttestationsPreloaded` from `WINDOWS_APP_FOLDERS` in `lib.ts`. Run `bun engine/scripts/apply.ts`, then `bun engine/scripts/check.ts`.
    Done when `apply.ts` prints `applied` for every series entry and `check.ts` prints `ok: 83 patches, …` (65 Helium, the fix-ups and jaal's 17; 84 once PR #76 is in).
 3. **Build the engine.** `bun engine/scripts/build.ts`, then `bun engine/scripts/build.ts --release`. A compile error goes in `helium-fixups.patch` with a comment naming the Helium patch it fixes, never in a vendored copy. If a fix-up would be more than about 30 lines, move that Helium patch to skip with the reason instead and ask before continuing.

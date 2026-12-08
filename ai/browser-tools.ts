@@ -10,7 +10,8 @@ export type BrowserRequest = { title: string } & (
   | { method: "open"; url: string }
   | { method: "snapshot"; tab: string; mode?: "full" | "interactive"; within?: string; max_bytes?: number }
   | { method: "read"; tab: string; from?: number }
-  | { method: "screenshot" | "sign_in" | "request_takeover"; tab: string }
+  | { method: "screenshot" | "list_accounts" | "request_takeover"; tab: string }
+  | { method: "sign_in"; tab: string; hint?: string }
   | { method: "find"; tab: string; text: string }
   | { method: "act"; tab: string; actions: Action[] });
 
@@ -62,8 +63,13 @@ export const browserTools = [
   { name: "read", description: "Read page prose. Continue at from.", inputSchema: { ...object({ title, ...tab, from: fromOption }), required: ["title", "tab"] } },
   { name: "find", description: "Find page elements matching text.", inputSchema: object({ title, ...tab, text: string }) },
   { name: "screenshot", description: "Capture the tab as an image.", inputSchema: object({ title, ...tab }) },
-  { name: "sign_in", description: "Ask the user to sign in.", inputSchema: object({ title, ...tab }) },
-  { name: "request_takeover", description: "Give the user control of this tab.", inputSchema: object({ title, ...tab }) },
+  { name: "list_accounts", description: "Saved logins here.", inputSchema: object({ title, ...tab }) },
+  {
+    name: "sign_in",
+    description: "Sign in with a saved login.",
+    inputSchema: { ...object({ title, ...tab, hint: string }), required: ["title", "tab"] },
+  },
+  { name: "request_takeover", description: "Hand this tab to the user.", inputSchema: object({ title, ...tab }) },
 ];
 
 const runTool = {
@@ -113,11 +119,12 @@ function request(name: unknown, input: unknown): BrowserRequest {
     }
     return { method: name, title, url: url.href };
   }
-  if (name !== "snapshot" && name !== "screenshot" && name !== "read" &&
-      name !== "find" && name !== "sign_in" && name !== "request_takeover" && name !== "act") {
+  if (name !== "snapshot" && name !== "screenshot" && name !== "read" && name !== "find" &&
+      name !== "sign_in" && name !== "list_accounts" && name !== "request_takeover" && name !== "act") {
     throw new Error("Unknown browser tool");
   }
-  const optional = name === "snapshot" ? Object.keys(snapshotOptions) : name === "read" ? ["from"] : [];
+  const optional = name === "snapshot" ? Object.keys(snapshotOptions) : name === "read" ? ["from"]
+    : name === "sign_in" ? ["hint"] : [];
   exact(args, ["title", "tab", ...optional.filter(key => Object.hasOwn(args, key)),
     ...(name === "act" ? ["actions"] : name === "find" ? ["text"] : [])]);
   if (typeof args.tab !== "string" || !args.tab || args.tab.length > 128) {
@@ -146,6 +153,12 @@ function request(name: unknown, input: unknown): BrowserRequest {
       throw new Error("Expected a nonnegative line offset");
     }
     return { method: name, title, tab: args.tab, ...typeof from === "number" && { from } };
+  }
+  if (name === "sign_in" && args.hint !== undefined) {
+    if (typeof args.hint !== "string" || args.hint.length > 128 || /[\p{Cc}\p{Cf}]/u.test(args.hint)) {
+      throw new Error("Provide a short account hint");
+    }
+    return { method: name, title, tab: args.tab, hint: args.hint };
   }
   if (name !== "act") return { method: name, title, tab: args.tab };
   if (!Array.isArray(args.actions) || args.actions.length < 1 || args.actions.length > maxActions) {
@@ -184,6 +197,37 @@ type BrowserToolResult = {
 
 const textResult = (text: string) => ({ content: [{ type: "text" as const, text }] });
 
+const signInStatuses = new Set([
+  "signed_in", "filled", "needs_code", "needs_user", "denied",
+  "no_account", "no_signin_form", "wrong_site", "locked",
+]);
+
+const clip = (value: unknown, limit: number) =>
+  typeof value === "string" ? value.slice(0, limit) : "";
+
+// The browser already strips secrets from these answers. This keeps only the
+// documented fields, so nothing else the browser might add reaches the model.
+function vaultResult(method: string, result: unknown): unknown {
+  if (method === "list_accounts") {
+    return (Array.isArray(result) ? result : []).slice(0, 50).map((item) => {
+      const account = record(item);
+      return {
+        id: clip(account.id, 128), username: clip(account.username, 256),
+        label: clip(account.label, 256), source: clip(account.source, 32),
+      };
+    });
+  }
+  const answer: Record<string, unknown> =
+    result && typeof result === "object" && !Array.isArray(result) ? { ...result } : {};
+  const status = signInStatuses.has(String(answer.status)) ? String(answer.status) : "needs_user";
+  const account = answer.account && typeof answer.account === "object" ? record(answer.account) : undefined;
+  return {
+    status,
+    ...(account && { account: { username: clip(account.username, 256), label: clip(account.label, 256) } }),
+    ...(typeof answer.note === "string" && { note: clip(answer.note, 200) }),
+  };
+}
+
 export function browserToolHandler(
   dispatch: (request: BrowserRequest) => Promise<unknown>,
   sandbox?: BrowserSandbox,
@@ -195,7 +239,8 @@ export function browserToolHandler(
   const pending = new Map<string, Promise<unknown>>();
 
   async function present(call: BrowserRequest): Promise<BrowserToolResult> {
-    const result = await dispatch(call);
+    let result = await dispatch(call);
+    if (call.method === "sign_in" || call.method === "list_accounts") result = vaultResult(call.method, result);
     if (call.method === "screenshot" && typeof result === "string") {
       return { content: [{ type: "image", mimeType: "image/png", data: result }] };
     }

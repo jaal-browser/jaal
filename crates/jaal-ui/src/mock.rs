@@ -90,6 +90,16 @@ fn open_browser(
     cx: &mut App,
 ) -> Option<gpui::WindowHandle<crate::shell::Shell>> {
     let handle = crate::start_browser(engine, config, events, Default::default(), cx)?;
+    if let Ok(which) = std::env::var("JAAL_UI_VAULT_DEMO") {
+        // The mock's tabs arrive as events after the window opens.
+        cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(800))
+                .await;
+            let _ = handle.update(cx, |shell, _, cx| shell.vault_demo(&which, cx));
+        })
+        .detach();
+    }
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     if background() {
         #[cfg(target_os = "macos")]

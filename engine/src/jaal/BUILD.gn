@@ -29,6 +29,7 @@ jaal_sources = [
   "engine.cc",
   "engine.h",
   "engine_browser_service.cc",
+  "engine_vault.cc",
   "extensions.cc",
   "extensions.h",
   "import_session.cc",
@@ -51,6 +52,8 @@ jaal_sources = [
   "suggestions.h",
   "toolbar_button_provider.cc",
   "toolbar_button_provider.h",
+  "vault.cc",
+  "vault.h",
 ]
 if (is_mac) {
   jaal_sources += [ "browser_window_mac.mm" ]
@@ -79,6 +82,12 @@ template("jaal_source_set") {
       "//chrome/browser/history",
       "//chrome/browser/importer",
       "//chrome/browser/password_manager/factories",
+      "//ui/base/idle",
+      "//components/password_manager/core/browser/actor_login:frame_util",
+      "//components/password_manager/content/browser",
+      "//components/device_reauth",
+      "//components/autofill/core/common",
+      "//chrome/browser/device_reauth",
       "//chrome/browser/prefs:util",
       "//chrome/browser/profiles:profile",
       "//chrome/browser/search_engines",

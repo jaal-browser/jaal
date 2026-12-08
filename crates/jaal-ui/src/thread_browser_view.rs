@@ -29,8 +29,10 @@ pub(crate) fn fixture_target(name: &'static str) -> Option<AnyElement> {
 pub(crate) struct TabWork {
     pub tab: Tab,
     pub title: String,
+    pub icon: Option<std::sync::Arc<gpui::RenderImage>>,
     pub paused: bool,
     pub approvals: Vec<Value>,
+    pub sign_in: Option<crate::shell::vault_ops::PendingSignIn>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -84,6 +86,11 @@ pub(crate) fn work_rows(
             );
         }
         rows.push(row.into_any_element());
+        if let Some(pending) = &work.sign_in {
+            rows.push(crate::vault_view::thread_card(
+                shell, thread, tab, pending, theme,
+            ));
+        }
         for request in &work.approvals {
             rows.extend(approval_card(request, tab, thread, shell, theme));
         }

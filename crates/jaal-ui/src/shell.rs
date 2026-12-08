@@ -23,12 +23,11 @@ mod sidebar_view;
 mod site_panel;
 mod thread_browser;
 mod thread_ops;
+pub(crate) mod vault_ops;
 mod window_layout;
 mod window_prompts;
 
 pub use shortcuts::{Shortcut, is_reserved_shortcut, shortcut_for};
-
-use crate::overlay::{self, Hosted};
 
 use crate::close_prompt::ClosePrompt;
 use crate::command_bar::{BarMode, CommandBar};
@@ -40,6 +39,7 @@ use crate::log;
 use crate::look::Look;
 use crate::menu::OpenMenu;
 use crate::motion;
+use crate::overlay::{self, Hosted};
 use crate::sidebar::{Id, Layout, Place};
 use crate::space_editor::SpaceEditor;
 use crate::text_input::TextInput;
@@ -654,7 +654,7 @@ impl Shell {
             update_status: String::new(),
             #[cfg(target_os = "windows")]
             update_restart: crate::updates::Restart::default(),
-            thread_browser: thread_browser::BrowserWork::default(),
+            thread_browser: thread_browser::BrowserWork::new(profile_dir.as_deref()),
             cleanup: cleanup::Cleanup::new(profile_dir.as_deref(), learning_profile.is_none(), cx),
             thread_view: None,
             selected_thread: None,

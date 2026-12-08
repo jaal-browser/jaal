@@ -89,6 +89,21 @@ test("password input points the agent to sign-in", async () => {
   })).toEqual({ isError: true, content: [{ type: "text", text: "Use sign_in" }] });
 });
 
+test("a tab given back after a takeover tells the agent what the person changed", async () => {
+  const call = browserToolHandler(async (request) => request.method === "act"
+    ? { stopped: "taken_over", diffs: [], changes: ['Title: "Favicons go blank" → "Favicons go blank (Windows 11)"', "Password: changed"] }
+    : { nodes: [{ name: "Fixture note", ref: "e1" }] });
+  const reply = await call("act", {
+    title: "Adding the labels", tab: "a", actions: [{ type: "click", ref: "e1" }],
+  });
+  const text = reply.content[0]?.type === "text" ? reply.content[0].text : "";
+  expect(text.split(/\n/).slice(0, 3)).toEqual([
+    "stopped: taken_over",
+    'user changed Title: "Favicons go blank" → "Favicons go blank (Windows 11)"',
+    "user changed Password: changed",
+  ]);
+});
+
 test("MCP advertises only the fixed tools with short descriptions", async () => {
   const server = serveBrowserTools(async (call) => call);
   const request = (method: string, params?: object, origin?: string) => fetch(server.url, {

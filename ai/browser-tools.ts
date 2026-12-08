@@ -229,6 +229,12 @@ export function browserToolHandler(
           `ok ${action.type} ${action.ref}`);
         const approved = "approval" in result && result.approval === "approved";
         if (stop) outcomes.push(`stopped: ${stop}`);
+        // A takeover that gave the tab back lists what the person changed.
+        if ("changes" in result && Array.isArray(result.changes)) {
+          for (const line of result.changes.slice(0, 20)) {
+            if (typeof line === "string") outcomes.push(`user changed ${line.slice(0, 200)}`);
+          }
+        }
         if (approved) outcomes.push("approval: approved");
         // A4 already waits for navigation before reporting its last action.
         // Sample the AX tree through the same guarded tab queue to detect late changes.

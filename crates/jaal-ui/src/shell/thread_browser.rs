@@ -93,7 +93,7 @@ impl AgentTab {
         }
     }
 
-    fn next_call(&mut self) -> Option<Value> {
+    pub(super) fn next_call(&mut self) -> Option<Value> {
         if self.opening
             || self.paused
             || self.active.is_some()
@@ -326,17 +326,10 @@ impl Shell {
     }
 
     pub(super) fn pump_browser_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
-            return;
-        };
-        let Some(frame) = owned.next_call() else {
+        let Some(frame) = self.next_browser_call(tab) else {
             return;
         };
         let method = frame["call"]["method"].as_str().unwrap_or("").to_owned();
-        if let Err(refused) = self.thread_browser.vault.gate(tab, &method, &frame["call"]) {
-            self.browser_reply(&frame, Err(refused.into()));
-            return self.pump_browser_tab(tab, cx);
-        }
         let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
             return;
         };

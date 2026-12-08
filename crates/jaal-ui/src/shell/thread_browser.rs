@@ -176,17 +176,15 @@ impl Shell {
                     self.browser_reply(&frame, Ok(self.list_browser_tabs(run_id, space)));
                 }
             }
-            Some("open") => {
-                match self.open_browser_tab(run_id, &thread, space, call) {
-                    Ok(tab) => {
-                        if let Some(owned) = self.thread_browser.tabs.get_mut(&tab) {
-                            owned.queue.push_back(frame);
-                        }
-                        self.pump_browser_tab(tab, cx);
+            Some("open") => match self.open_browser_tab(run_id, &thread, space, call) {
+                Ok(tab) => {
+                    if let Some(owned) = self.thread_browser.tabs.get_mut(&tab) {
+                        owned.queue.push_back(frame);
                     }
-                    Err(error) => self.browser_reply(&frame, Err(error)),
+                    self.pump_browser_tab(tab, cx);
                 }
-            }
+                Err(error) => self.browser_reply(&frame, Err(error)),
+            },
             Some(
                 "snapshot" | "act" | "screenshot" | "read" | "find" | "sign_in"
                 | "request_takeover",

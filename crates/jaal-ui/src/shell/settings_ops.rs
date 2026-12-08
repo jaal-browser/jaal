@@ -726,12 +726,12 @@ impl Shell {
     /// Runs the provider's own sign-in (it opens the browser) or sign-out,
     /// then checks again.
     fn sign_provider(&mut self, provider: &str, sign_in: bool, cx: &mut Context<Self>) {
-        if !self.settings.ai.enabled || self.provider_busy.is_some() {
-            return;
-        }
         let Some(profile) = self.ai.profile().map(std::path::Path::to_owned) else {
             return;
         };
+        if self.provider_busy.is_some() {
+            return;
+        }
         let message = if sign_in {
             "Finish signing in in your browser…"
         } else {

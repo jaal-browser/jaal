@@ -8,15 +8,6 @@ import {
 } from "./accept";
 import { REPO } from "./lib";
 
-const profile = profileDir("rewind-ask", "check");
-const artifacts = join(profile, "..");
-const standard = join(profile, "Default");
-const rewind = join(standard, "jaal-rewind");
-const transcript = join(standard, "jaal-ai", "jaal-ai.sqlite");
-const sidecar = process.env.JAAL_AI_EXECUTABLE ?? join(artifacts, "jaal-ai.exe");
-const log = join(artifacts, "rewind-ask.log");
-const screenshot = join(artifacts, "rewind-ask.png");
-const prompt = "What was I reading about TLBs?";
 const excerpt = "TLBs cache recent virtual-to-physical page translations.";
 const pageTitle = "Translation lookaside buffers";
 const visitedAt = Date.now() - 1000;
@@ -26,32 +17,43 @@ const fixture = Bun.serve({
   fetch: () => new Response("<h1>Rewind Ask fixture</h1>", { headers: { "Content-Type": "text/html" } }),
 });
 
-function seed() {
-  mkdirSync(rewind, { recursive: true });
-  const db = new Database(join(rewind, "rewind.sqlite"));
-  try {
-    db.exec(schema);
-    const insert = db.query(`INSERT INTO visits
-      (id,site,url,title,started_at,ended_at,active_ms,scroll_x,scroll_y,space)
-      VALUES (?,?,?,?,?,?,100,0,0,'id:1')`);
-    insert.run(1, "example.test", "https://example.test/tlb", pageTitle, visitedAt, visitedAt + 100);
-    insert.run(2, "mail.google.com", "https://mail.google.com/fixture", "Excluded fixture", visitedAt, visitedAt + 100);
-    db.run("INSERT INTO visit_text(rowid,body) VALUES (1,?),(2,?)", [excerpt, "TLBs in excluded fixture text"]);
-  } finally { db.close(); }
-}
-
-function messages() {
-  if (!existsSync(transcript)) return undefined;
-  const db = new Database(transcript, { readonly: true });
-  try {
-    const rows = db.query<{ role: string; text: string }, []>(`SELECT m.role,m.text FROM messages m
-      JOIN runs r ON r.id=m.run_id WHERE r.status='completed' ORDER BY m.rowid`).all();
-    return rows.some(row => row.role === "assistant") ? rows : undefined;
-  } catch { return undefined; } finally { db.close(); }
-}
-
 const schema = await Bun.file(join(REPO, "crates", "jaal-ui", "src", "rewind.sql")).text();
-try {
+
+async function journey(theme: "light" | "dark", mode: "search" | "recap") {
+  const profile = profileDir(`rewind-${mode}-${theme}`, "check");
+  const artifacts = join(profile, "..");
+  const standard = join(profile, "Default");
+  const rewind = join(standard, "jaal-rewind");
+  const transcript = join(standard, "jaal-ai", "jaal-ai.sqlite");
+  const sidecar = process.env.JAAL_AI_EXECUTABLE ?? join(artifacts, "jaal-ai.exe");
+  const log = join(artifacts, "rewind-ask.log");
+  const screenshot = join(artifacts, `rewind-${mode}-${theme}.png`);
+  const prompt = mode === "search" ? "What was I reading about TLBs?" : "Recap my reading from the last day";
+
+  function seed() {
+    mkdirSync(rewind, { recursive: true });
+    const db = new Database(join(rewind, "rewind.sqlite"));
+    try {
+      db.exec(schema);
+      const insert = db.query(`INSERT INTO visits
+        (id,site,url,title,started_at,ended_at,active_ms,scroll_x,scroll_y,space)
+        VALUES (?,?,?,?,?,?,100,0,0,'id:1')`);
+      insert.run(1, "example.test", "https://example.test/tlb", pageTitle, visitedAt, visitedAt + 100);
+      insert.run(2, "mail.google.com", "https://mail.google.com/fixture", "Excluded fixture", visitedAt, visitedAt + 100);
+      db.run("INSERT INTO visit_text(rowid,body) VALUES (1,?),(2,?)", [excerpt, "TLBs in excluded fixture text"]);
+    } finally { db.close(); }
+  }
+
+  function messages() {
+    if (!existsSync(transcript)) return undefined;
+    const db = new Database(transcript, { readonly: true });
+    try {
+      const rows = db.query<{ role: string; text: string }, []>(`SELECT m.role,m.text FROM messages m
+        JOIN runs r ON r.id=m.run_id WHERE r.status='completed' ORDER BY m.rowid`).all();
+      return rows.some(row => row.role === "assistant") ? rows : undefined;
+    } catch { return undefined; } finally { db.close(); }
+  }
+
   seed();
   await Bun.write(join(standard, "jaal-settings.json"), JSON.stringify({
     rewind: { enabled: true, index_text: true, save_capture: false },
@@ -64,7 +66,7 @@ try {
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
     env: {
       ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
-      JAAL_UI_URL: fixture.url.href, JAAL_UI_LOG: log, JAAL_AI_REWIND_FIXTURE: "1",
+      JAAL_UI_URL: fixture.url.href, JAAL_UI_THEME: theme, JAAL_UI_LOG: log, JAAL_AI_REWIND_FIXTURE: mode,
     },
     stdout: "ignore", stderr: "ignore",
   });
@@ -87,9 +89,9 @@ try {
     const rows = await waitFor("Rewind answer and transcript", 20_000, messages);
     const expected = JSON.stringify([{ visit: 1, time: visitedAt, space: 1, title: pageTitle,
       url: "https://example.test/tlb", excerpt }]);
-    record("Rewind Ask returns the TLB page and its excerpt", rows.some(row => row.role === "assistant" &&
+    record(`Rewind ${mode} returns the TLB page and excerpt (${theme})`, rows.some(row => row.role === "assistant" &&
       row.text.includes(pageTitle) && row.text.includes(excerpt)), pageTitle);
-    record("Thread contains the exact sent excerpt and excludes skipped pages",
+    record(`Thread shows the exact sent excerpt and excludes skipped pages (${mode}, ${theme})`,
       rows.filter(row => row.role === "rewind").map(row => row.text).join("") === expected, screenshot);
     await waitFor("the thread renders the Rewind excerpts", 8_000, () =>
       readLog(log).includes("ui: Rewind excerpts rendered in the thread"));
@@ -98,6 +100,13 @@ try {
     if (browser.exitCode === null) stopTree(browser.pid);
     await browser.exited;
     foreground();
+  }
+}
+
+try {
+  for (const theme of ["light", "dark"] as const) {
+    await journey(theme, "search");
+    await journey(theme, "recap");
   }
 } catch (error) {
   record("Rewind Ask journey", false, String(error));

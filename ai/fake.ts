@@ -86,9 +86,12 @@ export const fake: ProviderDriver = {
       emit({ kind: "turn", turnId: "fixture-browser-turn" });
       if (!browserMcpUrl) {
         emit({ kind: "delta", itemId: "fixture-browser-result", text: "Browser tools are unavailable." });
-      } else if (process.env.JAAL_AI_REWIND_FIXTURE === "1") {
+      } else if (process.env.JAAL_AI_REWIND_FIXTURE) {
+        const recap = process.env.JAAL_AI_REWIND_FIXTURE === "recap";
         const query = input.prompt.split("\n", 1)[0];
-        const result = await call("rewind_search", { query });
+        const result = recap
+          ? await call("rewind_recap", { start: Date.now() - 86_400_000, end: Date.now() })
+          : await call("rewind_search", { query });
         const hits = JSON.parse(result) as { title: string; excerpt: string }[];
         if (hits.length !== 1) throw new Error("The Rewind fixture expected one match");
         const { title, excerpt } = hits[0];

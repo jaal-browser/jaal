@@ -15,6 +15,10 @@ use crate::motion;
 use crate::text_input::TextInput;
 use crate::theme::{Theme, TypeScale, radius, size, space};
 
+mod icon_button;
+
+pub use icon_button::IconButton;
+
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 type OnToggle = Box<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
@@ -43,6 +47,9 @@ pub fn section_header(label: impl Into<SharedString>, theme: &Theme) -> Div {
 /// One line in a list: icon, title, quiet detail, then a right-aligned
 /// meta such as a time. The icon slot is always 16 px, so titles line up
 /// whether or not a row has an icon yet.
+///
+/// A row's [`IconButton`]s show at its right end, over the meta, while the
+/// pointer is on the row or the row is selected.
 #[derive(IntoElement)]
 pub struct ListRow {
     id: ElementId,
@@ -51,13 +58,17 @@ pub struct ListRow {
     detail: Option<SharedString>,
     trailing: Vec<AnyElement>,
     meta: Option<SharedString>,
+    actions: Vec<AnyElement>,
     selected: bool,
     ink: Rgba,
     quiet: Rgba,
     hover: Rgba,
     selected_fill: Rgba,
+    ground: Rgba,
     on_click: Option<OnClick>,
 }
+
+const ROW_GROUP: &str = "jaal-row";
 
 impl ListRow {
     pub fn new(id: impl Into<ElementId>, title: impl Into<SharedString>, theme: &Theme) -> Self {
@@ -68,11 +79,13 @@ impl ListRow {
             detail: None,
             trailing: Vec::new(),
             meta: None,
+            actions: Vec::new(),
             selected: false,
             ink: theme.ink,
             quiet: theme.ink_3,
             hover: theme.fill_hover,
             selected_fill: theme.selected,
+            ground: theme.surface,
             on_click: None,
         }
     }
@@ -101,6 +114,13 @@ impl ListRow {
         self
     }
 
+    /// An [`IconButton`] at the row's right end, shown on hover or while
+    /// the row is selected.
+    pub fn action(mut self, element: impl IntoElement) -> Self {
+        self.actions.push(element.into_any_element());
+        self
+    }
+
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -118,8 +138,16 @@ impl ListRow {
 impl RenderOnce for ListRow {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let hover = self.hover;
+        let has_actions = !self.actions.is_empty();
+        let fill = if self.selected {
+            self.selected_fill
+        } else {
+            hover
+        };
         div()
             .id(self.id)
+            .group(ROW_GROUP)
+            .relative()
             .h(px(size::ROW))
             .flex_none()
             .px(px(space::S2))
@@ -167,9 +195,45 @@ impl RenderOnce for ListRow {
                     .caption()
                     .text_color(self.quiet)
                     .child(meta)
+                    .when(has_actions && self.selected, |meta| meta.invisible())
+                    .when(has_actions, |meta| {
+                        meta.group_hover(ROW_GROUP, |style| style.invisible())
+                    })
             }))
+            .when(has_actions, |row| {
+                row.child(row_actions(self.actions, self.ground, fill, self.selected))
+            })
             .when_some(self.on_click, |row, handler| row.on_click(handler))
     }
+}
+
+/// The actions sit on the row's own color, so they cover the title and
+/// meta beneath them instead of mixing with the text.
+fn row_actions(actions: Vec<AnyElement>, ground: Rgba, fill: Rgba, shown: bool) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right_0()
+        .rounded_r(px(radius::MEDIUM))
+        .bg(ground)
+        .when(!shown, |actions| {
+            actions
+                .invisible()
+                .group_hover(ROW_GROUP, |style| style.visible())
+        })
+        .child(
+            div()
+                .h_full()
+                .pl(px(space::S2))
+                .pr(px(space::S1))
+                .flex()
+                .items_center()
+                .gap(px(space::S1 / 2.))
+                .rounded_r(px(radius::MEDIUM))
+                .bg(fill)
+                .children(actions),
+        )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

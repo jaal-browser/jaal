@@ -17,7 +17,7 @@ jaal should feel like Arc's sidebar, Linear's lists, Raycast's speed and Things'
 
 ## Rules
 
-**One grid.** Everything lines up on a 4 px grid, and a view has one left edge for content. In the Library the bar, the section headers and every row's icon start 16 px in; the details panel's right edge meets the search field's. Rows put a 16 px icon slot first, always, so titles align even before an icon loads.
+**One grid.** Everything lines up on a 4 px grid, and a view has one left edge for content. In the Library the bar, the section headers and every row's icon start 16 px in, and the search field's right edge meets the rows'. Rows put a 16 px icon slot first, always, so titles align even before an icon loads.
 
 **The scales.** Use only these.
 
@@ -27,8 +27,8 @@ jaal should feel like Arc's sidebar, Linear's lists, Raycast's speed and Things'
 | `text::BODY` `.body()` | 13.5 / 20 | rows, buttons, fields, menus (the sidebar's row size) |
 | `text::TITLE` `.title()` | 16 / 22, strong | a panel's, dialog's or empty state's title |
 | `text::DISPLAY` `.display()` | 22 / 28, strong | a page's one heading, if it needs one |
-| weights | `REGULAR`, `STRONG` (`.strong()`) | strong for headings, section headers and the primary button only |
-| `space::S1`…`S12` | 4 8 12 16 20 24 32 40 48 | every gap, padding and margin |
+| weights | regular (the default), `STRONG` (`.strong()`) | strong for headings, section headers and the primary button only |
+| `space::S1` `S2` `S3` `S4` `S6` `S8` `S12` | 4 8 12 16 24 32 48 | every gap, padding and margin |
 | `radius::SMALL/MEDIUM/LARGE` | 6 / 8 / 12 | chips / rows, buttons, fields, menu items / menus, panels |
 | `size::ROW/CONTROL/CHIP/ICON` | 36 / 32 / 20 / 16 | row height / button, field, tab / chip / icon |
 
@@ -41,6 +41,8 @@ A box inside another takes the outer radius minus the padding: a `LARGE` menu wi
 One-color icons that would vanish on the row (GitHub's white mark in light mode) sit on a small `theme.icon_plate` tile; `favicons::render` decides by contrast, so don't add your own backgrounds behind icons. Screenshot every favicon list in both themes.
 
 **One primary action per view.** One `Button::primary`. The rest are `secondary`, and quiet or rare ones (Forget, Show in folder) are `ghost`. Enter does the primary action.
+
+**A row's actions live on the row.** No side panel of details. Give a `ListRow` its actions with `.action(ui::IconButton::new(id, icon, "Label", theme))`: they show at the row's right end, over the meta, on hover and while the row is selected, and each names itself in a tooltip. A click on the row does the main action (open, restore); Enter does it for the selected row and Delete removes it. A destructive one adds `.danger_on_hover(theme)`. More about a row (a task's pages) opens inline beneath it.
 
 **Whitespace before borders.** Group with space first (more above a header than below it, `S4` vs `S1`), then a tone (`surface_2`), and a line only when both fail. Count the edges on screen: a box in a box, or two edges a few px apart, means one of them goes. No card around every row.
 

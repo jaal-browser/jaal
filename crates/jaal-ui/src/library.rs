@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 
 use crate::sidebar::Id;
 
+mod kept;
+
 const VERSION: u32 = 1;
 const FILE: &str = "jaal-library.json";
 /// A Today tab no one looked at for this long goes to the Library, as in
@@ -46,6 +48,8 @@ pub enum How {
     Closed,
     Archived,
     Snoozed,
+    /// A page saved or put off from History; it never was a tab.
+    Kept,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -158,15 +162,10 @@ pub fn name_for(pages: &[Page]) -> (String, Named) {
             Some(best) if best.front_secs >= page.front_secs => Some(best),
             _ => Some(page),
         });
-    let title = longest
-        .map(|page| {
-            if page.title.trim().is_empty() {
-                page.url.clone()
-            } else {
-                page.title.clone()
-            }
-        })
-        .unwrap_or_default();
+    let title = longest.map_or_else(String::new, |page| match page.title.trim() {
+        "" => page.url.clone(),
+        _ => page.title.clone(),
+    });
     (title, Named::Longest)
 }
 

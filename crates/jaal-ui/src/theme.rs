@@ -40,7 +40,6 @@ pub mod text {
     /// A page's one heading, such as "Library".
     pub const DISPLAY: f32 = 22.;
 
-    pub const REGULAR: FontWeight = FontWeight::NORMAL;
     /// Headings, the selected tab, a primary button. Never body text.
     pub const STRONG: FontWeight = FontWeight::SEMIBOLD;
 }
@@ -51,10 +50,8 @@ pub mod space {
     pub const S2: f32 = 8.;
     pub const S3: f32 = 12.;
     pub const S4: f32 = 16.;
-    pub const S5: f32 = 20.;
     pub const S6: f32 = 24.;
     pub const S8: f32 = 32.;
-    pub const S10: f32 = 40.;
     pub const S12: f32 = 48.;
 }
 

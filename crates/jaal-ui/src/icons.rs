@@ -49,6 +49,8 @@ pub const SOUND: &str = "icons/sound.svg";
 pub const MUTE: &str = "icons/mute.svg";
 pub const CLOCK: &str = "icons/clock.svg";
 pub const BOOKMARK: &str = "icons/bookmark.svg";
+pub const OPEN: &str = "icons/open.svg";
+pub const RESTORE: &str = "icons/restore.svg";
 pub const PAUSE: &str = "icons/pause.svg";
 pub const NEXT: &str = "icons/next.svg";
 pub const WINDOW_MINIMIZE: &str = "icons/window-minimize.svg";
@@ -193,6 +195,10 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
             outline(r#"<path d="m8 2.8 5.3 2.9L8 8.6 2.7 5.7z"/><path d="m2.7 9 5.3 2.9L13.3 9"/>"#)
         }
         CHEVRON => outline(r#"<path d="m6 4 4 4-4 4"/>"#),
+        OPEN => outline(
+            r#"<path d="M9.5 2.5h4v4M13.5 2.5 8 8M11.5 9.5v2.5a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V6A1.5 1.5 0 0 1 4 4.5h2.5"/>"#,
+        ),
+        RESTORE => outline(r#"<path d="M3 3v3.5h3.5"/><path d="M3.4 6.5A5 5 0 1 1 3.6 10"/>"#),
         "icons/space-code.svg" => {
             outline(r#"<path d="m6 4.5-3.5 3.5L6 11.5M10 4.5 13.5 8 10 11.5"/>"#)
         }
@@ -428,6 +434,8 @@ mod tests {
             MUTE,
             CLOCK,
             BOOKMARK,
+            OPEN,
+            RESTORE,
             PAUSE,
             NEXT,
         ]

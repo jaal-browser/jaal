@@ -271,7 +271,9 @@ async function composer(
   px: (v: number) => number,
   name: string,
 ) {
-  const lines = () => readLog(log).split("\n").length;
+  // Complete lines only: the empty piece after the last newline would
+  // otherwise count, and the first line written after it be skipped.
+  const lines = () => readLog(log).split("\n").length - 1;
   const since = (from: number) => readLog(log).split("\n").slice(from).join("\n");
   const open = async () => {
     const from = lines();

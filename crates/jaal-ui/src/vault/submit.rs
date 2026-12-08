@@ -84,6 +84,7 @@ pub(crate) fn mask(approval: &mut Value) {
 
 /// An approval event for the UI log: the request and its field names,
 /// never a value.
+#[cfg(any(target_os = "windows", test))]
 pub(crate) fn log_line(lease: &impl std::fmt::Debug, json: &str) -> String {
     let approval: Value = serde_json::from_str(json).unwrap_or_default();
     let names: Vec<&str> = fields(&approval)

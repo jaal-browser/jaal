@@ -32,7 +32,6 @@ mod windows;
 
 pub const ABI_MAJOR: u32 = sys::JAAL_ENGINE_ABI_MAJOR;
 const OVERLAY_ABI_MINOR: u32 = 15;
-const AUTOPLAY_ABI_MINOR: u32 = 20;
 const FAVICON_ABI_MINOR: u32 = 17;
 const PREF_ABI_MINOR: u32 = 18;
 

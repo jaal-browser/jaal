@@ -139,11 +139,13 @@ const cleanupFixture: ProviderDriver = {
     const timer = setTimeout(() => {
       const data = JSON.parse(input.prompt.slice(input.prompt.lastIndexOf("\n") + 1));
       const space = data.spaces.find((space: { name: string }) => space.name === "Dev")?.id;
-      const moves = space === undefined ? [] : (data.tabs ?? [])
+      const tabs = data.tabs ?? [];
+      const longList = tabs.length > 20;
+      const moves = space === undefined ? [] : tabs
         .filter((tab: { title: string }) => tab.title.startsWith("Fixture"))
         .map((tab: { id: number; title: string }) => [
-          tab.id, space, Number(tab.title.slice("Fixture ".length)) >= 18 ? "Fixture notes" : null,
-          "Fixture belongs in Dev",
+          tab.id, space, Number(tab.title.slice("Fixture ".length)) >= (longList ? 38 : 18) ? "Fixture notes" : null,
+          longList ? "For Dev" : "Fixture belongs in Dev",
         ]);
       const result = data.words
         ? { space, domain: "github.com", keyword: null }

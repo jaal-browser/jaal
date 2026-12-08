@@ -33,6 +33,7 @@ pub mod sidebar_panel {
     pub const BUTTON_HEIGHT: f32 = 28.;
     pub const ROW_HEIGHT: f32 = 36.;
     pub const PREVIEW_HEIGHT: f32 = 224.;
+    pub const LIST_FADE_HEIGHT: f32 = 16.;
 }
 
 /// What the design's `system-ui` resolves to on Windows 11.

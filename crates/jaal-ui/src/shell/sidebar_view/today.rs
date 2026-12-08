@@ -58,4 +58,22 @@ impl Shell {
             )
             .child(self.measure(Mark::TodayEnd))
     }
+    /// A row that slides in and fades up the first time it shows: a new
+    /// tab, a folder's rows as it opens, a space's lists as it becomes the
+    /// active one (from the side the space's button is on).
+    pub(super) fn arrive(
+        &self,
+        row: gpui::Stateful<gpui::Div>,
+        key: impl Into<gpui::ElementId>,
+        index: usize,
+    ) -> AnyElement {
+        let from = 14. * self.space_shift;
+        row.with_animation(key, motion::arrive_row(index), move |row, t| {
+            let t = motion::row_progress(index, t);
+            row.opacity(t.clamp(0., 1.))
+                .relative()
+                .left(px(motion::mix(from, 0., t)))
+        })
+        .into_any_element()
+    }
 }

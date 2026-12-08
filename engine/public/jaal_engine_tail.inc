@@ -53,3 +53,7 @@
   // profile on first use. The reply's JSON is {"window":{"slot":N,"generation":N}}.
   // The caller cannot choose the profile or a path.
   jaal_status (*open_agent_window)(jaal_browser_reply reply, void* user_data);
+
+  // 1.26. Deletes every visit to url from the window profile's history.
+  // JAAL_ERR_DENIED in a private profile or when policy forbids deleting.
+  jaal_status (*history_delete_url)(jaal_handle window, const char* url);

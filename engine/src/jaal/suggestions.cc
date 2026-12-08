@@ -194,7 +194,9 @@ void WindowSuggestions::RefreshComposer() {
 
 void WindowSuggestions::OnHistoryDeletions(
     history::HistoryService* service, const history::DeletionInfo& deletion) {
-  if (!deletion.is_from_expiration()) {
+  // DeleteURLs reports an invalid time range. Removing one page from the
+  // Library's History shouldn't wipe everything the composer learned.
+  if (!deletion.is_from_expiration() && deletion.time_range().IsValid()) {
     on_history_cleared_.Run();
   }
   composer_queries_.TryCancelAll();

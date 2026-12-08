@@ -462,6 +462,11 @@ impl State {
         Ok(())
     }
 
+    pub(super) fn delete_history_url(&mut self, window: Window, url: &str) -> Result<(), Error> {
+        self.history.retain(|page| page.url != url);
+        self.refresh_composer(window)
+    }
+
     pub(super) fn refresh_composer(&mut self, window: Window) -> Result<(), Error> {
         self.window(window)?;
         // Visits spread back from now, two hours apart, so the Library's

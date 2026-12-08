@@ -54,7 +54,13 @@ impl Shell {
             } else {
                 self.theme.ink_3
             })
-            .child(div().min_w_0().truncate().child(bar.sidebar_line()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(bar.sidebar_line()),
+            )
             .into_any_element()
     }
 

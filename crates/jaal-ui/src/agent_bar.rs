@@ -168,7 +168,7 @@ impl AgentBar {
                 .text_color(theme.ink_2)
                 .child(format!("· {}", bar.outcome))
         });
-        let clickable = !matches!(bar.phase, Phase::Failed | Phase::Finished);
+        let clickable = matches!(bar.phase, Phase::Working | Phase::Waiting);
         div()
             .id("agent-bar-step")
             .flex_shrink()
@@ -349,6 +349,7 @@ impl Render for AgentBar {
                 div()
                     .flex_none()
                     .max_w(px(260.))
+                    .debug_selector(|| "agent-bar-title".into())
                     .truncate()
                     .body()
                     .strong()
@@ -378,6 +379,7 @@ impl Render for AgentBar {
         };
         div()
             .id("agent-bar")
+            .debug_selector(|| "agent-bar".into())
             .relative()
             .w_full()
             .h(px(live::BAR_HEIGHT))

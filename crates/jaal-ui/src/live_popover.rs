@@ -358,7 +358,6 @@ fn change_list(rows: &[Change], agent: &str, theme: &Theme) -> Div {
     let entries = rows.iter().enumerate().map(|(index, change)| {
         let head = div()
             .flex()
-            .gap(px(4.))
             .child(div().strong().child(change.label.clone()))
             .children(
                 change
@@ -507,6 +506,7 @@ impl Render for LivePopover {
         };
         let body = div()
             .id("live-popover")
+            .debug_selector(|| "live-popover".into())
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())

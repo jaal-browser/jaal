@@ -6,7 +6,7 @@
 
 import { copyFileSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { inBackground, readLog, sleep, stopTree, waitFor } from "./accept";
+import { inBackground, readLog, stopTree, waitFor } from "./accept";
 
 const REPO = join(import.meta.dir, "..", "..");
 const STATES = ["working", "approval", "paused", "giveback", "finished", "failed", "background", "thread"];
@@ -66,16 +66,19 @@ async function shoot(state: string, theme: string, w: number, h: number, file: s
     stderr: "ignore",
   });
   try {
-    await waitFor(`${state} shown`, 20_000, () => readLog(log).includes(`ui: live view mock ${state}`));
-    // The mock draws once more 800 ms after the state, past every fade, and a
-    // debug build takes most of a second to write each frame.
-    await sleep(3000);
-    const frames = readdirSync(profile)
-      .filter((name) => /^frame-\d+\.png$/.test(name))
-      .map((name) => join(profile, name))
-      .sort((a, b) => statSync(b).size - statSync(a).size);
-    if (!frames[0]) throw new Error("jaal-mock wrote no frame");
-    copyFileSync(frames[0], file);
+    // The mock draws again once every fade is done and logs that; a debug
+    // build then takes most of a second to write the frame.
+    await waitFor(`${state} settled`, 30_000, () => readLog(log).includes(`ui: live view mock ${state} settled`));
+    const settled = Date.now() - 100;
+    const frames = () =>
+      readdirSync(profile)
+        .filter((name) => /^frame-\d+\.png$/.test(name))
+        .map((name) => join(profile, name))
+        .sort((a, b) => statSync(b).size - statSync(a).size);
+    await waitFor(`${state} frame`, 15_000, () => frames().some((frame) => statSync(frame).mtimeMs >= settled));
+    const frame = frames().find((frame) => statSync(frame).mtimeMs >= settled);
+    if (!frame) throw new Error("jaal-mock wrote no settled frame");
+    copyFileSync(frame, file);
   } finally {
     stopTree(child.pid);
   }

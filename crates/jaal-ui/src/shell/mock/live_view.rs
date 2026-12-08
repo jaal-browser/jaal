@@ -226,6 +226,33 @@ fn ctrl_shift_enter_gives_a_paused_tab_back(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_bar_and_the_card_are_drawn_in_the_strip_and_over_the_page(cx: &mut TestAppContext) {
+    for shared_overlay in [false, true] {
+        let (_mock, window) = browser(cx, shared_overlay);
+        play(window, "approval", cx);
+        let left = window.update(cx, |shell, _, _| shell.page_left()).unwrap();
+        let cx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+        let bar = cx.debug_bounds("agent-bar").expect("the bar is drawn");
+        assert_eq!(
+            (f32::from(bar.origin.x), f32::from(bar.origin.y)),
+            (left as f32, theme::PAGE_FRAME as f32),
+            "shared overlay {shared_overlay}"
+        );
+        assert_eq!(f32::from(bar.size.height), theme::live::BAR_HEIGHT);
+        let title = cx
+            .debug_bounds("agent-bar-title")
+            .expect("the title is drawn");
+        assert!(bar.contains(&title.origin) && f32::from(title.size.width) > 40.);
+        let card = cx.debug_bounds("live-popover").expect("the card is drawn");
+        assert!(
+            f32::from(card.top()) > f32::from(bar.bottom()),
+            "over the page"
+        );
+    }
+}
+
+#[gpui::test]
 fn the_bar_opens_in_its_own_child_window_over_the_page(cx: &mut TestAppContext) {
     let (_mock, window) = browser(cx, false);
     play(window, "working", cx);

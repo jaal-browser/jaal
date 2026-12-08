@@ -237,13 +237,19 @@ impl Shell {
         }
         log(&format!("ui: live view mock {state}"));
         cx.notify();
-        // One more frame once the fades are done, so a screenshot taken from
-        // GPUI's frame dump (JAAL_GPUI_CAPTURE_DIR) shows the settled state.
+        // A window behind others gets no animation frames, so draw twice more
+        // once the fades are done: GPUI's frame dump (JAAL_GPUI_CAPTURE_DIR)
+        // writes at most every 250 ms, and the second draw gets past that.
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(800))
-                .await;
-            let _ = this.update(cx, |_, cx| cx.notify());
+            for (wait, settled) in [(1500, false), (300, true)] {
+                cx.background_executor()
+                    .timer(Duration::from_millis(wait))
+                    .await;
+                let _ = this.update(cx, |_, cx| cx.notify());
+                if settled {
+                    log(&format!("ui: live view mock {state} settled"));
+                }
+            }
         })
         .detach();
         if walk {

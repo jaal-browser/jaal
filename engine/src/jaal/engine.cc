@@ -206,7 +206,11 @@ void Engine::OpenShellUrl(const std::string& url) {
   ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
       [&](BrowserWindowInterface* browser) {
         auto* window = JaalBrowserWindow::FromBrowser(browser);
+        // An Agent window becomes the last active one when the user takes
+        // over, but links from other apps belong in the user's own profile.
         if (window && !browser->GetProfile()->IsOffTheRecord() &&
+            browser->GetProfile()->GetPath().BaseName().MaybeAsASCII() !=
+                "Jaal Agent" &&
             !browser->capabilities()->IsAttemptingToCloseBrowser()) {
           target = windows_.Find(window);
         }

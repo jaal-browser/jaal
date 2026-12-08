@@ -283,7 +283,14 @@ impl Shell {
                 request["model"] = self.settings.ai.model(&provider).into();
             }
         }
-        let reply = if let Some(events) = self.prepare_thread_browser(&mut request, cx) {
+        let events = self.prepare_thread_browser(&mut request, cx);
+        if request["method"] == "ask" && std::env::var_os("JAAL_UI_CHECK_AI_SETTINGS").is_some() {
+            log(&format!(
+                "ui: Ask browser tools {}",
+                request["browserTools"].as_bool().unwrap_or(false)
+            ));
+        }
+        let reply = if let Some(events) = events {
             self.ai.send_with_browser_events(request, events)
         } else {
             self.ai.send(request)

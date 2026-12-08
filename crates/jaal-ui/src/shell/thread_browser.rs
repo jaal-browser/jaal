@@ -9,7 +9,6 @@ use serde_json::{Value, json};
 use super::Shell;
 use crate::{ai, sidebar::Place};
 
-const ENABLED: bool = true;
 const BLOCKED: &str = "This browser action is blocked. Do not try another route.";
 
 fn space_tab_id(tab: Tab) -> String {
@@ -115,7 +114,11 @@ impl Shell {
         request: &mut Value,
         cx: &mut Context<Self>,
     ) -> Option<mpsc::UnboundedSender<Value>> {
-        if !ENABLED || request["method"] != "ask" || !self.ai.available() {
+        if request["method"] != "ask" {
+            return None;
+        }
+        request["browserTools"] = json!(false);
+        if !self.settings.ai.browser_use || !self.ai.available() {
             return None;
         }
         let run = request["runId"].as_str()?.to_owned();

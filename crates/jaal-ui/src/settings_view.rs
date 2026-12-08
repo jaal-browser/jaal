@@ -1,5 +1,6 @@
 mod ai;
 mod controls;
+mod vault_page;
 
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable, KeyBinding, ScrollHandle,
@@ -181,42 +182,6 @@ impl SettingsView {
         cx.defer(move |cx| {
             let _ = shell.update(cx, action);
         });
-    }
-
-    pub(crate) fn open_vault(&mut self, page: VaultPage, cx: &mut Context<Self>) {
-        self.section = Section::Passwords;
-        self.vault_page = Some(page);
-        self.choosing = None;
-        self.editing = None;
-        self.search.update(cx, |input, cx| input.set_text("", cx));
-        self.scroll.set_offset(point(px(0.), px(0.)));
-        crate::log(&format!("ui: settings vault {page:?}"));
-        cx.notify();
-    }
-
-    fn render_vault(
-        &self,
-        page: VaultPage,
-        stack_rules: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let view = cx.entity().downgrade();
-        let back = std::rc::Rc::new(move |cx: &mut App| {
-            let _ = view.update(cx, |this, cx| {
-                this.vault_page = None;
-                cx.notify();
-            });
-        });
-        let actions = crate::settings_vault::Actions::new(self.shell.clone(), back);
-        crate::settings_vault::page(
-            page,
-            &self.data.vault,
-            &self.data.theme,
-            &actions,
-            stack_rules,
-        )
-        .children(trace(format!("vault-{page:?}")))
-        .into_any_element()
     }
 
     fn close(&self, cx: &mut Context<Self>) {
@@ -662,12 +627,10 @@ impl Render for SettingsView {
                 )
             })
             .collect::<Vec<_>>();
-        let vault_page = self.vault_page.filter(|_| !searching).map(|page| {
-            // The page column is the window less the nav and padding:
-            // about 370 px beside the nav, 70 px under it.
-            let column = f32::from(window.viewport_size().width) - if narrow { 70. } else { 370. };
-            self.render_vault(page, column < crate::settings_vault::RULES_ON_ONE_LINE, cx)
-        });
+        let width = f32::from(window.viewport_size().width);
+        let vault_page = (self.vault_page)
+            .filter(|_| !searching)
+            .map(|page| self.render_vault(page, width, narrow, cx));
         let sections = if vault_page.is_some() {
             Vec::new()
         } else {

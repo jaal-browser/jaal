@@ -34,6 +34,10 @@
                                    uint32_t json_size, uint32_t* out_size);
   // Fills `account_id` and submits when `submit` is 1, after checking the
   // origin again. Replies {"status": "..."} and seals the tab.
+  // JAAL_EVENT_VAULT_SEAL's `active` is 1 from a fill until the tab leaves
+  // the filled document, then 0. JAAL_EVENT_VAULT_LOCKED: `window`'s profile
+  // locked (Windows lock or vault_lock); fills answer "locked" until
+  // vault_authenticate succeeds.
   jaal_status (*vault_fill)(jaal_handle tab, uint64_t epoch,
                             const char* account_id, uint8_t submit,
                             jaal_browser_reply reply, void* user_data);

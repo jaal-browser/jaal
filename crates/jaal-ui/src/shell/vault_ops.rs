@@ -16,6 +16,21 @@ use crate::settings_vault::{ActivityRow, GrantRow, LoginRow, VaultSettings};
 use crate::vault::{self, Entry, Kind, Plan, Policy, Request, Scope, Status, status};
 use crate::vault_view::{self, VaultPicker};
 
+impl super::thread_browser::BrowserWork {
+    pub(super) fn new(profile: Option<&std::path::Path>) -> Self {
+        Self {
+            runs: std::collections::HashMap::new(),
+            tabs: std::collections::HashMap::new(),
+            vault: crate::vault::Vault::open(profile),
+            vault_profile: profile.and_then(|path| path.file_name()).map_or_else(
+                || "Default".into(),
+                |name| name.to_string_lossy().into_owned(),
+            ),
+            picker: None,
+        }
+    }
+}
+
 /// A `sign_in` waiting for the user. The picker over the page and the card
 /// in the thread both draw it.
 #[derive(Clone)]

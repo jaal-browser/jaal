@@ -29,8 +29,6 @@ mod window_prompts;
 
 pub use shortcuts::{Shortcut, is_reserved_shortcut, shortcut_for};
 
-use crate::overlay::{self, Hosted};
-
 use crate::close_prompt::ClosePrompt;
 use crate::command_bar::{BarMode, CommandBar};
 use crate::crash_view::CrashView;
@@ -41,6 +39,7 @@ use crate::log;
 use crate::look::Look;
 use crate::menu::OpenMenu;
 use crate::motion;
+use crate::overlay::{self, Hosted};
 use crate::sidebar::{Id, Layout, Place};
 use crate::space_editor::SpaceEditor;
 use crate::text_input::TextInput;

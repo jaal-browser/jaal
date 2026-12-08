@@ -370,8 +370,7 @@ pub struct Shell {
     /// A provider being signed in or out, and what the row says meanwhile.
     provider_busy: Option<(String, String)>,
     provider_checking: bool,
-    /// An Ask sent before any provider was signed in: it goes once Settings
-    /// closes with one.
+    /// An Ask sent with no provider; it goes once Settings closes with one.
     pending_ask: Option<(String, crate::command_bar::AskContext)>,
     build_info: (String, String),
     #[cfg(target_os = "windows")]
@@ -440,6 +439,7 @@ pub struct Shell {
 }
 
 impl Shell {
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub fn new(
         engine: Engine,
         engine_window: jaal_engine::Window,
@@ -742,6 +742,7 @@ impl Shell {
         self.tabs.iter().find(|row| Some(row.tab) == self.active)
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn on_engine_event(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
         let event_kind = match &event {
             Event::TabInserted(_) => EventKind::Inserted,
@@ -1495,6 +1496,7 @@ impl Shell {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_top_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
         let maximized = self

@@ -102,6 +102,7 @@ pub fn space_icon(name: &str) -> &'static str {
 
 /// The drawing inside each icon's `<svg>`, in a 16 by 16 box. The window
 /// buttons use the design's 10 by 10 glyphs with a 1 px stroke.
+#[expect(clippy::too_many_lines, reason = "predates the slop gates")]
 fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
     let outline = |drawing| Some(("0 0 16 16", "1.4", drawing));
     let caption = |drawing| Some(("0 0 10 10", "1", drawing));

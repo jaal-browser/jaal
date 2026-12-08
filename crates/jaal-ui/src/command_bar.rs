@@ -1,7 +1,9 @@
 //! The engine blurs the page in Chromium's compositor because GPUI cannot
 //! read the page's pixels.
 
+mod ask;
 mod render;
+mod suggestions;
 
 use crate::ai::providers::{Choice, Instance};
 use crate::bar_model::{self, ActiveTab, Block, Command, OpenTab, Pick, Results, Resume, Site};
@@ -108,14 +110,6 @@ pub(crate) struct BarContext {
     pub default_model: Choice,
 }
 
-/// What an Ask takes from the bar besides its words.
-pub(crate) struct AskContext {
-    /// The This tab chip, then each `@` tab, in order.
-    pub tabs: Vec<jaal_engine::Tab>,
-    /// The chip's pick for this thread; None runs on the default.
-    pub model: Option<Choice>,
-}
-
 /// The field, then under a hairline the list in its padding, then under
 /// another the footer, inside the glass's 1 DIP edge.
 pub fn bar_height(list: i32) -> i32 {
@@ -190,7 +184,7 @@ pub struct CommandBar {
 }
 
 impl CommandBar {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "predates the slop gates")]
     pub(crate) fn open(
         shell: WeakEntity<Shell>,
         engine: Engine,
@@ -249,7 +243,8 @@ impl CommandBar {
         Some((bar, view))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "predates the slop gates")]
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(crate) fn new(
         shell: WeakEntity<Shell>,
         engine: Engine,
@@ -472,142 +467,6 @@ impl CommandBar {
         self.set_bang(ranked.bang);
         self.can_promote_chrome = ranked.can_promote_chrome;
         ranked.results
-    }
-
-    /// Every model the chip offers, in the menu's order.
-    pub(crate) fn choices(&self) -> Vec<Choice> {
-        self.context
-            .providers
-            .iter()
-            .flat_map(|instance| {
-                instance.models.iter().map(|model| Choice {
-                    provider: instance.id.clone(),
-                    model: model.id.clone(),
-                })
-            })
-            .collect()
-    }
-
-    /// The models under their providers' names, as `ai::model_menu` draws
-    /// them; a pick is for this thread only, and the last row makes it the
-    /// default.
-    fn model_list(&self) -> Results {
-        let row = |pick: Pick, title: String| bar_model::Row {
-            pick,
-            lead: bar_model::Lead::Glyph(crate::icons::SPARKLE),
-            title,
-            detail: String::new(),
-            kind: String::new(),
-            keys: "",
-            fill: String::new(),
-        };
-        let mut blocks = Vec::new();
-        let mut at = 0;
-        for instance in &self.context.providers {
-            blocks.push(Block::Group(instance.name.clone()));
-            for model in &instance.models {
-                blocks.push(Block::Choice(row(Pick::Model(at), model.name.clone())));
-                at += 1;
-            }
-        }
-        let current = self.current_model();
-        if current != self.context.default_model {
-            let mut make = row(Pick::MakeDefault(current.clone()), "Make default".into());
-            make.lead = bar_model::Lead::Glyph(crate::icons::STAR);
-            make.detail = format!("New threads use {}", self.model_name(&current));
-            blocks.push(Block::Library(make));
-        }
-        Results { blocks }
-    }
-
-    /// The model's own name, such as "Sol", or its provider's for the
-    /// provider's default.
-    pub(crate) fn model_name(&self, choice: &Choice) -> String {
-        let Some(instance) = self
-            .context
-            .providers
-            .iter()
-            .find(|instance| instance.id == choice.provider)
-        else {
-            return if choice.model.is_empty() {
-                choice.provider.clone()
-            } else {
-                choice.model.clone()
-            };
-        };
-        instance
-            .models
-            .iter()
-            .find(|model| model.id == choice.model)
-            .or_else(|| {
-                choice
-                    .model
-                    .is_empty()
-                    .then(|| instance.models.iter().find(|model| model.default))
-                    .flatten()
-            })
-            .map_or_else(|| instance.name.clone(), |model| model.name.clone())
-    }
-
-    /// Ctrl+Enter has nothing to run on: the list says none is signed in.
-    fn no_provider(&self) -> bool {
-        self.context.providers_known && self.context.providers.is_empty()
-    }
-
-    /// The tabs this Ask takes: the This tab chip, then each `@` tab.
-    fn mentioned(&self) -> Vec<jaal_engine::Tab> {
-        self.context
-            .ask_tab
-            .into_iter()
-            .chain(self.mentions.iter().map(|open| open.tab))
-            .collect()
-    }
-
-    /// The Ask route shows the model chip and the context chips.
-    pub(crate) fn on_ask_route(&self) -> bool {
-        !self.mentions.is_empty()
-            || self.mention.is_some()
-            || self
-                .selected
-                .and_then(|index| self.results.kind_at(index))
-                .is_some_and(|kind| kind == "Ask")
-    }
-
-    pub(crate) fn current_model(&self) -> Choice {
-        self.model
-            .clone()
-            .unwrap_or_else(|| self.context.default_model.clone())
-    }
-
-    fn choose_model(&mut self, cx: &mut Context<Self>) {
-        let choices = self.choices();
-        if choices.len() < 2 {
-            return;
-        }
-        self.choosing_model = !self.choosing_model;
-        let current = self.current_model();
-        self.selected = Some(if self.choosing_model {
-            choices
-                .iter()
-                .position(|choice| *choice == current)
-                .unwrap_or(0)
-        } else {
-            0
-        });
-        self.show_results(cx);
-        log(&format!("ui: bar model list {}", self.choosing_model));
-    }
-
-    /// A model picked from the list, by key or by click.
-    pub(crate) fn pick_model(&mut self, choice: Choice, cx: &mut Context<Self>) {
-        log(&format!(
-            "ui: bar model {}\t{}",
-            choice.provider, choice.model
-        ));
-        self.model = (choice != self.context.default_model).then_some(choice);
-        self.choosing_model = false;
-        self.draft_route = Some("Ask");
-        self.show_results(cx);
     }
 
     fn set_bang(&mut self, bang: Option<BangChip>) {
@@ -885,166 +744,6 @@ impl CommandBar {
         self.ask_chrome(cx);
     }
 
-    pub fn set_suggestions(&mut self, suggestions: Suggestions, cx: &mut Context<Self>) {
-        if suggestions.text != self.typed {
-            return;
-        }
-        if suggestions.done {
-            let kinds: Vec<String> = suggestions
-                .matches
-                .iter()
-                .map(|found| format!("{} {}", found.kind, found.url))
-                .collect();
-            log(&format!(
-                "ui: suggestions for \"{}\": {}",
-                suggestions.text,
-                kinds.join(", ")
-            ));
-        }
-        self.suggestions = suggestions;
-        if self.commands_mode || self.original_address_selected {
-            return;
-        }
-        let chrome = bar_model::for_typed(
-            &self.typed,
-            &self.context.tabs,
-            &self.suggestions,
-            false,
-            self.context.mode != BarMode::NewTab,
-        );
-        let before = self.list_height();
-        let inline = bar_model::inline_completion(&self.typed, &self.suggestions);
-        // Chrome can finish resolving a provisional fallback while Enter is
-        // still on the default. Once the user moves, only append new rows.
-        if self.can_promote_chrome && !self.manual_selection && self.draft_route.is_none() {
-            let promote = match chrome.blocks.first() {
-                Some(Block::Answer(_)) => true,
-                Some(Block::TopHit(row)) if row.kind != "Search" => {
-                    self.suggestions.done || !inline.is_empty()
-                }
-                _ => false,
-            };
-            if promote {
-                let block = chrome.blocks[0].clone();
-                if let Block::TopHit(_) = &block
-                    && !self.prevent_inline
-                    && !inline.is_empty()
-                {
-                    self.show_completion(inline, cx);
-                }
-                if self.results.blocks.is_empty() {
-                    self.results.blocks.push(block);
-                } else {
-                    self.results.blocks[0] = block;
-                }
-            }
-        }
-        if self.suggestions.done {
-            self.append_suggestions(chrome);
-        }
-        self.update_view(before, cx);
-        if self.suggestions.done
-            && let Some(Block::Answer(row)) = self.results.blocks.first()
-        {
-            log(&format!(
-                "ui: bar answer card {} = {}",
-                row.detail, row.title
-            ));
-        }
-        if self.suggestions.done
-            && let Some(top) = self.results.top_hit()
-        {
-            log(&format!(
-                "ui: bar top hit {} \"{}\" ({:?}), completion \"{}\"",
-                top.kind, top.title, top.pick, self.completion
-            ));
-        }
-    }
-
-    fn append_suggestions(&mut self, extra: Results) {
-        let library = match self.results.blocks.last() {
-            Some(Block::Library(_)) => self.results.blocks.pop(),
-            _ => None,
-        };
-        let shown: Vec<String> = self
-            .results
-            .blocks
-            .iter()
-            .filter_map(|block| match block {
-                Block::TopHit(row) | Block::Row(row) => match &row.lead {
-                    bar_model::Lead::Page { url, .. } => Some(url.clone()),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .collect();
-        for block in extra.blocks {
-            if let Block::Row(row) | Block::TopHit(row) = &block
-                && let bar_model::Lead::Page { url, .. } = &row.lead
-                && shown.iter().any(|old| bar_model::same_page(old, url))
-            {
-                continue;
-            }
-            let block = match block {
-                Block::TopHit(row) => Block::Row(row),
-                other => other,
-            };
-            let unique = |pick: &Pick| !self.results.picks().into_iter().any(|old| old == pick);
-            let append = match block {
-                Block::Row(row) | Block::Answer(row) if unique(&row.pick) => Some(Block::Row(row)),
-                Block::Chips(mut chips) => {
-                    chips.retain(|chip| unique(&chip.pick));
-                    (!chips.is_empty()).then_some(Block::Chips(chips))
-                }
-                _ => None,
-            };
-            if let Some(block) = append {
-                self.results.blocks.push(block);
-            }
-        }
-        self.results.blocks.extend(library);
-    }
-
-    fn show_results(&mut self, cx: &mut Context<Self>) {
-        let before = self.list_height();
-        let was_selected = self
-            .selected
-            .filter(|index| *index > 0)
-            .and_then(|index| self.results.picks().get(index).map(|pick| (*pick).clone()));
-        self.results = self.list();
-        let picks = self.results.picks();
-        // A row below the top hit stays selected as Chrome's answers reorder
-        // the list, so Enter opens what the user moved to.
-        let draft = self.draft_route.and_then(|route| {
-            (0..picks.len()).find(|index| self.results.kind_at(*index) == Some(route))
-        });
-        self.selected = draft.or(match was_selected {
-            Some(pick) => Some(picks.iter().position(|p| **p == pick).unwrap_or(0)),
-            None => self
-                .selected
-                .filter(|_| !picks.is_empty())
-                .map(|index| index.min(picks.len() - 1)),
-        });
-        if self.commands_mode {
-            let titles: Vec<String> = self
-                .results
-                .blocks
-                .iter()
-                .filter_map(|block| match block {
-                    Block::Row(row) => Some(row.title.clone()),
-                    _ => None,
-                })
-                .collect();
-            let titles = titles.join(", ");
-            if titles != self.logged_commands {
-                log(&format!("ui: bar commands: {titles}"));
-                self.logged_commands = titles;
-            }
-        }
-        self.reveal_selected();
-        self.update_view(before, cx);
-    }
-
     fn update_view(&self, before: i32, cx: &mut Context<Self>) {
         if self.list_height() != before
             && !self.engine.is_mock()
@@ -1090,51 +789,6 @@ impl CommandBar {
             }
             _ => {}
         }
-    }
-
-    /// Picked `@` tabs: they become chips, and the list stays open for
-    /// more until Esc or a send.
-    fn add_mention(&mut self, tabs: &[jaal_engine::Tab], cx: &mut Context<Self>) {
-        for &tab in tabs {
-            let Some(open) = self
-                .context
-                .close_targets
-                .iter()
-                .find(|open| open.tab == tab)
-                .cloned()
-            else {
-                continue;
-            };
-            log(&format!("ui: bar mentioned {:?}", open.title));
-            if self.context.this_tab.as_ref().map(|this_tab| this_tab.tab) == Some(tab) {
-                // "This tab" again, after its chip was taken away.
-                self.context.ask_tab = Some(tab);
-            } else if Some(tab) != self.context.ask_tab
-                && !self.mentions.iter().any(|m| m.tab == tab)
-            {
-                self.mentions.push(open);
-            }
-        }
-        let rest = composer::without_mention(&self.typed);
-        let text = match (tabs.len(), rest.is_empty()) {
-            (1, true) => "@".to_owned(),
-            (1, false) => format!("{rest} @"),
-            _ => rest,
-        };
-        self.input
-            .update(cx, |input, cx| input.set_text(text.clone(), cx));
-        self.on_typed(&text, true, cx);
-        // A thread with tabs is an Ask: Enter on it starts the thread.
-        self.draft_route = Some("Ask");
-        self.show_results(cx);
-    }
-
-    pub(crate) fn remove_context(&mut self, tab: jaal_engine::Tab, cx: &mut Context<Self>) {
-        if self.context.ask_tab == Some(tab) {
-            self.context.ask_tab = None;
-        }
-        self.mentions.retain(|open| open.tab != tab);
-        cx.notify();
     }
 
     /// Esc leaves the model list or an `@` before it closes the bar.
@@ -1194,29 +848,7 @@ impl CommandBar {
         });
     }
 
-    fn ask_context(&self) -> AskContext {
-        AskContext {
-            tabs: self.mentioned(),
-            model: self.model.clone(),
-        }
-    }
-
-    /// The model list's last row: this model for new threads too.
-    fn make_default(&mut self, choice: Choice, cx: &mut Context<Self>) {
-        let value = format!("{}\t{}", choice.provider, choice.model);
-        if let Ok(default) = self.shell.update(cx, |shell, cx| {
-            shell.change_setting(crate::settings::Setting::DefaultModel, &value, cx);
-            shell.ai_choice()
-        }) {
-            self.context.default_model = default;
-            self.model = (choice != self.context.default_model).then_some(choice);
-        }
-        log(&format!("ui: bar default model {value}"));
-        self.choosing_model = false;
-        self.draft_route = Some("Ask");
-        self.show_results(cx);
-    }
-
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn accept(&mut self, disposition: Disposition, cx: &mut Context<Self>) {
         // With AI off there is nothing to ask: Ctrl+Enter is Enter.
         let disposition = if disposition == Disposition::Ask && !self.context.ai_available {
@@ -1477,60 +1109,4 @@ pub(crate) fn glass_shadow(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_bar_grows_with_its_list() {
-        // Just the field and the footer. The 2026-12-07 design made the
-        // field 52 and the footer 32, each under a hairline.
-        assert_eq!(bar_height(0), 87);
-        // A top hit and two rows, under a hairline, in the list's padding.
-        assert_eq!(
-            bar_height(bar_model::TOP_HIT_HEIGHT + 2 * bar_model::ROW_HEIGHT),
-            232
-        );
-    }
-
-    #[test]
-    fn the_bars_window_is_centered_over_the_page_with_room_for_its_shadow() {
-        let options = view_options(120, (236, 8));
-        assert_eq!(
-            options.placement,
-            Placement {
-                left: Some(236),
-                right: Some(8),
-                width: Some(876),
-                top: Some(-24),
-                height: Some(472),
-                bottom: None,
-            }
-        );
-        // The blurred area is the bar itself, inside the shadow's margin.
-        assert_eq!(options.backdrop_inset, 128);
-        assert_eq!(options.backdrop_blur, 28.);
-    }
-
-    #[test]
-    fn with_the_sidebar_hidden_the_bar_centers_over_the_wider_page() {
-        let options = view_options(120, (8, 8));
-        assert_eq!(options.placement.left, Some(8));
-        assert_eq!(options.placement.right, Some(8));
-        assert_eq!(options.placement.width, Some(876));
-    }
-
-    #[test]
-    fn the_bar_is_centered_between_the_page_edges_with_a_right_sidebar() {
-        let options = view_options(120, (8, 236));
-        assert_eq!(options.placement.left, Some(8));
-        assert_eq!(options.placement.right, Some(236));
-    }
-
-    #[test]
-    fn six_tiles_fill_the_bars_width() {
-        // Six tiles and five gaps, inside the bar's edge, its padding and
-        // the row's.
-        let inside = (BAR_WIDTH - 2 - 2 * LIST_PADDING) as f32;
-        assert!((6. * TILE_WIDTH + 5. * 8. + 16. - inside).abs() < 0.01);
-    }
-}
+mod tests;

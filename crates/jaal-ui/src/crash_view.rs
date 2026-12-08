@@ -52,7 +52,7 @@ impl CrashView {
     /// `window_active`: jaal's window is the one in front, so the crash page
     /// may take the keyboard from the page. Otherwise it only takes GPUI's
     /// focus, and never brings jaal to the front.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "predates the slop gates")]
     pub fn open(
         shell: WeakEntity<Shell>,
         engine: Engine,
@@ -101,7 +101,7 @@ impl CrashView {
         Some((window, view))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "predates the slop gates")]
     pub(crate) fn new(
         shell: WeakEntity<Shell>,
         tab: Tab,

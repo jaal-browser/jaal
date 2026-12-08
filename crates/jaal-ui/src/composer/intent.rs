@@ -279,6 +279,7 @@ fn offer<'a>(hits: &mut Vec<(i32, Hit<'a>)>, mut score: i32, hit: Hit<'a>) {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "predates the slop gates")]
 pub(crate) fn rank(input: Query<'_>) -> Ranked {
     let text = input.text.trim();
     let needle = text.to_lowercase();

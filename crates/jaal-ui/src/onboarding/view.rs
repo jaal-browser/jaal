@@ -527,6 +527,7 @@ impl Setup {
             }))
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn foot(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let pill = self
             .run()

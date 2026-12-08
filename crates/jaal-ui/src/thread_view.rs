@@ -1066,6 +1066,7 @@ fn relative_width() -> gpui::DefiniteLength {
 }
 
 impl Render for ThreadView {
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme.clone();
         let count = self.transcript.turns.len();

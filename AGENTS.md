@@ -30,7 +30,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Start every worktree with the [worktree-jaal skill](.agents/skills/worktree-jaal/SKILL.md): `bun run setup`. UI-only changes never build Chromium; `bun engine/scripts/mirror-engine.ts` finds a saved engine. Engine changes build with `bun engine/scripts/build.ts`, which queues for the one Chromium checkout. Never run `apply.ts`, `gn` or `autoninja` around it.
 - `bun run ui`, `bun run check`, `check:changed`, `build.ts`, `dev-install.ts`, `checks.ts` and each `check-*.ts` share one machine-wide queue for heavy jobs: two at a time, the second only with 4 GiB free, at Idle priority with sccache shared across worktrees.
 - Run plain `cargo` only for something quick the queued commands don't cover; wrap anything that compiles as `bun scripts/heavy.ts cargo ...`.
-- Run `bun run check` for formatting, Clippy, Rust tests, mock tests and engine script tests.
+- Run `bun run check` for the slop scan, TypeScript, formatting, Clippy, Rust tests, mock tests and script tests.
 - Close jaal Dev before rebuilding it with `bun engine/scripts/dev-install.ts --run <Depot run ID>` or `--engine <Windows out folder built by build.ts>`.
 - Save an engine build for other helpers with `bun engine/scripts/save-engine.ts target/engine-abi<N>`.
 - Run `bun run check:changed` for the affected crates and script tests. Use the [verify-jaal skill](.agents/skills/verify-jaal/SKILL.md) to drive the visible feature.
@@ -39,6 +39,24 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Use `inBackground()` from `engine/scripts/accept.ts` in every `check-*.ts` browser launch. Leave the developer's foreground alone. Keep foreground acceptance runs and benchmarks separate from the browser suite.
 - Test the behavior callers see. Never edit or delete a test to make it pass. Report skipped checks.
 - For performance comparisons, use `benchmark-checklist`. Run five times on the same idle machine and report the median and spread.
+
+## Code quality
+
+`bun run check` and CI fail on these. Fix the code. Never loosen a gate or raise an allowlist.
+
+| Rule | Enforced by |
+|---|---|
+| Rust functions stay under 100 lines | Clippy `too_many_lines` |
+| Source files stay under 800 lines | `scripts/slop.ts` with `scripts/slop-allow.json`, which only shrinks |
+| No `unwrap()` outside tests. Handle the error, or name the invariant with `expect` | Clippy `unwrap_used` |
+| Silence a lint only with `#[expect(lint, reason = "...")]` on the item | Clippy `allow_attributes` |
+| No `dbg!`, `todo!`, TODO notes, commented-out code or narrating comments | Clippy; `scripts/slop.ts` |
+| Strict TypeScript, with no `any`, `as any` or `@ts-ignore` | `tsc -p .`; `scripts/slop.ts` |
+| No dead code: unused locals, unused script exports, public Rust functions and constants only tests call | rustc, `tsc`; `scripts/slop.ts` |
+| A test fails when the behavior it names breaks | Review |
+| Comments say why, never what | Review |
+
+CI runs on Linux, so it never lints Windows-only Rust. Run `bun run check` on Windows before merging a change to Windows code. CI prints the PR's net lines per area. A PR that grows the code says why in its description.
 
 ## Working with me
 
@@ -53,4 +71,4 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Keep `~/Documents`, `~/Desktop` and `~/Downloads` on the Mac mini untouched. A permission prompt can hang the run.
 - Quit each app you launch on the Mac mini. Never leave a dialog waiting for input. Stop only processes you started, by the PID you captured.
 - Depot costs money. Start a build only with my go and keep both workflows manual.
-- Open a PR for every change. Merge it yourself with `gh pr merge --merge` once CI, `bun run check` and the relevant browser checks pass; I review after. Depot builds and publishing a release still need my go.
+- Open a PR for every change. Before merging a non-trivial one, run a fresh-context review with the `code-review` skill at high effort and fix what it confirms. Merge it yourself with `gh pr merge --merge` once CI, `bun run check` and the relevant browser checks pass; I review after. Depot builds and publishing a release still need my go.

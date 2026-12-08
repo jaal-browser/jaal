@@ -187,6 +187,7 @@ impl Setup {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "predates the slop gates")]
 fn tour_figure(p: &Palette, tip: usize, flow: &Flow) -> impl IntoElement {
     let swatch = &SWATCHES[flow.swatch];
     let chrome = if p.dark {

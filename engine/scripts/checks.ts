@@ -96,7 +96,7 @@ async function main() {
         "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
         join(import.meta.dir, "check-desktop.ps1"), process.execPath, join(import.meta.dir, `check-${name}.ts`),
         ...(values["runner-desktop"] ? ["-UseRunnerDesktop"] : []),
-      ], { stdout: fd, stderr: fd });
+      ], { env: { ...process.env }, stdout: fd, stderr: fd });
       active.add(child);
       const timer = setTimeout(() => {
         if (child.exitCode === null) {

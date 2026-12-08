@@ -910,9 +910,9 @@ pub enum Event {
         lease: BrowserLease,
         json: String,
     },
-    /// An agent action was dispatched or settled (ABI 1.26).
+    /// An agent action was dispatched or settled (ABI 1.27).
     BrowserAction(BrowserAction),
-    /// The paused tab's net change count was updated (ABI 1.26).
+    /// The paused tab's net change count was updated (ABI 1.27).
     BrowserUserEdit {
         lease: BrowserLease,
         count: u32,
@@ -1065,6 +1065,7 @@ impl Engine {
         let before_screenshot = std::mem::offset_of!(sys::jaal_engine_api, browser_screenshot);
         let before_rewind = std::mem::offset_of!(sys::jaal_engine_api, rewind_read_page);
         let before_vault = std::mem::offset_of!(sys::jaal_engine_api, vault_list_accounts);
+        let before_agent_window = std::mem::offset_of!(sys::jaal_engine_api, open_agent_window);
         let before_history_delete = std::mem::offset_of!(sys::jaal_engine_api, history_delete_url);
         let before_live_view =
             std::mem::offset_of!(sys::jaal_engine_api, browser_lease_set_overlay);
@@ -1078,35 +1079,25 @@ impl Engine {
             // Preserve the complete older prefix and leave new calls absent. Engine
             // handles share the resulting table for the lifetime of the process.
             let mut old = Box::<sys::jaal_engine_api>::default();
-            let prefix = if table_size >= before_live_view {
-                before_live_view
-            } else if table_size >= before_history_delete {
-                before_history_delete
-            } else if table_size >= before_vault {
-                before_vault
-            } else if table_size >= before_rewind {
-                before_rewind
-            } else if table_size >= before_screenshot {
-                before_screenshot
-            } else if table_size >= before_autoplay {
-                before_autoplay
-            } else if table_size >= before_composer {
-                before_composer
-            } else if table_size >= before_prefs {
-                before_prefs
-            } else if table_size >= before_favicons {
-                before_favicons
-            } else if table_size >= before_browser_service {
-                before_browser_service
-            } else if table_size >= before_overlays {
-                before_overlays
-            } else if table_size >= before_restored_tab {
-                before_restored_tab
-            } else if table_size >= before_defaults {
-                before_defaults
-            } else {
-                before_imports
-            };
+            let prefix = [
+                before_live_view,
+                before_history_delete,
+                before_agent_window,
+                before_vault,
+                before_rewind,
+                before_screenshot,
+                before_autoplay,
+                before_composer,
+                before_prefs,
+                before_favicons,
+                before_browser_service,
+                before_overlays,
+                before_restored_tab,
+                before_defaults,
+            ]
+            .into_iter()
+            .find(|&boundary| table_size >= boundary)
+            .unwrap_or(before_imports);
             // SAFETY: both allocations contain the selected complete prefix.
             unsafe {
                 std::ptr::copy_nonoverlapping(

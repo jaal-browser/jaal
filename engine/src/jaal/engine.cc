@@ -2864,7 +2864,6 @@ constexpr jaal_engine_api kApi = {
     .vault_seal_state = &ApiVaultSealState,
     .vault_authenticate = &ApiVaultAuthenticate,
     .vault_lock = &ApiVaultLock,
-    .history_delete_url = nullptr,
     .browser_lease_set_overlay = &ApiBrowserLeaseSetOverlay,
     .browser_lease_changes = &ApiBrowserLeaseChanges,
     .browser_lease_resume = &ApiBrowserLeaseResume,

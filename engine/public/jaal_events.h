@@ -111,7 +111,7 @@ typedef enum jaal_event_kind {
   // 1.21. The leased tab has a request awaiting user approval. `url`
   // contains a JSON summary. `tab` and `lease_epoch` identify the lease.
   JAAL_EVENT_BROWSER_APPROVAL = 27,
-  // 1.24 (1.22 and 1.23 are Rewind and the agent profile). `active` is 1
+  // 1.24. `active` is 1
   // from a vault fill until the tab leaves the filled document, then 0.
   JAAL_EVENT_VAULT_SEAL = 28,
   // 1.24. `window`'s profile locked its vault: the user locked Windows or
@@ -222,8 +222,8 @@ typedef struct jaal_event {
   // callback returns, or null and size 0 when the profile has no icon.
   const uint8_t* favicon_png;
   uint32_t favicon_png_size;
-  uint32_t reserved_1_26;
-  // ABI 1.26. action_rect is relative to the page viewport in DIPs.
+  uint32_t reserved_1_27;
+  // ABI 1.27. action_rect is relative to the page viewport in DIPs.
   jaal_browser_action_kind action_kind;
   jaal_browser_action_phase action_phase;
   jaal_rect action_rect;

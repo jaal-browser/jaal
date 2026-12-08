@@ -1,6 +1,6 @@
 {
   "files": {
-    "crates/jaal-engine/src/lib.rs": 2043,
+    "crates/jaal-engine/src/lib.rs": 2034,
     "crates/jaal-engine/src/tests.rs": 2340,
     "crates/jaal-ui/src/bar_model.rs": 1051,
     "crates/jaal-ui/src/command_bar.rs": 1102,
@@ -17,7 +17,7 @@
     "engine/scripts/check-daily.ts": 836,
     "engine/scripts/check-import.ts": 875,
     "engine/src/jaal/browser_window.cc": 1962,
-    "engine/src/jaal/engine.cc": 2894,
+    "engine/src/jaal/engine.cc": 2893,
     "engine/src/jaal/import_sources.cc": 1468,
     "engine/src/jaal/importer.cc": 1135
   },

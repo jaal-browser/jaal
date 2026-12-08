@@ -300,7 +300,7 @@ Mockup: [live view](design/proposals/2026-12-07-ai-v2/live-view.html), with four
 - **Take over.** A click or a key press in the page, or the button, pauses the lease at once. The edge and cursor go away. The bar reads "You're driving", says where the agent paused and how many fields the user changed, and makes **Give back** its main button. Scrolling and moving the mouse don't take over, so the user can read along.
 - **Give back.** jaal takes a fresh snapshot and tells the agent what the user did and how the page changed. The agent then continues.
 - **From the thread page.** Each working tab shows a live card: a small picture refreshed after each action, and the step title. A click opens the tab. Pictures stay in memory.
-- **Engine addition.** An action event with the tab, the action type, the ref, the element's box in page coordinates and the title. It takes the next free ABI minor at merge.
+- **Engine addition.** ABI 1.27 adds action and user-edit events, the agent overlay, the paused change list and lease resume. Action events carry the tab, lease epoch, action kind, phase and viewport rectangle. Resume gives the tab a new lease epoch.
 - Sites that offer WebMCP tools get used before clicking through their UI.
 
 ### Targets
@@ -520,7 +520,7 @@ Each step ends with a check that passes or fails. "In flight" names work that st
 | A2 | Tab cleanup with digests, rules and space instructions | in flight, Sol | Clean up on 40 fixture tabs moves them, the toast's Undo restores the sidebar, a rule made from words matches the tabs it showed, and no tab under a thread moved. |
 | A4 | Browser use from threads: tools, approval held in the engine, receipts | in flight, Sol | A thread fills a fixture form, the submit waits for approval, Deny sends nothing, and the receipt says confirmed. |
 | A4b | Page format, net diffs, settle, `read`, `find`, budgets | new, Sol | The budget test passes. On F1 to F4 the scripted token totals meet section 4's targets, including half of Playwright MCP's. |
-| A4c | Live view: agent bar, overlay, sidebar status, Take over and Give back | new, Opus designs and reviews, Sol builds the engine event on the next free ABI minor | In a real-browser screenshot the bar, cursor and highlight match the mockup in both themes, and the bar covers no page pixel. A click in the page pauses the agent within one action, and Give back resumes it with a diff. |
+| A4c | Live view: agent bar, overlay, sidebar status, Take over and Give back | new, Opus designs and reviews, Sol builds the engine API at ABI 1.27 | In a real-browser screenshot the bar, cursor and highlight match the mockup in both themes, and the bar covers no page pixel. A click in the page pauses the agent within one action, and Give back resumes it with a diff. |
 | A4d | `run` in a QuickJS sandbox | new, Sol | F1 to F4 meet the `run` step targets in the opt-in eval. A script that tries file or network access fails. |
 | A5 | `jaal` CLI, `jaal mcp`, pairing, the Agent profile, skill install | new, Sol, with Opus for the pairing card | Claude Code and Codex finish F1 through the CLI and through MCP. The session shows as a thread in the Agents space. An unpaired process gets nothing. |
 | A6 | Vault: `sign_in`, the picker, grants, sealing, the log | new, Opus | An agent signs in to a fixture site. A check tries every read path and the password appears in none. A lookalike origin gets `wrong_site`. |

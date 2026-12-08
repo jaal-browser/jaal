@@ -27,7 +27,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 26
+#define JAAL_ENGINE_ABI_MINOR 27
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -795,10 +795,10 @@ typedef struct jaal_engine_api {
   jaal_status (*vault_authenticate)(jaal_handle window, const char* reason,
                                     jaal_browser_reply reply, void* user_data);
   jaal_status (*vault_lock)(jaal_handle window);
-  // ABI 1.25 slot, populated when history deletion is available.
+  // Reserved slots for the 1.25 Agent window and 1.26 history deletion.
+  jaal_status (*open_agent_window)(jaal_browser_reply reply, void* user_data);
   jaal_status (*history_delete_url)(jaal_handle window, const char* url);
-
-  // ABI 1.26. A null style hides the overlay. Changes are available during
+  // ABI 1.27. A null style hides the overlay. Changes are available during
   // pause. Resume invalidates the old epoch and all of its page references.
   jaal_status (*browser_lease_set_overlay)(jaal_handle tab, uint64_t epoch,
                                            const jaal_agent_overlay* style);

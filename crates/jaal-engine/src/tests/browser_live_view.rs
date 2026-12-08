@@ -57,7 +57,7 @@ fn browser_live_view_events_require_the_full_abi_payload() {
     // SAFETY: the test owns the complete event and supplies no borrowed pointers.
     unsafe {
         assert_eq!(
-            event_from_raw_for_abi(&event, 26),
+            event_from_raw_for_abi(&event, 27),
             Event::BrowserAction(BrowserAction {
                 lease,
                 kind: BrowserActionKind::Click,
@@ -72,18 +72,18 @@ fn browser_live_view_events_require_the_full_abi_payload() {
             }),
         );
         assert_eq!(
-            event_from_raw_for_abi(&event, 25),
+            event_from_raw_for_abi(&event, 26),
             Event::Unknown(event.kind.0)
         );
         event.kind = sys::jaal_event_kind::JAAL_EVENT_BROWSER_USER_EDIT;
         event.edit_count = 2;
         assert_eq!(
-            event_from_raw_for_abi(&event, 26),
+            event_from_raw_for_abi(&event, 27),
             Event::BrowserUserEdit { lease, count: 2 }
         );
         event.struct_size = std::mem::offset_of!(sys::jaal_event, action_kind) as u32;
         assert_eq!(
-            event_from_raw_for_abi(&event, 26),
+            event_from_raw_for_abi(&event, 27),
             Event::Unknown(event.kind.0)
         );
     }
@@ -110,13 +110,13 @@ fn browser_live_view_resume_returns_the_engine_epoch() {
     });
     let _guard = reset();
     let table = sys::jaal_engine_api {
-        abi_minor: 26,
+        abi_minor: 27,
         browser_lease_resume: Some(resume),
         ..*fake_table(ABI_MAJOR)
     };
     let lease = BrowserLease { tab, epoch: 71 };
     let old = engine_with(Box::leak(Box::new(sys::jaal_engine_api {
-        abi_minor: 25,
+        abi_minor: 26,
         struct_size: std::mem::offset_of!(sys::jaal_engine_api, browser_lease_set_overlay) as u32,
         ..table
     })))
@@ -148,5 +148,24 @@ fn live_view_requires_chromium() {
     assert_eq!(
         engine.browser_lease_changes(lease, |_| {}),
         Err(Error::NotInMock)
+    );
+}
+
+#[test]
+fn live_view_follows_the_agent_window_and_history_slots() {
+    use std::mem::{offset_of, size_of};
+    let slot = size_of::<usize>();
+    let vault = offset_of!(sys::jaal_engine_api, vault_lock);
+    assert_eq!(
+        offset_of!(sys::jaal_engine_api, open_agent_window),
+        vault + slot
+    );
+    assert_eq!(
+        offset_of!(sys::jaal_engine_api, history_delete_url),
+        vault + 2 * slot
+    );
+    assert_eq!(
+        offset_of!(sys::jaal_engine_api, browser_lease_set_overlay),
+        vault + 3 * slot
     );
 }

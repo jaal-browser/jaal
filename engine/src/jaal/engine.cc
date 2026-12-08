@@ -95,7 +95,9 @@
 #include "jaal/downloads.h"
 #include "jaal/extensions.h"
 #include "jaal/importer.h"
+#include "jaal/rewind.h"
 #include "jaal/suggestions.h"
+#include "jaal/vault.h"
 #include "media/base/media_switches.h"
 #include "third_party/blink/public/mojom/autoplay/autoplay.mojom.h"
 #include "third_party/skia/include/core/SkImageInfo.h"
@@ -120,15 +122,6 @@ namespace {
 // Every call must come from the UI thread (docs/engine.md › The C API, rule 1).
 #define JAAL_CHECK_UI_THREAD() \
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI)
-
-// Marks the time the app spends inside one engine call.
-class ScopedApiCall {
- public:
-  ScopedApiCall() { Engine::Get().EnterApiCall(); }
-  ScopedApiCall(const ScopedApiCall&) = delete;
-  ScopedApiCall& operator=(const ScopedApiCall&) = delete;
-  ~ScopedApiCall() { Engine::Get().LeaveApiCall(); }
-};
 
 bool HasAutoplayException(HostContentSettingsMap& settings, const GURL& url) {
   content_settings::SettingInfo info;
@@ -2968,6 +2961,14 @@ constexpr jaal_engine_api kApi = {
     .browser_approval_resolve = &ApiBrowserApprovalResolve,
     .browser_open_leased = &ApiBrowserOpenLeased,
     .browser_lease_pause = &ApiBrowserLeasePause,
+    .rewind_read_page = &ApiRewindReadPage,
+    .vault_list_accounts = &ApiVaultListAccounts,
+    .vault_list_logins = &ApiVaultListLogins,
+    .vault_fill = &ApiVaultFill,
+    .vault_clear = &ApiVaultClear,
+    .vault_seal_state = &ApiVaultSealState,
+    .vault_authenticate = &ApiVaultAuthenticate,
+    .vault_lock = &ApiVaultLock,
 };
 
 // The size of the first table version (1.0), which ends before the first

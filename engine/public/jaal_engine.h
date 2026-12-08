@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 21
+#define JAAL_ENGINE_ABI_MINOR 24
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -351,6 +351,13 @@ typedef enum jaal_event_kind {
   // 1.21. The leased tab has a request awaiting user approval. `url`
   // contains a JSON summary. `tab` and `lease_epoch` identify the lease.
   JAAL_EVENT_BROWSER_APPROVAL = 27,
+  // 1.24 (1.22 and 1.23 are Rewind and the agent profile). `active` is 1
+  // from a vault fill until the tab leaves the filled document, then 0.
+  JAAL_EVENT_VAULT_SEAL = 28,
+  // 1.24. `window`'s profile locked its vault: the user locked Windows or
+  // the app called vault_lock. Fills answer "locked" until
+  // vault_authenticate succeeds.
+  JAAL_EVENT_VAULT_LOCKED = 29,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -438,6 +445,9 @@ typedef void (*jaal_event_sink)(void* user_data, const jaal_event* event);
 typedef void (*jaal_browser_reply)(void* user_data,
                                    jaal_status status,
                                    const char* json);
+typedef void (*jaal_rewind_reply)(void* user_data, jaal_status status,
+                                  const char* json, const uint8_t* webp,
+                                  uint32_t webp_size);
 
 // Answers 1 when a key down is one of the app's reserved shortcuts (Ctrl+T,
 // Ctrl+W, Ctrl+L), so the page must not get it. This is the one call the
@@ -945,6 +955,36 @@ typedef struct jaal_engine_api {
                                      jaal_handle* out_tab, uint64_t* out_epoch);
   // 1.21. Pause agent input while preserving an existing approval request.
   jaal_status (*browser_lease_pause)(jaal_handle tab, uint64_t epoch);
+
+  // 1.22. Read a privacy-cleared document matching the committed URL.
+  // Width is zero for text only, or 480 or 640 for an optional WebP.
+  jaal_status (*rewind_read_page)(jaal_handle tab, const char* expected_url,
+                                 uint32_t width, jaal_rewind_reply reply,
+                                 void* user_data);
+
+  // 1.24. The vault: agent sign-in. JSON shapes and statuses are in
+  // docs/engine.md "The vault". The engine fills secrets into the page
+  // itself; no call, reply or event carries a password, one-time code,
+  // passkey or cookie. Private profiles answer JAAL_ERR_DENIED. Sizes work
+  // as in extensions_list. list_accounts answers JAAL_ERR_CANCELLED while
+  // the page's logins load, and list_logins until the profile's first load.
+  jaal_status (*vault_list_accounts)(jaal_handle tab, uint64_t epoch,
+                                     char* json, uint32_t json_size,
+                                     uint32_t* out_size);
+  jaal_status (*vault_list_logins)(jaal_handle window, char* json,
+                                   uint32_t json_size, uint32_t* out_size);
+  // Fills `account_id` and submits when `submit` is 1, after checking the
+  // origin again. Replies {"status": "..."} and seals the tab.
+  jaal_status (*vault_fill)(jaal_handle tab, uint64_t epoch,
+                            const char* account_id, uint8_t submit,
+                            jaal_browser_reply reply, void* user_data);
+  jaal_status (*vault_clear)(jaal_handle tab, uint64_t epoch);
+  jaal_status (*vault_seal_state)(jaal_handle tab, uint8_t* out_sealed);
+  // Windows Hello with `reason` (UTF-8). Replies {"ok": bool}; answers
+  // JAAL_ERR_UNSUPPORTED when the system can't confirm the user.
+  jaal_status (*vault_authenticate)(jaal_handle window, const char* reason,
+                                    jaal_browser_reply reply, void* user_data);
+  jaal_status (*vault_lock)(jaal_handle window);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

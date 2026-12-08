@@ -1255,6 +1255,8 @@ impl Engine {
         let before_composer = std::mem::offset_of!(sys::jaal_engine_api, window_refresh_composer);
         let before_autoplay = std::mem::offset_of!(sys::jaal_engine_api, get_site_autoplay);
         let before_screenshot = std::mem::offset_of!(sys::jaal_engine_api, browser_screenshot);
+        let before_rewind = std::mem::offset_of!(sys::jaal_engine_api, rewind_read_page);
+        let before_vault = std::mem::offset_of!(sys::jaal_engine_api, vault_list_accounts);
         if major != ABI_MAJOR || table_size < before_imports {
             return Err(Error::Unsupported);
         }
@@ -1265,7 +1267,11 @@ impl Engine {
             // Preserve the complete older prefix and leave new calls absent. Engine
             // handles share the resulting table for the lifetime of the process.
             let mut old = Box::<sys::jaal_engine_api>::default();
-            let prefix = if table_size >= before_screenshot {
+            let prefix = if table_size >= before_vault {
+                before_vault
+            } else if table_size >= before_rewind {
+                before_rewind
+            } else if table_size >= before_screenshot {
                 before_screenshot
             } else if table_size >= before_autoplay {
                 before_autoplay

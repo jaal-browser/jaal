@@ -13,6 +13,7 @@ source_set("hooks") {
 }
 
 jaal_sources = [
+  "agent_window.cc",
   "browser_approval_navigation.cc",
   "browser_approval_navigation.h",
   "browser_request_guard.cc",
@@ -25,6 +26,7 @@ jaal_sources = [
   "downloads.h",
   "engine.cc",
   "engine.h",
+  "engine_vault.cc",
   "extensions.cc",
   "extensions.h",
   "fetch_detach_policy.h",
@@ -40,10 +42,14 @@ jaal_sources = [
   "modal_dialog_host.cc",
   "modal_dialog_host.h",
   "public/jaal_engine.h",
+  "rewind.cc",
+  "rewind.h",
   "suggestions.cc",
   "suggestions.h",
   "toolbar_button_provider.cc",
   "toolbar_button_provider.h",
+  "vault.cc",
+  "vault.h",
 ]
 if (is_mac) {
   jaal_sources += [ "browser_window_mac.mm" ]
@@ -112,9 +118,16 @@ template("jaal_source_set") {
       "//extensions/browser",
       "//extensions/common",
       "//media",
+      "//chrome/browser/device_reauth",
+      "//components/autofill/core/common",
+      "//components/device_reauth",
+      "//components/password_manager/content/browser",
+      "//components/password_manager/core/browser/actor_login:frame_util",
+      "//components/viz/common",
       "//crypto",
       "//net",
       "//services/network/public/cpp",
+      "//ui/base/idle",
       "//services/media_session/public/mojom",
       "//skia",
       "//sql",

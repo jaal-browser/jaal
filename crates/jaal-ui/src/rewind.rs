@@ -341,6 +341,10 @@ impl Store {
     }
 
     pub(crate) fn capture_width_for(&self, now: i64) -> rusqlite::Result<u32> {
+        self.capture_width_with_limit(now, DAILY_CAPTURE_BUDGET)
+    }
+
+    fn capture_width_with_limit(&self, now: i64, bytes: i64) -> rusqlite::Result<u32> {
         self.0.query_row(
             "SELECT CASE WHEN count(*) = 3 AND max(bytes) > ?2 THEN 480 ELSE 640 END
              FROM (
@@ -353,11 +357,7 @@ impl Store {
                 WHERE visits.started_at < ?3
                 GROUP BY day ORDER BY day DESC LIMIT 3
              )",
-            params![
-                DAY_MS,
-                DAILY_CAPTURE_BUDGET,
-                now.div_euclid(DAY_MS) * DAY_MS
-            ],
+            params![DAY_MS, bytes, now.div_euclid(DAY_MS) * DAY_MS],
             |row| row.get(0),
         )
     }
@@ -499,6 +499,20 @@ mod tests {
         assert_eq!(
             store.search("retained").unwrap(),
             vec![(id, "retained".into())]
+        );
+    }
+
+    #[test]
+    fn capture_width_uses_three_completed_days() {
+        let mut store = Store::new(Connection::open_in_memory().unwrap()).unwrap();
+        for day in 1..=3 {
+            visit(&mut store, "https://first.test/", day * DAY_MS, "sample");
+        }
+        assert_eq!(store.capture_width_with_limit(3 * DAY_MS, 1).unwrap(), 640);
+        assert_eq!(store.capture_width_with_limit(4 * DAY_MS, 1).unwrap(), 480);
+        assert_eq!(
+            store.capture_width_with_limit(4 * DAY_MS, 1_000).unwrap(),
+            640
         );
     }
 

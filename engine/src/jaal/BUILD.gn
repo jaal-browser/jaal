@@ -112,6 +112,7 @@ template("jaal_source_set") {
       "//components/search_engines",
       "//components/sessions",
       "//components/user_data_importer/common",
+      "//components/viz/common",
       "//components/web_modal",
       "//components/zoom",
       "//content/public/browser",

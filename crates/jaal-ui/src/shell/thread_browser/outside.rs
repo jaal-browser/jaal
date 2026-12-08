@@ -135,6 +135,9 @@ impl Shell {
         {
             let thread = work.thread.clone();
             self.end_browser_run(run, cx);
+            if !self.settings.ai.enabled {
+                return;
+            }
             let method = if delegated {
                 "interrupt"
             } else {

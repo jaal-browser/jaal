@@ -355,29 +355,7 @@ impl Shell {
                         lease
                     }
                 };
-                if matches!(method.as_str(), "sign_in" | "list_accounts") {
-                    let found = engine.vault_list_accounts(lease)?;
-                    return serde_json::to_value(found).map_err(|_| Error::Internal);
-                }
-                let (send, receive) = futures::channel::oneshot::channel();
-                let reply = move |result| {
-                    let _ = send.send(result);
-                };
-                match method.as_str() {
-                    "open" => engine.browser_snapshot(lease, move |snapshot| {
-                        reply(snapshot.map(|mut snapshot| {
-                            snapshot["tab"] = json!(open_tab);
-                            snapshot
-                        }));
-                    })?,
-                    "snapshot" | "read" | "find" => engine.browser_snapshot(lease, reply)?,
-                    "act" => engine.browser_act(lease, &actions, reply)?,
-                    "screenshot" => engine.browser_screenshot(lease, move |png| {
-                        reply(png.map(Value::String));
-                    })?,
-                    _ => return Err(Error::Invalid),
-                }
-                receive.await.unwrap_or(Err(Error::Cancelled))
+                dispatch_tab_call(engine, lease, &method, &actions, open_tab).await
             }
             .await;
             if result == Err(Error::Denied) {
@@ -463,6 +441,9 @@ impl Shell {
     }
 
     pub(super) fn browser_reply(&self, frame: &Value, result: Result<Value, String>) {
+        if !self.settings.ai.enabled {
+            return;
+        }
         let mut response = json!({
             "kind": "browser-result", "id": frame["id"], "threadId": frame["threadId"], "runId": frame["runId"],
         });
@@ -490,6 +471,7 @@ impl Shell {
             .outside_calls
             .retain(|_, call| call.run != run);
         if let Some(work) = self.thread_browser.runs.remove(run)
+            && self.settings.ai.enabled
             && (!work.pages.is_empty() || !work.effects.is_empty())
         {
             let text = work
@@ -710,6 +692,38 @@ impl Shell {
         self.update_thread(cx);
         cx.notify();
     }
+}
+
+async fn dispatch_tab_call(
+    engine: jaal_engine::Engine,
+    lease: BrowserLease,
+    method: &str,
+    actions: &Value,
+    open_tab: String,
+) -> Result<Value, Error> {
+    if matches!(method, "sign_in" | "list_accounts") {
+        let found = engine.vault_list_accounts(lease)?;
+        return serde_json::to_value(found).map_err(|_| Error::Internal);
+    }
+    let (send, receive) = futures::channel::oneshot::channel();
+    let reply = move |result| {
+        let _ = send.send(result);
+    };
+    match method {
+        "open" => engine.browser_snapshot(lease, move |snapshot| {
+            reply(snapshot.map(|mut snapshot| {
+                snapshot["tab"] = json!(open_tab);
+                snapshot
+            }));
+        })?,
+        "snapshot" | "read" | "find" => engine.browser_snapshot(lease, reply)?,
+        "act" => engine.browser_act(lease, actions, reply)?,
+        "screenshot" => engine.browser_screenshot(lease, move |png| {
+            reply(png.map(Value::String));
+        })?,
+        _ => return Err(Error::Invalid),
+    }
+    receive.await.unwrap_or(Err(Error::Cancelled))
 }
 
 #[cfg(test)]

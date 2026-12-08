@@ -452,6 +452,8 @@ impl Shell {
                     if self.settings.ai.enabled {
                         self.check_providers(cx);
                     } else {
+                        #[cfg(windows)]
+                        self.stop_all_outside_sessions(cx);
                         self.ai.stop();
                         self.hide_thread(false, cx);
                         self.dismiss_cleanup_panel();
@@ -473,6 +475,11 @@ impl Shell {
                     _ => settings.ai.other_apps = on,
                 }
                 let result = self.save_settings(settings);
+                #[cfg(windows)]
+                if result.is_ok() && !on && matches!(id, Setting::AiThreads | Setting::AiOtherApps)
+                {
+                    self.stop_all_outside_sessions(cx);
+                }
                 if result.is_ok() && id == Setting::AiThreads && !on {
                     self.hide_thread(false, cx);
                 }
@@ -532,7 +539,10 @@ impl Shell {
         Some(result)
     }
 
-    fn save_settings(&mut self, settings: crate::settings::Settings) -> Result<(), String> {
+    pub(super) fn save_settings(
+        &mut self,
+        settings: crate::settings::Settings,
+    ) -> Result<(), String> {
         if let Some(error) = &self.settings_error {
             return Err(error.clone());
         }
@@ -553,8 +563,7 @@ impl Shell {
         Ok(())
     }
 
-    /// Whether a checked provider lists this model. An empty model is the
-    /// account's default.
+    /// An empty model selects the provider's default.
     fn offers_model(&self, provider: &str, model: &str) -> bool {
         self.providers
             .as_ref()

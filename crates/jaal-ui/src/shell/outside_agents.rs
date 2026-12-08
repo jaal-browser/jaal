@@ -31,6 +31,7 @@ const PAIRING_TIMEOUT: Duration = Duration::from_secs(120);
 #[derive(Default)]
 pub(super) struct OutsideAgents {
     pending: Option<Pending>,
+    access_generation: u64,
     pending_task: Option<PendingTask>,
     connected: HashMap<String, Connected>,
     store: Option<GrantStore>,
@@ -175,6 +176,10 @@ impl Shell {
             .as_ref()
             .and_then(|key| self.outside_agents.connected.get_mut(key))
             .filter(|client| client.executable == executable);
+        if connected.is_some() && !self.settings.ai.other_apps {
+            fail(reply, "Other apps is off in jaal");
+            return;
+        }
         let access = connected.map_or(Authorization::PairingRequired, |client| {
             client.grant.authorize(now, &envelope.request)
         });
@@ -261,7 +266,12 @@ impl Shell {
             fail(pending.reply, "Pairing refused in jaal");
             return;
         };
+        let generation = self.outside_agents.access_generation;
         self.ensure_outside_window(pending, cx, move |shell, pending, cx| {
+            if shell.outside_agents.access_generation != generation {
+                fail(pending.reply, "Pairing cancelled in jaal");
+                return;
+            }
             shell.finalize_outside_pairing(pending, access, cx);
         });
     }
@@ -275,6 +285,14 @@ impl Shell {
         if !self.settings.ai.threads_on() || pending.expires <= Instant::now() {
             fail(pending.reply, "Pairing expired or AI is off");
             return;
+        }
+        if !self.settings.ai.other_apps {
+            let mut settings = self.settings.clone();
+            settings.ai.other_apps = true;
+            if let Err(error) = self.save_settings(settings) {
+                fail(pending.reply, error);
+                return;
+            }
         }
         let credential = ai::id();
         let hash = token_hash(&credential);
@@ -350,7 +368,12 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let key = key.to_owned();
+        let generation = self.outside_agents.access_generation;
         self.ensure_outside_window(reply, cx, move |shell, reply, cx| {
+            if shell.outside_agents.access_generation != generation {
+                fail(reply, "Outside request cancelled in jaal");
+                return;
+            }
             shell.dispatch_in_outside_window(&key, request_id, request, reply, cx);
         });
     }
@@ -364,6 +387,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if !self.settings.ai.threads_on()
+            || !self.settings.ai.other_apps
             || !self
                 .outside_agents
                 .connected
@@ -419,6 +443,7 @@ impl Shell {
                     .is_some_and(|active| active.thread == session)
                     && let Some(active) = client.session.take()
                 {
+                    self.refuse_outside_task_for(key, cx);
                     self.stop_outside_browser(&active.run, active.delegated, cx);
                     let _ = reply.try_send(Reply::Ok {
                         value: json!({"status":"stopped"}),
@@ -617,15 +642,7 @@ impl Shell {
             && Some(*window) == self.outside_agents.window
         {
             self.outside_agents.window = None;
-            let running: Vec<_> = self
-                .outside_agents
-                .connected
-                .values_mut()
-                .filter_map(|client| client.session.take())
-                .collect();
-            for session in running {
-                self.stop_outside_browser(&session.run, session.delegated, cx);
-            }
+            self.stop_all_outside_sessions(cx);
         }
     }
 
@@ -693,14 +710,7 @@ impl Shell {
                 return;
             };
             client.grant.revoke();
-            if self
-                .outside_agents
-                .pending_task
-                .as_ref()
-                .is_some_and(|task| task.credential == key)
-            {
-                self.decide_outside_task(false, cx);
-            }
+            self.refuse_outside_task_for(&key, cx);
             if let Some(session) = client.session.take() {
                 self.stop_outside_browser(&session.run, session.delegated, cx);
             }
@@ -708,18 +718,54 @@ impl Shell {
         }
     }
 
-    pub(super) fn stop_outside_thread(&mut self, thread: &str, cx: &mut Context<Self>) -> bool {
-        let Some(client) = self.outside_agents.connected.values_mut().find(|client| {
-            client
-                .session
-                .as_ref()
-                .is_some_and(|session| session.thread == thread)
-        }) else {
-            return false;
-        };
-        if let Some(session) = client.session.take() {
+    pub(super) fn stop_all_outside_sessions(&mut self, cx: &mut Context<Self>) {
+        self.outside_agents.access_generation =
+            self.outside_agents.access_generation.wrapping_add(1);
+        self.decide_outside_pairing(None, cx);
+        self.decide_outside_task(false, cx);
+        let sessions: Vec<_> = self
+            .outside_agents
+            .connected
+            .values_mut()
+            .filter_map(|client| client.session.take())
+            .collect();
+        for session in sessions {
             self.stop_outside_browser(&session.run, session.delegated, cx);
         }
+    }
+
+    fn refuse_outside_task_for(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self
+            .outside_agents
+            .pending_task
+            .as_ref()
+            .is_some_and(|task| task.credential == key)
+        {
+            self.decide_outside_task(false, cx);
+        }
+    }
+
+    pub(super) fn stop_outside_thread(&mut self, thread: &str, cx: &mut Context<Self>) -> bool {
+        let Some((key, active)) =
+            self.outside_agents
+                .connected
+                .iter_mut()
+                .find_map(|(key, client)| {
+                    if client
+                        .session
+                        .as_ref()
+                        .is_some_and(|session| session.thread == thread)
+                    {
+                        client.session.take().map(|session| (key.clone(), session))
+                    } else {
+                        None
+                    }
+                })
+        else {
+            return false;
+        };
+        self.refuse_outside_task_for(&key, cx);
+        self.stop_outside_browser(&active.run, active.delegated, cx);
         true
     }
 }

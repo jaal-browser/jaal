@@ -187,6 +187,7 @@ const ingest = jsonLines((request) => {
       }
       store.begin(threadId, space, runId, text, "outside");
       active.set(threadId, { runId, outside: true, browserCalls: new Map() });
+      scheduleIdle();
     } else if (method === "outside-call" && current?.outside && current.runId === runId) {
       const call = parseBrowserTool(request.name, request.arguments);
       if (current.browserCalls.size >= 32) throw new Error("Too many pending browser calls");
@@ -207,6 +208,7 @@ const ingest = jsonLines((request) => {
       active.delete(threadId);
       closeRun(current);
       send({ kind: "browser-end", threadId, runId });
+      scheduleIdle();
     } else if (method === "outside-steer" && current?.outside && current.runId === runId &&
                typeof text === "string" && text.trim() && text.length <= 64_000) {
       store.steer(runId, text);

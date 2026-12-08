@@ -15,7 +15,10 @@ use std::{
 };
 
 use windows_sys::Win32::{
-    Foundation::{ERROR_NOT_FOUND, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE, LocalFree},
+    Foundation::{
+        ERROR_NO_DATA, ERROR_NOT_FOUND, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
+        LocalFree,
+    },
     Security::{
         Authorization::{
             ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
@@ -296,24 +299,28 @@ impl PipeListener {
     }
 
     pub fn accept(&mut self) -> io::Result<(File, String)> {
-        let connected = unsafe { ConnectNamedPipe(self.next.as_raw_handle(), ptr::null_mut()) };
-        if connected == 0
-            && io::Error::last_os_error().raw_os_error() != Some(ERROR_PIPE_CONNECTED as i32)
-        {
-            return Err(io::Error::last_os_error());
+        loop {
+            let connected = unsafe { ConnectNamedPipe(self.next.as_raw_handle(), ptr::null_mut()) };
+            let mut disconnected = false;
+            if connected == 0 {
+                let error = io::Error::last_os_error();
+                match error.raw_os_error().map(|code| code as u32) {
+                    Some(ERROR_PIPE_CONNECTED) => {}
+                    Some(ERROR_NO_DATA) => disconnected = true,
+                    _ => return Err(error),
+                }
+            }
+            let next = create(&self.name, &self.sid, 0)?;
+            let connected = std::mem::replace(&mut self.next, next);
+            if disconnected {
+                continue;
+            }
+            // The process may exit between connecting and resolving its image.
+            // That invalidates this connection, not the next listening instance.
+            if let Ok(path) = client_executable(&connected, self.logon) {
+                return Ok((connected, path));
+            }
         }
-        let next = create(&self.name, &self.sid, 0)?;
-        let connected = std::mem::replace(&mut self.next, next);
-        let process = peer(&connected, false, self.logon)?;
-        let mut path = vec![0; 32_768];
-        let mut len = path.len() as u32;
-        if unsafe {
-            QueryFullProcessImageNameW(process.as_raw_handle(), 0, path.as_mut_ptr(), &mut len)
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        Ok((connected, String::from_utf16_lossy(&path[..len as usize])))
     }
 
     pub fn serve(mut self, send: impl Fn(Incoming) -> bool + Send + Sync + 'static) {
@@ -332,6 +339,19 @@ impl PipeListener {
             });
         }
     }
+}
+
+fn client_executable(pipe: &File, logon: Logon) -> io::Result<String> {
+    let process = peer(pipe, false, logon)?;
+    let mut path = vec![0; 32_768];
+    let mut len = path.len() as u32;
+    if unsafe {
+        QueryFullProcessImageNameW(process.as_raw_handle(), 0, path.as_mut_ptr(), &mut len)
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(String::from_utf16_lossy(&path[..len as usize]))
 }
 
 fn exchange(
@@ -499,6 +519,29 @@ mod tests {
     use crate::{Request, VERSION, read_frame};
     use serde_json::json;
     use std::{io::BufReader, sync::mpsc, thread, time::Duration};
+
+    #[test]
+    fn the_listener_accepts_another_client_after_an_early_disconnect() {
+        let suffix = format!("-test-early-disconnect-{}", std::process::id());
+        let mut listener = PipeListener::bind(&suffix).unwrap();
+        drop(connect(&suffix).unwrap());
+
+        let server = thread::spawn(move || listener.accept());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let pipe = loop {
+            match connect(&suffix) {
+                Ok(pipe) => break pipe,
+                Err(error) if Instant::now() >= deadline => panic!("Could not reconnect: {error}"),
+                Err(_) => thread::sleep(Duration::from_millis(10)),
+            }
+        };
+        let (_server_pipe, executable) = server.join().unwrap().unwrap();
+        assert_eq!(
+            std::path::Path::new(&executable),
+            std::env::current_exe().unwrap()
+        );
+        drop(pipe);
+    }
 
     #[test]
     fn logon_pipe_transports_versioned_requests_and_replies() {

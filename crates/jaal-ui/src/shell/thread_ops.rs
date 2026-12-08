@@ -133,6 +133,8 @@ impl Shell {
     }
 
     pub fn shelve_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        self.stop_outside_thread(id, cx);
         self.end_thread_grants(id);
         if !self.settings.ai.threads_on() {
             self.hide_thread(true, cx);

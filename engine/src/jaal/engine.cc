@@ -244,8 +244,7 @@ void Engine::OpenShellUrl(const std::string& url) {
   ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
       [&](BrowserWindowInterface* browser) {
         auto* window = JaalBrowserWindow::FromBrowser(browser);
-        // An Agent window becomes the last active one when the user takes
-        // over, but links from other apps belong in the user's own profile.
+        // Taking over an Agent window must not send personal links there.
         if (window && !browser->GetProfile()->IsOffTheRecord() &&
             browser->GetProfile()->GetPath().BaseName().MaybeAsASCII() !=
                 "Jaal Agent" &&
@@ -2838,10 +2837,7 @@ constexpr jaal_engine_api kApi = {
     .open_agent_window = &ApiOpenAgentWindow,
 };
 
-// The size of the first table version (1.0), which ends before the first
-// call 1.1 added. A UI library built against a later minor version passes a
-// bigger size and checks struct_size before using newer calls; one built
-// against an older version must pass at least this.
+// ABI 1.0 ends before the first call added in 1.1.
 constexpr uint32_t kFirstApiSize =
     offsetof(jaal_engine_api, set_shortcut_filter);
 

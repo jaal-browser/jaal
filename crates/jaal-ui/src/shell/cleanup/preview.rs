@@ -1,6 +1,14 @@
 use super::*;
 
 impl Shell {
+    pub(in crate::shell) fn cleanup_result_docked(&self) -> bool {
+        match self.cleanup.panel {
+            Some(Panel::Preview { .. } | Panel::Details) => true,
+            None | Some(Panel::Loading) => self.cleanup.undo.is_some() || self.cleanup.hint,
+            _ => false,
+        }
+    }
+
     pub(in crate::shell) fn render_cleanup_panel(
         &self,
         cx: &mut Context<Self>,
@@ -21,47 +29,52 @@ impl Shell {
                 }
                 Panel::Confirm(rule) => self.render_cleanup_rule_confirm(body, rule, cx),
                 Panel::Loading => body.child("Finding tabs to move..."),
-                Panel::Preview { moves, .. } => self.render_cleanup_preview_body(body, moves, cx),
-                Panel::Details => {
-                    if let Some(undo) = &self.cleanup.undo {
-                        body = body.child(self.render_cleanup_moves(&undo.moves, cx));
-                    }
-                    body
-                }
+                Panel::Preview { moves, .. } => body.child(self.render_cleanup_moves(moves, cx)),
+                Panel::Details => body.children(
+                    self.cleanup
+                        .undo
+                        .as_ref()
+                        .map(|undo| self.render_cleanup_moves(&undo.moves, cx)),
+                ),
             };
         }
         if self.cleanup.hint {
-            body = body.child(div().caption().text_color(self.theme.ink_2)
+            body = body.child(div().flex_none().caption().text_color(self.theme.ink_2)
                 .child("Review the moves or use Undo to put tabs back. Add a rule to tell jaal what goes where."));
         }
-        body = self.render_cleanup_receipt(body, cx);
         body = self.render_cleanup_learning(body, cx);
+        body = match &self.cleanup.panel {
+            Some(Panel::Preview { moves, .. }) => {
+                body.child(self.render_cleanup_preview_actions(!moves.is_empty(), cx))
+            }
+            _ => self.render_cleanup_receipt(body, cx),
+        };
         (self.cleanup.panel.is_some()
             || self.cleanup.status.is_some()
             || self.cleanup.undo.is_some()
             || self.cleanup.learned.is_some())
         .then(|| {
             let narrow = self.sidebar_width() <= 200;
-            body.flex_none()
-                .mx(px(if narrow { ui::GAP } else { ui::GAP * 2. }))
-                .mb(px(ui::GAP))
-                .p(px(if narrow { ui::GAP * 2. } else { ui::PADDING }))
-                .rounded(px(menu::RADIUS))
-                .bg(self.theme.menu)
-                .border_1()
-                .border_color(self.theme.glass_edge)
-                .text_color(self.theme.ink)
-                .into_any_element()
+            body.when(self.cleanup_result_docked(), |panel| {
+                panel.min_h_0().max_h(gpui::relative(1.))
+            })
+            .when(!self.cleanup_result_docked(), |panel| panel.flex_none())
+            .mx(px(if narrow { ui::GAP } else { ui::GAP * 2. }))
+            .mb(px(ui::GAP))
+            .p(px(if narrow { ui::GAP * 2. } else { ui::PADDING }))
+            .rounded(px(menu::RADIUS))
+            .bg(self.theme.menu)
+            .border_1()
+            .border_color(self.theme.glass_edge)
+            .text_color(self.theme.ink)
+            .into_any_element()
         })
     }
-    fn render_cleanup_preview_body(
-        &self,
-        body: gpui::Div,
-        moves: &[Move],
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        let footer = div()
+
+    fn render_cleanup_preview_actions(&self, can_apply: bool, cx: &mut Context<Self>) -> gpui::Div {
+        div()
             .flex()
+            .flex_none()
             .justify_end()
             .items_center()
             .gap(px(ui::GAP * 2.))
@@ -72,7 +85,7 @@ impl Shell {
                     cx.notify();
                 }),
             )
-            .when(!moves.is_empty(), |footer| {
+            .when(can_apply, |footer| {
                 footer.child(self.cleanup_button_styled(
                     "cleanup-apply",
                     "Apply moves",
@@ -80,9 +93,7 @@ impl Shell {
                     cx,
                     |shell, _, cx| shell.apply_cleanup(cx),
                 ))
-            });
-        body.child(self.render_cleanup_moves(moves, cx))
-            .child(footer)
+            })
     }
 
     fn render_cleanup_receipt(&self, mut body: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
@@ -92,16 +103,16 @@ impl Shell {
                 None | Some(Panel::Details | Panel::Loading)
             );
         if receipt || self.cleanup.hint {
-            let mut footer =
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap(px(if self.sidebar_width() <= 200 {
-                        ui::GAP / 2.
-                    } else {
-                        ui::GAP
-                    }));
+            let mut footer = div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_end()
+                .gap(px(if self.sidebar_width() <= 200 {
+                    ui::GAP / 2.
+                } else {
+                    ui::GAP
+                }));
             if receipt {
                 footer = footer
                     .child(
@@ -247,6 +258,31 @@ impl Shell {
             )
     }
 
+    fn cleanup_scroll_area(&self, rows: Stateful<gpui::Div>, more_below: bool) -> gpui::Div {
+        let fill = gpui::Hsla::from(self.theme.menu);
+        div()
+            .relative()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(rows)
+            .when(more_below, |list| {
+                list.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(ui::LIST_FADE_HEIGHT))
+                        .bg(gpui::linear_gradient(
+                            180.,
+                            gpui::linear_color_stop(fill.opacity(0.), 0.),
+                            gpui::linear_color_stop(fill, 1.),
+                        )),
+                )
+            })
+    }
+
     fn render_cleanup_moves(&self, moves: &[Move], cx: &mut Context<Self>) -> impl IntoElement {
         let mut groups: Vec<(Id, Option<Folder>, Vec<&Move>)> = Vec::new();
         for item in moves {
@@ -260,12 +296,19 @@ impl Shell {
             }
         }
         let scroll = &self.cleanup.preview_scroll;
-        let fold = ui::PREVIEW_HEIGHT - f32::from(scroll.offset().y);
+        let measured_height = f32::from(scroll.bounds().size.height);
+        let viewport_height = if measured_height > 0. {
+            measured_height
+        } else {
+            ui::PREVIEW_HEIGHT
+        };
+        let fold = viewport_height - f32::from(scroll.offset().y);
         let mut y = 0.;
         let mut below = 0;
         let mut rows = div()
             .id("cleanup-moves")
             .max_h(px(ui::PREVIEW_HEIGHT))
+            .min_h_0()
             .overflow_y_scroll()
             .track_scroll(scroll)
             .flex()
@@ -315,10 +358,11 @@ impl Shell {
             rows = rows.child(group);
         }
         div()
+            .min_h_0()
             .flex()
             .flex_col()
             .gap(px(ui::GAP))
-            .child(rows)
+            .child(self.cleanup_scroll_area(rows, below > 0))
             .when(moves.is_empty(), |list| list.child("No tabs to move."))
             .when(below > 0, |list| {
                 list.child(

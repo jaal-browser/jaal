@@ -1532,25 +1532,6 @@ impl Shell {
         }
     }
 
-    /// A row that slides in and fades up the first time it shows: a new
-    /// tab, a folder's rows as it opens, a space's lists as it becomes the
-    /// active one (from the side the space's button is on).
-    fn arrive(
-        &self,
-        row: gpui::Stateful<gpui::Div>,
-        key: impl Into<gpui::ElementId>,
-        index: usize,
-    ) -> AnyElement {
-        let from = 14. * self.space_shift;
-        row.with_animation(key, motion::arrive_row(index), move |row, t| {
-            let t = motion::row_progress(index, t);
-            row.opacity(t.clamp(0., 1.))
-                .relative()
-                .left(px(motion::mix(from, 0., t)))
-        })
-        .into_any_element()
-    }
-
     /// The space's pinned list and Today, in one scrolling list under the
     /// favorites.
     pub(super) fn render_lists(
@@ -1571,6 +1552,12 @@ impl Shell {
         // Once the lists scroll under the favorites, a hairline marks where
         // they go under.
         let under = !self.layout.favorites.is_empty() && f32::from(scroll.offset().y) < -0.5;
+        let cleanup = self.render_cleanup_panel(cx);
+        let (inline, docked) = if self.cleanup_result_docked() {
+            (None, cleanup)
+        } else {
+            (cleanup, None)
+        };
         let lists = div()
             .id("lists")
             .flex_1()
@@ -1589,7 +1576,7 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .child(self.render_today_header(cx))
-                    .children(self.render_cleanup_panel(cx))
+                    .children(inline)
                     .child(
                         div()
                             .id("new-tab")
@@ -1632,6 +1619,7 @@ impl Shell {
             .flex()
             .flex_col()
             .child(lists)
+            .children(docked)
             .when(under, |wrap| {
                 wrap.child(
                     div()

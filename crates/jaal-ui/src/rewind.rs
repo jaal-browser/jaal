@@ -32,6 +32,8 @@ pub struct Visit<'a> {
     pub opener: Option<i64>,
 }
 
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
 pub struct RecordingPolicy {
     pub enabled: bool,
     pub paused: bool,
@@ -65,6 +67,17 @@ pub enum DocumentPrivacy {
 }
 
 impl RecordingPolicy {
+    pub(crate) fn permits_url(&self, raw: &str) -> bool {
+        Url::parse(raw).is_ok_and(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url
+                    .host_str()
+                    .is_some_and(|site| self.permits(site, DocumentPrivacy::Cleared))
+        })
+    }
+
     fn permits(&self, site: &str, privacy: DocumentPrivacy) -> bool {
         let site = site.trim_end_matches('.');
         self.enabled
@@ -100,7 +113,9 @@ impl Store {
     pub fn open(profile: &Path) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let folder = profile.join("jaal-rewind");
         std::fs::create_dir_all(&folder)?;
-        Ok(Self::new(Connection::open(folder.join("rewind.sqlite"))?)?)
+        let db = Connection::open(folder.join("rewind.sqlite"))?;
+        db.busy_timeout(std::time::Duration::from_secs(2))?;
+        Ok(Self::new(db)?)
     }
 
     fn new(db: Connection) -> rusqlite::Result<Self> {

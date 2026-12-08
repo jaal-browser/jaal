@@ -128,10 +128,9 @@ export function ownFiles(src: string): { from: string; to: string }[] {
   for (const rel of glob.scanSync({ cwd: join(ENGINE, "src"), onlyFiles: true })) {
     files.push({ from: join(ENGINE, "src", rel), to: join(src, rel) });
   }
-  files.push({
-    from: join(ENGINE, "public", "jaal_engine.h"),
-    to: join(src, "jaal", "public", "jaal_engine.h"),
-  });
+  for (const rel of glob.scanSync({ cwd: join(ENGINE, "public"), onlyFiles: true })) {
+    files.push({ from: join(ENGINE, "public", rel), to: join(src, "jaal", "public", rel) });
+  }
   return files;
 }
 

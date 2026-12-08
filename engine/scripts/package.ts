@@ -127,7 +127,9 @@ if (import.meta.main) {
     cpSync(join(out, app), join(folder, app), { recursive: true, verbatimSymlinks: true });
     uiLibrary = { file: "libjaal_ui.dylib", dir: `${app}/Contents/Frameworks` };
   }
-  cpSync(join(ENGINE, "public", "jaal_engine.h"), join(folder, "include", "jaal_engine.h"));
+  for (const name of ["jaal_engine.h", "jaal_engine_rewind_reply.inc", "jaal_engine_tail.inc"]) {
+    cpSync(join(ENGINE, "public", name), join(folder, "include", name));
+  }
 
   const files = listFiles(folder);
   const manifest = {

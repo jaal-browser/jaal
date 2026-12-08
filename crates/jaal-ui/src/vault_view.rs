@@ -314,6 +314,16 @@ fn choice_button(
         })
         .active(|style| style.opacity(0.8))
         .child(label)
+        .when(choice == SignInChoice::Approve, |button| {
+            let target = if key == "picker" {
+                "vault-picker-sign-in"
+            } else {
+                "vault-card-sign-in"
+            };
+            button
+                .relative()
+                .children(crate::thread_browser_view::fixture_target(target))
+        })
         .on_click(move |_, _, cx| choose(choice, cx))
 }
 

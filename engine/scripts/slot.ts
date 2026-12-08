@@ -12,7 +12,7 @@ import { chromiumSrc, run } from "./lib";
 
 export type Ticket = { name: string; pid: number; branch: string; worktree: string; task: string; queued: string };
 
-export const QUEUE = process.env.JAAL_BUILD_QUEUE ?? join(dirname(chromiumSrc()), "jaal-build-queue");
+const QUEUE = process.env.JAAL_BUILD_QUEUE ?? join(dirname(chromiumSrc()), "jaal-build-queue");
 // A holder touches its ticket every 30 s. One untouched for 10 minutes
 // belongs to a process that hung or a PID Windows gave to someone else.
 const STALE_MS = 10 * 60_000;

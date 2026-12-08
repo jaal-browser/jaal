@@ -6,6 +6,7 @@ use super::{Palette, icon, shadow, spinner, switch};
 use crate::theme::oklch;
 
 impl Setup {
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(super) fn passwords_screen(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let flow = &self.flow;
         let browser = flow.password_browser();

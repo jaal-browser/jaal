@@ -2,7 +2,6 @@ import { Database } from "bun:sqlite";
 import type { ProviderEvent } from "./provider";
 
 type Thread = { id: string; provider: string; native_id: string | null };
-type Approval = Extract<ProviderEvent, { kind: "approval" }>;
 
 export class Store {
   readonly db: Database;

@@ -1002,6 +1002,7 @@ impl Shell {
 
     /// What a drop does. The menus use it too: "Pin" is a drop on the pinned
     /// list, "Move to" a drop on a space.
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(super) fn drop_on(&mut self, target: Target, dragged: Dragged, cx: &mut Context<Self>) {
         log(&format!("ui: drop {dragged:?} on {target:?}"));
         let active = self.layout.active_space;

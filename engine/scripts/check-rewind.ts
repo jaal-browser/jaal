@@ -1,6 +1,6 @@
 // Exercise Rewind against the runtime's SQLite store and loopback pages.
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   closeDevToolsBrowser, devToolsFlag, devToolsHttp, EXE, finish, inBackground,
@@ -49,6 +49,7 @@ function seed(directory: string, ai: boolean, paused = false) {
 
 async function session(directory: string, name: string, run: (browser: Target, log: string) => Promise<void>) {
   const log = join(root, `${name}.log`);
+  rmSync(log, { force: true });
   const browser = Bun.spawn([
     EXE, `--user-data-dir=${directory}`, devToolsFlag(directory),
     ...inBackground(),

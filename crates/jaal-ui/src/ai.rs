@@ -106,8 +106,16 @@ pub(crate) fn id() -> String {
     String::new()
 }
 
+pub(crate) fn is_web_page(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
+}
+
 impl Ai {
-    pub fn new(profile: Option<&Path>) -> Self {
+    pub fn new(
+        profile: Option<&Path>,
+        settings: &crate::settings::AiSettings,
+        private: bool,
+    ) -> Self {
         let mut this = Self {
             profile: profile.map(Path::to_owned),
             #[cfg(windows)]
@@ -117,6 +125,15 @@ impl Ai {
             threads: Vec::new(),
         };
         this.refresh();
+        if !private
+            && this.available()
+            && settings.threads_on()
+            && settings.is_enabled(&settings.provider)
+        {
+            drop(this.send(json!({
+                "method": "warm", "provider": settings.provider, "model": settings.model(&settings.provider),
+            })));
+        }
         this
     }
 

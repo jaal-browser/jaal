@@ -34,7 +34,9 @@ actions!(
         SelectNext,
         SelectPrevious,
         OpenSelected,
-        RemoveSelected
+        RemoveSelected,
+        ExpandSelected,
+        CollapseSelected
     ]
 );
 
@@ -60,6 +62,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("up", SelectPrevious, Some(CONTEXT)),
         KeyBinding::new("enter", OpenSelected, Some(CONTEXT)),
         KeyBinding::new("delete", RemoveSelected, Some(CONTEXT)),
+        KeyBinding::new("right", ExpandSelected, Some(CONTEXT)),
+        KeyBinding::new("left", CollapseSelected, Some(CONTEXT)),
     ]);
 }
 
@@ -441,6 +445,18 @@ impl LibraryView {
             .unwrap_or_else(|| "A deleted space".into())
     }
 
+    /// Right shows the selected task's pages, Left hides them.
+    fn expand_selected(&mut self, expand: bool, cx: &mut Context<Self>) {
+        let Some(id) = self.current().map(|task| task.id) else {
+            return;
+        };
+        if self.in_history() || self.expanded.contains(&id) == expand {
+            return;
+        }
+        self.selected = Some(id);
+        self.toggle_expanded(id, cx);
+    }
+
     fn toggle_expanded(&mut self, id: Id, cx: &mut Context<Self>) {
         match self.expanded.iter().position(|each| *each == id) {
             Some(at) => {
@@ -691,6 +707,12 @@ impl Render for LibraryView {
             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.move_selection(-1, cx)))
             .on_action(cx.listener(|this, _: &OpenSelected, _, cx| this.open_selected(cx)))
             .on_action(cx.listener(|this, _: &RemoveSelected, _, cx| this.remove_selected(cx)))
+            .on_action(
+                cx.listener(|this, _: &ExpandSelected, _, cx| this.expand_selected(true, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &CollapseSelected, _, cx| this.expand_selected(false, cx)),
+            )
             .size_full()
             .rounded(px(PAGE_RADIUS))
             .relative()

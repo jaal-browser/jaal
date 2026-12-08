@@ -1,9 +1,10 @@
 // `bun engine/scripts/screens.ts [--out DIR] [--sections]`: screenshots for a
 // design review, from the real browser. For each theme (light, dark) and
-// width (laptop 1366, wide 1920, plus a narrow light window under the
-// Library's 760 DIP details breakpoint) it saves the window with a page and
-// the sidebar, then with the Library open, plus a frame strip of the Library
-// opening. With --sections it also saves each Library section.
+// width (laptop 1366, wide 1920, plus a narrow light window under 760 DIPs,
+// where the Library's search moves under its sections) it saves the window
+// with a page and the sidebar, then with the Library open, plus a frame
+// strip of the Library opening. With --sections it also saves each Library
+// section, and History and Archive again with their first row selected.
 //
 // The profile under target/profiles/screens has a Library of realistic tasks
 // and three downloads (two finished, one still running). The tabs it opens
@@ -250,6 +251,14 @@ async function shoot({ theme, width, height }: Shot) {
           ps("postclick", library.hwnd, px(x), px(BAR_Y));
           await sleep(500);
           ps("print", main.hwnd, join(OUT, `${name}-library-${section}.png`));
+          // Down selects the first row, which shows its actions; in
+          // Archive, Right then lists the task's pages under it.
+          if (section === "history" || section === "archive") {
+            ps("postkey", library.hwnd, "down");
+            if (section === "archive") ps("postkey", library.hwnd, "right");
+            await sleep(500);
+            ps("print", main.hwnd, join(OUT, `${name}-library-${section}-selected.png`));
+          }
         }
       }
     }

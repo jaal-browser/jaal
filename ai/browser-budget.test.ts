@@ -55,6 +55,12 @@ test("scripted browser journeys fit the budget", async () => {
         state = step.next;
         document++;
       }
+      if (fixture.id === "F1") {
+        return {
+          diffs: request.actions.slice(0, -1).map(() => ({})),
+          stopped: "approval_required", approval: "approved",
+        };
+      }
       return { diffs: request.actions.map(() => ({})) };
     });
     const counts: number[] = [];

@@ -205,8 +205,9 @@ export function browserToolHandler(dispatch: (request: BrowserRequest) => Promis
         const before = pages.get(call.tab);
         const outcomes = call.actions.slice(0, result.diffs.length).map(action =>
           `ok ${action.type} ${action.ref}`);
+        const approved = "approval" in result && result.approval === "approved";
         if (stop) outcomes.push(`stopped: ${stop}`);
-        if ("approval" in result && result.approval === "approved") outcomes.push("approval: approved");
+        if (approved) outcomes.push("approval: approved");
         // A4 already waits for navigation before reporting its last action.
         // Sample the AX tree through the same guarded tab queue to detect late changes.
         const start = performance.now();
@@ -214,7 +215,7 @@ export function browserToolHandler(dispatch: (request: BrowserRequest) => Promis
         const sample = samples.get(call.tab);
         let previous = !stop && sample ? applyEngineDiffs(sample, result.diffs) : undefined;
         let settled = false;
-        if (!stop || stop === "stale_ref") {
+        if (!stop || stop === "stale_ref" || approved) {
           let timedOut = false;
           let timer: ReturnType<typeof setTimeout> | undefined;
           const deadline = new Promise<undefined>(resolve => {

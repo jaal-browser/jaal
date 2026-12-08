@@ -1,6 +1,6 @@
 // Drive a browser run in each theme with the fake provider and a loopback page.
 import { Database } from "bun:sqlite";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE, children, finish, inBackground, profileDir, ps, readLog, record,
@@ -9,14 +9,17 @@ import {
 import { REPO } from "./lib";
 
 const bodies: string[] = [];
+let formVisits = 0;
 const fixture = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
-    if (request.method === "POST" && new URL(request.url).pathname === "/submit") {
+    const path = new URL(request.url).pathname;
+    if (request.method === "POST" && path === "/submit") {
       bodies.push(await request.text());
       return new Response(null, { status: 204 });
     }
+    if (path === "/form") formVisits++;
     return new Response(`<!doctype html>
       <title>Agent form fixture</title>
       <form method="post" action="/submit">
@@ -34,6 +37,7 @@ const fixture = Bun.serve({
 const shared = sharedOverlayRequested();
 const url = `http://127.0.0.1:${fixture.port}/form`;
 const prompt = "Fill the note on the local fixture form and submit it after I take over and give the tab back.";
+const featureSource = join(REPO, "crates", "jaal-ui", "src", "shell", "thread_browser.rs");
 
 function assistantText(store: string): string {
   if (!existsSync(store)) return "";
@@ -49,7 +53,7 @@ function assistantText(store: string): string {
   }
 }
 
-async function journey(theme: "light" | "dark", sidecar: string) {
+async function journey(theme: "light" | "dark", sidecar: string, enabled: boolean) {
   const profile = profileDir(`ai-browser-${theme}`, "check");
   const artifacts = join(profile, "..");
   const log = join(artifacts, `browser-${theme}.log`);
@@ -57,6 +61,7 @@ async function journey(theme: "light" | "dark", sidecar: string) {
   const store = join(profile, "Default", "jaal-ai", "jaal-ai.sqlite");
   rmSync(log, { force: true });
   const before = bodies.length;
+  const beforeVisits = formVisits;
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
     env: {
       ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
@@ -93,6 +98,14 @@ async function journey(theme: "light" | "dark", sidecar: string) {
     await waitFor("the Ask result", 10_000, () => readLog(log).includes(`ui: suggestions for "${prompt}"`));
     ps("postkey", bar.hwnd, "down");
     ps("postkey", bar.hwnd, "enter");
+    if (!enabled) {
+      await waitFor("unavailable browser tools", 20_000, () =>
+        assistantText(store).includes("Browser tools are unavailable."));
+      record(`AI browser refuses access while disabled (${theme})`,
+        formVisits === beforeVisits && bodies.length === before,
+        "the fake provider received no browser tools and the fixture received no visits or submits");
+      return;
+    }
     await waitFor("the fake provider fills the form", 20_000, () =>
       assistantText(store).includes("I filled the fixture note."));
     click(sidebar.hwnd, ...await target("agent-tab"));
@@ -120,13 +133,16 @@ async function journey(theme: "light" | "dark", sidecar: string) {
 }
 
 try {
+  const gate = /^const ENABLED: bool = (true|false);$/m.exec(readFileSync(featureSource, "utf8"));
+  if (!gate) throw new Error("Could not determine the expected browser tools gate");
+  const enabled = gate[1] === "true";
   const path = process.env.JAAL_AI_EXECUTABLE ?? join(REPO, "target", "release", "jaal-ai.exe");
   if (!existsSync(path)) {
     const build = Bun.spawn([process.execPath, "run", "build:ai"], { cwd: REPO, stdout: "inherit", stderr: "inherit" });
     if (await build.exited !== 0) throw new Error("Could not build jaal-ai.exe");
   }
-  await journey("light", path);
-  await journey("dark", path);
+  await journey("light", path, enabled);
+  await journey("dark", path, enabled);
 } catch (error) {
   record("AI browser", false, String(error));
 } finally {

@@ -447,25 +447,9 @@ impl Shell {
         let (library, library_path) = Shell::load_library(profile_dir.as_deref());
         let layout = layout_path.as_deref().map(Layout::load).unwrap_or_default();
         let settings_path = profile_dir.as_deref().map(crate::settings::Settings::path);
-        let (mut settings, mut settings_error) = match settings_path
+        let (settings, settings_error) = profile_dir
             .as_deref()
-            .map(crate::settings::Settings::load)
-        {
-            Some(Ok(settings)) => (settings, None),
-            Some(Err(error)) => {
-                let message = format!("Could not read settings ({error}).");
-                log(&message);
-                (crate::settings::Settings::default(), Some(message))
-            }
-            None => (crate::settings::Settings::default(), None),
-        };
-        if let Some(profile) = profile_dir.as_deref()
-            && let Err(error) = settings.load_ai(profile)
-        {
-            let message = format!("Could not read AI settings ({error}).");
-            log(&message);
-            settings_error.get_or_insert(message);
-        }
+            .map_or_else(Default::default, crate::settings::Settings::load_profile);
         let theme = Self::theme_with_settings(&layout.active().look, dark, &settings);
         let restoring = config.restore.then(|| layout.tabs.clone());
         let view = if engine.is_mock() {

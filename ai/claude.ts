@@ -10,7 +10,7 @@ import type { Options, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/c
 import type { Model, ProbeResult, ProviderDriver, ProviderEvent } from "./provider";
 
 /** The SDK spawns a real executable: it can't run the npm `.cmd` launcher. */
-export function claudeExecutable(): string {
+function claudeExecutable(): string {
   const override = process.env.JAAL_CLAUDE_EXECUTABLE;
   if (override) return override;
   const native = Bun.which(process.platform === "win32" ? "claude.exe" : "claude");
@@ -32,7 +32,7 @@ export function claudeExecutable(): string {
 }
 
 /** Claude Code's environment without API credentials, so it uses the subscription. */
-export function claudeEnvironment(): Record<string, string | undefined> {
+function claudeEnvironment(): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "jaal/0.1.0" };
   for (const name of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"]) {
     delete env[name];
@@ -47,7 +47,7 @@ const TOOL_TITLES: Record<string, string> = {
  * Every built-in tool is denied except web search: a thread reads untrusted
  * pages, so it must not hold a shell or files (docs/ai.md, section 2).
  */
-export const CLAUDE_TOOLS = Object.keys(TOOL_TITLES);
+const CLAUDE_TOOLS = Object.keys(TOOL_TITLES);
 
 type Terminal = Extract<ProviderEvent, { kind: "terminal" }>;
 

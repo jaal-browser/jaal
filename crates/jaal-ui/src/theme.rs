@@ -46,7 +46,6 @@ pub mod text {
     /// A page's one heading, such as "Library".
     pub const DISPLAY: f32 = 22.;
 
-    pub const REGULAR: FontWeight = FontWeight::NORMAL;
     /// Headings, the selected tab, a primary button. Never body text.
     pub const STRONG: FontWeight = FontWeight::SEMIBOLD;
 }
@@ -60,7 +59,6 @@ pub mod space {
     pub const S5: f32 = 20.;
     pub const S6: f32 = 24.;
     pub const S8: f32 = 32.;
-    pub const S10: f32 = 40.;
     pub const S12: f32 = 48.;
 }
 
@@ -85,8 +83,6 @@ pub mod size {
     pub const CHIP: f32 = 20.;
     /// Icons and favicons in rows, buttons and menus.
     pub const ICON: f32 = 16.;
-    /// The icon above an empty state's title.
-    pub const ICON_LARGE: f32 = 24.;
 }
 
 /// Type styles as methods, so a size always comes with its line height:

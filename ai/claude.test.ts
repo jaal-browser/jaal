@@ -61,7 +61,7 @@ test("the driver runs the user's Claude Code without API keys, settings or local
         prompts.push(String(message.message.content));
         yield* rows.slice(0, 3);
         const allowed = await options.canUseTool!("WebSearch", { query: "jaal address bar" }, {} as never);
-        expect(allowed.behavior).toBe("allow");
+        expect(allowed?.behavior).toBe("allow");
         yield* rows.slice(3, -1);
         yield { ...rows.at(-1)!, user_message_uuids: [message.uuid] } as SDKMessage;
       }

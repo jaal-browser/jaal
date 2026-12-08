@@ -2,6 +2,7 @@
 //! read the page's pixels.
 
 pub(crate) mod ask;
+pub(crate) mod fit;
 mod render;
 mod suggestions;
 
@@ -13,13 +14,14 @@ use crate::log;
 use crate::shell::Shell;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::Theme;
+use fit::{Fit, bar_height, view_options};
 use gpui::{
     App, Bounds, Context, Entity, Focusable, KeyBinding, Subscription, Task, WeakEntity, Window,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions,
     div, point, prelude::*, px, size,
 };
 use jaal_engine::NativeView;
-use jaal_engine::{Engine, Placement, Suggestions, ViewOptions};
+use jaal_engine::{Engine, Placement, Suggestions};
 
 pub const BAR_WIDTH: i32 = 620;
 // The shadow is dropped 28 DIPs down and fades out over three deviations of
@@ -36,13 +38,10 @@ const FOOTER_HEIGHT: i32 = 32;
 /// Around the list, inside the glass: the rows' selection keeps this much
 /// of the bar's edge, so its radius is the bar's less this.
 const LIST_PADDING: i32 = 4;
-const MAX_LIST_HEIGHT: i32 = 9 * bar_model::ROW_HEIGHT;
+const MAX_LIST_HEIGHT: i32 = 8 * bar_model::ROW_HEIGHT;
 const TILE_ROW_PADDING: i32 = 8;
 const TILE_GAP: i32 = 8;
 const TILE_COLUMNS: i32 = bar_model::MAX_TILES as i32;
-const TILE_ROW_WIDTH: i32 = BAR_WIDTH - 2 * (1 + LIST_PADDING + TILE_ROW_PADDING);
-const TILE_WIDTH: f32 =
-    (TILE_ROW_WIDTH - (TILE_COLUMNS - 1) * TILE_GAP) as f32 / TILE_COLUMNS as f32;
 
 actions!(
     command_bar,
@@ -110,35 +109,6 @@ pub(crate) struct BarContext {
     pub default_model: Choice,
 }
 
-/// The field, then under a hairline the list in its padding, then under
-/// another the footer, inside the glass's 1 DIP edge.
-pub fn bar_height(list: i32) -> i32 {
-    let list = if list == 0 {
-        0
-    } else {
-        1 + 2 * LIST_PADDING + list
-    };
-    2 + INPUT_HEIGHT + list + 1 + FOOTER_HEIGHT
-}
-
-fn view_options(list: i32, (page_left, page_right): (i32, i32)) -> ViewOptions {
-    ViewOptions {
-        placement: Placement {
-            // Both page edges and a width center the bar between them.
-            left: Some(page_left),
-            right: Some(page_right),
-            width: Some(BAR_WIDTH + 2 * MARGIN),
-            top: Some(BAR_TOP - MARGIN),
-            height: Some(bar_height(list) + 2 * MARGIN),
-            bottom: None,
-        },
-        visible: true,
-        backdrop_blur: BLUR,
-        backdrop_inset: MARGIN,
-        backdrop_corner_radius: BAR_RADIUS,
-    }
-}
-
 pub struct CommandBar {
     shell: WeakEntity<Shell>,
     engine: Engine,
@@ -177,7 +147,7 @@ pub struct CommandBar {
     selected: Option<usize>,
     logged_commands: String,
     theme: Theme,
-    page_insets: (i32, i32),
+    fit: Fit,
     // The engine shows the window before it receives focus.
     was_window_active: bool,
     _subscriptions: Vec<Subscription>,
@@ -191,13 +161,13 @@ impl CommandBar {
         engine_window: jaal_engine::Window,
         context: BarContext,
         theme: Theme,
-        page_insets: (i32, i32),
+        fit: Fit,
         owned: bool,
         cx: &mut App,
     ) -> Option<(WindowHandle<CommandBar>, NativeView)> {
         let bar = cx
             .open_window(
-                child_window_options(BAR_WIDTH + 2 * MARGIN, bar_height(0) + 2 * MARGIN),
+                child_window_options(fit.width + 2 * MARGIN, bar_height(0) + 2 * MARGIN),
                 |window, cx| {
                     cx.new(|cx| {
                         CommandBar::new(
@@ -206,7 +176,7 @@ impl CommandBar {
                             engine_window,
                             context,
                             theme,
-                            page_insets,
+                            fit,
                             false,
                             window,
                             cx,
@@ -229,7 +199,7 @@ impl CommandBar {
                 )
             })
             .ok()?;
-        let options = view_options(list, page_insets);
+        let options = view_options(list, fit);
         let attached = if owned {
             engine.attach_overlay_popup(engine_window, view, options, false)
         } else {
@@ -251,7 +221,7 @@ impl CommandBar {
         engine_window: jaal_engine::Window,
         context: BarContext,
         theme: Theme,
-        page_insets: (i32, i32),
+        fit: Fit,
         shared: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -350,7 +320,7 @@ impl CommandBar {
             selected: None,
             logged_commands: String::new(),
             theme,
-            page_insets,
+            fit,
             was_window_active: false,
             _subscriptions: subscriptions,
         };
@@ -382,8 +352,8 @@ impl CommandBar {
         self.results.height().min(MAX_LIST_HEIGHT)
     }
 
-    pub(crate) fn placement(&self, page_insets: (i32, i32)) -> Placement {
-        view_options(self.list_height(), page_insets).placement
+    pub(crate) fn placement(&self) -> Placement {
+        view_options(self.list_height(), self.fit).placement
     }
 
     fn reveal_selected(&self) {
@@ -654,7 +624,9 @@ impl CommandBar {
             matches!(row.kind.as_str(), "Command" | "Space" | "Ask")
                 || (row.kind == "Search" && matches!(row.lead, bar_model::Lead::Page { .. }))
         });
+        // The `@` list is the window's own tabs; Chrome has nothing to add.
         if self.commands_mode
+            || self.mention.is_some()
             || self.typed.trim().is_empty()
             || local_only
             || self
@@ -752,7 +724,7 @@ impl CommandBar {
             let _ = self.engine.update_view(
                 self.engine_window,
                 view,
-                view_options(self.list_height(), self.page_insets),
+                view_options(self.list_height(), self.fit),
             );
         }
         cx.notify();

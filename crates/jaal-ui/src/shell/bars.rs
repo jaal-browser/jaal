@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use super::{LayoutMode, Shell, Shortcut};
 use crate::bar_model::{self, ActiveTab, CommandState, OpenTab, Resume, Run, Site};
-use crate::command_bar::{BarContext, BarMode, CommandBar};
+use crate::command_bar::{BarContext, BarMode, CommandBar, fit::Fit};
 use crate::composer::{Entry, Source};
 use crate::{find_bar::FindBar, log, overlay::Hosted, sidebar::Place};
 
@@ -25,17 +25,17 @@ impl Shell {
         let _ = self.engine.refresh_composer(self.engine_window);
         let shell = cx.entity().downgrade();
         let context = self.bar_context(mode);
+        let fit = self.bar_fit();
         let owned_popup = self.shared_overlay
             && self
                 .info
-                .is_some_and(|info| info.client_width < crate::command_bar::BAR_WIDTH);
+                .is_some_and(|info| Fit::overflows(info.client_width));
         if self.engine.is_mock() || (self.shared_overlay && !owned_popup) {
             self.later_in_window(cx, move |this, window, cx| {
                 if mode == BarMode::NewTab && this.composer_input.is_none() {
                     return;
                 }
                 let theme = this.theme.clone();
-                let insets = (this.page_left(), this.page_right());
                 let bar = cx.new(|cx| {
                     CommandBar::new(
                         shell,
@@ -43,7 +43,7 @@ impl Shell {
                         this.engine_window,
                         context,
                         theme,
-                        insets,
+                        fit,
                         true,
                         window,
                         cx,
@@ -63,7 +63,7 @@ impl Shell {
             self.engine_window,
             context,
             self.theme.clone(),
-            (self.page_left(), self.page_right()),
+            fit,
             owned_popup,
             cx,
         )
@@ -121,6 +121,12 @@ impl Shell {
                 }
             });
         }));
+    }
+
+    /// The bar's width and place for this window's size and layout.
+    fn bar_fit(&self) -> Fit {
+        let client = self.info.map_or(i32::MAX, |info| info.client_width);
+        Fit::new(self.page_left(), self.page_right(), client)
     }
 
     /// The window's open tabs, for switching to and for `@`.

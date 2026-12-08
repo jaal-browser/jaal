@@ -29,6 +29,12 @@ Changes from upstream, each marked `jaal:` in the code:
   DirectComposition target is created not topmost, so child windows of a GPUI
   window (gpui-a's CEF pages) show above GPUI's drawing instead of under it.
 
+- Frame capture (`directx_renderer.rs`, `capture_frame`): with
+  `JAAL_GPUI_CAPTURE_DIR` set, each window writes its latest frame to
+  `frame-<hwnd>.png` there, at most four times a second. PrintWindow returns
+  black for a top-level GPUI window behind other windows, and
+  `engine/scripts/mock-live-view.ts` keeps jaal-mock in the background.
+
 - Embedded mode (`Application::run_embedded`, `Platform::run_embedded`): GPUI
   starts on the host's UI thread and returns control to Chromium's event loop.
   On macOS, `platform/mac/platform.rs` observes keyboard layout changes while

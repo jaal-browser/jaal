@@ -7,6 +7,7 @@ pub(crate) mod grants;
 pub(crate) mod log;
 pub(crate) mod seal;
 pub(crate) mod status;
+pub(crate) mod submit;
 
 use std::path::Path;
 
@@ -40,6 +41,8 @@ pub(crate) struct Vault {
     /// Set by the engine's lock event or "Lock now"; cleared when Windows
     /// Hello confirms the user.
     pub locked: bool,
+    /// The submit a fill just started, until the tab's next held write.
+    pub submit: Option<submit::Submit>,
 }
 
 impl Vault {
@@ -52,6 +55,7 @@ impl Vault {
             seals: Seals::default(),
             log: profile.map_or_else(Log::in_memory, |profile| Log::open(Log::path(profile), now)),
             locked: false,
+            submit: None,
         }
     }
 
@@ -92,6 +96,21 @@ impl Vault {
     pub fn answer(&mut self, tab: Tab, mut raw: Value) -> Value {
         self.filter(tab, &mut raw);
         raw
+    }
+
+    /// A write A4 held on `tab`. True when it is the vault's own submit,
+    /// which goes through without a card; the tab's first held write after
+    /// a fill uses that up either way. A filled tab's card shows no values.
+    pub fn held_write(&mut self, tab: Tab, approval: &mut Value, now: std::time::Instant) -> bool {
+        if let Some(submit) = self.submit.take_if(|submit| submit.tab == tab)
+            && submit.covers(approval, now)
+        {
+            return true;
+        }
+        if self.seals.is_sealed(tab) {
+            submit::mask(approval);
+        }
+        false
     }
 
     /// Picks what to do with an agent's `sign_in` before anything fills.

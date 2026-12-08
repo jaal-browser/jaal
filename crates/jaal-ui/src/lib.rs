@@ -314,13 +314,14 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
     let mut browser_service_check = browser_service_check::Check::from_env(engine, &args);
     engine
         .on_event(move |event| {
-            if !matches!(
-                event,
+            match &event {
                 jaal_engine::Event::PageFavicon { .. }
-                    | jaal_engine::Event::ComposerCatalog { .. }
-                    | jaal_engine::Event::ComposerInput { .. }
-            ) {
-                log(&format!("{event:?}"));
+                | jaal_engine::Event::ComposerCatalog { .. }
+                | jaal_engine::Event::ComposerInput { .. } => {}
+                jaal_engine::Event::BrowserApproval { lease, json } => {
+                    log(&vault::submit::log_line(lease, json));
+                }
+                _ => log(&format!("{event:?}")),
             }
             #[cfg(windows)]
             restart_on_quit.on_event(&event);

@@ -600,9 +600,12 @@ impl Shell {
                 return;
             }
             Event::BrowserApproval { lease, json } => {
-                let Ok(approval) = serde_json::from_str::<Value>(json) else {
+                let Ok(mut approval) = serde_json::from_str::<Value>(json) else {
                     return;
                 };
+                if self.vault_approval(*lease, &mut approval) {
+                    return;
+                }
                 if let Some(owned) = self
                     .thread_browser
                     .tabs

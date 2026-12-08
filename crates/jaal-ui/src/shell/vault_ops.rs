@@ -4,7 +4,7 @@
 
 use futures::channel::oneshot;
 use gpui::{AppContext, Context};
-use jaal_engine::{Error, Event, FieldBox, Tab, VaultAccount, VaultAccounts};
+use jaal_engine::{BrowserLease, Error, Event, FieldBox, Tab, VaultAccount, VaultAccounts};
 use serde_json::{Value, json};
 
 #[cfg(feature = "mock")]
@@ -95,6 +95,27 @@ pub(super) fn accounts_for_agent(raw: Value) -> Value {
 }
 
 impl Shell {
+    /// A write A4 held on an agent tab, before it shows as a card. The
+    /// vault's own sign-in submit goes through (see `vault::submit`).
+    pub(super) fn vault_approval(&mut self, lease: BrowserLease, approval: &mut Value) -> bool {
+        let now = std::time::Instant::now();
+        if !self
+            .thread_browser
+            .vault
+            .held_write(lease.tab, approval, now)
+        {
+            return false;
+        }
+        let Some(id) = approval["id"].as_str() else {
+            return false;
+        };
+        let sent = self.engine.browser_approval_resolve(lease, id, true);
+        log(&format!(
+            "ui: vault: sent the filled sign-in form ({sent:?})"
+        ));
+        true
+    }
+
     /// The tab's next queued call. Calls its seal refuses are answered here
     /// and never reach the engine.
     pub(super) fn next_browser_call(&mut self, tab: Tab) -> Option<Value> {
@@ -378,6 +399,12 @@ impl Shell {
             return self.end_sign_in(tab, Status::NeedsUser, None, cx);
         };
         let identity = owned.id.clone();
+        self.thread_browser.vault.submit = Some(vault::submit::Submit {
+            tab,
+            origin: origin.clone(),
+            username: account.username.clone(),
+            at: std::time::Instant::now(),
+        });
         let (send, receive) = oneshot::channel();
         let started = self
             .engine

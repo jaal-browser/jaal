@@ -90,7 +90,6 @@
 #include "extensions/common/command.h"
 #include "extensions/common/extension.h"
 #include "jaal/autoplay_flags.h"
-#include "jaal/browser_service.h"
 #include "jaal/rewind.h"
 #include "jaal/browser_window.h"
 #include "jaal/downloads.h"
@@ -2759,7 +2758,6 @@ jaal_status ApiBrowserAct(jaal_handle tab, uint64_t epoch, const char* request,
   ScopedApiCall call;
   return Engine::Get().BrowserAct(tab, epoch, request, reply, user_data);
 }
-
 constexpr jaal_engine_api kApi = {
     .struct_size = sizeof(jaal_engine_api),
     .abi_major = JAAL_ENGINE_ABI_MAJOR,

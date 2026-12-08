@@ -990,10 +990,6 @@ impl Shell {
         }
     }
 
-    fn theme_hues(&self) -> Look {
-        self.layout.active().look.clone()
-    }
-
     fn start_color_change(&mut self, from: Look) {
         if from != self.theme_hues() {
             self.color_change = Some((from, std::time::Instant::now()));

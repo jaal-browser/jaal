@@ -1,6 +1,7 @@
 #include "jaal/rewind.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -159,8 +160,8 @@ std::optional<std::vector<uint8_t>> EncodeCapture(
     if (!rect || rect->size() != 4) {
       return std::nullopt;
     }
-    int pixels[4];
-    for (size_t edge = 0; edge < 4; ++edge) {
+    std::array<int, 4> pixels;
+    for (size_t edge = 0; edge < pixels.size(); ++edge) {
       const auto value = (*rect)[edge].GetIfDouble();
       if (!value || !std::isfinite(*value) || *value < 0 || *value > 1) {
         return std::nullopt;

@@ -26,6 +26,7 @@ jaal_sources = [
   "browser_window.h",
   "downloads.cc",
   "downloads.h",
+  "agent_window.cc",
   "engine.cc",
   "engine.h",
   "engine_browser_service.cc",

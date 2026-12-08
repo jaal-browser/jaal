@@ -203,6 +203,8 @@ impl Shell {
                 })
                 .collect(),
             status: self.settings_status.clone(),
+            #[cfg(windows)]
+            agents: self.outside_agents_for_settings(),
             ai: AiSnapshot {
                 settings: self.settings.ai.clone(),
                 providers: self.providers.clone(),

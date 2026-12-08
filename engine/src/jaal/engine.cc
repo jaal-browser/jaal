@@ -2831,6 +2831,7 @@ constexpr jaal_engine_api kApi = {
     .vault_seal_state = &ApiVaultSealState,
     .vault_authenticate = &ApiVaultAuthenticate,
     .vault_lock = &ApiVaultLock,
+    .open_agent_window = &ApiOpenAgentWindow,
 };
 
 // The size of the first table version (1.0), which ends before the first
@@ -2842,7 +2843,6 @@ constexpr uint32_t kFirstApiSize =
 
 }  // namespace
 
-// static
 const jaal_engine_api* Engine::GetApi(uint32_t abi_major,
                                       uint32_t struct_size) {
   if (abi_major != JAAL_ENGINE_ABI_MAJOR || struct_size < kFirstApiSize) {

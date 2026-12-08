@@ -26,11 +26,15 @@ test.skipIf(process.platform !== "win32")("sidecar runs separate threads concurr
     const { promise: ready, resolve } = Promise.withResolvers<void>();
     const { promise: browserCall, resolve: browserRequested } = Promise.withResolvers<Frame>();
     const { promise: browserEnd, resolve: browserEnded } = Promise.withResolvers<Frame>();
+    const outsideEvents = new Map<string, (frame: Frame) => void>();
     socket.on("data", jsonLines((frame) => {
       if (frame.kind === "ready") resolve();
       if (frame.kind === "result") requests.get(frame.id)?.(frame);
       if (frame.kind === "browser-request") browserRequested(frame);
       if (frame.kind === "browser-end") browserEnded(frame);
+      if (frame.kind === "browser-request" || frame.kind === "outside-result") {
+        outsideEvents.get(frame.kind)?.(frame);
+      }
     }));
     await Promise.race([ready, disconnected]);
     const ask = (threadId: string, browserTools = false) => {
@@ -57,6 +61,33 @@ test.skipIf(process.platform !== "win32")("sidecar runs separate threads concurr
     expect(frame.call).toEqual({ method: "tabs", title: "Listing fixture tabs" });
     socket.write(line({ ...frame, kind: "browser-result", value: [] }));
     expect((await Promise.race([browserEnd, disconnected])).runId).toBe(frame.runId);
+
+    const outside = { threadId: crypto.randomUUID(), runId: crypto.randomUUID() };
+    const request = (method: string, args: object = {}) => {
+      const id = crypto.randomUUID();
+      const result = new Promise<Frame>((resolve) => requests.set(id, resolve));
+      socket?.write(line({ version: 1, method, id, ...outside, ...args }));
+      return Promise.race([result, disconnected]);
+    };
+    const nextOutside = (kind: string) =>
+      Promise.race([new Promise<Frame>((resolve) => outsideEvents.set(kind, resolve)), disconnected]);
+    expect((await request("outside-call", { name: "tabs" })).error).toBeDefined();
+    expect((await request("outside-begin", { space: 1, text: "Fixture client" })).error).toBeUndefined();
+    const browserRequest = nextOutside("browser-request");
+    const outsideResult = nextOutside("outside-result");
+    const callId = crypto.randomUUID();
+    expect((await request("outside-call", {
+      name: "open", arguments: { title: "Open fixture", url: "file:///private" }, callId,
+    })).error).toBe("Expected an HTTP(S) URL without credentials");
+    expect((await request("outside-call", {
+      name: "tabs", arguments: { title: "List fixture tabs" }, callId,
+    })).error).toBeUndefined();
+    const call = await browserRequest;
+    expect(call).toMatchObject({ ...outside, id: callId, call: { method: "tabs", title: "List fixture tabs" } });
+    socket.write(line({ ...call, kind: "browser-result", value: [] }));
+    expect(await outsideResult).toMatchObject({ ...outside, id: callId, value: [] });
+    expect((await request("outside-stop")).error).toBeUndefined();
+    expect((await request("outside-call", { name: "tabs" })).error).toBeDefined();
   } finally {
     socket?.destroy();
     server.close();

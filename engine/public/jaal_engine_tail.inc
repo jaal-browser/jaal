@@ -48,3 +48,8 @@
   jaal_status (*vault_authenticate)(jaal_handle window, const char* reason,
                                     jaal_browser_reply reply, void* user_data);
   jaal_status (*vault_lock)(jaal_handle window);
+
+  // 1.25. Opens a window in the dedicated "Jaal Agent" profile, creating the
+  // profile on first use. The reply's JSON is {"window":{"slot":N,"generation":N}}.
+  // The caller cannot choose the profile or a path.
+  jaal_status (*open_agent_window)(jaal_browser_reply reply, void* user_data);

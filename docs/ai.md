@@ -365,6 +365,8 @@ Tabs are `t1`, `t2` within a session. Actions read like `click e5`, `fill e2 "te
 
 ### Transport and pairing
 
+Outside agents use the dedicated `Jaal Agent` profile window through engine ABI 1.25. The browser opens it only after an approved pairing.
+
 - **Transport.** A named pipe whose ACL admits only the user's logon session and rejects remote clients. A Unix socket in an owner-only folder on the Mac. No HTTP port on this machine. JSON lines with a version in the first message.
 - **Pairing.** The first call from a new client shows a card in jaal: the client's name, its program path and signer, the profile and space, the sites, read-only or read and act, and how long. Approve stores a token in the OS credential store and a grant in jaal. The token alone carries no authority. The grant does.
 - **Defaults on the card.** The Agent profile and its Agents space, any site, read and act, lapsing after 30 unused days. Granting a personal space defaults to read-only for this session.

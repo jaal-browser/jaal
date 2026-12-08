@@ -6,6 +6,8 @@ use super::*;
 use std::cell::RefCell;
 use std::sync::Mutex;
 
+mod site_data;
+
 // The fake engine's memory of the last calls. Tests run on many threads, so
 // each test serialises on LOCK and resets the record first.
 static LOCK: Mutex<()> = Mutex::new(());
@@ -745,47 +747,6 @@ fn abi_1_14_keeps_restored_tabs_and_requires_1_15_for_overlays() {
     table.abi_minor = 15;
     let current = engine_with(Box::leak(Box::new(table))).unwrap();
     assert_eq!(current.attach_overlay(browser, view), Ok(()));
-}
-
-#[test]
-fn abi_1_19_keeps_composer_and_requires_1_20_for_site_autoplay() {
-    unsafe extern "C" fn refresh(_window: sys::jaal_handle) -> sys::jaal_status {
-        sys::jaal_status::JAAL_OK
-    }
-
-    unsafe extern "C" fn site_autoplay(
-        _window: sys::jaal_handle,
-        url: *const c_char,
-        out: *mut u8,
-    ) -> sys::jaal_status {
-        // SAFETY: the getter supplies a C string and writable output storage.
-        unsafe {
-            out.write(u8::from(
-                CStr::from_ptr(url).to_bytes() == b"https://example.test/",
-            ));
-        }
-        sys::jaal_status::JAAL_OK
-    }
-
-    let _guard = reset();
-    let mut table = *fake_table(ABI_MAJOR);
-    table.window_refresh_composer = Some(refresh);
-    table.get_site_autoplay = Some(site_autoplay);
-    table.abi_minor = 19;
-    table.struct_size = std::mem::offset_of!(sys::jaal_engine_api, get_site_autoplay) as u32;
-    let old = engine_with(&raw const table).unwrap();
-    let window = old.create_window().unwrap();
-    let url = "https://example.test/";
-    assert_eq!(old.refresh_composer(window), Ok(()));
-    assert_eq!(old.site_autoplay(window, url), Err(Error::Unsupported));
-
-    table.struct_size = std::mem::size_of_val(&table) as u32;
-    let padded = engine_with(Box::leak(Box::new(table))).unwrap();
-    assert_eq!(padded.site_autoplay(window, url), Err(Error::Unsupported));
-
-    table.abi_minor = 20;
-    let engine = engine_with(Box::leak(Box::new(table))).unwrap();
-    assert_eq!(engine.site_autoplay(window, url), Ok(true));
 }
 
 #[test]

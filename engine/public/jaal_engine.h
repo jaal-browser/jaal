@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 25
+#define JAAL_ENGINE_ABI_MINOR 26
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -341,8 +341,8 @@ typedef enum jaal_event_kind {
   JAAL_EVENT_PAGE_FAVICON = 22,
   // The window's effective preference changed. `title` holds its API name.
   JAAL_EVENT_PREF_CHANGED = 23,
-  // 1.19. `url` carries a local composer catalog (JSON), or buffered UTF-8
-  // input for the composer. History deletion is scoped to `window`'s profile.
+  // 1.19. `url` carries a composer catalog (JSON) or buffered UTF-8 input.
+  // HISTORY_CLEARED, since 1.26: a time-range deletion in `window`'s profile.
   JAAL_EVENT_COMPOSER_CATALOG = 24,
   JAAL_EVENT_COMPOSER_HISTORY_CLEARED = 25,
   JAAL_EVENT_COMPOSER_INPUT = 26,

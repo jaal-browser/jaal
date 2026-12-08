@@ -202,6 +202,8 @@ try {
     await traced("ai-empty-AiSites", lists);
     await capture(`${theme}-ai-lists`);
     await scroll("up", 15);
+    // A short window, like the Depot runner's, draws the model row below the fold.
+    await reveal("select-DefaultModel");
     const before = current().length;
     await click("select-DefaultModel");
     await traced("option-DefaultModel-codex-gpt-6-luna", before);
@@ -248,6 +250,7 @@ try {
   record("ai settings: Make default switches the default provider", ai().provider === "claude",
     `settings.json provider is ${ai().provider}`);
 
+  await reveal("select-DefaultModel");
   before = current().length;
   await click("select-DefaultModel");
   await click("option-DefaultModel-claude-haiku", before);

@@ -899,6 +899,11 @@ pub enum Event {
     BrowserLeasePaused(BrowserLease),
     /// A leased tab lost or released its lease (ABI 1.16).
     BrowserLeaseEnded(BrowserLease),
+    /// Chromium is holding an effect until the user resolves it (ABI 1.21).
+    BrowserApproval {
+        lease: BrowserLease,
+        json: String,
+    },
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
 }
@@ -1093,6 +1098,17 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
                 epoch: field!(lease_epoch),
             })
         }
+        sys::jaal_event_kind::JAAL_EVENT_BROWSER_APPROVAL
+            if has_lease_epoch && abi_minor >= browser_service::GUARDED_ABI_MINOR =>
+        {
+            Event::BrowserApproval {
+                lease: BrowserLease {
+                    tab: Tab(field!(tab)),
+                    epoch: field!(lease_epoch),
+                },
+                json: text(field!(url)),
+            }
+        }
         sys::jaal_event_kind::JAAL_EVENT_SUGGESTIONS => {
             Event::SuggestionsChanged(Window(field!(window)))
         }
@@ -1238,6 +1254,7 @@ impl Engine {
         let before_prefs = std::mem::offset_of!(sys::jaal_engine_api, get_pref);
         let before_composer = std::mem::offset_of!(sys::jaal_engine_api, window_refresh_composer);
         let before_autoplay = std::mem::offset_of!(sys::jaal_engine_api, get_site_autoplay);
+        let before_screenshot = std::mem::offset_of!(sys::jaal_engine_api, browser_screenshot);
         if major != ABI_MAJOR || table_size < before_imports {
             return Err(Error::Unsupported);
         }
@@ -1248,7 +1265,9 @@ impl Engine {
             // Preserve the complete older prefix and leave new calls absent. Engine
             // handles share the resulting table for the lifetime of the process.
             let mut old = Box::<sys::jaal_engine_api>::default();
-            let prefix = if table_size >= before_autoplay {
+            let prefix = if table_size >= before_screenshot {
+                before_screenshot
+            } else if table_size >= before_autoplay {
                 before_autoplay
             } else if table_size >= before_composer {
                 before_composer

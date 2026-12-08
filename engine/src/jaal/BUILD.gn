@@ -13,6 +13,10 @@ source_set("hooks") {
 }
 
 jaal_sources = [
+  "browser_approval_navigation.cc",
+  "browser_approval_navigation.h",
+  "browser_request_guard.cc",
+  "browser_request_guard.h",
   "browser_service.cc",
   "browser_service.h",
   "browser_window.cc",
@@ -23,6 +27,7 @@ jaal_sources = [
   "engine.h",
   "extensions.cc",
   "extensions.h",
+  "fetch_detach_policy.h",
   "import_session.cc",
   "import_sources.cc",
   "import_sources.h",
@@ -107,7 +112,9 @@ template("jaal_source_set") {
       "//extensions/browser",
       "//extensions/common",
       "//media",
+      "//crypto",
       "//net",
+      "//services/network/public/cpp",
       "//services/media_session/public/mojom",
       "//skia",
       "//sql",

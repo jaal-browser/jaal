@@ -1,3 +1,4 @@
+use crate::theme::TypeScale;
 mod agent_rows;
 use std::time::Duration;
 
@@ -423,7 +424,7 @@ impl Shell {
                                 div()
                                     .max_w(px(108.))
                                     .truncate()
-                                    .text_size(px(10.))
+                                    .caption()
                                     .text_color(self.theme.ink_3)
                                     .child(step)
                             }))

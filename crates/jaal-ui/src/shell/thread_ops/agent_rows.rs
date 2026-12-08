@@ -1,4 +1,5 @@
 use super::*;
+use crate::theme::TypeScale;
 
 impl Shell {
     pub(super) fn agent_tab_rows(
@@ -32,7 +33,7 @@ impl Shell {
                     .gap(px(8.))
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .text_size(px(12.))
+                    .caption()
                     .text_color(self.theme.ink_2)
                     .hover(|row| row.bg(self.theme.fill_hover))
                     .child(div().truncate().flex_1().child(work.title))

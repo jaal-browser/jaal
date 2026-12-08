@@ -1,8 +1,11 @@
-use gpui::{AnyElement, FontWeight, SharedString, WeakEntity, div, prelude::*, px};
+use gpui::{AnyElement, SharedString, WeakEntity, div, prelude::*, px};
 use jaal_engine::Tab;
 use serde_json::Value;
 
-use crate::{shell::Shell, theme::Theme};
+use crate::{
+    shell::Shell,
+    theme::{Theme, TypeScale},
+};
 
 pub(crate) fn fixture_target(name: &'static str) -> Option<AnyElement> {
     std::env::var_os("JAAL_AI_BROWSER_FIXTURE_URL")?;
@@ -147,11 +150,7 @@ fn approval_card(
             .border_1()
             .border_color(theme.line)
             .p(px(14.))
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Approve browser request?"),
-            )
+            .child(div().strong().child("Approve browser request?"))
             .child(format!("{method} {url}"))
             .children(
                 request["button"]

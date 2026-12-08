@@ -419,7 +419,7 @@ const FAKE_IMPORT_STATUS: &str = r##"{"state":"done","error":"","browser":"arc",
           {"item":"sidebar","state":"failed","done":0,"total":-1,"error":"unreadable"}],
  "search_engine":"Kagi",
  "sidebar":{"favorites":[{"title":"Mail","url":"https://mail.example/","profile":"Default"}],
-   "spaces":[{"id":"s1","title":"Work","emoji":"ðŸŒ¿","profile":"Default","colors":["#ff8800"],
+   "spaces":[{"id":"s1","title":"Work","emoji":"🌿","profile":"Default","colors":["#ff8800"],
      "intensity":0.5,"noise":null,"overlay":"grain","items":[
        {"kind":"tab","title":"Docs","url":"https://docs.example/","renamed":true},
        {"kind":"folder","title":"Reading","items":[
@@ -2274,10 +2274,7 @@ fn import_status_decodes_items_and_arcs_sidebar() {
     let sidebar = status.sidebar.unwrap();
     assert_eq!(sidebar.favorites[0].url, "https://mail.example/");
     let space = &sidebar.spaces[0];
-    assert_eq!(
-        (space.title.as_str(), space.emoji.as_str()),
-        ("Work", "ðŸŒ¿")
-    );
+    assert_eq!((space.title.as_str(), space.emoji.as_str()), ("Work", "🌿"));
     assert_eq!(space.colors, vec!["#ff8800".to_string()]);
     assert_eq!(space.intensity, Some(0.5));
     assert_eq!(space.noise, None);

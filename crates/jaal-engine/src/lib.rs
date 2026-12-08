@@ -3,7 +3,7 @@
 //! The UI library gets an [`Engine`] from the `get_api` function the engine
 //! passes to `jaal_ui_main`. Every call runs on the engine's UI thread (the
 //! main thread), and events arrive later from the top of the loop, never from
-//! inside a call. See docs/engine.md â€º The C API.
+//! inside a call. See docs/engine.md › The C API.
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::fmt;

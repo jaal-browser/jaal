@@ -1,7 +1,7 @@
 {
   "files": {
     "crates/jaal-engine/src/lib.rs": 2043,
-    "crates/jaal-engine/src/tests.rs": 2343,
+    "crates/jaal-engine/src/tests.rs": 2340,
     "crates/jaal-ui/src/bar_model.rs": 1051,
     "crates/jaal-ui/src/command_bar.rs": 1102,
     "crates/jaal-ui/src/library.rs": 876,

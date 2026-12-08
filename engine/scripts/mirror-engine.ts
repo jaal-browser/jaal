@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { BUILD_INFO, ENGINES, buildInfo, describe, engineKey, findEngine, linkEngine, saveEngine } from "./engines";
 import { ENGINE, ENGINE_ABI_FILE, REPO, chromiumSrc, readEngineAbi } from "./lib";
 import { outsideBuilds, tickets } from "./slot";
+import { requireSandboxAccess } from "./windows-sandbox";
 
 const mirror = join(REPO, "target", "engine-mirror");
 const uiArg = process.argv.indexOf("--ui");
@@ -75,6 +76,12 @@ if (!chosen) {
 }
 
 const ai = join(REPO, "target", "release", "jaal-ai.exe");
+try {
+  requireSandboxAccess(chosen.folder);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+}
 const copies = new Map([["jaal_ui.dll", ui]]);
 if (existsSync(ai)) copies.set("jaal-ai.exe", ai);
 

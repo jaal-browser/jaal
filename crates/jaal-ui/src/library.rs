@@ -12,7 +12,10 @@ use std::path::{Path, PathBuf};
 
 use crate::sidebar::Id;
 
+mod day;
 mod kept;
+
+pub use day::{day_ahead, day_date, day_label};
 
 const VERSION: u32 = 1;
 const FILE: &str = "jaal-library.json";
@@ -478,38 +481,6 @@ pub fn clock_12(when: i64, offset: i64) -> String {
 fn weekday_short(when: i64, offset: i64) -> &'static str {
     ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
         [((when + offset).div_euclid(DAY) + 4).rem_euclid(7) as usize]
-}
-
-/// "today", "yesterday", or the weekday or date, for the Journal's days.
-pub fn day_label(when: i64, now: i64, offset: i64) -> String {
-    let day = (when + offset).div_euclid(DAY);
-    let today = (now + offset).div_euclid(DAY);
-    match today - day {
-        0 => "Today".into(),
-        1 => "Yesterday".into(),
-        2..=6 => [
-            "Sunday",
-            "Monday",
-            "Tuesday",
-            "Wednesday",
-            "Thursday",
-            "Friday",
-            "Saturday",
-        ][(day + 4).rem_euclid(7) as usize]
-            .into(),
-        _ => {
-            let (year, month, date) = civil_from_days(day);
-            let months = [
-                "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-            ];
-            let this_year = civil_from_days(today).0;
-            if year == this_year {
-                format!("{} {date}", months[month as usize - 1])
-            } else {
-                format!("{} {date}, {year}", months[month as usize - 1])
-            }
-        }
-    }
 }
 
 /// "14:10", local.

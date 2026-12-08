@@ -1,27 +1,31 @@
 //! The Library covers the page area beside the sidebar: History, Archive,
-//! Rewind, Later, Saved and Downloads. Each is one list across the width; a
-//! row's actions show at its right end on hover or when it is selected.
+//! Rewind, Later, Saved and Downloads. It is a sheet of glass over the
+//! page: the engine blurs the page under it, and the Library draws a tint
+//! on top. Search comes first, the sections sit on one row under it, and
+//! everything reads down one centered column, so a title and its time are
+//! never far apart however wide the window is. A row's actions show in its
+//! time's place on hover or when it is selected.
 //!
 //! It is a GPUI window of its own that the engine keeps over the page, as
 //! the command bar is. The shell owns the records (library.rs) and sends a
 //! fresh copy whenever they change; every action goes back to the shell.
 //!
-//! Built from the components in ui.rs and the tokens in theme.rs, as the
-//! jaal-design skill describes; it is the example new pages follow.
+//! Built from the tokens in theme.rs and the components in ui.rs, with the
+//! glass's own row in library_view/row.rs, as the jaal-design skill
+//! describes.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
     AnimationExt, AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding,
-    Pixels, ScrollHandle, Subscription, WeakEntity, Window, WindowBackgroundAppearance,
+    KeyDownEvent, Rgba, ScrollHandle, Subscription, WeakEntity, Window, WindowBackgroundAppearance,
     WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, canvas, div, point, prelude::*,
     px, size,
 };
-use jaal_engine::{Download, Engine, NativeView};
+use jaal_engine::{Download, Engine, NativeView, Placement, ViewOptions};
 
 use crate::favicons::{Favicons, Ground};
-use crate::icons;
 use crate::library::{self, Library, Task};
 use crate::log;
 use crate::motion;
@@ -29,7 +33,6 @@ use crate::shell::Shell;
 use crate::sidebar::Id;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::{FONT, PAGE_RADIUS, Theme, TypeScale, size as sizes, space};
-use crate::ui::{self, EmptyState};
 
 actions!(
     library_view,
@@ -47,19 +50,29 @@ actions!(
 mod downloads_list;
 mod history;
 mod later_menu;
+mod rewind;
+mod row;
 mod sections;
 mod tasks;
 
 const CONTEXT: &str = "Library";
-/// From this width the search sits at the right of the sections; below it,
-/// on a row of its own, so a narrow window never hides a section.
-const SEARCH_BESIDE_FROM: f32 = 760.;
-/// The search's width beside the sections: a third of the Library, within
-/// these.
-const SEARCH_MIN: f32 = 280.;
-const SEARCH_MAX: f32 = 400.;
+/// The column the search, the sections and the rows share, and its width
+/// in a Library from WIDE_FROM across.
+const COLUMN: f32 = 760.;
+const COLUMN_WIDE: f32 = 840.;
+const WIDE_FROM: f32 = 1400.;
 /// Below this width a row drops its host to keep the title readable.
 const HOST_FROM: f32 = 480.;
+/// How much the engine blurs the page under the Library: a Gaussian sigma
+/// in DIPs, enough that no word of the page stays readable.
+const BLUR: f32 = 40.;
+/// The tint over the blurred page, nearly solid: whatever page is behind,
+/// it only warms or cools the Library and never colors it. Dark takes more
+/// of it: most pages are white, and a thin dark tint over white turns
+/// mid-grey.
+const TINT_LIGHT: f32 = 0.9;
+const TINT_DARK: f32 = 0.92;
+
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("escape", CloseLibrary, Some(CONTEXT)),
@@ -70,6 +83,29 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("right", ExpandSelected, Some(CONTEXT)),
         KeyBinding::new("left", CollapseSelected, Some(CONTEXT)),
     ]);
+}
+
+/// How the Library sits in the engine's window: over the page at
+/// `placement`, see-through, with the page under it blurred.
+pub(crate) fn view_options(placement: Placement) -> ViewOptions {
+    ViewOptions {
+        placement,
+        visible: true,
+        backdrop_blur: BLUR,
+        backdrop_inset: 0,
+        backdrop_corner_radius: PAGE_RADIUS,
+    }
+}
+
+/// The space on each side of the Library's column, to where its text
+/// starts.
+fn gutter(width: f32) -> f32 {
+    let column = if width >= WIDE_FROM {
+        COLUMN_WIDE
+    } else {
+        COLUMN
+    };
+    ((width - column) / 2.).max(space::S4)
 }
 
 /// The row whose Later menu is open.
@@ -155,20 +191,19 @@ pub struct LibraryView {
     pub view: NativeView,
     data: Snapshot,
     section: Section,
+    /// The section open before this one: where the pill slides from.
+    section_from: Section,
     selected: Option<Id>,
     /// The picked page in History, by its URL.
     picked_page: Option<String>,
-    /// Tasks showing their pages under their rows.
+    /// Tasks showing their pages under their rows, and those whose pages
+    /// are folding away.
     expanded: Vec<Id>,
+    folding: Vec<Id>,
     query: Entity<TextInput>,
     query_text: String,
     renaming: Option<(Id, Entity<TextInput>)>,
     later_for: Option<LaterFor>,
-    /// The More menu of sections that didn't fit on the row is open.
-    sections_menu: bool,
-    /// Where More was last drawn: a press there toggles its menu rather
-    /// than counting as a press outside it.
-    more_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The Library's own width as last laid out. Hosted inline, the
     /// window is wider than the Library.
     laid_out_width: Rc<Cell<f32>>,
@@ -189,7 +224,7 @@ impl LibraryView {
         engine_window: jaal_engine::Window,
         data: Snapshot,
         section: Section,
-        placement: jaal_engine::Placement,
+        placement: Placement,
         cx: &mut App,
     ) -> Option<(WindowHandle<LibraryView>, NativeView)> {
         let window = cx
@@ -210,6 +245,9 @@ impl LibraryView {
                     is_movable: false,
                     is_resizable: false,
                     is_minimizable: false,
+                    // Even for glass: a child window's surface already
+                    // blends over the page by its own alpha, as the command
+                    // bar's does.
                     window_background: WindowBackgroundAppearance::Opaque,
                     ..Default::default()
                 },
@@ -228,11 +266,7 @@ impl LibraryView {
             })
             .ok()?;
         engine
-            .attach_view(
-                engine_window,
-                view,
-                jaal_engine::ViewOptions::opaque(placement),
-            )
+            .attach_view(engine_window, view, view_options(placement))
             .ok()?;
         Some((window, view))
     }
@@ -249,7 +283,7 @@ impl LibraryView {
         let theme = &data.theme;
         let query = cx.new(|cx| {
             TextInput::new(
-                "Search the Library",
+                section.search_prompt(),
                 theme.ink.into(),
                 theme.ink_3.into(),
                 theme.accent.into(),
@@ -280,15 +314,15 @@ impl LibraryView {
             view,
             data,
             section,
+            section_from: section,
             selected: None,
             picked_page: None,
             expanded: Vec::new(),
+            folding: Vec::new(),
             query,
             query_text: String::new(),
             renaming: None,
             later_for: None,
-            sections_menu: false,
-            more_bounds: Rc::default(),
             laid_out_width: Rc::default(),
             leaving: false,
             list_scroll: ScrollHandle::new(),
@@ -304,12 +338,15 @@ impl LibraryView {
     }
 
     pub fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        self.section_from = self.section;
         self.section = section;
         self.selected = None;
         self.picked_page = None;
         self.later_for = None;
-        self.sections_menu = false;
         self.renaming = None;
+        self.query.update(cx, |input, cx| {
+            input.set_placeholder(section.search_prompt(), cx)
+        });
         cx.notify();
     }
 
@@ -323,14 +360,18 @@ impl LibraryView {
             .update(cx, |input, cx| input.set_text(query.clone(), cx));
         self.query_text = query;
         self.selected = None;
+        self.picked_page = None;
         cx.notify();
+    }
+
+    fn clear_search(&mut self, cx: &mut Context<Self>) {
+        self.search_for(String::new(), cx);
     }
 
     /// The shell closed the Library: fade out, and take no more actions.
     pub fn leave(&mut self, cx: &mut Context<Self>) {
         self.leaving = true;
         self.later_for = None;
-        self.sections_menu = false;
         cx.notify();
     }
 
@@ -351,7 +392,7 @@ impl LibraryView {
 
     /// Escape closes an open menu first, then the Library.
     fn close(&mut self, cx: &mut Context<Self>) {
-        if self.later_for.take().is_some() || std::mem::take(&mut self.sections_menu) {
+        if self.later_for.take().is_some() {
             cx.notify();
             return;
         }
@@ -367,10 +408,10 @@ impl LibraryView {
         self.section == Section::History
     }
 
-    /// The tasks a search across the Library looks through: everywhere
-    /// but History, which searches its pages.
+    /// A search across the tasks in Archive, Later and Saved: from every
+    /// section but History and Downloads, which search themselves.
     fn searching_tasks(&self) -> bool {
-        self.searching() && !self.in_history()
+        self.searching() && !matches!(self.section, Section::History | Section::Downloads)
     }
 
     fn visible(&self) -> Vec<&Task> {
@@ -482,64 +523,27 @@ impl LibraryView {
             .unwrap_or_else(|| "A deleted space".into())
     }
 
-    /// Right shows the selected task's pages, Left hides them.
-    fn expand_selected(&mut self, expand: bool, cx: &mut Context<Self>) {
-        let Some(id) = self.current().map(|task| task.id) else {
+    /// A letter typed while a row has the keyboard goes to the search, so
+    /// searching never needs a click on the field first.
+    fn type_to_search(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = &event.keystroke.modifiers;
+        if keys.control || keys.alt || keys.platform || keys.function {
+            return;
+        }
+        let Some(typed) = event
+            .keystroke
+            .key_char
+            .as_deref()
+            .filter(|typed| !typed.trim().is_empty() && !typed.chars().any(char::is_control))
+        else {
             return;
         };
-        if self.in_history() || self.expanded.contains(&id) == expand {
+        if self.renaming.is_some() || self.query.focus_handle(cx).is_focused(window) {
             return;
         }
-        self.selected = Some(id);
-        self.toggle_expanded(id, cx);
-    }
-
-    fn toggle_expanded(&mut self, id: Id, cx: &mut Context<Self>) {
-        match self.expanded.iter().position(|each| *each == id) {
-            Some(at) => {
-                self.expanded.remove(at);
-            }
-            None => self.expanded.push(id),
-        }
-        cx.notify();
-    }
-
-    fn start_rename(&mut self, task: &Task, window: &mut Window, cx: &mut Context<Self>) {
-        let theme = &self.data.theme;
-        let id = task.id;
-        let input = cx.new(|cx| {
-            let mut input = TextInput::new(
-                "Name",
-                theme.ink.into(),
-                theme.ink_3.into(),
-                theme.accent.into(),
-                cx,
-            );
-            input.set_text(task.title.clone(), cx);
-            input.select_all_text(cx);
-            input
-        });
-        window.focus(&input.focus_handle(cx));
-        self._subscriptions.push(cx.subscribe_in(
-            &input,
-            window,
-            move |this: &mut Self, _, event, window, cx| match event {
-                TextInputEvent::Submit(text) => {
-                    let text = text.clone();
-                    this.renaming = None;
-                    this.call(cx, move |shell, cx| shell.rename_task(id, &text, cx));
-                    window.focus(&this.focus_handle);
-                }
-                TextInputEvent::Cancel => {
-                    this.renaming = None;
-                    window.focus(&this.focus_handle);
-                    cx.notify();
-                }
-                TextInputEvent::Changed(_) => {}
-            },
-        ));
-        self.renaming = Some((id, input));
-        cx.notify();
+        self.search_for(format!("{}{typed}", self.query_text), cx);
+        self.focus_search(window, cx);
+        cx.stop_propagation();
     }
 
     fn page_favicon(&self, url: &str) -> AnyElement {
@@ -552,6 +556,19 @@ impl LibraryView {
             sizes::ICON,
         )
     }
+
+    /// The glass: the surface's color, thin enough that the blurred page
+    /// shows through. The mock has no page to blur, so there it is solid.
+    fn sheet(&self) -> Rgba {
+        let theme = &self.data.theme;
+        if self.engine.is_mock() {
+            return theme.surface;
+        }
+        Rgba {
+            a: if theme.dark { TINT_DARK } else { TINT_LIGHT },
+            ..theme.surface
+        }
+    }
 }
 
 impl Focusable for LibraryView {
@@ -561,41 +578,6 @@ impl Focusable for LibraryView {
 }
 
 impl LibraryView {
-    /// The sections on the left of the top bar, the search on the right at
-    /// `search_width`, or on its own row under the sections when `None`.
-    fn render_bar(
-        &mut self,
-        width: f32,
-        search_width: Option<f32>,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let available =
-            width - 2. * space::S4 - search_width.map_or(0., |search| search + space::S4);
-        let sections = self.render_sections(width, available, window, cx);
-        let focused = self.query.focus_handle(cx).is_focused(window);
-        let search = div()
-            .when_some(search_width, |search, width| {
-                search.w(px(width)).flex_shrink().min_w(px(160.))
-            })
-            .child(ui::search_field(&self.query, focused, &self.data.theme));
-        div()
-            .flex_none()
-            .px(px(space::S4))
-            .pt(px(space::S4))
-            .pb(px(space::S2))
-            .flex()
-            .when(search_width.is_some(), |bar| bar.items_center())
-            .when(search_width.is_none(), |bar| bar.flex_col())
-            .gap(px(if search_width.is_some() {
-                space::S4
-            } else {
-                space::S2
-            }))
-            .child(sections)
-            .child(search)
-    }
-
     /// Keeps `laid_out_width` current, and draws again when it changed.
     fn measure_width(&self) -> impl IntoElement {
         let laid_out = self.laid_out_width.clone();
@@ -613,9 +595,14 @@ impl LibraryView {
         .inset_0()
     }
 
-    /// A section's rows in a scrolling column. After a keyboard move, the
-    /// child at `picked` scrolls into view.
-    fn scroll_list(&mut self, children: Vec<AnyElement>, picked: Option<usize>) -> AnyElement {
+    /// A section's rows in a scrolling column, in a Library `width` wide.
+    /// After a keyboard move, the child at `picked` scrolls into view.
+    fn scroll_list(
+        &mut self,
+        children: Vec<AnyElement>,
+        picked: Option<usize>,
+        width: f32,
+    ) -> AnyElement {
         if std::mem::take(&mut self.reveal_selected)
             && let Some(index) = picked
         {
@@ -623,11 +610,10 @@ impl LibraryView {
         }
         div()
             .id("library-list")
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .px(px(space::S2))
-            .pb(px(space::S6))
+            .size_full()
+            // A row's fill reaches a step past the text on both sides.
+            .px(px(gutter(width) - space::S2))
+            .pb(px(space::S8))
             .flex()
             .flex_col()
             .overflow_y_scroll()
@@ -636,25 +622,30 @@ impl LibraryView {
             .into_any_element()
     }
 
-    /// An empty section's message, in the list's place.
-    fn empty_list(&self, empty: EmptyState) -> AnyElement {
+    /// An empty section's message, in the list's place. It rises in like a
+    /// list's first row.
+    fn empty_list(&self, empty: gpui::Div) -> AnyElement {
         div()
             .id("library-list")
-            .flex_1()
-            .min_w_0()
-            .child(empty)
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(row::arriving(
+                div().size_full().child(empty).into_any_element(),
+                self.list_key(),
+                0,
+            ))
             .into_any_element()
     }
 
-    fn render_rewind(&self) -> AnyElement {
-        EmptyState::new(
-            icons::ACTIVITY,
-            "Rewind is coming",
-            "Search anything you’ve seen, and bring back the tabs you had open on any day. \
-             It stays on this computer and is off until you turn it on.",
-            &self.data.theme,
-        )
-        .into_any_element()
+    /// Names the list on screen: a row's arriving sweep plays again only
+    /// when this changes, so not on every letter typed or record changed.
+    fn list_key(&self) -> usize {
+        let section = Section::ALL
+            .iter()
+            .position(|section| *section == self.section)
+            .unwrap_or(0);
+        section + if self.searching_tasks() { Section::ALL.len() } else { 0 }
     }
 }
 
@@ -665,42 +656,29 @@ impl Render for LibraryView {
             laid_out if laid_out > 0. => laid_out,
             _ => f32::from(window.viewport_size().width),
         };
-        let searching = self.searching();
-        let search_width =
-            (width >= SEARCH_BESIDE_FROM).then(|| (width / 3.).clamp(SEARCH_MIN, SEARCH_MAX));
         let body: AnyElement = match self.section {
             Section::History => self.render_history(width, cx),
-            Section::Downloads if !searching => self.render_downloads(cx),
-            Section::Rewind if !searching => self.render_rewind(),
+            Section::Downloads => self.render_downloads(width, cx),
+            Section::Rewind if !self.searching() => self.render_rewind(),
             _ => self.render_list(width, cx),
         };
-        // A section change slides the new content up a little as it fades
-        // in, so the eye follows it; the bar above stays still.
-        let switch_key = Section::ALL
-            .iter()
-            .position(|section| *section == self.section)
-            .unwrap_or(0)
-            + if self.searching_tasks() { 10 } else { 0 };
-        let body = div()
-            .flex_1()
-            .min_h_0()
-            .relative()
-            .child(body)
-            .with_animation(
-                ("library-section", switch_key),
-                motion::SWITCH.animation(),
-                |body, t| {
-                    let t = motion::SWITCH.ease(t);
-                    body.opacity(t).top(px(motion::mix(space::S1, 0., t)))
-                },
-            );
+        let inset = gutter(width) - space::S2;
+        let head = div()
+            .flex_none()
+            .px(px(inset))
+            .pt(px(space::S6))
+            .flex()
+            .flex_col()
+            .gap(px(space::S3))
+            .child(self.render_search(window, cx))
+            .child(self.render_sections(width - 2. * inset, window, cx));
         let content = div()
             .size_full()
             .relative()
             .flex()
             .flex_col()
-            .child(self.render_bar(width, search_width, window, cx))
-            .child(body);
+            .child(head)
+            .child(div().flex_1().min_h_0().child(body));
         // Opening rises the whole page into place; leaving fades it out
         // faster than it came.
         let content: AnyElement = if self.leaving {
@@ -723,6 +701,7 @@ impl Render for LibraryView {
                 })
                 .into_any_element()
         };
+        let blur = if self.engine.is_mock() { 0. } else { BLUR };
         div()
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
@@ -737,12 +716,13 @@ impl Render for LibraryView {
             .on_action(
                 cx.listener(|this, _: &CollapseSelected, _, cx| this.expand_selected(false, cx)),
             )
+            .on_key_down(cx.listener(Self::type_to_search))
             .size_full()
             .rounded(px(PAGE_RADIUS))
             .relative()
             .child(self.measure_width())
-            .child(crate::overlay::body("library", PAGE_RADIUS, 0.))
-            .bg(theme.surface)
+            .child(crate::overlay::body("library", PAGE_RADIUS, blur))
+            .bg(self.sheet())
             .font_family(FONT)
             .body()
             .text_color(theme.ink)
@@ -766,7 +746,8 @@ fn time_range(from: i64, to: i64, offset: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::time_range;
+    use super::{COLUMN, COLUMN_WIDE, gutter, time_range};
+    use crate::theme::space;
 
     #[test]
     fn a_time_range_says_am_or_pm_once_unless_it_crosses_noon() {
@@ -780,5 +761,18 @@ mod tests {
             time_range(nine + 2 * 3600, nine + 4 * 3600, 0),
             "11:00 AM – 1:00 PM"
         );
+    }
+
+    #[test]
+    fn the_column_is_centered_and_never_wider_than_it_reads_well() {
+        // The Library beside the sidebar in a 1366 and a 1920 window.
+        assert_eq!(1122. - 2. * gutter(1122.), COLUMN);
+        assert_eq!(1676. - 2. * gutter(1676.), COLUMN_WIDE);
+    }
+
+    #[test]
+    fn a_narrow_library_keeps_a_margin_and_gives_the_rest_to_the_column() {
+        assert_eq!(gutter(500.), space::S4);
+        assert_eq!(gutter(COLUMN), space::S4);
     }
 }

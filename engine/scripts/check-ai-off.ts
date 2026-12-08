@@ -222,8 +222,9 @@ async function exercise(theme: "light" | "dark") {
     click(sidebar.hwnd, 30 * scale, bottom - top - 21 * scale);
     await line("ui: library opened (History)");
     const library = await view("library", extra);
-    // Threads are listed in Archive, the second section: 126 DIPs in, 32 down.
-    click(library.hwnd, 126 * scale, 32 * scale);
+    // Threads are listed in Archive. The section row logs where each item is.
+    const [archiveX, archiveY] = (await line("ui: library section Archive ")).split(" ").slice(-2).map(Number);
+    click(library.hwnd, archiveX, archiveY);
     const [threadX, threadY] = (await line("ui: library thread target ")).split(" ").slice(-2).map(Number);
     await capture("library-archive");
     click(library.hwnd, threadX, threadY);

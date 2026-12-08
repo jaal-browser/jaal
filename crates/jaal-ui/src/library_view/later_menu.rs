@@ -5,8 +5,7 @@ use gpui::{
     relative,
 };
 
-use super::{LaterFor, LibraryView};
-use crate::icons;
+use super::{LaterFor, LibraryView, Section};
 use crate::library::{self, SnoozeChoice};
 use crate::theme::space;
 use crate::ui::{self, IconButton, MenuItem};
@@ -31,7 +30,7 @@ impl LibraryView {
         div()
             .relative()
             .child(
-                IconButton::new(id, icons::CLOCK, "Later", &self.data.theme).on_click(cx.listener(
+                IconButton::new(id, Section::Later.icon(), "Later", &self.data.theme).on_click(cx.listener(
                     move |this, _, _, cx| {
                         match &target {
                             LaterFor::Task(id) => this.selected = Some(*id),

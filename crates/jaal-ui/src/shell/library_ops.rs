@@ -626,7 +626,7 @@ impl Shell {
             let _ = self.engine.update_view(
                 self.engine_window,
                 view,
-                jaal_engine::ViewOptions::opaque(placement),
+                crate::library_view::view_options(placement),
             );
         }
     }

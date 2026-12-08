@@ -95,12 +95,8 @@ fn approval_card(
     shell: &WeakEntity<Shell>,
     theme: &Theme,
 ) -> Option<AnyElement> {
-    let Some(id) = request["id"].as_str() else {
-        return None;
-    };
-    let Some(url) = request["url"].as_str() else {
-        return None;
-    };
+    let id = request["id"].as_str()?;
+    let url = request["url"].as_str()?;
     let method = request["method"].as_str().unwrap_or("Send");
     let fields = request["fields"]
         .as_array()

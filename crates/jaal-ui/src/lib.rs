@@ -12,6 +12,8 @@
 //! - `JAAL_UI_FAKE_ROWS`: how many fixture rows to show in the sidebar
 //!   for the scroll benchmark (default none).
 //! - `JAAL_UI_THEME`: `light` or `dark` (default: the system's).
+//! - `JAAL_UI_MOCK_PROFILE`: a folder the mock reads and saves its sidebar
+//!   layout and Library in, as a profile folder (default: memory only).
 //! - `JAAL_UI_FRAME=system`: keep the system title bar.
 //! - `JAAL_UI_OVERLAYS=gpui` or `--jaal-overlays=gpui`: use the shared client overlay.
 //! - `JAAL_UI_LOG`: a file that gets one line per engine event and UI action.
@@ -35,6 +37,7 @@ pub mod command_bar;
 mod composer;
 mod crash_view;
 pub mod downloads;
+mod drag;
 mod favicons;
 mod find_bar;
 pub mod icons;

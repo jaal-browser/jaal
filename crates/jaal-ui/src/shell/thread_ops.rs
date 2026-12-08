@@ -374,7 +374,7 @@ impl Shell {
                     .iter()
                     .filter_map(|tab| self.row_for(*tab))
                     .enumerate()
-                    .map(|(index, row)| self.render_today_tab(index, row, cx))
+                    .map(|(index, row)| self.render_today_tab(index, row, None, cx))
                     .collect();
                 let count = self.related_tabs_to_thread(thread).len();
                 let thread_id = id.clone();

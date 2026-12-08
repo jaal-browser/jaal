@@ -51,7 +51,7 @@ constexpr int kChecks = 10;
 std::string AccountId(const std::string& realm, const std::u16string& username) {
   const std::string hash =
       crypto::SHA256HashString(realm + '\n' + base::UTF16ToUTF8(username));
-  return base::ToLowerASCII(base::HexEncode(hash.data(), 12));
+  return base::ToLowerASCII(base::HexEncode(std::string_view(hash).substr(0, 12)));
 }
 
 // Only logins for a web origin, never federated, blocked or PSL/grouped
@@ -67,7 +67,7 @@ bool MayFill(const StoredCredential& login) {
 }
 
 std::string Label(const GURL& url) {
-  std::string host = url.host();
+  std::string host(url.host());
   if (base::StartsWith(host, "www.")) {
     host.erase(0, 4);
   }

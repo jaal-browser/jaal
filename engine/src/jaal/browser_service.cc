@@ -23,6 +23,7 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "jaal/browser_request_guard.h"
+#include "jaal/vault.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
@@ -651,6 +652,8 @@ void BrowserService::ReadTree() {
 BrowserService::Tree BrowserService::MakeTree(
     const base::ListValue& ax_nodes) const {
   Tree next;
+  // While the vault's fill is on the page, secret fields lose their value.
+  const bool sealed = VaultTab::IsSealed(web_contents());
   for (const auto& item : ax_nodes) {
     const auto* ax = item.GetIfDict();
     if (!ax || Text(*ax, "nodeId").empty()) {
@@ -671,6 +674,10 @@ BrowserService::Tree BrowserService::MakeTree(
                     .Set("name", Text(*ax, "name.value"));
     if (const auto* value = ax->FindByDottedPath("value.value")) {
       json.Set("value", value->Clone());
+    }
+    if (sealed && IsSecretField(json)) {
+      json.Remove("value");
+      json.Set("secret", true);
     }
     if (const auto* props = ax->FindList("properties")) {
       for (const auto& prop : *props) {

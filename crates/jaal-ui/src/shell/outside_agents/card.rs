@@ -1,0 +1,109 @@
+use super::*;
+use crate::theme::TypeScale;
+use gpui::{AnyElement, SharedString, div, prelude::*, px};
+
+impl Shell {
+    pub(in crate::shell) fn outside_pairing_card(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if let Some(task) = &self.outside_agents.pending_task {
+            let theme = &self.theme;
+            let client = self.outside_agents.connected.get(&task.credential)?;
+            let operation = match &task.request {
+                Request::Exec { task } => task.chars().take(140).collect(),
+                Request::Tool { name, .. } => format!("Run {name} in the Agent profile"),
+                Request::SessionSteer { .. } => "Steer the outside session".into(),
+                _ => "Allow an outside request".into(),
+            };
+            return Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .p(px(10.))
+                    .rounded(px(10.))
+                    .bg(theme.raised)
+                    .text_color(theme.ink)
+                    .caption()
+                    .child(format!("Approve task for {}?", label(&client.executable)))
+                    .child(div().text_color(theme.ink_2).child(operation))
+                    .children(
+                        [("Approve once", true), ("Refuse task", false)]
+                            .into_iter()
+                            .map(|(title, approve)| {
+                                div()
+                                    .id(title)
+                                    .cursor_pointer()
+                                    .rounded(px(6.))
+                                    .p(px(5.))
+                                    .bg(theme.fill)
+                                    .hover(|style| style.bg(theme.fill_hover))
+                                    .child(title)
+                                    .on_click(cx.listener(move |shell, _, _, cx| {
+                                        shell.decide_outside_task(approve, cx)
+                                    }))
+                            }),
+                    )
+                    .into_any_element(),
+            );
+        }
+        let pending = self.outside_agents.pending.as_ref()?;
+        let theme = &self.theme;
+        let actions = [
+            ("Allow read and act", Some(Access::ReadAndAct)),
+            ("Allow read only", Some(Access::Read)),
+            ("Refuse", None),
+        ];
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .p(px(10.))
+                .rounded(px(10.))
+                .bg(theme.raised)
+                .text_color(theme.ink)
+                .caption()
+                .child(format!("Pair {}", label(&pending.executable)))
+                .child(
+                    div()
+                        .whitespace_normal()
+                        .text_color(theme.ink_2)
+                        .child(pending.executable.clone()),
+                )
+                .child(
+                    div()
+                        .text_color(theme.ink_2)
+                        .child("Agent profile · Agents space"),
+                )
+                .child(div().text_color(theme.ink_2).child("Any website"))
+                .child(
+                    div()
+                        .text_color(theme.ink_2)
+                        .child("Access expires after 30 days of inactivity"),
+                )
+                .children(actions.into_iter().map(|(title, access)| {
+                    div()
+                        .id(SharedString::from(title))
+                        .cursor_pointer()
+                        .rounded(px(6.))
+                        .relative()
+                        .px(px(6.))
+                        .py(px(4.))
+                        .bg(theme.fill)
+                        .hover(|style| style.bg(theme.fill_hover))
+                        .child(title)
+                        .children(crate::thread_browser_view::fixture_target(match access {
+                            Some(Access::ReadAndAct) => "pair-allow",
+                            Some(Access::Read) => "pair-read",
+                            None => "pair-refuse",
+                        }))
+                        .on_click(cx.listener(move |shell, _, _, cx| {
+                            shell.decide_outside_pairing(access, cx)
+                        }))
+                }))
+                .into_any_element(),
+        )
+    }
+}

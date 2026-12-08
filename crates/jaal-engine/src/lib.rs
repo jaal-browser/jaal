@@ -9,6 +9,7 @@ pub use jaal_engine_sys as sys;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::marker::PhantomData;
 
+mod agent_window;
 mod api;
 mod browser_service;
 mod rewind;
@@ -791,7 +792,6 @@ enum Backend {
     #[cfg(feature = "mock")]
     Mock(mock::Id),
 }
-
 macro_rules! mock_call {
     ($engine:expr, $method:ident($($arg:expr),* $(,)?)) => {
         #[cfg(feature = "mock")]

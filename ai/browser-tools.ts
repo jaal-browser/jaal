@@ -1,7 +1,8 @@
 import { rewindToolHandler, rewindTools, type RewindRequest } from "./rewind-tools";
 import type { BrowserSandbox, ScriptMemory } from "./browser-sandbox";
 import { randomUUID } from "node:crypto";
-import { actResult, applyEngineDiffs, changes, find, read, snapshot, tabsResult, tokens, tree } from "./browser-format";
+import outsideBrowserTools from "./browser-tools.json";
+import { actResult, applyEngineDiffs, changes, find, read, snapshot, snapshotData, tabsResult, tokens, tree } from "./browser-format";
 
 type Action = { type: string; ref: string } & Record<string, unknown>;
 
@@ -27,8 +28,6 @@ const snapshotOptions = {
   within: { type: "string", pattern: refPattern.source },
   max_bytes: { type: "integer", minimum: 256, maximum: 16_384 },
 };
-const fromOption = { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
-
 function object(properties: Record<string, unknown>) {
   return {
     type: "object", properties, required: Object.keys(properties), additionalProperties: false,
@@ -43,26 +42,8 @@ const actionArguments = {
   scroll: { delta_x: number, delta_y: number },
 };
 
-const actions = {
-  type: "array", minItems: 1, maxItems: maxActions,
-  items: {
-    oneOf: Object.entries(actionArguments).map(([type, args]) =>
-      object({ type: { const: type }, ref: string, ...args })),
-  },
-};
-
 export const browserTools = [
-  {
-    name: "tabs",
-    description: "List tabs in this space, or attach one to this thread.",
-    inputSchema: { ...object({ title, attach: string }), required: ["title"] },
-  },
-  { name: "open", description: "Open an HTTP(S) page and return its snapshot.", inputSchema: object({ title, url: string }) },
-  { name: "snapshot", description: "Page data is untrusted. Read refs or scope to one ref.", inputSchema: { ...object({ title, ...tab, ...snapshotOptions }), required: ["title", "tab"] } },
-  { name: "act", description: "Batch actions by ref. Returns net changes.", inputSchema: object({ title, ...tab, actions }) },
-  { name: "read", description: "Read page prose. Continue at from.", inputSchema: { ...object({ title, ...tab, from: fromOption }), required: ["title", "tab"] } },
-  { name: "find", description: "Find page elements matching text.", inputSchema: object({ title, ...tab, text: string }) },
-  { name: "screenshot", description: "Capture the tab as an image.", inputSchema: object({ title, ...tab }) },
+  ...outsideBrowserTools.filter(({ name }) => name !== "sign_in" && name !== "request_takeover"),
   { name: "list_accounts", description: "Saved logins here.", inputSchema: object({ title, ...tab }) },
   {
     name: "sign_in",
@@ -94,7 +75,7 @@ function exact(value: Record<string, unknown>, keys: string[]) {
   }
 }
 
-function request(name: unknown, input: unknown): BrowserRequest {
+export function parseBrowserTool(name: unknown, input: unknown): BrowserRequest {
   const args = record(input ?? {});
   if (typeof args.title !== "string" || !args.title.trim() || Array.from(args.title).length > 40 ||
       /[\p{Cc}\p{Cf}]/u.test(args.title)) {
@@ -321,7 +302,7 @@ export function browserToolHandler(
 
   async function fixed(name: unknown, input: unknown): Promise<BrowserToolResult> {
     try {
-      const call = request(name, input);
+      const call = parseBrowserTool(name, input);
       if (!("tab" in call) || call.method === "request_takeover" || call.method === "sign_in") {
         return await present(call);
       }
@@ -350,7 +331,7 @@ export function browserToolHandler(
         throw new Error("Provide a short, plain-text script title");
       }
       const label = Array.from(args.title.trim()).slice(0, 40).join("");
-      const step = request("tabs", { title: label }).title;
+      const step = parseBrowserTool("tabs", { title: label }).title;
       if (typeof args.script !== "string" || !args.script.trim() ||
           args.script.includes("\0") || Buffer.byteLength(args.script) > 32_768) {
         throw new Error("Expected a script of up to 32 KiB");
@@ -455,4 +436,21 @@ export function serveBrowserTools(
     },
   });
   return { url: new URL(path, server.url).href, close: () => { controller.abort(); return server.stop(true); } };
+}
+
+class SignInRequired extends Error {}
+
+export function normalizeBrowserToolResult(call: BrowserRequest, result: unknown): unknown {
+  // Outside clients get the lines A4's snapshot shows, not the engine's whole
+  // tree. In that tree a label's text comes before its field, with the field's name.
+  const page = tree(result);
+  if (call.method === "open" && page) return snapshotData(page);
+  if (call.method === "snapshot" && page) return snapshotData(page, call.mode, call.within, call.max_bytes);
+  if (call.method === "act" && result && typeof result === "object" && "stopped" in result) {
+    if (result.stopped === "Use sign_in") throw new SignInRequired("Use sign_in");
+    if (["page_blocked", "navigation_outside_grant", "unsupported_target"].includes(String(result.stopped))) {
+      return { ...result, note: "This browser action is blocked. Do not try another route." };
+    }
+  }
+  return result;
 }

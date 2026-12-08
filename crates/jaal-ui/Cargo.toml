@@ -36,6 +36,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSPathUtilities", "NSTimeZone"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+jaal-cli = { path = "../jaal-cli" }
 velopack.workspace = true
 windows = { version = "0.61", features = ["Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem"] }
 uuid = { version = "1", features = ["v4"] }

@@ -138,7 +138,7 @@ impl ThreadView {
     }
 
     fn submit(&mut self, text: &str, cx: &mut Context<Self>) {
-        if !self.can_reply || text.trim().is_empty() {
+        if !self.can_reply || self.thread.provider == "outside" || text.trim().is_empty() {
             return;
         }
         let request = if self.transcript.status == "running" {
@@ -171,6 +171,7 @@ impl Render for ThreadView {
                 .hover(|style| style.bg(theme.fill_hover))
                 .child(label)
         };
+        let outside = self.thread.provider == "outside";
         let running = self.transcript.status == "running";
         let status = match self.transcript.status.as_str() {
             "" if self.request_error.is_none() => "Thinking…",
@@ -236,7 +237,11 @@ impl Render for ThreadView {
             .request_error
             .as_ref()
             .or(self.transcript.error.as_ref());
-        let provider = if self.thread.provider == "fake" {
+        // An outside session's messages come from the agent, which its title
+        // names, not from the user or from Codex.
+        let provider = if outside {
+            "Outside agent"
+        } else if self.thread.provider == "fake" {
             "Recorded Codex"
         } else {
             "Codex"
@@ -259,18 +264,15 @@ impl Render for ThreadView {
                     .px(px(16.))
                     .py(px(12.))
                     .when(user, |view| view.rounded(px(12.)).bg(theme.fill))
-                    .child(
-                        div()
-                            .text_color(theme.ink_3)
-                            .text_size(px(12.))
-                            .child(if user {
-                                "You"
-                            } else if role == "browser" {
-                                "Browser"
-                            } else {
-                                provider
-                            }),
-                    )
+                    .child(div().text_color(theme.ink_3).text_size(px(12.)).child(
+                        if user && !outside {
+                            "You"
+                        } else if role == "browser" {
+                            "Browser"
+                        } else {
+                            provider
+                        },
+                    ))
                     .child(div().min_w_0().whitespace_normal().child(text.clone()))
                     .into_any_element()
             });
@@ -382,7 +384,14 @@ impl Render for ThreadView {
                         .child("AI is off"),
                 )
             })
-            .when(self.can_reply, |page| {
+            .when(self.can_reply && outside && running, |page| {
+                page.child(button("stop-outside", "Stop").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.request(json!({ "method": "interrupt" }), cx);
+                    },
+                )))
+            })
+            .when(self.can_reply && !outside, |page| {
                 page.child(
                     div()
                         .w_full()

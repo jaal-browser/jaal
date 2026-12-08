@@ -256,8 +256,11 @@ fn records_tab_close(
     window_closing: bool,
     closed_before_commit: bool,
     request: Option<TabClose>,
+    pinned: bool,
 ) -> bool {
-    !window_closing && !closed_before_commit && request != Some(TabClose::Unload)
+    !window_closing
+        && request != Some(TabClose::Unload)
+        && (!closed_before_commit || (pinned && request == Some(TabClose::Close)))
 }
 
 #[derive(Clone)]
@@ -752,7 +755,12 @@ impl Shell {
                 let keep_pin = request == Some(TabClose::Unload);
                 self.journal_tab(
                     tab,
-                    !records_tab_close(window_closing, closed_before_commit, request),
+                    !records_tab_close(
+                        window_closing,
+                        closed_before_commit,
+                        request,
+                        matches!(self.places.get(&tab), Some(Place::Pinned(_))),
+                    ),
                     cx,
                 );
                 self.on_tab_removed(tab, window_closing, keep_pin);
@@ -1784,14 +1792,27 @@ enum EventKind {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn only_a_tab_that_showed_a_page_leaves_a_close_in_the_journal() {
-        assert!(!super::records_tab_close(false, true, None));
-        assert!(super::records_tab_close(false, false, None));
-        assert!(!super::records_tab_close(true, false, None));
+    fn journal_keeps_explicit_pinned_closes_during_reload() {
+        assert!(!super::records_tab_close(false, true, None, false));
+        assert!(super::records_tab_close(false, false, None, false));
+        assert!(!super::records_tab_close(true, false, None, false));
+        assert!(super::records_tab_close(
+            false,
+            true,
+            Some(super::TabClose::Close),
+            true
+        ));
+        assert!(!super::records_tab_close(
+            false,
+            true,
+            Some(super::TabClose::Close),
+            false
+        ));
         assert!(!super::records_tab_close(
             false,
             false,
-            Some(super::TabClose::Unload)
+            Some(super::TabClose::Unload),
+            true
         ));
     }
     use super::*;

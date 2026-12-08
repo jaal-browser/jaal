@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use futures::channel::oneshot;
 use gpui::Context;
 use jaal_engine::{Event, RewindPage, Tab, TabState};
 
@@ -59,6 +60,7 @@ pub(super) struct Recorder {
     capture_width: Arc<AtomicU32>,
     opened: HashSet<Tab>,
     policy: Option<Rc<RecordingPolicy>>,
+    departure: Option<(Tab, oneshot::Receiver<()>)>,
 }
 
 impl Shell {
@@ -105,7 +107,9 @@ impl Shell {
                 }
                 self.rewind.forget(*tab);
             }
-            Event::BrowserLeasePaused(lease) | Event::BrowserLeaseEnded(lease) => {
+            Event::BrowserLeasePaused(lease) | Event::BrowserLeaseEnded(lease)
+                if !self.is_internal_cleanup_lease(*lease) =>
+            {
                 self.rewind.forget(lease.tab);
             }
             _ => {}
@@ -138,7 +142,7 @@ impl Shell {
             self.finish_rewind_visit(true);
             self.rewind.forget(state.tab);
         }
-        if !state.active || state.loading {
+        if !state.active {
             return;
         }
         if self
@@ -150,7 +154,9 @@ impl Shell {
             return;
         }
         self.finish_rewind_visit(false);
-        self.start_rewind_visit(state.tab, &state.url, &state.title, cx);
+        if !state.loading {
+            self.start_rewind_visit(state.tab, &state.url, &state.title, cx);
+        }
     }
 
     fn start_rewind_visit(&mut self, tab: Tab, url: &str, title: &str, cx: &mut Context<Self>) {
@@ -273,6 +279,10 @@ impl Shell {
             return;
         }
         let policy = Rc::downgrade(policy);
+        // Cleanup uses a browser lease. Keep it from attaching during the
+        // departure read, including a replacement capture after scrolling.
+        let (complete, departure) = oneshot::channel();
+        self.rewind.departure = Some((tab, departure));
         let _ = engine.rewind_read_page(tab, &expected_url, 0, move |page| {
             let (Some(policy), Ok(mut page)) = (policy.upgrade(), page) else {
                 return;
@@ -314,11 +324,24 @@ impl Shell {
                         let _ = writer
                             .try_send(Write::Visit(Box::new(FinishedVisit { page, ..finished })));
                     }
+                    drop(complete);
                 });
             } else {
                 let _ = writer.try_send(Write::Visit(Box::new(finished)));
             }
         });
+    }
+
+    pub(super) fn take_rewind_departure(&mut self, tab: Tab) -> Option<oneshot::Receiver<()>> {
+        if self
+            .rewind
+            .departure
+            .as_ref()
+            .is_some_and(|(leaving, _)| *leaving == tab)
+        {
+            return self.rewind.departure.take().map(|(_, departure)| departure);
+        }
+        None
     }
 
     pub(super) fn rewind_checkpoint(&self) {

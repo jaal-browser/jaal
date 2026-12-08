@@ -270,21 +270,28 @@ fn offer<'a>(hits: &mut Vec<(i32, Hit<'a>)>, mut score: i32, hit: Hit<'a>) {
             .iter()
             .position(|(_, old)| old.url().is_some_and(|old| bar_model::same_page(old, url)))
     {
-        // One row per page. A Library entry keeps its own kind and pick,
-        // at the better of the two scores.
-        match (hits[at].1.in_library(), hit.in_library()) {
-            (true, false) => {
-                if hits[at].0 < score {
-                    let (_, library) = hits.remove(at);
-                    offer(hits, score, library);
-                }
-                return;
+        // One row per page, at the better of the two scores. An open tab
+        // keeps it, so Enter switches to the tab instead of reopening a
+        // copy; then a Library entry, with its own kind and pick.
+        let rank = |hit: &Hit<'_>| match hit {
+            Hit::Tab(_) => 2,
+            hit if hit.in_library() => 1,
+            _ => 0,
+        };
+        let (old_score, old_rank, new_rank) = (hits[at].0, rank(&hits[at].1), rank(&hit));
+        if old_rank > new_rank {
+            if old_score < score {
+                let (_, old) = hits.remove(at);
+                offer(hits, score, old);
             }
-            (false, true) => score = score.max(hits.remove(at).0),
-            _ if hits[at].0 >= score => return,
-            _ => {
-                hits.remove(at);
-            }
+            return;
+        }
+        if old_rank < new_rank {
+            score = score.max(hits.remove(at).0);
+        } else if old_score >= score {
+            return;
+        } else {
+            hits.remove(at);
         }
     }
     let at = hits.partition_point(|(old, _)| *old >= score);
@@ -641,21 +648,20 @@ fn library_row(text: &str, hits: &[(i32, Hit<'_>)], library: &[Entry]) -> Option
         return None;
     }
     let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
-    let (mut history, mut later, mut saved, mut downloads) = (0, 0, 0, 0);
+    // Closed and archived tasks list in Archive; the Library's History is Chrome's.
+    let (mut archive, mut later, mut saved, mut downloads) = (0, 0, 0, 0);
     for entry in library.iter().filter(|entry| entry.in_library()) {
         if !entry.matches_words(&words) {
             continue;
         }
         match entry.source() {
             Source::Download => downloads += 1,
-            source => {
-                history += 1;
-                later += usize::from(source == Source::Later);
-                saved += usize::from(source == Source::Saved);
-            }
+            Source::Later => later += 1,
+            Source::Saved => saved += 1,
+            _ => archive += 1,
         }
     }
-    if history + downloads == 0 {
+    if archive + later + saved + downloads == 0 {
         return None;
     }
     let best = hits.iter().find_map(|(_, hit)| match hit {
@@ -666,12 +672,14 @@ fn library_row(text: &str, hits: &[(i32, Hit<'_>)], library: &[Entry]) -> Option
         Some(Source::Later) => Section::Later,
         Some(Source::Saved) => Section::Saved,
         Some(Source::Download) => Section::Downloads,
-        Some(_) => Section::History,
-        None if history > 0 => Section::History,
+        Some(_) => Section::Archive,
+        None if archive > 0 => Section::Archive,
+        None if later > 0 => Section::Later,
+        None if saved > 0 => Section::Saved,
         None => Section::Downloads,
     };
     let counts: Vec<String> = [
-        (history, "History"),
+        (archive, "Archive"),
         (later, "Later"),
         (saved, "Saved"),
         (downloads, "Downloads"),

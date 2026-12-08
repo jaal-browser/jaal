@@ -2,7 +2,7 @@
   "files": {
     "crates/jaal-engine/src/lib.rs": 2153,
     "crates/jaal-engine/src/tests.rs": 2357,
-    "crates/jaal-ui/src/command_bar.rs": 1005,
+    "crates/jaal-ui/src/command_bar.rs": 991,
     "crates/jaal-ui/src/library.rs": 873,
     "crates/jaal-ui/src/onboarding/import.rs": 1526,
     "crates/jaal-ui/src/onboarding/mod.rs": 1135,

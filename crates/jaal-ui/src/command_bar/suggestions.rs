@@ -20,7 +20,14 @@ impl CommandBar {
             ));
         }
         self.suggestions = suggestions;
-        if self.commands_mode || self.original_address_selected {
+        // The model list, the Connect row and the `@` list own the list
+        // while they show, so a late answer for the same text stays out.
+        if self.commands_mode
+            || self.original_address_selected
+            || self.choosing_model
+            || self.needs_provider
+            || self.mention.is_some()
+        {
             return;
         }
         let chrome = bar_model::for_typed(

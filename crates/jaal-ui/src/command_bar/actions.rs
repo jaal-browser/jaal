@@ -1,6 +1,24 @@
 use super::*;
 
 impl CommandBar {
+    /// A new size or place after the window or the sidebar changed.
+    pub(crate) fn set_fit(&mut self, fit: Fit, cx: &mut Context<Self>) {
+        if fit == self.fit {
+            return;
+        }
+        self.fit = fit;
+        if !self.engine.is_mock()
+            && let Some(view) = self.view
+        {
+            let _ = self.engine.update_view(
+                self.engine_window,
+                view,
+                view_options(self.list_height(), fit),
+            );
+        }
+        cx.notify();
+    }
+
     pub(super) fn accept_cleanup_rule(&mut self, cx: &mut Context<Self>) -> bool {
         if self.context.ai_available
             && self.commands_mode
@@ -130,5 +148,29 @@ impl CommandBar {
             });
             cx.notify();
         }
+    }
+
+    pub(super) fn search_library(&mut self, cx: &mut Context<Self>) {
+        let query = self.typed.trim().to_owned();
+        let pick = self
+            .results
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                // The Library search row for these words, not another
+                // Library-block row such as Make default or Open the Library.
+                Block::Library(row)
+                    if !query.is_empty()
+                        && matches!(&row.pick, Pick::OpenLibrary(_, words) if *words == query) =>
+                {
+                    Some(row.pick.clone())
+                }
+                _ => None,
+            })
+            .unwrap_or(Pick::OpenLibrary(
+                crate::library_view::Section::History,
+                query,
+            ));
+        self.finish(pick, cx);
     }
 }

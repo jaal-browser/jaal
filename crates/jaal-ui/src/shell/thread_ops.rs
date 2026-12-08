@@ -70,6 +70,7 @@ impl Shell {
                     )
                 })
             })
+            .take(crate::composer::MAX_TABS)
             .collect();
         self.show_thread(thread.clone(), cx);
         let run = ai::id();

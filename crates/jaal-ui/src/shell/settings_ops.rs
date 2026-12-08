@@ -139,7 +139,11 @@ impl Shell {
         if let Some(view) = self.settings_view.take() {
             view.close(self.engine, self.engine_window, cx);
             log("ui: settings closed");
-            if let Some((prompt, context)) = self.ai.pending_ask.take() {
+            // Only the user's own close (its button, Ctrl+W) answers a
+            // waiting Ask. Settings also closes when a tab, the Library or a
+            // link such as a provider's "Get it" opens, and the prompt waits
+            // through those for the next time Settings closes.
+            if refocus && let Some((prompt, context)) = self.ai.pending_ask.take() {
                 // Connected while the prompt waited: it goes now, on the
                 // default.
                 if self.signed_in_providers().next().is_some() {

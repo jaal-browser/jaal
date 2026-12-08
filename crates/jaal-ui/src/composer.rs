@@ -10,4 +10,4 @@ pub(crate) use intent::{
     suffix,
 };
 pub(crate) use learning::Learning;
-pub(crate) use mention::{mention_query, mention_rows, without_mention};
+pub(crate) use mention::{MAX_TABS, mention_query, mention_rows, without_mention};

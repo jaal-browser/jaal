@@ -164,6 +164,17 @@ impl Shell {
     }
 
     /// The bar's width and place for this window's size and layout.
+    /// The window or the sidebar changed under an open bar: fit it again.
+    pub(super) fn refit_command_bar(&self, cx: &mut Context<Self>) {
+        let Some(bar) = self.command_bar.as_ref().map(|bar| bar.entity.clone()) else {
+            return;
+        };
+        let fit = self.bar_fit();
+        // A layout change can come from inside the bar's own update, such as
+        // a pick that opens the Library.
+        cx.defer(move |cx| bar.update(cx, |bar, cx| bar.set_fit(fit, cx)));
+    }
+
     fn bar_fit(&self) -> Fit {
         let (width, height) = self.info.map_or((i32::MAX, i32::MAX), |info| {
             (info.client_width, info.client_height)

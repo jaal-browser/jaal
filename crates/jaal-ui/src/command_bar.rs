@@ -474,6 +474,10 @@ impl CommandBar {
         self.original_address_selected = false;
         self.learning_prefix = None;
         let mut text = text.to_string();
+        // One Backspace in the empty field takes back one thing: the
+        // commands, else the last tab given.
+        let backspace_empty = deleted && text.is_empty() && self.typed.is_empty();
+        let was_commands = self.commands_mode;
         if !self.commands_mode && text.starts_with('>') {
             // `>` turns the bar into the command list; the field keeps what
             // follows it.
@@ -483,7 +487,7 @@ impl CommandBar {
             self.input.update(cx, |input, cx| input.set_text(rest, cx));
             self.update_placeholder(cx);
             log("ui: bar commands mode");
-        } else if self.commands_mode && deleted && text.is_empty() && self.typed.is_empty() {
+        } else if self.commands_mode && backspace_empty {
             // Backspace in the empty field leaves the commands.
             self.commands_mode = false;
             self.update_placeholder(cx);
@@ -499,8 +503,7 @@ impl CommandBar {
             self.draft_route =
                 (self.context.mode == BarMode::Ask && !self.commands_mode).then_some("Ask");
         }
-        // Backspace in the empty field takes back the last tab given.
-        if !self.commands_mode && deleted && text.is_empty() && self.typed.is_empty() {
+        if !was_commands && backspace_empty {
             if let Some(open) = self.mentions.pop() {
                 log(&format!("ui: bar removed {:?}", open.title));
             } else if self.on_ask_route() {
@@ -706,23 +709,6 @@ impl CommandBar {
             );
         }
         cx.notify();
-    }
-
-    fn search_library(&mut self, cx: &mut Context<Self>) {
-        let query = self.typed.trim().to_owned();
-        let pick = self
-            .results
-            .blocks
-            .iter()
-            .find_map(|block| match block {
-                Block::Library(row) if !query.is_empty() => Some(row.pick.clone()),
-                _ => None,
-            })
-            .unwrap_or(Pick::OpenLibrary(
-                crate::library_view::Section::History,
-                query,
-            ));
-        self.finish(pick, cx);
     }
 
     fn finish(&mut self, pick: Pick, cx: &mut Context<Self>) {

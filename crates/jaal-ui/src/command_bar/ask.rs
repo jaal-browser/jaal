@@ -122,16 +122,19 @@ impl CommandBar {
             return;
         }
         self.choosing_model = !self.choosing_model;
-        let current = self.current_model();
-        self.selected = Some(if self.choosing_model {
-            choices
-                .iter()
-                .position(|choice| *choice == current)
-                .unwrap_or(0)
-        } else {
-            0
-        });
+        // Selected only once the list is rebuilt: show_results would look
+        // for the old list's row at the model's index.
+        self.selected = None;
         self.show_results(cx);
+        let current = self.current_model();
+        self.selected = if self.choosing_model {
+            choices.iter().position(|choice| *choice == current)
+        } else {
+            self.selected
+        }
+        .or(Some(0));
+        self.reveal_selected();
+        cx.notify();
         log(&format!("ui: bar model list {}", self.choosing_model));
     }
 
@@ -151,6 +154,10 @@ impl CommandBar {
     /// more until Esc or a send.
     pub(super) fn add_mention(&mut self, tabs: &[jaal_engine::Tab], cx: &mut Context<Self>) {
         for &tab in tabs {
+            if self.mentioned().len() >= composer::MAX_TABS {
+                log("ui: bar mention skipped, the thread has all the tabs it takes");
+                break;
+            }
             let Some(open) = self
                 .context
                 .close_targets

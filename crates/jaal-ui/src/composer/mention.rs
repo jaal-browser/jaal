@@ -5,11 +5,14 @@
 use crate::bar_model::{self, Block, OpenTab, Pick, Results};
 use jaal_engine::Tab;
 
+/// The most tabs one Ask carries: jaal-ai gives the model no more
+/// (`ai/main.ts`).
+pub(crate) const MAX_TABS: usize = 8;
+
 /// The words after an `@` that starts the field's last word, while it is
 /// being typed: "summarize @git" is "git", "a@b.c" is nothing.
 pub(crate) fn mention_query(text: &str) -> Option<&str> {
-    let start = text.rfind(char::is_whitespace).map_or(0, |at| at + 1);
-    text[start..].strip_prefix('@')
+    text.rsplit(char::is_whitespace).next()?.strip_prefix('@')
 }
 
 /// The field without the `@word` being typed.
@@ -62,6 +65,14 @@ pub(crate) fn mention_rows(
     given: &[Tab],
     this_tab: Option<Tab>,
 ) -> Results {
+    if given.len() >= MAX_TABS {
+        return Results {
+            blocks: vec![
+                Block::Section("Add tabs to this thread"),
+                Block::Note(format!("A thread takes {MAX_TABS} tabs at most")),
+            ],
+        };
+    }
     let query = query.to_lowercase();
     let found = |open: &&OpenTab| {
         !given.contains(&open.tab)
@@ -105,17 +116,23 @@ pub(crate) fn mention_rows(
         blocks.push(Block::Section("Pinned"));
         blocks.extend(pinned.iter().take(3).map(|open| row(open, None)));
     }
-    let all: Vec<Tab> = tabs
+    let mut all: Vec<Tab> = tabs
         .iter()
         .filter(|open| !open.pinned && !given.contains(&open.tab))
         .map(|open| open.tab)
         .collect();
+    let today_count = all.len();
+    all.truncate(MAX_TABS - given.len());
     if query.is_empty() && all.len() > 1 {
         blocks.push(Block::Row(bar_model::Row {
-            pick: Pick::MentionAll(all.clone()),
+            detail: if all.len() < today_count {
+                format!("The first {} of {today_count} tabs", all.len())
+            } else {
+                format!("{today_count} tabs")
+            },
+            pick: Pick::MentionAll(all),
             lead: bar_model::Lead::Glyph(crate::icons::SPACES),
             title: "All of Today".into(),
-            detail: format!("{} tabs", all.len()),
             kind: String::new(),
             keys: "",
             fill: String::new(),
@@ -217,6 +234,45 @@ mod tests {
         assert_eq!(
             titles(&mention_rows("", &tabs, &given, None)),
             ["[Add tabs to this thread]", "[Pinned]", "GitHub"]
+        );
+    }
+
+    #[test]
+    fn wide_whitespace_before_an_at_sign_still_finds_the_word() {
+        // A no-break space pasted from a page is two bytes; an ideographic
+        // space is three.
+        assert_eq!(mention_query("summarize\u{a0}@git"), Some("git"));
+        assert_eq!(mention_query("要約\u{3000}@git"), Some("git"));
+        assert_eq!(mention_query("foo\u{a0}bar"), None);
+    }
+
+    #[test]
+    fn all_of_today_offers_only_as_many_tabs_as_a_thread_takes() {
+        let tabs: Vec<OpenTab> = (0..20)
+            .map(|slot| {
+                open(
+                    slot,
+                    &format!("Tab {slot}"),
+                    &format!("https://t{slot}.test/"),
+                    false,
+                )
+            })
+            .collect();
+        let given = [tabs[0].tab, tabs[1].tab];
+        let results = mention_rows("", &tabs, &given, None);
+        let Some(Block::Row(all)) = results.blocks.last() else {
+            panic!("no All of Today row");
+        };
+        assert_eq!(all.title, "All of Today");
+        assert_eq!(all.detail, "The first 6 of 18 tabs");
+        assert!(matches!(&all.pick, Pick::MentionAll(picked) if picked.len() == MAX_TABS - 2));
+        // A thread with all it takes offers nothing more.
+        let full: Vec<Tab> = tabs.iter().take(MAX_TABS).map(|open| open.tab).collect();
+        assert_eq!(
+            mention_rows("", &tabs, &full, None).blocks.last(),
+            Some(&Block::Note(format!(
+                "A thread takes {MAX_TABS} tabs at most"
+            )))
         );
     }
 }

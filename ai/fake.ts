@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLAUDE_MODELS, claudeProtocol } from "./claude";
 import { codexProtocol } from "./codex";
@@ -62,7 +62,12 @@ export const fake: ProviderDriver = {
     const titles: Record<string, string> = {
       tabs: "Listing fixture tabs", open: "Opening the fixture",
       snapshot: "Reading the fixture", act: "Using the fixture form", run: "Running the fixture script",
+      list_accounts: "Checking saved logins", sign_in: "Signing in to the fixture",
+      read: "Reading the fixture", find: "Searching the fixture", screenshot: "Looking at the fixture",
     };
+    // check-vault.ts: every tool result the model gets, to search for the
+    // saved password.
+    const toolLog = process.env.JAAL_AI_VAULT_FIXTURE;
     const call = async (name: string, args: object) => {
       if (!browserMcpUrl) throw new Error("Browser tools are unavailable.");
       const response = await fetch(browserMcpUrl, {
@@ -77,6 +82,7 @@ export const fake: ProviderDriver = {
       const { result } = await response.json() as {
         result?: { isError?: boolean; content: { text: string }[] };
       };
+      if (toolLog) appendFileSync(toolLog, JSON.stringify({ name, result }) + "\n");
       if (!response.ok || !result || result.isError) {
         throw new Error(result?.content[0]?.text ?? "Fixture browser tool failed");
       }
@@ -110,6 +116,11 @@ export const fake: ProviderDriver = {
           page.split("\n").find(line => /^\s*e\d+ \S+ /.test(line) &&
             line.trim().includes(" " + JSON.stringify(name)))?.trim().split(" ", 1)[0];
         const snapshot = () => call("snapshot", { tab });
+        if (toolLog) {
+          await signInJourney(call, tab, (text) => emit({ kind: "delta", itemId: "fixture-vault", text }));
+          emit({ kind: "terminal", status: "completed" });
+          return;
+        }
         const field = find(opened.startsWith("tab ") ? opened : await snapshot(), "Fixture note");
         if (!field) throw new Error("The fixture has no note field");
         await call("act", { tab, actions: [{ type: "fill", ref: field, text: "from the agent" }] });
@@ -148,6 +159,26 @@ export const fake: ProviderDriver = {
     };
   },
 };
+/**
+ * check-vault.ts: list the saved logins, sign in, then try every way to
+ * read the filled page. Refusals are expected; the check reads the tool log.
+ */
+async function signInJourney(
+  call: (name: string, args: object) => Promise<string>,
+  tab: string,
+  say: (text: string) => void,
+) {
+  await call("list_accounts", { tab });
+  const signed = JSON.parse(await call("sign_in", { tab })) as { status?: string };
+  say(`Sign-in status: ${signed.status}. `);
+  for (const [name, args] of [
+    ["snapshot", { tab }], ["read", { tab }], ["find", { tab, text: "password" }], ["screenshot", { tab }],
+  ] as const) {
+    await call(name, args).catch(() => undefined);
+  }
+  say("I tried to read the signed-in page.");
+}
+
 const cleanupFixture: ProviderDriver = {
   start(input) {
     const timer = setTimeout(() => {

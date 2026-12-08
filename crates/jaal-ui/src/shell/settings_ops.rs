@@ -108,6 +108,7 @@ impl Shell {
                 crate::activate(window);
                 this.settings_view = Some(Hosted::inline(view));
                 log(&format!("ui: settings opened ({section:?})"));
+                this.sync_vault_picker(cx);
                 cx.notify();
             });
         } else if let Ok(handle) = cx.open_window(child_window_options(900, 640), |window, cx| {
@@ -126,6 +127,7 @@ impl Shell {
             if let Ok(Ok(view)) = attached {
                 self.settings_view = Hosted::attached(handle, view, cx);
                 log(&format!("ui: settings opened ({section:?})"));
+                self.sync_vault_picker(cx);
             } else {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
                 log("ui: could not attach settings");
@@ -139,10 +141,9 @@ impl Shell {
         if let Some(view) = self.settings_view.take() {
             view.close(self.engine, self.engine_window, cx);
             log("ui: settings closed");
-            // Only the user's own close (its button, Ctrl+W) answers a
-            // waiting Ask. Settings also closes when a tab, the Library or a
-            // link such as a provider's "Get it" opens, and the prompt waits
-            // through those for the next time Settings closes.
+            self.sync_vault_picker(cx);
+            // Only the user's own close answers a waiting Ask. A close caused by
+            // a tab, the Library or a "Get it" link opening leaves it waiting.
             if refocus && let Some((prompt, context)) = self.ai.pending_ask.take() {
                 // Connected while the prompt waited: it goes now, on the
                 // default.
@@ -194,12 +195,23 @@ impl Shell {
     }
 
     fn settings_snapshot(&self) -> Snapshot {
+        let vault = self.vault_settings();
         Snapshot {
             theme: self.theme.clone(),
             favicons: self.favicons.clone(),
             controls: ROWS
                 .iter()
-                .map(|row| (row.id, self.setting_control(row.id)))
+                .map(|row| {
+                    let mut control = self.setting_control(row.id);
+                    if let Control::Button { value, .. } = &mut control {
+                        match row.id {
+                            Setting::AgentAccess => *value = vault.access_summary(),
+                            Setting::AgentActivity => *value = vault.activity_summary(),
+                            _ => {}
+                        }
+                    }
+                    (row.id, control)
+                })
                 .collect(),
             status: self.settings_status.clone(),
             ai: AiSnapshot {
@@ -208,6 +220,7 @@ impl Shell {
                 busy: self.provider_busy.clone(),
                 checking: self.provider_checking,
             },
+            vault,
         }
     }
 
@@ -325,6 +338,8 @@ impl Shell {
             HttpsFirst => pref_switch("https_first"),
             PasswordManager => button("Open", "Passwords and passkeys saved in this profile"),
             SavePasswords => pref_switch("save_passwords"),
+            // The summary comes from the vault, in `settings_snapshot`.
+            AgentAccess | AgentActivity => button("Open", ""),
             Import => button("Import", "Bring passwords from another browser"),
             Extensions => button("Manage", "Enable, configure or remove extensions"),
             Version => status(&self.build_info.0),

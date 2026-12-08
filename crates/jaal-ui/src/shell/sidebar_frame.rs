@@ -559,6 +559,23 @@ impl Render for Shell {
                 gpui::deferred(overlay::place(window, placement).child(bar.entity.clone()))
                     .with_priority(3)
             });
+        let vault_picker = self
+            .thread_browser
+            .picker
+            .as_ref()
+            .filter(|(picker, _)| picker.child.is_none())
+            .map(|(picker, _)| {
+                let pending = &picker.entity.read(cx).pending;
+                let size = window.viewport_size();
+                let placement = crate::vault_view::placement(
+                    pending.field,
+                    pending.accounts.len(),
+                    self.page_left(),
+                    (f32::from(size.width) as i32, f32::from(size.height) as i32),
+                );
+                gpui::deferred(overlay::place(window, placement).child(picker.entity.clone()))
+                    .with_priority(3)
+            });
         let library = self
             .library_view
             .as_ref()
@@ -630,6 +647,7 @@ impl Render for Shell {
             .children(outside)
             .children(sidebar)
             .children(find_bar)
+            .children(vault_picker)
             .children(command_bar)
             .children(prompt_scrim)
             .children(prompt)

@@ -4,14 +4,16 @@
 # setup, the cost and what is known to fail.
 #
 # Cloud builds cost money and need the developer's go (AGENTS.md › Safety):
-# this workflow only starts by hand, from the Actions tab or
-# `gh workflow run engine-windows.yml`. Never add a push or pull_request
-# trigger to it.
+# start this workflow with engine/scripts/depot.ts. Keep the trigger manual.
 name: Engine (Windows)
 
 on:
   workflow_dispatch:
     inputs:
+      checked_sha:
+        description: Commit verified by engine/scripts/depot.ts
+        type: string
+        required: true
       args:
         description: GN args file in engine/args
         type: choice
@@ -24,9 +26,8 @@ on:
         type: choice
         options:
           - blacksmith-32vcpu-windows-2025
-          - depot-windows-2025-64
           - depot-windows-2025-32
-        default: depot-windows-2025-64
+        default: depot-windows-2025-32
       preflight_only:
         description: Check runner disk space without fetching or building Chromium
         type: boolean
@@ -54,7 +55,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the verified commit and runner
+        env:
+          CHECKED_SHA: ${{ inputs.checked_sha }}
+          REQUESTED_RUNNER: ${{ inputs.runner }}
+        run: |
+          if [[ "$CHECKED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::The dispatched commit differs from the local compile check."
+            exit 1
+          fi
+          case "$REQUESTED_RUNNER" in
+            depot-windows-2025-32|blacksmith-32vcpu-windows-2025) ;;
+            *) echo "::error::Unsupported Windows runner."; exit 1 ;;
+          esac
+
   preflight:
+    needs: verify-dispatch
     if: inputs.preflight_only
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
@@ -68,6 +87,7 @@ jobs:
         run: ./engine/scripts/ci-windows-disk.ps1
 
   build:
+    needs: verify-dispatch
     if: '!inputs.preflight_only'
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 720
@@ -233,13 +253,17 @@ jobs:
       - name: Check the tree
         run: bun engine/scripts/check.ts
 
+      - name: Compile jaal sources and standalone headers
+        id: compile-check
+        run: bun engine/scripts/build.ts --compile-check --args $env:ARGS --out $env:ARGS --jobs ([Environment]::ProcessorCount)
+
       - name: Build the engine
         id: build
         run: bun engine/scripts/build.ts --args $env:ARGS --out $env:ARGS --jobs ([Environment]::ProcessorCount)
 
       # Saved even when the build fails: the next run continues from here.
       - name: Save the build folder
-        if: always() && inputs.reuse_out && (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
+        if: always() && inputs.reuse_out && (steps.compile-check.outcome == 'failure' || steps.build.outcome == 'success' || steps.build.outcome == 'failure')
         uses: actions/cache/save@v4
         with:
           path: ${{ env.JAAL_CHROMIUM_SRC }}\out\${{ inputs.args }}
@@ -367,19 +391,25 @@ jobs:
 
       # On an inactive desktop Chromium's network service can die during startup.
       - name: Check the optimized browser
+        timeout-minutes: 30
         run: bun engine/scripts/checks.ts --jobs 1 --runner-desktop
 
       - name: Run the daily-use check
         if: '!cancelled() && steps.install.outcome == ''success'''
+        # check-daily includes a 30-minute soak after its smoke checks.
+        timeout-minutes: 45
         run: bun engine/scripts/check-daily.ts
 
       - name: Upload browser check evidence
-        if: '!cancelled() && (steps.install.outcome == ''success'' || steps.install.outcome == ''failure'')'
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: windows-browser-checks
           path: |
             target/profiles/check-runs
+            target/profiles/browser-service/run-*/*.log
+            target/profiles/ai-browser-*/run-*/*.log
+            target/profiles/ai-browser-*/run-*/*.png
             target/profiles/engine-*/run-*/*.log
             target/profiles/engine-*/run-*/*.png
             target/profiles/engine-*/run-*/shots/*.png
@@ -392,7 +422,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: build-log-${{ env.N }}-windows-x64
-          path: ${{ env.CHROMIUM_ROOT }}\build-${{ inputs.args }}.log
+          path: |
+            ${{ env.CHROMIUM_ROOT }}\build-${{ inputs.args }}.log
+            ${{ env.CHROMIUM_ROOT }}\compile-check-${{ inputs.args }}.log
           if-no-files-found: ignore
 
   draft-release:

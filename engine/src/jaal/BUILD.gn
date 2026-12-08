@@ -1,127 +1,149 @@
 # jaal's layer inside Chrome, copied into the Chromium tree as //jaal by
 # engine/scripts/apply.ts. chrome_dll depends on it (patches/jaal/).
 
+hook_headers = [
+  "autoplay_flags.h",
+  "hooks.h",
+]
+
 source_set("hooks") {
   # Header only. Chrome's files include it with `// nogncheck`, and each hook
   # is defined in the Chrome file that reads it.
-  sources = [
-    "autoplay_flags.h",
-    "hooks.h",
-  ]
+  sources = hook_headers
 }
 
-source_set("jaal") {
-  sources = [
-    "browser_service.cc",
-    "browser_service.h",
-    "browser_window.cc",
-    "browser_window.h",
-    "downloads.cc",
-    "downloads.h",
-    "suggestions.cc",
-    "suggestions.h",
-    "engine.cc",
-    "engine.h",
-    "extensions.cc",
-    "extensions.h",
-    "import_session.cc",
-    "import_sources.cc",
-    "import_sources.h",
-    "importer.cc",
-    "importer.h",
-    "location_bar.cc",
-    "location_bar.h",
-    "main_delegate.cc",
-    "main_delegate.h",
-    "modal_dialog_host.cc",
-    "modal_dialog_host.h",
-    "public/jaal_engine.h",
-    "toolbar_button_provider.cc",
-    "toolbar_button_provider.h",
-  ]
+jaal_sources = [
+  "browser_service.cc",
+  "browser_service.h",
+  "browser_window.cc",
+  "browser_window.h",
+  "downloads.cc",
+  "downloads.h",
+  "engine.cc",
+  "engine.h",
+  "extensions.cc",
+  "extensions.h",
+  "import_session.cc",
+  "import_sources.cc",
+  "import_sources.h",
+  "importer.cc",
+  "importer.h",
+  "location_bar.cc",
+  "location_bar.h",
+  "main_delegate.cc",
+  "main_delegate.h",
+  "modal_dialog_host.cc",
+  "modal_dialog_host.h",
+  "public/jaal_engine.h",
+  "suggestions.cc",
+  "suggestions.h",
+  "toolbar_button_provider.cc",
+  "toolbar_button_provider.h",
+]
+if (is_mac) {
+  jaal_sources += [ "browser_window_mac.mm" ]
+}
 
-  public_deps = [ ":hooks" ]
-  deps = [
-    "//base",
-    "//cc/paint",
-    "//chrome/browser",
-    "//chrome/browser/content_settings:content_settings_factory",
-    "//chrome/browser/extensions",
-    "//chrome/browser/favicon",
-    "//chrome/browser/prefs:util",
-    "//chrome/browser/profiles:profile",
-    "//chrome/browser/sessions",
-    "//chrome/browser/ui",
-    "//chrome/browser/ui/views/autofill:autofill_bubble_handler_impl",
-    "//chrome/browser/ui/views/extensions:extensions_views_utils",
-    "//chrome/browser/ui/views/frame:toolbar_button_provider",
-    "//chrome/common",
-    "//chrome/browser/download",
-    "//components/download/content/public",
-    "//components/download/public/common:public",
-    "//components/favicon/content",
-    "//components/favicon/core",
-    "//components/favicon_base",
-    "//components/find_in_page",
-    "//components/sessions",
-    "//components/input",
-    "//components/keep_alive_registry",
-    "//components/zoom",
-    "//chrome/browser/autocomplete",
-    "//components/omnibox/browser",
-    "//chrome/browser/affiliations",
-    "//chrome/browser/bookmarks",
-    "//chrome/browser/history",
-    "//chrome/browser/importer",
-    "//chrome/app:generated_resources",
-    "//chrome/common/importer:interfaces",
-    "//chrome/browser/password_manager/factories",
-    "//chrome/browser/search_engines",
-    "//components/bookmarks/browser",
-    "//components/content_settings/core/browser",
-    "//components/content_settings/core/common",
-    "//components/prefs",
-    "//components/crx_file",
-    "//components/history/core/browser",
-    "//components/password_manager/core/browser",
-    "//components/password_manager/core/browser/import:importer",
-    "//components/password_manager/core/browser/ui",
-    "//components/password_manager/core/common",
-    "//components/keyed_service/core",
-    "//components/search_engines",
-    "//components/user_data_importer/common",
-    "//sql",
-    "//third_party/metrics_proto",
-    "//components/web_modal",
-    "//ui/base/ime",
-    "//ui/compositor",
-    "//ui/events",
-    "//content/public/browser",
-    "//content/public/common",
-    "//extensions/browser",
-    "//extensions/common",
-    "//media",
-    "//skia",
-    "//ui/base",
-    "//ui/display",
-    "//ui/gfx",
-    "//ui/gfx/codec",
-    "//ui/gfx/geometry",
-    "//ui/native_theme",
-    "//ui/views",
-    "//ui/content_accelerators",
-    "//ui/views/controls/webview",
-    "//services/media_session/public/mojom",
-    "//net",
-    "//url",
-  ]
+template("jaal_source_set") {
+  source_set(target_name) {
+    forward_variables_from(invoker,
+                           [
+                             "sources",
+                             "testonly",
+                           ])
+    public_deps = [ ":hooks" ]
+    deps = [
+      "//base",
+      "//cc/paint",
+      "//chrome/app:generated_resources",
+      "//chrome/browser",
+      "//chrome/browser/affiliations",
+      "//chrome/browser/autocomplete",
+      "//chrome/browser/bookmarks",
+      "//chrome/browser/content_settings:content_settings_factory",
+      "//chrome/browser/download",
+      "//chrome/browser/extensions",
+      "//chrome/browser/favicon",
+      "//chrome/browser/history",
+      "//chrome/browser/importer",
+      "//chrome/browser/password_manager/factories",
+      "//chrome/browser/prefs:util",
+      "//chrome/browser/profiles:profile",
+      "//chrome/browser/search_engines",
+      "//chrome/browser/sessions",
+      "//chrome/browser/ui",
+      "//chrome/browser/ui/views/autofill:autofill_bubble_handler_impl",
+      "//chrome/browser/ui/views/extensions:extensions_views_utils",
+      "//chrome/browser/ui/views/frame:toolbar_button_provider",
+      "//chrome/common",
+      "//chrome/common/importer:interfaces",
+      "//components/bookmarks/browser",
+      "//components/content_settings/core/browser",
+      "//components/content_settings/core/common",
+      "//components/crx_file",
+      "//components/download/content/public",
+      "//components/download/public/common:public",
+      "//components/favicon/content",
+      "//components/favicon/core",
+      "//components/favicon_base",
+      "//components/find_in_page",
+      "//components/history/core/browser",
+      "//components/input",
+      "//components/keep_alive_registry",
+      "//components/keyed_service/core",
+      "//components/omnibox/browser",
+      "//components/password_manager/core/browser",
+      "//components/password_manager/core/browser/import:importer",
+      "//components/password_manager/core/browser/ui",
+      "//components/password_manager/core/common",
+      "//components/prefs",
+      "//components/search_engines",
+      "//components/sessions",
+      "//components/user_data_importer/common",
+      "//components/web_modal",
+      "//components/zoom",
+      "//content/public/browser",
+      "//content/public/common",
+      "//extensions/browser",
+      "//extensions/common",
+      "//media",
+      "//net",
+      "//services/media_session/public/mojom",
+      "//skia",
+      "//sql",
+      "//third_party/metrics_proto",
+      "//ui/base",
+      "//ui/base/ime",
+      "//ui/compositor",
+      "//ui/content_accelerators",
+      "//ui/display",
+      "//ui/events",
+      "//ui/gfx",
+      "//ui/gfx/codec",
+      "//ui/gfx/geometry",
+      "//ui/native_theme",
+      "//ui/views",
+      "//ui/views/controls/webview",
+      "//url",
+    ]
 
-  if (is_win) {
-    deps += [ "//ui/aura" ]
-    # DwmExtendFrameIntoClientArea and the system backdrop (window paint).
-    libs = [ "dwmapi.lib" ]
+    if (is_win) {
+      deps += [ "//ui/aura" ]
+
+      # DwmExtendFrameIntoClientArea and the system backdrop (window paint).
+      libs = [ "dwmapi.lib" ]
+    }
   }
-  if (is_mac) {
-    sources += [ "browser_window_mac.mm" ]
+}
+
+jaal_source_set("jaal") {
+  sources = jaal_sources
+}
+
+jaal_source_set("compile_check_headers") {
+  testonly = true
+  sources = []
+  foreach(header, filter_include(jaal_sources, [ "*.h" ]) + hook_headers) {
+    sources += [ "compile_check/${header}.cc" ]
   }
 }

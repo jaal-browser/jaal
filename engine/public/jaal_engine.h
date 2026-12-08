@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 21
+#define JAAL_ENGINE_ABI_MINOR 22
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -451,6 +451,8 @@ typedef uint8_t (*jaal_shortcut_filter)(void* user_data,
 
 // The engine's calls. Check `struct_size` before using a call added in a later
 // minor version.
+#include "jaal_engine_rewind_reply.inc"
+
 typedef struct jaal_engine_api {
   uint32_t struct_size;
   uint32_t abi_major;
@@ -921,12 +923,7 @@ typedef struct jaal_engine_api {
   jaal_status (*get_site_autoplay)(jaal_handle window, const char* url, uint8_t* out_allowed);
   jaal_status (*set_site_autoplay)(jaal_handle window, const char* url, uint8_t allowed);
 
-  // ABI 1.21. See docs/engine.md for browser lease and approval semantics.
-  jaal_status (*browser_screenshot)(jaal_handle tab, uint64_t epoch, jaal_browser_reply reply, void* user_data);
-  jaal_status (*browser_lease_start_guarded)(jaal_handle tab, uint64_t* out_epoch);
-  jaal_status (*browser_approval_resolve)(jaal_handle tab, uint64_t epoch, const char* request_id, uint8_t approve);
-  jaal_status (*browser_open_leased)(jaal_handle window, const char* url, jaal_handle* out_tab, uint64_t* out_epoch);
-  jaal_status (*browser_lease_pause)(jaal_handle tab, uint64_t epoch);
+#include "jaal_engine_tail.inc"
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

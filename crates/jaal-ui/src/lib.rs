@@ -52,6 +52,7 @@ pub mod mock;
 pub mod motion;
 pub mod onboarding;
 mod overlay;
+pub mod rewind;
 mod search_bangs;
 mod settings;
 mod settings_view;

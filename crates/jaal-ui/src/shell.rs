@@ -13,6 +13,7 @@ mod library_ops;
 mod media_view;
 #[cfg(feature = "mock")]
 mod mock_view;
+mod rewind_recorder;
 mod settings_ops;
 mod setup;
 mod shortcuts;
@@ -363,6 +364,7 @@ pub struct Shell {
     media: Option<media_view::Media>,
     library: crate::library::Library,
     library_path: Option<PathBuf>,
+    rewind: rewind_recorder::Recorder,
     library_view: Option<Hosted<crate::library_view::LibraryView>>,
     /// The Library fading out after it closed, until its window goes.
     library_leaving: Option<Hosted<crate::library_view::LibraryView>>,
@@ -625,6 +627,7 @@ impl Shell {
             media: None,
             library,
             library_path,
+            rewind: rewind_recorder::Recorder::default(),
             library_view: None,
             library_leaving: None,
             ai: crate::ai::Ai::new(profile_dir.as_deref(), &settings.ai, private_window),
@@ -985,10 +988,6 @@ impl Shell {
                 true
             }
         }
-    }
-
-    fn theme_hues(&self) -> Look {
-        self.layout.active().look.clone()
     }
 
     fn start_color_change(&mut self, from: Look) {

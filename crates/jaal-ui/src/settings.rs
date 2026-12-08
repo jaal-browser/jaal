@@ -37,6 +37,7 @@ pub(crate) struct Settings {
     /// `ai.enabled` and never written again.
     #[serde(skip_serializing)]
     ai_enabled: Option<bool>,
+    pub rewind: crate::rewind::RecordingPolicy,
 }
 
 impl Default for Settings {
@@ -50,6 +51,7 @@ impl Default for Settings {
             space_models: BTreeMap::new(),
             default_model: String::new(),
             ai_enabled: None,
+            rewind: crate::rewind::RecordingPolicy::default(),
         }
     }
 }

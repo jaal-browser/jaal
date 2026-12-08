@@ -257,7 +257,9 @@ class Engine : public TabStripModelObserver,
   jaal_status BrowserLeaseEnd(jaal_handle tab, uint64_t epoch);
   jaal_status BrowserLeasePause(jaal_handle tab, uint64_t epoch);
   jaal_status BrowserSnapshot(jaal_handle tab, uint64_t epoch,
-                             jaal_browser_reply reply, void* user_data);
+                              jaal_browser_reply reply, void* user_data);
+  jaal_status RewindReadPage(jaal_handle tab, const char* url, uint32_t width,
+                            jaal_rewind_reply reply, void* user_data);
   jaal_status BrowserAct(jaal_handle tab, uint64_t epoch, const char* request,
                         jaal_browser_reply reply, void* user_data);
   jaal_status BrowserScreenshot(jaal_handle tab, uint64_t epoch,

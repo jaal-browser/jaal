@@ -278,7 +278,9 @@ impl Render for ThreadView {
                                         .text_color(theme.ink_3)
                                         .child(status)
                                         .when(
-                                            status == "Thinking…" && self.thread.provider == "fake",
+                                            status == "Thinking…"
+                                                && std::env::var("JAAL_AI_PROVIDER").as_deref()
+                                                    == Ok("fake"),
                                             |line| {
                                                 line.child(
                                                     gpui::canvas(

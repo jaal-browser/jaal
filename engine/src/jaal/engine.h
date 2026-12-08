@@ -190,6 +190,7 @@ class Engine : public TabStripModelObserver,
                               uint8_t* out_allowed);
   jaal_status SetSiteAutoplay(jaal_handle window, const char* url,
                               uint8_t allowed);
+  jaal_status HistoryDeleteUrl(jaal_handle window, const char* url);
   jaal_status Quit();
   jaal_status WindowCreate(jaal_handle* out_window);
   jaal_status WindowClose(jaal_handle window);

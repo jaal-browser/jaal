@@ -42,7 +42,7 @@ for (const [index, fixture] of fixtures.entries()) {
     if (request.method === "tabs") {
       return opened ? [{ tab: "1", spaceTab: "1:1", title: fixturePage(state).heading, url: page.url }] : [];
     }
-    if (!opened || request.tab !== "1") throw new Error("Unknown fixture tab");
+    if (!opened || !("tab" in request) || request.tab !== "1") throw new Error("Unknown fixture tab");
     if (request.method === "snapshot" || request.method === "read" || request.method === "find") {
       if (state === "product" && (request.method === "read" || request.method === "find")) foundPrice = true;
       return page;

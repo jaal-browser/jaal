@@ -17,6 +17,16 @@ CREATE TABLE IF NOT EXISTS visits (
 CREATE INDEX IF NOT EXISTS visits_time ON visits(started_at);
 CREATE INDEX IF NOT EXISTS visits_site ON visits(site);
 
+CREATE TABLE IF NOT EXISTS pauses (
+    start INTEGER PRIMARY KEY,
+    end INTEGER
+);
+CREATE TABLE IF NOT EXISTS rewind_capture_policy (
+    ceiling INTEGER PRIMARY KEY,
+    width INTEGER NOT NULL,
+    measured_since INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS tab_events (
     visit INTEGER NOT NULL REFERENCES visits(id) ON DELETE CASCADE,
     at INTEGER NOT NULL,

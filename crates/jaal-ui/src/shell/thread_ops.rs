@@ -16,6 +16,14 @@ use crate::{
 };
 
 impl Shell {
+    pub(crate) fn rewind_page_icon(&self, url: &str, theme: &crate::theme::Theme) -> AnyElement {
+        crate::favicons::render(
+            self.favicons.image(url).as_ref(),
+            crate::favicons::Ground::of(theme),
+            crate::theme::size::ICON,
+        )
+    }
+
     pub fn ask(&mut self, prompt: String, tab: Option<Tab>, cx: &mut Context<Self>) {
         if !self.settings.ai.threads_on() {
             log("ui: Ask ignored because AI threads are off");

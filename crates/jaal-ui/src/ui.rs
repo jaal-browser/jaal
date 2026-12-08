@@ -42,6 +42,59 @@ pub fn section_header(label: impl Into<SharedString>, theme: &Theme) -> Div {
         .child(label.into())
 }
 
+pub(crate) fn excerpt_row(
+    id: impl Into<ElementId>,
+    leading: AnyElement,
+    title: String,
+    caption: String,
+    excerpt: String,
+    theme: &Theme,
+    open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    div()
+        .id(id)
+        .tab_index(0)
+        .flex()
+        .items_start()
+        .gap(px(space::S3))
+        .p(px(space::S2))
+        .rounded(px(radius::MEDIUM))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.fill_hover))
+        .focus(|style| style.bg(theme.selected))
+        .active(|style| style.bg(theme.selected))
+        .on_click(open)
+        .child(
+            div()
+                .flex_none()
+                .size(px(size::ICON))
+                .mt(px(space::S1))
+                .child(leading),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .child(div().body().text_color(theme.ink).child(title))
+                .child(div().caption().text_color(theme.ink_3).child(caption))
+                .child(
+                    div()
+                        .mt(px(space::S2))
+                        .px(px(space::S3))
+                        .py(px(space::S2))
+                        .rounded(px(radius::SMALL))
+                        .bg(theme.surface_2)
+                        .body()
+                        .text_color(theme.ink_2)
+                        .whitespace_normal()
+                        .child(excerpt),
+                ),
+        )
+        .into_any_element()
+}
+
 /// One line in a list: icon, title, quiet detail, then a right-aligned
 /// meta such as a time. The icon slot is always 16 px, so titles line up
 /// whether or not a row has an icon yet.

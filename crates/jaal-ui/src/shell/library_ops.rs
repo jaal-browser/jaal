@@ -459,7 +459,7 @@ impl Shell {
                 .collect(),
             theme: self.theme.clone(),
             favicons: self.favicons.clone(),
-            threads: self.ai.closed_threads(),
+            threads: self.ai.library_threads(self.settings.ai.threads_on()),
             history: self.history_visits.clone(),
         }
     }

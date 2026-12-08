@@ -178,7 +178,8 @@ pub(crate) struct Approval {
 
 /// A run as the store keeps it: id, status, error, and the sent record.
 type RunRow = (String, String, Option<String>, Option<String>);
-/// A message: its run, item id, role and text.
+/// A message: its run, item id, role and text. Stores older than item ids
+/// give an empty one.
 type MessageRow = (String, String, String, String);
 
 /// Messages, steps and runs as the store keeps them, in order, folded into
@@ -200,15 +201,20 @@ fn turns(runs: Vec<RunRow>, messages: Vec<MessageRow>, steps: Vec<(String, Step)
     let mut placed = Vec::new();
     for (index, (run, item, role, text)) in messages.into_iter().enumerate() {
         if let Some(at) = find(&run) {
-            placed.push((at, index, item == run, role, text));
+            placed.push((at, index, item, role, text));
         }
     }
     let steps: Vec<(usize, Step)> = steps
         .into_iter()
         .filter_map(|(run, step)| Some((find(&run)?, step)))
         .collect();
-    for (at, index, first, role, text) in placed {
+    for (at, index, item, role, text) in placed {
         let turn = &mut turns[at];
+        let first = if item.is_empty() {
+            turn.prompt.is_empty()
+        } else {
+            item == turn.run
+        };
         match role.as_str() {
             "user" if first => turn.prompt = text,
             "user" => turn.steers.push(text),
@@ -257,10 +263,11 @@ pub(crate) fn is_web_page(url: &str) -> bool {
 
 impl Ai {
     /// Open threads live in Today; the Library keeps the closed ones.
-    pub(crate) fn closed_threads(&self) -> Vec<Thread> {
+    /// While AI is off Today shows no threads, so the Library keeps them all.
+    pub(crate) fn library_threads(&self, threads_on: bool) -> Vec<Thread> {
         self.threads
             .iter()
-            .filter(|thread| thread.closed)
+            .filter(|thread| thread.closed || !threads_on)
             .cloned()
             .collect()
     }
@@ -452,7 +459,13 @@ impl Ai {
                     .prepare(
                         "SELECT m.run_id,m.item_id,m.role,m.text FROM messages m
                          JOIN runs r ON r.id=m.run_id WHERE r.thread_id=? ORDER BY m.rowid",
-                    )?
+                    )
+                    .or_else(|_| {
+                        db.prepare(
+                            "SELECT m.run_id,'',m.role,m.text FROM messages m
+                             JOIN runs r ON r.id=m.run_id WHERE r.thread_id=? ORDER BY m.rowid",
+                        )
+                    })?
                     .query_map([id], |row| {
                         Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
                     })?
@@ -554,6 +567,28 @@ mod tests {
         assert_eq!(turns[1].reply, "One\n\nTwo");
         assert_eq!(turns[1].status, "running");
         assert_eq!(turns[1].sent, None);
+    }
+
+    #[test]
+    fn rows_without_item_ids_take_the_first_user_message_as_the_prompt() {
+        let s = |text: &str| text.to_owned();
+        let turns = turns(
+            vec![(s("run"), s("completed"), None, None)],
+            vec![
+                (
+                    s("run"),
+                    String::new(),
+                    s("user"),
+                    s("What is in the fixture?"),
+                ),
+                (s("run"), String::new(), s("assistant"), s("Notes.")),
+                (s("run"), String::new(), s("user"), s("And more?")),
+            ],
+            Vec::new(),
+        );
+        assert_eq!(turns[0].prompt, "What is in the fixture?");
+        assert_eq!(turns[0].steers, ["And more?"]);
+        assert_eq!(turns[0].reply, "Notes.");
     }
 
     #[test]

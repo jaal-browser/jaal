@@ -41,6 +41,7 @@ import {
   topLevel,
   waitFor,
   barFit,
+  barWindowWidth,
 } from "./accept";
 import { REPO } from "./lib";
 
@@ -408,7 +409,7 @@ async function thread(
   ps("postclick", side, px(68), px(156));
   await waitFor("the composer", 5_000, () => since().includes("ui: command bar opened"));
   const bar = await waitFor("the composer's window", 5_000, () =>
-    views().find((v) => Math.abs(v.rect.right - v.rect.left - px(876)) < 4));
+    views().find((v) => Math.abs(v.rect.right - v.rect.left - px(barWindowWidth(log, 1))) < 4));
   ps("postchars", bar.hwnd, QUESTION);
   // A question ranks Ask first and stays local; anything else waits for
   // Chrome's rows, with Ask second.

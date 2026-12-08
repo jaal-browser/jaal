@@ -8,7 +8,11 @@ mod reply;
 mod rewind;
 mod transcript;
 
-use std::{collections::HashSet, rc::Rc};
+use std::{
+    collections::HashSet,
+    rc::Rc,
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Entity, Focusable, ScrollHandle, SharedString,
@@ -125,6 +129,7 @@ impl ThreadView {
             .multiline(6)
         });
         window.focus(&prompt.focus_handle(cx));
+        THINKING_LOGGED.store(0, Ordering::Relaxed);
         let _prompt_events = cx.subscribe(&prompt, |this: &mut Self, _, event, cx| match event {
             TextInputEvent::Submit(text) => this.submit(text.clone(), cx),
             TextInputEvent::Cancel => this.cancel(cx),
@@ -220,6 +225,7 @@ impl ThreadView {
             return;
         }
         self.request_error = None;
+        THINKING_LOGGED.store(0, Ordering::Relaxed);
         let model = self.model.clone();
         let id = self.thread.id.clone();
         let _ = self.shell.update(cx, |shell, cx| {
@@ -493,6 +499,10 @@ fn relative_width() -> gpui::DefiniteLength {
     gpui::relative(0.4)
 }
 
+/// When the "Thinking" log last fired. The line's spinner repaints every
+/// frame, so it logs once a second, and again at once for a new page or turn.
+static THINKING_LOGGED: AtomicU64 = AtomicU64::new(0);
+
 /// With the fake provider, logs when a "Thinking" line first paints, which
 /// the AI latency check measures.
 fn thinking_probe() -> Option<AnyElement> {
@@ -500,11 +510,14 @@ fn thinking_probe() -> Option<AnyElement> {
         gpui::canvas(
             |_, _, _| (),
             |bounds, (), _, _| {
-                if bounds.size.height > px(0.) {
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_millis();
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64;
+                if bounds.size.height > px(0.)
+                    && now.saturating_sub(THINKING_LOGGED.load(Ordering::Relaxed)) >= 1000
+                {
+                    THINKING_LOGGED.store(now, Ordering::Relaxed);
                     crate::log(&format!("ui: Thinking painted at {now}"));
                 }
             },

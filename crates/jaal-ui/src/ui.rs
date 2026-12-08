@@ -6,12 +6,11 @@
 //! times.
 
 use gpui::{
-    AnimationExt, AnyElement, App, ClickEvent, Div, ElementId, Entity, IntoElement, ParentElement,
-    RenderOnce, Rgba, SharedString, Styled, Svg, Window, div, prelude::*, px, relative, svg,
+    AnyElement, App, ClickEvent, Div, ElementId, Entity, IntoElement, ParentElement, RenderOnce,
+    Rgba, SharedString, Styled, Svg, Window, div, prelude::*, px, relative, svg,
 };
 
 use crate::icons;
-use crate::motion;
 use crate::text_input::TextInput;
 use crate::theme::{Theme, TypeScale, radius, size, space};
 

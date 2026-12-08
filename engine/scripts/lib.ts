@@ -121,7 +121,7 @@ export function run(cmd: string[], cwd: string, opts: { allowFail?: boolean } = 
 }
 
 // Files jaal copies into the tree: engine/src/<rel> -> <src>/<rel>, and the
-// public header into //jaal/public.
+// public headers into //jaal/public.
 export function ownFiles(src: string): { from: string; to: string }[] {
   const files: { from: string; to: string }[] = [];
   const glob = new Bun.Glob("**/*");

@@ -13,6 +13,8 @@ source_set("hooks") {
 }
 
 jaal_sources = [
+  "agent_overlay.cc",
+  "agent_overlay.h",
   "browser_approval_navigation.cc",
   "browser_approval_navigation.h",
   "browser_request_guard.cc",
@@ -21,6 +23,7 @@ jaal_sources = [
   "browser_service.cc",
   "browser_service.h",
   "browser_service_actions.cc",
+  "browser_service_edits.cc",
   "browser_service_protocol.h",
   "browser_window.cc",
   "browser_window.h",
@@ -46,6 +49,7 @@ jaal_sources = [
   "modal_dialog_host.h",
   "public/jaal_engine.h",
   "site_data.cc",
+  "public/jaal_events.h",
   "rewind.cc",
   "rewind.h",
   "public/jaal_engine_rewind_reply.inc",
@@ -135,7 +139,9 @@ template("jaal_source_set") {
       "//crypto",
       "//net",
       "//services/network/public/cpp",
+      "//mojo/public/cpp/bindings",
       "//services/media_session/public/mojom",
+      "//third_party/blink/public/common",
       "//skia",
       "//sql",
       "//third_party/metrics_proto",

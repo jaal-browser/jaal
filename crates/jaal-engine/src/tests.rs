@@ -1,6 +1,7 @@
 //! Drives the safe API the way a UI library does, against a fake engine
 //! table, and checks exactly what crosses the C boundary.
 
+mod browser_live_view;
 mod browser_service;
 use super::*;
 use std::cell::RefCell;

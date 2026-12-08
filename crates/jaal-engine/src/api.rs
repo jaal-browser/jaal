@@ -37,6 +37,8 @@ impl Engine {
         let before_browser_guard = std::mem::offset_of!(sys::jaal_engine_api, browser_screenshot);
         let before_rewind = std::mem::offset_of!(sys::jaal_engine_api, rewind_read_page);
         let before_history = std::mem::offset_of!(sys::jaal_engine_api, history_delete_url);
+        let before_live_view =
+            std::mem::offset_of!(sys::jaal_engine_api, browser_lease_set_overlay);
         if major != ABI_MAJOR || table_size < before_imports {
             return Err(Error::Unsupported);
         }
@@ -47,7 +49,9 @@ impl Engine {
             // Preserve the complete older prefix and leave new calls absent. Engine
             // handles share the resulting table for the lifetime of the process.
             let mut old = Box::<sys::jaal_engine_api>::default();
-            let prefix = if table_size >= before_history {
+            let prefix = if table_size >= before_live_view {
+                before_live_view
+            } else if table_size >= before_history {
                 before_history
             } else if table_size >= before_rewind {
                 before_rewind

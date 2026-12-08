@@ -8,19 +8,25 @@
 
 #include "base/functional/bind.h"
 #include "base/strings/string_util.h"
+#include "build/build_config.h"
 #include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/host_zoom_map.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "jaal/browser_request_guard.h"
 #include "jaal/browser_service_protocol.h"
+#include "third_party/blink/public/common/page/page_zoom.h"
 #include "ui/gfx/geometry/rect.h"
 
 namespace jaal {
 using namespace browser_service_protocol;
 
+namespace {
 base::DictValue BackendNode(int id) {
   return base::DictValue().Set("backendNodeId", id);
 }
+
+}  // namespace
 
 void BrowserService::NextAction() {
   if (action_index_ == actions_.size()) {
@@ -136,6 +142,24 @@ void BrowserService::AtBox(int backend_id, base::DictValue result) {
     FinishBatch("target_unavailable");
     return;
   }
+  double left = x, right = x, top = y, bottom = y;
+  for (size_t i = 0; i < quad->size(); i += 2) {
+    left = std::min(left, (*quad)[i].GetDouble());
+    right = std::max(right, (*quad)[i].GetDouble());
+    top = std::min(top, (*quad)[i + 1].GetDouble());
+    bottom = std::max(bottom, (*quad)[i + 1].GetDouble());
+  }
+  if (!std::isfinite(left) || !std::isfinite(top) || !std::isfinite(right) ||
+      !std::isfinite(bottom) || left < -100000 || top < -100000 ||
+      right > 100000 || bottom > 100000) {
+    FinishBatch("target_unavailable");
+    return;
+  }
+  const double zoom = blink::ZoomLevelToZoomFactor(
+      content::HostZoomMap::GetZoomLevel(web_contents()));
+  action_rect_ = {static_cast<int>(left * zoom), static_cast<int>(top * zoom),
+                  static_cast<int>(std::ceil((right - left) * zoom)),
+                  static_cast<int>(std::ceil((bottom - top) * zoom))};
   const auto& action = actions_[action_index_];
   if (action.type != "click" && action.type != "scroll") {
     PrepareInput(backend_id, x, y);
@@ -318,6 +342,9 @@ void BrowserService::RunCommands() {
       FinishBatch("focus_left_document");
       return;
     }
+  }
+  if (!action_dispatched_) {
+    EmitAction(JAAL_BROWSER_ACTION_DISPATCHED, false);
   }
   Send(command.method, std::move(command.params),
        base::BindOnce(

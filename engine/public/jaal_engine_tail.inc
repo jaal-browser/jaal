@@ -14,7 +14,8 @@
   jaal_status (*browser_lease_pause)(jaal_handle tab, uint64_t epoch);
 
   // 1.22. Read a privacy-cleared document matching the expected committed URL.
-  // Width is zero for text only, or 480 or 640 for an optional WebP.
+  // Width is zero for text only, or 480, 640 or 960 (since 1.28) for an
+  // optional WebP.
   // The reply contains {text, x, y} and optional borrowed WebP bytes.
   // Unknown documents are denied.
   jaal_status (*rewind_read_page)(jaal_handle tab, const char* expected_url,
@@ -57,3 +58,12 @@
   // 1.26. Deletes every visit to url from the window profile's history.
   // JAAL_ERR_DENIED in a private profile or when policy forbids deleting.
   jaal_status (*history_delete_url)(jaal_handle window, const char* url);
+
+  // 1.27. A null style hides the overlay. Changes are available during
+  // pause. Resume invalidates the old epoch and all of its page references.
+  jaal_status (*browser_lease_set_overlay)(jaal_handle tab, uint64_t epoch,
+                                           const jaal_agent_overlay* style);
+  jaal_status (*browser_lease_changes)(jaal_handle tab, uint64_t epoch,
+                                       jaal_browser_reply reply, void* user_data);
+  jaal_status (*browser_lease_resume)(jaal_handle tab, uint64_t epoch,
+                                      uint64_t* out_epoch);

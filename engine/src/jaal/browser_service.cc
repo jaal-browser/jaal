@@ -25,15 +25,21 @@
 #include "content/public/browser/web_contents.h"
 #include "jaal/browser_request_guard.h"
 #include "jaal/browser_service_protocol.h"
+#include "jaal/agent_overlay.h"
 #include "jaal/vault.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 
 namespace jaal {
+using namespace browser_service_protocol;
+
 namespace {
 
-using namespace browser_service_protocol;
+base::DictValue RectJson(jaal_rect rect) {
+  return base::DictValue().Set("x", rect.x).Set("y", rect.y)
+      .Set("width", rect.width).Set("height", rect.height);
+}
 
 constexpr auto kSettle = base::Milliseconds(120);
 constexpr auto kRequestTimeout = base::Seconds(15);
@@ -143,6 +149,12 @@ bool BrowserService::HoldApproval(base::DictValue request,
   }
   std::string id = base::Uuid::GenerateRandomV4().AsLowercaseString();
   request.Set("id", id);
+  const bool click = action_dispatched_ &&
+      actions_[action_index_].type == "click";
+  request.Set("submitter_rect", RectJson(click ? action_rect_ : jaal_rect{}));
+  if (overlay_ && click) {
+    overlay_->Target(action_rect_, false, true);
+  }
   if (action_index_ < actions_.size() && actions_[action_index_].type == "click") {
     const auto target = tree_.nodes.find(actions_[action_index_].ref);
     if (target != tree_.nodes.end() && Text(target->second.json, "role") == "button") {
@@ -189,6 +201,9 @@ jaal_status BrowserService::ResolveApproval(uint64_t epoch,
   }
   auto decision = std::move(found->second->decision);
   approvals_.erase(found);
+  if (overlay_ && approvals_.empty()) {
+    overlay_->Target(action_rect_, false, false);
+  }
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE,
       base::BindOnce(
@@ -351,6 +366,7 @@ void BrowserService::Finish(jaal_status status, base::DictValue result) {
   actions_.clear();
   commands_.clear();
   action_index_ = 0;
+  action_dispatched_ = false;
   diffs_ = base::ListValue();
   if (reply_) {
     std::string json;
@@ -363,6 +379,9 @@ void BrowserService::Finish(jaal_status status, base::DictValue result) {
 }
 
 void BrowserService::FinishBatch(std::string_view stopped) {
+  if (action_dispatched_) {
+    EmitAction(JAAL_BROWSER_ACTION_SETTLED, false);
+  }
   auto result = base::DictValue().Set("diffs", std::move(diffs_));
   if (!stopped.empty()) {
     result.Set("stopped", stopped);
@@ -405,7 +424,16 @@ void BrowserService::EndLease(jaal_status status) {
   while (!approvals_.empty()) {
     ResolveApproval(epoch, approvals_.begin()->first, false);
   }
+  if (paused_) {
+    ResetEditTracking();
+  }
   epoch_ = 0;
+  overlay_.reset();
+  changed_fields_.clear();
+  previous_document_edits_.clear();
+  sensitive_edit_labels_.clear();
+  paused_navigations_.clear();
+  paused_submits_.clear();
   auto event = std::move(lease_event_);
   approval_event_.Reset();
   initial_navigation_.Stop();
@@ -415,9 +443,10 @@ void BrowserService::EndLease(jaal_status status) {
   ReleaseSession();
   paused_ = false;
   navigation_ = 0;
+  opening_navigation_ = 0;
   InvalidateRefs();
   tree_ = Tree();
-  event.Run(JAAL_EVENT_BROWSER_LEASE_ENDED, epoch);
+  event.Run({.kind = JAAL_EVENT_BROWSER_LEASE_ENDED, .lease_epoch = epoch});
 }
 
 void BrowserService::AgentHostClosed(content::DevToolsAgentHost* host) {
@@ -433,6 +462,13 @@ void BrowserService::DidStartNavigation(content::NavigationHandle* navigation) {
     return;
   }
   navigation_ = navigation->GetNavigationId();
+  if (!paused_ && initial_url_.is_valid() &&
+      navigation->GetURL() == initial_url_ && !opening_navigation_) {
+    opening_navigation_ = navigation_;
+    lease_event_.Run({.kind = JAAL_EVENT_BROWSER_ACTION, .lease_epoch = epoch_,
+                      .action_kind = JAAL_BROWSER_ACTION_NAVIGATE,
+                      .action_phase = JAAL_BROWSER_ACTION_DISPATCHED});
+  }
   InvalidateRefs();
   DidRedirectNavigation(navigation);
 }
@@ -451,14 +487,42 @@ void BrowserService::DidRedirectNavigation(
 
 void BrowserService::DidFinishNavigation(
     content::NavigationHandle* navigation) {
+  if (paused_ && navigation->IsInPrimaryMainFrame() &&
+      navigation->HasCommitted() && !navigation->IsErrorPage() &&
+      Allows(navigation->GetURL())) {
+    // A GET form can put its values in the query, including sensitive fields.
+    GURL::Replacements clean;
+    clean.ClearQuery();
+    clean.ClearRef();
+    const auto url = navigation->GetURL().ReplaceComponents(clean).spec();
+    if (paused_navigations_.size() < 128) {
+      paused_navigations_.Append(url);
+      if (navigation->IsFormSubmission()) {
+        paused_submits_.Append(base::DictValue()
+            .Set("method", navigation->GetRequestMethod()).Set("url", url));
+      }
+    }
+  }
   if (navigation_ == navigation->GetNavigationId()) {
     navigation_ = 0;
+  }
+  if (epoch_ && opening_navigation_ == navigation->GetNavigationId()) {
+    opening_navigation_ = 0;
+    const bool ok = navigation->HasCommitted() && !navigation->IsErrorPage();
+    lease_event_.Run({.kind = JAAL_EVENT_BROWSER_ACTION, .lease_epoch = epoch_,
+                      .action_kind = JAAL_BROWSER_ACTION_NAVIGATE,
+                      .action_phase = JAAL_BROWSER_ACTION_SETTLED,
+                      .action_ok = static_cast<uint8_t>(ok)});
   }
 }
 
 void BrowserService::PrimaryPageChanged(content::Page& page) {
   if (epoch_) {
     InvalidateRefs();
+    reading_edits_ = false;
+    if (overlay_) {
+      overlay_->Target({}, false, false);
+    }
     const auto& current = web_contents()->GetPrimaryMainFrame()->GetLastCommittedURL();
     if (initial_url_.is_valid() && current.IsAboutBlank()) {
       return;
@@ -466,6 +530,14 @@ void BrowserService::PrimaryPageChanged(content::Page& page) {
     initial_url_ = GURL();
     if (!Allows(current)) {
       EndLease(JAAL_ERR_DENIED);
+    } else if (paused_) {
+      for (auto& field : changed_fields_) {
+        if (previous_document_edits_.size() < 512) {
+          previous_document_edits_.Append(std::move(field));
+        }
+      }
+      changed_fields_.clear();
+      ReadChanges(true);
     }
   }
 }
@@ -481,40 +553,6 @@ void BrowserService::PrimaryMainFrameRenderProcessGone(
 
 void BrowserService::WebContentsDestroyed() {
   EndLease(JAAL_ERR_GONE);
-}
-
-void BrowserService::DidGetUserInteraction(const blink::WebInputEvent& event) {
-  using Type = blink::WebInputEvent::Type;
-  const auto type = event.GetType();
-  if (!epoch_ || paused_ ||
-      (event.GetModifiers() & blink::WebInputEvent::kFromDebugger) ||
-      (type != Type::kMouseDown && type != Type::kRawKeyDown &&
-       type != Type::kKeyDown && type != Type::kTouchStart &&
-       type != Type::kGestureTapDown)) {
-    return;
-  }
-  Pause(epoch_);
-}
-
-jaal_status BrowserService::Pause(uint64_t epoch) {
-  if (!epoch_ || epoch != epoch_) {
-    return JAAL_ERR_GONE;
-  }
-  if (paused_) {
-    return JAAL_OK;
-  }
-  paused_ = true;
-  InvalidateRefs();
-  lease_event_.Run(JAAL_EVENT_BROWSER_LEASE_PAUSED, epoch_);
-  if (!actions_.empty()) {
-    FinishBatch("taken_over");
-  } else {
-    Finish(JAAL_ERR_DENIED);
-  }
-  if (!approval_event_) {
-    ReleaseSession();
-  }
-  return JAAL_OK;
 }
 
 void BrowserService::Send(std::string_view method,
@@ -626,7 +664,9 @@ BrowserService::Tree BrowserService::MakeTree(
                     .Set("role", Text(*ax, "role.value"))
                     .Set("name", Text(*ax, "name.value"));
     if (const auto* value = ax->FindByDottedPath("value.value")) {
-      json.Set("value", value->Clone());
+      if (!sensitive_edit_labels_.contains(Text(*ax, "name.value"))) {
+        json.Set("value", value->Clone());
+      }
     }
     if (sealed && IsSecretField(json)) {
       json.Remove("value");
@@ -723,8 +763,26 @@ void BrowserService::OnTree(uint64_t document, base::DictValue result) {
   diffs_.Append(Diff(next));
   tree_ = std::move(next);
   tree_document_ = document;
+  EmitAction(JAAL_BROWSER_ACTION_SETTLED, true);
   ++action_index_;
   NextAction();
+}
+
+void BrowserService::EmitAction(jaal_browser_action_phase phase, bool ok) {
+  const auto& type = actions_[action_index_].type;
+  const auto kind = type == "click" ? JAAL_BROWSER_ACTION_CLICK :
+      type == "fill" ? JAAL_BROWSER_ACTION_FILL :
+      type == "select" ? JAAL_BROWSER_ACTION_SELECT :
+      type == "press" ? JAAL_BROWSER_ACTION_PRESS : JAAL_BROWSER_ACTION_SCROLL;
+  const auto rect = kind == JAAL_BROWSER_ACTION_PRESS ? jaal_rect{} : action_rect_;
+  lease_event_.Run({.kind = JAAL_EVENT_BROWSER_ACTION, .lease_epoch = epoch_,
+                    .action_kind = kind, .action_phase = phase,
+                    .action_rect = rect, .action_ok = static_cast<uint8_t>(ok)});
+  action_dispatched_ = phase == JAAL_BROWSER_ACTION_DISPATCHED;
+  if (action_dispatched_ && overlay_ && rect.width > 0 && rect.height > 0) {
+    overlay_->Target(rect, kind == JAAL_BROWSER_ACTION_CLICK, false);
+    UpdateOverlay();
+  }
 }
 
 }  // namespace jaal

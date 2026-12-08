@@ -264,6 +264,12 @@ class Engine : public TabStripModelObserver,
                                bool guarded = false,
                                const GURL* initial_url = nullptr);
   jaal_status BrowserLeaseEnd(jaal_handle tab, uint64_t epoch);
+  jaal_status BrowserLeaseSetOverlay(jaal_handle tab, uint64_t epoch,
+                                    const jaal_agent_overlay* style);
+  jaal_status BrowserLeaseChanges(jaal_handle tab, uint64_t epoch,
+                                  jaal_browser_reply reply, void* user_data);
+  jaal_status BrowserLeaseResume(jaal_handle tab, uint64_t epoch,
+                                 uint64_t* out_epoch);
   jaal_status BrowserLeasePause(jaal_handle tab, uint64_t epoch);
   jaal_status BrowserSnapshot(jaal_handle tab, uint64_t epoch,
                               jaal_browser_reply reply, void* user_data);
@@ -393,6 +399,11 @@ class Engine : public TabStripModelObserver,
     int client_height = 0;
     float scale = 1.0f;
     uint64_t lease_epoch = 0;
+    jaal_browser_action_kind action_kind{};
+    jaal_browser_action_phase action_phase{};
+    jaal_rect action_rect{};
+    uint32_t edit_count = 0;
+    bool action_ok = false;
     scoped_refptr<base::RefCountedMemory> favicon_png;
   };
 

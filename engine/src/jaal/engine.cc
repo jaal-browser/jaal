@@ -324,6 +324,13 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
   }
 
   if (selection.active_tab_changed() && selection.new_tab) {
+    for (auto* tab : {selection.old_tab.get(), selection.new_tab.get()}) {
+      if (tab) {
+        if (auto* service = BrowserService::FromWebContents(tab->GetContents())) {
+          service->UpdateOverlay();
+        }
+      }
+    }
     PostEvent(TabStateEvent(selection.new_tab, {0, 0}));
     if (const auto window = WindowHandleForTab(selection.new_tab)) {
       PostEvent({.kind = JAAL_EVENT_NATIVE_MODAL,
@@ -339,6 +346,9 @@ void Engine::OnTabChangedAt(tabs::TabInterface* tab,
       change_type == TabChangeType::kLoadingOnly) {
     PostEvent(TabStateEvent(tab, {0, 0}));
   } else if (change_type == TabChangeType::kBlockedOnly && tab->IsActivated()) {
+    if (auto* service = BrowserService::FromWebContents(tab->GetContents())) {
+      service->UpdateOverlay();
+    }
     if (const auto window = WindowHandleForTab(tab)) {
       PostEvent({.kind = JAAL_EVENT_NATIVE_MODAL,
                  .window = *window,
@@ -530,6 +540,11 @@ void Engine::DeliverEvent(PendingEvent event) {
   out.crash_status = event.crash_status;
   out.download_count = event.download_count;
   out.lease_epoch = event.lease_epoch;
+  out.action_kind = event.action_kind;
+  out.action_phase = event.action_phase;
+  out.action_rect = event.action_rect;
+  out.edit_count = event.edit_count;
+  out.action_ok = event.action_ok;
   if (event.favicon_png) {
     out.favicon_png = event.favicon_png->data();
     out.favicon_png_size = static_cast<uint32_t>(event.favicon_png->size());
@@ -2660,6 +2675,24 @@ jaal_status ApiBrowserLeaseEnd(jaal_handle tab, uint64_t epoch) {
   return Engine::Get().BrowserLeaseEnd(tab, epoch);
 }
 
+jaal_status ApiBrowserLeaseSetOverlay(jaal_handle tab, uint64_t epoch,
+                                      const jaal_agent_overlay* style) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  return Engine::Get().BrowserLeaseSetOverlay(tab, epoch, style);
+}
+
+jaal_status ApiBrowserLeaseChanges(jaal_handle tab, uint64_t epoch,
+                                    jaal_browser_reply reply, void* user_data) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  return Engine::Get().BrowserLeaseChanges(tab, epoch, reply, user_data);
+}
+
+jaal_status ApiBrowserLeaseResume(jaal_handle tab, uint64_t epoch,
+                                   uint64_t* out_epoch) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  return Engine::Get().BrowserLeaseResume(tab, epoch, out_epoch);
+}
+
 jaal_status ApiBrowserLeasePause(jaal_handle tab, uint64_t epoch) {
   ScopedApiCall call;
   return Engine::Get().BrowserLeasePause(tab, epoch);
@@ -2765,6 +2798,9 @@ constexpr jaal_engine_api kApi = {
     .vault_lock = &ApiVaultLock,
     .open_agent_window = &ApiOpenAgentWindow,
     .history_delete_url = &ApiHistoryDeleteUrl,
+    .browser_lease_set_overlay = &ApiBrowserLeaseSetOverlay,
+    .browser_lease_changes = &ApiBrowserLeaseChanges,
+    .browser_lease_resume = &ApiBrowserLeaseResume,
 };
 
 // ABI 1.0 ends before the first call added in 1.1.

@@ -24,6 +24,8 @@ pub const EXTENSION: &str = "icons/extension.svg";
 pub const FOLDER: &str = "icons/folder.svg";
 pub const SPACES: &str = "icons/spaces.svg";
 pub const CHEVRON: &str = "icons/chevron.svg";
+pub const CHEVRON_DOWN: &str = "icons/chevron-down.svg";
+pub const CHECK: &str = "icons/check.svg";
 pub const UP: &str = "icons/up.svg";
 pub const SIDEBAR: &str = "icons/sidebar.svg";
 pub const DOWNLOAD: &str = "icons/download.svg";
@@ -199,6 +201,8 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
             r#"<path d="M9.5 2.5h4v4M13.5 2.5 8 8M11.5 9.5v2.5a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V6A1.5 1.5 0 0 1 4 4.5h2.5"/>"#,
         ),
         RESTORE => outline(r#"<path d="M3 3v3.5h3.5"/><path d="M3.4 6.5A5 5 0 1 1 3.6 10"/>"#),
+        CHEVRON_DOWN => outline(r#"<path d="m4 6 4 4 4-4"/>"#),
+        CHECK => outline(r#"<path d="m3.5 8.5 3 3 6-7"/>"#),
         "icons/space-code.svg" => {
             outline(r#"<path d="m6 4.5-3.5 3.5L6 11.5M10 4.5 13.5 8 10 11.5"/>"#)
         }
@@ -418,6 +422,8 @@ mod tests {
             FOLDER,
             SPACES,
             CHEVRON,
+            CHEVRON_DOWN,
+            CHECK,
             SPARKLE,
             SUN,
             MOON,

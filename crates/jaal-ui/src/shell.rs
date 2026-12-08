@@ -356,7 +356,11 @@ pub struct Shell {
     settings_error: Option<String>,
     settings_view: Option<Hosted<crate::settings_view::SettingsView>>,
     settings_status: Option<String>,
-    provider_status: (String, String),
+    /// jaal-ai's provider list: the cached one at start, then each check's.
+    pub(crate) providers: Option<crate::ai::providers::ProviderList>,
+    /// A provider being signed in or out, and what the row says meanwhile.
+    provider_busy: Option<(String, String)>,
+    provider_checking: bool,
     build_info: (String, String),
     #[cfg(target_os = "windows")]
     pub(crate) update_checking: bool,
@@ -450,18 +454,9 @@ impl Shell {
         let (library, library_path) = Shell::load_library(profile_dir.as_deref());
         let layout = layout_path.as_deref().map(Layout::load).unwrap_or_default();
         let settings_path = profile_dir.as_deref().map(crate::settings::Settings::path);
-        let (settings, settings_error) = match settings_path
+        let (settings, settings_error) = profile_dir
             .as_deref()
-            .map(crate::settings::Settings::load)
-        {
-            Some(Ok(settings)) => (settings, None),
-            Some(Err(error)) => {
-                let message = format!("Could not read settings ({error}).");
-                log(&message);
-                (crate::settings::Settings::default(), Some(message))
-            }
-            None => (crate::settings::Settings::default(), None),
-        };
+            .map_or_else(Default::default, crate::settings::Settings::load_profile);
         let theme = Self::theme_with_settings(&layout.active().look, dark, &settings);
         let restoring = config.restore.then(|| layout.tabs.clone());
         let view = if engine.is_mock() {
@@ -604,7 +599,11 @@ impl Shell {
             settings_error,
             settings_view: None,
             settings_status: None,
-            provider_status: ("Checking…".into(), "Checking…".into()),
+            providers: profile_dir
+                .as_deref()
+                .and_then(crate::ai::providers::cached),
+            provider_busy: None,
+            provider_checking: false,
             #[cfg(target_os = "windows")]
             build_info: crate::updates::build_info(),
             #[cfg(not(target_os = "windows"))]

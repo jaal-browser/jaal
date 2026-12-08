@@ -58,6 +58,8 @@ pub mod site_controls;
 pub mod space_editor;
 pub mod space_icon;
 mod swipe;
+#[cfg(windows)]
+mod taskbar;
 pub mod text_input;
 pub mod theme;
 mod thread_view;
@@ -199,6 +201,12 @@ fn start_browser(
             return None;
         }
     };
+    #[cfg(windows)]
+    if let Ok(hwnd) = engine.native_handle(window)
+        && !hwnd.is_null()
+    {
+        taskbar::set_identity(windows::Win32::Foundation::HWND(hwnd));
+    }
     browser_window.set(Some(window));
     let launch_settings = config.urls.iter().any(|url| settings::is_settings_url(url));
     config.urls.retain(|url| !settings::is_settings_url(url));

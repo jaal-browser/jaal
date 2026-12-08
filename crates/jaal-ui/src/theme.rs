@@ -64,6 +64,7 @@ pub mod space {
     pub const S2: f32 = 8.;
     pub const S3: f32 = 12.;
     pub const S4: f32 = 16.;
+    pub const S5: f32 = 20.;
     pub const S6: f32 = 24.;
     pub const S8: f32 = 32.;
     pub const S12: f32 = 48.;

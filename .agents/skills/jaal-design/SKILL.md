@@ -28,7 +28,7 @@ jaal should feel like Arc's sidebar, Linear's lists, Raycast's speed and Things'
 | `text::TITLE` `.title()` | 16 / 22, strong | a panel's, dialog's or empty state's title |
 | `text::DISPLAY` `.display()` | 22 / 28, strong | a page's one heading, if it needs one |
 | weights | regular (the default), `STRONG` (`.strong()`) | strong for headings, section headers and the primary button only |
-| `space::S1` `S2` `S3` `S4` `S6` `S8` `S12` | 4 8 12 16 24 32 48 | every gap, padding and margin |
+| `space::S1` `S2` `S3` `S4` `S5` `S6` `S8` `S12` | 4 8 12 16 20 24 32 48 | every gap, padding and margin |
 | `radius::SMALL/MEDIUM/LARGE` | 6 / 8 / 12 | chips / rows, buttons, fields, menu items / menus, panels |
 | `size::ROW/CONTROL/CHIP/ICON` | 36 / 32 / 20 / 16 | row height / button, field, tab / chip / icon |
 

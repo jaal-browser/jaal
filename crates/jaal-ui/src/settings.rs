@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     io::{self, Write},
     path::{Path, PathBuf},
 };
@@ -6,6 +7,9 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{icons, look::Mode};
+
+mod ai;
+pub(crate) use ai::{AiSettings, ModelRef};
 
 const VERSION: u32 = 1;
 pub(crate) const APP_VERSION: &str = include_str!("../../../VERSION");
@@ -18,8 +22,21 @@ pub(crate) struct Settings {
     pub opaque: bool,
     pub archive: Archive,
     pub new_tabs_at_top: bool,
-    pub default_model: String,
-    pub ai_enabled: bool,
+    /// App-wide, in the user data folder: providers are signed in once for
+    /// every profile. Loaded by `load_ai`, saved by `AiSettings::save`.
+    #[serde(skip)]
+    pub ai: AiSettings,
+    /// "Model for this space", by space ID. Spaces belong to a profile, so
+    /// this stays in the profile's file. Absent: the app's default.
+    pub space_models: BTreeMap<crate::sidebar::Id, ModelRef>,
+    /// Before Settings → AI, one model for every provider, per profile.
+    /// Read once into `ai.models` and never written again.
+    #[serde(skip_serializing)]
+    default_model: String,
+    /// Clean up's AI switch before Settings → AI. Read once into
+    /// `ai.enabled` and never written again.
+    #[serde(skip_serializing)]
+    ai_enabled: Option<bool>,
 }
 
 impl Default for Settings {
@@ -29,8 +46,10 @@ impl Default for Settings {
             opaque: false,
             archive: Archive::default(),
             new_tabs_at_top: true,
+            ai: AiSettings::default(),
+            space_models: BTreeMap::new(),
             default_model: String::new(),
-            ai_enabled: true,
+            ai_enabled: None,
         }
     }
 }
@@ -93,26 +112,66 @@ impl Settings {
     pub fn save(&self, path: &Path) -> io::Result<()> {
         // Settings are written on the UI thread. Chromium holds the profile
         // lock, so another process cannot write this profile at the same time.
-        let temporary = path.with_extension("json.tmp");
-        let result = (|| {
-            let mut file = std::fs::File::create(&temporary)?;
-            serde_json::to_writer_pretty(
-                &mut file,
-                &File {
-                    version: VERSION,
-                    settings: self.clone(),
-                },
-            )?;
-            file.write_all(b"\n")?;
-            file.sync_all()?;
-            drop(file);
-            std::fs::rename(&temporary, path)
-        })();
-        if result.is_err() {
-            let _ = std::fs::remove_file(&temporary);
-        }
-        result
+        write_json(
+            path,
+            &File {
+                version: VERSION,
+                settings: self.clone(),
+            },
+        )
     }
+
+    /// A profile's settings with the app's AI choices. On an error, the
+    /// defaults and a message for Settings.
+    pub fn load_profile(profile: &Path) -> (Self, Option<String>) {
+        let mut errors = Vec::new();
+        let mut settings = Self::load(&Self::path(profile)).unwrap_or_else(|error| {
+            errors.push(format!("Could not read settings ({error})."));
+            Self::default()
+        });
+        if let Err(error) = settings.load_ai(profile) {
+            errors.push(format!("Could not read AI settings ({error})."));
+        }
+        errors.iter().for_each(|message| crate::log(message));
+        (settings, errors.into_iter().next())
+    }
+
+    /// Reads the app-wide AI settings beside the profile folders. A profile
+    /// from before them brings its default model along once.
+    pub fn load_ai(&mut self, profile: &Path) -> io::Result<()> {
+        self.ai = match std::fs::read(AiSettings::path(profile)) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let mut ai = AiSettings {
+                    enabled: self.ai_enabled.take().unwrap_or(true),
+                    ..AiSettings::default()
+                };
+                let model = std::mem::take(&mut self.default_model);
+                if !model.is_empty() {
+                    ai.models.insert(ai.provider.clone(), model);
+                }
+                ai
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(())
+    }
+}
+
+fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
+    let temporary = path.with_extension("json.tmp");
+    let result = (|| {
+        let mut file = std::fs::File::create(&temporary)?;
+        serde_json::to_writer_pretty(&mut file, value)?;
+        file.write_all(b"\n")?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temporary, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    result
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -220,7 +279,16 @@ pub(crate) enum Setting {
     Codex,
     Claude,
     DefaultModel,
+    SmallModel,
+    AiThreads,
+    AiBrowser,
+    AiCleanup,
     Rewind,
+    AiOtherApps,
+    AiTools,
+    AiAgents,
+    AiSites,
+    AiData,
     Version,
     Channel,
     CheckUpdates,
@@ -392,32 +460,86 @@ pub(crate) const ROWS: &[Row] = {
         Row {
             id: AiEnabled,
             section: Page::Ai,
-            label: "Use AI",
-            keywords: "ai off disable cleanup model ask",
+            label: "AI",
+            keywords: "turn off on ask clean up assistant",
         },
         Row {
             id: Codex,
             section: Page::Ai,
             label: "Codex",
-            keywords: "provider sign in chatgpt login",
+            keywords: "provider sign in out chatgpt openai login account enable default",
         },
         Row {
             id: Claude,
             section: Page::Ai,
             label: "Claude Code",
-            keywords: "provider sign in anthropic login",
+            keywords: "provider sign in out anthropic login account enable default",
         },
         Row {
             id: DefaultModel,
             section: Page::Ai,
             label: "Default model",
-            keywords: "threads ai model",
+            keywords: "threads ai model ask provider space",
+        },
+        Row {
+            id: SmallModel,
+            section: Page::Ai,
+            label: "Model for small jobs",
+            keywords: "tab clean up titles fast ai model",
+        },
+        Row {
+            id: AiThreads,
+            section: Page::Ai,
+            label: "Threads",
+            keywords: "ask composer chat ai",
+        },
+        Row {
+            id: AiBrowser,
+            section: Page::Ai,
+            label: "Browser use",
+            keywords: "agent clicks forms tabs ai",
+        },
+        Row {
+            id: AiCleanup,
+            section: Page::Ai,
+            label: "AI in Clean up",
+            keywords: "tab cleanup tidy rules ai",
         },
         Row {
             id: Rewind,
             section: Page::Ai,
-            label: "Rewind",
-            keywords: "journal memory activity",
+            label: "Ask Rewind",
+            keywords: "rewind journal memory activity search ai",
+        },
+        Row {
+            id: AiOtherApps,
+            section: Page::Ai,
+            label: "Let other apps use jaal",
+            keywords: "claude code codex agents cli mcp pairing",
+        },
+        Row {
+            id: AiTools,
+            section: Page::Ai,
+            label: "Tools",
+            keywords: "mcp servers tools ai",
+        },
+        Row {
+            id: AiAgents,
+            section: Page::Ai,
+            label: "Connected agents",
+            keywords: "pairings apps claude code codex revoke",
+        },
+        Row {
+            id: AiSites,
+            section: Page::Ai,
+            label: "Never for agents",
+            keywords: "blocked sites bank agents browser use",
+        },
+        Row {
+            id: AiData,
+            section: Page::Ai,
+            label: "What jaal sends",
+            keywords: "ai privacy data openai anthropic",
         },
         Row {
             id: Version,
@@ -489,6 +611,19 @@ pub(crate) enum Control {
         enabled: bool,
     },
     Status(String),
+    /// Drawn by the AI section from `Snapshot::ai`.
+    Ai,
+}
+
+impl Setting {
+    /// The jaal-ai instance a provider row stands for.
+    pub fn provider(self) -> Option<&'static str> {
+        match self {
+            Self::Codex => Some("codex"),
+            Self::Claude => Some("claude"),
+            _ => None,
+        }
+    }
 }
 
 /// Exact setting names and known short names open Settings. The Keywords
@@ -537,6 +672,43 @@ mod tests {
         );
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(profile).unwrap();
+    }
+
+    #[test]
+    fn ai_settings_are_shared_by_profiles_and_keep_an_old_default_model() {
+        let root = std::env::temp_dir().join(format!("jaal-ai-settings-{}", std::process::id()));
+        let (work, home) = (root.join("Work"), root.join("Default"));
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(
+            Settings::path(&work),
+            r#"{"default_model": "gpt-6-luna", "ai_enabled": false}"#,
+        )
+        .unwrap();
+
+        let mut settings = Settings::load(&Settings::path(&work)).unwrap();
+        settings.load_ai(&work).unwrap();
+        assert!(!settings.ai.enabled);
+        assert_eq!(settings.ai.provider, "codex");
+        assert_eq!(settings.ai.model("codex"), "gpt-6-luna");
+
+        settings.ai.provider = "claude".into();
+        settings.ai.disabled.push("codex".into());
+        settings.ai.save(&work).unwrap();
+        settings.save(&Settings::path(&work)).unwrap();
+        let written = std::fs::read_to_string(Settings::path(&work)).unwrap();
+        assert!(
+            !written.contains("default_model")
+                && !written.contains("ai_enabled")
+                && !written.contains("claude")
+        );
+
+        let mut other = Settings::default();
+        other.load_ai(&home).unwrap();
+        assert_eq!(other.ai.provider, "claude");
+        assert!(!other.ai.is_enabled("codex"));
+        assert_eq!(other.ai.small_provider(), "claude");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

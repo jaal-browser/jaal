@@ -193,7 +193,7 @@ impl Shell {
             let mut input = TextInput::new(
                 if target.is_some() {
                     "What goes here?"
-                } else if self.settings.ai_enabled && self.ai.available() {
+                } else if self.settings.ai.cleanup_on() && self.ai.available() {
                     "Keep GitHub in Dev"
                 } else {
                     "github.com"
@@ -273,7 +273,7 @@ impl Shell {
             Rule::parse_for(words, &self.layout, target)
         };
         let use_model =
-            self.settings.ai_enabled && self.ai.available() && self.cleanup.path.is_some();
+            self.settings.ai.cleanup_on() && self.ai.available() && self.cleanup.path.is_some();
         let needs_model = parsed.as_ref().is_none_or(|rule| {
             rule.domain.is_none()
                 && (rule.words.split_whitespace().count() > 5 || rule.words.contains(','))
@@ -287,16 +287,16 @@ impl Shell {
             }
         } else {
             let words = words.to_owned();
-            let reply = self.ai.send(json!({
-                "method": "cleanup", "task": "rule",
-                "input": {"words": words, "spaces": self.cleanup_spaces(), "target": target},
-            }));
+            let reply = self.ai.send(self.cleanup_request(
+                "rule",
+                json!({"words": words, "spaces": self.cleanup_spaces(), "target": target}),
+            ));
             self.cleanup.panel = Some(Panel::Loading);
             cx.spawn(async move |this, cx| {
                 let response = reply.await.ok().and_then(Result::ok);
                 let _ = this.update(cx, |shell, cx| {
                     let interpreted = response
-                        .filter(|_| shell.settings.ai_enabled)
+                        .filter(|_| shell.settings.ai.cleanup_on())
                         .and_then(|value| shell.interpret_cleanup_rule(value, words, target));
                     if !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
                         return;

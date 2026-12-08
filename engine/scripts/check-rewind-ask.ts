@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, children, finish, inBackground, profileDir, ps, readLog, record,
+  EXE, children, finish, inBackground, profileDir, ps, readLog, record, sleep,
   sharedOverlayRequested, sharedRegion, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
 import { REPO } from "./lib";
@@ -96,6 +96,9 @@ async function journey(theme: "light" | "dark", mode: "search" | "recap") {
       rows.filter(row => row.role === "rewind").map(row => row.text).join("") === expected, screenshot);
     await waitFor("the thread renders the Rewind excerpts", 8_000, () =>
       readLog(log).includes("ui: Rewind excerpts rendered in the thread"));
+    await waitFor("the thread renders the completed reply", 8_000, () =>
+      /ui: AI thread rendered completed \([1-9]\d* reply bytes\)/.test(readLog(log)));
+    await sleep(350);
     ps("print", main.hwnd, screenshot);
   } finally {
     if (browser.exitCode === null) stopTree(browser.pid);

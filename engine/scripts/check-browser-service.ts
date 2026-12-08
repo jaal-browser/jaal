@@ -19,8 +19,10 @@ let nativeClicks = 0;
 const received = new Map<string, string[]>();
 const steps = new Map<string, boolean>();
 const writes = new Set(["/plain", "/mutated", "/fetch", "/worker-write", "/deny",
-  "/worker-deny", "/beacon", "/end-held", "/takeover-held", "/auto-form-write", "/auto-fetch-write"]);
+  "/worker-deny", "/beacon", "/end-held", "/takeover-held", "/auto-form-write", "/auto-fetch-write",
+  "/worker-before-write", "/worker-after-write"]);
 let step = "";
+let ordinaryWorkerRead = false;
 let workerRegistrationAt: number | undefined;
 let workerReadMs: number | undefined;
 const fixture = Bun.serve({
@@ -44,6 +46,28 @@ const fixture = Bun.serve({
       }
       return new Response(null, { status: 204 });
     }
+    if (path === "/worker-ordinary-read" && request.method === "GET") {
+      ordinaryWorkerRead = true;
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/worker-before-lease") return new Response(`<!doctype html>
+      <title>Worker before lease</title>
+      <script type="module">
+        navigator.serviceWorker.addEventListener("message", ({data}) => {
+          if (data.path === "worker-before-write" && data.ok) location.replace("/first");
+        });
+        await navigator.serviceWorker.register("/worker.js", {scope: "/worker-before-lease"});
+        const registration = await navigator.serviceWorker.ready;
+        registration.active.postMessage("worker-before-write");
+      </script>
+    `, { headers: { "content-type": "text/html" } });
+    if (path === "/worker-ordinary-tab") return new Response(`<!doctype html>
+      <title>Ordinary worker tab</title>
+      <script type="module">
+        const registration = await navigator.serviceWorker.ready;
+        registration.active.postMessage("worker-ordinary-read");
+      </script>
+    `, { headers: { "content-type": "text/html" } });
     if (path === "/auto-form" || path === "/auto-fetch") {
       const page = path === "/auto-form" ?
         `<form method="post" action="/auto-form-write"><input name="note" value="auto"></form>
@@ -62,10 +86,14 @@ const fixture = Bun.serve({
       self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
       self.addEventListener("message", event => {
         const path = event.data;
-        if (path !== "worker-write" && path !== "worker-deny") return;
-        event.waitUntil(fetch("/" + path, {
+        if (!["worker-write", "worker-deny", "worker-before-write", "worker-after-write",
+          "worker-ordinary-read"].includes(path)) return;
+        const options = path === "worker-ordinary-read" ? {} : {
           method: "POST", body: new URLSearchParams({note: "from worker"})
-        }).then(() => true, () => false).then(ok => event.source.postMessage({path, ok})));
+        };
+        event.waitUntil(fetch("/" + path, options)
+          .then(response => response.ok, () => false)
+          .then(ok => event.source.postMessage({path, ok})));
       });
     `, { headers: { "content-type": "text/javascript" } });
     if (path === "/approval") return new Response(`<!doctype html>
@@ -83,6 +111,10 @@ const fixture = Bun.serve({
           if (next === "register-worker") {
             void navigator.serviceWorker.register("/worker.js");
             void fetch("/worker-registration-read");
+          } else if (next === "open-ordinary-tab") {
+            document.title = "Browser approval open ordinary tab";
+          } else if (next === "end-lease") {
+            document.title = "Browser approval end lease";
           } else if (next === "plain" || next === "mutated") {
             form.action = "/" + next;
             form.onsubmit = () => { form.elements.note.value = next === "plain" ? "before" : "changed"; };
@@ -141,7 +173,7 @@ try {
     env: {
       ...process.env,
       JAAL_UI_BROWSER_SERVICE_CHECK: String(fixture.port),
-      JAAL_UI_URL: `http://127.0.0.1:${fixture.port}/first`,
+      JAAL_UI_URL: `http://127.0.0.1:${fixture.port}/worker-before-lease`,
       JAAL_UI_LOG: log,
     },
     stdout: "ignore",
@@ -149,6 +181,9 @@ try {
   });
   const foreground = watchForeground(browser.pid, "browser service");
   try {
+    await waitFor("a worker write before any lease", 15_000, () => received.has("/worker-before-write"));
+    record("browser approval: unleased worker can write before any lease",
+      received.get("/worker-before-write")?.length === 1, "the fixture server received one POST");
     const png = await waitFor("viewport PNG", 30_000, () => line("png "));
     record("browser service: captures a viewport PNG", png === "true", png);
     const snapshot = await json<Snapshot>("snapshot");
@@ -207,6 +242,10 @@ try {
     const workerRead = await waitFor("a page GET during worker registration", 10_000, () => workerReadMs);
     record("browser approval: a page GET continues during worker registration",
       workerRead <= 1000, `${workerRead.toFixed(1)} ms from the registration instruction to the server GET`);
+    step = "open-ordinary-tab";
+    await waitFor("an ordinary tab's worker GET while the guard is active", 15_000, () => ordinaryWorkerRead);
+    record("browser approval: an ordinary tab's worker can read during the lease",
+      ordinaryWorkerRead, "the fixture server received the worker's GET");
     for (const path of ["plain", "mutated", "fetch", "worker-write", "deny", "worker-deny", "beacon", "end-held"]) {
       step = path;
       const denied = path.endsWith("deny") || path === "end-held";
@@ -241,6 +280,13 @@ try {
     record("browser approval: a held request can be approved during takeover",
       !!line("approval takeover ") && received.get("/takeover-held")?.length === 1,
       JSON.stringify(received.get("/takeover-held")));
+    step = "end-lease";
+    await waitFor("the guarded lease to end", 10_000, () => line("approval ended "));
+    step = "worker-after-write";
+    await waitFor("a worker write after lease end", 15_000, () => steps.has("worker-after-write"));
+    record("browser approval: unleased worker can write after lease end",
+      steps.get("worker-after-write") === true && received.get("/worker-after-write")?.length === 1,
+      JSON.stringify(received.get("/worker-after-write")));
   } catch (error) {
     record("browser service: fixture completed", false, String(error));
   } finally {

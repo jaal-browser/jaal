@@ -18,6 +18,7 @@ pub(crate) struct Check {
     takeover: Option<BrowserLease>,
     approval: Option<BrowserLease>,
     approval_url: String,
+    ordinary_opened: bool,
     held_id: Option<String>,
     restart_approval: bool,
     initial: Option<(Window, BrowserLease, bool)>,
@@ -40,6 +41,7 @@ impl Check {
                 takeover: None,
                 approval: None,
                 approval_url: format!("http://127.0.0.1:{port}/approval"),
+                ordinary_opened: false,
                 held_id: None,
                 restart_approval: false,
                 initial: None,
@@ -72,6 +74,8 @@ impl Check {
                     && self.approval.is_none()
                 {
                     check(self.start_approval(state.tab));
+                } else if state.url == self.approval_url && self.approval.is_some() {
+                    self.approval_fixture_command(state.window, &state.title);
                 }
             }
             Event::BrowserLeasePaused(lease) if Some(*lease) == self.takeover => {
@@ -134,6 +138,26 @@ impl Check {
         self.approval = Some(self.engine.browser_lease_start_guarded(tab)?);
         log("browser-service: approval armed true");
         Ok(())
+    }
+
+    fn approval_fixture_command(&mut self, window: Option<Window>, title: &str) {
+        if title == "Browser approval open ordinary tab"
+            && !self.ordinary_opened
+            && let Some(window) = window
+        {
+            self.ordinary_opened = true;
+            let base = self.approval_url.trim_end_matches("/approval");
+            check(
+                self.engine
+                    .open_tab(window, &format!("{base}/worker-ordinary-tab"), false)
+                    .map(|_| ()),
+            );
+        } else if title == "Browser approval end lease"
+            && let Some(lease) = self.approval.take()
+        {
+            check(self.engine.browser_lease_end(lease));
+            log("browser-service: approval ended true");
+        }
     }
 
     fn start_initial(&mut self, window: Window, form: bool) -> Result<(), Error> {

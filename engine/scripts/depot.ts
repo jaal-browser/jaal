@@ -32,15 +32,17 @@ if (!["windows-x64-release", "windows-x64-official"].includes(values.args)) {
   refuse("Choose windows-x64-release or windows-x64-official for --args.");
 }
 
-const head = cleanHead();
-if (!head) refuse("Commit or remove local changes first.");
+const head = cleanHead() ?? refuse("Commit or remove local changes first.");
 const branch = run(["git", "branch", "--show-current"], REPO).out.trim();
 if (!branch) refuse("Check out a branch first.");
 const compiledIn = values["compiled-in"];
+let compiledInChecked = false;
 function checkStamp() {
   if (compiledIn) {
-    const problem = checkCompiledIn(compiledIn, repository, head);
+    if (compiledInChecked) return;
+    const problem = checkCompiledIn(compiledIn, repository, head, values.args);
     if (problem) refuse(`Run ${compiledIn} cannot stand in for a local compile check of ${head}. ${problem}`);
+    compiledInChecked = true;
     return;
   }
   if (!existsSync(compileStamp) || readFileSync(compileStamp, "utf8").trim() !== head) {
@@ -59,11 +61,15 @@ function checkPushedHead() {
 checkStamp();
 checkPushedHead();
 // The workflow builds these before Chromium. Two PRs that merged cleanly but
-// did not compile together once failed a paid run at this step.
-const ui = Bun.spawnSync([process.execPath, join(REPO, "scripts", "heavy.ts"), "cargo", "build", "--locked", "-p", "jaal-ui", "-p", "jaal-launcher", "--release"], {
-  cwd: REPO, env: { ...process.env }, stdout: "inherit", stderr: "inherit",
-});
-if (ui.exitCode !== 0) refuse("The UI library and launcher do not build.");
+// did not compile together once failed a paid run at this step. A preflight
+// run only checks the disk.
+if (!values["preflight-only"]) {
+  const ui = Bun.spawnSync([
+    process.execPath, join(REPO, "scripts", "heavy.ts"),
+    "cargo", "build", "--locked", "-p", "jaal-ui", "-p", "jaal-launcher", "--release",
+  ], { cwd: REPO, env: { ...process.env }, stdout: "inherit", stderr: "inherit" });
+  if (ui.exitCode !== 0) refuse("The UI library and launcher do not build.");
+}
 await holdSlot("verify Depot dispatch");
 checkStamp();
 for (const [script, ...flags] of [["apply.ts"], ["check.ts"], ["bindgen.ts", "--check"]]) {

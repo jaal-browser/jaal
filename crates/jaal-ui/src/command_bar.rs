@@ -1,6 +1,7 @@
 //! The engine blurs the page in Chromium's compositor because GPUI cannot
 //! read the page's pixels.
 
+mod actions;
 mod render;
 
 use crate::bar_model::{self, ActiveTab, Block, Command, OpenTab, Pick, Results, Resume, Site};
@@ -157,7 +158,7 @@ pub struct CommandBar {
 }
 
 impl CommandBar {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "predates the slop gates")]
     pub(crate) fn open(
         shell: WeakEntity<Shell>,
         engine: Engine,
@@ -216,7 +217,8 @@ impl CommandBar {
         Some((bar, view))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "predates the slop gates")]
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(crate) fn new(
         shell: WeakEntity<Shell>,
         engine: Engine,
@@ -873,7 +875,11 @@ impl CommandBar {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn accept(&mut self, disposition: Disposition, cx: &mut Context<Self>) {
+        if self.accept_cleanup_rule(cx) {
+            return;
+        }
         let picked = if disposition == Disposition::Ask {
             if !self.context.ai_available || self.typed.trim().is_empty() {
                 return;
@@ -995,23 +1001,6 @@ impl CommandBar {
             shell.close_command_bar(true, cx);
         });
     }
-
-    fn close(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
-        self.suggest_task = None;
-        let _ = self.engine.stop_suggesting(self.engine_window);
-        let _ = self
-            .shell
-            .update(cx, |shell, cx| shell.close_command_bar(refocus_page, cx));
-    }
-
-    /// Ctrl+T, Ctrl+L or Ctrl+S while the bar is open: the shell does what
-    /// it does from the page, once this window's update is over.
-    fn hand_to_shell(&mut self, shortcut: crate::shell::Shortcut, cx: &mut Context<Self>) {
-        let shell = self.shell.clone();
-        cx.defer(move |cx| {
-            let _ = shell.update(cx, |shell, cx| shell.run_shortcut_later(shortcut, cx));
-        });
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1087,59 +1076,4 @@ pub(crate) fn glass_shadow(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_bar_grows_with_its_list() {
-        // Just the field and the footer.
-        assert_eq!(bar_height(0), 100);
-        // A top hit and two rows.
-        assert_eq!(
-            bar_height(bar_model::TOP_HIT_HEIGHT + 2 * bar_model::ROW_HEIGHT),
-            246
-        );
-    }
-
-    #[test]
-    fn the_bars_window_is_centered_over_the_page_with_room_for_its_shadow() {
-        let options = view_options(120, (236, 8));
-        assert_eq!(
-            options.placement,
-            Placement {
-                left: Some(236),
-                right: Some(8),
-                width: Some(876),
-                top: Some(-24),
-                height: Some(482),
-                bottom: None,
-            }
-        );
-        // The blurred area is the bar itself, inside the shadow's margin.
-        assert_eq!(options.backdrop_inset, 128);
-        assert_eq!(options.backdrop_blur, 28.);
-    }
-
-    #[test]
-    fn with_the_sidebar_hidden_the_bar_centers_over_the_wider_page() {
-        let options = view_options(120, (8, 8));
-        assert_eq!(options.placement.left, Some(8));
-        assert_eq!(options.placement.right, Some(8));
-        assert_eq!(options.placement.width, Some(876));
-    }
-
-    #[test]
-    fn the_bar_is_centered_between_the_page_edges_with_a_right_sidebar() {
-        let options = view_options(120, (8, 236));
-        assert_eq!(options.placement.left, Some(8));
-        assert_eq!(options.placement.right, Some(236));
-    }
-
-    #[test]
-    fn six_tiles_fill_the_bars_width() {
-        // Six tiles and five gaps, inside the bar's edge, its padding and
-        // the row's.
-        let inside = (BAR_WIDTH - 2 - 2 * PADDING) as f32;
-        assert!((6. * TILE_WIDTH + 5. * 6. + 4. - inside).abs() < 0.01);
-    }
-}
+mod tests;

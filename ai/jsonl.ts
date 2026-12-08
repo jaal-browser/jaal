@@ -1,5 +1,5 @@
 // Adapted from T3 Code's effect-codex-app-server protocol. See third_party/t3code.
-export type Frame = Record<string, any>;
+export type Frame = Record<string, any>; // slop-ok: Codex JSON-RPC frames are untyped wire data
 
 export function jsonLines(push: (frame: Frame) => void) {
   const decoder = new TextDecoder("utf-8", { fatal: true });

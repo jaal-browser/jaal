@@ -9,6 +9,20 @@ use crate::composer::{Entry, Source};
 use crate::{find_bar::FindBar, log, overlay::Hosted, sidebar::Place};
 
 impl Shell {
+    pub(super) fn ask_menu_entry(&self, tab: Tab) -> Option<crate::menu::Entry> {
+        (self.ai.available()
+            && self
+                .row_for(tab)
+                .is_some_and(|row| crate::ai::is_web_page(&row.url)))
+        .then(|| {
+            crate::menu::Entry::item(
+                Some(crate::icons::SPARKLE),
+                "Ask about this page",
+                crate::menu::Action::AskAboutTab(tab),
+            )
+        })
+    }
+
     pub(super) fn edit_address(&mut self, cx: &mut Context<Self>) {
         self.open_command_bar(BarMode::ThisTab, cx);
         // Acceptance checks wait for this log entry.
@@ -134,6 +148,7 @@ impl Shell {
         }));
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn bar_context(&self, mode: BarMode) -> BarContext {
         let place_of = |tab: Tab| self.places.get(&tab).copied();
         let is_today = |tab: Tab| matches!(place_of(tab), Some(Place::Today(_)));
@@ -285,7 +300,7 @@ impl Shell {
             )
             .collect();
         BarContext {
-            ai_available: self.ai.available(),
+            ai_available: self.settings.ai_enabled && self.ai.available(),
             mode,
             tabs,
             close_targets,

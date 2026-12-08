@@ -1,3 +1,4 @@
+import { suggest } from "./cleanup";
 import { mkdirSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
@@ -42,6 +43,16 @@ const ingest = jsonLines((request) => {
     const { method, id, runId, space, text, model } = request;
     if (request.version !== 1 || typeof id !== "string") throw new Error("Invalid jaal AI request");
     if (method === "warm") return;
+    if (method === "cleanup") {
+      if (active) throw new Error("Wait for the current reply to finish");
+      const task = request.task;
+      if (task !== "moves" && task !== "rule") throw new Error("Invalid cleanup task");
+      if (JSON.stringify(request.input ?? null).length > 64_000) throw new Error("Cleanup input is too long");
+      if (model !== undefined && (typeof model !== "string" || !/^[a-zA-Z0-9-_.:/]{1,100}$/.test(model))) {
+        throw new Error("Invalid model ID");
+      }
+      return suggest(instance.driver, cwd, task, request.input, model);
+    }
     if (typeof request.threadId !== "string" || !/^[0-9a-f-]{36}$/.test(request.threadId)) {
       throw new Error("Invalid thread ID");
     }
@@ -93,11 +104,11 @@ const ingest = jsonLines((request) => {
     } else throw new Error("There is no active turn in this thread");
   };
   void execute().then(
-    () => send({ kind: "result", id: request.id }),
+    (value) => send({ kind: "result", id: request.id, value }),
     (error) => send({ kind: "result", id: request.id, error: error instanceof Error ? error.message : String(error) }),
   );
 });
-socket.on("data", (data) => {
+socket.on("data", (data: Buffer) => {
   try {
     ingest(data);
   } catch {

@@ -154,6 +154,7 @@ fn questions_put_ask_ahead_of_search_without_swallowing_urls_or_bangs() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "predates the slop gates")]
 fn typed_intent_table() {
     let fixture = Fixture::new();
     let mut count = 0;

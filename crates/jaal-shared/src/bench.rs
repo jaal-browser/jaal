@@ -26,18 +26,11 @@ pub fn frames_enabled() -> bool {
     *RECORD_FRAMES.get_or_init(|| std::env::var("JAAL_BENCH_FRAMES").is_ok_and(|v| v == "1"))
 }
 
-pub fn now_ms() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
-}
-
 pub fn mark(name: &str) {
-    mark_at(name, now_ms());
-}
-
-pub fn mark_at(name: &str, ms: f64) {
     let Some(path) = log_path() else { return };
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
     let line = format_mark(name, ms, std::process::id());
     // Opened per mark so several processes can append to one file without
     // sharing a handle. Marks are rare except frames, which are opt-in.

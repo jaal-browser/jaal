@@ -19,6 +19,7 @@ pub(crate) struct Settings {
     pub archive: Archive,
     pub new_tabs_at_top: bool,
     pub default_model: String,
+    pub ai_enabled: bool,
 }
 
 impl Default for Settings {
@@ -29,6 +30,7 @@ impl Default for Settings {
             archive: Archive::default(),
             new_tabs_at_top: true,
             default_model: String::new(),
+            ai_enabled: true,
         }
     }
 }
@@ -214,6 +216,7 @@ pub(crate) enum Setting {
     SavePasswords,
     Import,
     Extensions,
+    AiEnabled,
     Codex,
     Claude,
     DefaultModel,
@@ -385,6 +388,12 @@ pub(crate) const ROWS: &[Row] = {
             section: Page::Extensions,
             label: "Manage extensions",
             keywords: "add-ons installed web store",
+        },
+        Row {
+            id: AiEnabled,
+            section: Page::Ai,
+            label: "Use AI",
+            keywords: "ai off disable cleanup model ask",
         },
         Row {
             id: Codex,

@@ -9,11 +9,15 @@ use crate::{
     ai::{self, Thread},
     icons, log,
     overlay::Hosted,
+    sidebar::Place,
     thread_view::ThreadView,
 };
 
 impl Shell {
     pub fn ask(&mut self, prompt: String, tab: Option<Tab>, cx: &mut Context<Self>) {
+        if !self.settings.ai_enabled {
+            return;
+        }
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,
@@ -118,6 +122,21 @@ impl Shell {
     }
 
     pub fn shelve_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(thread) = self.ai.threads.iter().find(|thread| thread.id == id)
+            && let Some(owner) = thread.owner_key()
+        {
+            for place in self.places.values_mut() {
+                if let Place::Thread {
+                    space,
+                    owner: existing,
+                } = *place
+                    && existing == owner
+                {
+                    *place = Place::Today(space);
+                }
+            }
+            self.save_layout();
+        }
         self.send_ai(
             json!({ "method": "shelve", "threadId": id, "closed": true }),
             cx,
@@ -260,6 +279,44 @@ impl Shell {
         }
     }
 
+    pub(super) fn owned_thread_tabs(&self, thread: &Thread) -> Vec<Tab> {
+        let Some(owner) = thread.owner_key() else {
+            return Vec::new();
+        };
+        let place = Place::Thread {
+            space: thread.space,
+            owner,
+        };
+        self.strip
+            .iter()
+            .copied()
+            .filter(|tab| self.places.get(tab) == Some(&place))
+            .collect()
+    }
+
+    fn attach_related_tabs(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(thread) = self
+            .ai
+            .threads
+            .iter()
+            .find(|thread| thread.id == id && !thread.closed)
+        else {
+            return;
+        };
+        let Some(owner) = thread.owner_key() else {
+            return;
+        };
+        let place = Place::Thread {
+            space: thread.space,
+            owner,
+        };
+        for tab in self.related_tabs_to_thread(thread) {
+            self.places.insert(tab, place);
+        }
+        self.save_layout();
+        cx.notify();
+    }
+
     pub(super) fn thread_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         self.ai
             .threads
@@ -271,7 +328,16 @@ impl Shell {
                     .selected_thread
                     .as_ref()
                     .is_some_and(|thread| thread.id == id);
-                div()
+                let children: Vec<_> = self
+                    .owned_thread_tabs(thread)
+                    .iter()
+                    .filter_map(|tab| self.row_for(*tab))
+                    .enumerate()
+                    .map(|(index, row)| self.render_today_tab(index, row, cx))
+                    .collect();
+                let count = self.related_tabs_to_thread(thread).len();
+                let thread_id = id.clone();
+                let row = div()
                     .id(gpui::SharedString::from(format!("ai-thread-row-{id}")))
                     .h(px(36.))
                     .flex_none()
@@ -297,7 +363,36 @@ impl Shell {
                             .truncate()
                             .child(thread.title.clone()),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)));
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(row)
+                    .child(div().pl(px(12.)).children(children))
+                    .when(count > 0, |group| {
+                        let label = if count == 1 {
+                            "Add 1 related tab".into()
+                        } else {
+                            format!("Add {count} related tabs")
+                        };
+                        group.child(
+                            div()
+                                .id(gpui::SharedString::from(format!(
+                                    "ai-thread-related-{thread_id}"
+                                )))
+                                .pl(px(18.))
+                                .py(px(4.))
+                                .text_size(px(11.))
+                                .text_color(self.theme.ink_2)
+                                .rounded(px(4.))
+                                .cursor_pointer()
+                                .hover(|style| style.bg(self.theme.fill_hover))
+                                .child(label)
+                                .on_click(cx.listener(move |shell, _, _, cx| {
+                                    shell.attach_related_tabs(&thread_id, cx)
+                                })),
+                        )
+                    })
                     .into_any_element()
             })
             .collect()

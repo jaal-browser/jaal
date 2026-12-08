@@ -1,3 +1,4 @@
+use super::apply::moved_title;
 use super::*;
 
 impl Shell {

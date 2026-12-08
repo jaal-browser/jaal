@@ -75,36 +75,39 @@ impl Shell {
                     .collect::<Vec<_>>(),
             )
             // The site panel's button at the right end, as in Zen.
-            .child({
-                let site_button = self.site_button.clone();
-                div()
-                    .id("site-controls")
-                    .relative()
-                    .size(px(22.))
-                    .mr(px(-3.))
+            .child(self.render_site_button(cx))
+    }
+
+    fn render_site_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &self.theme;
+        let site_button = self.site_button.clone();
+        div()
+            .id("site-controls")
+            .relative()
+            .size(px(22.))
+            .mr(px(-3.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .when(self.site_panel_open, |button| button.bg(theme.line))
+            .hover(|style| style.bg(theme.line))
+            .on_click(cx.listener(|this, _, window, cx| {
+                cx.stop_propagation();
+                this.toggle_site_panel(window, cx);
+            }))
+            .child(
+                canvas(move |bounds, _, _| site_button.set(bounds), |_, _, _, _| {})
+                    .absolute()
+                    .size_full(),
+            )
+            .child(
+                svg()
+                    .path(icons::SITE)
+                    .size(px(16.))
                     .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(6.))
-                    .when(self.site_panel_open, |button| button.bg(theme.line))
-                    .hover(|style| style.bg(theme.line))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.toggle_site_panel(window, cx);
-                    }))
-                    .child(
-                        canvas(move |bounds, _, _| site_button.set(bounds), |_, _, _, _| {})
-                            .absolute()
-                            .size_full(),
-                    )
-                    .child(
-                        svg()
-                            .path(icons::SITE)
-                            .size(px(16.))
-                            .flex_none()
-                            .text_color(theme.ink_2),
-                    )
-            })
+                    .text_color(theme.ink_2),
+            )
     }
 }

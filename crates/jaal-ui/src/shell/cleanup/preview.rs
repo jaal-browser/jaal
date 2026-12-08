@@ -213,6 +213,27 @@ impl Shell {
         )
     }
 
+    fn cleanup_move_row(&self, item: &Move) -> gpui::Div {
+        div()
+            .h(px(ui::ROW_HEIGHT))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(ui::GAP * 2.))
+            .child(self.page_favicon(
+                "cleanup",
+                &item.candidate.url,
+                self.row_for(item.candidate.tab),
+            ))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .child(item.candidate.title.clone()),
+            )
+    }
+
     fn render_cleanup_moves(&self, moves: &[Move], cx: &mut Context<Self>) -> impl IntoElement {
         let mut groups: Vec<(Id, Option<Folder>, Vec<&Move>)> = Vec::new();
         for item in moves {
@@ -278,26 +299,7 @@ impl Shell {
             for item in entries {
                 y += ui::ROW_HEIGHT;
                 below += usize::from(y > fold);
-                group = group.child(
-                    div()
-                        .h(px(ui::ROW_HEIGHT))
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .gap(px(ui::GAP * 2.))
-                        .child(self.page_favicon(
-                            "cleanup",
-                            &item.candidate.url,
-                            self.row_for(item.candidate.tab),
-                        ))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .truncate()
-                                .child(item.candidate.title.clone()),
-                        ),
-                );
+                group = group.child(self.cleanup_move_row(item));
             }
             y += ui::GAP * 2.;
             rows = rows.child(group);

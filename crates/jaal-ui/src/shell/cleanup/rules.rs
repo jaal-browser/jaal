@@ -212,6 +212,38 @@ impl Shell {
         cx.notify();
     }
 
+    fn interpret_cleanup_rule(
+        &self,
+        value: serde_json::Value,
+        words: String,
+        target: Option<(Id, Option<Id>)>,
+    ) -> Option<Rule> {
+        let (space, folder) =
+            target.or_else(|| value["space"].as_u64().map(|space| (space, None)))?;
+        if !cleanup_space(&self.layout, space) {
+            return None;
+        }
+        let matcher = |name: &str| {
+            value[name]
+                .as_str()
+                .map(str::trim)
+                .filter(|text| !text.is_empty() && text.len() <= 160)
+                .map(str::to_lowercase)
+        };
+        let domain = matcher("domain")
+            .filter(|host| url::Host::parse(host).is_ok() && !host.contains(['/', ':', '@', ' ']));
+        let keyword = matcher("keyword");
+        Some(Rule {
+            words,
+            space,
+            folder,
+            ask_first: false,
+            instruction: target.is_some(),
+            domain,
+            keyword,
+        })
+    }
+
     pub(crate) fn review_cleanup_rule(
         &mut self,
         words: &str,
@@ -263,38 +295,9 @@ impl Shell {
             cx.spawn(async move |this, cx| {
                 let response = reply.await.ok().and_then(Result::ok);
                 let _ = this.update(cx, |shell, cx| {
-                    let interpreted =
-                        response
-                            .filter(|_| shell.settings.ai_enabled)
-                            .and_then(|value| {
-                                let (space, folder) = target.or_else(|| {
-                                    value["space"].as_u64().map(|space| (space, None))
-                                })?;
-                                if !cleanup_space(&shell.layout, space) {
-                                    return None;
-                                }
-                                let matcher = |name: &str| {
-                                    value[name]
-                                        .as_str()
-                                        .map(str::trim)
-                                        .filter(|text| !text.is_empty() && text.len() <= 160)
-                                        .map(str::to_lowercase)
-                                };
-                                let domain = matcher("domain").filter(|host| {
-                                    url::Host::parse(host).is_ok()
-                                        && !host.contains(['/', ':', '@', ' '])
-                                });
-                                let keyword = matcher("keyword");
-                                Some(Rule {
-                                    words,
-                                    space,
-                                    folder,
-                                    ask_first: false,
-                                    instruction: target.is_some(),
-                                    domain,
-                                    keyword,
-                                })
-                            });
+                    let interpreted = response
+                        .filter(|_| shell.settings.ai_enabled)
+                        .and_then(|value| shell.interpret_cleanup_rule(value, words, target));
                     if !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
                         return;
                     }

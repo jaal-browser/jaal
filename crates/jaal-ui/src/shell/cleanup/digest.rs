@@ -16,7 +16,7 @@ impl Shell {
         }
     }
 
-    pub(in crate::shell) fn cleanup_visible_for_three_seconds(&self, tab: Tab, url: &str) -> bool {
+    fn cleanup_visible_for_three_seconds(&self, tab: Tab, url: &str) -> bool {
         self.tracks
             .get(&tab)
             .and_then(|track| track.pages.last())
@@ -56,7 +56,8 @@ impl Shell {
                 .ok()
                 .flatten();
             let Some(lease) = lease else { return };
-            let text = super::cleanup_digest::read(engine, lease, cx.background_executor()).await;
+            let text =
+                crate::shell::cleanup_digest::read(engine, lease, cx.background_executor()).await;
             let _ = this.update(cx, |shell, _| {
                 if shell.cleanup.digest_lease == Some(lease) {
                     shell.cleanup.digest_lease = None;

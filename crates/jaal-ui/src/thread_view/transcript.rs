@@ -1,0 +1,542 @@
+//! A thread's turns: the prompt, one quiet line per step, live tabs, the reply, what was sent, and approvals.
+
+use super::*;
+
+impl ThreadView {
+    pub(super) fn favicon(&self, url: &str, size: f32) -> AnyElement {
+        let favicons = &self.context.favicons;
+        favicons.render_page(
+            "thread",
+            url,
+            favicons.image(url).as_ref(),
+            Ground::of(&self.theme),
+            size,
+        )
+    }
+
+    pub(super) fn header(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = &self.theme;
+        let hover = theme.fill_hover;
+        let current = self.current_model();
+        let usable = self
+            .context
+            .providers
+            .iter()
+            .any(|instance| instance.id == self.thread.provider && instance.models.len() > 1);
+        div()
+            .flex_none()
+            .h(px(space::S12 + space::S2))
+            .px(px(space::S6))
+            .flex()
+            .items_center()
+            .gap(px(space::S2))
+            .child(ui::icon(icons::THREAD, theme.ink_3))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .title()
+                    .child(self.thread.title.clone()),
+            )
+            .when(usable, |header| {
+                header.child(
+                    div()
+                        .id("thread-model")
+                        .h(px(size::CONTROL))
+                        .px(px(space::S2))
+                        .flex()
+                        .items_center()
+                        .gap(px(space::S1))
+                        .rounded(px(radius::MEDIUM))
+                        .cursor_pointer()
+                        .body()
+                        .text_color(theme.ink_2)
+                        .when(self.choosing_model, |chip| chip.bg(theme.fill))
+                        .hover(move |style| style.bg(hover))
+                        .child(model_menu::logo(&current.provider, theme.dark, 14.))
+                        .child(self.model_name(&current.provider, &current.model))
+                        .child(ui::icon(icons::CHEVRON_DOWN, theme.ink_3))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.choosing_model = !this.choosing_model;
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(
+                Button::ghost("close-ai-thread", "Close thread", theme)
+                    .icon(icons::CLOSE)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let id = this.thread.id.clone();
+                        let _ = this
+                            .shell
+                            .update(cx, |shell, cx| shell.shelve_thread(&id, cx));
+                    })),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn model_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+        let usable: Vec<&Instance> = self
+            .context
+            .providers
+            .iter()
+            .filter(|instance| instance.id == self.thread.provider)
+            .collect();
+        let current = self.current_model();
+        let view = cx.entity().downgrade();
+        let rows = model_menu::Menu {
+            theme: &self.theme,
+            usable: &usable,
+            current: Some(&current),
+            small: false,
+            follow_default: false,
+            prefix: "thread-model",
+            trace: |_| None,
+        }
+        .rows(Rc::new(
+            move |pick: Option<Choice>, _: &mut Window, cx: &mut App| {
+                let _ = view.update(cx, |this, cx| {
+                    this.model = pick;
+                    this.choosing_model = false;
+                    cx.notify();
+                });
+            },
+        ));
+        div()
+            .absolute()
+            .top(px(space::S12))
+            .right(px(space::S6))
+            .w(px(240.))
+            .occlude()
+            .child(ui::menu(&self.theme).children(rows))
+            .into_any_element()
+    }
+
+    pub(super) fn prompt_bubble(
+        &self,
+        id: &str,
+        text: &str,
+        pages: &[(String, String)],
+    ) -> AnyElement {
+        let theme = &self.theme;
+        div()
+            .flex()
+            .justify_end()
+            .child(
+                div()
+                    .max_w(px(COLUMN * 0.75))
+                    .px(px(space::S4))
+                    .py(px(space::S3))
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::S2))
+                    .rounded(px(radius::LARGE))
+                    .bg(theme.fill)
+                    .body()
+                    .child(div().whitespace_normal().child(text.to_owned()))
+                    .when(!pages.is_empty(), |bubble| {
+                        bubble.child(div().flex().flex_wrap().gap(px(space::S1)).children(
+                            pages.iter().enumerate().map(|(index, (title, url))| {
+                                div()
+                                    .id(SharedString::from(format!("{id}-page-{index}")))
+                                    .h(px(size::CHIP + space::S1))
+                                    .px(px(space::S2))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(space::S1))
+                                    .rounded(px(radius::SMALL))
+                                    .bg(theme.surface)
+                                    .caption()
+                                    .text_color(theme.ink_2)
+                                    .child(self.favicon(url, 12.))
+                                    .child(div().max_w(px(220.)).truncate().child(title.clone()))
+                            }),
+                        ))
+                    }),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn step_line(
+        &self,
+        id: String,
+        title: &str,
+        url: Option<&str>,
+        status: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = &self.theme;
+        let hover = theme.fill_hover;
+        let running = status == "running";
+        let mark = match status {
+            "running" => ui::spinner(SharedString::from(format!("{id}-spin")), theme.ink_2),
+            "failed" => ui::icon(icons::CLOSE, theme.ink_3).into_any_element(),
+            _ => ui::icon(icons::CHECK, theme.ink_3).into_any_element(),
+        };
+        let lead = match url {
+            Some(url) => self.favicon(url, size::ICON),
+            None => ui::icon(icons::SEARCH, theme.ink_3).into_any_element(),
+        };
+        let link = url.map(str::to_owned);
+        div()
+            .id(SharedString::from(id))
+            .h(px(ui::MENU_ITEM))
+            .px(px(space::S2))
+            .flex()
+            .items_center()
+            .gap(px(space::S2))
+            .rounded(px(radius::MEDIUM))
+            .body()
+            .text_color(if running { theme.ink } else { theme.ink_2 })
+            .child(mark)
+            .child(lead)
+            .child(div().min_w_0().truncate().child(title.to_owned()))
+            .when_some(link, |line, url| {
+                line.cursor_pointer()
+                    .hover(move |style| style.bg(hover))
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_url(&url, cx)))
+            })
+            .into_any_element()
+    }
+
+    /// A tab the agent drives: its latest picture, the action, and the two
+    /// ways in. The picture is a placeholder until browser use (A4c) sends
+    /// one after each action.
+    pub(super) fn live_card(
+        &self,
+        index: usize,
+        tab: &WorkingTab,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = &self.theme;
+        let url = tab.url.clone();
+        let take_over = tab.url.clone();
+        div()
+            .w(px(COLUMN * 0.62))
+            .ml(px(space::S8))
+            .flex()
+            .flex_col()
+            .rounded(px(radius::LARGE))
+            .border_1()
+            .border_color(theme.line)
+            .bg(theme.surface)
+            .overflow_hidden()
+            .child(
+                div()
+                    .h(px(240.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(space::S2))
+                    .bg(theme.surface_2)
+                    .caption()
+                    .text_color(theme.ink_3)
+                    .child(self.favicon(&tab.url, size::ICON_LARGE))
+                    .child(tab.step.clone()),
+            )
+            .child(
+                div()
+                    .h(px(space::S12))
+                    .px(px(space::S3))
+                    .flex()
+                    .items_center()
+                    .gap(px(space::S2))
+                    .body()
+                    .child(self.favicon(&tab.url, size::ICON))
+                    .child(div().flex_1().min_w_0().truncate().child(tab.title.clone()))
+                    .child(div().caption().text_color(theme.ink_3).child("Live"))
+                    .child(
+                        Button::secondary(
+                            SharedString::from(format!("watch-{index}")),
+                            "Watch",
+                            theme,
+                        )
+                        .icon(icons::EYE)
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_url(&url, cx))),
+                    )
+                    .child(
+                        Button::ghost(
+                            SharedString::from(format!("take-over-{index}")),
+                            "Take over",
+                            theme,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_url(&take_over, cx))),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn sent_line(&self, turn: &Turn, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let sent = turn.sent.as_ref()?;
+        let theme = &self.theme;
+        let ink_2 = theme.ink_2;
+        let model = self.model_name(&self.thread.provider, &sent.model);
+        let open = self.sent_open.as_ref() == Some(&turn.run);
+        let run = turn.run.clone();
+        let text: SharedString = sent.text.clone().into();
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(space::S2))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("sent-{}", turn.run)))
+                        .flex()
+                        .items_center()
+                        .gap(px(space::S1))
+                        .cursor_pointer()
+                        .caption()
+                        .text_color(theme.ink_3)
+                        .hover(move |style| style.text_color(ink_2))
+                        .child(sent_label(&model, sent.pages.len()))
+                        .child(ui::icon(
+                            if open {
+                                icons::CHEVRON_DOWN
+                            } else {
+                                icons::CHEVRON
+                            },
+                            theme.ink_3,
+                        ))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.sent_open = if this.sent_open.as_ref() == Some(&run) {
+                                None
+                            } else {
+                                Some(run.clone())
+                            };
+                            cx.notify();
+                        })),
+                )
+                .when(open, |line| {
+                    line.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .rounded(px(radius::MEDIUM))
+                            .bg(theme.surface_2)
+                            .child(
+                                div()
+                                    .h(px(space::S8))
+                                    .pl(px(space::S3))
+                                    .pr(px(space::S1))
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .caption()
+                                    .text_color(theme.ink_3)
+                                    .child("Exactly what left this device")
+                                    .child(
+                                        Button::ghost(
+                                            SharedString::from(format!("copy-sent-{}", turn.run)),
+                                            "Copy",
+                                            theme,
+                                        )
+                                        .on_click(
+                                            move |_, _, cx| {
+                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                    text.to_string(),
+                                                ))
+                                            },
+                                        ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("sent-text-{}", turn.run)))
+                                    .max_h(px(240.))
+                                    .overflow_y_scroll()
+                                    .px(px(space::S3))
+                                    .pb(px(space::S3))
+                                    .font_family(crate::theme::MONO)
+                                    .caption()
+                                    .text_color(theme.ink_2)
+                                    .whitespace_normal()
+                                    .child(sent.text.clone()),
+                            ),
+                    )
+                })
+                .into_any_element(),
+        )
+    }
+
+    pub(super) fn turn(
+        &self,
+        index: usize,
+        turn: &Turn,
+        last: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = &self.theme;
+        let id = format!("turn-{index}");
+        let pages: Vec<(String, String)> = turn
+            .sent
+            .iter()
+            .flat_map(|sent| &sent.pages)
+            .map(|page| (page.title.clone(), page.url.clone()))
+            .collect();
+        let running = turn.status == "running";
+        let thinking = running
+            && turn.reply.is_empty()
+            && !turn.steps.iter().any(|step| step.status == "running");
+        let on_link: reply::OnLink = {
+            let view = cx.entity().downgrade();
+            Rc::new(move |url: &str, _: &mut Window, cx: &mut App| {
+                let _ = view.update(cx, |this, cx| this.open_url(url, cx));
+            })
+        };
+        let retry = turn.prompt.clone();
+        let mut column = div()
+            .flex()
+            .flex_col()
+            .gap(px(space::S4))
+            .child(self.prompt_bubble(&id, &turn.prompt, &pages))
+            .children(turn.steers.iter().enumerate().map(|(steer, text)| {
+                self.prompt_bubble(&format!("{id}-steer-{steer}"), text, &[])
+            }));
+        if !turn.steps.is_empty() || thinking {
+            column = column.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .children(turn.steps.iter().enumerate().map(|(step, line)| {
+                        self.step_line(
+                            format!("{id}-step-{step}"),
+                            &line.title,
+                            line.url.as_deref(),
+                            &line.status,
+                            cx,
+                        )
+                    }))
+                    .when(thinking, |steps| {
+                        steps.child(self.step_line(
+                            format!("{id}-thinking"),
+                            "Thinking",
+                            None,
+                            "running",
+                            cx,
+                        ))
+                    }),
+            );
+        }
+        if last {
+            column = column.children(
+                self.transcript
+                    .working
+                    .iter()
+                    .enumerate()
+                    .map(|(card, tab)| self.live_card(card, tab, cx)),
+            );
+        }
+        if !turn.reply.is_empty() {
+            column = column.child(reply::render(
+                &format!("{id}-reply"),
+                &markdown::parse(&turn.reply),
+                theme,
+                &on_link,
+            ));
+        }
+        let failed = matches!(turn.status.as_str(), "failed" | "interrupted" | "cancelled");
+        if failed {
+            let words = match (turn.status.as_str(), &turn.error) {
+                ("failed", Some(error)) => error.clone(),
+                ("failed", None) => "The reply failed.".into(),
+                _ => "Stopped.".into(),
+            };
+            column = column.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::S2))
+                    .body()
+                    .text_color(theme.ink_2)
+                    .child(div().min_w_0().child(words))
+                    .when(last, |line| {
+                        line.child(
+                            Button::ghost(
+                                SharedString::from(format!("{id}-retry")),
+                                "Retry",
+                                theme,
+                            )
+                            .icon(icons::RELOAD)
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| this.follow_up(retry.clone(), Vec::new(), cx),
+                            )),
+                        )
+                    }),
+            );
+        }
+        if !running {
+            column = column.children(self.sent_line(turn, cx));
+        }
+        column.into_any_element()
+    }
+
+    pub(super) fn approval(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+        let theme = &self.theme;
+        let request = &self.transcript.approvals[index];
+        let (accept, deny) = (request.id.clone(), request.id.clone());
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(space::S3))
+            .p(px(space::S4))
+            .rounded(px(radius::LARGE))
+            .border_1()
+            .border_color(theme.line_strong)
+            .bg(theme.surface)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::S2))
+                    .child(
+                        div()
+                            .size(px(space::S2))
+                            .rounded_full()
+                            .bg(theme.folder(crate::sidebar::FolderColor::Amber)),
+                    )
+                    .child(div().body().strong().child(request.title.clone())),
+            )
+            .when(!request.detail.is_empty(), |card| {
+                card.child(
+                    div()
+                        .body()
+                        .text_color(theme.ink_2)
+                        .whitespace_normal()
+                        .child(request.detail.clone()),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .gap(px(space::S2))
+                    .child(
+                        Button::primary(
+                            SharedString::from(format!("allow-ai-{index}")),
+                            "Approve once",
+                            theme,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let answer =
+                                json!({ "method": "answer", "requestId": accept, "accept": true });
+                            this.request(answer, cx);
+                        })),
+                    )
+                    .child(
+                        Button::secondary(
+                            SharedString::from(format!("deny-ai-{index}")),
+                            "Deny",
+                            theme,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let answer =
+                                json!({ "method": "answer", "requestId": deny, "accept": false });
+                            this.request(answer, cx);
+                        })),
+                    ),
+            )
+            .into_any_element()
+    }
+}

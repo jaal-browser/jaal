@@ -3,12 +3,12 @@
 //! scrolls. The thread page's follow-up box uses it.
 
 use gpui::{
-    App, AvailableSpace, Bounds, ContentMask, ElementId, ElementInputHandler, Entity,
-    GlobalElementId, LayoutId, PaintQuad, Pixels, Point, SharedString, Size, Style, TextAlign,
-    TextRun, Window, WrappedLine, fill, point, prelude::*, px, relative, size,
+    App, AvailableSpace, Bounds, ContentMask, Context, ElementId, ElementInputHandler, Entity,
+    EntityInputHandler, GlobalElementId, LayoutId, PaintQuad, Pixels, Point, SharedString, Size,
+    Style, TextAlign, TextRun, Window, WrappedLine, fill, point, prelude::*, px, relative, size,
 };
 
-use super::TextInput;
+use super::{LineDown, LineUp, Newline, TextInput};
 
 /// One line of the text between newlines: where it starts, its wrapped
 /// layout, and its top edge before scrolling.
@@ -301,5 +301,30 @@ impl Element for WrappedText {
             input.last_bounds = Some(bounds);
             input.scroll_y = scroll_y;
         });
+    }
+}
+
+impl TextInput {
+    /// Wraps at the field's width, and Shift+Enter adds a line. The field
+    /// grows to `max_lines` rows, then scrolls.
+    pub fn multiline(mut self, max_lines: usize) -> Self {
+        self.max_lines = max_lines.max(2);
+        self
+    }
+
+    pub(super) fn is_multiline(&self) -> bool {
+        self.max_lines > 1
+    }
+
+    pub(super) fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
+        self.replace_text_in_range(None, "\n", window, cx);
+    }
+
+    pub(super) fn line_up(&mut self, _: &LineUp, _: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(vertical(self, self.cursor_offset(), false), cx);
+    }
+
+    pub(super) fn line_down(&mut self, _: &LineDown, _: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(vertical(self, self.cursor_offset(), true), cx);
     }
 }

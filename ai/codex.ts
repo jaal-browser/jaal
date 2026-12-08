@@ -43,7 +43,7 @@ const clip = (text: string, length = 72) =>
  * One quiet line for a Codex item, in the past tense once it finishes.
  * Messages, reasoning and Codex's own bookkeeping items are not steps.
  */
-export function codexStep(item: Frame, done: boolean): { title: string; url?: string } | undefined {
+function codexStep(item: Frame, done: boolean): { title: string; url?: string } | undefined {
   switch (item.type) {
     case "webSearch": {
       const action = item.action ?? {};

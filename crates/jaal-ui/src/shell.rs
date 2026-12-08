@@ -173,26 +173,6 @@ const HIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(350);
 
 const CLEAR_DATA_URL: &str = "chrome://settings/clearBrowserData";
 
-/// "Book a study room!" as "book-a-study-room", for the address field.
-fn thread_slug(title: &str) -> String {
-    let words: Vec<String> = title
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_lowercase)
-        .collect();
-    let mut slug = String::new();
-    for word in words {
-        if slug.len() + 1 + word.len() > 48 {
-            break;
-        }
-        if !slug.is_empty() {
-            slug.push('-');
-        }
-        slug.push_str(&word);
-    }
-    slug
-}
-
 pub fn split_url(url: &str) -> (String, String) {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     if url.starts_with("file:") {
@@ -384,7 +364,7 @@ pub struct Shell {
     selected_thread: Option<crate::ai::Thread>,
     thread_clock: bool,
     thread_error: Option<String>,
-    /// Threads whose reply finished while they weren't on screen.
+    /// Threads whose reply finished off screen.
     unseen: std::collections::HashSet<String>,
     /// What each open tab showed, for the Journal.
     tracks: HashMap<Tab, library_ops::Track>,
@@ -1664,12 +1644,8 @@ impl Shell {
             .text_size(px(12.5))
             .line_height(px(18.))
             .overflow_hidden();
-        // A thread's page reads as jaal's own address, as the Library does.
         let (host, path) = match &self.selected_thread {
-            Some(thread) => (
-                "jaal".into(),
-                format!("/thread/{}", thread_slug(&thread.title)),
-            ),
+            Some(thread) => thread_ops::address(thread),
             None => self
                 .active_row()
                 .map(|row| split_url(&row.url))
@@ -1842,15 +1818,6 @@ mod tests {
         // The same address button shifts inside the expanded child view.
         assert_eq!(anchor(true, 312., 280.).x, 968);
         assert_eq!(anchor(true, 312., 60.).x, 748);
-    }
-
-    #[test]
-    fn a_thread_reads_as_a_jaal_address() {
-        assert_eq!(thread_slug("Book a study room!"), "book-a-study-room");
-        assert_eq!(
-            thread_slug("Compare Vercel and Cloudflare pricing for a small app, please"),
-            "compare-vercel-and-cloudflare-pricing-for-a"
-        );
     }
 
     #[test]

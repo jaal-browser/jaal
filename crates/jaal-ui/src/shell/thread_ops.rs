@@ -492,3 +492,42 @@ impl Shell {
             .collect()
     }
 }
+
+/// A thread's page reads as jaal's own address, as the Library's does.
+pub(super) fn address(thread: &Thread) -> (String, String) {
+    ("jaal".into(), format!("/thread/{}", slug(&thread.title)))
+}
+
+/// "Book a study room!" as "book-a-study-room", for the address field.
+fn slug(title: &str) -> String {
+    let words: Vec<String> = title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let mut slug = String::new();
+    for word in words {
+        if slug.len() + 1 + word.len() > 48 {
+            break;
+        }
+        if !slug.is_empty() {
+            slug.push('-');
+        }
+        slug.push_str(&word);
+    }
+    slug
+}
+
+#[cfg(test)]
+mod tests {
+    use super::slug;
+
+    #[test]
+    fn a_thread_reads_as_a_jaal_address() {
+        assert_eq!(slug("Book a study room!"), "book-a-study-room");
+        assert_eq!(
+            slug("Compare Vercel and Cloudflare pricing for a small app, please"),
+            "compare-vercel-and-cloudflare-pricing-for-a"
+        );
+    }
+}

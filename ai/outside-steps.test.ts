@@ -31,6 +31,13 @@ describe("outside step labels", () => {
     expect(steps.title(call("tabs"))).toBe("Listed tabs");
   });
 
+  test("an open teaches its tab's host even when the page carries no URL", () => {
+    const steps = new OutsideSteps();
+    const open = call("open", { url: "http://127.0.0.1:54804/" });
+    steps.learn(open, { tab: "t3", nodes: form.nodes });
+    expect(steps.title(call("snapshot", { tab: "t3" }))).toBe("Read 127.0.0.1");
+  });
+
   test("pages the agent never read still get a plain label", () => {
     const steps = new OutsideSteps();
     expect(steps.title(call("act", { tab: "t9", actions: [{ type: "click", ref: "e7" }] })))

@@ -42,7 +42,8 @@ export class OutsideSteps {
     if (!id) return;
     const known = this.page(id);
     if (page) {
-      known.host = host(page.url) || known.host;
+      // The engine's tree often has no URL; an open knows the one it asked for.
+      known.host = host(page.url) || (call.method === "open" ? host(call.url) : "") || known.host;
       if (call.method === "open" || call.method === "snapshot" && !call.within) known.names.clear();
       this.name(known, page.nodes);
     }

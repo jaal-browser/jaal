@@ -27,8 +27,10 @@ impl ThreadView {
                 .shell
                 .update(cx, |shell, cx| shell.shelve_thread(&id, cx));
         });
-        // Below this width a labeled Close takes room the title needs.
-        let close = if window.viewport_size().width < px(1600.) {
+        // The page's own width, not the browser window's: 1280 here is about
+        // a 1600 px window with the sidebar open. Narrower, a labeled Close
+        // takes room the title needs.
+        let close = if window.viewport_size().width < px(1280.) {
             ui::IconButton::new("close-ai-thread", icons::CLOSE, close_label, theme)
                 .on_click(close)
                 .into_any_element()

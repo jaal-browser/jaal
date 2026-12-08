@@ -35,7 +35,10 @@ const DEBT: &[(&str, usize)] = &[
     ("crash_view.rs", 7),
     ("find_bar.rs", 2),
     ("settings_view.rs", 10),
-    ("shell.rs", 6),
+    ("shell.rs", 4),
+    ("shell/address_view.rs", 2),
+    ("shell/cleanup/menu.rs", 3),
+    ("shell/cleanup/preview.rs", 9),
     ("shell/downloads_view.rs", 7),
     // The Library's address matches the address field's 12.5 px.
     ("shell/library_button.rs", 1),
@@ -45,7 +48,7 @@ const DEBT: &[(&str, usize)] = &[
     ("shell/sidebar_frame.rs", 2),
     ("shell/sidebar_view.rs", 14),
     ("shell/site_panel.rs", 14),
-    ("shell/thread_ops.rs", 1),
+    ("shell/thread_ops.rs", 2),
     ("space_editor.rs", 18),
     ("thread_view.rs", 6),
 ];

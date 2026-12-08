@@ -387,10 +387,11 @@ impl LibraryView {
         if ids.is_empty() {
             return;
         }
+        // With nothing picked yet, the first move picks the first row.
         let at = self
-            .current()
-            .and_then(|task| ids.iter().position(|id| *id == task.id))
-            .unwrap_or(0) as isize;
+            .selected
+            .and_then(|selected| ids.iter().position(|id| *id == selected))
+            .map_or(-1, |at| at as isize);
         let next = (at + step).clamp(0, ids.len() as isize - 1) as usize;
         self.selected = Some(ids[next]);
         self.later_for = None;
@@ -570,8 +571,8 @@ impl LibraryView {
                     .min_w_0()
                     .flex()
                     .items_center()
+                    .flex_wrap()
                     .gap(px(space::S1))
-                    .overflow_hidden()
                     .children(Section::ALL.into_iter().map(|section| {
                         let n = count(section);
                         NavItem::new(section.id(), section.label(), theme)

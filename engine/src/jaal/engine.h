@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "base/callback_list.h"
+#include "base/files/file_path.h"
+#include "base/functional/callback_forward.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/ref_counted_memory.h"
 #include "base/memory/weak_ptr.h"
@@ -40,6 +42,8 @@ class TabInterface;
 }
 
 namespace jaal {
+
+jaal_status ApiOpenAgentWindow(jaal_browser_reply reply, void* user_data);
 
 class Importer;
 class BrowserService;
@@ -186,6 +190,7 @@ class Engine : public TabStripModelObserver,
                               uint8_t* out_allowed);
   jaal_status SetSiteAutoplay(jaal_handle window, const char* url,
                               uint8_t allowed);
+  jaal_status HistoryDeleteUrl(jaal_handle window, const char* url);
   jaal_status Quit();
   jaal_status WindowCreate(jaal_handle* out_window);
   jaal_status WindowClose(jaal_handle window);
@@ -234,6 +239,8 @@ class Engine : public TabStripModelObserver,
   jaal_status WindowSetState(jaal_handle window, jaal_window_state state);
   jaal_status WindowCreateWith(const jaal_window_options* options,
                                jaal_handle* out_window);
+  void OpenAgentWindow(
+      base::OnceCallback<void(jaal_status, jaal_handle)> reply);
   jaal_status TabMedia(jaal_handle tab, jaal_media_action action);
   jaal_status TabCommand(jaal_handle tab, jaal_tab_command command);
   jaal_status WindowConfirmClose(jaal_handle window, uint8_t close);
@@ -347,6 +354,11 @@ class Engine : public TabStripModelObserver,
 
  private:
   friend class base::NoDestructor<Engine>;
+
+  void OnAgentProfileLoaded(
+      const base::FilePath& path,
+      base::OnceCallback<void(jaal_status, jaal_handle)> reply,
+      Profile* profile);
 
   // What an event carries until it is delivered. Strings are owned here and
   // lent to the app only for the callback.

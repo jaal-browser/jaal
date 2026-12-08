@@ -3,7 +3,7 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { browserSandbox, type ScriptMemory } from "./browser-sandbox";
-import { serveBrowserTools } from "./browser-tools";
+import { normalizeBrowserToolResult, parseBrowserTool, serveBrowserTools } from "./browser-tools";
 import { type Frame, jsonLines, line } from "./jsonl";
 import { drivers, instance, listProviders, type ProviderEvent, type ProviderTurn } from "./provider";
 import { Store } from "./store";
@@ -58,6 +58,7 @@ const store = new Store(join(root, "jaal-ai.sqlite"));
 const socket = createConnection(pipe);
 let idle: ReturnType<typeof setTimeout> | undefined;
 type Run = {
+  outside?: boolean;
   runId: string;
   turn?: ProviderTurn;
   browser?: ReturnType<typeof serveBrowserTools>;
@@ -190,6 +191,38 @@ const ingest = jsonLines((request) => {
       } catch (error) {
         emit({ kind: "terminal", status: "failed", error: String(error) });
       }
+    } else if (method === "outside-begin") {
+      if (current || typeof runId !== "string" || !Number.isSafeInteger(space) ||
+          typeof text !== "string" || !text.trim() || text.length > 256) {
+        throw new Error("Invalid outside session");
+      }
+      store.begin(threadId, space, runId, text, "outside");
+      active.set(threadId, { runId, outside: true, browserCalls: new Map() });
+      scheduleIdle();
+    } else if (method === "outside-call" && current?.outside && current.runId === runId) {
+      const call = parseBrowserTool(request.name, request.arguments);
+      if (current.browserCalls.size >= 32) throw new Error("Too many pending browser calls");
+      const callId = request.callId;
+      if (typeof callId !== "string" || current.browserCalls.has(callId)) {
+        throw new Error("Invalid browser call ID");
+      }
+      store.browserReceipt(threadId, runId, call.title, `outside-call-${callId}`);
+      const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+      current.browserCalls.set(callId, { resolve, reject });
+      send({ kind: "browser-request", id: callId, threadId, runId, call });
+      void promise.then((value) => normalizeBrowserToolResult(call, value)).then(
+        (value) => send({ kind: "outside-result", id: callId, threadId, runId, value }),
+        (error) => send({ kind: "outside-result", id: callId, threadId, runId, error: String(error.message) }),
+      );
+    } else if (method === "outside-stop" && current?.outside && current.runId === runId) {
+      store.record(threadId, runId, { kind: "terminal", status: "interrupted" });
+      active.delete(threadId);
+      closeRun(current);
+      send({ kind: "browser-end", threadId, runId });
+      scheduleIdle();
+    } else if (method === "outside-steer" && current?.outside && current.runId === runId &&
+               typeof text === "string" && text.trim() && text.length <= 64_000) {
+      store.steer(runId, text);
     } else if (method === "browser-receipt" && typeof runId === "string" &&
                typeof text === "string" && text.length <= 64_000) {
       store.browserReceipt(threadId, runId, text);

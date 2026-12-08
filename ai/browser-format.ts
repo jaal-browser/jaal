@@ -17,7 +17,9 @@ export type Node = {
 };
 
 type Tree = { nodes: Node[]; url?: string; tab?: string };
-type PageLine = { ref: string; text: string };
+/// One snapshot line as data, for clients that read JSON.
+type Entry = { ref: string; role: string; name?: string; depth: number } & Record<string, unknown>;
+type PageLine = { ref: string; text: string; entry: Entry };
 
 const containers = new Set([
   "main", "navigation", "banner", "complementary", "contentinfo", "region", "search",
@@ -42,21 +44,35 @@ function clip(text: string, limit: number) {
   return chars.length <= limit ? text : chars.slice(0, limit - 1).join("") + "…";
 }
 
-function line(node: Node, depth: number) {
+function line(node: Node, depth: number): PageLine {
   const role = node.role || "text";
   const label = clean(node.name || "");
   const parts = [node.ref, role];
-  if (label) parts.push(JSON.stringify(clip(label, textRoles.has(role.toLowerCase()) ? 160 : 80)));
-  for (const state of states) {
-    if (node[state] === true || node[state] === "true") parts.push(state);
-    if (state === "checked" && node[state] === "mixed") parts.push("checked=mixed");
+  const entry: Entry = { ref: node.ref, role, depth: Math.min(depth, 16) };
+  if (label) {
+    entry.name = clip(label, textRoles.has(role.toLowerCase()) ? 160 : 80);
+    parts.push(JSON.stringify(entry.name));
   }
-  if (role === "heading" && Number.isInteger(node.level)) parts.push("l" + node.level);
+  for (const state of states) {
+    if (node[state] === true || node[state] === "true") {
+      parts.push(state);
+      entry[state] = true;
+    }
+    if (state === "checked" && node[state] === "mixed") {
+      parts.push("checked=mixed");
+      entry.checked = "mixed";
+    }
+  }
+  if (role === "heading" && Number.isInteger(node.level)) {
+    parts.push("l" + node.level);
+    entry.level = node.level;
+  }
   // Editable AX values may include typed or autofilled credentials.
   if (!editable.has(role.toLowerCase()) && !node.password && typeof node.value === "number") {
     parts.push("value=" + node.value);
+    entry.value = node.value;
   }
-  return "  ".repeat(Math.min(depth, 16)) + parts.join(" ");
+  return { ref: node.ref, text: "  ".repeat(entry.depth) + parts.join(" "), entry };
 }
 
 export function tree(value: unknown): Tree | undefined {
@@ -81,12 +97,17 @@ function pageLines({ nodes }: Tree, full: boolean, within?: string) {
     const container = containers.has(role);
     const nested = editable.has(role) || node.password || role.startsWith("iframe") ? [] :
       (node.children ?? []).flatMap(child => visit(child, depth + Number(explicit || container)));
-    return explicit || (container && nested.length) ? [{ ref, text: line(node, depth) }, ...nested] : nested;
+    return explicit || (container && nested.length) ? [line(node, depth), ...nested] : nested;
   }
   return within ? visit(within, 0) : nodes.filter(node => !children.has(node.ref)).flatMap(node => visit(node.ref, 0));
 }
 
-function bounded(lines: string[], budget: number, prefix = "", suffix = "",
+function bounded(...args: Parameters<typeof fitted>) {
+  return fitted(...args).text;
+}
+
+/// The most lines that fit the budget, and their text.
+function fitted(lines: string[], budget: number, prefix = "", suffix = "",
     maxBytes = Infinity, more = (count: number, _last: number) => `[… ${count} more lines]`) {
   const render = (size: number) => [
     prefix, ...lines.slice(0, size), size < lines.length ? more(lines.length - size, size - 1) : "", suffix,
@@ -95,7 +116,7 @@ function bounded(lines: string[], budget: number, prefix = "", suffix = "",
   let low = 0;
   let high = Math.min(lines.length, 32);
   while (fits(render(high))) {
-    if (high === lines.length) return render(high);
+    if (high === lines.length) return { size: high, text: render(high) };
     low = high;
     high = Math.min(lines.length, high * 2);
   }
@@ -105,22 +126,41 @@ function bounded(lines: string[], budget: number, prefix = "", suffix = "",
     else high = mid;
   }
   const result = render(low);
-  return fits(result) ? result : "[… truncated]";
+  return fits(result) ? { size: low, text: result } : { size: 0, text: "[… truncated]" };
 }
 
 const nonce = () => randomBytes(4).toString("hex");
 const root = (page: Tree) => page.nodes.find(node => node.role === "RootWebArea");
 
-export function snapshot(page: Tree, mode?: "full" | "interactive", within?: string, maxBytes?: number) {
-  if (within && !page.nodes.some(node => node.ref === within)) return "Stale ref. Read a fresh snapshot.";
+const stale = "Stale ref. Read a fresh snapshot.";
+
+function fittedSnapshot(page: Tree, mode?: "full" | "interactive", within?: string, maxBytes?: number) {
   const id = nonce();
   const lines = pageLines(page, mode === "full", within);
-  const title = JSON.stringify(clip(clean(root(page)?.name ?? ""), 80));
+  const title = clip(clean(root(page)?.name ?? ""), 80);
+  const url = page.url ? clip(clean(page.url), 160) : undefined;
   const header = [page.tab && "tab " + page.tab, `<page ${id}>`,
-    `page ${title}${page.url ? " " + JSON.stringify(clip(clean(page.url), 160)) : ""}`].filter(Boolean).join("\n");
-  return bounded(lines.map(line => line.text), maxBytes && maxBytes > 6000 ? 4000 : 1500,
+    `page ${JSON.stringify(title)}${url ? " " + JSON.stringify(url) : ""}`].filter(Boolean).join("\n");
+  const fit = fitted(lines.map(line => line.text), maxBytes && maxBytes > 6000 ? 4000 : 1500,
     header, `</page ${id}>`, maxBytes ?? 6000,
     (count, last) => `[… ${count} more nodes${last >= 0 ? " below " + lines[last].ref : ""}. Scope with within or scroll.]`);
+  return { ...fit, lines, title, url };
+}
+
+export function snapshot(page: Tree, mode?: "full" | "interactive", within?: string, maxBytes?: number) {
+  if (within && !page.nodes.some(node => node.ref === within)) return stale;
+  return fittedSnapshot(page, mode, within, maxBytes).text;
+}
+
+/// The lines `snapshot` shows, as data, for clients that read JSON.
+export function snapshotData(page: Tree, mode?: "full" | "interactive", within?: string, maxBytes?: number) {
+  if (within && !page.nodes.some(node => node.ref === within)) throw new Error(stale);
+  const { size, lines, title, url } = fittedSnapshot(page, mode, within, maxBytes);
+  return {
+    ...(page.tab && { tab: page.tab }), title, ...(url && { url }),
+    nodes: lines.slice(0, size).map(line => line.entry),
+    ...(size < lines.length && { more: lines.length - size }),
+  };
 }
 
 function hiddenContent(nodes: Node[]) {

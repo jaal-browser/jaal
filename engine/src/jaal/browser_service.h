@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,6 +29,7 @@
 namespace jaal {
 
 class BrowserRequestGuard;
+class JaalAgentOverlay;
 
 // A single lease and its in-process page session. WebContents owns the
 // service so discarding or replacing the contents also ends the lease.
@@ -35,7 +37,7 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
                        public content::WebContentsObserver,
                        public content::DevToolsAgentHostClient {
  public:
-  using LeaseEvent = base::RepeatingCallback<void(jaal_event_kind, uint64_t)>;
+  using LeaseEvent = base::RepeatingCallback<void(const jaal_event&)>;
   using Reply = base::OnceCallback<void(jaal_status, std::string)>;
   using ApprovalEvent = base::RepeatingCallback<void(uint64_t, std::string)>;
   using ApprovalDecision = base::OnceCallback<void(bool)>;
@@ -47,6 +49,10 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
                     const GURL* initial_url = nullptr);
   jaal_status End(uint64_t epoch);
   jaal_status Pause(uint64_t epoch);
+  jaal_status Resume(uint64_t epoch, uint64_t new_epoch);
+  jaal_status Changes(uint64_t epoch, Reply reply);
+  jaal_status SetOverlay(uint64_t epoch, const jaal_agent_overlay* style);
+  void UpdateOverlay();
   jaal_status Snapshot(uint64_t epoch, Reply reply);
   jaal_status Screenshot(uint64_t epoch, Reply reply);
   jaal_status Act(uint64_t epoch, std::string_view request, Reply reply);
@@ -97,6 +103,7 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void PrimaryMainFrameRenderProcessGone(
       base::TerminationStatus status) override;
   void WebContentsDestroyed() override;
+  void OnVisibilityChanged(content::Visibility visibility) override;
 
   // content::DevToolsAgentHostClient:
   bool MayAttachToURL(const GURL& url, bool is_webui) override;
@@ -113,6 +120,12 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void EndLease(jaal_status status);
   void InvalidateRefs();
   void StartGuardedNavigation();
+  void EmitAction(jaal_browser_action_phase phase, bool ok);
+  void ReadChanges(bool baseline, Reply reply = {});
+  void OnChanges(uint64_t epoch, uint64_t document, Reply reply,
+                 base::Value fields);
+  void EmitChanges();
+  void ResetEditTracking();
 
   void Begin(Reply reply);
   void Finish(jaal_status status, base::DictValue result = {});
@@ -141,6 +154,7 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   uint64_t document_ = 0;
   uint64_t tree_document_ = 0;
   int64_t navigation_ = 0;
+  int64_t opening_navigation_ = 0;
   bool paused_ = false;
   bool ax_enabled_ = false;
   url::Origin origin_;
@@ -166,6 +180,19 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   uint64_t action_document_ = 0;
   std::deque<Command> commands_;
   base::ListValue diffs_;
+  jaal_rect action_rect_{};
+  bool action_dispatched_ = false;
+  std::unique_ptr<JaalAgentOverlay> overlay_;
+  bool overlay_enabled_ = false;
+  base::RepeatingTimer edits_timer_;
+  base::ListValue changed_fields_;
+  base::ListValue previous_document_edits_;
+  std::set<std::string, std::less<>> sensitive_edit_labels_;
+  base::ListValue paused_navigations_;
+  base::ListValue paused_submits_;
+  uint32_t edit_count_ = 0;
+  bool reading_edits_ = false;
+  bool edits_changed_ = false;
   base::WeakPtrFactory<BrowserService> approval_weak_factory_{this};
   base::WeakPtrFactory<BrowserService> weak_factory_{this};
 };

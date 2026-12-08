@@ -241,7 +241,22 @@ std::optional<base::DictValue> SummarizeApproval(
   } else if (!body.empty()) {
     return std::nullopt;
   }
+  for (auto& field : fields) {
+    auto& entry = field.GetDict();
+    const auto& label = *entry.FindString("name");
+    const auto name = base::ToLowerASCII(label);
+    const bool sensitive = name.find("password") != std::string::npos || name.find("passwd") != std::string::npos ||
+        name.find("passcode") != std::string::npos || name.find("secret") != std::string::npos ||
+        name.find("token") != std::string::npos || name.find("otp") != std::string::npos || name.find("csrf") != std::string::npos ||
+        name.find("verification_code") != std::string::npos || name.find("one-time-code") != std::string::npos;
+    entry.Set("label", label);
+    entry.Set("sensitive", sensitive);
+    if (sensitive) {
+      entry.Set("value", "[redacted]");
+    }
+  }
   return base::DictValue()
+      .Set("path", url.path())
       .Set("method", method)
       .Set("url", url.spec())
       .Set("origin", origin.Serialize())

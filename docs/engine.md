@@ -16,6 +16,8 @@ Chromium owns the browser process, native Views windows, tabs and profiles. `Jaa
 
 Regenerate the [Rust bindings](../crates/jaal-engine-sys/src/bindings.rs) after a header change with `bun engine/scripts/bindgen.ts`. It needs `bindgen-cli` and libclang. Use `--check` to detect stale bindings.
 
+ABI 1.27 appends the browser live-view calls after `open_agent_window` at 1.25 and `history_delete_url` at 1.26. The action and user-edit event payloads are in [jaal_events.h](../engine/public/jaal_events.h). Call `browser_lease_changes` while the lease is paused. Use the epoch from `browser_lease_resume` for subsequent calls.
+
 ## Where the code lives
 
 | Path | Contents |

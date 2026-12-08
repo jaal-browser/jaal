@@ -1,5 +1,115 @@
 use super::*;
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    PrefChanged {
+        window: Window,
+        name: String,
+    },
+    Started,
+    /// Every window passed its beforeunload checks; the process is ending.
+    WillQuit,
+    /// A page's beforeunload cancelled the quit.
+    QuitCancelled,
+    WindowClosed(Window),
+    TabInserted(TabState),
+    /// A tab left its window. `window_closing` is true when the window is
+    /// closing all its tabs: it closed, or the app is quitting.
+    TabRemoved {
+        tab: Tab,
+        closed_before_commit: bool,
+        window_closing: bool,
+    },
+    TabState(TabState),
+    /// A local history lookup completed. Empty bytes mean no icon is stored.
+    PageFavicon {
+        window: Window,
+        url: String,
+        png: Vec<u8>,
+    },
+    /// A key went down while a page had focus. `reserved` keys are the ones
+    /// the shortcut filter claimed, which the page never saw; the others are
+    /// keys the page left unhandled.
+    Key {
+        window: Option<Window>,
+        key: Key,
+        reserved: bool,
+    },
+    /// The window's size, state or activation changed. Also arrives once
+    /// after `create_window`.
+    WindowState(WindowInfo),
+    /// What [`Engine::extensions`] reports may have changed. Changes close
+    /// together arrive as one event.
+    ExtensionsChanged,
+    /// The restore [`Engine::restore_session`] started for this window is
+    /// done. The restored tabs' [`Event::TabInserted`] came first; it also
+    /// comes when there was nothing to restore.
+    SessionRestored(Window),
+    /// A tab moved within its window, to `index`.
+    TabMoved {
+        tab: Tab,
+        index: usize,
+    },
+    /// New numbers for a search [`Engine::find`] started in `tab`. Several
+    /// arrive per search while the page is counted; `last` marks the final
+    /// count.
+    FindResult {
+        tab: Tab,
+        matches: u32,
+        /// Which match is selected, from 1; 0 while none is.
+        active: u32,
+        last: bool,
+    },
+    /// What [`Engine::downloads`] reports may have changed. Changes close
+    /// together arrive as one event.
+    DownloadsChanged,
+    /// A download started in this window's profile, where Chrome would open
+    /// its download bubble.
+    DownloadStarted(Window),
+    /// What [`Engine::suggestions`] reports for the window changed (ABI
+    /// 1.11). Changes close together arrive as one event.
+    SuggestionsChanged(Window),
+    /// Local history, bookmarks and site search engines for the composer.
+    ComposerCatalog {
+        window: Window,
+        json: String,
+    },
+    ComposerHistoryCleared(Window),
+    /// Input received by Chromium before Ctrl+T handed focus to the UI.
+    ComposerInput {
+        window: Window,
+        text: String,
+        key: Key,
+    },
+    /// Closing `window` would cancel `downloads` running downloads (ABI
+    /// 1.10). Chrome waits for [`Engine::confirm_close`].
+    CloseWithDownloads {
+        window: Window,
+        downloads: u32,
+    },
+    /// The scan [`Engine::scan_imports`] started is done (ABI 1.12).
+    ImportSourcesReady,
+    /// What [`Engine::import_status`] reports changed (ABI 1.12). Changes
+    /// close together arrive as one event.
+    ImportProgress,
+    /// Chromium's tab-modal dialog took or released the active page.
+    NativeModal {
+        window: Window,
+        active: bool,
+    },
+    /// The user took control of a leased tab (ABI 1.16).
+    BrowserLeasePaused(BrowserLease),
+    /// A leased tab lost or released its lease (ABI 1.16).
+    BrowserLeaseEnded(BrowserLease),
+    /// Chromium is holding an effect until the user resolves it (ABI 1.21).
+    BrowserApproval {
+        lease: BrowserLease,
+        json: String,
+    },
+    /// A kind this build doesn't know, from a newer engine.
+    Unknown(i32),
+}
+
 #[cfg(test)]
 pub(super) unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
     // SAFETY: the caller guarantees the ABI and event are valid.

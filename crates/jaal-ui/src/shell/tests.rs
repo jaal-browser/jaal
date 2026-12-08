@@ -76,3 +76,28 @@ fn engine_pixels_become_an_image_and_a_wrong_size_is_refused() {
         .is_none()
     );
 }
+
+#[test]
+fn journal_keeps_explicit_pinned_closes_during_reload() {
+    assert!(!super::records_tab_close(false, true, None, false));
+    assert!(super::records_tab_close(false, false, None, false));
+    assert!(!super::records_tab_close(true, false, None, false));
+    assert!(super::records_tab_close(
+        false,
+        true,
+        Some(super::TabClose::Close),
+        true
+    ));
+    assert!(!super::records_tab_close(
+        false,
+        true,
+        Some(super::TabClose::Close),
+        false
+    ));
+    assert!(!super::records_tab_close(
+        false,
+        false,
+        Some(super::TabClose::Unload),
+        true
+    ));
+}

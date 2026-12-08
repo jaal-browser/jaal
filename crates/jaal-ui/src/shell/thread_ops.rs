@@ -62,7 +62,7 @@ impl Shell {
         let choice = model.unwrap_or_else(|| Choice {
             provider: thread.provider.clone(),
             model: if thread.model.is_empty() {
-                self.settings.ai.model(&thread.provider)
+                self.settings.ai.model(&thread.provider).to_owned()
             } else {
                 thread.model.clone()
             },
@@ -465,7 +465,13 @@ impl Shell {
                             .items_center()
                             .gap(px(9.))
                             .child(ui::icon(icons::THREAD, theme.accent_ink))
-                            .child(div().flex_1().min_w_0().truncate().child(thread.title.clone()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(thread.title.clone()),
+                            )
                             .children(status),
                     )
                     .children(caption.map(|step| {

@@ -2,7 +2,7 @@ mod answers;
 mod bangs;
 mod intent;
 mod learning;
-mod mention;
+pub(crate) mod mention;
 
 pub(crate) use bangs::builtin_icon;
 pub(crate) use intent::{

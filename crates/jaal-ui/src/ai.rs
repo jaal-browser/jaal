@@ -166,15 +166,16 @@ pub(crate) struct Approval {
     pub detail: String,
 }
 
+/// A run as the store keeps it: id, status, error, and the sent record.
+type RunRow = (String, String, Option<String>, Option<String>);
+/// A message: its run, item id, role and text.
+type MessageRow = (String, String, String, String);
+
 /// Messages, steps and runs as the store keeps them, in order, folded into
 /// turns. The first user message of a run is its prompt; later ones are
 /// what the user steered with.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn turns(
-    runs: Vec<(String, String, Option<String>, Option<String>)>,
-    messages: Vec<(String, String, String, String)>,
-    steps: Vec<(String, Step)>,
-) -> Vec<Turn> {
+fn turns(runs: Vec<RunRow>, messages: Vec<MessageRow>, steps: Vec<(String, Step)>) -> Vec<Turn> {
     let mut turns: Vec<Turn> = runs
         .into_iter()
         .map(|(run, status, error, sent)| Turn {
@@ -325,7 +326,7 @@ impl Ai {
                                 run: row.get::<_, Option<String>>(6)?.unwrap_or_default(),
                                 status: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
                                 step: row.get(8)?,
-                                waiting: row.get(9)?,
+                                waiting: row.get::<_, i64>(9)?.max(0) as usize,
                             },
                         })
                     })?
@@ -471,7 +472,10 @@ mod tests {
         assert_eq!(turns[0].reply, "A1");
         assert_eq!(turns[0].steps, [step("Read vercel.com", "completed")]);
         let sent = turns[0].sent.as_ref().expect("the sent record parses");
-        assert_eq!((sent.model.as_str(), sent.text.as_str()), ("gpt-6.2-sol", "Q1 and a page"));
+        assert_eq!(
+            (sent.model.as_str(), sent.text.as_str()),
+            ("gpt-6.2-sol", "Q1 and a page")
+        );
         assert_eq!(sent.pages[0].url, "https://vercel.com/pricing");
         assert_eq!(turns[1].prompt, "Q2");
         assert_eq!(turns[1].steers, ["Shorter, please"]);

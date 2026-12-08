@@ -47,8 +47,9 @@ fn shape(
 }
 
 fn height(rows: &[Row], line_height: Pixels) -> Pixels {
-    rows.last()
-        .map_or(line_height, |row| row.top + row.line.size(line_height).height)
+    rows.last().map_or(line_height, |row| {
+        row.top + row.line.size(line_height).height
+    })
 }
 
 /// Where the caret at byte `index` sits, from the field's top left before
@@ -58,7 +59,9 @@ pub(super) fn position(rows: &[Row], index: usize, line_height: Pixels) -> Point
         .rev()
         .find(|row| row.start <= index)
         .and_then(|row| {
-            let at = row.line.position_for_index(index - row.start, line_height)?;
+            let at = row
+                .line
+                .position_for_index(index - row.start, line_height)?;
             Some(point(at.x, at.y + row.top))
         })
         .unwrap_or_default()

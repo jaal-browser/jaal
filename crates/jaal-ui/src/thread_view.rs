@@ -150,7 +150,12 @@ impl ThreadView {
         }
     }
 
-    pub fn update(&mut self, transcript: Transcript, context: ThreadContext, cx: &mut Context<Self>) {
+    pub fn update(
+        &mut self,
+        transcript: Transcript,
+        context: ThreadContext,
+        cx: &mut Context<Self>,
+    ) {
         let theme = context.theme.clone();
         // Follow the reply while the reader is at the bottom.
         if self.scroll.max_offset().height + self.scroll.offset().y <= px(32.) {
@@ -162,7 +167,8 @@ impl ThreadView {
                 input.set_placeholder(placeholder(&transcript.status, &self.thread), cx)
             });
         }
-        self.prompt.update(cx, |input, cx| input.set_colors(&theme, cx));
+        self.prompt
+            .update(cx, |input, cx| input.set_colors(&theme, cx));
         self.transcript = transcript;
         self.theme = theme;
         self.context = context;
@@ -252,8 +258,13 @@ impl ThreadView {
         let Some(query) = &self.mention else {
             return Vec::new();
         };
-        mention::mention_rows(query, &self.context.tabs, &self.mentions, self.context.this_tab)
-            .blocks
+        mention::mention_rows(
+            query,
+            &self.context.tabs,
+            &self.mentions,
+            self.context.this_tab,
+        )
+        .blocks
     }
 
     fn mention_picks(&self) -> Vec<Pick> {
@@ -293,7 +304,8 @@ impl ThreadView {
     fn move_mention(&mut self, by: isize) {
         let count = self.mention_picks().len();
         if count > 0 {
-            self.mention_index = (self.mention_index as isize + by).rem_euclid(count as isize) as usize;
+            self.mention_index =
+                (self.mention_index as isize + by).rem_euclid(count as isize) as usize;
         }
     }
 
@@ -308,7 +320,9 @@ impl ThreadView {
 
     fn model_name(&self, provider: &str, model: &str) -> String {
         let instance = self.context.providers.iter().find(|i| i.id == provider);
-        let models = instance.map(|instance| instance.models.as_slice()).unwrap_or_default();
+        let models = instance
+            .map(|instance| instance.models.as_slice())
+            .unwrap_or_default();
         models
             .iter()
             .find(|m| m.id == model)
@@ -316,7 +330,9 @@ impl ThreadView {
             .map(|m| m.name.clone())
             .unwrap_or_else(|| match (provider, model) {
                 ("fake", _) => "Recorded Codex".into(),
-                (_, "") | (_, "default") => instance.map_or("the default model".into(), |i| i.name.clone()),
+                (_, "") | (_, "default") => {
+                    instance.map_or("the default model".into(), |i| i.name.clone())
+                }
                 (_, model) => model.into(),
             })
     }
@@ -431,13 +447,15 @@ impl ThreadView {
             prefix: "thread-model",
             trace: |_| None,
         }
-        .rows(Rc::new(move |pick: Option<Choice>, _: &mut Window, cx: &mut App| {
-            let _ = view.update(cx, |this, cx| {
-                this.model = pick;
-                this.choosing_model = false;
-                cx.notify();
-            });
-        }));
+        .rows(Rc::new(
+            move |pick: Option<Choice>, _: &mut Window, cx: &mut App| {
+                let _ = view.update(cx, |this, cx| {
+                    this.model = pick;
+                    this.choosing_model = false;
+                    cx.notify();
+                });
+            },
+        ));
         div()
             .absolute()
             .top(px(space::S12))
@@ -450,39 +468,42 @@ impl ThreadView {
 
     fn prompt_bubble(&self, id: &str, text: &str, pages: &[(String, String)]) -> AnyElement {
         let theme = &self.theme;
-        div().flex().justify_end().child(
-            div()
-                .max_w(px(COLUMN * 0.75))
-                .px(px(space::S4))
-                .py(px(space::S3))
-                .flex()
-                .flex_col()
-                .gap(px(space::S2))
-                .rounded(px(radius::LARGE))
-                .bg(theme.fill)
-                .body()
-                .child(div().whitespace_normal().child(text.to_owned()))
-                .when(!pages.is_empty(), |bubble| {
-                    bubble.child(div().flex().flex_wrap().gap(px(space::S1)).children(
-                        pages.iter().enumerate().map(|(index, (title, url))| {
-                            div()
-                                .id(SharedString::from(format!("{id}-page-{index}")))
-                                .h(px(size::CHIP + space::S1))
-                                .px(px(space::S2))
-                                .flex()
-                                .items_center()
-                                .gap(px(space::S1))
-                                .rounded(px(radius::SMALL))
-                                .bg(theme.surface)
-                                .caption()
-                                .text_color(theme.ink_2)
-                                .child(self.favicon(url, 12.))
-                                .child(div().max_w(px(220.)).truncate().child(title.clone()))
-                        }),
-                    ))
-                }),
-        )
-        .into_any_element()
+        div()
+            .flex()
+            .justify_end()
+            .child(
+                div()
+                    .max_w(px(COLUMN * 0.75))
+                    .px(px(space::S4))
+                    .py(px(space::S3))
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::S2))
+                    .rounded(px(radius::LARGE))
+                    .bg(theme.fill)
+                    .body()
+                    .child(div().whitespace_normal().child(text.to_owned()))
+                    .when(!pages.is_empty(), |bubble| {
+                        bubble.child(div().flex().flex_wrap().gap(px(space::S1)).children(
+                            pages.iter().enumerate().map(|(index, (title, url))| {
+                                div()
+                                    .id(SharedString::from(format!("{id}-page-{index}")))
+                                    .h(px(size::CHIP + space::S1))
+                                    .px(px(space::S2))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(space::S1))
+                                    .rounded(px(radius::SMALL))
+                                    .bg(theme.surface)
+                                    .caption()
+                                    .text_color(theme.ink_2)
+                                    .child(self.favicon(url, 12.))
+                                    .child(div().max_w(px(220.)).truncate().child(title.clone()))
+                            }),
+                        ))
+                    }),
+            )
+            .into_any_element()
     }
 
     fn step_line(
@@ -570,15 +591,21 @@ impl ThreadView {
                     .child(div().flex_1().min_w_0().truncate().child(tab.title.clone()))
                     .child(div().caption().text_color(theme.ink_3).child("Live"))
                     .child(
-                        Button::secondary(SharedString::from(format!("watch-{index}")), "Watch", theme)
-                            .icon(icons::EYE)
-                            .on_click(cx.listener(move |this, _, _, cx| this.open_url(&url, cx))),
+                        Button::secondary(
+                            SharedString::from(format!("watch-{index}")),
+                            "Watch",
+                            theme,
+                        )
+                        .icon(icons::EYE)
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_url(&url, cx))),
                     )
                     .child(
-                        Button::ghost(SharedString::from(format!("take-over-{index}")), "Take over", theme)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.open_url(&take_over, cx)
-                            })),
+                        Button::ghost(
+                            SharedString::from(format!("take-over-{index}")),
+                            "Take over",
+                            theme,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_url(&take_over, cx))),
                     ),
             )
             .into_any_element()
@@ -609,7 +636,11 @@ impl ThreadView {
                         .hover(move |style| style.text_color(ink_2))
                         .child(sent_label(&model, sent.pages.len()))
                         .child(ui::icon(
-                            if open { icons::CHEVRON_DOWN } else { icons::CHEVRON },
+                            if open {
+                                icons::CHEVRON_DOWN
+                            } else {
+                                icons::CHEVRON
+                            },
                             theme.ink_3,
                         ))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -640,10 +671,18 @@ impl ThreadView {
                                     .text_color(theme.ink_3)
                                     .child("Exactly what left this device")
                                     .child(
-                                        Button::ghost(SharedString::from(format!("copy-sent-{}", turn.run)), "Copy", theme)
-                                            .on_click(move |_, _, cx| {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()))
-                                            }),
+                                        Button::ghost(
+                                            SharedString::from(format!("copy-sent-{}", turn.run)),
+                                            "Copy",
+                                            theme,
+                                        )
+                                        .on_click(
+                                            move |_, _, cx| {
+                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                    text.to_string(),
+                                                ))
+                                            },
+                                        ),
                                     ),
                             )
                             .child(
@@ -708,7 +747,13 @@ impl ThreadView {
                         )
                     }))
                     .when(thinking, |steps| {
-                        steps.child(self.step_line(format!("{id}-thinking"), "Thinking", None, "running", cx))
+                        steps.child(self.step_line(
+                            format!("{id}-thinking"),
+                            "Thinking",
+                            None,
+                            "running",
+                            cx,
+                        ))
                     }),
             );
         }
@@ -746,11 +791,15 @@ impl ThreadView {
                     .child(div().min_w_0().child(words))
                     .when(last, |line| {
                         line.child(
-                            Button::ghost(SharedString::from(format!("{id}-retry")), "Retry", theme)
-                                .icon(icons::RELOAD)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.follow_up(retry.clone(), Vec::new(), cx)
-                                })),
+                            Button::ghost(
+                                SharedString::from(format!("{id}-retry")),
+                                "Retry",
+                                theme,
+                            )
+                            .icon(icons::RELOAD)
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| this.follow_up(retry.clone(), Vec::new(), cx),
+                            )),
                         )
                     }),
             );
@@ -801,18 +850,28 @@ impl ThreadView {
                     .flex()
                     .gap(px(space::S2))
                     .child(
-                        Button::primary(SharedString::from(format!("allow-ai-{index}")), "Approve once", theme)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let answer = json!({ "method": "answer", "requestId": accept, "accept": true });
-                                this.request(answer, cx);
-                            })),
+                        Button::primary(
+                            SharedString::from(format!("allow-ai-{index}")),
+                            "Approve once",
+                            theme,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let answer =
+                                json!({ "method": "answer", "requestId": accept, "accept": true });
+                            this.request(answer, cx);
+                        })),
                     )
                     .child(
-                        Button::secondary(SharedString::from(format!("deny-ai-{index}")), "Deny", theme)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let answer = json!({ "method": "answer", "requestId": deny, "accept": false });
-                                this.request(answer, cx);
-                            })),
+                        Button::secondary(
+                            SharedString::from(format!("deny-ai-{index}")),
+                            "Deny",
+                            theme,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let answer =
+                                json!({ "method": "answer", "requestId": deny, "accept": false });
+                            this.request(answer, cx);
+                        })),
                     ),
             )
             .into_any_element()
@@ -831,7 +890,7 @@ impl ThreadView {
                 pick_index += 1;
                 let selected = index == self.mention_index;
                 let lead = match &row.lead {
-                    Lead::Glyph(glyph) => ui::icon(*glyph, theme.ink_3).into_any_element(),
+                    Lead::Glyph(glyph) => ui::icon(glyph, theme.ink_3).into_any_element(),
                     Lead::Page { url, .. } => self.favicon(url, size::ICON),
                 };
                 let pick = row.pick.clone();
@@ -856,7 +915,9 @@ impl ThreadView {
                             .text_color(theme.ink_3)
                             .child(row.detail.clone()),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| this.pick_mention(pick.clone(), cx)))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.pick_mention(pick.clone(), cx)),
+                    )
                     .into_any_element()
             }
             Block::Note(note) => div()
@@ -893,7 +954,9 @@ impl ThreadView {
             .flex()
             .flex_col()
             .gap(px(space::S2))
-            .when(self.mention.is_some(), |box_| box_.child(self.mention_list(cx)))
+            .when(self.mention.is_some(), |box_| {
+                box_.child(self.mention_list(cx))
+            })
             .children(self.queued.iter().map(|text| {
                 div()
                     .px(px(space::S4))
@@ -929,10 +992,15 @@ impl ThreadView {
                                     .bg(theme.fill)
                                     .caption()
                                     .child(self.favicon(&open.url, 12.))
-                                    .child(div().max_w(px(200.)).truncate().child(open.title.clone()))
+                                    .child(
+                                        div().max_w(px(200.)).truncate().child(open.title.clone()),
+                                    )
                                     .child(
                                         div()
-                                            .id(SharedString::from(format!("thread-chip-x-{}", open.url)))
+                                            .id(SharedString::from(format!(
+                                                "thread-chip-x-{}",
+                                                open.url
+                                            )))
                                             .cursor_pointer()
                                             .text_color(theme.ink_3)
                                             .hover(move |style| style.text_color(ink))
@@ -950,18 +1018,28 @@ impl ThreadView {
                             .flex()
                             .items_end()
                             .gap(px(space::S2))
-                            .child(div().flex_1().min_w_0().py(px(space::S1 + 2.)).body().child(self.prompt.clone()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .py(px(space::S1 + 2.))
+                                    .body()
+                                    .child(self.prompt.clone()),
+                            )
                             .child(
                                 Button::ghost("thread-at", "", theme)
                                     .icon(icons::AT)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         let text = this.prompt.read(cx).text().to_owned();
-                                        let text = if text.is_empty() || text.ends_with(char::is_whitespace) {
+                                        let text = if text.is_empty()
+                                            || text.ends_with(char::is_whitespace)
+                                        {
                                             format!("{text}@")
                                         } else {
                                             format!("{text} @")
                                         };
-                                        this.prompt.update(cx, |input, cx| input.set_text(text, cx));
+                                        this.prompt
+                                            .update(cx, |input, cx| input.set_text(text, cx));
                                         this.mention = Some(String::new());
                                         window.focus(&this.prompt.focus_handle(cx));
                                         cx.notify();
@@ -1055,11 +1133,17 @@ impl Render for ThreadView {
                             .children(turns)
                             .children(approvals)
                             .when(opening, |column| {
-                                column.child(self.step_line("opening".into(), "Starting", None, "running", cx))
+                                column.child(self.step_line(
+                                    "opening".into(),
+                                    "Starting",
+                                    None,
+                                    "running",
+                                    cx,
+                                ))
                             })
-                            .children(error.map(|error| {
-                                div().text_color(theme.ink_2).child(error)
-                            })),
+                            .children(
+                                error.map(|error| div().text_color(theme.ink_2).child(error)),
+                            ),
                     ),
             )
             .child(self.composer(cx))

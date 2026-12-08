@@ -85,7 +85,10 @@ pub fn parse(source: &str) -> Vec<Block> {
         }
         if let Some(level) = heading(trimmed) {
             flush(&mut paragraph, &mut blocks);
-            let text = trimmed[level as usize..].trim().trim_end_matches('#').trim();
+            let text = trimmed[level as usize..]
+                .trim()
+                .trim_end_matches('#')
+                .trim();
             blocks.push(Block::Heading(level, inline(text)));
             at += 1;
             continue;
@@ -154,7 +157,9 @@ pub fn parse(source: &str) -> Vec<Block> {
 }
 
 fn fence(line: &str) -> Option<&'static str> {
-    ["```", "~~~"].into_iter().find(|fence| line.starts_with(fence))
+    ["```", "~~~"]
+        .into_iter()
+        .find(|fence| line.starts_with(fence))
 }
 
 fn heading(line: &str) -> Option<u8> {
@@ -190,7 +195,9 @@ fn item(line: &str) -> Option<Item> {
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
     let after = &rest[digits..];
     if (1..=3).contains(&digits)
-        && let Some(text) = after.strip_prefix(". ").or_else(|| after.strip_prefix(") "))
+        && let Some(text) = after
+            .strip_prefix(". ")
+            .or_else(|| after.strip_prefix(") "))
     {
         return Some(Item {
             depth,
@@ -229,7 +236,11 @@ pub fn inline(text: &str) -> Vec<Span> {
         if c == '`'
             && let Some(end) = rest[1..].find('`')
         {
-            push(&mut spans, &mut plain, Span::Code(rest[1..1 + end].to_owned()));
+            push(
+                &mut spans,
+                &mut plain,
+                Span::Code(rest[1..1 + end].to_owned()),
+            );
             rest = &rest[end + 2..];
             continue;
         }
@@ -237,7 +248,11 @@ pub fn inline(text: &str) -> Vec<Span> {
             && let Some(end) = rest[2..].find(mark)
             && end > 0
         {
-            push(&mut spans, &mut plain, Span::Strong(rest[2..2 + end].to_owned()));
+            push(
+                &mut spans,
+                &mut plain,
+                Span::Strong(rest[2..2 + end].to_owned()),
+            );
             rest = &rest[end + 4..];
             continue;
         }
@@ -248,7 +263,11 @@ pub fn inline(text: &str) -> Vec<Span> {
             && let Some(end) = rest[1..].find(c)
             && end > 0
         {
-            push(&mut spans, &mut plain, Span::Emphasis(rest[1..1 + end].to_owned()));
+            push(
+                &mut spans,
+                &mut plain,
+                Span::Emphasis(rest[1..1 + end].to_owned()),
+            );
             rest = &rest[end + 2..];
             continue;
         }

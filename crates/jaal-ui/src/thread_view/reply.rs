@@ -97,7 +97,9 @@ fn line(id: SharedString, spans: &[Span], theme: &Theme, on_link: &OnLink) -> An
     let (ranges, urls): (Vec<_>, Vec<_>) = links.into_iter().unzip();
     let on_link = on_link.clone();
     InteractiveText::new(id, text)
-        .on_click(ranges, move |index, window, cx| on_link(&urls[index], window, cx))
+        .on_click(ranges, move |index, window, cx| {
+            on_link(&urls[index], window, cx)
+        })
         .into_any_element()
 }
 
@@ -132,7 +134,8 @@ fn list(id: &str, items: &[Item], theme: &Theme, on_link: &OnLink) -> AnyElement
         .into_any_element()
 }
 
-fn code(id: &str, language: &str, source: &str, theme: &Theme) -> AnyElement {
+/// A fenced block in the mono font, with Copy once its closing fence is in.
+fn code(id: &str, language: &str, source: &str, open: bool, theme: &Theme) -> AnyElement {
     let copied: SharedString = source.to_owned().into();
     div()
         .flex()
@@ -149,13 +152,22 @@ fn code(id: &str, language: &str, source: &str, theme: &Theme) -> AnyElement {
                 .justify_between()
                 .caption()
                 .text_color(theme.ink_3)
-                .child((if language.is_empty() { "Code" } else { language }).to_owned())
                 .child(
-                    Button::ghost(SharedString::from(format!("{id}-copy")), "Copy", theme)
-                        .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(copied.to_string()))
-                        }),
-                ),
+                    (if language.is_empty() {
+                        "Code"
+                    } else {
+                        language
+                    })
+                    .to_owned(),
+                )
+                .when(!open, |header| {
+                    header.child(
+                        Button::ghost(SharedString::from(format!("{id}-copy")), "Copy", theme)
+                            .on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(copied.to_string()))
+                            }),
+                    )
+                }),
         )
         .child(
             // Long lines scroll sideways instead of wrapping, so the code
@@ -178,7 +190,13 @@ fn code(id: &str, language: &str, source: &str, theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
-fn table(id: &str, head: &[Vec<Span>], rows: &[Vec<Vec<Span>>], theme: &Theme, on_link: &OnLink) -> AnyElement {
+fn table(
+    id: &str,
+    head: &[Vec<Span>],
+    rows: &[Vec<Vec<Span>>],
+    theme: &Theme,
+    on_link: &OnLink,
+) -> AnyElement {
     let columns = head.len().max(1);
     let row = |key: String, cells: &[Vec<Span>], header: bool| {
         div()
@@ -241,7 +259,11 @@ pub(super) fn render(id: &str, blocks: &[Block], theme: &Theme, on_link: &OnLink
                     .text_color(theme.ink_2)
                     .child(line(id.into(), spans, theme, on_link))
                     .into_any_element(),
-                Block::Code { language, text, .. } => code(&id, language, text, theme),
+                Block::Code {
+                    language,
+                    text,
+                    open,
+                } => code(&id, language, text, *open, theme),
                 Block::Table { head, rows } => table(&id, head, rows, theme, on_link),
                 Block::Rule => div().h(px(1.)).bg(theme.line).into_any_element(),
             }

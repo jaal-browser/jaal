@@ -13,10 +13,10 @@ use super::Shell;
 use super::sidebar_view::{DismissMenu, MENU_CONTEXT};
 use crate::icons;
 use crate::log;
-use crate::theme::TypeScale;
 use crate::menu::{Action, Entry};
 use crate::motion;
 use crate::site_controls::{Connection, connection_for};
+use crate::theme::TypeScale;
 use gpui::{
     AnimationExt, AnyElement, Bounds, Context, FontWeight, MouseButton, MouseDownEvent, Pixels,
     SharedString, Window, anchored, canvas, deferred, div, point, prelude::*, px, svg,

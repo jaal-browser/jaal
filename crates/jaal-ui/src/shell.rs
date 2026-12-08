@@ -1664,7 +1664,10 @@ impl Shell {
             .overflow_hidden();
         // A thread's page reads as jaal's own address, as the Library does.
         let (host, path) = match &self.selected_thread {
-            Some(thread) => ("jaal".into(), format!("/thread/{}", thread_slug(&thread.title))),
+            Some(thread) => (
+                "jaal".into(),
+                format!("/thread/{}", thread_slug(&thread.title)),
+            ),
             None => self
                 .active_row()
                 .map(|row| split_url(&row.url))

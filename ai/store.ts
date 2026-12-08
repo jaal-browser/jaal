@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
-import type { ProviderEvent } from "./provider";
+import type { CoreEvent } from "./events";
 
-type Thread = { id: string; provider: string; native_id: string | null };
+type Thread = { id: string; title: string; provider: string; native_id: string | null };
 
 export class Store {
   readonly db: Database;
@@ -27,6 +27,11 @@ export class Store {
       CREATE TABLE IF NOT EXISTS approvals (
         run_id TEXT NOT NULL REFERENCES runs(id), id TEXT NOT NULL,
         title TEXT NOT NULL, detail TEXT NOT NULL, PRIMARY KEY(run_id, id)
+      );
+      CREATE TABLE IF NOT EXISTS turn_items (
+        run_id TEXT NOT NULL REFERENCES runs(id), item_id TEXT NOT NULL,
+        category TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL,
+        PRIMARY KEY(run_id, item_id)
       );
     `);
     this.disconnect();
@@ -65,32 +70,40 @@ export class Store {
     this.db.transaction(() => {
       this.db.exec(`
         UPDATE runs SET status='failed', error='jaal AI closed during this reply.' WHERE status='running';
+        UPDATE turn_items SET status='failed' WHERE status='running';
         DELETE FROM approvals;
       `);
     })();
   }
 
-  record(threadId: string, runId: string, event: ProviderEvent) {
-    switch (event.kind) {
-      case "session":
+  record(threadId: string, runId: string, event: CoreEvent) {
+    switch (event.type) {
+      case "provider_thread.updated":
         this.db.run("UPDATE threads SET native_id=? WHERE id=?", [event.nativeId, threadId]);
         break;
-      case "turn":
+      case "provider_turn.updated":
         this.db.run("UPDATE runs SET native_turn=? WHERE id=?", [event.turnId, runId]);
         break;
-      case "delta":
-        this.db.run(`INSERT INTO messages (run_id,item_id,role,text) VALUES (?,?,'assistant',?)
-          ON CONFLICT(run_id,item_id) DO UPDATE SET text=text||excluded.text`, [runId, event.itemId, event.text]);
+      case "message.updated":
+        this.db.run(`INSERT INTO messages (run_id,item_id,role,text) VALUES (?,?,?,?)
+          ON CONFLICT(run_id,item_id) DO UPDATE SET text=excluded.text`, [runId, event.itemId, event.role, event.text]);
         break;
-      case "approval":
-        this.db.run("INSERT OR REPLACE INTO approvals VALUES (?,?,?,?)", [runId, event.requestId, event.title, event.detail]);
+      case "turn_item.updated":
+        this.db.run(`INSERT INTO turn_items VALUES (?,?,?,?,?)
+          ON CONFLICT(run_id,item_id) DO UPDATE SET title=excluded.title,status=excluded.status`,
+        [runId, event.itemId, event.category, event.title, event.status]);
         break;
-      case "resolved":
-        this.db.run("DELETE FROM approvals WHERE run_id=? AND id=?", [runId, event.requestId]);
+      case "runtime_request.updated":
+        if (event.status === "open") {
+          this.db.run("INSERT OR REPLACE INTO approvals VALUES (?,?,?,?)", [runId, event.requestId, event.title, event.detail]);
+        } else {
+          this.db.run("DELETE FROM approvals WHERE run_id=? AND id=?", [runId, event.requestId]);
+        }
         break;
-      case "terminal":
+      case "turn.terminal":
         this.db.transaction(() => {
           this.db.run("UPDATE runs SET status=?,error=? WHERE id=? AND status='running'", [event.status, event.error ?? null, runId]);
+          if (!event.reusable) this.db.run("UPDATE threads SET native_id=NULL WHERE id=?", [threadId]);
           this.db.run("DELETE FROM approvals WHERE run_id=?", [runId]);
         })();
         break;

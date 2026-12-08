@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { codexProtocol, createCodex } from "./codex";
+import { turnEvents } from "./events";
 import { replay } from "./fake";
 import fixture from "./fixtures/codex-reply.jsonl" with { type: "text" };
 import { line, type Frame } from "./jsonl";
@@ -66,11 +67,12 @@ test("one SQLite thread keeps the provider ID, reply and close state across runs
   const store = new Store(":memory:");
   try {
     store.begin("local", 2, "run-1", "What changed?", "fake");
-    store.record("local", "run-1", { kind: "session", nativeId: "native" });
+    const emit = turnEvents("fake", (event) => store.record("local", "run-1", event));
+    emit({ kind: "session", nativeId: "native" });
     for (const text of ["One ", "answer"]) {
-      store.record("local", "run-1", { kind: "delta", text, itemId: "reply" });
+      emit({ kind: "delta", text, itemId: "reply" });
     }
-    store.record("local", "run-1", { kind: "terminal", status: "completed" });
+    emit({ kind: "terminal", status: "completed" });
     expect(store.begin("local", 2, "run-2", "Continue", "fake").native_id).toBe("native");
     store.shelve("local", true);
     expect(store.db.query("SELECT space,closed FROM threads").get()).toEqual({ space: 2, closed: 1 });

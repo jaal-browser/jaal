@@ -1,4 +1,5 @@
 // Drivers and instances follow T3 Code's provider model. See third_party/t3code.
+import type { RequestKind } from "./events";
 export type Terminal = "completed" | "interrupted" | "cancelled" | "failed";
 /** Why a turn failed, so the thread can say what to do: wait for the reset, or sign in. */
 export type ErrorKind = "usage_limit" | "auth" | "provider";
@@ -6,10 +7,10 @@ export type ProviderEvent =
   | { kind: "session"; nativeId: string }
   | { kind: "turn"; turnId: string }
   | { kind: "delta"; text: string; itemId: string }
-  | { kind: "approval"; requestId: string; title: string; detail: string }
+  | { kind: "approval"; requestId: string; title: string; detail: string; category?: RequestKind }
   | { kind: "resolved"; requestId: string }
-  | { kind: "tool"; itemId: string; title: string; status: "running" | "completed" | "failed" }
-  | { kind: "terminal"; status: Terminal; error?: string; errorKind?: ErrorKind; resetsAt?: number };
+  | { kind: "tool"; itemId: string; title: string; status: "running" | "completed" | "failed"; category?: "tool" | "browser" | "thought" }
+  | { kind: "terminal"; status: Terminal; error?: string; errorKind?: ErrorKind; resetsAt?: number; reusable?: boolean };
 
 export interface ProviderTurn {
   steer(text: string): Promise<void>;

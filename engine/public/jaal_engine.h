@@ -27,7 +27,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 27
+#define JAAL_ENGINE_ABI_MINOR 28
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -767,7 +767,7 @@ typedef struct jaal_engine_api {
   jaal_status (*browser_lease_pause)(jaal_handle tab, uint64_t epoch);
 
   // 1.22. Read a privacy-cleared document matching the committed URL.
-  // Width is zero for text only, or 480 or 640 for an optional WebP.
+  // Width is zero for text only, or 480, 640 or 960 for an optional WebP. ABI 1.28 adds 960.
   jaal_status (*rewind_read_page)(jaal_handle tab, const char* expected_url,
                                  uint32_t width, jaal_rewind_reply reply,
                                  void* user_data);

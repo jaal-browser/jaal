@@ -18,16 +18,20 @@ use crate::agent_bar::{AgentBar, BarAction};
 use crate::command_bar::child_window_options;
 use crate::live_popover::{self, Content, LivePopover};
 use crate::live_view::{self, Bar, Change, Phase};
+use crate::log;
 use crate::overlay::{self, Hosted};
 use crate::theme::{self, PAGE_FRAME, PAGE_RADIUS, live};
-use crate::log;
 
 gpui::actions!(jaal, [GiveBack]);
 
 /// Ctrl+Shift+Enter while a jaal window has focus. While the page has it,
 /// the engine's shortcut filter claims the key (shortcuts.rs).
 pub(super) fn bind_keys(cx: &mut gpui::App) {
-    cx.bind_keys([gpui::KeyBinding::new("secondary-shift-enter", GiveBack, None)]);
+    cx.bind_keys([gpui::KeyBinding::new(
+        "secondary-shift-enter",
+        GiveBack,
+        None,
+    )]);
 }
 
 #[derive(Default)]
@@ -218,7 +222,8 @@ impl Shell {
         let ended: Vec<Tab> = self.live.ended.keys().copied().collect();
         for tab in ended {
             let gone = self.row_for(tab).is_none();
-            if gone || (Some(tab) != active && self.live.bar.as_ref().is_some_and(|(_, t)| *t == tab))
+            if gone
+                || (Some(tab) != active && self.live.bar.as_ref().is_some_and(|(_, t)| *t == tab))
             {
                 self.live.ended.remove(&tab);
             }
@@ -264,13 +269,9 @@ impl Shell {
 
     fn show_agent_bar(&mut self, bar: Bar, cx: &mut Context<Self>) {
         let tab = bar.tab;
-        let changes_open = self
-            .live
-            .popover
-            .as_ref()
-            .is_some_and(|(popover, _)| {
-                matches!(popover.entity.read(cx).content(), Content::Changes { .. })
-            });
+        let changes_open = self.live.popover.as_ref().is_some_and(|(popover, _)| {
+            matches!(popover.entity.read(cx).content(), Content::Changes { .. })
+        });
         let theme = self.theme.clone();
         if let Some((hosted, shown)) = &mut self.live.bar {
             *shown = tab;
@@ -294,14 +295,15 @@ impl Shell {
                     cx.new(|_| AgentBar::new(shell, bar.clone(), theme, chip)),
                 ))
             } else {
-                let width = self
-                    .info
-                    .map_or(800, |info| info.client_width - self.page_left() - self.page_right());
+                let width = self.info.map_or(800, |info| {
+                    info.client_width - self.page_left() - self.page_right()
+                });
                 let next = bar.clone();
                 let chip = self.live.chip_x.clone();
-                cx.open_window(child_window_options(width, live::BAR_HEIGHT as i32), |_, cx| {
-                    cx.new(|_| AgentBar::new(shell, next, theme, chip))
-                })
+                cx.open_window(
+                    child_window_options(width, live::BAR_HEIGHT as i32),
+                    |_, cx| cx.new(|_| AgentBar::new(shell, next, theme, chip)),
+                )
                 .ok()
                 .and_then(|handle| {
                     let view = handle
@@ -354,10 +356,7 @@ impl Shell {
                 label: &label,
                 dark: theme.dark,
             };
-            match self
-                .engine
-                .browser_lease_set_overlay(lease, Some(style))
-            {
+            match self.engine.browser_lease_set_overlay(lease, Some(style)) {
                 Ok(()) => {
                     log(&format!("ui: agent overlay styled for epoch {epoch}"));
                     self.live.overlays.insert(tab, key);
@@ -417,7 +416,8 @@ impl Shell {
 
     fn page_size(&self) -> (f32, f32) {
         let info = self.info;
-        let width = info.map_or(1100, |info| info.client_width) - self.page_left() - self.page_right();
+        let width =
+            info.map_or(1100, |info| info.client_width) - self.page_left() - self.page_right();
         let height = info.map_or(700, |info| info.client_height) - self.page_top() - PAGE_FRAME;
         (width as f32, height as f32)
     }
@@ -618,7 +618,11 @@ impl Shell {
             return;
         }
         cx.spawn(async move |this, cx| {
-            let reply = receive.await.ok().and_then(Result::ok).unwrap_or(Value::Null);
+            let reply = receive
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or(Value::Null);
             let _ = this.update(cx, |shell, cx| shell.open_change_list(tab, &reply, cx));
         })
         .detach();
@@ -641,8 +645,6 @@ impl Shell {
         self.sync_live_view(cx);
     }
 
-    /// What the shared overlay and the mock draw in the shell's own
-    /// window: the bar, the lease edge and the popover.
     /// Ctrl+Shift+Enter: give the active tab back while its agent is paused.
     pub(super) fn give_back_active_tab(&mut self, cx: &mut Context<Self>) {
         if let Some(bar) = self.active.and_then(|tab| self.live_bar(tab))
@@ -652,7 +654,13 @@ impl Shell {
         }
     }
 
-    pub(super) fn render_live_view(&self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// What the shared overlay and the mock draw in the shell's own
+    /// window: the bar, the lease edge and the popover.
+    pub(super) fn render_live_view(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let mut layers = Vec::new();
         let Some((bar, tab)) = &self.live.bar else {
             return layers;

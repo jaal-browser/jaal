@@ -449,25 +449,28 @@ impl Shell {
                                 cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)),
                             ),
                     )
-                    .when(bar.is_some() || !agent_tabs.is_empty() || !children.is_empty(), |group| {
-                        group.child(
-                            div()
-                                .relative()
-                                .ml(px(18.))
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .left(px(-6.))
-                                        .top(px(4.))
-                                        .bottom(px(4.))
-                                        .w(px(1.))
-                                        .bg(self.theme.line_strong),
-                                )
-                                .children(bar.as_ref().map(|bar| self.thread_step_line(bar)))
-                                .children(agent_tabs)
-                                .children(children),
-                        )
-                    })
+                    .when(
+                        bar.is_some() || !agent_tabs.is_empty() || !children.is_empty(),
+                        |group| {
+                            group.child(
+                                div()
+                                    .relative()
+                                    .ml(px(18.))
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .left(px(-6.))
+                                            .top(px(4.))
+                                            .bottom(px(4.))
+                                            .w(px(1.))
+                                            .bg(self.theme.line_strong),
+                                    )
+                                    .children(bar.as_ref().map(|bar| self.thread_step_line(bar)))
+                                    .children(agent_tabs)
+                                    .children(children),
+                            )
+                        },
+                    )
                     .when(count > 0, |group| {
                         let thread_id = thread.id.clone();
                         let label = if count == 1 {

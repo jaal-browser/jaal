@@ -77,8 +77,7 @@ impl Bar {
 
     /// The "2 changes" chip: only while driving and above zero.
     pub fn change_chip(&self) -> Option<String> {
-        (self.phase == Phase::Driving && self.changes > 0)
-            .then(|| plural(self.changes, "change"))
+        (self.phase == Phase::Driving && self.changes > 0).then(|| plural(self.changes, "change"))
     }
 
     /// The line under the thread's row in the sidebar.
@@ -133,7 +132,11 @@ pub(crate) fn facts(approval: &Value, step: Option<&str>) -> Option<Facts> {
         .as_str()
         .filter(|text| !text.trim().is_empty())
         .map_or_else(|| "this request".to_owned(), |text| text.trim().to_owned());
-    let fields: Vec<&Value> = approval["fields"].as_array().into_iter().flatten().collect();
+    let fields: Vec<&Value> = approval["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .collect();
     let rows = fields
         .iter()
         .filter_map(|field| {
@@ -267,7 +270,9 @@ pub(crate) fn changes(reply: &Value) -> Vec<Change> {
         let before = field["before"].as_str().unwrap_or_default();
         let after = field["after"].as_str().unwrap_or_default();
         let change = match after.strip_prefix(before) {
-            Some(added) if !before.is_empty() && (added.contains('\n') || before.contains('\n')) => {
+            Some(added)
+                if !before.is_empty() && (added.contains('\n') || before.contains('\n')) =>
+            {
                 let added = added.trim_matches('\n');
                 Change {
                     label,
@@ -337,7 +342,11 @@ pub(crate) fn card_height(rows: usize) -> f32 {
 /// Where the card goes in the page: above the held button with right edges
 /// aligned, or below when there is no room above, kept 8 inside the page.
 /// Returns its origin, whether it opened below, and the tip's x in the card.
-pub(crate) fn card_origin(anchor: Option<Rect>, page: (f32, f32), height: f32) -> (f32, f32, bool, f32) {
+pub(crate) fn card_origin(
+    anchor: Option<Rect>,
+    page: (f32, f32),
+    height: f32,
+) -> (f32, f32, bool, f32) {
     let (width, page_height) = page;
     let Some(anchor) = anchor else {
         let x = (width - CARD_WIDTH - 16.).max(CARD_MARGIN);
@@ -350,7 +359,10 @@ pub(crate) fn card_origin(anchor: Option<Rect>, page: (f32, f32), height: f32) -
         (above, false)
     } else {
         let below = anchor.y + anchor.height + CARD_GAP;
-        (below.min((page_height - height - CARD_MARGIN).max(CARD_MARGIN)), true)
+        (
+            below.min((page_height - height - CARD_MARGIN).max(CARD_MARGIN)),
+            true,
+        )
     };
     let tip = (anchor.x + anchor.width / 2. - x).clamp(18., CARD_WIDTH - 18.);
     (x, y, below, tip)
@@ -372,7 +384,10 @@ mod tests {
 
     fn bar(phase: Phase) -> Bar {
         Bar {
-            tab: Tab::from_raw(jaal_engine::sys::jaal_handle { slot: 1, generation: 1 }),
+            tab: Tab::from_raw(jaal_engine::sys::jaal_handle {
+                slot: 1,
+                generation: 1,
+            }),
             thread: "t".into(),
             title: "File the favicon bug".into(),
             agent: "Sol".into(),
@@ -389,17 +404,32 @@ mod tests {
     fn each_phase_says_what_the_spec_says() {
         assert_eq!(bar(Phase::Working).step_text(), "Filling in the title");
         assert_eq!(bar(Phase::Working).count_text().as_deref(), Some("Step 4"));
-        assert_eq!(bar(Phase::Working).sidebar_line(), "Filling in the title · step 4");
+        assert_eq!(
+            bar(Phase::Working).sidebar_line(),
+            "Filling in the title · step 4"
+        );
         assert_eq!(
             bar(Phase::Waiting).sidebar_line(),
             "Waiting for you to approve Submit new issue"
         );
         assert_eq!(bar(Phase::Driving).step_text(), "Sol paused before step 5");
-        assert_eq!(bar(Phase::Driving).change_chip().as_deref(), Some("2 changes"));
-        assert_eq!(bar(Phase::Driving).sidebar_line(), "Paused · you changed 2 things");
+        assert_eq!(
+            bar(Phase::Driving).change_chip().as_deref(),
+            Some("2 changes")
+        );
+        assert_eq!(
+            bar(Phase::Driving).sidebar_line(),
+            "Paused · you changed 2 things"
+        );
         assert_eq!(bar(Phase::Working).change_chip(), None);
-        assert_eq!(bar(Phase::Finished).step_text(), "Done · GitHub created issue #131");
-        assert_eq!(bar(Phase::Finished).count_text().as_deref(), Some("4 steps"));
+        assert_eq!(
+            bar(Phase::Finished).step_text(),
+            "Done · GitHub created issue #131"
+        );
+        assert_eq!(
+            bar(Phase::Finished).count_text().as_deref(),
+            Some("4 steps")
+        );
         assert_eq!(bar(Phase::Failed).step_text(), "Stopped at step 4");
         assert_eq!(bar(Phase::Failed).count_text(), None);
         let mut one = bar(Phase::Driving);
@@ -425,16 +455,26 @@ mod tests {
                 {"name": "token", "label": "token", "value": "[redacted]", "sensitive": true},
             ],
         });
-        let facts = facts(&approval, Some("Create a public issue in jaal-browser/jaal?")).unwrap();
+        let facts = facts(
+            &approval,
+            Some("Create a public issue in jaal-browser/jaal?"),
+        )
+        .unwrap();
         assert_eq!(facts.site, "github.com");
         assert_eq!(facts.held, "Submit new issue");
-        assert_eq!(facts.question, "Create a public issue in jaal-browser/jaal?");
+        assert_eq!(
+            facts.question,
+            "Create a public issue in jaal-browser/jaal?"
+        );
         assert_eq!(facts.request, "POST /jaal-browser/jaal/issues · 3 fields");
         assert_eq!(
             facts.rows,
             vec![
                 ("Title".into(), "Favicons go blank".into()),
-                ("Description".into(), "3 lines · starts \"What happens\"".into()),
+                (
+                    "Description".into(),
+                    "3 lines · starts \"What happens\"".into()
+                ),
                 ("token".into(), "Hidden".into()),
             ]
         );
@@ -470,12 +510,18 @@ mod tests {
             "submits": [{"method": "POST", "url": "https://a.example/s"}],
         }));
         assert_eq!(rows[0].before.as_deref(), Some("Favicons"));
-        assert_eq!((rows[0].kept.as_str(), rows[0].added.as_str()), ("Favicons", " (Windows 11)"));
+        assert_eq!(
+            (rows[0].kept.as_str(), rows[0].added.as_str()),
+            ("Favicons", " (Windows 11)")
+        );
         assert_eq!(rows[1].note.as_deref(), Some("1 line added"));
         assert_eq!(rows[1].added, "Seen on 0.3.2.");
         assert_eq!(rows[2].note.as_deref(), Some("changed"));
         assert!(rows[2].before.is_none() && rows[2].kept.is_empty());
-        assert_eq!((rows[3].before.as_deref(), rows[3].kept.as_str()), (Some("Ann"), "Bo"));
+        assert_eq!(
+            (rows[3].before.as_deref(), rows[3].kept.as_str()),
+            (Some("Ann"), "Bo")
+        );
         assert_eq!(rows[4].kept, "https://a.example/next");
         assert_eq!(rows[5].kept, "POST https://a.example/s");
     }

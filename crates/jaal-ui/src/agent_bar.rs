@@ -84,7 +84,11 @@ impl AgentBar {
         let (fill, hover, ink) = match kind {
             Kind::Primary => (theme.accent, theme.accent, theme.on_accent),
             Kind::Secondary => (theme.fill, theme.fill_press, theme.ink),
-            Kind::Ghost => (gpui::transparent_black().into(), theme.fill_hover, theme.ink_2),
+            Kind::Ghost => (
+                gpui::transparent_black().into(),
+                theme.fill_hover,
+                theme.ink_2,
+            ),
         };
         let primary = kind == Kind::Primary;
         let fixture = match action {
@@ -110,7 +114,9 @@ impl AgentBar {
             .child(label)
             .children(fixture)
             .when(primary, |button| button.hover(|style| style.opacity(0.9)))
-            .when(!primary, |button| button.hover(move |style| style.bg(hover)))
+            .when(!primary, |button| {
+                button.hover(move |style| style.bg(hover))
+            })
             .active(|style| style.opacity(0.8))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| this.act(action, cx)))
@@ -177,7 +183,13 @@ impl AgentBar {
             .rounded(px(7.))
             .text_color(theme.ink_2)
             .when(bar.phase == Phase::Working, |step| {
-                step.child(div().flex_shrink().min_w_0().truncate().child(bar.step_text()))
+                step.child(
+                    div()
+                        .flex_shrink()
+                        .min_w_0()
+                        .truncate()
+                        .child(bar.step_text()),
+                )
             })
             .when(bar.phase != Phase::Working, |step| {
                 step.child(
@@ -271,7 +283,12 @@ impl AgentBar {
             .justify_center()
             .rounded(px(7.))
             .hover(|style| style.bg(theme.fill_hover))
-            .child(svg().path(icons::CLOSE).size(px(14.)).text_color(theme.ink_2))
+            .child(
+                svg()
+                    .path(icons::CLOSE)
+                    .size(px(14.))
+                    .text_color(theme.ink_2),
+            )
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|this, _, _, cx| this.act(BarAction::Dismiss, cx)))
     }
@@ -291,8 +308,14 @@ impl Render for AgentBar {
         let phase = self.bar.phase;
         let buttons: Vec<gpui::AnyElement> = match phase {
             Phase::Working | Phase::Waiting => vec![
-                self.button("Take over", Some(icons::HAND), Kind::Secondary, TakeOver, cx)
-                    .into_any_element(),
+                self.button(
+                    "Take over",
+                    Some(icons::HAND),
+                    Kind::Secondary,
+                    TakeOver,
+                    cx,
+                )
+                .into_any_element(),
                 self.button("Stop", Some(icons::STOP), Kind::Ghost, Stop, cx)
                     .into_any_element(),
             ],

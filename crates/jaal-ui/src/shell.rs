@@ -29,20 +29,20 @@ mod window_prompts;
 
 pub use shortcuts::{Shortcut, is_reserved_shortcut, shortcut_for};
 
-use crate::overlay::{self, Hosted};
 use crate::close_prompt::ClosePrompt;
 use crate::command_bar::{BarMode, CommandBar};
 use crate::crash_view::CrashView;
 use crate::favicons::{self, Favicons};
 use crate::find_bar::FindBar;
-use crate::{icons, log};
 use crate::look::Look;
 use crate::menu::OpenMenu;
 use crate::motion;
+use crate::overlay::{self, Hosted};
 use crate::sidebar::{Id, Layout, Place};
 use crate::space_editor::SpaceEditor;
 use crate::text_input::TextInput;
 use crate::theme::{self, PAGE_FRAME, PAGE_RADIUS, SIDEBAR_WIDTH, Theme};
+use crate::{icons, log};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
@@ -51,8 +51,8 @@ use gpui::{
     Window, actions, canvas, div, prelude::*, px, rgb, svg,
 };
 use jaal_engine::{
-    Crash, NativeView, Engine, Event, ImageId, NavAction, Placement, Rect, Tab, TabCommand, TabState,
-    ViewOptions, WindowInfo, WindowState, WindowStyle,
+    Crash, Engine, Event, ImageId, NativeView, NavAction, Placement, Rect, Tab, TabCommand,
+    TabState, ViewOptions, WindowInfo, WindowState, WindowStyle,
 };
 use jaal_shared::bench::mark;
 use jaal_shared::bench_modes::{self as bench, BenchConfig};

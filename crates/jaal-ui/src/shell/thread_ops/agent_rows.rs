@@ -61,7 +61,11 @@ impl Shell {
     /// The thread's driven tabs, as tab rows with a mark on the favicon:
     /// accent with a pulse while the agent works, wait while it waits,
     /// ink_4 while the person drives.
-    pub(super) fn agent_tab_rows(&self, thread_id: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn agent_tab_rows(
+        &self,
+        thread_id: &str,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let theme = self.theme.clone();
         self.browser_thread_tabs(thread_id)
             .into_iter()
@@ -77,9 +81,16 @@ impl Shell {
                 } else {
                     (theme.accent, !motion::reduced())
                 };
-                let ring = if active { theme.raised } else { theme.chrome_top };
+                let ring = if active {
+                    theme.raised
+                } else {
+                    theme.chrome_top
+                };
                 div()
-                    .id(SharedString::from(format!("agent-tab-{}", tab_element_id(tab))))
+                    .id(SharedString::from(format!(
+                        "agent-tab-{}",
+                        tab_element_id(tab)
+                    )))
                     .relative()
                     .h(px(super::super::sidebar_view::ROW))
                     .flex_none()
@@ -90,7 +101,9 @@ impl Shell {
                     .rounded(px(10.))
                     .body()
                     .text_color(theme.ink)
-                    .when(active, |row| row.bg(theme.raised).shadow(theme.raised_shadow.clone()))
+                    .when(active, |row| {
+                        row.bg(theme.raised).shadow(theme.raised_shadow.clone())
+                    })
                     .when(!active, |row| row.hover(|style| style.bg(theme.fill_hover)))
                     .child(
                         div()
@@ -146,7 +159,10 @@ impl Shell {
 
 /// A 14 ring in line_strong with an accent arc turning once per 800 ms.
 fn spinner(theme: &crate::theme::Theme) -> AnyElement {
-    let arc = svg().path(icons::ARC).size(px(14.)).text_color(theme.accent);
+    let arc = svg()
+        .path(icons::ARC)
+        .size(px(14.))
+        .text_color(theme.accent);
     div()
         .relative()
         .size(px(14.))
@@ -155,17 +171,21 @@ fn spinner(theme: &crate::theme::Theme) -> AnyElement {
         .border(px(1.5))
         .border_color(theme.line_strong)
         .child(
-            div().absolute().top(px(-1.5)).left(px(-1.5)).child(if motion::reduced() {
-                arc.with_transformation(Transformation::rotate(percentage(30. / 360.)))
+            div()
+                .absolute()
+                .top(px(-1.5))
+                .left(px(-1.5))
+                .child(if motion::reduced() {
+                    arc.with_transformation(Transformation::rotate(percentage(30. / 360.)))
+                        .into_any_element()
+                } else {
+                    arc.with_animation(
+                        "thread-spinner",
+                        Animation::new(std::time::Duration::from_millis(800)).repeat(),
+                        |arc, t| arc.with_transformation(Transformation::rotate(percentage(t))),
+                    )
                     .into_any_element()
-            } else {
-                arc.with_animation(
-                    "thread-spinner",
-                    Animation::new(std::time::Duration::from_millis(800)).repeat(),
-                    |arc, t| arc.with_transformation(Transformation::rotate(percentage(t))),
-                )
-                .into_any_element()
-            }),
+                }),
         )
         .into_any_element()
 }
@@ -181,19 +201,24 @@ fn tab_mark(tab: Tab, color: gpui::Rgba, ring: gpui::Rgba, pulse: bool) -> AnyEl
         .child(ringed(8., color, ring))
         .when(pulse, |mark| {
             mark.child(
-                div().absolute().size(px(8.)).rounded_full().bg(color).with_animation(
-                    ("tab-mark-pulse", tab_element_id(tab)),
-                    Animation::new(std::time::Duration::from_millis(1600))
-                        .repeat()
-                        .with_easing(motion::ease_out),
-                    |dot, t| {
-                        let grow = 4. * 1.4 * t;
-                        dot.top(px(-grow))
-                            .left(px(-grow))
-                            .size(px(8. + 2. * grow))
-                            .opacity(0.7 * (1. - t))
-                    },
-                ),
+                div()
+                    .absolute()
+                    .size(px(8.))
+                    .rounded_full()
+                    .bg(color)
+                    .with_animation(
+                        ("tab-mark-pulse", tab_element_id(tab)),
+                        Animation::new(std::time::Duration::from_millis(1600))
+                            .repeat()
+                            .with_easing(motion::ease_out),
+                        |dot, t| {
+                            let grow = 4. * 1.4 * t;
+                            dot.top(px(-grow))
+                                .left(px(-grow))
+                                .size(px(8. + 2. * grow))
+                                .opacity(0.7 * (1. - t))
+                        },
+                    ),
             )
         })
         .into_any_element()

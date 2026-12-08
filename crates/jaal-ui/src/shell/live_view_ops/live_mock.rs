@@ -1,7 +1,7 @@
 //! A scripted A4c run for jaal-mock, with no engine lease and no sidecar:
 //! `JAAL_UI_MOCK_AGENT=working` (or approval, paused, giveback, finished,
-//! failed, background) holds one state for a screenshot, and `walk` steps
-//! through all of them. Each state logs `ui: live view mock <state>`.
+//! failed, background, or thread for the card in the thread page) holds one
+//! state for a screenshot, and `walk` steps through all of them. Each state logs `ui: live view mock <state>`.
 
 use std::time::Duration;
 
@@ -24,6 +24,7 @@ pub(crate) const STATES: &[&str] = &[
     "finished",
     "failed",
     "background",
+    "thread",
 ];
 
 const THREAD: &str = "0b9f6c2e-5d1a-4c3e-9a77-2f1e8d4c6a01";
@@ -71,7 +72,12 @@ impl Shell {
             return;
         };
         let walk = state == "walk";
-        match STATES.iter().copied().find(|name| *name == state).or(walk.then_some(STATES[0])) {
+        match STATES
+            .iter()
+            .copied()
+            .find(|name| *name == state)
+            .or(walk.then_some(STATES[0]))
+        {
             Some(first) => self.play_live_mock(first, walk, cx),
             None => log(&format!("ui: unknown JAAL_UI_MOCK_AGENT {state}")),
         }
@@ -79,7 +85,18 @@ impl Shell {
 
     /// Opens the two scripted threads' tabs and shows `state` once they
     /// are in the sidebar; `walk` moves on through every state.
-    pub(in crate::shell) fn play_live_mock(&mut self, state: &'static str, walk: bool, cx: &mut Context<Self>) {
+    pub(in crate::shell) fn play_live_mock(
+        &mut self,
+        state: &'static str,
+        walk: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(mock) = &mut self.live.mock {
+            mock.state = state;
+            mock.walk = walk;
+            self.show_mock_state(cx);
+            return;
+        }
         // AI on for this window only; nothing is saved.
         self.settings.ai.enabled = true;
         self.settings.ai.threads = true;
@@ -171,7 +188,7 @@ impl Shell {
         };
         match state {
             "working" => self.mock_drive(issue, THREAD, "Filling in the title", 4, false, None),
-            "approval" => self.mock_drive(
+            "approval" | "thread" => self.mock_drive(
                 issue,
                 THREAD,
                 "Create a public issue in jaal-browser/jaal?",
@@ -202,11 +219,19 @@ impl Shell {
                 self.mock_drive(deploys, OTHER, "Redeploy studi-web", 3, false, Some(held));
             }
         }
-        let front = if state == "background" { other } else { Some(issue) };
+        let front = if state == "background" {
+            other
+        } else {
+            Some(issue)
+        };
         if let Some(tab) = front {
             self.activate_tab(tab, cx);
         }
         self.sync_live_view(cx);
+        if state == "thread" {
+            self.reopen_thread(THREAD, cx);
+            self.update_thread(cx);
+        }
         if state == "giveback" {
             self.open_change_list(issue, &changes(), cx);
         }
@@ -215,7 +240,9 @@ impl Shell {
         // One more frame once the fades are done, so a screenshot taken from
         // GPUI's frame dump (JAAL_GPUI_CAPTURE_DIR) shows the settled state.
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(800)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(800))
+                .await;
             let _ = this.update(cx, |_, cx| cx.notify());
         })
         .detach();
@@ -226,7 +253,11 @@ impl Shell {
                     .await;
                 let _ = this.update(cx, |shell, cx| {
                     if let Some(mock) = &mut shell.live.mock {
-                        let next = STATES.iter().position(|name| *name == mock.state).unwrap_or(0) + 1;
+                        let next = STATES
+                            .iter()
+                            .position(|name| *name == mock.state)
+                            .unwrap_or(0)
+                            + 1;
                         mock.state = STATES[next % STATES.len()];
                     }
                     shell.show_mock_state(cx);
@@ -237,7 +268,12 @@ impl Shell {
     }
 
     /// The bar's buttons in the mock move the scripted run along.
-    pub(in crate::shell) fn mock_agent_action(&mut self, tab: Tab, action: BarAction, cx: &mut Context<Self>) {
+    pub(in crate::shell) fn mock_agent_action(
+        &mut self,
+        tab: Tab,
+        action: BarAction,
+        cx: &mut Context<Self>,
+    ) {
         let next = match action {
             BarAction::TakeOver => Some("paused"),
             BarAction::GiveBack => Some("working"),
@@ -266,7 +302,11 @@ impl Shell {
         if let Some(next) = next
             && let Some(mock) = &mut self.live.mock
         {
-            mock.state = STATES.iter().copied().find(|name| *name == next).unwrap_or(STATES[0]);
+            mock.state = STATES
+                .iter()
+                .copied()
+                .find(|name| *name == next)
+                .unwrap_or(STATES[0]);
             mock.walk = false;
             self.show_mock_state(cx);
         }

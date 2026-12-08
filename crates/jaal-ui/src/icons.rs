@@ -241,7 +241,11 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         ),
         TIP_DOWN => outline(r##"<path d="M0 8h16L8 15z" fill="#000" stroke="none"/>"##),
         TIP_UP => outline(r##"<path d="M0 8h16L8 1z" fill="#000" stroke="none"/>"##),
-        ARC => Some(("0 0 16 16", "2", r#"<path d="M8 1.5a6.5 6.5 0 0 1 6.5 6.5"/>"#)),
+        ARC => Some((
+            "0 0 16 16",
+            "2",
+            r#"<path d="M8 1.5a6.5 6.5 0 0 1 6.5 6.5"/>"#,
+        )),
         "icons/space-code.svg" => {
             outline(r#"<path d="m6 4.5-3.5 3.5L6 11.5M10 4.5 13.5 8 10 11.5"/>"#)
         }

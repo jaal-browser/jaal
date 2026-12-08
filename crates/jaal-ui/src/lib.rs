@@ -17,7 +17,7 @@
 //! - `JAAL_UI_MOCK_SIZE=1366x768`: the mock window's size (default 1120x720).
 //! - `JAAL_UI_MOCK_AGENT`: the mock plays a scripted A4c run in one state
 //!   (`working`, `approval`, `paused`, `giveback`, `finished`, `failed`,
-//!   `background`) or `walk`s through them all.
+//!   `background`, or `thread` for the thread page) or `walk`s through them.
 //! - `JAAL_UI_FRAME=system`: keep the system title bar.
 //! - `JAAL_UI_OVERLAYS=gpui` or `--jaal-overlays=gpui`: use the shared client overlay.
 //! - `JAAL_UI_LOG`: a file that gets one line per engine event and UI action.

@@ -383,7 +383,10 @@ mod tests {
     #[test]
     fn ctrl_shift_enter_gives_back_and_the_page_never_sees_it() {
         assert!(is_reserved_shortcut(key(VK_RETURN, true, true)));
-        assert_eq!(shortcut_for(key(VK_RETURN, true, true)), Some(Shortcut::GiveBack));
+        assert_eq!(
+            shortcut_for(key(VK_RETURN, true, true)),
+            Some(Shortcut::GiveBack)
+        );
         assert!(!is_reserved_shortcut(key(VK_RETURN, true, false)));
         assert_eq!(shortcut_for(key(VK_RETURN, true, false)), None);
         assert_eq!(shortcut_for(key(VK_ESCAPE, false, false)), None);

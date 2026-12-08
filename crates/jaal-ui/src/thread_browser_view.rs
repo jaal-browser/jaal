@@ -4,10 +4,7 @@ use gpui::{AnyElement, App, SharedString, WeakEntity, Window, div, prelude::*, p
 use jaal_engine::Tab;
 use serde_json::Value;
 
-use crate::{
-    shell::Shell,
-    theme::Theme,
-};
+use crate::{shell::Shell, theme::Theme};
 
 pub(crate) fn fixture_target(name: &'static str) -> Option<AnyElement> {
     std::env::var_os("JAAL_AI_BROWSER_FIXTURE_URL")?;

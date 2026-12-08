@@ -60,9 +60,11 @@ impl Shell {
     /// under a new epoch (ABI 1.27). An older engine ends the lease and the
     /// next call starts a new one.
     pub(crate) fn give_back_browser_tab(&mut self, thread: &str, tab: Tab, cx: &mut Context<Self>) {
-        let Some(owned) = self.thread_browser.tabs.get(&tab).filter(|owned| {
-            owned.thread == thread && owned.paused && owned.approvals.is_empty()
-        }) else {
+        let Some(owned) =
+            self.thread_browser.tabs.get(&tab).filter(|owned| {
+                owned.thread == thread && owned.paused && owned.approvals.is_empty()
+            })
+        else {
             return;
         };
         let Some(lease) = owned.lease else {
@@ -81,8 +83,14 @@ impl Shell {
             return;
         }
         cx.spawn(async move |this, cx| {
-            let changes = receive.await.ok().and_then(Result::ok).unwrap_or(Value::Null);
-            let _ = this.update(cx, |shell, cx| shell.finish_give_back(tab, Some(lease), changes, cx));
+            let changes = receive
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or(Value::Null);
+            let _ = this.update(cx, |shell, cx| {
+                shell.finish_give_back(tab, Some(lease), changes, cx)
+            });
         })
         .detach();
     }
@@ -119,7 +127,10 @@ impl Shell {
         if let Some(run) = self.thread_browser.runs.get_mut(&owned.run)
             && !list.is_empty()
         {
-            run.step = Some(format!("You changed {}", crate::live_view::things(list.len())));
+            run.step = Some(format!(
+                "You changed {}",
+                crate::live_view::things(list.len())
+            ));
         }
         if let Some(frame) = owned.active.take() {
             if frame["call"]["method"] == "act" {

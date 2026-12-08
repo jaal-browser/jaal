@@ -246,9 +246,11 @@ impl Shell {
             .on_action(cx.listener(|this, _: &SelectLastTab, window, cx| {
                 this.run_shortcut(Shortcut::LastTab, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &super::live_view_ops::GiveBack, window, cx| {
-                this.run_shortcut(Shortcut::GiveBack, window, cx)
-            }))
+            .on_action(
+                cx.listener(|this, _: &super::live_view_ops::GiveBack, window, cx| {
+                    this.run_shortcut(Shortcut::GiveBack, window, cx)
+                }),
+            )
             .child(self.render_top_row(cx))
             .child({
                 // Chrome's prompts ("Save password?", a site asking for

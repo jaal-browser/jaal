@@ -148,9 +148,8 @@ pub(crate) fn approval_card(
     decide: Rc<dyn Fn(Decision, &mut Window, &mut App)>,
     focus: Option<(&[FocusHandle; 3], &Window)>,
 ) -> Div {
-    let ring = |index: usize| {
-        focus.is_some_and(|(buttons, window)| buttons[index].is_focused(window))
-    };
+    let ring =
+        |index: usize| focus.is_some_and(|(buttons, window)| buttons[index].is_focused(window));
     let button = |index: usize, label: &'static str, decision: Decision| {
         let decide = decide.clone();
         let (fill, ink) = match decision {
@@ -172,7 +171,9 @@ pub(crate) fn approval_card(
             .text_color(ink)
             .button_text()
             .when(decision == Decision::Deny, |button| button.medium())
-            .when_some(focus, |button, (buttons, _)| button.track_focus(&buttons[index]))
+            .when_some(focus, |button, (buttons, _)| {
+                button.track_focus(&buttons[index])
+            })
             .when(ring(index), |button| {
                 button.border_2().border_color(theme.accent).px(px(10.))
             })
@@ -182,11 +183,13 @@ pub(crate) fn approval_card(
             .child(label)
             .when(decision == Decision::Approve, |button| {
                 // The thread page's copy keeps the name the checks used first.
-                button.children(crate::thread_browser_view::fixture_target(if focus.is_some() {
-                    "card-approve"
-                } else {
-                    "approve"
-                }))
+                button.children(crate::thread_browser_view::fixture_target(
+                    if focus.is_some() {
+                        "card-approve"
+                    } else {
+                        "approve"
+                    },
+                ))
             })
             .hover(move |style| match decision {
                 Decision::Approve => style.opacity(0.9),
@@ -203,14 +206,25 @@ pub(crate) fn approval_card(
         div()
             .flex()
             .gap(px(space::S3))
-            .child(div().w(px(84.)).flex_none().text_color(theme.ink_3).child(label))
+            .child(
+                div()
+                    .w(px(84.))
+                    .flex_none()
+                    .text_color(theme.ink_3)
+                    .child(label),
+            )
             .child(div().flex_1().min_w_0().child(value))
     };
     let site = div()
         .flex()
         .items_center()
         .gap(px(6.))
-        .child(svg().path(icons::LOCK).size(px(12.)).text_color(theme.ink_3))
+        .child(
+            svg()
+                .path(icons::LOCK)
+                .size(px(12.))
+                .text_color(theme.ink_3),
+        )
         .child(div().truncate().child(facts.site.clone()))
         .into_any_element();
     let (method, path) = facts
@@ -295,7 +309,13 @@ pub(crate) fn approval_card(
                 .flex()
                 .gap(px(6.))
                 .overflow_hidden()
-                .child(div().flex_none().strong().text_color(theme.ink_2).child(method.to_owned()))
+                .child(
+                    div()
+                        .flex_none()
+                        .strong()
+                        .text_color(theme.ink_2)
+                        .child(method.to_owned()),
+                )
                 .child(div().truncate().child(path.to_owned())),
         )
         .child(
@@ -323,7 +343,13 @@ pub(crate) fn approval_card(
                 .border_color(theme.line)
                 .caption()
                 .text_color(theme.ink_3)
-                .child(svg().path(icons::SHIELD).size(px(14.)).flex_none().text_color(theme.ink_3))
+                .child(
+                    svg()
+                        .path(icons::SHIELD)
+                        .size(px(14.))
+                        .flex_none()
+                        .text_color(theme.ink_3),
+                )
                 .child("If the site, the account or what's sent changes, jaal asks again."),
         )
 }
@@ -430,8 +456,16 @@ fn change_list(rows: &[Change], agent: &str, theme: &Theme) -> Div {
                 .bg(theme.fill_hover)
                 .caption()
                 .text_color(theme.ink_3)
-                .child(svg().path(icons::EYE).size(px(14.)).flex_none().text_color(theme.ink_3))
-                .child(format!("{agent} gets this list and a fresh look at the page.")),
+                .child(
+                    svg()
+                        .path(icons::EYE)
+                        .size(px(14.))
+                        .flex_none()
+                        .text_color(theme.ink_3),
+                )
+                .child(format!(
+                    "{agent} gets this list and a fresh look at the page."
+                )),
         )
 }
 
@@ -451,11 +485,16 @@ impl Render for LivePopover {
                     Rc::new(move |decision, _, cx| {
                         let _ = this.update(cx, |popover, cx| popover.decide(decision, cx));
                     });
-                let card = approval_card(facts, agent, &theme, decide, Some((&self.buttons, window)));
+                let card =
+                    approval_card(facts, agent, &theme, decide, Some((&self.buttons, window)));
                 // The tip: a square turned 45°, drawn as a filled triangle
                 // in the card's color pointing at the held button.
                 let tip = svg()
-                    .path(if *below { icons::TIP_UP } else { icons::TIP_DOWN })
+                    .path(if *below {
+                        icons::TIP_UP
+                    } else {
+                        icons::TIP_DOWN
+                    })
                     .absolute()
                     .left(px(tip - TIP / 2.))
                     .when(*below, |tip| tip.top(px(-TIP / 2. + 1.)))

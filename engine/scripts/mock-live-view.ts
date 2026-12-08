@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { inBackground, readLog, sleep, stopTree, waitFor } from "./accept";
 
 const REPO = join(import.meta.dir, "..", "..");
-const STATES = ["working", "approval", "paused", "giveback", "finished", "failed", "background"];
+const STATES = ["working", "approval", "paused", "giveback", "finished", "failed", "background", "thread"];
 const SIZES = [
   [1366, 768],
   [1920, 1080],
@@ -67,8 +67,9 @@ async function shoot(state: string, theme: string, w: number, h: number, file: s
   });
   try {
     await waitFor(`${state} shown`, 20_000, () => readLog(log).includes(`ui: live view mock ${state}`));
-    // The mock draws once more 800 ms after the state, past every fade.
-    await sleep(1600);
+    // The mock draws once more 800 ms after the state, past every fade, and a
+    // debug build takes most of a second to write each frame.
+    await sleep(3000);
     const frames = readdirSync(profile)
       .filter((name) => /^frame-\d+\.png$/.test(name))
       .map((name) => join(profile, name))

@@ -217,7 +217,11 @@ impl Shell {
     }
 
     /// Ctrl+1 to Ctrl+8 pick that tab in the sidebar's order; Ctrl+9 the last.
-    pub(super) fn select_tab_shortcut(&mut self, shortcut: super::Shortcut, cx: &mut Context<Self>) {
+    pub(super) fn select_tab_shortcut(
+        &mut self,
+        shortcut: super::Shortcut,
+        cx: &mut Context<Self>,
+    ) {
         let order = self.tab_order();
         let tab = match shortcut {
             super::Shortcut::SelectTab(number) => order.get(number.saturating_sub(1)),

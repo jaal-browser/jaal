@@ -360,6 +360,8 @@ typedef struct jaal_event {
   jaal_event_kind kind;
   jaal_handle window;
   jaal_handle tab;
+  // JAAL_EVENT_TAB_REMOVED: an empty string means the initial blank tab
+  // closed before a page committed. Null means no such information.
   const char* url;
   const char* title;
   uint8_t loading;

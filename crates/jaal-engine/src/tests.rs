@@ -1188,6 +1188,7 @@ fn events_reach_the_handler_with_their_strings_copied() {
                     generation: 1
                 }),
                 window_closing: false,
+                closed_before_commit: false,
             },
             Event::Unknown(77),
         ]
@@ -1980,11 +1981,13 @@ fn a_tab_removed_with_its_window_says_so_and_an_older_engine_never_does() {
         vec![
             Event::TabRemoved {
                 tab: Tab(tab),
-                window_closing: true
+                window_closing: true,
+                closed_before_commit: false,
             },
             Event::TabRemoved {
                 tab: Tab(tab),
-                window_closing: false
+                window_closing: false,
+                closed_before_commit: false,
             },
         ]
     );
@@ -2432,4 +2435,28 @@ fn import_events_decode() {
         // SAFETY: the event is valid and has no strings.
         assert_eq!(unsafe { event_from_raw(&event) }, expected);
     }
+}
+#[test]
+fn a_tab_closed_before_committing_is_distinguished_from_an_old_engine_close() {
+    let mut event = sys::jaal_event {
+        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_TAB_REMOVED,
+        url: c"".as_ptr(),
+        ..Default::default()
+    };
+    assert!(matches!(
+        unsafe { event_from_raw(&event) },
+        Event::TabRemoved {
+            closed_before_commit: true,
+            ..
+        }
+    ));
+    event.url = std::ptr::null();
+    assert!(matches!(
+        unsafe { event_from_raw(&event) },
+        Event::TabRemoved {
+            closed_before_commit: false,
+            ..
+        }
+    ));
 }

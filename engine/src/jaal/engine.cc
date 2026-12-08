@@ -362,7 +362,10 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
       ForgetFavicon(removed.tab);
       PostEvent({.kind = JAAL_EVENT_TAB_REMOVED,
                  .tab = tab,
-                 .window_closing = tab_strip_model->closing_all()});
+                 .window_closing = tab_strip_model->closing_all(),
+                 .closed_before_commit =
+                     removed.contents &&
+                     removed.contents->GetController().IsInitialBlankNavigation()});
     }
   }
 
@@ -547,7 +550,10 @@ void Engine::DeliverEvent(PendingEvent event) {
   out.kind = event.kind;
   out.window = event.window;
   out.tab = event.tab;
-  out.url = event.url.empty() ? nullptr : event.url.c_str();
+  // An explicit empty URL on removal means the tab never showed a page.
+  out.url = event.url.empty() && !event.closed_before_commit
+                ? nullptr
+                : event.url.c_str();
   out.title = event.title.empty() ? nullptr : event.title.c_str();
   out.loading = event.loading;
   out.active = event.active;

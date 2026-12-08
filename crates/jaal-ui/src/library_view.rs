@@ -514,6 +514,7 @@ impl LibraryView {
             .into_any_element()
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_list(
         &mut self,
         width: f32,
@@ -646,6 +647,7 @@ impl LibraryView {
             .into_any_element()
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_details(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = &self.data.theme;
         let task = self.current()?;
@@ -827,6 +829,7 @@ impl LibraryView {
         )
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_downloads(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.data.theme;
         if self.data.downloads.is_empty() {

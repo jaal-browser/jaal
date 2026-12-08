@@ -85,8 +85,9 @@ export function codexProtocol(write: (frame: Frame) => void, emit: (event: Provi
     }
     if (params.threadId !== nativeId) return;
     if (method === "turn/started" && typeof params.turn?.id === "string") {
-      turnId = params.turn.id;
-      emit({ kind: "turn", turnId });
+      const started: string = params.turn.id;
+      turnId = started;
+      emit({ kind: "turn", turnId: started });
     } else if (method === "item/agentMessage/delta" && params.turnId === turnId &&
                typeof params.delta === "string" && typeof params.itemId === "string") {
       emit({ kind: "delta", text: params.delta, itemId: params.itemId });

@@ -499,6 +499,7 @@ impl CommandBar {
         }))
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_list(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = &self.theme;
         // The model list's headers and models come drawn, in block order.
@@ -666,6 +667,7 @@ impl CommandBar {
 }
 
 impl Render for CommandBar {
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme.clone();
         let list = self.render_list(cx);

@@ -23,7 +23,6 @@ import { join } from "node:path";
 import {
   EXE,
   devToolsFlag,
-  devToolsHttp,
   children,
   sharedOverlayRequested,
   sharedRegion,
@@ -39,6 +38,7 @@ import {
   waitFor,
   watchForeground,
 } from "./accept";
+import { CTRL, FOCUS, keyPress, send, targets } from "./devtools";
 
 const profile = profileDir("engine-tools", "check");
 const log = join(profile, "..", "check-ui.log");
@@ -79,56 +79,10 @@ const server = Bun.serve({
 });
 const PAGE = `http://127.0.0.1:${server.port}/`;
 
-type Target = { type: string; url: string; webSocketDebuggerUrl: string };
-function targets(): Target[] {
-  const r = devToolsHttp(profile, `/json`);
-  try {
-    return JSON.parse(r) as Target[];
-  } catch {
-    return [];
-  }
-}
-const page = () => targets().find((t) => t.type === "page" && t.url.startsWith(PAGE));
+const page = () => targets(profile).find((t) => t.type === "page" && t.url.startsWith(PAGE));
 
-/// Sends DevTools commands to the page, one after the other. With
-/// `noAnswer`, the last one is sent and not waited for (Page.crash never
-/// answers).
-async function devtools(commands: { method: string; params?: object }[], noAnswer = false): Promise<unknown[]> {
-  const target = page();
-  if (!target) throw new Error("no page");
-  const socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve) => (socket.onopen = resolve));
-  const answers: unknown[] = [];
-  for (const [index, command] of commands.entries()) {
-    const last = index === commands.length - 1;
-    const answer = new Promise((resolve) => {
-      socket.onmessage = (message) => {
-        const data = JSON.parse(String(message.data));
-        if (data.id === index + 1) resolve(data.result);
-      };
-    });
-    socket.send(JSON.stringify({ id: index + 1, ...command }));
-    if (noAnswer && last) {
-      await sleep(300);
-    } else {
-      answers.push(await answer);
-    }
-  }
-  socket.close();
-  return answers;
-}
 
-const CTRL = 2;
-/// A key pressed in the page, as a user's would be: the page acts focused
-/// even when the laptop's user has another window in front.
-const key = (code: number, modifiers = 0) =>
-  devtools([
-    { method: "Emulation.setFocusEmulationEnabled", params: { enabled: true } },
-    ...["rawKeyDown", "keyUp"].map((type) => ({
-      method: "Input.dispatchKeyEvent",
-      params: { type, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, modifiers },
-    })),
-  ]);
+const key = (code: number, modifiers = 0) => send(page(), [FOCUS, ...keyPress(code, modifiers)]);
 
 const zooms = () => [...readLog(log).matchAll(/zoom_percent: (\d+)/g)].map((m) => Number(m[1]));
 
@@ -160,7 +114,7 @@ try {
   );
 
   // A crash.
-  await devtools([{ method: "Page.crash" }], true);
+  await send(page(), [{ method: "Page.crash" }], true);
   const shown = await waitFor("the crash page", 10_000, () => readLog(log).includes("ui: crash page shown")).catch(
     () => false,
   );
@@ -193,7 +147,7 @@ try {
   );
 
   // Closing with a download running.
-  await devtools([{ method: "Page.navigate", params: { url: `${PAGE}slow.bin` } }]);
+  await send(page(), [{ method: "Page.navigate", params: { url: `${PAGE}slow.bin` } }]);
   await waitFor("the download", 10_000, () => readLog(log).includes("slow.bin InProgress"));
   ps("close", main.hwnd);
   const asked = await waitFor("the close prompt", 10_000, () =>

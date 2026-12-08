@@ -62,7 +62,10 @@ if (local) {
   await holdSlot(`build out/${outName}`);
   await holdHeavy(`engine build out/${outName}`);
   for (const script of ["apply.ts", "check.ts"]) {
-    const step = Bun.spawnSync([process.execPath, join(import.meta.dir, script)], { stdout: "inherit", stderr: "inherit" });
+    const step = Bun.spawnSync([process.execPath, join(import.meta.dir, script)], {
+      // Bun's Windows child needs the slot tokens written after startup.
+      env: { ...process.env }, stdout: "inherit", stderr: "inherit",
+    });
     if (step.exitCode !== 0) process.exit(step.exitCode ?? 1);
   }
 }

@@ -190,7 +190,7 @@ pub struct CommandBar {
 }
 
 impl CommandBar {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "predates the slop gates")]
     pub(crate) fn open(
         shell: WeakEntity<Shell>,
         engine: Engine,
@@ -249,7 +249,8 @@ impl CommandBar {
         Some((bar, view))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "predates the slop gates")]
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(crate) fn new(
         shell: WeakEntity<Shell>,
         engine: Engine,
@@ -1217,6 +1218,7 @@ impl CommandBar {
         self.show_results(cx);
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn accept(&mut self, disposition: Disposition, cx: &mut Context<Self>) {
         // With AI off there is nothing to ask: Ctrl+Enter is Enter.
         let disposition = if disposition == Disposition::Ask && !self.context.ai_available {

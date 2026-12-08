@@ -141,6 +141,7 @@ impl Shell {
         ]
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(super) fn render_site_panel(
         &self,
         window: &mut Window,

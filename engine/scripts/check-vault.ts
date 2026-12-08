@@ -8,7 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, SKIP_SETUP, children, finish, inBackground, profileDir, ps, readLog, record,
+  EXE, SKIP_SETUP, barWindowWidth, children, finish, inBackground, profileDir, ps, readLog, record,
   stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
 import { REPO } from "./lib";
@@ -107,7 +107,7 @@ async function launch(theme: "light" | "dark", sidecar: string, profile: string,
       : "Sign in to the fixture again.";
     click(sidebar.hwnd, 68, 156);
     const bar = await waitFor("command bar", 8_000, () =>
-      views().find((view) => Math.abs(view.rect.right - view.rect.left - 876 * scale) < 4));
+      views().find((view) => Math.abs(view.rect.right - view.rect.left - barWindowWidth(log, scale)) < 4));
     ps("postchars", bar.hwnd, prompt);
     await waitFor("the Ask result", 10_000, () => readLog(log).includes(`ui: suggestions for "${prompt}"`));
     ps("postkey", bar.hwnd, "down");

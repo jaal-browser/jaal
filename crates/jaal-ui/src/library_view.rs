@@ -9,10 +9,14 @@
 //! Built from the components in ui.rs and the tokens in theme.rs, as the
 //! jaal-design skill describes; it is the example new pages follow.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::{
     AnimationExt, AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding,
-    ScrollHandle, Subscription, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowHandle, WindowKind, WindowOptions, actions, div, point, prelude::*, px, size,
+    Pixels, ScrollHandle, Subscription, WeakEntity, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, canvas, div, point, prelude::*,
+    px, size,
 };
 use jaal_engine::{Download, Engine, NativeView};
 
@@ -162,8 +166,12 @@ pub struct LibraryView {
     later_for: Option<LaterFor>,
     /// The More menu of sections that didn't fit on the row is open.
     sections_menu: bool,
-    /// The press now going on closed the More menu.
-    more_closed_by_press: bool,
+    /// Where More was last drawn: a press there toggles its menu rather
+    /// than counting as a press outside it.
+    more_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The Library's own width as last laid out. Hosted inline, the
+    /// window is wider than the Library.
+    laid_out_width: Rc<Cell<f32>>,
     /// Set when the shell has closed the Library and it is fading out. It
     /// takes no more actions.
     leaving: bool,
@@ -280,7 +288,8 @@ impl LibraryView {
             renaming: None,
             later_for: None,
             sections_menu: false,
-            more_closed_by_press: false,
+            more_bounds: Rc::default(),
+            laid_out_width: Rc::default(),
             leaving: false,
             list_scroll: ScrollHandle::new(),
             reveal_selected: false,
@@ -299,6 +308,7 @@ impl LibraryView {
         self.selected = None;
         self.picked_page = None;
         self.later_for = None;
+        self.sections_menu = false;
         self.renaming = None;
         cx.notify();
     }
@@ -311,6 +321,7 @@ impl LibraryView {
     pub fn leave(&mut self, cx: &mut Context<Self>) {
         self.leaving = true;
         self.later_for = None;
+        self.sections_menu = false;
         cx.notify();
     }
 
@@ -544,21 +555,21 @@ impl LibraryView {
     /// The sections on the left of the top bar, the search on the right at
     /// `search_width`, or on its own row under the sections when `None`.
     fn render_bar(
-        &self,
+        &mut self,
         width: f32,
         search_width: Option<f32>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let theme = &self.data.theme;
+        let available =
+            width - 2. * space::S4 - search_width.map_or(0., |search| search + space::S4);
+        let sections = self.render_sections(width, available, window, cx);
         let focused = self.query.focus_handle(cx).is_focused(window);
         let search = div()
             .when_some(search_width, |search, width| {
                 search.w(px(width)).flex_shrink().min_w(px(160.))
             })
-            .child(ui::search_field(&self.query, focused, theme));
-        let available =
-            width - 2. * space::S4 - search_width.map_or(0., |search| search + space::S4);
+            .child(ui::search_field(&self.query, focused, &self.data.theme));
         div()
             .flex_none()
             .px(px(space::S4))
@@ -572,8 +583,25 @@ impl LibraryView {
             } else {
                 space::S2
             }))
-            .child(self.render_sections(width, available, window, cx))
+            .child(sections)
             .child(search)
+    }
+
+    /// Keeps `laid_out_width` current, and draws again when it changed.
+    fn measure_width(&self) -> impl IntoElement {
+        let laid_out = self.laid_out_width.clone();
+        canvas(
+            move |bounds, window, _| {
+                let width = f32::from(bounds.size.width);
+                if (laid_out.get() - width).abs() > 0.5 {
+                    laid_out.set(width);
+                    window.refresh();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
     }
 
     /// A section's rows in a scrolling column. After a keyboard move, the
@@ -624,7 +652,10 @@ impl LibraryView {
 impl Render for LibraryView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.data.theme.clone();
-        let width = f32::from(window.viewport_size().width);
+        let width = match self.laid_out_width.get() {
+            laid_out if laid_out > 0. => laid_out,
+            _ => f32::from(window.viewport_size().width),
+        };
         let searching = self.searching();
         let search_width =
             (width >= SEARCH_BESIDE_FROM).then(|| (width / 3.).clamp(SEARCH_MIN, SEARCH_MAX));
@@ -697,12 +728,10 @@ impl Render for LibraryView {
             .on_action(
                 cx.listener(|this, _: &CollapseSelected, _, cx| this.expand_selected(false, cx)),
             )
-            // In the capture phase, so a button that stops the click can't
-            // keep the flag for the next press.
-            .capture_any_mouse_up(cx.listener(|this, _, _, _| this.more_closed_by_press = false))
             .size_full()
             .rounded(px(PAGE_RADIUS))
             .relative()
+            .child(self.measure_width())
             .child(crate::overlay::body("library", PAGE_RADIUS, 0.))
             .bg(theme.surface)
             .font_family(FONT)

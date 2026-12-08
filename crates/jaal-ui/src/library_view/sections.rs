@@ -112,13 +112,12 @@ fn trace(name: &'static str) -> Option<impl IntoElement> {
 impl LibraryView {
     /// The row of sections, `available` wide, for a Library `width` wide.
     pub(super) fn render_sections(
-        &self,
+        &mut self,
         width: f32,
         available: f32,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = &self.data.theme;
         let compact = width < COMPACT_BELOW;
         let pad = if compact { space::S2 } else { space::S3 };
         let soon = |section: Section| !compact && section == Section::Rewind;
@@ -137,13 +136,23 @@ impl LibraryView {
                 (section, item)
             })
             .collect();
-        let open = if self.searching_tasks() {
-            Section::History
-        } else {
-            self.section
-        };
-        let more_width = 2. * pad + text_width(window, "More", text::BODY) + space::S2 + size::ICON;
-        let (shown, hidden) = fit(&items, open, available, more_width);
+        // More's count is the hidden sections' at most; room for all of
+        // them is enough.
+        let counted: usize = LEAVE_FIRST.iter().map(|&s| self.section_count(s)).sum();
+        let more_width = 2. * pad
+            + text_width(window, "More", text::BODY)
+            + space::S2
+            + size::ICON
+            + if counted > 0 {
+                space::S1 + text_width(window, &counted.to_string(), text::CAPTION)
+            } else {
+                0.
+            };
+        let (shown, hidden) = fit(&items, self.section, available, more_width);
+        if hidden.is_empty() {
+            self.sections_menu = false;
+        }
+        let theme = &self.data.theme;
         if std::env::var_os("JAAL_UI_LOG").is_some() {
             let names = |sections: &[Section]| {
                 sections
@@ -257,11 +266,19 @@ impl LibraryView {
                             // In a Library narrower than a menu, it keeps a margin.
                             .w(px(crate::menu::WIDTH.min(width - 2. * space::S2)))
                             .occlude()
-                            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                                this.sections_menu = false;
-                                this.more_closed_by_press = true;
-                                cx.notify();
-                            }))
+                            // A press on More itself toggles the menu there.
+                            .on_mouse_down_out(cx.listener(
+                                |this, event: &gpui::MouseDownEvent, _, cx| {
+                                    let on_more = this
+                                        .more_bounds
+                                        .get()
+                                        .is_some_and(|more| more.contains(&event.position));
+                                    if !on_more {
+                                        this.sections_menu = false;
+                                        cx.notify();
+                                    }
+                                },
+                            ))
                             .children(items),
                     ),
             ))
@@ -272,18 +289,23 @@ impl LibraryView {
             .gap(px(space::S1))
             .when(waiting > 0, |badge| badge.child(ui::count(waiting, theme)))
             .child(ui::icon(icons::CHEVRON_DOWN, theme.ink_3));
-        // A press on More is also a press outside its open menu, which
-        // closes it; that press must not open it again.
+        let more_bounds = self.more_bounds.clone();
         div()
             .relative()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
-                    if !std::mem::take(&mut this.more_closed_by_press) {
-                        this.sections_menu = !this.sections_menu;
-                    }
+                    this.sections_menu = !this.sections_menu;
                     cx.notify();
                 }),
+            )
+            .child(
+                canvas(
+                    move |bounds, _, _| more_bounds.set(Some(bounds)),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
             )
             .child(
                 NavItem::new("library-more", "More", theme)

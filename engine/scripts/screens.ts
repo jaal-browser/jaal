@@ -252,8 +252,11 @@ async function shoot({ theme, width, height }: Shot) {
             const opened = readLog(log).length;
             const [mx, my] = await place("More");
             ps("postclick", library.hwnd, mx, my);
-            const [x, y] = await place(label, opened);
+            // The menu snaps into the window after its first frame; take the
+            // item's place once it has settled.
+            await place(label, opened);
             await sleep(400);
+            const [x, y] = await place(label, opened);
             if (!moreShot) ps("print", main.hwnd, join(OUT, `${name}-library-more.png`));
             moreShot = true;
             ps("postclick", library.hwnd, x, y);

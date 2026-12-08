@@ -10,6 +10,7 @@ mod engine_events;
 mod favicon_ops;
 mod library_button;
 mod library_ops;
+mod live_view_ops;
 mod media_view;
 #[cfg(feature = "mock")]
 mod mock_view;
@@ -28,22 +29,20 @@ mod window_prompts;
 
 pub use shortcuts::{Shortcut, is_reserved_shortcut, shortcut_for};
 
-use crate::overlay::{self, Hosted};
-
 use crate::close_prompt::ClosePrompt;
 use crate::command_bar::{BarMode, CommandBar};
 use crate::crash_view::CrashView;
 use crate::favicons::{self, Favicons};
 use crate::find_bar::FindBar;
-use crate::icons;
-use crate::log;
 use crate::look::Look;
 use crate::menu::OpenMenu;
 use crate::motion;
+use crate::overlay::{self, Hosted};
 use crate::sidebar::{Id, Layout, Place};
 use crate::space_editor::SpaceEditor;
 use crate::text_input::TextInput;
 use crate::theme::{self, PAGE_FRAME, PAGE_RADIUS, SIDEBAR_WIDTH, Theme};
+use crate::{icons, log};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
@@ -51,10 +50,9 @@ use gpui::{
     MouseDownEvent, Pixels, RenderImage, SharedString, Subscription, Task, UniformListScrollHandle,
     Window, actions, canvas, div, prelude::*, px, rgb, svg,
 };
-use jaal_engine::NativeView;
 use jaal_engine::{
-    Crash, Engine, Event, ImageId, NavAction, Placement, Rect, Tab, TabCommand, TabState,
-    ViewOptions, WindowInfo, WindowState, WindowStyle,
+    Crash, Engine, Event, ImageId, NativeView, NavAction, Placement, Rect, Tab, TabCommand,
+    TabState, ViewOptions, WindowInfo, WindowState, WindowStyle,
 };
 use jaal_shared::bench::mark;
 use jaal_shared::bench_modes::{self as bench, BenchConfig};
@@ -110,6 +108,7 @@ actions!(
 
 pub fn bind_keys(cx: &mut App) {
     sidebar_view::bind_keys(cx);
+    live_view_ops::bind_keys(cx);
     crate::settings_view::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("secondary-t", NewTab, None),
@@ -387,6 +386,7 @@ pub struct Shell {
     pub(crate) update_restart: crate::updates::Restart,
     ai: crate::ai::Ai,
     thread_browser: thread_browser::BrowserWork,
+    live: live_view_ops::LiveState,
     thread_view: Option<Hosted<crate::thread_view::ThreadView>>,
     selected_thread: Option<crate::ai::Thread>,
     thread_clock: bool,
@@ -590,6 +590,7 @@ impl Shell {
             composer_learning: crate::composer::Learning::open(learning_profile),
             composer_input: None,
             find_bar: None,
+            live: Default::default(),
             crash_view: None,
             close_prompt: None,
             quit_when_downloads_done: false,
@@ -1075,16 +1076,8 @@ impl Shell {
                     self.activate_tab(tab, cx);
                 }
             }
-            Shortcut::SelectTab(number) => {
-                if let Some(tab) = self.tab_order().get(number.saturating_sub(1)) {
-                    self.activate_tab(*tab, cx);
-                }
-            }
-            Shortcut::LastTab => {
-                if let Some(tab) = self.tab_order().last() {
-                    self.activate_tab(*tab, cx);
-                }
-            }
+            Shortcut::SelectTab(_) | Shortcut::LastTab => self.select_tab_shortcut(shortcut, cx),
+            Shortcut::GiveBack => self.give_back_active_tab(cx),
             Shortcut::ToggleCommandBar => {
                 if self.command_bar.is_some() {
                     self.close_command_bar(true, cx);

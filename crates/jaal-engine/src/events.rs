@@ -106,6 +106,13 @@ pub enum Event {
         lease: BrowserLease,
         json: String,
     },
+    /// An agent action was dispatched or settled (ABI 1.27).
+    BrowserAction(BrowserAction),
+    /// The paused tab's net change count was updated (ABI 1.27).
+    BrowserUserEdit {
+        lease: BrowserLease,
+        count: u32,
+    },
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
 }
@@ -157,6 +164,8 @@ pub(super) unsafe fn event_from_raw_for_abi(
     let has_favicon_data = abi_minor >= FAVICON_ABI_MINOR
         && size
             >= std::mem::offset_of!(sys::jaal_event, favicon_png_size) + std::mem::size_of::<u32>();
+    let has_live_view = abi_minor >= browser_service::LIVE_VIEW_ABI_MINOR
+        && size > std::mem::offset_of!(sys::jaal_event, action_ok);
     // Only these two kinds carry an index; the field is 0 on the others.
     let carries_index = matches!(
         field!(kind),
@@ -271,6 +280,49 @@ pub(super) unsafe fn event_from_raw_for_abi(
                     epoch: field!(lease_epoch),
                 },
                 json: text(field!(url)),
+            }
+        }
+        sys::jaal_event_kind::JAAL_EVENT_BROWSER_ACTION if has_live_view => {
+            use sys::jaal_browser_action_kind as Kind;
+            use sys::jaal_browser_action_phase as Phase;
+            let kind = match field!(action_kind) {
+                Kind::JAAL_BROWSER_ACTION_CLICK => BrowserActionKind::Click,
+                Kind::JAAL_BROWSER_ACTION_FILL => BrowserActionKind::Fill,
+                Kind::JAAL_BROWSER_ACTION_SELECT => BrowserActionKind::Select,
+                Kind::JAAL_BROWSER_ACTION_PRESS => BrowserActionKind::Press,
+                Kind::JAAL_BROWSER_ACTION_SCROLL => BrowserActionKind::Scroll,
+                Kind::JAAL_BROWSER_ACTION_NAVIGATE => BrowserActionKind::Navigate,
+                other => BrowserActionKind::Unknown(other.0),
+            };
+            let phase = match field!(action_phase) {
+                Phase::JAAL_BROWSER_ACTION_DISPATCHED => BrowserActionPhase::Dispatched,
+                Phase::JAAL_BROWSER_ACTION_SETTLED => BrowserActionPhase::Settled,
+                other => BrowserActionPhase::Unknown(other.0),
+            };
+            let rect = field!(action_rect);
+            Event::BrowserAction(BrowserAction {
+                lease: BrowserLease {
+                    tab: Tab(field!(tab)),
+                    epoch: field!(lease_epoch),
+                },
+                kind,
+                phase,
+                rect: Rect {
+                    x: rect.x,
+                    y: rect.y,
+                    width: rect.width,
+                    height: rect.height,
+                },
+                ok: field!(action_ok) != 0,
+            })
+        }
+        sys::jaal_event_kind::JAAL_EVENT_BROWSER_USER_EDIT if has_live_view => {
+            Event::BrowserUserEdit {
+                lease: BrowserLease {
+                    tab: Tab(field!(tab)),
+                    epoch: field!(lease_epoch),
+                },
+                count: field!(edit_count),
             }
         }
         sys::jaal_event_kind::JAAL_EVENT_SUGGESTIONS => {

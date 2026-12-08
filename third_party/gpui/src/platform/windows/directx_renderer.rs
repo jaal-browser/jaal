@@ -317,7 +317,82 @@ impl DirectXRenderer {
                     scene.polychrome_sprites.len(),
                     scene.surfaces.len(),))?;
         }
+        // jaal: see `capture_frame`.
+        if let Some(dir) = std::env::var_os("JAAL_GPUI_CAPTURE_DIR") {
+            self.capture_frame(std::path::Path::new(&dir)).log_err();
+        }
         self.present()
+    }
+
+    /// jaal: with `JAAL_GPUI_CAPTURE_DIR` set, writes each window's latest
+    /// frame to `frame-<hwnd>.png` there, at most four times a second.
+    /// PrintWindow returns black for a GPUI top-level window behind others,
+    /// and jaal-mock's screenshots must not bring it to the front.
+    fn capture_frame(&mut self, dir: &std::path::Path) -> Result<()> {
+        thread_local! {
+            static LAST: std::cell::RefCell<collections::HashMap<isize, std::time::Instant>> =
+                Default::default();
+        }
+        let key = self.hwnd.0 as isize;
+        let due = LAST.with_borrow_mut(|last| {
+            let now = std::time::Instant::now();
+            let due = last
+                .get(&key)
+                .is_none_or(|at| now - *at >= std::time::Duration::from_millis(250));
+            if due {
+                last.insert(key, now);
+            }
+            due
+        });
+        if !due {
+            return Ok(());
+        }
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { self.resources.render_target.GetDesc(&mut desc) };
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.BindFlags = 0;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+        desc.MiscFlags = 0;
+        let mut staging = None;
+        unsafe {
+            self.devices
+                .device
+                .CreateTexture2D(&desc, None, Some(&mut staging))?
+        };
+        let staging = staging.context("staging texture")?;
+        let context = &self.devices.device_context;
+        unsafe { context.CopyResource(&staging, &*self.resources.render_target) };
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        unsafe { context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))? };
+        let (width, height) = (desc.Width as usize, desc.Height as usize);
+        let mut rgba = vec![0u8; width * height * 4];
+        for y in 0..height {
+            // SAFETY: Map gives RowPitch bytes per row for Height rows.
+            let row = unsafe {
+                std::slice::from_raw_parts(
+                    (mapped.pData as *const u8).add(y * mapped.RowPitch as usize),
+                    width * 4,
+                )
+            };
+            for (out, bgra) in rgba[y * width * 4..][..width * 4]
+                .chunks_exact_mut(4)
+                .zip(row.chunks_exact(4))
+            {
+                out.copy_from_slice(&[bgra[2], bgra[1], bgra[0], 255]);
+            }
+        }
+        unsafe { context.Unmap(&staging, 0) };
+        let path = dir.join(format!("frame-{key}.png"));
+        let partial = dir.join(format!("frame-{key}.part.png"));
+        image::save_buffer(
+            &partial,
+            &rgba,
+            width as u32,
+            height as u32,
+            image::ColorType::Rgba8,
+        )?;
+        std::fs::rename(&partial, &path)?;
+        Ok(())
     }
 
     pub(crate) fn resize(&mut self, new_size: Size<DevicePixels>) -> Result<()> {

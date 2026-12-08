@@ -196,5 +196,6 @@ impl Shell {
             }
             _ => {}
         }
+        self.sync_live_view(cx);
     }
 }

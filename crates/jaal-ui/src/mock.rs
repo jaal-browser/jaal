@@ -103,7 +103,7 @@ pub(crate) fn window_options(cx: &App) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
-            size(px(1120.), px(720.)),
+            mock_size(),
             cx,
         ))),
         titlebar: Some(TitlebarOptions {
@@ -116,6 +116,17 @@ pub(crate) fn window_options(cx: &App) -> WindowOptions {
     }
 }
 
+/// `JAAL_UI_MOCK_SIZE=1366x768` sizes the window for screenshots that sit
+/// next to a design's; 1120 by 720 otherwise.
+fn mock_size() -> gpui::Size<gpui::Pixels> {
+    let parsed = std::env::var("JAAL_UI_MOCK_SIZE").ok().and_then(|text| {
+        let (width, height) = text.split_once('x')?;
+        Some((width.parse::<f32>().ok()?, height.parse::<f32>().ok()?))
+    });
+    let (width, height) = parsed.unwrap_or((1120., 720.));
+    size(px(width), px(height))
+}
+
 fn background() -> bool {
     std::env::args().any(|arg| arg == "--jaal-background")
 }
@@ -123,26 +134,52 @@ fn background() -> bool {
 #[cfg(target_os = "windows")]
 fn show_behind(window: &gpui::Window) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos,
+        GetClientRect, GetWindowRect, HWND_BOTTOM, PostMessageW, SIZE_RESTORED, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_SHOWWINDOW, SetWindowPos, WM_SIZE,
     };
 
-    if let Ok(handle) = HasWindowHandle::window_handle(window)
-        && let RawWindowHandle::Win32(handle) = handle.as_raw()
-    {
-        // GPUI's initial placement can activate a top-level Windows window.
-        // Show this one at the bottom without changing the keyboard focus.
-        unsafe {
-            SetWindowPos(
-                handle.hwnd.get() as _,
-                HWND_BOTTOM,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
-            );
-        }
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return;
+    };
+    let hwnd = handle.hwnd.get() as _;
+    let empty = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    let (mut outer, mut client) = (empty, empty);
+    let content = mock_size();
+    let scale = window.scale_factor();
+    // GPUI's initial placement, which also sets the size, can activate a
+    // top-level Windows window. Size and show this one at the bottom without
+    // changing the keyboard focus.
+    unsafe {
+        GetWindowRect(hwnd, &mut outer);
+        GetClientRect(hwnd, &mut client);
+        let frame_x = (outer.right - outer.left) - client.right;
+        let frame_y = (outer.bottom - outer.top) - client.bottom;
+        SetWindowPos(
+            hwnd,
+            HWND_BOTTOM,
+            0,
+            0,
+            (f32::from(content.width) * scale).round() as i32 + frame_x,
+            (f32::from(content.height) * scale).round() as i32 + frame_y,
+            SWP_NOACTIVATE | SWP_NOMOVE | SWP_SHOWWINDOW,
+        );
+        // GPUI sizes its swap chain and lays out on WM_SIZE. This runs while
+        // GPUI holds the window for an update, so the WM_SIZE SetWindowPos
+        // sends only resizes the swap chain: the layout callback can't reach
+        // the window and the frame stays black. A posted one arrives after.
+        GetClientRect(hwnd, &mut client);
+        let size = ((client.bottom as u32 & 0xffff) << 16) | (client.right as u32 & 0xffff);
+        PostMessageW(hwnd, WM_SIZE, SIZE_RESTORED as usize, size as isize);
     }
 }
 

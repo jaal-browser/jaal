@@ -4,7 +4,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE, children, finish, inBackground, profileDir, ps, readLog, record,
-  sharedOverlayRequested, sharedRegion, stopTree, topLevel, waitFor, watchForeground,
+  sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
 import { REPO } from "./lib";
 
@@ -58,6 +58,8 @@ async function journey(theme: "light" | "dark", sidecar: string, enabled: boolea
   const artifacts = join(profile, "..");
   const log = join(artifacts, `browser-${theme}.log`);
   const screenshot = join(artifacts, `browser-approval-${theme}.png`);
+  const barShot = join(artifacts, `browser-bar-${theme}.png`);
+  const cardShot = join(artifacts, `browser-card-${theme}.png`);
   const store = join(profile, "Default", "jaal-ai", "jaal-ai.sqlite");
   rmSync(log, { force: true });
   const before = bodies.length;
@@ -109,9 +111,21 @@ async function journey(theme: "light" | "dark", sidecar: string, enabled: boolea
     await waitFor("the fake provider fills the form", 20_000, () =>
       assistantText(store).includes("I filled the fixture note."));
     click(sidebar.hwnd, ...await target("agent-tab"));
+    // The agent bar docks in the strip above the driven page: its own child
+    // window by default, a body of the shared overlay otherwise.
+    const agentBar = await waitFor("agent bar", 8_000, () => shared
+      ? sharedRegion(main.hwnd, log, "agent-bar") :
+      views().find((view) => Math.abs(view.rect.bottom - view.rect.top - 32 * scale) < 3 &&
+        view.rect.right - view.rect.left > 300 * scale));
+    await target("take-over");
+    ps("print", main.hwnd, barShot);
     const [left, top, right, bottom] = ps("client", main.hwnd).split(/\s+/).map(Number);
     ps("postclick", main.hwnd, Math.floor((right - left) * 0.65), Math.floor((bottom - top) * 0.65));
-    click(sidebar.hwnd, ...await target("give-back"));
+    click(agentBar.hwnd, ...await target("give-back"));
+    // The held submit opens the approval card over the page by itself.
+    await target("card-approve");
+    await sleep(300);
+    ps("print", main.hwnd, cardShot);
     click(sidebar.hwnd, ...await target("thread"));
     const approval = await target("approve");
     if (bodies.length !== before) throw new Error("The fixture received a POST before approval");
@@ -126,7 +140,7 @@ async function journey(theme: "light" | "dark", sidecar: string, enabled: boolea
       assistantText(store).includes("I sent the fixture form using run."));
     record(`AI browser takeover and approval (${theme})`,
       bodies.length === before + 1 && new URLSearchParams(bodies[before]).get("note") === "from the agent",
-      screenshot);
+      `${barShot}, ${cardShot}, ${screenshot}`);
   } finally {
     if (browser.exitCode === null) stopTree(browser.pid);
     await browser.exited;

@@ -246,6 +246,11 @@ impl Shell {
             .on_action(cx.listener(|this, _: &SelectLastTab, window, cx| {
                 this.run_shortcut(Shortcut::LastTab, window, cx)
             }))
+            .on_action(
+                cx.listener(|this, _: &super::live_view_ops::GiveBack, window, cx| {
+                    this.run_shortcut(Shortcut::GiveBack, window, cx)
+                }),
+            )
             .child(self.render_top_row(cx))
             .child({
                 // Chrome's prompts ("Save password?", a site asking for
@@ -620,6 +625,7 @@ impl Render for Shell {
                 .on_any_mouse_down(dismiss)
                 .child(overlay::dismiss_area())
         });
+        let live = self.render_live_view(window, cx);
         let (mock_content, sidebar) = if self.engine.is_mock() {
             (sidebar, None)
         } else {
@@ -632,6 +638,7 @@ impl Render for Shell {
             .children(page_view)
             .children(outside)
             .children(sidebar)
+            .children(live)
             .children(find_bar)
             .children(command_bar)
             .children(prompt_scrim)

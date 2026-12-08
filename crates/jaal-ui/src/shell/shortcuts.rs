@@ -24,6 +24,7 @@ const VK_F12: u32 = 0x7b;
 const VK_LEFT: u32 = 0x25;
 const VK_RIGHT: u32 = 0x27;
 const VK_TAB: u32 = 0x09;
+const VK_RETURN: u32 = 0x0d;
 const VK_ESCAPE: u32 = 0x1b;
 const VK_DELETE: u32 = 0x2e;
 const VK_PRIOR: u32 = 0x21;
@@ -90,6 +91,7 @@ pub fn is_reserved_shortcut(key: Key) -> bool {
         || key == ctrl_shift(VK_TAB)
         || key == ctrl(VK_NEXT)
         || key == ctrl(VK_PRIOR)
+        || key == ctrl_shift(VK_RETURN)
 }
 
 /// What a key that came back from the engine does. Reserved keys arrive
@@ -122,6 +124,9 @@ pub enum Shortcut {
     /// [`Shortcut::LastTab`], as in Chrome.
     SelectTab(usize),
     LastTab,
+    /// Ctrl+Shift+Enter: give a paused tab back to its agent. Reserved, so
+    /// the page never sees it.
+    GiveBack,
 }
 
 pub fn shortcut_for(key: Key) -> Option<Shortcut> {
@@ -190,6 +195,8 @@ pub fn shortcut_for(key: Key) -> Option<Shortcut> {
         Some(Shortcut::SelectTab((key.code - VK_1 + 1) as usize))
     } else if key == ctrl(VK_9) {
         Some(Shortcut::LastTab)
+    } else if key == ctrl_shift(VK_RETURN) {
+        Some(Shortcut::GiveBack)
     } else {
         None
     }
@@ -371,5 +378,17 @@ mod tests {
         );
         assert_eq!(shortcut_for(key(VK_K, false, false)), None);
         assert_eq!(shortcut_for(key(0x42, true, false)), None);
+    }
+
+    #[test]
+    fn ctrl_shift_enter_gives_back_and_the_page_never_sees_it() {
+        assert!(is_reserved_shortcut(key(VK_RETURN, true, true)));
+        assert_eq!(
+            shortcut_for(key(VK_RETURN, true, true)),
+            Some(Shortcut::GiveBack)
+        );
+        assert!(!is_reserved_shortcut(key(VK_RETURN, true, false)));
+        assert_eq!(shortcut_for(key(VK_RETURN, true, false)), None);
+        assert_eq!(shortcut_for(key(VK_ESCAPE, false, false)), None);
     }
 }

@@ -14,6 +14,10 @@
 //! - `JAAL_UI_THEME`: `light` or `dark` (default: the system's).
 //! - `JAAL_UI_MOCK_PROFILE`: a folder the mock reads and saves its sidebar
 //!   layout and Library in, as a profile folder (default: memory only).
+//! - `JAAL_UI_MOCK_SIZE=1366x768`: the mock window's size (default 1120x720).
+//! - `JAAL_UI_MOCK_AGENT`: the mock plays a scripted A4c run in one state
+//!   (`working`, `approval`, `paused`, `giveback`, `finished`, `failed`,
+//!   `background`, or `thread` for the thread page) or `walk`s through them.
 //! - `JAAL_UI_FRAME=system`: keep the system title bar.
 //! - `JAAL_UI_OVERLAYS=gpui` or `--jaal-overlays=gpui`: use the shared client overlay.
 //! - `JAAL_UI_LOG`: a file that gets one line per engine event and UI action.
@@ -28,6 +32,7 @@
 //! - `JAAL_BENCH_LOG`, `JAAL_BENCH_FRAMES`, `JAAL_BENCH_SCROLL`: the
 //!   UI settings used by `engine/scripts/bench.ts`.
 
+mod agent_bar;
 mod ai;
 mod bar_model;
 #[cfg(target_os = "windows")]
@@ -45,6 +50,8 @@ pub mod icons;
 mod import_hook;
 pub mod library;
 pub mod library_view;
+mod live_popover;
+mod live_view;
 pub mod look;
 mod menu;
 #[cfg(feature = "mock")]

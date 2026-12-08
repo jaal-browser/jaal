@@ -377,7 +377,10 @@ impl Shell {
                     .selected_thread
                     .as_ref()
                     .is_some_and(|thread| thread.id == id);
-                let step = self.browser_thread_step(&thread.id);
+                let bar = self.thread_live_bar(&thread.id);
+                let step = self
+                    .browser_thread_step(&thread.id)
+                    .filter(|_| bar.is_none());
                 let children: Vec<_> = self
                     .owned_thread_tabs(thread)
                     .into_iter()
@@ -386,6 +389,7 @@ impl Shell {
                     .enumerate()
                     .map(|(index, row)| self.render_today_tab(index, row, None, cx))
                     .collect();
+                let agent_tabs = self.agent_tab_rows(&thread.id, cx);
                 let count = self.related_tabs_to_thread(thread).len();
                 div()
                     .flex()
@@ -394,24 +398,35 @@ impl Shell {
                         div()
                             .id(gpui::SharedString::from(format!("ai-thread-row-{id}")))
                             .relative()
-                            .h(px(36.))
+                            .h(px(super::sidebar_view::ROW))
                             .flex_none()
                             .px(px(9.))
                             .flex()
                             .items_center()
-                            .gap(px(8.))
+                            .gap(px(9.))
                             .rounded(px(10.))
-                            .text_size(px(12.5))
+                            .body()
+                            .strong()
                             .text_color(self.theme.ink)
                             .when(selected, |row| row.bg(self.theme.fill))
                             .children(crate::thread_browser_view::fixture_target("thread"))
                             .children(crate::overlay::trace_ai_off_target("sidebar thread"))
                             .hover(|row| row.bg(self.theme.fill_hover))
                             .child(
-                                svg()
-                                    .path(icons::FILE)
-                                    .size(px(15.))
-                                    .text_color(self.theme.accent_ink),
+                                div()
+                                    .size(px(16.))
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(px(4.))
+                                    .bg(self.theme.accent_fill)
+                                    .child(
+                                        svg()
+                                            .path(icons::THREAD)
+                                            .size(px(12.))
+                                            .text_color(self.theme.accent_ink),
+                                    ),
                             )
                             .child(
                                 div()
@@ -420,11 +435,13 @@ impl Shell {
                                     .truncate()
                                     .child(thread.title.clone()),
                             )
+                            .children(bar.as_ref().map(|bar| self.thread_status(bar)))
                             .children(step.map(|step| {
                                 div()
                                     .max_w(px(108.))
                                     .truncate()
                                     .caption()
+                                    .regular()
                                     .text_color(self.theme.ink_3)
                                     .child(step)
                             }))
@@ -432,8 +449,28 @@ impl Shell {
                                 cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)),
                             ),
                     )
-                    .child(div().pl(px(12.)).children(children))
-                    .children(self.agent_tab_rows(&thread.id, cx))
+                    .when(
+                        bar.is_some() || !agent_tabs.is_empty() || !children.is_empty(),
+                        |group| {
+                            group.child(
+                                div()
+                                    .relative()
+                                    .ml(px(18.))
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .left(px(-6.))
+                                            .top(px(4.))
+                                            .bottom(px(4.))
+                                            .w(px(1.))
+                                            .bg(self.theme.line_strong),
+                                    )
+                                    .children(bar.as_ref().map(|bar| self.thread_step_line(bar)))
+                                    .children(agent_tabs)
+                                    .children(children),
+                            )
+                        },
+                    )
                     .when(count > 0, |group| {
                         let thread_id = thread.id.clone();
                         let label = if count == 1 {

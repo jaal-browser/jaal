@@ -18,6 +18,7 @@ test("Rewind deletes site and time-range rows from the local FTS index", () => {
   const text = db.query("INSERT INTO visit_text(rowid, body) VALUES (?, 'torque')");
   text.run(first.id);
   text.run(second.id);
+  db.query("INSERT INTO visit_captures VALUES (?, ?)").run(first.id, new Uint8Array([1]));
   db.query("INSERT INTO tab_events VALUES (?, 1, 'open')").run(first.id);
   db.exec("INSERT INTO checkpoints (id, at) VALUES (1, 1)");
   db.query("INSERT INTO checkpoint_tabs VALUES (1, ?, 0)").run(first.id);
@@ -28,6 +29,7 @@ test("Rewind deletes site and time-range rows from the local FTS index", () => {
   expect(search.all()).toEqual([{ rowid: second.id }]);
   expect(db.query("SELECT * FROM checkpoint_tabs").all()).toEqual([]);
   expect(db.query("SELECT * FROM tab_events").all()).toEqual([]);
+  expect(db.query("SELECT * FROM visit_captures").all()).toEqual([]);
   db.query("DELETE FROM visits WHERE started_at >= ? AND started_at < ?").run(2, 3);
   expect(search.all()).toEqual([]);
   expect(db.query("SELECT * FROM visits").all()).toEqual([]);

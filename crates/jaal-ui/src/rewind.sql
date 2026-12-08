@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS checkpoint_tabs (
 CREATE INDEX IF NOT EXISTS checkpoint_visit ON checkpoint_tabs(visit);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS visit_text USING fts5(body);
+CREATE TABLE IF NOT EXISTS visit_captures (
+    visit INTEGER PRIMARY KEY REFERENCES visits(id) ON DELETE CASCADE,
+    webp BLOB NOT NULL
+);
 CREATE TRIGGER IF NOT EXISTS delete_visit_text AFTER DELETE ON visits BEGIN
     DELETE FROM visit_text WHERE rowid = OLD.id;
 END;

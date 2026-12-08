@@ -7,7 +7,7 @@ use url::Url;
 const TEXT_LIMIT: usize = 20_000;
 const CHECKPOINT_INTERVAL_MS: i64 = 15 * 60 * 1_000;
 const RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1_000;
-const TEXT_BUDGET: i64 = 2_000_000_000;
+const CONTENT_BUDGET: i64 = 2_000_000_000;
 const DEFAULT_SKIPPED_SITES: &[&str] = &[
     "mail.google.com",
     "outlook.live.com",
@@ -36,6 +36,7 @@ pub struct RecordingPolicy {
     pub enabled: bool,
     pub paused: bool,
     pub index_text: bool,
+    pub save_capture: bool,
     pub skipped_sites: HashSet<String>,
 }
 
@@ -45,6 +46,7 @@ impl Default for RecordingPolicy {
             enabled: false,
             paused: false,
             index_text: true,
+            save_capture: true,
             skipped_sites: DEFAULT_SKIPPED_SITES
                 .iter()
                 .map(|site| (*site).into())
@@ -117,6 +119,7 @@ impl Store {
         privacy: DocumentPrivacy,
         visit: &Visit<'_>,
         text: Option<&str>,
+        redacted_webp: Option<&[u8]>,
     ) -> rusqlite::Result<Option<i64>> {
         let Ok(url) = Url::parse(visit.url) else {
             return Ok(None);
@@ -124,6 +127,7 @@ impl Store {
         let Some(site) = url
             .host_str()
             .filter(|_| matches!(url.scheme(), "http" | "https"))
+            .map(|host| host.trim_end_matches('.'))
         else {
             return Ok(None);
         };
@@ -157,6 +161,13 @@ impl Store {
                 params![id, text],
             )?;
         }
+        if let Some(webp) = redacted_webp.filter(|bytes| policy.save_capture && !bytes.is_empty()) {
+            tx.execute(
+                "INSERT INTO visit_captures VALUES (?, ?)",
+                params![id, webp],
+            )?;
+        }
+        Self::trim_content_to(&tx, visit.ended_at, CONTENT_BUDGET)?;
         tx.commit()?;
         Ok(Some(id))
     }
@@ -211,18 +222,33 @@ impl Store {
         }
     }
 
-    // The capture layer will need to trim its files before applying the
-    // remaining budget to text. Keep metadata for the History lifetime.
-    pub fn trim_text(&mut self, now: i64) -> rusqlite::Result<()> {
-        self.trim_text_to(now, TEXT_BUDGET)
-    }
-
-    fn trim_text_to(&mut self, now: i64, bytes: i64) -> rusqlite::Result<()> {
-        let tx = self.0.transaction()?;
+    fn trim_content_to(tx: &Connection, now: i64, bytes: i64) -> rusqlite::Result<()> {
+        let cutoff = now.saturating_sub(RETENTION_MS);
+        tx.execute(
+            "DELETE FROM visit_captures WHERE visit IN
+             (SELECT id FROM visits WHERE started_at < ?)",
+            [cutoff],
+        )?;
         tx.execute(
             "DELETE FROM visit_text WHERE rowid IN
              (SELECT id FROM visits WHERE started_at < ?)",
-            [now.saturating_sub(RETENTION_MS)],
+            [cutoff],
+        )?;
+        let text_bytes: i64 = tx.query_row(
+            "SELECT coalesce(sum(length(CAST(body AS BLOB))), 0) FROM visit_text",
+            [],
+            |row| row.get(0),
+        )?;
+        tx.execute(
+            "DELETE FROM visit_captures WHERE visit IN (
+                SELECT visit FROM (
+                    SELECT visit, sum(length(webp)) OVER (
+                        ORDER BY started_at DESC, visit DESC
+                    ) AS bytes
+                    FROM visits JOIN visit_captures ON visit_captures.visit = visits.id
+                ) WHERE bytes > ?
+             )",
+            [bytes.saturating_sub(text_bytes).max(0)],
         )?;
         tx.execute(
             "DELETE FROM visit_text WHERE rowid IN (
@@ -235,7 +261,7 @@ impl Store {
              )",
             [bytes],
         )?;
-        tx.commit()
+        Ok(())
     }
 
     pub fn search(&self, query: &str) -> rusqlite::Result<Vec<(i64, String)>> {
@@ -272,6 +298,7 @@ mod tests {
                     opener: None,
                 },
                 Some(text),
+                Some(b"fixture capture"),
             )
             .unwrap()
             .unwrap()
@@ -333,13 +360,23 @@ mod tests {
     }
 
     #[test]
-    fn retention_and_budget_remove_only_text() {
+    fn retention_and_budget_remove_captures_before_text() {
         let mut store = Store::new(Connection::open_in_memory().unwrap()).unwrap();
         let now = RETENTION_MS + 10;
         visit(&mut store, "https://first.test/", 1, "expired");
         visit(&mut store, "https://first.test/", now - 2, "oldest");
         let kept = visit(&mut store, "https://first.test/", now - 1, "latest");
-        store.trim_text_to(now, 6).unwrap();
+        Store::trim_content_to(&store.0, now, 12).unwrap();
+        assert_eq!(store.search("oldest").unwrap().len(), 1);
+        assert_eq!(
+            store
+                .0
+                .query_row("SELECT count(*) FROM visit_captures", [], |row| row
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        Store::trim_content_to(&store.0, now, 6).unwrap();
         assert!(store.search("expired OR oldest").unwrap().is_empty());
         assert_eq!(
             store.search("latest").unwrap(),
@@ -378,7 +415,7 @@ mod tests {
         };
         let mut record = |policy: &RecordingPolicy, privacy| {
             store
-                .record_visit(policy, privacy, &visit, Some("torque"))
+                .record_visit(policy, privacy, &visit, Some("torque"), Some(b"capture"))
                 .unwrap()
         };
         assert_eq!(record(&policy, DocumentPrivacy::Cleared), None);
@@ -397,6 +434,14 @@ mod tests {
         policy.skipped_sites.insert("first.test".into());
         assert_eq!(record(&policy, DocumentPrivacy::Cleared), None);
         assert!(store.search("torque").unwrap().is_empty());
+        assert_eq!(
+            store
+                .0
+                .query_row("SELECT count(*) FROM visit_captures", [], |row| row
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
         assert_eq!(store.delete(Delete::Site("first.test")).unwrap(), 0);
     }
 

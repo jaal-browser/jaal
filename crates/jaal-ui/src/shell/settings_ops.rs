@@ -503,7 +503,7 @@ impl Shell {
                         }
                         saved
                     }
-                    _ => return,
+                    _ => return None,
                 }
             }
             _ => return None,

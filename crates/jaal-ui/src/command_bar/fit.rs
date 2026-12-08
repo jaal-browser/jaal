@@ -38,6 +38,10 @@ pub(crate) struct Fit {
     pub margin: i32,
     /// The tallest list that keeps the bar inside a short window.
     pub max_list: i32,
+    /// The bar spans the sidebar and the page. Glass over both would be
+    /// two panels, light over the sidebar and dark over a dark page, so it
+    /// takes the menus' nearly opaque fill.
+    pub over_sidebar: bool,
 }
 
 impl Fit {
@@ -48,7 +52,8 @@ impl Fit {
         client_height: i32,
     ) -> Self {
         let width = (client_width - 2 * SIDE).clamp(MIN_BAR_WIDTH, BAR_WIDTH);
-        let (left, right) = if client_width - page_left - page_right >= width + 2 * SIDE {
+        let fits_page = client_width - page_left - page_right >= width + 2 * SIDE;
+        let (left, right) = if fits_page {
             (page_left, page_right)
         } else {
             (0, 0)
@@ -61,6 +66,8 @@ impl Fit {
             width,
             margin: ((room - width) / 2).clamp(0, MARGIN),
             max_list: (client_height - BAR_TOP - chrome - SIDE).clamp(MIN_LIST, MAX_LIST_HEIGHT),
+            // A hidden sidebar leaves only the page's 8 DIP frame beside it.
+            over_sidebar: !fits_page && page_left.max(page_right) > SIDE,
         }
     }
 

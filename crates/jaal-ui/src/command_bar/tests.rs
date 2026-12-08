@@ -61,6 +61,8 @@ fn a_1366_laptop_at_200_percent_gets_the_full_bar_over_the_whole_window() {
     let fit = Fit::new(236, 8, 683, 384);
     assert_eq!((fit.left, fit.right, fit.width), (0, 0, 620));
     assert!(!fit.compact());
+    // Over the sidebar and the page at once, so one opaque surface.
+    assert!(fit.over_sidebar);
     // Its window stays inside the browser's: the shadow gets what is left
     // at the sides.
     assert_eq!(fit.margin, 31);
@@ -77,6 +79,8 @@ fn the_shadows_room_stops_at_the_page_so_the_sidebar_stays_in_view() {
     // and 48 on each side, not the full 128.
     let fit = Fit::new(236, 8, 960, 540);
     assert_eq!(fit.margin, 48);
+    // Over the page alone, it keeps the glass.
+    assert!(!fit.over_sidebar);
     let placement = view_options(120, fit).placement;
     assert_eq!(
         (placement.left, placement.right, placement.width),
@@ -108,4 +112,22 @@ fn tiles_shrink_with_the_bar() {
     let narrow = Fit::new(0, 0, 520, 900);
     let inside = (narrow.width - 2 - 2 * LIST_PADDING) as f32;
     assert!((6. * narrow.tile_width() + 5. * 8. + 16. - inside).abs() < 0.01);
+}
+
+#[test]
+fn a_mention_chip_drops_the_sites_name_from_the_title() {
+    use super::render::chips::short_title;
+    assert_eq!(
+        short_title(
+            "GitHub - zed-industries/zed: Code at the speed of thought",
+            "github.com"
+        ),
+        "zed-industries/zed: Code at the speed of thought"
+    );
+    assert_eq!(short_title("Pricing | Vercel", "vercel.com"), "Pricing");
+    assert_eq!(
+        short_title("Hacker News", "news.ycombinator.com"),
+        "Hacker News"
+    );
+    assert_eq!(short_title("GitHub", "github.com"), "GitHub");
 }

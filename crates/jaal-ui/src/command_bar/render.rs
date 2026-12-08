@@ -2,7 +2,7 @@
 //! column of text: the field's icon, every row's icon and the chips line up
 //! on the same left edge, and each row says on its right what it is.
 
-mod chips;
+pub(super) mod chips;
 
 use gpui::{AnimationExt, AnyElement, Context, Window, div, prelude::*, px, svg};
 use jaal_engine::Tab;
@@ -92,8 +92,21 @@ impl CommandBar {
             .into_any_element()
     }
 
+    /// An Ask row names the model on the chip, as the footer does.
+    fn detail(&self, row: &Row) -> String {
+        if matches!(row.pick, Pick::Ask(_)) && !row.detail.is_empty() && !self.no_provider() {
+            format!(
+                "Ask {} in a new thread",
+                self.model_name(&self.current_model())
+            )
+        } else {
+            row.detail.clone()
+        }
+    }
+
     fn render_row(&self, row: &Row, top: bool, selected: bool) -> gpui::Div {
         let theme = &self.theme;
+        let detail_text = self.detail(row);
         let text = if top {
             div()
                 .flex_1()
@@ -107,7 +120,7 @@ impl CommandBar {
                             .truncate()
                             .caption()
                             .text_color(theme.ink_3)
-                            .child(row.detail.clone()),
+                            .child(detail_text),
                     )
                 })
         } else {
@@ -117,7 +130,7 @@ impl CommandBar {
                 .truncate()
                 .caption()
                 .text_color(theme.ink_3)
-                .child(row.detail.clone());
+                .child(detail_text);
             // When the row is short of room, the detail gives way long
             // before the title does.
             detail.style().flex_shrink = Some(16.);
@@ -671,7 +684,7 @@ impl Render for CommandBar {
                     })
                     // The glass: a tint over the page the engine blurred, with
                     // the design's hairline as its edge.
-                    .bg(if self.engine.is_mock() {
+                    .bg(if self.engine.is_mock() || self.fit.over_sidebar {
                         theme.menu
                     } else {
                         theme.bar_fill()

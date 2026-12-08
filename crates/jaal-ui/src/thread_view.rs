@@ -209,6 +209,8 @@ impl Render for ThreadView {
                             "You"
                         } else if role == "browser" {
                             "Browser"
+                        } else if role == "rewind" {
+                            "Rewind excerpts sent"
                         } else {
                             provider
                         }),

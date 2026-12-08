@@ -69,7 +69,7 @@ export const fake: ProviderDriver = {
         headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
         body: JSON.stringify({
           jsonrpc: "2.0", id: 1, method: "tools/call",
-          params: { name, arguments: { ...args, title: titles[name] } },
+          params: { name, arguments: name.startsWith("rewind_") ? args : { ...args, title: titles[name] } },
         }),
         signal: abort.signal,
       });
@@ -86,6 +86,13 @@ export const fake: ProviderDriver = {
       emit({ kind: "turn", turnId: "fixture-browser-turn" });
       if (!browserMcpUrl) {
         emit({ kind: "delta", itemId: "fixture-browser-result", text: "Browser tools are unavailable." });
+      } else if (process.env.JAAL_AI_REWIND_FIXTURE === "1") {
+        const query = input.prompt.split("\n", 1)[0];
+        const result = await call("rewind_search", { query });
+        const hits = JSON.parse(result) as { title: string; excerpt: string }[];
+        if (hits.length !== 1) throw new Error("The Rewind fixture expected one match");
+        const { title, excerpt } = hits[0];
+        emit({ kind: "delta", itemId: "fixture-rewind-answer", text: `${title}\n${excerpt}` });
       } else if (!fixture) {
         emit({ kind: "delta", itemId: "fixture-browser-result", text: await call("tabs", {}) });
       } else {

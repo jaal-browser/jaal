@@ -24,6 +24,7 @@
 #include "content/public/browser/web_contents.h"
 #include "jaal/browser_request_guard.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
+#include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 
 namespace jaal {

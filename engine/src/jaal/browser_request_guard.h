@@ -1,11 +1,16 @@
 #ifndef JAAL_BROWSER_REQUEST_GUARD_H_
 #define JAAL_BROWSER_REQUEST_GUARD_H_
 
+#include <cstdint>
+#include <functional>
 #include <map>
 #include <set>
+#include <string>
 #include <string_view>
 
+#include "base/containers/span.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
 #include "content/public/browser/devtools_agent_host.h"

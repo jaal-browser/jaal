@@ -23,6 +23,7 @@
 #include "jaal/browser_service.h"
 #include "net/base/net_errors.h"
 #include "net/http/http_request_headers.h"
+#include "services/network/public/cpp/data_element.h"
 #include "services/network/public/cpp/resource_request_body.h"
 #include "url/gurl.h"
 #include "url/origin.h"

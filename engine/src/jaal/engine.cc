@@ -580,77 +580,6 @@ void Engine::DeliverEvent(PendingEvent event) {
   sink_(sink_user_data_.get(), &out);
 }
 
-BrowserService* Engine::BrowserServiceForTab(jaal_handle handle) {
-  auto* tab = tabs_.Get(handle);
-  return tab ? BrowserService::FromWebContents(tab->GetContents()) : nullptr;
-}
-
-jaal_status Engine::BrowserLeaseStart(jaal_handle handle, uint64_t* out_epoch) {
-  if (!out_epoch) {
-    return JAAL_ERR_INVALID;
-  }
-  auto* tab = tabs_.Get(handle);
-  if (!tab) {
-    return JAAL_ERR_GONE;
-  }
-  if (tab->IsBlocked()) {
-    return JAAL_ERR_DENIED;
-  }
-  auto* contents = tab->GetContents();
-  BrowserService::CreateForWebContents(contents);
-  const auto status = BrowserService::FromWebContents(contents)->Start(
-      ++browser_lease_epoch_, base::BindRepeating(
-          [](base::WeakPtr<Engine> engine, jaal_handle tab, jaal_event_kind kind,
-             uint64_t epoch) {
-            if (engine) {
-              engine->PostEvent({.kind = kind, .tab = tab, .lease_epoch = epoch});
-            }
-          }, weak_factory_.GetWeakPtr(), handle));
-  if (status == JAAL_OK) {
-    *out_epoch = browser_lease_epoch_;
-  }
-  return status;
-}
-
-jaal_status Engine::BrowserLeaseEnd(jaal_handle tab, uint64_t epoch) {
-  auto* service = BrowserServiceForTab(tab);
-  return service ? service->End(epoch) : JAAL_ERR_GONE;
-}
-
-namespace {
-
-BrowserService::Reply BrowserReply(jaal_browser_reply reply, void* user_data) {
-  return base::BindOnce(
-      [](jaal_browser_reply reply, uintptr_t user_data, jaal_status status,
-         std::string json) {
-        reply(reinterpret_cast<void*>(user_data), status,
-              status == JAAL_OK ? json.c_str() : nullptr);
-      }, reply, reinterpret_cast<uintptr_t>(user_data));
-}
-
-}  // namespace
-
-jaal_status Engine::BrowserSnapshot(jaal_handle tab, uint64_t epoch,
-                                    jaal_browser_reply reply, void* user_data) {
-  if (!reply) {
-    return JAAL_ERR_INVALID;
-  }
-  auto* service = BrowserServiceForTab(tab);
-  return service ? service->Snapshot(epoch, BrowserReply(reply, user_data))
-                 : JAAL_ERR_GONE;
-}
-
-jaal_status Engine::BrowserAct(jaal_handle tab, uint64_t epoch,
-                               const char* request, jaal_browser_reply reply,
-                               void* user_data) {
-  if (!request || !reply) {
-    return JAAL_ERR_INVALID;
-  }
-  auto* service = BrowserServiceForTab(tab);
-  return service ? service->Act(epoch, request, BrowserReply(reply, user_data))
-                 : JAAL_ERR_GONE;
-}
-
 // Quitting ---------------------------------------------------------------
 
 jaal_status Engine::Quit() {
@@ -2785,15 +2714,43 @@ jaal_status ApiBrowserLeaseStart(jaal_handle tab, uint64_t* out_epoch) {
   return Engine::Get().BrowserLeaseStart(tab, out_epoch);
 }
 
+jaal_status ApiBrowserLeaseStartGuarded(jaal_handle tab, uint64_t* out_epoch) {
+  ScopedApiCall call;
+  return Engine::Get().BrowserLeaseStart(tab, out_epoch, true);
+}
+
+jaal_status ApiBrowserApprovalResolve(jaal_handle tab, uint64_t epoch,
+                                      const char* request_id, uint8_t approve) {
+  ScopedApiCall call;
+  return Engine::Get().BrowserApprovalResolve(tab, epoch, request_id, approve != 0);
+}
+
+jaal_status ApiBrowserOpenLeased(jaal_handle window, const char* url,
+                                jaal_handle* out_tab, uint64_t* out_epoch) {
+  ScopedApiCall call;
+  return Engine::Get().BrowserOpenLeased(window, url, out_tab, out_epoch);
+}
+
 jaal_status ApiBrowserLeaseEnd(jaal_handle tab, uint64_t epoch) {
   ScopedApiCall call;
   return Engine::Get().BrowserLeaseEnd(tab, epoch);
+}
+
+jaal_status ApiBrowserLeasePause(jaal_handle tab, uint64_t epoch) {
+  ScopedApiCall call;
+  return Engine::Get().BrowserLeasePause(tab, epoch);
 }
 
 jaal_status ApiBrowserSnapshot(jaal_handle tab, uint64_t epoch,
                                 jaal_browser_reply reply, void* user_data) {
   ScopedApiCall call;
   return Engine::Get().BrowserSnapshot(tab, epoch, reply, user_data);
+}
+
+jaal_status ApiBrowserScreenshot(jaal_handle tab, uint64_t epoch,
+                                jaal_browser_reply reply, void* user_data) {
+  ScopedApiCall call;
+  return Engine::Get().BrowserScreenshot(tab, epoch, reply, user_data);
 }
 
 jaal_status ApiBrowserAct(jaal_handle tab, uint64_t epoch, const char* request,
@@ -2870,6 +2827,11 @@ constexpr jaal_engine_api kApi = {
     .window_refresh_composer = &ApiRefreshComposer,
     .get_site_autoplay = &ApiGetSiteAutoplay,
     .set_site_autoplay = &ApiSetSiteAutoplay,
+    .browser_screenshot = &ApiBrowserScreenshot,
+    .browser_lease_start_guarded = &ApiBrowserLeaseStartGuarded,
+    .browser_approval_resolve = &ApiBrowserApprovalResolve,
+    .browser_open_leased = &ApiBrowserOpenLeased,
+    .browser_lease_pause = &ApiBrowserLeasePause,
 };
 
 // The size of the first table version (1.0), which ends before the first

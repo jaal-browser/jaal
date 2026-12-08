@@ -16,6 +16,8 @@ Chromium owns the browser process, native Views windows, tabs and profiles. `Jaa
 
 Regenerate the [Rust bindings](../crates/jaal-engine-sys/src/bindings.rs) after a header change with `bun engine/scripts/bindgen.ts`. It needs `bindgen-cli` and libclang. Use `--check` to detect stale bindings.
 
+ABI 1.21 adds guarded leases. `browser_open_leased` starts the lease before loading the URL in a background tab. `browser_screenshot` returns `{"png":"<base64>"}` through the reply callback. `browser_lease_pause` pauses agent input while preserving held requests. Resolve each browser-issued request ID once using its tab and lease epoch. See the [approval rules](ai.md) for covered requests.
+
 ## Where the code lives
 
 | Path | Contents |
@@ -30,6 +32,7 @@ Regenerate the [Rust bindings](../crates/jaal-engine-sys/src/bindings.rs) after 
 Keep the Chromium checkout outside this repo. On Windows it defaults to `C:\src\chromium\src`. Set `JAAL_CHROMIUM_SRC` to override it. Edit the jaal layer and patches here.
 
 - Keep new behavior in the jaal layer. Use narrow `g_jaal_*` hooks in [hooks.h](../engine/src/jaal/hooks.h). A null hook keeps Chromium's behavior.
+- Patching a widely included `content/public` header rebuilds most of `//content` when the patch is added and again when it is removed. Keep new hooks in `//jaal` headers.
 - Apply patches in series order without fuzz. Replace binaries by path. Record provenance for upstream patches and drop a backport once the pin contains its fix.
 - `bun engine/scripts/build.ts` runs `apply.ts` (copy the jaal layer, reapply the ordered patches from the lock) and `check.ts` (compare the checkout against that result) before it builds. `apply.ts` writes only files whose bytes change, because the build compares mtimes: a new mtime on the patched `BRANDING` alone recompiles about 200 Chromium files.
 

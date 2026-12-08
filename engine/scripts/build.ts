@@ -1,4 +1,4 @@
-// `bun engine/scripts/build.ts [--release] [--args <name> --out <dir>] [--jobs N]`:
+// `bun engine/scripts/build.ts [--release] [--args <name> --out <dir>] [--jobs N] [--regenerate]`:
 // build the engine in the Chromium checkout: out/Release with
 // engine/args/windows-x64-dev.gn, or with --release out/Daily with
 // windows-x64-release.gn, the optimized build to use day to day (a first

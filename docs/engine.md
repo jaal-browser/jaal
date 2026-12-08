@@ -16,6 +16,8 @@ Chromium owns the browser process, native Views windows, tabs and profiles. `Jaa
 
 Regenerate the [Rust bindings](../crates/jaal-engine-sys/src/bindings.rs) after a header change with `bun engine/scripts/bindgen.ts`. It needs `bindgen-cli` and libclang. Use `--check` to detect stale bindings.
 
+ABI 1.21 adds guarded leases. `browser_open_leased` starts the lease before loading the URL in a background tab. `browser_screenshot` returns `{"png":"<base64>"}` through the reply callback. `browser_lease_pause` pauses agent input while preserving held requests. Resolve each browser-issued request ID once using its tab and lease epoch. See the [approval rules](ai.md) for covered requests.
+
 ## Where the code lives
 
 | Path | Contents |

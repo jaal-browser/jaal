@@ -5,17 +5,23 @@
 //! main thread), and events arrive later from the top of the loop, never from
 //! inside a call. See docs/engine.md › The C API.
 
+pub use jaal_engine_sys as sys;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::fmt;
 use std::marker::PhantomData;
 
-pub use jaal_engine_sys as sys;
-
 mod browser_service;
 pub use browser_service::BrowserLease;
-
+mod downloads;
+mod events;
+pub use downloads::{Download, DownloadAction, DownloadState};
+#[cfg(test)]
+use events::event_from_raw;
+use events::event_from_raw_for_abi;
 #[cfg(feature = "mock")]
 pub mod mock;
+#[cfg(windows)]
+mod windows;
 
 pub const ABI_MAJOR: u32 = sys::JAAL_ENGINE_ABI_MAJOR;
 const OVERLAY_ABI_MINOR: u32 = 15;
@@ -722,58 +728,6 @@ pub struct PasswordImportError {
     pub reason: String,
 }
 
-/// One download, as [`Engine::downloads`] lists it.
-#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
-pub struct Download {
-    pub id: u32,
-    /// The file's name.
-    pub name: String,
-    /// The site it came from.
-    pub host: String,
-    pub state: DownloadState,
-    pub paused: bool,
-    /// Bytes so far, and in all; `total` is 0 when the size is unknown.
-    pub received: f64,
-    pub total: f64,
-    /// `None` when Chrome can't tell yet.
-    #[serde(deserialize_with = "seconds_or_none")]
-    pub seconds_left: Option<u32>,
-    /// Chrome holds the file until [`DownloadAction::Keep`] or
-    /// [`DownloadAction::Discard`].
-    pub dangerous: bool,
-    pub can_resume: bool,
-    pub file_exists: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DownloadState {
-    InProgress,
-    Complete,
-    Cancelled,
-    Interrupted,
-}
-
-/// What [`Engine::act_on_download`] does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DownloadAction {
-    Open,
-    ShowInFolder,
-    Cancel,
-    Pause,
-    Resume,
-    Keep,
-    Discard,
-    Remove,
-}
-
-fn seconds_or_none<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<u32>, D::Error> {
-    let seconds: i64 = serde::Deserialize::deserialize(deserializer)?;
-    Ok(u32::try_from(seconds).ok())
-}
-
 fn image_id_or_none<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<ImageId>, D::Error> {
@@ -950,214 +904,6 @@ fn handle_or_none(handle: sys::jaal_handle) -> Option<sys::jaal_handle> {
     (handle.slot != 0).then_some(handle)
 }
 
-/// Copies an event out of the engine's borrowed strings.
-///
-/// # Safety
-/// `event` must come from the current engine ABI and have null or valid
-/// NUL-terminated strings for the duration of the call.
-pub unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
-    // SAFETY: the caller guarantees the ABI and event are valid.
-    unsafe { event_from_raw_for_abi(event, sys::JAAL_ENGINE_ABI_MINOR) }
-}
-
-// The caller supplies the producer's ABI minor and a valid event for it.
-unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) -> Event {
-    macro_rules! field {
-        ($name:ident) => {
-            // SAFETY: base fields are always present. Reads of later fields
-            // are guarded below, so we never borrow a full, newer struct.
-            unsafe { (&raw const (*event).$name).read() }
-        };
-    }
-    let text = |ptr: *const c_char| -> String {
-        if ptr.is_null() {
-            String::new()
-        } else {
-            // SAFETY: non-null strings are NUL-terminated per the header.
-            unsafe { CStr::from_ptr(ptr) }
-                .to_string_lossy()
-                .into_owned()
-        }
-    };
-    // Check the extent of optional fields. The 1.9 audio flags also need
-    // the producer's version: they occupy padding in the 1.8 layout.
-    let size = field!(struct_size) as usize;
-    let has_1_1_fields = size >= std::mem::offset_of!(sys::jaal_event, favicon);
-    let has_1_2_fields = size >= std::mem::offset_of!(sys::jaal_event, index);
-    let has_1_5_fields = size >= std::mem::offset_of!(sys::jaal_event, find_matches);
-    let has_1_6_fields = size >= std::mem::offset_of!(sys::jaal_event, audible);
-    // The header pads the 1.9 struct out to its full size, so 1.10's fields
-    // start past an older engine's struct and its padding.
-    let has_1_9_fields =
-        abi_minor >= 9 && size >= std::mem::offset_of!(sys::jaal_event, reserved_1_10);
-    let before_lease_epoch = std::mem::offset_of!(sys::jaal_event, lease_epoch);
-    let has_1_10_fields = abi_minor >= 10 && size >= before_lease_epoch;
-    let has_lease_epoch = abi_minor >= browser_service::ABI_MINOR
-        && size >= before_lease_epoch + std::mem::size_of::<u64>();
-    let has_favicon_data = abi_minor >= FAVICON_ABI_MINOR
-        && size
-            >= std::mem::offset_of!(sys::jaal_event, favicon_png_size) + std::mem::size_of::<u32>();
-    // Only these two kinds carry an index; the field is 0 on the others.
-    let carries_index = matches!(
-        field!(kind),
-        sys::jaal_event_kind::JAAL_EVENT_TAB_INSERTED | sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED
-    );
-    let index = (has_1_5_fields && carries_index)
-        .then(|| usize::try_from(field!(index)).ok())
-        .flatten();
-    let state = || TabState {
-        window: handle_or_none(field!(window)).map(Window),
-        tab: Tab(field!(tab)),
-        url: text(field!(url)),
-        title: text(field!(title)),
-        loading: field!(loading) != 0,
-        active: field!(active) != 0,
-        can_go_back: has_1_1_fields && field!(can_go_back) != 0,
-        can_go_forward: has_1_1_fields && field!(can_go_forward) != 0,
-        favicon: (has_1_2_fields && field!(favicon) != 0).then(|| ImageId(field!(favicon))),
-        index,
-        audible: has_1_9_fields && field!(audible) != 0,
-        muted: has_1_9_fields && field!(muted) != 0,
-        zoom_percent: if has_1_10_fields && field!(zoom_percent) > 0 {
-            field!(zoom_percent) as u32
-        } else {
-            100
-        },
-        crash: if has_1_10_fields {
-            Crash::from_raw(field!(crash_status))
-        } else {
-            Crash::None
-        },
-    };
-    match field!(kind) {
-        sys::jaal_event_kind::JAAL_EVENT_STARTED => Event::Started,
-        sys::jaal_event_kind::JAAL_EVENT_PREF_CHANGED if abi_minor >= PREF_ABI_MINOR => {
-            Event::PrefChanged {
-                window: Window(field!(window)),
-                name: text(field!(title)),
-            }
-        }
-        sys::jaal_event_kind::JAAL_EVENT_WILL_QUIT => Event::WillQuit,
-        sys::jaal_event_kind::JAAL_EVENT_QUIT_CANCELLED => Event::QuitCancelled,
-        sys::jaal_event_kind::JAAL_EVENT_WINDOW_CLOSED => {
-            Event::WindowClosed(Window(field!(window)))
-        }
-        sys::jaal_event_kind::JAAL_EVENT_TAB_INSERTED => Event::TabInserted(state()),
-        sys::jaal_event_kind::JAAL_EVENT_TAB_REMOVED => Event::TabRemoved {
-            tab: Tab(field!(tab)),
-            window_closing: has_1_5_fields && field!(window_closing) != 0,
-        },
-        sys::jaal_event_kind::JAAL_EVENT_TAB_STATE => Event::TabState(state()),
-        // The fields these two read were added in 1.1; an event from an
-        // older engine is too short to hold them.
-        sys::jaal_event_kind::JAAL_EVENT_KEY if has_1_1_fields => Event::Key {
-            window: handle_or_none(field!(window)).map(Window),
-            key: Key::from_raw(field!(key_code), field!(modifiers)),
-            reserved: field!(key_reserved) != 0,
-        },
-        sys::jaal_event_kind::JAAL_EVENT_EXTENSIONS_CHANGED => Event::ExtensionsChanged,
-        sys::jaal_event_kind::JAAL_EVENT_DOWNLOADS_CHANGED => Event::DownloadsChanged,
-        sys::jaal_event_kind::JAAL_EVENT_DOWNLOAD_STARTED => {
-            Event::DownloadStarted(Window(field!(window)))
-        }
-        sys::jaal_event_kind::JAAL_EVENT_CLOSE_WITH_DOWNLOADS if has_1_10_fields => {
-            Event::CloseWithDownloads {
-                window: Window(field!(window)),
-                downloads: field!(download_count).max(0) as u32,
-            }
-        }
-        sys::jaal_event_kind::JAAL_EVENT_IMPORT_SOURCES => Event::ImportSourcesReady,
-        sys::jaal_event_kind::JAAL_EVENT_IMPORT_PROGRESS => Event::ImportProgress,
-        sys::jaal_event_kind::JAAL_EVENT_NATIVE_MODAL if abi_minor >= OVERLAY_ABI_MINOR => {
-            Event::NativeModal {
-                window: Window(field!(window)),
-                active: field!(active) != 0,
-            }
-        }
-        sys::jaal_event_kind::JAAL_EVENT_PAGE_FAVICON if has_favicon_data => {
-            let data = field!(favicon_png);
-            let len = field!(favicon_png_size) as usize;
-            let png = if data.is_null() || len == 0 {
-                Vec::new()
-            } else {
-                // SAFETY: the engine lends these bytes for the event callback.
-                unsafe { std::slice::from_raw_parts(data, len) }.to_vec()
-            };
-            Event::PageFavicon {
-                window: Window(field!(window)),
-                url: text(field!(url)),
-                png,
-            }
-        }
-        sys::jaal_event_kind::JAAL_EVENT_BROWSER_LEASE_PAUSED if has_lease_epoch => {
-            Event::BrowserLeasePaused(BrowserLease {
-                tab: Tab(field!(tab)),
-                epoch: field!(lease_epoch),
-            })
-        }
-        sys::jaal_event_kind::JAAL_EVENT_BROWSER_LEASE_ENDED if has_lease_epoch => {
-            Event::BrowserLeaseEnded(BrowserLease {
-                tab: Tab(field!(tab)),
-                epoch: field!(lease_epoch),
-            })
-        }
-        sys::jaal_event_kind::JAAL_EVENT_BROWSER_APPROVAL
-            if has_lease_epoch && abi_minor >= browser_service::GUARDED_ABI_MINOR =>
-        {
-            Event::BrowserApproval {
-                lease: BrowserLease {
-                    tab: Tab(field!(tab)),
-                    epoch: field!(lease_epoch),
-                },
-                json: text(field!(url)),
-            }
-        }
-        sys::jaal_event_kind::JAAL_EVENT_SUGGESTIONS => {
-            Event::SuggestionsChanged(Window(field!(window)))
-        }
-        sys::jaal_event_kind::JAAL_EVENT_COMPOSER_CATALOG if abi_minor >= 19 => {
-            Event::ComposerCatalog {
-                window: Window(field!(window)),
-                json: text(field!(url)),
-            }
-        }
-        sys::jaal_event_kind::JAAL_EVENT_COMPOSER_HISTORY_CLEARED if abi_minor >= 19 => {
-            Event::ComposerHistoryCleared(Window(field!(window)))
-        }
-        sys::jaal_event_kind::JAAL_EVENT_COMPOSER_INPUT if abi_minor >= 19 && has_1_1_fields => {
-            Event::ComposerInput {
-                window: Window(field!(window)),
-                text: text(field!(url)),
-                key: Key::from_raw(field!(key_code), field!(modifiers)),
-            }
-        }
-        sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED if index.is_some() => Event::TabMoved {
-            tab: Tab(field!(tab)),
-            index: index.unwrap_or_default(),
-        },
-        sys::jaal_event_kind::JAAL_EVENT_FIND_RESULT if has_1_6_fields => Event::FindResult {
-            tab: Tab(field!(tab)),
-            matches: field!(find_matches).max(0) as u32,
-            active: field!(find_active).max(0) as u32,
-            last: field!(find_final) != 0,
-        },
-        sys::jaal_event_kind::JAAL_EVENT_SESSION_RESTORED => {
-            Event::SessionRestored(Window(field!(window)))
-        }
-        sys::jaal_event_kind::JAAL_EVENT_WINDOW_STATE if has_1_1_fields => {
-            Event::WindowState(WindowInfo {
-                window: Window(field!(window)),
-                state: WindowState::from_raw(field!(window_state)),
-                active: field!(window_active) != 0,
-                client_width: field!(client_width),
-                client_height: field!(client_height),
-                scale: field!(scale),
-            })
-        }
-        other => Event::Unknown(other.0),
-    }
-}
-
 /// The engine, as seen from the UI library. Cheap to copy; all copies talk to
 /// the same engine.
 ///
@@ -1178,9 +924,8 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
 #[derive(Clone, Copy)]
 pub struct Engine {
     backend: Backend,
-    // A raw pointer is neither Send nor Sync, and so is anything holding one.
-    // Without it Engine could be both, and safe code
-    // could call the engine from a worker thread.
+    // A raw pointer is neither Send nor Sync, so safe code can't move Engine
+    // to a worker thread and call the engine from there.
     ui_thread_only: PhantomData<*const ()>,
 }
 
@@ -1484,27 +1229,6 @@ impl Engine {
         let close = self.api()?.window_close.ok_or(Error::Unsupported)?;
         // SAFETY: plain values.
         check(unsafe { close(window.0) })
-    }
-
-    /// The window's HWND on Windows or NSWindow pointer on the Mac.
-    pub fn native_handle(&self, window: Window) -> Result<*mut c_void, Error> {
-        let get = self.api()?.window_native_handle.ok_or(Error::Unsupported)?;
-        let mut out = std::ptr::null_mut();
-        // SAFETY: out is a valid pointer for the call.
-        check(unsafe { get(window.0, &mut out) })?;
-        Ok(out)
-    }
-
-    pub fn set_page_rect(&self, window: Window, rect: Rect) -> Result<(), Error> {
-        let set = self.api()?.window_set_page_rect.ok_or(Error::Unsupported)?;
-        let rect = sys::jaal_rect {
-            x: rect.x,
-            y: rect.y,
-            width: rect.width,
-            height: rect.height,
-        };
-        // SAFETY: plain values.
-        check(unsafe { set(window.0, rect) })
     }
 
     pub fn open_tab(&self, window: Window, url: &str, foreground: bool) -> Result<Tab, Error> {

@@ -9,14 +9,36 @@ use serde_json::{Value, json};
 use super::Shell;
 use crate::{ai, sidebar::Place};
 
-// Enable after the real browser-service check proves that the guarded engine
-// intercepts navigations and service-worker writes.
-const ENABLED: bool = false;
+const ENABLED: bool = true;
 const BLOCKED: &str = "This browser action is blocked. Do not try another route.";
 
 fn space_tab_id(tab: Tab) -> String {
     let handle = tab.raw();
     format!("{}:{}", handle.slot, handle.generation)
+}
+
+fn snapshot_text(snapshot: &Value, needle: Option<&str>) -> Value {
+    let nodes = snapshot["nodes"].as_array().into_iter().flatten();
+    if let Some(needle) = needle {
+        let found: Vec<_> = nodes
+            .filter(|node| {
+                ["name", "value"].iter().any(|key| {
+                    node[*key]
+                        .as_str()
+                        .is_some_and(|text| text.to_lowercase().contains(needle))
+                })
+            })
+            .cloned()
+            .collect();
+        json!({"matches": found})
+    } else {
+        let text = nodes
+            .filter_map(|node| node["name"].as_str())
+            .filter(|name| !name.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        json!({"text": text})
+    }
 }
 
 #[derive(Default)]
@@ -73,6 +95,10 @@ impl AgentTab {
 }
 
 impl Shell {
+    pub(super) fn is_agent_tab(&self, tab: Tab) -> bool {
+        self.thread_browser.tabs.contains_key(&tab)
+    }
+
     pub(super) fn browser_thread_step(&self, thread: &str) -> Option<String> {
         self.thread_browser
             .runs
@@ -168,81 +194,15 @@ impl Shell {
         match call["method"].as_str() {
             Some("tabs") => {
                 if let Some(attach) = call["attach"].as_str() {
-                    let tab = self
-                        .tabs()
-                        .iter()
-                        .find(|row| {
-                            space_tab_id(row.tab) == attach
-                                && self
-                                    .places
-                                    .get(&row.tab)
-                                    .and_then(|place| self.space_of(*place))
-                                    == Some(space)
-                        })
-                        .map(|row| row.tab);
-                    if let Some(tab) = tab {
-                        if self.thread_browser.tabs.contains_key(&tab) {
-                            self.browser_reply(&frame, Err(BLOCKED.into()));
-                        } else {
-                            match self.engine.browser_lease_start_guarded(tab) {
-                                Ok(lease) => {
-                                    let mut owned = AgentTab::new(run_id.to_owned(), thread);
-                                    owned.lease = Some(lease);
-                                    let id = owned.id.clone();
-                                    self.thread_browser.tabs.insert(tab, owned);
-                                    self.browser_reply(&frame, Ok(json!({"tab": id})));
-                                }
-                                Err(_) => self.browser_reply(&frame, Err(BLOCKED.into())),
-                            }
-                        }
-                    } else {
-                        self.browser_reply(&frame, Err(BLOCKED.into()));
-                    }
-                    self.update_thread(cx);
-                    cx.notify();
-                    return;
+                    let result = self.attach_browser_tab(run_id, &thread, space, attach);
+                    self.browser_reply(&frame, result);
+                } else {
+                    self.browser_reply(&frame, Ok(self.list_browser_tabs(run_id, space)));
                 }
-                let tabs: Vec<_> = self
-                    .tabs()
-                    .iter()
-                    .filter(|row| {
-                        self.places
-                            .get(&row.tab)
-                            .and_then(|place| self.space_of(*place))
-                            == Some(space)
-                    })
-                    .map(|row| {
-                        let owned = self
-                            .thread_browser
-                            .tabs
-                            .get(&row.tab)
-                            .filter(|tab| tab.run == run_id);
-                        json!({"spaceTab": space_tab_id(row.tab), "tab": owned.map(|tab| &tab.id),
-                            "title": row.title.to_string(), "url": row.url})
-                    })
-                    .collect();
-                self.browser_reply(&frame, Ok(json!(tabs)));
             }
             Some("open") => {
-                let Some(url) = call["url"].as_str() else {
-                    self.browser_reply(&frame, Err("Missing browser URL".into()));
-                    return;
-                };
-                match self.engine.browser_open_leased(self.engine_window, url) {
-                    Ok(lease) => {
-                        let tab = lease.tab;
-                        let mut entry = AgentTab::new(run_id.to_owned(), thread);
-                        entry.lease = Some(lease);
-                        entry.opening = true;
-                        let id = entry.id.clone();
-                        self.thread_browser.tabs.insert(tab, entry);
-                        self.places.insert(tab, Place::Today(space));
-                        self.browser_reply(&frame, Ok(json!({"tab": id})));
-                        cx.notify();
-                    }
-                    Err(Error::Denied) => self.browser_reply(&frame, Err(BLOCKED.into())),
-                    Err(error) => self.browser_reply(&frame, Err(error.to_string())),
-                }
+                let result = self.open_browser_tab(run_id, &thread, space, call);
+                self.browser_reply(&frame, result);
             }
             Some(
                 "snapshot" | "act" | "screenshot" | "read" | "find" | "sign_in"
@@ -287,6 +247,108 @@ impl Shell {
         }
         self.update_thread(cx);
         cx.notify();
+    }
+
+    fn list_browser_tabs(&self, run: &str, space: u64) -> Value {
+        let tabs: Vec<_> = self
+            .tabs()
+            .iter()
+            .filter(|row| {
+                self.places
+                    .get(&row.tab)
+                    .and_then(|place| self.space_of(*place))
+                    == Some(space)
+            })
+            .map(|row| {
+                let owned = self
+                    .thread_browser
+                    .tabs
+                    .get(&row.tab)
+                    .filter(|tab| tab.run == run);
+                json!({"spaceTab": space_tab_id(row.tab), "tab": owned.map(|tab| &tab.id),
+                "title": row.title.to_string(), "url": row.url})
+            })
+            .collect();
+        json!(tabs)
+    }
+
+    fn attach_browser_tab(
+        &mut self,
+        run: &str,
+        thread: &str,
+        space: u64,
+        attach: &str,
+    ) -> Result<Value, String> {
+        let tab = self
+            .tabs()
+            .iter()
+            .find(|row| {
+                space_tab_id(row.tab) == attach
+                    && self
+                        .places
+                        .get(&row.tab)
+                        .and_then(|place| self.space_of(*place))
+                        == Some(space)
+            })
+            .map(|row| row.tab)
+            .ok_or(BLOCKED)?;
+        if let Some(owned) = self.thread_browser.tabs.get(&tab) {
+            return if owned.run == run {
+                Ok(json!({"tab": owned.id}))
+            } else {
+                Err(BLOCKED.into())
+            };
+        }
+        let lease = self
+            .engine
+            .browser_lease_start_guarded(tab)
+            .map_err(|_| BLOCKED)?;
+        Ok(self.add_browser_tab(run, thread, space, lease, false))
+    }
+
+    fn open_browser_tab(
+        &mut self,
+        run: &str,
+        thread: &str,
+        space: u64,
+        call: &Value,
+    ) -> Result<Value, String> {
+        let url = call["url"].as_str().ok_or("Missing browser URL")?;
+        let lease = self
+            .engine
+            .browser_open_leased(self.engine_window, url)
+            .map_err(|error| {
+                if error == Error::Denied {
+                    BLOCKED.into()
+                } else {
+                    error.to_string()
+                }
+            })?;
+        Ok(self.add_browser_tab(run, thread, space, lease, true))
+    }
+
+    fn add_browser_tab(
+        &mut self,
+        run: &str,
+        thread: &str,
+        space: u64,
+        lease: BrowserLease,
+        opening: bool,
+    ) -> Value {
+        let mut entry = AgentTab::new(run.to_owned(), thread.to_owned());
+        entry.lease = Some(lease);
+        entry.opening = opening;
+        let id = entry.id.clone();
+        self.thread_browser.tabs.insert(lease.tab, entry);
+        let owner = u128::from_str_radix(&thread.replace('-', ""), 16)
+            .ok()
+            .map(u128::to_be_bytes);
+        if let Some(owner) = owner {
+            self.places
+                .insert(lease.tab, Place::Thread { space, owner });
+            self.save_layout();
+        }
+        json!({"tab": id})
     }
 
     fn pump_browser_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
@@ -360,29 +422,7 @@ impl Shell {
                 match method.as_str() {
                     "snapshot" => engine.browser_snapshot(lease, reply)?,
                     "read" | "find" => engine.browser_snapshot(lease, move |snapshot| {
-                        reply(snapshot.map(|snapshot| {
-                            let nodes = snapshot["nodes"].as_array().into_iter().flatten();
-                            if let Some(needle) = needle {
-                                let found: Vec<_> = nodes
-                                    .filter(|node| {
-                                        ["name", "value"].iter().any(|key| {
-                                            node[*key].as_str().is_some_and(|text| {
-                                                text.to_lowercase().contains(&needle)
-                                            })
-                                        })
-                                    })
-                                    .cloned()
-                                    .collect();
-                                json!({"matches": found})
-                            } else {
-                                let text = nodes
-                                    .filter_map(|node| node["name"].as_str())
-                                    .filter(|name| !name.is_empty())
-                                    .collect::<Vec<_>>()
-                                    .join("\n");
-                                json!({"text": text})
-                            }
-                        }));
+                        reply(snapshot.map(|snapshot| snapshot_text(&snapshot, needle.as_deref())));
                     })?,
                     "act" => engine.browser_act(lease, &actions, reply)?,
                     "screenshot" => engine.browser_screenshot(lease, move |png| {

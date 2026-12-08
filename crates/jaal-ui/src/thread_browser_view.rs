@@ -82,88 +82,98 @@ pub(crate) fn work_rows(
         }
         rows.push(row.into_any_element());
         for request in &work.approvals {
-            let Some(id) = request["id"].as_str() else {
-                continue;
-            };
-            let Some(url) = request["url"].as_str() else {
-                continue;
-            };
-            let method = request["method"].as_str().unwrap_or("Send");
-            let fields = request["fields"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|field| {
-                    Some(div().child(format!(
-                        "{} · {}",
-                        field["name"].as_str()?,
-                        field["value"].as_str()?
-                    )))
-                });
-            let actions = [
-                ("Approve once", Decision::Approve),
-                ("Take over", Decision::TakeOver),
-                ("Deny", Decision::Deny),
-            ]
-            .into_iter()
-            .map(|(label, decision)| {
-                let shell = shell.clone();
-                let thread = thread.to_owned();
-                let id = id.to_owned();
-                div()
-                    .id(SharedString::from(format!("browser-approval-{id}-{label}")))
-                    .relative()
-                    .cursor_pointer()
-                    .px(px(11.))
-                    .py(px(6.))
-                    .rounded(px(8.))
-                    .bg(theme.fill)
-                    .hover(|style| style.bg(theme.fill_hover))
-                    .child(label)
-                    .when(decision == Decision::Approve, |button| {
-                        button.children(fixture_target("approve"))
-                    })
-                    .on_click(move |_, _, cx| {
-                        let _ = shell.update(cx, |shell, cx| {
-                            shell.decide_browser_request(&thread, tab, &id, decision, cx)
-                        });
-                    })
-            });
-            rows.push(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .rounded(px(12.))
-                    .border_1()
-                    .border_color(theme.line)
-                    .p(px(14.))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Approve browser request?"),
-                    )
-                    .child(format!("{method} {url}"))
-                    .children(
-                        request["button"]
-                            .as_str()
-                            .filter(|text| !text.is_empty())
-                            .map(|text| {
-                                div()
-                                    .text_color(theme.ink_2)
-                                    .child(format!("Button · {text}"))
-                            }),
-                    )
-                    .children(request["worker"].as_str().map(|worker| {
-                        div()
-                            .text_color(theme.ink_2)
-                            .child(format!("Service worker · {worker}"))
-                    }))
-                    .children(fields)
-                    .child(div().flex().gap(px(8.)).children(actions))
-                    .into_any_element(),
-            );
+            rows.extend(approval_card(request, tab, thread, shell, theme));
         }
     }
     rows
+}
+
+fn approval_card(
+    request: &Value,
+    tab: Tab,
+    thread: &str,
+    shell: &WeakEntity<Shell>,
+    theme: &Theme,
+) -> Option<AnyElement> {
+    let Some(id) = request["id"].as_str() else {
+        return None;
+    };
+    let Some(url) = request["url"].as_str() else {
+        return None;
+    };
+    let method = request["method"].as_str().unwrap_or("Send");
+    let fields = request["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|field| {
+            Some(div().child(format!(
+                "{} · {}",
+                field["name"].as_str()?,
+                field["value"].as_str()?
+            )))
+        });
+    let actions = [
+        ("Approve once", Decision::Approve),
+        ("Take over", Decision::TakeOver),
+        ("Deny", Decision::Deny),
+    ]
+    .into_iter()
+    .map(|(label, decision)| {
+        let shell = shell.clone();
+        let thread = thread.to_owned();
+        let id = id.to_owned();
+        div()
+            .id(SharedString::from(format!("browser-approval-{id}-{label}")))
+            .relative()
+            .cursor_pointer()
+            .px(px(11.))
+            .py(px(6.))
+            .rounded(px(8.))
+            .bg(theme.fill)
+            .hover(|style| style.bg(theme.fill_hover))
+            .child(label)
+            .when(decision == Decision::Approve, |button| {
+                button.children(fixture_target("approve"))
+            })
+            .on_click(move |_, _, cx| {
+                let _ = shell.update(cx, |shell, cx| {
+                    shell.decide_browser_request(&thread, tab, &id, decision, cx)
+                });
+            })
+    });
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .rounded(px(12.))
+            .border_1()
+            .border_color(theme.line)
+            .p(px(14.))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Approve browser request?"),
+            )
+            .child(format!("{method} {url}"))
+            .children(
+                request["button"]
+                    .as_str()
+                    .filter(|text| !text.is_empty())
+                    .map(|text| {
+                        div()
+                            .text_color(theme.ink_2)
+                            .child(format!("Button · {text}"))
+                    }),
+            )
+            .children(request["worker"].as_str().map(|worker| {
+                div()
+                    .text_color(theme.ink_2)
+                    .child(format!("Service worker · {worker}"))
+            }))
+            .children(fields)
+            .child(div().flex().gap(px(8.)).children(actions))
+            .into_any_element(),
+    )
 }

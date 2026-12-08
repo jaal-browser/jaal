@@ -444,9 +444,22 @@ impl State {
 
     pub(super) fn refresh_composer(&mut self, window: Window) -> Result<(), Error> {
         self.window(window)?;
-        let pages: Vec<_> = self.history.iter().map(|page| serde_json::json!({
-            "url": page.url, "title": page.title, "kind": "history", "visits": 1, "last_visit": 0,
-        })).collect();
+        // Visits spread back from now, two hours apart, so the Library's
+        // History has days to group.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs() as i64);
+        let pages: Vec<_> = self
+            .history
+            .iter()
+            .enumerate()
+            .map(|(index, page)| {
+                serde_json::json!({
+                    "url": page.url, "title": page.title, "kind": "history", "visits": 1,
+                    "last_visit": now - index as i64 * 2 * 3600,
+                })
+            })
+            .collect();
         self.emit(Event::ComposerCatalog {
             window,
             json: serde_json::json!({"pages": pages, "engines": []}).to_string(),

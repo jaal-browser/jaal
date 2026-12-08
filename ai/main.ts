@@ -1,23 +1,47 @@
-import { mkdirSync } from "node:fs";
+import { suggest } from "./cleanup";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { serveBrowserTools } from "./browser-tools";
-import { codex } from "./codex";
-import { fake } from "./fake";
 import { type Frame, jsonLines, line } from "./jsonl";
-import type { ProviderEvent, ProviderInstance, ProviderTurn } from "./provider";
+import { drivers, instance, listProviders, type ProviderEvent, type ProviderTurn } from "./provider";
 import { Store } from "./store";
 
-const [, , pipe, profile, provider = "codex"] = process.argv;
-if (!pipe?.startsWith("\\\\.\\pipe\\jaal-ai-v1-") || !profile) {
+const [, , command, profile, ...rest] = process.argv;
+if (!profile) throw new Error("jaal-ai needs a command and the browser's profile");
+const root = join(profile, "jaal-ai");
+
+// One-shot commands for Settings. They print one JSON line and exit, so
+// Settings never starts the thread process.
+if (command === "providers") {
+  const list = await listProviders(await drivers(root, rest[0] ?? ""));
+  const text = JSON.stringify(list);
+  mkdirSync(root, { recursive: true });
+  const cache = join(root, "providers.json");
+  writeFileSync(cache + ".tmp", text);
+  renameSync(cache + ".tmp", cache);
+  console.log(text);
+  process.exit(0);
+}
+if (command === "sign-in" || command === "sign-out") {
+  const [id, mode = ""] = rest;
+  const driver = instance(await drivers(root, mode), id);
+  try {
+    await (command === "sign-in" ? driver.signIn() : driver.signOut());
+    console.log(JSON.stringify({ ok: true }));
+  } catch (error) {
+    console.log(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+  }
+  process.exit(0);
+}
+
+const pipe = command;
+const mode = rest[0] ?? "";
+if (!pipe?.startsWith("\\\\.\\pipe\\jaal-ai-v1-")) {
   throw new Error("jaal-ai needs the browser's versioned pipe and profile");
 }
-const instance: ProviderInstance | undefined =
-  provider === "codex" ? { id: "codex", driver: codex } :
-  provider === "fake" ? { id: "fake", driver: fake } : undefined;
-if (!instance) throw new Error("Unknown provider");
+const providers = await drivers(root, mode);
 
-const root = join(profile, "jaal-ai");
 const cwd = join(root, "workspace");
 mkdirSync(cwd, { recursive: true });
 const store = new Store(join(root, "jaal-ai.sqlite"));
@@ -42,7 +66,6 @@ const scheduleIdle = () => {
 };
 const send = (frame: Frame) => socket.write(line({ ...frame, version: 1 }));
 socket.on("connect", () => {
-  scheduleIdle();
   send({ kind: "ready" });
 });
 socket.on("error", () => socket.destroy());
@@ -51,6 +74,7 @@ socket.on("close", () => {
   for (const run of active.values()) closeRun(run);
   if (active.size) store.disconnect();
   active.clear();
+  for (const driver of Object.values(providers)) driver.close?.();
   store.db.close();
 });
 
@@ -69,6 +93,23 @@ const ingest = jsonLines((request) => {
   const execute = async () => {
     const { method, id, runId, space, text, model } = request;
     if (request.version !== 1 || typeof id !== "string") throw new Error("Invalid jaal AI request");
+    if (method === "warm") {
+      const driver = instance(providers, request.provider);
+      await driver.warm?.(cwd, typeof model === "string" ? model || undefined : undefined);
+      return;
+    }
+    if (method === "cleanup") {
+      if (active.size) throw new Error("Wait for the current reply to finish");
+      const task = request.task;
+      if (task !== "moves" && task !== "rule") throw new Error("Invalid cleanup task");
+      if (JSON.stringify(request.input ?? null).length > 64_000) throw new Error("Cleanup input is too long");
+      if (model !== undefined && (typeof model !== "string" || !/^[a-zA-Z0-9-_.:/]{0,100}$/.test(model))) {
+        throw new Error("Invalid model ID");
+      }
+      // Clean up runs on the small-jobs provider Settings › AI picked.
+      const driver = instance(providers, typeof request.provider === "string" ? request.provider : "codex");
+      return suggest(driver.run, cwd, task, request.input, model || undefined);
+    }
     if (typeof request.threadId !== "string" || !/^[0-9a-f-]{36}$/.test(request.threadId)) {
       throw new Error("Invalid thread ID");
     }
@@ -82,7 +123,10 @@ const ingest = jsonLines((request) => {
           (typeof model !== "string" || model.length > 100 || /[^a-zA-Z0-9-_.:/]/.test(model))) {
         throw new Error("Invalid model ID");
       }
-      const thread = store.begin(threadId, space, runId, text, instance.id);
+      const known = store.provider(threadId);
+      const providerId = known ?? (typeof request.provider === "string" ? request.provider : "codex");
+      const driver = instance(providers, providerId);
+      const thread = store.begin(threadId, space, runId, text, providerId);
       const run: Run = { runId, browserCalls: new Map() };
       active.set(threadId, run);
       scheduleIdle();
@@ -97,7 +141,7 @@ const ingest = jsonLines((request) => {
         }
       };
       try {
-        if (thread.provider !== instance.id) throw new Error("This thread belongs to another provider");
+        if (thread.provider !== providerId) throw new Error("This thread belongs to another provider");
         const page = request.page;
         const prompt = page && typeof page.url === "string" && typeof page.title === "string" &&
             typeof page.text === "string"
@@ -119,7 +163,7 @@ const ingest = jsonLines((request) => {
             return promise;
           });
         }
-        run.turn = instance.driver.start({
+        run.turn = driver.run.start({
           cwd, prompt, nativeId: thread.native_id, model, browserMcpUrl: run.browser?.url, emit,
         });
         if (active.get(threadId) !== run) run.turn.close();
@@ -142,14 +186,13 @@ const ingest = jsonLines((request) => {
         current.turn.answer(request.requestId, request.accept);
       } else throw new Error("Unknown jaal AI request");
     } else throw new Error("There is no active turn in this thread");
-    scheduleIdle();
   };
   void execute().then(
-    () => send({ kind: "result", id: request.id }),
+    (value) => send({ kind: "result", id: request.id, value }),
     (error) => send({ kind: "result", id: request.id, error: error instanceof Error ? error.message : String(error) }),
   );
 });
-socket.on("data", (data) => {
+socket.on("data", (data: Buffer) => {
   try {
     ingest(data);
   } catch {

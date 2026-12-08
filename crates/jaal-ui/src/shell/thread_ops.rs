@@ -1,3 +1,4 @@
+mod agent_rows;
 use std::time::Duration;
 
 use gpui::{AnyElement, AppContext, Context, div, prelude::*, px, svg};
@@ -9,22 +10,27 @@ use crate::{
     ai::{self, Thread},
     icons, log,
     overlay::Hosted,
+    sidebar::Place,
     thread_view::ThreadView,
 };
 
 impl Shell {
     pub fn ask(&mut self, prompt: String, tab: Option<Tab>, cx: &mut Context<Self>) {
+        if !self.settings.ai.threads_on() {
+            log("ui: Ask ignored because AI threads are off");
+            return;
+        }
+        let choice = self.ai_choice();
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,
             title: prompt.trim().chars().take(88).collect(),
-            provider: std::env::var("JAAL_AI_PROVIDER").unwrap_or_else(|_| "codex".into()),
+            provider: choice.provider.clone(),
             closed: false,
         };
         let page = tab.and_then(|tab| {
-            self.active_row()
-                .filter(|row| row.tab == tab)
-                .filter(|row| row.url.starts_with("https://") || row.url.starts_with("http://"))
+            self.row_for(tab)
+                .filter(|row| ai::is_web_page(&row.url))
                 .map(|row| {
                     (
                         tab,
@@ -38,10 +44,9 @@ impl Shell {
         self.show_thread(thread.clone(), cx);
         let run = ai::id();
         let engine = self.engine;
-        let model = self.settings.default_model.clone();
         let Some((tab, page)) = page else {
             self.send_ai(
-                ai::ask_request(&thread.id, thread.space, &run, &prompt, &model, None),
+                ai::ask_request(&thread.id, thread.space, &run, &prompt, &choice, None),
                 cx,
             );
             return;
@@ -87,7 +92,7 @@ impl Shell {
                     .filter(|_| shell.row_for(tab).is_some_and(|row| row.url == page.url));
                 let attachment = include_metadata.then_some((&page, snapshot));
                 let request =
-                    ai::ask_request(&thread.id, thread.space, &run, &prompt, &model, attachment);
+                    ai::ask_request(&thread.id, thread.space, &run, &prompt, &choice, attachment);
                 if let Some(text) = request["page"]["text"].as_str() {
                     log(&format!("ui: Ask attached {} page text bytes", text.len()));
                 } else {
@@ -108,7 +113,7 @@ impl Shell {
             .cloned()
         {
             self.set_active_space(thread.space, false, cx);
-            if thread.closed {
+            if thread.closed && self.settings.ai.threads_on() {
                 self.send_ai(
                     json!({ "method": "shelve", "threadId": id, "closed": false }),
                     cx,
@@ -119,6 +124,25 @@ impl Shell {
     }
 
     pub fn shelve_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.settings.ai.threads_on() {
+            self.hide_thread(true, cx);
+            return;
+        }
+        if let Some(thread) = self.ai.threads.iter().find(|thread| thread.id == id)
+            && let Some(owner) = thread.owner_key()
+        {
+            for place in self.places.values_mut() {
+                if let Place::Thread {
+                    space,
+                    owner: existing,
+                } = *place
+                    && existing == owner
+                {
+                    *place = Place::Today(space);
+                }
+            }
+            self.save_layout();
+        }
         self.send_ai(
             json!({ "method": "shelve", "threadId": id, "closed": true }),
             cx,
@@ -181,8 +205,37 @@ impl Shell {
         cx.notify();
     }
 
+    /// The provider and model a new thread in the active space uses, from
+    /// the space's model or Settings → AI.
+    pub(crate) fn ai_choice(&self) -> ai::providers::Choice {
+        ai::providers::choice(
+            &self.settings.ai,
+            self.providers.as_ref(),
+            self.settings.space_models.get(&self.layout.active_space),
+        )
+    }
+
     pub fn send_ai(&mut self, mut request: Value, cx: &mut Context<Self>) {
+        if !self.settings.ai.enabled {
+            // Turning AI off promises that jaal-ai never starts.
+            log("ui: AI request ignored because AI is off");
+            return;
+        }
         let id = request["threadId"].as_str().map(str::to_owned);
+        // A follow-up stays on its thread's provider, with that provider's
+        // chosen model.
+        if request["method"] == "ask" && request["model"].is_null() {
+            let provider = self
+                .ai
+                .threads
+                .iter()
+                .chain(self.selected_thread.as_ref())
+                .find(|thread| Some(&thread.id) == id.as_ref())
+                .map(|thread| thread.provider.clone());
+            if let Some(provider) = provider {
+                request["model"] = self.settings.ai.model(&provider).into();
+            }
+        }
         let reply = if let Some(events) = self.prepare_thread_browser(&mut request, cx) {
             self.ai.send_with_browser_events(request, events)
         } else {
@@ -243,6 +296,10 @@ impl Shell {
             transcript.browser_step = self.browser_thread_step(&thread.id);
             let theme = self.theme.clone();
             let error = self.thread_error.clone();
+            let can_reply = self.settings.ai.threads_on();
+            if !can_reply {
+                log("ui: AI thread is read-only");
+            }
             if !transcript.status.is_empty() {
                 let bytes: usize = transcript
                     .messages
@@ -258,7 +315,7 @@ impl Shell {
             let entity = view.entity.clone();
             cx.defer(move |cx| {
                 entity.update(cx, |view, cx| {
-                    view.update(transcript, theme, cx);
+                    view.update(transcript, theme, can_reply, cx);
                     if let Some(error) = error {
                         view.error(error, cx);
                     }
@@ -267,7 +324,48 @@ impl Shell {
         }
     }
 
+    pub(super) fn owned_thread_tabs(&self, thread: &Thread) -> Vec<Tab> {
+        let Some(owner) = thread.owner_key() else {
+            return Vec::new();
+        };
+        let place = Place::Thread {
+            space: thread.space,
+            owner,
+        };
+        self.strip
+            .iter()
+            .copied()
+            .filter(|tab| self.places.get(tab) == Some(&place))
+            .collect()
+    }
+
+    fn attach_related_tabs(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(thread) = self
+            .ai
+            .threads
+            .iter()
+            .find(|thread| thread.id == id && !thread.closed)
+        else {
+            return;
+        };
+        let Some(owner) = thread.owner_key() else {
+            return;
+        };
+        let place = Place::Thread {
+            space: thread.space,
+            owner,
+        };
+        for tab in self.related_tabs_to_thread(thread) {
+            self.places.insert(tab, place);
+        }
+        self.save_layout();
+        cx.notify();
+    }
+
     pub(super) fn thread_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if !self.settings.ai.threads_on() {
+            return Vec::new();
+        }
         self.ai
             .threads
             .iter()
@@ -279,6 +377,15 @@ impl Shell {
                     .as_ref()
                     .is_some_and(|thread| thread.id == id);
                 let step = self.browser_thread_step(&thread.id);
+                let children: Vec<_> = self
+                    .owned_thread_tabs(thread)
+                    .into_iter()
+                    .filter(|tab| !self.is_agent_tab(*tab))
+                    .filter_map(|tab| self.row_for(tab))
+                    .enumerate()
+                    .map(|(index, row)| self.render_today_tab(index, row, None, cx))
+                    .collect();
+                let count = self.related_tabs_to_thread(thread).len();
                 div()
                     .flex()
                     .flex_col()
@@ -297,6 +404,7 @@ impl Shell {
                             .text_color(self.theme.ink)
                             .when(selected, |row| row.bg(self.theme.fill))
                             .children(crate::thread_browser_view::fixture_target("thread"))
+                            .children(crate::overlay::trace_ai_off_target("sidebar thread"))
                             .hover(|row| row.bg(self.theme.fill_hover))
                             .child(
                                 svg()
@@ -323,70 +431,33 @@ impl Shell {
                                 cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)),
                             ),
                     )
-                    .children(
-                        self.browser_thread_tabs(&thread.id)
-                            .into_iter()
-                            .map(|work| {
-                                let tab = work.tab;
-                                let thread_id = thread.id.clone();
-                                let status = if work.paused {
-                                    "You took over"
-                                } else if work.approvals.is_empty() {
-                                    "Agent tab"
-                                } else {
-                                    "Waiting for approval"
-                                };
-                                div()
-                                    .id(gpui::SharedString::from(format!(
-                                        "agent-tab-{}",
-                                        tab_element_id(tab)
-                                    )))
-                                    .relative()
-                                    .ml(px(18.))
-                                    .px(px(9.))
-                                    .h(px(32.))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .rounded(px(8.))
-                                    .cursor_pointer()
-                                    .text_size(px(12.))
-                                    .text_color(self.theme.ink_2)
-                                    .hover(|row| row.bg(self.theme.fill_hover))
-                                    .child(div().truncate().flex_1().child(work.title))
-                                    .child(div().text_color(self.theme.accent_ink).child(status))
-                                    .children(crate::thread_browser_view::fixture_target(
-                                        "agent-tab",
-                                    ))
-                                    .when(work.paused && work.approvals.is_empty(), |row| {
-                                        row.child(
-                                            div()
-                                                .id(gpui::SharedString::from(format!(
-                                                    "agent-tab-give-back-{}",
-                                                    tab_element_id(tab)
-                                                )))
-                                                .relative()
-                                                .px(px(4.))
-                                                .underline()
-                                                .child("Give back")
-                                                .children(
-                                                    crate::thread_browser_view::fixture_target(
-                                                        "give-back",
-                                                    ),
-                                                )
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.give_back_browser_tab(&thread_id, tab, cx);
-                                                })),
-                                        )
-                                    })
-                                    .on_click(
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.activate_tab(tab, cx)
-                                        }),
-                                    )
-                            }),
-                    )
+                    .child(div().pl(px(12.)).children(children))
+                    .children(self.agent_tab_rows(&thread.id, cx))
+                    .when(count > 0, |group| {
+                        let thread_id = thread.id.clone();
+                        let label = if count == 1 {
+                            "Add 1 related tab".into()
+                        } else {
+                            format!("Add {count} related tabs")
+                        };
+                        group.child(
+                            div()
+                                .id(gpui::SharedString::from(format!(
+                                    "ai-thread-related-{thread_id}"
+                                )))
+                                .pl(px(18.))
+                                .py(px(4.))
+                                .text_size(px(11.))
+                                .text_color(self.theme.ink_2)
+                                .rounded(px(4.))
+                                .cursor_pointer()
+                                .hover(|style| style.bg(self.theme.fill_hover))
+                                .child(label)
+                                .on_click(cx.listener(move |shell, _, _, cx| {
+                                    shell.attach_related_tabs(&thread_id, cx)
+                                })),
+                        )
+                    })
                     .into_any_element()
             })
             .collect()

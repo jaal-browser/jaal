@@ -14,10 +14,12 @@
 // Keeps going past failures (-k 0) so one run shows every compile error.
 // Runs on Windows and, for the Depot Mac build, on macOS. Output and timing
 // go to <checkout>/../build-<out>.log as well as the terminal.
+// --compile-check builds the jaal objects without linking Chrome.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { cleanHead, compileStamp, generateHeaderChecks, jaalObjects, patchedChromiumObjects } from "./compile-check";
 import { BUILD_INFO, ENGINES, buildInfo, describe, saveEngine } from "./engines";
 import { ENGINE, ENGINE_ABI_FILE, chromiumSrc, hashFile, readEngineAbi } from "./lib";
 import { HEAVY_QUEUE, holdHeavy, holdSlot, outsideBuilds, tickets } from "./slot";
@@ -56,11 +58,20 @@ const release = process.argv.includes("--release");
 const argsName = flag("--args") ?? (release ? "windows-x64-release" : "windows-x64-dev");
 const outName = flag("--out") ?? (release ? "Daily" : flag("--args") ? argsName : "Release");
 const out = join(src, "out", outName);
-const args = readFileSync(join(ENGINE, "args", `${argsName}.gn`), "utf8");
 const local = process.env.GITHUB_ACTIONS !== "true";
+const compileOnly = process.argv.includes("--compile-check");
+const head = compileOnly && local && windows ? cleanHead() : undefined;
 if (local) {
-  await holdSlot(`build out/${outName}`);
-  await holdHeavy(`engine build out/${outName}`);
+  const task = `${compileOnly ? "compile check" : "engine build"} out/${outName}`;
+  await holdSlot(task);
+  if (compileOnly && windows) {
+    rmSync(compileStamp, { force: true });
+  }
+  await holdHeavy(task);
+  if (head && cleanHead() !== head) {
+    console.error("The checkout changed while waiting to compile. Rerun the compile check.");
+    process.exit(1);
+  }
   for (const script of ["apply.ts", "check.ts"]) {
     const step = Bun.spawnSync([process.execPath, join(import.meta.dir, script)], {
       // Bun's Windows child needs the slot tokens written after startup.
@@ -69,6 +80,7 @@ if (local) {
     if (step.exitCode !== 0) process.exit(step.exitCode ?? 1);
   }
 }
+const args = readFileSync(join(ENGINE, "args", `${argsName}.gn`), "utf8");
 mkdirSync(out, { recursive: true });
 // Changing args.gn makes GN regenerate and can rebuild everything, so only
 // write it when it differs.
@@ -82,7 +94,8 @@ const jobs = flag("--jobs") ?? String(Math.max(1, cpus().length - 4));
 
 const depotTools =
   process.env.DEPOT_TOOLS ?? (windows ? "C:\\src\\depot_tools" : join(homedir(), "depot_tools"));
-const log = join(dirname(src), release ? "build-daily.log" : outName === "Release" ? "build.log" : `build-${outName}.log`);
+const log = join(dirname(src), compileOnly ? `compile-check-${outName}.log` :
+  release ? "build-daily.log" : outName === "Release" ? "build.log" : `build-${outName}.log`);
 const started = new Date();
 writeFileSync(log, `start ${started.toISOString()} args ${argsName} jobs ${jobs}\n`);
 
@@ -104,25 +117,6 @@ if (windows) {
 // depot_tools' gn and autoninja are .bat files on Windows, which only cmd runs.
 const shell = (cmd: string[]) => (windows ? ["cmd", "/c", ...cmd] : cmd);
 
-// Ninja normally regenerates after GN changes. If a previous regeneration left
-// an incomplete depfile, rebuild the manifest before Ninja reads it.
-if (process.argv.includes("--regenerate") || !existsSync(join(out, "build.ninja"))) {
-  const gen = Bun.spawnSync(shell(["gn", "gen", out]), { cwd: src, env, stdout: "inherit", stderr: "inherit" });
-  if (gen.exitCode !== 0) process.exit(gen.exitCode ?? 1);
-}
-
-const abiPath = join(out, ENGINE_ABI_FILE);
-const abi = windows ? readEngineAbi(join(src, "jaal", "public", "jaal_engine.h")) : undefined;
-if (abi) rmSync(abiPath, { force: true });
-rmSync(join(out, BUILD_INFO), { force: true });
-
-const proc = Bun.spawn(shell(["autoninja", "-C", out, "chrome", "-j", jobs, "-k", "0"]), {
-  cwd: src,
-  env,
-  stdout: "pipe",
-  stderr: "pipe",
-});
-
 async function pump(stream: ReadableStream<Uint8Array>) {
   const decoder = new TextDecoder();
   for await (const chunk of stream) {
@@ -131,15 +125,51 @@ async function pump(stream: ReadableStream<Uint8Array>) {
     appendFileSync(log, text);
   }
 }
-await Promise.all([pump(proc.stdout), pump(proc.stderr)]);
-const code = await proc.exited;
+
+async function runLogged(command: string[]) {
+  const proc = Bun.spawn(shell(command), { cwd: src, env, stdout: "pipe", stderr: "pipe" });
+  await Promise.all([pump(proc.stdout), pump(proc.stderr)]);
+  return proc.exited;
+}
+
+function finish(code: number): never {
+  const minutes = ((Date.now() - started.getTime()) / 60000).toFixed(1);
+  appendFileSync(log, `exit ${code} after ${minutes} min\n`);
+  console.log(`exit ${code} after ${minutes} min`);
+  process.exit(code);
+}
+
+// A new output folder has no build files until GN makes them; after that
+// ninja runs GN itself whenever args.gn changes.
+const headerCount = compileOnly ? generateHeaderChecks(src) : 0;
+if (compileOnly || !existsSync(join(out, "build.ninja"))) {
+  const code = await runLogged(["gn", "gen", out]);
+  if (code !== 0) finish(code);
+}
+
+const abiPath = join(out, ENGINE_ABI_FILE);
+const abi = windows && !compileOnly ? readEngineAbi(join(src, "jaal", "public", "jaal_engine.h")) : undefined;
+if (abi) rmSync(abiPath, { force: true });
+if (!compileOnly) rmSync(join(out, BUILD_INFO), { force: true });
+
+const targets = compileOnly
+  ? [...jaalObjects(src, out, headerCount), ...patchedChromiumObjects(src, out)]
+  : ["chrome"];
+const code = await runLogged(["autoninja", "-C", out, "-j", jobs, "-k", compileOnly ? "1" : "0", ...targets]);
 if (code === 0 && abi) {
   // Tie the compiled ABI to this DLL, even if the source tree changes later.
   const chromeSha256 = await hashFile(join(out, "chrome.dll"));
   writeFileSync(abiPath, `${JSON.stringify({ abi, chromeSha256 })}\n`);
 }
-if (code === 0 && local && windows) console.log(`saved the engine in ${saveEngine(out, argsName)}`);
-const minutes = ((Date.now() - started.getTime()) / 60000).toFixed(1);
-appendFileSync(log, `exit ${code} after ${minutes} min\n`);
-console.log(`exit ${code} after ${minutes} min`);
-process.exit(code);
+if (code === 0 && local && windows) {
+  if (!compileOnly) {
+    console.log(`saved the engine in ${saveEngine(out, argsName)}`);
+  } else if (head && cleanHead() === head) {
+    mkdirSync(dirname(compileStamp), { recursive: true });
+    writeFileSync(compileStamp, `${head}\n`);
+    console.log(`Recorded compile check for ${head}.`);
+  } else {
+    console.log("Compile check passed. A clean, unchanged commit is required to record it for Depot.");
+  }
+}
+finish(code);

@@ -20,6 +20,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { EXE, devToolsFlag, devToolsHttp, finish, inBackground, owned, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
+import { click, evaluate, FOCUS, pages, send } from "./devtools";
 
 const profile = profileDir("engine-prompts", "check");
 const log = join(profile, "..", "check-ui.log");
@@ -46,61 +47,20 @@ const server = Bun.serve({
   },
 });
 
-type Target = { type: string; url: string; webSocketDebuggerUrl: string };
-function pageAt(path: string): Target | undefined {
-  const r = devToolsHttp(profile, `/json`);
-  try {
-    return (JSON.parse(r) as Target[]).find((t) => t.type === "page" && t.url.endsWith(path));
-  } catch {
-    return undefined;
-  }
-}
+const pageAt = (path: string) => pages(profile).find((t) => t.url.endsWith(path));
 
-/// Runs DevTools commands in the page at `path`, one after the other.
-async function devtools(path: string, ...commands: { method: string; params?: object }[]): Promise<unknown[]> {
-  const target = pageAt(path);
-  if (!target) throw new Error(`no page at ${path}`);
-  const socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve) => (socket.onopen = resolve));
-  const answers: unknown[] = [];
-  for (const [index, command] of commands.entries()) {
-    const answer = new Promise((resolve) => {
-      socket.onmessage = (message) => {
-        const data = JSON.parse(String(message.data));
-        if (data.id === index + 1) resolve(data.result ?? data.error);
-      };
-    });
-    socket.send(JSON.stringify({ id: index + 1, ...command }));
-    answers.push(await answer);
-  }
-  socket.close();
-  return answers;
-}
 
-const focused = { method: "Emulation.setFocusEmulationEnabled", params: { enabled: true } };
 /// A real click at the middle of the element `id`, so the page gets a user
 /// gesture.
-async function click(path: string, id: string) {
-  const [box] = (await devtools(path, {
-    method: "Runtime.evaluate",
-    params: {
-      expression: `JSON.stringify((r => [r.x + r.width / 2, r.y + r.height / 2])(document.getElementById("${id}").getBoundingClientRect()))`,
-      returnByValue: true,
-    },
-  })) as { result: { value: string } }[];
+async function clickOn(path: string, id: string) {
+  const center = `JSON.stringify((r => [r.x + r.width / 2, r.y + r.height / 2])(document.getElementById("${id}").getBoundingClientRect()))`;
+  const [box] = await send<{ result: { value: string } }>(pageAt(path), [evaluate(center)]);
   const [x, y] = JSON.parse(box.result.value) as [number, number];
-  await devtools(
-    path,
-    focused,
-    ...["mousePressed", "mouseReleased"].map((type) => ({
-      method: "Input.dispatchMouseEvent",
-      params: { type, x, y, button: "left", clickCount: 1 },
-    })),
-  );
+  await send(pageAt(path), [FOCUS, ...click(x, y)]);
 }
 async function type(path: string, id: string, text: string) {
-  await click(path, id);
-  await devtools(path, focused, { method: "Input.insertText", params: { text } });
+  await clickOn(path, id);
+  await send(pageAt(path), [FOCUS, { method: "Input.insertText", params: { text } }]);
 }
 
 const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
@@ -133,7 +93,7 @@ try {
   await sleep(1500);
 
   let before = ownedBy(main.hwnd);
-  await click("/notify", "ask");
+  await clickOn("/notify", "ask");
   const prompt = await waitFor("the permission prompt", 5_000, () => ownedBy(main.hwnd).find((w) => !before.includes(w))).catch(
     () => undefined,
   );
@@ -155,7 +115,7 @@ try {
   await type("/login", "user", "someone@example.com");
   await type("/login", "pass", "correct horse battery staple");
   before = ownedBy(main.hwnd);
-  await click("/login", "go");
+  await clickOn("/login", "go");
   await waitFor("the next page", 10_000, () => pageAt("/welcome"));
   const save = await waitFor("Save password?", 8_000, () => ownedBy(main.hwnd).find((w) => !before.includes(w))).catch(
     () => undefined,

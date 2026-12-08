@@ -5,22 +5,21 @@
 
 use std::time::{Duration, Instant};
 
-use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, ParentElement, Styled, div, prelude::*, px, svg,
-};
+use gpui::{AppContext, Context};
 use jaal_engine::{Placement, Tab};
 
+mod toast;
+pub(super) use toast::{Toast, ToastAction};
+
 use super::{RecentClose, Shell, TabClose};
-use crate::downloads;
-use crate::icons;
 use crate::library::{self, How, Later, Library, Page};
 use crate::library_view::{LibraryView, Section, Snapshot};
 use crate::log;
+use crate::motion;
 use crate::sidebar::{Id, Node, Place};
 
 /// How often snoozed tabs and sleepy tabs are looked at.
 const TICK: Duration = Duration::from_secs(30);
-const TOAST_FOR: Duration = Duration::from_millis(6500);
 
 /// What a tab showed while it was open.
 pub(super) struct Track {
@@ -46,20 +45,6 @@ enum Reopen {
     UndoClose,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ToastAction {
-    /// Opens the task again, out of Later.
-    Undo(Id),
-    /// Takes a task that keeps being snoozed out of Later.
-    CloseIt(Id),
-}
-
-pub(super) struct Toast {
-    pub text: String,
-    pub action: Option<(&'static str, ToastAction)>,
-    pub shown: Instant,
-}
-
 impl Shell {
     pub(super) fn load_library(
         dir: Option<&std::path::Path>,
@@ -70,6 +55,7 @@ impl Shell {
     }
 
     fn save_library(&mut self, cx: &mut Context<Self>) {
+        self.library.drop_loose_kept();
         if let Some(path) = &self.library_path
             && let Err(error) = self.library.save(path)
         {
@@ -403,6 +389,38 @@ impl Shell {
         self.reopen(space, Some(url.to_string()), Reopen::Library, cx);
     }
 
+    /// A page from History, in a new tab in the current space.
+    pub fn open_history_page(&mut self, url: &str, cx: &mut Context<Self>) {
+        log("ui: library opened a history page");
+        self.close_library(false, cx);
+        let space = self.layout.active_space;
+        self.reopen(space, Some(url.to_string()), Reopen::Library, cx);
+    }
+
+    /// Saves a page from History, or takes it back out of Saved.
+    pub fn toggle_page_saved(&mut self, url: &str, title: &str, cx: &mut Context<Self>) {
+        let page = history_page(url, title);
+        let space = self.layout.active_space;
+        self.library.toggle_kept(space, page, library::now());
+        self.save_library(cx);
+    }
+
+    /// Puts a page from History in Later.
+    pub fn snooze_page(
+        &mut self,
+        url: &str,
+        title: &str,
+        wake: i64,
+        label: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let page = history_page(url, title);
+        let space = self.layout.active_space;
+        self.library
+            .keep_for_later(space, page, library::now(), wake, label);
+        self.save_library(cx);
+    }
+
     pub fn snooze_task(&mut self, id: Id, wake: i64, label: &str, cx: &mut Context<Self>) {
         self.library.snooze(id, wake, label);
         self.save_library(cx);
@@ -442,6 +460,7 @@ impl Shell {
             theme: self.theme.clone(),
             favicons: self.favicons.clone(),
             threads: self.ai.threads.clone(),
+            history: self.history_visits.clone(),
         }
     }
 
@@ -461,19 +480,24 @@ impl Shell {
     pub(super) fn open_library(&mut self, section: Section, cx: &mut Context<Self>) {
         self.close_settings(false, cx);
         self.hide_thread(false, cx);
+        self.finish_library_exit(None, cx);
         if let Some(library) = &self.library_view {
             if let Some((window, _)) = library.child {
                 cx.defer(move |cx| {
                     let _ = window.update(cx, |view, window, cx| {
                         crate::activate(window);
-                        view.show_section(section, cx)
+                        view.show_section(section, cx);
+                        view.focus_search(window, cx);
                     });
                 });
             } else {
                 let library = library.entity.clone();
                 self.later_in_window(cx, move |_, window, cx| {
                     crate::activate(window);
-                    library.update(cx, |view, cx| view.show_section(section, cx));
+                    library.update(cx, |view, cx| {
+                        view.show_section(section, cx);
+                        view.focus_search(window, cx);
+                    });
                 });
             }
             return;
@@ -482,6 +506,9 @@ impl Shell {
         self.close_downloads(cx);
         self.close_menu(cx);
         self.refresh_downloads(cx);
+        // History lists Chrome's history from the composer's catalog; read
+        // it again so today's visits are there.
+        let _ = self.engine.refresh_composer(self.engine_window);
         let shell = cx.entity().downgrade();
         if self.shared_overlay || self.engine.is_mock() {
             self.later_in_window(cx, move |this, window, cx| {
@@ -534,11 +561,36 @@ impl Shell {
             return;
         };
         log("ui: library closed");
-        library.close(self.engine, self.engine_window, cx);
+        // It fades out over the page for motion::CLOSE, taking no more
+        // actions, while the keyboard goes back to the page at once.
+        self.finish_library_exit(None, cx);
+        library.entity.update(cx, |view, cx| view.leave(cx));
+        let leaving = library.entity.entity_id();
+        self.library_leaving = Some(library);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(motion::duration(motion::CLOSE.duration))
+                .await;
+            let _ = this.update(cx, |this, cx| this.finish_library_exit(Some(leaving), cx));
+        })
+        .detach();
         if refocus_page {
             self.refocus_page(cx);
         }
         cx.notify();
+    }
+
+    /// Removes the Library that is fading out, if one is. A fade's timer
+    /// passes its own Library, so an earlier close's timer leaves a later
+    /// fade alone.
+    fn finish_library_exit(&mut self, only: Option<gpui::EntityId>, cx: &mut Context<Self>) {
+        let ours = |library: &crate::overlay::Hosted<LibraryView>| {
+            only.is_none_or(|id| library.entity.entity_id() == id)
+        };
+        if let Some(library) = self.library_leaving.take_if(|library| ours(library)) {
+            library.close(self.engine, self.engine_window, cx);
+            cx.notify();
+        }
     }
 
     /// Keeps the Library over the page as the layout changes.
@@ -579,228 +631,6 @@ impl Shell {
         }
     }
 
-    // Toasts ------------------------------------------------------------------
-
-    pub(super) fn show_toast(
-        &mut self,
-        text: String,
-        action: Option<(&'static str, ToastAction)>,
-        cx: &mut Context<Self>,
-    ) {
-        let shown = Instant::now();
-        self.toast = Some(Toast {
-            text,
-            action,
-            shown,
-        });
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(TOAST_FOR).await;
-            let _ = this.update(cx, |this, cx| {
-                if this
-                    .toast
-                    .as_ref()
-                    .is_some_and(|toast| toast.shown == shown)
-                {
-                    this.toast = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn run_toast(&mut self, action: ToastAction, cx: &mut Context<Self>) {
-        self.toast = None;
-        match action {
-            ToastAction::Undo(id) => self.open_task(id, cx),
-            ToastAction::CloseIt(id) => {
-                if let Some(task) = self.library.task_mut(id) {
-                    task.later = None;
-                }
-                self.save_library(cx);
-            }
-        }
-        cx.notify();
-    }
-
-    pub(super) fn render_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let toast = self.toast.as_ref()?;
-        let theme = &self.theme;
-        Some(
-            div()
-                .mt(px(6.))
-                .min_h(px(38.))
-                .flex_none()
-                .px(px(12.))
-                .py(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .rounded(px(11.))
-                .bg(if theme.dark { theme.raised } else { theme.ink })
-                .text_color(if theme.dark { theme.ink } else { theme.raised })
-                .text_size(px(12.5))
-                // min_w_0 lets a long line wrap inside the sidebar.
-                .child(div().flex_1().min_w_0().child(toast.text.clone()))
-                .children(toast.action.map(|(label, action)| {
-                    div()
-                        .id("toast-action")
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| this.run_toast(action, cx)))
-                }))
-                .into_any_element(),
-        )
-    }
-
-    /// "3 tabs went to the Library · Review", at the top of Today.
-    pub(super) fn render_archived_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.archived_line == 0 {
-            return None;
-        }
-        let theme = &self.theme;
-        let count = self.archived_line;
-        Some(
-            div()
-                .id("archived-line")
-                .h(px(30.))
-                .flex_none()
-                .px(px(9.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .rounded(px(8.))
-                .text_size(px(12.))
-                .text_color(theme.ink_3)
-                .hover(|style| style.bg(theme.fill_hover))
-                .on_click(cx.listener(|this, _, _, cx| this.open_library(Section::Journal, cx)))
-                .child(
-                    svg()
-                        .path(icons::LIBRARY)
-                        .size(px(14.))
-                        .text_color(theme.ink_3),
-                )
-                .child(div().flex_1().truncate().child(format!(
-                    "{count} {} went to the Library",
-                    if count == 1 { "tab" } else { "tabs" }
-                )))
-                .child(div().text_color(theme.accent_ink).child("Review"))
-                .into_any_element(),
-        )
-    }
-
-    /// The Library's button at the left of the foot, where Downloads was.
-    /// While something downloads it takes the accent, with a bar under it.
-    pub(super) fn render_library_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = &self.theme;
-        let open = self.library_view.is_some();
-        let running = downloads::any_running(&self.downloads);
-        let (received, total) = self
-            .downloads
-            .iter()
-            .filter(|download| {
-                download.state == jaal_engine::DownloadState::InProgress && download.total > 0.
-            })
-            .fold((0., 0.), |(received, total), download| {
-                (received + download.received, total + download.total)
-            });
-        div()
-            .id("library")
-            .relative()
-            .size(px(28.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(8.))
-            .when(open, |button| button.bg(theme.fill))
-            .hover(|style| style.bg(theme.fill_hover))
-            .on_click(cx.listener(|this, _, _, cx| {
-                if this.library_view.is_some() {
-                    this.close_library(true, cx);
-                } else {
-                    this.open_library(Section::Journal, cx);
-                }
-            }))
-            .child(
-                svg()
-                    .path(icons::LIBRARY)
-                    .size(px(16.))
-                    .text_color(if running || open {
-                        theme.accent_ink
-                    } else {
-                        theme.ink_2
-                    }),
-            )
-            .when(running, |button| {
-                let share = if total > 0. {
-                    (received / total) as f32
-                } else {
-                    0.3
-                };
-                button.child(
-                    div()
-                        .absolute()
-                        .bottom(px(2.))
-                        .left(px(6.))
-                        .w(px(16.))
-                        .h(px(2.))
-                        .rounded(px(1.))
-                        .bg(theme.line)
-                        .child(
-                            div()
-                                .h_full()
-                                .w(gpui::relative(share.clamp(0.05, 1.)))
-                                .bg(theme.accent),
-                        ),
-                )
-            })
-    }
-
-    /// While the Library is open, the address shows it.
-    pub(super) fn render_library_address(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.library_view.as_ref()?;
-        let theme = &self.theme;
-        Some(
-            div()
-                .id("library-address")
-                .h(px(32.))
-                .flex_none()
-                .px(px(9.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .rounded(px(9.))
-                .bg(theme.fill)
-                .text_size(px(12.5))
-                .on_click(cx.listener(|this, _, _, cx| this.close_library(true, cx)))
-                .child(
-                    svg()
-                        .path(icons::LIBRARY)
-                        .size(px(15.))
-                        .text_color(theme.ink_2),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.ink)
-                        .child("Library"),
-                )
-                .child(
-                    div()
-                        .px(px(5.))
-                        .rounded(px(4.))
-                        .bg(theme.fill)
-                        .text_size(px(11.))
-                        .text_color(theme.ink_3)
-                        .child("Esc"),
-                )
-                .into_any_element(),
-        )
-    }
-
     /// The tab menu's snoozes, with when each ends at the right.
     pub(super) fn snooze_entries(&self, tab: Tab) -> Vec<crate::menu::Entry> {
         let choices = library::snooze_choices(library::now(), library::local_offset());
@@ -819,5 +649,13 @@ impl Shell {
             );
         }
         entries
+    }
+}
+
+fn history_page(url: &str, title: &str) -> Page {
+    Page {
+        url: url.to_string(),
+        title: title.to_string(),
+        front_secs: 0,
     }
 }

@@ -174,7 +174,10 @@ export function serveBrowserTools(dispatch: (request: BrowserRequest) => Promise
         return new Response(null, { status: 404 });
       }
       if (request.method !== "POST") return new Response(null, { status: 405 });
-      const frame = await request.json().catch(() => null);
+      const data = await request.json().catch(() => null);
+      const frame = typeof data === "object" && data !== null
+        ? data as { id?: unknown; jsonrpc?: unknown; method?: unknown; params?: { name?: unknown; arguments?: unknown } }
+        : null;
       const reply = (body: object) => Response.json({ jsonrpc: "2.0", id: frame?.id ?? null, ...body });
       if (!frame || frame.jsonrpc !== "2.0" || typeof frame.method !== "string") {
         return reply({ error: { code: -32600, message: "Invalid MCP request" } });

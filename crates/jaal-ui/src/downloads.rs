@@ -87,6 +87,28 @@ pub fn progress(download: &Download) -> Option<f32> {
     })
 }
 
+/// An icon for the file's kind, by its extension.
+pub fn icon(name: &str) -> &'static str {
+    use crate::icons;
+    let extension = name
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase())
+        .unwrap_or_default();
+    match extension.as_str() {
+        "zip" | "gz" | "tgz" | "tar" | "7z" | "rar" | "xz" | "bz2" | "zst" => icons::ARCHIVE,
+        "pdf" | "doc" | "docx" | "txt" | "md" | "rtf" | "odt" | "pages" | "csv" | "xls"
+        | "xlsx" | "ppt" | "pptx" | "key" | "epub" => icons::DOCUMENT,
+        "ics" | "ical" | "vcs" => icons::CALENDAR,
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "heic" | "avif" | "bmp" | "tiff" => {
+            icons::IMAGE
+        }
+        "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" => icons::VIDEO,
+        "mp3" | "wav" | "flac" | "m4a" | "aac" | "ogg" | "opus" => icons::AUDIO,
+        "exe" | "msi" | "msix" | "dmg" | "pkg" | "appx" | "deb" | "rpm" | "apk" => icons::APP,
+        _ => icons::FILE,
+    }
+}
+
 pub fn any_running(downloads: &[Download]) -> bool {
     downloads
         .iter()
@@ -110,7 +132,19 @@ mod tests {
             dangerous: false,
             can_resume: false,
             file_exists: true,
+            started: 0.,
         }
+    }
+
+    #[test]
+    fn a_file_gets_the_icon_for_its_kind() {
+        use crate::icons;
+        assert_eq!(icon("chromium-src.tar.gz"), icons::ARCHIVE);
+        assert_eq!(icon("Kolam Patterns.PDF"), icons::DOCUMENT);
+        assert_eq!(icon("flight-itinerary.ics"), icons::CALENDAR);
+        assert_eq!(icon("photo.heic"), icons::IMAGE);
+        assert_eq!(icon("jaal-setup.msi"), icons::APP);
+        assert_eq!(icon("README"), icons::FILE);
     }
 
     #[test]

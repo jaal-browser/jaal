@@ -96,9 +96,13 @@ test("MCP advertises only the fixed tools with short descriptions", async () => 
     headers: { "content-type": "application/json", ...(origin && { origin }) },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
+  const rpc = async (response: Response) =>
+    await response.json() as { result: {
+      capabilities: object; tools: { name: string }[]; content: unknown;
+    } };
   try {
-    expect((await (await request("initialize")).json()).result.capabilities).toEqual({ tools: {} });
-    const { result } = await (await request("tools/list")).json();
+    expect((await rpc(await request("initialize"))).result.capabilities).toEqual({ tools: {} });
+    const { result } = await rpc(await request("tools/list"));
     expect(result.tools.map((tool: { name: string }) => tool.name))
       .toEqual(["tabs", "open", "snapshot", "act", "read", "find", "screenshot", "sign_in", "request_takeover"]);
     // ASCII byte length is a conservative upper bound on byte-pair tokens.
@@ -107,7 +111,7 @@ test("MCP advertises only the fixed tools with short descriptions", async () => 
       .toBeLessThanOrEqual(descriptionBudget);
     expect((await request("tools/list", undefined, "https://example.test")).status).toBe(404);
     const call = await request("tools/call", { name: "snapshot", arguments: { tab: "a", title: "Reading" } });
-    expect((await call.json()).result.content).toEqual([
+    expect((await rpc(call)).result.content).toEqual([
       { type: "text", text: '{"method":"snapshot","title":"Reading","tab":"a"}' },
     ]);
   } finally {

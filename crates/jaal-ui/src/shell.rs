@@ -1,5 +1,13 @@
+mod accessors;
+mod address_view;
 mod bars;
+mod cleanup;
+mod cleanup_digest;
+mod cleanup_rules;
 mod downloads_view;
+mod drag_view;
+mod favicon_ops;
+mod library_button;
 mod library_ops;
 mod media_view;
 #[cfg(feature = "mock")]
@@ -8,6 +16,7 @@ mod settings_ops;
 mod setup;
 mod shortcuts;
 mod sidebar_frame;
+mod sidebar_placement;
 mod sidebar_view;
 mod site_panel;
 mod thread_browser;
@@ -81,7 +90,7 @@ actions!(
         DevToolsInspect,
         ViewSource,
         TaskManager,
-        ShowDownloads,
+        OpenAsk,
         ClearBrowsingData,
         NextTab,
         PreviousTab,
@@ -131,7 +140,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-shift-c", DevToolsInspect, None),
         KeyBinding::new("secondary-u", ViewSource, None),
         KeyBinding::new("shift-escape", TaskManager, None),
-        KeyBinding::new("secondary-j", ShowDownloads, None),
+        KeyBinding::new("secondary-j", OpenAsk, None),
         KeyBinding::new("secondary-shift-delete", ClearBrowsingData, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-pagedown", NextTab, None),
@@ -279,6 +288,8 @@ pub struct Shell {
     native_modal: bool,
     command_bar: Option<Hosted<CommandBar>>,
     composer_catalog: Rc<crate::composer::Catalog>,
+    /// The catalog's history pages, for the Library's History.
+    history_visits: Rc<Vec<crate::library_view::Visit>>,
     composer_catalog_task: Option<Task<()>>,
     composer_learning: crate::composer::Learning,
     composer_input: Option<Vec<(String, jaal_engine::Key)>>,
@@ -306,6 +317,7 @@ pub struct Shell {
     info: Option<WindowInfo>,
     /// Favorites, spaces and pinned items, and where it is saved.
     layout: Layout,
+    cleanup: cleanup::Cleanup,
     layout_path: Option<PathBuf>,
     strip: Vec<Tab>,
     /// New Today tabs awaiting their move in Chromium, oldest first.
@@ -340,12 +352,18 @@ pub struct Shell {
     library: crate::library::Library,
     library_path: Option<PathBuf>,
     library_view: Option<Hosted<crate::library_view::LibraryView>>,
+    /// The Library fading out after it closed, until its window goes.
+    library_leaving: Option<Hosted<crate::library_view::LibraryView>>,
     settings: crate::settings::Settings,
     settings_path: Option<PathBuf>,
     settings_error: Option<String>,
     settings_view: Option<Hosted<crate::settings_view::SettingsView>>,
     settings_status: Option<String>,
-    provider_status: (String, String),
+    /// jaal-ai's provider list: the cached one at start, then each check's.
+    pub(crate) providers: Option<crate::ai::providers::ProviderList>,
+    /// A provider being signed in or out, and what the row says meanwhile.
+    provider_busy: Option<(String, String)>,
+    provider_checking: bool,
     build_info: (String, String),
     #[cfg(target_os = "windows")]
     pub(crate) update_checking: bool,
@@ -408,10 +426,18 @@ pub struct Shell {
     /// A scroll run is going: `render` marks frames.
     bench_running: bool,
     focus_handle: FocusHandle,
+    /// Rows being pressed or dragged in the sidebar, and their springs.
+    drag: drag_view::DragView,
+    /// Rows picked with Ctrl and Shift.
+    selection: crate::drag::Selection,
+    /// Tab moves the sidebar asked the engine for and already shows, in
+    /// order, until the engine's events for them come.
+    expected_moves: std::collections::VecDeque<(Tab, usize)>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl Shell {
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub fn new(
         engine: Engine,
         engine_window: jaal_engine::Window,
@@ -428,6 +454,12 @@ impl Shell {
         });
         let profile_dir = match engine.profile_dir(engine_window) {
             Ok(dir) => Some(dir),
+            // The mock has no profile. This folder stands in for one, so a
+            // saved layout (favorites, folders, a sidebar width) can be set
+            // up before a screenshot.
+            Err(_) if engine.is_mock() && std::env::var_os("JAAL_UI_MOCK_PROFILE").is_some() => {
+                std::env::var_os("JAAL_UI_MOCK_PROFILE").map(PathBuf::from)
+            }
             Err(error) => {
                 log(&format!(
                     "ui: no profile folder, the sidebar won't be saved: {error}"
@@ -439,18 +471,9 @@ impl Shell {
         let (library, library_path) = Shell::load_library(profile_dir.as_deref());
         let layout = layout_path.as_deref().map(Layout::load).unwrap_or_default();
         let settings_path = profile_dir.as_deref().map(crate::settings::Settings::path);
-        let (settings, settings_error) = match settings_path
+        let (settings, settings_error) = profile_dir
             .as_deref()
-            .map(crate::settings::Settings::load)
-        {
-            Some(Ok(settings)) => (settings, None),
-            Some(Err(error)) => {
-                let message = format!("Could not read settings ({error}).");
-                log(&message);
-                (crate::settings::Settings::default(), Some(message))
-            }
-            None => (crate::settings::Settings::default(), None),
-        };
+            .map_or_else(Default::default, crate::settings::Settings::load_profile);
         let theme = Self::theme_with_settings(&layout.active().look, dark, &settings);
         let restoring = config.restore.then(|| layout.tabs.clone());
         let view = if engine.is_mock() {
@@ -477,6 +500,10 @@ impl Shell {
                     this.close_site_panel(cx);
                     this.close_menu(cx);
                     this.close_downloads(cx);
+                    // A drag can't outlive the window's focus, and Ctrl+W from
+                    // the page closes its own tab, not rows picked earlier.
+                    this.finish_drag(false, cx);
+                    this.selection.clear();
                 }
             }),
             cx.observe_window_appearance(window, move |this, window, cx| {
@@ -520,10 +547,9 @@ impl Shell {
         .detach();
 
         log(&format!("ui: {} test rows", config.fake_rows));
-        let learning_profile = engine
-            .refresh_composer(engine_window)
-            .ok()
-            .and(profile_dir.as_deref());
+        let composer_access = engine.refresh_composer(engine_window);
+        let private_window = matches!(composer_access, Err(jaal_engine::Error::Denied));
+        let learning_profile = composer_access.ok().and(profile_dir.as_deref());
         let mut this = Self {
             engine,
             engine_window,
@@ -545,6 +571,7 @@ impl Shell {
             native_modal: false,
             command_bar: None,
             composer_catalog: Rc::default(),
+            history_visits: Rc::default(),
             composer_catalog_task: None,
             composer_learning: crate::composer::Learning::open(learning_profile),
             composer_input: None,
@@ -563,7 +590,9 @@ impl Shell {
             extension_buttons: Rc::default(),
             info: None,
             layout,
-            layout_path,
+            // An off-the-record window can read its regular profile's rules.
+            // Its cleanup moves and folder items stay in memory.
+            layout_path: layout_path.filter(|_| !private_window),
             strip: Vec::new(),
             new_today: Vec::new(),
             tab_strip_sync_scheduled: false,
@@ -585,12 +614,18 @@ impl Shell {
             library,
             library_path,
             library_view: None,
+            library_leaving: None,
+            ai: crate::ai::Ai::new(profile_dir.as_deref(), &settings.ai, private_window),
             settings,
             settings_path,
             settings_error,
             settings_view: None,
             settings_status: None,
-            provider_status: ("Checking…".into(), "Checking…".into()),
+            providers: profile_dir
+                .as_deref()
+                .and_then(crate::ai::providers::cached),
+            provider_busy: None,
+            provider_checking: false,
             #[cfg(target_os = "windows")]
             build_info: crate::updates::build_info(),
             #[cfg(not(target_os = "windows"))]
@@ -604,8 +639,8 @@ impl Shell {
             update_status: String::new(),
             #[cfg(target_os = "windows")]
             update_restart: crate::updates::Restart::default(),
-            ai: crate::ai::Ai::new(profile_dir.as_deref()),
             thread_browser: thread_browser::BrowserWork::default(),
+            cleanup: cleanup::Cleanup::new(profile_dir.as_deref(), learning_profile.is_none(), cx),
             thread_view: None,
             selected_thread: None,
             thread_clock: false,
@@ -643,6 +678,9 @@ impl Shell {
             mock_loads: None,
             bench_running: false,
             focus_handle: cx.focus_handle(),
+            drag: Default::default(),
+            selection: Default::default(),
+            expected_moves: Default::default(),
             _subscriptions: subscriptions,
         };
         if engine.is_mock() {
@@ -686,21 +724,11 @@ impl Shell {
         if !this.ai.threads.is_empty() {
             this.start_thread_clock(cx);
         }
+        this.start_cleanup_clock(cx);
         this
     }
 
-    pub fn theme(&self) -> &Theme {
-        &self.theme
-    }
-
-    pub fn tabs(&self) -> &[TabRow] {
-        &self.tabs
-    }
-
-    pub(crate) fn active_row(&self) -> Option<&TabRow> {
-        self.tabs.iter().find(|row| Some(row.tab) == self.active)
-    }
-
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn on_engine_event(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
         self.on_thread_browser_event(&event, cx);
         let event_kind = match &event {
@@ -708,6 +736,9 @@ impl Shell {
             _ => EventKind::Other,
         };
         match event {
+            Event::BrowserLeasePaused(lease) | Event::BrowserLeaseEnded(lease)
+                if self.is_internal_cleanup_lease(lease) => {}
+
             #[cfg(feature = "mock")]
             Event::WindowClosed(closed)
                 if self.engine.is_mock() && closed == self.engine_window =>
@@ -900,6 +931,9 @@ impl Shell {
         };
         self.track_page(state.tab, &state.url, &state.title);
         let same_page = self.tabs[index].url == state.url;
+        let new_web_tab = !(self.tabs[index].url.starts_with("http://")
+            || self.tabs[index].url.starts_with("https://"))
+            && (state.url.starts_with("http://") || state.url.starts_with("https://"));
         let current = self.tabs[index].favicon.take();
         if same_page
             && state.favicon.is_none()
@@ -936,12 +970,21 @@ impl Shell {
             self.on_tab_audio(state.tab, state.audible);
         }
         if state.active && self.active != Some(state.tab) {
+            self.end_cleanup_digest_on_activation(state.tab);
             self.hide_thread(false, cx);
-            self.track_front(self.active, state.tab);
+            let previous_tab = self.active;
+            let previous_was_visible = previous_tab
+                .and_then(|tab| self.tracks.get(&tab))
+                .and_then(|track| track.front_since)
+                .is_some_and(|since| since.elapsed() >= std::time::Duration::from_secs(3));
+            self.track_front(previous_tab, state.tab);
             if self.pending_library_close {
                 self.close_library(false, cx);
             }
             self.active = Some(state.tab);
+            if previous_was_visible && let Some(previous) = previous_tab {
+                self.schedule_cleanup_digest(previous, cx);
+            }
             // Find belongs to the page it searched, as in Chrome's tabs.
             if self.find_bar_tab().is_some_and(|tab| tab != state.tab) {
                 self.close_find_bar(false, cx);
@@ -949,6 +992,9 @@ impl Shell {
             self.on_active_changed(state.tab, cx);
             // Badges and icons are per tab.
             self.refresh_extensions(cx);
+        }
+        if new_web_tab {
+            self.route_cleanup_tab(state.tab);
         }
         self.sync_crash_view(cx);
         cx.notify();
@@ -1064,7 +1110,11 @@ impl Shell {
                 .absolute()
                 .size_full(),
             )
-            .child(favicons::render(row.icon.as_ref(), theme.ink_3, 16.))
+            .child(favicons::render(
+                row.icon.as_ref(),
+                favicons::Ground::of(theme),
+                16.,
+            ))
             .when(!badge.is_empty(), |button| {
                 // Chrome's badge: the extension's color, white text, over the
                 // icon's bottom-right corner.
@@ -1088,68 +1138,6 @@ impl Shell {
                         .child(badge),
                 )
             })
-    }
-
-    fn favicon_for(
-        &self,
-        tab: Tab,
-        id: Option<ImageId>,
-        current: Option<(ImageId, Arc<RenderImage>)>,
-    ) -> Option<(ImageId, Arc<RenderImage>)> {
-        let id = id?;
-        if current.as_ref().is_some_and(|(known, _)| *known == id) {
-            return current;
-        }
-        let image = match self.engine.copy_tab_favicon(tab, id) {
-            Ok(png) => Ok(favicons::decode(&png)),
-            Err(jaal_engine::Error::Unsupported) => self.engine.copy_image(id).map(render_image),
-            Err(error) => Err(error),
-        };
-        match image {
-            Ok(Some(render)) => Some((id, render)),
-            Ok(None) => {
-                log(&format!("ui: favicon {} could not be decoded", id.0));
-                current
-            }
-            // The icon changed again before this event arrived; the event
-            // with the newer ID is already on its way. Keep what's shown.
-            Err(jaal_engine::Error::Gone) => current,
-            Err(error) => {
-                log(&format!("ui: could not copy favicon {}: {error}", id.0));
-                current
-            }
-        }
-    }
-
-    fn notify_favicon_views(&self, cx: &mut Context<Self>) {
-        if let Some(bar) = &self.command_bar {
-            bar.entity.update(cx, |_, cx| cx.notify());
-        }
-        if let Some(library) = &self.library_view {
-            library.entity.update(cx, |_, cx| cx.notify());
-        }
-        if let Some(settings) = &self.settings_view {
-            settings.entity.update(cx, |_, cx| cx.notify());
-        }
-    }
-
-    fn page_favicon(
-        &self,
-        surface: &'static str,
-        url: &str,
-        live: Option<&TabRow>,
-    ) -> gpui::AnyElement {
-        let url = live.map_or(url, |row| row.url.as_str());
-        let image = match live {
-            Some(row) => row
-                .favicon
-                .as_ref()
-                .map(|(_, image)| image.clone())
-                .or_else(|| self.favicons.cached(url)),
-            None => self.favicons.image(url),
-        };
-        self.favicons
-            .render_page(surface, url, image.as_ref(), self.theme.ink_3, 16.)
     }
 
     /// A scroll over the sidebar. Mostly sideways, it is a swipe between
@@ -1209,6 +1197,8 @@ impl Shell {
                     self.close_settings(true, cx);
                 } else if let Some(thread) = &self.selected_thread {
                     self.shelve_thread(&thread.id.clone(), cx);
+                } else if !self.selection.is_empty() && !self.typing(window, cx) {
+                    self.close_selection(cx);
                 } else {
                     self.close_active_tab();
                 }
@@ -1234,6 +1224,7 @@ impl Shell {
             Shortcut::GoForward => self.navigate_active(NavAction::Forward),
             Shortcut::ReloadHard => self.run_tab_command(TabCommand::ReloadHard),
             Shortcut::Command(command) => self.run_tab_command(command),
+            Shortcut::OpenAsk => self.open_command_bar(BarMode::Ask, cx),
             Shortcut::ShowDownloads => {
                 self.open_library(crate::library_view::Section::Downloads, cx)
             }
@@ -1446,6 +1437,7 @@ impl Shell {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_top_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
         let maximized = self
@@ -1598,113 +1590,6 @@ impl Shell {
                 )
             })
     }
-
-    fn render_address(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = &self.theme;
-        let field = div()
-            .id("address")
-            .h(px(32.))
-            .flex_none()
-            .px(px(9.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .rounded(px(9.))
-            .text_size(px(12.5))
-            .line_height(px(18.))
-            .overflow_hidden();
-        let (host, path) = self
-            .active_row()
-            .map(|row| split_url(&row.url))
-            .unwrap_or_default();
-        let loading = self.active_row().is_some_and(|row| row.loading);
-        field
-            .relative()
-            .when(loading, |field| {
-                // The design's loading mark: an accent line along the
-                // field's bottom edge.
-                field.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .bottom_0()
-                        .h(px(2.))
-                        .w(gpui::relative(0.55))
-                        .bg(theme.accent),
-                )
-            })
-            .bg(theme.fill)
-            .hover(|style| style.bg(theme.line))
-            .on_click(cx.listener(|this, _, _, cx| this.edit_address(cx)))
-            .child(if host.is_empty() {
-                div()
-                    .flex_1()
-                    .truncate()
-                    .text_color(theme.ink_3)
-                    .child("Search or enter address")
-            } else {
-                div()
-                    .flex_1()
-                    .flex()
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .flex_none()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.ink)
-                            .child(host),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(theme.ink_2)
-                            .child(path),
-                    )
-            })
-            // Pinned extensions, after the address as in Chrome's toolbar and
-            // Zen's.
-            .children(
-                self.extensions
-                    .iter()
-                    .filter(|row| row.info.pinned)
-                    .map(|row| self.render_extension_button(row, cx).into_any_element())
-                    .collect::<Vec<_>>(),
-            )
-            // The site panel's button at the right end, as in Zen.
-            .child({
-                let site_button = self.site_button.clone();
-                div()
-                    .id("site-controls")
-                    .relative()
-                    .size(px(22.))
-                    .mr(px(-3.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(6.))
-                    .when(self.site_panel_open, |button| button.bg(theme.line))
-                    .hover(|style| style.bg(theme.line))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.toggle_site_panel(window, cx);
-                    }))
-                    .child(
-                        canvas(move |bounds, _, _| site_button.set(bounds), |_, _, _, _| {})
-                            .absolute()
-                            .size_full(),
-                    )
-                    .child(
-                        svg()
-                            .path(icons::SITE)
-                            .size(px(16.))
-                            .flex_none()
-                            .text_color(theme.ink_2),
-                    )
-            })
-    }
 }
 
 fn tab_element_id(tab: Tab) -> usize {
@@ -1768,222 +1653,7 @@ enum EventKind {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_native_anchor_follows_the_sidebar_side_and_expanded_view() {
-        let anchor = |right, viewport, x| {
-            bounds_to_rect(
-                Bounds::new(gpui::point(px(x), px(42.)), gpui::size(px(20.), px(20.))),
-                sidebar_origin_x(right, 1000, px(viewport)),
-            )
-        };
-        assert_eq!(anchor(false, 236., 204.).x, 204);
-        assert_eq!(anchor(true, 236., 204.).x, 968);
-        // The same address button shifts inside the expanded child view.
-        assert_eq!(anchor(true, 312., 280.).x, 968);
-        assert_eq!(anchor(true, 312., 60.).x, 748);
-    }
-
-    #[test]
-    fn a_url_splits_into_the_host_and_the_rest() {
-        assert_eq!(
-            split_url("https://www.example.com/a/b?c=d"),
-            ("example.com".into(), "/a/b?c=d".into())
-        );
-        assert_eq!(
-            split_url("https://example.com/"),
-            ("example.com".into(), String::new())
-        );
-        assert_eq!(
-            split_url("https://example.com"),
-            ("example.com".into(), String::new())
-        );
-        assert_eq!(
-            split_url("file:///C:/src/jaal/engine/test/m2-page.html"),
-            ("file".into(), "/m2-page.html".into())
-        );
-        assert_eq!(split_url(""), (String::new(), String::new()));
-    }
-
-    #[test]
-    fn a_tab_is_labelled_by_its_title_or_else_its_address() {
-        assert_eq!(
-            tab_label("Example Domain", "https://example.com/"),
-            "Example Domain"
-        );
-        assert_eq!(
-            tab_label("", "https://example.com/docs"),
-            "example.com/docs"
-        );
-        assert_eq!(tab_label("  ", ""), "New tab");
-    }
-
-    #[test]
-    fn engine_pixels_become_an_image_and_a_wrong_size_is_refused() {
-        let image = render_image(jaal_engine::Image {
-            width: 2,
-            height: 1,
-            bgra: vec![0, 0, 255, 255, 255, 0, 0, 128],
-        })
-        .expect("a 2 by 1 image with 8 bytes");
-        assert_eq!(
-            image.size(0),
-            gpui::size(gpui::DevicePixels(2), gpui::DevicePixels(1))
-        );
-        // GPUI draws these bytes as they are: BGRA, straight alpha.
-        assert_eq!(
-            image.as_bytes(0),
-            Some(&[0, 0, 255, 255, 255, 0, 0, 128][..])
-        );
-
-        assert!(
-            render_image(jaal_engine::Image {
-                width: 2,
-                height: 2,
-                bgra: vec![0; 8],
-            })
-            .is_none()
-        );
-    }
-}
+mod tests;
 
 #[cfg(all(test, feature = "mock-test"))]
-mod mock {
-    mod tests {
-        use super::super::*;
-        use crate::library::How;
-        use crate::menu::Action;
-        use crate::sidebar::Node;
-        use gpui::{KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
-        use jaal_engine::mock::MockEngine;
-        use sidebar_view::{Dragged, Target};
-
-        const PINNED: &str = "https://example.org/";
-        const OTHER: &str = "https://example.com/";
-
-        fn browser(cx: &mut TestAppContext) -> (MockEngine, gpui::WindowHandle<Shell>) {
-            let (mock, events) = MockEngine::new();
-            let window = cx.update(|cx| {
-                crate::bind_keys(cx);
-                crate::start_browser(
-                    mock.engine(),
-                    Config {
-                        urls: vec![OTHER.into(), PINNED.into()],
-                        restore: false,
-                        startup_pages: false,
-                        fake_rows: 0,
-                        dark: Some(false),
-                        frameless: false,
-                        shared_overlay: false,
-                        bench: Default::default(),
-                    },
-                    events,
-                    Default::default(),
-                    cx,
-                )
-                .expect("mock browser window")
-            });
-            cx.run_until_parked();
-            (mock, window)
-        }
-
-        fn pin(window: gpui::WindowHandle<Shell>, cx: &mut TestAppContext) -> Tab {
-            let tab = window
-                .update(cx, |shell, _, cx| {
-                    let tab = shell
-                        .tabs()
-                        .iter()
-                        .find(|row| row.url == PINNED)
-                        .unwrap()
-                        .tab;
-                    shell.drop_on(Target::PinnedEnd, Dragged::Tab(tab), cx);
-                    shell.activate_tab(tab, cx);
-                    tab
-                })
-                .unwrap();
-            cx.run_until_parked();
-            tab
-        }
-
-        #[gpui::test]
-        fn closing_a_pinned_tab_removes_the_pin_and_reopens_in_today(cx: &mut TestAppContext) {
-            let (_mock, window) = browser(cx);
-            pin(window, cx);
-            cx.simulate_keystrokes(window.into(), "secondary-w");
-            window
-                .update(cx, |shell, _, _| {
-                    assert!(shell.layout.active().pinned.is_empty());
-                    assert!(shell.tabs().iter().all(|row| row.url != PINNED));
-                    let [task] = shell.library.tasks.as_slice() else {
-                        panic!("expected one closed task");
-                    };
-                    assert_eq!(task.how, How::Closed);
-                    assert_eq!(task.last_page().unwrap().url, PINNED);
-                })
-                .unwrap();
-            cx.simulate_keystrokes(window.into(), "secondary-shift-t");
-            cx.simulate_keystrokes(window.into(), "secondary-shift-t");
-            window
-                .update(cx, |shell, _, _| {
-                    assert!(shell.layout.active().pinned.is_empty());
-                    let today = shell.today_tabs(shell.layout.active_space);
-                    assert_eq!(
-                        shell
-                            .tabs()
-                            .iter()
-                            .filter(|row| row.url == PINNED && today.contains(&row.tab))
-                            .count(),
-                        1
-                    );
-                })
-                .unwrap();
-        }
-
-        #[gpui::test]
-        fn unloaded_pin_stays_until_its_close_button_is_used(cx: &mut TestAppContext) {
-            let (_mock, window) = browser(cx);
-            let tab = pin(window, cx);
-            window
-                .update(cx, |shell, window, cx| {
-                    shell.run_menu_action(Action::UnloadTab(tab), window, cx);
-                })
-                .unwrap();
-            cx.run_until_parked();
-            window
-                .update(cx, |shell, window, _| {
-                    let [Node::Item(pin)] = shell.layout.active().pinned.as_slice() else {
-                        panic!("expected the pin to stay");
-                    };
-                    assert_eq!(pin.url, PINNED);
-                    assert!(shell.tabs().iter().all(|row| row.url != PINNED));
-                    assert!(shell.library.tasks.is_empty());
-                    window.focus(&shell.focus_handle);
-                })
-                .unwrap();
-            cx.simulate_keystrokes(window.into(), "tab");
-            // GPUI buttons activate on release.
-            VisualTestContext::from_window(window.into(), cx).simulate_event(KeyUpEvent {
-                keystroke: Keystroke::parse("enter").unwrap(),
-            });
-            window
-                .update(cx, |shell, _, _| {
-                    assert!(shell.layout.active().pinned.is_empty());
-                    let [task] = shell.library.tasks.as_slice() else {
-                        panic!("expected one closed task");
-                    };
-                    assert_eq!(task.how, How::Closed);
-                    assert_eq!(task.last_page().unwrap().url, PINNED);
-                })
-                .unwrap();
-            cx.simulate_keystrokes(window.into(), "secondary-shift-t");
-            window
-                .update(cx, |shell, _, _| {
-                    assert!(shell.layout.active().pinned.is_empty());
-                    assert!(shell.tabs().iter().any(|row| row.url == PINNED));
-                })
-                .unwrap();
-        }
-    }
-}
+mod mock;

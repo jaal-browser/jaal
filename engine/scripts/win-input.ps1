@@ -10,6 +10,7 @@
 #   win-input.ps1 type <text>              types the text into the focused window
 #   win-input.ps1 place <hwnd> <x> <y> <w> <h>   moves and resizes the window
 #   win-input.ps1 show <hwnd> <minimize|maximize|restore>
+#   win-input.ps1 postclickseries <hwnd> <clickhwnd> <x> <y> <prefix> <n>   click, then n frames of hwnd
 #   win-input.ps1 state <hwnd>             -> minimized, maximized or normal
 #   win-input.ps1 foreground               -> the foreground window's handle
 #   win-input.ps1 shot <hwnd> <png>        screenshot of the window's rectangle
@@ -39,6 +40,14 @@
 #   win-input.ps1 image-contrast <png> <x> <y> <radius>
 #                                          largest channel range in a square
 #   win-input.ps1 postright <hwnd> <x> <y> right click, posted the same way
+#   win-input.ps1 postmodclick <hwnd> <x> <y> <ctrl|shift>
+#                                          left click with Ctrl or Shift held,
+#                                          as the button messages' MK_ flags
+#   win-input.ps1 postwheel <hwnd> <x> <y> <notches> <up|down>
+#                                          a vertical wheel turn, posted
+#   win-input.ps1 postdraghold <hwnd> <x1> <y1> <x2> <y2>
+#                                          postdrag without the release
+#   win-input.ps1 postrelease <hwnd> <x> <y> releases the left button
 #   win-input.ps1 postdrag <hwnd> <x1> <y1> <x2> <y2>   left-button drag from
 #                                          one client point to another, posted
 #   win-input.ps1 close <hwnd>             asks the window to close, as its close
@@ -404,6 +413,16 @@ switch ($Command) {
       [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, $lp)  # WM_LBUTTONUP
     }
   }
+  "postmodclick" {
+    # The button messages carry the held keys in wParam. The keyboard itself
+    # is never touched, so nothing else sees Ctrl or Shift go down.
+    $h = [IntPtr][long]$A
+    $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))
+    $key = switch ($D) { "ctrl" { 0x0008 } "shift" { 0x0004 } default { throw "postmodclick: ctrl or shift, not $D" } }
+    [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]$key, $lp)        # WM_MOUSEMOVE
+    [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr](1 -bor $key), $lp)  # WM_LBUTTONDOWN
+    [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]$key, $lp)        # WM_LBUTTONUP
+  }
   "postright" {
     $h = [IntPtr][long]$A
     $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))
@@ -428,6 +447,26 @@ switch ($Command) {
     Start-Sleep -Milliseconds 120
     [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, (& $at $to[0] $to[1]))
   }
+  "postdraghold" {
+    # The same press and moves as postdrag, with the button still down, for
+    # a picture of a drag or a key pressed during one.
+    $h = [IntPtr][long]$A
+    $from = @([int]$B, [int]$C); $to = @([int]$D, [int]$E)
+    $at = { param($x, $y) [IntPtr](([int]$y -shl 16) -bor ([int]$x -band 0xFFFF)) }
+    [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]0, (& $at $from[0] $from[1]))
+    [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr]1, (& $at $from[0] $from[1]))
+    Start-Sleep -Milliseconds 80
+    for ($i = 1; $i -le 12; $i++) {
+      $x = $from[0] + ($to[0] - $from[0]) * $i / 12
+      $y = $from[1] + ($to[1] - $from[1]) * $i / 12
+      [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]1, (& $at $x $y))  # WM_MOUSEMOVE, MK_LBUTTON
+      Start-Sleep -Milliseconds 30
+    }
+  }
+  "postrelease" {
+    $lp = [IntPtr](([int]$C -shl 16) -bor ([int]$B -band 0xFFFF))
+    [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x0202, [IntPtr]0, $lp)  # WM_LBUTTONUP
+  }
   "close" { [void][JaalWin]::PostMessageW([IntPtr][long]$A, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_CLOSE
   "printseries" {
     # C pictures of window A, D ms apart, as B-0.png, B-1.png...: frames of
@@ -444,6 +483,32 @@ switch ($Command) {
       $bmp.Save("$B-$i.png"); $bmp.Dispose()
       Start-Sleep -Milliseconds ([int]$D)
     }
+  }
+  "postclickseries" {
+    # Posts a click to window B at (C, D) in its client pixels, then takes
+    # F pictures of window A as fast as it can, as E-0.png, E-1.png...: an
+    # animation the click starts, from its first frame. One process, so
+    # PowerShell's start-up doesn't fall between the click and the frames.
+    $target = [IntPtr][long]$B
+    $lp = [IntPtr](([int]$D -shl 16) -bor ([int]$C -band 0xFFFF))
+    [void][JaalWin]::PostMessageW($target, 0x0200, [IntPtr]0, $lp)
+    [void][JaalWin]::PostMessageW($target, 0x0201, [IntPtr]1, $lp)
+    [void][JaalWin]::PostMessageW($target, 0x0202, [IntPtr]0, $lp)
+    $h = [IntPtr][long]$A
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $times = @()
+    for ($i = 0; $i -lt [int]$F; $i++) {
+      $r = New-Object JaalWin+RECT
+      [void][JaalWin]::GetWindowRect($h, [ref]$r)
+      $bmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, $r.Right - $r.Left)), ([Math]::Max(1, $r.Bottom - $r.Top))
+      $g = [System.Drawing.Graphics]::FromImage($bmp)
+      $dc = $g.GetHdc()
+      [void][JaalWin]::PrintWindow($h, $dc, 2)
+      $g.ReleaseHdc($dc); $g.Dispose()
+      $times += $clock.ElapsedMilliseconds
+      $bmp.Save("$E-$i.png"); $bmp.Dispose()
+    }
+    $times -join " "
   }
   "postmove" {
     # The pointer moving over the window at client pixel (B, C), with no
@@ -464,6 +529,22 @@ switch ($Command) {
     $amount = if ($D -eq "left") { -120 } else { 120 }
     $wp = [IntPtr](($amount -band 0xFFFF) -shl 16)
     [void][JaalWin]::PostMessageW($h, 0x020E, $wp, $lp)  # WM_MOUSEHWHEEL
+  }
+  "postwheel" {
+    # D notches of the wheel at client pixel (B, C), E "up" or "down",
+    # posted so the pointer and the foreground stay the user's. Wheel
+    # messages carry screen coordinates.
+    $h = [IntPtr][long]$A
+    $p = New-Object JaalWin+POINT
+    $p.X = [int]$B; $p.Y = [int]$C
+    [void][JaalWin]::ClientToScreen($h, [ref]$p)
+    $lp = [IntPtr](([int]$p.Y -shl 16) -bor ([int]$p.X -band 0xFFFF))
+    $amount = if ($E -eq "up") { 120 } else { -120 }
+    $wp = [IntPtr](($amount -band 0xFFFF) -shl 16)
+    for ($i = 0; $i -lt [int]$D; $i++) {
+      [void][JaalWin]::PostMessageW($h, 0x020A, $wp, $lp)  # WM_MOUSEWHEEL
+      Start-Sleep -Milliseconds 15
+    }
   }
   "postxbutton" {
     # The mouse's back (D = 1) or forward (D = 2) button at client pixel
@@ -499,6 +580,7 @@ switch ($Command) {
     # A key without modifiers, by name (enter, esc, f3...).
     $h = [IntPtr][long]$A
     $vk = VirtualKey $B.ToLower()
+    if ($C -eq "timestamp") { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
     [void][JaalWin]::PostMessageW($h, 0x0100, [IntPtr][int]$vk, [IntPtr]1)  # WM_KEYDOWN
     [void][JaalWin]::PostMessageW($h, 0x0101, [IntPtr][int]$vk, [IntPtr]0xC0000001L)  # WM_KEYUP
   }

@@ -73,6 +73,7 @@ pub struct CommandState {
     pub tab: Option<ActiveTab>,
 }
 
+#[expect(clippy::too_many_lines, reason = "predates the slop gates")]
 pub fn commands(state: &CommandState) -> Vec<Command> {
     let command = |run: Run, title: &str, words: &'static str, keys: &'static str, icon| Command {
         run,
@@ -138,7 +139,7 @@ pub fn commands(state: &CommandState) -> Vec<Command> {
             Run::Shortcut(Shortcut::ShowDownloads),
             "Downloads",
             "files library",
-            "Ctrl J",
+            "",
             icons::DOWNLOAD,
         ),
         command(

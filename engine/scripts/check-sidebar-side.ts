@@ -1,11 +1,14 @@
-// `bun engine/scripts/check-sidebar-side.ts`: the sidebar on the right.
+// `bun engine/scripts/check-sidebar-side.ts`: the sidebar's width and side.
 //
-// The sidebar button's right-click menu puts the sidebar at the window's
-// right edge, with the page to its left, and back. The choice is the
-// window's, saved with the sidebar, so it stays after a restart.
+// Dragging the sidebar's right edge makes it wider, and the sidebar button's
+// right-click menu puts it at the window's right edge, with the page to its
+// left. Both are the window's, saved with the sidebar, so they stay after a
+// restart. Then the menu puts it back on the left, and a double click on the
+// edge puts back the design's 236 DIPs.
 //
 // Needs a built engine and the UI library in out/Release. It never moves the
-// pointer or takes the foreground: clicks are posted to the sidebar.
+// pointer or takes the foreground: the drag and clicks are posted to the
+// sidebar's window.
 
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -28,11 +31,13 @@ import {
 } from "./accept";
 
 const profile = profileDir("engine-sidebar-side", "check");
-rmSync(profile, { recursive: true, force: true });
-const log = join(profile, "..", "check-ui.log");
 const layoutFile = join(profile, "Default", "jaal-sidebar.json");
+// One log per start, so the first run's log stays to read.
+let log = "";
+let starts = 0;
 
 function start() {
+  log = join(profile, "..", `check-ui-${++starts}.log`);
   rmSync(log, { force: true });
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
     env: { ...process.env, JAAL_UI_URL: "https://example.com/", JAAL_UI_LOG: log },
@@ -47,26 +52,43 @@ async function windows(pid: number) {
   const main = await waitFor("the browser window", 10_000, () => topLevel(pid).find((w) => w.owner === "0"));
   await waitFor("the page", 30_000, () => /TabState.*example\.com/.test(readLog(log)));
   await sleep(1500);
-  const sidebar = () => sharedOverlayRequested()
-    ? sharedRegion(main.hwnd, log, "sidebar")! : children(main.hwnd)
+  const find = () => sharedOverlayRequested()
+    ? sharedRegion(main.hwnd, log, "sidebar") : children(main.hwnd)
       .filter((c) => c.visible && c.className === "Zed::Window")
       .sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
-  return { scale, main, sidebar };
+  await waitFor("the sidebar", 5_000, find);
+  const sidebar = () => find()!;
+  const px = (v: number) => Math.round(v * scale);
+  // A relayout can briefly leave no sidebar window; 0 lets waits retry.
+  const width = () => {
+    const found = find();
+    return found ? Math.round((found.rect.right - found.rect.left) / scale) : 0;
+  };
+  return { main, sidebar, px, width, middle: (main.rect.left + main.rect.right) / 2 };
 }
 
-const savedRight = () => {
+const saved = () => {
   try {
-    return JSON.parse(readFileSync(layoutFile, "utf8")).sidebar_right === true;
+    return JSON.parse(readFileSync(layoutFile, "utf8")) as { sidebar_width?: number; sidebar_right?: boolean };
   } catch {
-    return false;
+    return {};
   }
 };
 
 let run = start();
 try {
-  const { scale, main, sidebar } = await windows(run.browser.pid);
-  const px = (v: number) => Math.round(v * scale);
-  const middle = (main.rect.left + main.rect.right) / 2;
+  const { main, sidebar, px, width, middle } = await windows(run.browser.pid);
+
+  // The edge is the sidebar's last 6 DIPs; drag it 100 DIPs right, at a
+  // height clear of the top row and the foot.
+  ps("postdrag", sidebar().hwnd, px(233), px(400), px(333), px(400));
+  const dragged = await waitFor("the new width", 5_000, () => /ui: sidebar width 336/.test(readLog(log))).catch(() => false);
+  await waitFor("the new width to be applied and saved", 5_000, () => width() === 336 && saved().sidebar_width === 336).catch(() => false);
+  record(
+    "sidebar side: dragging the edge 100 DIPs widens the sidebar by 100",
+    dragged === true && width() === 336 && saved().sidebar_width === 336,
+    `sidebar window ${width()} DIPs; saved ${saved().sidebar_width}`,
+  );
 
   // The sidebar button, first in the top row; its menu's one entry.
   ps("postright", sidebar().hwnd, px(10 + 13), px(21));
@@ -81,7 +103,12 @@ try {
     `sidebar ${side.rect.left}..${side.rect.right}, window ${main.rect.left}..${main.rect.right}`,
   );
   ps("print", main.hwnd, join(profile, "..", "right.png"));
-  record("sidebar side: the choice is saved with the sidebar", savedRight(), `sidebar_right: ${savedRight()}`);
+  record("sidebar side: the choice is saved with the sidebar", saved().sidebar_right === true, `sidebar_right: ${saved().sidebar_right}`);
+
+  // A killed browser can still hold the profile when the next one starts,
+  // and that one then hands its window to the dying process and quits.
+  ps("close", main.hwnd);
+  await Promise.race([run.browser.exited, sleep(20_000)]);
 } catch (error) {
   record("sidebar side", false, String(error instanceof Error ? error.message : error));
 } finally {
@@ -89,18 +116,16 @@ try {
 }
 run.foreground();
 
-// After a restart it is still on the right, and the menu puts it back.
 run = start();
 try {
-  const { scale, main, sidebar } = await windows(run.browser.pid);
-  const px = (v: number) => Math.round(v * scale);
-  const middle = (main.rect.left + main.rect.right) / 2;
+  const { main, sidebar, px, width, middle } = await windows(run.browser.pid);
   const after = sidebar();
   record(
-    "sidebar side: after a restart the sidebar is still on the right",
-    after.rect.left > middle,
-    `sidebar ${after.rect.left}..${after.rect.right}`,
+    "sidebar side: after a restart the sidebar is still on the right, as wide",
+    after.rect.left > middle && width() === 336,
+    `sidebar ${after.rect.left}..${after.rect.right}, ${width()} DIPs`,
   );
+
   const sidebarX = sharedOverlayRequested() ? sharedRegion(main.hwnd, log, "sidebar")!.x : 0;
   ps("postright", after.hwnd, sidebarX + px(10 + 13), px(21));
   await sleep(700);
@@ -109,8 +134,17 @@ try {
   await sleep(800);
   record(
     "sidebar side: and the menu puts it back on the left",
-    back === true && sidebar().rect.right < middle && !savedRight(),
+    back === true && sidebar().rect.right < middle && saved().sidebar_right !== true,
     `sidebar ${sidebar().rect.left}..${sidebar().rect.right}`,
+  );
+
+  ps("postdoubleclick", sidebar().hwnd, px(333), px(400));
+  const reset = await waitFor("the design's width", 5_000, () => /ui: sidebar width 236/.test(readLog(log))).catch(() => false);
+  await waitFor("the reset width to be applied and saved", 5_000, () => width() === 236 && saved().sidebar_width === 236).catch(() => false);
+  record(
+    "sidebar side: a double click on the edge puts back 236 DIPs",
+    reset === true && width() === 236 && saved().sidebar_width === 236,
+    `sidebar window ${width()} DIPs; saved ${saved().sidebar_width}`,
   );
 } catch (error) {
   record("sidebar side after a restart", false, String(error instanceof Error ? error.message : error));

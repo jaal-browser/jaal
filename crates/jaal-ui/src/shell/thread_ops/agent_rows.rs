@@ -1,0 +1,64 @@
+use super::*;
+
+impl Shell {
+    pub(super) fn agent_tab_rows(
+        &self,
+        thread_id: &str,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        self.browser_thread_tabs(thread_id)
+            .into_iter()
+            .map(|work| {
+                let tab = work.tab;
+                let thread_id = thread_id.to_owned();
+                let status = if work.paused {
+                    "You took over"
+                } else if work.approvals.is_empty() {
+                    "Agent tab"
+                } else {
+                    "Waiting for approval"
+                };
+                div()
+                    .id(gpui::SharedString::from(format!(
+                        "agent-tab-{}",
+                        tab_element_id(tab)
+                    )))
+                    .relative()
+                    .ml(px(18.))
+                    .px(px(9.))
+                    .h(px(32.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .text_color(self.theme.ink_2)
+                    .hover(|row| row.bg(self.theme.fill_hover))
+                    .child(div().truncate().flex_1().child(work.title))
+                    .child(div().text_color(self.theme.accent_ink).child(status))
+                    .children(crate::thread_browser_view::fixture_target("agent-tab"))
+                    .when(work.paused && work.approvals.is_empty(), |row| {
+                        row.child(
+                            div()
+                                .id(gpui::SharedString::from(format!(
+                                    "agent-tab-give-back-{}",
+                                    tab_element_id(tab)
+                                )))
+                                .relative()
+                                .px(px(4.))
+                                .underline()
+                                .child("Give back")
+                                .children(crate::thread_browser_view::fixture_target("give-back"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.give_back_browser_tab(&thread_id, tab, cx);
+                                })),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.activate_tab(tab, cx)))
+                    .into_any_element()
+            })
+            .collect()
+    }
+}

@@ -620,8 +620,8 @@ typedef struct jaal_engine_api {
   // ("in_progress", "complete", "cancelled" or "interrupted"), "paused",
   // "received" and "total" (bytes; total 0 when unknown), "seconds_left"
   // (-1 when unknown), "dangerous" (Chrome holds it until download_act
-  // keeps or discards it), "can_resume" and "file_exists". Sizes work as in
-  // extensions_list.
+  // keeps or discards it), "can_resume", "file_exists" and, from Dec 2026
+  // engines, "started" (Unix seconds). Sizes work as in extensions_list.
   jaal_status (*downloads_list)(jaal_handle window,
                                 char* json,
                                 uint32_t json_size,
@@ -871,21 +871,15 @@ typedef struct jaal_engine_api {
 
   // Snapshot the primary document as {nodes: [{ref, role, name, children,
   // ...}]}, in tree order. Only one snapshot or batch can run per lease.
-  jaal_status (*browser_snapshot)(jaal_handle tab,
-                                  uint64_t epoch,
-                                  jaal_browser_reply reply,
-                                  void* user_data);
+  jaal_status (*browser_snapshot)(jaal_handle tab, uint64_t epoch, jaal_browser_reply reply, void* user_data);
 
   // `request` is a JSON array of {type, ref, ...}. Types are click, fill
   // (text), press (key), select (label), and scroll (delta_x, delta_y).
   // Each completed action adds {upsert: [node], removed: [ref]} to `diffs`.
   // A stopped batch includes `stopped` with an error, such as `stale_ref`,
   // alongside the completed diffs. A raw CDP {method: ...} request is denied.
-  jaal_status (*browser_act)(jaal_handle tab,
-                             uint64_t epoch,
-                             const char* request,
-                             jaal_browser_reply reply,
-                             void* user_data);
+  jaal_status (*browser_act)(jaal_handle tab, uint64_t epoch, const char* request,
+                             jaal_browser_reply reply, void* user_data);
 
   // 1.17. Copies the current tab favicon at 32 px. Use the image ID from
   // a tab state event to avoid reading the icon of a later navigation.
@@ -924,26 +918,14 @@ typedef struct jaal_engine_api {
 
   // ABI 1.20. Autoplay exception for the HTTP(S) origin of url.
   // False removes the exception. Changes take effect on the next load.
-  jaal_status (*get_site_autoplay)(jaal_handle window,
-                                  const char* url,
-                                  uint8_t* out_allowed);
-  jaal_status (*set_site_autoplay)(jaal_handle window,
-                                  const char* url,
-                                  uint8_t allowed);
+  jaal_status (*get_site_autoplay)(jaal_handle window, const char* url, uint8_t* out_allowed);
+  jaal_status (*set_site_autoplay)(jaal_handle window, const char* url, uint8_t allowed);
 
-  // 1.21. Capture the viewport of a live leased tab. The callback receives
-  // {"png": "<base64>"} on success.
-  jaal_status (*browser_screenshot)(jaal_handle tab, uint64_t epoch,
-                                    jaal_browser_reply reply, void* user_data);
-  // 1.21. Starts a lease with request interception. Only GPUI may resolve
-  // the browser-issued request ID using the matching tab and epoch.
+  // ABI 1.21. See docs/engine.md for browser lease and approval semantics.
+  jaal_status (*browser_screenshot)(jaal_handle tab, uint64_t epoch, jaal_browser_reply reply, void* user_data);
   jaal_status (*browser_lease_start_guarded)(jaal_handle tab, uint64_t* out_epoch);
-  jaal_status (*browser_approval_resolve)(jaal_handle tab, uint64_t epoch,
-                                         const char* request_id, uint8_t approve);
-  // 1.21. Open a background tab and arm its lease before loading the target.
-  jaal_status (*browser_open_leased)(jaal_handle window, const char* url,
-                                     jaal_handle* out_tab, uint64_t* out_epoch);
-  // 1.21. Pause agent input while preserving an existing approval request.
+  jaal_status (*browser_approval_resolve)(jaal_handle tab, uint64_t epoch, const char* request_id, uint8_t approve);
+  jaal_status (*browser_open_leased)(jaal_handle window, const char* url, jaal_handle* out_tab, uint64_t* out_epoch);
   jaal_status (*browser_lease_pause)(jaal_handle tab, uint64_t epoch);
 } jaal_engine_api;
 

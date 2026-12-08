@@ -16,6 +16,7 @@ use crate::log;
 use crate::menu::{Action, Entry};
 use crate::motion;
 use crate::site_controls::{Connection, connection_for};
+use crate::theme::TypeScale;
 use gpui::{
     AnimationExt, AnyElement, Bounds, Context, FontWeight, MouseButton, MouseDownEvent, Pixels,
     SharedString, Window, anchored, canvas, deferred, div, point, prelude::*, px, svg,
@@ -140,6 +141,7 @@ impl Shell {
         ]
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(super) fn render_site_panel(
         &self,
         window: &mut Window,
@@ -244,7 +246,11 @@ impl Shell {
                         .absolute()
                         .size_full(),
                     )
-                    .child(crate::favicons::render(row.icon.as_ref(), theme.ink_3, 16.))
+                    .child(crate::favicons::render(
+                        row.icon.as_ref(),
+                        crate::favicons::Ground::of(&theme),
+                        16.,
+                    ))
                     .when(!badge.is_empty(), |tile| {
                         tile.child(
                             div()
@@ -487,14 +493,14 @@ impl Shell {
                                 .child("Allow autoplay on this site")
                                 .child(
                                     div()
-                                        .text_size(px(11.5))
+                                        .caption()
                                         .text_color(theme.ink_3)
                                         .child("Applies on the next page load"),
                                 ),
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .caption()
                                 .text_color(if allowed {
                                     theme.accent_ink
                                 } else {

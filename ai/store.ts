@@ -2,7 +2,6 @@ import { Database } from "bun:sqlite";
 import type { ProviderEvent } from "./provider";
 
 type Thread = { id: string; provider: string; native_id: string | null };
-type Approval = Extract<ProviderEvent, { kind: "approval" }>;
 
 export class Store {
   readonly db: Database;
@@ -42,6 +41,10 @@ export class Store {
       this.db.run("INSERT INTO messages (run_id,item_id,role,text) VALUES (?,?,'user',?)", [runId, runId, prompt]);
       return thread;
     })();
+  }
+
+  provider(id: string): string | undefined {
+    return this.db.query<{ provider: string }, [string]>("SELECT provider FROM threads WHERE id=?").get(id)?.provider;
   }
 
   shelve(id: string, closed: boolean) {

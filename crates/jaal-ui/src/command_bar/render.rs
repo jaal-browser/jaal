@@ -33,9 +33,13 @@ impl CommandBar {
         } else {
             self.context.favicons.image(page)
         };
-        self.context
-            .favicons
-            .render_page(surface, page, image.as_ref(), self.theme.ink_3, size)
+        self.context.favicons.render_page(
+            surface,
+            page,
+            image.as_ref(),
+            crate::favicons::Ground::of(&self.theme),
+            size,
+        )
     }
 
     fn lead(&self, lead: &Lead, big: bool) -> AnyElement {
@@ -229,7 +233,7 @@ impl CommandBar {
             .text_size(px(12.))
             .text_color(theme.ink_2);
         match (self.context.mode, &self.context.this_tab) {
-            (BarMode::NewTab, _) => pill
+            (BarMode::NewTab | BarMode::Ask, _) => pill
                 .child(
                     svg()
                         .path(icons::PLUS)
@@ -263,7 +267,7 @@ impl CommandBar {
 
     fn hints(&self) -> (Vec<(&'static str, &'static str)>, String) {
         let enter = match self.context.mode {
-            BarMode::NewTab => "Open",
+            BarMode::NewTab | BarMode::Ask => "Open",
             BarMode::ThisTab | BarMode::Navigate => "Load in this tab",
         };
         let enter = match self
@@ -293,6 +297,9 @@ impl CommandBar {
                 ],
                 format!("{count} command{}", if count == 1 { "" } else { "s" }),
             );
+        }
+        if !self.context.ai_available && self.context.mode == BarMode::NewTab {
+            return (vec![("\u{21b5}", "Open")], close);
         }
         if self.original_address_selected {
             return (
@@ -351,6 +358,7 @@ fn key_cap(text: &'static str, theme: &Theme) -> gpui::Div {
 }
 
 impl CommandBar {
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_list(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = &self.theme;
         let mut index = 0;
@@ -520,6 +528,7 @@ impl CommandBar {
 }
 
 impl Render for CommandBar {
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme.clone();
         let list = self.render_list(cx);
@@ -530,6 +539,18 @@ impl Render for CommandBar {
                 .iter()
                 .any(|pick| matches!(pick, Pick::Ask(_)));
         let (hints, right) = self.hints();
+        let simple_footer = !self.context.ai_available
+            && self.context.mode == BarMode::NewTab
+            && !self.commands_mode;
+        if std::env::var_os("JAAL_UI_CHECK_AI_OFF").is_some() {
+            let kinds: Vec<_> = (0..self.results.picks().len())
+                .filter_map(|index| self.results.kind_at(index))
+                .collect();
+            crate::log(&format!(
+                "ui: composer controls {:?} {hints:?} {kinds:?} attachment={attach_tab}",
+                self.typed
+            ));
+        }
         let hint = |key: &'static str, label: &'static str| {
             div()
                 .flex()
@@ -580,7 +601,7 @@ impl Render for CommandBar {
                     "composer-chip",
                     &bang.url,
                     image.as_ref(),
-                    theme.ink_3,
+                    crate::favicons::Ground::of(&theme),
                     16.,
                 ))
                 .child(bang.text.clone())
@@ -650,6 +671,9 @@ impl Render for CommandBar {
                     )
                     .on_action(cx.listener(|this, _: &crate::shell::NewTab, _, cx| {
                         this.hand_to_shell(crate::shell::Shortcut::NewTab, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &crate::shell::OpenAsk, _, cx| {
+                        this.hand_to_shell(crate::shell::Shortcut::OpenAsk, cx)
                     }))
                     .on_action(cx.listener(|this, _: &crate::shell::FocusAddress, _, cx| {
                         this.hand_to_shell(crate::shell::Shortcut::FocusAddress, cx)
@@ -748,10 +772,12 @@ impl Render for CommandBar {
                             .text_color(theme.ink_2)
                             .children(hints.into_iter().map(|(key, label)| hint(key, label)))
                             .child(div().flex_1())
-                            .child(if self.commands_mode {
-                                div().child(right)
-                            } else {
-                                hint("esc", "Close")
+                            .when(!simple_footer, |footer| {
+                                footer.child(if self.commands_mode {
+                                    div().child(right)
+                                } else {
+                                    hint("esc", "Close")
+                                })
                             }),
                     ),
             )

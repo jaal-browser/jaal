@@ -1,0 +1,753 @@
+//! Dragging and selecting rows in the sidebar, drawn. drag.rs has the rules:
+//! where rows land and which are selected.
+//!
+//! GPUI's own drag and drop draws a separate picture at the pointer and
+//! leaves the lists still. This one moves the rows themselves: a press picks
+//! the rows up, they leave their lists, the lists open a gap where they would
+//! land, and every row slides to its place on a spring. A row learns where
+//! the layout put it as it is prepainted (`Slide`), in the same frame, and is
+//! drawn where its spring is, so a change of order never jumps.
+
+mod marks;
+mod selection;
+
+pub(super) use marks::Mark;
+use marks::{Motion, Slide};
+
+use super::Shell;
+use crate::drag::{self, Allowed, Dragged, SlotKind, Target};
+use crate::log;
+use crate::motion;
+use crate::sidebar::{Id, Node, Place};
+use gpui::{
+    AnyElement, Bounds, BoxShadow, Context, DispatchPhase, FontWeight, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderImage, SharedString, Size,
+    Window, anchored, canvas, deferred, div, point, prelude::*, px,
+};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// What the lifted card shows.
+#[derive(Clone)]
+pub(super) struct Card {
+    title: SharedString,
+    url: String,
+    image: Option<Arc<RenderImage>>,
+    /// A folder's color, for a folder's icon.
+    folder: Option<crate::sidebar::FolderColor>,
+    /// A favorite's tile rather than a row.
+    tile: bool,
+}
+
+/// A press on a row, and the drag it becomes once the pointer moves.
+pub(super) struct Lift {
+    pressed: Dragged,
+    /// What moves, in the order shown.
+    rows: Vec<Dragged>,
+    start: Point<Pixels>,
+    pointer: Point<Pixels>,
+    /// The pointer's place on the pressed row.
+    grab: Point<Pixels>,
+    size: Size<Pixels>,
+    lifted: Option<Instant>,
+    target: Option<Target>,
+    /// A closed folder or another space under the pointer, since when.
+    hover: Option<(Target, Instant)>,
+    from_space: Id,
+    card: Card,
+}
+
+#[derive(Default)]
+pub(super) struct DragView {
+    pub motion: Rc<RefCell<Motion>>,
+    lift: Option<Lift>,
+    /// Dropped rows put their lifted look down over a moment.
+    settling: HashMap<Dragged, Instant>,
+    /// The card after a drop, gliding onto the row it became and fading.
+    /// Rows that went to another space have no row here: it fades in place.
+    leaving: Option<(Lift, Instant, Option<Dragged>)>,
+    live_until: Option<Instant>,
+    /// How far the lists were scrolled and where the favorites were, as
+    /// last logged.
+    logged: Option<(i32, Option<i32>)>,
+}
+
+/// How long rows keep sliding after a drop.
+const SETTLE_TIME: Duration = Duration::from_millis(600);
+const LEAVE_SECS: f32 = 0.16;
+
+impl Shell {
+    // State -------------------------------------------------------------
+
+    /// Rows are lifted and the lists show where they would land.
+    pub(super) fn dragging(&self) -> bool {
+        self.drag
+            .lift
+            .as_ref()
+            .is_some_and(|lift| lift.lifted.is_some())
+    }
+
+    /// The lifted rows; empty while nothing is.
+    pub(super) fn lifted_rows(&self) -> HashSet<Dragged> {
+        match &self.drag.lift {
+            Some(lift) if lift.lifted.is_some() => lift.rows.iter().copied().collect(),
+            _ => HashSet::new(),
+        }
+    }
+
+    pub(super) fn drop_target(&self) -> Option<Target> {
+        self.drag
+            .lift
+            .as_ref()
+            .filter(|lift| lift.lifted.is_some())
+            .and_then(|lift| lift.target)
+    }
+
+    /// How lifted a just-dropped row still looks, 1 down to 0.
+    pub(super) fn settle_lift(&self, row: Dragged) -> Option<f32> {
+        let at = self.drag.settling.get(&row)?;
+        let t = at.elapsed().as_secs_f32() / drag::SETTLE_SECS;
+        (t < 1.).then(|| 1. - motion::ease_out(t))
+    }
+
+    /// The rows of the active space in the order shown: pinned (inside open
+    /// folders), then Today.
+    pub(super) fn row_order(&self) -> Vec<Dragged> {
+        let space = self.layout.active();
+        crate::sidebar::visible(&space.pinned)
+            .into_iter()
+            .map(|(_, node)| Dragged::Node(node.id()))
+            .chain(self.today_tabs(space.id).into_iter().map(Dragged::Tab))
+            .collect()
+    }
+
+    /// The active tab's row, where a Shift range starts when nothing was
+    /// clicked.
+    fn active_selectable(&self) -> Option<Dragged> {
+        let tab = self.active?;
+        match self.places.get(&tab)? {
+            Place::Today(_) => Some(Dragged::Tab(tab)),
+            Place::Pinned(id) => Some(Dragged::Node(*id)),
+            Place::Favorite(_) | Place::Thread { .. } => None,
+        }
+    }
+
+    // Rendering ---------------------------------------------------------
+
+    /// A list row that slides to its place.
+    pub(super) fn slide(&self, mark: Mark, child: AnyElement) -> AnyElement {
+        Slide {
+            mark,
+            motion: self.drag.motion.clone(),
+            child,
+        }
+        .into_any_element()
+    }
+
+    /// What a drop beside `mark` means, for this frame's hit tests.
+    pub(super) fn mark_kind(&self, mark: Mark, kind: SlotKind) {
+        self.drag.motion.borrow_mut().kinds.insert(mark, kind);
+    }
+
+    /// Where the lifted rows would land in a list: a row-sized slot tinted
+    /// with the accent, at the depth of the folder it would land in.
+    pub(super) fn render_gap(&self, depth: usize) -> AnyElement {
+        self.slide(
+            Mark::Gap,
+            div()
+                .h(px(super::sidebar_view::ROW))
+                .flex_none()
+                .ml(px(drag::INDENT * depth as f32))
+                .rounded(px(10.))
+                .bg(self.theme.accent_fill)
+                .into_any_element(),
+        )
+    }
+
+    /// Records where its parent is drawn. The parent must be `relative`.
+    pub(super) fn measure(&self, mark: Mark) -> impl IntoElement {
+        let motion = self.drag.motion.clone();
+        canvas(
+            move |bounds, _, _| motion.borrow_mut().marks.push((mark, bounds)),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
+    /// Once a frame, before the lists: the springs' clock, the scroll near
+    /// an edge, and the beats that open a folder or show a space.
+    pub(super) fn drag_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        let dt = self.drag.motion.borrow().dt.max(1. / 120.);
+        if self.dragging() {
+            self.auto_scroll(dt, window);
+            self.hover_beat(now, window, cx);
+            if self
+                .drag
+                .lift
+                .as_ref()
+                .and_then(|lift| lift.lifted)
+                .is_some_and(|at| at.elapsed().as_secs_f32() < drag::LIFT_SECS)
+            {
+                window.request_animation_frame();
+            }
+        }
+        self.drag
+            .settling
+            .retain(|_, at| at.elapsed().as_secs_f32() < drag::SETTLE_SECS);
+        if self
+            .drag
+            .leaving
+            .as_ref()
+            .is_some_and(|(_, at, _)| at.elapsed().as_secs_f32() >= LEAVE_SECS)
+        {
+            self.drag.leaving = None;
+        }
+        if !self.drag.settling.is_empty() || self.drag.leaving.is_some() {
+            window.request_animation_frame();
+        }
+        // The sidebar checks read that the favorites stay put while the
+        // lists scroll under them.
+        let placed = {
+            let motion = self.drag.motion.borrow();
+            let scrolled = (-f32::from(motion.scroll.offset().y)).round() as i32;
+            let favorites = motion
+                .marks
+                .iter()
+                .find(|(mark, _)| *mark == Mark::Favorites)
+                .map(|(_, bounds)| f32::from(bounds.top()).round() as i32);
+            (scrolled, favorites)
+        };
+        if self.drag.logged != Some(placed) {
+            self.drag.logged = Some(placed);
+            log(&format!(
+                "ui: lists scrolled {}, favorites at {:?}",
+                placed.0, placed.1
+            ));
+        }
+        let live =
+            self.drag.lift.is_some() || self.drag.live_until.is_some_and(|until| now < until);
+        self.drag.motion.borrow_mut().begin_frame(live);
+        if !self.selection.is_empty() {
+            let order = self.row_order();
+            self.selection.retain(&order);
+        }
+    }
+
+    fn auto_scroll(&mut self, dt: f32, window: &mut Window) {
+        let Some(lift) = &self.drag.lift else {
+            return;
+        };
+        let scroll = self.drag.motion.borrow().scroll.clone();
+        let viewport = scroll.bounds();
+        let speed = drag::scroll_speed(
+            lift.pointer.y.into(),
+            viewport.top().into(),
+            viewport.bottom().into(),
+        );
+        if speed == 0. {
+            return;
+        }
+        let offset = scroll.offset();
+        let lowest = -f32::from(scroll.max_offset().height);
+        let y = (f32::from(offset.y) - speed * dt).clamp(lowest, 0.);
+        if y != f32::from(offset.y) {
+            scroll.set_offset(point(offset.x, px(y)));
+            self.retarget();
+            window.request_animation_frame();
+        }
+    }
+
+    fn hover_beat(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((target, since)) = self.drag.lift.as_ref().and_then(|lift| lift.hover) else {
+            return;
+        };
+        let waited = (now - since).as_secs_f32();
+        match target {
+            Target::Into(folder) if waited >= drag::FOLDER_OPEN_SECS => {
+                if let Some(Node::Folder { open, .. }) = self.layout.node_mut(folder)
+                    && !*open
+                {
+                    log(&format!("ui: drag opens folder {folder}"));
+                    *open = true;
+                }
+                self.end_hover();
+            }
+            Target::Space(space) if waited >= drag::SPACE_SWITCH_SECS => {
+                log(&format!("ui: drag shows space {space}"));
+                self.set_active_space(space, false, cx);
+                self.end_hover();
+            }
+            _ => window.request_animation_frame(),
+        }
+    }
+
+    fn end_hover(&mut self) {
+        if let Some(lift) = &mut self.drag.lift {
+            lift.hover = None;
+        }
+    }
+
+    /// The listeners that follow the pointer anywhere once a row is
+    /// pressed, and the lifted card.
+    pub(super) fn render_drag_layer(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut layer = Vec::new();
+        {
+            // Registered every frame, not only once a row is pressed: a quick
+            // click's button-up can arrive before the frame after the press
+            // is painted, and would leave the press hanging.
+            let shell = cx.entity().downgrade();
+            layer.push(
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        // Window-wide, so the drag goes on outside the row
+                        // and, with Windows' capture, outside the sidebar.
+                        let moves = shell.clone();
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture {
+                                let _ = moves.update(cx, |this, cx| this.drag_moved(event, cx));
+                            }
+                        });
+                        let ups = shell.clone();
+                        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture && event.button == MouseButton::Left
+                            {
+                                let _ = ups.update(cx, |this, cx| this.drag_released(cx));
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_0()
+                .into_any_element(),
+            );
+        }
+        if let Some(lift) = self.drag.lift.as_ref().filter(|lift| lift.lifted.is_some()) {
+            let t = lift
+                .lifted
+                .map(|at| motion::ease_out(at.elapsed().as_secs_f32() / drag::LIFT_SECS))
+                .unwrap_or(0.);
+            layer.push(self.render_card(lift, t, 1., None));
+        }
+        if let Some((lift, at, row)) = &self.drag.leaving {
+            let t = motion::ease_out((at.elapsed().as_secs_f32() / LEAVE_SECS).clamp(0., 1.));
+            let onto = row
+                .and_then(|row| self.drag.motion.borrow().drawn(Mark::Row(row)))
+                .map(|bounds| (bounds.origin, t));
+            // A card landing on its row stays solid until it is nearly there.
+            let opacity = if onto.is_some() {
+                1. - t * t * t
+            } else {
+                1. - t
+            };
+            layer.push(self.render_card(lift, 1. - t, opacity, onto));
+        }
+        layer
+    }
+
+    /// The lifted rows: the pressed one on top of the others, with how many
+    /// there are. `lift` runs 0 to 1 as it rises. `onto` is a row's place
+    /// and how far, 0 to 1, the card has moved from the pointer onto it.
+    fn render_card(
+        &self,
+        lift: &Lift,
+        lift_t: f32,
+        opacity: f32,
+        onto: Option<(Point<Pixels>, f32)>,
+    ) -> AnyElement {
+        let theme = &self.theme;
+        let scale = 1. + (drag::LIFT_SCALE - 1.) * lift_t.clamp(0., 1.);
+        let width = f32::from(lift.size.width) * scale;
+        let height = f32::from(lift.size.height) * scale;
+        // It rises off the row a little to the right and up, as the
+        // design's `.row.drag` does, so the row's place shows under it.
+        let t = lift_t.clamp(0., 1.);
+        let held = point(
+            lift.pointer.x - lift.grab.x * scale + px(drag::LIFT_SHIFT.0 * t),
+            lift.pointer.y - lift.grab.y * scale + px(drag::LIFT_SHIFT.1 * t),
+        );
+        let origin = match onto {
+            Some((place, k)) => held + (place - held) * k,
+            None => held,
+        };
+        let card = &lift.card;
+        let count = lift.rows.len();
+        let face = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .w(px(width))
+            .h(px(height))
+            .flex()
+            .items_center()
+            .when(card.tile, |face| face.justify_center().rounded(px(11.)))
+            .when(!card.tile, |face| {
+                face.px(px(9.)).gap(px(9.)).rounded(px(10.))
+            })
+            .bg(theme.raised)
+            .shadow(lifted_shadow(theme, lift_t))
+            .font_family(crate::theme::FONT)
+            .text_size(px(super::sidebar_view::ROW_TEXT))
+            .text_color(theme.ink)
+            .child(match card.folder {
+                Some(color) => {
+                    crate::space_icon::folder(theme.folder(color), false, 16.).into_any_element()
+                }
+                None => self.favicons.render_page(
+                    "drag",
+                    &card.url,
+                    card.image.as_ref(),
+                    crate::favicons::Ground::of(theme),
+                    16.,
+                ),
+            })
+            .when(!card.tile, |face| {
+                face.child(div().flex_1().truncate().child(card.title.clone()))
+            })
+            .when(count > 1, |face| {
+                face.child(
+                    div()
+                        .flex_none()
+                        .min_w(px(18.))
+                        .h(px(18.))
+                        .px(px(5.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(theme.accent)
+                        .text_color(theme.on_accent)
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(count.to_string()),
+                )
+            });
+        // Behind it, the edges of the others, as a stack.
+        let behind = (1..count.min(3)).rev().map(|depth| {
+            let inset = 5. * depth as f32;
+            div()
+                .absolute()
+                .top(px(3. * depth as f32))
+                .left(px(inset))
+                .w(px(width - inset * 2.))
+                .h(px(height))
+                .rounded(px(10.))
+                .bg(theme.raised)
+                .opacity(1. - 0.3 * depth as f32)
+                .shadow(theme.raised_shadow.clone())
+                .into_any_element()
+        });
+        deferred(
+            anchored().position(origin).snap_to_window().child(
+                div()
+                    .relative()
+                    .w(px(width))
+                    .h(px(height))
+                    .opacity(opacity)
+                    .children(behind)
+                    .child(face),
+            ),
+        )
+        .with_priority(2)
+        .into_any_element()
+    }
+
+    // Pointer -----------------------------------------------------------
+
+    /// A left press on a row: it may become a click or a drag.
+    pub(super) fn press_row(
+        &mut self,
+        row: Dragged,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // A rename stays open until Enter or Esc, so only the row being
+        // renamed is held: its name field takes the press.
+        let renamed = self
+            .renaming
+            .as_ref()
+            .is_some_and(|(id, _, _)| row == Dragged::Node(*id));
+        if self.dragging() || renamed {
+            return;
+        }
+        // Esc and Shift+arrows reach the sidebar from here on.
+        if !self.focus_handle.is_focused(window) {
+            window.focus(&self.focus_handle);
+        }
+        let drawn = self.drag.motion.borrow().drawn(Mark::Row(row));
+        let bounds = drawn.unwrap_or(Bounds::new(
+            event.position,
+            gpui::size(px(180.), px(super::sidebar_view::ROW)),
+        ));
+        let order = self.row_order();
+        let rows = drag::picked_up(row, &self.selection, &order, |id| {
+            self.layout.descendants(id)
+        });
+        let Some(card) = self.card_for(row) else {
+            return;
+        };
+        self.drag.lift = Some(Lift {
+            pressed: row,
+            rows,
+            start: event.position,
+            pointer: event.position,
+            grab: event.position - bounds.origin,
+            size: bounds.size,
+            lifted: None,
+            target: None,
+            hover: None,
+            from_space: self.layout.active_space,
+            card,
+        });
+        cx.notify();
+    }
+
+    fn card_for(&self, row: Dragged) -> Option<Card> {
+        let (title, url, image, folder) = match row {
+            Dragged::Tab(tab) => {
+                let live = self.row_for(tab)?;
+                (
+                    live.title.clone(),
+                    live.url.clone(),
+                    live.favicon.as_ref().map(|(_, image)| image.clone()),
+                    None,
+                )
+            }
+            Dragged::Node(id) | Dragged::Favorite(id) => {
+                let place = match row {
+                    Dragged::Node(_) => Place::Pinned(id),
+                    _ => Place::Favorite(id),
+                };
+                let live = self.tab_for(place).and_then(|tab| self.row_for(tab));
+                let image =
+                    live.and_then(|row| row.favicon.as_ref().map(|(_, image)| image.clone()));
+                match self.layout.node(id) {
+                    Some(Node::Folder { title, color, .. }) => {
+                        (title.clone().into(), String::new(), None, Some(*color))
+                    }
+                    _ => {
+                        let saved = self.layout.saved(id)?;
+                        let title = live
+                            .map(|row| row.title.clone())
+                            .unwrap_or_else(|| saved.title.clone().into());
+                        (title, saved.url.clone(), image, None)
+                    }
+                }
+            }
+        };
+        // A page that isn't open shows the icon its history has, as its
+        // row does.
+        let image = image.or_else(|| self.favicons.image(&url));
+        Some(Card {
+            title,
+            url,
+            image,
+            folder,
+            tile: matches!(row, Dragged::Favorite(_)),
+        })
+    }
+
+    fn drag_moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(lift) = &mut self.drag.lift else {
+            return;
+        };
+        if event.pressed_button != Some(MouseButton::Left) {
+            // The button went up where no one saw it.
+            self.finish_drag(false, cx);
+            return;
+        }
+        lift.pointer = event.position;
+        if lift.lifted.is_none() {
+            let moved = event.position - lift.start;
+            if f32::from(moved.x).hypot(f32::from(moved.y)) < drag::THRESHOLD {
+                self.drag.motion.borrow_mut().nudge = Some((Mark::Row(lift.pressed), moved));
+                cx.notify();
+                return;
+            }
+            self.lift_rows();
+        }
+        self.retarget();
+        // Nothing under the pointer reacts while rows are carried.
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn lift_rows(&mut self) {
+        let today = self.today_tabs(self.layout.active_space);
+        let favorites: Vec<Id> = self.layout.favorites.iter().map(|saved| saved.id).collect();
+        let pinned = self.layout.active().pinned.clone();
+        let Some(lift) = &mut self.drag.lift else {
+            return;
+        };
+        let dragged: HashSet<Dragged> = lift.rows.iter().copied().collect();
+        lift.lifted = Some(Instant::now());
+        lift.target = drag::home(lift.rows[0], &today, &pinned, &favorites, &dragged);
+        self.drag.motion.borrow_mut().nudge = None;
+        if !self.selection.contains(lift.pressed) {
+            self.selection.clear();
+        }
+        log(&format!("ui: drag lifted {} rows", lift.rows.len()));
+    }
+
+    /// Where the lifted rows would land with the pointer where it is.
+    fn retarget(&mut self) {
+        let active = self.layout.active_space;
+        let folders = self.lifted_has_folder();
+        let Some(lift) = &mut self.drag.lift else {
+            return;
+        };
+        let motion = self.drag.motion.borrow();
+        let pointer = lift.pointer;
+        let favorites_only = lift
+            .rows
+            .iter()
+            .all(|row| matches!(row, Dragged::Favorite(_)));
+        let allowed = Allowed {
+            today: !folders,
+            pinned: true,
+        };
+        let target = if let Some(Mark::Space(space)) =
+            motion.mark_at(pointer, |mark| matches!(mark, Mark::Space(_)))
+        {
+            (!favorites_only).then_some(Target::Space(space))
+        } else if motion
+            .mark_at(pointer, |mark| mark == Mark::Favorites)
+            .is_some()
+        {
+            (!folders).then(|| {
+                drag::favorite_target(
+                    &motion.tiles(),
+                    pointer.x.into(),
+                    pointer.y.into(),
+                    lift.target.filter(|target| target.is_favorites()),
+                )
+            })
+        } else {
+            let middle = f32::from(pointer.y - lift.grab.y) + f32::from(lift.size.height) / 2.;
+            let left = f32::from(pointer.x - motion.scroll.bounds().left());
+            drag::list_target(&motion.slots(), middle, left, lift.target, allowed)
+        };
+        if target != lift.target {
+            lift.hover = match target {
+                Some(hit @ Target::Into(_)) => Some((hit, Instant::now())),
+                Some(hit @ Target::Space(space)) if space != active => Some((hit, Instant::now())),
+                _ => None,
+            };
+            lift.target = target;
+        }
+    }
+
+    pub(super) fn lifted_has_folder(&self) -> bool {
+        self.drag.lift.as_ref().is_some_and(|lift| {
+            lift.rows.iter().any(|row| {
+                matches!(row, Dragged::Node(id) if matches!(self.layout.node(*id), Some(Node::Folder { .. })))
+            })
+        })
+    }
+
+    fn drag_released(&mut self, cx: &mut Context<Self>) {
+        let lifted = self.dragging();
+        self.finish_drag(true, cx);
+        if lifted {
+            // The release is the drop, not a click on the row under it.
+            cx.stop_propagation();
+        }
+    }
+
+    /// Ends a press. Lifted rows land on the target when `drop`, or go back
+    /// where they were.
+    pub(super) fn finish_drag(&mut self, drop: bool, cx: &mut Context<Self>) {
+        let Some(lift) = self.drag.lift.take() else {
+            return;
+        };
+        self.drag.motion.borrow_mut().nudge = None;
+        cx.notify();
+        if lift.lifted.is_none() {
+            return;
+        }
+        let now = Instant::now();
+        self.drag.live_until = Some(now + SETTLE_TIME);
+        let target = if drop { lift.target } else { None };
+        let landed: Vec<Dragged> = match target {
+            Some(target) => {
+                log(&format!(
+                    "ui: dropped {} rows on {target:?}",
+                    lift.rows.len()
+                ));
+                let landed = lift
+                    .rows
+                    .iter()
+                    .filter_map(|row| self.drop_on(target, *row, cx))
+                    .collect();
+                self.save_layout();
+                landed
+            }
+            None => {
+                log("ui: drag cancelled");
+                lift.rows.clone()
+            }
+        };
+        // The rows are in their places at once, so a click right after the
+        // drop finds them there. The card glides onto the first and fades,
+        // and they put their lifted look down meanwhile.
+        for row in &landed {
+            self.drag.settling.insert(*row, now);
+        }
+        let onto = match target {
+            Some(Target::Space(_)) => None,
+            _ => landed.first().copied(),
+        };
+        if self.layout.active_space != lift.from_space {
+            if target.is_none() {
+                self.set_active_space(lift.from_space, false, cx);
+            } else if self
+                .active
+                .and_then(|tab| self.places.get(&tab).copied())
+                .and_then(|place| self.space_of(place))
+                .is_some_and(|space| space != self.layout.active_space)
+            {
+                // The page follows the space the rows were carried to.
+                let space = self.layout.active_space;
+                self.set_active_space(space, true, cx);
+            }
+        }
+        if onto.is_some() && drop && landed.len() > 1 {
+            let order = self.row_order();
+            self.selection.set(
+                landed
+                    .into_iter()
+                    .filter(|row| order.contains(row))
+                    .collect(),
+            );
+        }
+        self.drag.leaving = Some((lift, now, onto));
+    }
+}
+
+/// The design's lifted row (`.row.drag`): the raised surface's own shadow
+/// and a soft one under it, at `t` of its strength.
+pub(super) fn lifted_shadow(theme: &crate::theme::Theme, t: f32) -> Vec<BoxShadow> {
+    let t = t.clamp(0., 1.);
+    let under = if theme.dark {
+        crate::theme::oklch(0., 0., 0., 0.45 * t)
+    } else {
+        crate::theme::oklch(0.2, 0.03, theme.hue, 0.25 * t)
+    };
+    let mut shadows = vec![BoxShadow {
+        color: under.into(),
+        offset: point(px(0.), px(8. * t)),
+        // GPUI's blur radius is CSS's 20 px over two (theme.rs).
+        blur_radius: px(10.),
+        spread_radius: px(0.),
+    }];
+    shadows.extend(theme.raised_shadow.iter().cloned());
+    shadows
+}

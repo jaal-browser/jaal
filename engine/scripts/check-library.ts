@@ -1,6 +1,6 @@
 // `bun engine/scripts/check-library.ts`: the Library.
 //
-// A Today tab that closes leaves a task in the Library's Journal file,
+// A Today tab that closes leaves a task in the Library's History file,
 // named after its page. The Library button at the left of the foot opens
 // the Library as its own window over the page area, beside the sidebar,
 // and Esc closes it.
@@ -31,6 +31,7 @@ import {
   waitFor,
   watchForeground,
 } from "./accept";
+import { targets as allTargets } from "./devtools";
 
 const profile = profileDir("engine-library", "check");
 rmSync(profile, { recursive: true, force: true });
@@ -48,14 +49,7 @@ const browser = Bun.spawn(
 );
 const foreground = watchForeground(browser.pid, "library");
 
-const targets = (): { id: string; url: string; type: string }[] => {
-  const r = devToolsHttp(profile, `/json`);
-  try {
-    return JSON.parse(r);
-  } catch {
-    return [];
-  }
-};
+const targets = () => allTargets(profile);
 const tasks = (): { title: string; how: string; pages: { url: string }[] }[] => {
   if (!existsSync(libraryFile)) return [];
   try {
@@ -86,7 +80,7 @@ try {
     tasks().find((t) => t.pages.some((p) => p.url.includes("example.org"))),
   ).catch(() => undefined);
   record(
-    "library: a Today tab that closes leaves a task in the Journal, named after its page",
+    "library: a Today tab that closes leaves a task in History, named after its page",
     task !== undefined && task.how === "closed" && task.title.length > 0,
     task ? `"${task.title}", ${task.how}` : `no task in ${libraryFile}`,
   );

@@ -63,7 +63,6 @@ impl ThreadView {
 
     pub(super) fn composer(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.theme;
-        let ink = theme.ink;
         let running = self.running();
         let given: Vec<&OpenTab> = self
             .mentions

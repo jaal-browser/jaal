@@ -1,14 +1,14 @@
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -78,6 +78,7 @@
- #include "chrome/browser/chrome_content_browser_client_binder_policies.h"
- #include "chrome/browser/chrome_content_browser_client_navigation_throttles.h"
- #include "chrome/browser/chrome_content_browser_client_parts.h"
+@@ -88,6 +88,7 @@
+ #include "chrome/browser/custom_handlers/protocol_handler_registry_factory.h"
+ #include "chrome/browser/data_saver/data_saver.h"
+ #include "chrome/browser/defaults.h"
 +#include "jaal/bundled_extension.h"  // nogncheck
- #include "chrome/browser/content_settings/cookie_settings_factory.h"
- #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
- #include "chrome/browser/contextual_tasks/contextual_tasks_ui_service.h"
+ #include "chrome/browser/device_api/device_service_impl.h"
+ #include "chrome/browser/device_api/managed_configuration_service.h"
+ #include "chrome/browser/devtools/features.h"
 @@ -6650,7 +6651,8 @@ void ChromeContentBrowserClient::AddChromeSchemeFactories(
    std::vector<std::string> allowed_webui_hosts;
    // Support for chrome:// scheme if appropriate.

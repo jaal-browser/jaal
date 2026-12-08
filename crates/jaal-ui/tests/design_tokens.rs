@@ -34,7 +34,6 @@ const DEBT: &[(&str, usize)] = &[
     ("command_bar/render.rs", 25),
     ("crash_view.rs", 7),
     ("find_bar.rs", 2),
-    ("settings_view.rs", 10),
     ("shell.rs", 4),
     ("shell/address_view.rs", 2),
     ("shell/cleanup/menu.rs", 3),

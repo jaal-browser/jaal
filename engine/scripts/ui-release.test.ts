@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ENGINE, REPO, lock, readEngineAbi, run } from "./lib";
 import { type EngineManifest, listFiles } from "./package";
-import { engineProblem, engineRunOf, hasNotes, pickEngineArtifact, releaseProblem } from "./ui-release";
+import { engineChanges } from "./compiled-in";
+import { SHIP_SCRIPTS, artifactProblem, engineArchivePattern, engineProblem, hasNotes, releaseProblem } from "./ui-release";
 
 const head = "b".repeat(40);
 const built = "a".repeat(40);
@@ -20,26 +21,26 @@ const manifest: EngineManifest = {
 const same = { head, chromium, abi, changes: () => [] };
 
 test("an engine ships only with the inputs, Chromium and ABI it was built from", () => {
-  expect(engineProblem(manifest, files, same)).toBeUndefined();
-  expect(engineProblem(manifest, files, { ...same, changes: (base) => (base === built ? ["engine/patches/series"] : []) }))
+  expect(engineProblem(manifest, same, files)).toBeUndefined();
+  expect(engineProblem(manifest, { ...same, changes: (base) => (base === built ? ["engine/patches/series"] : []) }))
     .toBe("Engine inputs changed since aaaaaaaaaaaa, which built the engine: engine/patches/series.");
-  expect(engineProblem(manifest, files, { ...same, abi: { major: 3, minor: 3 } }))
+  expect(engineProblem(manifest, { ...same, abi: { major: 3, minor: 3 } }))
     .toBe("The engine has ABI 3.2; the UI at HEAD is built for 3.3.");
-  expect(engineProblem(manifest, files, { ...same, abi: { major: 4, minor: 2 } }))
+  expect(engineProblem(manifest, { ...same, abi: { major: 4, minor: 2 } }))
     .toBe("The engine has ABI 3.2; the UI at HEAD is built for 4.2.");
-  expect(engineProblem(manifest, files, { ...same, chromium: { version: "157.0.1.1", commit: "e".repeat(40) } }))
+  expect(engineProblem(manifest, { ...same, chromium: { version: "157.0.1.1", commit: "e".repeat(40) } }))
     .toBe("The engine is Chromium 156.0.8078.88; chromium.lock pins 157.0.1.1.");
-  expect(engineProblem({ ...manifest, os: "macos", arch: "arm64" }, files, same))
+  expect(engineProblem({ ...manifest, os: "macos", arch: "arm64" }, same, files))
     .toBe("The engine is for macos-arm64, not windows-x64.");
 });
 
 test("an engine whose files differ from its manifest is refused", () => {
   const changed = [{ ...files[0], sha256: "f".repeat(64) }];
-  expect(engineProblem(manifest, changed, same)).toBe("The engine file chrome.exe does not match the engine's manifest.");
-  expect(engineProblem(manifest, [], same)).toBe("The engine file chrome.exe does not match the engine's manifest.");
+  expect(engineProblem(manifest, same, changed)).toBe("The engine file chrome.exe does not match the engine's manifest.");
+  expect(engineProblem(manifest, same, [])).toBe("The engine file chrome.exe does not match the engine's manifest.");
   const extra = [...files, { path: "evil.dll", size: 1, sha256: "0".repeat(64) }];
-  expect(engineProblem(manifest, extra, same)).toBe("The engine file evil.dll does not match the engine's manifest.");
-  expect(engineProblem(manifest, [...files, { path: "manifest.json", size: 1, sha256: "1".repeat(64) }], same)).toBeUndefined();
+  expect(engineProblem(manifest, same, extra)).toBe("The engine file evil.dll does not match the engine's manifest.");
+  expect(engineProblem(manifest, same, [...files, { path: "manifest.json", size: 1, sha256: "1".repeat(64) }])).toBeUndefined();
 });
 
 test("the engine artifact must exist for this Chromium and not have expired", () => {
@@ -49,20 +50,36 @@ test("the engine artifact must exist for this Chromium and not have expired", ()
     artifact("jaal-ui-46-windows-x64"),
     artifact("jaal-engine-156.0.8078.88-46-windows-x64"),
   ];
-  expect(pickEngineArtifact(listed, "156.0.8078.88", "1")).toEqual(listed[2]);
-  expect(pickEngineArtifact(listed.slice(0, 2), "156.0.8078.88", "1"))
-    .toBe("Run 1 has no Windows engine artifact for Chromium 156.0.8078.88.");
-  expect(pickEngineArtifact(listed, "157.0.1.1", "1")).toBe("Run 1 has no Windows engine artifact for Chromium 157.0.1.1.");
-  expect(pickEngineArtifact([artifact("jaal-engine-156.0.8078.88-46-windows-x64", true)], "156.0.8078.88", "1"))
-    .toBe("Run 1's engine artifact expired on 2027-03-08. Start a full build with bun engine/scripts/depot.ts, " +
-      "or name a newer run that holds the same engine.");
+  const engine = engineArchivePattern("156.0.8078.88");
+  expect(artifactProblem(listed, engine, "1")).toBeUndefined();
+  expect(artifactProblem(listed.slice(0, 2), engine, "1")).toBe("Run 1 has no Windows engine artifact.");
+  expect(artifactProblem(listed, engineArchivePattern("157.0.1.1"), "1")).toBe("Run 1 has no Windows engine artifact.");
+  expect(artifactProblem(listed, "jaal-updates-windows-x64", "1")).toBe("Run 1 has no jaal-updates-windows-x64 artifact.");
+  expect(artifactProblem([artifact("jaal-engine-156.0.8078.88-46-windows-x64", true)], engine, "1"))
+    .toBe("Run 1's jaal-engine-156.0.8078.88-46-windows-x64 artifact expired on 2027-03-08. " +
+      "Name a published release that carries the engine with --engine-release, or start a full build.");
+  expect(engine.test("jaal-engine-156.0.8078.88-46b-windows-x64")).toBe(true);
+  expect(engine.test("jaal-engine-156.0.8078.88-46-windows-x64-symbols")).toBe(false);
 });
 
-test("a UI-only run leads back to the engine run in its title", () => {
-  expect(engineRunOf({ workflowName: "Release (Windows, UI only)", displayTitle: "UI-only release on engine run 48132876332" }))
-    .toBe("48132876332");
-  expect(engineRunOf({ workflowName: "Engine (Windows)", displayTitle: "UI-only release on engine run 1" })).toBeUndefined();
-  expect(engineRunOf({ workflowName: "Release (Windows, UI only)", displayTitle: "something else" })).toBeUndefined();
+test("a change to build.ts stops an engine from shipping again but not a compile stand-in", () => {
+  const repo = mkdtempSync(join(tmpdir(), "jaal-ship-scripts-"));
+  const git = (...args: string[]) => run(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], repo).out.trim();
+  try {
+    git("init", "-q");
+    mkdirSync(join(repo, "engine", "scripts"), { recursive: true });
+    writeFileSync(join(repo, "engine", "scripts", "build.ts"), "1\n");
+    git("add", "-A");
+    git("commit", "-qm", "a");
+    const base = git("rev-parse", "HEAD");
+    writeFileSync(join(repo, "engine", "scripts", "build.ts"), "2\n");
+    git("commit", "-qam", "b");
+    const changed = git("rev-parse", "HEAD");
+    expect(engineChanges(base, changed, repo)).toEqual([]);
+    expect(engineChanges(base, changed, repo, SHIP_SCRIPTS)).toEqual(["engine/scripts/build.ts"]);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 });
 
 test("a release needs written notes, a new version and an older delta base", () => {
@@ -74,7 +91,7 @@ test("a release needs written notes, a new version and an older delta base", () 
   expect(releaseProblem({ ...ok, released: true }))
     .toBe("A GitHub release for 0.1.0-alpha.4 already exists. Bump VERSION with bun run version:next.");
   expect(releaseProblem({ ...ok, deltaVersion: "0.1.0-alpha.4" }))
-    .toBe("The delta run already packaged 0.1.0-alpha.4. Bump VERSION, or name an earlier release's run with --delta-from-run.");
+    .toBe("The delta source already shipped 0.1.0-alpha.4. Bump VERSION, or name an earlier release with --delta-from-release.");
   expect(hasNotes("# jaal 0.1.0-alpha.4\n\n")).toBe(false);
   expect(hasNotes("# jaal 0.1.0-alpha.4\n\n## Tabs\n\n- Pinned tabs close into the Library. (#150)\n")).toBe(true);
 });

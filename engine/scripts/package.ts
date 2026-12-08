@@ -162,8 +162,9 @@ function packEngine(os: string, arch: string, n: string, dest: string, out: stri
 
 // The app records this commit as its jaal version and keeps the commit that
 // built the engine as engine_jaal.
-function prebuiltEngine(folder: string, head: string) {
+function prebuiltEngine(folder: string, os: string, arch: string, head: string) {
   const engine = JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8")) as EngineManifest;
+  if (engine.os !== os || engine.arch !== arch) throw new Error(`${folder} holds a ${engine.os}-${engine.arch} engine, not ${os}-${arch}`);
   const manifest = { ...engine, jaal: { version: jaalVersion(), commit: head }, engine_jaal: engine.jaal };
   return { folder, manifest };
 }
@@ -188,7 +189,7 @@ if (import.meta.main) {
   const prebuilt = process.argv.includes("--engine-dir") ? flag("--engine-dir") : undefined;
   if (prebuilt && os !== "windows") throw new Error("--engine-dir takes a Windows engine");
   const { folder, manifest } = prebuilt
-    ? prebuiltEngine(prebuilt, head)
+    ? prebuiltEngine(prebuilt, os, arch, head)
     : packEngine(os, arch, flag("--n"), dest, join(chromiumSrc(), "out", flag("--out")), head);
   const uiLibrary = manifest.ui_library;
 

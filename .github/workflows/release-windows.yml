@@ -1,14 +1,12 @@
-# Ships a new jaal UI, launcher and jaal-ai on the engine an earlier Windows
-# run built: no Chromium checkout or build. It refuses unless the engine's
-# inputs at HEAD match the commit that built it and its ABI matches the header.
-# docs/depot.md › UI-only releases has the rules and the cost.
+# Ships a new jaal UI, launcher and jaal-ai on the engine an earlier build
+# made: no Chromium checkout or build. It refuses unless the engine's inputs
+# at HEAD match the commit that built it and its ABI matches the header.
+# docs/depot.md › UI-only releases has the rules.
 #
-# Runs cost money and need the developer's go (AGENTS.md › Safety): start this
-# workflow with `bun engine/scripts/depot.ts --ui-only --engine-run <run ID>`.
-# Keep the trigger manual.
+# Start it with `bun engine/scripts/depot.ts --ui-only`, which checks the
+# engine first. Keep the trigger manual.
 name: Release (Windows, UI only)
-# depot.ts and the next UI-only release read the engine run from this title.
-run-name: UI-only release on engine run ${{ inputs.engine_run }}
+run-name: UI-only release on ${{ inputs.engine_release || inputs.engine_run }}
 
 on:
   workflow_dispatch:
@@ -21,22 +19,27 @@ on:
         description: Windows runner
         type: choice
         options:
+          - windows-2025
           - depot-windows-2025-8
-        default: depot-windows-2025-8
-      artifact_run:
-        description: Run ID that holds the engine artifact
-        type: string
-        required: true
+        default: windows-2025
       engine_run:
-        description: Engine (Windows) run ID that built the engine
+        description: Engine (Windows) run ID whose engine artifact to ship
         type: string
-        required: true
+        required: false
+      engine_release:
+        description: Published release whose engine assets to ship
+        type: string
+        required: false
       engine_artifact:
-        description: Name of the engine artifact in artifact_run
+        description: Engine archive name, such as jaal-engine-156.0.8078.88-46-windows-x64
         type: string
         required: true
       delta_from_run:
-        description: Previous Windows run ID to use as the base for delta packages
+        description: Windows run ID whose update feed seeds the delta
+        type: string
+        required: false
+      delta_from_release:
+        description: Published release whose full package seeds the delta
         type: string
         required: false
       daily_check:
@@ -59,24 +62,36 @@ jobs:
       - name: Check the verified commit and inputs
         env:
           CHECKED_SHA: ${{ inputs.checked_sha }}
-          ARTIFACT_RUN: ${{ inputs.artifact_run }}
           ENGINE_RUN: ${{ inputs.engine_run }}
+          ENGINE_RELEASE: ${{ inputs.engine_release }}
           DELTA_FROM_RUN: ${{ inputs.delta_from_run }}
+          DELTA_FROM_RELEASE: ${{ inputs.delta_from_release }}
           ENGINE_ARTIFACT: ${{ inputs.engine_artifact }}
         run: |
           if [[ "$CHECKED_SHA" != "$GITHUB_SHA" ]]; then
             echo "::error::The dispatched commit differs from the one depot.ts checked."
             exit 1
           fi
-          for id in "$ARTIFACT_RUN" "$ENGINE_RUN" "${DELTA_FROM_RUN:-0}"; do
+          if [[ -z "$ENGINE_RUN$ENGINE_RELEASE" || ( -n "$ENGINE_RUN" && -n "$ENGINE_RELEASE" ) ]]; then
+            echo "::error::Name either engine_run or engine_release."
+            exit 1
+          fi
+          if [[ -n "$DELTA_FROM_RUN" && -n "$DELTA_FROM_RELEASE" ]]; then
+            echo "::error::Name one delta source."
+            exit 1
+          fi
+          for id in "${ENGINE_RUN:-0}" "${DELTA_FROM_RUN:-0}"; do
             [[ "$id" =~ ^[0-9]+$ ]] || { echo "::error::Run IDs are numbers."; exit 1; }
           done
-          [[ "$ENGINE_ARTIFACT" =~ ^jaal-engine-[0-9.]+-[0-9]+-windows-x64$ ]] || { echo "::error::Not an engine artifact name."; exit 1; }
+          for tag in "${ENGINE_RELEASE:-0.0.0}" "${DELTA_FROM_RELEASE:-0.0.0}"; do
+            [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$ ]] || { echo "::error::Not a release version."; exit 1; }
+          done
+          [[ "$ENGINE_ARTIFACT" =~ ^jaal-engine-[0-9.]+-[A-Za-z0-9_.]+-windows-x64$ ]] || { echo "::error::Not an engine archive name."; exit 1; }
 
   build:
     needs: verify-dispatch
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 120
+    timeout-minutes: 150
     outputs:
       version: ${{ steps.package.outputs.version }}
       app: ${{ steps.package.outputs.app }}
@@ -85,6 +100,7 @@ jobs:
         shell: pwsh
     env:
       ENGINE_ARTIFACT: ${{ inputs.engine_artifact }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       # The whole history: the engine check diffs HEAD against the commit
       # that built the engine.
@@ -103,20 +119,39 @@ jobs:
           dotnet tool install vpk --version 1.2.161 --tool-path "$env:RUNNER_TEMP\vpk"
           "$env:RUNNER_TEMP\vpk" >> $env:GITHUB_PATH
 
-      - name: Fetch the engine
+      - name: Fetch the engine from its run
+        if: inputs.engine_run != ''
         uses: actions/download-artifact@v4
         with:
           name: ${{ inputs.engine_artifact }}
           github-token: ${{ github.token }}
-          run-id: ${{ inputs.artifact_run }}
-          path: ${{ runner.temp }}\engine-artifact
+          run-id: ${{ inputs.engine_run }}
+          path: ${{ runner.temp }}\engine-release
+
+      - name: Fetch the engine symbols from its run
+        if: inputs.engine_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.engine_artifact }}-symbols
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.engine_run }}
+          path: ${{ runner.temp }}\engine-symbols
+
+      - name: Fetch the engine from its release
+        if: inputs.engine_release != ''
+        env:
+          TAG: ${{ inputs.engine_release }}
+        run: |
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --dir "$env:RUNNER_TEMP\engine-release" `
+            --pattern "$env:ENGINE_ARTIFACT.tar.gz" --pattern "$env:ENGINE_ARTIFACT.tar.gz.sha256" --pattern "$env:ENGINE_ARTIFACT.manifest.json"
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --dir "$env:RUNNER_TEMP\engine-symbols" `
+            --pattern "$env:ENGINE_ARTIFACT-symbols.tar.gz*"
 
       # Before the Rust build, so a mismatched engine costs a minute, not ten.
       - name: Check the engine against this commit
-        run: bun engine/scripts/ui-release.ts "$env:RUNNER_TEMP\engine-artifact" "$env:RUNNER_TEMP\engine"
+        run: bun engine/scripts/ui-release.ts "$env:RUNNER_TEMP\engine-release" "$env:RUNNER_TEMP\engine"
 
-      # The same SDK as the engine build, so the UI links against the same
-      # Windows headers and libraries.
+      # The SDK the engine build uses, installed when the image lacks it.
       - name: Install Windows SDK 10.0.28000
         run: ./engine/scripts/ci-windows-sdk.ps1
 
@@ -150,6 +185,13 @@ jobs:
           run-id: ${{ inputs.delta_from_run }}
           path: ${{ runner.temp }}\updates
 
+      # Velopack finds the previous full package through the feed file.
+      - name: Fetch a previous release's package for deltas
+        if: inputs.delta_from_release != ''
+        env:
+          TAG: ${{ inputs.delta_from_release }}
+        run: gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --dir "$env:RUNNER_TEMP\updates" --pattern "*-full.nupkg" --pattern "releases.*.json"
+
       - name: Pack the Windows installer and update feed
         run: |
           bun engine/scripts/pack-update.ts --engine "$env:RUNNER_TEMP\engine\$env:ENGINE_ARTIFACT" --ui target\release\jaal_ui.dll --launcher target\release\jaal-launcher.exe --ai target\release\jaal-ai.exe --dest "$env:RUNNER_TEMP\updates"
@@ -172,13 +214,15 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-      # A fresh copy restarts the 90-day artifact clock, so the next UI-only
-      # release can name this run while the engine stays the same.
-      - name: Upload the engine again
+      # The draft release carries the engine and its symbols, which never
+      # expire there, so a later UI-only release can name this one.
+      - name: Upload the engine for the release
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.engine_artifact }}
-          path: ${{ runner.temp }}\engine-artifact
+          name: release-engine
+          path: |
+            ${{ runner.temp }}\engine-release
+            ${{ runner.temp }}\engine-symbols
           compression-level: 0
           if-no-files-found: error
 
@@ -207,7 +251,7 @@ jobs:
 
       # On an inactive desktop Chromium's network service can die during startup.
       - name: Check the optimized browser
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: bun engine/scripts/checks.ts --jobs 1 --runner-desktop
 
       - name: Run the daily-use check
@@ -252,6 +296,11 @@ jobs:
         with:
           name: ${{ needs.build.outputs.app }}
           path: zip
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-engine
+          path: release-engine
 
       - name: Draft the release
         env:

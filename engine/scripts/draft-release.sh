@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Drafts the GitHub release for $VERSION from a Windows workflow's update feed
-# in updates/ and fallback ZIP in zip/, with docs/releases/$VERSION.md as the
-# notes. Needs GH_TOKEN, VERSION, APP, GITHUB_REPOSITORY and GITHUB_SHA.
+# in updates/, fallback ZIP in zip/ and engine files in release-engine/, with
+# docs/releases/$VERSION.md as the notes. Needs GH_TOKEN, VERSION, APP, GITHUB_REPOSITORY and GITHUB_SHA.
 set -euo pipefail
 
 channel=stable
@@ -31,6 +31,14 @@ assets=("updates/$manifest" "zip/$APP.zip" "zip/$APP.zip.sha256")
 while IFS= read -r filename; do
   assets+=("updates/$filename")
 done <<< "$filenames"
+
+# The engine archive, manifest and symbols the release shipped, if the
+# workflow downloaded them to release-engine/, so a UI-only release can reuse them.
+if [[ -d release-engine ]]; then
+  while IFS= read -r file; do
+    assets+=("$file")
+  done < <(find release-engine -type f | sort)
+fi
 
 index="releases.$channel.json"
 # GithubSource merges the feeds from individual published releases.

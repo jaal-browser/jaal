@@ -76,7 +76,9 @@ export function cppTokens(source: string): string {
 
 // Compile inputs that differ between the compiled run and HEAD in more than
 // C++ comments or whitespace.
-export function engineChanges(base: string, head: string, repo = REPO): string[] {
+// `extra` adds scripts that count only for the caller, as build.ts does for an
+// engine that ships again.
+export function engineChanges(base: string, head: string, repo = REPO, extra: string[] = []): string[] {
   const read = (sha: string, path: string) => {
     const file = run(["git", "show", `${sha}:${path}`], repo, { allowFail: true });
     return file.ok ? file.out : undefined;
@@ -84,7 +86,7 @@ export function engineChanges(base: string, head: string, repo = REPO): string[]
   // Git drops a path that matches any exclude, so the scripts need their own diff.
   const diff = (...paths: string[]) => run(["git", "diff", "--name-only", base, head, "--", ...paths], repo).out
     .split("\n").map((line) => line.trim()).filter(Boolean);
-  const changed = [...diff("engine/", ":(exclude)engine/scripts/"), ...diff(...compileScripts)];
+  const changed = [...diff("engine/", ":(exclude)engine/scripts/"), ...diff(...compileScripts, ...extra)];
   return changed.filter((path) => {
     if (!cppSource.test(path)) return true;
     const before = read(base, path);

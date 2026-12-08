@@ -403,6 +403,14 @@ impl Shell {
         self.reopen(space, Some(url.to_string()), Reopen::Library, cx);
     }
 
+    /// A page from History, in a new tab in the current space.
+    pub fn open_history_page(&mut self, url: &str, cx: &mut Context<Self>) {
+        log("ui: library opened a history page");
+        self.close_library(false, cx);
+        let space = self.layout.active_space;
+        self.reopen(space, Some(url.to_string()), Reopen::Library, cx);
+    }
+
     pub fn snooze_task(&mut self, id: Id, wake: i64, label: &str, cx: &mut Context<Self>) {
         self.library.snooze(id, wake, label);
         self.save_library(cx);
@@ -442,6 +450,7 @@ impl Shell {
             theme: self.theme.clone(),
             favicons: self.favicons.clone(),
             threads: self.ai.threads.clone(),
+            history: self.history_visits.clone(),
         }
     }
 
@@ -487,6 +496,9 @@ impl Shell {
         self.close_downloads(cx);
         self.close_menu(cx);
         self.refresh_downloads(cx);
+        // History lists Chrome's history from the composer's catalog; read
+        // it again so today's visits are there.
+        let _ = self.engine.refresh_composer(self.engine_window);
         let shell = cx.entity().downgrade();
         if self.shared_overlay || self.engine.is_mock() {
             self.later_in_window(cx, move |this, window, cx| {
@@ -698,7 +710,7 @@ impl Shell {
                 .caption()
                 .text_color(theme.ink_3)
                 .hover(|style| style.bg(theme.fill_hover))
-                .on_click(cx.listener(|this, _, _, cx| this.open_library(Section::History, cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.open_library(Section::Archive, cx)))
                 .child(
                     svg()
                         .path(icons::LIBRARY)

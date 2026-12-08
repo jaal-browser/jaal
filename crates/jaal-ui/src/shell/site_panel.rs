@@ -16,6 +16,7 @@ use crate::log;
 use crate::menu::{Action, Entry};
 use crate::motion;
 use crate::site_controls::{Connection, connection_for};
+use crate::theme::TypeScale;
 use gpui::{
     AnimationExt, AnyElement, Bounds, Context, FontWeight, MouseButton, MouseDownEvent, Pixels,
     SharedString, Window, anchored, canvas, deferred, div, point, prelude::*, px, svg,
@@ -491,14 +492,14 @@ impl Shell {
                                 .child("Allow autoplay on this site")
                                 .child(
                                     div()
-                                        .text_size(px(11.5))
+                                        .caption()
                                         .text_color(theme.ink_3)
                                         .child("Applies on the next page load"),
                                 ),
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .caption()
                                 .text_color(if allowed {
                                     theme.accent_ink
                                 } else {

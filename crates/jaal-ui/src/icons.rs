@@ -28,6 +28,13 @@ pub const UP: &str = "icons/up.svg";
 pub const SIDEBAR: &str = "icons/sidebar.svg";
 pub const DOWNLOAD: &str = "icons/download.svg";
 pub const FILE: &str = "icons/file.svg";
+pub const DOCUMENT: &str = "icons/document.svg";
+pub const ARCHIVE: &str = "icons/archive.svg";
+pub const CALENDAR: &str = "icons/calendar.svg";
+pub const IMAGE: &str = "icons/image.svg";
+pub const VIDEO: &str = "icons/video.svg";
+pub const AUDIO: &str = "icons/audio.svg";
+pub const APP: &str = "icons/app.svg";
 pub const DOWN: &str = "icons/down.svg";
 pub const STAR: &str = "icons/space-star.svg";
 pub const SPARKLE: &str = "icons/sparkle.svg";
@@ -141,6 +148,23 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         UP => outline(r#"<path d="M4.5 9.8 8 6.3l3.5 3.5"/>"#),
         DOWNLOAD => outline(r#"<path d="M8 3v7m0 0L5.2 7.3M8 10l2.8-2.7M3.5 12.5h9"/>"#),
         FILE => outline(r#"<path d="M4.5 2.5H9l3 3v8H4.5zM9 2.5v3h3"/>"#),
+        DOCUMENT => outline(r#"<path d="M4.5 2.5H9l3 3v8H4.5zM9 2.5v3h3M6.5 8.5h3M6.5 10.8h3"/>"#),
+        ARCHIVE => outline(r#"<path d="M8 2.5 13 5v6l-5 2.5L3 11V5zM3 5l5 2.5L13 5M8 7.5v6"/>"#),
+        CALENDAR => outline(
+            r#"<rect x="2.5" y="3.5" width="11" height="10" rx="2"/><path d="M2.5 6.8h11M5.5 2v3M10.5 2v3"/>"#,
+        ),
+        IMAGE => outline(
+            r#"<rect x="2.5" y="3" width="11" height="10" rx="2"/><circle cx="6" cy="6.5" r="1.1"/><path d="m2.8 11.4 3.4-3.1 2.6 2.3 1.8-1.5 2.7 2.4"/>"#,
+        ),
+        VIDEO => outline(
+            r#"<rect x="2.5" y="3.5" width="11" height="9" rx="2"/><path d="m7 6.2 3 1.8-3 1.8z"/>"#,
+        ),
+        AUDIO => outline(
+            r#"<path d="M6 11.5V4l6-1.5V10"/><circle cx="4.6" cy="11.6" r="1.4"/><circle cx="10.6" cy="10.1" r="1.4"/>"#,
+        ),
+        APP => outline(
+            r#"<rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M2.5 6h11M4.6 4.5h.1M6.4 4.5h.1"/>"#,
+        ),
         SIDEBAR => {
             outline(r#"<rect x="2" y="3" width="12" height="10" rx="2.5"/><path d="M6.2 3v10"/>"#)
         }
@@ -364,6 +388,13 @@ mod tests {
     #[test]
     fn every_named_icon_loads_as_an_svg() {
         for path in [
+            DOCUMENT,
+            ARCHIVE,
+            CALENDAR,
+            IMAGE,
+            VIDEO,
+            AUDIO,
+            APP,
             BACK,
             FORWARD,
             RELOAD,

@@ -17,6 +17,8 @@
 // when its pictures are taken, or when the script ends early.
 
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { freemem } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -119,39 +121,44 @@ const SHOTS: Shot[] = [
 
 // Downloads served from this script: two that finish and one that never does.
 const REPORT = "%PDF-1.4\n".padEnd(180 * 1024, " ");
-const files = Bun.serve({
-  hostname: "127.0.0.1",
-  port: 0,
-  // The running download stays open for the whole run.
-  idleTimeout: 0,
-  fetch(request) {
-    const name = new URL(request.url).pathname.slice(1);
-    const attachment = (body: BodyInit, extra: Record<string, string> = {}) =>
-      new Response(body, { headers: { "content-disposition": `attachment; filename="${name}"`, ...extra } });
-    if (name === "kolam-patterns.pdf") return attachment(REPORT);
-    if (name === "flight-itinerary.ics") return attachment("BEGIN:VCALENDAR\nEND:VCALENDAR\n");
-    if (name === "chromium-src.tar.gz") {
-      // 200 MB promised, a little sent: it stays in progress for the shots.
-      const stream = new ReadableStream({
-        async start(controller) {
-          controller.enqueue(new Uint8Array(4 * 1024 * 1024));
-          await sleep(120_000);
-          controller.close();
-        },
-      });
-      return attachment(stream, { "content-length": String(200 * 1024 * 1024) });
-    }
-    if (name === "files") {
-      return new Response("<!doctype html><title>Files</title><p>files</p>", { headers: { "content-type": "text/html" } });
-    }
-    return new Response("not found", { status: 404 });
-  },
+// node:http, not Bun.serve: Bun drops a streamed body's Content-Length,
+// and without it Chrome can't show "x of y MB" for the running file.
+const files = createServer((request, response) => {
+  const name = (request.url ?? "/").slice(1);
+  const attachment = (extra: Record<string, string> = {}) =>
+    response.writeHead(200, { "content-disposition": `attachment; filename="${name}"`, ...extra });
+  if (name === "kolam-patterns.pdf") {
+    attachment();
+    response.end(REPORT);
+  } else if (name === "flight-itinerary.ics") {
+    attachment();
+    response.end("BEGIN:VCALENDAR\nEND:VCALENDAR\n");
+  } else if (name === "chromium-src.tar.gz") {
+    // 200 MB promised, 46 MB sent: it stays in progress for the shots.
+    attachment({ "content-length": String(200 * 1024 * 1024) });
+    response.write(new Uint8Array(46 * 1024 * 1024));
+  } else if (name === "files") {
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end("<!doctype html><title>Files</title><p>files</p>");
+  } else {
+    response.writeHead(404);
+    response.end("not found");
+  }
 });
+await new Promise<void>((done) => files.listen(0, "127.0.0.1", done));
+const FILES_PORT = (files.address() as AddressInfo).port;
 const DOWNLOADS = ["kolam-patterns.pdf", "flight-itinerary.ics", "chromium-src.tar.gz"];
 
 // The Library's sections across its top bar, by the middle of each label in
 // DIPs from the Library's left edge, and the bar's middle.
-const SECTION_X: [string, number][] = [["history", 51], ["rewind", 129], ["later", 242], ["saved", 320], ["downloads", 399]];
+const SECTION_X: [string, number][] = [
+  ["history", 51],
+  ["archive", 126],
+  ["rewind", 205],
+  ["later", 318],
+  ["saved", 396],
+  ["downloads", 475],
+];
 const BAR_Y = 32;
 
 async function shoot({ theme, width, height }: Shot) {
@@ -204,7 +211,7 @@ async function shoot({ theme, width, height }: Shot) {
     // The downloads start from links on one page, which then goes on to a
     // real site. A tab opened straight onto a file would close itself and
     // land in the Library as a task.
-    const page = `http://127.0.0.1:${files.port}/files`;
+    const page = `http://127.0.0.1:${FILES_PORT}/files`;
     devToolsHttp(profile, `/json/new?${page}`, "PUT");
     await waitFor("the files page", 10_000, () => target(profile, page));
     await sleep(500);
@@ -287,7 +294,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 process.on("exit", () => {
   if (running) stopTree(running);
-  files.stop(true);
+  files.closeAllConnections();
+  files.close();
 });
 
 const FRAMES = 8;
@@ -314,5 +322,6 @@ for ($i = 0; $i -lt ${count}; $i++) { Remove-Item "${prefix}-$i.png" }
 
 const only = arg("--only");
 for (const shot of SHOTS.filter((s) => !only || `${s.theme}-${s.width}` === only)) await shoot(shot);
-files.stop(true);
+files.closeAllConnections();
+files.close();
 console.log(`screens in ${OUT}`);

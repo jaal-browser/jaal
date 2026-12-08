@@ -149,11 +149,11 @@ impl RenderOnce for ListRow {
                     .gap(px(space::S2))
                     .child(div().min_w_0().truncate().child(self.title))
                     .children(self.detail.map(|detail| {
-                        let mut detail_box = div().min_w_0().max_w(relative(0.4));
-                        // When the row is short of room, the detail gives way
-                        // long before the title does.
-                        detail_box.style().flex_shrink = Some(16.);
-                        detail_box
+                        // A domain reads only whole, so the title gives way
+                        // first; only a detail over 40% of the row ellipsizes.
+                        div()
+                            .flex_none()
+                            .max_w(relative(0.4))
                             .truncate()
                             .caption()
                             .text_color(self.quiet)
@@ -192,6 +192,9 @@ pub struct Button {
     fill: Rgba,
     hover: Rgba,
     ink: Rgba,
+    /// Ink and fill under the pointer, for a destructive action that stays
+    /// quiet until then.
+    danger: Option<(Rgba, Rgba)>,
     on_click: Option<OnClick>,
 }
 
@@ -220,6 +223,7 @@ impl Button {
             fill,
             hover,
             ink,
+            danger: None,
             on_click: None,
         }
     }
@@ -249,6 +253,16 @@ impl Button {
         self
     }
 
+    /// Turns the danger color only under the pointer, like Forget.
+    pub fn danger_on_hover(mut self, theme: &Theme) -> Self {
+        let fill = Rgba {
+            a: 0.1,
+            ..theme.danger
+        };
+        self.danger = Some((theme.danger, fill));
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -267,8 +281,10 @@ impl RenderOnce for Button {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let primary = self.kind == ButtonKind::Primary;
         let hover = self.hover;
+        let danger = self.danger;
         div()
             .id(self.id)
+            .group("jaal-button")
             .h(px(size::CONTROL))
             .flex_none()
             .px(px(space::S3))
@@ -280,7 +296,11 @@ impl RenderOnce for Button {
             .bg(self.fill)
             .text_color(self.ink)
             .when(primary, |button| button.strong())
-            .children(self.icon.map(|path| icon(path, self.ink)))
+            .children(self.icon.map(|path| {
+                icon(path, self.ink).when_some(danger, |icon, (ink, _)| {
+                    icon.group_hover("jaal-button", move |style| style.text_color(ink))
+                })
+            }))
             .child(self.label)
             .when(self.disabled, |button| button.opacity(0.45))
             .when(!self.disabled, |button| {
@@ -288,7 +308,12 @@ impl RenderOnce for Button {
                     // The accent has no darker step; a primary button
                     // answers the pointer by dimming a touch instead.
                     .when(primary, |button| button.hover(|style| style.opacity(0.9)))
-                    .when(!primary, |button| button.hover(|style| style.bg(hover)))
+                    .when(!primary, |button| match danger {
+                        Some((ink, fill)) => {
+                            button.hover(move |style| style.bg(fill).text_color(ink))
+                        }
+                        None => button.hover(|style| style.bg(hover)),
+                    })
                     .active(|style| style.opacity(0.8))
                     .when_some(self.on_click, |button, handler| button.on_click(handler))
             })

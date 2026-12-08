@@ -743,6 +743,10 @@ pub struct Download {
     pub dangerous: bool,
     pub can_resume: bool,
     pub file_exists: bool,
+    /// When it started, in Unix seconds; 0 from engines before Dec 2026,
+    /// which don't send it.
+    #[serde(default)]
+    pub started: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]

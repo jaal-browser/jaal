@@ -12,7 +12,7 @@
 use gpui::{
     AnimationExt, AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding,
     ScrollHandle, Subscription, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowHandle, WindowKind, WindowOptions, actions, div, point, prelude::*, px, size,
+    WindowHandle, WindowKind, WindowOptions, actions, div, point, prelude::*, px, relative, size,
 };
 use jaal_engine::{Download, DownloadAction, DownloadState, Engine, NativeView};
 
@@ -42,6 +42,9 @@ const DETAILS_MIN: f32 = 320.;
 const DETAILS_MAX: f32 = 440.;
 /// Below this width a row drops its host to keep the title readable.
 const HOST_FROM: f32 = 480.;
+/// History shows this many of the newest pages, or of the matches while
+/// searching; drawing ten thousand rows would stall a frame.
+const HISTORY_SHOWN: usize = 300;
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -54,7 +57,10 @@ pub fn bind_keys(cx: &mut App) {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
+    /// Chrome's history: every page visited, by day.
     History,
+    /// Tabs that went to the Library, archived or closed: jaal's tasks.
+    Archive,
     /// docs/ai.md's Rewind, still being built: the section says what it
     /// will do.
     Rewind,
@@ -64,8 +70,9 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [Section; 5] = [
+    const ALL: [Section; 6] = [
         Self::History,
+        Self::Archive,
         Self::Rewind,
         Self::Later,
         Self::Saved,
@@ -75,6 +82,7 @@ impl Section {
     fn label(self) -> &'static str {
         match self {
             Self::History => "History",
+            Self::Archive => "Archive",
             Self::Rewind => "Rewind",
             Self::Later => "Later",
             Self::Saved => "Saved",
@@ -85,12 +93,21 @@ impl Section {
     fn id(self) -> &'static str {
         match self {
             Self::History => "library-history",
+            Self::Archive => "library-archive",
             Self::Rewind => "library-rewind",
             Self::Later => "library-later",
             Self::Saved => "library-saved",
             Self::Downloads => "library-downloads",
         }
     }
+}
+
+/// A page in Chrome's history, at its latest visit (Unix seconds).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Visit {
+    pub url: String,
+    pub title: String,
+    pub at: i64,
 }
 
 #[derive(Clone)]
@@ -101,6 +118,8 @@ pub struct Snapshot {
     pub theme: Theme,
     pub(crate) favicons: Favicons,
     pub(crate) threads: Vec<crate::ai::Thread>,
+    /// Newest first.
+    pub history: std::rc::Rc<Vec<Visit>>,
 }
 
 pub struct LibraryView {
@@ -111,6 +130,8 @@ pub struct LibraryView {
     data: Snapshot,
     section: Section,
     selected: Option<Id>,
+    /// The picked page in History, by its place in the list shown.
+    picked_page: Option<usize>,
     query: Entity<TextInput>,
     query_text: String,
     renaming: Option<Entity<TextInput>>,
@@ -207,6 +228,7 @@ impl LibraryView {
                 TextInputEvent::Changed(text) => {
                     this.query_text = text.clone();
                     this.selected = None;
+                    this.picked_page = None;
                     this.later_menu = false;
                     cx.notify();
                 }
@@ -223,6 +245,7 @@ impl LibraryView {
             data,
             section,
             selected: None,
+            picked_page: None,
             query,
             query_text: String::new(),
             renaming: None,
@@ -243,6 +266,7 @@ impl LibraryView {
     pub fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.section = section;
         self.selected = None;
+        self.picked_page = None;
         self.later_menu = false;
         self.renaming = None;
         cx.notify();
@@ -282,13 +306,39 @@ impl LibraryView {
         !self.query_text.trim().is_empty()
     }
 
+    /// History lists pages, not tasks, and searches its own pages.
+    fn in_history(&self) -> bool {
+        self.section == Section::History
+    }
+
+    /// The tasks a search across the Library looks through: everywhere
+    /// but History, which searches its pages.
+    fn searching_tasks(&self) -> bool {
+        self.searching() && !self.in_history()
+    }
+
+    /// History's pages: the newest, or those matching the search.
+    fn pages(&self) -> Vec<&Visit> {
+        let query = self.query_text.trim().to_lowercase();
+        self.data
+            .history
+            .iter()
+            .filter(|visit| {
+                query.is_empty()
+                    || visit.title.to_lowercase().contains(&query)
+                    || visit.url.to_lowercase().contains(&query)
+            })
+            .take(HISTORY_SHOWN)
+            .collect()
+    }
+
     fn visible(&self) -> Vec<&Task> {
         let library = &self.data.library;
-        if self.searching() {
+        if self.searching_tasks() {
             return library.search(&self.query_text);
         }
         match self.section {
-            Section::History => library.tasks.iter().rev().collect(),
+            Section::Archive => library.tasks.iter().rev().collect(),
             Section::Later => library.waiting(),
             Section::Saved => library
                 .tasks
@@ -296,7 +346,7 @@ impl LibraryView {
                 .rev()
                 .filter(|task| task.saved)
                 .collect(),
-            Section::Rewind | Section::Downloads => Vec::new(),
+            Section::History | Section::Rewind | Section::Downloads => Vec::new(),
         }
     }
 
@@ -310,6 +360,16 @@ impl LibraryView {
     }
 
     fn move_selection(&mut self, step: isize, cx: &mut Context<Self>) {
+        if self.in_history() {
+            let count = self.pages().len();
+            if count > 0 {
+                let at = self.picked_page.map_or(-1, |at| at as isize);
+                self.picked_page = Some((at + step).clamp(0, count as isize - 1) as usize);
+                self.reveal_selected = true;
+                cx.notify();
+            }
+            return;
+        }
         let ids: Vec<Id> = self.visible().iter().map(|task| task.id).collect();
         if ids.is_empty() {
             return;
@@ -327,6 +387,16 @@ impl LibraryView {
     }
 
     fn open_selected(&mut self, cx: &mut Context<Self>) {
+        if self.in_history() {
+            let pages = self.pages();
+            if let Some(url) = pages
+                .get(self.picked_page.unwrap_or(0))
+                .map(|visit| visit.url.clone())
+            {
+                self.call(cx, move |shell, cx| shell.open_history_page(&url, cx));
+            }
+            return;
+        }
         if let Some(id) = self.current().map(|task| task.id) {
             self.call(cx, move |shell, cx| shell.open_task(id, cx));
         }
@@ -409,7 +479,7 @@ impl LibraryView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = &self.data.theme;
-        let searching = self.searching();
+        let searching = self.searching_tasks();
         let library = &self.data.library;
         let count = |section: Section| match section {
             Section::Later => library.waiting().len(),
@@ -522,7 +592,7 @@ impl LibraryView {
         let now = library::now();
         let offset = library::local_offset();
         let mut children: Vec<AnyElement> = Vec::new();
-        if self.section == Section::History || searching {
+        if self.section == Section::Archive || searching {
             let query = self.query_text.trim().to_lowercase();
             let threads: Vec<_> = self
                 .data
@@ -557,7 +627,7 @@ impl LibraryView {
                     icons::SEARCH,
                     "No matches",
                     format!(
-                        "Nothing in History, Later or Saved matches “{}”.",
+                        "Nothing in Archive, Later or Saved matches “{}”.",
                         self.query_text.trim()
                     ),
                     &theme,
@@ -573,13 +643,13 @@ impl LibraryView {
                     Section::Saved => EmptyState::new(
                         icons::BOOKMARK,
                         "Nothing saved yet",
-                        "Save a task from its details in History to keep it here.",
+                        "Save a task from its details in Archive to keep it here.",
                         &theme,
                     ),
                     _ => EmptyState::new(
                         icons::LIBRARY,
-                        "No history yet",
-                        "Tabs you close, and tabs that go to sleep, show up here by day.",
+                        "Nothing archived yet",
+                        "Tabs you close, and tabs that go to sleep, land here by day, ready to restore.",
                         &theme,
                     ),
                 }
@@ -713,10 +783,8 @@ impl LibraryView {
         });
         let open_label = if task.later.is_some() {
             "Open now"
-        } else if task.pages.len() > 1 {
-            "Resume"
         } else {
-            "Open"
+            "Restore"
         };
         let actions = div()
             .mt(px(space::S4))
@@ -758,12 +826,13 @@ impl LibraryView {
             );
         // Forgetting is rare and can't be undone: away from the actions
         // used every day, under what it would forget.
-        let forget = Button::ghost("task-forget", "Forget this task", theme).on_click(cx.listener(
-            move |this, _, _, cx| {
+        let forget = Button::ghost("task-forget", "Forget this task", theme)
+            .icon(icons::TRASH)
+            .danger_on_hover(theme)
+            .on_click(cx.listener(move |this, _, _, cx| {
                 this.selected = None;
                 this.call(cx, move |shell, cx| shell.forget_task(id, cx));
-            },
-        ));
+            }));
         let pages: Vec<AnyElement> = task
             .pages
             .iter()
@@ -810,7 +879,7 @@ impl LibraryView {
                     .child(ui::section_header("Pages", theme))
                     .children(pages),
             )
-            .child(div().mt(px(space::S4)).ml(px(-space::S3)).child(forget));
+            .child(div().mt(px(space::S4)).flex().child(forget));
         // A new selection fades in rather than blinking.
         Some(
             details
@@ -823,6 +892,8 @@ impl LibraryView {
         )
     }
 
+    /// Downloads by day, newest first. A finished file opens on a click; a
+    /// running one shows how far along it is under its row.
     fn render_downloads(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.data.theme;
         if self.data.downloads.is_empty() {
@@ -834,7 +905,19 @@ impl LibraryView {
             )
             .into_any_element();
         }
-        let rows = self.data.downloads.iter().map(|download| {
+        let now = library::now();
+        let offset = library::local_offset();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let mut last_header = String::new();
+        for download in &self.data.downloads {
+            // Engines before Dec 2026 don't say when a download started.
+            if download.started > 0. {
+                let heading = library::day_label(download.started as i64, now, offset);
+                if heading != last_header {
+                    rows.push(ui::section_header(heading.clone(), theme).into_any_element());
+                    last_header = heading;
+                }
+            }
             let id = download.id;
             let done = download.state == DownloadState::Complete;
             let act = |action: DownloadAction| {
@@ -852,7 +935,7 @@ impl LibraryView {
                 download.name.clone(),
                 theme,
             )
-            .leading(ui::icon(icons::FILE, theme.ink_3))
+            .leading(ui::icon(downloads::icon(&download.name), theme.ink_3))
             .detail(downloads::status(download));
             let row = if done && download.file_exists {
                 row.trailing(
@@ -872,19 +955,139 @@ impl LibraryView {
             } else {
                 row
             };
-            row.into_any_element()
-        });
+            // A 2 px bar under the name, from the text's left edge to the
+            // row's right padding.
+            let bar = downloads::progress(download).map(|done| {
+                div()
+                    .absolute()
+                    .bottom(px(space::S1))
+                    .left(px(space::S2 + sizes::ICON + space::S3))
+                    .right(px(space::S2))
+                    .h(px(2.))
+                    .rounded_full()
+                    .bg(theme.fill)
+                    .child(
+                        div()
+                            .h_full()
+                            .w(relative(done))
+                            .rounded_full()
+                            .bg(theme.accent),
+                    )
+            });
+            rows.push(div().relative().child(row).children(bar).into_any_element());
+        }
         div()
             .id("library-downloads-list")
             .flex_1()
             .h_full()
             .px(px(space::S2))
-            .pt(px(space::S2))
             .pb(px(space::S6))
             .flex()
             .flex_col()
             .overflow_y_scroll()
             .children(rows)
+            .into_any_element()
+    }
+
+    /// Chrome's history by day: one row a page, newest first. A click
+    /// opens the page in a new tab.
+    fn render_history(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.data.theme.clone();
+        let show_host = width >= HOST_FROM;
+        let now = library::now();
+        let offset = library::local_offset();
+        let pages: Vec<Visit> = self.pages().into_iter().cloned().collect();
+        if pages.is_empty() {
+            let empty = if self.searching() {
+                EmptyState::new(
+                    icons::SEARCH,
+                    "No pages match",
+                    format!("No page you visited matches “{}”.", self.query_text.trim()),
+                    &theme,
+                )
+            } else {
+                EmptyState::new(
+                    icons::CLOCK,
+                    "No history yet",
+                    "Every page you visit shows up here by day.",
+                    &theme,
+                )
+            };
+            return div()
+                .id("library-list")
+                .flex_1()
+                .min_w_0()
+                .child(empty)
+                .into_any_element();
+        }
+        let mut children: Vec<AnyElement> = Vec::new();
+        let mut last_header = String::new();
+        let mut picked_index = None;
+        let shown = pages.len();
+        for (index, visit) in pages.into_iter().enumerate() {
+            let heading = library::day_label(visit.at, now, offset);
+            if heading != last_header {
+                children.push(ui::section_header(heading.clone(), &theme).into_any_element());
+                last_header = heading;
+            }
+            let picked = self.picked_page == Some(index);
+            if picked {
+                picked_index = Some(children.len());
+            }
+            let (host, _) = split_url(&visit.url);
+            let title = if visit.title.trim().is_empty() {
+                crate::bar_model::plain_address(&visit.url).to_string()
+            } else {
+                visit.title.clone()
+            };
+            let url = visit.url.clone();
+            children.push(
+                ListRow::new(("history-page", index), title, &theme)
+                    .leading(self.page_favicon(&visit.url))
+                    .when(show_host && !host.is_empty(), |row| row.detail(host))
+                    .meta(library::clock_12(visit.at, offset))
+                    .selected(picked)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.picked_page = Some(index);
+                        let url = url.clone();
+                        this.call(cx, move |shell, cx| shell.open_history_page(&url, cx));
+                    }))
+                    .into_any_element(),
+            );
+        }
+        if shown == HISTORY_SHOWN {
+            children.push(
+                div()
+                    .px(px(space::S2))
+                    .pt(px(space::S4))
+                    .caption()
+                    .text_color(theme.ink_3)
+                    .child(if self.searching() {
+                        format!("The newest {HISTORY_SHOWN} matches. Search for more words to narrow it.")
+                    } else {
+                        format!("The newest {HISTORY_SHOWN} pages. Search to find older ones.")
+                    })
+                    .into_any_element(),
+            );
+        }
+        if self.reveal_selected {
+            self.reveal_selected = false;
+            if let Some(index) = picked_index {
+                self.list_scroll.scroll_to_item(index);
+            }
+        }
+        div()
+            .id("library-list")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .px(px(space::S2))
+            .pb(px(space::S6))
+            .flex()
+            .flex_col()
+            .overflow_y_scroll()
+            .track_scroll(&self.list_scroll)
+            .children(children)
             .into_any_element()
     }
 
@@ -915,6 +1118,7 @@ impl Render for LibraryView {
             width
         };
         let body: AnyElement = match self.section {
+            Section::History => self.render_history(width, cx),
             Section::Downloads if !searching => self.render_downloads(cx),
             Section::Rewind if !searching => self.render_rewind(),
             _ => {
@@ -951,7 +1155,7 @@ impl Render for LibraryView {
             .iter()
             .position(|section| *section == self.section)
             .unwrap_or(0)
-            + if searching { 10 } else { 0 };
+            + if self.searching_tasks() { 10 } else { 0 };
         let body = div()
             .flex_1()
             .min_h_0()

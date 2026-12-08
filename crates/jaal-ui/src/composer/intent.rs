@@ -104,6 +104,23 @@ pub(crate) struct Catalog {
 }
 
 impl Catalog {
+    /// Chrome's history, newest visit first: what the Library's History
+    /// lists. Bookmarks are left out.
+    pub fn visits(&self) -> Vec<crate::library_view::Visit> {
+        let mut visits: Vec<_> = self
+            .pages
+            .iter()
+            .filter(|page| page.source == Source::History && !page.url.is_empty())
+            .map(|page| crate::library_view::Visit {
+                url: page.url.clone(),
+                title: page.title.clone(),
+                at: page.last_visit,
+            })
+            .collect();
+        visits.sort_by_key(|visit| std::cmp::Reverse(visit.at));
+        visits
+    }
+
     pub fn from_engine(json: &str) -> Result<Self, serde_json::Error> {
         #[derive(serde::Deserialize)]
         struct CatalogJson {

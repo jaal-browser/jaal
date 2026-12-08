@@ -278,6 +278,8 @@ pub struct Shell {
     native_modal: bool,
     command_bar: Option<Hosted<CommandBar>>,
     composer_catalog: Rc<crate::composer::Catalog>,
+    /// The catalog's history pages, for the Library's History.
+    history_visits: Rc<Vec<crate::library_view::Visit>>,
     composer_catalog_task: Option<Task<()>>,
     composer_learning: crate::composer::Learning,
     composer_input: Option<Vec<(String, jaal_engine::Key)>>,
@@ -545,6 +547,7 @@ impl Shell {
             native_modal: false,
             command_bar: None,
             composer_catalog: Rc::default(),
+            history_visits: Rc::default(),
             composer_catalog_task: None,
             composer_learning: crate::composer::Learning::open(learning_profile),
             composer_input: None,

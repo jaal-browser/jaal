@@ -114,7 +114,9 @@ impl Shell {
                 }
             };
             let _ = shell.update(cx, |shell, cx| {
+                shell.history_visits = Rc::new(catalog.visits());
                 shell.composer_catalog = catalog.clone();
+                shell.push_library(cx);
                 if let Some(bar) = &shell.command_bar {
                     bar.entity
                         .update(cx, |bar, cx| bar.set_catalog(catalog, cx));

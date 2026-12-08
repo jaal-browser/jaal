@@ -38,7 +38,10 @@ impl Shell {
     }
 
     fn open_bar(&mut self, mode: BarMode, ask_tab: Option<Tab>, cx: &mut Context<Self>) {
-        if self.native_modal || self.layout_mode == Some(LayoutMode::PageAlone) {
+        if self.native_modal
+            || self.layout_mode == Some(LayoutMode::PageAlone)
+            || (mode == BarMode::Ask && !self.ai.available())
+        {
             return;
         }
         self.close_settings(false, cx);

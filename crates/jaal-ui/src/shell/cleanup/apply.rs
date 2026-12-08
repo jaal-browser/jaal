@@ -108,7 +108,7 @@ impl Shell {
         cx.notify();
     }
 
-    fn place_cleanup_tab(&mut self, item: &Move, folder: Option<Id>) -> Place {
+    pub(super) fn place_cleanup_tab(&mut self, item: &Move, folder: Option<Id>) -> Place {
         let tab = item.candidate.tab;
         let place = if let Some(folder) = folder {
             let saved = self.saved_from_tab(tab);

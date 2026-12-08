@@ -161,7 +161,7 @@ impl Shell {
     pub(crate) fn ask_after_connecting(
         &mut self,
         prompt: String,
-        context: crate::command_bar::AskContext,
+        context: crate::command_bar::ask::AskContext,
         cx: &mut Context<Self>,
     ) {
         self.pending_ask = Some((prompt, context));

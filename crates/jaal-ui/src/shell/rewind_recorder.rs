@@ -170,7 +170,10 @@ impl Shell {
                 if let Ok(page) = page
                     && let Ok(mut document) = document.lock()
                 {
-                    document.initial = Some(page);
+                    document.initial = Some(RewindPage {
+                        text: String::new(),
+                        ..page
+                    });
                 }
             })
             .is_err()
@@ -342,6 +345,7 @@ impl Recorder {
         let at = now_ms();
         if let Some(active) = self.active.as_mut().filter(|active| active.tab == tab) {
             active.events.push((at, event));
+            return;
         }
         if let Some(writer) = &self.writer {
             let _ = writer.try_send(Write::Event(tab, at, event));

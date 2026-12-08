@@ -266,6 +266,9 @@ impl Store {
              (SELECT id FROM visits WHERE started_at < ?)",
             [cutoff],
         )?;
+        if Self::allocated_bytes(tx)? <= bytes {
+            return Ok(());
+        }
         let text_bytes: i64 = tx.query_row(
             "SELECT coalesce(sum(length(CAST(body AS BLOB))), 0) FROM visit_text",
             [],
@@ -297,12 +300,7 @@ impl Store {
     }
 
     fn trim_disk_to(db: &Connection, limit: i64) -> rusqlite::Result<()> {
-        let allocated: i64 = db.query_row(
-            "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size",
-            [],
-            |row| row.get(0),
-        )?;
-        if allocated <= limit {
+        if Self::allocated_bytes(db)? <= limit {
             return Ok(());
         }
         while Self::content_disk_bytes(db)? > limit {
@@ -329,6 +327,14 @@ impl Store {
             db.execute("INSERT INTO visit_text(visit_text) VALUES ('optimize')", [])?;
         }
         db.execute_batch("PRAGMA incremental_vacuum;")
+    }
+
+    fn allocated_bytes(db: &Connection) -> rusqlite::Result<i64> {
+        db.query_row(
+            "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size",
+            [],
+            |row| row.get(0),
+        )
     }
 
     fn content_disk_bytes(db: &Connection) -> rusqlite::Result<i64> {

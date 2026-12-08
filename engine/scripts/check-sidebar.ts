@@ -12,7 +12,7 @@
 
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish, inBackground, profileDir, ps, readLog, record, sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
+import { EXE, barWindowWidth, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish, inBackground, profileDir, ps, readLog, record, sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 import { DevTools } from "./daily-devtools";
 
 const profile = profileDir("engine-sidebar", "check");
@@ -170,7 +170,7 @@ async function checkNewTabs(side: Awaited<ReturnType<typeof sidebarOf>>, dir: st
         sharedOverlayRequested()
           ? sharedRegion(side.main.hwnd, uiLog, "command-bar")
           : children(side.main.hwnd).find((child) => child.visible && child.className === "Zed::Window" &&
-            Math.abs(child.rect.right - child.rect.left - 876 * side.scale) < 4),
+            Math.abs(child.rect.right - child.rect.left - barWindowWidth(uiLog, side.scale)) < 4),
       );
       ps("postchars", bar.hwnd, url);
       ps("postkey", bar.hwnd, "enter");

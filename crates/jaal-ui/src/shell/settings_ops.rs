@@ -131,9 +131,7 @@ impl Shell {
                 log("ui: could not attach settings");
             }
         }
-        if self.settings.ai.enabled {
-            self.check_providers(cx);
-        }
+        self.check_providers(cx);
         cx.notify();
     }
 
@@ -155,26 +153,6 @@ impl Shell {
             }
             cx.notify();
         }
-    }
-
-    /// Ctrl+Enter with no provider: Settings › AI, and the prompt after.
-    pub(crate) fn ask_after_connecting(
-        &mut self,
-        prompt: String,
-        context: crate::command_bar::ask::AskContext,
-        cx: &mut Context<Self>,
-    ) {
-        self.pending_ask = Some((prompt, context));
-        self.open_settings(Section::Ai, String::new(), cx);
-    }
-
-    /// The providers a new thread may use, for the composer's model chip.
-    pub(crate) fn signed_in_providers(
-        &self,
-    ) -> impl Iterator<Item = &crate::ai::providers::Instance> {
-        self.providers
-            .iter()
-            .flat_map(|list| list.usable(&self.settings.ai))
     }
 
     pub(crate) fn refresh_settings(&mut self, cx: &mut Context<Self>) {
@@ -466,6 +444,7 @@ impl Shell {
                     } else {
                         self.ai.stop();
                         self.hide_thread(false, cx);
+                        self.dismiss_cleanup_panel();
                     }
                 }
                 result
@@ -486,6 +465,9 @@ impl Shell {
                 let result = self.save_settings(settings);
                 if result.is_ok() && id == Setting::AiThreads && !on {
                     self.hide_thread(false, cx);
+                }
+                if result.is_ok() && id == Setting::AiCleanup && !on {
+                    self.dismiss_cleanup_panel();
                 }
                 result
             }
@@ -570,6 +552,19 @@ impl Shell {
             .is_some_and(|instance| {
                 model.is_empty() || instance.models.iter().any(|item| item.id == model)
             })
+    }
+
+    /// A Clean up request for jaal-ai, on the small-jobs provider and model.
+    pub(crate) fn cleanup_request(
+        &self,
+        task: &str,
+        input: serde_json::Value,
+    ) -> serde_json::Value {
+        let small = crate::ai::providers::small_choice(&self.settings.ai, self.providers.as_ref());
+        serde_json::json!({
+            "method": "cleanup", "task": task, "input": input,
+            "provider": small.provider, "model": small.model,
+        })
     }
 
     /// What the space editor's Model row shows. None while threads are off.
@@ -710,12 +705,12 @@ impl Shell {
     /// Asks jaal-ai for each provider's status and models. Settings shows
     /// the cached list until the answer arrives.
     fn check_providers(&mut self, cx: &mut Context<Self>) {
+        if !self.settings.ai.enabled || self.provider_checking {
+            return;
+        }
         let Some(profile) = self.ai.profile().map(std::path::Path::to_owned) else {
             return;
         };
-        if self.provider_checking {
-            return;
-        }
         self.provider_checking = true;
         let task = cx
             .background_executor()

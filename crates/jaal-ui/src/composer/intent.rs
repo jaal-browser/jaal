@@ -203,12 +203,12 @@ pub(crate) struct Ranked {
     pub can_promote_chrome: bool,
 }
 
-// Exact URLs and tab matches always beat Ask and learned preferences.
+// Exact tab matches, local answers and commands take precedence over typed routes.
 const EXACT_TAB: i32 = 1_500;
 const EXACT_URL: i32 = 1_400;
 const COMMAND: i32 = 1_250;
 const BANG: i32 = 1_600;
-const ASK: i32 = 1_030;
+const ASK: i32 = 1_240;
 const SEARCH: i32 = 500;
 
 enum Hit<'a> {
@@ -282,6 +282,26 @@ fn offer<'a>(hits: &mut Vec<(i32, Hit<'a>)>, mut score: i32, hit: Hit<'a>) {
 #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
 pub(crate) fn rank(input: Query<'_>) -> Ranked {
     let text = input.text.trim();
+    if !input.allow_ask
+        && let Some(filter) = text.strip_prefix('@')
+    {
+        let filter = filter.trim_start().to_lowercase();
+        let blocks = input
+            .tabs
+            .iter()
+            .filter(|tab| {
+                tab.title.to_lowercase().contains(&filter)
+                    || tab.url.to_lowercase().contains(&filter)
+            })
+            .take(MAX_ROWS)
+            .map(|tab| Block::Row(bar_model::tab_row(tab)))
+            .collect();
+        return Ranked {
+            results: Results { blocks },
+            bang: None,
+            can_promote_chrome: false,
+        };
+    }
     let needle = text.to_lowercase();
     let mut hits = Vec::with_capacity(MAX_ROWS + 2);
     let mut bang = None;
@@ -538,19 +558,14 @@ pub(crate) fn rank(input: Query<'_>) -> Ranked {
         Hit::Row(bar_model::top_hit(typed, false, input.this_tab)),
     );
     if input.allow_ask {
-        let row = Row {
-            pick: Pick::Ask(text.into()),
-            lead: Lead::Glyph(icons::SPARKLE),
-            title: text.into(),
-            detail: "Ask Codex in a new thread".into(),
-            kind: "Ask".into(),
-            keys: "",
-            fill: String::new(),
-        };
         offer(
             &mut hits,
-            if ask { ASK } else { 450 } + boost("ask"),
-            Hit::Row(row),
+            if ask && bang.is_none() {
+                ASK
+            } else {
+                450 + boost("ask")
+            },
+            Hit::Row(bar_model::ask_row(text, text, "")),
         );
     }
     let can_promote_chrome = hits[0].0 <= SEARCH || (hits[0].0 == EXACT_URL && bang.is_none());

@@ -9,6 +9,24 @@ use crate::composer::{Entry, Source};
 use crate::{find_bar::FindBar, log, overlay::Hosted, sidebar::Place};
 
 impl Shell {
+    fn ask_available(&self) -> bool {
+        self.settings.ai.threads_on() && self.ai.available()
+    }
+
+    pub(super) fn ask_menu_entry(&self, tab: Tab) -> Option<crate::menu::Entry> {
+        (self.ask_available()
+            && self
+                .row_for(tab)
+                .is_some_and(|row| crate::ai::is_web_page(&row.url)))
+        .then(|| {
+            crate::menu::Entry::item(
+                Some(crate::icons::SPARKLE),
+                "Ask about this page",
+                crate::menu::Action::AskAboutTab(tab),
+            )
+        })
+    }
+
     pub(super) fn edit_address(&mut self, cx: &mut Context<Self>) {
         self.open_command_bar(BarMode::ThisTab, cx);
         // Acceptance checks wait for this log entry.
@@ -16,15 +34,29 @@ impl Shell {
     }
 
     pub(super) fn open_command_bar(&mut self, mode: BarMode, cx: &mut Context<Self>) {
-        if self.native_modal || self.layout_mode == Some(LayoutMode::PageAlone) {
+        self.open_bar(mode, None, cx);
+    }
+
+    pub(super) fn open_ask_for_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.open_bar(BarMode::Ask, Some(tab), cx);
+    }
+
+    fn open_bar(&mut self, mode: BarMode, ask_tab: Option<Tab>, cx: &mut Context<Self>) {
+        if self.native_modal
+            || self.layout_mode == Some(LayoutMode::PageAlone)
+            || (mode == BarMode::Ask && !self.ask_available())
+        {
             return;
         }
         self.close_settings(false, cx);
         self.close_command_bar(false, cx);
-        self.composer_input = (mode == BarMode::NewTab).then(Vec::new);
+        self.composer_input = (matches!(mode, BarMode::NewTab | BarMode::Ask)).then(Vec::new);
         let _ = self.engine.refresh_composer(self.engine_window);
         let shell = cx.entity().downgrade();
-        let context = self.bar_context(mode);
+        let mut context = self.bar_context(mode);
+        if ask_tab.is_some() {
+            context.ask_tab = ask_tab;
+        }
         let fit = self.bar_fit();
         let owned_popup = self.shared_overlay
             && self
@@ -32,7 +64,7 @@ impl Shell {
                 .is_some_and(|info| Fit::overflows(info.client_width));
         if self.engine.is_mock() || (self.shared_overlay && !owned_popup) {
             self.later_in_window(cx, move |this, window, cx| {
-                if mode == BarMode::NewTab && this.composer_input.is_none() {
+                if matches!(mode, BarMode::NewTab | BarMode::Ask) && this.composer_input.is_none() {
                     return;
                 }
                 let theme = this.theme.clone();
@@ -125,8 +157,10 @@ impl Shell {
 
     /// The bar's width and place for this window's size and layout.
     fn bar_fit(&self) -> Fit {
-        let client = self.info.map_or(i32::MAX, |info| info.client_width);
-        Fit::new(self.page_left(), self.page_right(), client)
+        let (width, height) = self.info.map_or((i32::MAX, i32::MAX), |info| {
+            (info.client_width, info.client_height)
+        });
+        Fit::new(self.page_left(), self.page_right(), width, height)
     }
 
     #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
@@ -134,7 +168,7 @@ impl Shell {
         let place_of = |tab: Tab| self.places.get(&tab).copied();
         let is_today = |tab: Tab| matches!(place_of(tab), Some(Place::Today(_)));
         // Loading into this tab, the tab itself is no place to switch to.
-        let loads_here = mode != BarMode::NewTab;
+        let loads_here = matches!(mode, BarMode::ThisTab | BarMode::Navigate);
         let close_targets: Vec<_> = self
             .tabs
             .iter()
@@ -282,8 +316,7 @@ impl Shell {
             )
             .collect();
         BarContext {
-            // AI off hides Ask: jaal-ai must never start.
-            ai_available: self.ai.available() && self.settings.ai.threads_on(),
+            ai_available: self.ask_available(),
             mode,
             tabs,
             close_targets,
@@ -296,7 +329,7 @@ impl Shell {
             commands,
             ask_tab: self
                 .active_row()
-                .filter(|row| row.url.starts_with("https://") || row.url.starts_with("http://"))
+                .filter(|row| crate::ai::is_web_page(&row.url))
                 .map(|row| row.tab),
             this_tab: active,
             providers: self.signed_in_providers().cloned().collect(),

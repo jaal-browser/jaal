@@ -33,6 +33,10 @@ pub(crate) struct Settings {
     /// Read once into `ai.models` and never written again.
     #[serde(skip_serializing)]
     default_model: String,
+    /// Clean up's AI switch before Settings → AI. Read once into
+    /// `ai.enabled` and never written again.
+    #[serde(skip_serializing)]
+    ai_enabled: Option<bool>,
 }
 
 impl Default for Settings {
@@ -45,6 +49,7 @@ impl Default for Settings {
             ai: AiSettings::default(),
             space_models: BTreeMap::new(),
             default_model: String::new(),
+            ai_enabled: None,
         }
     }
 }
@@ -137,7 +142,10 @@ impl Settings {
         self.ai = match std::fs::read(AiSettings::path(profile)) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                let mut ai = AiSettings::default();
+                let mut ai = AiSettings {
+                    enabled: self.ai_enabled.take().unwrap_or(true),
+                    ..AiSettings::default()
+                };
                 let model = std::mem::take(&mut self.default_model);
                 if !model.is_empty() {
                     ai.models.insert(ai.provider.clone(), model);
@@ -672,11 +680,15 @@ mod tests {
         let (work, home) = (root.join("Work"), root.join("Default"));
         std::fs::create_dir_all(&work).unwrap();
         std::fs::create_dir_all(&home).unwrap();
-        std::fs::write(Settings::path(&work), r#"{"default_model": "gpt-6-luna"}"#).unwrap();
+        std::fs::write(
+            Settings::path(&work),
+            r#"{"default_model": "gpt-6-luna", "ai_enabled": false}"#,
+        )
+        .unwrap();
 
         let mut settings = Settings::load(&Settings::path(&work)).unwrap();
         settings.load_ai(&work).unwrap();
-        assert!(settings.ai.enabled);
+        assert!(!settings.ai.enabled);
         assert_eq!(settings.ai.provider, "codex");
         assert_eq!(settings.ai.model("codex"), "gpt-6-luna");
 
@@ -685,7 +697,11 @@ mod tests {
         settings.ai.save(&work).unwrap();
         settings.save(&Settings::path(&work)).unwrap();
         let written = std::fs::read_to_string(Settings::path(&work)).unwrap();
-        assert!(!written.contains("default_model") && !written.contains("claude"));
+        assert!(
+            !written.contains("default_model")
+                && !written.contains("ai_enabled")
+                && !written.contains("claude")
+        );
 
         let mut other = Settings::default();
         other.load_ai(&home).unwrap();

@@ -2,12 +2,7 @@
 //! Later, Saved and Downloads. A list fills the width; at laptop widths and
 //! up, the selected task's details sit in a panel on the right.
 //!
-//! It is a GPUI window of its own that the engine keeps over the page, as
-//! the command bar is. The shell owns the records (library.rs) and sends a
-//! fresh copy whenever they change; every action goes back to the shell.
-//!
-//! Built from the components in ui.rs and the tokens in theme.rs, as the
-//! jaal-design skill describes; it is the example new pages follow.
+//! The shell owns the records and receives every action.
 
 use gpui::{
     AnimationExt, AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding,
@@ -540,12 +535,17 @@ impl LibraryView {
                 children.push(ui::section_header("Threads", &theme).into_any_element());
                 children.extend(threads.into_iter().map(|thread| {
                     let id = thread.id.clone();
+                    // The AI-off check clicks the icon's middle, which is in the row.
+                    let icon = div()
+                        .relative()
+                        .child(ui::icon(icons::SPARKLE, theme.ink_3))
+                        .children(crate::overlay::trace_ai_off_target("library thread"));
                     ListRow::new(
-                        gpui::SharedString::from(format!("library-ai-thread-{id}")),
+                        format!("library-ai-thread-{id}"),
                         thread.title.clone(),
                         &theme,
                     )
-                    .leading(ui::icon(icons::SPARKLE, theme.ink_3))
+                    .leading(icon)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let id = id.clone();
                         this.call(cx, move |shell, cx| shell.reopen_thread(&id, cx));

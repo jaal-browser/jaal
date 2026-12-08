@@ -9,10 +9,32 @@ use crate::{
     ai::{self, Thread},
     icons, log,
     overlay::Hosted,
+    sidebar::Place,
+    theme::TypeScale,
     thread_view::ThreadView,
 };
 
 impl Shell {
+    /// Ctrl+Enter with no provider: Settings › AI, and the prompt after.
+    pub(crate) fn ask_after_connecting(
+        &mut self,
+        prompt: String,
+        context: crate::command_bar::ask::AskContext,
+        cx: &mut Context<Self>,
+    ) {
+        self.pending_ask = Some((prompt, context));
+        self.open_settings(crate::settings::Section::Ai, String::new(), cx);
+    }
+
+    /// The providers a new thread may use, for the composer's model chip.
+    pub(crate) fn signed_in_providers(
+        &self,
+    ) -> impl Iterator<Item = &crate::ai::providers::Instance> {
+        self.providers
+            .iter()
+            .flat_map(|list| list.usable(&self.settings.ai))
+    }
+
     pub(crate) fn ask(
         &mut self,
         prompt: String,
@@ -38,7 +60,7 @@ impl Shell {
             .into_iter()
             .filter_map(|tab| {
                 let row = self.row_for(tab)?;
-                (row.url.starts_with("https://") || row.url.starts_with("http://")).then(|| {
+                ai::is_web_page(&row.url).then(|| {
                     (
                         tab,
                         ai::PageAttachment {
@@ -136,7 +158,7 @@ impl Shell {
             .cloned()
         {
             self.set_active_space(thread.space, false, cx);
-            if thread.closed {
+            if thread.closed && self.settings.ai.threads_on() {
                 self.send_ai(
                     json!({ "method": "shelve", "threadId": id, "closed": false }),
                     cx,
@@ -147,6 +169,25 @@ impl Shell {
     }
 
     pub fn shelve_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.settings.ai.threads_on() {
+            self.hide_thread(true, cx);
+            return;
+        }
+        if let Some(thread) = self.ai.threads.iter().find(|thread| thread.id == id)
+            && let Some(owner) = thread.owner_key()
+        {
+            for place in self.places.values_mut() {
+                if let Place::Thread {
+                    space,
+                    owner: existing,
+                } = *place
+                    && existing == owner
+                {
+                    *place = Place::Today(space);
+                }
+            }
+            self.save_layout();
+        }
         self.send_ai(
             json!({ "method": "shelve", "threadId": id, "closed": true }),
             cx,
@@ -294,6 +335,10 @@ impl Shell {
             let transcript = self.ai.transcript(&thread.id);
             let theme = self.theme.clone();
             let error = self.thread_error.clone();
+            let can_reply = self.settings.ai.threads_on();
+            if !can_reply {
+                log("ui: AI thread is read-only");
+            }
             if !transcript.status.is_empty() {
                 let bytes: usize = transcript
                     .messages
@@ -309,7 +354,7 @@ impl Shell {
             let entity = view.entity.clone();
             cx.defer(move |cx| {
                 entity.update(cx, |view, cx| {
-                    view.update(transcript, theme, cx);
+                    view.update(transcript, theme, can_reply, cx);
                     if let Some(error) = error {
                         view.error(error, cx);
                     }
@@ -318,7 +363,48 @@ impl Shell {
         }
     }
 
+    pub(super) fn owned_thread_tabs(&self, thread: &Thread) -> Vec<Tab> {
+        let Some(owner) = thread.owner_key() else {
+            return Vec::new();
+        };
+        let place = Place::Thread {
+            space: thread.space,
+            owner,
+        };
+        self.strip
+            .iter()
+            .copied()
+            .filter(|tab| self.places.get(tab) == Some(&place))
+            .collect()
+    }
+
+    fn attach_related_tabs(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(thread) = self
+            .ai
+            .threads
+            .iter()
+            .find(|thread| thread.id == id && !thread.closed)
+        else {
+            return;
+        };
+        let Some(owner) = thread.owner_key() else {
+            return;
+        };
+        let place = Place::Thread {
+            space: thread.space,
+            owner,
+        };
+        for tab in self.related_tabs_to_thread(thread) {
+            self.places.insert(tab, place);
+        }
+        self.save_layout();
+        cx.notify();
+    }
+
     pub(super) fn thread_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if !self.settings.ai.threads_on() {
+            return Vec::new();
+        }
         self.ai
             .threads
             .iter()
@@ -329,8 +415,19 @@ impl Shell {
                     .selected_thread
                     .as_ref()
                     .is_some_and(|thread| thread.id == id);
-                div()
+                let children: Vec<_> = self
+                    .owned_thread_tabs(thread)
+                    .iter()
+                    .filter_map(|tab| self.row_for(*tab))
+                    .enumerate()
+                    .map(|(index, row)| self.render_today_tab(index, row, cx))
+                    .collect();
+                let count = self.related_tabs_to_thread(thread).len();
+                let thread_id = id.clone();
+                let row = div()
                     .id(gpui::SharedString::from(format!("ai-thread-row-{id}")))
+                    .relative()
+                    .children(crate::overlay::trace_ai_off_target("sidebar thread"))
                     .h(px(36.))
                     .flex_none()
                     .px(px(9.))
@@ -355,7 +452,36 @@ impl Shell {
                             .truncate()
                             .child(thread.title.clone()),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)));
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(row)
+                    .child(div().pl(px(12.)).children(children))
+                    .when(count > 0, |group| {
+                        let label = if count == 1 {
+                            "Add 1 related tab".into()
+                        } else {
+                            format!("Add {count} related tabs")
+                        };
+                        group.child(
+                            div()
+                                .id(gpui::SharedString::from(format!(
+                                    "ai-thread-related-{thread_id}"
+                                )))
+                                .pl(px(18.))
+                                .py(px(4.))
+                                .caption()
+                                .text_color(self.theme.ink_2)
+                                .rounded(px(4.))
+                                .cursor_pointer()
+                                .hover(|style| style.bg(self.theme.fill_hover))
+                                .child(label)
+                                .on_click(cx.listener(move |shell, _, _, cx| {
+                                    shell.attach_related_tabs(&thread_id, cx)
+                                })),
+                        )
+                    })
                     .into_any_element()
             })
             .collect()

@@ -28,7 +28,7 @@ impl CommandBar {
             &self.context.tabs,
             &self.suggestions,
             false,
-            self.context.mode != BarMode::NewTab,
+            matches!(self.context.mode, BarMode::ThisTab | BarMode::Navigate),
         );
         let before = self.list_height();
         let inline = bar_model::inline_completion(&self.typed, &self.suggestions);

@@ -118,58 +118,6 @@ impl Shell {
         self.tabs.iter().find(|row| row.tab == tab)
     }
 
-    /// The space a tab's place is in. Favorites are in every space.
-    pub(super) fn space_of(&self, place: Place) -> Option<Id> {
-        match place {
-            Place::Today(space) => Some(space),
-            Place::Pinned(id) => self.layout.space_of_node(id),
-            Place::Favorite(_) => None,
-        }
-    }
-
-    /// A new tab: where the last session had it, where the sidebar asked for
-    /// it, or in the active space's Today.
-    pub(super) fn on_tab_inserted(
-        &mut self,
-        tab: Tab,
-        index: Option<usize>,
-        cx: &mut Context<Self>,
-    ) {
-        let index = index.unwrap_or(self.strip.len()).min(self.strip.len());
-        self.strip.insert(index, tab);
-        let launching = self.launch_tabs > 0;
-        self.launch_tabs = self.launch_tabs.saturating_sub(1);
-        let restored = self
-            .restoring
-            .as_ref()
-            .and_then(|places| places.get(index).copied())
-            .filter(|place| self.place_is_free(*place));
-        let place = restored.unwrap_or(Place::Today(self.layout.active_space));
-        if let std::collections::hash_map::Entry::Vacant(entry) = self.places.entry(tab) {
-            entry.insert(place);
-            if self.restoring.is_none()
-                && !launching
-                && !self.startup_pages
-                && self.settings.new_tabs_at_top
-            {
-                self.new_today.push(tab);
-            }
-        }
-        self.save_layout();
-        self.schedule_tab_strip_sync(cx);
-    }
-
-    /// Whether a restored tab may take this place: its item or space still
-    /// exists, and no other tab has it.
-    fn place_is_free(&self, place: Place) -> bool {
-        match place {
-            Place::Today(space) => self.layout.space(space).is_some(),
-            Place::Pinned(id) | Place::Favorite(id) => {
-                self.layout.saved(id).is_some() && self.tab_for(place).is_none()
-            }
-        }
-    }
-
     pub(super) fn on_tab_removed(&mut self, tab: Tab, window_closing: bool, keep_pin: bool) {
         self.strip.retain(|other| *other != tab);
         self.new_today.retain(|other| *other != tab);
@@ -325,6 +273,13 @@ impl Shell {
                     .filter_map(|(_, node)| self.tab_for(Place::Pinned(node.id()))),
             );
         }
+        for thread in self.ai.threads.iter().filter(|thread| {
+            self.settings.ai.threads_on()
+                && !thread.closed
+                && thread.space == self.layout.active_space
+        }) {
+            order.extend(self.owned_thread_tabs(thread));
+        }
         order.extend(self.today_tabs(self.layout.active_space));
         order
     }
@@ -348,21 +303,6 @@ impl Shell {
             self.shelve_thread(&id, cx);
         }
         cx.notify();
-    }
-
-    /// A space's Today tabs, with new tabs first while Chromium moves them.
-    pub(super) fn today_tabs(&self, space: Id) -> Vec<Tab> {
-        self.new_today
-            .iter()
-            .rev()
-            .chain(
-                self.strip
-                    .iter()
-                    .filter(|tab| !self.new_today.contains(tab)),
-            )
-            .copied()
-            .filter(|tab| self.places.get(tab) == Some(&Place::Today(space)))
-            .collect()
     }
 
     /// Writes the layout, with each open tab's place in tab order. Not while
@@ -498,6 +438,9 @@ impl Shell {
         };
         log(&format!("ui: deleted space {}", space.name));
         let mut closing = self.today_tabs(id);
+        closing.extend(self.strip.iter().copied().filter(
+            |tab| matches!(self.places.get(tab), Some(Place::Thread { space, .. }) if *space == id),
+        ));
         for (_, node) in sidebar::visible(&space.pinned) {
             if let Some(tab) = self.tab_for(Place::Pinned(node.id())) {
                 closing.push(tab);
@@ -595,7 +538,7 @@ impl Shell {
         }
     }
 
-    /// "Move to space ›": every space but the one it is in.
+    /// "Move to space â€º": every space but the one it is in.
     fn move_entries(&self, from: Option<Id>, action: impl Fn(Id) -> Action) -> Option<Entry> {
         let others: Vec<Entry> = self
             .layout
@@ -613,7 +556,7 @@ impl Shell {
         (!others.is_empty()).then(|| Entry::submenu(Some(icons::SPACES), "Move to space", others))
     }
 
-    /// "Move to folder ›": the folders of `space`, nested ones indented,
+    /// "Move to folder â€º": the folders of `space`, nested ones indented,
     /// leaving out `skip` and what is inside it.
     fn folder_entries(
         &self,
@@ -647,7 +590,6 @@ impl Shell {
         (!folders.is_empty())
             .then(|| Entry::submenu(Some(icons::FOLDER), "Move to folder", folders))
     }
-
     fn tab_menu(&self, tab: Tab) -> Vec<Entry> {
         let row = self.row_for(tab);
         let url = row.map(|row| row.url.clone()).unwrap_or_default();
@@ -689,9 +631,9 @@ impl Shell {
             Entry::item(Some(icons::CLOSE), "Close tab", Action::CloseTab(tab))
                 .with_shortcut(crate::shortcut_label("Ctrl+W")),
         );
+        entries.extend(self.ask_menu_entry(tab));
         entries
     }
-
     /// The menu of the sidebar's empty room.
     pub(super) fn sidebar_menu(&self) -> Vec<Entry> {
         let right = self.layout.sidebar_right;
@@ -747,6 +689,7 @@ impl Shell {
             ],
             Node::Folder { .. } => vec![
                 Entry::item(None, "Rename", Action::RenameFolder(id)),
+                Entry::item(None, "What goes here", Action::CleanupFolderRule(id)),
                 Entry::item(None, "Change color", Action::RecolorFolder(id)),
                 Entry::item(
                     Some(icons::FOLDER),
@@ -777,6 +720,7 @@ impl Shell {
                 "Unload",
                 Action::UnloadTab(tab),
             ));
+            entries.extend(self.ask_menu_entry(tab));
         }
         entries
     }
@@ -801,10 +745,10 @@ impl Shell {
                 "Close tab",
                 Action::CloseTab(tab),
             ));
+            entries.extend(self.ask_menu_entry(tab));
         }
         entries
     }
-
     fn space_menu(&self, id: Id) -> Vec<Entry> {
         let mut entries = vec![
             Entry::item(Some(icons::SPACES), "Edit space", Action::EditSpace(id)),
@@ -821,13 +765,13 @@ impl Shell {
         }
         entries
     }
-
     pub fn run_menu_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         log(&format!("ui: menu {action:?}"));
         match action {
             Action::Settings => {
                 self.open_settings(crate::settings::Section::General, String::new(), cx)
             }
+            Action::AskAboutTab(tab) => self.open_ask_for_tab(tab, cx),
             Action::CopyLink(url) => cx.write_to_clipboard(ClipboardItem::new_string(url)),
             Action::PinExtension(id, pinned) => self.set_extension_pinned(&id, pinned, cx),
             Action::ManageExtension(id) => {
@@ -893,6 +837,11 @@ impl Shell {
                 self.start_rename(id, cx);
             }
             Action::RenameFolder(id) => self.start_rename(id, cx),
+            Action::CleanupFolderRule(id) => {
+                if let Some(space) = self.layout.space_of_node(id) {
+                    self.open_cleanup_rule(Some((space, Some(id))), window, cx);
+                }
+            }
             Action::RecolorFolder(id) => {
                 if let Some(Node::Folder { color, .. }) = self.layout.node_mut(id) {
                     *color = color.next();
@@ -1042,6 +991,11 @@ impl Shell {
                 };
                 match dragged {
                     Dragged::Tab(tab) => {
+                        if matches!(self.places.get(&tab), Some(Place::Today(_)))
+                            && let Spot::Into(folder) = spot
+                        {
+                            self.record_cleanup_move(tab, space, Some(folder));
+                        }
                         let saved = self.saved_from_tab(tab);
                         self.places.insert(tab, Place::Pinned(saved.id));
                         self.layout.put_node(space, Node::Item(saved), spot);
@@ -1094,6 +1048,10 @@ impl Shell {
             }
             Target::Space(space) => match dragged {
                 Dragged::Tab(tab) => {
+                    if matches!(self.places.get(&tab), Some(Place::Today(source)) if *source != space)
+                    {
+                        self.record_cleanup_move(tab, space, None);
+                    }
                     if self.places.get(&tab) == Some(&Place::Today(active))
                         && Some(tab) == self.active
                     {
@@ -1122,7 +1080,7 @@ impl Shell {
     }
 
     /// A favorite or pinned item for an open tab, from what it shows now.
-    fn saved_from_tab(&mut self, tab: Tab) -> Saved {
+    pub(super) fn saved_from_tab(&mut self, tab: Tab) -> Saved {
         let (url, title) = self
             .row_for(tab)
             .map(|row| (row.url.clone(), row.title.to_string()))
@@ -1567,6 +1525,7 @@ impl Shell {
             }))
             .child("Today")
             .child(div().flex_1().h(px(1.)).bg(theme.line))
+            .child(self.render_cleanup_button(cx))
             .child(
                 div()
                     .id("clear-today")
@@ -1686,6 +1645,7 @@ impl Shell {
             .child(self.render_pinned(cx))
             .children(self.render_archived_line(cx))
             .child(self.render_today_header(cx))
+            .children(self.render_cleanup_panel(cx))
             .child(
                 div()
                     .id("new-tab")
@@ -1861,16 +1821,7 @@ impl Shell {
             .map(|(index, entry)| {
                 let id = if top_level { index } else { 1000 + index };
                 let row = |icon: &Option<&'static str>, label: &SharedString| {
-                    div()
-                        .id(("menu-item", id))
-                        .h(px(menu::ITEM_HEIGHT))
-                        .flex_none()
-                        .px(px(9.))
-                        .flex()
-                        .items_center()
-                        .gap(px(9.))
-                        .rounded(px(7.))
-                        .hover(|style| style.bg(theme.accent_fill))
+                    menu::row(("menu-item", id), &theme)
                         .child(match icon {
                             Some(icon) => svg()
                                 .path(*icon)
@@ -1985,23 +1936,8 @@ impl Shell {
     }
 
     fn menu_box(&self, id: &'static str, rows: Vec<AnyElement>) -> gpui::Stateful<gpui::Div> {
-        let theme = &self.theme;
-        div()
-            .id(id)
-            .occlude()
+        menu::surface(id, &self.theme, self.shared_overlay)
             .w(px(menu::WIDTH))
-            .flex()
-            .flex_col()
-            .p(px(menu::PADDING))
-            .rounded(px(menu::RADIUS))
-            .when(self.shared_overlay, |menu| {
-                menu.relative()
-                    .child(crate::overlay::body(id, menu::RADIUS, 0.))
-            })
-            .bg(theme.menu)
-            .border_1()
-            .border_color(theme.glass_edge)
-            .shadow(theme.glass_shadow.clone())
             .children(rows)
     }
 

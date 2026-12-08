@@ -46,7 +46,32 @@ export function replay(traffic: string, delay = 180): ProviderDriver {
   };
 }
 
-export const fake = replay(fixture, 85);
+export const fake: ProviderDriver = {
+  start(input) {
+    if (!input.smallJob) return replay(fixture, 85).start(input);
+    const timer = setTimeout(() => {
+      const data = JSON.parse(input.prompt.slice(input.prompt.lastIndexOf("\n") + 1));
+      const space = data.spaces.find((space: { name: string }) => space.name === "Dev")?.id;
+      const moves = space === undefined ? [] : (data.tabs ?? [])
+        .filter((tab: { title: string }) => tab.title.startsWith("Fixture"))
+        .map((tab: { id: number; title: string }) => [
+          tab.id, space, Number(tab.title.slice("Fixture ".length)) >= 18 ? "Fixture notes" : null,
+          "Fixture belongs in Dev",
+        ]);
+      const result = data.words
+        ? { space, domain: "github.com", keyword: null }
+        : { moves, related: [] };
+      input.emit({ kind: "delta", itemId: "cleanup", text: JSON.stringify(result) });
+      input.emit({ kind: "terminal", status: "completed" });
+    }, 85);
+    return {
+      async steer() {},
+      async interrupt() { clearTimeout(timer); },
+      answer() {},
+      close() { clearTimeout(timer); },
+    };
+  },
+};
 
 /** Replays recorded Claude Agent SDK messages through the real decoder. */
 export function replayClaude(traffic: string, delay = 85): ProviderDriver {

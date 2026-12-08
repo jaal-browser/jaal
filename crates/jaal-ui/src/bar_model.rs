@@ -1,3 +1,7 @@
+mod ask;
+pub(crate) use ask::ask_row;
+pub use ask::is_question;
+
 mod commands;
 mod suggestions;
 
@@ -126,15 +130,7 @@ fn with_ask(mut results: Results, text: &str) -> Results {
     if text.is_empty() {
         return results;
     }
-    let ask = Row {
-        pick: Pick::Ask(text.to_owned()),
-        lead: Lead::Glyph(crate::icons::SPARKLE),
-        title: text.to_owned(),
-        detail: "Ask Codex in a new thread".into(),
-        kind: "Ask".into(),
-        keys: "",
-        fill: String::new(),
-    };
+    let ask = ask_row(text, text, "");
     if is_question(text)
         && matches!(results.blocks.first(), Some(Block::TopHit(row)) if row.kind == "Search")
     {
@@ -147,40 +143,6 @@ fn with_ask(mut results: Results, text: &str) -> Results {
         results.blocks.insert(at, Block::Row(ask));
     }
     results
-}
-
-pub fn is_question(text: &str) -> bool {
-    let text = text.trim();
-    let folded = text.to_lowercase();
-    (text.ends_with('?')
-        && (text.contains(char::is_whitespace) || jaal_shared::address_url(text).is_none()))
-        || [
-            "who is ",
-            "who was ",
-            "what is ",
-            "what are ",
-            "what's ",
-            "when did ",
-            "when is ",
-            "where is ",
-            "why ",
-            "how do ",
-            "how can ",
-            "how to ",
-            "can you ",
-            "could you ",
-            "summarize ",
-            "summarise ",
-            "explain ",
-            "find me ",
-            "compare ",
-            "help me ",
-            "write me ",
-            "tell me ",
-            "translate ",
-        ]
-        .iter()
-        .any(|prefix| folded.starts_with(prefix))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -305,11 +267,15 @@ impl Results {
         None
     }
 
-    pub fn tiles(&self) -> usize {
-        match self.blocks.first() {
-            Some(Block::Tiles(tiles)) => tiles.len(),
-            _ => 0,
+    pub(crate) fn tile_range(&self) -> std::ops::Range<usize> {
+        let mut offset = 0;
+        for block in &self.blocks {
+            if let Block::Tiles(tiles) = block {
+                return offset..offset + tiles.len();
+            }
+            offset += block.picks().len();
         }
+        0..0
     }
 
     pub fn top_hit(&self) -> Option<&Row> {
@@ -361,21 +327,29 @@ impl Results {
     /// comes back to the first tile.
     pub fn step(&self, selected: usize, down: bool) -> usize {
         let count = self.picks().len();
-        let tiles = self.tiles();
+        let tiles = self.tile_range();
         if count == 0 {
             return 0;
         }
         if down {
-            if selected < tiles {
-                return if tiles < count { tiles } else { selected };
+            if tiles.contains(&selected) {
+                return if tiles.end < count {
+                    tiles.end
+                } else {
+                    selected
+                };
             }
             (selected + 1).min(count - 1)
         } else {
-            if tiles > 0 && selected == tiles {
-                return 0;
+            if !tiles.is_empty() && selected == tiles.end {
+                return tiles.start;
             }
-            if selected < tiles {
-                return selected;
+            if tiles.contains(&selected) {
+                return if tiles.start == 0 {
+                    selected
+                } else {
+                    tiles.start - 1
+                };
             }
             selected.saturating_sub(1)
         }

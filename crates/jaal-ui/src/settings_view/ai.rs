@@ -344,7 +344,11 @@ impl SettingsView {
                     .text_color(theme.ink_3),
             )
             .child(
+                // Without flex_1 and min_w_0 the text column sizes to its
+                // longest line and runs past the card instead of wrapping.
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .gap(px(space::S1))

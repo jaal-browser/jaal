@@ -71,4 +71,5 @@ CI runs on Linux, so it never lints Windows-only Rust. Run `bun run check` on Wi
 - Keep `~/Documents`, `~/Desktop` and `~/Downloads` on the Mac mini untouched. A permission prompt can hang the run.
 - Quit each app you launch on the Mac mini. Never leave a dialog waiting for input. Stop only processes you started, by the PID you captured.
 - Depot costs money. Start a build only with my go and keep both workflows manual.
+- Dispatch Windows Depot builds through `bun engine/scripts/depot.ts`. See the [Depot runbook](docs/depot.md).
 - Open a PR for every change. Before merging a non-trivial one, run a fresh-context review with the `code-review` skill at high effort and fix what it confirms. Merge it yourself with `gh pr merge --merge` once CI, `bun run check` and the relevant browser checks pass; I review after. Depot builds and publishing a release still need my go.

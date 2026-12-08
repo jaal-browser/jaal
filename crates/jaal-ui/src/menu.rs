@@ -9,7 +9,7 @@
 //! The menu fits the sidebar's width, so it stays inside it.
 
 use crate::sidebar::Id;
-use gpui::SharedString;
+use gpui::{Div, ElementId, SharedString, Stateful, div, prelude::*, px};
 use jaal_engine::Tab;
 
 /// The design's menus are 220 DIPs wide; the sidebar is 236.
@@ -21,9 +21,41 @@ pub const RADIUS: f32 = 11.;
 /// How far a menu stays from the window's edges.
 const EDGE: f32 = 8.;
 
+pub fn surface(id: &'static str, theme: &crate::theme::Theme, shared: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .occlude()
+        .flex()
+        .flex_col()
+        .p(px(PADDING))
+        .rounded(px(RADIUS))
+        .when(shared, |menu| {
+            menu.relative().child(crate::overlay::body(id, RADIUS, 0.))
+        })
+        .bg(theme.menu)
+        .border_1()
+        .border_color(theme.glass_edge)
+        .shadow(theme.glass_shadow.clone())
+}
+
+pub fn row(id: impl Into<ElementId>, theme: &crate::theme::Theme) -> Stateful<Div> {
+    let highlight = theme.accent_fill;
+    div()
+        .id(id)
+        .h(px(ITEM_HEIGHT))
+        .flex_none()
+        .px(px(9.))
+        .flex()
+        .items_center()
+        .gap(px(9.))
+        .rounded(px(7.))
+        .hover(move |style| style.bg(highlight))
+}
+
 /// What a menu item does. The shell carries it out.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
+    AskAboutTab(Tab),
     Settings,
     CopyLink(String),
     CloseTab(Tab),
@@ -42,6 +74,7 @@ pub enum Action {
     /// active space's.
     NewFolder(Option<Id>),
     RenameFolder(Id),
+    CleanupFolderRule(Id),
     /// Pins a tab into a folder, or moves a pinned item into one.
     MoveTabToFolder(Tab, Id),
     MoveNodeToFolder(Id, Id),

@@ -134,13 +134,17 @@ try {
   const reveal = async (target: string) => {
     const settings = await waitFor("the settings view", 8_000, view);
     const [left, top, right, bottom] = ps("client", settings.hwnd).trim().split(/\s+/).map(Number);
+    const prefix = `ui: settings target ${target} `;
+    const latest = (after: number) => current().slice(after).split(/\r?\n/).findLast((entry) => entry.startsWith(prefix));
+    // A busy machine repaints late, so each turn waits for the repaint its
+    // wheel caused rather than a fixed time.
+    let line = latest(0);
     for (let turn = 0; turn < 20; turn++) {
-      const after = current().length;
-      await sleep(250);
-      const line = current().slice(after).split(/\r?\n/).findLast((entry) => entry.startsWith(`ui: settings target ${target} `));
       const [, y0, , y1] = (line ?? "").split(" ").slice(-4).map(Number);
       if (line && y0 >= 0 && y1 <= bottom - top) return;
+      const after = current().length;
       ps("postwheel", settings.hwnd, Math.floor((right - left) * 0.6), Math.floor((bottom - top) / 2), 1, "down");
+      line = await waitFor(`${target} to repaint`, 4_000, () => latest(after));
     }
     throw new Error(`${target} never scrolled into view`);
   };
@@ -186,7 +190,9 @@ try {
   await marker("ui: settings opened", opened);
   await openSection("Ai", "light");
   await marker("ui: AI providers checked", opened, 20_000);
-  const checked = current().length;
+  // The rows repaint as soon as the check lands, often before the wait
+  // above returns, so read on from the check's own line.
+  const checked = current().lastIndexOf("ui: AI providers checked");
   await traced("ai-provider-codex-signedIn-default", checked);
   await traced("ai-provider-claude-signedOut-other", checked);
   record("ai settings: Codex shows signed in and default, Claude signed out", true, "from the recorded providers");

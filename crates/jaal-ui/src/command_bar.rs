@@ -38,7 +38,7 @@ const FOOTER_HEIGHT: i32 = 32;
 /// Around the list, inside the glass: the rows' selection keeps this much
 /// of the bar's edge, so its radius is the bar's less this.
 const LIST_PADDING: i32 = 4;
-const MAX_LIST_HEIGHT: i32 = 9 * bar_model::ROW_HEIGHT;
+const MAX_LIST_HEIGHT: i32 = 8 * bar_model::ROW_HEIGHT;
 const TILE_ROW_PADDING: i32 = 8;
 const TILE_GAP: i32 = 8;
 const TILE_COLUMNS: i32 = bar_model::MAX_TILES as i32;

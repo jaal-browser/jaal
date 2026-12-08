@@ -1,6 +1,8 @@
 //! Drives the safe API the way a UI library does, against a fake engine
 //! table, and checks exactly what crosses the C boundary.
 
+mod browser_live_view;
+
 use super::*;
 use std::cell::RefCell;
 use std::sync::Mutex;
@@ -417,7 +419,7 @@ const FAKE_IMPORT_STATUS: &str = r##"{"state":"done","error":"","browser":"arc",
           {"item":"sidebar","state":"failed","done":0,"total":-1,"error":"unreadable"}],
  "search_engine":"Kagi",
  "sidebar":{"favorites":[{"title":"Mail","url":"https://mail.example/","profile":"Default"}],
-   "spaces":[{"id":"s1","title":"Work","emoji":"🌿","profile":"Default","colors":["#ff8800"],
+   "spaces":[{"id":"s1","title":"Work","emoji":"ðŸŒ¿","profile":"Default","colors":["#ff8800"],
      "intensity":0.5,"noise":null,"overlay":"grain","items":[
        {"kind":"tab","title":"Docs","url":"https://docs.example/","renamed":true},
        {"kind":"folder","title":"Reading","items":[
@@ -870,37 +872,6 @@ fn browser_screenshot_preserves_old_tables_and_decodes_png() {
         engine.browser_screenshot(BrowserLease { tab, epoch: 2 }, |_| panic!("stale callback")),
         Err(Error::Gone),
     );
-}
-
-#[test]
-fn browser_lease_event_requires_the_abi_and_full_field() {
-    let tab = Tab(sys::jaal_handle {
-        slot: 8,
-        generation: 2,
-    });
-    let mut event = sys::jaal_event {
-        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
-        kind: sys::jaal_event_kind::JAAL_EVENT_BROWSER_LEASE_PAUSED,
-        tab: tab.raw(),
-        lease_epoch: 71,
-        ..Default::default()
-    };
-    // SAFETY: the raw test event is fully allocated and has no string pointers.
-    unsafe {
-        assert_eq!(
-            event_from_raw_for_abi(&event, 16),
-            Event::BrowserLeasePaused(BrowserLease { tab, epoch: 71 })
-        );
-        assert_eq!(
-            event_from_raw_for_abi(&event, 15),
-            Event::Unknown(event.kind.0)
-        );
-        event.struct_size = std::mem::offset_of!(sys::jaal_event, lease_epoch) as u32;
-        assert_eq!(
-            event_from_raw_for_abi(&event, 16),
-            Event::Unknown(event.kind.0)
-        );
-    }
 }
 
 #[cfg(feature = "mock")]
@@ -2303,7 +2274,10 @@ fn import_status_decodes_items_and_arcs_sidebar() {
     let sidebar = status.sidebar.unwrap();
     assert_eq!(sidebar.favorites[0].url, "https://mail.example/");
     let space = &sidebar.spaces[0];
-    assert_eq!((space.title.as_str(), space.emoji.as_str()), ("Work", "🌿"));
+    assert_eq!(
+        (space.title.as_str(), space.emoji.as_str()),
+        ("Work", "ðŸŒ¿")
+    );
     assert_eq!(space.colors, vec!["#ff8800".to_string()]);
     assert_eq!(space.intensity, Some(0.5));
     assert_eq!(space.noise, None);

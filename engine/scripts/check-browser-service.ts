@@ -16,6 +16,7 @@ const profile = profileDir("browser-service", "check");
 const log = join(dirname(profile), "check-ui.log");
 rmSync(log, { force: true });
 let nativeClicks = 0;
+let agentDown = false;
 const received = new Map<string, string[]>();
 const steps = new Map<string, boolean>();
 const writes = new Set(["/plain", "/mutated", "/fetch", "/worker-write", "/deny",
@@ -131,6 +132,11 @@ const fixture = Bun.serve({
         }, 100);
       </script>
     `, { headers: { "content-type": "text/html" } });
+    if (path === "/agent-down") {
+      agentDown = true;
+      await Bun.sleep(4_000);
+      return new Response(null, { status: 204 });
+    }
     if (path === "/native-click") {
       nativeClicks++;
       return new Response(null, { status: 204 });
@@ -141,11 +147,28 @@ const fixture = Bun.serve({
       <h1>Stable fixture heading</h1>
       <button onclick="this.textContent = 'Marked ready'">Mark ready</button>
       <p><label>Note <input value="old note"></label></p>
-      ${path === "/next" ? `<script>
-        document.addEventListener('pointerdown', event => {
-          if (event.isTrusted) fetch('/native-click', {method: 'POST'});
-        });
-      </script>` : ""}`, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+      ${path === "/next" ? `
+        <p><label>Verification code <input autocomplete="one-time-code" value="old-code"></label></p>
+        <button id="takeover" style="position:fixed;left:35%;top:35%;width:55%;height:55%">
+          Takeover target
+        </button>
+        <script>
+          let first = true;
+          document.querySelector('#takeover').addEventListener('pointerdown', event => {
+            if (!event.isTrusted) return;
+            if (first) {
+              first = false;
+              // Keep the first CDP action in flight until native input has been posted.
+              const request = new XMLHttpRequest();
+              request.open('GET', '/agent-down', false);
+              request.send();
+              return;
+            }
+            document.querySelector('input').value = 'person note';
+            document.querySelector('input[autocomplete]').value = 'new-code';
+            fetch('/native-click', {method: 'POST'});
+          });
+        </script>` : ""}`, { headers: { "Content-Type": "text/html; charset=utf-8" } });
   },
 });
 
@@ -230,13 +253,30 @@ try {
     const epoch = await waitFor("lease ready for takeover", 10_000, () => line("armed "));
     const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
     const [left, top, right, bottom] = ps("client", main.hwnd).split(/\s+/).map(Number);
+    await waitFor("the agent input to reach the highlighted button", 10_000, () =>
+      agentDown && line("live target "));
     ps("postclick", main.hwnd, Math.floor((right - left) * 0.65), Math.floor((bottom - top) * 0.65));
     const ended = await waitFor("the lease ending after the click", 10_000, () => line("ended "));
     await waitFor("trusted pointer input on the fixture", 10_000, () => nativeClicks > 0);
-    record("browser service: posted click pauses the matching lease",
-      line("paused ") === epoch && ended === epoch && line("paused snapshot ") === "Err(Denied)" &&
-      line("paused screenshot ") === "Err(Denied)",
-      `fixture received trusted pointer input and lease ${epoch} paused and ended`);
+    const interrupted = await json<Batch>("interrupted batch");
+    const changes = await json<{ fields: { label: string; before?: string; after?: string; sensitive: boolean }[] }>("changes");
+    const resumed = line("resumed ");
+    const resumedSnapshot = await json<Snapshot>("resumed snapshot");
+    record("browser service: a native click through the highlight pauses before the next action",
+      line("paused ") === epoch && line("paused snapshot ") === "Err(Denied)" &&
+      line("paused screenshot ") === "Err(Denied)" && interrupted.stopped === "taken_over" &&
+      interrupted.diffs.length <= 1 && resumedSnapshot.nodes.some((node) => node.name === "Mark ready"),
+      JSON.stringify(interrupted));
+    record("browser service: give back reports the edit and redacts the code",
+      changes.fields.some((field) => field.label === "Note" && field.before === "old note" &&
+        field.after === "person note" && !field.sensitive) &&
+      changes.fields.some((field) => field.label === "Verification code" && field.sensitive &&
+        field.before === undefined && field.after === undefined), JSON.stringify(changes));
+    record("browser service: give back can read under a fresh epoch",
+      !!resumed && resumed !== epoch && ended === resumed && line("stale lease ") === "Err(Gone)" &&
+      resumedSnapshot.nodes.some((node) => node.name === "Note" && node.value === "person note") &&
+      !JSON.stringify(resumedSnapshot).includes("new-code"),
+      `paused epoch ${epoch}, resumed epoch ${resumed}`);
     await waitFor("guarded fixture lease", 10_000, () => line("approval armed "));
     step = "register-worker";
     const workerRead = await waitFor("a page GET during worker registration", 10_000, () => workerReadMs);

@@ -2,7 +2,9 @@
 //! Only runs with setup skipped and the named loopback fixture open.
 
 use crate::log;
-use jaal_engine::{BrowserLease, Engine, Error, Event, Tab, Window};
+use jaal_engine::{
+    AgentOverlay, BrowserActionPhase, BrowserLease, Engine, Error, Event, Tab, Window,
+};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -88,9 +90,39 @@ impl Check {
                     log("browser-service: error paused snapshot callback");
                 });
                 log(&format!("browser-service: paused snapshot {refused:?}"));
-                check(self.engine.browser_lease_end(*lease));
             }
-            Event::BrowserLeaseEnded(lease) if Some(*lease) == self.takeover => {
+            Event::BrowserAction(action)
+                if Some(action.lease) == self.takeover
+                    && action.phase == BrowserActionPhase::Dispatched =>
+            {
+                log(&format!("browser-service: live target {:?}", action.rect));
+            }
+            Event::BrowserUserEdit { lease, count }
+                if Some(*lease) == self.takeover && *count > 0 =>
+            {
+                let engine = self.engine;
+                let paused = *lease;
+                check(engine.browser_lease_changes(paused, move |result| {
+                    check(result.and_then(|changes| {
+                        log(&format!("browser-service: changes {changes}"));
+                        let resumed = engine.browser_lease_resume(paused)?;
+                        log(&format!("browser-service: resumed {}", resumed.epoch));
+                        let stale = engine.browser_snapshot(paused, |_| {
+                            log("browser-service: error stale snapshot callback");
+                        });
+                        log(&format!("browser-service: stale lease {stale:?}"));
+                        engine.browser_snapshot(resumed, move |result| {
+                            check(result.and_then(|snapshot| {
+                                log(&format!("browser-service: resumed snapshot {snapshot}"));
+                                engine.browser_lease_end(resumed)
+                            }))
+                        })
+                    }))
+                }));
+            }
+            Event::BrowserLeaseEnded(lease)
+                if self.takeover.is_some_and(|paused| paused.tab == lease.tab) =>
+            {
                 log(&format!("browser-service: ended {}", lease.epoch));
                 self.takeover = None;
                 check(self.engine.load(lease.tab, &self.approval_url));
@@ -292,9 +324,34 @@ fn check_after_navigation(
             check(result.and_then(|result| {
                 log(&format!("browser-service: stale batch {result}"));
                 engine.browser_snapshot(lease, move |result| {
-                    check(result.map(|value| {
+                    check(result.and_then(|value| {
                         log(&format!("browser-service: before takeover {value}"));
+                        let click = find(&value, "button", "Takeover target")?;
+                        let next = find(&value, "button", "Mark ready")?;
+                        engine.browser_lease_set_overlay(
+                            lease,
+                            Some(AgentOverlay {
+                                accent: 0xff5064dc,
+                                on_accent: 0xffffffff,
+                                wait: 0xffedac39,
+                                wait_fill: 0x38edac39,
+                                label: "Fixture",
+                                dark: false,
+                            }),
+                        )?;
                         log(&format!("browser-service: armed {}", lease.epoch));
+                        engine.browser_act(
+                            lease,
+                            &json!([
+                                {"type": "click", "ref": click},
+                                {"type": "click", "ref": next},
+                            ]),
+                            |result| {
+                                check(result.map(|batch| {
+                                    log(&format!("browser-service: interrupted batch {batch}"));
+                                }))
+                            },
+                        )
                     }));
                 })
             }));

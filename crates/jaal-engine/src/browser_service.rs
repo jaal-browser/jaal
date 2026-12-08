@@ -1,8 +1,48 @@
-use super::{CStr, CString, Engine, Error, Tab, Window, c_char, c_void, check, sys};
+use super::{CStr, CString, Engine, Error, Rect, Tab, Window, c_char, c_void, check, sys};
 use serde_json::Value;
 
 pub(crate) const ABI_MINOR: u32 = 16;
 pub(crate) const GUARDED_ABI_MINOR: u32 = 21;
+pub(crate) const LIVE_VIEW_ABI_MINOR: u32 = 26;
+
+/// Colors are ARGB. The engine copies the UTF-8 label before returning.
+#[derive(Debug, Clone, Copy)]
+pub struct AgentOverlay<'a> {
+    pub accent: u32,
+    pub on_accent: u32,
+    pub wait: u32,
+    pub wait_fill: u32,
+    pub label: &'a str,
+    pub dark: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowserActionKind {
+    Click,
+    Fill,
+    Select,
+    Press,
+    Scroll,
+    Navigate,
+    Unknown(i32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowserActionPhase {
+    Dispatched,
+    Settled,
+    Unknown(i32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BrowserAction {
+    pub lease: BrowserLease,
+    pub kind: BrowserActionKind,
+    pub phase: BrowserActionPhase,
+    /// Page viewport coordinates in DIPs.
+    pub rect: Rect,
+    pub ok: bool,
+}
 
 /// A tab and the epoch authorizing browser service calls on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +149,79 @@ impl Engine {
         // SAFETY: the engine checks the tab and epoch on the UI thread.
         check(unsafe { pause(lease.tab.raw(), lease.epoch) })
     }
+    fn live_view_api(&self) -> Result<&'static sys::jaal_engine_api, Error> {
+        let api = self.browser_api()?;
+        if api.abi_minor < LIVE_VIEW_ABI_MINOR {
+            return Err(Error::Unsupported);
+        }
+        Ok(api)
+    }
+
+    /// Style the engine's click-through overlay. Passing None hides it.
+    pub fn browser_lease_set_overlay(
+        &self,
+        lease: BrowserLease,
+        overlay: Option<AgentOverlay<'_>>,
+    ) -> Result<(), Error> {
+        let set = self
+            .live_view_api()?
+            .browser_lease_set_overlay
+            .ok_or(Error::Unsupported)?;
+        let label = overlay
+            .map(|style| {
+                if style.label.len() > 24 {
+                    return Err(Error::Invalid);
+                }
+                CString::new(style.label).map_err(|_| Error::Invalid)
+            })
+            .transpose()?;
+        let raw = overlay
+            .zip(label.as_ref())
+            .map(|(style, label)| sys::jaal_agent_overlay {
+                struct_size: std::mem::size_of::<sys::jaal_agent_overlay>() as u32,
+                accent: style.accent,
+                on_accent: style.on_accent,
+                wait: style.wait,
+                wait_fill: style.wait_fill,
+                label: label.as_ptr(),
+                dark: u8::from(style.dark),
+            });
+        let raw = raw.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
+        // SAFETY: the optional style and its label live through the UI-thread call.
+        check(unsafe { set(lease.tab.raw(), lease.epoch, raw) })
+    }
+
+    /// Read the field, navigation and submit changes during the pause.
+    pub fn browser_lease_changes(
+        &self,
+        lease: BrowserLease,
+        reply: impl FnOnce(Result<Value, Error>) + 'static,
+    ) -> Result<(), Error> {
+        let changes = self
+            .live_view_api()?
+            .browser_lease_changes
+            .ok_or(Error::Unsupported)?;
+        send(reply, |user_data| {
+            // SAFETY: send retains the callback context until the engine replies.
+            unsafe { changes(lease.tab.raw(), lease.epoch, Some(on_reply), user_data) }
+        })
+    }
+
+    /// Give back a paused tab. The previous lease is stale after success.
+    pub fn browser_lease_resume(&self, lease: BrowserLease) -> Result<BrowserLease, Error> {
+        let resume = self
+            .live_view_api()?
+            .browser_lease_resume
+            .ok_or(Error::Unsupported)?;
+        let mut epoch = 0;
+        // SAFETY: epoch is writable and borrowed only for the UI-thread call.
+        check(unsafe { resume(lease.tab.raw(), lease.epoch, &mut epoch) })?;
+        Ok(BrowserLease {
+            tab: lease.tab,
+            epoch,
+        })
+    }
+
     /// Read the primary document's accessibility tree. The engine calls
     /// `reply` on its UI loop after accepting the request.
     pub fn browser_snapshot(

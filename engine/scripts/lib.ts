@@ -121,17 +121,17 @@ export function run(cmd: string[], cwd: string, opts: { allowFail?: boolean } = 
 }
 
 // Files jaal copies into the tree: engine/src/<rel> -> <src>/<rel>, and the
-// public header into //jaal/public.
+// public headers into //jaal/public.
 export function ownFiles(src: string): { from: string; to: string }[] {
   const files: { from: string; to: string }[] = [];
   const glob = new Bun.Glob("**/*");
   for (const rel of glob.scanSync({ cwd: join(ENGINE, "src"), onlyFiles: true })) {
     files.push({ from: join(ENGINE, "src", rel), to: join(src, rel) });
   }
-  files.push({
-    from: join(ENGINE, "public", "jaal_engine.h"),
-    to: join(src, "jaal", "public", "jaal_engine.h"),
-  });
+  const headers = new Bun.Glob("*.h");
+  for (const name of headers.scanSync({ cwd: join(ENGINE, "public"), onlyFiles: true })) {
+    files.push({ from: join(ENGINE, "public", name), to: join(src, "jaal", "public", name) });
+  }
   return files;
 }
 

@@ -3,7 +3,7 @@
 //! The UI library gets an [`Engine`] from the `get_api` function the engine
 //! passes to `jaal_ui_main`. Every call runs on the engine's UI thread (the
 //! main thread), and events arrive later from the top of the loop, never from
-//! inside a call. See docs/engine.md › The C API.
+//! inside a call. See docs/engine.md â€º The C API.
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::fmt;
@@ -12,7 +12,13 @@ use std::marker::PhantomData;
 pub use jaal_engine_sys as sys;
 
 mod browser_service;
-pub use browser_service::BrowserLease;
+mod events;
+pub use browser_service::{
+    AgentOverlay, BrowserAction, BrowserActionKind, BrowserActionPhase, BrowserLease,
+};
+#[cfg(test)]
+use events::event_from_raw;
+use events::event_from_raw_for_abi;
 
 #[cfg(feature = "mock")]
 pub mod mock;
@@ -904,6 +910,13 @@ pub enum Event {
         lease: BrowserLease,
         json: String,
     },
+    /// An agent action was dispatched or settled (ABI 1.26).
+    BrowserAction(BrowserAction),
+    /// The paused tab's net change count was updated (ABI 1.26).
+    BrowserUserEdit {
+        lease: BrowserLease,
+        count: u32,
+    },
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
 }
@@ -950,211 +963,6 @@ fn handle_or_none(handle: sys::jaal_handle) -> Option<sys::jaal_handle> {
     (handle.slot != 0).then_some(handle)
 }
 
-#[cfg(test)]
-unsafe fn event_from_raw(event: *const sys::jaal_event) -> Event {
-    // SAFETY: the caller guarantees the ABI and event are valid.
-    unsafe { event_from_raw_for_abi(event, sys::JAAL_ENGINE_ABI_MINOR) }
-}
-
-// The caller supplies the producer's ABI minor and a valid event for it.
-#[expect(clippy::too_many_lines, reason = "one arm per event kind")]
-unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) -> Event {
-    macro_rules! field {
-        ($name:ident) => {
-            // SAFETY: base fields are always present. Reads of later fields
-            // are guarded below, so we never borrow a full, newer struct.
-            unsafe { (&raw const (*event).$name).read() }
-        };
-    }
-    let text = |ptr: *const c_char| -> String {
-        if ptr.is_null() {
-            String::new()
-        } else {
-            // SAFETY: non-null strings are NUL-terminated per the header.
-            unsafe { CStr::from_ptr(ptr) }
-                .to_string_lossy()
-                .into_owned()
-        }
-    };
-    // Check the extent of optional fields. The 1.9 audio flags also need
-    // the producer's version: they occupy padding in the 1.8 layout.
-    let size = field!(struct_size) as usize;
-    let has_1_1_fields = size >= std::mem::offset_of!(sys::jaal_event, favicon);
-    let has_1_2_fields = size >= std::mem::offset_of!(sys::jaal_event, index);
-    let has_1_5_fields = size >= std::mem::offset_of!(sys::jaal_event, find_matches);
-    let has_1_6_fields = size >= std::mem::offset_of!(sys::jaal_event, audible);
-    // The header pads the 1.9 struct out to its full size, so 1.10's fields
-    // start past an older engine's struct and its padding.
-    let has_1_9_fields =
-        abi_minor >= 9 && size >= std::mem::offset_of!(sys::jaal_event, reserved_1_10);
-    let before_lease_epoch = std::mem::offset_of!(sys::jaal_event, lease_epoch);
-    let has_1_10_fields = abi_minor >= 10 && size >= before_lease_epoch;
-    let has_lease_epoch = abi_minor >= browser_service::ABI_MINOR
-        && size >= before_lease_epoch + std::mem::size_of::<u64>();
-    let has_favicon_data = abi_minor >= FAVICON_ABI_MINOR
-        && size
-            >= std::mem::offset_of!(sys::jaal_event, favicon_png_size) + std::mem::size_of::<u32>();
-    let carries_index = matches!(
-        field!(kind),
-        sys::jaal_event_kind::JAAL_EVENT_TAB_INSERTED | sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED
-    );
-    let index = (has_1_5_fields && carries_index)
-        .then(|| usize::try_from(field!(index)).ok())
-        .flatten();
-    let state = || TabState {
-        window: handle_or_none(field!(window)).map(Window),
-        tab: Tab(field!(tab)),
-        url: text(field!(url)),
-        title: text(field!(title)),
-        loading: field!(loading) != 0,
-        active: field!(active) != 0,
-        can_go_back: has_1_1_fields && field!(can_go_back) != 0,
-        can_go_forward: has_1_1_fields && field!(can_go_forward) != 0,
-        favicon: (has_1_2_fields && field!(favicon) != 0).then(|| ImageId(field!(favicon))),
-        index,
-        audible: has_1_9_fields && field!(audible) != 0,
-        muted: has_1_9_fields && field!(muted) != 0,
-        zoom_percent: if has_1_10_fields && field!(zoom_percent) > 0 {
-            field!(zoom_percent) as u32
-        } else {
-            100
-        },
-        crash: if has_1_10_fields {
-            Crash::from_raw(field!(crash_status))
-        } else {
-            Crash::None
-        },
-    };
-    match field!(kind) {
-        sys::jaal_event_kind::JAAL_EVENT_STARTED => Event::Started,
-        sys::jaal_event_kind::JAAL_EVENT_PREF_CHANGED if abi_minor >= PREF_ABI_MINOR => {
-            Event::PrefChanged {
-                window: Window(field!(window)),
-                name: text(field!(title)),
-            }
-        }
-        sys::jaal_event_kind::JAAL_EVENT_WILL_QUIT => Event::WillQuit,
-        sys::jaal_event_kind::JAAL_EVENT_QUIT_CANCELLED => Event::QuitCancelled,
-        sys::jaal_event_kind::JAAL_EVENT_WINDOW_CLOSED => {
-            Event::WindowClosed(Window(field!(window)))
-        }
-        sys::jaal_event_kind::JAAL_EVENT_TAB_INSERTED => Event::TabInserted(state()),
-        sys::jaal_event_kind::JAAL_EVENT_TAB_REMOVED => Event::TabRemoved {
-            tab: Tab(field!(tab)),
-            window_closing: has_1_5_fields && field!(window_closing) != 0,
-            closed_before_commit: !field!(url).is_null() && text(field!(url)).is_empty(),
-        },
-        sys::jaal_event_kind::JAAL_EVENT_TAB_STATE => Event::TabState(state()),
-        // The fields these two read were added in 1.1; an event from an
-        // older engine is too short to hold them.
-        sys::jaal_event_kind::JAAL_EVENT_KEY if has_1_1_fields => Event::Key {
-            window: handle_or_none(field!(window)).map(Window),
-            key: Key::from_raw(field!(key_code), field!(modifiers)),
-            reserved: field!(key_reserved) != 0,
-        },
-        sys::jaal_event_kind::JAAL_EVENT_EXTENSIONS_CHANGED => Event::ExtensionsChanged,
-        sys::jaal_event_kind::JAAL_EVENT_DOWNLOADS_CHANGED => Event::DownloadsChanged,
-        sys::jaal_event_kind::JAAL_EVENT_DOWNLOAD_STARTED => {
-            Event::DownloadStarted(Window(field!(window)))
-        }
-        sys::jaal_event_kind::JAAL_EVENT_CLOSE_WITH_DOWNLOADS if has_1_10_fields => {
-            Event::CloseWithDownloads {
-                window: Window(field!(window)),
-                downloads: field!(download_count).max(0) as u32,
-            }
-        }
-        sys::jaal_event_kind::JAAL_EVENT_IMPORT_SOURCES => Event::ImportSourcesReady,
-        sys::jaal_event_kind::JAAL_EVENT_IMPORT_PROGRESS => Event::ImportProgress,
-        sys::jaal_event_kind::JAAL_EVENT_NATIVE_MODAL if abi_minor >= OVERLAY_ABI_MINOR => {
-            Event::NativeModal {
-                window: Window(field!(window)),
-                active: field!(active) != 0,
-            }
-        }
-        sys::jaal_event_kind::JAAL_EVENT_PAGE_FAVICON if has_favicon_data => {
-            let data = field!(favicon_png);
-            let len = field!(favicon_png_size) as usize;
-            let png = if data.is_null() || len == 0 {
-                Vec::new()
-            } else {
-                // SAFETY: the engine lends these bytes for the event callback.
-                unsafe { std::slice::from_raw_parts(data, len) }.to_vec()
-            };
-            Event::PageFavicon {
-                window: Window(field!(window)),
-                url: text(field!(url)),
-                png,
-            }
-        }
-        sys::jaal_event_kind::JAAL_EVENT_BROWSER_LEASE_PAUSED if has_lease_epoch => {
-            Event::BrowserLeasePaused(BrowserLease {
-                tab: Tab(field!(tab)),
-                epoch: field!(lease_epoch),
-            })
-        }
-        sys::jaal_event_kind::JAAL_EVENT_BROWSER_LEASE_ENDED if has_lease_epoch => {
-            Event::BrowserLeaseEnded(BrowserLease {
-                tab: Tab(field!(tab)),
-                epoch: field!(lease_epoch),
-            })
-        }
-        sys::jaal_event_kind::JAAL_EVENT_BROWSER_APPROVAL
-            if has_lease_epoch && abi_minor >= browser_service::GUARDED_ABI_MINOR =>
-        {
-            Event::BrowserApproval {
-                lease: BrowserLease {
-                    tab: Tab(field!(tab)),
-                    epoch: field!(lease_epoch),
-                },
-                json: text(field!(url)),
-            }
-        }
-        sys::jaal_event_kind::JAAL_EVENT_SUGGESTIONS => {
-            Event::SuggestionsChanged(Window(field!(window)))
-        }
-        sys::jaal_event_kind::JAAL_EVENT_COMPOSER_CATALOG if abi_minor >= 19 => {
-            Event::ComposerCatalog {
-                window: Window(field!(window)),
-                json: text(field!(url)),
-            }
-        }
-        sys::jaal_event_kind::JAAL_EVENT_COMPOSER_HISTORY_CLEARED if abi_minor >= 19 => {
-            Event::ComposerHistoryCleared(Window(field!(window)))
-        }
-        sys::jaal_event_kind::JAAL_EVENT_COMPOSER_INPUT if abi_minor >= 19 && has_1_1_fields => {
-            Event::ComposerInput {
-                window: Window(field!(window)),
-                text: text(field!(url)),
-                key: Key::from_raw(field!(key_code), field!(modifiers)),
-            }
-        }
-        sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED if index.is_some() => Event::TabMoved {
-            tab: Tab(field!(tab)),
-            index: index.unwrap_or_default(),
-        },
-        sys::jaal_event_kind::JAAL_EVENT_FIND_RESULT if has_1_6_fields => Event::FindResult {
-            tab: Tab(field!(tab)),
-            matches: field!(find_matches).max(0) as u32,
-            active: field!(find_active).max(0) as u32,
-            last: field!(find_final) != 0,
-        },
-        sys::jaal_event_kind::JAAL_EVENT_SESSION_RESTORED => {
-            Event::SessionRestored(Window(field!(window)))
-        }
-        sys::jaal_event_kind::JAAL_EVENT_WINDOW_STATE if has_1_1_fields => {
-            Event::WindowState(WindowInfo {
-                window: Window(field!(window)),
-                state: WindowState::from_raw(field!(window_state)),
-                active: field!(window_active) != 0,
-                client_width: field!(client_width),
-                client_height: field!(client_height),
-                scale: field!(scale),
-            })
-        }
-        other => Event::Unknown(other.0),
-    }
-}
-
 /// The engine, as seen from the UI library. Cheap to copy; all copies talk to
 /// the same engine.
 ///
@@ -1196,6 +1004,7 @@ macro_rules! mock_call {
     };
 }
 
+#[expect(clippy::too_many_lines, reason = "one arm per event kind")]
 impl Engine {
     #[inline]
     fn api(&self) -> Result<&'static sys::jaal_engine_api, Error> {
@@ -1257,6 +1066,9 @@ impl Engine {
         let before_screenshot = std::mem::offset_of!(sys::jaal_engine_api, browser_screenshot);
         let before_rewind = std::mem::offset_of!(sys::jaal_engine_api, rewind_read_page);
         let before_vault = std::mem::offset_of!(sys::jaal_engine_api, vault_list_accounts);
+        let before_history_delete = std::mem::offset_of!(sys::jaal_engine_api, history_delete_url);
+        let before_live_view =
+            std::mem::offset_of!(sys::jaal_engine_api, browser_lease_set_overlay);
         if major != ABI_MAJOR || table_size < before_imports {
             return Err(Error::Unsupported);
         }
@@ -1267,7 +1079,11 @@ impl Engine {
             // Preserve the complete older prefix and leave new calls absent. Engine
             // handles share the resulting table for the lifetime of the process.
             let mut old = Box::<sys::jaal_engine_api>::default();
-            let prefix = if table_size >= before_vault {
+            let prefix = if table_size >= before_live_view {
+                before_live_view
+            } else if table_size >= before_history_delete {
+                before_history_delete
+            } else if table_size >= before_vault {
                 before_vault
             } else if table_size >= before_rewind {
                 before_rewind

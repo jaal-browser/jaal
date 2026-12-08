@@ -360,6 +360,13 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
   }
 
   if (selection.active_tab_changed() && selection.new_tab) {
+    for (auto* tab : {selection.old_tab.get(), selection.new_tab.get()}) {
+      if (tab) {
+        if (auto* service = BrowserService::FromWebContents(tab->GetContents())) {
+          service->UpdateOverlay();
+        }
+      }
+    }
     PostEvent(TabStateEvent(selection.new_tab, {0, 0}));
     if (const auto window = WindowHandleForTab(selection.new_tab)) {
       PostEvent({.kind = JAAL_EVENT_NATIVE_MODAL,
@@ -375,6 +382,9 @@ void Engine::OnTabChangedAt(tabs::TabInterface* tab,
       change_type == TabChangeType::kLoadingOnly) {
     PostEvent(TabStateEvent(tab, {0, 0}));
   } else if (change_type == TabChangeType::kBlockedOnly && tab->IsActivated()) {
+    if (auto* service = BrowserService::FromWebContents(tab->GetContents())) {
+      service->UpdateOverlay();
+    }
     if (const auto window = WindowHandleForTab(tab)) {
       PostEvent({.kind = JAAL_EVENT_NATIVE_MODAL,
                  .window = *window,
@@ -566,150 +576,17 @@ void Engine::DeliverEvent(PendingEvent event) {
   out.crash_status = event.crash_status;
   out.download_count = event.download_count;
   out.lease_epoch = event.lease_epoch;
+  out.action_kind = event.action_kind;
+  out.action_phase = event.action_phase;
+  out.action_rect = event.action_rect;
+  out.edit_count = event.edit_count;
+  out.action_ok = event.action_ok;
   if (event.favicon_png) {
     out.favicon_png = event.favicon_png->data();
     out.favicon_png_size = static_cast<uint32_t>(event.favicon_png->size());
   }
   sink_(sink_user_data_.get(), &out);
 }
-
-BrowserService* Engine::BrowserServiceForTab(jaal_handle handle) {
-  auto* tab = tabs_.Get(handle);
-  return tab ? BrowserService::FromWebContents(tab->GetContents()) : nullptr;
-}
-
-jaal_status Engine::BrowserLeaseStart(jaal_handle handle, uint64_t* out_epoch,
-                                      bool guarded, const GURL* initial_url) {
-  if (!out_epoch) {
-    return JAAL_ERR_INVALID;
-  }
-  auto* tab = tabs_.Get(handle);
-  if (!tab) {
-    return JAAL_ERR_GONE;
-  }
-  if (tab->IsBlocked()) {
-    return JAAL_ERR_DENIED;
-  }
-  auto* contents = tab->GetContents();
-  BrowserService::ApprovalEvent approval;
-  if (guarded) {
-    approval = base::BindRepeating(
-        [](base::WeakPtr<Engine> engine, jaal_handle tab, uint64_t epoch,
-           std::string summary) {
-          if (engine) {
-            engine->PostEvent({.kind = JAAL_EVENT_BROWSER_APPROVAL,
-                               .tab = tab,
-                               .url = std::move(summary),
-                               .lease_epoch = epoch});
-          }
-        },
-        weak_factory_.GetWeakPtr(), handle);
-  }
-  BrowserService::CreateForWebContents(contents);
-  const auto status = BrowserService::FromWebContents(contents)->Start(
-      ++browser_lease_epoch_, base::BindRepeating(
-          [](base::WeakPtr<Engine> engine, jaal_handle tab, jaal_event_kind kind,
-             uint64_t epoch) {
-            if (engine) {
-              engine->PostEvent({.kind = kind, .tab = tab, .lease_epoch = epoch});
-            }
-          }, weak_factory_.GetWeakPtr(), handle), std::move(approval), initial_url);
-  if (status == JAAL_OK) {
-    *out_epoch = browser_lease_epoch_;
-  }
-  return status;
-}
-
-jaal_status Engine::BrowserLeaseEnd(jaal_handle tab, uint64_t epoch) {
-  auto* service = BrowserServiceForTab(tab);
-  return service ? service->End(epoch) : JAAL_ERR_GONE;
-}
-
-jaal_status Engine::BrowserLeasePause(jaal_handle tab, uint64_t epoch) {
-  auto* service = BrowserServiceForTab(tab);
-  return service ? service->Pause(epoch) : JAAL_ERR_GONE;
-}
-
-jaal_status Engine::BrowserOpenLeased(jaal_handle window, const char* url,
-                                    jaal_handle* out_tab, uint64_t* out_epoch) {
-  if (!url || !out_tab || !out_epoch) {
-    return JAAL_ERR_INVALID;
-  }
-  const GURL target(url);
-  if (!target.is_valid() || !target.SchemeIsHTTPOrHTTPS() ||
-      target.has_username() || target.has_password()) {
-    return JAAL_ERR_INVALID;
-  }
-  jaal_handle tab = {};
-  const auto open = TabOpen(window, "about:blank", false, &tab);
-  if (open != JAAL_OK) {
-    return open;
-  }
-  const auto lease = BrowserLeaseStart(tab, out_epoch, /*guarded=*/true, &target);
-  if (lease != JAAL_OK) {
-    TabClose(tab);
-    return lease;
-  }
-  *out_tab = tab;
-  return JAAL_OK;
-}
-
-jaal_status Engine::BrowserApprovalResolve(jaal_handle tab, uint64_t epoch,
-                                          const char* request_id, bool approve) {
-  if (!request_id) {
-    return JAAL_ERR_INVALID;
-  }
-  auto* service = BrowserServiceForTab(tab);
-  return service ? service->ResolveApproval(epoch, request_id, approve)
-                 : JAAL_ERR_GONE;
-}
-
-namespace {
-
-BrowserService::Reply BrowserReply(jaal_browser_reply reply, void* user_data) {
-  return base::BindOnce(
-      [](jaal_browser_reply reply, uintptr_t user_data, jaal_status status,
-         std::string json) {
-        reply(reinterpret_cast<void*>(user_data), status,
-              status == JAAL_OK ? json.c_str() : nullptr);
-      }, reply, reinterpret_cast<uintptr_t>(user_data));
-}
-
-}  // namespace
-
-jaal_status Engine::BrowserSnapshot(jaal_handle tab, uint64_t epoch,
-                                    jaal_browser_reply reply, void* user_data) {
-  if (!reply) {
-    return JAAL_ERR_INVALID;
-  }
-  auto* service = BrowserServiceForTab(tab);
-  return service ? service->Snapshot(epoch, BrowserReply(reply, user_data))
-                 : JAAL_ERR_GONE;
-}
-
-jaal_status Engine::BrowserAct(jaal_handle tab, uint64_t epoch,
-                               const char* request, jaal_browser_reply reply,
-                               void* user_data) {
-  if (!request || !reply) {
-    return JAAL_ERR_INVALID;
-  }
-  auto* service = BrowserServiceForTab(tab);
-  return service ? service->Act(epoch, request, BrowserReply(reply, user_data))
-                 : JAAL_ERR_GONE;
-}
-
-jaal_status Engine::BrowserScreenshot(jaal_handle tab, uint64_t epoch,
-                                      jaal_browser_reply reply,
-                                      void* user_data) {
-  if (!reply) {
-    return JAAL_ERR_INVALID;
-  }
-  auto* service = BrowserServiceForTab(tab);
-  return service ? service->Screenshot(epoch, BrowserReply(reply, user_data))
-                 : JAAL_ERR_GONE;
-}
-
-// Quitting ---------------------------------------------------------------
 
 jaal_status Engine::Quit() {
   JAAL_CHECK_UI_THREAD();
@@ -2865,6 +2742,24 @@ jaal_status ApiBrowserLeaseEnd(jaal_handle tab, uint64_t epoch) {
   return Engine::Get().BrowserLeaseEnd(tab, epoch);
 }
 
+jaal_status ApiBrowserLeaseSetOverlay(jaal_handle tab, uint64_t epoch,
+                                      const jaal_agent_overlay* style) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  return Engine::Get().BrowserLeaseSetOverlay(tab, epoch, style);
+}
+
+jaal_status ApiBrowserLeaseChanges(jaal_handle tab, uint64_t epoch,
+                                    jaal_browser_reply reply, void* user_data) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  return Engine::Get().BrowserLeaseChanges(tab, epoch, reply, user_data);
+}
+
+jaal_status ApiBrowserLeaseResume(jaal_handle tab, uint64_t epoch,
+                                   uint64_t* out_epoch) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  return Engine::Get().BrowserLeaseResume(tab, epoch, out_epoch);
+}
+
 jaal_status ApiBrowserLeasePause(jaal_handle tab, uint64_t epoch) {
   ScopedApiCall call;
   return Engine::Get().BrowserLeasePause(tab, epoch);
@@ -2969,6 +2864,10 @@ constexpr jaal_engine_api kApi = {
     .vault_seal_state = &ApiVaultSealState,
     .vault_authenticate = &ApiVaultAuthenticate,
     .vault_lock = &ApiVaultLock,
+    .history_delete_url = nullptr,
+    .browser_lease_set_overlay = &ApiBrowserLeaseSetOverlay,
+    .browser_lease_changes = &ApiBrowserLeaseChanges,
+    .browser_lease_resume = &ApiBrowserLeaseResume,
 };
 
 // The size of the first table version (1.0), which ends before the first

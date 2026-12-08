@@ -72,5 +72,11 @@ Changes from upstream, each marked `jaal:` in the code:
   The overlay requires DirectComposition. The browser can fall back to its
   dedicated windows if DirectComposition setup fails.
 
+- Truncated text (`elements/text.rs`): a text's measure is cached by its
+  wrap width only. Text that doesn't wrap has none, so the size from its
+  first, unbounded measure stuck, and `truncate()` under a `max_w` clipped
+  the text instead of ending it in an ellipsis. The cache now also keys on
+  the width the text was cut to. The composer's tab chips need this.
+
 Everything else is upstream. Keep changes small and marked, so moving to a
 newer gpui means re-applying a short list.

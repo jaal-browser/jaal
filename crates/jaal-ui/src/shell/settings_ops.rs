@@ -191,6 +191,7 @@ impl Shell {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn setting_control(&self, id: Setting) -> Control {
         use Setting::*;
         let on = |on| Control::Switch { on, editable: true };

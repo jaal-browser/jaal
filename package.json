@@ -5,8 +5,8 @@
   "scripts": {
     "pages": "bun scripts/make-pages.ts",
     "icons": "bun scripts/make-icons.ts",
-    "lint": "cargo fmt --all --check && bun scripts/heavy.ts cargo clippy --workspace --all-targets -- -D warnings",
-    "test": "bun scripts/heavy.ts cargo test --workspace && bun test ./engine/scripts ./ai ./tools/board",
+    "lint": "bun scripts/slop.ts && tsc -p . && cargo fmt --all --check && bun scripts/heavy.ts cargo clippy --workspace --all-targets -- -D warnings",
+    "test": "bun scripts/heavy.ts cargo test --workspace && bun test ./engine/scripts ./ai ./tools/board ./scripts",
     "build:ai": "bun ai/build.ts",
     "check:codex-schema": "bun ai/schema.ts",
     "test:mock": "bun scripts/heavy.ts cargo test --locked -p jaal-engine --features mock && bun scripts/heavy.ts cargo test --locked -p jaal-ui --features mock-test mock::tests",
@@ -16,6 +16,8 @@
     "check:changed": "bun scripts/check.ts --changed"
   },
   "devDependencies": {
-    "@resvg/resvg-js": "2.6.2"
+    "@resvg/resvg-js": "2.6.2",
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
   }
 }

@@ -150,17 +150,11 @@ await new Promise<void>((done) => files.listen(0, "127.0.0.1", done));
 const FILES_PORT = (files.address() as AddressInfo).port;
 const DOWNLOADS = ["kolam-patterns.pdf", "flight-itinerary.ics", "chromium-src.tar.gz"];
 
-// The Library's sections across its top bar, by the middle of each label in
-// DIPs from the Library's left edge, and the bar's middle.
-const SECTION_X: [string, number][] = [
-  ["history", 51],
-  ["archive", 126],
-  ["rewind", 205],
-  ["later", 318],
-  ["saved", 396],
-  ["downloads", 475],
-];
-const BAR_Y = 32;
+// The Library's sections, in their row's order. The Library logs which fit
+// on its row and which are in More ("ui: library row"), and where each item
+// is ("ui: library section"), so a narrow window shoots them all too.
+const LIBRARY_SECTIONS = ["History", "Archive", "Rewind", "Later", "Saved", "Downloads"];
+const lastMatch = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].at(-1);
 
 async function shoot({ theme, width, height }: Shot) {
   const name = `${theme}-${width}`;
@@ -244,8 +238,29 @@ async function shoot({ theme, width, height }: Shot) {
     if (SECTIONS) {
       const library = views().find((v) => !before.includes(v.hwnd));
       if (library) {
-        for (const [section, x] of SECTION_X) {
-          ps("postclick", library.hwnd, px(x), px(BAR_Y));
+        const place = async (item: string, after = 0) => {
+          const found = await waitFor(`where ${item} is`, 5_000, () =>
+            lastMatch(readLog(log).slice(after), new RegExp(`ui: library section ${item} (\\d+) (\\d+)`, "g")),
+          );
+          return [Number(found[1]), Number(found[2])];
+        };
+        let moreShot = false;
+        for (const label of LIBRARY_SECTIONS) {
+          const section = label.toLowerCase();
+          const row = lastMatch(readLog(log), /ui: library row (\S*) more (\S*)/g);
+          if (row?.[2].split(",").includes(label)) {
+            const opened = readLog(log).length;
+            const [mx, my] = await place("More");
+            ps("postclick", library.hwnd, mx, my);
+            const [x, y] = await place(label, opened);
+            await sleep(400);
+            if (!moreShot) ps("print", main.hwnd, join(OUT, `${name}-library-more.png`));
+            moreShot = true;
+            ps("postclick", library.hwnd, x, y);
+          } else {
+            const [x, y] = await place(label);
+            ps("postclick", library.hwnd, x, y);
+          }
           await sleep(500);
           ps("print", main.hwnd, join(OUT, `${name}-library-${section}.png`));
           // Down selects the first row, which shows its actions; in

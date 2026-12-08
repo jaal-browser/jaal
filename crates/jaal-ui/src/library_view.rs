@@ -14,7 +14,7 @@ use gpui::{
     ScrollHandle, Subscription, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds,
     WindowHandle, WindowKind, WindowOptions, actions, div, point, prelude::*, px, size,
 };
-use jaal_engine::{Download, DownloadState, Engine, NativeView};
+use jaal_engine::{Download, Engine, NativeView};
 
 use crate::favicons::{Favicons, Ground};
 use crate::icons;
@@ -25,7 +25,7 @@ use crate::shell::Shell;
 use crate::sidebar::Id;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::{FONT, PAGE_RADIUS, Theme, TypeScale, size as sizes, space};
-use crate::ui::{self, EmptyState, NavItem};
+use crate::ui::{self, EmptyState};
 
 actions!(
     library_view,
@@ -43,6 +43,7 @@ actions!(
 mod downloads_list;
 mod history;
 mod later_menu;
+mod sections;
 mod tasks;
 
 const CONTEXT: &str = "Library";
@@ -159,6 +160,10 @@ pub struct LibraryView {
     query_text: String,
     renaming: Option<(Id, Entity<TextInput>)>,
     later_for: Option<LaterFor>,
+    /// The More menu of sections that didn't fit on the row is open.
+    sections_menu: bool,
+    /// The press now going on closed the More menu.
+    more_closed_by_press: bool,
     /// Set when the shell has closed the Library and it is fading out. It
     /// takes no more actions.
     leaving: bool,
@@ -274,6 +279,8 @@ impl LibraryView {
             query_text: String::new(),
             renaming: None,
             later_for: None,
+            sections_menu: false,
+            more_closed_by_press: false,
             leaving: false,
             list_scroll: ScrollHandle::new(),
             reveal_selected: false,
@@ -322,9 +329,9 @@ impl LibraryView {
         });
     }
 
-    /// Escape closes an open Later menu first, then the Library.
+    /// Escape closes an open menu first, then the Library.
     fn close(&mut self, cx: &mut Context<Self>) {
-        if self.later_for.take().is_some() {
+        if self.later_for.take().is_some() || std::mem::take(&mut self.sections_menu) {
             cx.notify();
             return;
         }
@@ -538,29 +545,20 @@ impl LibraryView {
     /// `search_width`, or on its own row under the sections when `None`.
     fn render_bar(
         &self,
+        width: f32,
         search_width: Option<f32>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = &self.data.theme;
-        let searching = self.searching_tasks();
-        let library = &self.data.library;
-        let count = |section: Section| match section {
-            Section::Later => library.waiting().len(),
-            Section::Downloads => self
-                .data
-                .downloads
-                .iter()
-                .filter(|download| download.state == DownloadState::InProgress)
-                .count(),
-            _ => 0,
-        };
         let focused = self.query.focus_handle(cx).is_focused(window);
         let search = div()
             .when_some(search_width, |search, width| {
                 search.w(px(width)).flex_shrink().min_w(px(160.))
             })
             .child(ui::search_field(&self.query, focused, theme));
+        let available =
+            width - 2. * space::S4 - search_width.map_or(0., |search| search + space::S4);
         div()
             .flex_none()
             .px(px(space::S4))
@@ -574,31 +572,7 @@ impl LibraryView {
             } else {
                 space::S2
             }))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .flex_wrap()
-                    .gap(px(space::S1))
-                    .children(Section::ALL.into_iter().map(|section| {
-                        let n = count(section);
-                        NavItem::new(section.id(), section.label(), theme)
-                            .selected(self.section == section && !searching)
-                            .when(n > 0, |item| item.badge(ui::count(n, theme)))
-                            .when(section == Section::Rewind, |item| {
-                                item.badge(ui::chip("Soon", theme))
-                            })
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.query
-                                    .update(cx, |input, cx| input.set_text(String::new(), cx));
-                                this.query_text.clear();
-                                this.show_section(section, cx);
-                                window.focus(&this.focus_handle);
-                            }))
-                    })),
-            )
+            .child(self.render_sections(width, available, window, cx))
             .child(search)
     }
 
@@ -685,7 +659,7 @@ impl Render for LibraryView {
             .relative()
             .flex()
             .flex_col()
-            .child(self.render_bar(search_width, window, cx))
+            .child(self.render_bar(width, search_width, window, cx))
             .child(body);
         // Opening rises the whole page into place; leaving fades it out
         // faster than it came.
@@ -723,6 +697,9 @@ impl Render for LibraryView {
             .on_action(
                 cx.listener(|this, _: &CollapseSelected, _, cx| this.expand_selected(false, cx)),
             )
+            // In the capture phase, so a button that stops the click can't
+            // keep the flag for the next press.
+            .capture_any_mouse_up(cx.listener(|this, _, _, _| this.more_closed_by_press = false))
             .size_full()
             .rounded(px(PAGE_RADIUS))
             .relative()

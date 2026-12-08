@@ -98,17 +98,7 @@ export const fake: ProviderDriver = {
         const snapshot = () => call("snapshot", { tab });
         const field = find(opened.startsWith("tab ") ? opened : await snapshot(), "Fixture note");
         if (!field) throw new Error("The fixture has no note field");
-        if (opened.startsWith("tab ")) {
-          const result = await call("run", { script: `
-            const active = tab(${JSON.stringify(tab)});
-            const page = active.snapshot();
-            if (!page.includes("Fixture note")) throw new Error("Fixture note is missing");
-            return active.fill({ ${JSON.stringify(field)}: "from the agent" });
-          ` });
-          if (!result.includes("ok fill " + field)) throw new Error("The script did not fill the fixture note");
-        } else {
-          await call("act", { tab, actions: [{ type: "fill", ref: field, text: "from the agent" }] });
-        }
+        await call("act", { tab, actions: [{ type: "fill", ref: field, text: "from the agent" }] });
         emit({ kind: "delta", itemId: "fixture-browser-status", text: "I filled the fixture note." });
         let submit: string | undefined;
         for (let attempt = 0; attempt < 60 && !abort.signal.aborted; ++attempt) {
@@ -117,7 +107,17 @@ export const fake: ProviderDriver = {
           await Bun.sleep(250);
         }
         if (!submit) throw new Error("The fixture is still waiting for takeover");
-        await call("act", { tab, actions: [{ type: "click", ref: submit }] });
+        if (opened.startsWith("tab ")) {
+          const result = await call("run", { script: `
+            const active = tab(${JSON.stringify(tab)});
+            const [ref] = active.refs("Submit after takeover", "button");
+            if (!ref) throw new Error("Fixture submit button is missing");
+            return active.click(ref);
+          ` });
+          if (!result.includes("approval: approved")) throw new Error("The script did not receive the approval");
+        } else {
+          await call("act", { tab, actions: [{ type: "click", ref: submit }] });
+        }
         emit({ kind: "delta", itemId: "fixture-browser-result", text: "I sent the fixture form." });
       }
       emit({ kind: "terminal", status: "completed" });

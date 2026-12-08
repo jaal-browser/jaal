@@ -76,10 +76,20 @@ export function turnEvents(instance: string, publish: (event: CoreEvent) => void
         break;
       case "delta": {
         const message = messages.get(event.itemId) ?? { text: "", done: false };
+        if (message.done) break;
         message.text += event.text;
         messages.set(event.itemId, message);
         changed.add(event.itemId);
         timer ??= setTimeout(flush, 50);
+        break;
+      }
+      case "message-end": {
+        const message = messages.get(event.itemId) ?? (event.text ? { text: event.text, done: false } : undefined);
+        if (!message || message.done) break;
+        message.done = true;
+        messages.set(event.itemId, message);
+        changed.add(event.itemId);
+        flush();
         break;
       }
       case "tool": {

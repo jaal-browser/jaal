@@ -7,7 +7,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { CallToolRequestSchema, ListToolsRequestSchema, type ListToolsResult } from "@modelcontextprotocol/sdk/types.js";
 import type { TurnToolBudget } from "./turn-tool-budget";
 
-const namePattern = /^[a-zA-Z0-9-]{1,40}$/;
+const namePattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 const variable = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 const reserved = new Set(["jaal", "jaal-skills"]);
 const serverWaitMs = 1500;
@@ -48,7 +48,7 @@ function transport(config: Record<string, unknown>, secret: (name: string) => st
     const url = new URL(expand(config.url, secret));
     if (url.protocol !== "http:" && url.protocol !== "https:" || url.username || url.password) return;
     const requestInit = { headers: properties(config.headers, secret, true) };
-    return config.type === "sse"
+    return (config.type === "sse" || config.type === undefined && url.pathname.endsWith("/sse"))
       ? new SSEClientTransport(url, { requestInit }) : new StreamableHTTPClientTransport(url, { requestInit });
   }
   if (typeof config.command !== "string") return;

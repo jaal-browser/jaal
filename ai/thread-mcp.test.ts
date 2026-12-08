@@ -60,3 +60,41 @@ test("tool limits reject a step before dispatch and leave later steps usable", (
   expect(calls).toBe(64);
   expect(() => turnToolBudget().reserve("sign_in", {}, true).result("word ".repeat(41))).toThrow("40 tokens");
 });
+
+test("the MCP relay returns an error for oversized arguments before calling the configured server", async () => {
+  let calls = 0;
+  const upstream = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    async fetch(request) {
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      const frame = await request.json() as { id?: string | number; method: string };
+      if (frame.id === undefined) return new Response(null, { status: 202 });
+      const answer = (result: unknown) => Response.json({ jsonrpc: "2.0", id: frame.id, result });
+      if (frame.method === "initialize") return answer({
+        protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" },
+      });
+      if (frame.method === "tools/call") {
+        calls++;
+        return answer({ content: [{ type: "text", text: "Fixture reply" }] });
+      }
+      return answer({ tools: [] });
+    },
+  });
+  const tools = serveThreadTools({ fixture: { url: upstream.url.href } }, [],
+    { instructions: "", get: () => undefined }, turnToolBudget());
+  const client = await connect(tools.servers.fixture);
+  try {
+    expect(await client.callTool({ name: "read", arguments: { text: "x".repeat(70_000) } })).toEqual({
+      isError: true, content: [{ type: "text", text: "Tool arguments exceed 64 KiB." }],
+    });
+    expect(calls).toBe(0);
+    expect(await client.callTool({ name: "read", arguments: { text: "ok" } })).toEqual({
+      content: [{ type: "text", text: "Fixture reply" }],
+    });
+    expect(calls).toBe(1);
+  } finally {
+    await client.close();
+    await tools.close();
+    await upstream.stop(true);
+  }
+});

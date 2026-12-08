@@ -114,6 +114,10 @@ export function codexProtocol(
     } else if ((method === "item/started" || method === "item/completed") && params.turnId === turnId) {
       const item = params.item;
       if (typeof item?.id !== "string") return;
+      if (item.type === "agentMessage" && method === "item/completed") {
+        emit({ kind: "message-end", itemId: item.id, text: typeof item.text === "string" ? item.text : undefined });
+        return;
+      }
       const title = item.type === "mcpToolCall" && typeof item.tool === "string" ? item.tool
         : item.type === "webSearch" ? "Searched the web" : item.type === "reasoning" ? "Thinking" : undefined;
       if (!title) return;

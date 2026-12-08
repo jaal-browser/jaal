@@ -7,6 +7,7 @@ export type ProviderEvent =
   | { kind: "session"; nativeId: string }
   | { kind: "turn"; turnId: string }
   | { kind: "delta"; text: string; itemId: string }
+  | { kind: "message-end"; itemId: string; text?: string }
   | { kind: "approval"; requestId: string; title: string; detail: string; category?: RequestKind }
   | { kind: "resolved"; requestId: string }
   | { kind: "tool"; itemId: string; title: string; status: "running" | "completed" | "failed"; category?: "tool" | "browser" | "thought" }

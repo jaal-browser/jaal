@@ -131,6 +131,8 @@ export function claudeProtocol(emit: (event: ProviderEvent) => void, onTurnStart
         } else if (event.type === "content_block_delta" && event.delta.type === "text_delta" && messageId) {
           // One item per text block, so a reply after a web search starts a new paragraph.
           emit({ kind: "delta", text: event.delta.text, itemId: `${messageId}:${event.index}` });
+        } else if (event.type === "content_block_stop" && messageId) {
+          emit({ kind: "message-end", itemId: `${messageId}:${event.index}` });
         }
       } else if (message.type === "user" && Array.isArray(message.message.content)) {
         for (const block of message.message.content) {

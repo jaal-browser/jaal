@@ -351,6 +351,7 @@ class Engine : public TabStripModelObserver,
     uint32_t favicon = 0;
     int index = -1;
     bool window_closing = false;
+    bool closed_before_commit = false;
     int find_matches = 0;
     int find_active = 0;
     bool find_final = false;

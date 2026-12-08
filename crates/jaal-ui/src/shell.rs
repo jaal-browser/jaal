@@ -256,6 +256,17 @@ enum TabClose {
     Unload,
 }
 
+fn records_tab_close(
+    window_closing: bool,
+    closed_before_commit: bool,
+    request: Option<TabClose>,
+    pinned: bool,
+) -> bool {
+    !window_closing
+        && request != Some(TabClose::Unload)
+        && (!closed_before_commit || (pinned && request == Some(TabClose::Close)))
+}
+
 #[derive(Clone)]
 enum RecentClose {
     Pin { space: Id, url: String },
@@ -744,13 +755,24 @@ impl Shell {
             Event::TabRemoved {
                 tab,
                 window_closing,
+                closed_before_commit,
             } => {
                 let request = self.pending_tab_closes.remove(&tab);
-                if !window_closing && !self.closing {
+                if !window_closing && !self.closing && (!closed_before_commit || request.is_some())
+                {
                     self.remember_tab_close(tab, request);
                 }
                 let keep_pin = request == Some(TabClose::Unload);
-                self.journal_tab(tab, window_closing || keep_pin, cx);
+                self.journal_tab(
+                    tab,
+                    !records_tab_close(
+                        window_closing,
+                        closed_before_commit,
+                        request,
+                        matches!(self.places.get(&tab), Some(Place::Pinned(_))),
+                    ),
+                    cx,
+                );
                 self.on_tab_removed(tab, window_closing, keep_pin);
                 if self.find_bar_tab() == Some(tab) {
                     self.close_find_bar(false, cx);
@@ -1687,86 +1709,7 @@ enum EventKind {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_native_anchor_follows_the_sidebar_side_and_expanded_view() {
-        let anchor = |right, viewport, x| {
-            bounds_to_rect(
-                Bounds::new(gpui::point(px(x), px(42.)), gpui::size(px(20.), px(20.))),
-                sidebar_origin_x(right, 1000, px(viewport)),
-            )
-        };
-        assert_eq!(anchor(false, 236., 204.).x, 204);
-        assert_eq!(anchor(true, 236., 204.).x, 968);
-        // The same address button shifts inside the expanded child view.
-        assert_eq!(anchor(true, 312., 280.).x, 968);
-        assert_eq!(anchor(true, 312., 60.).x, 748);
-    }
-
-    #[test]
-    fn a_url_splits_into_the_host_and_the_rest() {
-        assert_eq!(
-            split_url("https://www.example.com/a/b?c=d"),
-            ("example.com".into(), "/a/b?c=d".into())
-        );
-        assert_eq!(
-            split_url("https://example.com/"),
-            ("example.com".into(), String::new())
-        );
-        assert_eq!(
-            split_url("https://example.com"),
-            ("example.com".into(), String::new())
-        );
-        assert_eq!(
-            split_url("file:///C:/src/jaal/engine/test/m2-page.html"),
-            ("file".into(), "/m2-page.html".into())
-        );
-        assert_eq!(split_url(""), (String::new(), String::new()));
-    }
-
-    #[test]
-    fn a_tab_is_labelled_by_its_title_or_else_its_address() {
-        assert_eq!(
-            tab_label("Example Domain", "https://example.com/"),
-            "Example Domain"
-        );
-        assert_eq!(
-            tab_label("", "https://example.com/docs"),
-            "example.com/docs"
-        );
-        assert_eq!(tab_label("  ", ""), "New tab");
-    }
-
-    #[test]
-    fn engine_pixels_become_an_image_and_a_wrong_size_is_refused() {
-        let image = render_image(jaal_engine::Image {
-            width: 2,
-            height: 1,
-            bgra: vec![0, 0, 255, 255, 255, 0, 0, 128],
-        })
-        .expect("a 2 by 1 image with 8 bytes");
-        assert_eq!(
-            image.size(0),
-            gpui::size(gpui::DevicePixels(2), gpui::DevicePixels(1))
-        );
-        // GPUI draws these bytes as they are: BGRA, straight alpha.
-        assert_eq!(
-            image.as_bytes(0),
-            Some(&[0, 0, 255, 255, 255, 0, 0, 128][..])
-        );
-
-        assert!(
-            render_image(jaal_engine::Image {
-                width: 2,
-                height: 2,
-                bgra: vec![0; 8],
-            })
-            .is_none()
-        );
-    }
-}
+mod tests;
 
 #[cfg(all(test, feature = "mock-test"))]
 mod mock {

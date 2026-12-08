@@ -352,17 +352,17 @@ void Engine::OnTabStripModelChanged(TabStripModel* tab_strip_model,
     }
   } else if (change.type() == TabStripModelChange::kRemoved) {
     for (const auto& removed : change.GetRemove()->contents) {
-      // A tab moving to another window keeps its handle; it arrives there as
-      // an insert.
+      // A moved tab keeps its handle.
       if (removed.remove_reason ==
           TabRemovedReason::kInsertedIntoOtherTabStrip) {
         continue;
       }
-      const jaal_handle tab = tabs_.Remove(removed.tab);
       ForgetFavicon(removed.tab);
       PostEvent({.kind = JAAL_EVENT_TAB_REMOVED,
-                 .tab = tab,
-                 .window_closing = tab_strip_model->closing_all()});
+                 .tab = tabs_.Remove(removed.tab),
+                 .window_closing = tab_strip_model->closing_all(),
+                 .closed_before_commit = removed.contents &&
+                     removed.contents->GetController().IsInitialBlankNavigation()});
     }
   }
 
@@ -547,7 +547,7 @@ void Engine::DeliverEvent(PendingEvent event) {
   out.kind = event.kind;
   out.window = event.window;
   out.tab = event.tab;
-  out.url = event.url.empty() ? nullptr : event.url.c_str();
+  out.url = event.url.empty() && !event.closed_before_commit ? nullptr : event.url.c_str();
   out.title = event.title.empty() ? nullptr : event.title.c_str();
   out.loading = event.loading;
   out.active = event.active;

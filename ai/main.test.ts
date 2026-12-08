@@ -18,7 +18,7 @@ test.skipIf(process.platform !== "win32")("sidecar runs separate threads concurr
       server.listen(pipe, resolve);
     });
     child = Bun.spawn([process.execPath, "run", join(import.meta.dir, "main.ts"), pipe, profile, "fake"], {
-      stdout: "ignore", stderr: "inherit",
+      stdout: "ignore", stderr: "inherit", env: { ...process.env, JAAL_AI_FAKE_BROWSER_TABS: "1" },
     });
     const disconnected = child.exited.then((code) => { throw new Error("Sidecar exited: " + code); });
     socket = await Promise.race([connection, disconnected]);

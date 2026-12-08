@@ -21,7 +21,11 @@ fn ask_reads_the_browser_use_switch_for_each_request(cx: &mut TestAppContext) {
                     &enabled.to_string(),
                     cx,
                 );
-                shell.ask("What is on this page?".into(), None, cx);
+                let context = crate::command_bar::ask::AskContext {
+                    tabs: Vec::new(),
+                    model: None,
+                };
+                shell.ask("What is on this page?".into(), context, cx);
                 let requests = shell.ai.requests.as_ref().unwrap().borrow();
                 let request = requests.last().unwrap();
                 assert_eq!(request["method"], "ask");

@@ -317,6 +317,15 @@ impl LibraryView {
         window.focus(&self.query.focus_handle(cx));
     }
 
+    /// The composer's "Search the Library for …": the words in the field.
+    pub fn search_for(&mut self, query: String, cx: &mut Context<Self>) {
+        self.query
+            .update(cx, |input, cx| input.set_text(query.clone(), cx));
+        self.query_text = query;
+        self.selected = None;
+        cx.notify();
+    }
+
     /// The shell closed the Library: fade out, and take no more actions.
     pub fn leave(&mut self, cx: &mut Context<Self>) {
         self.leaving = true;

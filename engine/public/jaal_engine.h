@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 22
+#define JAAL_ENGINE_ABI_MINOR 26
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -309,8 +309,7 @@ typedef enum jaal_event_kind {
   JAAL_EVENT_FIND_RESULT = 12,
   // Added in 1.8. Something downloads_list reports may have changed: a
   // download started, moved on, finished, failed or left the list. Several
-  // changes close together arrive as one event. The app calls
-  // downloads_list again.
+  // changes close together arrive as one event.
   JAAL_EVENT_DOWNLOADS_CHANGED = 13,
   // Added in 1.8. The user or a page started a download in `window`'s
   // profile, where Chrome would open its download bubble.
@@ -324,8 +323,7 @@ typedef enum jaal_event_kind {
   // suggestions arrived for the text suggest_start was given, or they are
   // done. Several changes close together arrive as one event.
   JAAL_EVENT_SUGGESTIONS = 16,
-  // Added in 1.12. The scan import_scan started is done: import_sources
-  // has its answer.
+  // Added in 1.12. import_scan finished: import_sources has its answer.
   JAAL_EVENT_IMPORT_SOURCES = 17,
   // Added in 1.12. What import_status reports changed: the import that
   // import_start or import_passwords_csv started moved on or ended.
@@ -343,14 +341,16 @@ typedef enum jaal_event_kind {
   JAAL_EVENT_PAGE_FAVICON = 22,
   // The window's effective preference changed. `title` holds its API name.
   JAAL_EVENT_PREF_CHANGED = 23,
-  // 1.19. `url` carries a local composer catalog (JSON), or buffered UTF-8
-  // input for the composer. History deletion is scoped to `window`'s profile.
+  // 1.19. `url` carries a composer catalog (JSON) or buffered UTF-8 input.
+  // HISTORY_CLEARED, since 1.26: a time-range deletion in `window`'s profile.
   JAAL_EVENT_COMPOSER_CATALOG = 24,
   JAAL_EVENT_COMPOSER_HISTORY_CLEARED = 25,
   JAAL_EVENT_COMPOSER_INPUT = 26,
-  // 1.21. The leased tab has a request awaiting user approval. `url`
-  // contains a JSON summary. `tab` and `lease_epoch` identify the lease.
+  // 1.21. A leased tab's request awaits approval; `url` is a JSON summary.
   JAAL_EVENT_BROWSER_APPROVAL = 27,
+  // 1.24 (1.23 was skipped; the Agent profile is 1.25). See vault_fill.
+  JAAL_EVENT_VAULT_SEAL = 28,
+  JAAL_EVENT_VAULT_LOCKED = 29,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are

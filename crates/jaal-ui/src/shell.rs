@@ -7,12 +7,15 @@ mod cleanup_rules;
 mod downloads_view;
 mod drag_view;
 mod engine_events;
+use engine_events::tab_element_id;
 mod favicon_ops;
 mod library_button;
 mod library_ops;
 mod media_view;
 #[cfg(feature = "mock")]
 mod mock_view;
+#[cfg(windows)]
+mod outside_agents;
 mod rewind_recorder;
 mod settings_ops;
 mod setup;
@@ -23,12 +26,11 @@ mod sidebar_view;
 mod site_panel;
 mod thread_browser;
 mod thread_ops;
+pub(crate) mod vault_ops;
 mod window_layout;
 mod window_prompts;
 
 pub use shortcuts::{Shortcut, is_reserved_shortcut, shortcut_for};
-
-use crate::overlay::{self, Hosted};
 
 use crate::close_prompt::ClosePrompt;
 use crate::command_bar::{BarMode, CommandBar};
@@ -40,6 +42,7 @@ use crate::log;
 use crate::look::Look;
 use crate::menu::OpenMenu;
 use crate::motion;
+use crate::overlay::{self, Hosted};
 use crate::sidebar::{Id, Layout, Place};
 use crate::space_editor::SpaceEditor;
 use crate::text_input::TextInput;
@@ -183,7 +186,6 @@ const SLIDE_SHADOW: i32 = 24;
 
 const HIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(350);
 
-const HISTORY_URL: &str = "chrome://history";
 const CLEAR_DATA_URL: &str = "chrome://settings/clearBrowserData";
 
 pub fn split_url(url: &str) -> (String, String) {
@@ -387,6 +389,8 @@ pub struct Shell {
     pub(crate) update_restart: crate::updates::Restart,
     ai: crate::ai::Ai,
     thread_browser: thread_browser::BrowserWork,
+    #[cfg(windows)]
+    outside_agents: outside_agents::OutsideAgents,
     thread_view: Option<Hosted<crate::thread_view::ThreadView>>,
     selected_thread: Option<crate::ai::Thread>,
     thread_clock: bool,
@@ -654,7 +658,9 @@ impl Shell {
             update_status: String::new(),
             #[cfg(target_os = "windows")]
             update_restart: crate::updates::Restart::default(),
-            thread_browser: thread_browser::BrowserWork::default(),
+            thread_browser: thread_browser::BrowserWork::new(profile_dir.as_deref()),
+            #[cfg(windows)]
+            outside_agents: outside_agents::OutsideAgents::default(),
             cleanup: cleanup::Cleanup::new(profile_dir.as_deref(), learning_profile.is_none(), cx),
             thread_view: None,
             selected_thread: None,
@@ -736,6 +742,8 @@ impl Shell {
                 .expect("style the window");
         }
         this.start_library_clock(cx);
+        #[cfg(windows)]
+        this.start_outside_listener(private_window, cx);
         if !this.ai.threads.is_empty() {
             this.start_thread_clock(cx);
         }
@@ -1035,7 +1043,7 @@ impl Shell {
                 }
             }
             Shortcut::ReopenClosedTab => self.reopen_closed_tab(cx),
-            Shortcut::ShowHistory => self.open_tab(HISTORY_URL, cx),
+            Shortcut::ShowHistory => self.open_library(crate::library_view::Section::History, cx),
             Shortcut::Find => self.open_find_bar(cx),
             Shortcut::ToggleSidebar => self.toggle_sidebar(cx),
             Shortcut::FindNext | Shortcut::FindPrevious => {
@@ -1364,7 +1372,6 @@ impl Shell {
                 ),
             )
             .child(
-                // While the page loads, reload becomes stop.
                 nav_button(
                     "reload",
                     if loading { icons::CLOSE } else { icons::RELOAD },
@@ -1423,13 +1430,6 @@ impl Shell {
     }
 }
 
-fn tab_element_id(tab: Tab) -> usize {
-    // Unique per live tab: the handle's slot, and its generation so a reused
-    // slot is a new element.
-    let handle = tab.raw();
-    (handle.slot as usize) << 32 | handle.generation as usize
-}
-
 fn sidebar_origin_x(right: bool, client_width: i32, view_width: Pixels) -> i32 {
     if right {
         client_width - f32::from(view_width).round() as i32
@@ -1483,8 +1483,7 @@ enum EventKind {
     Other,
 }
 
-#[cfg(test)]
-mod tests;
-
 #[cfg(all(test, feature = "mock-test"))]
 mod mock;
+#[cfg(test)]
+mod tests;

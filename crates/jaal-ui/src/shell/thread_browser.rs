@@ -1,3 +1,9 @@
+mod dispatch;
+#[cfg(windows)]
+mod outside;
+#[path = "rewind_tools.rs"]
+mod rewind_tools;
+
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
@@ -16,36 +22,67 @@ fn space_tab_id(tab: Tab) -> String {
     format!("{}:{}", handle.slot, handle.generation)
 }
 
-#[derive(Default)]
 pub(super) struct BrowserWork {
-    runs: HashMap<String, Run>,
+    pub(super) runs: HashMap<String, Run>,
+    #[cfg(windows)]
+    outside_calls: HashMap<String, outside::OutsideCall>,
     pub(super) tabs: HashMap<Tab, AgentTab>,
+    pub(super) vault: crate::vault::Vault,
+    /// The profile folder's name, which grants are tied to.
+    pub(super) vault_profile: String,
+    /// The account picker over the sign-in field of this tab.
+    pub(super) picker: Option<(super::Hosted<crate::vault_view::VaultPicker>, Tab)>,
 }
 
-struct Run {
+impl BrowserWork {
+    pub(super) fn new(profile: Option<&std::path::Path>) -> Self {
+        Self {
+            runs: HashMap::new(),
+            #[cfg(windows)]
+            outside_calls: HashMap::new(),
+            tabs: HashMap::new(),
+            vault: crate::vault::Vault::open(profile),
+            vault_profile: profile.and_then(|path| path.file_name()).map_or_else(
+                || "Default".into(),
+                |name| name.to_string_lossy().into_owned(),
+            ),
+            picker: None,
+        }
+    }
+}
+
+pub(super) struct Run {
     thread: String,
     space: u64,
+    browser: bool,
+    rewind: bool,
     pages: Vec<String>,
-    effects: Vec<String>,
+    pub(super) effects: Vec<String>,
     step: Option<String>,
+    outside_window: Option<jaal_engine::Window>,
 }
 
 pub(super) struct AgentTab {
     pub(super) thread: String,
-    run: String,
-    id: String,
+    pub(super) run: String,
+    pub(super) id: String,
     pub(super) lease: Option<BrowserLease>,
     pub(super) paused: bool,
     opening: bool,
     queue: VecDeque<Value>,
-    active: Option<Value>,
+    pub(super) active: Option<Value>,
+    /// A `sign_in` waiting for the user's approval.
+    pub(super) sign_in: Option<super::vault_ops::PendingSignIn>,
     dispatch_serial: u64,
     pub(super) approvals: Vec<Value>,
     result: Option<Value>,
+    /// The page's address and title. An outside agent's tab lives in the
+    /// Agent window, which has no sidebar rows to read them from.
+    pub(super) page: Option<(String, String)>,
 }
 
 impl AgentTab {
-    fn new(run: String, thread: String) -> Self {
+    pub(super) fn new(run: String, thread: String) -> Self {
         Self {
             thread,
             run,
@@ -55,14 +92,21 @@ impl AgentTab {
             opening: false,
             queue: VecDeque::new(),
             active: None,
+            sign_in: None,
             dispatch_serial: 0,
             approvals: Vec::new(),
             result: None,
+            page: None,
         }
     }
 
-    fn next_call(&mut self) -> Option<Value> {
-        if self.opening || self.paused || self.active.is_some() || !self.approvals.is_empty() {
+    pub(super) fn next_call(&mut self) -> Option<Value> {
+        if self.opening
+            || self.paused
+            || self.active.is_some()
+            || self.sign_in.is_some()
+            || !self.approvals.is_empty()
+        {
             return None;
         }
         self.queue.pop_front()
@@ -82,43 +126,28 @@ impl Shell {
             .step
             .clone()
     }
-    pub(super) fn browser_thread_tabs(
-        &self,
-        thread: &str,
-    ) -> Vec<crate::thread_browser_view::TabWork> {
-        self.thread_browser
-            .tabs
-            .iter()
-            .filter_map(|(&tab, owned)| {
-                if owned.thread != thread {
-                    return None;
-                }
-                let title = self
-                    .tabs()
-                    .iter()
-                    .find(|row| row.tab == tab)
-                    .map(|row| row.title.to_string())
-                    .unwrap_or_else(|| "Opening page".into());
-                Some(crate::thread_browser_view::TabWork {
-                    tab,
-                    title,
-                    paused: owned.paused,
-                    approvals: owned.approvals.clone(),
-                })
-            })
-            .collect()
-    }
-
     pub(super) fn prepare_thread_browser(
         &mut self,
         request: &mut Value,
+        cx: &mut Context<Self>,
+    ) -> Option<mpsc::UnboundedSender<Value>> {
+        self.prepare_browser_for_window(request, None, cx)
+    }
+
+    pub(super) fn prepare_browser_for_window(
+        &mut self,
+        request: &mut Value,
+        outside_window: Option<jaal_engine::Window>,
         cx: &mut Context<Self>,
     ) -> Option<mpsc::UnboundedSender<Value>> {
         if request["method"] != "ask" {
             return None;
         }
         request["browserTools"] = json!(false);
-        if !self.settings.ai.browser_use || !self.ai.available() {
+        request["rewindTools"] = json!(false);
+        let browser = self.settings.ai.browser_use;
+        let rewind = outside_window.is_none() && self.rewind_ask_on();
+        if !(browser || rewind) || !self.ai.available() {
             return None;
         }
         let run = request["runId"].as_str()?.to_owned();
@@ -129,12 +158,17 @@ impl Shell {
             Run {
                 thread: thread.clone(),
                 space,
+                browser,
+                rewind,
                 pages: Vec::new(),
                 effects: Vec::new(),
                 step: None,
+                outside_window,
             },
         );
-        if let Some(row) = self.active_row()
+        if browser
+            && outside_window.is_none()
+            && let Some(row) = self.active_row()
             && request["page"]["url"] == row.url
         {
             self.thread_browser
@@ -142,7 +176,8 @@ impl Shell {
                 .entry(row.tab)
                 .or_insert_with(|| AgentTab::new(run.clone(), thread));
         }
-        request["browserTools"] = json!(true);
+        request["browserTools"] = json!(browser);
+        request["rewindTools"] = json!(rewind);
         let (send, mut events) = mpsc::unbounded();
         cx.spawn(async move |this, cx| {
             while let Some(event) = events.next().await {
@@ -159,78 +194,11 @@ impl Shell {
         Some(send)
     }
 
-    fn browser_tool(&mut self, run_id: &str, frame: Value, cx: &mut Context<Self>) {
-        let Some(run) = self.thread_browser.runs.get_mut(run_id) else {
-            return;
-        };
-        if frame["threadId"] != run.thread || frame["runId"] != run_id {
-            return;
-        }
-        let call = &frame["call"];
-        run.step = call["title"].as_str().map(str::to_owned);
-        let thread = run.thread.clone();
-        let space = run.space;
-        match call["method"].as_str() {
-            Some("tabs") => {
-                if let Some(attach) = call["attach"].as_str() {
-                    let result = self.attach_browser_tab(run_id, &thread, space, attach);
-                    self.browser_reply(&frame, result);
-                } else {
-                    self.browser_reply(&frame, Ok(self.list_browser_tabs(run_id, space)));
-                }
-            }
-            Some("open") => match self.open_browser_tab(run_id, &thread, space, call) {
-                Ok(tab) => {
-                    if let Some(owned) = self.thread_browser.tabs.get_mut(&tab) {
-                        owned.queue.push_back(frame);
-                    }
-                    self.pump_browser_tab(tab, cx);
-                }
-                Err(error) => self.browser_reply(&frame, Err(error)),
-            },
-            Some(
-                "snapshot" | "act" | "screenshot" | "read" | "find" | "sign_in"
-                | "request_takeover",
-            ) => {
-                let tab_id = call["tab"].as_str();
-                if let Some((&tab, owned)) = self
-                    .thread_browser
-                    .tabs
-                    .iter_mut()
-                    .find(|(_, item)| item.run == run_id && Some(item.id.as_str()) == tab_id)
-                {
-                    match call["method"].as_str() {
-                        Some("sign_in") => {
-                            self.browser_reply(&frame, Ok(json!({"status": "needs_user"})))
-                        }
-                        Some("request_takeover") => {
-                            let paused = owned
-                                .lease
-                                .map_or(Ok(()), |lease| self.engine.browser_lease_pause(lease));
-                            if paused.is_ok() {
-                                owned.paused = true;
-                                self.activate_tab(tab, cx);
-                            }
-                            self.browser_reply(
-                                &frame,
-                                paused
-                                    .map(|()| json!({"status": "needs_user"}))
-                                    .map_err(|_| BLOCKED.into()),
-                            );
-                        }
-                        _ => {
-                            owned.queue.push_back(frame);
-                            self.pump_browser_tab(tab, cx);
-                        }
-                    }
-                } else {
-                    self.browser_reply(&frame, Err(BLOCKED.into()));
-                }
-            }
-            _ => self.browser_reply(&frame, Err("Unknown browser tool".into())),
-        }
-        self.update_thread(cx);
-        cx.notify();
+    pub(super) fn browser_run_active(&self, frame: &Value) -> bool {
+        frame["runId"]
+            .as_str()
+            .and_then(|id| self.thread_browser.runs.get(id))
+            .is_some_and(|run| frame["threadId"] == run.thread)
     }
 
     fn list_browser_tabs(&self, run: &str, space: u64) -> Value {
@@ -295,12 +263,13 @@ impl Shell {
         run: &str,
         thread: &str,
         space: u64,
+        outside: Option<jaal_engine::Window>,
         call: &Value,
     ) -> Result<Tab, String> {
         let url = call["url"].as_str().ok_or("Missing browser URL")?;
         let lease = self
             .engine
-            .browser_open_leased(self.engine_window, url)
+            .browser_open_leased(outside.unwrap_or(self.engine_window), url)
             .map_err(|error| {
                 if error == Error::Denied {
                     BLOCKED.into()
@@ -308,7 +277,14 @@ impl Shell {
                     error.to_string()
                 }
             })?;
-        self.add_browser_tab(run, thread, space, lease, true);
+        if outside.is_some() {
+            let mut entry = AgentTab::new(run.to_owned(), thread.to_owned());
+            entry.lease = Some(lease);
+            entry.opening = true;
+            self.thread_browser.tabs.insert(lease.tab, entry);
+        } else {
+            self.add_browser_tab(run, thread, space, lease, true);
+        }
         Ok(lease.tab)
     }
 
@@ -336,14 +312,14 @@ impl Shell {
         json!({"tab": id})
     }
 
-    fn pump_browser_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
-            return;
-        };
-        let Some(frame) = owned.next_call() else {
+    pub(super) fn pump_browser_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        let Some(frame) = self.next_browser_call(tab) else {
             return;
         };
         let method = frame["call"]["method"].as_str().unwrap_or("").to_owned();
+        let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
+            return;
+        };
         let actions = frame["call"]["actions"].clone();
         let engine = self.engine;
         let lease = owned.lease;
@@ -400,25 +376,7 @@ impl Shell {
                         lease
                     }
                 };
-                let (send, receive) = futures::channel::oneshot::channel();
-                let reply = move |result| {
-                    let _ = send.send(result);
-                };
-                match method.as_str() {
-                    "open" => engine.browser_snapshot(lease, move |snapshot| {
-                        reply(snapshot.map(|mut snapshot| {
-                            snapshot["tab"] = json!(open_tab);
-                            snapshot
-                        }));
-                    })?,
-                    "snapshot" | "read" | "find" => engine.browser_snapshot(lease, reply)?,
-                    "act" => engine.browser_act(lease, &actions, reply)?,
-                    "screenshot" => engine.browser_screenshot(lease, move |png| {
-                        reply(png.map(Value::String));
-                    })?,
-                    _ => return Err(Error::Invalid),
-                }
-                receive.await.unwrap_or(Err(Error::Cancelled))
+                dispatch_tab_call(engine, lease, &method, &actions, open_tab).await
             }
             .await;
             if result == Err(Error::Denied) {
@@ -468,7 +426,27 @@ impl Shell {
             owned.result = result.ok();
             return;
         }
+        let method = owned
+            .active
+            .as_ref()
+            .and_then(|frame| frame["call"]["method"].as_str())
+            .unwrap_or("")
+            .to_owned();
+        if method == "sign_in" {
+            let hint = owned
+                .active
+                .as_ref()
+                .and_then(|frame| frame["call"]["hint"].as_str().map(str::to_owned));
+            return self.begin_sign_in(tab, hint, result, cx);
+        }
         if let Some(frame) = owned.active.take() {
+            let result = result.map(|raw| {
+                if method == "list_accounts" {
+                    super::vault_ops::accounts_for_agent(raw)
+                } else {
+                    self.thread_browser.vault.answer(tab, raw)
+                }
+            });
             self.browser_reply(
                 &frame,
                 result.map_err(|error| {
@@ -483,7 +461,10 @@ impl Shell {
         self.pump_browser_tab(tab, cx);
     }
 
-    fn browser_reply(&self, frame: &Value, result: Result<Value, String>) {
+    pub(super) fn browser_reply(&self, frame: &Value, result: Result<Value, String>) {
+        if !self.settings.ai.enabled {
+            return;
+        }
         let mut response = json!({
             "kind": "browser-result", "id": frame["id"], "threadId": frame["threadId"], "runId": frame["runId"],
         });
@@ -506,7 +487,12 @@ impl Shell {
     }
 
     fn end_browser_run(&mut self, run: &str, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        self.thread_browser
+            .outside_calls
+            .retain(|_, call| call.run != run);
         if let Some(work) = self.thread_browser.runs.remove(run)
+            && self.settings.ai.enabled
             && (!work.pages.is_empty() || !work.effects.is_empty())
         {
             let text = work
@@ -534,8 +520,15 @@ impl Shell {
     }
 
     pub(super) fn on_thread_browser_event(&mut self, event: &Event, cx: &mut Context<Self>) {
+        self.on_vault_event(event, cx);
         if self.thread_browser.runs.is_empty() {
             return;
+        }
+        if let Event::TabInserted(state) | Event::TabState(state) = event
+            && !state.url.is_empty()
+            && let Some(tab) = self.thread_browser.tabs.get_mut(&state.tab)
+        {
+            tab.page = Some((state.url.clone(), state.title.clone()));
         }
         match event {
             Event::TabInserted(state) | Event::TabState(state)
@@ -558,9 +551,12 @@ impl Shell {
                 return;
             }
             Event::BrowserApproval { lease, json } => {
-                let Ok(approval) = serde_json::from_str::<Value>(json) else {
+                let Ok(mut approval) = serde_json::from_str::<Value>(json) else {
                     return;
                 };
+                if self.vault_approval(*lease, &mut approval) {
+                    return;
+                }
                 if let Some(owned) = self
                     .thread_browser
                     .tabs
@@ -723,6 +719,38 @@ impl Shell {
         self.update_thread(cx);
         cx.notify();
     }
+}
+
+async fn dispatch_tab_call(
+    engine: jaal_engine::Engine,
+    lease: BrowserLease,
+    method: &str,
+    actions: &Value,
+    open_tab: String,
+) -> Result<Value, Error> {
+    if matches!(method, "sign_in" | "list_accounts") {
+        let found = engine.vault_list_accounts(lease)?;
+        return serde_json::to_value(found).map_err(|_| Error::Internal);
+    }
+    let (send, receive) = futures::channel::oneshot::channel();
+    let reply = move |result| {
+        let _ = send.send(result);
+    };
+    match method {
+        "open" => engine.browser_snapshot(lease, move |snapshot| {
+            reply(snapshot.map(|mut snapshot| {
+                snapshot["tab"] = json!(open_tab);
+                snapshot
+            }));
+        })?,
+        "snapshot" | "read" | "find" => engine.browser_snapshot(lease, reply)?,
+        "act" => engine.browser_act(lease, actions, reply)?,
+        "screenshot" => engine.browser_screenshot(lease, move |png| {
+            reply(png.map(Value::String));
+        })?,
+        _ => return Err(Error::Invalid),
+    }
+    receive.await.unwrap_or(Err(Error::Cancelled))
 }
 
 #[cfg(test)]

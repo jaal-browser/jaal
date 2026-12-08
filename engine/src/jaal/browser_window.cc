@@ -4,7 +4,6 @@
 #include <array>
 #include <cmath>
 #include <utility>
-
 #include "base/auto_reset.h"
 #include "base/check.h"
 #include "base/command_line.h"
@@ -18,6 +17,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "build/build_config.h"
+#include "chrome/browser/extensions/extension_keybinding_registry.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/download/public/common/download_item.h"
 #include "content/public/browser/download_manager.h"
@@ -36,6 +36,7 @@
 #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
 #include "components/input/native_web_keyboard_event.h"
 #include "content/public/browser/keyboard_event_processing_result.h"
+#include "content/public/common/drop_data.h"
 #include "content/public/browser/web_contents.h"
 #include "jaal/engine.h"
 #include "chrome/browser/ui/views/autofill/autofill_bubble_handler_impl.h"
@@ -89,7 +90,6 @@
 #include <windows.h>
 
 #include <dwmapi.h>
-
 #include "ui/aura/window.h"
 #include "ui/views/win/hwnd_util.h"
 #endif

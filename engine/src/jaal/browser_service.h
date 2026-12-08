@@ -50,10 +50,14 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   jaal_status Snapshot(uint64_t epoch, Reply reply);
   jaal_status Screenshot(uint64_t epoch, Reply reply);
   jaal_status Act(uint64_t epoch, std::string_view request, Reply reply);
+  // The service stays attached to WebContents after a lease ends.
+  bool HasLease() const { return epoch_ != 0; }
   bool RequiresApproval() const;
   bool HoldApproval(base::DictValue request, ApprovalDecision decision);
   jaal_status ResolveApproval(uint64_t epoch, std::string_view id,
                               bool approve);
+  // JAAL_OK while `epoch` is the live lease.
+  jaal_status CheckLease(uint64_t epoch) const;
 
  private:
   friend class content::WebContentsUserData<BrowserService>;
@@ -105,7 +109,6 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void DispatchProtocolMessage(content::DevToolsAgentHost* host,
                                base::span<const uint8_t> message) override;
 
-  jaal_status CheckLease(uint64_t epoch) const;
   bool Allows(const GURL& url) const;
   void ScrollToNode(int backend_id);
   void ReleaseSession();

@@ -2,7 +2,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, re
 import { isAbsolute, join, resolve } from "node:path";
 import { ENGINE_ABI_FILE, REPO, hashFile, readEngineAbi, run } from "./lib";
 import { copyWindowsEngine } from "./package";
-import { grantSandboxAccess } from "./windows-sandbox";
+import { grantSandboxAccess, requireSandboxAccess } from "./windows-sandbox";
 
 type EngineManifest = {
   abi?: { major: number; minor: number };
@@ -162,6 +162,7 @@ async function main() {
       cpSync(join(target, "release", "jaal_ui.dll"), join(stage, "jaal_ui.dll"));
       await build([process.execPath, "run", "build:ai", join(stage, "jaal-ai.exe")]);
       grantSandboxAccess(stage);
+      requireSandboxAccess(stage);
       install(app, stage, previous, profile);
       installed = true;
       console.log(`Installed jaal Dev in ${app}`);

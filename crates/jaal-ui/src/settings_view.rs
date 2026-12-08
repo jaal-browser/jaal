@@ -1,5 +1,7 @@
+pub(crate) mod agents;
 mod ai;
 mod controls;
+mod vault_page;
 
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable, KeyBinding, ScrollHandle,
@@ -11,6 +13,7 @@ use crate::{
     ai::providers::ProviderList,
     icons, overlay,
     settings::{AiSettings, Control, ROWS, Row, Section, Setting},
+    settings_vault::VaultPage,
     shell::{CloseTab, FocusAddress, NewTab, OpenSettings, Shell, Shortcut, ToggleCommandBar},
     text_input::{TextInput, TextInputEvent},
     theme::{FONT, PAGE_RADIUS, Theme, TypeScale, radius, size, space},
@@ -55,6 +58,9 @@ pub(crate) struct Snapshot {
     pub controls: Vec<(Setting, Control)>,
     pub status: Option<String>,
     pub ai: AiSnapshot,
+    pub vault: crate::settings_vault::VaultSettings,
+    #[cfg(windows)]
+    pub agents: Vec<agents::ConnectedAgent>,
 }
 
 #[derive(Clone)]
@@ -79,6 +85,7 @@ pub(crate) struct SettingsView {
     confirm: Option<Setting>,
     /// Focus rings show once Tab moves focus, not after a click.
     keyboard: bool,
+    vault_page: Option<VaultPage>,
     focus: FocusHandle,
     scroll: ScrollHandle,
     _subscription: Subscription,
@@ -108,6 +115,9 @@ impl SettingsView {
             TextInputEvent::Changed(_) => {
                 this.choosing = None;
                 this.editing = None;
+                if !this.search.read(cx).text().trim().is_empty() {
+                    this.vault_page = None;
+                }
                 this.scroll.set_offset(point(px(0.), px(0.)));
                 cx.notify();
             }
@@ -124,6 +134,7 @@ impl SettingsView {
             model_menu: None,
             confirm: None,
             keyboard: false,
+            vault_page: None,
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             _subscription: subscription,
@@ -158,6 +169,7 @@ impl SettingsView {
         self.editing = None;
         self.model_menu = None;
         self.confirm = None;
+        self.vault_page = None;
         self.search.update(cx, |input, cx| input.set_text("", cx));
         self.scroll.set_offset(point(px(0.), px(0.)));
         crate::log(&format!("ui: settings section {section:?}"));
@@ -313,8 +325,10 @@ impl SettingsView {
                         format!("run-{id:?}"),
                         label,
                         controls::Kind::Secondary,
-                        cx.listener(move |this, _, _, cx| {
-                            this.call(cx, move |shell, cx| shell.run_setting(id, cx));
+                        cx.listener(move |this, _, _, cx| match id {
+                            Setting::AgentAccess => this.open_vault(VaultPage::Access, cx),
+                            Setting::AgentActivity => this.open_vault(VaultPage::Activity, cx),
+                            _ => this.call(cx, move |shell, cx| shell.run_setting(id, cx)),
                         }),
                     )
                 } else {
@@ -593,6 +607,11 @@ impl Render for SettingsView {
                         .pb(px(space::S6))
                         .child(div().pb(px(space::S2)).title().child(section.label()))
                         .children(rows)
+                        .children(
+                            (section == Section::Ai && self.data.ai.settings.enabled)
+                                .then(|| self.connected_agents(cx))
+                                .flatten(),
+                        )
                         .when(section != Section::Ai, |section_body| {
                             section_body.child(
                                 div()
@@ -616,7 +635,16 @@ impl Render for SettingsView {
                 )
             })
             .collect::<Vec<_>>();
-        let empty = sections.is_empty();
+        let width = f32::from(window.viewport_size().width);
+        let vault_page = (self.vault_page)
+            .filter(|_| !searching)
+            .map(|page| self.render_vault(page, width, narrow, cx));
+        let sections = if vault_page.is_some() {
+            Vec::new()
+        } else {
+            sections
+        };
+        let empty = sections.is_empty() && vault_page.is_none();
         div()
             .id("settings")
             .key_context("Settings")
@@ -753,13 +781,17 @@ impl Render for SettingsView {
                                     .gap(px(space::S6))
                                     .when(narrow, |layout| layout.flex_col())
                                     .child(nav)
-                                    .child(div().flex_1().min_w_0().children(sections).when(
-                                        empty,
-                                        |body| {
-                                            body.text_color(theme.ink_3)
-                                                .child("No settings match your search.")
-                                        },
-                                    )),
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .children(vault_page)
+                                            .children(sections)
+                                            .when(empty, |body| {
+                                                body.text_color(theme.ink_3)
+                                                    .child("No settings match your search.")
+                                            }),
+                                    ),
                             ),
                     ),
             )

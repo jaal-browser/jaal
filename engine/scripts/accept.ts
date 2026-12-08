@@ -6,6 +6,7 @@ import { freemem, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { ENGINE, REPO, chromiumSrc } from "./lib";
 import { holdHeavy } from "./slot";
+import { requireSandboxAccess } from "./windows-sandbox";
 
 /// The engine build the checks run. JAAL_ENGINE_OUT points them at another
 /// folder, such as a hardlinked copy of out/Release with this branch's
@@ -14,13 +15,27 @@ export const OUT = process.env.JAAL_ENGINE_OUT || join(chromiumSrc(), "out", "Re
 export const EXE = join(OUT, "chrome.exe");
 /// Where the engine looks for the UI library.
 export const UI_LIBRARY = join(OUT, "jaal_ui.dll");
+export function checkEngineFiles() {
+  try {
+    for (const path of [EXE, UI_LIBRARY]) {
+      if (!existsSync(path)) throw new Error(`missing ${path}. Build the browser and UI or point JAAL_ENGINE_OUT at a mirror.`);
+    }
+    requireSandboxAccess(OUT);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+}
 const helper = join(ENGINE, "scripts", "win-input.ps1");
 
 const entry = basename(Bun.main);
 const isBrowserCheck = /^check-.+\.ts$/.test(entry);
 // A check run on its own waits its turn like checks.ts does; under checks.ts
 // the suite already holds the slot.
-if (isBrowserCheck) await holdHeavy(`browser check: ${entry}`);
+if (isBrowserCheck) {
+  checkEngineFiles();
+  await holdHeavy(`browser check: ${entry}`);
+}
 let checkArtifacts: string | undefined;
 let inputWorker: { request: string; reply: string; errors: string } | undefined;
 
@@ -390,4 +405,18 @@ export function pixel(x: number, y: number): [number, number, number] {
 
 export function readLog(path: string): string {
   return existsSync(path) ? readFileSync(path, "utf8") : "";
+}
+
+/// The last command bar the log saw open: its width and its shadow's margin
+/// on each side, in DIPs. The margin shrinks to keep the bar's window off
+/// the sidebar, so a narrower page gets a narrower window.
+export function barFit(log: string): { width: number; margin: number } | undefined {
+  const opened = [...readLog(log).matchAll(/ui: command bar opened \(\w+\), (\d+) wide, margin (\d+)/g)].at(-1);
+  return opened && { width: Number(opened[1]), margin: Number(opened[2]) };
+}
+
+/// The command bar's window width in pixels: the bar and both margins.
+export function barWindowWidth(log: string, scale: number): number {
+  const fit = barFit(log);
+  return fit ? (fit.width + 2 * fit.margin) * scale : Number.NaN;
 }

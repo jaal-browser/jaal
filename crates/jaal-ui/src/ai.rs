@@ -28,35 +28,46 @@ pub(crate) fn ask_request(
         "text": prompt, "provider": choice.provider, "model": choice.model,
     });
     if let Some((page, snapshot)) = page {
-        let mut text = String::new();
-        let nodes = snapshot.and_then(|snapshot| snapshot["nodes"].as_array());
-        for node in nodes.into_iter().flatten() {
-            // StaticText carries the readable words without the duplicate
-            // InlineTextBox fragments or the values of form controls.
-            if node["role"] != "StaticText" {
-                continue;
-            }
-            let Some(name) = node["name"].as_str() else {
-                continue;
-            };
-            let remaining = 12_000usize.saturating_sub(text.len());
-            if remaining < 5 {
-                break;
-            }
-            let end = name.floor_char_boundary(remaining - 1);
-            let line = name[..end].split_whitespace().collect::<Vec<_>>().join(" ");
-            if !line.is_empty() {
-                if !text.is_empty() {
-                    text.push('\n');
-                }
-                text.push_str(&line);
-            }
-        }
-        request["page"] = json!({
-            "url": page.url, "title": page.title, "text": text,
-        });
+        request["page"] = page_json(page, snapshot);
     }
     request
+}
+
+/// Several tabs for one Ask, as `@` and the This tab chip give them, each
+/// with the readable text of its snapshot.
+pub(crate) fn attach_pages(request: &mut Value, pages: &[(PageAttachment, Option<Value>)]) {
+    request["pages"] = pages
+        .iter()
+        .map(|(page, snapshot)| page_json(page, snapshot.as_ref()))
+        .collect();
+}
+
+fn page_json(page: &PageAttachment, snapshot: Option<&Value>) -> Value {
+    let mut text = String::new();
+    let nodes = snapshot.and_then(|snapshot| snapshot["nodes"].as_array());
+    for node in nodes.into_iter().flatten() {
+        // StaticText carries the readable words without the duplicate
+        // InlineTextBox fragments or the values of form controls.
+        if node["role"] != "StaticText" {
+            continue;
+        }
+        let Some(name) = node["name"].as_str() else {
+            continue;
+        };
+        let remaining = 12_000usize.saturating_sub(text.len());
+        if remaining < 5 {
+            break;
+        }
+        let end = name.floor_char_boundary(remaining - 1);
+        let line = name[..end].split_whitespace().collect::<Vec<_>>().join(" ");
+        if !line.is_empty() {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&line);
+        }
+    }
+    json!({ "url": page.url, "title": page.title, "text": text })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,6 +112,8 @@ pub(crate) struct Ai {
     #[cfg(windows)]
     revision: i64,
     pub threads: Vec<Thread>,
+    /// An Ask sent with no provider; it goes once Settings closes with one.
+    pub pending_ask: Option<(String, crate::command_bar::ask::AskContext)>,
 }
 
 pub(crate) fn id() -> String {
@@ -129,6 +142,7 @@ impl Ai {
             #[cfg(windows)]
             revision: -1,
             threads: Vec::new(),
+            pending_ask: None,
         };
         this.refresh();
         if !private

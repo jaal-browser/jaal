@@ -2,6 +2,50 @@ use super::*;
 use crate::theme::TypeScale;
 
 impl Shell {
+    pub(super) fn browser_thread_tabs(
+        &self,
+        thread: &str,
+    ) -> Vec<crate::thread_browser_view::TabWork> {
+        self.thread_browser
+            .tabs
+            .iter()
+            .filter_map(|(&tab, owned)| {
+                if owned.thread != thread {
+                    return None;
+                }
+                let row = self.tabs().iter().find(|row| row.tab == tab);
+                let page = row
+                    .map(|row| (row.url.as_str(), row.title.as_ref()))
+                    .or_else(|| {
+                        owned
+                            .page
+                            .as_ref()
+                            .filter(|(url, _)| url != "about:blank")
+                            .map(|(url, title)| (url.as_str(), title.as_str()))
+                    });
+                // A page without a title shows its site, not a cut-off URL.
+                let title = page.map_or_else(
+                    || "Opening page".into(),
+                    |(url, title)| match title {
+                        "" => crate::shell::split_url(url).0,
+                        title if title == url => crate::shell::split_url(url).0,
+                        title => title.to_owned(),
+                    },
+                );
+                Some(crate::thread_browser_view::TabWork {
+                    tab,
+                    title,
+                    icon: row
+                        .and_then(|row| row.favicon.as_ref().map(|(_, image)| image.clone()))
+                        .or_else(|| page.and_then(|(url, _)| self.favicons.image(url))),
+                    paused: owned.paused,
+                    approvals: owned.approvals.clone(),
+                    sign_in: owned.sign_in.clone(),
+                })
+            })
+            .collect()
+    }
+
     pub(super) fn agent_tab_rows(
         &self,
         thread_id: &str,
@@ -12,7 +56,9 @@ impl Shell {
             .map(|work| {
                 let tab = work.tab;
                 let thread_id = thread_id.to_owned();
-                let status = if work.paused {
+                let status = if work.sign_in.is_some() {
+                    "Wants to sign in"
+                } else if work.paused {
                     "You took over"
                 } else if work.approvals.is_empty() {
                     "Agent tab"
@@ -36,8 +82,13 @@ impl Shell {
                     .caption()
                     .text_color(self.theme.ink_2)
                     .hover(|row| row.bg(self.theme.fill_hover))
+                    .child(crate::favicons::render(
+                        work.icon.as_ref(),
+                        crate::favicons::Ground::of(&self.theme),
+                        14.,
+                    ))
                     .child(div().truncate().flex_1().child(work.title))
-                    .child(div().text_color(self.theme.accent_ink).child(status))
+                    .child(div().text_color(self.theme.ink_3).child(status))
                     .children(crate::thread_browser_view::fixture_target("agent-tab"))
                     .when(work.paused && work.approvals.is_empty(), |row| {
                         row.child(

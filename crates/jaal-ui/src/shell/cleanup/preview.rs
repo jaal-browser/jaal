@@ -16,18 +16,9 @@ impl Shell {
         if matches!(self.cleanup.panel, Some(Panel::Menu | Panel::Schedule)) {
             return Some(self.render_cleanup_menu(cx));
         }
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .gap(px(ui::GAP * 2.))
-            .text_size(px(ui::BODY));
+        let mut body = div().flex().flex_col().gap(px(ui::GAP * 2.)).body();
         if let Some(status) = &self.cleanup.status {
-            body = body.child(
-                div()
-                    .text_size(px(ui::TITLE))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(status.clone()),
-            );
+            body = body.child(div().title().child(status.clone()));
         }
         if let Some(panel) = &self.cleanup.panel {
             body = match panel {
@@ -48,7 +39,7 @@ impl Shell {
             };
         }
         if self.cleanup.hint {
-            body = body.child(div().flex_none().text_size(px(ui::CAPTION)).text_color(self.theme.ink_2)
+            body = body.child(div().flex_none().caption().text_color(self.theme.ink_2)
                 .child("Review the moves or use Undo to put tabs back. Add a rule to tell jaal what goes where."));
         }
         body = self.render_cleanup_learning(body, cx);
@@ -232,14 +223,14 @@ impl Shell {
                         .min_w_0()
                         .flex_1()
                         .truncate()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .when(narrow, |title| title.text_size(px(ui::CAPTION)))
+                        .strong()
+                        .when(narrow, |title| title.caption())
                         .child(name),
                 )
                 .child(
                     div()
                         .flex_none()
-                        .text_size(px(ui::CAPTION))
+                        .caption()
                         .text_color(self.theme.ink_2)
                         .child(count),
                 ),
@@ -351,7 +342,7 @@ impl Shell {
                         div()
                             .h(px(16.))
                             .truncate()
-                            .text_size(px(ui::CAPTION))
+                            .caption()
                             .text_color(self.theme.ink_2)
                             .child(item.reason.clone()),
                     );
@@ -376,7 +367,7 @@ impl Shell {
             .when(below > 0, |list| {
                 list.child(
                     div()
-                        .text_size(px(ui::CAPTION))
+                        .caption()
                         .text_color(self.theme.ink_2)
                         .child(format!("and {below} more")),
                 )

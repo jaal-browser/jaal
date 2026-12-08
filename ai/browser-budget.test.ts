@@ -5,7 +5,7 @@ import { fixtureTree, fixtures } from "./browser-budget-fixtures";
 
 const title = "Drive fixture";
 const tab = "1";
-const limits = [60, 60, 150, 220, 80, 60, 60, 80, 50];
+const limits = [60, 60, 150, 220, 80, 60, 60, 60, 80, 50];
 test("fixed tool descriptions and schemas fit their token budgets", () => {
   for (const [index, tool] of browserTools.entries()) {
     expect(tokens(tool.description)).toBeLessThanOrEqual(limits[index]);
@@ -39,9 +39,9 @@ test("scripted browser journeys fit the budget", async () => {
       if (request.method === "sign_in") {
         state = step.next!;
         document++;
-        return "Signed in";
+        return { status: "signed_in" };
       }
-      if (request.method !== "act") throw new Error("Unexpected " + request.method);
+      if (request.method !== "act") throw new Error("Unexpected browser call");
       const known = fixtureTree(state, document).nodes;
       const actionNames = request.actions.map(action => [action.type, known.find(node => node.ref === action.ref)?.name]);
       expect(actionNames).toEqual([

@@ -9,7 +9,15 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.rewind_event(&event, cx);
+        #[cfg(windows)]
+        let outside_tab = self.is_outside_tab_event(&event);
+        #[cfg(windows)]
+        self.outside_window_event(&event, cx);
         self.on_thread_browser_event(&event, cx);
+        #[cfg(windows)]
+        if outside_tab {
+            return;
+        }
         let event_kind = match &event {
             Event::TabInserted(_) => EventKind::Inserted,
             _ => EventKind::Other,
@@ -197,4 +205,9 @@ impl Shell {
             _ => {}
         }
     }
+}
+
+pub(super) fn tab_element_id(tab: Tab) -> usize {
+    let handle = tab.raw();
+    (handle.slot as usize) << 32 | handle.generation as usize
 }

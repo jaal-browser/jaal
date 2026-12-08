@@ -1,10 +1,11 @@
+mod providers;
+
 use gpui::{AnyElement, Context, div, prelude::*, px, svg};
 use jaal_engine::ViewOptions;
 use serde_json::json;
 
 use super::Shell;
 use crate::{
-    ai::providers,
     command_bar::child_window_options,
     icons, log,
     look::{Look, Mode},
@@ -108,6 +109,7 @@ impl Shell {
                 crate::activate(window);
                 this.settings_view = Some(Hosted::inline(view));
                 log(&format!("ui: settings opened ({section:?})"));
+                this.sync_vault_picker(cx);
                 cx.notify();
             });
         } else if let Ok(handle) = cx.open_window(child_window_options(900, 640), |window, cx| {
@@ -126,6 +128,7 @@ impl Shell {
             if let Ok(Ok(view)) = attached {
                 self.settings_view = Hosted::attached(handle, view, cx);
                 log(&format!("ui: settings opened ({section:?})"));
+                self.sync_vault_picker(cx);
             } else {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
                 log("ui: could not attach settings");
@@ -139,6 +142,18 @@ impl Shell {
         if let Some(view) = self.settings_view.take() {
             view.close(self.engine, self.engine_window, cx);
             log("ui: settings closed");
+            self.sync_vault_picker(cx);
+            // Only the user's own close answers a waiting Ask. A close caused by
+            // a tab, the Library or a "Get it" link opening leaves it waiting.
+            if refocus && let Some((prompt, context)) = self.ai.pending_ask.take() {
+                // Connected while the prompt waited: it goes now, on the
+                // default.
+                if self.signed_in_providers().next().is_some() {
+                    self.ask(prompt, context, cx);
+                    return;
+                }
+                log("ui: Ask still has no provider");
+            }
             if refocus {
                 self.refocus_page(cx);
             }
@@ -181,20 +196,34 @@ impl Shell {
     }
 
     fn settings_snapshot(&self) -> Snapshot {
+        let vault = self.vault_settings();
         Snapshot {
             theme: self.theme.clone(),
             favicons: self.favicons.clone(),
             controls: ROWS
                 .iter()
-                .map(|row| (row.id, self.setting_control(row.id)))
+                .map(|row| {
+                    let mut control = self.setting_control(row.id);
+                    if let Control::Button { value, .. } = &mut control {
+                        match row.id {
+                            Setting::AgentAccess => *value = vault.access_summary(),
+                            Setting::AgentActivity => *value = vault.activity_summary(),
+                            _ => {}
+                        }
+                    }
+                    (row.id, control)
+                })
                 .collect(),
             status: self.settings_status.clone(),
+            #[cfg(windows)]
+            agents: self.outside_agents_for_settings(),
             ai: AiSnapshot {
                 settings: self.settings.ai.clone(),
                 providers: self.providers.clone(),
                 busy: self.provider_busy.clone(),
                 checking: self.provider_checking,
             },
+            vault,
         }
     }
 
@@ -312,6 +341,8 @@ impl Shell {
             HttpsFirst => pref_switch("https_first"),
             PasswordManager => button("Open", "Passwords and passkeys saved in this profile"),
             SavePasswords => pref_switch("save_passwords"),
+            // The summary comes from the vault, in `settings_snapshot`.
+            AgentAccess | AgentActivity => button("Open", ""),
             Import => button("Import", "Bring passwords from another browser"),
             Extensions => button("Manage", "Enable, configure or remove extensions"),
             Version => status(&self.build_info.0),
@@ -433,6 +464,8 @@ impl Shell {
                     if self.settings.ai.enabled {
                         self.check_providers(cx);
                     } else {
+                        #[cfg(windows)]
+                        self.stop_all_outside_sessions(cx);
                         self.ai.stop();
                         self.hide_thread(false, cx);
                         self.dismiss_cleanup_panel();
@@ -454,6 +487,11 @@ impl Shell {
                     _ => settings.ai.other_apps = on,
                 }
                 let result = self.save_settings(settings);
+                #[cfg(windows)]
+                if result.is_ok() && !on && matches!(id, Setting::AiThreads | Setting::AiOtherApps)
+                {
+                    self.stop_all_outside_sessions(cx);
+                }
                 if result.is_ok() && id == Setting::AiThreads && !on {
                     self.hide_thread(false, cx);
                 }
@@ -513,7 +551,10 @@ impl Shell {
         Some(result)
     }
 
-    fn save_settings(&mut self, settings: crate::settings::Settings) -> Result<(), String> {
+    pub(super) fn save_settings(
+        &mut self,
+        settings: crate::settings::Settings,
+    ) -> Result<(), String> {
         if let Some(error) = &self.settings_error {
             return Err(error.clone());
         }
@@ -534,8 +575,7 @@ impl Shell {
         Ok(())
     }
 
-    /// Whether a checked provider lists this model. An empty model is the
-    /// account's default.
+    /// An empty model selects the provider's default.
     fn offers_model(&self, provider: &str, model: &str) -> bool {
         self.providers
             .as_ref()
@@ -691,73 +731,6 @@ impl Shell {
         }
         #[cfg(not(target_os = "windows"))]
         let _ = cx;
-    }
-
-    /// Asks jaal-ai for each provider's status and models. Settings shows
-    /// the cached list until the answer arrives.
-    fn check_providers(&mut self, cx: &mut Context<Self>) {
-        if !self.settings.ai.enabled || self.provider_checking {
-            return;
-        }
-        let Some(profile) = self.ai.profile().map(std::path::Path::to_owned) else {
-            return;
-        };
-        self.provider_checking = true;
-        let task = cx
-            .background_executor()
-            .spawn(async move { providers::probe(&profile) });
-        cx.spawn(async move |shell, cx| {
-            let result = task.await;
-            let _ = shell.update(cx, |this, cx| {
-                this.provider_checking = false;
-                match result {
-                    Ok(list) => {
-                        log("ui: AI providers checked");
-                        this.providers = Some(list);
-                    }
-                    Err(error) => this.settings_status = Some(error),
-                }
-                this.refresh_settings(cx);
-            });
-        })
-        .detach();
-    }
-
-    /// Runs the provider's own sign-in (it opens the browser) or sign-out,
-    /// then checks again.
-    fn sign_provider(&mut self, provider: &str, sign_in: bool, cx: &mut Context<Self>) {
-        let Some(profile) = self.ai.profile().map(std::path::Path::to_owned) else {
-            return;
-        };
-        if self.provider_busy.is_some() {
-            return;
-        }
-        let message = if sign_in {
-            "Finish signing in in your browser…"
-        } else {
-            "Signing out…"
-        };
-        self.provider_busy = Some((provider.into(), message.into()));
-        let id = provider.to_owned();
-        let task = cx
-            .background_executor()
-            .spawn(async move { providers::sign(&profile, &id, sign_in) });
-        cx.spawn(async move |shell, cx| {
-            let result = task.await;
-            let _ = shell.update(cx, |this, cx| {
-                this.provider_busy = None;
-                if let Err(error) = result {
-                    this.settings_status = Some(error);
-                }
-                log(&format!(
-                    "ui: AI provider {} finished",
-                    if sign_in { "sign-in" } else { "sign-out" }
-                ));
-                this.check_providers(cx);
-                this.refresh_settings(cx);
-            });
-        })
-        .detach();
     }
 }
 

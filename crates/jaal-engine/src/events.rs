@@ -106,6 +106,14 @@ pub enum Event {
         lease: BrowserLease,
         json: String,
     },
+    /// The vault sealed a tab after a fill, or unsealed it when the tab left
+    /// the filled document (ABI 1.24).
+    VaultSeal {
+        tab: Tab,
+        sealed: bool,
+    },
+    /// A profile's vault locked (ABI 1.24).
+    VaultLocked(Window),
     /// A kind this build doesn't know, from a newer engine.
     Unknown(i32),
 }
@@ -272,6 +280,15 @@ pub(super) unsafe fn event_from_raw_for_abi(
                 },
                 json: text(field!(url)),
             }
+        }
+        sys::jaal_event_kind::JAAL_EVENT_VAULT_SEAL if abi_minor >= vault::ABI_MINOR => {
+            Event::VaultSeal {
+                tab: Tab(field!(tab)),
+                sealed: field!(active) != 0,
+            }
+        }
+        sys::jaal_event_kind::JAAL_EVENT_VAULT_LOCKED if abi_minor >= vault::ABI_MINOR => {
+            Event::VaultLocked(Window(field!(window)))
         }
         sys::jaal_event_kind::JAAL_EVENT_SUGGESTIONS => {
             Event::SuggestionsChanged(Window(field!(window)))

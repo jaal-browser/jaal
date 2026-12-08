@@ -1,7 +1,11 @@
+use std::collections::HashSet;
+
 use gpui::{
     App, Context, Entity, Focusable, FontWeight, ScrollHandle, Subscription, WeakEntity, Window,
     WindowHandle, div, prelude::*, px,
 };
+
+mod rewind;
 use jaal_engine::{Engine, NativeView, Placement, ViewOptions};
 use serde_json::{Value, json};
 
@@ -19,8 +23,11 @@ pub(crate) struct ThreadView {
     transcript: Transcript,
     prompt: Entity<TextInput>,
     scroll: ScrollHandle,
+    /// A sign-in card just arrived; scroll its header into view.
+    reveal_sign_in: bool,
     request_error: Option<String>,
     can_reply: bool,
+    expanded_rewind: HashSet<usize>,
     _prompt_events: Subscription,
 }
 
@@ -85,10 +92,12 @@ impl ThreadView {
             theme,
             prompt,
             scroll: ScrollHandle::new(),
+            reveal_sign_in: false,
             _prompt_events,
             transcript: Transcript::default(),
             request_error: None,
             can_reply: false,
+            expanded_rewind: HashSet::new(),
         }
     }
 
@@ -99,7 +108,13 @@ impl ThreadView {
         can_reply: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.scroll.max_offset().height + self.scroll.offset().y <= px(32.) {
+        let signing_in =
+            |transcript: &Transcript| transcript.browser.iter().any(|work| work.sign_in.is_some());
+        // A waiting sign-in holds the scroll at its card instead of
+        // following new output to the bottom.
+        if signing_in(&transcript) {
+            self.reveal_sign_in |= !signing_in(&self.transcript);
+        } else if self.scroll.max_offset().height + self.scroll.offset().y <= px(32.) {
             self.scroll.scroll_to_bottom();
         }
         self.transcript = transcript;
@@ -123,7 +138,7 @@ impl ThreadView {
     }
 
     fn submit(&mut self, text: &str, cx: &mut Context<Self>) {
-        if !self.can_reply || text.trim().is_empty() {
+        if !self.can_reply || self.thread.provider == "outside" || text.trim().is_empty() {
             return;
         }
         let request = if self.transcript.status == "running" {
@@ -138,7 +153,7 @@ impl ThreadView {
 
 impl Render for ThreadView {
     #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme.clone();
         let page_bg = if theme.dark {
             oklch(0.17, 0.006, theme.hue, 1.)
@@ -156,6 +171,7 @@ impl Render for ThreadView {
                 .hover(|style| style.bg(theme.fill_hover))
                 .child(label)
         };
+        let outside = self.thread.provider == "outside";
         let running = self.transcript.status == "running";
         let status = match self.transcript.status.as_str() {
             "" if self.request_error.is_none() => "Thinking…",
@@ -165,7 +181,7 @@ impl Render for ThreadView {
                         .transcript
                         .browser
                         .iter()
-                        .any(|work| !work.approvals.is_empty()) =>
+                        .any(|work| !work.approvals.is_empty() || work.sign_in.is_some()) =>
             {
                 "Waiting for approval"
             }
@@ -186,35 +202,80 @@ impl Render for ThreadView {
             "failed" => "Reply failed",
             _ => "",
         };
-        let provider = if self.thread.provider == "fake" {
+        // Lanes are the scroll's direct children, so a new sign-in card
+        // can be scrolled to with its header in view.
+        let lane = || {
+            div()
+                .w_full()
+                .max_w(px(760.))
+                .flex_none()
+                .px(px(24.))
+                .flex()
+                .flex_col()
+                .gap(px(18.))
+        };
+        let has_history =
+            !self.transcript.messages.is_empty() || !self.transcript.approvals.is_empty();
+        let work = crate::thread_browser_view::work_rows(
+            &self.transcript.browser,
+            &self.thread.id,
+            &self.shell,
+            &theme,
+        );
+        // GPUI measures "top of item" against the scroll's bounds from the
+        // last frame, which are empty on the thread's first frame; scrolling
+        // then would land at the bottom. Wait a frame for real bounds.
+        if self.reveal_sign_in && !work.is_empty() {
+            if self.scroll.bounds().size.height > px(0.) {
+                self.reveal_sign_in = false;
+                self.scroll.scroll_to_top_of_item(usize::from(has_history));
+            } else {
+                window.request_animation_frame();
+            }
+        }
+        let error = self
+            .request_error
+            .as_ref()
+            .or(self.transcript.error.as_ref());
+        // An outside session's messages come from the agent, which its title
+        // names, not from the user or from Codex.
+        let provider = if outside {
+            "Outside agent"
+        } else if self.thread.provider == "fake" {
             "Recorded Codex"
         } else {
             "Codex"
         };
-        let messages = self.transcript.messages.iter().map(|(role, text)| {
-            let user = role == "user";
-            div()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(5.))
-                .px(px(16.))
-                .py(px(12.))
-                .when(user, |view| view.rounded(px(12.)).bg(theme.fill))
-                .child(
-                    div()
-                        .text_color(theme.ink_3)
-                        .text_size(px(12.))
-                        .child(if user {
+        let messages = self
+            .transcript
+            .messages
+            .iter()
+            .enumerate()
+            .map(|(index, (role, text))| {
+                if role == "rewind" {
+                    return self.rewind_receipt(index, text, cx).into_any_element();
+                }
+                let user = role == "user";
+                div()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(5.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .when(user, |view| view.rounded(px(12.)).bg(theme.fill))
+                    .child(div().text_color(theme.ink_3).text_size(px(12.)).child(
+                        if user && !outside {
                             "You"
                         } else if role == "browser" {
                             "Browser"
                         } else {
                             provider
-                        }),
-                )
-                .child(div().min_w_0().whitespace_normal().child(text.clone()))
-        });
+                        },
+                    ))
+                    .child(div().min_w_0().whitespace_normal().child(text.clone()))
+                    .into_any_element()
+            });
         let approvals = self.transcript.approvals.iter().filter(|_| self.can_reply).map(|request| {
             let accept_id = request.id.clone();
             let decline_id = request.id.clone();
@@ -291,73 +352,26 @@ impl Render for ThreadView {
                     .items_center()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    .child(
-                        div()
-                            .w_full()
-                            .max_w(px(760.))
-                            .flex_none()
-                            .px(px(24.))
-                            .py(px(28.))
-                            .flex()
-                            .flex_col()
-                            .gap(px(18.))
-                            .children(messages)
-                            .children(approvals)
-                            .children(crate::thread_browser_view::work_rows(
-                                &self.transcript.browser,
-                                &self.thread.id,
-                                &self.shell,
-                                &theme,
-                            ))
-                            .when(!status.is_empty(), |view| {
-                                view.child(
+                    .py(px(28.))
+                    .gap(px(18.))
+                    .when(has_history, |view| {
+                        view.child(lane().children(messages).children(approvals))
+                    })
+                    .when(!work.is_empty(), |view| view.child(lane().children(work)))
+                    .when(!status.is_empty() || error.is_some(), |view| {
+                        view.child(
+                            lane()
+                                .when(!status.is_empty(), |view| {
+                                    view.child(status_line(status, &theme))
+                                })
+                                .children(error.map(|error| {
                                     div()
-                                        .relative()
                                         .px(px(16.))
-                                        .text_color(theme.ink_3)
-                                        .child(status.to_owned())
-                                        .when(
-                                            status == "Thinking…"
-                                                && std::env::var("JAAL_AI_PROVIDER").as_deref()
-                                                    == Ok("fake"),
-                                            |line| {
-                                                line.child(
-                                                    gpui::canvas(
-                                                        |_, _, _| (),
-                                                        |bounds, (), _, _| {
-                                                            if bounds.size.height > px(0.) {
-                                                                let now =
-                                                                    std::time::SystemTime::now()
-                                                                        .duration_since(
-                                                                            std::time::UNIX_EPOCH,
-                                                                        )
-                                                                        .unwrap_or_default()
-                                                                        .as_millis();
-                                                                crate::log(&format!(
-                                                                    "ui: Thinking painted at {now}"
-                                                                ));
-                                                            }
-                                                        },
-                                                    )
-                                                    .absolute()
-                                                    .inset_0(),
-                                                )
-                                            },
-                                        ),
-                                )
-                            })
-                            .children(
-                                self.request_error
-                                    .as_ref()
-                                    .or(self.transcript.error.as_ref())
-                                    .map(|error| {
-                                        div()
-                                            .px(px(16.))
-                                            .text_color(theme.ink_2)
-                                            .child(error.clone())
-                                    }),
-                            ),
-                    ),
+                                        .text_color(theme.ink_2)
+                                        .child(error.clone())
+                                })),
+                        )
+                    }),
             )
             .when(!self.can_reply, |page| {
                 page.child(
@@ -370,7 +384,14 @@ impl Render for ThreadView {
                         .child("AI is off"),
                 )
             })
-            .when(self.can_reply, |page| {
+            .when(self.can_reply && outside && running, |page| {
+                page.child(button("stop-outside", "Stop").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.request(json!({ "method": "interrupt" }), cx);
+                    },
+                )))
+            })
+            .when(self.can_reply && !outside, |page| {
                 page.child(
                     div()
                         .w_full()
@@ -408,4 +429,35 @@ impl Render for ThreadView {
                 )
             })
     }
+}
+
+/// The thread's status. With the fake provider it logs when "Thinking…"
+/// first paints, which the AI latency check measures.
+fn status_line(status: &str, theme: &Theme) -> impl IntoElement {
+    div()
+        .relative()
+        .px(px(16.))
+        .text_color(theme.ink_3)
+        .child(status.to_owned())
+        .when(
+            status == "Thinking…" && std::env::var("JAAL_AI_PROVIDER").as_deref() == Ok("fake"),
+            |line| {
+                line.child(
+                    gpui::canvas(
+                        |_, _, _| (),
+                        |bounds, (), _, _| {
+                            if bounds.size.height > px(0.) {
+                                let now = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .unwrap_or_default()
+                                    .as_millis();
+                                crate::log(&format!("ui: Thinking painted at {now}"));
+                            }
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            },
+        )
 }

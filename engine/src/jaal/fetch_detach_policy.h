@@ -28,6 +28,8 @@ CONTENT_EXPORT bool BeginGuardingServiceWorkers(const BrowserContext* context,
                                                 const url::Origin& origin);
 CONTENT_EXPORT void EndGuardingServiceWorkers(const BrowserContext* context,
                                               const url::Origin& origin);
+bool IsGuardedServiceWorkerOrigin(const BrowserContext* context,
+                                  const url::Origin& origin);
 bool ShouldBlockGuardedWorkerFactory(const BrowserContext* context,
                                      const url::Origin& origin,
                                      DevToolsAgentHostImpl* host);

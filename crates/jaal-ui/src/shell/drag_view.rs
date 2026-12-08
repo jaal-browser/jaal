@@ -725,7 +725,13 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.dragging() || self.renaming.is_some() {
+        // A rename stays open until Enter or Esc, so only the row being
+        // renamed is held: its name field takes the press.
+        let renamed = self
+            .renaming
+            .as_ref()
+            .is_some_and(|(id, _, _)| row == Dragged::Node(*id));
+        if self.dragging() || renamed {
             return;
         }
         // Esc and Shift+arrows reach the sidebar from here on.

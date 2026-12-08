@@ -1,6 +1,6 @@
 use std::{env, fs, io, path::Path, process::ExitCode};
 
-use jaal_cli::{Request, call, call_with_id, serve_mcp, tools};
+use jaal_cli::{Request, call, call_as, call_with_id, serve_mcp, tools};
 use serde_json::{Value, json};
 
 const HELP: &str = "+Use jaal from a local coding agent.
@@ -132,7 +132,7 @@ fn run(command: Command) -> Result<(), String> {
             println!("{}", result?);
         }
         Command::Mcp => {
-            serve_mcp(io::stdin().lock(), io::stdout().lock(), call)
+            serve_mcp(io::stdin().lock(), io::stdout().lock(), call_as)
                 .map_err(|error| error.to_string())?;
         }
         Command::Install(target) => {

@@ -16,7 +16,7 @@ use gpui::Context;
 use jaal_cli::{
     Reply, Request,
     grants::{GrantRecord, GrantStore, timestamp, token_hash},
-    pairing::{Access, Authorization, Pairing},
+    pairing::{Access, Authorization, Pairing, agent_name},
     windows::{Incoming, PipeListener, fixture_suffix},
 };
 use jaal_engine::{Event, Window};
@@ -61,6 +61,8 @@ struct Connected {
     access: Access,
     grant: Pairing,
     session: Option<Session>,
+    /// The name the agent gave on its last request, if any.
+    agent: Option<String>,
 }
 
 #[derive(Clone)]
@@ -114,6 +116,7 @@ impl Shell {
                     access: record.access,
                     grant,
                     session: None,
+                    agent: None,
                 },
             );
         }
@@ -251,6 +254,9 @@ impl Shell {
             Authorization::UnknownTool => fail(reply, "Unknown browser tool"),
             Authorization::Allowed => {
                 if let Some(key) = credential {
+                    if let Some(client) = self.outside_agents.connected.get_mut(&key) {
+                        client.agent = agent_name(envelope.client.as_deref());
+                    }
                     self.dispatch_outside_request(&key, envelope.id, envelope.request, reply, cx);
                 }
             }
@@ -334,6 +340,7 @@ impl Shell {
                 access,
                 grant,
                 session: None,
+                agent: None,
             },
         );
         self.refresh_settings(cx);
@@ -505,7 +512,9 @@ impl Shell {
                     run: ai::id(),
                     delegated: false,
                 };
-                let title = format!("{} session", label(&client.executable));
+                // Every client reaches jaal through the jaal command, so its
+                // executable never names the agent.
+                let title = format!("{} session", client.agent.as_deref().unwrap_or("jaal CLI"));
                 client.session = Some(session.clone());
                 self.begin_outside_browser(
                     window,

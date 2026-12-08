@@ -105,10 +105,35 @@ fn read_only(request: &Request) -> bool {
     }
 }
 
+/// An agent's own name, such as an MCP host's `clientInfo.name`, as one short
+/// line for a thread title. Anything but letters, digits and plain
+/// punctuation, such as a bidi override, becomes a space.
+pub fn agent_name(name: Option<&str>) -> Option<String> {
+    let words: Vec<_> = name?
+        .split(|c: char| !(c.is_alphanumeric() || "-_.()/+:'".contains(c)))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let name: String = words.join(" ").chars().take(40).collect();
+    let name = name.trim_end().to_owned();
+    (!name.is_empty()).then_some(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn agent_names_are_one_short_plain_line() {
+        assert_eq!(agent_name(Some("Claude Code")), Some("Claude Code".into()));
+        assert_eq!(
+            agent_name(Some(" Codex\n\u{202e}cli\t")),
+            Some("Codex cli".into())
+        );
+        assert_eq!(agent_name(Some(&"x".repeat(90))), Some("x".repeat(40)));
+        assert_eq!(agent_name(Some(" \n\u{200b} ")), None);
+        assert_eq!(agent_name(None), None);
+    }
 
     #[test]
     fn consent_expires_and_revocation_invalidates_existing_sessions() {

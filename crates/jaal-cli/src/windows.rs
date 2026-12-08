@@ -574,6 +574,7 @@ mod tests {
                 version: VERSION,
                 id: "fixture".into(),
                 credential: None,
+                client: None,
                 request: Request::Status {},
             },
             REQUEST_LIMIT,

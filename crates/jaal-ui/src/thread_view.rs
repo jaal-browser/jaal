@@ -237,7 +237,11 @@ impl Render for ThreadView {
             .request_error
             .as_ref()
             .or(self.transcript.error.as_ref());
-        let provider = if self.thread.provider == "fake" {
+        // An outside session's messages come from the agent, which its title
+        // names, not from the user or from Codex.
+        let provider = if outside {
+            "Outside agent"
+        } else if self.thread.provider == "fake" {
             "Recorded Codex"
         } else {
             "Codex"
@@ -260,18 +264,15 @@ impl Render for ThreadView {
                     .px(px(16.))
                     .py(px(12.))
                     .when(user, |view| view.rounded(px(12.)).bg(theme.fill))
-                    .child(
-                        div()
-                            .text_color(theme.ink_3)
-                            .text_size(px(12.))
-                            .child(if user {
-                                "You"
-                            } else if role == "browser" {
-                                "Browser"
-                            } else {
-                                provider
-                            }),
-                    )
+                    .child(div().text_color(theme.ink_3).text_size(px(12.)).child(
+                        if user && !outside {
+                            "You"
+                        } else if role == "browser" {
+                            "Browser"
+                        } else {
+                            provider
+                        },
+                    ))
                     .child(div().min_w_0().whitespace_normal().child(text.clone()))
                     .into_any_element()
             });

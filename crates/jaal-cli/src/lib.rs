@@ -32,6 +32,10 @@ pub struct Envelope {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential: Option<String>,
+    /// The agent's own name when it says one, such as an MCP host's
+    /// `clientInfo.name`. The pipe only sees this executable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
     pub request: Request,
 }
 
@@ -115,6 +119,17 @@ pub fn call(request: Request) -> Result<Value, String> {
 
 #[cfg(windows)]
 pub fn call_with_id(request: Request, id: String) -> Result<Value, String> {
+    send(request, id, None)
+}
+
+/// A call on behalf of an agent that named itself.
+#[cfg(windows)]
+pub fn call_as(request: Request, client: Option<&str>) -> Result<Value, String> {
+    send(request, uuid::Uuid::new_v4().to_string(), client)
+}
+
+#[cfg(windows)]
+fn send(request: Request, id: String, client: Option<&str>) -> Result<Value, String> {
     use std::io::BufReader;
 
     validate_request_id(&id).map_err(|error| error.to_string())?;
@@ -127,6 +142,7 @@ pub fn call_with_id(request: Request, id: String) -> Result<Value, String> {
             version: VERSION,
             id,
             credential: windows::credential().map_err(|error| error.to_string())?,
+            client: client.map(str::to_owned),
             request,
         },
         REQUEST_LIMIT,
@@ -152,6 +168,11 @@ pub fn call_with_id(request: Request, _: String) -> Result<Value, String> {
     call(request)
 }
 
+#[cfg(not(windows))]
+pub fn call_as(request: Request, _: Option<&str>) -> Result<Value, String> {
+    call(request)
+}
+
 pub fn tools() -> &'static Value {
     static TOOLS: OnceLock<Value> = OnceLock::new();
     TOOLS.get_or_init(|| {
@@ -169,9 +190,10 @@ fn known_tool(name: &str) -> bool {
 pub fn serve_mcp(
     mut input: impl BufRead,
     mut output: impl Write,
-    mut call: impl FnMut(Request) -> Result<Value, String>,
+    mut call: impl FnMut(Request, Option<&str>) -> Result<Value, String>,
 ) -> io::Result<()> {
     let tools = tools();
+    let mut client: Option<String> = None;
     while let Some(line) = read_line(&mut input, REQUEST_LIMIT)? {
         let frame = match serde_json::from_slice::<Value>(&line) {
             Ok(frame) => frame,
@@ -191,14 +213,19 @@ pub fn serve_mcp(
                 rpc_error(id, -32600, "Invalid request")
             }
             _ if frame.get("id").is_none() => continue,
-            Some("initialize") => rpc_result(
-                id,
-                json!({
-                    "protocolVersion": "2025-03-26",
-                    "serverInfo": {"name": "jaal", "version": env!("CARGO_PKG_VERSION")},
-                    "capabilities": {"tools": {}}
-                }),
-            ),
+            Some("initialize") => {
+                client = frame["params"]["clientInfo"]["name"]
+                    .as_str()
+                    .map(str::to_owned);
+                rpc_result(
+                    id,
+                    json!({
+                        "protocolVersion": "2025-03-26",
+                        "serverInfo": {"name": "jaal", "version": env!("CARGO_PKG_VERSION")},
+                        "capabilities": {"tools": {}}
+                    }),
+                )
+            }
             Some("ping") => rpc_result(id, json!({})),
             Some("tools/list") => rpc_result(id, json!({"tools": tools})),
             Some("tools/call") => {
@@ -207,10 +234,13 @@ pub fn serve_mcp(
                 if !known_tool(name) {
                     rpc_error(id, -32602, "Unknown browser tool")
                 } else {
-                    let result = call(Request::Tool {
-                        name: name.to_owned(),
-                        arguments: params["arguments"].clone(),
-                    });
+                    let result = call(
+                        Request::Tool {
+                            name: name.to_owned(),
+                            arguments: params["arguments"].clone(),
+                        },
+                        client.as_deref(),
+                    );
                     let body = match result {
                         Ok(Value::String(data)) if name == "screenshot" => {
                             json!({"content":[{"type":"image","mimeType":"image/png","data":data}]})
@@ -268,26 +298,32 @@ mod tests {
 
     #[test]
     fn mcp_exposes_the_shared_schema_and_dispatches_only_fixed_tools() {
-        let input = br#"{"jsonrpc":"2.0","method":"notifications/initialized"}
+        let input = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"Claude Code","version":"2"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":"schema","method":"tools/list"}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"Runtime.evaluate","arguments":{}}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"snapshot","arguments":{"tab":"t1","title":"Read fixture"}}}
 "#;
         let mut output = Vec::new();
         let mut calls = Vec::new();
-        serve_mcp(&input[..], &mut output, |request| {
-            calls.push(request);
+        serve_mcp(&input[..], &mut output, |request, client| {
+            calls.push((request, client.map(str::to_owned)));
             Err("Pairing required".into())
         })
         .unwrap();
         assert_eq!(
             calls,
-            vec![Request::Tool {
-                name: "snapshot".into(),
-                arguments: json!({"tab":"t1","title":"Read fixture"}),
-            }]
+            vec![(
+                Request::Tool {
+                    name: "snapshot".into(),
+                    arguments: json!({"tab":"t1","title":"Read fixture"}),
+                },
+                Some("Claude Code".into()),
+            )]
         );
         let mut output = output.as_slice();
+        let initialized: Value = read_frame(&mut output, REPLY_LIMIT).unwrap();
+        assert_eq!(initialized["result"]["serverInfo"]["name"], "jaal");
         let list: Value = read_frame(&mut output, REPLY_LIMIT).unwrap();
         assert_eq!(list["id"], "schema");
         assert_eq!(&list["result"]["tools"], tools());

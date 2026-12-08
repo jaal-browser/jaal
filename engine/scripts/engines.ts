@@ -49,7 +49,7 @@ export function describe(info: BuildInfo | undefined) {
 /// there except build tools (mksnapshot.exe and the like), symbols, build
 /// bookkeeping and hand-made backups. Keep small files such as "First Run":
 /// without it Chromium runs its first-run flow and a check never starts.
-const FOLDERS = ["locales", "MEIPreload", "PrivacySandboxAttestationsPreloaded", "resources", "angledata", "extensions"];
+const FOLDERS = ["locales", "MEIPreload", "resources", "angledata", "extensions"];
 const runtimeFile = (name: string) =>
   !/^(\.|siso)|\.(old|bak)|before-|\.tmp/i.test(name) &&
   !/\.(pdb|info|lib|exp|ilk|runtime_deps|ninja|ninja\.d|stamp|rsp|txt|gn)$/i.test(name) &&

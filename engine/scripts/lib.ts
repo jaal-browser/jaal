@@ -181,4 +181,4 @@ export const WINDOWS_APP_FILES = [
   "vk_swiftshader_icd.json",
   "vulkan-1.dll",
 ];
-export const WINDOWS_APP_FOLDERS = ["locales", "MEIPreload", "PrivacySandboxAttestationsPreloaded"];
+export const WINDOWS_APP_FOLDERS = ["locales", "MEIPreload"];

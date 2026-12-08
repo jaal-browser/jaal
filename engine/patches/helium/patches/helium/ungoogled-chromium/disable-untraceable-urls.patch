@@ -1,0 +1,37 @@
+diff --git a/rlz/lib/financial_ping.cc b/rlz/lib/financial_ping.cc
+index 23b505ddb318974602321475a22279019c883244..e12ae11a1eb83a9b5a66938237f2d5bcdcff3442 100644
+--- a/rlz/lib/financial_ping.cc
++++ b/rlz/lib/financial_ping.cc
+@@ -298,7 +298,7 @@ FinancialPing::PingResponse FinancialPing::PingServer(const char* request,
+   response->clear();
+ 
+   std::string url =
+-      base::StringPrintf("https://%s%s", kFinancialServer, request);
++      base::StringPrintf("https://%s%s", "about:blank", request);
+ 
+   // Use a waitable event to cause this function to block, to match the
+   // wininet implementation.
+diff --git a/rlz/lib/lib_values.cc b/rlz/lib/lib_values.cc
+index 21533afa755fef6be45d93b689431a5ab31bfb10..8f71842a28ebf47b7376c78216e1a02615a1ad2c 100644
+--- a/rlz/lib/lib_values.cc
++++ b/rlz/lib/lib_values.cc
+@@ -43,7 +43,6 @@ const char kSetDccResponseVariable[] = "set_dcc";
+ //
+ 
+ const char kFinancialPingPath[] = "/tools/pso/ping";
+-const char kFinancialServer[]   = "clients1.google.com";
+ const int kFinancialPort = 443;
+ 
+ // Ping times in 100-nanosecond intervals.
+diff --git a/rlz/lib/lib_values.h b/rlz/lib/lib_values.h
+index bdf7c6269969f3fab587d5b291667a502ccf7609..13ba3d659245f37ed985246ea1789de40afc2817 100644
+--- a/rlz/lib/lib_values.h
++++ b/rlz/lib/lib_values.h
+@@ -75,7 +75,6 @@ extern const char kSetDccResponseVariable[];
+ //
+ 
+ extern const char kFinancialPingPath[];
+-extern const char kFinancialServer[];
+ 
+ extern const int kFinancialPort;
+ 

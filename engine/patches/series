@@ -1,6 +1,78 @@
 # Applied in this order by engine/scripts/apply.ts. One patch per hook; Chrome's
 # own files get hooks, and a guard where Chrome would do something wrong for
 # jaal (docs/engine.md › Where the code lives).
+# Helium's privacy patches come first, in upstream order, so jaal's hooks are
+# written against the Helium tree (docs/engine-helium.md).
+# helium:begin
+# Written by engine/scripts/helium.ts refresh from patches/helium/decisions.tsv.
+helium/patches/helium/upstream-fixes/missing-dependencies.patch
+helium/patches/helium/inox-patchset/disable-autofill-download-manager.patch
+helium/patches/helium/inox-patchset/disable-update-pings.patch
+helium/patches/helium/inox-patchset/disable-rlz.patch
+helium/patches/helium/iridium-browser/safe-browsing-disable-reporting.patch
+helium/patches/helium/ungoogled-chromium/disable-google-host-detection.patch
+helium/patches/helium/ungoogled-chromium/disable-untraceable-urls.patch
+helium/patches/helium/ungoogled-chromium/disable-profile-avatar-downloading.patch
+helium/patches/helium/ungoogled-chromium/disable-gcm.patch
+helium/patches/helium/ungoogled-chromium/disable-domain-reliability.patch
+helium/patches/helium/ungoogled-chromium/block-trk-and-subdomains.patch
+helium/patches/helium/ungoogled-chromium/disable-gaia.patch
+helium/patches/helium/ungoogled-chromium/disable-fonts-googleapis-references.patch
+helium/patches/helium/ungoogled-chromium/disable-webrtc-log-uploader.patch
+helium/patches/helium/ungoogled-chromium/disable-ai.patch
+helium/patches/helium/ungoogled-chromium/disable-network-time-tracker.patch
+helium/patches/helium/ungoogled-chromium/disable-privacy-sandbox.patch
+helium/patches/helium/ungoogled-chromium/extensions-manifestv2.patch
+helium/patches/helium/ungoogled-chromium/remove-navigation-source-param.patch
+helium/patches/helium/bromite/disable-fetching-field-trials.patch
+helium/patches/helium/ungoogled-chromium/add-ungoogled-flag-headers.patch
+helium/patches/helium/inox-patchset/modify-default-prefs.patch
+helium/patches/helium/inox-patchset/disable-battery-status-service.patch
+helium/patches/helium/debian/disable-google-api-warning.patch
+helium/patches/helium/iridium-browser/updater-disable-auto-update.patch
+helium/patches/helium/iridium-browser/browser-disable-profile-auto-import-on-first-run.patch
+helium/patches/helium/bromite/fingerprinting-flags-client-rects-and-measuretext.patch
+helium/patches/helium/ungoogled-chromium/add-components-ungoogled.patch
+helium/patches/helium/ungoogled-chromium/add-ipv6-probing-option.patch
+helium/patches/helium/ungoogled-chromium/disable-intranet-redirect-detector.patch
+helium/patches/helium/ungoogled-chromium/add-flag-to-force-punycode-hostnames.patch
+helium/patches/helium/ungoogled-chromium/disable-dial-repeating-discovery.patch
+helium/patches/helium/ungoogled-chromium/add-flag-to-disable-local-history-expiration.patch
+helium/patches/helium/ungoogled-chromium/add-flags-for-referrer-customization.patch
+helium/patches/helium/ungoogled-chromium/add-flags-for-existing-switches.patch
+helium/patches/helium/ungoogled-chromium/add-flag-to-reduce-system-info.patch
+helium/patches/helium/ungoogled-chromium/add-flag-to-remove-client-hints.patch
+helium/patches/helium/ungoogled-chromium/enable-certificate-transparency-and-add-flag.patch
+helium/patches/helium/ungoogled-chromium/add-flag-to-spoof-webgl-renderer-info.patch
+helium/patches/helium/ungoogled-chromium/add-flag-to-increase-incognito-storage-quota.patch
+helium/patches/helium/ungoogled-chromium/add-credits.patch
+helium/patches/helium/ungoogled-chromium/disable-ai-search-shortcuts.patch
+helium/patches/helium/helium/core/scan-chrome-native-messaging-hosts.patch
+helium/patches/helium/helium/core/prefer-https-by-default.patch
+helium/patches/helium/helium/core/disable-history-clusters.patch
+helium/patches/helium/helium/core/disable-user-education-nags.patch
+helium/patches/helium/helium/core/spoof-chrome-ua-brand.patch
+helium/patches/helium/helium/core/degoogle-context-menu.patch
+helium/patches/helium/helium/core/fix-tab-sync-unreached-error.patch
+helium/patches/helium/helium/core/fix-instance-id-stuck.patch
+helium/patches/helium/helium/core/flags-setup.patch
+helium/patches/helium/helium/core/disable-outdated-build-detector.patch
+helium/patches/helium/helium/core/increase-incognito-storage-quota.patch
+helium/patches/helium/helium/core/noise/core.patch
+helium/patches/helium/helium/core/noise/canvas.patch
+helium/patches/helium/helium/core/noise/audio.patch
+helium/patches/helium/helium/core/noise/hardware-concurrency.patch
+helium/patches/helium/helium/core/network/global-privacy-control-pref.patch
+helium/patches/helium/helium/core/network/dns-providers.patch
+helium/patches/helium/helium/core/reduce-accept-language-headers.patch
+helium/patches/helium/helium/core/disable-ad-topics-and-etc.patch
+helium/patches/helium/helium/core/webrtc-default-handling-policy.patch
+helium/patches/helium/helium/core/disable-non-standard-auth-features.patch
+helium/patches/helium-windows/ungoogled-chromium/windows/windows-disable-machine-id.patch
+helium/patches/helium-windows/ungoogled-chromium/windows/windows-disable-rlz.patch
+helium/patches/helium-macos/helium/macos/prevent-reset-on-keychain-unavailability.patch
+# helium:end
+jaal/helium-fixups.patch
 jaal/chrome-dll-links-jaal.patch
 jaal/chrome-main-jaal-delegate.patch
 jaal/browser-main-parts-hook.patch

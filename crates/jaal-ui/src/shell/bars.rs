@@ -275,7 +275,8 @@ impl Shell {
             )
             .collect();
         BarContext {
-            ai_available: self.settings.ai_enabled && self.ai.available(),
+            // AI off hides Ask: jaal-ai must never start.
+            ai_available: self.ai.available() && self.settings.ai.threads_on(),
             mode,
             tabs,
             close_targets,

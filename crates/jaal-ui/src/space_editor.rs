@@ -61,6 +61,10 @@ pub fn reach(picker_open: bool) -> i32 {
 
 actions!(space_editor, [Dismiss]);
 
+mod model;
+use model::Side;
+pub use model::SpaceAi;
+
 const CONTEXT: &str = "SpaceEditor";
 
 pub fn bind_keys(cx: &mut App) {
@@ -102,7 +106,8 @@ pub struct SpaceEditor {
     /// The sidebar is on the right: the picker opens left of the editor.
     sidebar_right: bool,
     theme: Theme,
-    picker_open: bool,
+    ai: Option<SpaceAi>,
+    side: Option<Side>,
     picker_tab: PickerTab,
     preset_page: usize,
     drag: Option<Drag>,
@@ -163,7 +168,8 @@ impl SpaceEditor {
             system_dark,
             sidebar_right,
             theme,
-            picker_open: false,
+            ai: None,
+            side: None,
             picker_tab: PickerTab::Planets,
             preset_page,
             drag: None,
@@ -202,15 +208,6 @@ impl SpaceEditor {
                 shell.delete_space(id, cx);
             }
         });
-    }
-
-    fn toggle_picker(&mut self, cx: &mut Context<Self>) {
-        self.picker_open = !self.picker_open;
-        let open = self.picker_open;
-        let _ = self
-            .shell
-            .update(cx, |shell, cx| shell.space_editor_resized(open, cx));
-        cx.notify();
     }
 
     fn drag_to(&mut self, position: gpui::Point<Pixels>, cx: &mut Context<Self>) {
@@ -943,17 +940,17 @@ impl Render for SpaceEditor {
                     .items_center()
                     .justify_center()
                     .rounded(px(10.))
-                    .bg(if self.picker_open {
+                    .bg(if self.side == Some(Side::Icons) {
                         theme.fill_press
                     } else {
                         theme.fill
                     })
-                    .when(self.picker_open, |button| {
+                    .when(self.side == Some(Side::Icons), |button| {
                         button.border_1().border_color(theme.accent)
                     })
                     .hover(|style| style.bg(theme.fill_press))
                     .child(space_icon::render(&self.space.icon, hue, 22., theme.ink_2))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_picker(cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_side(Side::Icons, cx))),
             )
             .child(
                 div()
@@ -993,7 +990,8 @@ impl Render for SpaceEditor {
                     .child(self.render_cleanup_instruction(cx))
                     .child(self.render_pad(cx))
                     .child(self.render_presets(cx))
-                    .child(self.render_feel(cx)),
+                    .child(self.render_feel(cx))
+                    .children(self.render_model_row(cx)),
             );
         div()
             .key_context(CONTEXT)
@@ -1016,9 +1014,10 @@ impl Render for SpaceEditor {
             .line_height(px(17.))
             .text_color(theme.ink)
             .child(editor_box)
-            .when(self.picker_open, |row| {
+            .when(self.side == Some(Side::Icons), |row| {
                 row.child(self.render_picker(max_height, cx))
             })
+            .children(self.render_models(max_height, cx))
             .child(
                 // A drag goes on wherever the pointer goes, until the button
                 // comes up.

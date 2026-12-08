@@ -137,16 +137,29 @@ The traps that become tests: "Default" is never sent as a model ID. Stop waits f
 
 ### The provider list
 
-Settings and the model chip read one JSON document from `crate::ai::providers`:
+Settings and the model chip read one JSON document from `crate::ai::providers`. `jaal-ai providers <user data>` prints it and caches it in `<user data>/jaal-ai/providers.json`, so Settings shows the last list at once:
 
 ```json
-{"version": 1, "instances": [
-  {"id": "codex", "driver": "codex", "name": "ChatGPT", "status": "ready",
-   "account": "k…@example.com", "detail": "Plus",
-   "models": [{"id": "sol", "name": "Sol", "default": true}]}]}
+{"version": 1, "checkedAt": 1765400000000, "instances": [
+  {"id": "codex", "driver": "codex", "name": "Codex", "status": "signedIn",
+   "account": "kai@example.com · Plus",
+   "models": [{"id": "gpt-6.2-sol", "name": "GPT-6.2-Sol", "default": true},
+              {"id": "gpt-6-luna", "name": "GPT-6-Luna", "small": true}]}]}
 ```
 
-A model's `id` is the provider's own ID. `status` is `ready`, `signed_out`, `missing` (the CLI isn't installed), `checking` or `error`. `detail` says why in one line. Drivers at launch are `codex`, `claude` and `fake`. Grok Build, Muse Code, OpenCode and ACP agents come when someone asks.
+A model's `id` is the provider's own ID. Claude's models are Claude Code's aliases (`default`, `opus`, `fable`, `sonnet`, `haiku`), so the list never goes stale, and `default` is never sent as a model. `status` is one of these:
+
+- `signedIn`: ready to run.
+- `signedOut`: installed, not signed in.
+- `missing`: the CLI isn't installed.
+- `installed`: the CLI is there but couldn't say whether it is signed in.
+- `error`: the check failed.
+
+`detail` says why in one line. While a check runs, Settings shows "Checking…" from its own flag; it is not a status. A status check runs only the provider's passive commands (`claude auth status`, Codex's `account/read` and `model/list`) and never opens a session. Drivers at launch are `codex`, `claude` and `fake`. Grok Build, Muse Code, OpenCode and ACP agents come when someone asks.
+
+### Settings › AI
+
+The choices are app-wide in `<user data>/jaal-ai/settings.json`: the main switch, the default provider and its model per provider, the small-jobs model, turned-off accounts, one switch per feature (`threads`, `browserUse`, `cleanup`, `rewindAsk`, `otherApps`), `mcpServers` and `neverForAgents`. The page lists them in that order: Accounts, the two models, "Use AI for", Tools, Connected agents, Never for agents, then what jaal sends. A space's own model is in its profile's `jaal-settings.json` under `space_models` and is set from the space editor's Model row.
 
 ### Models
 

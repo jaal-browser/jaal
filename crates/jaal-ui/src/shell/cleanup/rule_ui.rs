@@ -55,7 +55,7 @@ impl Shell {
         target: &Option<(Id, Option<Id>)>,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        if target.is_none() && self.settings.ai_enabled && self.ai.available() {
+        if target.is_none() && self.settings.ai.cleanup_on() && self.ai.available() {
             body = body.child("Ask in words");
         }
         let target = *target;
@@ -67,7 +67,7 @@ impl Shell {
                 .p(px(5.))
                 .child(input.clone()),
         );
-        if target.is_none() && (!self.settings.ai_enabled || !self.ai.available()) {
+        if target.is_none() && (!self.settings.ai.cleanup_on() || !self.ai.available()) {
             body = body.child("Move this domain to");
             for space in self
                 .layout

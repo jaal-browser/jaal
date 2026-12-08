@@ -487,10 +487,10 @@ impl Shell {
             return;
         };
         let shell = cx.entity().downgrade();
-        let system_dark = self.dark;
-        let right = self.layout.sidebar_right;
-        self.space_editor =
-            Some(cx.new(|cx| SpaceEditor::new(shell, space, mode, system_dark, right, window, cx)));
+        let (system_dark, right, ai) = (self.dark, self.layout.sidebar_right, self.space_ai(id));
+        self.space_editor = Some(cx.new(|cx| {
+            SpaceEditor::new(shell, space, mode, system_dark, right, window, cx).with_ai(ai)
+        }));
         self.space_editor_picker = false;
         self.apply_layout(cx);
         cx.notify();

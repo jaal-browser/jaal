@@ -58,7 +58,10 @@ if (mode === "--changed") {
     await run([process.execPath, "test", "./engine/scripts"]);
   }
   if (paths.some((path) => path.startsWith("scripts/"))) await run([process.execPath, "test", "./scripts"]);
-  if (paths.some((path) => path.startsWith("ai/"))) await run([process.execPath, "test", "./ai"]);
+  if (paths.some((path) => path.startsWith("ai/") || path.startsWith("crates/jaal-quickjs/"))) {
+    await run(["cargo", "build", "--locked", "-p", "jaal-quickjs"]);
+    await run([process.execPath, "test", "./ai"]);
+  }
   if (paths.some((path) => path.startsWith("tools/board/"))) await run([process.execPath, "test", "./tools/board"]);
 } else {
   for (const script of ["lint", "test", "test:mock"]) {

@@ -71,6 +71,15 @@ impl Check {
                             check(check_after_navigation(engine, lease, old_ref, result));
                         }));
                     }
+                } else if state.url == self.next && state.title == "Start takeover batch" {
+                    if let Some(lease) = self.takeover {
+                        let engine = self.engine;
+                        check(engine.browser_snapshot(lease, move |result| {
+                            check(result.and_then(|snapshot| {
+                                start_takeover_batch(engine, lease, &snapshot)
+                            }));
+                        }));
+                    }
                 } else if state.url == self.approval_url
                     && state.title == "Browser approval fixture"
                     && self.approval.is_none()
@@ -326,35 +335,43 @@ fn check_after_navigation(
                 engine.browser_snapshot(lease, move |result| {
                     check(result.and_then(|value| {
                         log(&format!("browser-service: before takeover {value}"));
-                        let click = find(&value, "button", "Takeover target")?;
-                        let next = find(&value, "button", "Mark ready")?;
-                        engine.browser_lease_set_overlay(
-                            lease,
-                            Some(AgentOverlay {
-                                accent: 0xff5064dc,
-                                on_accent: 0xffffffff,
-                                wait: 0xffedac39,
-                                wait_fill: 0x38edac39,
-                                label: "Fixture",
-                                dark: false,
-                            }),
-                        )?;
-                        log(&format!("browser-service: armed {}", lease.epoch));
-                        engine.browser_act(
-                            lease,
-                            &json!([
-                                {"type": "click", "ref": click},
-                                {"type": "click", "ref": next},
-                            ]),
-                            |result| {
-                                check(result.map(|batch| {
-                                    log(&format!("browser-service: interrupted batch {batch}"));
-                                }))
-                            },
-                        )
+                        Ok(())
                     }));
                 })
             }));
+        },
+    )
+}
+
+fn start_takeover_batch(
+    engine: Engine,
+    lease: BrowserLease,
+    snapshot: &Value,
+) -> Result<(), Error> {
+    let click = find(snapshot, "button", "Takeover target")?;
+    let next = find(snapshot, "button", "Mark ready")?;
+    engine.browser_lease_set_overlay(
+        lease,
+        Some(AgentOverlay {
+            accent: 0xff5064dc,
+            on_accent: 0xffffffff,
+            wait: 0xffedac39,
+            wait_fill: 0x38edac39,
+            label: "Fixture",
+            dark: false,
+        }),
+    )?;
+    log(&format!("browser-service: armed {}", lease.epoch));
+    engine.browser_act(
+        lease,
+        &json!([
+            {"type": "click", "ref": click},
+            {"type": "click", "ref": next},
+        ]),
+        |result| {
+            check(result.map(|batch| {
+                log(&format!("browser-service: interrupted batch {batch}"));
+            }))
         },
     )
 }

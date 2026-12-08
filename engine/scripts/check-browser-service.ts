@@ -17,6 +17,7 @@ const log = join(dirname(profile), "check-ui.log");
 rmSync(log, { force: true });
 let nativeClicks = 0;
 let agentDown = false;
+let takeoverReady = false;
 const received = new Map<string, string[]>();
 const steps = new Map<string, boolean>();
 const writes = new Set(["/plain", "/mutated", "/fetch", "/worker-write", "/deny",
@@ -132,6 +133,9 @@ const fixture = Bun.serve({
         }, 100);
       </script>
     `, { headers: { "content-type": "text/html" } });
+    if (path === "/takeover-ready") {
+      return new Response(null, { status: takeoverReady ? 200 : 204 });
+    }
     if (path === "/agent-down") {
       agentDown = true;
       await Bun.sleep(4_000);
@@ -153,6 +157,12 @@ const fixture = Bun.serve({
           Takeover target
         </button>
         <script>
+          const ready = setInterval(async () => {
+            if ((await fetch('/takeover-ready')).status === 200) {
+              clearInterval(ready);
+              document.title = 'Start takeover batch';
+            }
+          }, 100);
           let first = true;
           document.querySelector('#takeover').addEventListener('pointerdown', event => {
             if (!event.isTrusted) return;
@@ -250,9 +260,10 @@ try {
       !received.has("/auto-form-write") && !received.has("/auto-fetch-write") &&
       steps.get("auto-fetch") === false, JSON.stringify({ firstForm, firstFetch }));
 
-    const epoch = await waitFor("lease ready for takeover", 10_000, () => line("armed "));
     const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
     const [left, top, right, bottom] = ps("client", main.hwnd).split(/\s+/).map(Number);
+    takeoverReady = true;
+    const epoch = await waitFor("lease ready for takeover", 10_000, () => line("armed "));
     await waitFor("the agent input to reach the highlighted button", 10_000, () =>
       agentDown && line("live target "));
     ps("postclick", main.hwnd, Math.floor((right - left) * 0.65), Math.floor((bottom - top) * 0.65));
@@ -294,7 +305,11 @@ try {
       } else {
         await waitFor(`the ${path} request`, 15_000, () => received.has("/" + path));
       }
-      const approval = path === "beacon" ? undefined : await json<{ fields: { name: string; value: string }[] }>(
+      const approval = path === "beacon" ? undefined : await json<{
+        method: string; origin: string; path: string;
+        submitter_rect: { x: number; y: number; width: number; height: number };
+        fields: { name: string; label: string; value: string; sensitive: boolean }[];
+      }>(
         `approval /${path}`,
       );
       const bodies = received.get("/" + path) ?? [];
@@ -304,7 +319,10 @@ try {
       if (path === "plain" || path === "mutated") {
         const expected = path === "plain" ? "before" : "changed";
         record(`browser approval: ${path} displays the submitted field`,
-          approval?.fields.some((field) => field.name === "note" && field.value === expected) === true &&
+          approval?.method === "POST" && approval.origin === `http://127.0.0.1:${fixture.port}` &&
+          approval.path === "/" + path && typeof approval.submitter_rect.width === "number" &&
+          approval.fields.some((field) => field.name === "note" && field.label === "note" &&
+            field.value === expected && !field.sensitive) &&
           new URLSearchParams(bodies[0]).get("note") === expected, JSON.stringify(approval));
       }
     }

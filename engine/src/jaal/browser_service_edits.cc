@@ -80,6 +80,7 @@ jaal_status BrowserService::Pause(uint64_t epoch) {
   paused_navigations_.clear();
   paused_submits_.clear();
   edit_count_ = 0;
+  edits_changed_ = false;
   ReadChanges(true);
   edits_timer_.Start(
       FROM_HERE, base::Milliseconds(100),
@@ -194,6 +195,7 @@ void BrowserService::OnChanges(uint64_t epoch,
   reading_edits_ = false;
   const bool have_fields = fields.is_list();
   if (have_fields) {
+    edits_changed_ |= changed_fields_ != fields.GetList();
     changed_fields_ = std::move(fields).TakeList();
     for (const auto& field : changed_fields_) {
       const auto& entry = field.GetDict();
@@ -237,7 +239,8 @@ void BrowserService::EmitChanges() {
   const uint32_t count = changed_fields_.size() +
                          previous_document_edits_.size() +
                          paused_navigations_.size() + paused_submits_.size();
-  if (count != edit_count_) {
+  if (count != edit_count_ || edits_changed_) {
+    edits_changed_ = false;
     edit_count_ = count;
     lease_event_.Run({.kind = JAAL_EVENT_BROWSER_USER_EDIT,
                       .lease_epoch = epoch_,

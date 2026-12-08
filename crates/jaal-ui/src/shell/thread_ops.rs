@@ -113,7 +113,7 @@ impl Shell {
             .cloned()
         {
             self.set_active_space(thread.space, false, cx);
-            if thread.closed {
+            if thread.closed && self.settings.ai.threads_on() {
                 self.send_ai(
                     json!({ "method": "shelve", "threadId": id, "closed": false }),
                     cx,
@@ -124,6 +124,10 @@ impl Shell {
     }
 
     pub fn shelve_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.settings.ai.threads_on() {
+            self.hide_thread(true, cx);
+            return;
+        }
         if let Some(thread) = self.ai.threads.iter().find(|thread| thread.id == id)
             && let Some(owner) = thread.owner_key()
         {
@@ -286,6 +290,10 @@ impl Shell {
             let transcript = self.ai.transcript(&thread.id);
             let theme = self.theme.clone();
             let error = self.thread_error.clone();
+            let can_reply = self.settings.ai.threads_on();
+            if !can_reply {
+                log("ui: AI thread is read-only");
+            }
             if !transcript.status.is_empty() {
                 let bytes: usize = transcript
                     .messages
@@ -301,7 +309,7 @@ impl Shell {
             let entity = view.entity.clone();
             cx.defer(move |cx| {
                 entity.update(cx, |view, cx| {
-                    view.update(transcript, theme, cx);
+                    view.update(transcript, theme, can_reply, cx);
                     if let Some(error) = error {
                         view.error(error, cx);
                     }
@@ -349,6 +357,9 @@ impl Shell {
     }
 
     pub(super) fn thread_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if !self.settings.ai.threads_on() {
+            return Vec::new();
+        }
         self.ai
             .threads
             .iter()
@@ -370,6 +381,8 @@ impl Shell {
                 let thread_id = id.clone();
                 let row = div()
                     .id(gpui::SharedString::from(format!("ai-thread-row-{id}")))
+                    .relative()
+                    .children(crate::overlay::trace_ai_off_target("sidebar thread"))
                     .h(px(36.))
                     .flex_none()
                     .px(px(9.))

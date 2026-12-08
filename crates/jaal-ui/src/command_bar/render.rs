@@ -294,6 +294,9 @@ impl CommandBar {
                 format!("{count} command{}", if count == 1 { "" } else { "s" }),
             );
         }
+        if !self.context.ai_available && self.context.mode == BarMode::NewTab {
+            return (vec![("\u{21b5}", "Open")], close);
+        }
         if self.original_address_selected {
             return (
                 vec![
@@ -532,6 +535,18 @@ impl Render for CommandBar {
                 .iter()
                 .any(|pick| matches!(pick, Pick::Ask(_)));
         let (hints, right) = self.hints();
+        let simple_footer = !self.context.ai_available
+            && self.context.mode == BarMode::NewTab
+            && !self.commands_mode;
+        if std::env::var_os("JAAL_UI_CHECK_AI_OFF").is_some() {
+            let kinds: Vec<_> = (0..self.results.picks().len())
+                .filter_map(|index| self.results.kind_at(index))
+                .collect();
+            crate::log(&format!(
+                "ui: composer controls {:?} {hints:?} {kinds:?} attachment={attach_tab}",
+                self.typed
+            ));
+        }
         let hint = |key: &'static str, label: &'static str| {
             div()
                 .flex()
@@ -750,10 +765,12 @@ impl Render for CommandBar {
                             .text_color(theme.ink_2)
                             .children(hints.into_iter().map(|(key, label)| hint(key, label)))
                             .child(div().flex_1())
-                            .child(if self.commands_mode {
-                                div().child(right)
-                            } else {
-                                hint("esc", "Close")
+                            .when(!simple_footer, |footer| {
+                                footer.child(if self.commands_mode {
+                                    div().child(right)
+                                } else {
+                                    hint("esc", "Close")
+                                })
                             }),
                     ),
             )

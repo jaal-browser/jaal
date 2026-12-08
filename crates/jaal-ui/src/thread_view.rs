@@ -20,6 +20,7 @@ pub(crate) struct ThreadView {
     prompt: Entity<TextInput>,
     scroll: ScrollHandle,
     request_error: Option<String>,
+    can_reply: bool,
     _prompt_events: Subscription,
 }
 
@@ -87,15 +88,23 @@ impl ThreadView {
             _prompt_events,
             transcript: Transcript::default(),
             request_error: None,
+            can_reply: false,
         }
     }
 
-    pub fn update(&mut self, transcript: Transcript, theme: Theme, cx: &mut Context<Self>) {
+    pub fn update(
+        &mut self,
+        transcript: Transcript,
+        theme: Theme,
+        can_reply: bool,
+        cx: &mut Context<Self>,
+    ) {
         if self.scroll.max_offset().height + self.scroll.offset().y <= px(32.) {
             self.scroll.scroll_to_bottom();
         }
         self.transcript = transcript;
         self.theme = theme;
+        self.can_reply = can_reply;
         cx.notify();
     }
 
@@ -114,7 +123,7 @@ impl ThreadView {
     }
 
     fn submit(&mut self, text: &str, cx: &mut Context<Self>) {
-        if text.trim().is_empty() {
+        if !self.can_reply || text.trim().is_empty() {
             return;
         }
         let request = if self.transcript.status == "running" {
@@ -179,7 +188,7 @@ impl Render for ThreadView {
                 )
                 .child(div().min_w_0().whitespace_normal().child(text.clone()))
         });
-        let approvals = self.transcript.approvals.iter().map(|request| {
+        let approvals = self.transcript.approvals.iter().filter(|_| self.can_reply).map(|request| {
             let accept_id = request.id.clone();
             let decline_id = request.id.clone();
             div().flex().flex_col().gap(px(8.)).rounded(px(12.)).border_1()
@@ -229,14 +238,20 @@ impl Render for ThreadView {
                             .child(provider),
                     )
                     .child(
-                        button("close-ai-thread", "Close thread").on_click(cx.listener(
-                            |this, _, _, cx| {
-                                let id = this.thread.id.clone();
-                                let _ = this
-                                    .shell
-                                    .update(cx, |shell, cx| shell.shelve_thread(&id, cx));
+                        button(
+                            "close-ai-thread",
+                            if self.can_reply {
+                                "Close thread"
+                            } else {
+                                "Close"
                             },
-                        )),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let id = this.thread.id.clone();
+                            let _ = this
+                                .shell
+                                .update(cx, |shell, cx| shell.shelve_thread(&id, cx));
+                        })),
                     ),
             )
             .child(
@@ -277,40 +292,53 @@ impl Render for ThreadView {
                             ),
                     ),
             )
-            .child(
-                div()
-                    .w_full()
-                    .max_w(px(760.))
-                    .mx_auto()
-                    .p(px(24.))
-                    .flex()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex_1()
-                            .px(px(12.))
-                            .py(px(5.))
-                            .rounded(px(10.))
-                            .border_1()
-                            .border_color(theme.line)
-                            .child(self.prompt.clone()),
-                    )
-                    .child(
-                        button("send-ai", if running { "Steer" } else { "Send" }).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                let text = this.prompt.read(cx).text().to_owned();
-                                this.submit(&text, cx);
-                            }),
-                        ),
-                    )
-                    .when(running, |view| {
-                        view.child(button("stop-ai", "Stop").on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.request(json!({ "method": "interrupt" }), cx);
-                            },
-                        )))
-                    }),
-            )
+            .when(!self.can_reply, |page| {
+                page.child(
+                    div()
+                        .px(px(24.))
+                        .py(px(14.))
+                        .border_t_1()
+                        .border_color(theme.line)
+                        .text_color(theme.ink_3)
+                        .child("AI is off"),
+                )
+            })
+            .when(self.can_reply, |page| {
+                page.child(
+                    div()
+                        .w_full()
+                        .max_w(px(760.))
+                        .mx_auto()
+                        .p(px(24.))
+                        .flex()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .px(px(12.))
+                                .py(px(5.))
+                                .rounded(px(10.))
+                                .border_1()
+                                .border_color(theme.line)
+                                .child(self.prompt.clone()),
+                        )
+                        .child(
+                            button("send-ai", if running { "Steer" } else { "Send" }).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    let text = this.prompt.read(cx).text().to_owned();
+                                    this.submit(&text, cx);
+                                }),
+                            ),
+                        )
+                        .when(running, |view| {
+                            view.child(button("stop-ai", "Stop").on_click(cx.listener(
+                                |this, _, _, cx| {
+                                    this.request(json!({ "method": "interrupt" }), cx);
+                                },
+                            )))
+                        }),
+                )
+            })
     }
 }

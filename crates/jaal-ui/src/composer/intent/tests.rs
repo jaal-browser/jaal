@@ -139,6 +139,32 @@ fn top(ranked: &Ranked) -> &Row {
 }
 
 #[test]
+fn at_filter_without_ai_only_switches_to_matching_tabs() {
+    let fixture = Fixture::new();
+    let query = |text| {
+        rank(Query {
+            text,
+            tabs: &fixture.tabs,
+            close_targets: &fixture.tabs,
+            commands: &fixture.commands,
+            catalog: &fixture.catalog,
+            library: &[],
+            learning: &fixture.learning,
+            this_tab: false,
+            allow_ask: false,
+            now: NOW,
+        })
+    };
+
+    assert_eq!(
+        query("@issue").results.picks(),
+        vec![&Pick::SwitchTo(tab(1))]
+    );
+    assert!(query("@fresh bread").results.picks().is_empty());
+    assert_eq!(query("@").results.picks().len(), fixture.tabs.len());
+}
+
+#[test]
 #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
 fn typed_intent_table() {
     let fixture = Fixture::new();

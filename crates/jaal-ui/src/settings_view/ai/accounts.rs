@@ -208,8 +208,16 @@ impl SettingsView {
     pub(super) fn provider_row(&self, id: Setting, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.data.theme;
         let row = self.provider_state(id);
-        let detail = Self::provider_detail(&row);
-        let controls = self.provider_controls(&row, cx);
+        let detail = if !self.data.ai.settings.enabled && row.status.is_none() {
+            "Not checked".into()
+        } else {
+            Self::provider_detail(&row)
+        };
+        let controls = if self.data.ai.settings.enabled {
+            self.provider_controls(&row, cx)
+        } else {
+            Vec::new()
+        };
         let ProviderState {
             provider,
             name,

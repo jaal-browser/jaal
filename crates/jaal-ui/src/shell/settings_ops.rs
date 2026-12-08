@@ -437,6 +437,7 @@ impl Shell {
                     } else {
                         self.ai.stop();
                         self.hide_thread(false, cx);
+                        self.dismiss_cleanup_panel();
                     }
                 }
                 result
@@ -457,6 +458,9 @@ impl Shell {
                 let result = self.save_settings(settings);
                 if result.is_ok() && id == Setting::AiThreads && !on {
                     self.hide_thread(false, cx);
+                }
+                if result.is_ok() && id == Setting::AiCleanup && !on {
+                    self.dismiss_cleanup_panel();
                 }
                 result
             }

@@ -17,6 +17,9 @@ use crate::ui::{self, MenuItem, NavItem};
 /// Below this Library width the section items tighten and drop the chip.
 const COMPACT_BELOW: f32 = 700.;
 
+/// More's mark while a section in it is working.
+const DOT: f32 = 6.;
+
 /// The order sections leave the row for More. Rewind goes first, as it
 /// holds nothing yet; then the rest from the end of the row.
 const LEAVE_FIRST: [Section; 5] = [
@@ -136,18 +139,12 @@ impl LibraryView {
                 (section, item)
             })
             .collect();
-        // More's count is the hidden sections' at most; room for all of
-        // them is enough.
-        let counted: usize = LEAVE_FIRST.iter().map(|&s| self.section_count(s)).sum();
+        let downloading = self.section_count(Section::Downloads) > 0;
         let more_width = 2. * pad
             + text_width(window, "More", text::BODY)
             + space::S2
             + size::ICON
-            + if counted > 0 {
-                space::S1 + text_width(window, &counted.to_string(), text::CAPTION)
-            } else {
-                0.
-            };
+            + if downloading { space::S1 + DOT } else { 0. };
         let (shown, hidden) = fit(&items, self.section, available, more_width);
         if hidden.is_empty() {
             self.sections_menu = false;
@@ -167,7 +164,7 @@ impl LibraryView {
                 names(&hidden)
             ));
         }
-        let waiting: usize = hidden.iter().map(|&s| self.section_count(s)).sum();
+        let live = downloading && hidden.contains(&Section::Downloads);
         let searching = self.searching_tasks();
         div()
             .flex_1()
@@ -192,7 +189,7 @@ impl LibraryView {
                     .children(trace(section.label()))
             }))
             .when(!hidden.is_empty(), |row| {
-                row.child(self.render_more(hidden, waiting, width, cx))
+                row.child(self.render_more(hidden, live, width, cx))
             })
             .into_any_element()
     }
@@ -221,11 +218,12 @@ impl LibraryView {
         window.focus(&self.focus_handle);
     }
 
-    /// More, and under it while open, the sections that didn't fit.
+    /// More, and under it while open, the sections that didn't fit. `live`
+    /// marks More with a dot while a section in it is working.
     fn render_more(
         &self,
         hidden: Vec<Section>,
-        waiting: usize,
+        live: bool,
         width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -261,6 +259,12 @@ impl LibraryView {
                     .snap_to_window_with_margin(px(space::S2))
                     .child(
                         ui::menu(theme)
+                            // Fully opaque: the Library's lines under it
+                            // still read through the 98% menu fill.
+                            .bg(gpui::Rgba {
+                                a: 1.,
+                                ..theme.menu
+                            })
                             .id("library-more-menu")
                             .mt(px(space::S1))
                             // In a Library narrower than a menu, it keeps a margin.
@@ -287,7 +291,9 @@ impl LibraryView {
             .flex()
             .items_center()
             .gap(px(space::S1))
-            .when(waiting > 0, |badge| badge.child(ui::count(waiting, theme)))
+            .when(live, |badge| {
+                badge.child(div().size(px(DOT)).rounded_full().bg(theme.accent))
+            })
             .child(ui::icon(icons::CHEVRON_DOWN, theme.ink_3));
         let more_bounds = self.more_bounds.clone();
         div()

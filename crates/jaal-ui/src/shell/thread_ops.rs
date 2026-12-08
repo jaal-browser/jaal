@@ -493,9 +493,18 @@ impl Shell {
     }
 }
 
-/// A thread's page reads as jaal's own address, as the Library's does.
-pub(super) fn address(thread: &Thread) -> (String, String) {
-    ("jaal".into(), format!("/thread/{}", slug(&thread.title)))
+impl Shell {
+    /// The address field's host and path. A thread's page reads as jaal's
+    /// own address, as the Library's does.
+    pub(super) fn shown_address(&self) -> (String, String) {
+        match &self.selected_thread {
+            Some(thread) => ("jaal".into(), format!("/thread/{}", slug(&thread.title))),
+            None => self
+                .active_row()
+                .map(|row| super::split_url(&row.url))
+                .unwrap_or_default(),
+        }
+    }
 }
 
 /// "Book a study room!" as "book-a-study-room", for the address field.

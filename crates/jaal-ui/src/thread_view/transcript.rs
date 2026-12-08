@@ -386,7 +386,6 @@ impl ThreadView {
                 let _ = view.update(cx, |this, cx| this.open_url(url, cx));
             })
         };
-        let retry = turn.prompt.clone();
         let mut column = div()
             .flex()
             .flex_col()
@@ -437,36 +436,7 @@ impl ThreadView {
                 &on_link,
             ));
         }
-        let failed = matches!(turn.status.as_str(), "failed" | "interrupted" | "cancelled");
-        if failed {
-            let words = match (turn.status.as_str(), &turn.error) {
-                ("failed", Some(error)) => error.clone(),
-                ("failed", None) => "The reply failed.".into(),
-                _ => "Stopped.".into(),
-            };
-            column = column.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::S2))
-                    .body()
-                    .text_color(theme.ink_2)
-                    .child(div().min_w_0().child(words))
-                    .when(last, |line| {
-                        line.child(
-                            Button::ghost(
-                                SharedString::from(format!("{id}-retry")),
-                                "Retry",
-                                theme,
-                            )
-                            .icon(icons::RELOAD)
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| this.follow_up(retry.clone(), Vec::new(), cx),
-                            )),
-                        )
-                    }),
-            );
-        }
+        column = column.children(self.failure(&id, turn, last, cx));
         if !running {
             column = column.children(self.sent_line(turn, cx));
         }
@@ -538,5 +508,44 @@ impl ThreadView {
                     ),
             )
             .into_any_element()
+    }
+
+    /// A failed or stopped turn says so; the last one offers Retry.
+    fn failure(
+        &self,
+        id: &str,
+        turn: &Turn,
+        last: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !matches!(turn.status.as_str(), "failed" | "interrupted" | "cancelled") {
+            return None;
+        }
+        let theme = &self.theme;
+        let retry = turn.prompt.clone();
+        let words = match (turn.status.as_str(), &turn.error) {
+            ("failed", Some(error)) => error.clone(),
+            ("failed", None) => "The reply failed.".into(),
+            _ => "Stopped.".into(),
+        };
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(space::S2))
+                .body()
+                .text_color(theme.ink_2)
+                .child(div().min_w_0().child(words))
+                .when(last, |line| {
+                    line.child(
+                        Button::ghost(SharedString::from(format!("{id}-retry")), "Retry", theme)
+                            .icon(icons::RELOAD)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.follow_up(retry.clone(), Vec::new(), cx)
+                            })),
+                    )
+                })
+                .into_any_element(),
+        )
     }
 }

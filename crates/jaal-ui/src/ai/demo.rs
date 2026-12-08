@@ -124,8 +124,8 @@ export default {
 
 > Prices are from each pricing page today. Both change often, so check before you commit.";
 
-pub(crate) fn transcript(id: &str) -> Transcript {
-    let turns = match id {
+fn turns(id: &str) -> Vec<Turn> {
+    match id {
         PRICING => vec![Turn {
             run: "pricing-1".into(),
             prompt: "Compare Vercel and Cloudflare pricing for a small app".into(),
@@ -211,7 +211,11 @@ pub(crate) fn transcript(id: &str) -> Transcript {
             ..Turn::default()
         }],
         _ => Vec::new(),
-    };
+    }
+}
+
+pub(crate) fn transcript(id: &str) -> Transcript {
+    let turns = turns(id);
     let approvals = if id == BOOKS {
         vec![Approval {
             id: "add-to-cart".into(),

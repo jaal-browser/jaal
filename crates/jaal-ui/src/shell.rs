@@ -1628,13 +1628,7 @@ impl Shell {
             .text_size(px(12.5))
             .line_height(px(18.))
             .overflow_hidden();
-        let (host, path) = match &self.selected_thread {
-            Some(thread) => thread_ops::address(thread),
-            None => self
-                .active_row()
-                .map(|row| split_url(&row.url))
-                .unwrap_or_default(),
-        };
+        let (host, path) = self.shown_address();
         let loading = self.active_row().is_some_and(|row| row.loading);
         field
             .relative()

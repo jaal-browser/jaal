@@ -103,41 +103,13 @@ impl ThreadView {
                     .border_color(theme.line_strong)
                     .bg(theme.surface)
                     .when(!given.is_empty(), |field| {
-                        field.child(div().flex().flex_wrap().gap(px(space::S1)).children(
-                            given.into_iter().map(|open| {
-                                let tab = open.tab;
-                                div()
-                                    .id(SharedString::from(format!("thread-chip-{}", open.url)))
-                                    .h(px(size::CHIP + space::S1))
-                                    .pl(px(space::S2))
-                                    .pr(px(space::S1))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(space::S1))
-                                    .rounded(px(radius::SMALL))
-                                    .bg(theme.fill)
-                                    .caption()
-                                    .child(self.favicon(&open.url, 12.))
-                                    .child(
-                                        div().max_w(px(200.)).truncate().child(open.title.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .id(SharedString::from(format!(
-                                                "thread-chip-x-{}",
-                                                open.url
-                                            )))
-                                            .cursor_pointer()
-                                            .text_color(theme.ink_3)
-                                            .hover(move |style| style.text_color(ink))
-                                            .child(ui::icon(icons::CLOSE, theme.ink_3))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.mentions.retain(|given| *given != tab);
-                                                cx.notify();
-                                            })),
-                                    )
-                            }),
-                        ))
+                        field.child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(space::S1))
+                                .children(given.into_iter().map(|open| self.given_chip(open, cx))),
+                        )
                     })
                     .child(
                         div()
@@ -181,6 +153,39 @@ impl ThreadView {
                                 )
                             }),
                     ),
+            )
+            .into_any_element()
+    }
+
+    /// A tab given with `@`, with its x to take it back.
+    fn given_chip(&self, open: &OpenTab, cx: &mut Context<Self>) -> AnyElement {
+        let theme = &self.theme;
+        let ink = theme.ink;
+        let tab = open.tab;
+        div()
+            .id(SharedString::from(format!("thread-chip-{}", open.url)))
+            .h(px(size::CHIP + space::S1))
+            .pl(px(space::S2))
+            .pr(px(space::S1))
+            .flex()
+            .items_center()
+            .gap(px(space::S1))
+            .rounded(px(radius::SMALL))
+            .bg(theme.fill)
+            .caption()
+            .child(self.favicon(&open.url, 12.))
+            .child(div().max_w(px(200.)).truncate().child(open.title.clone()))
+            .child(
+                div()
+                    .id(SharedString::from(format!("thread-chip-x-{}", open.url)))
+                    .cursor_pointer()
+                    .text_color(theme.ink_3)
+                    .hover(move |style| style.text_color(ink))
+                    .child(ui::icon(icons::CLOSE, theme.ink_3))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.mentions.retain(|given| *given != tab);
+                        cx.notify();
+                    })),
             )
             .into_any_element()
     }

@@ -46,114 +46,112 @@ pub fn parse(source: &str) -> Vec<Block> {
     let lines: Vec<&str> = source.lines().collect();
     let mut blocks = Vec::new();
     let mut paragraph: Vec<&str> = Vec::new();
-    let flush = |paragraph: &mut Vec<&str>, blocks: &mut Vec<Block>| {
-        if !paragraph.is_empty() {
-            blocks.push(Block::Paragraph(inline(&paragraph.join(" "))));
-            paragraph.clear();
-        }
-    };
     let mut at = 0;
     while at < lines.len() {
         let line = lines[at];
         let trimmed = line.trim_start();
-        if let Some(fence) = fence(trimmed) {
-            flush(&mut paragraph, &mut blocks);
-            let language = trimmed[fence.len()..].trim().to_owned();
-            let mut text = Vec::new();
-            let mut open = true;
+        let block = if let Some(fence) = fence(trimmed) {
+            Some(code(&lines, &mut at, fence))
+        } else if trimmed.is_empty() {
             at += 1;
-            while at < lines.len() {
-                if lines[at].trim_start().starts_with(fence) && lines[at].trim() == fence {
-                    open = false;
-                    break;
-                }
-                text.push(lines[at]);
-                at += 1;
-            }
-            blocks.push(Block::Code {
-                language,
-                text: text.join("\n"),
-                open,
-            });
+            None
+        } else if let Some(level) = heading(trimmed) {
             at += 1;
-            continue;
-        }
-        if trimmed.is_empty() {
-            flush(&mut paragraph, &mut blocks);
+            let text = trimmed[level as usize..].trim().trim_end_matches('#');
+            Some(Block::Heading(level, inline(text.trim())))
+        } else if is_rule(trimmed) {
             at += 1;
-            continue;
-        }
-        if let Some(level) = heading(trimmed) {
-            flush(&mut paragraph, &mut blocks);
-            let text = trimmed[level as usize..]
-                .trim()
-                .trim_end_matches('#')
-                .trim();
-            blocks.push(Block::Heading(level, inline(text)));
-            at += 1;
-            continue;
-        }
-        if is_rule(trimmed) {
-            flush(&mut paragraph, &mut blocks);
-            blocks.push(Block::Rule);
-            at += 1;
-            continue;
-        }
-        if let Some(quote) = trimmed.strip_prefix('>') {
-            flush(&mut paragraph, &mut blocks);
-            let mut text = vec![quote.trim()];
-            at += 1;
-            while at < lines.len() {
-                match lines[at].trim_start().strip_prefix('>') {
-                    Some(more) => text.push(more.trim()),
-                    None => break,
-                }
-                at += 1;
-            }
-            blocks.push(Block::Quote(inline(&text.join(" "))));
-            continue;
-        }
-        if item(line).is_some() {
-            flush(&mut paragraph, &mut blocks);
-            let mut items: Vec<Item> = Vec::new();
-            while at < lines.len() {
-                if let Some(next) = item(lines[at]) {
-                    items.push(next);
-                } else if !lines[at].trim().is_empty()
-                    && lines[at].starts_with([' ', '\t'])
-                    && let Some(last) = items.last_mut()
-                {
-                    // A wrapped line of the item above.
-                    last.spans.push(Span::Text(" ".into()));
-                    last.spans.extend(inline(lines[at].trim()));
-                } else {
-                    break;
-                }
-                at += 1;
-            }
-            blocks.push(Block::List(items));
-            continue;
-        }
-        if trimmed.starts_with('|')
-            && let Some(divider) = lines.get(at + 1)
-            && is_divider(divider)
+            Some(Block::Rule)
+        } else if trimmed.starts_with('>') {
+            Some(quote(&lines, &mut at))
+        } else if item(line).is_some() {
+            Some(list(&lines, &mut at))
+        } else if trimmed.starts_with('|') && lines.get(at + 1).is_some_and(|next| is_divider(next))
         {
-            flush(&mut paragraph, &mut blocks);
-            let head = cells(trimmed);
-            let mut rows = Vec::new();
-            at += 2;
-            while at < lines.len() && lines[at].trim_start().starts_with('|') {
-                rows.push(cells(lines[at].trim()));
-                at += 1;
-            }
-            blocks.push(Block::Table { head, rows });
+            Some(table(&lines, &mut at))
+        } else {
+            paragraph.push(trimmed.trim_end());
+            at += 1;
             continue;
+        };
+        if !paragraph.is_empty() {
+            blocks.push(Block::Paragraph(inline(&paragraph.join(" "))));
+            paragraph.clear();
         }
-        paragraph.push(trimmed.trim_end());
-        at += 1;
+        blocks.extend(block);
     }
-    flush(&mut paragraph, &mut blocks);
+    if !paragraph.is_empty() {
+        blocks.push(Block::Paragraph(inline(&paragraph.join(" "))));
+    }
     blocks
+}
+
+/// A fenced block from its opening fence to the closing one, or to the
+/// end while the reply is still streaming.
+fn code(lines: &[&str], at: &mut usize, fence: &'static str) -> Block {
+    let language = lines[*at].trim_start()[fence.len()..].trim().to_owned();
+    let mut text = Vec::new();
+    let mut open = true;
+    *at += 1;
+    while *at < lines.len() {
+        if lines[*at].trim() == fence {
+            open = false;
+            *at += 1;
+            break;
+        }
+        text.push(lines[*at]);
+        *at += 1;
+    }
+    Block::Code {
+        language,
+        text: text.join("\n"),
+        open,
+    }
+}
+
+fn quote(lines: &[&str], at: &mut usize) -> Block {
+    let mut text = Vec::new();
+    while let Some(more) = lines
+        .get(*at)
+        .and_then(|line| line.trim_start().strip_prefix('>'))
+    {
+        text.push(more.trim());
+        *at += 1;
+    }
+    Block::Quote(inline(&text.join(" ")))
+}
+
+fn list(lines: &[&str], at: &mut usize) -> Block {
+    let mut items: Vec<Item> = Vec::new();
+    while *at < lines.len() {
+        let line = lines[*at];
+        if let Some(next) = item(line) {
+            items.push(next);
+        } else if !line.trim().is_empty()
+            && line.starts_with([' ', '\t'])
+            && let Some(last) = items.last_mut()
+        {
+            // A wrapped line of the item above.
+            last.spans.push(Span::Text(" ".into()));
+            last.spans.extend(inline(line.trim()));
+        } else {
+            break;
+        }
+        *at += 1;
+    }
+    Block::List(items)
+}
+
+/// A header row, its divider, then every row that starts with a pipe.
+fn table(lines: &[&str], at: &mut usize) -> Block {
+    let head = cells(lines[*at].trim_start());
+    let mut rows = Vec::new();
+    *at += 2;
+    while *at < lines.len() && lines[*at].trim_start().starts_with('|') {
+        rows.push(cells(lines[*at].trim()));
+        *at += 1;
+    }
+    Block::Table { head, rows }
 }
 
 fn fence(line: &str) -> Option<&'static str> {

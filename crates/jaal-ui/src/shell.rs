@@ -351,7 +351,7 @@ pub struct Shell {
     provider_busy: Option<(String, String)>,
     provider_checking: bool,
     /// An Ask sent with no provider; it goes once Settings closes with one.
-    pending_ask: Option<(String, crate::command_bar::AskContext)>,
+    pending_ask: Option<(String, crate::command_bar::ask::AskContext)>,
     build_info: (String, String),
     #[cfg(target_os = "windows")]
     pub(crate) update_checking: bool,

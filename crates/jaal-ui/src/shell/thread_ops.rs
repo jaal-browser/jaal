@@ -16,7 +16,7 @@ impl Shell {
     pub(crate) fn ask(
         &mut self,
         prompt: String,
-        context: crate::command_bar::AskContext,
+        context: crate::command_bar::ask::AskContext,
         cx: &mut Context<Self>,
     ) {
         if !self.settings.ai.threads_on() {

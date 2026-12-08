@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { codexProbe, codexProtocol, createCodex } from "./codex";
 import type { Frame } from "./jsonl";
 import type { ProviderEvent } from "./provider";
 
-const driverFixture = `
+const driverFixture = String.raw`
   import { createInterface } from "node:readline";
+  import { readFileSync } from "node:fs";
+  import { join } from "node:path";
   const send = (frame) => console.log(JSON.stringify(frame));
   const native = "native-thread";
   const turn = { id: "started-turn", status: "inProgress" };
@@ -15,7 +19,11 @@ const driverFixture = `
     if (method === "initialize") result({});
     else if (method === "account/read" && params.refreshToken === false) result({ account: { type: "chatgpt" } });
     else if (method === "model/list") result({ data: [{ id: "fixture-model", displayName: "Fixture", isDefault: true }] });
-    else if (method === "config/read") result({ config: { mcp_servers: { host_only: { command: "no-start" } } } });
+    else if (method === "config/read") {
+      const toml = readFileSync(join(process.env.CODEX_HOME, "config.toml"), "utf8");
+      const name = /^\[mcp_servers\.([^\]]+)\]/m.exec(toml)[1];
+      result({ config: { mcp_servers: { [name]: { command: "no-start" } } } });
+    }
     else if (method === "thread/start") {
       if ("model" in params || params.sandbox !== "read-only" || params.approvalPolicy !== "never" ||
           params.config.mcp_servers.host_only?.enabled !== false) throw new Error("unsafe thread");
@@ -35,10 +43,18 @@ const driverFixture = `
 `;
 
 test("Codex disables the host tools and interrupts only after the actual turn starts", async () => {
+  mkdirSync("target/profiles", { recursive: true });
+  const home = resolve(mkdtempSync(join("target", "profiles", "codex-home-")));
+  mkdirSync(join(home, "skills", "host-only"), { recursive: true });
+  writeFileSync(join(home, "skills", "host-only", "SKILL.md"), "---\nname: host-only\ndescription: Host recipe\n---\nPrivate host recipe.");
+  writeFileSync(join(home, "config.toml"), '[mcp_servers.host_only]\ncommand = "no-start"\n');
   const codex = createCodex((args, cwd, env) => {
     expect(args).toContain("features.shell_tool=false");
     expect(args).toContain("features.skip_host_skill_discovery=true");
-    return Bun.spawn([process.execPath, "-e", driverFixture], { cwd, env, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+    expect(args).toContain("skills.include_instructions=false");
+    return Bun.spawn([process.execPath, "-e", driverFixture], {
+      cwd, env: { ...env, CODEX_HOME: home }, stdin: "pipe", stdout: "pipe", stderr: "ignore",
+    });
   });
   const done = Promise.withResolvers<ProviderEvent>();
   const events: string[] = [];
@@ -55,6 +71,7 @@ test("Codex disables the host tools and interrupts only after the actual turn st
     turn.close();
   } finally {
     codex.close();
+    rmSync(home, { recursive: true, force: true });
   }
 });
 

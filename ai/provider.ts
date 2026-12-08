@@ -109,7 +109,17 @@ export function pickModel(models: Model[], chosen: string, small = false): strin
 
 /** The drivers jaal ships, or recorded ones for checks (JAAL_AI_PROVIDER=fake). */
 export async function drivers(root: string, mode: string): Promise<Drivers> {
-  if (mode === "fake") return (await import("./fake")).fakeDrivers(root);
+  if (mode === "fake" || mode === "core-replay") {
+    const recorded = (await import("./fake")).fakeDrivers(root);
+    if (mode === "core-replay") {
+      const { codexCoreReplay, claudeCoreReplay } = await import("./core-replay");
+      recorded.codex.run = codexCoreReplay;
+      recorded.claude.run = claudeCoreReplay;
+      const probe = recorded.claude.probe;
+      recorded.claude.probe = async () => ({ ...await probe(), status: "signedIn" });
+    }
+    return recorded;
+  }
   const { createCodex, codexProbe, codexSignIn, codexSignOut } = await import("./codex");
   const { claude, claudeProbe, claudeSignIn, claudeSignOut } = await import("./claude");
   const codex = createCodex();

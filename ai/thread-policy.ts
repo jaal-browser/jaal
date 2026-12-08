@@ -17,7 +17,7 @@ function readSettings(path: string): Record<string, unknown> {
 const strings = (input: unknown): string[] => Array.isArray(input)
   ? input.filter((value): value is string => typeof value === "string") : [];
 
-export function threadPolicy(profile: string, space: number, urls: string[]) {
+export function threadPolicy(profile: string, space: number, urls: string[], onLimit?: (message: string) => void) {
   const shared = join(dirname(profile), "jaal-ai");
   const install = readSettings(join(shared, "settings.json"));
   const local = readSettings(join(profile, "jaal-settings.json"));
@@ -25,7 +25,7 @@ export function threadPolicy(profile: string, space: number, urls: string[]) {
   const disabled = overrides && typeof overrides === "object" && Object.hasOwn(overrides, space)
     ? strings(Reflect.get(overrides, String(space))) : [];
   const skills = threadSkills(join(shared, "skills"), urls, strings(install.disabledSkills));
-  const budget = turnToolBudget();
+  const budget = turnToolBudget(onLimit);
   const tools = serveThreadTools(install.mcpServers, disabled, skills, budget);
   return {
     budget,

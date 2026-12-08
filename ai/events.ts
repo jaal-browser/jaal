@@ -63,7 +63,7 @@ export function turnEvents(instance: string, publish: (event: CoreEvent) => void
     if (turnId) publish({ type: "provider_turn.updated", turnId, status });
     publish({ type: "turn.terminal", status, error, errorKind, resetsAt, reusable: reusable ?? true });
   };
-  return (event: ProviderEvent) => {
+  const emit = (event: ProviderEvent) => {
     if (ended) return;
     switch (event.kind) {
       case "session":
@@ -105,4 +105,10 @@ export function turnEvents(instance: string, publish: (event: CoreEvent) => void
         break;
     }
   };
+  return Object.assign(emit, {
+    completeWithNotice(text: string) {
+      emit({ kind: "delta", itemId: "jaal-tool-limit", text });
+      emit({ kind: "terminal", status: "completed", reusable: true });
+    },
+  });
 }

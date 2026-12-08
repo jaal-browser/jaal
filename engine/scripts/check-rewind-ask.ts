@@ -28,7 +28,7 @@ async function journey(theme: "light" | "dark", mode: "search" | "recap") {
   const sidecar = process.env.JAAL_AI_EXECUTABLE ?? join(artifacts, "jaal-ai.exe");
   const log = join(artifacts, "rewind-ask.log");
   const screenshot = join(artifacts, `rewind-${mode}-${theme}.png`);
-  const prompt = mode === "search" ? "What was I reading about TLBs?" : "Recap my reading from the last day";
+  const prompt = mode === "search" ? "What was I reading about TLBs?" : "What did I read in the last day?";
 
   function seed() {
     mkdirSync(rewind, { recursive: true });
@@ -83,9 +83,10 @@ async function journey(theme: "light" | "dark", mode: "search" | "recap") {
     const bar = await waitFor("command bar", 8_000, () => shared ? sharedRegion(main.hwnd, log, "command-bar") :
       views().find(row => Math.abs(row.rect.right - row.rect.left - 876 * scale) < 4));
     ps("postchars", bar.hwnd, prompt);
-    await waitFor("Ask suggestion", 10_000, () => readLog(log).includes(`ui: suggestions for "${prompt}"`));
-    ps("postkey", bar.hwnd, "down");
+    await waitFor("Ask first in the composer", 10_000, () =>
+      readLog(log).includes(`ui: composer local Ask "${prompt}"`));
     ps("postkey", bar.hwnd, "enter");
+    await waitFor("Ask selected", 6_000, () => readLog(log).includes("ui: bar picked Ask"));
     const rows = await waitFor("Rewind answer and transcript", 20_000, messages);
     const expected = JSON.stringify([{ visit: 1, time: visitedAt, space: 1, title: pageTitle,
       url: "https://example.test/tlb", excerpt }]);

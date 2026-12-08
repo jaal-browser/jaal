@@ -25,9 +25,11 @@ const { values } = parseArgs({
     n: { type: "string" },
     "delta-from-run": { type: "string" },
     "compiled-in": { type: "string" },
+    "compile-on-depot": { type: "boolean" },
   },
 });
 if (values.runner !== runner) refuse(`Use ${runner}.`);
+if (values["compile-on-depot"] && values["compiled-in"]) refuse("Pass --compile-on-depot or --compiled-in, not both.");
 if (!["windows-x64-release", "windows-x64-official"].includes(values.args)) {
   refuse("Choose windows-x64-release or windows-x64-official for --args.");
 }
@@ -38,6 +40,10 @@ if (!branch) refuse("Check out a branch first.");
 const compiledIn = values["compiled-in"];
 let compiledInChecked = false;
 function checkStamp() {
+  // The workflow compiles jaal's sources and the patched Chromium files before
+  // the full build, so a compile error still stops the run about 35 minutes in.
+  // Use it when the laptop's out folder is too stale for a local compile check.
+  if (values["compile-on-depot"]) return;
   if (compiledIn) {
     if (compiledInChecked) return;
     const problem = checkCompiledIn(compiledIn, repository, head, values.args);

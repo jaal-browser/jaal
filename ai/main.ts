@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { browserSandbox, type ScriptMemory } from "./browser-sandbox";
 import { normalizeBrowserToolResult, parseBrowserTool, serveBrowserTools } from "./browser-tools";
 import { type Frame, jsonLines, line } from "./jsonl";
+import { OutsideSteps } from "./outside-steps";
 import { drivers, instance, listProviders, type ProviderEvent, type ProviderTurn } from "./provider";
 import { Store } from "./store";
 
@@ -58,7 +59,7 @@ const store = new Store(join(root, "jaal-ai.sqlite"));
 const socket = createConnection(pipe);
 let idle: ReturnType<typeof setTimeout> | undefined;
 type Run = {
-  outside?: boolean;
+  outside?: OutsideSteps;
   runId: string;
   turn?: ProviderTurn;
   browser?: ReturnType<typeof serveBrowserTools>;
@@ -199,10 +200,13 @@ const ingest = jsonLines((request) => {
         throw new Error("Invalid outside session");
       }
       store.begin(threadId, space, runId, text, "outside");
-      active.set(threadId, { runId, outside: true, browserCalls: new Map() });
+      active.set(threadId, { runId, outside: new OutsideSteps(), browserCalls: new Map() });
       scheduleIdle();
     } else if (method === "outside-call" && current?.outside && current.runId === runId) {
-      const call = parseBrowserTool(request.name, request.arguments);
+      const steps = current.outside;
+      const args = request.arguments && typeof request.arguments === "object" ? request.arguments : {};
+      const parsed = parseBrowserTool(request.name, { ...args, title: "Outside step" });
+      const call = { ...parsed, title: steps.title(parsed) };
       if (current.browserCalls.size >= 32) throw new Error("Too many pending browser calls");
       const callId = request.callId;
       if (typeof callId !== "string" || current.browserCalls.has(callId)) {
@@ -212,7 +216,10 @@ const ingest = jsonLines((request) => {
       const { promise, resolve, reject } = Promise.withResolvers<unknown>();
       current.browserCalls.set(callId, { resolve, reject });
       send({ kind: "browser-request", id: callId, threadId, runId, call });
-      void promise.then((value) => normalizeBrowserToolResult(call, value)).then(
+      void promise.then((value) => {
+        steps.learn(call, value);
+        return normalizeBrowserToolResult(call, value);
+      }).then(
         (value) => send({ kind: "outside-result", id: callId, threadId, runId, value }),
         (error) => send({ kind: "outside-result", id: callId, threadId, runId, error: String(error.message) }),
       );

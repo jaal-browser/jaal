@@ -136,6 +136,8 @@ pub(crate) struct Turn {
     pub status: String,
     pub error: Option<String>,
     pub sent: Option<Sent>,
+    /// When it started, in Unix milliseconds; 0 in stores older than that.
+    pub started: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -176,8 +178,9 @@ pub(crate) struct Approval {
     pub detail: String,
 }
 
-/// A run as the store keeps it: id, status, error, and the sent record.
-type RunRow = (String, String, Option<String>, Option<String>);
+/// A run as the store keeps it: id, status, error, the sent record and
+/// when it started.
+type RunRow = (String, String, Option<String>, Option<String>, i64);
 /// A message: its run, item id, role and text. Stores older than item ids
 /// give an empty one.
 type MessageRow = (String, String, String, String);
@@ -189,11 +192,12 @@ type MessageRow = (String, String, String, String);
 fn turns(runs: Vec<RunRow>, messages: Vec<MessageRow>, steps: Vec<(String, Step)>) -> Vec<Turn> {
     let mut turns: Vec<Turn> = runs
         .into_iter()
-        .map(|(run, status, error, sent)| Turn {
+        .map(|(run, status, error, sent, started)| Turn {
             sent: sent.and_then(|sent| serde_json::from_str(&sent).ok()),
             run,
             status,
             error,
+            started,
             ..Turn::default()
         })
         .collect();
@@ -445,14 +449,27 @@ impl Ai {
         if let Some(db) = &self.db {
             let read = || -> rusqlite::Result<Transcript> {
                 let runs = db
-                    .prepare("SELECT id,status,error,sent FROM runs WHERE thread_id=? ORDER BY rowid")
+                    .prepare(
+                        "SELECT id,status,error,sent,started FROM runs WHERE thread_id=? ORDER BY rowid",
+                    )
                     .or_else(|_| {
                         db.prepare(
-                            "SELECT id,status,error,NULL FROM runs WHERE thread_id=? ORDER BY rowid",
+                            "SELECT id,status,error,sent,0 FROM runs WHERE thread_id=? ORDER BY rowid",
+                        )
+                    })
+                    .or_else(|_| {
+                        db.prepare(
+                            "SELECT id,status,error,NULL,0 FROM runs WHERE thread_id=? ORDER BY rowid",
                         )
                     })?
                     .query_map([id], |row| {
-                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                        ))
                     })?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
                 let messages = db
@@ -535,8 +552,8 @@ mod tests {
         let sent = r#"{"model":"gpt-6.2-sol","text":"Q1 and a page","pages":[{"title":"Pricing","url":"https://vercel.com/pricing"}]}"#;
         let turns = turns(
             vec![
-                (s("r1"), s("completed"), None, Some(s(sent))),
-                (s("r2"), s("running"), None, None),
+                (s("r1"), s("completed"), None, Some(s(sent)), 0),
+                (s("r2"), s("running"), None, None, 0),
             ],
             vec![
                 (s("r1"), s("r1"), s("user"), s("Q1")),
@@ -573,7 +590,7 @@ mod tests {
     fn rows_without_item_ids_take_the_first_user_message_as_the_prompt() {
         let s = |text: &str| text.to_owned();
         let turns = turns(
-            vec![(s("run"), s("completed"), None, None)],
+            vec![(s("run"), s("completed"), None, None, 0)],
             vec![
                 (
                     s("run"),

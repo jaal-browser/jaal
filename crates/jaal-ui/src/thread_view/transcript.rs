@@ -14,8 +14,30 @@ impl ThreadView {
         )
     }
 
-    pub(super) fn header(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn header(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.theme;
+        let close_label = if self.context.can_reply {
+            "Close thread"
+        } else {
+            "Close"
+        };
+        let close = cx.listener(|this, _: &ClickEvent, _, cx| {
+            let id = this.thread.id.clone();
+            let _ = this
+                .shell
+                .update(cx, |shell, cx| shell.shelve_thread(&id, cx));
+        });
+        // Below this width a labeled Close takes room the title needs.
+        let close = if window.viewport_size().width < px(1600.) {
+            ui::IconButton::new("close-ai-thread", icons::CLOSE, close_label, theme)
+                .on_click(close)
+                .into_any_element()
+        } else {
+            Button::ghost("close-ai-thread", close_label, theme)
+                .icon(icons::CLOSE)
+                .on_click(close)
+                .into_any_element()
+        };
         let hover = theme.fill_hover;
         let current = self.current_model();
         let usable = self
@@ -30,8 +52,8 @@ impl ThreadView {
             .px(px(space::S6))
             .flex()
             .items_center()
-            .gap(px(space::S2))
-            .child(ui::icon(icons::THREAD, theme.ink_3))
+            .gap(px(space::S1))
+            .child(ui::icon(icons::THREAD, theme.ink_3).mr(px(space::S1)))
             .child(
                 div()
                     .flex_1()
@@ -68,24 +90,7 @@ impl ThreadView {
                         })),
                 )
             })
-            .child(
-                Button::ghost(
-                    "close-ai-thread",
-                    if self.context.can_reply {
-                        "Close thread"
-                    } else {
-                        "Close"
-                    },
-                    theme,
-                )
-                .icon(icons::CLOSE)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let id = this.thread.id.clone();
-                    let _ = this
-                        .shell
-                        .update(cx, |shell, cx| shell.shelve_thread(&id, cx));
-                })),
-            )
+            .child(close)
             .into_any_element()
     }
 
@@ -354,7 +359,19 @@ impl ThreadView {
             .flex()
             .flex_col()
             .gap(px(space::S4))
-            .child(self.prompt_bubble(&id, &turn.prompt, &pages))
+            .child(if self.outside() {
+                div()
+                    .caption()
+                    .text_color(theme.ink_3)
+                    .child(started_by(
+                        &turn.prompt,
+                        turn.started,
+                        crate::library::local_offset(),
+                    ))
+                    .into_any_element()
+            } else {
+                self.prompt_bubble(&id, &turn.prompt, &pages)
+            })
             .children(turn.steers.iter().enumerate().map(|(steer, text)| {
                 self.prompt_bubble(&format!("{id}-steer-{steer}"), text, &[])
             }));
@@ -552,5 +569,35 @@ impl ThreadView {
                 })
                 .into_any_element(),
         )
+    }
+}
+
+/// The quiet first line of an outside session. Its prompt is the session
+/// title, "{agent} session", which the agent never said to the user.
+fn started_by(prompt: &str, started: i64, offset: i64) -> String {
+    let agent = prompt.strip_suffix(" session").unwrap_or(prompt);
+    if started > 0 {
+        format!(
+            "Started by {agent} · {}",
+            crate::library::clock_12(started / 1000, offset)
+        )
+    } else {
+        format!("Started by {agent}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn outside_sessions_open_with_who_started_them_and_when() {
+        let three_forty_two_pm = (15 * 3600 + 42 * 60) * 1000;
+        assert_eq!(
+            super::started_by("jaal CLI session", three_forty_two_pm, 0),
+            "Started by jaal CLI · 3:42 PM"
+        );
+        assert_eq!(
+            super::started_by("Claude Code session", 0, 0),
+            "Started by Claude Code"
+        );
     }
 }

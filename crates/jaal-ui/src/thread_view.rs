@@ -15,8 +15,8 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Entity, Focusable, ScrollHandle, SharedString,
-    Subscription, WeakEntity, Window, WindowHandle, div, prelude::*, px,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, Entity, Focusable, ScrollHandle,
+    SharedString, Subscription, WeakEntity, Window, WindowHandle, div, prelude::*, px,
 };
 use jaal_engine::{Engine, NativeView, Placement, Tab, ViewOptions};
 use serde_json::{Value, json};
@@ -587,7 +587,7 @@ impl Render for ThreadView {
                 }
             }))
             .child(crate::overlay::body("ai-thread", 0., 0.))
-            .child(self.header(cx))
+            .child(self.header(window, cx))
             .child(
                 div()
                     .id("ai-transcript")

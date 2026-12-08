@@ -41,6 +41,7 @@ export class Store {
     this.column("threads", "model", "TEXT");
     this.column("threads", "updated", "INTEGER NOT NULL DEFAULT 0");
     this.column("runs", "sent", "TEXT");
+    this.column("runs", "started", "INTEGER NOT NULL DEFAULT 0");
     this.disconnect();
   }
 
@@ -55,7 +56,8 @@ export class Store {
       this.db.run("INSERT OR IGNORE INTO threads (id,space,title,provider) VALUES (?,?,?,?)", [id, space, title, provider]);
       this.db.run("UPDATE threads SET model=coalesce(?,model), updated=? WHERE id=?", [sent?.model ?? null, Date.now(), id]);
       const thread = this.db.query<Thread, [string]>("SELECT id,provider,native_id FROM threads WHERE id=?").get(id)!;
-      this.db.run("INSERT INTO runs (id,thread_id,status,sent) VALUES (?,?,'running',?)", [runId, id, sent ? JSON.stringify(sent) : null]);
+      this.db.run("INSERT INTO runs (id,thread_id,status,sent,started) VALUES (?,?,'running',?,?)",
+        [runId, id, sent ? JSON.stringify(sent) : null, Date.now()]);
       this.db.run("INSERT INTO messages (run_id,item_id,role,text) VALUES (?,?,'user',?)", [runId, runId, prompt]);
       return thread;
     })();

@@ -83,7 +83,7 @@ test.skipIf(process.platform !== "win32")("sidecar runs separate threads concurr
       name: "tabs", arguments: { title: "List fixture tabs" }, callId,
     })).error).toBeUndefined();
     const call = await browserRequest;
-    expect(call).toMatchObject({ ...outside, id: callId, call: { method: "tabs", title: "List fixture tabs" } });
+    expect(call).toMatchObject({ ...outside, id: callId, call: { method: "tabs", title: "Listed tabs" } });
     socket.write(line({ ...call, kind: "browser-result", value: [] }));
     expect(await outsideResult).toMatchObject({ ...outside, id: callId, value: [] });
     expect((await request("outside-stop")).error).toBeUndefined();

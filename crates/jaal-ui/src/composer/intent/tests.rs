@@ -331,7 +331,9 @@ fn typed_intent_table() {
     );
     assert_cases(
         &["old errand", "OLD ERRAND", "journal.test"],
-        "Journal",
+        // The polish spec's L1: a closed task says "Closed", with its time
+        // when the shell knows it.
+        "Closed",
         Pick::Reopen(32),
     );
     assert_cases(
@@ -654,5 +656,47 @@ fn ranks_each_keystroke_with_ten_thousand_history_entries() {
     assert!(
         worst < Duration::from_millis(16),
         "slowest sample: {worst:?}"
+    );
+}
+
+#[test]
+fn an_open_tab_keeps_its_row_over_its_closed_copy_and_the_library_row_opens_archive() {
+    let fixture = Fixture::new();
+    let library = [page(
+        Source::Journal,
+        "Issue Tracker",
+        "https://issues.example.org/",
+        Pick::Reopen(40),
+    )];
+    let ranked = rank(Query {
+        text: "issue tracker",
+        tabs: &fixture.tabs,
+        close_targets: &fixture.tabs,
+        commands: &fixture.commands,
+        catalog: &fixture.catalog,
+        library: &library,
+        learning: &fixture.learning,
+        this_tab: false,
+        allow_ask: true,
+        now: NOW,
+    });
+    // Enter switches to the open tab rather than reopening a second one.
+    assert_eq!(top(&ranked).pick, Pick::SwitchTo(tab(1)));
+    assert!(
+        !ranked
+            .results
+            .picks()
+            .iter()
+            .any(|pick| **pick == Pick::Reopen(40))
+    );
+    // The closed task lists in the Library's Archive, not in Chrome's
+    // History.
+    let Some(Block::Library(row)) = ranked.results.blocks.last() else {
+        panic!("no Library row");
+    };
+    assert_eq!(row.detail, "1 in Archive");
+    assert_eq!(
+        row.pick,
+        Pick::OpenLibrary(Section::Archive, "issue tracker".into())
     );
 }

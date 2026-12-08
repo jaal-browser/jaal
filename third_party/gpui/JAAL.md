@@ -72,5 +72,20 @@ Changes from upstream, each marked `jaal:` in the code:
   The overlay requires DirectComposition. The browser can fall back to its
   dedicated windows if DirectComposition setup fails.
 
+- Truncated text (`elements/text.rs`, `TextLayoutInner::truncate_width`):
+  upstream caches a text's measured size by its wrap width only. Text that
+  doesn't wrap (`truncate()` sets `whitespace_nowrap`) has no wrap width, so
+  the first measure, which taffy takes with no width limit, is reused when
+  the text is later measured inside a `max_w` or a shrunk flex item. The
+  text is then never cut, and the overflow clip cuts it mid-letter with no
+  ellipsis. The cache now also keys on the width the text was cut to. The
+  composer's tab chips and the sidebar's tab titles need this.
+  Upstream has fixed it when the cache check in `TextLayout::layout` (the
+  `if let Some(text_layout) = ...` before `line_wrapper.truncate_line`)
+  compares the truncation width too. Check by dropping this change and
+  shooting the composer with two `@` tabs
+  (`bun engine/scripts/screens.ts --composer`): the chip titles and long
+  sidebar tab titles must still end in "…".
+
 Everything else is upstream. Keep changes small and marked, so moving to a
 newer gpui means re-applying a short list.

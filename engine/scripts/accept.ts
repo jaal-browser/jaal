@@ -406,3 +406,17 @@ export function pixel(x: number, y: number): [number, number, number] {
 export function readLog(path: string): string {
   return existsSync(path) ? readFileSync(path, "utf8") : "";
 }
+
+/// The last command bar the log saw open: its width and its shadow's margin
+/// on each side, in DIPs. The margin shrinks to keep the bar's window off
+/// the sidebar, so a narrower page gets a narrower window.
+export function barFit(log: string): { width: number; margin: number } | undefined {
+  const opened = [...readLog(log).matchAll(/ui: command bar opened \(\w+\), (\d+) wide, margin (\d+)/g)].at(-1);
+  return opened && { width: Number(opened[1]), margin: Number(opened[2]) };
+}
+
+/// The command bar's window width in pixels: the bar and both margins.
+export function barWindowWidth(log: string, scale: number): number {
+  const fit = barFit(log);
+  return fit ? (fit.width + 2 * fit.margin) * scale : Number.NaN;
+}

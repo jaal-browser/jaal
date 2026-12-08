@@ -142,6 +142,17 @@ impl Shell {
             view.close(self.engine, self.engine_window, cx);
             log("ui: settings closed");
             self.sync_vault_picker(cx);
+            // Only the user's own close answers a waiting Ask. A close caused by
+            // a tab, the Library or a "Get it" link opening leaves it waiting.
+            if refocus && let Some((prompt, context)) = self.ai.pending_ask.take() {
+                // Connected while the prompt waited: it goes now, on the
+                // default.
+                if self.signed_in_providers().next().is_some() {
+                    self.ask(prompt, context, cx);
+                    return;
+                }
+                log("ui: Ask still has no provider");
+            }
             if refocus {
                 self.refocus_page(cx);
             }

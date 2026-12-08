@@ -1,4 +1,3 @@
-use crate::theme::TypeScale;
 mod agent_rows;
 use std::time::Duration;
 
@@ -12,6 +11,7 @@ use crate::{
     icons, log,
     overlay::Hosted,
     sidebar::Place,
+    theme::TypeScale,
     thread_view::ThreadView,
 };
 
@@ -24,12 +24,38 @@ impl Shell {
         )
     }
 
-    pub fn ask(&mut self, prompt: String, tab: Option<Tab>, cx: &mut Context<Self>) {
+    /// Ctrl+Enter with no provider: Settings › AI, and the prompt after.
+    pub(crate) fn ask_after_connecting(
+        &mut self,
+        prompt: String,
+        context: crate::command_bar::ask::AskContext,
+        cx: &mut Context<Self>,
+    ) {
+        self.ai.pending_ask = Some((prompt, context));
+        self.open_settings(crate::settings::Section::Ai, String::new(), cx);
+    }
+
+    /// The providers a new thread may use, for the composer's model chip.
+    pub(crate) fn signed_in_providers(
+        &self,
+    ) -> impl Iterator<Item = &crate::ai::providers::Instance> {
+        self.providers
+            .iter()
+            .flat_map(|list| list.usable(&self.settings.ai))
+    }
+
+    pub(crate) fn ask(
+        &mut self,
+        prompt: String,
+        context: crate::command_bar::ask::AskContext,
+        cx: &mut Context<Self>,
+    ) {
         if !self.settings.ai.threads_on() {
             log("ui: Ask ignored because AI threads are off");
             return;
         }
-        let choice = self.ai_choice();
+        // The composer's chip, or the space's model, or the default.
+        let choice = context.model.unwrap_or_else(|| self.ai_choice());
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,
@@ -37,10 +63,13 @@ impl Shell {
             provider: choice.provider.clone(),
             closed: false,
         };
-        let page = tab.and_then(|tab| {
-            self.row_for(tab)
-                .filter(|row| ai::is_web_page(&row.url))
-                .map(|row| {
+        // Only web pages: a tab on a jaal page or a file has nothing to give.
+        let pages: Vec<(Tab, ai::PageAttachment)> = context
+            .tabs
+            .into_iter()
+            .filter_map(|tab| {
+                let row = self.row_for(tab)?;
+                ai::is_web_page(&row.url).then(|| {
                     (
                         tab,
                         ai::PageAttachment {
@@ -49,63 +78,80 @@ impl Shell {
                         },
                     )
                 })
-        });
+            })
+            .take(crate::composer::MAX_TABS)
+            .collect();
         self.show_thread(thread.clone(), cx);
         let run = ai::id();
         let engine = self.engine;
-        let Some((tab, page)) = page else {
-            self.send_ai(
-                ai::ask_request(&thread.id, thread.space, &run, &prompt, &choice, None),
-                cx,
-            );
+        let request =
+            move || ai::ask_request(&thread.id, thread.space, &run, &prompt, &choice, None);
+        if pages.is_empty() {
+            self.send_ai(request(), cx);
             return;
-        };
+        }
         cx.spawn(async move |this, cx| {
-            let mut lease = engine.browser_lease_start(tab);
-            // A3 refuses to start a lease while the page is loading. Give
-            // this document a moment to finish before using metadata alone.
-            for _ in 0..20 {
-                if !matches!(lease, Err(Error::Cancelled)) {
-                    break;
+            let mut attached = Vec::with_capacity(pages.len());
+            for (tab, page) in pages {
+                let mut lease = engine.browser_lease_start(tab);
+                // A3 refuses to start a lease while the page is loading. Give
+                // this document a moment to finish before using metadata alone.
+                for _ in 0..20 {
+                    if !matches!(lease, Err(Error::Cancelled)) {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(250))
+                        .await;
+                    let same_page = this.update(cx, |shell, _| {
+                        shell.row_for(tab).is_some_and(|row| row.url == page.url)
+                    });
+                    if !matches!(same_page, Ok(true)) {
+                        break;
+                    }
+                    lease = engine.browser_lease_start(tab);
                 }
-                cx.background_executor()
-                    .timer(Duration::from_millis(250))
-                    .await;
-                let same_page = this.update(cx, |shell, _| {
-                    shell.row_for(tab).is_some_and(|row| row.url == page.url)
-                });
-                if !matches!(same_page, Ok(true)) {
-                    break;
+                // A denied lease can mean this is a private window.
+                if !matches!(lease, Ok(_) | Err(Error::Unsupported | Error::Cancelled)) {
+                    continue;
                 }
-                lease = engine.browser_lease_start(tab);
-            }
-            // A denied lease can mean this is a private window.
-            let include_metadata =
-                matches!(lease, Ok(_) | Err(Error::Unsupported | Error::Cancelled));
-            let snapshot = if let Ok(lease) = lease {
-                let (send, receive) = futures::channel::oneshot::channel();
-                let _ = engine.browser_snapshot(lease, move |snapshot| {
-                    let _ = send.send(snapshot.ok());
-                });
-                let snapshot = receive.await.ok().flatten();
-                // Leave the engine callback before closing its DevTools session.
-                let _ = engine.browser_lease_end(lease);
-                snapshot
-            } else {
-                None
-            };
-            let _ = this.update(cx, |shell, cx| {
-                // The snapshot may complete after navigation in the same tab.
-                let snapshot = snapshot
-                    .as_ref()
-                    .filter(|_| shell.row_for(tab).is_some_and(|row| row.url == page.url));
-                let attachment = include_metadata.then_some((&page, snapshot));
-                let request =
-                    ai::ask_request(&thread.id, thread.space, &run, &prompt, &choice, attachment);
-                if let Some(text) = request["page"]["text"].as_str() {
-                    log(&format!("ui: Ask attached {} page text bytes", text.len()));
+                let snapshot = if let Ok(lease) = lease {
+                    let (send, receive) = futures::channel::oneshot::channel();
+                    let _ = engine.browser_snapshot(lease, move |snapshot| {
+                        let _ = send.send(snapshot.ok());
+                    });
+                    let snapshot = receive.await.ok().flatten();
+                    // Leave the engine callback before closing its DevTools session.
+                    let _ = engine.browser_lease_end(lease);
+                    snapshot
                 } else {
+                    None
+                };
+                // The snapshot may complete after navigation in the same tab.
+                let current = this
+                    .update(cx, |shell, _| {
+                        shell.row_for(tab).is_some_and(|row| row.url == page.url)
+                    })
+                    .unwrap_or(false);
+                attached.push((page, snapshot.filter(|_| current)));
+            }
+            let _ = this.update(cx, |shell, cx| {
+                let mut request = request();
+                if attached.is_empty() {
                     log("ui: Ask could not attach the selected tab");
+                } else {
+                    ai::attach_pages(&mut request, &attached);
+                    let bytes: usize = request["pages"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|page| page["text"].as_str())
+                        .map(str::len)
+                        .sum();
+                    log(&format!(
+                        "ui: Ask attached {} tabs, {bytes} page text bytes",
+                        attached.len()
+                    ));
                 }
                 shell.send_ai(request, cx);
             });
@@ -494,7 +540,7 @@ impl Shell {
                                 )))
                                 .pl(px(18.))
                                 .py(px(4.))
-                                .text_size(px(11.))
+                                .caption()
                                 .text_color(self.theme.ink_2)
                                 .rounded(px(4.))
                                 .cursor_pointer()

@@ -31,13 +31,12 @@ const ALLOWED: &[&str] = &[
 /// Raw values in files from before the tokens. Only ever lower these.
 const DEBT: &[(&str, usize)] = &[
     ("close_prompt.rs", 4),
-    ("command_bar/render.rs", 25),
     ("crash_view.rs", 7),
     ("find_bar.rs", 2),
     ("shell.rs", 4),
+    // The address field, moved out of shell.rs with its 12.5 px and medium
+    // host.
     ("shell/address_view.rs", 2),
-    ("shell/cleanup/menu.rs", 3),
-    ("shell/cleanup/preview.rs", 9),
     ("shell/downloads_view.rs", 7),
     ("shell/drag_view.rs", 5),
     // The Library's address matches the address field's 12.5 px.
@@ -49,7 +48,7 @@ const DEBT: &[(&str, usize)] = &[
     ("shell/sidebar_view.rs", 12),
     ("shell/sidebar_view/favorites.rs", 1),
     ("shell/site_panel.rs", 14),
-    ("shell/thread_ops.rs", 2),
+    ("shell/thread_ops.rs", 1),
     ("space_editor.rs", 18),
     ("thread_view.rs", 6),
 ];

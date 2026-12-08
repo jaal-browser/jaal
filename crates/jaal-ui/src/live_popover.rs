@@ -290,11 +290,16 @@ pub(crate) fn approval_card(
                 .gap(px(space::S2))
                 .fact()
                 .child(row("Site".into(), site))
-                .children(facts.rows.iter().map(|(label, value)| {
-                    row(
-                        label.clone(),
-                        div().truncate().child(value.clone()).into_any_element(),
-                    )
+                .children(facts.rows.iter().map(|(label, values)| {
+                    let value = match values.as_slice() {
+                        [value] => div().truncate().child(value.clone()),
+                        values => div().flex().flex_wrap().gap(px(space::S1)).children(
+                            values
+                                .iter()
+                                .map(|value| crate::ui::chip(value.clone(), theme)),
+                        ),
+                    };
+                    row(label.clone(), value.into_any_element())
                 })),
         )
         .child(

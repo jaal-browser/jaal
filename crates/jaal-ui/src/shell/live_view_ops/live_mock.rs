@@ -48,7 +48,8 @@ fn approval() -> Value {
             {"name": "issue[title]", "label": "Title", "value": "Favicons go blank after the laptop sleeps", "sensitive": false},
             {"name": "issue[body]", "label": "Description",
              "value": "**What happens**\nAfter the laptop wakes\n\n**Steps**\n1. Open a few tabs\n2. Sleep\n3. Wake\n\n**Expected**\nIcons stay\nas they were\nSeen on 0.3.2", "sensitive": false},
-            {"name": "issue[labels]", "label": "Labels", "value": "bug, windows", "sensitive": false},
+            {"name": "issue[labels][]", "label": "Labels", "value": "bug", "sensitive": false},
+            {"name": "issue[labels][]", "label": "Labels", "value": "windows", "sensitive": false},
         ],
     })
 }

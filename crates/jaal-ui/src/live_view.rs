@@ -115,7 +115,9 @@ pub(crate) struct Facts {
     pub site: String,
     pub held: String,
     pub question: String,
-    pub rows: Vec<(String, String)>,
+    /// A label and its values. A form sends a multi-select, such as an
+    /// issue's labels, as one field per value under the same name.
+    pub rows: Vec<(String, Vec<String>)>,
     pub request: String,
     /// The held button, in page viewport DIPs, when a click is held.
     pub anchor: Option<Rect>,
@@ -137,17 +139,25 @@ pub(crate) fn facts(approval: &Value, step: Option<&str>) -> Option<Facts> {
         .into_iter()
         .flatten()
         .collect();
-    let rows = fields
-        .iter()
-        .filter_map(|field| {
-            let label = field["label"].as_str().or(field["name"].as_str())?;
-            let value = if field["sensitive"].as_bool() == Some(true) {
-                "Hidden".to_owned()
-            } else {
-                summarize(field["value"].as_str().unwrap_or_default())
-            };
-            Some((label.to_owned(), value))
-        })
+    let mut named: Vec<(&str, String, Vec<String>)> = Vec::new();
+    for field in &fields {
+        let Some(label) = field["label"].as_str().or(field["name"].as_str()) else {
+            continue;
+        };
+        let name = field["name"].as_str().unwrap_or(label);
+        let value = if field["sensitive"].as_bool() == Some(true) {
+            "Hidden".to_owned()
+        } else {
+            summarize(field["value"].as_str().unwrap_or_default())
+        };
+        match named.iter_mut().find(|(other, ..)| *other == name) {
+            Some((.., values)) => values.push(value),
+            None => named.push((name, label.to_owned(), vec![value])),
+        }
+    }
+    let rows = named
+        .into_iter()
+        .map(|(_, label, values)| (label, values))
         .collect();
     let method = approval["method"].as_str().unwrap_or("POST");
     let path = approval["path"]
@@ -452,6 +462,8 @@ mod tests {
             "fields": [
                 {"name": "issue[title]", "label": "Title", "value": "Favicons go blank", "sensitive": false},
                 {"name": "issue[body]", "label": "Description", "value": "**What happens**\nA\n\nB", "sensitive": false},
+                {"name": "issue[labels][]", "label": "Labels", "value": "bug", "sensitive": false},
+                {"name": "issue[labels][]", "label": "Labels", "value": "windows", "sensitive": false},
                 {"name": "token", "label": "token", "value": "[redacted]", "sensitive": true},
             ],
         });
@@ -466,16 +478,17 @@ mod tests {
             facts.question,
             "Create a public issue in jaal-browser/jaal?"
         );
-        assert_eq!(facts.request, "POST /jaal-browser/jaal/issues · 3 fields");
+        assert_eq!(facts.request, "POST /jaal-browser/jaal/issues · 5 fields");
         assert_eq!(
             facts.rows,
             vec![
-                ("Title".into(), "Favicons go blank".into()),
+                ("Title".into(), vec!["Favicons go blank".into()]),
                 (
                     "Description".into(),
-                    "3 lines · starts \"What happens\"".into()
+                    vec!["3 lines · starts \"What happens\"".into()]
                 ),
-                ("token".into(), "Hidden".into()),
+                ("Labels".into(), vec!["bug".into(), "windows".into()]),
+                ("token".into(), vec!["Hidden".into()]),
             ]
         );
         assert_eq!(facts.anchor.map(|rect| rect.x), Some(600.));
@@ -491,7 +504,7 @@ mod tests {
         .unwrap();
         assert_eq!(facts.site, "a.example");
         assert_eq!(facts.request, "GET /s · 1 field");
-        assert_eq!(facts.rows, vec![("q".into(), "1".into())]);
+        assert_eq!(facts.rows, vec![("q".into(), vec!["1".into()])]);
         assert_eq!(facts.question, "Send this to a.example?");
         assert_eq!(facts.anchor, None);
         assert!(super::facts(&json!({"url": "https://a.example/"}), None).is_none());

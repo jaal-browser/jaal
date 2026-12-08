@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jaal A7b: Rewind</title>
+<!--
+  Mockups for a7b-rewind.md. Colors are Theme::from_look in
+  crates/jaal-ui/src/theme.rs as PR #80 leaves it, for the Dev space
+  (chrome and accent hue 250). The Library's bar, rows, header and
+  buttons copy PR #80's ui.rs components. Sizes are DIPs. Favicons are
+  the sites' real icons, saved under a7b-rewind/fav/.
+
+  Query: ?theme=dark  ?w=1920  ?state=<id>  ?shot (one window, no sheet).
+  Without state, every state is shown in order.
+-->
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { padding: 20px 24px 48px; background: #eeeef0; color: #1d1d1f; font: 13.5px/20px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+body[data-theme="dark"] { background: #0e0e10; color: #ececef; }
+.sheet-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 8px; }
+.sheet-head h1 { margin: 0 8px 0 0; font-size: 16px; line-height: 22px; font-weight: 600; }
+.seg-q { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgb(0 0 0 / .06); }
+body[data-theme="dark"] .seg-q { background: rgb(255 255 255 / .08); }
+.seg-q a { padding: 2px 10px; border-radius: 6px; color: inherit; opacity: .7; text-decoration: none; font-size: 12px; line-height: 20px; }
+.seg-q a[aria-current="true"] { background: #fff; opacity: 1; font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+body[data-theme="dark"] .seg-q a[aria-current="true"] { background: #2e2e32; }
+.sheet-note { max-width: 100ch; margin: 0 0 24px; opacity: .72; }
+.frame h2 { margin: 0 0 4px; font-size: 14px; line-height: 20px; font-weight: 600; }
+.frame .fcap { max-width: 100ch; margin: 0 0 10px; opacity: .72; }
+.frame { margin-bottom: 40px; }
+body.shot { padding: 0; background: #000; }
+body.shot .sheet-head, body.shot .sheet-note, body.shot .frame h2, body.shot .frame .fcap { display: none; }
+body.shot .frame { margin: 0; }
+
+/* ---------- Theme::from_look (PR #80), hue 250 (Dev) ---------- */
+.win {
+  --h: 250; --ha: 250;
+  --chrome-top: oklch(0.932 0.014 var(--h)); --chrome-bottom: oklch(0.9 0.02 var(--h));
+  --ink: oklch(0.24 0.012 var(--h)); --ink-2: oklch(0.38 0.014 var(--h)); --ink-3: oklch(0.57 0.018 var(--h)); --ink-4: oklch(0.7 0.016 var(--h));
+  --fill: oklch(0.3 0.03 var(--h) / .075); --fill-hover: oklch(0.3 0.03 var(--h) / .05); --fill-press: oklch(0.3 0.03 var(--h) / .11);
+  --line: oklch(0.3 0.03 var(--h) / .1); --line-strong: oklch(0.3 0.03 var(--h) / .26);
+  --tile: oklch(1 0 0 / .5); --tile-edge: oklch(0.3 0.03 var(--h) / .1);
+  --surface: #fff; --surface-2: oklch(0.975 0.004 var(--h)); --selected: oklch(0.3 0.03 var(--h) / .085); --icon-plate: oklch(0.3 0.012 var(--h));
+  --accent: oklch(0.57 0.15 var(--ha)); --accent-ink: oklch(0.47 0.14 var(--ha)); --accent-fill: oklch(0.57 0.15 var(--ha) / .14); --on-accent: #fff;
+  --danger: oklch(0.56 0.19 27);
+  --raised: #fff; --raised-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .08), 0 1px 1.5px oklch(0.3 0.03 var(--h) / .12);
+  --menu: oklch(0.985 0.006 var(--h) / .98); --glass-edge: oklch(0.25 0.03 var(--h) / .2);
+  --pop-shadow: 0 0 0 .5px var(--glass-edge), 0 2px 3px oklch(0.25 0.03 var(--h) / .08), 0 4px 6px oklch(0.25 0.03 var(--h) / .2);
+  --glass-shadow: 0 0 0 .5px var(--glass-edge), 0 2px 3px oklch(0.25 0.03 var(--h) / .06), 0 18px 22px oklch(0.25 0.03 var(--h) / .22);
+  --card-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .14), 0 2px 10px oklch(0.3 0.03 var(--h) / .08);
+  /* New for A7b. A stretch's tint takes its space's accent hue (--sh). */
+  --tint-l: 0.62; --tint-c: 0.13; --tint-a: .15; --tint-a-on: .28; --tint-edge: .55;
+}
+.win[data-theme="dark"] {
+  --chrome-top: oklch(0.255 0.016 var(--h)); --chrome-bottom: oklch(0.215 0.018 var(--h));
+  --ink: oklch(0.95 0.006 var(--h)); --ink-2: oklch(0.8 0.012 var(--h)); --ink-3: oklch(0.62 0.016 var(--h)); --ink-4: oklch(0.48 0.016 var(--h));
+  --fill: oklch(1 0 0 / .075); --fill-hover: oklch(1 0 0 / .05); --fill-press: oklch(1 0 0 / .11);
+  --line: oklch(1 0 0 / .085); --line-strong: oklch(1 0 0 / .22);
+  --tile: oklch(1 0 0 / .06); --tile-edge: oklch(1 0 0 / .08);
+  --surface: oklch(0.17 0.006 var(--h)); --surface-2: oklch(0.2 0.008 var(--h)); --selected: oklch(1 0 0 / .09); --icon-plate: oklch(0.9 0.006 var(--h));
+  --accent: oklch(0.74 0.13 var(--ha)); --accent-ink: oklch(0.82 0.11 var(--ha)); --accent-fill: oklch(0.74 0.13 var(--ha) / .2); --on-accent: oklch(0.2 0.04 var(--ha));
+  --danger: oklch(0.72 0.16 27);
+  --raised: oklch(1 0 0 / .12); --raised-shadow: 0 0 0 .5px oklch(1 0 0 / .06), 0 1px 1.5px oklch(0 0 0 / .3);
+  --menu: oklch(0.27 0.012 var(--h) / .98); --glass-edge: oklch(1 0 0 / .14);
+  --pop-shadow: 0 0 0 .5px var(--glass-edge), 0 4px 6px oklch(0 0 0 / .45);
+  --glass-shadow: 0 0 0 .5px var(--glass-edge), 0 18px 22px oklch(0 0 0 / .5);
+  --card-shadow: 0 0 0 .5px oklch(1 0 0 / .09), 0 2px 10px oklch(0 0 0 / .35);
+  --tint-l: 0.72; --tint-c: 0.11; --tint-a: .17; --tint-a-on: .32; --tint-edge: .6;
+}
+/* After Restore the window is in School: its look has hue 42. */
+.win.school { --h: 42; --ha: 42; }
+
+/* ---------- Window and sidebar (as on main) ---------- */
+.win { position: relative; overflow: hidden; border-radius: 8px; background: linear-gradient(180deg, var(--chrome-top), var(--chrome-bottom)); color: var(--ink); cursor: default; user-select: none; box-shadow: 0 0 0 1px rgb(0 0 0 / .12), 0 10px 30px rgb(0 0 0 / .12); }
+body.shot .win { border-radius: 0; box-shadow: none; }
+:where(.win) button { font: inherit; color: inherit; border: 0; padding: 0; background: none; }
+.ic { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.fv { width: 16px; height: 16px; flex: none; display: block; border-radius: 3px; }
+.win[data-theme="dark"] .fv.plate { background: var(--icon-plate); padding: 1.5px; border-radius: 4px; }
+.t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.grow { flex: 1; }
+.num { font-variant-numeric: tabular-nums; }
+.cap { font-size: 12px; line-height: 16px; }
+.mut { color: var(--ink-3); }
+
+.side { position: absolute; inset: 0 auto 0 0; width: 236px; padding: 0 10px; display: flex; flex-direction: column; }
+.top { display: flex; align-items: center; height: 44px; margin: 0 -2px; }
+.ib { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 7px; color: var(--ink-2); }
+.ib.off { opacity: .4; }
+.wb { width: 28px; height: 28px; display: grid; place-items: center; color: var(--ink-2); }
+.wb svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.url { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--fill); color: var(--ink-3); font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+.url b { font-weight: 500; color: var(--ink); }
+.url.lib { color: var(--ink); font-size: 13.5px; }
+.favs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.tile { height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--tile); box-shadow: inset 0 0 0 .5px var(--tile-edge); }
+.row { position: relative; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; color: var(--ink); }
+.row.on { background: var(--raised); box-shadow: var(--raised-shadow); }
+.row .n { font-size: 12px; color: var(--ink-3); }
+.row.folder > .ic { color: oklch(0.64 0.14 250); }
+.win[data-theme="dark"] .row.folder > .ic { color: oklch(0.72 0.12 245); }
+.row.folder.new { background: var(--accent-fill); }
+.divider { display: flex; align-items: center; gap: 12px; height: 28px; padding: 0 8px 0 10px; font-size: 12px; color: var(--ink-3); }
+.divider hr { flex: 1; height: 1px; margin: 0; border: 0; background: var(--line); }
+.kids { position: relative; margin-left: 18px; }
+.kids::before { content: ""; position: absolute; left: -6px; top: 4px; bottom: 4px; width: 1px; background: var(--line-strong); }
+.foot { display: flex; align-items: center; height: 44px; margin-top: auto; }
+.sp { position: relative; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; }
+.sp.on { background: var(--fill); }
+.sp i { width: 10px; height: 10px; border-radius: 50%; }
+.ib.libon { background: var(--fill); color: var(--ink); }
+.tg { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border-radius: 4px; background: var(--accent-fill); color: var(--accent-ink); }
+.tg .ic { width: 12px; height: 12px; stroke-width: 1.6; }
+.row.thread { font-weight: 600; }
+.st-ic { width: 14px; height: 14px; color: var(--ink-3); stroke-width: 2; }
+.toast { display: flex; align-items: center; gap: 10px; min-height: 38px; margin-top: 6px; padding: 8px 12px; border-radius: 11px; background: var(--ink); color: var(--raised); font-size: 12.5px; line-height: 17px; }
+.win[data-theme="dark"] .toast { background: var(--raised); color: var(--ink); }
+.toast b { font-weight: 600; }
+
+/* ---------- The Library (PR #80): a surface over the page area ---------- */
+.lib { position: absolute; left: 236px; right: 8px; top: 8px; bottom: 8px; border-radius: 10px; overflow: hidden; background: var(--surface); box-shadow: var(--card-shadow); display: flex; flex-direction: column; }
+.lbar { flex: none; display: flex; align-items: center; gap: 16px; padding: 16px 16px 8px; }
+.navs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
+.nav { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 8px; color: var(--ink-2); white-space: nowrap; }
+.nav.on { background: var(--selected); color: var(--ink); }
+.nav .count { font-size: 12px; color: var(--ink-3); }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 6px; background: var(--fill); color: var(--ink-2); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.chip .ic { width: 12px; height: 12px; }
+.search { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 11px; border-radius: 8px; background: var(--fill); color: var(--ink-3); white-space: nowrap; }
+.search.focus { background: var(--surface); box-shadow: 0 0 0 2px var(--accent); color: var(--ink); }
+.search .q { flex: 1; min-width: 0; overflow: hidden; }
+.caret { display: inline-block; width: 1.5px; height: 17px; margin-left: 1px; vertical-align: -4px; background: var(--accent); }
+.key { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px; background: var(--fill); font-size: 11px; line-height: 14px; color: var(--ink-3); font-weight: 500; }
+.hint { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-3); }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 8px; background: var(--fill); color: var(--ink); white-space: nowrap; }
+.btn .ic { width: 16px; height: 16px; }
+.btn.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.primary.press { filter: brightness(.92); }
+.btn.ghost { background: transparent; color: var(--ink-2); }
+.ibtn { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 8px; color: var(--ink-3); }
+.ibtn.off { opacity: .4; }
+
+/* List rows (ui::ListRow): 36 tall, icon at 8 in, 12 to the title. */
+.lrow { position: relative; display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 8px; border-radius: 8px; color: var(--ink); }
+.lrow.sel { background: var(--selected); }
+.lrow .host { flex: 0 1 auto; max-width: 40%; font-size: 12px; color: var(--ink-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lrow .meta { flex: none; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.lrow .acts { display: flex; gap: 2px; margin-right: -4px; }
+.lrow .acts .ibtn { width: 28px; height: 28px; color: var(--ink-2); }
+.shead { padding: 16px 8px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-3); }
+
+/* ---------- Rewind, day ---------- */
+.rw { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.stage { flex: 1; min-height: 0; display: flex; gap: 32px; padding: 8px 16px 0; }
+.cap-card { position: relative; flex: none; border-radius: 12px; overflow: hidden; box-shadow: var(--card-shadow); }
+.cap-card > .scaled { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.found { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; background: var(--menu); box-shadow: var(--pop-shadow); font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.found .ic { width: 16px; height: 16px; color: var(--ink-3); }
+mark { padding: 0 2px; border-radius: 3px; background: var(--accent-fill); color: var(--ink); }
+
+.mo { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mo-when { display: flex; align-items: center; gap: 8px; color: var(--ink-3); }
+.dot { display: inline-block; width: 8px; height: 8px; flex: none; border-radius: 50%; background: oklch(var(--tint-l) var(--tint-c) var(--sh)); }
+.mo-time { margin-top: 4px; font-size: 22px; line-height: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mo-stretch { margin-top: 16px; }
+.mo-stretch .name { display: flex; align-items: center; gap: 8px; font-size: 16px; line-height: 22px; font-weight: 600; }
+.mo-stretch .name .ic { color: var(--ink-3); }
+.mo-stretch .recap { margin-top: 2px; color: var(--ink-2); font-size: 12px; line-height: 16px; }
+.mo-stretch .span { margin-top: 2px; color: var(--ink-3); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.mo-acts { display: flex; gap: 8px; margin-top: 16px; }
+.mo-list { margin: 0 -8px; }
+.lrow .tg { margin: 0; }
+
+/* The timeline. */
+.tl { flex: none; padding: 16px 16px 16px; }
+.tl-row { display: flex; align-items: center; gap: 4px; height: 32px; }
+.tl-row .date { margin-left: 4px; font-weight: 600; white-space: nowrap; }
+.tl-row .sum { margin-left: 8px; font-size: 12px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.seg { display: inline-flex; gap: 2px; padding: 2px; margin-left: 8px; border-radius: 8px; background: var(--fill); }
+.seg span { height: 28px; padding: 0 10px; border-radius: 6px; display: grid; place-items: center; color: var(--ink-2); }
+.seg span.on { background: var(--raised); box-shadow: var(--raised-shadow); color: var(--ink); }
+.rec { display: flex; align-items: center; gap: 8px; margin-right: 4px; font-size: 12px; line-height: 16px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rec i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); }
+.rec .ic { width: 14px; height: 14px; }
+.rec b { font-weight: 400; color: var(--ink-2); }
+.vsep { width: 1px; height: 16px; margin: 0 8px; background: var(--line); }
+
+.area { position: relative; margin-top: 8px; height: 108px; }
+.track { position: absolute; left: 0; right: 0; top: 28px; height: 44px; border-radius: 12px; background: var(--fill-hover); }
+.blk { position: absolute; top: 4px; bottom: 4px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 8px; overflow: hidden; background: oklch(var(--tint-l) var(--tint-c) var(--sh) / var(--tint-a)); }
+.blk.cur { background: oklch(var(--tint-l) var(--tint-c) var(--sh) / var(--tint-a-on)); box-shadow: inset 0 0 0 1px oklch(var(--tint-l) var(--tint-c) var(--sh) / var(--tint-edge)); }
+.blk.dim { opacity: .45; }
+.blk .lbl { font-size: 12px; line-height: 16px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pause-band { position: absolute; top: 4px; bottom: 4px; display: grid; place-items: center; border-radius: 8px; color: var(--ink-3); font-size: 12px; background: repeating-linear-gradient(135deg, var(--line-strong) 0 1px, transparent 1px 7px); }
+.pause-band span { padding: 0 8px; border-radius: 6px; background: var(--surface); line-height: 20px; }
+.future { position: absolute; top: 0; bottom: 0; right: 0; border-radius: 0 12px 12px 0; background: var(--surface); border: 1px dashed var(--line-strong); border-left: 0; }
+.ticks { position: absolute; left: 0; right: 0; top: 78px; height: 8px; }
+.ticks i { position: absolute; top: 0; width: 1.5px; height: 8px; border-radius: 1px; background: oklch(var(--tint-l) var(--tint-c) var(--sh) / .6); }
+.hours { position: absolute; left: 0; right: 0; top: 92px; height: 16px; font-size: 12px; line-height: 16px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.hours span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.head { position: absolute; top: 24px; height: 66px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); box-shadow: 0 0 0 1px var(--surface); }
+.head.now { background: var(--ink-3); width: 1.5px; }
+.tip { position: absolute; top: 0; display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--menu); box-shadow: var(--pop-shadow); font-size: 12px; line-height: 16px; white-space: nowrap; color: var(--ink-2); }
+.tip b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.tip.now { background: transparent; box-shadow: none; padding: 0; color: var(--ink-3); }
+.hitm { position: absolute; top: 77px; box-shadow: 0 0 0 1.5px var(--surface); width: 9px; height: 9px; margin-left: -4.5px; border-radius: 2px; transform: rotate(45deg); background: var(--ink); }
+
+/* Week: one lane a day. */
+.wk { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 16px 16px; }
+.lanes { flex: none; display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.lane { position: relative; flex: none; height: var(--lane); display: flex; align-items: center; gap: 16px; padding: 0 8px; border-radius: 12px; }
+.lane.sel { background: var(--selected); }
+.lane .day { width: 104px; flex: none; }
+.lane .day b { display: block; font-weight: 400; }
+.lane.sel .day b { font-weight: 600; }
+.lane .day span { display: block; font-size: 12px; line-height: 16px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.lane .ltrack { position: relative; flex: 1; height: calc(100% - 16px); max-height: 72px; border-radius: 12px; background: var(--fill-hover); }
+.lane.sel .ltrack { background: var(--surface); }
+.whours { position: relative; height: 16px; margin: 8px 8px 0 136px; font-size: 12px; line-height: 16px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.whours span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.lhead { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); }
+
+/* Popovers: ui::menu. */
+.pop { position: absolute; z-index: 8; border-radius: 12px; background: var(--menu); box-shadow: var(--glass-shadow); color: var(--ink); }
+.card { width: 288px; padding: 12px; }
+.card .ct { font-weight: 600; }
+.card .cm { margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.card .cf { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
+.card .cf .more { font-size: 12px; color: var(--ink-3); }
+.card .ch { display: flex; align-items: center; gap: 8px; margin: 12px -12px -12px; padding: 10px 12px; border-top: 1px solid var(--line); font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.confirm { width: 336px; padding: 16px; }
+.confirm h3 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; }
+.confirm p { margin: 4px 0 0; color: var(--ink-2); }
+.field { display: flex; align-items: center; gap: 8px; height: 32px; margin-top: 16px; padding: 0 11px; border-radius: 8px; background: var(--surface); box-shadow: 0 0 0 2px var(--accent); }
+.win[data-theme="dark"] .field { background: oklch(0.2 0.008 var(--h)); }
+.field .ic { color: oklch(0.64 0.14 42); }
+.confirm .acts { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+.confirm .acts .hint { margin-left: auto; }
+.confirm .foot2 { margin: 16px -16px -16px; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 12px; line-height: 16px; color: var(--ink-3); }
+
+/* Empty, first day and off: ui::EmptyState. */
+.empty { flex: 1; display: grid; place-content: center; justify-items: center; text-align: center; padding: 48px 24px; }
+.empty > .ic { width: 24px; height: 24px; color: var(--ink-3); }
+.empty h3 { margin: 12px 0 0; font-size: 16px; line-height: 22px; font-weight: 600; }
+.empty p { max-width: 380px; margin: 4px 0 0; color: var(--ink-2); }
+.empty ul { display: grid; gap: 8px; max-width: 380px; margin: 16px 0 0; padding: 0; list-style: none; text-align: left; color: var(--ink-2); }
+.empty li { display: flex; gap: 12px; }
+.empty li .ic { margin-top: 2px; color: var(--ink-3); }
+.empty .acts { display: flex; gap: 8px; margin-top: 24px; }
+
+/* ---------- Captured pages ---------- */
+.wp { position: absolute; inset: 0; overflow: hidden; background: var(--bg); color: var(--fg); font: 15px/24px system-ui, "Segoe UI", sans-serif;
+  --bg: #fff; --fg: #202122; --mut: #54595d; --line: #c8ccd1; --sunk: #f8f9fa; --link: #3366cc; }
+.win[data-theme="dark"] .wp { --bg: #101418; --fg: #eaecf0; --mut: #a2a9b1; --line: #404244; --sunk: #1b1e22; --link: #88a3e8; }
+.wp-head { display: flex; align-items: center; gap: 16px; height: 64px; padding: 0 32px; }
+.wp-logo { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: #fff; }
+.wp-logo img { width: 28px; height: 28px; }
+.wp-mark { font: 400 20px/22px Georgia, "Times New Roman", serif; letter-spacing: .06em; }
+.wp-mark small { display: block; font: 11px/14px system-ui, sans-serif; letter-spacing: 0; color: var(--mut); }
+.wp-search { margin-left: 24px; width: 420px; height: 36px; display: flex; align-items: center; padding: 0 12px; border-radius: 2px; box-shadow: inset 0 0 0 1px var(--line); color: var(--mut); font-size: 14px; }
+.wp-tools { margin-left: auto; display: flex; gap: 20px; color: var(--link); font-size: 14px; }
+.wp-body { display: grid; grid-template-columns: 200px minmax(0, 760px); gap: 40px; padding: 16px 32px 0; }
+.wp-toc { font-size: 14px; line-height: 30px; color: var(--link); }
+.wp-toc b { display: block; color: var(--fg); font-weight: 700; font-size: 14px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.wp-toc div.on { color: var(--fg); font-weight: 700; }
+.wp h1 { margin: 0; padding-bottom: 6px; border-bottom: 1px solid var(--line); font: 400 30px/38px Georgia, "Linux Libertine", "Times New Roman", serif; }
+.wp .from { margin: 8px 0 16px; font-size: 13px; color: var(--mut); }
+.wp p { margin: 0 0 14px; }
+.wp h2 { margin: 22px 0 10px; padding-bottom: 4px; border-bottom: 1px solid var(--line); font: 400 23px/30px Georgia, "Linux Libertine", "Times New Roman", serif; }
+.wp a { color: var(--link); text-decoration: none; }
+.wp-fig { float: right; width: 260px; margin: 0 0 12px 20px; padding: 10px; background: var(--sunk); border: 1px solid var(--line); font-size: 12.5px; line-height: 18px; color: var(--mut); }
+.wp-fig .dg { display: grid; gap: 6px; margin-bottom: 8px; color: var(--fg); }
+.wp-fig .dg span { padding: 5px 8px; border: 1px solid var(--line); background: var(--bg); text-align: center; }
+.wp-fig .dg i { font-style: normal; text-align: center; color: var(--mut); font-size: 11px; line-height: 12px; }
+.wp-thumb { position: absolute; right: 3px; top: 140px; width: 6px; height: 120px; border-radius: 3px; background: rgb(128 128 128 / .45); }
+
+.gh { position: absolute; inset: 0; overflow: hidden; background: var(--bg); color: var(--fg); font: 14px/21px -apple-system, "Segoe UI", system-ui, sans-serif;
+  --bg: #fff; --fg: #1f2328; --mut: #59636e; --line: #d1d9e0; --sunk: #f6f8fa; --go: #1f883d; --link: #0969da; }
+.win[data-theme="dark"] .gh { --bg: #0d1117; --fg: #f0f6fc; --mut: #9198a1; --line: #3d444d; --sunk: #151b23; --go: #238636; --link: #4493f8; }
+.g-head { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px; background: var(--sunk); border-bottom: 1px solid var(--line); }
+.g-logo { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; }
+.win[data-theme="dark"] .g-logo { background: #f0f6fc; }
+.g-logo img { width: 24px; height: 24px; }
+.g-crumb b { font-weight: 600; }
+.g-crumb span { color: var(--mut); margin: 0 4px; }
+.g-tabs { display: flex; gap: 8px; height: 48px; align-items: flex-end; padding: 0 24px; background: var(--sunk); border-bottom: 1px solid var(--line); }
+.g-tabs span { padding: 0 8px 12px; }
+.g-tabs span.on { box-shadow: inset 0 -2px 0 #fd8c73; font-weight: 600; }
+.g-tabs i { font-style: normal; display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 10px; background: rgb(129 139 152 / .2); font-size: 12px; line-height: 18px; text-align: center; }
+.g-body { max-width: 1200px; margin: 0 auto; padding: 24px 32px; }
+.g-title { margin: 0; font-size: 28px; line-height: 36px; font-weight: 400; }
+.g-title span { color: var(--mut); font-weight: 300; }
+.g-meta { display: flex; align-items: center; gap: 8px; padding: 8px 0 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); color: var(--mut); }
+.g-meta code { font: 12px "Cascadia Mono", Consolas, monospace; padding: 2px 6px; border-radius: 6px; background: rgb(9 105 218 / .12); color: var(--link); }
+.g-open { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 16px; background: var(--go); color: #fff; font-weight: 600; }
+.g-cols { display: grid; grid-template-columns: 1fr 256px; gap: 32px; }
+.g-comment { border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.g-comment .h { height: 40px; display: flex; align-items: center; padding: 0 16px; background: var(--sunk); border-bottom: 1px solid var(--line); color: var(--mut); }
+.g-comment .h b { color: var(--fg); margin-right: 4px; }
+.g-comment .b { padding: 16px; }
+.g-comment .b h4 { margin: 0 0 8px; font-size: 20px; line-height: 28px; font-weight: 600; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.g-comment .b p { margin: 0 0 12px; }
+.g-comment .b code { font: 12.5px "Cascadia Mono", Consolas, monospace; padding: 1px 5px; border-radius: 6px; background: rgb(129 139 152 / .15); }
+.g-side > div { padding: 0 0 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+.g-side h5 { margin: 0 0 6px; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--mut); }
+.g-side p { margin: 0; font-size: 12px; line-height: 18px; color: var(--mut); }
+.g-label { display: inline-block; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; line-height: 20px; font-weight: 600; background: #0075ca1f; color: #0969da; box-shadow: inset 0 0 0 1px #0075ca55; }
+.win[data-theme="dark"] .g-label { color: #58a6ff; }
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body>
+<script>
+const q = new URLSearchParams(location.search);
+const THEME = q.get('theme') === 'dark' ? 'dark' : 'light';
+const W = q.get('w') === '1920' ? 1920 : 1366;
+const H = W === 1920 ? 1080 : 768;
+const SHOT = q.has('shot');
+const DARK = THEME === 'dark';
+// The Library's size: the page area beside the sidebar.
+const LW = W - 236 - 8, LH = H - 16;
+const PANEL = W === 1920 ? 400 : 360;
+
+const EXT = { 'mail.google.com': 'ico', 'calendar.google.com': 'ico', 'docs.google.com': 'ico' };
+// One-color marks that vanish on a dark row: favicons::render puts them on
+// the icon plate. In light mode none of these need one.
+const PLATE = new Set(['github.com', 'vercel.com', 'docs.rs', 'rust-lang.org', 'nytimes.com', 'en.wikipedia.org']);
+const FAV = (host) => `<img class="fv${PLATE.has(host) ? ' plate' : ''}" src="a7b-rewind/fav/${host}.${EXT[host] || 'png'}" alt="">`;
+
+const PATHS = {
+  side: '<rect x="2" y="3" width="12" height="10" rx="2.2"/><path d="M6.2 3v10"/>',
+  back: '<path d="M9.8 3.5 5.3 8l4.5 4.5"/>', fwd: '<path d="M6.2 3.5 10.7 8l-4.5 4.5"/>',
+  reload: '<path d="M12.6 8.4A4.7 4.7 0 1 1 11.2 4.6M12.4 2.6v2.6H9.8"/>',
+  plus: '<path d="M8 3.2v9.6M3.2 8h9.6"/>',
+  library: '<rect x="2.4" y="3" width="3" height="10" rx=".9"/><rect x="6.4" y="3" width="3" height="10" rx=".9"/><path d="m10.8 4.6 2-.5 2 7.6-2 .5z"/>',
+  folder: '<path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5v6.6c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="currentColor" stroke="none"/>',
+  thread: '<path d="M2.8 4.4c0-.9.7-1.6 1.6-1.6h7.2c.9 0 1.6.7 1.6 1.6v4.8c0 .9-.7 1.6-1.6 1.6H7.2L4.4 13v-2.2c-.9 0-1.6-.7-1.6-1.6z"/>',
+  search: '<circle cx="7.2" cy="7.2" r="4.3"/><path d="m10.4 10.4 3 3"/>',
+  pause: '<path d="M5.6 3.8v8.4M10.4 3.8v8.4"/>',
+  play: '<path d="M5.2 3.6c0-.5.5-.8 1-.5l6.2 4.3c.4.3.4.9 0 1.2l-6.2 4.3c-.5.3-1 0-1-.5z"/>',
+  more: '<circle cx="3.8" cy="8" r=".7"/><circle cx="8" cy="8" r=".7"/><circle cx="12.2" cy="8" r=".7"/>',
+  rewind: '<path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8M2.6 2.8v2.6h2.6M8 5.2V8l2 1.2"/>',
+  lock: '<rect x="3.8" y="7" width="8.4" height="6.2" rx="1.6"/><path d="M5.7 7V5.5a2.3 2.3 0 0 1 4.6 0V7"/>',
+  eyeoff: '<path d="M6.4 4c.5-.1 1-.2 1.6-.2 4 0 6.2 4.2 6.2 4.2s-.6 1.2-1.8 2.4M9.6 11.9c-.5.2-1 .3-1.6.3C4 12.2 1.8 8 1.8 8s.8-1.5 2.4-2.8M2.6 2.6l10.8 10.8"/>',
+  trash: '<path d="M3.2 4.6h9.6M6.4 4.6V3.4h3.2v1.2M4.6 4.6l.6 8.1c0 .5.4.9.9.9h3.8c.5 0 .9-.4.9-.9l.6-8.1"/>',
+  open: '<path d="M9 3h4v4M13 3 7.6 8.4M11.4 9.6v2.6c0 .5-.4.8-.8.8H3.8c-.4 0-.8-.3-.8-.8V5.4c0-.4.4-.8.8-.8h2.6"/>',
+  x: '<path d="m4.6 4.6 6.8 6.8M11.4 4.6l-6.8 6.8"/>',
+  check: '<path d="m3.6 8.4 2.8 2.8 6-6.4"/>',
+  text: '<path d="M3 4h10M3 7h10M3 10h6"/>',
+};
+const I = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 16 16">${PATHS[n]}</svg>`;
+
+const SPACES = { School: 42, Dev: 250, Personal: 155, Work: 300 };
+
+const STATES = [
+  ['day', 'Scrubbing a day', 'Library › Rewind on Tuesday. The playhead was dragged to 3:40 PM: the area above shows the page as it looked and what sat in School\'s Today then. The stretch is named by the small model and has one line about it. Restore is the one primary button.'],
+  ['week', 'A week', 'Day / Week switches the timeline. A week is one lane a day on the same hours, so the same stretch of time lines up down the page. Hovering a stretch shows its name; a click opens that day at that time.'],
+  ['search', 'Searching Rewind', 'The Library\'s own search field searches Rewind while Rewind is open: full-text, on the device. Results are moments, grouped by day; the selected one shows its capture with the excerpt that matched. Diamonds on the timeline mark the matches on the day shown.'],
+  ['restore', 'Restore: confirm', 'Restore asks once, in a popover at the button. The tabs open in a new folder named for the stretch, in the space they were in. Today is not touched. Enter restores, Esc cancels.'],
+  ['restored', 'Restored', 'The Library closes on the page you were on. The new folder sits at the top of School\'s folders with that tab active; only it has loaded. Today is as it was. The toast has Undo.'],
+  ['first', 'The first day', 'Rewind was just turned on. Nothing is recorded yet, so the timeline is today\'s empty track with the now marker, and the page says what will appear and when.'],
+  ['paused', 'Paused', 'Recording paused at 2:10 PM. The status line says since when and offers Resume; the gap on the timeline is hatched and labelled, and the Rewind section carries a Paused chip so it shows from every section.'],
+  ['aioff', 'With AI off', 'docs/ai.md section 9: the timeline, search and restore all work. The field reads "Search anything you saw" and has no Ask hint. The stretch is named by rule (the search that started it), with no recap line, and the moment lists no threads.'],
+  ['off', 'Rewind off', 'Before the person turns it on. Rewind\'s own switch, which doesn\'t need AI: what it keeps, where, and what it never records.'],
+];
+
+// ---------- Data ----------
+// Tuesday, Dec 8. Each stretch: space, start, end (hours), sites, AI name, rule name, recap.
+const TUE = [
+  ['Personal', 8.17, 8.7, ['mail.google.com', 'nytimes.com', 'reddit.com'], 'Morning mail and news'],
+  ['Dev', 9.0, 10.5, ['github.com', 'developer.mozilla.org', 'vercel.com', 'docs.rs'], 'jaal: thread rows in Today'],
+  ['School', 10.75, 11.85, ['canvas.instructure.com', 'docs.google.com', 'en.wikipedia.org'], 'Problem set 6'],
+  ['Personal', 12.5, 13.0, ['youtube.com', 'open.spotify.com'], 'Lunch'],
+  ['Dev', 13.35, 14.8, ['github.com', 'cloudflare.com', 'vercel.com', 'claude.ai'], 'Vercel or Cloudflare'],
+  ['School', 15.15, 16.35, ['en.wikipedia.org', 'google.com', 'youtube.com', 'docs.google.com', 'canvas.instructure.com'], 'TLBs and paging'],
+  ['School', 16.7, 17.5, ['ets.org', 'amazon.com'], 'GRE prep books'],
+  ['Personal', 19.5, 21.0, ['youtube.com', 'reddit.com', 'amazon.com', 'open.spotify.com'], 'Evening'],
+  ['Dev', 21.25, 22.5, ['github.com', 'claude.ai', 'docs.rs', 'rust-lang.org'], 'jaal: sidebar drag'],
+];
+// Wednesday, Dec 9 (today), up to 4:05 PM.
+const WED = [
+  ['Personal', 8.4, 9.0, ['mail.google.com', 'nytimes.com'], 'Morning mail'],
+  ['Dev', 9.5, 11.9, ['github.com', 'docs.rs', 'developer.mozilla.org', 'chromium.org'], 'jaal: Library rows'],
+  ['School', 12.2, 12.9, ['canvas.instructure.com', 'docs.google.com'], 'Lab 7 handout'],
+  ['Dev', 13.1, 14.17, ['github.com', 'sqlite.org', 'docs.rs', 'claude.ai'], 'Review the Rewind store'],
+];
+const NOW_WED = 16 + 5 / 60, PAUSED_AT = 14 + 10 / 60;
+const AT = 15 + 40 / 60; // Tuesday 3:40 PM
+
+const fmt = (t) => { const h = Math.floor(t), m = Math.round((t - h) * 60); const hh = h % 12 || 12; return `${hh}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`; };
+const span = (a, b) => { const m = Math.round((b - a) * 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+const total = (day) => { const m = Math.round(day.reduce((s, [, a, b]) => s + b - a, 0) * 60); return `${Math.floor(m / 60)} h ${m % 60} min`; };
+
+// ---------- Timeline ----------
+// A block shows its sites' icons, up to three, then the stretch's name when
+// at least 88 DIPs are left for it; otherwise as many icons as fit.
+function blockInside(w, sites, name) {
+  const room = (n) => w - 16 - n * 16 - (n - 1) * 6;
+  const n = Math.min(3, sites.length);
+  if (name && room(n) - 8 >= 88) return sites.slice(0, n).map(FAV).join('') + `<span class="lbl">${name}</span>`;
+  const fit = Math.max(0, Math.floor((w - 16 + 6) / 22));
+  return sites.slice(0, fit).map(FAV).join('');
+}
+// One track across `width` for hours FIRST..LAST.
+function track(day, { width, first = 8, last = 23, at = null, now = null, hits = [], paused = null, tip = '', dimOthers = false }) {
+  const x = (t) => ((t - first) / (last - first)) * width;
+  let seed = 11;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const blocks = day.map(([sp, a, b, sites, name]) => {
+    const w = x(b) - x(a), cur = at !== null && at >= a && at < b;
+    return `<span class="blk${cur ? ' cur' : ''}${dimOthers && !cur ? ' dim' : ''}" style="--sh:${SPACES[sp]};left:${x(a).toFixed(1)}px;width:${w.toFixed(1)}px">${blockInside(w, sites, name)}</span>`;
+  }).join('');
+  const ticks = day.map(([sp, a, b]) => Array.from({ length: Math.round((b - a) * 9) }, () => `<i style="--sh:${SPACES[sp]};left:${x(a + 0.02 + rnd() * (b - a - 0.04)).toFixed(1)}px"></i>`).join('')).join('');
+  const step = width / (last - first) > 90 ? 1 : 2;
+  const hours = [];
+  for (let h = Math.ceil(first); h <= last; h++) if ((h - Math.ceil(first)) % step === 0 && x(h) > 16 && x(h) < width - 16) hours.push(`<span style="left:${x(h).toFixed(1)}px">${h % 12 || 12} ${h >= 12 && h < 24 ? 'PM' : 'AM'}</span>`);
+  const future = now !== null ? `<span class="future" style="left:${x(now).toFixed(1)}px"></span>` : '';
+  const pause = paused ? `<span class="pause-band" style="left:${x(paused[0]).toFixed(1)}px;width:${(x(paused[1]) - x(paused[0])).toFixed(1)}px"><span>Paused</span></span>` : '';
+  const hitm = hits.map((t) => `<i class="hitm" style="left:${x(t).toFixed(1)}px"></i>`).join('');
+  let head = '';
+  if (at !== null) {
+    const tipW = 8 * 2 + 52 + (tip ? 8 + tip.length * 6.4 : 0);
+    const left = Math.min(Math.max(x(at) - tipW / 2, 0), width - tipW);
+    head = `<span class="head" style="left:${x(at).toFixed(1)}px"></span><span class="tip" style="left:${left.toFixed(1)}px"><b>${fmt(at)}</b>${tip}</span>`;
+  }
+  let nowm = '';
+  if (now !== null) nowm = `<span class="head now" style="left:${x(now).toFixed(1)}px"></span><span class="tip now" style="left:${(x(now) + 6).toFixed(1)}px">Now</span>`;
+  return `<div class="area"><div class="track">${blocks}${pause}${future}</div><div class="ticks">${ticks}</div>${hitm}${nowm}${head}<div class="hours">${hours.join('')}</div></div>`;
+}
+
+function tlRow({ date, sum, week = false, status, prevOff = false, nextOff = false }) {
+  return `<div class="tl-row">
+    <span class="ibtn${prevOff ? ' off' : ''}">${I('back')}</span><span class="ibtn${nextOff ? ' off' : ''}">${I('fwd')}</span>
+    <span class="date">${date}</span><span class="sum">${sum}</span>
+    <span class="seg"><span${week ? '' : ' class="on"'}>Day</span><span${week ? ' class="on"' : ''}>Week</span></span>
+    <span class="grow"></span>${status}
+    <span class="ibtn" title="More">${I('more')}</span></div>`;
+}
+const REC = `<span class="rec"><i></i>Recording on this device · 412 MB</span><span class="btn ghost">${I('pause')}Pause</span>`;
+
+// ---------- Captured pages ----------
+function wiki(mark) {
+  const miss = mark ? '<mark>TLB miss</mark>' : 'TLB miss';
+  return `<div class="wp">
+    <div class="wp-head"><span class="wp-logo"><img src="a7b-rewind/fav/en.wikipedia.org.png" alt=""></span><span class="wp-mark">WIKIPEDIA<small>The Free Encyclopedia</small></span>
+      <span class="wp-search">Search Wikipedia</span><span class="wp-tools"><span>Donate</span><span>Create account</span><span>Log in</span></span></div>
+    <div class="wp-body"><nav class="wp-toc"><b>Contents</b><div>(Top)</div><div class="on">Overview</div><div>Miss handling</div><div>Reach</div><div>Multiple levels</div><div>Context switches</div><div>See also</div><div>References</div></nav>
+    <article><h1>Translation lookaside buffer</h1><p class="from">From Wikipedia, the free encyclopedia</p>
+      <div class="wp-fig"><div class="dg"><span>Virtual address</span><i>↓</i><span>Look up the page in the TLB</span><i>↓ miss</i><span>Walk the page table</span><i>↓</i><span>Fill the TLB, retry</span></div>Address translation with a TLB in front of the page table.</div>
+      <p>A <b>translation lookaside buffer</b> (<b>TLB</b>) is a small, fast cache in a processor's <a>memory management unit</a>. It keeps recent translations from virtual page numbers to physical frames, so most memory accesses never have to read the <a>page table</a>.</p>
+      <h2>Overview</h2>
+      <p>Every load and store names a virtual address. Before the access reaches memory, its page number has to become a frame number, and looking that up in a table kept in main memory would add at least one extra memory access each time.</p>
+      <p>The TLB holds the translations used most recently. On a hit the physical address is ready within a cycle or two. If the entry is missing, a ${miss} sends the processor to walk the page table, store what it finds in the TLB, and run the instruction again.</p>
+      <h2>Reach</h2>
+      <p>The <i>reach</i> of a TLB is how much memory it maps at once: its number of entries times the page size. Sixty-four entries of 4 KiB pages reach 256 KiB; the same entries with 2 MiB pages reach 128 MiB.</p>
+    </article></div><span class="wp-thumb"></span></div>`;
+}
+
+function github() {
+  return `<div class="gh">
+    <div class="g-head"><span class="g-logo"><img src="a7b-rewind/fav/github.com.png" alt=""></span><span class="g-crumb">jaal-browser<span>/</span><b>jaal</b></span></div>
+    <div class="g-tabs"><span>Code</span><span>Issues<i>42</i></span><span class="on">Pull requests<i>13</i></span><span>Actions</span><span>Projects</span></div>
+    <div class="g-body"><h1 class="g-title">Add the local Rewind activity and text store <span>#101</span></h1>
+      <div class="g-meta"><span class="g-open">Open</span><span>wants to merge 9 commits into <code>main</code> from <code>ai/rewind-recorder</code></span></div>
+      <div class="g-cols"><div class="g-comment"><div class="h"><b>jaal-bot</b>commented</div><div class="b">
+        <h4>Rewind recording</h4>
+        <p>Rewind is off by default. The profile's <code>jaal-settings.json</code> accepts <code>"rewind": {"enabled": true}</code>, and the same object holds pause, text, capture and skipped sites.</p>
+        <p>A background writer stores visits, activity, captures and ranked text search in SQLite. Visits and their tab events are written together.</p>
+        <p>Retention drops content older than 90 days and evicts the oldest captures before text.</p></div></div>
+      <div class="g-side"><div><h5>Reviewers</h5><p>No reviews</p></div><div><h5>Labels</h5><span class="g-label">ai</span></div><div><h5>Milestone</h5><p>Alpha 1</p></div></div></div></div></div>`;
+}
+
+function capture(kind, mark, cw) {
+  const scale = cw / LW, ch = Math.round(LH * scale);
+  const inner = kind === 'gh' ? github() : wiki(mark);
+  const found = mark ? `<div class="found">${I('text')}<span>…on a hit the physical address is ready within a cycle or two. If the entry is missing, a <mark>TLB miss</mark> sends the processor to walk the page table, store what it finds in the TLB, and run…</span></div>` : '';
+  return `<div class="cap-card" style="width:${cw}px;height:${ch}px"><div class="scaled" style="width:${LW}px;height:${LH}px;transform:scale(${scale.toFixed(4)})"><div class="win-inner" style="position:absolute;inset:0">${inner}</div></div>${found}</div>`;
+}
+
+// ---------- The moment panel ----------
+const TABS_TUE = [
+  ['en.wikipedia.org', 'Translation lookaside buffer', 'en.wikipedia.org'],
+  ['youtube.com', 'Page tables and TLBs, explained', 'youtube.com'],
+  ['docs.google.com', 'CS 3410 lecture notes', 'docs.google.com'],
+  ['canvas.instructure.com', 'Problem Set 6: Virtual memory', 'canvas.instructure.com'],
+  ['google.com', 'tlb reach formula', 'google.com'],
+  ['stackoverflow.com', 'How is TLB reach calculated?', 'stackoverflow.com'],
+  ['open.spotify.com', 'Deep Focus', 'open.spotify.com'],
+];
+const TABS_WED = [
+  ['github.com', 'Add the local Rewind activity and text store #101', 'github.com'],
+  ['sqlite.org', 'The FTS5 extension', 'sqlite.org'],
+  ['docs.rs', 'rusqlite::Connection', 'docs.rs'],
+  ['claude.ai', 'Checkpoint tabs or visits?', 'claude.ai'],
+  ['developer.mozilla.org', 'Element: scroll() method', 'developer.mozilla.org'],
+];
+
+function moment({ ai = true, tabs = TABS_TUE, space = 'School', date = 'Tuesday, Dec 8', at = AT, name, rule, recap, spanText, pressed = false, thread }) {
+  const nameHtml = ai ? `<div class="name">${name}</div><div class="recap">${recap}</div>` : `<div class="name">${I('search')}<span>${rule}</span></div>`;
+  const rows = tabs.map(([f, t, host], i) => `<div class="lrow${i === 0 ? ' sel' : ''}">${FAV(f)}<span class="t" style="flex:0 1 auto">${t}</span><span class="host">${host}</span><span class="grow"></span>${i === 0 ? `<span class="meta">12 min</span>` : ''}</div>`).join('');
+  const th = ai && thread ? `<div class="lrow"><span class="tg">${I('thread')}</span><span class="t" style="flex:0 1 auto;font-weight:400">${thread}</span><span class="host">thread</span><span class="grow"></span></div>` : '';
+  return `<div class="mo" style="width:${PANEL}px;flex:none">
+    <div class="mo-when cap"><i class="dot" style="--sh:${SPACES[space]}"></i>${space} · ${date}</div>
+    <div class="mo-time">${fmt(at)}</div>
+    <div class="mo-stretch">${nameHtml}<div class="span">${spanText}</div></div>
+    <div class="mo-acts"><span class="btn primary${pressed ? ' press' : ''}" data-anchor="restore">Restore ${tabs.length} tabs</span><span class="btn">Open page</span></div>
+    <div class="shead">Today at ${fmt(at)}</div>
+    <div class="mo-list">${rows}${th}</div></div>`;
+}
+
+// ---------- Search results ----------
+function results() {
+  const groups = [
+    ['Tuesday, Dec 8', [
+      ['en.wikipedia.org', 'Translation lookaside buffer', '3:40 PM', 'If the entry is missing, a <mark>TLB miss</mark> sends the processor to walk the page table', 1],
+      ['docs.google.com', 'CS 3410 lecture notes', '4:02 PM', 'cost of a <mark>TLB miss</mark>: one page-table walk, about 100 ns here'],
+      ['canvas.instructure.com', 'Problem Set 6: Virtual memory', '10:58 AM', '3(b) Find the <mark>TLB miss</mark> rate for the loop below with 4 KB pages'],
+    ]],
+    ['Friday, Dec 4', [
+      ['stackoverflow.com', 'Why does a TLB miss cost so much?', '9:14 PM', 'every <mark>TLB miss</mark> costs a walk, so reach matters more than'],
+    ]],
+    ['Thursday, Dec 3', [
+      ['docs.google.com', 'Lecture 13: Virtual memory', '2:31 PM', 'a <mark>TLB miss</mark> is not a page fault: the page is in memory'],
+    ]],
+  ];
+  const body = groups.map(([day, hits], g) => `<div class="shead"${g === 0 ? ' style="padding-top:8px"' : ''}>${day}</div>` + hits.map(([f, t, when, ex, cur]) =>
+    `<div class="lrow${cur ? ' sel' : ''}" style="height:auto;align-items:flex-start;padding-top:8px;padding-bottom:8px;flex-wrap:wrap;row-gap:2px">${FAV(f)}<span class="t" style="flex:1">${t}</span><span class="meta">${when}</span>
+      <span style="flex-basis:100%;margin-left:28px;font-size:12px;line-height:16px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${ex}</span></div>`).join('')).join('');
+  return `<div class="mo" style="width:${PANEL}px;flex:none">
+    <div class="mo-when cap" style="justify-content:space-between"><span>5 moments on 3 days</span><span>Newest first</span></div>
+    <div class="mo-list" style="margin-top:0">${body}</div></div>`;
+}
+
+// ---------- Sidebar ----------
+function sidebar({ ai = true, restored = false, lib = true }) {
+  const favs = ['github.com', 'vercel.com', 'figma.com', 'youtube.com', 'google.com', 'stackoverflow.com'].map((h) => `<span class="tile">${FAV(h)}</span>`).join('');
+  const row = (host, title, on = false) => `<div class="row${on ? ' on' : ''}">${FAV(host)}<span class="t">${title}</span></div>`;
+  let body;
+  if (restored) {
+    body = `<div class="row folder new">${I('folder')}<span class="t">TLBs and paging</span><span class="n">7</span></div>
+      <div class="kids">${TABS_TUE.map(([f, t], i) => row(f, t, i === 0)).join('')}</div>
+      <div class="row folder">${I('folder')}<span class="t">Problem sets</span><span class="n">5</span></div>
+      <div class="row folder">${I('folder')}<span class="t">Readings</span><span class="n">4</span></div>
+      <div class="divider"><hr><span>Clean up</span></div>
+      <div class="row" style="color:var(--ink-2)">${I('plus')}<span class="t">New tab</span></div>
+      ${row('canvas.instructure.com', 'Lab 7: Caches')}${row('docs.google.com', 'Lab 7 handout')}${row('calendar.google.com', 'Calendar · December')}`;
+  } else {
+    body = `<div class="row folder">${I('folder')}<span class="t">jaal</span><span class="n">6</span></div>
+      <div class="row folder">${I('folder')}<span class="t">Studi</span><span class="n">3</span></div>
+      <div class="divider"><hr><span>Clean up</span></div>
+      <div class="row" style="color:var(--ink-2)">${I('plus')}<span class="t">New tab</span></div>
+      ${ai ? `<div class="row thread"><span class="tg">${I('thread')}</span><span class="t">Vercel or Cloudflare</span>${I('check', 'st-ic')}</div>` : ''}
+      ${row('github.com', 'Add the local Rewind store #101')}${row('docs.rs', 'rusqlite::Connection')}${row('developer.mozilla.org', 'Element: scroll() method')}${row('vercel.com', 'studi-web · Deployments')}`;
+  }
+  const spaces = ['School', 'Dev', 'Personal', 'Work'].map((n) =>
+    `<span class="sp${n === (restored ? 'School' : 'Dev') ? ' on' : ''}"><i style="background:oklch(${DARK ? '0.76 0.11' : '0.6 0.13'} ${SPACES[n]})"></i></span>`).join('');
+  const addr = lib ? `<div class="url lib">${I('library')}<span class="t">Library</span><span class="key">Esc</span></div>`
+    : `<div class="url"><span class="t"><b>en.wikipedia.org</b>/wiki/Translation_lookaside_buffer</span></div>`;
+  const toast = restored ? `<div class="toast"><span class="t" style="white-space:normal">Restored <b>7 tabs</b> from Tuesday, 3:40 PM</span><b>Undo</b></div>` : '';
+  return `<aside class="side">
+    <div class="top"><button class="ib">${I('side')}</button><button class="ib">${I('back')}</button><button class="ib off">${I('fwd')}</button><button class="ib">${I('reload')}</button><span class="grow"></span>
+      <span class="wb"><svg viewBox="0 0 10 10"><path d="M1 5h8"/></svg></span><span class="wb"><svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" rx="1"/></svg></span><span class="wb"><svg viewBox="0 0 10 10"><path d="m1.5 1.5 7 7M8.5 1.5l-7 7"/></svg></span></div>
+    ${addr}<div class="favs">${favs}</div>${body}${toast}
+    <div class="foot"><button class="ib${lib ? ' libon' : ''}">${I('library')}</button><span class="grow"></span>${spaces}<span class="grow"></span><button class="ib">${I('plus')}</button></div>
+  </aside>`;
+}
+
+// ---------- The Library bar ----------
+function libBar({ ai = true, search = null, paused = false }) {
+  const navs = [['History'], ['Archive'], ['Rewind'], ['Later', 2], ['Saved'], ['Downloads']].map(([n, c]) =>
+    `<span class="nav${n === 'Rewind' ? ' on' : ''}">${n}${c ? `<span class="count">${c}</span>` : ''}${n === 'Rewind' && paused ? `<span class="chip">${I('pause')}Paused</span>` : ''}</span>`).join('');
+  const sw = Math.round(Math.min(Math.max(LW / 3, 280), 400));
+  const field = search !== null
+    ? `<span class="search focus" style="width:${sw}px">${I('search')}<span class="q">${search}<i class="caret"></i></span>${ai ? `<span class="hint"><span class="key">Ctrl</span><span class="key">↵</span>Ask</span>` : ''}<span class="ibtn" style="width:20px;height:20px;margin-right:-4px">${I('x')}</span></span>`
+    : `<span class="search" style="width:${sw}px">${I('search')}<span class="q">${ai ? 'Ask about anything you saw' : 'Search anything you saw'}</span><span class="key">/</span></span>`;
+  return `<div class="lbar"><div class="navs">${navs}</div>${field}</div>`;
+}
+
+// ---------- States ----------
+function stageWidth() { return LW - 32 - PANEL - 32; }
+
+function dayView({ ai = true, pressed = false } = {}) {
+  const cw = stageWidth();
+  const tip = ai ? 'TLBs and paging' : 'tlb reach formula';
+  return `<div class="rw"><div class="stage">${capture('wiki', false, cw)}${moment({ ai, pressed, name: 'TLBs and paging', rule: '“tlb reach formula”', recap: 'Read about TLB misses and worked problem 3(b) of Problem Set 6.', spanText: '3:09 – 4:21 PM · 1 h 12 min · 14 pages', thread: 'Midterm study plan' })}</div>
+    <div class="tl">${tlRow({ date: 'Tuesday, Dec 8', sum: `${total(TUE)} in ${TUE.length} stretches`, status: REC })}${track(TUE, { width: LW - 32, at: AT, tip })}</div></div>`;
+}
+
+function weekView() {
+  const days = [
+    ['Thu, Dec 3', [['Personal', 8.5, 9.1, ['mail.google.com', 'nytimes.com']], ['School', 9.4, 12.1, ['docs.google.com', 'canvas.instructure.com', 'en.wikipedia.org', 'youtube.com'], 'Lecture 13 and notes'], ['Dev', 13.2, 16.8, ['github.com', 'docs.rs', 'rust-lang.org', 'claude.ai'], 'jaal: favicon cache'], ['Personal', 20.1, 22.4, ['youtube.com', 'reddit.com', 'open.spotify.com'], 'Evening']]],
+    ['Fri, Dec 4', [['Dev', 10.2, 12.6, ['github.com', 'chromium.org', 'docs.rs'], 'Chromium views reading'], ['School', 14.0, 15.6, ['canvas.instructure.com', 'docs.google.com']], ['Personal', 18.6, 19.4, ['amazon.com', 'reddit.com']], ['School', 20.8, 22.1, ['stackoverflow.com', 'en.wikipedia.org', 'google.com']]]],
+    ['Sat, Dec 5', [['Personal', 11.0, 12.5, ['youtube.com', 'nytimes.com', 'reddit.com']], ['Dev', 15.5, 18.2, ['github.com', 'figma.com', 'vercel.com', 'claude.ai'], 'jaal site mockups']]],
+    ['Sun, Dec 6', [['Personal', 10.4, 11.3, ['open.spotify.com', 'nytimes.com']], ['School', 13.6, 17.1, ['canvas.instructure.com', 'docs.google.com', 'youtube.com', 'en.wikipedia.org'], 'Problem set 6'], ['Personal', 20.5, 21.6, ['youtube.com', 'amazon.com']]]],
+    ['Mon, Dec 7', [['Personal', 8.3, 8.8, ['mail.google.com', 'calendar.google.com']], ['Dev', 9.2, 12.4, ['github.com', 'developer.mozilla.org', 'docs.rs', 'chromium.org'], 'jaal: Library design system'], ['Dev', 13.35, 14.8, ['github.com', 'cloudflare.com', 'vercel.com', 'claude.ai'], 'Studi deploy'], ['School', 15.4, 17.0, ['canvas.instructure.com', 'docs.google.com', 'youtube.com']], ['Personal', 21.0, 22.2, ['youtube.com', 'reddit.com']]]],
+    ['Tue, Dec 8', TUE, true],
+    ['Today', WED, false, true],
+  ];
+  const lw = LW - 32 - 16 - 104 - 16; // lane track width
+  const first = 8, last = 23, x = (t) => ((t - first) / (last - first)) * lw;
+  const lanes = days.map(([label, day, sel, today]) => {
+    const blocks = day.map(([sp, a, b, sites, name]) => {
+      const w = x(b) - x(a), fit = Math.max(0, Math.floor((w - 16 + 6) / 22));
+      const cur = (sel && AT >= a && AT < b) || (label === 'Thu, Dec 3' && sp === 'Dev');
+      return `<span class="blk${cur ? ' cur' : ''}" style="--sh:${SPACES[sp]};left:${x(a).toFixed(1)}px;width:${w.toFixed(1)}px">${blockInside(w, sites, name)}</span>`;
+    }).join('');
+    const fut = today ? `<span class="future" style="left:${x(NOW_WED).toFixed(1)}px"></span>` : '';
+    const head = sel ? `<span class="lhead" style="left:${x(AT).toFixed(1)}px"></span>` : '';
+    return `<div class="lane${sel ? ' sel' : ''}" ${label === 'Thu, Dec 3' ? 'data-anchor="mon"' : ''}><div class="day"><b>${label}</b><span>${total(day)}</span></div><div class="ltrack">${blocks}${fut}${head}</div></div>`;
+  }).join('');
+  const hours = [];
+  for (let h = 8; h <= 23; h += lw / 15 > 90 ? 1 : 2) if (x(h) > 12 && x(h) < lw - 12) hours.push(`<span style="left:${x(h).toFixed(1)}px">${h % 12 || 12} ${h >= 12 ? 'PM' : 'AM'}</span>`);
+  // The hover card over Monday's "Vercel or Cloudflare".
+  const cardX = 16 + 8 + 104 + 16 + x(13.2);
+  // Lanes share the height left under the date row, up to 104 each.
+  const laneH = Math.min(104, Math.floor((LH - 56 - 24 - 32 - 16 - 24 - 6 * 8) / 7));
+  return `<div class="wk" style="--lane:${laneH}px">${tlRow({ date: 'Dec 3 – 9', sum: '61 h 20 min in 31 stretches', week: true, status: REC, nextOff: true })}
+    <div class="lanes">${lanes}</div><div class="whours">${hours.join('')}</div>
+    <div class="pop card" data-card style="left:${cardX.toFixed(0)}px"><div class="ct">jaal: favicon cache</div><div class="cm">Thu, Dec 3 · 1:12 – 4:48 PM · Dev</div>
+      <div class="cf">${['github.com', 'docs.rs', 'rust-lang.org', 'claude.ai'].map(FAV).join('')}<span class="more">and 11 more pages</span></div>
+      <div class="ch">${I('rewind')}<span>Click to open this moment</span></div></div></div>`;
+}
+
+function searchView({ ai = true } = {}) {
+  const cw = stageWidth();
+  return `<div class="rw"><div class="stage">${capture('wiki', true, cw)}${results()}</div>
+    <div class="tl">${tlRow({ date: 'Tuesday, Dec 8', sum: '3 matches on this day', status: REC })}${track(TUE, { width: LW - 32, at: AT, tip: 'Translation lookaside buffer', hits: [10 + 58 / 60, AT, 16 + 2 / 60], dimOthers: false })}</div></div>`;
+}
+
+function pausedView() {
+  const cw = stageWidth();
+  const at = 13 + 48 / 60;
+  const status = `<span class="rec">${I('pause')}<b>Paused since 2:10 PM</b></span><span class="btn">${I('play')}Resume</span>`;
+  return `<div class="rw"><div class="stage">${capture('gh', false, cw)}${moment({ ai: true, tabs: TABS_WED, space: 'Dev', date: 'Today', at, name: 'Review the Rewind store', recap: 'Read PR #101 and the FTS5 docs; asked how checkpoints keep tabs.', spanText: '1:06 – 2:10 PM · 1 h 4 min · 9 pages' })}</div>
+    <div class="tl">${tlRow({ date: 'Today, Dec 9', sum: `${total(WED)} so far`, status, nextOff: true })}${track(WED, { width: LW - 32, last: 20, at, now: NOW_WED, paused: [PAUSED_AT, NOW_WED], tip: 'Review the Rewind store' })}</div></div>`;
+}
+
+function firstView() {
+  const status = `<span class="rec"><i></i>Recording since 9:12 AM</span><span class="btn ghost">${I('pause')}Pause</span>`;
+  return `<div class="rw"><div class="empty">${I('rewind')}<h3>Rewind starts now</h3>
+      <p>Each page you spend a few seconds on shows up here, with its text and a picture of how it looked. Come back later today to move through it.</p>
+      <ul><li>${I('lock')}<span>Kept on this computer, in this profile. Nothing syncs.</span></li>
+        <li>${I('eyeoff')}<span>Never what you type, private windows, or pages with a password or payment field.</span></li></ul></div>
+    <div class="tl">${tlRow({ date: 'Today, Dec 9', sum: 'Nothing recorded yet', status, prevOff: true, nextOff: true })}${track([], { width: LW - 32, first: 8, last: 20, now: 9 + 14 / 60 })}</div></div>`;
+}
+
+function offView() {
+  return `<div class="rw"><div class="empty">${I('rewind')}<h3>Go back to any moment of your day</h3>
+      <p>Rewind keeps the pages you visit, their text and one picture of each. Search them, move through a day, and reopen the tabs you had.</p>
+      <ul><li>${I('lock')}<span>Kept on this computer, in this profile. Nothing syncs, and AI doesn't need to be on.</span></li>
+        <li>${I('eyeoff')}<span>Never what you type, private windows, the Agent profile, or pages with a password or payment field.</span></li>
+        <li>${I('trash')}<span>Delete a stretch, a day, a site or everything, whenever you like.</span></li></ul>
+      <div class="acts"><span class="btn primary">Turn on Rewind</span><span class="btn ghost">Choose what to record</span></div></div></div>`;
+}
+
+function libWith(inner, opts = {}) {
+  return `<main class="lib">${libBar(opts)}${inner}</main>`;
+}
+
+function render(state) {
+  const ai = state !== 'aioff';
+  switch (state) {
+    case 'day': return sidebar({}) + libWith(dayView());
+    case 'week': return sidebar({}) + libWith(weekView());
+    case 'search': return sidebar({}) + libWith(searchView(), { search: 'tlb miss' });
+    case 'restore': return sidebar({}) + libWith(dayView({ pressed: true }) + `<div class="pop confirm" data-confirm><h3>Restore 7 tabs</h3>
+        <p>They open in a new folder in School, each where you left it. Today stays as it is.</p>
+        <div class="field">${I('folder')}<span class="t">TLBs and paging<i class="caret"></i></span></div>
+        <div class="acts"><span class="btn primary">Restore</span><span class="btn ghost">Cancel</span></div>
+        <div class="foot2">Only the Wikipedia tab loads now. The rest load when you open them.</div></div>`);
+    case 'restored': return sidebar({ restored: true, lib: false }) + `<main class="lib" style="background:none"><div style="position:absolute;inset:0;border-radius:10px;overflow:hidden">${wiki(false)}</div></main>`;
+    case 'first': return sidebar({}) + libWith(firstView());
+    case 'paused': return sidebar({}) + libWith(pausedView(), { paused: true });
+    case 'aioff': return sidebar({ ai: false }) + libWith(dayView({ ai: false }), { ai: false });
+    case 'off': return sidebar({}) + libWith(offView());
+  }
+}
+
+// ---------- Page ----------
+document.body.dataset.theme = THEME;
+if (SHOT) document.body.classList.add('shot');
+const only = q.get('state');
+const link = (k, v, label) => { const p = new URLSearchParams(location.search); if (v === null) p.delete(k); else p.set(k, v); return `<a href="?${p}" aria-current="${(q.get(k) ?? null) === v}">${label}</a>`; };
+document.body.insertAdjacentHTML('beforeend', `<div class="sheet-head"><h1>A7b · Rewind</h1>
+  <span class="seg-q">${link('theme', null, 'Light')}${link('theme', 'dark', 'Dark')}</span>
+  <span class="seg-q">${link('w', null, '1366')}${link('w', '1920', '1920')}</span>
+  <span class="seg-q">${link('state', null, 'All')}${STATES.map(([id, t]) => link('state', id, t)).join('')}</span></div>
+  <p class="sheet-note">Library › Rewind, built from PR #80's Library (bar, list rows, section headers, buttons) and A7a's store (PR #101). Spec: a7b-rewind.md. Sizes are DIPs; each frame is the whole window at ${W} × ${H}.</p>`);
+for (const [id, title, cap] of STATES) {
+  if (only && only !== id) continue;
+  const school = id === 'restored' ? ' school' : '';
+  document.body.insertAdjacentHTML('beforeend', `<section class="frame"><h2>${title}</h2><p class="fcap">${cap}</p>
+    <div class="win${school}" data-theme="${THEME}" style="width:${W}px;height:${H}px">${render(id)}</div></section>`);
+}
+
+// Anchor popovers to what they point at.
+for (const win of document.querySelectorAll('.win')) {
+  const pop = win.querySelector('[data-confirm]');
+  const btn = win.querySelector('[data-anchor="restore"]');
+  const lib = win.querySelector('.lib');
+  if (pop && btn && lib) {
+    const b = btn.getBoundingClientRect(), l = lib.getBoundingClientRect();
+    pop.style.left = `${b.left - l.left}px`;
+    pop.style.top = `${b.bottom - l.top + 8}px`;
+  }
+  const card = win.querySelector('[data-card]');
+  const mon = win.querySelector('[data-anchor="mon"] .ltrack');
+  if (card && mon && lib) {
+    const m = mon.getBoundingClientRect(), l = lib.getBoundingClientRect();
+    card.style.top = `${m.bottom - l.top + 8}px`;
+  }
+}
+</script>
+</body>
+</html>

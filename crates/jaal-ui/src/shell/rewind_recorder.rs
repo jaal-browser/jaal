@@ -75,8 +75,14 @@ impl Shell {
             && state.window == self.engine_window
         {
             // The Windows browser check keeps its fixture behind the desktop.
-            self.rewind.window_active =
-                state.active || std::env::var_os("JAAL_UI_CHECK_REWIND").is_some();
+            let fixture = std::env::var_os("JAAL_UI_CHECK_REWIND").is_some();
+            self.rewind.window_active = state.active || fixture;
+            if fixture {
+                crate::log(&format!(
+                    "rewind fixture: enabled={} paused={} ai={}",
+                    policy.enabled, policy.paused, self.settings.ai.enabled
+                ));
+            }
         }
         if !policy.enabled || policy.paused || self.engine.is_mock() {
             return;

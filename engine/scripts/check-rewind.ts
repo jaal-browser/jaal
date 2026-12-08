@@ -47,7 +47,7 @@ function seed(directory: string, ai: boolean, paused = false) {
   writeFileSync(join(directory, "jaal-ai", "settings.json"), JSON.stringify({ enabled: ai }));
 }
 
-async function session(directory: string, name: string, run: (browser: Target) => Promise<void>) {
+async function session(directory: string, name: string, run: (browser: Target, log: string) => Promise<void>) {
   const log = join(root, `${name}.log`);
   const browser = Bun.spawn([
     EXE, `--user-data-dir=${directory}`, devToolsFlag(directory),
@@ -66,7 +66,7 @@ async function session(directory: string, name: string, run: (browser: Target) =
       catch { return undefined; }
     });
     await waitFor("jaal sidebar", 20_000, () => readLog(log).includes("gpui started"));
-    await run({ id: "browser", type: "browser", url: "", title: "", webSocketDebuggerUrl: endpoint });
+    await run({ id: "browser", type: "browser", url: "", title: "", webSocketDebuggerUrl: endpoint }, log);
   } finally {
     await closeDevToolsBrowser(directory);
     await Promise.race([browser.exited, sleep(7_000)]);
@@ -91,7 +91,9 @@ async function visit(browser: Target, directory: string, page: string, browserCo
 
 async function proof() {
   seed(profile, true);
-  await session(profile, "ai-on", async (browser) => {
+  await session(profile, "ai-on", async (browser, log) => {
+    await waitFor("Rewind and AI settings", 12_000, () =>
+      readLog(log).includes("rewind fixture: enabled=true paused=false ai=true"));
     await visit(browser, profile, url("ai-on"));
     await visit(browser, profile, url("excluded", "localhost"));
     await visit(browser, profile, url("control"));
@@ -114,7 +116,9 @@ async function proof() {
   if (!rows().some(row => row.id === id && row.text && row.capture)) throw new Error("Retention fixture was not seeded");
 
   seed(profile, false);
-  await session(profile, "ai-off", async (browser) => {
+  await session(profile, "ai-off", async (browser, log) => {
+    await waitFor("Rewind and AI settings", 12_000, () =>
+      readLog(log).includes("rewind fixture: enabled=true paused=false ai=false"));
     await visit(browser, profile, url("ai-off"));
     await visit(browser, profile, url("departure"));
     await waitFor("the AI-off visit has text and a capture", 12_000, () =>
@@ -126,7 +130,9 @@ async function proof() {
   });
 
   seed(profile, false, true);
-  await session(profile, "paused", async (browser) => {
+  await session(profile, "paused", async (browser, log) => {
+    await waitFor("Rewind and AI settings", 12_000, () =>
+      readLog(log).includes("rewind fixture: enabled=true paused=true ai=false"));
     await visit(browser, profile, url("paused"));
     await visit(browser, profile, url("paused-departure"));
     record("Pausing Rewind stops recording", !rows().some(row => row.url === url("paused")), "the paused fixture loaded");
@@ -134,7 +140,7 @@ async function proof() {
 
   const privateProfile = join(root, "private");
   seed(privateProfile, false);
-  await session(privateProfile, "private", async (browser) => {
+  await session(privateProfile, "private", async (browser, log) => {
     const [context] = await send<{ browserContextId?: string }>(browser, [{ method: "Target.createBrowserContext" }]);
     const browserContextId = context.browserContextId;
     if (!browserContextId) throw new Error("Could not create a private browser context");
@@ -143,9 +149,12 @@ async function proof() {
       method: "Target.getTargetInfo", params: { targetId },
     }]);
     if (info.targetInfo?.browserContextId !== browserContextId) throw new Error("Fixture tab escaped the private context");
+    await waitFor("jaal observed the private tab", 12_000, () =>
+      readLog(log).split("\n").some(line => line.startsWith("TabState(") && line.includes(url("private"))));
     await send(browser, [{ method: "Target.disposeBrowserContext", params: { browserContextId } }]);
   });
-  record("Rewind excludes private windows", !existsSync(database(privateProfile)), "the private visit produced no store");
+  const stores = [...new Bun.Glob("**/rewind.sqlite").scanSync({ cwd: privateProfile })];
+  record("Rewind excludes private windows", stores.length === 0, "the private visit produced no store");
 }
 
 try {

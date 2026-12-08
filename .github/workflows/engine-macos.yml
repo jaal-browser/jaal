@@ -174,6 +174,10 @@ jobs:
       - name: Check the tree
         run: bun engine/scripts/check.ts
 
+      - name: Compile jaal sources and standalone headers
+        id: compile-check
+        run: bun engine/scripts/build.ts --compile-check --args "$ARGS" --out "$ARGS" --jobs "$(sysctl -n hw.ncpu)"
+
       - name: Build the engine
         id: build
         run: bun engine/scripts/build.ts --args "$ARGS" --out "$ARGS" --jobs "$(sysctl -n hw.ncpu)"
@@ -182,7 +186,7 @@ jobs:
       # everything outside //jaal is compiled once, and the port's first run
       # starts from here.
       - name: Save the build folder
-        if: always() && inputs.reuse_out && (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
+        if: always() && inputs.reuse_out && (steps.compile-check.outcome == 'failure' || steps.build.outcome == 'success' || steps.build.outcome == 'failure')
         uses: actions/cache/save@v4
         with:
           path: ${{ env.JAAL_CHROMIUM_SRC }}/out/${{ inputs.args }}
@@ -234,5 +238,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: build-log-${{ env.N }}-macos-arm64
-          path: ${{ env.CHROMIUM_ROOT }}/build-${{ inputs.args }}.log
+          path: |
+            ${{ env.CHROMIUM_ROOT }}/build-${{ inputs.args }}.log
+            ${{ env.CHROMIUM_ROOT }}/compile-check-${{ inputs.args }}.log
           if-no-files-found: ignore

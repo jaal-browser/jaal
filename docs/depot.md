@@ -6,32 +6,27 @@ The [Windows](../.github/workflows/engine-windows.yml) and [macOS](../.github/wo
 
 1. In Depot, open **GitHub Actions → Connect to GitHub**. Install the [Depot Managed Runners app](https://github.com/apps/depot-managed-runners) on `jaal-browser` with access to `jaal`. [Depot quickstart](https://depot.dev/docs/github-actions/quickstart)
 2. In GitHub's runner group settings, allow this public repository and both workflows. Require approval for all outside-collaborator fork workflows so they cannot start paid jobs. [Depot runner setup](https://depot.dev/docs/github-actions/overview)
-3. Set a cache retention and size limit in Depot. Check [runner sizes](https://depot.dev/docs/github-actions/runner-types) and [pricing](https://depot.dev/pricing) before choosing a runner.
-4. Use the workflows on `main`. GitHub provides the default token and the Windows release job has permission to create drafts.
+3. Set a cache retention and size limit in Depot. The build uses the 32-core Windows runner.
+4. GitHub provides the default token and the Windows release job has permission to create drafts for builds from `main`.
 
 ## Start a build
 
-Pick the engine workflow in GitHub Actions and choose **Run workflow**, or run one of these after approval.
+From a clean, pushed Windows checkout, run the queued compile check. After the developer approves the paid run, dispatch from the same commit.
 
 ```sh
-gh workflow run engine-windows.yml -f args=windows-x64-official -f runner=depot-windows-2025-64
-gh workflow run engine-macos.yml -f args=macos-arm64-release
+bun engine/scripts/build.ts --compile-check
+bun engine/scripts/depot.ts
 ```
 
-The Windows workflow also accepts `windows-x64-release` and the 32-core Windows runner. The Mac workflow uses the Apple Silicon runner, selects Xcode, and defaults to `macos-arm64-release`. The official GN files add ThinLTO. Keep ThinLTO off for the first Mac build. See the workflow files for inputs.
+The compile check uses the local `out/Release` configuration and records the commit in `target/jaal-compile-check.sha`. The dispatch script verifies the pushed branch and stamp, reapplies and checks the Chromium patches under the build lock, and checks the Rust bindings. Use `bun engine/scripts/depot.ts --dry-run` to run the dispatch checks without starting a workflow. This script always selects `depot-windows-2025-32`.
 
-The workflows build the Rust UI, sync Chromium at [the locked commit](../engine/chromium.lock) with Chrome and V8 PGO data, apply and check the patch series, then build and package the engine. They cache the Chromium checkout by commit and the build folder by commit and args. Leave `reuse_out` on for an incremental build. Windows installs the required Visual Studio and SDK if the image lacks them. The Mac job fetches the Metal toolchain if missing.
+Windows defaults to `windows-x64-release`. Use `--args windows-x64-official` for ThinLTO, `--preflight-only` for a disk check, `--fresh-out` to skip the output cache, or `--delta-from-run <run ID>` to seed an update delta. The Mac workflow uses the Apple Silicon runner and defaults to `macos-arm64-release`.
+
+The workflows build the Rust UI, sync Chromium at [the locked commit](../engine/chromium.lock) with Chrome and V8 PGO data, and apply and check the patch series. They compile the jaal objects and standalone headers with the selected GN args before starting the full engine build. The workflows cache the Chromium checkout by commit and the build folder by commit and args. Windows installs the required Visual Studio and SDK if the image lacks them. The Mac job fetches the Metal toolchain if missing.
 
 Download the build log even when a run fails. Check the selected toolchain and available disk space before retrying a cold build. If Mac build logs fail in `//jaal`, check the platform guards and bundle work in the [Mac port plan](engine-mac.md).
 
 ## Blacksmith
-
-Install the [Blacksmith GitHub App](https://app.blacksmith.sh) for `jaal-browser/jaal`. Start with a runner preflight to measure actual free space before downloading Chromium.
-
-```sh
-gh workflow run engine-windows.yml -f runner=blacksmith-32vcpu-windows-2025 -f preflight_only=true
-gh workflow run engine-macos.yml -f runner=blacksmith-12vcpu-macos-26 -f preflight_only=true
-```
 
 The Windows release build needs about 60 GiB free; the workflow builds on the runner drive with the most room. Ask Blacksmith about more Windows storage if the preflight fails. To build the Windows daily driver, leave `preflight_only` off and use `windows-x64-release`. The workflow uploads the packages, installs the fallback ZIP, then runs the native checks against the copy installed by Velopack Setup.exe. It runs those checks one at a time on the runner desktop because Chromium's network service can fail to start on an inactive desktop. Builds from a branch leave their packages in Actions. A successful build from `main` creates a draft release.
 

@@ -18,6 +18,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { cleanHead, compileStamp, generateHeaderChecks, jaalObjects } from "./compile-check";
 import { BUILD_INFO, ENGINES, buildInfo, describe, saveEngine } from "./engines";
 import { ENGINE, ENGINE_ABI_FILE, chromiumSrc, hashFile, readEngineAbi } from "./lib";
 import { HEAVY_QUEUE, holdHeavy, holdSlot, outsideBuilds, tickets } from "./slot";
@@ -58,6 +59,9 @@ const outName = flag("--out") ?? (release ? "Daily" : flag("--args") ? argsName 
 const out = join(src, "out", outName);
 const args = readFileSync(join(ENGINE, "args", `${argsName}.gn`), "utf8");
 const local = process.env.GITHUB_ACTIONS !== "true";
+const compileOnly = process.argv.includes("--compile-check");
+const head = compileOnly && local && windows ? cleanHead() : undefined;
+if (compileOnly && local && windows) rmSync(compileStamp, { force: true });
 if (local) {
   await holdSlot(`build out/${outName}`);
   await holdHeavy(`engine build out/${outName}`);
@@ -82,7 +86,8 @@ const jobs = flag("--jobs") ?? String(Math.max(1, cpus().length - 4));
 
 const depotTools =
   process.env.DEPOT_TOOLS ?? (windows ? "C:\\src\\depot_tools" : join(homedir(), "depot_tools"));
-const log = join(dirname(src), release ? "build-daily.log" : outName === "Release" ? "build.log" : `build-${outName}.log`);
+const log = join(dirname(src), compileOnly ? `compile-check-${outName}.log` :
+  release ? "build-daily.log" : outName === "Release" ? "build.log" : `build-${outName}.log`);
 const started = new Date();
 writeFileSync(log, `start ${started.toISOString()} args ${argsName} jobs ${jobs}\n`);
 
@@ -106,17 +111,19 @@ const shell = (cmd: string[]) => (windows ? ["cmd", "/c", ...cmd] : cmd);
 
 // A new output folder has no build files until GN makes them; after that
 // ninja runs GN itself whenever args.gn changes.
-if (!existsSync(join(out, "build.ninja"))) {
+const headerCount = compileOnly ? generateHeaderChecks(src, out) : 0;
+if (compileOnly || !existsSync(join(out, "build.ninja"))) {
   const gen = Bun.spawnSync(shell(["gn", "gen", out]), { cwd: src, env, stdout: "inherit", stderr: "inherit" });
   if (gen.exitCode !== 0) process.exit(gen.exitCode ?? 1);
 }
 
 const abiPath = join(out, ENGINE_ABI_FILE);
-const abi = windows ? readEngineAbi(join(src, "jaal", "public", "jaal_engine.h")) : undefined;
+const abi = windows && !compileOnly ? readEngineAbi(join(src, "jaal", "public", "jaal_engine.h")) : undefined;
 if (abi) rmSync(abiPath, { force: true });
-rmSync(join(out, BUILD_INFO), { force: true });
+if (!compileOnly) rmSync(join(out, BUILD_INFO), { force: true });
 
-const proc = Bun.spawn(shell(["autoninja", "-C", out, "chrome", "-j", jobs, "-k", "0"]), {
+const targets = compileOnly ? jaalObjects(src, out, headerCount) : ["chrome"];
+const proc = Bun.spawn(shell(["autoninja", "-C", out, "-j", jobs, "-k", compileOnly ? "1" : "0", ...targets]), {
   cwd: src,
   env,
   stdout: "pipe",
@@ -138,7 +145,17 @@ if (code === 0 && abi) {
   const chromeSha256 = await hashFile(join(out, "chrome.dll"));
   writeFileSync(abiPath, `${JSON.stringify({ abi, chromeSha256 })}\n`);
 }
-if (code === 0 && local && windows) console.log(`saved the engine in ${saveEngine(out, argsName)}`);
+if (code === 0 && local && windows) {
+  if (!compileOnly) {
+    console.log(`saved the engine in ${saveEngine(out, argsName)}`);
+  } else if (head && cleanHead() === head) {
+    mkdirSync(dirname(compileStamp), { recursive: true });
+    writeFileSync(compileStamp, `${head}\n`);
+    console.log(`Recorded compile check for ${head}.`);
+  } else {
+    console.log("Compile check passed. A clean, unchanged commit is required to record it for Depot.");
+  }
+}
 const minutes = ((Date.now() - started.getTime()) / 60000).toFixed(1);
 appendFileSync(log, `exit ${code} after ${minutes} min\n`);
 console.log(`exit ${code} after ${minutes} min`);

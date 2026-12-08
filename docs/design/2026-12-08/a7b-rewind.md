@@ -46,13 +46,18 @@ Top to bottom, left-aligned on the panel's edge, which is also where the list's 
 |---|---|---|
 | Space and day | caption, an 8 dot in the space's tint | `ink_3`. "School · Tuesday, Dec 8". "Today" for today |
 | Time | display 22/28, strong, tabular | `ink`. "3:40 PM" |
-| Stretch name | 16 above, title 16/22 strong | `ink`. AI on: the small model's name. AI off: the rule name, with a 16 search icon in `ink_3` when the name is the search that started the stretch |
+| Stretch name | 12 above, title 16/22 strong | `ink`. AI on: the small model's name. AI off: the rule name, with a 16 search icon in `ink_3` when the name is the search that started the stretch |
 | Recap | 2 above, caption | `ink_2`. One line, ellipsis. AI on only |
 | Span | 2 above, caption, tabular | `ink_3`. "3:09 – 4:21 PM · 1 h 12 min · 14 pages" |
-| Buttons | 16 above, 32 tall | `Button::primary` "Restore 7 tabs", `Button::secondary` "Open page" |
-| List header | `ui::section_header` | "Today at 3:40 PM" |
-| Rows | `ui::ListRow`, 36 tall | One per tab in that space's Today at that moment, in sidebar order. The page in front is the selected row (`selected`) with its active time as meta ("12 min"). Others show title and host |
-| Thread rows | `ListRow` with the 16 thread tile (`accent_fill`, `accent_ink`) | AI on only. The thread's title, "thread" as host. A click opens the thread. Restore leaves threads out |
+| Buttons | 12 above, 32 tall | `Button::primary` "Restore 7 tabs", `Button::secondary` "Open page" |
+| Tabs header | `ui::section_header` | "7 tabs open at 3:40 PM". It names the moment, never the day: no "Today" for a past day |
+| Tab rows | `ui::ListRow`, 36 tall | One per tab in that space's Today at that moment, in sidebar order. The page in front is the selected row (`selected`) with its active time as meta ("12 min"). Others show title and host |
+| Thread header | `ui::section_header` with 4 above instead of 16 | "Thread", or "Threads" for more than one. AI on only, and only when a thread was open at that moment |
+| Thread rows | `ListRow` with the 16 thread tile (`accent_fill`, `accent_ink`) | The thread's title, and "Not restored" as meta in `ink_3`. A click opens the thread wherever it is now, in Today or in Library › History |
+
+**The count rule.** Restore counts and opens tabs only. The number on the button, in the tabs header and in the confirmation is always the number of tab rows under the tabs header. Threads sit in their own group under it and are never counted or restored: a thread still exists (in Today or in History), and putting it back would write to Today, which Restore never does.
+
+**Overflow.** When the rows don't fit above the timeline, the list scrolls inside the panel and its bottom edge fades over 24 DIPs (the Scroll Fades rule). The time, stretch and buttons stay put.
 
 Row actions (shown on hover and on the selected row, PR #80's rule): Open in new tab. A click on a row opens that page in a new tab at the top of the current space's Today.
 
@@ -90,8 +95,8 @@ Rewind reuses the Library's search field. While Rewind is the section, the field
 
 ### Restore
 
-- **The confirmation.** "Restore N tabs" opens a popover 8 under the button, left edges aligned: `ui::menu` styling, 336 wide, padding 16. Title 16 strong "Restore 7 tabs". Body `ink_2`: "They open in a new folder in School, each where you left it. Today stays as it is." A 32 field with the folder icon in the space's folder color, holding the folder's name, focused and selected. Buttons: primary "Restore", ghost "Cancel". Footer on a `line` rule, caption `ink_3`: "Only the Wikipedia tab loads now. The rest load when you open them." Enter restores, Esc cancels.
-- **The folder.** Named for the stretch ("TLBs and paging"; " 2" added if that name is taken). It goes at the top of the folders in the space the tabs were in. If that space no longer exists, the current space, and the body says so. The tabs keep their order. Thread rows are left out.
+- **The confirmation.** "Restore N tabs" opens a popover 8 under the button, left edges aligned: `ui::menu` styling, 336 wide, padding 16. Title 16 strong "Restore 7 tabs". Body `ink_2`: "They open in a new folder in School, each where you left it. The tabs in your Today stay as they are." A 32 field with the folder icon in the space's folder color, holding the folder's name, focused and selected. Buttons: primary "Restore", ghost "Cancel". Footer on a `line` rule, caption `ink_3`: "Only the Wikipedia tab loads now. The rest load when you open them." Enter restores, Esc cancels.
+- **The folder.** Named for the stretch ("TLBs and paging"; " 2" added if that name is taken). It goes at the top of the folders in the space the tabs were in. If that space no longer exists, the current space, and the body says so. The tabs keep their order. Threads are left out, as the count rule says.
 - **The tabs.** The tab that was in front opens, loads, and scrolls to its saved position. The others are created unloaded and scroll when first opened.
 - **After.** The Library closes, the window switches to that space, and the restored front tab is active. The folder row shows `accent_fill` for 600 ms, then fades over 1 s. The sidebar toast (`render_toast`, as on main) says "Restored 7 tabs from Tuesday, 3:40 PM" with Undo, which closes the folder's tabs and removes it. Today is never written.
 
@@ -208,7 +213,13 @@ Named here; Sol builds them.
 - Paused: no visits are written while paused, and the gap shows hatched afterwards.
 - AI off (`check-ai-off`): the placeholder, rule names, and no thread rows or Ask hint.
 
-## Open questions for review
+## Change to A7a: captures are 960 px wide
 
-- **Capture sharpness.** A7a stores 640 px wide captures. The card is 698 DIPs at 1366 and 1212 at 1920, so the picture is upscaled 1.1× to 1.9× before display scaling. That is fine for "what was I looking at", but text in it won't be readable at 1920. Options: A7a's measurement also tries 960 px at a lower quality, or the card caps its width at 960 and the panel takes the rest.
-- **Marking the match.** `docs/ai.md` says results show the page "with the match marked". Marking the words on the picture needs their boxes at capture time, which A7a doesn't record. This design marks the match in an excerpt strip over the capture instead.
+Decided in review on 2026-12-08. A7a stores captures 640 px wide, and the card is 698 DIPs at 1366 and 1212 at 1920, so at 1920 the picture was upscaled 1.9× and its text couldn't be read. Captures are now **960 px wide WebP**. The 25 MB-a-day step-down becomes 960, then 640, then 480.
+
+- **Sol re-measures.** `docs/ai.md` budgets about 35 KB a capture and 15 MB a day at 640 px, with 90 days or 2 GB kept. A 960 px capture has 2.25 times the pixels. A7a's three-day measurement runs again at 960 and reports the median capture size, the daily total and the days 2 GB then holds.
+- **If 960 goes over the budget** (a typical day past 25 MB, or 2 GB holding fewer than 90 days), captures stay at 640, and the card is never drawn wider than the picture's own width in DIPs at the window's scale. The card is then centered in the space left of the panel, and the picture is never upscaled.
+
+## Marking the match
+
+`docs/ai.md` says results show the page "with the match marked". Marking the words on the picture needs their boxes at capture time, which A7a doesn't record. This design marks the match in an excerpt strip over the capture instead. Approved in review on 2026-12-08.

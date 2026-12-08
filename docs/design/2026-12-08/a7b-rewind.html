@@ -165,12 +165,12 @@ mark { padding: 0 2px; border-radius: 3px; background: var(--accent-fill); color
 .mo-when { display: flex; align-items: center; gap: 8px; color: var(--ink-3); }
 .dot { display: inline-block; width: 8px; height: 8px; flex: none; border-radius: 50%; background: oklch(var(--tint-l) var(--tint-c) var(--sh)); }
 .mo-time { margin-top: 4px; font-size: 22px; line-height: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.mo-stretch { margin-top: 16px; }
+.mo-stretch { margin-top: 12px; }
 .mo-stretch .name { display: flex; align-items: center; gap: 8px; font-size: 16px; line-height: 22px; font-weight: 600; }
 .mo-stretch .name .ic { color: var(--ink-3); }
 .mo-stretch .recap { margin-top: 2px; color: var(--ink-2); font-size: 12px; line-height: 16px; }
 .mo-stretch .span { margin-top: 2px; color: var(--ink-3); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
-.mo-acts { display: flex; gap: 8px; margin-top: 16px; }
+.mo-acts { display: flex; gap: 8px; margin-top: 12px; }
 .mo-list { margin: 0 -8px; }
 .lrow .tg { margin: 0; }
 
@@ -357,7 +357,7 @@ const I = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 16 16">${PATHS[n
 const SPACES = { School: 42, Dev: 250, Personal: 155, Work: 300 };
 
 const STATES = [
-  ['day', 'Scrubbing a day', 'Library › Rewind on Tuesday. The playhead was dragged to 3:40 PM: the area above shows the page as it looked and what sat in School\'s Today then. The stretch is named by the small model and has one line about it. Restore is the one primary button.'],
+  ['day', 'Scrubbing a day', 'Library › Rewind on Tuesday. The playhead was dragged to 3:40 PM: the area above shows the page as it looked and the tabs open in School then, with the thread that was open beside them. The stretch is named by the small model and has one line about it. Restore is the one primary button.'],
   ['week', 'A week', 'Day / Week switches the timeline. A week is one lane a day on the same hours, so the same stretch of time lines up down the page. Hovering a stretch shows its name; a click opens that day at that time.'],
   ['search', 'Searching Rewind', 'The Library\'s own search field searches Rewind while Rewind is open: full-text, on the device. Results are moments, grouped by day; the selected one shows its capture with the excerpt that matched. Diamonds on the timeline mark the matches on the day shown.'],
   ['restore', 'Restore: confirm', 'Restore asks once, in a popover at the button. The tabs open in a new folder named for the stretch, in the space they were in. Today is not touched. Enter restores, Esc cancels.'],
@@ -502,13 +502,15 @@ const TABS_WED = [
 function moment({ ai = true, tabs = TABS_TUE, space = 'School', date = 'Tuesday, Dec 8', at = AT, name, rule, recap, spanText, pressed = false, thread }) {
   const nameHtml = ai ? `<div class="name">${name}</div><div class="recap">${recap}</div>` : `<div class="name">${I('search')}<span>${rule}</span></div>`;
   const rows = tabs.map(([f, t, host], i) => `<div class="lrow${i === 0 ? ' sel' : ''}">${FAV(f)}<span class="t" style="flex:0 1 auto">${t}</span><span class="host">${host}</span><span class="grow"></span>${i === 0 ? `<span class="meta">12 min</span>` : ''}</div>`).join('');
-  const th = ai && thread ? `<div class="lrow"><span class="tg">${I('thread')}</span><span class="t" style="flex:0 1 auto;font-weight:400">${thread}</span><span class="host">thread</span><span class="grow"></span></div>` : '';
+  // Restore counts and opens tabs only. A thread open at that moment gets its
+  // own group, so the button's count matches the rows under its header.
+  const th = ai && thread ? `<div class="shead" style="padding-top:4px">Thread</div><div class="lrow"><span class="tg">${I('thread')}</span><span class="t" style="flex:0 1 auto">${thread}</span><span class="grow"></span><span class="meta">Not restored</span></div>` : '';
   return `<div class="mo" style="width:${PANEL}px;flex:none">
     <div class="mo-when cap"><i class="dot" style="--sh:${SPACES[space]}"></i>${space} · ${date}</div>
     <div class="mo-time">${fmt(at)}</div>
     <div class="mo-stretch">${nameHtml}<div class="span">${spanText}</div></div>
     <div class="mo-acts"><span class="btn primary${pressed ? ' press' : ''}" data-anchor="restore">Restore ${tabs.length} tabs</span><span class="btn">Open page</span></div>
-    <div class="shead">Today at ${fmt(at)}</div>
+    <div class="shead">${tabs.length} tabs open at ${fmt(at)}</div>
     <div class="mo-list">${rows}${th}</div></div>`;
 }
 
@@ -668,7 +670,7 @@ function render(state) {
     case 'week': return sidebar({}) + libWith(weekView());
     case 'search': return sidebar({}) + libWith(searchView(), { search: 'tlb miss' });
     case 'restore': return sidebar({}) + libWith(dayView({ pressed: true }) + `<div class="pop confirm" data-confirm><h3>Restore 7 tabs</h3>
-        <p>They open in a new folder in School, each where you left it. Today stays as it is.</p>
+        <p>They open in a new folder in School, each where you left it. The tabs in your Today stay as they are.</p>
         <div class="field">${I('folder')}<span class="t">TLBs and paging<i class="caret"></i></span></div>
         <div class="acts"><span class="btn primary">Restore</span><span class="btn ghost">Cancel</span></div>
         <div class="foot2">Only the Wikipedia tab loads now. The rest load when you open them.</div></div>`);

@@ -456,15 +456,15 @@ Keys: Ctrl+Shift+H opens Rewind. Left and Right step one page visit. Shift steps
 |---|---|---|
 | Activity | tab opens, closes, moves and activations; a sidebar checkpoint every 15 minutes and after big changes; per visit the address, title, start, end, active time, scroll position, space and opener | on |
 | Page text | the visible main text when the user leaves the page, up to 20 KB, in SQLite full-text search | on, own switch |
-| Captures | one picture per visit, taken after 5 s in front and again at leaving if the page scrolled; 640 px wide WebP | on, own switch |
+| Captures | one picture per visit, taken after 5 s in front and again at leaving if the page scrolled; 960 px wide WebP (A7b review, 2026-12-08) | on, own switch |
 
 Never recorded: typed text, private windows, the Agent profile, tabs an agent is driving (those stay with their thread), pages showing a password or payment field, and skipped sites. A capture paints over every text field the user typed in.
 
 ### Disk
 
-- The estimate is 300 visits a day at about 35 KB per capture and 6 KB of text, so about 15 MB a day.
+- The estimate is 300 visits a day at about 35 KB per 640 px capture and 6 KB of text, so about 15 MB a day. A 960 px capture has 2.25 times the pixels, so A7a measures again at 960.
 - Rewind keeps 90 days or 2 GB, whichever comes first. It drops the oldest captures first, then text. Activity stays for as long as History does.
-- A7 measures three real days first. If a day passes 25 MB, captures drop to 480 px.
+- A7 measures three real days first. If a day passes 25 MB, captures drop to 640 px, then 480 px. If 960 px doesn't fit the budget on a typical day, captures stay at 640 px and the Rewind page never shows them wider than they are ([A7b spec](design/2026-12-08/a7b-rewind.md#change-to-a7a-captures-are-960-px-wide)).
 - Files sit in the profile folder with the same protection as history. Nothing syncs.
 
 ### Asking

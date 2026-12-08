@@ -350,8 +350,7 @@ pub struct Shell {
     /// A provider being signed in or out, and what the row says meanwhile.
     provider_busy: Option<(String, String)>,
     provider_checking: bool,
-    /// An Ask sent before any provider was signed in: it goes once Settings
-    /// closes with one.
+    /// An Ask sent with no provider; it goes once Settings closes with one.
     pending_ask: Option<(String, crate::command_bar::AskContext)>,
     build_info: (String, String),
     #[cfg(target_os = "windows")]

@@ -494,6 +494,12 @@ impl Shell {
 }
 
 impl Shell {
+    /// A tab's row reads as current only while its page is in front, not
+    /// under the Library or a thread.
+    pub(super) fn page_in_front(&self) -> bool {
+        self.library_view.is_none() && self.selected_thread.is_none()
+    }
+
     /// The address field's host and path. A thread's page reads as jaal's
     /// own address, as the Library's does.
     pub(super) fn shown_address(&self) -> (String, String) {

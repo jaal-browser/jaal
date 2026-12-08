@@ -1262,7 +1262,7 @@ impl Shell {
                 let id = saved.id;
                 let place = Place::Favorite(id);
                 let tab = self.tab_for(place);
-                let active = self.library_view.is_none() && tab.is_some() && tab == self.active;
+                let active = self.page_in_front() && tab.is_some() && tab == self.active;
                 let live = tab.and_then(|tab| self.row_for(tab));
                 let url = saved.url.clone();
                 let tile = div()
@@ -1467,7 +1467,7 @@ impl Shell {
                 let place = Place::Pinned(id);
                 let tab = self.tab_for(place);
                 let live = tab.and_then(|tab| self.row_for(tab));
-                let active = self.library_view.is_none() && tab.is_some() && tab == self.active;
+                let active = self.page_in_front() && tab.is_some() && tab == self.active;
                 title = live
                     .map(|row| row.title.clone())
                     .unwrap_or_else(|| saved.title.clone().into());
@@ -1586,7 +1586,7 @@ impl Shell {
     ) -> AnyElement {
         let theme = self.theme.clone();
         let tab = row.tab;
-        let active = self.library_view.is_none() && Some(tab) == self.active;
+        let active = self.page_in_front() && Some(tab) == self.active;
         let element = div()
             .id(("tab", super::tab_element_id(tab)))
             .group("tab")

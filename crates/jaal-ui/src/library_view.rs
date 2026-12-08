@@ -829,7 +829,6 @@ impl LibraryView {
         )
     }
 
-    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_downloads(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.data.theme;
         if self.data.downloads.is_empty() {
@@ -908,6 +907,7 @@ impl LibraryView {
 }
 
 impl Render for LibraryView {
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.data.theme.clone();
         let width = f32::from(window.viewport_size().width);

@@ -50,6 +50,8 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   jaal_status Snapshot(uint64_t epoch, Reply reply);
   jaal_status Screenshot(uint64_t epoch, Reply reply);
   jaal_status Act(uint64_t epoch, std::string_view request, Reply reply);
+  // The service stays attached to WebContents after a lease ends.
+  bool HasLease() const { return epoch_ != 0; }
   bool RequiresApproval() const;
   bool HoldApproval(base::DictValue request, ApprovalDecision decision);
   jaal_status ResolveApproval(uint64_t epoch, std::string_view id,

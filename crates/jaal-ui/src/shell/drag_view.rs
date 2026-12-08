@@ -8,319 +8,27 @@
 //! the layout put it as it is prepainted (`Slide`), in the same frame, and is
 //! drawn where its spring is, so a change of order never jumps.
 
+mod marks;
+mod selection;
+
+pub(super) use marks::Mark;
+use marks::{Motion, Slide};
+
 use super::Shell;
-use super::library_ops::ToastAction;
-use crate::drag::{self, Allowed, Dragged, Slot, SlotKind, Spring, Target, Tile};
+use crate::drag::{self, Allowed, Dragged, SlotKind, Target};
 use crate::log;
-use crate::menu::{Action, Entry};
-use crate::sidebar::{Id, Node, Place, Spot};
-use crate::{icons, motion};
+use crate::motion;
+use crate::sidebar::{Id, Node, Place};
 use gpui::{
-    AnyElement, App, Bounds, BoxShadow, Context, DispatchPhase, Element, ElementId, FontWeight,
-    GlobalElementId, InspectorElementId, IntoElement, KeyDownEvent, LayoutId, Modifiers,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderImage,
-    ScrollHandle, SharedString, Size, Window, anchored, canvas, deferred, div, point, prelude::*,
-    px,
+    AnyElement, Bounds, BoxShadow, Context, DispatchPhase, FontWeight, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderImage, SharedString, Size,
+    Window, anchored, canvas, deferred, div, point, prelude::*, px,
 };
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-/// Something in the sidebar whose place the last frame measured.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Mark {
-    Row(Dragged),
-    /// The gap in the pinned list or in Today.
-    Gap,
-    /// The gap among the favorites.
-    TileGap,
-    /// The space's name above its pinned list.
-    Label,
-    /// Today's heading and the New tab row.
-    TodayTop,
-    /// The room under Today's last tab.
-    TodayEnd,
-    /// The favorites' grid, or the drop zone that stands in for it.
-    Favorites,
-    /// A space's button in the foot.
-    Space(Id),
-}
-
-impl Mark {
-    /// In the scrolling lists. The favorites stay put above them.
-    fn scrolls(self) -> bool {
-        matches!(
-            self,
-            Mark::Row(Dragged::Tab(_) | Dragged::Node(_))
-                | Mark::Gap
-                | Mark::Label
-                | Mark::TodayTop
-                | Mark::TodayEnd
-        )
-    }
-}
-
-/// Where each row sits, frame to frame, and where it is drawn.
-#[derive(Default)]
-pub(super) struct Motion {
-    frame: u64,
-    last: Option<Instant>,
-    /// Seconds since the last frame, for the springs.
-    dt: f32,
-    /// Rows slide only while something is dragged and a moment after, so a
-    /// sidebar resize or a scroll never lags behind the pointer.
-    live: bool,
-    springs: HashMap<Mark, Slid>,
-    /// Where rows about to appear start from, in window DIPs: the dropped
-    /// card.
-    seeds: HashMap<Mark, (Point<f32>, Instant)>,
-    /// This frame's layout, in window DIPs, in the order prepainted.
-    marks: Vec<(Mark, Bounds<Pixels>)>,
-    /// What each list row's place means for a drop beside it.
-    kinds: HashMap<Mark, SlotKind>,
-    /// The lists' scroll. Springs in the lists work in the lists' own
-    /// coordinates, so a scroll moves every row at once instead of springing
-    /// them.
-    pub scroll: ScrollHandle,
-    /// The pressed row follows the pointer before the press becomes a drag.
-    nudge: Option<(Mark, Point<Pixels>)>,
-}
-
-struct Slid {
-    x: Spring,
-    y: Spring,
-    seen: u64,
-    offset: Point<Pixels>,
-}
-
-impl Slid {
-    fn at(at: Point<f32>, frame: u64) -> Slid {
-        Slid {
-            x: Spring::at(at.x),
-            y: Spring::at(at.y),
-            seen: frame,
-            offset: Point::default(),
-        }
-    }
-}
-
-/// How far the gap may jump and still slide: further, between lists, it
-/// just appears.
-const GAP_SLIDE_LIMIT: f32 = 120.;
-
-impl Motion {
-    fn begin_frame(&mut self, live: bool) {
-        let now = Instant::now();
-        // The first frame after a quiet spell is one frame, not the spell.
-        self.dt = self
-            .last
-            .map(|last| (now - last).as_secs_f32())
-            .unwrap_or(0.)
-            .min(0.02);
-        self.last = Some(now);
-        self.frame += 1;
-        self.live = live;
-        if !live {
-            self.springs.clear();
-        }
-        self.seeds
-            .retain(|_, (_, at)| at.elapsed() < Duration::from_secs(1));
-        self.marks.clear();
-        self.kinds.clear();
-    }
-
-    /// Records where the layout put `mark` and returns how far from there it
-    /// is drawn.
-    fn place(&mut self, mark: Mark, bounds: Bounds<Pixels>, window: &mut Window) -> Point<Pixels> {
-        self.marks.push((mark, bounds));
-        let nudge = match self.nudge {
-            Some((pressed, by)) if pressed == mark => by,
-            _ => Point::default(),
-        };
-        if !self.live {
-            return nudge;
-        }
-        let scroll = if mark.scrolls() {
-            self.scroll.offset()
-        } else {
-            Point::default()
-        };
-        let (sx, sy) = (f32::from(scroll.x), f32::from(scroll.y));
-        let natural = point(
-            f32::from(bounds.origin.x) - sx,
-            f32::from(bounds.origin.y) - sy,
-        );
-        let (frame, dt) = (self.frame, self.dt);
-        let seed = self
-            .seeds
-            .remove(&mark)
-            .map(|(at, _)| point(at.x - sx, at.y - sy));
-        let slid = self
-            .springs
-            .entry(mark)
-            .or_insert_with(|| Slid::at(natural, frame));
-        let gap = matches!(mark, Mark::Gap | Mark::TileGap);
-        if let Some(seed) = seed {
-            *slid = Slid::at(seed, frame);
-        } else if slid.seen + 1 < frame
-            || (gap && (slid.y.position - natural.y).abs() > GAP_SLIDE_LIMIT)
-        {
-            // Not drawn last frame: it arrives where it is.
-            *slid = Slid::at(natural, frame);
-        } else {
-            slid.x.step(natural.x, dt);
-            slid.y.step(natural.y, dt);
-        }
-        slid.seen = frame;
-        if slid.x.settled(natural.x) && slid.y.settled(natural.y) {
-            *slid = Slid::at(natural, frame);
-        } else {
-            window.request_animation_frame();
-        }
-        slid.offset = point(
-            px(slid.x.position - natural.x),
-            px(slid.y.position - natural.y),
-        );
-        slid.offset + nudge
-    }
-
-    fn seed(&mut self, mark: Mark, at: Point<f32>) {
-        self.seeds.insert(mark, (at, Instant::now()));
-    }
-
-    /// Where `mark` was drawn last frame, its spring included.
-    fn drawn(&self, mark: Mark) -> Option<Bounds<Pixels>> {
-        let (_, bounds) = self.marks.iter().find(|(other, _)| *other == mark)?;
-        let offset = self
-            .springs
-            .get(&mark)
-            .map(|slid| slid.offset)
-            .unwrap_or_default();
-        Some(Bounds::new(bounds.origin + offset, bounds.size))
-    }
-
-    fn mark_at(&self, at: Point<Pixels>, which: impl Fn(Mark) -> bool) -> Option<Mark> {
-        self.marks
-            .iter()
-            .find(|(mark, bounds)| which(*mark) && bounds.contains(&at))
-            .map(|(mark, _)| *mark)
-    }
-
-    /// The lists' rows top to bottom, for `drag::list_target`.
-    fn slots(&self) -> Vec<Slot> {
-        let mut slots: Vec<Slot> = self
-            .marks
-            .iter()
-            .filter_map(|(mark, bounds)| {
-                let kind = match mark {
-                    Mark::Gap => SlotKind::Gap,
-                    Mark::Row(Dragged::Tab(_) | Dragged::Node(_))
-                    | Mark::Label
-                    | Mark::TodayTop
-                    | Mark::TodayEnd => self.kinds.get(mark)?.clone(),
-                    _ => return None,
-                };
-                Some(Slot {
-                    kind,
-                    top: bounds.top().into(),
-                    bottom: bounds.bottom().into(),
-                })
-            })
-            .collect();
-        slots.sort_by(|a, b| a.top.total_cmp(&b.top));
-        slots
-    }
-
-    fn tiles(&self) -> Vec<Tile> {
-        self.marks
-            .iter()
-            .filter_map(|(mark, bounds)| {
-                let id = match mark {
-                    Mark::Row(Dragged::Favorite(id)) => Some(*id),
-                    Mark::TileGap => None,
-                    _ => return None,
-                };
-                Some(Tile {
-                    id,
-                    left: bounds.left().into(),
-                    top: bounds.top().into(),
-                    right: bounds.right().into(),
-                    bottom: bounds.bottom().into(),
-                })
-            })
-            .collect()
-    }
-}
-
-/// Draws its child where `Motion` says, and tells it where the layout put
-/// the child.
-pub(super) struct Slide {
-    mark: Mark,
-    motion: Rc<RefCell<Motion>>,
-    child: AnyElement,
-}
-
-impl IntoElement for Slide {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
-impl Element for Slide {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        // The child's own layout is this element's: Slide takes no room.
-        (self.child.request_layout(window, cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let offset = self.motion.borrow_mut().place(self.mark, bounds, window);
-        // The offset moves the child's hitboxes too, so the pointer meets
-        // rows where they are drawn.
-        window.with_element_offset(offset, |window| self.child.prepaint(window, cx));
-    }
-
-    fn paint(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.child.paint(window, cx);
-    }
-}
 
 /// What the lifted card shows.
 #[derive(Clone)]
@@ -358,8 +66,9 @@ pub(super) struct DragView {
     lift: Option<Lift>,
     /// Dropped rows put their lifted look down over a moment.
     settling: HashMap<Dragged, Instant>,
-    /// The card fading out after its rows went to another space.
-    leaving: Option<(Lift, Instant)>,
+    /// The card after a drop, gliding onto the row it became and fading.
+    /// Rows that went to another space have no row here: it fades in place.
+    leaving: Option<(Lift, Instant, Option<Dragged>)>,
     live_until: Option<Instant>,
     /// How far the lists were scrolled and where the favorites were, as
     /// last logged.
@@ -481,7 +190,7 @@ impl Shell {
             .drag
             .leaving
             .as_ref()
-            .is_some_and(|(_, at)| at.elapsed().as_secs_f32() >= LEAVE_SECS)
+            .is_some_and(|(_, at, _)| at.elapsed().as_secs_f32() >= LEAVE_SECS)
         {
             self.drag.leaving = None;
         }
@@ -610,18 +319,34 @@ impl Shell {
                 .lifted
                 .map(|at| motion::ease_out(at.elapsed().as_secs_f32() / drag::LIFT_SECS))
                 .unwrap_or(0.);
-            layer.push(self.render_card(lift, t, 1.));
+            layer.push(self.render_card(lift, t, 1., None));
         }
-        if let Some((lift, at)) = &self.drag.leaving {
-            let t = (at.elapsed().as_secs_f32() / LEAVE_SECS).clamp(0., 1.);
-            layer.push(self.render_card(lift, 1. - t * 0.6, 1. - motion::ease_out(t)));
+        if let Some((lift, at, row)) = &self.drag.leaving {
+            let t = motion::ease_out((at.elapsed().as_secs_f32() / LEAVE_SECS).clamp(0., 1.));
+            let onto = row
+                .and_then(|row| self.drag.motion.borrow().drawn(Mark::Row(row)))
+                .map(|bounds| (bounds.origin, t));
+            // A card landing on its row stays solid until it is nearly there.
+            let opacity = if onto.is_some() {
+                1. - t * t * t
+            } else {
+                1. - t
+            };
+            layer.push(self.render_card(lift, 1. - t, opacity, onto));
         }
         layer
     }
 
     /// The lifted rows: the pressed one on top of the others, with how many
-    /// there are. `lift` runs 0 to 1 as it rises.
-    fn render_card(&self, lift: &Lift, lift_t: f32, opacity: f32) -> AnyElement {
+    /// there are. `lift` runs 0 to 1 as it rises. `onto` is a row's place
+    /// and how far, 0 to 1, the card has moved from the pointer onto it.
+    fn render_card(
+        &self,
+        lift: &Lift,
+        lift_t: f32,
+        opacity: f32,
+        onto: Option<(Point<Pixels>, f32)>,
+    ) -> AnyElement {
         let theme = &self.theme;
         let scale = 1. + (drag::LIFT_SCALE - 1.) * lift_t.clamp(0., 1.);
         let width = f32::from(lift.size.width) * scale;
@@ -629,10 +354,14 @@ impl Shell {
         // It rises off the row a little to the right and up, as the
         // design's `.row.drag` does, so the row's place shows under it.
         let t = lift_t.clamp(0., 1.);
-        let origin = point(
+        let held = point(
             lift.pointer.x - lift.grab.x * scale + px(drag::LIFT_SHIFT.0 * t),
             lift.pointer.y - lift.grab.y * scale + px(drag::LIFT_SHIFT.1 * t),
         );
+        let origin = match onto {
+            Some((place, k)) => held + (place - held) * k,
+            None => held,
+        };
         let card = &lift.card;
         let count = lift.rows.len();
         let face = div()
@@ -893,10 +622,8 @@ impl Shell {
         };
         if target != lift.target {
             lift.hover = match target {
-                Some(Target::Into(_)) => Some((target.unwrap(), Instant::now())),
-                Some(Target::Space(space)) if space != active => {
-                    Some((target.unwrap(), Instant::now()))
-                }
+                Some(hit @ Target::Into(_)) => Some((hit, Instant::now())),
+                Some(hit @ Target::Space(space)) if space != active => Some((hit, Instant::now())),
                 _ => None,
             };
             lift.target = target;
@@ -953,18 +680,16 @@ impl Shell {
                 lift.rows.clone()
             }
         };
-        // The rows come down from where the card was, each to its place.
-        let at = point(
-            f32::from(lift.pointer.x - lift.grab.x),
-            f32::from(lift.pointer.y - lift.grab.y),
-        );
-        {
-            let mut motion = self.drag.motion.borrow_mut();
-            for row in &landed {
-                motion.seed(Mark::Row(*row), at);
-                self.drag.settling.insert(*row, now);
-            }
+        // The rows are in their places at once, so a click right after the
+        // drop finds them there. The card glides onto the first and fades,
+        // and they put their lifted look down meanwhile.
+        for row in &landed {
+            self.drag.settling.insert(*row, now);
         }
+        let onto = match target {
+            Some(Target::Space(_)) => None,
+            _ => landed.first().copied(),
+        };
         if self.layout.active_space != lift.from_space {
             if target.is_none() {
                 self.set_active_space(lift.from_space, false, cx);
@@ -979,9 +704,7 @@ impl Shell {
                 self.set_active_space(space, true, cx);
             }
         }
-        if matches!(target, Some(Target::Space(_))) {
-            self.drag.leaving = Some((lift, now));
-        } else if drop && landed.len() > 1 {
+        if onto.is_some() && drop && landed.len() > 1 {
             let order = self.row_order();
             self.selection.set(
                 landed
@@ -990,248 +713,7 @@ impl Shell {
                     .collect(),
             );
         }
-    }
-
-    // Selection ---------------------------------------------------------
-
-    /// A click on a row with Ctrl or Shift selects; a plain click clears the
-    /// selection and is the row's own click. True when it selected.
-    pub(super) fn click_row(
-        &mut self,
-        row: Dragged,
-        modifiers: Modifiers,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if modifiers.secondary() && row.section() != drag::Section::Favorites {
-            self.selection.toggle(row);
-        } else if modifiers.shift && row.section() != drag::Section::Favorites {
-            let order = self.row_order();
-            let active = self.active_selectable();
-            self.selection.extend(row, &order, active);
-        } else {
-            if !self.selection.is_empty() {
-                cx.notify();
-            }
-            self.selection.click(row);
-            return false;
-        }
-        log(&format!("ui: {} rows selected", self.selection.len()));
-        cx.notify();
-        true
-    }
-
-    /// Esc, and Shift+Up and Shift+Down while the sidebar has the keyboard.
-    pub(super) fn sidebar_key(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let key = event.keystroke.key.as_str();
-        let modifiers = event.keystroke.modifiers;
-        if key == "escape" {
-            if self.dragging() {
-                self.finish_drag(false, cx);
-                cx.stop_propagation();
-            } else if !self.selection.is_empty() && self.focus_handle.is_focused(window) {
-                self.selection.clear();
-                cx.stop_propagation();
-                cx.notify();
-            }
-            return;
-        }
-        let plain_shift =
-            modifiers.shift && !modifiers.control && !modifiers.alt && !modifiers.platform;
-        if (key == "up" || key == "down") && plain_shift && self.focus_handle.is_focused(window) {
-            let order = self.row_order();
-            let active = self.active_selectable();
-            self.selection.step(key == "down", &order, active);
-            log(&format!("ui: {} rows selected", self.selection.len()));
-            cx.stop_propagation();
-            cx.notify();
-        }
-    }
-
-    /// The selected rows, a folder's own rows left to the folder.
-    fn selected_rows(&self) -> Vec<Dragged> {
-        let order = self.row_order();
-        let Some(first) = self.selection.ordered(&order).first().copied() else {
-            return Vec::new();
-        };
-        drag::picked_up(first, &self.selection, &order, |id| {
-            self.layout.descendants(id)
-        })
-    }
-
-    /// The menu for a right-click on a row that is part of a selection.
-    pub(super) fn selection_menu(&self) -> Vec<Entry> {
-        let rows = self.selected_rows();
-        let count = rows.len();
-        let today = rows.iter().any(|row| matches!(row, Dragged::Tab(_)));
-        let mut entries = vec![Entry::item(
-            Some(icons::FOLDER),
-            format!("New folder with {count} tabs"),
-            Action::FolderFromSelection,
-        )];
-        let space = self.layout.active_space;
-        let others: Vec<Entry> = self
-            .layout
-            .spaces
-            .iter()
-            .filter(|other| other.id != space)
-            .map(|other| {
-                Entry::item(
-                    Some(crate::space_icon::menu_icon(&other.icon)),
-                    other.name.clone(),
-                    Action::MoveSelectionToSpace(other.id),
-                )
-            })
-            .collect();
-        if !others.is_empty() {
-            entries.push(Entry::submenu(Some(icons::SPACES), "Move to space", others));
-        }
-        entries.push(if today {
-            Entry::item(Some(icons::PIN), "Pin", Action::PinSelection)
-        } else {
-            Entry::item(Some(icons::PIN), "Unpin", Action::UnpinSelection)
-        });
-        entries.push(Entry::item(
-            Some(icons::STAR),
-            "Add to favorites",
-            Action::FavoriteSelection,
-        ));
-        entries.push(Entry::Separator);
-        entries.push(Entry::item(
-            Some(icons::LINK),
-            "Copy links",
-            Action::CopyLink(self.selection_links()),
-        ));
-        entries.push(
-            Entry::item(
-                Some(icons::CLOSE),
-                format!("Close {count} tabs"),
-                Action::CloseSelection,
-            )
-            .with_shortcut(crate::shortcut_label("Ctrl+W")),
-        );
-        entries
-    }
-
-    fn selection_links(&self) -> String {
-        self.selected_rows()
-            .into_iter()
-            .filter_map(|row| match row {
-                Dragged::Tab(tab) => self.row_for(tab).map(|row| row.url.clone()),
-                Dragged::Node(id) | Dragged::Favorite(id) => {
-                    self.layout.saved(id).map(|saved| saved.url.clone())
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
-    /// Carries out a selection menu item: each row is dropped where the
-    /// item says, in the order shown.
-    pub(super) fn run_selection_action(&mut self, action: &Action, cx: &mut Context<Self>) {
-        let rows = self.selected_rows();
-        match action {
-            Action::FolderFromSelection => {
-                let (id, folder) = self.new_folder();
-                let space = self.layout.active_space;
-                // Where the first pinned row was, or the end of the list.
-                let spot = rows
-                    .iter()
-                    .find_map(|row| match row {
-                        Dragged::Node(id) => Some(Spot::Before(*id)),
-                        _ => None,
-                    })
-                    .unwrap_or(Spot::End);
-                self.layout.put_node(space, folder, spot);
-                for row in &rows {
-                    self.drop_on(Target::Into(id), *row, cx);
-                }
-                log(&format!("ui: new folder with {} rows", rows.len()));
-                self.start_rename(id, cx);
-            }
-            Action::MoveSelectionToSpace(space) => {
-                for row in &rows {
-                    self.drop_on(Target::Space(*space), *row, cx);
-                }
-            }
-            Action::PinSelection => {
-                for row in rows.iter().filter(|row| matches!(row, Dragged::Tab(_))) {
-                    self.drop_on(Target::PINNED_END, *row, cx);
-                }
-            }
-            Action::UnpinSelection => {
-                for row in &rows {
-                    if let Dragged::Node(id) = row
-                        && matches!(self.layout.node(*id), Some(Node::Item(_)))
-                    {
-                        self.drop_on(Target::TodayEnd, *row, cx);
-                    }
-                }
-            }
-            Action::FavoriteSelection => {
-                for row in &rows {
-                    if !matches!(row, Dragged::Node(id) if matches!(self.layout.node(*id), Some(Node::Folder { .. })))
-                    {
-                        self.drop_on(Target::FavoritesEnd, *row, cx);
-                    }
-                }
-            }
-            Action::CloseSelection => self.close_selection(cx),
-            _ => {}
-        }
-        self.selection.clear();
-    }
-
-    /// Closes the selected rows' tabs. Today's go to the Library, and a
-    /// toast can bring them back.
-    pub(super) fn close_selection(&mut self, cx: &mut Context<Self>) {
-        let rows = self.selected_rows();
-        let mut today = Vec::new();
-        let mut pinned = Vec::new();
-        for row in rows {
-            match row {
-                Dragged::Tab(tab) => today.push(tab),
-                Dragged::Node(id) if matches!(self.layout.node(id), Some(Node::Item(_))) => {
-                    pinned.push(id)
-                }
-                Dragged::Node(_) | Dragged::Favorite(_) => {}
-            }
-        }
-        let count = today.len() + pinned.len();
-        log(&format!("ui: close {count} selected tabs"));
-        // Pinned ones close into the Library as the row's X does. Undo
-        // reopens the last closes, pins included, as Ctrl+Shift+T does.
-        for id in pinned {
-            self.close_pin(id, cx);
-        }
-        for tab in today {
-            self.close_tab_in_place(tab);
-        }
-        self.selection.clear();
-        if count > 0 {
-            self.show_toast(
-                if count == 1 {
-                    "Closed a tab".into()
-                } else {
-                    format!("Closed {count} tabs")
-                },
-                Some(("Undo", ToastAction::Reopen(count))),
-                cx,
-            );
-        }
-        cx.notify();
-    }
-
-    /// While the sidebar has the keyboard, not a text field.
-    pub(super) fn typing(&self, window: &Window, cx: &App) -> bool {
-        window.is_window_active()
-            && window
-                .focused(cx)
-                .is_some_and(|focused| focused != self.focus_handle && focused != self.menu_focus)
+        self.drag.leaving = Some((lift, now, onto));
     }
 }
 

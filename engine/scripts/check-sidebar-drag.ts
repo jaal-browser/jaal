@@ -97,8 +97,9 @@ async function check(theme: "light" | "dark") {
     await sleep(3000);
     record(name("the seeded favorite and folder load"), layout().favorites.length === 1 && pinned().length === 1, JSON.stringify(pinned().map((node) => node.title)));
 
-    // d, the fourth Today tab, dragged up to b's place: a, d, b, c.
-    ps("postdrag", hwnd(), px(X), px(TODAY_FIRST + 3 * ROW), px(X), px(TODAY_FIRST + ROW));
+    // d, the fourth Today tab, dragged up past b's middle: a, d, b, c. Exactly
+    // on the middle is the tie where the gap could go either way.
+    ps("postdrag", hwnd(), px(X), px(TODAY_FIRST + 3 * ROW), px(X), px(TODAY_FIRST + ROW - 6));
     await settle();
     const dropped = /ui: dropped 1 rows on TodayTab/.test(readLog(log)) && /TabMoved/.test(readLog(log));
     record(name("dragging a Today tab up moves it there"), dropped, dropped ? "the engine moved the tab" : "no drop on a Today tab in the log");

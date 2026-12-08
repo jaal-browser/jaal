@@ -10,6 +10,9 @@ use gpui::{
 };
 use jaal_engine::{Placement, Tab};
 
+mod toast;
+pub(super) use toast::{Toast, ToastAction};
+
 use super::{RecentClose, Shell, TabClose};
 use crate::downloads;
 use crate::icons;
@@ -20,7 +23,6 @@ use crate::sidebar::{Id, Node, Place};
 
 /// How often snoozed tabs and sleepy tabs are looked at.
 const TICK: Duration = Duration::from_secs(30);
-const TOAST_FOR: Duration = Duration::from_millis(6500);
 
 /// What a tab showed while it was open.
 pub(super) struct Track {
@@ -44,22 +46,6 @@ enum Reopen {
     Library,
     Wake,
     UndoClose,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ToastAction {
-    /// Opens the task again, out of Later.
-    Undo(Id),
-    /// Takes a task that keeps being snoozed out of Later.
-    CloseIt(Id),
-    /// Reopens the last tabs closed, as Ctrl+Shift+T that many times.
-    Reopen(usize),
-}
-
-pub(super) struct Toast {
-    pub text: String,
-    pub action: Option<(&'static str, ToastAction)>,
-    pub shown: Instant,
 }
 
 impl Shell {
@@ -579,86 +565,6 @@ impl Shell {
                 jaal_engine::ViewOptions::opaque(placement),
             );
         }
-    }
-
-    // Toasts ------------------------------------------------------------------
-
-    pub(super) fn show_toast(
-        &mut self,
-        text: String,
-        action: Option<(&'static str, ToastAction)>,
-        cx: &mut Context<Self>,
-    ) {
-        let shown = Instant::now();
-        self.toast = Some(Toast {
-            text,
-            action,
-            shown,
-        });
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(TOAST_FOR).await;
-            let _ = this.update(cx, |this, cx| {
-                if this
-                    .toast
-                    .as_ref()
-                    .is_some_and(|toast| toast.shown == shown)
-                {
-                    this.toast = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn run_toast(&mut self, action: ToastAction, cx: &mut Context<Self>) {
-        self.toast = None;
-        match action {
-            ToastAction::Undo(id) => self.open_task(id, cx),
-            ToastAction::Reopen(count) => {
-                for _ in 0..count {
-                    self.reopen_closed_tab(cx);
-                }
-            }
-            ToastAction::CloseIt(id) => {
-                if let Some(task) = self.library.task_mut(id) {
-                    task.later = None;
-                }
-                self.save_library(cx);
-            }
-        }
-        cx.notify();
-    }
-
-    pub(super) fn render_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let toast = self.toast.as_ref()?;
-        let theme = &self.theme;
-        Some(
-            div()
-                .mt(px(6.))
-                .min_h(px(38.))
-                .flex_none()
-                .px(px(12.))
-                .py(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .rounded(px(11.))
-                .bg(if theme.dark { theme.raised } else { theme.ink })
-                .text_color(if theme.dark { theme.ink } else { theme.raised })
-                .text_size(px(12.5))
-                // min_w_0 lets a long line wrap inside the sidebar.
-                .child(div().flex_1().min_w_0().child(toast.text.clone()))
-                .children(toast.action.map(|(label, action)| {
-                    div()
-                        .id("toast-action")
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| this.run_toast(action, cx)))
-                }))
-                .into_any_element(),
-        )
     }
 
     /// "3 tabs went to the Library · Review", at the top of Today.

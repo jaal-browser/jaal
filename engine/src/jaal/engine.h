@@ -251,12 +251,23 @@ class Engine : public TabStripModelObserver,
   jaal_status ImportPasswordsCsv(jaal_handle window, const char* path);
   jaal_status ImportStatus(char* json, uint32_t json_size, uint32_t* out_size);
 
-  jaal_status BrowserLeaseStart(jaal_handle tab, uint64_t* out_epoch);
+  jaal_status BrowserLeaseStart(jaal_handle tab, uint64_t* out_epoch,
+                               bool guarded = false,
+                               const GURL* initial_url = nullptr);
   jaal_status BrowserLeaseEnd(jaal_handle tab, uint64_t epoch);
+  jaal_status BrowserLeasePause(jaal_handle tab, uint64_t epoch);
   jaal_status BrowserSnapshot(jaal_handle tab, uint64_t epoch,
-                             jaal_browser_reply reply, void* user_data);
+                              jaal_browser_reply reply, void* user_data);
+  jaal_status RewindReadPage(jaal_handle tab, const char* url, uint32_t width,
+                            jaal_rewind_reply reply, void* user_data);
   jaal_status BrowserAct(jaal_handle tab, uint64_t epoch, const char* request,
                         jaal_browser_reply reply, void* user_data);
+  jaal_status BrowserScreenshot(jaal_handle tab, uint64_t epoch,
+                                jaal_browser_reply reply, void* user_data);
+  jaal_status BrowserApprovalResolve(jaal_handle tab, uint64_t epoch,
+                                      const char* request_id, bool approve);
+  jaal_status BrowserOpenLeased(jaal_handle window, const char* url,
+                                jaal_handle* out_tab, uint64_t* out_epoch);
   jaal_status WindowSetPaint(jaal_handle window,
                              const jaal_window_paint* paint);
   jaal_status WindowSetStyle(jaal_handle window,
@@ -342,6 +353,7 @@ class Engine : public TabStripModelObserver,
     uint32_t favicon = 0;
     int index = -1;
     bool window_closing = false;
+    bool closed_before_commit = false;
     int find_matches = 0;
     int find_active = 0;
     bool find_final = false;

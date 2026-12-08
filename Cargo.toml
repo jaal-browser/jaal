@@ -4,6 +4,7 @@ members = [
   "crates/jaal-engine-sys",
   "crates/jaal-engine",
   "crates/jaal-launcher",
+  "crates/jaal-quickjs",
   "crates/jaal-shared",
   "crates/jaal-ui-hello",
   "crates/jaal-ui",

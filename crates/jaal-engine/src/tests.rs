@@ -1,6 +1,7 @@
 //! Drives the safe API the way a UI library does, against a fake engine
 //! table, and checks exactly what crosses the C boundary.
 
+mod browser_service;
 use super::*;
 use std::cell::RefCell;
 use std::sync::Mutex;
@@ -747,129 +748,6 @@ fn abi_1_14_keeps_restored_tabs_and_requires_1_15_for_overlays() {
 }
 
 #[test]
-fn browser_service_is_gated_and_delivers_a_json_reply() {
-    type Pending = (sys::jaal_browser_reply, *mut c_void);
-    thread_local! {
-        static PENDING: std::cell::Cell<Option<Pending>> = const { std::cell::Cell::new(None) };
-    }
-    unsafe extern "C" fn start(_tab: sys::jaal_handle, out: *mut u64) -> sys::jaal_status {
-        // SAFETY: browser_lease_start supplies writable epoch storage.
-        unsafe { out.write(41) };
-        sys::jaal_status::JAAL_OK
-    }
-    unsafe extern "C" fn snapshot(
-        _tab: sys::jaal_handle,
-        epoch: u64,
-        reply: sys::jaal_browser_reply,
-        context: *mut c_void,
-    ) -> sys::jaal_status {
-        if epoch != 41 {
-            return sys::jaal_status::JAAL_ERR_GONE;
-        }
-        PENDING.set(Some((reply, context)));
-        sys::jaal_status::JAAL_OK
-    }
-
-    let _guard = reset();
-    let mut table = *fake_table(ABI_MAJOR);
-    table.abi_minor = 15;
-    table.browser_lease_start = Some(start);
-    table.browser_snapshot = Some(snapshot);
-    let tab = Tab(sys::jaal_handle {
-        slot: 5,
-        generation: 9,
-    });
-    let older = engine_with(Box::leak(Box::new(table))).unwrap();
-    assert_eq!(older.browser_lease_start(tab), Err(Error::Unsupported));
-
-    table.abi_minor = 16;
-    let engine = engine_with(Box::leak(Box::new(table))).unwrap();
-    let lease = engine.browser_lease_start(tab).unwrap();
-    assert_eq!(lease, BrowserLease { tab, epoch: 41 });
-    let observed = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let browser_reply = observed.clone();
-    engine
-        .browser_snapshot(lease, move |result| {
-            *browser_reply.borrow_mut() = Some(result)
-        })
-        .unwrap();
-    assert!(observed.borrow().is_none());
-    let (reply, context) = PENDING.take().unwrap();
-    // SAFETY: this is the pending callback and a live C string for its reply.
-    unsafe {
-        reply.unwrap()(
-            context,
-            sys::jaal_status::JAAL_OK,
-            c"{\"nodes\":[]}".as_ptr(),
-        );
-    }
-    assert_eq!(
-        *observed.borrow(),
-        Some(Ok(serde_json::json!({"nodes": []})))
-    );
-    assert_eq!(
-        engine.browser_snapshot(BrowserLease { tab, epoch: 40 }, |_| panic!(
-            "stale callback"
-        )),
-        Err(Error::Gone),
-    );
-    assert!(PENDING.take().is_none());
-}
-
-#[test]
-fn browser_lease_event_requires_the_abi_and_full_field() {
-    let tab = Tab(sys::jaal_handle {
-        slot: 8,
-        generation: 2,
-    });
-    let mut event = sys::jaal_event {
-        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
-        kind: sys::jaal_event_kind::JAAL_EVENT_BROWSER_LEASE_PAUSED,
-        tab: tab.raw(),
-        lease_epoch: 71,
-        ..Default::default()
-    };
-    // SAFETY: the raw test event is fully allocated and has no string pointers.
-    unsafe {
-        assert_eq!(
-            event_from_raw_for_abi(&event, 16),
-            Event::BrowserLeasePaused(BrowserLease { tab, epoch: 71 })
-        );
-        assert_eq!(
-            event_from_raw_for_abi(&event, 15),
-            Event::Unknown(event.kind.0)
-        );
-        event.struct_size = std::mem::offset_of!(sys::jaal_event, lease_epoch) as u32;
-        assert_eq!(
-            event_from_raw_for_abi(&event, 16),
-            Event::Unknown(event.kind.0)
-        );
-    }
-}
-
-#[cfg(feature = "mock")]
-#[test]
-fn browser_service_requires_chromium() {
-    let (mock, _) = mock::MockEngine::new();
-    let tab = Tab(sys::jaal_handle {
-        slot: 1,
-        generation: 1,
-    });
-    let lease = BrowserLease { tab, epoch: 1 };
-    let engine = mock.engine();
-    assert_eq!(engine.browser_lease_start(tab), Err(Error::NotInMock));
-    assert_eq!(engine.browser_lease_end(lease), Err(Error::NotInMock));
-    assert_eq!(
-        engine.browser_snapshot(lease, |_| {}),
-        Err(Error::NotInMock)
-    );
-    assert_eq!(
-        engine.browser_act(lease, &serde_json::json!([]), |_| {}),
-        Err(Error::NotInMock)
-    );
-}
-
-#[test]
 fn abi_1_19_keeps_composer_and_requires_1_20_for_site_autoplay() {
     unsafe extern "C" fn refresh(_window: sys::jaal_handle) -> sys::jaal_status {
         sys::jaal_status::JAAL_OK
@@ -1110,6 +988,7 @@ fn events_reach_the_handler_with_their_strings_copied() {
                     generation: 1
                 }),
                 window_closing: false,
+                closed_before_commit: false,
             },
             Event::Unknown(77),
         ]
@@ -1865,52 +1744,7 @@ fn inserted_and_moved_tabs_carry_their_index_and_an_older_engine_none() {
     assert!(matches!(&seen[2], Event::TabInserted(state) if state.index.is_none()));
 }
 
-#[test]
-fn a_tab_removed_with_its_window_says_so_and_an_older_engine_never_does() {
-    let _guard = reset();
-    let engine = engine_with(fake_table(ABI_MAJOR)).unwrap();
-    let seen = std::rc::Rc::new(RefCell::new(Vec::new()));
-    let sink_seen = seen.clone();
-    engine
-        .on_event(move |event| sink_seen.borrow_mut().push(event))
-        .unwrap();
-    let (sink, user_data) =
-        RECORD.with_borrow(|r| (r.sink.unwrap(), r.sink_user_data as *mut c_void));
-    let tab = sys::jaal_handle {
-        slot: 4,
-        generation: 2,
-    };
-    let removed = sys::jaal_event {
-        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
-        kind: sys::jaal_event_kind::JAAL_EVENT_TAB_REMOVED,
-        tab,
-        window_closing: 1,
-        ..Default::default()
-    };
-    let older = sys::jaal_event {
-        struct_size: std::mem::offset_of!(sys::jaal_event, index) as u32,
-        ..removed
-    };
-    // SAFETY: the events are valid for the calls.
-    unsafe {
-        sink(user_data, &removed);
-        sink(user_data, &older);
-    }
-
-    assert_eq!(
-        *seen.borrow(),
-        vec![
-            Event::TabRemoved {
-                tab: Tab(tab),
-                window_closing: true
-            },
-            Event::TabRemoved {
-                tab: Tab(tab),
-                window_closing: false
-            },
-        ]
-    );
-}
+mod tab_close;
 
 #[test]
 fn tab_command_passes_chromes_command_and_reports_one_turned_off() {

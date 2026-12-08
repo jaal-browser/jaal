@@ -65,8 +65,7 @@ impl Shell {
     }
 
     /// Starts the clock that wakes snoozed tabs and puts sleepy ones away.
-    /// It also runs once at start, which catches up on what woke while jaal
-    /// was closed.
+    /// It catches up on tabs that woke while jaal was closed.
     pub(super) fn start_library_clock(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
@@ -81,6 +80,7 @@ impl Shell {
     }
 
     fn library_tick(&mut self, cx: &mut Context<Self>) {
+        self.rewind_checkpoint();
         if self.restoring.is_some() {
             return;
         }

@@ -52,6 +52,7 @@ pub mod mock;
 pub mod motion;
 pub mod onboarding;
 mod overlay;
+pub mod rewind;
 mod search_bangs;
 mod settings;
 mod settings_view;
@@ -65,6 +66,7 @@ mod swipe;
 mod taskbar;
 pub mod text_input;
 pub mod theme;
+mod thread_browser_view;
 mod thread_view;
 pub mod ui;
 #[cfg(windows)]

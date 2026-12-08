@@ -44,6 +44,26 @@ class TabInterface;
 namespace jaal {
 
 jaal_status ApiOpenAgentWindow(jaal_browser_reply reply, void* user_data);
+jaal_status ApiBrowserLeaseStart(jaal_handle tab, uint64_t* out_epoch);
+jaal_status ApiBrowserLeaseStartGuarded(jaal_handle tab, uint64_t* out_epoch);
+jaal_status ApiBrowserApprovalResolve(jaal_handle tab, uint64_t epoch,
+                                      const char* request_id, uint8_t approve);
+jaal_status ApiBrowserOpenLeased(jaal_handle window, const char* url,
+                                 jaal_handle* out_tab, uint64_t* out_epoch);
+jaal_status ApiBrowserLeaseEnd(jaal_handle tab, uint64_t epoch);
+jaal_status ApiBrowserLeaseSetOverlay(jaal_handle tab, uint64_t epoch,
+                                      const jaal_agent_overlay* style);
+jaal_status ApiBrowserLeaseChanges(jaal_handle tab, uint64_t epoch,
+                                   jaal_browser_reply reply, void* user_data);
+jaal_status ApiBrowserLeaseResume(jaal_handle tab, uint64_t epoch,
+                                  uint64_t* out_epoch);
+jaal_status ApiBrowserLeasePause(jaal_handle tab, uint64_t epoch);
+jaal_status ApiBrowserSnapshot(jaal_handle tab, uint64_t epoch,
+                               jaal_browser_reply reply, void* user_data);
+jaal_status ApiBrowserScreenshot(jaal_handle tab, uint64_t epoch,
+                                 jaal_browser_reply reply, void* user_data);
+jaal_status ApiBrowserAct(jaal_handle tab, uint64_t epoch, const char* request,
+                          jaal_browser_reply reply, void* user_data);
 
 class Importer;
 class BrowserService;

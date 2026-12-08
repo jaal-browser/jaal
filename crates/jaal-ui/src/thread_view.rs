@@ -51,6 +51,8 @@ pub(crate) struct ThreadContext {
     pub favicons: Favicons,
     /// False while AI is off: the thread is read-only.
     pub can_reply: bool,
+    /// Follow-ups waiting for this thread's Claude turn to end.
+    pub queued: Option<crate::ai::Queued>,
 }
 
 pub(crate) struct ThreadView {
@@ -72,9 +74,6 @@ pub(crate) struct ThreadView {
     /// The `@` list's query while it is open, and its selected row.
     mention: Option<String>,
     mention_index: usize,
-    /// Follow-ups typed while Claude works. Claude has no steering, so
-    /// they send together when its turn ends.
-    queued: Vec<String>,
     /// The run whose sent text is open.
     sent_open: Option<String>,
     expanded_rewind: HashSet<usize>,
@@ -157,7 +156,6 @@ impl ThreadView {
             mentions: Vec::new(),
             mention: None,
             mention_index: 0,
-            queued: Vec::new(),
             sent_open: None,
             expanded_rewind: HashSet::new(),
             _prompt_events,
@@ -180,7 +178,6 @@ impl ThreadView {
         } else if self.scroll.max_offset().height + self.scroll.offset().y <= px(32.) {
             self.scroll.scroll_to_bottom();
         }
-        let ended = self.transcript.status == "running" && transcript.status != "running";
         if transcript.status != self.transcript.status {
             self.prompt.update(cx, |input, cx| {
                 input.set_placeholder(placeholder(&transcript.status, &self.thread), cx)
@@ -192,12 +189,10 @@ impl ThreadView {
         self.theme = theme;
         self.context = context;
         if !self.replies() {
-            self.queued.clear();
             self.choosing_model = false;
         }
-        if ended && !self.queued.is_empty() {
-            let text = std::mem::take(&mut self.queued).join("\n\n");
-            self.follow_up(text, Vec::new(), cx);
+        if !self.running() && self.context.queued.is_some() {
+            self.settle_queue(cx);
         }
         cx.notify();
     }
@@ -248,13 +243,14 @@ impl ThreadView {
             return;
         }
         // Enter picks from the `@` list while it offers something.
-        if self.mention.is_some()
-            && let Some(pick) = self.mention_picks().into_iter().nth(self.mention_index)
-        {
-            self.pick_mention(pick, cx);
-            return;
+        if self.mention.is_some() {
+            if let Some(pick) = self.mention_picks().into_iter().nth(self.mention_index) {
+                self.pick_mention(pick, cx);
+                return;
+            }
+            self.mention = None;
         }
-        let text = text.trim().to_owned();
+        let text = mention::without_mention(&text).trim().to_owned();
         if text.is_empty() && self.mentions.is_empty() {
             return;
         }
@@ -263,7 +259,11 @@ impl ThreadView {
             // Codex takes the words into the turn it is running; Claude
             // can't, so they wait for its turn to end.
             if self.thread.provider == "claude" {
-                self.queued.push(text);
+                let tabs = std::mem::take(&mut self.mentions);
+                let (id, model) = (self.thread.id.clone(), self.model.clone());
+                let _ = self.shell.update(cx, |shell, cx| {
+                    shell.queue_follow_up(&id, text, tabs, model, cx);
+                });
                 cx.notify();
             } else {
                 self.request(json!({ "method": "steer", "text": text }), cx);
@@ -272,6 +272,36 @@ impl ThreadView {
         }
         let tabs = std::mem::take(&mut self.mentions);
         self.follow_up(text, tabs, cx);
+    }
+
+    /// A Claude turn ended with follow-ups still queued: the shell sends
+    /// them when it finished; otherwise they go back in the box with their
+    /// tabs, for the user to send or drop.
+    fn settle_queue(&mut self, cx: &mut Context<Self>) {
+        let id = self.thread.id.clone();
+        let Ok(Some(queued)) = self.shell.update(cx, |shell, _| shell.take_queued(&id)) else {
+            return;
+        };
+        self.context.queued = None;
+        if !self.replies() {
+            return;
+        }
+        if self.transcript.status == "completed" {
+            self.follow_up(queued.texts.join("\n\n"), queued.tabs, cx);
+            return;
+        }
+        let typed = self.prompt.read(cx).text().trim().to_owned();
+        let text = std::iter::once(queued.texts.join("\n\n"))
+            .chain((!typed.is_empty()).then_some(typed))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        self.prompt.update(cx, |input, cx| input.set_text(text, cx));
+        for tab in queued.tabs {
+            if !self.mentions.contains(&tab) {
+                self.mentions.push(tab);
+            }
+        }
+        self.model = queued.model.or(self.model.take());
     }
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
@@ -328,15 +358,15 @@ impl ThreadView {
                 self.mentions.push(tab);
             }
         }
-        // The `@` stays, so the list stays open for another pick.
+        // The list closes, so the next Enter sends; @ opens it again.
         let text = mention::without_mention(self.prompt.read(cx).text());
         let text = if text.is_empty() {
-            "@".to_owned()
+            text
         } else {
-            format!("{text} @")
+            format!("{text} ")
         };
         self.prompt.update(cx, |input, cx| input.set_text(text, cx));
-        self.mention = Some(String::new());
+        self.mention = None;
         self.mention_index = 0;
         cx.notify();
     }

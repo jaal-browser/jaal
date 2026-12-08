@@ -82,14 +82,20 @@ impl ThreadView {
             .when(self.mention.is_some(), |box_| {
                 box_.child(self.mention_list(cx))
             })
-            .children(self.queued.iter().map(|text| {
-                div()
-                    .px(px(space::S4))
-                    .caption()
-                    .text_color(theme.ink_3)
-                    .truncate()
-                    .child(format!("Queued: {text}"))
-            }))
+            .children(
+                self.context
+                    .queued
+                    .iter()
+                    .flat_map(|queued| &queued.texts)
+                    .map(|text| {
+                        div()
+                            .px(px(space::S4))
+                            .caption()
+                            .text_color(theme.ink_3)
+                            .truncate()
+                            .child(format!("Queued: {text}"))
+                    }),
+            )
             .child(
                 div()
                     .flex()
@@ -162,7 +168,7 @@ impl ThreadView {
         let ink = theme.ink;
         let tab = open.tab;
         div()
-            .id(SharedString::from(format!("thread-chip-{}", open.url)))
+            .id(SharedString::from(format!("thread-chip-{tab:?}")))
             .h(px(size::CHIP + space::S1))
             .pl(px(space::S2))
             .pr(px(space::S1))
@@ -176,7 +182,7 @@ impl ThreadView {
             .child(div().max_w(px(200.)).truncate().child(open.title.clone()))
             .child(
                 div()
-                    .id(SharedString::from(format!("thread-chip-x-{}", open.url)))
+                    .id(SharedString::from(format!("thread-chip-x-{tab:?}")))
                     .cursor_pointer()
                     .text_color(theme.ink_3)
                     .hover(move |style| style.text_color(ink))

@@ -62,7 +62,8 @@ function codexStep(item: Frame, done: boolean): { title: string; url?: string } 
       return { title: `${done ? "Changed" : "Changing"} ${count === 1 ? "a file" : `${count || ""} files`.trim()}` };
     }
     case "mcpToolCall":
-      return { title: clip(`${item.server}: ${item.tool}`) };
+      // jaal's own browser tools already show in the thread's browser lane.
+      return item.server === "jaal" ? undefined : { title: clip(`${item.server}: ${item.tool}`) };
     case "dynamicToolCall":
       return { title: clip(String(item.tool)) };
     default:

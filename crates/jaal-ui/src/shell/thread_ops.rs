@@ -417,12 +417,26 @@ impl Shell {
             // A reply that finished out of sight gets a check on its row
             // until the thread is opened.
             let shown = self.selected_thread.as_ref().map(|thread| &thread.id);
+            let mut finished = Vec::new();
             for thread in &self.ai.threads {
-                if running.contains(&thread.id)
-                    && thread.activity.status == "completed"
-                    && shown != Some(&thread.id)
-                {
-                    self.ai.unseen.insert(thread.id.clone());
+                if running.contains(&thread.id) && thread.activity.status == "completed" {
+                    finished.push(thread.id.clone());
+                    if shown != Some(&thread.id) {
+                        self.ai.unseen.insert(thread.id.clone());
+                    }
+                }
+            }
+            // A stopped or failed turn leaves its queue for the thread page
+            // to put back in the box; a finished one sends it.
+            for id in finished {
+                if let Some(queued) = self.ai.queued.remove(&id) {
+                    self.follow_up(
+                        &id,
+                        queued.texts.join("\n\n"),
+                        queued.tabs,
+                        queued.model,
+                        cx,
+                    );
                 }
             }
             self.push_library(cx);
@@ -441,7 +455,38 @@ impl Shell {
             this_tab: self.active,
             favicons: self.favicons.clone(),
             can_reply: self.settings.ai.threads_on(),
+            queued: self
+                .selected_thread
+                .as_ref()
+                .and_then(|thread| self.ai.queued.get(&thread.id))
+                .cloned(),
         }
+    }
+
+    pub(crate) fn take_queued(&mut self, id: &str) -> Option<crate::ai::Queued> {
+        self.ai.queued.remove(id)
+    }
+
+    /// Holds a follow-up until the thread's Claude turn ends.
+    pub(crate) fn queue_follow_up(
+        &mut self,
+        id: &str,
+        text: String,
+        tabs: Vec<Tab>,
+        model: Option<Choice>,
+        cx: &mut Context<Self>,
+    ) {
+        let queued = self.ai.queued.entry(id.to_owned()).or_default();
+        queued.texts.push(text);
+        for tab in tabs {
+            if !queued.tabs.contains(&tab) {
+                queued.tabs.push(tab);
+            }
+        }
+        if model.is_some() {
+            queued.model = model;
+        }
+        self.update_thread(cx);
     }
 
     pub(super) fn update_thread(&self, cx: &mut Context<Self>) {
@@ -602,7 +647,11 @@ impl Shell {
         let hover = theme.fill_hover;
         let id = thread.id.clone();
         let activity = &thread.activity;
-        let waiting = activity.waiting > 0;
+        let waiting = activity.waiting > 0
+            || self
+                .browser_thread_tabs(&id)
+                .iter()
+                .any(|work| !work.approvals.is_empty() || work.sign_in.is_some());
         let status: Option<AnyElement> = if waiting {
             Some(
                 div()

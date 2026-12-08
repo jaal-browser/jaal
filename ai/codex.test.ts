@@ -95,6 +95,7 @@ test("Codex web steps become one line each, and a turn that ends settles the ope
   item("item/completed", { id: "c", type: "commandExecution", command: "rm -rf /", status: "declined" });
   item("item/completed", { id: "d", type: "reasoning", summary: [] });
   item("item/started", { id: "e", type: "mcpToolCall", server: "github", tool: "search_issues" });
+  item("item/started", { id: "f", type: "mcpToolCall", server: "jaal", tool: "act" });
   protocol.finish({ kind: "terminal", status: "interrupted" });
   expect(events.filter((event) => event.kind === "tool")).toEqual([
     { kind: "tool", itemId: "a", title: "Searching the web", status: "running" },

@@ -180,15 +180,17 @@ pub(crate) struct Approval {
 
 /// A run as the store keeps it: id, status, error, the sent record and
 /// when it started.
+#[cfg(any(windows, test))]
 type RunRow = (String, String, Option<String>, Option<String>, i64);
 /// A message: its run, item id, role and text. Stores older than item ids
 /// give an empty one.
+#[cfg(any(windows, test))]
 type MessageRow = (String, String, String, String);
 
 /// Messages, steps and runs as the store keeps them, in order, folded into
 /// turns. The first user message of a run is its prompt; later ones are
 /// what the user steered with.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(any(windows, test))]
 fn turns(runs: Vec<RunRow>, messages: Vec<MessageRow>, steps: Vec<(String, Step)>) -> Vec<Turn> {
     let mut turns: Vec<Turn> = runs
         .into_iter()
@@ -252,6 +254,18 @@ pub(crate) struct Ai {
     pub pending_ask: Option<(String, crate::command_bar::ask::AskContext)>,
     /// Threads whose reply finished off screen.
     pub unseen: std::collections::HashSet<String>,
+    /// Follow-ups typed while Claude works, by thread. They live here, not
+    /// on the thread page, so they still send if the page closes.
+    pub queued: std::collections::HashMap<String, Queued>,
+}
+
+/// Follow-ups waiting for a Claude turn to end. Claude takes no steering, so
+/// they go together as the next turn.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Queued {
+    pub texts: Vec<String>,
+    pub tabs: Vec<jaal_engine::Tab>,
+    pub model: Option<providers::Choice>,
 }
 
 pub(crate) fn id() -> String {
@@ -294,6 +308,7 @@ impl Ai {
             threads: Vec::new(),
             pending_ask: None,
             unseen: std::collections::HashSet::new(),
+            queued: std::collections::HashMap::new(),
         };
         this.refresh();
         if !private

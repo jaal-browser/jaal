@@ -545,6 +545,19 @@ impl ThreadView {
         }
         let theme = &self.theme;
         let retry = turn.prompt.clone();
+        // Retry gives back the tabs the turn had, while they are still open.
+        let tabs: Vec<Tab> = turn
+            .sent
+            .iter()
+            .flat_map(|sent| &sent.pages)
+            .filter_map(|page| {
+                self.context
+                    .tabs
+                    .iter()
+                    .find(|open| open.url == page.url)
+                    .map(|open| open.tab)
+            })
+            .collect();
         let words = match (turn.status.as_str(), &turn.error) {
             ("failed", Some(error)) => error.clone(),
             ("failed", None) => "The reply failed.".into(),
@@ -563,7 +576,7 @@ impl ThreadView {
                         Button::ghost(SharedString::from(format!("{id}-retry")), "Retry", theme)
                             .icon(icons::RELOAD)
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.follow_up(retry.clone(), Vec::new(), cx)
+                                this.follow_up(retry.clone(), tabs.clone(), cx)
                             })),
                     )
                 })

@@ -296,7 +296,13 @@ impl Element for WrappedText {
         let rows = std::mem::take(&mut prepaint.rows);
         let scroll_y = prepaint.scroll_y;
         self.input.update(cx, |input, _| {
-            input.rows = rows;
+            // An empty field draws its placeholder, but the caret and mouse
+            // must never land inside text that isn't there.
+            input.rows = if input.content.is_empty() {
+                Vec::new()
+            } else {
+                rows
+            };
             input.line_height = line_height;
             input.last_bounds = Some(bounds);
             input.scroll_y = scroll_y;

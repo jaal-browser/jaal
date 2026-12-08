@@ -95,15 +95,18 @@ pub(super) fn accounts_for_agent(raw: Value) -> Value {
 }
 
 impl Shell {
-    /// Answers a call the tab's seal refuses before it reaches the engine.
-    pub(super) fn refused_by_seal(&self, tab: Tab, frame: &Value) -> bool {
-        let call = &frame["call"];
-        let method = call["method"].as_str().unwrap_or("");
-        let Err(refused) = self.thread_browser.vault.gate(tab, method, call) else {
-            return false;
-        };
-        self.browser_reply(frame, Err(refused.into()));
-        true
+    /// The tab's next queued call. Calls its seal refuses are answered here
+    /// and never reach the engine.
+    pub(super) fn next_browser_call(&mut self, tab: Tab) -> Option<Value> {
+        loop {
+            let frame = self.thread_browser.tabs.get_mut(&tab)?.next_call()?;
+            let call = &frame["call"];
+            let method = call["method"].as_str().unwrap_or("");
+            match self.thread_browser.vault.gate(tab, method, call) {
+                Ok(()) => return Some(frame),
+                Err(refused) => self.browser_reply(&frame, Err(refused.into())),
+            }
+        }
     }
 
     pub(super) fn agent_for(&self, thread: &str) -> String {

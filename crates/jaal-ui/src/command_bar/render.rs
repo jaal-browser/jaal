@@ -229,7 +229,7 @@ impl CommandBar {
             .text_size(px(12.))
             .text_color(theme.ink_2);
         match (self.context.mode, &self.context.this_tab) {
-            (BarMode::NewTab, _) => pill
+            (BarMode::NewTab | BarMode::Ask, _) => pill
                 .child(
                     svg()
                         .path(icons::PLUS)
@@ -263,7 +263,7 @@ impl CommandBar {
 
     fn hints(&self) -> (Vec<(&'static str, &'static str)>, String) {
         let enter = match self.context.mode {
-            BarMode::NewTab => "Open",
+            BarMode::NewTab | BarMode::Ask => "Open",
             BarMode::ThisTab | BarMode::Navigate => "Load in this tab",
         };
         let enter = match self
@@ -652,6 +652,9 @@ impl Render for CommandBar {
                     )
                     .on_action(cx.listener(|this, _: &crate::shell::NewTab, _, cx| {
                         this.hand_to_shell(crate::shell::Shortcut::NewTab, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &crate::shell::OpenAsk, _, cx| {
+                        this.hand_to_shell(crate::shell::Shortcut::OpenAsk, cx)
                     }))
                     .on_action(cx.listener(|this, _: &crate::shell::FocusAddress, _, cx| {
                         this.hand_to_shell(crate::shell::Shortcut::FocusAddress, cx)

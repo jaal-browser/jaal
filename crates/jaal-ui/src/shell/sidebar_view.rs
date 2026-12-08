@@ -606,7 +606,6 @@ impl Shell {
         (!folders.is_empty())
             .then(|| Entry::submenu(Some(icons::FOLDER), "Move to folder", folders))
     }
-
     fn tab_menu(&self, tab: Tab) -> Vec<Entry> {
         let row = self.row_for(tab);
         let url = row.map(|row| row.url.clone()).unwrap_or_default();
@@ -648,9 +647,9 @@ impl Shell {
             Entry::item(Some(icons::CLOSE), "Close tab", Action::CloseTab(tab))
                 .with_shortcut(crate::shortcut_label("Ctrl+W")),
         );
+        entries.extend(self.ask_menu_entry(tab));
         entries
     }
-
     /// The menu of the sidebar's empty room.
     pub(super) fn sidebar_menu(&self) -> Vec<Entry> {
         let right = self.layout.sidebar_right;
@@ -737,6 +736,7 @@ impl Shell {
                 "Unload",
                 Action::UnloadTab(tab),
             ));
+            entries.extend(self.ask_menu_entry(tab));
         }
         entries
     }
@@ -761,10 +761,10 @@ impl Shell {
                 "Close tab",
                 Action::CloseTab(tab),
             ));
+            entries.extend(self.ask_menu_entry(tab));
         }
         entries
     }
-
     fn space_menu(&self, id: Id) -> Vec<Entry> {
         let mut entries = vec![
             Entry::item(Some(icons::SPACES), "Edit space", Action::EditSpace(id)),
@@ -781,13 +781,13 @@ impl Shell {
         }
         entries
     }
-
     pub fn run_menu_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         log(&format!("ui: menu {action:?}"));
         match action {
             Action::Settings => {
                 self.open_settings(crate::settings::Section::General, String::new(), cx)
             }
+            Action::AskAboutTab(tab) => self.open_ask_for_tab(tab, cx),
             Action::CopyLink(url) => cx.write_to_clipboard(ClipboardItem::new_string(url)),
             Action::PinExtension(id, pinned) => self.set_extension_pinned(&id, pinned, cx),
             Action::ManageExtension(id) => {

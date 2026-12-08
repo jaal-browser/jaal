@@ -17,30 +17,6 @@ fn space_tab_id(tab: Tab) -> String {
     format!("{}:{}", handle.slot, handle.generation)
 }
 
-fn snapshot_text(snapshot: &Value, needle: Option<&str>) -> Value {
-    let nodes = snapshot["nodes"].as_array().into_iter().flatten();
-    if let Some(needle) = needle {
-        let found: Vec<_> = nodes
-            .filter(|node| {
-                ["name", "value"].iter().any(|key| {
-                    node[*key]
-                        .as_str()
-                        .is_some_and(|text| text.to_lowercase().contains(needle))
-                })
-            })
-            .cloned()
-            .collect();
-        json!({"matches": found})
-    } else {
-        let text = nodes
-            .filter_map(|node| node["name"].as_str())
-            .filter(|name| !name.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n");
-        json!({"text": text})
-    }
-}
-
 #[derive(Default)]
 pub(super) struct BrowserWork {
     runs: HashMap<String, Run>,
@@ -201,8 +177,15 @@ impl Shell {
                 }
             }
             Some("open") => {
-                let result = self.open_browser_tab(run_id, &thread, space, call);
-                self.browser_reply(&frame, result);
+                match self.open_browser_tab(run_id, &thread, space, call) {
+                    Ok(tab) => {
+                        if let Some(owned) = self.thread_browser.tabs.get_mut(&tab) {
+                            owned.queue.push_back(frame);
+                        }
+                        self.pump_browser_tab(tab, cx);
+                    }
+                    Err(error) => self.browser_reply(&frame, Err(error)),
+                }
             }
             Some(
                 "snapshot" | "act" | "screenshot" | "read" | "find" | "sign_in"
@@ -312,7 +295,7 @@ impl Shell {
         thread: &str,
         space: u64,
         call: &Value,
-    ) -> Result<Value, String> {
+    ) -> Result<Tab, String> {
         let url = call["url"].as_str().ok_or("Missing browser URL")?;
         let lease = self
             .engine
@@ -324,7 +307,8 @@ impl Shell {
                     error.to_string()
                 }
             })?;
-        Ok(self.add_browser_tab(run, thread, space, lease, true))
+        self.add_browser_tab(run, thread, space, lease, true);
+        Ok(lease.tab)
     }
 
     fn add_browser_tab(
@@ -360,10 +344,10 @@ impl Shell {
         };
         let method = frame["call"]["method"].as_str().unwrap_or("").to_owned();
         let actions = frame["call"]["actions"].clone();
-        let needle = frame["call"]["text"].as_str().map(str::to_lowercase);
         let engine = self.engine;
         let lease = owned.lease;
         let identity = owned.id.clone();
+        let open_tab = identity.clone();
         owned.active = Some(frame);
         owned.dispatch_serial += 1;
         let serial = owned.dispatch_serial;
@@ -420,10 +404,13 @@ impl Shell {
                     let _ = send.send(result);
                 };
                 match method.as_str() {
-                    "snapshot" => engine.browser_snapshot(lease, reply)?,
-                    "read" | "find" => engine.browser_snapshot(lease, move |snapshot| {
-                        reply(snapshot.map(|snapshot| snapshot_text(&snapshot, needle.as_deref())));
+                    "open" => engine.browser_snapshot(lease, move |snapshot| {
+                        reply(snapshot.map(|mut snapshot| {
+                            snapshot["tab"] = json!(open_tab);
+                            snapshot
+                        }));
                     })?,
+                    "snapshot" | "read" | "find" => engine.browser_snapshot(lease, reply)?,
                     "act" => engine.browser_act(lease, &actions, reply)?,
                     "screenshot" => engine.browser_screenshot(lease, move |png| {
                         reply(png.map(Value::String));
@@ -453,9 +440,15 @@ impl Shell {
         tab: Tab,
         identity: &str,
         serial: u64,
-        result: Result<Value, Error>,
+        mut result: Result<Value, Error>,
         cx: &mut Context<Self>,
     ) {
+        if let Ok(value) = &mut result
+            && value["nodes"].is_array()
+            && let Some(row) = self.tabs().iter().find(|row| row.tab == tab)
+        {
+            value["url"] = json!(row.url);
+        }
         let Some(owned) = self
             .thread_browser
             .tabs

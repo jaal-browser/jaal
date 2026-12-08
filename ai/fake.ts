@@ -90,12 +90,13 @@ export const fake: ProviderDriver = {
         if (url.protocol !== "http:" || url.hostname !== "127.0.0.1") {
           throw new Error("The fake browser fixture must use loopback HTTP");
         }
-        const { tab } = JSON.parse(await call("open", { url: url.href }));
-        const snapshot = async () => JSON.parse(await call("snapshot", { tab })).nodes as
-          { name: string; ref: string }[];
-        const find = (nodes: { name: string; ref: string }[], name: string) =>
-          nodes.find((node) => node.name === name)?.ref;
-        const field = find(await snapshot(), "Fixture note");
+        const opened = await call("open", { url: url.href });
+        const tab = opened.startsWith("tab ") ? opened.split("\n", 1)[0].slice(4) : JSON.parse(opened).tab;
+        const find = (page: string, name: string) =>
+          page.split("\n").find(line => /^\s*e\d+ \S+ /.test(line) &&
+            line.trim().includes(" " + JSON.stringify(name)))?.trim().split(" ", 1)[0];
+        const snapshot = () => call("snapshot", { tab });
+        const field = find(opened.startsWith("tab ") ? opened : await snapshot(), "Fixture note");
         if (!field) throw new Error("The fixture has no note field");
         await call("act", { tab, actions: [{ type: "fill", ref: field, text: "from the agent" }] });
         emit({ kind: "delta", itemId: "fixture-browser-status", text: "I filled the fixture note." });

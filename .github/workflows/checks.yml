@@ -28,6 +28,8 @@ jobs:
         if: github.event_name == 'pull_request'
         shell: bash
         run: bun scripts/net-lines.ts HEAD^1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Install JavaScript dependencies
+        run: bun install --frozen-lockfile
       - name: Install Rust and Linux libraries
         run: |
           rustup toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update
@@ -37,8 +39,11 @@ jobs:
       - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         with:
           shared-key: linux-fast-checks
+      - name: Measure Playwright MCP fixture outputs
+        run: bun ai/browser-budget-playwright.ts
       - name: Run workspace checks
         env:
+          JAAL_PLAYWRIGHT_BUDGET: target/playwright-browser-budget.json
           # The onboarding fallback test needs a Windows-shaped home path.
           USERPROFILE: ${{ runner.temp }}/jaal-test-home
         run: |

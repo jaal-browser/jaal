@@ -34,25 +34,26 @@ Download the build log even when a run fails. Check the selected toolchain and a
 
 ## UI-only releases
 
-When nothing that builds the engine has changed, a release can ship new `jaal-ui`, `jaal-launcher` and `jaal-ai` builds on the engine an earlier Windows run built. [release-windows.yml](../.github/workflows/release-windows.yml) skips the Chromium checkout and build. It downloads the engine artifact, builds the Rust side, packs with Velopack, runs "Check the optimized browser" and drafts the release from `main`.
+When nothing that builds the engine has changed, a release can ship new `jaal-ui`, `jaal-launcher` and `jaal-ai` builds on an engine an earlier build made. [release-windows.yml](../.github/workflows/release-windows.yml) skips the Chromium checkout and build. It downloads the engine, builds the Rust side, packs with Velopack, runs "Check the optimized browser" and drafts the release from `main`. The checks live in [ui-dispatch.ts](../engine/scripts/ui-dispatch.ts) and [ui-release.ts](../engine/scripts/ui-release.ts).
 
 ```sh
-bun run version:next                  # bumps VERSION and starts docs/releases/<version>.md
-bun engine/scripts/depot.ts --ui-only --engine-run <run ID>
+bun run version:next      # bumps VERSION and starts docs/releases/<version>.md
+bun engine/scripts/depot.ts --ui-only --engine-release <published version>
+bun engine/scripts/depot.ts --ui-only --engine-run <Engine (Windows) run ID>
 ```
 
-`--engine-run` names an Engine (Windows) run, or an earlier UI-only run, which keeps its own copy of the engine. `depot.ts` refuses the dispatch in these cases:
+Every release drafted by the UI-only workflow, and by the Windows engine workflow once it uses `draft-release.sh`, carries the engine archive, its SHA-256, manifest and symbols as assets: 198 MB and 81 MB for Chromium 156, under GitHub's 2 GiB asset limit. Release assets don't expire, so `--engine-release` works for as long as the release exists. The workflow token can't read draft releases, so name an unpublished build's run with `--engine-run` instead. Actions artifacts last 90 days, the most a public repository allows.
 
-- The engine run did not pass "Compile jaal sources and standalone headers" and "Build the engine" with the same `--args`.
-- An engine input changed since the run's commit. This is the `--compiled-in` comparison: `engine/` outside `engine/scripts/`, the scripts that build the tree, and `engine-windows.yml`. C++ comment and whitespace edits don't count. Any change to `engine-windows.yml` makes older engines unusable, so the next release needs a full build.
-- The run has no engine artifact for the pinned Chromium, or the artifact has expired.
-- `docs/releases/<VERSION>.md` has no list items, a GitHub release for `VERSION` already exists, or the delta run packaged the same `VERSION`.
+The dispatch is refused in these cases:
 
-The workflow checks the engine again before it builds anything. `ui-release.ts` checks the archive against its SHA-256 and every file against the engine's manifest. It compares the manifest's Chromium version and ABI with `chromium.lock` and `jaal_engine.h` at HEAD, and the engine inputs between the manifest's commit and HEAD.
+- The engine's commit and HEAD differ in an engine input. This is the `--compiled-in` comparison (`engine/` outside `engine/scripts/`, the scripts that build the tree, and `engine-windows.yml`) plus `build.ts`. C++ comment and whitespace edits don't count. Any change to `engine-windows.yml` or `build.ts` rules out every older engine, so the next release needs a full build.
+- An engine run did not pass "Compile jaal sources and standalone headers" and "Build the engine" with the same `--args`, or its engine or symbols artifact is missing or expired.
+- An engine release is a draft, lacks the engine assets, or its manifest's Chromium or ABI differs from HEAD.
+- `docs/releases/<VERSION>.md` has no list items, a GitHub release for `VERSION` already exists, or the delta source shipped the same `VERSION` or lacks its update feed.
 
-The workflow runs on `depot-windows-2025-8` ($0.032 a minute, a quarter of the 32-core runner's rate). The UI build and the one-at-a-time browser checks don't use 32 cores. The 4-core runner has 16 GB, enough for the checks' 3 GiB gate, but Chromium checks on 4 cores are untested and may hit their timeouts. Add `--daily` for the 30-minute daily-use check. It is off by default. By default the delta comes from the engine run's update feed, unless that run packaged the same version. Pass `--delta-from-run` to name another run.
+The workflow checks the engine again before the Rust build. `ui-release.ts` checks the archive against its SHA-256, every file against the manifest, the manifest's Chromium and ABI against `chromium.lock` and `jaal_engine.h`, and the engine inputs between the manifest's commit and HEAD.
 
-GitHub keeps artifacts for 90 days, the most a public repository allows. Each UI-only run uploads the engine again under the same name, which starts a new 90 days, so name the newest UI-only run to keep a long chain going. When the artifact has expired, run a full build.
+The workflow runs on GitHub's `windows-2025` runner by default, which costs nothing for a public repository. `--runner depot-windows-2025-8` uses Depot at $0.032 a minute, a quarter of the 32-core rate; the UI build and the one-at-a-time browser checks don't need 32 cores. Add `--daily` for the 30-minute daily-use check, which is off by default. By default the delta comes from the engine's run or release, unless it shipped the same version. Pass `--delta-from-run` or `--delta-from-release` to name another.
 
 ## Blacksmith
 

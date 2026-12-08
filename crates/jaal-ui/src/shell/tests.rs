@@ -1,12 +1,25 @@
 #[test]
-fn only_a_tab_that_showed_a_page_leaves_a_close_in_the_journal() {
-    assert!(!super::records_tab_close(false, true, None));
-    assert!(super::records_tab_close(false, false, None));
-    assert!(!super::records_tab_close(true, false, None));
+fn journal_keeps_explicit_pinned_closes_during_reload() {
+    assert!(!super::records_tab_close(false, true, None, false));
+    assert!(super::records_tab_close(false, false, None, false));
+    assert!(!super::records_tab_close(true, false, None, false));
+    assert!(super::records_tab_close(
+        false,
+        true,
+        Some(super::TabClose::Close),
+        true
+    ));
+    assert!(!super::records_tab_close(
+        false,
+        true,
+        Some(super::TabClose::Close),
+        false
+    ));
     assert!(!super::records_tab_close(
         false,
         false,
-        Some(super::TabClose::Unload)
+        Some(super::TabClose::Unload),
+        true
     ));
 }
 use super::*;

@@ -255,8 +255,11 @@ fn records_tab_close(
     window_closing: bool,
     closed_before_commit: bool,
     request: Option<TabClose>,
+    pinned: bool,
 ) -> bool {
-    !window_closing && !closed_before_commit && request != Some(TabClose::Unload)
+    !window_closing
+        && request != Some(TabClose::Unload)
+        && (!closed_before_commit || (pinned && request == Some(TabClose::Close)))
 }
 
 #[derive(Clone)]
@@ -750,7 +753,12 @@ impl Shell {
                 let keep_pin = request == Some(TabClose::Unload);
                 self.journal_tab(
                     tab,
-                    !records_tab_close(window_closing, closed_before_commit, request),
+                    !records_tab_close(
+                        window_closing,
+                        closed_before_commit,
+                        request,
+                        matches!(self.places.get(&tab), Some(Place::Pinned(_))),
+                    ),
                     cx,
                 );
                 self.on_tab_removed(tab, window_closing, keep_pin);

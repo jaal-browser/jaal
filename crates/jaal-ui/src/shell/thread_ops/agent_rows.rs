@@ -40,7 +40,7 @@ impl Shell {
                     .hover(|row| row.bg(self.theme.fill_hover))
                     .child(crate::favicons::render(
                         work.icon.as_ref(),
-                        self.theme.ink_3,
+                        crate::favicons::Ground::of(&self.theme),
                         14.,
                     ))
                     .child(div().truncate().flex_1().child(work.title))

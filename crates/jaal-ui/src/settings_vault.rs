@@ -159,7 +159,7 @@ pub(crate) fn page(
 }
 
 fn icon(image: Option<&Arc<RenderImage>>, theme: &Theme) -> AnyElement {
-    crate::favicons::render(image, theme.ink_3, ICON)
+    crate::favicons::render(image, crate::favicons::Ground::of(theme), ICON)
 }
 
 fn caption(theme: &Theme, text: impl Into<SharedString>) -> Div {

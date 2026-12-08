@@ -487,7 +487,11 @@ impl Render for VaultPicker {
 
 /// The site's real favicon, or the neutral globe while it has none.
 pub(crate) fn icon(pending: &PendingSignIn, theme: &Theme) -> AnyElement {
-    crate::favicons::render(pending.icon.as_ref(), theme.ink_3, ICON)
+    crate::favicons::render(
+        pending.icon.as_ref(),
+        crate::favicons::Ground::of(theme),
+        ICON,
+    )
 }
 
 #[cfg(test)]

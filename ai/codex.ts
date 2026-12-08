@@ -92,7 +92,8 @@ export function codexProtocol(
       const elicitation = method === "mcpServer/elicitation/request" && params.mode === "form" &&
         params.requestedSchema?.type === "object" && !params.requestedSchema.required?.length;
       const legacy = replayLegacyApprovals && (command || method === "item/fileChange/requestApproval");
-      if ((elicitation || legacy) && nativeId && params.threadId === nativeId) {
+      if ((elicitation || legacy) && nativeId && turnId &&
+          params.threadId === nativeId && (params.turnId === turnId || elicitation && params.turnId == null)) {
         const requestId = JSON.stringify(id);
         approvals.set(requestId, { id, elicitation });
         emit({
@@ -105,13 +106,13 @@ export function codexProtocol(
       }
       return;
     }
-    if (params.threadId !== nativeId) return;
+    if (!nativeId || params.threadId !== nativeId) return;
     if (method === "turn/started" && typeof params.turn?.id === "string") {
       const id: string = params.turn.id;
       turnId = id;
       if (nativeId) started.resolve({ threadId: nativeId, turnId: id });
       emit({ kind: "turn", turnId: id });
-    } else if ((method === "item/started" || method === "item/completed") && params.turnId === turnId) {
+    } else if ((method === "item/started" || method === "item/completed") && turnId && params.turnId === turnId) {
       const item = params.item;
       if (typeof item?.id !== "string") return;
       if (item.type === "agentMessage" && method === "item/completed") {
@@ -132,12 +133,13 @@ export function codexProtocol(
     } else if (method === "serverRequest/resolved") {
       const requestId = JSON.stringify(params.requestId);
       if (approvals.delete(requestId)) emit({ kind: "resolved", requestId });
-    } else if (method === "turn/completed" && params.turn?.id === turnId) {
+    } else if (method === "turn/completed" && turnId && params.turn?.id === turnId) {
       const status = params.turn.status;
       if (status === "completed" || status === "interrupted") finish({ kind: "terminal", status });
       else {
         const error = String(params.turn.error?.message ?? "Codex turn failed");
-        const quota = params.turn.error?.codexErrorInfo === "usageLimitExceeded" || /usage limit|rate limit/i.test(error);
+        const info = params.turn.error?.codexErrorInfo;
+        const quota = info === "usageLimitExceeded" || info === "rateLimitExceeded" || /usage limit|rate limit/i.test(error);
         finish({ kind: "terminal", status: "failed", error,
           ...(quota && { errorKind: "usage_limit", ...(resetsAt !== undefined && { resetsAt }) }) });
       }

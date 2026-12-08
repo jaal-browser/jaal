@@ -112,6 +112,12 @@ test("Codex refuses a command request and settles an MCP step and approval on qu
   protocol.session(threadId);
   protocol.ingestFrame({ method: "turn/started", params: { threadId, turn: { id: turnId } } });
   protocol.ingestFrame({ id: 6, method: "item/commandExecution/requestApproval", params: { threadId, turnId } });
+  protocol.ingestFrame({
+    id: 8, method: "mcpServer/elicitation/request", params: {
+      threadId, turnId: "other-turn", serverName: "Lookup", mode: "form",
+      requestedSchema: { type: "object", properties: {} },
+    },
+  });
   protocol.ingestFrame({ method: "item/started", params: { threadId, turnId, item: step } });
   protocol.ingestFrame({
     id: 7, method: "mcpServer/elicitation/request", params: {
@@ -126,7 +132,10 @@ test("Codex refuses a command request and settles an MCP step and approval on qu
     id: turnId, status: "failed", error: { message: "Usage limit reached", codexErrorInfo: "usageLimitExceeded" },
   } } });
   protocol.finish({ kind: "terminal", status: "completed" });
-  expect(output).toEqual([{ id: 6, error: { code: -32601, message: "Request unavailable in jaal" } }]);
+  expect(output).toEqual([
+    { id: 6, error: { code: -32601, message: "Request unavailable in jaal" } },
+    { id: 8, error: { code: -32601, message: "Request unavailable in jaal" } },
+  ]);
   expect(events.slice(2)).toEqual([
     { kind: "tool", itemId: "step", title: "lookup", status: "running", category: "tool" },
     { kind: "approval", requestId: "7", title: "Allow Lookup?", detail: "Read this page?" },

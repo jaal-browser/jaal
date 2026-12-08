@@ -32,6 +32,7 @@ import {
   readEngineAbi,
   run,
 } from "./lib";
+import { installedMatchesLock } from "./ublock";
 
 export type ManifestFile = { path: string; size: number; sha256: string } | { path: string; symlink: string };
 
@@ -118,6 +119,8 @@ if (import.meta.main) {
   let missing: string[] = [];
   let uiLibrary: { file: string; dir: string };
   if (os === "windows") {
+    // The engine loads its built-in uBlock Origin from extensions/ublock.
+    if (!installedMatchesLock(out)) throw new Error(`${out} has no uBlock Origin from ublock.lock; run ublock.ts --out`);
     missing = copyWindowsEngine(out, folder);
     uiLibrary = { file: "jaal_ui.dll", dir: "." };
   } else {

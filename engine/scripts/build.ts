@@ -21,6 +21,7 @@ import { cpus, homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { cleanHead, compileStamp, generateHeaderChecks, jaalObjects, patchedChromiumObjects } from "./compile-check";
 import { BUILD_INFO, ENGINES, buildInfo, describe, saveEngine } from "./engines";
+import { installUblock } from "./ublock";
 import { ENGINE, ENGINE_ABI_FILE, chromiumSrc, hashFile, readEngineAbi } from "./lib";
 import { HEAVY_QUEUE, holdHeavy, holdSlot, outsideBuilds, tickets } from "./slot";
 
@@ -178,6 +179,8 @@ if (code === 0 && abi) {
   const chromeSha256 = await hashFile(join(out, "chrome.dll"));
   writeFileSync(abiPath, `${JSON.stringify({ abi, chromeSha256 })}\n`);
 }
+// The engine loads its built-in uBlock Origin from beside chrome.exe.
+if (code === 0 && !compileOnly && windows) console.log(`uBlock Origin in ${await installUblock(out)}`);
 if (code === 0 && local && windows) {
   if (!compileOnly) {
     console.log(`saved the engine in ${saveEngine(out, argsName)}`);

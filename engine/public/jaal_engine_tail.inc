@@ -67,3 +67,9 @@
                                        jaal_browser_reply reply, void* user_data);
   jaal_status (*browser_lease_resume)(jaal_handle tab, uint64_t epoch,
                                       uint64_t* out_epoch);
+
+  // 1.29. The built-in uBlock Origin in `window`'s profile (a private
+  // window's original profile). It's on by default. Turning it off unloads
+  // it at once in every window of that profile; turning it on loads it again.
+  jaal_status (*adblock_get)(jaal_handle window, uint8_t* out_enabled);
+  jaal_status (*adblock_set)(jaal_handle window, uint8_t enabled);

@@ -2734,6 +2734,8 @@ constexpr jaal_engine_api kApi = {
     .browser_lease_set_overlay = &ApiBrowserLeaseSetOverlay,
     .browser_lease_changes = &ApiBrowserLeaseChanges,
     .browser_lease_resume = &ApiBrowserLeaseResume,
+    .adblock_get = &ApiAdblockGet,
+    .adblock_set = &ApiAdblockSet,
 };
 
 // ABI 1.0 ends before the first call added in 1.1.

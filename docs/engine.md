@@ -22,6 +22,8 @@ ABI 1.25 adds `open_agent_window` after the vault calls. It opens an inactive wi
 
 ABI 1.27 appends the browser live-view calls after `history_delete_url` at 1.26. The action and user-edit event payloads are in [jaal_events.h](../engine/public/jaal_events.h). Call `browser_lease_changes` while the lease is paused. Use the epoch from `browser_lease_resume` for later calls. ABI 1.28 lets `rewind_read_page` return a 960 px WebP.
 
+ABI 1.29 adds `adblock_get` and `adblock_set`, the switch for the built-in uBlock Origin in a window's profile. See [the Helium plan](engine-helium.md#built-in-ublock-origin).
+
 ## The vault
 
 ABI 1.24 adds agent sign-in ([docs/ai.md section 6](ai.md#6-the-vault)). The engine fills secrets into the page itself. No call, reply or event carries a password, a one-time code, a passkey or a cookie, and GPUI never holds one. GPUI owns the policy: grants, per-login rules, the picker, the approval card and the log. The engine owns the secrets and refuses a fill that its own checks don't allow, whatever GPUI asked.

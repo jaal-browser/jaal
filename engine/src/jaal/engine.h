@@ -62,6 +62,8 @@ jaal_status ApiBrowserSnapshot(jaal_handle tab, uint64_t epoch,
                                jaal_browser_reply reply, void* user_data);
 jaal_status ApiBrowserScreenshot(jaal_handle tab, uint64_t epoch,
                                  jaal_browser_reply reply, void* user_data);
+jaal_status ApiAdblockGet(jaal_handle window, uint8_t* out_enabled);
+jaal_status ApiAdblockSet(jaal_handle window, uint8_t enabled);
 jaal_status ApiBrowserAct(jaal_handle tab, uint64_t epoch, const char* request,
                           jaal_browser_reply reply, void* user_data);
 
@@ -211,6 +213,9 @@ class Engine : public TabStripModelObserver,
   jaal_status SetSiteAutoplay(jaal_handle window, const char* url,
                               uint8_t allowed);
   jaal_status HistoryDeleteUrl(jaal_handle window, const char* url);
+  // The built-in uBlock Origin's switch, in adblock.cc.
+  jaal_status AdblockGet(jaal_handle window, uint8_t* out_enabled);
+  jaal_status AdblockSet(jaal_handle window, uint8_t enabled);
   jaal_status Quit();
   jaal_status WindowCreate(jaal_handle* out_window);
   jaal_status WindowClose(jaal_handle window);

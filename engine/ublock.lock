@@ -1,0 +1,11 @@
+# The uBlock Origin release jaal ships beside the engine, loaded as a component
+# extension in every profile. engine/scripts/ublock.ts installs it into a build
+# folder. A uBO bump changes version, url and sha256 only
+# (bun engine/scripts/ublock.ts --latest prints them).
+version = "1.77.4"
+url = "https://github.com/gorhill/uBlock/releases/download/1.77.4/uBlock0_1.77.4.chromium.zip"
+sha256 = "fe5c6ed9c6edfaf0dce1cff875b2629f647be40b8ac571c1a5f8fece8d22e5c4"
+# jaal's public key (base64 DER). The extension id follows from it and must
+# match kBundledExtensionId in engine/src/jaal/bundled_extension.h. Component
+# extensions aren't signed, so no private key is kept.
+key = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuFt6Lh5q0tDPslxottBBgIqlQLu0gy/IMGuUeCApmlkh+R0bPv0c3pp7Hmg8QGeSC29jk5x8pmjrNzUQEn7j5rztt+PSonF0XHmbFe5Ba4KJH+qDSgUDZYwCT25zsIF0gvP1gfVYkohNt0XmXQD7zz6CPMLKFAzRP0MnCblfNgNNKei7N6USDYLduvG6a0zJDx8hGJetZTq4lsoiV70b4QJunoUIXW6cBe7VUvDgEInHyEOLJRZo9lbUvp+ePiiV5QSttpw7wllxc4WrpSaTUVqcRonBcuG8pmdE4yoODfY/fZB9T+oDVC2+hZmlXiE9oS//CDJ32Gl+CiKo8Vx9RQIDAQAB"

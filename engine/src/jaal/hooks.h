@@ -81,4 +81,9 @@ extern JaalNavigationThrottleHook g_jaal_navigation_throttle;
 using JaalAutoplayFlagsHook = int32_t (*)(Profile*, const GURL&);
 extern JaalAutoplayFlagsHook g_jaal_autoplay_flags;
 
+// chrome/browser/extensions/chrome_extension_system.cc: called after Chrome
+// registers its own component extensions for a regular profile. jaal adds the
+// built-in uBlock Origin there.
+extern void (*g_jaal_add_component_extensions)(Profile* profile);
+
 #endif  // JAAL_HOOKS_H_

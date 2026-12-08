@@ -13,6 +13,8 @@ source_set("hooks") {
 }
 
 jaal_sources = [
+  "adblock.cc",
+  "adblock.h",
   "agent_overlay.cc",
   "agent_overlay.h",
   "browser_approval_navigation.cc",
@@ -27,6 +29,7 @@ jaal_sources = [
   "browser_service_protocol.h",
   "browser_window.cc",
   "browser_window.h",
+  "bundled_extension.h",
   "downloads.cc",
   "downloads.h",
   "agent_window.cc",

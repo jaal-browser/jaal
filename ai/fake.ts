@@ -118,7 +118,8 @@ export const fake: ProviderDriver = {
         } else {
           await call("act", { tab, actions: [{ type: "click", ref: submit }] });
         }
-        emit({ kind: "delta", itemId: "fixture-browser-result", text: "I sent the fixture form." });
+        emit({ kind: "delta", itemId: "fixture-browser-result",
+          text: opened.startsWith("tab ") ? "I sent the fixture form using run." : "I sent the fixture form." });
       }
       emit({ kind: "terminal", status: "completed" });
     };

@@ -123,7 +123,7 @@ async function journey(theme: "light" | "dark", sidecar: string, enabled: boolea
     click(thread.hwnd, ...approval);
     await waitFor("approved form sent", 10_000, () => bodies.length > before);
     await waitFor("the browser script receives approval", 10_000, () =>
-      assistantText(store).includes("I sent the fixture form."));
+      assistantText(store).includes("I sent the fixture form using run."));
     record(`AI browser takeover and approval (${theme})`,
       bodies.length === before + 1 && new URLSearchParams(bodies[before]).get("note") === "from the agent",
       screenshot);

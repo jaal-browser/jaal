@@ -53,10 +53,11 @@ export const fake: ProviderDriver = {
     if (input.smallJob) return cleanupFixture.start(input);
     const { browserMcpUrl, emit, nativeId } = input;
     const fixture = process.env.JAAL_AI_BROWSER_FIXTURE_URL;
+    const rewindFixture = process.env.JAAL_AI_REWIND_FIXTURE;
     // Every Ask has browser tools since #125, so a browser path must be asked
     // for: a fixture page (the browser check) or the tabs probe (main.test.ts).
     const tabsProbe = process.env.JAAL_AI_FAKE_BROWSER_TABS === "1";
-    if (!fixture && !(tabsProbe && browserMcpUrl)) return recorded.start(input);
+    if (!fixture && !rewindFixture && !(tabsProbe && browserMcpUrl)) return recorded.start(input);
     const abort = new AbortController();
     const titles: Record<string, string> = {
       tabs: "Listing fixture tabs", open: "Opening the fixture",
@@ -86,8 +87,8 @@ export const fake: ProviderDriver = {
       emit({ kind: "turn", turnId: "fixture-browser-turn" });
       if (!browserMcpUrl) {
         emit({ kind: "delta", itemId: "fixture-browser-result", text: "Browser tools are unavailable." });
-      } else if (process.env.JAAL_AI_REWIND_FIXTURE) {
-        const recap = process.env.JAAL_AI_REWIND_FIXTURE === "recap";
+      } else if (rewindFixture) {
+        const recap = rewindFixture === "recap";
         const query = input.prompt.split("\n", 1)[0];
         const result = recap
           ? await call("rewind_recap", { start: Date.now() - 86_400_000, end: Date.now() })

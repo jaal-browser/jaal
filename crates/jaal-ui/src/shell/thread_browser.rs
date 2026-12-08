@@ -354,17 +354,18 @@ impl Shell {
     }
 
     pub(super) fn pump_browser_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
+        let next = self
+            .thread_browser
+            .tabs
+            .get_mut(&tab)
+            .and_then(AgentTab::next_call);
+        let Some(frame) = next else {
             return;
         };
-        let Some(frame) = owned.next_call() else {
-            return;
-        };
-        let method = frame["call"]["method"].as_str().unwrap_or("").to_owned();
-        if let Err(refused) = self.thread_browser.vault.gate(tab, &method, &frame["call"]) {
-            self.browser_reply(&frame, Err(refused.into()));
+        if self.refused_by_seal(tab, &frame) {
             return self.pump_browser_tab(tab, cx);
         }
+        let method = frame["call"]["method"].as_str().unwrap_or("").to_owned();
         let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
             return;
         };

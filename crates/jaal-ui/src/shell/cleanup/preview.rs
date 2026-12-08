@@ -209,6 +209,7 @@ impl Shell {
         body
     }
     fn cleanup_group_heading(&self, name: String, count: String) -> gpui::Div {
+        let narrow = self.sidebar_width() <= 200;
         div().flex_none().flex().flex_col().child(
             div()
                 .h(px(20.))
@@ -221,6 +222,7 @@ impl Shell {
                         .flex_1()
                         .truncate()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .when(narrow, |title| title.text_size(px(ui::CAPTION)))
                         .child(name),
                 )
                 .child(

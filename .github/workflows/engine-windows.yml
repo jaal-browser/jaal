@@ -367,19 +367,24 @@ jobs:
 
       # On an inactive desktop Chromium's network service can die during startup.
       - name: Check the optimized browser
+        timeout-minutes: 30
         run: bun engine/scripts/checks.ts --jobs 1 --runner-desktop
 
       - name: Run the daily-use check
         if: '!cancelled() && steps.install.outcome == ''success'''
+        timeout-minutes: 20
         run: bun engine/scripts/check-daily.ts
 
       - name: Upload browser check evidence
-        if: '!cancelled() && (steps.install.outcome == ''success'' || steps.install.outcome == ''failure'')'
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: windows-browser-checks
           path: |
             target/profiles/check-runs
+            target/profiles/browser-service/run-*/*.log
+            target/profiles/ai-browser-*/run-*/*.log
+            target/profiles/ai-browser-*/run-*/*.png
             target/profiles/engine-*/run-*/*.log
             target/profiles/engine-*/run-*/*.png
             target/profiles/engine-*/run-*/shots/*.png

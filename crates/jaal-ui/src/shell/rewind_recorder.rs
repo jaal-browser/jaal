@@ -363,15 +363,13 @@ fn write_record(
                 &visit,
                 Some(&page.text),
                 Some(&page.webp),
+                &active.events,
             )? {
                 cleared_tabs.insert(active.tab, id);
                 let big_change = active
                     .events
                     .iter()
                     .any(|(_, event)| matches!(event, TabEvent::Open));
-                for (at, event) in active.events {
-                    store.record_event(id, at, event)?;
-                }
                 checkpoint(
                     store,
                     cleared_tabs,

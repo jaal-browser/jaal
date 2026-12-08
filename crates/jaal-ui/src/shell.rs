@@ -364,11 +364,11 @@ pub struct Shell {
     media: Option<media_view::Media>,
     library: crate::library::Library,
     library_path: Option<PathBuf>,
+    rewind: rewind_recorder::Recorder,
     library_view: Option<Hosted<crate::library_view::LibraryView>>,
     /// The Library fading out after it closed, until its window goes.
     library_leaving: Option<Hosted<crate::library_view::LibraryView>>,
     settings: crate::settings::Settings,
-    rewind: rewind_recorder::Recorder,
     settings_path: Option<PathBuf>,
     settings_error: Option<String>,
     settings_view: Option<Hosted<crate::settings_view::SettingsView>>,
@@ -551,7 +551,6 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             while let Some(event) = events.next().await {
                 let alive = this.update_in(cx, |this, window, cx| {
-                    this.rewind_event(&event, cx);
                     this.on_engine_event(event, window, cx)
                 });
                 if alive.is_err() {
@@ -628,11 +627,11 @@ impl Shell {
             media: None,
             library,
             library_path,
+            rewind: rewind_recorder::Recorder::default(),
             library_view: None,
             library_leaving: None,
             ai: crate::ai::Ai::new(profile_dir.as_deref(), &settings.ai, private_window),
             settings,
-            rewind: rewind_recorder::Recorder::default(),
             settings_path,
             settings_error,
             settings_view: None,
@@ -744,3 +743,752 @@ impl Shell {
         this
     }
 
+    fn on_tab_state(&mut self, state: TabState, cx: &mut Context<Self>) {
+        let title: SharedString = tab_label(&state.title, &state.url).into();
+        let index = match self.tabs.iter().position(|row| row.tab == state.tab) {
+            Some(index) => index,
+            None => {
+                self.tabs.push(TabRow {
+                    tab: state.tab,
+                    title: title.clone(),
+                    url: String::new(),
+                    loading: false,
+                    can_go_back: false,
+                    can_go_forward: false,
+                    favicon: None,
+                    audible: false,
+                    muted: false,
+                    zoom_percent: 100,
+                    crash: Crash::None,
+                });
+                self.tabs.len() - 1
+            }
+        };
+        self.track_page(state.tab, &state.url, &state.title);
+        let same_page = self.tabs[index].url == state.url;
+        let new_web_tab = !(self.tabs[index].url.starts_with("http://")
+            || self.tabs[index].url.starts_with("https://"))
+            && (state.url.starts_with("http://") || state.url.starts_with("https://"));
+        let current = self.tabs[index].favicon.take();
+        if same_page
+            && state.favicon.is_none()
+            && let Some((_, image)) = &current
+            && self.favicons.forget_tab_icon(&state.url, image)
+        {
+            self.notify_favicon_views(cx);
+        }
+        let previous_id = current.as_ref().map(|(id, _)| *id);
+        let favicon = self.favicon_for(state.tab, state.favicon, current.filter(|_| same_page));
+        if let Some((id, image)) = &favicon
+            && (!same_page || Some(*id) != previous_id)
+        {
+            self.favicons.remember_tab(&state.url, image.clone());
+            log(&format!("ui: favicon tab {}", state.url));
+            self.notify_favicon_views(cx);
+        }
+        let row = &mut self.tabs[index];
+        row.title = title;
+        row.url = state.url;
+        row.loading = state.loading;
+        row.can_go_back = state.can_go_back;
+        row.can_go_forward = state.can_go_forward;
+        row.favicon = favicon;
+        row.muted = state.muted;
+        row.zoom_percent = state.zoom_percent;
+        let crash_changed = row.crash != state.crash;
+        row.crash = state.crash;
+        if crash_changed {
+            log(&format!("ui: tab crash {:?}", state.crash));
+        }
+        if row.audible != state.audible {
+            row.audible = state.audible;
+            self.on_tab_audio(state.tab, state.audible);
+        }
+        if state.active && self.active != Some(state.tab) {
+            self.end_cleanup_digest_on_activation(state.tab);
+            self.hide_thread(false, cx);
+            let previous_tab = self.active;
+            let previous_was_visible = previous_tab
+                .and_then(|tab| self.tracks.get(&tab))
+                .and_then(|track| track.front_since)
+                .is_some_and(|since| since.elapsed() >= std::time::Duration::from_secs(3));
+            self.track_front(previous_tab, state.tab);
+            if self.pending_library_close {
+                self.close_library(false, cx);
+            }
+            self.active = Some(state.tab);
+            if previous_was_visible && let Some(previous) = previous_tab {
+                self.schedule_cleanup_digest(previous, cx);
+            }
+            // Find belongs to the page it searched, as in Chrome's tabs.
+            if self.find_bar_tab().is_some_and(|tab| tab != state.tab) {
+                self.close_find_bar(false, cx);
+            }
+            self.on_active_changed(state.tab, cx);
+            // Badges and icons are per tab.
+            self.refresh_extensions(cx);
+        }
+        if new_web_tab {
+            self.route_cleanup_tab(state.tab);
+        }
+        self.sync_crash_view(cx);
+        cx.notify();
+    }
+
+    fn refresh_extensions(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.active else {
+            return;
+        };
+        let extensions = match self.engine.extensions(tab) {
+            Ok(extensions) => extensions,
+            Err(error) => {
+                log(&format!("ui: could not list extensions: {error}"));
+                return;
+            }
+        };
+        let mut icons = HashMap::new();
+        let rows: Vec<ExtensionRow> = extensions
+            .into_iter()
+            .map(|info| {
+                let icon = info.icon.and_then(|id| {
+                    let icon = match self.extension_icons.get(&id) {
+                        Some(icon) => Some(icon.clone()),
+                        None => self.engine.copy_image(id).ok().and_then(render_image),
+                    }?;
+                    icons.insert(id, icon.clone());
+                    Some(icon)
+                });
+                ExtensionRow { info, icon }
+            })
+            .collect();
+        // Only the icons still in use stay copied.
+        self.extension_icons = icons;
+        log(&format!("ui: {} extensions", rows.len()));
+        self.extensions = rows;
+        cx.notify();
+    }
+
+    /// What a click on the extension's button does in Chrome. `anchor` is
+    /// where the button is, in client DIPs; its popup drops down from there.
+    pub fn run_extension(&mut self, id: &str, anchor: Rect, _cx: &mut Context<Self>) {
+        let Some(tab) = self.active else {
+            return;
+        };
+        match self.engine.run_extension_action(tab, id, anchor) {
+            Ok(()) => log(&format!("ui: ran extension {id}")),
+            Err(error) => log(&format!("ui: could not run extension {id}: {error}")),
+        }
+    }
+
+    pub fn set_extension_pinned(&mut self, id: &str, pinned: bool, _cx: &mut Context<Self>) {
+        log(&format!("ui: extension {id} pinned {pinned}"));
+        // The change comes back as an ExtensionsChanged event.
+        if let Err(error) = self
+            .engine
+            .set_extension_pinned(self.engine_window, id, pinned)
+        {
+            log(&format!("ui: could not pin extension {id}: {error}"));
+        }
+    }
+
+    pub fn open_tab(&mut self, url: &str, cx: &mut Context<Self>) {
+        if crate::settings::is_settings_url(url) {
+            self.open_settings(crate::settings::Section::General, String::new(), cx);
+            return;
+        }
+        self.close_settings(false, cx);
+        if let Err(error) = self.engine.open_tab(self.engine_window, url, true) {
+            log(&format!("ui: could not open {url}: {error}"));
+        }
+    }
+
+    fn render_extension_button(
+        &self,
+        row: &ExtensionRow,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let theme = &self.theme;
+        let id = row.info.id.clone();
+        let buttons = self.extension_buttons.clone();
+        let measured = id.clone();
+        let badge = row.info.badge.clone();
+        let badge_color = parse_hex_color(&row.info.badge_color).unwrap_or(0x5f6368);
+        div()
+            .id(SharedString::from(format!("extension-button-{id}")))
+            .relative()
+            .size(px(24.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .hover(|style| style.bg(theme.line))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                // The field's own click would start editing the address.
+                cx.stop_propagation();
+                let anchor = this
+                    .extension_buttons
+                    .borrow()
+                    .get(&id)
+                    .map(|bounds| bounds_to_rect(*bounds, this.sidebar_origin_x(window)));
+                if let Some(anchor) = anchor {
+                    this.run_extension(&id, anchor, cx);
+                }
+            }))
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        buttons.borrow_mut().insert(measured, bounds);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
+            .child(favicons::render(
+                row.icon.as_ref(),
+                favicons::Ground::of(theme),
+                16.,
+            ))
+            .when(!badge.is_empty(), |button| {
+                // Chrome's badge: the extension's color, white text, over the
+                // icon's bottom-right corner.
+                button.child(
+                    div()
+                        .absolute()
+                        .right(px(-3.))
+                        .bottom(px(-1.))
+                        .h(px(12.))
+                        .min_w(px(12.))
+                        .px(px(2.5))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(6.))
+                        .bg(rgb(badge_color))
+                        .text_size(px(8.5))
+                        .line_height(px(12.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(gpui::white())
+                        .child(badge),
+                )
+            })
+    }
+
+    /// A scroll over the sidebar. Mostly sideways, it is a swipe between
+    /// spaces: two fingers on a touchpad, or a mouse wheel tilted. Returns
+    /// whether it was one, so the lists don't scroll with it.
+    fn swipe_spaces(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) -> bool {
+        match self.swipe.feed(dx, dy, std::time::Instant::now()) {
+            crate::swipe::Verdict::Pass => false,
+            crate::swipe::Verdict::Swallow => true,
+            crate::swipe::Verdict::Step(step) => {
+                log(&format!("ui: swipe to space {step:+}"));
+                self.step_space(step, cx);
+                true
+            }
+        }
+    }
+
+    fn theme_hues(&self) -> Look {
+        self.layout.active().look.clone()
+    }
+
+    fn start_color_change(&mut self, from: Look) {
+        if from != self.theme_hues() {
+            self.color_change = Some((from, std::time::Instant::now()));
+        }
+    }
+
+    fn step_color_change(&mut self) -> bool {
+        let Some((from, start)) = self.color_change.clone() else {
+            return false;
+        };
+        let length = motion::duration(motion::ARRIVE);
+        let to = self.theme_hues();
+        let t = start.elapsed().as_secs_f32() / length.as_secs_f32();
+        if t >= 1. {
+            self.color_change = None;
+            self.theme = self.settings_theme(&to);
+        } else {
+            // The colors, opacity and grain move together; a look of another
+            // shape applies at once.
+            let e = motion::ease_out(t);
+            self.theme = self.settings_theme(&from.between(&to, e));
+        }
+        self.apply_window_style();
+        self.color_change.is_some()
+    }
+
+    fn run_shortcut(&mut self, shortcut: Shortcut, window: &mut Window, cx: &mut Context<Self>) {
+        log(&format!("ui: shortcut {shortcut:?}"));
+        match shortcut {
+            Shortcut::NewTab => self.open_command_bar(BarMode::NewTab, cx),
+            Shortcut::OpenSettings => {
+                self.open_settings(crate::settings::Section::General, String::new(), cx)
+            }
+            Shortcut::CloseTab => {
+                if self.settings_view.is_some() {
+                    self.close_settings(true, cx);
+                } else if let Some(thread) = &self.selected_thread {
+                    self.shelve_thread(&thread.id.clone(), cx);
+                } else if !self.selection.is_empty() && !self.typing(window, cx) {
+                    self.close_selection(cx);
+                } else {
+                    self.close_active_tab();
+                }
+            }
+            Shortcut::ReopenClosedTab => self.reopen_closed_tab(cx),
+            Shortcut::ShowHistory => self.open_tab(HISTORY_URL, cx),
+            Shortcut::Find => self.open_find_bar(cx),
+            Shortcut::ToggleSidebar => self.toggle_sidebar(cx),
+            Shortcut::FindNext | Shortcut::FindPrevious => {
+                let forward = shortcut == Shortcut::FindNext;
+                match &self.find_bar {
+                    Some((bar, _)) => {
+                        bar.entity.update(cx, |bar, cx| bar.step(forward, cx));
+                    }
+                    // As in Chrome: F3 with no bar opens it on the last
+                    // search.
+                    None => self.open_find_bar(cx),
+                }
+            }
+            Shortcut::FocusAddress => self.edit_address(cx),
+            Shortcut::Reload => self.navigate_active(NavAction::Reload),
+            Shortcut::GoBack => self.navigate_active(NavAction::Back),
+            Shortcut::GoForward => self.navigate_active(NavAction::Forward),
+            Shortcut::ReloadHard => self.run_tab_command(TabCommand::ReloadHard),
+            Shortcut::Command(command) => self.run_tab_command(command),
+            Shortcut::OpenAsk => self.open_command_bar(BarMode::Ask, cx),
+            Shortcut::ShowDownloads => {
+                self.open_library(crate::library_view::Section::Downloads, cx)
+            }
+            Shortcut::ClearBrowsingData => self.open_tab(CLEAR_DATA_URL, cx),
+            Shortcut::NextTab | Shortcut::PreviousTab => {
+                let order = self.tab_order();
+                let at = self
+                    .active
+                    .and_then(|active| order.iter().position(|tab| *tab == active));
+                let next = match (at, shortcut == Shortcut::NextTab) {
+                    (_, _) if order.is_empty() => None,
+                    (Some(at), true) => Some(order[(at + 1) % order.len()]),
+                    (Some(at), false) => Some(order[(at + order.len() - 1) % order.len()]),
+                    (None, _) => order.first().copied(),
+                };
+                if let Some(tab) = next {
+                    self.activate_tab(tab, cx);
+                }
+            }
+            Shortcut::SelectTab(number) => {
+                if let Some(tab) = self.tab_order().get(number.saturating_sub(1)) {
+                    self.activate_tab(*tab, cx);
+                }
+            }
+            Shortcut::LastTab => {
+                if let Some(tab) = self.tab_order().last() {
+                    self.activate_tab(*tab, cx);
+                }
+            }
+            Shortcut::ToggleCommandBar => {
+                if self.command_bar.is_some() {
+                    self.close_command_bar(true, cx);
+                } else {
+                    self.open_command_bar(BarMode::Navigate, cx);
+                }
+            }
+            Shortcut::ToggleFullscreen => {
+                let fullscreen = self
+                    .info
+                    .is_some_and(|info| info.state == WindowState::Fullscreen);
+                self.set_window_state(
+                    if fullscreen {
+                        WindowState::Normal
+                    } else {
+                        WindowState::Fullscreen
+                    },
+                    window,
+                );
+            }
+        }
+    }
+
+    pub(super) fn run_tab_command(&mut self, command: TabCommand) {
+        let Some(tab) = self.active else {
+            return;
+        };
+        match self.engine.tab_command(tab, command) {
+            Ok(()) => log(&format!("ui: {command:?}")),
+            Err(error) => log(&format!("ui: {command:?}: {error}")),
+        }
+    }
+
+    fn close_active_tab(&mut self) {
+        if let Some(tab) = self.active {
+            self.close_tab_in_place(tab);
+        }
+    }
+
+    pub fn navigate(&mut self, text: &str, _cx: &mut Context<Self>) {
+        let Some(url) = self.resolve_address(text) else {
+            return;
+        };
+        log(&format!("ui: navigate {url}"));
+        match self.active {
+            Some(tab) => {
+                let _ = self.engine.load(tab, &url);
+            }
+            None => {
+                self.open_typed_url(&url, true);
+            }
+        }
+    }
+
+    /// Loads what was typed in `tab`, or in a new tab if it has closed.
+    pub fn navigate_in(&mut self, tab: Tab, text: &str) {
+        let Some(url) = self.resolve_address(text) else {
+            return;
+        };
+        log(&format!("ui: navigate {url}"));
+        if self.engine.load(tab, &url).is_err() {
+            self.open_typed_url(&url, true);
+        }
+    }
+
+    pub fn open_in_new_tab(&mut self, text: &str, foreground: bool) {
+        if let Some(url) = self.resolve_address(text) {
+            log(&format!("ui: new tab {url}"));
+            self.open_typed_url(&url, foreground);
+        }
+    }
+
+    fn resolve_address(&self, text: &str) -> Option<String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return None;
+        }
+        if let Some(url) = jaal_shared::address_url(text) {
+            return Some(url);
+        }
+        self.resolve_search(text)
+    }
+
+    pub(crate) fn resolve_search(&self, text: &str) -> Option<String> {
+        match self.engine.search_url(self.engine_window, text) {
+            Ok(url) => Some(url),
+            Err(jaal_engine::Error::Unsupported | jaal_engine::Error::NotInMock) => {
+                let query: String = url::form_urlencoded::byte_serialize(text.as_bytes()).collect();
+                Some(format!("https://duckduckgo.com/?q={query}"))
+            }
+            Err(error) => {
+                log(&format!("ui: could not build a search URL: {error}"));
+                None
+            }
+        }
+    }
+
+    fn open_typed_url(&self, url: &str, foreground: bool) {
+        if matches!(
+            self.engine
+                .open_typed_tab(self.engine_window, url, foreground),
+            Err(jaal_engine::Error::Unsupported | jaal_engine::Error::NotInMock)
+        ) {
+            let _ = self.engine.open_tab(self.engine_window, url, foreground);
+        }
+    }
+
+    pub fn activate_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        if self.engine.activate_tab(tab).is_ok() {
+            self.close_settings(false, cx);
+            self.hide_thread(false, cx);
+            self.close_library(false, cx);
+            let _ = self.engine.focus_page(self.engine_window);
+        }
+    }
+
+    fn later_in_window(
+        &mut self,
+        cx: &mut Context<Self>,
+        run: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let this = cx.entity().downgrade();
+        let handle = self.window_handle;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |this, cx| run(this, window, cx));
+            });
+        });
+    }
+
+    fn start_frame_bench(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.bench.scroll {
+            self.bench_tick(std::time::Instant::now(), window, cx);
+        }
+    }
+
+    /// Scroll one frame at a time so `render` can mark the actual frame gaps.
+    fn bench_tick(
+        &mut self,
+        started: std::time::Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if started.elapsed() >= bench::RUN_TIME {
+            self.bench_running = false;
+            let _ = self.engine.quit();
+            return;
+        }
+        self.bench_running = true;
+        let handle = self.scroll.0.borrow().base_handle.clone();
+        let offset = handle.offset();
+        let mut y = offset.y - px(bench::SCROLL_PX_PER_FRAME);
+        if -y > handle.max_offset().height {
+            y = px(0.);
+        }
+        handle.set_offset(gpui::point(offset.x, y));
+        cx.notify();
+        let this = cx.entity().downgrade();
+        window.on_next_frame(move |window, cx| {
+            let _ = this.update(cx, |this, cx| this.bench_tick(started, window, cx));
+        });
+    }
+
+    fn navigate_active(&mut self, action: NavAction) {
+        if let Some(tab) = self.active {
+            let _ = self.engine.navigate(tab, action);
+            let _ = self.engine.focus_page(self.engine_window);
+        }
+    }
+
+    fn set_window_state(&mut self, state: WindowState, window: &mut Window) {
+        if self.engine.is_mock() {
+            match state {
+                WindowState::Minimized => window.minimize_window(),
+                WindowState::Fullscreen => window.toggle_fullscreen(),
+                WindowState::Normal if window.is_fullscreen() => window.toggle_fullscreen(),
+                WindowState::Normal | WindowState::Maximized => window.zoom_window(),
+            }
+        } else {
+            let _ = self.engine.set_window_state(self.engine_window, state);
+        }
+    }
+
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
+    fn render_top_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &self.theme;
+        let maximized = self
+            .info
+            .is_some_and(|info| info.state == WindowState::Maximized);
+        let caption_button = |id: &'static str, icon: &'static str| {
+            div()
+                .id(id)
+                .w(px(27.))
+                .h(px(26.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(6.))
+                .hover(|style| style.bg(theme.fill))
+                .active(|style| style.bg(theme.line))
+                // The row under the buttons drags the window.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(svg().path(icon).size(px(10.)).text_color(theme.ink))
+        };
+        let active = self.active_row();
+        let has_tab = active.is_some();
+        let can_go_back = active.is_some_and(|row| row.can_go_back);
+        let can_go_forward = active.is_some_and(|row| row.can_go_forward);
+        let loading = active.is_some_and(|row| row.loading);
+        // A 16 px icon in a 26 px target. A button with nothing to do keeps
+        // its place and goes quiet.
+        let nav_button = |id: &'static str, icon: &'static str, enabled: bool| {
+            div()
+                .id(id)
+                .size(px(26.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .rounded(px(7.))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .when(enabled, |button| {
+                    button
+                        .hover(|style| style.bg(theme.fill))
+                        .active(|style| style.bg(theme.line))
+                })
+                .child(svg().path(icon).size(px(16.)).text_color(if enabled {
+                    theme.ink_2
+                } else {
+                    theme.ink_3
+                }))
+        };
+        div()
+            .id("top")
+            .h(px(42.))
+            .flex_none()
+            .flex()
+            .items_center()
+            // The window has no system title bar, so this row is one: drag
+            // it to move the window, double-click it to maximize.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, _| {
+                    this.grab_window(event, window)
+                }),
+            )
+            .child(
+                nav_button("sidebar", icons::SIDEBAR, true)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)))
+                    // Which edge the sidebar sits on is the window's
+                    // setting, next to the button that hides it.
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            let right = this.layout.sidebar_right;
+                            let entries = vec![crate::menu::Entry::item(
+                                Some(icons::SIDEBAR),
+                                if right {
+                                    "Put the sidebar on the left"
+                                } else {
+                                    "Put the sidebar on the right"
+                                },
+                                crate::menu::Action::SidebarRight(!right),
+                            )];
+                            this.open_menu(entries, event, window, cx);
+                        }),
+                    ),
+            )
+            .child(
+                nav_button("back", icons::BACK, can_go_back)
+                    .on_click(cx.listener(|this, _, _, _| this.navigate_active(NavAction::Back))),
+            )
+            .child(
+                nav_button("forward", icons::FORWARD, can_go_forward).on_click(
+                    cx.listener(|this, _, _, _| this.navigate_active(NavAction::Forward)),
+                ),
+            )
+            .child(
+                // While the page loads, reload becomes stop.
+                nav_button(
+                    "reload",
+                    if loading { icons::CLOSE } else { icons::RELOAD },
+                    has_tab,
+                )
+                .on_click(cx.listener(move |this, _, _, _| {
+                    this.navigate_active(if loading {
+                        NavAction::Stop
+                    } else {
+                        NavAction::Reload
+                    })
+                })),
+            )
+            .child(div().flex_1())
+            .when(!self.engine.is_mock(), |row| {
+                row.child(
+                    div()
+                        .flex()
+                        .mr(px(-4.))
+                        .child(caption_button("minimize", icons::WINDOW_MINIMIZE).on_click(
+                            cx.listener(|this, _, window, _| {
+                                this.set_window_state(WindowState::Minimized, window)
+                            }),
+                        ))
+                        .child(
+                            caption_button(
+                                "maximize",
+                                if maximized {
+                                    icons::WINDOW_RESTORE
+                                } else {
+                                    icons::WINDOW_MAXIMIZE
+                                },
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, window, _| {
+                                    this.set_window_state(
+                                        if maximized {
+                                            WindowState::Normal
+                                        } else {
+                                            WindowState::Maximized
+                                        },
+                                        window,
+                                    )
+                                },
+                            )),
+                        )
+                        .child(
+                            caption_button("close", icons::WINDOW_CLOSE).on_click(cx.listener(
+                                |this, _, _, _| {
+                                    let _ = this.engine.close_window(this.engine_window);
+                                },
+                            )),
+                        ),
+                )
+            })
+    }
+}
+
+fn tab_element_id(tab: Tab) -> usize {
+    // Unique per live tab: the handle's slot, and its generation so a reused
+    // slot is a new element.
+    let handle = tab.raw();
+    (handle.slot as usize) << 32 | handle.generation as usize
+}
+
+fn sidebar_origin_x(right: bool, client_width: i32, view_width: Pixels) -> i32 {
+    if right {
+        client_width - f32::from(view_width).round() as i32
+    } else {
+        0
+    }
+}
+
+/// The engine takes client DIPs. GPUI's bounds start at the sidebar view.
+fn bounds_to_rect(bounds: Bounds<Pixels>, origin_x: i32) -> Rect {
+    Rect {
+        x: origin_x + f32::from(bounds.origin.x).round() as i32,
+        y: f32::from(bounds.origin.y).round() as i32,
+        width: f32::from(bounds.size.width).round() as i32,
+        height: f32::from(bounds.size.height).round() as i32,
+    }
+}
+
+pub(crate) fn parse_hex_color(color: &str) -> Option<u32> {
+    let hex = color.strip_prefix('#')?;
+    (hex.len() == 6)
+        .then(|| u32::from_str_radix(hex, 16).ok())
+        .flatten()
+}
+
+/// Turns the engine's BGRA pixels into an image GPUI can draw. GPUI keeps
+/// images as BGRA with straight alpha, the engine's format, so no conversion.
+/// `None` when the buffer doesn't match the size.
+pub(crate) fn render_image(image: jaal_engine::Image) -> Option<Arc<RenderImage>> {
+    let buffer = image::RgbaImage::from_raw(image.width, image.height, image.bgra)?;
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
+}
+
+impl Focusable for Shell {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LayoutMode {
+    SidebarAndPage,
+    PageAlone,
+    SidebarHidden,
+    SidebarOut,
+}
+
+#[derive(Clone, Copy)]
+enum EventKind {
+    Inserted,
+    Other,
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(all(test, feature = "mock-test"))]
+mod mock;

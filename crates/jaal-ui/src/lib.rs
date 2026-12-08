@@ -52,7 +52,6 @@ pub mod mock;
 pub mod motion;
 pub mod onboarding;
 mod overlay;
-#[cfg(windows)]
 pub mod rewind;
 mod search_bangs;
 mod settings;

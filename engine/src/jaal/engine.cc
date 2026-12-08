@@ -1,4 +1,5 @@
 #include "jaal/engine.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -581,6 +582,7 @@ void Engine::DeliverEvent(PendingEvent event) {
 }
 
 // Quitting ---------------------------------------------------------------
+
 jaal_status Engine::Quit() {
   JAAL_CHECK_UI_THREAD();
   if (quitting_) {
@@ -2832,3 +2834,27 @@ constexpr jaal_engine_api kApi = {
     .browser_open_leased = &ApiBrowserOpenLeased,
     .browser_lease_pause = &ApiBrowserLeasePause,
     .rewind_read_page = &ApiRewindReadPage,
+};
+
+// The size of the first table version (1.0), which ends before the first
+// call 1.1 added. A UI library built against a later minor version passes a
+// bigger size and checks struct_size before using newer calls; one built
+// against an older version must pass at least this.
+constexpr uint32_t kFirstApiSize =
+    offsetof(jaal_engine_api, set_shortcut_filter);
+
+}  // namespace
+
+// static
+const jaal_engine_api* Engine::GetApi(uint32_t abi_major,
+                                      uint32_t struct_size) {
+  if (abi_major != JAAL_ENGINE_ABI_MAJOR || struct_size < kFirstApiSize) {
+    LOG(ERROR) << "jaal: the UI library asked for ABI " << abi_major
+               << " with a table of " << struct_size << " bytes; the engine is "
+               << JAAL_ENGINE_ABI_MAJOR << " with " << kFirstApiSize;
+    return nullptr;
+  }
+  return &kApi;
+}
+
+}  // namespace jaal

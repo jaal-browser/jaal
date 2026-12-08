@@ -1,12 +1,14 @@
 #include "jaal/rewind.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include "base/functional/bind.h"
 #include "base/json/json_writer.h"
 #include "base/location.h"
 #include "base/memory/ref_counted.h"
+#include "base/scoped_observation.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
@@ -15,12 +17,18 @@
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_thread.h"
+#include "content/public/browser/document_user_data.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_widget_host.h"
+#include "content/public/browser/render_widget_host_observer.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents.h"
 #include "jaal/browser_service.h"
 #include "jaal/engine.h"
+#include "third_party/blink/public/common/input/web_input_event.h"
+#include "third_party/skia/include/core/SkCanvas.h"
+#include "third_party/skia/include/core/SkPaint.h"
 #include "ui/gfx/codec/webp_codec.h"
 #include "url/gurl.h"
 
@@ -57,10 +65,14 @@ constexpr char16_t kReadPage[] =
       Array.from(document.querySelectorAll('*')).some(e =>
         e.shadowRoot || e.localName.includes('-') || e.hasAttribute('is')))
     return null;
-  for (const field of document.querySelectorAll('input, textarea, select')) {
+  const fields = document.querySelectorAll('input, textarea, select');
+  const masks = [];
+  const viewport = visualViewport;
+  for (const field of fields) {
     if (field.type === 'hidden') continue;
     const name = [field.name, field.id, field.autocomplete, field.placeholder,
-                  field.getAttribute('aria-label')].join(' ');
+                  field.getAttribute('aria-label'),
+                  ...Array.from(field.labels ?? [], label => label.textContent)].join(' ');
     if (field.type === 'password' ||
         /cc-|credit.?card|card.?num|cvc|cvv|expir/i.test(name) ||
         (field instanceof HTMLTextAreaElement && field.value) ||
@@ -68,13 +80,99 @@ constexpr char16_t kReadPage[] =
             !['button', 'submit', 'reset', 'checkbox', 'radio', 'image'].includes(field.type) &&
             field.value))
       return null;
+    if (viewport && viewport.scale === 1) {
+      const r = field.getBoundingClientRect();
+      const x = value => Math.max(0, Math.min(1, (value - viewport.offsetLeft) / viewport.width));
+      const y = value => Math.max(0, Math.min(1, (value - viewport.offsetTop) / viewport.height));
+      if (r.width > 0 && r.height > 0) masks.push([x(r.left), y(r.top), x(r.right), y(r.bottom)]);
+    }
   }
   if (watch.observer.takeRecords().length) ++watch.revision;
   const main = document.querySelector('main, [role=main], article') ?? document.body;
   return { document: watch.id, revision: watch.revision, x: Math.round(scrollX),
-           y: Math.round(scrollY), text: main.innerText.slice(0, 20000) };
+           y: Math.round(scrollY), text: main.innerText.slice(0, 20000),
+           masks: viewport?.scale === 1 && masks.length <= 128 ? masks : null };
 })()
 )JS";
+
+class DocumentInput : public content::DocumentUserData<DocumentInput>,
+                      public content::RenderWidgetHost::InputEventObserver,
+                      public content::RenderWidgetHostObserver {
+ public:
+  bool allows_read() const { return widget_.IsObserving() && !edited_; }
+
+ private:
+  friend class content::DocumentUserData<DocumentInput>;
+  DOCUMENT_USER_DATA_KEY_DECL();
+
+  explicit DocumentInput(content::RenderFrameHost* frame)
+      : content::DocumentUserData<DocumentInput>(frame) {
+    if (auto* host = frame->GetRenderWidgetHost()) {
+      widget_.Observe(host);
+      input_.Observe(host);
+    }
+  }
+
+  void OnInputEvent(const content::RenderWidgetHost&,
+                    const blink::WebInputEvent& event,
+                    InputEventSource) override {
+    edited_ |= blink::WebInputEvent::IsKeyboardEventType(event.GetType());
+  }
+
+  void RenderWidgetHostDestroyed(content::RenderWidgetHost*) override {
+    input_.Reset();
+    widget_.Reset();
+  }
+
+  bool edited_ = false;
+  base::ScopedObservation<content::RenderWidgetHost,
+                          content::RenderWidgetHostObserver>
+      widget_{this};
+  base::ScopedObservation<content::RenderWidgetHost,
+                          content::RenderWidgetHost::InputEventObserver>
+      input_{this};
+};
+
+DOCUMENT_USER_DATA_KEY_IMPL(DocumentInput);
+
+std::optional<std::vector<uint8_t>> EncodeCapture(
+    const SkBitmap& bitmap,
+    const base::ListValue* masks) {
+  if (bitmap.drawsNothing() || !masks) {
+    return std::nullopt;
+  }
+  if (masks->empty()) {
+    return gfx::WebpCodec::Encode(bitmap, 70);
+  }
+  SkBitmap covered;
+  if (!covered.tryAllocPixels(bitmap.info()) ||
+      !bitmap.readPixels(covered.pixmap())) {
+    return std::nullopt;
+  }
+  SkCanvas canvas(covered);
+  SkPaint paint;
+  paint.setColor(SK_ColorBLACK);
+  for (const auto& entry : *masks) {
+    const auto* rect = entry.GetIfList();
+    if (!rect || rect->size() != 4) {
+      return std::nullopt;
+    }
+    int pixels[4];
+    for (size_t edge = 0; edge < 4; ++edge) {
+      const auto value = (*rect)[edge].GetIfDouble();
+      if (!value || !std::isfinite(*value) || *value < 0 || *value > 1) {
+        return std::nullopt;
+      }
+      const double offset =
+          *value * (edge % 2 ? covered.height() : covered.width());
+      pixels[edge] =
+          static_cast<int>(edge < 2 ? std::floor(offset) : std::ceil(offset));
+    }
+    canvas.drawIRect(
+        SkIRect::MakeLTRB(pixels[0], pixels[1], pixels[2], pixels[3]), paint);
+  }
+  return gfx::WebpCodec::Encode(covered, 70);
+}
 
 bool Eligible(content::WebContents* contents, content::RenderFrameHost* frame) {
   if (!contents || !frame || frame != contents->GetPrimaryMainFrame() ||
@@ -119,7 +217,8 @@ class Read : public base::RefCounted<Read> {
   content::RenderFrameHost* Frame() const {
     auto* frame = document_.AsRenderFrameHostIfValid();
     if (!frame || frame->GetLastCommittedURL() != url_ ||
-        !Eligible(content::WebContents::FromRenderFrameHost(frame), frame)) {
+        !Eligible(content::WebContents::FromRenderFrameHost(frame), frame) ||
+        !DocumentInput::GetOrCreateForCurrentDocument(frame)->allows_read()) {
       return nullptr;
     }
     return frame;
@@ -142,8 +241,18 @@ class Read : public base::RefCounted<Read> {
       Finish(JAAL_ERR_DENIED, {});
       return;
     }
-    if (!width_) {
+    if (!width_ || !data->FindList("masks")) {
       Finish(JAAL_OK, std::move(value));
+      return;
+    }
+    frame->InsertVisualStateCallback(
+        base::BindOnce(&Read::CopySurface, this, std::move(value)));
+  }
+
+  void CopySurface(base::Value value, bool submitted) {
+    auto* frame = Frame();
+    if (!reply_ || !frame || !submitted) {
+      Finish(JAAL_ERR_DENIED, {});
       return;
     }
     auto* view = frame->GetView();
@@ -185,8 +294,7 @@ class Read : public base::RefCounted<Read> {
       Finish(JAAL_ERR_DENIED, {});
       return;
     }
-    auto webp = bitmap.drawsNothing() ? std::nullopt
-                                      : gfx::WebpCodec::Encode(bitmap, 70);
+    auto webp = EncodeCapture(bitmap, original.GetDict().FindList("masks"));
     Finish(JAAL_OK, std::move(original), webp.value_or(std::vector<uint8_t>()));
   }
 
@@ -197,6 +305,9 @@ class Read : public base::RefCounted<Read> {
               std::vector<uint8_t> webp = {}) {
     if (!reply_) {
       return;
+    }
+    if (status == JAAL_OK) {
+      value.GetDict().Remove("masks");
     }
     auto json = status == JAAL_OK ? base::WriteJson(value) : std::nullopt;
     if (status == JAAL_OK && !json) {

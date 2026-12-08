@@ -8,6 +8,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.rewind_event(&event, cx);
         self.on_thread_browser_event(&event, cx);
         let event_kind = match &event {
             Event::TabInserted(_) => EventKind::Inserted,

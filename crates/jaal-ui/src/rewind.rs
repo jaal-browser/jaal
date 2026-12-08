@@ -119,6 +119,10 @@ impl Store {
     }
 
     fn new(db: Connection) -> rusqlite::Result<Self> {
+        let auto_vacuum: i64 = db.pragma_query_value(None, "auto_vacuum", |row| row.get(0))?;
+        if auto_vacuum == 0 {
+            db.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;")?;
+        }
         db.execute_batch(include_str!("rewind.sql"))?;
         // FTS segments can retain deleted tokens without this setting.
         db.execute(
@@ -135,6 +139,7 @@ impl Store {
         visit: &Visit<'_>,
         text: Option<&str>,
         redacted_webp: Option<&[u8]>,
+        events: &[(i64, TabEvent)],
     ) -> rusqlite::Result<Option<i64>> {
         let Ok(url) = Url::parse(visit.url) else {
             return Ok(None);
@@ -182,19 +187,27 @@ impl Store {
                 params![id, webp],
             )?;
         }
+        for &(at, event) in events {
+            Self::insert_event(&tx, id, at, event)?;
+        }
         Self::trim_content_to(&tx, visit.ended_at, CONTENT_BUDGET)?;
+        Self::trim_disk_to(&tx, CONTENT_BUDGET)?;
         tx.commit()?;
         Ok(Some(id))
     }
 
     pub fn record_event(&self, visit: i64, at: i64, event: TabEvent) -> rusqlite::Result<()> {
+        Self::insert_event(&self.0, visit, at, event)
+    }
+
+    fn insert_event(db: &Connection, visit: i64, at: i64, event: TabEvent) -> rusqlite::Result<()> {
         let kind = match event {
             TabEvent::Open => "open",
             TabEvent::Close => "close",
             TabEvent::Move => "move",
             TabEvent::Activate => "activate",
         };
-        self.0.execute(
+        db.execute(
             "INSERT INTO tab_events VALUES (?, ?, ?)",
             params![visit, at, kind],
         )?;
@@ -228,13 +241,15 @@ impl Store {
     }
 
     pub fn delete(&self, scope: Delete<'_>) -> rusqlite::Result<usize> {
-        match scope {
+        let deleted = match scope {
             Delete::Site(site) => self.0.execute("DELETE FROM visits WHERE site = ?", [site]),
             Delete::TimeRange { start, end } => self.0.execute(
                 "DELETE FROM visits WHERE started_at >= ? AND started_at < ?",
                 [start, end],
             ),
-        }
+        }?;
+        self.0.execute_batch("PRAGMA incremental_vacuum;")?;
+        Ok(deleted)
     }
 
     fn trim_content_to(tx: &Connection, now: i64, bytes: i64) -> rusqlite::Result<()> {
@@ -279,6 +294,50 @@ impl Store {
         Ok(())
     }
 
+    fn trim_disk_to(db: &Connection, limit: i64) -> rusqlite::Result<()> {
+        let allocated: i64 = db.query_row(
+            "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size",
+            [],
+            |row| row.get(0),
+        )?;
+        if allocated <= limit {
+            return Ok(());
+        }
+        while Self::content_disk_bytes(db)? > limit {
+            let captures = db.execute(
+                "DELETE FROM visit_captures WHERE visit IN (
+                    SELECT id FROM visits JOIN visit_captures ON visit = id
+                    ORDER BY started_at, id LIMIT 64
+                 )",
+                [],
+            )?;
+            if captures > 0 {
+                continue;
+            }
+            let texts = db.execute(
+                "DELETE FROM visit_text WHERE rowid IN (
+                    SELECT id FROM visits JOIN visit_text ON visit_text.rowid = id
+                    ORDER BY started_at, id LIMIT 64
+                 )",
+                [],
+            )?;
+            if texts == 0 {
+                break;
+            }
+            db.execute("INSERT INTO visit_text(visit_text) VALUES ('optimize')", [])?;
+        }
+        db.execute_batch("PRAGMA incremental_vacuum;")
+    }
+
+    fn content_disk_bytes(db: &Connection) -> rusqlite::Result<i64> {
+        db.query_row(
+            "SELECT coalesce(sum(pgsize), 0) FROM dbstat
+             WHERE name = 'visit_captures' OR name GLOB 'visit_text_*'",
+            [],
+            |row| row.get(0),
+        )
+    }
+
     pub fn search(&self, query: &str) -> rusqlite::Result<Vec<(i64, String)>> {
         let mut statement = self.0.prepare(
             "SELECT rowid, substr(snippet(visit_text, 0, '', '', '…', 24), 1, 300)
@@ -314,6 +373,7 @@ mod tests {
                 },
                 Some(text),
                 Some(b"fixture capture"),
+                &[],
             )
             .unwrap()
             .unwrap()
@@ -401,6 +461,24 @@ mod tests {
     }
 
     #[test]
+    fn disk_eviction_counts_sqlite_pages_and_keeps_searchable_text() {
+        let mut store = Store::new(Connection::open_in_memory().unwrap()).unwrap();
+        let id = visit(&mut store, "https://first.test/", 1, "retained");
+        let limit = Store::content_disk_bytes(&store.0).unwrap();
+        store
+            .0
+            .execute("UPDATE visit_captures SET webp = zeroblob(262144)", [])
+            .unwrap();
+        assert!(Store::content_disk_bytes(&store.0).unwrap() > limit);
+        Store::trim_disk_to(&store.0, limit).unwrap();
+        assert!(Store::content_disk_bytes(&store.0).unwrap() <= limit);
+        assert_eq!(
+            store.search("retained").unwrap(),
+            vec![(id, "retained".into())]
+        );
+    }
+
+    #[test]
     fn text_limit_preserves_utf8() {
         let mut store = Store::new(Connection::open_in_memory().unwrap()).unwrap();
         let text = format!("{}é tail", "0".repeat(TEXT_LIMIT - 1));
@@ -430,7 +508,14 @@ mod tests {
         };
         let mut record = |policy: &RecordingPolicy, privacy| {
             store
-                .record_visit(policy, privacy, &visit, Some("torque"), Some(b"capture"))
+                .record_visit(
+                    policy,
+                    privacy,
+                    &visit,
+                    Some("torque"),
+                    Some(b"capture"),
+                    &[],
+                )
                 .unwrap()
         };
         assert_eq!(record(&policy, DocumentPrivacy::Cleared), None);

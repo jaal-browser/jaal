@@ -62,3 +62,6 @@ mock-test = ["mock", "gpui/test-support"]
 name = "jaal-mock"
 path = "src/bin/jaal-mock.rs"
 required-features = ["mock"]
+
+[lints]
+workspace = true

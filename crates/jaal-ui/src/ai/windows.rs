@@ -21,13 +21,16 @@ use windows_sys::Win32::System::Pipes::{
 };
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
-type Job = (Value, oneshot::Sender<Result<(), String>>);
+type Job = (Value, oneshot::Sender<Result<Value, String>>);
 static WORKERS: OnceLock<Mutex<HashMap<PathBuf, mpsc::Sender<Job>>>> = OnceLock::new();
 const TIMEOUT: Duration = Duration::from_secs(36);
 const TICK: Duration = Duration::from_millis(20);
 
-pub(super) fn send(profile: &Path, request: Value) -> oneshot::Receiver<Result<(), String>> {
-    let mut workers = WORKERS.get_or_init(Mutex::default).lock().unwrap();
+pub(super) fn send(profile: &Path, request: Value) -> oneshot::Receiver<Result<Value, String>> {
+    let mut workers = WORKERS
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let tx = workers.entry(profile.to_owned()).or_insert_with(|| {
         let (tx, rx) = mpsc::channel();
         let profile = profile.to_owned();
@@ -50,11 +53,11 @@ fn supervise(profile: &Path, jobs: mpsc::Receiver<Job>) {
         }
         match jobs.recv_timeout(Duration::from_secs(1)) {
             Ok((request, reply)) => {
-                let response = (|| -> io::Result<Result<(), String>> {
+                let response = (|| -> io::Result<Result<Value, String>> {
                     if worker.is_none() {
                         worker = Some(Worker::start(profile)?);
                     }
-                    worker.as_mut().unwrap().submit(request)
+                    worker.as_mut().expect("started above").submit(request)
                 })();
                 let response = response.unwrap_or_else(|error| {
                     worker.take();
@@ -197,7 +200,7 @@ impl Worker {
         Ok(worker)
     }
 
-    fn submit(&mut self, mut request: Value) -> io::Result<Result<(), String>> {
+    fn submit(&mut self, mut request: Value) -> io::Result<Result<Value, String>> {
         let id = super::id();
         request["version"] = json!(1);
         request["id"] = json!(id);
@@ -210,7 +213,7 @@ impl Worker {
             if response["kind"] == "result" && response["id"] == id {
                 return Ok(match response["error"].as_str() {
                     Some(error) => Err(error.to_owned()),
-                    None => Ok(()),
+                    None => Ok(response["value"].clone()),
                 });
             }
         }

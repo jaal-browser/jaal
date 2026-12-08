@@ -414,6 +414,7 @@ pub struct NavItem {
     icon: Option<&'static str>,
     badge: Option<AnyElement>,
     selected: bool,
+    compact: bool,
     ink: Rgba,
     quiet: Rgba,
     hover: Rgba,
@@ -429,6 +430,7 @@ impl NavItem {
             icon: None,
             badge: None,
             selected: false,
+            compact: false,
             ink: theme.ink,
             quiet: theme.ink_2,
             hover: theme.fill_hover,
@@ -453,6 +455,12 @@ impl NavItem {
         self
     }
 
+    /// Tighter sides, for a row of items in a narrow view.
+    pub fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
+        self
+    }
+
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -470,7 +478,7 @@ impl RenderOnce for NavItem {
             .id(self.id)
             .h(px(size::CONTROL))
             .flex_none()
-            .px(px(space::S3))
+            .px(px(if self.compact { space::S2 } else { space::S3 }))
             .flex()
             .items_center()
             .gap(px(space::S2))

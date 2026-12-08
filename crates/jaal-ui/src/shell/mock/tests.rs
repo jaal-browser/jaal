@@ -9,6 +9,28 @@ use jaal_engine::mock::MockEngine;
 const PINNED: &str = "https://example.org/";
 const OTHER: &str = "https://example.com/";
 
+#[gpui::test]
+fn ask_reads_the_browser_use_switch_for_each_request(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    window
+        .update(cx, |shell, _, cx| {
+            shell.ai.requests = Some(Default::default());
+            for enabled in [false, true] {
+                shell.change_setting(
+                    crate::settings::Setting::AiBrowser,
+                    &enabled.to_string(),
+                    cx,
+                );
+                shell.ask("What is on this page?".into(), None, cx);
+                let requests = shell.ai.requests.as_ref().unwrap().borrow();
+                let request = requests.last().unwrap();
+                assert_eq!(request["method"], "ask");
+                assert_eq!(request["browserTools"], enabled);
+            }
+        })
+        .unwrap();
+}
+
 fn browser(cx: &mut TestAppContext) -> (MockEngine, gpui::WindowHandle<Shell>) {
     let (mock, events) = MockEngine::new();
     let window = cx.update(|cx| {

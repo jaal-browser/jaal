@@ -6,6 +6,7 @@ import { freemem, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { ENGINE, REPO, chromiumSrc } from "./lib";
 import { holdHeavy } from "./slot";
+import { requireSandboxAccess } from "./windows-sandbox";
 
 /// The engine build the checks run. JAAL_ENGINE_OUT points them at another
 /// folder, such as a hardlinked copy of out/Release with this branch's
@@ -14,13 +15,27 @@ export const OUT = process.env.JAAL_ENGINE_OUT || join(chromiumSrc(), "out", "Re
 export const EXE = join(OUT, "chrome.exe");
 /// Where the engine looks for the UI library.
 export const UI_LIBRARY = join(OUT, "jaal_ui.dll");
+export function checkEngineFiles() {
+  try {
+    for (const path of [EXE, UI_LIBRARY]) {
+      if (!existsSync(path)) throw new Error(`missing ${path}. Build the browser and UI or point JAAL_ENGINE_OUT at a mirror.`);
+    }
+    requireSandboxAccess(OUT);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+}
 const helper = join(ENGINE, "scripts", "win-input.ps1");
 
 const entry = basename(Bun.main);
 const isBrowserCheck = /^check-.+\.ts$/.test(entry);
 // A check run on its own waits its turn like checks.ts does; under checks.ts
 // the suite already holds the slot.
-if (isBrowserCheck) await holdHeavy(`browser check: ${entry}`);
+if (isBrowserCheck) {
+  checkEngineFiles();
+  await holdHeavy(`browser check: ${entry}`);
+}
 let checkArtifacts: string | undefined;
 let inputWorker: { request: string; reply: string; errors: string } | undefined;
 

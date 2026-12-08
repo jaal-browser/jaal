@@ -16,6 +16,14 @@ use crate::{
 };
 
 impl Shell {
+    pub(crate) fn rewind_page_icon(&self, url: &str, theme: &crate::theme::Theme) -> AnyElement {
+        crate::favicons::render(
+            self.favicons.image(url).as_ref(),
+            crate::favicons::Ground::of(theme),
+            crate::theme::size::ICON,
+        )
+    }
+
     /// Ctrl+Enter with no provider: Settings › AI, and the prompt after.
     pub(crate) fn ask_after_connecting(
         &mut self,

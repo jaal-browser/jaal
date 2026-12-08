@@ -61,6 +61,10 @@ export class Store {
       ON CONFLICT(run_id,item_id) DO UPDATE SET text=excluded.text`, [text, runId, threadId]);
   }
 
+  rewindSent(runId: string, text: string) {
+    this.db.run("INSERT INTO messages (run_id,item_id,role,text) VALUES (?,?,'rewind',?)", [runId, crypto.randomUUID(), text]);
+  }
+
   disconnect() {
     this.db.transaction(() => {
       this.db.exec(`

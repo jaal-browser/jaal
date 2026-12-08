@@ -1,7 +1,11 @@
+use std::collections::HashSet;
+
 use gpui::{
     App, Context, Entity, Focusable, FontWeight, ScrollHandle, Subscription, WeakEntity, Window,
     WindowHandle, div, prelude::*, px,
 };
+
+mod rewind;
 use jaal_engine::{Engine, NativeView, Placement, ViewOptions};
 use serde_json::{Value, json};
 
@@ -21,6 +25,7 @@ pub(crate) struct ThreadView {
     scroll: ScrollHandle,
     request_error: Option<String>,
     can_reply: bool,
+    expanded_rewind: HashSet<usize>,
     _prompt_events: Subscription,
 }
 
@@ -89,6 +94,7 @@ impl ThreadView {
             transcript: Transcript::default(),
             request_error: None,
             can_reply: false,
+            expanded_rewind: HashSet::new(),
         }
     }
 
@@ -191,30 +197,39 @@ impl Render for ThreadView {
         } else {
             "Codex"
         };
-        let messages = self.transcript.messages.iter().map(|(role, text)| {
-            let user = role == "user";
-            div()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(5.))
-                .px(px(16.))
-                .py(px(12.))
-                .when(user, |view| view.rounded(px(12.)).bg(theme.fill))
-                .child(
-                    div()
-                        .text_color(theme.ink_3)
-                        .text_size(px(12.))
-                        .child(if user {
-                            "You"
-                        } else if role == "browser" {
-                            "Browser"
-                        } else {
-                            provider
-                        }),
-                )
-                .child(div().min_w_0().whitespace_normal().child(text.clone()))
-        });
+        let messages = self
+            .transcript
+            .messages
+            .iter()
+            .enumerate()
+            .map(|(index, (role, text))| {
+                if role == "rewind" {
+                    return self.rewind_receipt(index, text, cx).into_any_element();
+                }
+                let user = role == "user";
+                div()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(5.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .when(user, |view| view.rounded(px(12.)).bg(theme.fill))
+                    .child(
+                        div()
+                            .text_color(theme.ink_3)
+                            .text_size(px(12.))
+                            .child(if user {
+                                "You"
+                            } else if role == "browser" {
+                                "Browser"
+                            } else {
+                                provider
+                            }),
+                    )
+                    .child(div().min_w_0().whitespace_normal().child(text.clone()))
+                    .into_any_element()
+            });
         let approvals = self.transcript.approvals.iter().filter(|_| self.can_reply).map(|request| {
             let accept_id = request.id.clone();
             let decline_id = request.id.clone();

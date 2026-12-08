@@ -165,7 +165,7 @@ const ingest = jsonLines((request) => {
           : text;
         // Only the browser can opt a run into real tool dispatch. Old browser
         // builds lack enforcement and never send this capability.
-        if (request.browserTools === true) {
+        if (request.browserTools === true || request.rewindTools === true) {
           const memory = scriptMemory.get(threadId) ?? {};
           scriptMemory.set(threadId, memory);
           run.browser = serveBrowserTools((call) => {
@@ -177,7 +177,11 @@ const ingest = jsonLines((request) => {
             run.browserCalls.set(id, { resolve, reject });
             send({ kind: "browser-request", id, threadId, runId, call });
             return promise;
-          }, sandbox, { memory });
+          }, sandbox, {
+            memory,
+            browser: request.browserTools === true,
+            rewind: request.rewindTools === true ? text => store.rewindSent(runId, text) : undefined,
+          });
         }
         run.turn = driver.run.start({
           cwd, prompt, nativeId: thread.native_id, model, browserMcpUrl: run.browser?.url, emit,

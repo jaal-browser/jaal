@@ -14,6 +14,14 @@ pub struct RewindPage {
 type Reply = Box<dyn FnOnce(Result<RewindPage, Error>)>;
 
 impl Engine {
+    pub fn rewind_capture_ceiling(&self) -> u32 {
+        if self.api().is_ok_and(|api| api.abi_minor >= 28) {
+            960
+        } else {
+            640
+        }
+    }
+
     pub fn rewind_read_page(
         &self,
         tab: Tab,

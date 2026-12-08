@@ -106,10 +106,6 @@ impl Sound {
         }
     }
 
-    pub fn is_on(&self) -> bool {
-        self.shared.is_some()
-    }
-
     fn with(&self, f: impl FnOnce(&mut Mixer)) {
         if let Some(owner) = &self.shared
             && let Ok(mut mixer) = owner.0.mixer.lock()
@@ -897,7 +893,8 @@ mod tests {
         assert!(!allowed(&args(&["jaal.exe", "--jaal-background"])));
         assert!(!allowed(&args(&["jaal.exe", "--mute-audio"])));
         let sound = Sound::start(&args(&["jaal.exe", "--jaal-background", "--mute-audio"]));
-        assert!(!sound.is_on());
+        // Silence has no observable output, so check that no audio device opened.
+        assert!(sound.shared.is_none());
         // Playing on a silent handle is harmless.
         sound.play(Sfx::Finish);
         sound.start_music();

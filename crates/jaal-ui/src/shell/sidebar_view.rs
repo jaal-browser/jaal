@@ -955,6 +955,7 @@ impl Shell {
     /// list, "Move to" a drop on a space. Returns the row it became, when it
     /// is still in the sidebar. Its tab stays the same tab: a page only
     /// loads when a sleeping pinned item or favorite goes to Today.
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(super) fn drop_on(
         &mut self,
         target: Target,

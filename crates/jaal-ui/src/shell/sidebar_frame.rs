@@ -19,6 +19,7 @@ use super::{
 use crate::{close_prompt, find_bar, log, overlay, theme};
 
 impl Shell {
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         if self.bench_running && frames_enabled() {
             mark("frame");
@@ -512,6 +513,7 @@ impl Shell {
 }
 
 impl Render for Shell {
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.shared_overlay && !self.engine.is_mock() {
             return self.render_sidebar(window, cx);

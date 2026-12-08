@@ -31,6 +31,7 @@ import {
   waitFor,
   watchForeground,
 } from "./accept";
+import { targets as allTargets } from "./devtools";
 
 const profile = profileDir("engine-library", "check");
 rmSync(profile, { recursive: true, force: true });
@@ -48,14 +49,7 @@ const browser = Bun.spawn(
 );
 const foreground = watchForeground(browser.pid, "library");
 
-const targets = (): { id: string; url: string; type: string }[] => {
-  const r = devToolsHttp(profile, `/json`);
-  try {
-    return JSON.parse(r);
-  } catch {
-    return [];
-  }
-};
+const targets = () => allTargets(profile);
 const tasks = (): { title: string; how: string; pages: { url: string }[] }[] => {
   if (!existsSync(libraryFile)) return [];
   try {

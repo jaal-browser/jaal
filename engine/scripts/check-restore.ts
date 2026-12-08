@@ -10,6 +10,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { EXE, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
+import { CTRL, keyPress, pages, SHIFT, send } from "./devtools";
 import { DevTools } from "./daily-devtools";
 
 const fixture = Bun.serve({
@@ -24,16 +25,7 @@ const CLOSED_BEFORE_RESTART = new URL("closed", fixture.url).href;
 const profile = profileDir("engine-restore", "check");
 const log = join(profile, "..", "check-ui.log");
 
-type Target = { id: string; type: string; url: string; title: string; webSocketDebuggerUrl: string };
-
-function targets(): Target[] {
-  const r = devToolsHttp(profile, `/json`);
-  try {
-    return (JSON.parse(r) as Target[]).filter((t) => t.type === "page");
-  } catch {
-    return [];
-  }
-}
+const targets = () => pages(profile);
 const urls = () => targets().map((t) => t.url);
 const open = (url: string) =>
   devToolsHttp(profile, `/json/new?${url}`, "PUT");
@@ -60,24 +52,8 @@ async function committed(url: string) {
 
 /// A key typed in a page, as Chrome's key path sees it: jaal's shortcut
 /// filter gets it before the page, the app after the page left it alone.
-async function press(windowsKeyCode: number, modifiers: { ctrl?: boolean; shift?: boolean }) {
-  const target = targets()[0];
-  if (!target) throw new Error("no page to type in");
-  const socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve) => (socket.onopen = resolve));
-  // DevTools' bits: Ctrl 2, Shift 8.
-  const bits = (modifiers.ctrl ? 2 : 0) | (modifiers.shift ? 8 : 0);
-  let id = 0;
-  for (const type of ["rawKeyDown", "keyUp"]) {
-    // A native key code makes DevTools pass the key through the browser's
-    // key path, where jaal's shortcuts are, instead of only to the page.
-    const params = { type, windowsVirtualKeyCode: windowsKeyCode, nativeVirtualKeyCode: windowsKeyCode, modifiers: bits };
-    socket.send(JSON.stringify({ id: ++id, method: "Input.dispatchKeyEvent", params }));
-  }
-  await sleep(300);
-  socket.close();
-}
-const ctrlShiftT = () => press(0x54, { ctrl: true, shift: true });
+const press = (code: number, modifiers: number) => send(targets()[0], keyPress(code, modifiers));
+const ctrlShiftT = () => press(0x54, CTRL | SHIFT);
 
 /// One foreground watch per browser this check starts.
 const watchers: (() => void)[] = [];
@@ -162,7 +138,7 @@ try {
   const nothing = readLog(log).includes("ui: no closed tab to reopen") && urls().length === before;
   record("restore: Ctrl+Shift+T with nothing closed reopens nothing", nothing, `tabs: ${urls().join(", ")}`);
 
-  await press(0x48, { ctrl: true });
+  await press(0x48, CTRL);
   const history = await waitFor("the history page", 15_000, () => urls().some((url) => url.startsWith("chrome://history"))).then(
     () => true,
     () => false,

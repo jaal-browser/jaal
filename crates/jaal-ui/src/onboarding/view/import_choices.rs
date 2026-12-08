@@ -34,6 +34,7 @@ impl Setup {
             .collect()
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(super) fn choose_screen(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let flow = &self.flow;
         let chosen = flow.chosen();
@@ -320,6 +321,7 @@ impl Setup {
             .into_any_element()
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(super) fn coming_screen(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let mut rows: Vec<AnyElement> = Vec::new();
         if let Some(run) = self.run() {

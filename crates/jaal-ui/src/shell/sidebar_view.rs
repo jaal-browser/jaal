@@ -1442,7 +1442,7 @@ impl Shell {
                         .when(tab.is_none(), |icon| icon.opacity(0.45))
                         .child(self.page_favicon("pinned", &saved.url, live)),
                 )
-                .child(div().flex_1().truncate().child(title.clone()))
+                .child(div().flex_1().min_w_0().truncate().child(title.clone()))
                 .child(self.close_button(
                     ("close-node", id as usize),
                     active,
@@ -1563,7 +1563,7 @@ impl Shell {
             .when(!active, |row| row.hover(|style| style.bg(theme.fill_hover)))
             .on_click(cx.listener(move |this, _, _, cx| this.activate_tab(tab, cx)))
             .child(self.page_favicon("today", &row.url, Some(row)))
-            .child(div().flex_1().truncate().child(row.title.clone()))
+            .child(div().flex_1().min_w_0().truncate().child(row.title.clone()))
             // Back from Later: an accent mark until it is looked at.
             .when(self.woke.contains(&tab), |row| {
                 row.child(

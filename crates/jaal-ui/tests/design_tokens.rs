@@ -39,7 +39,7 @@ const DEBT: &[(&str, usize)] = &[
     ("shell/address_view.rs", 2),
     ("shell/downloads_view.rs", 7),
     // The Library's address matches the address field's 12.5 px.
-    ("shell/library_ops.rs", 1),
+    ("shell/library_button.rs", 1),
     ("shell/media_view.rs", 3),
     ("shell/mock_view.rs", 1),
     ("shell/settings_ops.rs", 1),

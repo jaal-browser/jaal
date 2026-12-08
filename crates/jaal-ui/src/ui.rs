@@ -15,6 +15,10 @@ use crate::motion;
 use crate::text_input::TextInput;
 use crate::theme::{Theme, TypeScale, radius, size, space};
 
+mod icon_button;
+
+pub use icon_button::IconButton;
+
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 type OnToggle = Box<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
@@ -43,6 +47,9 @@ pub fn section_header(label: impl Into<SharedString>, theme: &Theme) -> Div {
 /// One line in a list: icon, title, quiet detail, then a right-aligned
 /// meta such as a time. The icon slot is always 16 px, so titles line up
 /// whether or not a row has an icon yet.
+///
+/// A row's [`IconButton`]s show at its right end, over the meta, while the
+/// pointer is on the row or the row is selected.
 #[derive(IntoElement)]
 pub struct ListRow {
     id: ElementId,
@@ -51,13 +58,17 @@ pub struct ListRow {
     detail: Option<SharedString>,
     trailing: Vec<AnyElement>,
     meta: Option<SharedString>,
+    actions: Vec<AnyElement>,
     selected: bool,
     ink: Rgba,
     quiet: Rgba,
     hover: Rgba,
     selected_fill: Rgba,
+    ground: Rgba,
     on_click: Option<OnClick>,
 }
+
+const ROW_GROUP: &str = "jaal-row";
 
 impl ListRow {
     pub fn new(id: impl Into<ElementId>, title: impl Into<SharedString>, theme: &Theme) -> Self {
@@ -68,11 +79,13 @@ impl ListRow {
             detail: None,
             trailing: Vec::new(),
             meta: None,
+            actions: Vec::new(),
             selected: false,
             ink: theme.ink,
             quiet: theme.ink_3,
             hover: theme.fill_hover,
             selected_fill: theme.selected,
+            ground: theme.surface,
             on_click: None,
         }
     }
@@ -101,6 +114,13 @@ impl ListRow {
         self
     }
 
+    /// An [`IconButton`] at the row's right end, shown on hover or while
+    /// the row is selected.
+    pub fn action(mut self, element: impl IntoElement) -> Self {
+        self.actions.push(element.into_any_element());
+        self
+    }
+
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -118,8 +138,16 @@ impl ListRow {
 impl RenderOnce for ListRow {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let hover = self.hover;
+        let has_actions = !self.actions.is_empty();
+        let fill = if self.selected {
+            self.selected_fill
+        } else {
+            hover
+        };
         div()
             .id(self.id)
+            .group(ROW_GROUP)
+            .relative()
             .h(px(size::ROW))
             .flex_none()
             .px(px(space::S2))
@@ -149,11 +177,11 @@ impl RenderOnce for ListRow {
                     .gap(px(space::S2))
                     .child(div().min_w_0().truncate().child(self.title))
                     .children(self.detail.map(|detail| {
-                        let mut detail_box = div().min_w_0().max_w(relative(0.4));
-                        // When the row is short of room, the detail gives way
-                        // long before the title does.
-                        detail_box.style().flex_shrink = Some(16.);
-                        detail_box
+                        // A domain reads only whole, so the title gives way
+                        // first; only a detail over 40% of the row ellipsizes.
+                        div()
+                            .flex_none()
+                            .max_w(relative(0.4))
                             .truncate()
                             .caption()
                             .text_color(self.quiet)
@@ -167,9 +195,45 @@ impl RenderOnce for ListRow {
                     .caption()
                     .text_color(self.quiet)
                     .child(meta)
+                    .when(has_actions && self.selected, |meta| meta.invisible())
+                    .when(has_actions, |meta| {
+                        meta.group_hover(ROW_GROUP, |style| style.invisible())
+                    })
             }))
+            .when(has_actions, |row| {
+                row.child(row_actions(self.actions, self.ground, fill, self.selected))
+            })
             .when_some(self.on_click, |row, handler| row.on_click(handler))
     }
+}
+
+/// The actions sit on the row's own color, so they cover the title and
+/// meta beneath them instead of mixing with the text.
+fn row_actions(actions: Vec<AnyElement>, ground: Rgba, fill: Rgba, shown: bool) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right_0()
+        .rounded_r(px(radius::MEDIUM))
+        .bg(ground)
+        .when(!shown, |actions| {
+            actions
+                .invisible()
+                .group_hover(ROW_GROUP, |style| style.visible())
+        })
+        .child(
+            div()
+                .h_full()
+                .pl(px(space::S2))
+                .pr(px(space::S1))
+                .flex()
+                .items_center()
+                .gap(px(space::S1 / 2.))
+                .rounded_r(px(radius::MEDIUM))
+                .bg(fill)
+                .children(actions),
+        )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -192,6 +256,9 @@ pub struct Button {
     fill: Rgba,
     hover: Rgba,
     ink: Rgba,
+    /// Ink and fill under the pointer, for a destructive action that stays
+    /// quiet until then.
+    danger: Option<(Rgba, Rgba)>,
     on_click: Option<OnClick>,
 }
 
@@ -220,6 +287,7 @@ impl Button {
             fill,
             hover,
             ink,
+            danger: None,
             on_click: None,
         }
     }
@@ -249,6 +317,16 @@ impl Button {
         self
     }
 
+    /// Turns the danger color only under the pointer, like Forget.
+    pub fn danger_on_hover(mut self, theme: &Theme) -> Self {
+        let fill = Rgba {
+            a: 0.1,
+            ..theme.danger
+        };
+        self.danger = Some((theme.danger, fill));
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -267,8 +345,10 @@ impl RenderOnce for Button {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let primary = self.kind == ButtonKind::Primary;
         let hover = self.hover;
+        let danger = self.danger;
         div()
             .id(self.id)
+            .group("jaal-button")
             .h(px(size::CONTROL))
             .flex_none()
             .px(px(space::S3))
@@ -280,7 +360,11 @@ impl RenderOnce for Button {
             .bg(self.fill)
             .text_color(self.ink)
             .when(primary, |button| button.strong())
-            .children(self.icon.map(|path| icon(path, self.ink)))
+            .children(self.icon.map(|path| {
+                icon(path, self.ink).when_some(danger, |icon, (ink, _)| {
+                    icon.group_hover("jaal-button", move |style| style.text_color(ink))
+                })
+            }))
             .child(self.label)
             .when(self.disabled, |button| button.opacity(0.45))
             .when(!self.disabled, |button| {
@@ -288,7 +372,12 @@ impl RenderOnce for Button {
                     // The accent has no darker step; a primary button
                     // answers the pointer by dimming a touch instead.
                     .when(primary, |button| button.hover(|style| style.opacity(0.9)))
-                    .when(!primary, |button| button.hover(|style| style.bg(hover)))
+                    .when(!primary, |button| match danger {
+                        Some((ink, fill)) => {
+                            button.hover(move |style| style.bg(fill).text_color(ink))
+                        }
+                        None => button.hover(|style| style.bg(hover)),
+                    })
                     .active(|style| style.opacity(0.8))
                     .when_some(self.on_click, |button, handler| button.on_click(handler))
             })

@@ -31,6 +31,7 @@ import {
   topLevel,
   waitFor,
   watchForeground,
+  barWindowWidth,
 } from "./accept";
 
 const profile = profileDir("engine-suggestions", "check");
@@ -104,10 +105,9 @@ try {
 
   await ctrlK();
   const shared = sharedOverlayRequested();
-  // The bar's window: 620 DIPs wide plus 128 on each side for its shadow.
-  const bar = await waitFor("the command bar", 5_000, () =>
+    const bar = await waitFor("the command bar", 5_000, () =>
     shared ? sharedRegion(main.hwnd, log, "command-bar") : children(main.hwnd).find(
-      (c) => c.visible && c.className === "Zed::Window" && Math.abs(c.rect.right - c.rect.left - (620 + 256) * scale) < 4,
+      (c) => c.visible && c.className === "Zed::Window" && Math.abs(c.rect.right - c.rect.left - barWindowWidth(log, scale)) < 4,
     ),
   );
   ps("postchars", bar.hwnd, "garden");

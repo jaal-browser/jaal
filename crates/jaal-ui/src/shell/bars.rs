@@ -84,7 +84,10 @@ impl Shell {
                 crate::activate(window);
                 this.command_bar = Some(Hosted::inline(bar));
                 this.replay_composer_input(cx);
-                log(&format!("ui: command bar opened ({mode:?})"));
+                log(&format!(
+                    "ui: command bar opened ({mode:?}), {} wide, margin {}",
+                    fit.width, fit.margin
+                ));
                 cx.notify();
             });
             return;
@@ -102,7 +105,10 @@ impl Shell {
         .and_then(|(bar, view)| Hosted::attached(bar, view, cx));
         match bar {
             Some(bar) => {
-                log(&format!("ui: command bar opened ({mode:?})"));
+                log(&format!(
+                    "ui: command bar opened ({mode:?}), {} wide, margin {}",
+                    fit.width, fit.margin
+                ));
                 self.command_bar = Some(bar);
                 self.replay_composer_input(cx);
             }
@@ -146,7 +152,9 @@ impl Shell {
                 }
             };
             let _ = shell.update(cx, |shell, cx| {
+                shell.history_visits = Rc::new(catalog.visits());
                 shell.composer_catalog = catalog.clone();
+                shell.push_library(cx);
                 if let Some(bar) = &shell.command_bar {
                     bar.entity
                         .update(cx, |bar, cx| bar.set_catalog(catalog, cx));

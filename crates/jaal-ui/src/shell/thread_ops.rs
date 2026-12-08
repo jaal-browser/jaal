@@ -22,7 +22,7 @@ impl Shell {
         context: crate::command_bar::ask::AskContext,
         cx: &mut Context<Self>,
     ) {
-        self.pending_ask = Some((prompt, context));
+        self.ai.pending_ask = Some((prompt, context));
         self.open_settings(crate::settings::Section::Ai, String::new(), cx);
     }
 

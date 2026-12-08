@@ -43,6 +43,7 @@ import {
   topLevel,
   waitFor,
   watchForeground,
+  barWindowWidth,
 } from "./accept";
 import { CTRL, FOCUS, keyPress, pages as pagesOf, send, type Target } from "./devtools";
 
@@ -134,12 +135,11 @@ try {
   // History writes the visit a moment after the page loads.
   await sleep(3000);
 
-  /// The bar's window: 620 DIPs wide plus 128 on each side for its shadow.
   const shared = sharedOverlayRequested();
   const openBar = (what: string) =>
     waitFor(what, 5_000, () =>
       shared ? sharedRegion(main.hwnd, log, "command-bar") : children(main.hwnd).find(
-        (c) => c.visible && c.className === "Zed::Window" && Math.abs(c.rect.right - c.rect.left - (620 + 256) * scale) < 4,
+        (c) => c.visible && c.className === "Zed::Window" && Math.abs(c.rect.right - c.rect.left - barWindowWidth(log, scale)) < 4,
       ),
     );
   const closed = (hwnd: string) =>

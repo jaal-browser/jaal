@@ -108,6 +108,8 @@ pub(crate) struct Ai {
     #[cfg(windows)]
     revision: i64,
     pub threads: Vec<Thread>,
+    /// An Ask sent with no provider; it goes once Settings closes with one.
+    pub pending_ask: Option<(String, crate::command_bar::ask::AskContext)>,
 }
 
 pub(crate) fn id() -> String {
@@ -134,6 +136,7 @@ impl Ai {
             #[cfg(windows)]
             revision: -1,
             threads: Vec::new(),
+            pending_ask: None,
         };
         this.refresh();
         if !private

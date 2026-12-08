@@ -35,7 +35,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Save an engine build for other helpers with `bun engine/scripts/save-engine.ts target/engine-abi<N>`.
 - Run `bun run check:changed` for the affected crates and script tests. Use the [verify-jaal skill](.agents/skills/verify-jaal/SKILL.md) to drive the visible feature.
 - Use `cargo run -p jaal-ui --features mock --bin jaal-mock` for UI work without Chromium. On Windows, append `-- --jaal-background` to open behind other windows.
-- For live checks, build the UI with `bun run ui` and follow [Running the browser checks](docs/engine.md#running-the-browser-checks). For visual changes, inspect screenshots from the real browser; `bun engine/scripts/screens.ts --sections` takes the Library and sidebar in light and dark at two widths.
+- For live checks, build the UI with `bun run ui` and follow [Running the browser checks](docs/engine.md#running-the-browser-checks). For visual changes, inspect screenshots from the real browser; `bun engine/scripts/screens.ts --sections` takes the Library and sidebar in light and dark at three widths.
 - Use `inBackground()` from `engine/scripts/accept.ts` in every `check-*.ts` browser launch. Leave the developer's foreground alone. Keep foreground acceptance runs and benchmarks separate from the browser suite.
 - Test the behavior callers see. Never edit or delete a test to make it pass. Report skipped checks.
 - For performance comparisons, use `benchmark-checklist`. Run five times on the same idle machine and report the median and spread.

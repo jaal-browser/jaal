@@ -1,11 +1,12 @@
 // `bun engine/scripts/screens.ts [--out DIR] [--sections] [--composer]`:
 // screenshots for a design review, from the real browser. For each theme
-// (light, dark) and width (laptop 1366, wide 1920, plus a narrow light
-// window under the Library's 760 DIP details breakpoint) it saves the
-// window with a page and the sidebar, then with the Library open, plus a
-// frame strip of the Library opening. With --sections it also saves each
-// Library section. With --composer it saves the composer instead of the
-// Library: empty, with typed text, giving tabs with `@`, and its model list.
+// (light, dark) and width (laptop 1366, wide 1920, plus a narrow light window
+// under 760 DIPs, where the Library's search moves under its sections) it
+// saves the window with a page and the sidebar, then with the Library open,
+// plus a frame strip of the Library opening. With --sections it also saves
+// each Library section, and History and Archive again with their first row
+// selected. With --composer it saves the composer instead of the Library:
+// empty, typed, giving tabs with `@`, and its model list.
 //
 // The profile under target/profiles/screens has a Library of realistic tasks
 // and three downloads (two finished, one still running). The tabs it opens
@@ -14,18 +15,20 @@
 //
 // Like the checks, it never takes the foreground: clicks are posted to the
 // windows. Set JAAL_ENGINE_OUT to an engine mirror to shoot a worktree's UI.
-// It holds the checks' desktop lock (accept.ts), runs one browser at a time,
-// waits for 3 GiB of free memory before each, and stops each one by its PID
-// when its pictures are taken, or when the script ends early.
+// It runs one browser at a time: before each it waits for 3 GiB of free
+// memory, then takes the checks' desktop lock (accept.ts), and it stops the
+// browser by its PID and lets the lock go when its pictures are taken.
 
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { freemem } from "node:os";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import {
   EXE,
   children,
   devToolsFlag,
   devToolsHttp,
+  holdDesktopWhenFree,
   inBackground,
   profileDir,
   ps,
@@ -35,6 +38,7 @@ import {
   stopTree,
   topLevel,
   waitFor,
+  barFit,
 } from "./accept";
 import { REPO } from "./lib";
 
@@ -79,8 +83,9 @@ const MORE_SITES = [
   "https://chromium.googlesource.com/chromium/src/+/main/docs/ui/views/overview.md",
   "https://resources.arc.net/hc/en-us/articles/19230317960215-Library",
   "https://www.newyorker.com/",
-  "https://vercel.com/",
 ];
+// The tab that starts the downloads goes here afterwards.
+const LAST_SITE = "https://vercel.com/";
 
 // A Library a person might have after a few days: tasks over today,
 // yesterday and earlier in the week, some with several pages, one saved,
@@ -136,34 +141,44 @@ const SHOTS: Shot[] = [
 
 // Downloads served from this script: two that finish and one that never does.
 const REPORT = "%PDF-1.4\n".padEnd(180 * 1024, " ");
-const files = Bun.serve({
-  hostname: "127.0.0.1",
-  port: 0,
-  fetch(request) {
-    const name = new URL(request.url).pathname.slice(1);
-    const attachment = (body: BodyInit, extra: Record<string, string> = {}) =>
-      new Response(body, { headers: { "content-disposition": `attachment; filename="${name}"`, ...extra } });
-    if (name === "kolam-patterns.pdf") return attachment(REPORT);
-    if (name === "flight-itinerary.ics") return attachment("BEGIN:VCALENDAR\nEND:VCALENDAR\n");
-    if (name === "chromium-src.tar.gz") {
-      // 200 MB promised, a little sent: it stays in progress for the shots.
-      const stream = new ReadableStream({
-        async start(controller) {
-          controller.enqueue(new Uint8Array(4 * 1024 * 1024));
-          await sleep(120_000);
-          controller.close();
-        },
-      });
-      return attachment(stream, { "content-length": String(200 * 1024 * 1024) });
-    }
-    return new Response("not found", { status: 404 });
-  },
+// node:http, not Bun.serve: Bun drops a streamed body's Content-Length,
+// and without it Chrome can't show "x of y MB" for the running file.
+const files = createServer((request, response) => {
+  const name = (request.url ?? "/").slice(1);
+  const attachment = (extra: Record<string, string> = {}) =>
+    response.writeHead(200, { "content-disposition": `attachment; filename="${name}"`, ...extra });
+  if (name === "kolam-patterns.pdf") {
+    attachment();
+    response.end(REPORT);
+  } else if (name === "flight-itinerary.ics") {
+    attachment();
+    response.end("BEGIN:VCALENDAR\nEND:VCALENDAR\n");
+  } else if (name === "chromium-src.tar.gz") {
+    // 200 MB promised, 46 MB sent: it stays in progress for the shots.
+    attachment({ "content-length": String(200 * 1024 * 1024) });
+    response.write(new Uint8Array(46 * 1024 * 1024));
+  } else if (name === "files") {
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end("<!doctype html><title>Files</title><p>files</p>");
+  } else {
+    response.writeHead(404);
+    response.end("not found");
+  }
 });
+await new Promise<void>((done) => files.listen(0, "127.0.0.1", done));
+const FILES_PORT = (files.address() as AddressInfo).port;
 const DOWNLOADS = ["kolam-patterns.pdf", "flight-itinerary.ics", "chromium-src.tar.gz"];
 
 // The Library's sections across its top bar, by the middle of each label in
 // DIPs from the Library's left edge, and the bar's middle.
-const SECTION_X: [string, number][] = [["history", 51], ["rewind", 129], ["later", 242], ["saved", 320], ["downloads", 399]];
+const SECTION_X: [string, number][] = [
+  ["history", 51],
+  ["archive", 126],
+  ["rewind", 205],
+  ["later", 318],
+  ["saved", 396],
+  ["downloads", 475],
+];
 const BAR_Y = 32;
 
 async function shoot({ theme, width, height }: Shot) {
@@ -181,14 +196,15 @@ async function shoot({ theme, width, height }: Shot) {
   mkdirSync(saved, { recursive: true });
   writeFileSync(
     join(profile, "Default", "Preferences"),
-    JSON.stringify({ download: { default_directory: saved, prompt_for_download: false, directory_upgrade: true } }),
+    JSON.stringify({
+      download: { default_directory: saved, prompt_for_download: false, directory_upgrade: true },
+      // All three from one page, without Chrome's multiple-downloads prompt.
+      profile: { default_content_setting_values: { automatic_downloads: 1 } },
+    }),
   );
   const log = join(profile, "..", `screens-${name}.log`);
   rmSync(log, { force: true });
-  while (freemem() < 3 * 1024 ** 3) {
-    console.log(`waiting for 3 GiB of free memory (${(freemem() / 1024 ** 3).toFixed(1)} GiB)`);
-    await sleep(10_000);
-  }
+  const releaseDesktop = await holdDesktopWhenFree(3 * 1024 ** 3);
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
     env: {
       ...process.env,
@@ -212,16 +228,24 @@ async function shoot({ theme, width, height }: Shot) {
     const views = () => children(main.hwnd).filter((c) => c.visible && c.className === "Zed::Window");
     const sidebar = () => views().sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
 
-    // Each download from a new tab, as a link would start it (a second one
-    // from the same page would wait on Chrome's multiple-files prompt).
-    for (const file of DOWNLOADS) {
-      devToolsHttp(profile, `/json/new?http://127.0.0.1:${files.port}/${file}`, "PUT");
-      await sleep(700);
-    }
+    // The downloads start from links on one page, which then goes on to a
+    // real site. A tab opened straight onto a file would close itself and
+    // land in the Library as a task.
+    const page = `http://127.0.0.1:${FILES_PORT}/files`;
+    devToolsHttp(profile, `/json/new?${page}`, "PUT");
+    await waitFor("the files page", 10_000, () => target(profile, page));
+    await sleep(500);
+    await evaluate(
+      target(profile, page)!,
+      `for (const f of ${JSON.stringify(DOWNLOADS)}) { const a = document.createElement("a"); a.href = "/" + f; a.download = f; document.body.append(a); a.click(); }`,
+    );
     const listed = () => [...readLog(log).matchAll(/ui: downloads: (.*)/g)].at(-1)?.[1] ?? "";
     await waitFor("the downloads", 15_000, () => DOWNLOADS.every((file) => listed().includes(file))).catch(() =>
       console.log(`${name}: downloads listed: ${listed() || "none"}`),
     );
+    await evaluate(target(profile, page)!, `location.href = ${JSON.stringify(LAST_SITE)}`);
+    await waitFor("the last site", 15_000, () => readLog(log).includes(new URL(LAST_SITE).host));
+    await sleep(2000);
     // The downloads popover opened for them; Esc closes it.
     ps("postkey", sidebar().hwnd, "esc");
     await sleep(400);
@@ -251,6 +275,14 @@ async function shoot({ theme, width, height }: Shot) {
           ps("postclick", library.hwnd, px(x), px(BAR_Y));
           await sleep(500);
           ps("print", main.hwnd, join(OUT, `${name}-library-${section}.png`));
+          // Down selects the first row, which shows its actions; in
+          // Archive, Right then lists the task's pages under it.
+          if (section === "history" || section === "archive") {
+            ps("postkey", library.hwnd, "down");
+            if (section === "archive") ps("postkey", library.hwnd, "right");
+            await sleep(500);
+            ps("print", main.hwnd, join(OUT, `${name}-library-${section}-selected.png`));
+          }
         }
       }
     }
@@ -258,6 +290,7 @@ async function shoot({ theme, width, height }: Shot) {
   } finally {
     stopTree(browser.pid);
     running = undefined;
+    releaseDesktop();
   }
 }
 
@@ -280,8 +313,13 @@ async function composer(
     // New tab, the row above Today's first, as check-ai-thread.ts clicks it.
     ps("postclick", side, px(68), px(156));
     await waitFor("the composer", 5_000, () => since(from).includes("ui: command bar opened"));
+    const fit = barFit(log);
+    if (!fit) throw new Error("the bar opened without its width and margin in the log");
     // The bar's window: as wide as the bar and its shadow's margins.
-    return waitFor("the composer's window", 5_000, () => views().find((v) => Math.abs(v.rect.right - v.rect.left - px(876)) < 4));
+    const window = await waitFor("the composer's window", 5_000, () =>
+      views().find((v) => Math.abs(v.rect.right - v.rect.left - px(fit.width + 2 * fit.margin)) < 4),
+    );
+    return { ...window, fit };
   };
   const shot = async (what: string) => {
     await sleep(500);
@@ -314,13 +352,38 @@ async function composer(
   ps("postkey", bar.hwnd, "enter");
   await waitFor("two tabs given", 15_000, () => (since(from).match(/ui: bar mentioned/g) ?? []).length >= 2);
   await shot("mention-chips");
-  // The model chip ends the field's row: its chevron is 20 DIPs in from
-  // the bar's right edge (margin 128, padding 12).
+  // The model chip ends the field's row: its chevron is 24 DIPs in from
+  // the bar's right edge (the row's padding and half the chevron's slot).
   from = lines();
-  ps("postclick", bar.hwnd, px(876 - 128 - 12 - 12), px(128 + 1 + 26));
+  const { width, margin } = bar.fit;
+  ps("postclick", bar.hwnd, px(margin + width - 12 - 12), px(margin + 1 + 26));
   await waitFor("the model list", 15_000, () => since(from).includes("ui: bar model list true"));
   await shot("models");
   await close(bar);
+}
+
+/// The DevTools socket of the page at `url`, if one is open.
+function target(profile: string, url: string): string | undefined {
+  try {
+    const pages = JSON.parse(devToolsHttp(profile, "/json")) as { type: string; url: string; webSocketDebuggerUrl: string }[];
+    return pages.find((p) => p.type === "page" && p.url === url)?.webSocketDebuggerUrl;
+  } catch {
+    return undefined;
+  }
+}
+
+/// Runs `expression` in a page as if the person clicked.
+function evaluate(socketUrl: string, expression: string) {
+  const socket = new WebSocket(socketUrl);
+  return new Promise<void>((resolve) => {
+    socket.onopen = () =>
+      socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, userGesture: true } }));
+    socket.onmessage = () => {
+      socket.close();
+      resolve();
+    };
+    socket.onerror = () => resolve();
+  });
 }
 
 /// The browser being shot, stopped if the script ends before its run does.
@@ -333,7 +396,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 process.on("exit", () => {
   if (running) stopTree(running);
-  files.stop(true);
+  files.closeAllConnections();
+  files.close();
 });
 
 const FRAMES = 8;
@@ -360,5 +424,6 @@ for ($i = 0; $i -lt ${count}; $i++) { Remove-Item "${prefix}-$i.png" }
 
 const only = arg("--only");
 for (const shot of SHOTS.filter((s) => !only || `${s.theme}-${s.width}` === only)) await shoot(shot);
-files.stop(true);
+files.closeAllConnections();
+files.close();
 console.log(`screens in ${OUT}`);

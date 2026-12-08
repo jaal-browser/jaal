@@ -441,14 +441,7 @@ impl Shell {
                 .collect(),
             theme: self.theme.clone(),
             favicons: self.favicons.clone(),
-            // Open threads are in Today; closed ones are kept here.
-            threads: self
-                .ai
-                .threads
-                .iter()
-                .filter(|thread| thread.closed)
-                .cloned()
-                .collect(),
+            threads: self.ai.closed_threads(),
         }
     }
 

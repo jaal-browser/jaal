@@ -235,6 +235,15 @@ pub(crate) fn id() -> String {
 }
 
 impl Ai {
+    /// Open threads live in Today; the Library keeps the closed ones.
+    pub(crate) fn closed_threads(&self) -> Vec<Thread> {
+        self.threads
+            .iter()
+            .filter(|thread| thread.closed)
+            .cloned()
+            .collect()
+    }
+
     pub fn new(profile: Option<&Path>) -> Self {
         let mut this = Self {
             profile: profile.map(Path::to_owned),

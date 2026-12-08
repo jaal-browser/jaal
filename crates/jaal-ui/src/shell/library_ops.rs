@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use gpui::{AppContext, Context};
 use jaal_engine::{Placement, Tab};
 
+mod rewind;
 mod toast;
 pub(super) use toast::{Toast, ToastAction};
 
@@ -461,6 +462,7 @@ impl Shell {
             favicons: self.favicons.clone(),
             threads: self.ai.threads.clone(),
             history: self.history_visits.clone(),
+            rewind: self.rewind_info(),
         }
     }
 

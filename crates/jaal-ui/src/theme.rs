@@ -274,6 +274,39 @@ impl Theme {
         };
         oklch(l, c, h, 1.)
     }
+
+    /// Rewind's stretch colors take the hue `sh` of the space the stretch
+    /// was in, so a block reads as its space in any window. One base color
+    /// at four alphas: the block, the block under the playhead, its ring,
+    /// and the visit ticks under the track.
+    fn stretch(&self, sh: f32, light: f32, dark: f32) -> Rgba {
+        if self.dark {
+            oklch(0.72, 0.11, sh, dark)
+        } else {
+            oklch(0.62, 0.13, sh, light)
+        }
+    }
+
+    pub fn stretch_tint(&self, sh: f32) -> Rgba {
+        self.stretch(sh, 0.15, 0.17)
+    }
+
+    pub fn stretch_tint_on(&self, sh: f32) -> Rgba {
+        self.stretch(sh, 0.28, 0.32)
+    }
+
+    pub fn stretch_edge(&self, sh: f32) -> Rgba {
+        self.stretch(sh, 0.55, 0.6)
+    }
+
+    pub fn visit_tick(&self, sh: f32) -> Rgba {
+        self.stretch(sh, 0.6, 0.6)
+    }
+
+    /// A space's dot, as the sidebar's switcher draws it.
+    pub fn space_dot(&self, sh: f32) -> Rgba {
+        self.stretch(sh, 1., 1.)
+    }
 }
 
 /// A shadow with the design's CSS numbers.

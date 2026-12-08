@@ -513,7 +513,7 @@ impl Shell {
         Some(result)
     }
 
-    fn save_settings(&mut self, settings: crate::settings::Settings) -> Result<(), String> {
+    pub(super) fn save_settings(&mut self, settings: crate::settings::Settings) -> Result<(), String> {
         if let Some(error) = &self.settings_error {
             return Err(error.clone());
         }

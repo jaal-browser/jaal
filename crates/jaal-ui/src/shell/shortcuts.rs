@@ -104,6 +104,8 @@ pub enum Shortcut {
     ToggleFullscreen,
     ReopenClosedTab,
     ShowHistory,
+    /// Ctrl+Shift+H: Library › Rewind at now.
+    OpenRewind,
     Find,
     FindNext,
     FindPrevious,
@@ -133,6 +135,8 @@ pub fn shortcut_for(key: Key) -> Option<Shortcut> {
         Some(Shortcut::ReopenClosedTab)
     } else if key == ctrl(VK_H) {
         Some(Shortcut::ShowHistory)
+    } else if key == ctrl_shift(VK_H) {
+        Some(Shortcut::OpenRewind)
     } else if key == ctrl(VK_W) {
         Some(Shortcut::CloseTab)
     } else if key == ctrl(VK_L) {

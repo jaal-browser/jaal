@@ -14,6 +14,11 @@
 //! - `JAAL_UI_THEME`: `light` or `dark` (default: the system's).
 //! - `JAAL_UI_MOCK_PROFILE`: a folder the mock reads and saves its sidebar
 //!   layout and Library in, as a profile folder (default: memory only).
+//! - The mock's Library › Rewind shows a scripted week (rewind/fixture.rs)
+//!   once Rewind is on in that profile's `jaal-settings.json`:
+//!   `JAAL_REWIND_CAPTURES` is a folder of its pictures, by
+//!   `rewind::source::capture_name`, and `JAAL_REWIND_FIXTURE=empty`
+//!   shows a first day instead.
 //! - `JAAL_UI_FRAME=system`: keep the system title bar.
 //! - `JAAL_UI_OVERLAYS=gpui` or `--jaal-overlays=gpui`: use the shared client overlay.
 //! - `JAAL_UI_LOG`: a file that gets one line per engine event and UI action.

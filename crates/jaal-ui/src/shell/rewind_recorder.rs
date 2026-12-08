@@ -59,6 +59,8 @@ pub(super) struct Recorder {
     capture_width: Arc<AtomicU32>,
     opened: HashSet<Tab>,
     policy: Option<Rc<RecordingPolicy>>,
+    /// The folder Rewind's page just restored, and when, for its flash.
+    pub(super) restored: Option<(crate::sidebar::Id, std::time::Instant)>,
 }
 
 impl Shell {
@@ -68,6 +70,7 @@ impl Shell {
             self.rewind = Recorder {
                 policy: Some(Rc::new(policy.clone())),
                 window_active: self.rewind.window_active,
+                restored: self.rewind.restored,
                 ..Recorder::default()
             };
         }

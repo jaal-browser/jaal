@@ -19,6 +19,11 @@ pub(in crate::shell) enum ToastAction {
     CloseIt(Id),
     /// Reopens the last tabs closed, as Ctrl+Shift+T that many times.
     Reopen(usize),
+    /// Takes away the folder Rewind restored, and closes its tabs.
+    UndoRestore(Id),
+    /// Brings back a span deleted from Rewind; without it the store
+    /// deletes the span when the toast goes.
+    UndoRewindDelete(i64, i64),
 }
 
 pub(in crate::shell) struct Toast {
@@ -35,6 +40,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let shown = Instant::now();
+        self.commit_toast(cx);
         self.toast = Some(Toast {
             text,
             action,
@@ -48,6 +54,7 @@ impl Shell {
                     .as_ref()
                     .is_some_and(|toast| toast.shown == shown)
                 {
+                    this.commit_toast(cx);
                     this.toast = None;
                     cx.notify();
                 }
@@ -57,9 +64,22 @@ impl Shell {
         cx.notify();
     }
 
+    /// A toast going without its Undo makes its change for good.
+    fn commit_toast(&mut self, cx: &mut Context<Self>) {
+        if let Some(Toast {
+            action: Some((_, ToastAction::UndoRewindDelete(start, end))),
+            ..
+        }) = self.toast.take()
+        {
+            self.commit_rewind_delete(start, end, cx);
+        }
+    }
+
     fn run_toast(&mut self, action: ToastAction, cx: &mut Context<Self>) {
         self.toast = None;
         match action {
+            ToastAction::UndoRestore(folder) => self.undo_rewind_restore(folder, cx),
+            ToastAction::UndoRewindDelete(start, end) => self.undo_rewind_delete(start, end, cx),
             ToastAction::Undo(id) => self.open_task(id, cx),
             ToastAction::Reopen(count) => {
                 for _ in 0..count {

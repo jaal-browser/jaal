@@ -173,7 +173,6 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-// Windows virtual-key codes, as the engine reports keys.
 const ROW_HEIGHT: f32 = 30.;
 
 /// The strip at the window's left edge that brings a hidden sidebar back:
@@ -1036,6 +1035,7 @@ impl Shell {
             }
             Shortcut::ReopenClosedTab => self.reopen_closed_tab(cx),
             Shortcut::ShowHistory => self.open_tab(HISTORY_URL, cx),
+            Shortcut::OpenRewind => self.open_library(crate::library_view::Section::Rewind, cx),
             Shortcut::Find => self.open_find_bar(cx),
             Shortcut::ToggleSidebar => self.toggle_sidebar(cx),
             Shortcut::FindNext | Shortcut::FindPrevious => {

@@ -22,6 +22,7 @@ Start with `bun engine/scripts/checks.ts --help` to see the check names. Run a s
 | Sidebar drag | Reorder Today by dragging, Ctrl+click three tabs and make a folder from their menu, drag a tab into the folder, and scroll a long list under fixed favorites. Run `--only sidebar-drag`. |
 | Address bar | Press Ctrl+T, enter an address, and confirm the new tab shows the target page. |
 | Library | Close a tab, open the Library, and reopen the tab from the Journal. |
+| Rewind | In Library › Rewind, scrub to yesterday's 3:40 PM, Restore its seven tabs into a School folder with Today unchanged, Undo, and search "tlb miss". Run `--only rewind`; `bun engine/scripts/check-rewind.ts --screens` saves every state, light and dark, at 1366 and 1920 to `target/screens/rewind`. In the mock, put `{"rewind":{"enabled":true}}` in `jaal-settings.json` under `JAAL_UI_MOCK_PROFILE` to see the scripted week. |
 | AI thread | Open a web page and press Ctrl+J. Check that Ask about this page is first and This tab is attached. Type a prompt and press Enter to see the recorded reply. Quit and reopen the same profile. Click the thread in Today and read the persisted reply. |
 
 Run `bun engine/scripts/checks.ts --only ai-thread --jobs 1` for the recorded AI journey. It builds the sidecar and saves composer and thread screenshots in both themes under the run's profile directory. For live Codex, run `bun run build:ai` before mirroring the engine. The browser starts the sidecar at profile startup. The sidecar uses the existing `codex login` ChatGPT session.

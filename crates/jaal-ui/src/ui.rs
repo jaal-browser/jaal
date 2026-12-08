@@ -525,6 +525,7 @@ pub struct EmptyState {
     icon: &'static str,
     title: SharedString,
     body: SharedString,
+    lines: Vec<(&'static str, SharedString)>,
     action: Option<AnyElement>,
     ink: Rgba,
     quiet: Rgba,
@@ -542,11 +543,19 @@ impl EmptyState {
             icon,
             title: title.into(),
             body: body.into(),
+            lines: Vec::new(),
             action: None,
             ink: theme.ink,
             quiet: theme.ink_2,
             faint: theme.ink_3,
         }
+    }
+
+    /// A fact under the body with its own icon, such as where something
+    /// is kept.
+    pub fn line(mut self, icon: &'static str, text: impl Into<SharedString>) -> Self {
+        self.lines.push((icon, text.into()));
+        self
     }
 
     pub fn action(mut self, button: impl IntoElement) -> Self {
@@ -586,6 +595,25 @@ impl RenderOnce for EmptyState {
                     .text_color(self.quiet)
                     .child(self.body),
             )
+            .when(!self.lines.is_empty(), |empty| {
+                empty.child(
+                    div()
+                        .mt(px(space::S4))
+                        .max_w(px(380.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(space::S2))
+                        .body()
+                        .text_color(self.quiet)
+                        .children(self.lines.into_iter().map(|(path, text)| {
+                            div()
+                                .flex()
+                                .gap(px(space::S3))
+                                .child(icon(path, self.faint).mt(px(2.)))
+                                .child(div().flex_1().min_w_0().child(text))
+                        })),
+                )
+            })
             .children(
                 self.action
                     .map(|action| div().mt(px(space::S4)).child(action)),

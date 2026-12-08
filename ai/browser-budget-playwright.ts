@@ -50,8 +50,9 @@ async function rpc(method: string, params = {}) {
   return reply.result;
 }
 
-function ref(page: string, name: string) {
-  const line = page.split("\n").find(line => line.includes(JSON.stringify(name)) && /\[ref=/.test(line));
+function ref(page: string, role: string, name: string) {
+  const prefix = "- " + role + " " + JSON.stringify(name);
+  const line = page.split("\n").find(line => line.trimStart().startsWith(prefix) && /\[ref=/.test(line));
   const ref = line?.match(/\[ref=([^\]]+)\]/)?.[1];
   if (!ref) throw new Error("Playwright did not return a ref for " + name + "\n" + page);
   return ref;
@@ -96,13 +97,15 @@ try {
       const fill = step.method === "sign_in" ? { Username: "Fixture user", Password: "Fixture password" } : step.fill;
       if (fill) {
         const fields = Object.entries(fill).map(([name, value]) =>
-          ({ name, type: "textbox", target: ref(page, name), value }));
+          ({ name, type: "textbox", target: ref(page, "textbox", name), value }));
         const filled = await call("browser_fill_form", { fields });
         if (filled.includes("[ref=")) page = filled;
       }
       const click = step.method === "sign_in" ? "Sign in" : step.click;
       if (click) {
-        page = await call("browser_click", { element: click, target: ref(page, click) },
+        const control = fixturePage(path).controls?.find(control => control.name === click);
+        if (!control) throw new Error("Missing fixture control " + click);
+        page = await call("browser_click", { element: click, target: ref(page, control.role, click) },
           step.next ? fixturePage(step.next).heading : step.shows);
       }
       if (step.next) path = step.next;

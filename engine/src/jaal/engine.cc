@@ -2609,11 +2609,6 @@ jaal_status ApiSetSiteAutoplay(jaal_handle window, const char* url,
   return Engine::Get().SetSiteAutoplay(window, url, allowed);
 }
 
-jaal_status ApiHistoryDeleteUrl(jaal_handle window, const char* url) {
-  ScopedApiCall call;
-  return Engine::Get().HistoryDeleteUrl(window, url);
-}
-
 jaal_status ApiTabOpenTyped(jaal_handle window, const char* url,
                            uint8_t foreground, jaal_handle* out_tab) {
   ScopedApiCall call;

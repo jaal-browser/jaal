@@ -62,6 +62,7 @@ jaal_status ApiBrowserSnapshot(jaal_handle tab, uint64_t epoch,
                                jaal_browser_reply reply, void* user_data);
 jaal_status ApiBrowserScreenshot(jaal_handle tab, uint64_t epoch,
                                  jaal_browser_reply reply, void* user_data);
+jaal_status ApiHistoryDeleteUrl(jaal_handle window, const char* url);
 jaal_status ApiAdblockGet(jaal_handle window, uint8_t* out_enabled);
 jaal_status ApiAdblockSet(jaal_handle window, uint8_t enabled);
 jaal_status ApiBrowserAct(jaal_handle tab, uint64_t epoch, const char* request,

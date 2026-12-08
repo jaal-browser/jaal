@@ -13,7 +13,7 @@
     "engine/scripts/check-daily.ts": 836,
     "engine/scripts/check-import.ts": 875,
     "engine/src/jaal/browser_window.cc": 1953,
-    "engine/src/jaal/engine.cc": 2756,
+    "engine/src/jaal/engine.cc": 2753,
     "engine/src/jaal/import_sources.cc": 1468,
     "engine/src/jaal/importer.cc": 1135
   },

@@ -298,10 +298,7 @@ impl Shell {
                 |folder| format!("{} / {folder}", space.name),
             );
             let count = entries.len();
-            let count = format!(
-                "\u{00b7} {count} {}",
-                if count == 1 { "tab" } else { "tabs" }
-            );
+            let count = format!("{count} {}", if count == 1 { "tab" } else { "tabs" });
             let mut group = self.cleanup_group_heading(name, count);
             y += 20.;
             let mut reasons = std::collections::HashSet::new();

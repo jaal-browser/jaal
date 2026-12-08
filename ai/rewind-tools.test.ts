@@ -46,3 +46,20 @@ test("Rewind tools are unavailable without the thread capability", async () => {
     await server.close();
   }
 });
+
+test("Rewind recap sends the requested stretch and records its bounded excerpts", async () => {
+  const receipts: string[] = [];
+  const excerpt = "x".repeat(340);
+  const row = { visit: 8, time: 110, space: 2, title: "TLBs", url: "https://example.test/tlb", excerpt };
+  const call = rewindToolHandler(async request => {
+    expect(request).toMatchObject({ method: "rewind_recap", start: 100, end: 200 });
+    return [row];
+  }, text => receipts.push(text));
+
+  const result = await call("rewind_recap", { start: 100, end: 200 });
+
+  expect(result.content).toEqual([{ type: "text", text: JSON.stringify([{ ...row, excerpt: excerpt.slice(0, 300) }]) }]);
+  expect(receipts).toEqual([result.content[0]?.text]);
+  expect(await call("rewind_recap", { start: 200, end: 100 })).toMatchObject({ isError: true });
+  expect(receipts).toHaveLength(1);
+});

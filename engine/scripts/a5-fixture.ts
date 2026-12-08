@@ -146,8 +146,17 @@ async function run(theme: "light" | "dark") {
           if (!value) throw new Error(`Missing fixture element ${name}`);
           return value;
         };
-        const thread = await target("thread", uiMark);
-        const rowImage = join(artifacts, `thread-${transport === "CLI" ? "cli" : "mcp"}.png`);
+        // Threads list newest first, and a stopped session's thread stays
+        // listed. This session's row is the top one once every session so far
+        // has a row.
+        const sessions = transport === "CLI" ? 1 : 2;
+        const thread = await waitFor("this session's thread row", 15_000, () => {
+          const rows = [...readLog(log).slice(uiMark).matchAll(/^ui: browser fixture thread ([\d.]+) ([\d.]+)/gm)];
+          const tops = [...new Set(rows.map((row) => Number(row[2])))];
+          return tops.length >= sessions ? rows.find((row) => Number(row[2]) === Math.min(...tops)) : undefined;
+        });
+        const kind = transport === "CLI" ? "cli" : "mcp";
+        const rowImage = join(artifacts, `thread-${kind}.png`);
         ps("print", main.hwnd, rowImage);
         click(sidebar.hwnd, thread);
         const before = receipts.length;
@@ -159,6 +168,8 @@ async function run(theme: "light" | "dark") {
           ],
         });
         const approval = await target("approve", approvalMark);
+        const approvalImage = join(artifacts, `approval-${kind}.png`);
+        ps("print", main.hwnd, approvalImage);
         if (receipts.length !== before) throw new Error("Fixture received a POST before approval");
         const threadView = await waitFor("thread page", 10_000, () => shared
           ? sharedRegion(main.hwnd, log, "ai-thread")
@@ -170,7 +181,7 @@ async function run(theme: "light" | "dark") {
             !names.every((_, index) => receipts[before].get(`field${index}`) === `Fixture ${index + 1}`)) {
           throw new Error("The approved fixture POST did not contain all eight fields exactly once");
         }
-        record(`F1 via ${transport} (${theme})`, true, rowImage);
+        record(`F1 via ${transport} (${theme})`, true, `${approvalImage} (row: ${rowImage})`);
         const list = await command("session", "list");
         const session = list.code === 0 && JSON.parse(list.stdout)[0]?.id;
         if (!session || (await command("session", "stop", session)).code) {

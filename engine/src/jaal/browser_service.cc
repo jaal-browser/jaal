@@ -11,71 +11,37 @@
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
 #include "base/strings/string_view_util.h"
 #include "base/task/single_thread_task_runner.h"
+#include "base/uuid.h"
 #include "build/build_config.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
+#include "jaal/browser_request_guard.h"
+#include "jaal/browser_service_protocol.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
+#include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 
 namespace jaal {
 namespace {
 
-constexpr std::string_view kReadAX = "Accessibility.getFullAXTree";
-constexpr std::string_view kEnableAX = "Accessibility.enable";
-constexpr std::string_view kScrollToNode = "DOM.scrollIntoViewIfNeeded";
-constexpr std::string_view kReadBox = "DOM.getBoxModel";
-constexpr std::string_view kHitTest = "DOM.getNodeForLocation";
-constexpr std::string_view kLayout = "Page.getLayoutMetrics";
-constexpr std::string_view kFocus = "DOM.focus";
-constexpr std::string_view kMouse = "Input.dispatchMouseEvent";
-constexpr std::string_view kKey = "Input.dispatchKeyEvent";
-constexpr std::string_view kInsertText = "Input.insertText";
-constexpr auto kMethods = std::to_array<std::string_view>(
-    {kEnableAX, kReadAX, kScrollToNode, kReadBox, kHitTest, kLayout, kFocus,
-     kMouse, kKey, kInsertText});
+using namespace browser_service_protocol;
 
 constexpr auto kSettle = base::Milliseconds(120);
 constexpr auto kRequestTimeout = base::Seconds(15);
 
-struct Key {
-  std::string_view name;
-  int windows_code;
-  std::string_view text = {};
-};
-
-std::optional<Key> LookupKey(std::string_view name) {
-  constexpr Key keys[] = {
-      {"Enter", 13, "\r"}, {"Tab", 9},       {"Escape", 27},
-      {" ", 32, " "},      {"Backspace", 8}, {"Delete", 46},
-      {"ArrowLeft", 37},   {"ArrowUp", 38},  {"ArrowRight", 39},
-      {"ArrowDown", 40},   {"Home", 36},     {"End", 35},
-      {"PageUp", 33},      {"PageDown", 34}};
-  for (const auto& key : keys) {
-    if (key.name == name) {
-      return key;
-    }
-  }
-  if (name.size() == 1 && name[0] >= 'a' && name[0] <= 'z') {
-    return Key{name, name[0] - 'a' + 'A', name};
-  }
-  if (name.size() == 1 && name[0] >= '0' && name[0] <= '9') {
-    return Key{name, name[0], name};
-  }
-  return std::nullopt;
-}
-
-std::string_view Text(const base::DictValue& dict, std::string_view field) {
-  const std::string* value = dict.FindStringByDottedPath(field);
-  return value ? std::string_view(*value) : std::string_view();
-}
-
-base::DictValue BackendNode(int id) {
-  return base::DictValue().Set("backendNodeId", id);
+bool LeasableUrl(const GURL& url) {
+  constexpr std::array<std::string_view, 0> kNeverForAgents = {};
+  return url.SchemeIsHTTPOrHTTPS() &&
+         !url.DomainIs("chromewebstore.google.com") &&
+         !url.DomainIs("chrome.google.com") && url.host() != "jaal" &&
+         std::ranges::find(kNeverForAgents, url.host()) == kNeverForAgents.end();
 }
 
 // A ref from another tab or a past lease cannot name a new node, even if
@@ -97,33 +63,138 @@ BrowserService::~BrowserService() {
   EndLease(JAAL_ERR_GONE);
 }
 
-jaal_status BrowserService::Start(uint64_t epoch, LeaseEvent event) {
+jaal_status BrowserService::Start(uint64_t epoch,
+                                  LeaseEvent event,
+                                  ApprovalEvent approval_event,
+                                  const GURL* initial_url) {
   if (epoch_) {
     return JAAL_ERR_DENIED;
   }
   content::RenderFrameHost* frame = web_contents()->GetPrimaryMainFrame();
+  const bool opening = initial_url && approval_event &&
+                       LeasableUrl(*initial_url) &&
+                       (frame->GetLastCommittedURL().IsAboutBlank() ||
+                        frame->GetLastCommittedURL().is_empty());
   if (web_contents()->GetBrowserContext()->IsOffTheRecord() ||
-      !frame->GetLastCommittedURL().SchemeIsHTTPOrHTTPS() ||
-      frame->GetLastCommittedOrigin().opaque()) {
+      (!opening && (!LeasableUrl(frame->GetLastCommittedURL()) ||
+                    frame->GetLastCommittedOrigin().opaque()))) {
     return JAAL_ERR_DENIED;
   }
-  if (!frame->IsRenderFrameLive() || frame->IsErrorDocument()) {
+  if ((!opening && !frame->IsRenderFrameLive()) || frame->IsErrorDocument()) {
     return JAAL_ERR_GONE;
   }
-  if (web_contents()->IsLoading()) {
+  if (!opening && web_contents()->IsLoading()) {
     return JAAL_ERR_CANCELLED;
   }
-  origin_ = frame->GetLastCommittedOrigin();
+  origin_ = opening ? url::Origin::Create(*initial_url)
+                    : frame->GetLastCommittedOrigin();
+  if (opening) {
+    initial_url_ = *initial_url;
+  }
   host_ = content::DevToolsAgentHost::GetOrCreateFor(web_contents());
   if (!host_->AttachClient(this)) {
     host_.reset();
+    initial_url_ = GURL();
     return JAAL_ERR_DENIED;
   }
   epoch_ = epoch;
   lease_event_ = std::move(event);
+  approval_event_ = std::move(approval_event);
   capturer_ = web_contents()->IncrementCapturerCount(
-      gfx::Size(), /*stay_hidden=*/true, /*stay_awake=*/false,
+      web_contents()->GetViewBounds().size(), /*stay_hidden=*/true, /*stay_awake=*/true,
       /*is_activity=*/false);
+  if (approval_event_) {
+    request_guard_ = std::make_unique<BrowserRequestGuard>(
+        *this, *web_contents(), origin_);
+    request_guard_->Start();
+  }
+  if (opening) {
+    initial_deadline_ = base::TimeTicks::Now() + base::Seconds(5);
+    initial_navigation_.Start(FROM_HERE, base::Milliseconds(20), this,
+                             &BrowserService::StartGuardedNavigation);
+  }
+  return JAAL_OK;
+}
+
+void BrowserService::StartGuardedNavigation() {
+  if (paused_ || base::TimeTicks::Now() >= initial_deadline_) {
+    EndLease(JAAL_ERR_DENIED);
+    return;
+  }
+  if (!request_guard_->Ready()) {
+    return;
+  }
+  initial_navigation_.Stop();
+  content::NavigationController::LoadURLParams params(initial_url_);
+  web_contents()->GetController().LoadURLWithParams(params);
+}
+
+bool BrowserService::RequiresApproval() const {
+  return epoch_ && !paused_ && approval_event_;
+}
+
+bool BrowserService::HoldApproval(base::DictValue request,
+                                  ApprovalDecision decision) {
+  if (!epoch_ || !approval_event_ || approvals_.size() >= 32 ||
+      !request_guard_ || !request_guard_->Ready()) {
+    return false;
+  }
+  std::string id = base::Uuid::GenerateRandomV4().AsLowercaseString();
+  request.Set("id", id);
+  if (action_index_ < actions_.size() && actions_[action_index_].type == "click") {
+    const auto target = tree_.nodes.find(actions_[action_index_].ref);
+    if (target != tree_.nodes.end() && Text(target->second.json, "role") == "button") {
+      request.Set("button", Text(target->second.json, "name"));
+    }
+  }
+  std::string payload;
+  if (!base::JSONWriter::Write(request, &payload)) {
+    return false;
+  }
+  auto approval = std::make_unique<PendingApproval>();
+  approval->decision = std::move(decision);
+  approval->timeout.Start(
+      FROM_HERE, base::Minutes(10),
+      base::BindOnce(
+          [](BrowserService* service, uint64_t epoch, std::string id) {
+            if (service->ResolveApproval(epoch, id, false) == JAAL_OK) {
+              std::string payload;
+              if (base::JSONWriter::Write(
+                      base::DictValue().Set("id", id).Set("outcome", "timed_out"),
+                      &payload)) {
+                service->approval_event_.Run(epoch, std::move(payload));
+              }
+            }
+          },
+          base::Unretained(this), epoch_, id));
+  approvals_.emplace(std::move(id), std::move(approval));
+  if (!actions_.empty()) {
+    FinishBatch("approval_required");
+  }
+  approval_event_.Run(epoch_, std::move(payload));
+  return true;
+}
+
+jaal_status BrowserService::ResolveApproval(uint64_t epoch,
+                                            std::string_view id,
+                                            bool approve) {
+  if (!epoch_ || epoch != epoch_) {
+    return JAAL_ERR_GONE;
+  }
+  const auto found = approvals_.find(id);
+  if (found == approvals_.end()) {
+    return JAAL_ERR_GONE;
+  }
+  auto decision = std::move(found->second->decision);
+  approvals_.erase(found);
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<BrowserService> service, uint64_t epoch, bool approve,
+             ApprovalDecision decision) {
+            std::move(decision).Run(approve && service && service->epoch_ == epoch);
+          },
+          approval_weak_factory_.GetWeakPtr(), epoch, approve, std::move(decision)));
   return JAAL_OK;
 }
 
@@ -144,6 +215,9 @@ jaal_status BrowserService::CheckLease(uint64_t epoch) const {
           origin_) {
     return JAAL_ERR_DENIED;
   }
+  if (!approvals_.empty() || (request_guard_ && !request_guard_->Ready())) {
+    return JAAL_ERR_DENIED;
+  }
   return JAAL_OK;
 }
 
@@ -156,6 +230,36 @@ jaal_status BrowserService::Snapshot(uint64_t epoch, Reply reply) {
   }
   Begin(std::move(reply));
   ObservePage();
+  return JAAL_OK;
+}
+
+jaal_status BrowserService::Screenshot(uint64_t epoch, Reply reply) {
+  if (jaal_status status = CheckLease(epoch); status != JAAL_OK) {
+    return status;
+  }
+  if (reply_ || navigation_) {
+    return JAAL_ERR_DENIED;
+  }
+  Begin(std::move(reply));
+  Send(kScreenshot,
+       base::DictValue()
+           .Set("format", "png")
+           .Set("captureBeyondViewport", false),
+       base::BindOnce(
+           [](BrowserService* service, uint64_t document,
+              base::DictValue result) {
+             if (service->document_ != document || service->navigation_) {
+               service->Finish(JAAL_ERR_CANCELLED);
+               return;
+             }
+             const auto* data = result.FindString("data");
+             if (!data || data->empty() || data->size() > 4 * 1024 * 1024) {
+               service->Finish(JAAL_ERR_INTERNAL);
+               return;
+             }
+             service->Finish(JAAL_OK, base::DictValue().Set("png", *data));
+           },
+           base::Unretained(this), document_));
   return JAAL_OK;
 }
 
@@ -265,11 +369,12 @@ void BrowserService::FinishBatch(std::string_view stopped) {
 }
 
 bool BrowserService::Allows(const GURL& url) const {
-  return url.SchemeIsHTTPOrHTTPS() && url::Origin::Create(url) == origin_;
+  return LeasableUrl(url) && url::Origin::Create(url) == origin_;
 }
 
 bool BrowserService::MayAttachToURL(const GURL& url, bool is_webui) {
-  return !is_webui && Allows(url);
+  return !is_webui && (Allows(url) ||
+                      (initial_url_.is_valid() && (url.IsAboutBlank() || url.is_empty())));
 }
 
 bool BrowserService::IsTrusted() {
@@ -294,8 +399,16 @@ void BrowserService::EndLease(jaal_status status) {
   if (!epoch_) {
     return;
   }
-  const uint64_t epoch = std::exchange(epoch_, 0);
+  const uint64_t epoch = epoch_;
+  while (!approvals_.empty()) {
+    ResolveApproval(epoch, approvals_.begin()->first, false);
+  }
+  epoch_ = 0;
   auto event = std::move(lease_event_);
+  approval_event_.Reset();
+  initial_navigation_.Stop();
+  initial_url_ = GURL();
+  request_guard_.reset();
   Finish(status);
   ReleaseSession();
   paused_ = false;
@@ -325,7 +438,7 @@ void BrowserService::DidStartNavigation(content::NavigationHandle* navigation) {
 void BrowserService::DidRedirectNavigation(
     content::NavigationHandle* navigation) {
   if (!epoch_ || !navigation->IsInPrimaryMainFrame() ||
-      Allows(navigation->GetURL())) {
+      Allows(navigation->GetURL()) || approval_event_) {
     return;
   }
   if (!actions_.empty()) {
@@ -344,7 +457,12 @@ void BrowserService::DidFinishNavigation(
 void BrowserService::PrimaryPageChanged(content::Page& page) {
   if (epoch_) {
     InvalidateRefs();
-    if (!Allows(web_contents()->GetPrimaryMainFrame()->GetLastCommittedURL())) {
+    const auto& current = web_contents()->GetPrimaryMainFrame()->GetLastCommittedURL();
+    if (initial_url_.is_valid() && current.IsAboutBlank()) {
+      return;
+    }
+    initial_url_ = GURL();
+    if (!Allows(current)) {
       EndLease(JAAL_ERR_DENIED);
     }
   }
@@ -373,15 +491,28 @@ void BrowserService::DidGetUserInteraction(const blink::WebInputEvent& event) {
        type != Type::kGestureTapDown)) {
     return;
   }
+  Pause(epoch_);
+}
+
+jaal_status BrowserService::Pause(uint64_t epoch) {
+  if (!epoch_ || epoch != epoch_) {
+    return JAAL_ERR_GONE;
+  }
+  if (paused_) {
+    return JAAL_OK;
+  }
   paused_ = true;
   InvalidateRefs();
+  lease_event_.Run(JAAL_EVENT_BROWSER_LEASE_PAUSED, epoch_);
   if (!actions_.empty()) {
     FinishBatch("taken_over");
   } else {
     Finish(JAAL_ERR_DENIED);
   }
-  ReleaseSession();
-  lease_event_.Run(JAAL_EVENT_BROWSER_LEASE_PAUSED, epoch_);
+  if (!approval_event_) {
+    ReleaseSession();
+  }
+  return JAAL_OK;
 }
 
 void BrowserService::Send(std::string_view method,
@@ -586,282 +717,6 @@ void BrowserService::OnTree(uint64_t document, base::DictValue result) {
   tree_document_ = document;
   ++action_index_;
   NextAction();
-}
-
-void BrowserService::NextAction() {
-  if (action_index_ == actions_.size()) {
-    FinishBatch();
-    return;
-  }
-  action_document_ = tree_document_;
-  if (!CheckAction()) {
-    return;
-  }
-  const auto& action = actions_[action_index_];
-  const auto found = tree_.nodes.find(action.ref);
-  if (found == tree_.nodes.end()) {
-    FinishBatch("stale_ref");
-    return;
-  }
-  const Node& node = found->second;
-  const auto role = Text(node.json, "role");
-  if (!node.json.FindBool("actionable").value_or(false) || role == "Iframe" ||
-      role == "IframePresentational" ||
-      (action.type == "fill" && role != "textbox" && role != "searchbox")) {
-    FinishBatch("unsupported_target");
-    return;
-  }
-  Send(kScrollToNode, BackendNode(node.backend_id),
-       base::BindOnce(
-           [](BrowserService* service, int backend_id, base::DictValue result) {
-             if (result.Find("error")) {
-               service->FinishBatch("stale_ref");
-               return;
-             }
-             service->ReadBox(backend_id);
-           },
-           base::Unretained(this), node.backend_id));
-}
-
-bool BrowserService::CheckAction() {
-  if (CheckLease(epoch_) != JAAL_OK) {
-    FinishBatch("lease_unavailable");
-    return false;
-  }
-  if (navigation_ || action_document_ != document_) {
-    FinishBatch("stale_ref");
-    return false;
-  }
-  auto* tab = tabs::TabInterface::MaybeGetFromContents(web_contents());
-  if (!tab || tab->IsBlocked()) {
-    FinishBatch("page_blocked");
-    return false;
-  }
-  return true;
-}
-
-void BrowserService::ReadBox(int backend_id) {
-  if (CheckAction()) {
-    Send(kReadBox, BackendNode(backend_id),
-         base::BindOnce(&BrowserService::AtBox, base::Unretained(this),
-                        backend_id));
-  }
-}
-
-void BrowserService::AtBox(int backend_id, base::DictValue result) {
-  if (!CheckAction()) {
-    return;
-  }
-  const auto* model = result.FindDict("model");
-  const auto* quad = model ? model->FindList("border") : nullptr;
-  if (!quad || quad->size() != 8) {
-    FinishBatch("target_unavailable");
-    return;
-  }
-  const double x = ((*quad)[0].GetDouble() + (*quad)[2].GetDouble() +
-                    (*quad)[4].GetDouble() + (*quad)[6].GetDouble()) /
-                   4;
-  const double y = ((*quad)[1].GetDouble() + (*quad)[3].GetDouble() +
-                    (*quad)[5].GetDouble() + (*quad)[7].GetDouble()) /
-                   4;
-  if (!std::isfinite(x) || !std::isfinite(y) || x < 0 || y < 0 || x > 100000 ||
-      y > 100000) {
-    FinishBatch("target_unavailable");
-    return;
-  }
-  const auto& action = actions_[action_index_];
-  if (action.type != "click" && action.type != "scroll") {
-    PrepareInput(backend_id, x, y);
-    return;
-  }
-  Send(kLayout, {},
-       base::BindOnce(&BrowserService::CheckHit, base::Unretained(this),
-                      backend_id, x, y));
-}
-
-void BrowserService::CheckHit(int backend_id,
-                              double x,
-                              double y,
-                              base::DictValue metrics) {
-  if (!CheckAction()) {
-    return;
-  }
-  const auto* viewport = metrics.FindDict("cssVisualViewport");
-  if (!viewport || x >= viewport->FindDouble("clientWidth").value_or(0) ||
-      y >= viewport->FindDouble("clientHeight").value_or(0)) {
-    FinishBatch("target_unavailable");
-    return;
-  }
-  // DOM.getBoxModel is in viewport coordinates. Hit testing expects the
-  // point in the document, including any scroll caused by the action.
-  const double page_x = viewport->FindDouble("pageX").value_or(0) +
-                        viewport->FindDouble("offsetX").value_or(0);
-  const double page_y = viewport->FindDouble("pageY").value_or(0) +
-                        viewport->FindDouble("offsetY").value_or(0);
-  Send(kHitTest,
-       base::DictValue()
-           .Set("x", static_cast<int>(x + page_x))
-           .Set("y", static_cast<int>(y + page_y)),
-       base::BindOnce(
-           [](BrowserService* service, int backend, double x, double y,
-              base::DictValue result) {
-             if (!service->CheckAction()) {
-               return;
-             }
-             const auto hit = result.FindInt("backendNodeId");
-             const auto& ref = service->actions_[service->action_index_].ref;
-             const auto& node = service->tree_.nodes.at(ref);
-             const auto frame = service->web_contents()
-                                    ->GetPrimaryMainFrame()
-                                    ->GetDevToolsFrameToken()
-                                    .ToString();
-             if (!hit || Text(result, "frameId") != frame ||
-                 !service->ContainsNode(node, *hit)) {
-               service->FinishBatch("target_obscured");
-               return;
-             }
-             service->PrepareInput(backend, x, y);
-           },
-           base::Unretained(this), backend_id, x, y));
-}
-
-void BrowserService::PrepareInput(int backend_id, double x, double y) {
-  if (!CheckAction()) {
-    return;
-  }
-  const auto& action = actions_[action_index_];
-  const auto mouse = [x, y](std::string_view type) {
-    return base::DictValue().Set("type", type).Set("x", x).Set("y", y);
-  };
-  if (action.type == "click") {
-    commands_.push_back({kMouse, mouse("mousePressed")
-                                     .Set("button", "left")
-                                     .Set("buttons", 1)
-                                     .Set("clickCount", 1)});
-    commands_.push_back({kMouse, mouse("mouseReleased")
-                                     .Set("button", "left")
-                                     .Set("buttons", 0)
-                                     .Set("clickCount", 1)});
-  } else if (action.type == "scroll") {
-    commands_.push_back({kMouse, mouse("mouseWheel")
-                                     .Set("deltaX", action.dx)
-                                     .Set("deltaY", action.dy)});
-  } else {
-    commands_.push_back({kFocus, BackendNode(backend_id)});
-    if (action.type == "fill") {
-      QueueKey("a", /*select_all=*/true);
-      QueueKey("Backspace");
-      if (!action.argument.empty()) {
-        commands_.push_back(
-            {kInsertText, base::DictValue().Set("text", action.argument)});
-      }
-    } else if (action.type == "press") {
-      QueueKey(action.argument);
-    } else {
-      std::vector<std::string> options;
-#if !BUILDFLAG(IS_MAC)
-      const Node& node = tree_.nodes.at(action.ref);
-      if (Text(node.json, "role") == "combobox") {
-        FindOptions(node, options);
-      }
-#endif
-      const auto option = std::ranges::find(options, action.argument);
-      if (option == options.end() || option - options.begin() > 32 ||
-          std::count(options.begin(), options.end(), action.argument) != 1) {
-        FinishBatch("unsupported_option");
-        return;
-      }
-      // Chromium's closed Windows menu list handles these keys itself and
-      // fires the site's normal input and change events.
-      QueueKey("Home");
-      for (auto it = options.begin(); it != option; ++it) {
-        QueueKey("ArrowDown");
-      }
-    }
-  }
-  RunCommands();
-}
-
-void BrowserService::FindOptions(const Node& node,
-                                 std::vector<std::string>& options) const {
-  for (const auto& child : *node.json.FindList("children")) {
-    const auto& entry = tree_.nodes.at(child.GetString());
-    if (Text(entry.json, "role") == "option") {
-      if (!entry.json.FindBool("disabled").value_or(false)) {
-        options.emplace_back(Text(entry.json, "name"));
-      }
-    } else {
-      FindOptions(entry, options);
-    }
-  }
-}
-
-bool BrowserService::ContainsNode(const Node& node, int backend_id) const {
-  if (node.backend_id == backend_id) {
-    return true;
-  }
-  // A click on a button's label or a wheel event above a child is still
-  // input to the requested element. A different subtree is an obstruction.
-  const auto* children = node.json.FindList("children");
-  return std::ranges::any_of(*children, [&](const base::Value& child) {
-    return ContainsNode(tree_.nodes.at(child.GetString()), backend_id);
-  });
-}
-
-void BrowserService::QueueKey(std::string_view key, bool select_all) {
-  const Key spec = *LookupKey(key);
-#if BUILDFLAG(IS_MAC)
-  constexpr int kSelectAllModifier = 4;  // CDP Meta.
-#else
-  constexpr int kSelectAllModifier = 2;  // CDP Control.
-#endif
-  const int modifiers = select_all ? kSelectAllModifier : 0;
-  auto params = base::DictValue()
-                    .Set("key", spec.name)
-                    .Set("windowsVirtualKeyCode", spec.windows_code)
-                    .Set("modifiers", modifiers);
-  auto down = params.Clone();
-  down.Set("type", "keyDown");
-  if (select_all) {
-    down.Set("commands", base::ListValue().Append("SelectAll"));
-  } else if (!spec.text.empty()) {
-    down.Set("text", spec.text);
-    down.Set("unmodifiedText", spec.text);
-  }
-  params.Set("type", "keyUp");
-  commands_.push_back({kKey, std::move(down)});
-  commands_.push_back({kKey, std::move(params)});
-}
-
-void BrowserService::RunCommands() {
-  if (commands_.empty()) {
-    ObservePage();
-    return;
-  }
-  // Every input event has its own check. A mouse down, key down or focus
-  // handler can navigate or yield before the next event is sent.
-  if (!CheckAction()) {
-    return;
-  }
-  Command command = std::move(commands_.front());
-  commands_.pop_front();
-  if (command.method == kKey || command.method == kInsertText) {
-    const auto* focused = web_contents()->GetFocusedFrame();
-    if (focused && focused != web_contents()->GetPrimaryMainFrame()) {
-      FinishBatch("focus_left_document");
-      return;
-    }
-  }
-  Send(command.method, std::move(command.params),
-       base::BindOnce(
-           [](BrowserService* service, base::DictValue result) {
-             if (result.Find("error")) {
-               service->FinishBatch("input_failed");
-               return;
-             }
-             service->RunCommands();
-           },
-           base::Unretained(this)));
 }
 
 }  // namespace jaal

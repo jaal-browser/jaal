@@ -3,14 +3,18 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "base/containers/span.h"
 #include "base/functional/callback.h"
 #include "base/functional/callback_helpers.h"
 #include "base/memory/weak_ptr.h"
+#include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
 #include "content/public/browser/devtools_agent_host.h"
@@ -19,8 +23,11 @@
 #include "content/public/browser/web_contents_user_data.h"
 #include "jaal/public/jaal_engine.h"
 #include "url/origin.h"
+#include "url/gurl.h"
 
 namespace jaal {
+
+class BrowserRequestGuard;
 
 // A single lease and its in-process page session. WebContents owns the
 // service so discarding or replacing the contents also ends the lease.
@@ -30,13 +37,23 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
  public:
   using LeaseEvent = base::RepeatingCallback<void(jaal_event_kind, uint64_t)>;
   using Reply = base::OnceCallback<void(jaal_status, std::string)>;
+  using ApprovalEvent = base::RepeatingCallback<void(uint64_t, std::string)>;
+  using ApprovalDecision = base::OnceCallback<void(bool)>;
 
   ~BrowserService() override;
 
-  jaal_status Start(uint64_t epoch, LeaseEvent event);
+  jaal_status Start(uint64_t epoch, LeaseEvent event,
+                    ApprovalEvent approval_event = {},
+                    const GURL* initial_url = nullptr);
   jaal_status End(uint64_t epoch);
+  jaal_status Pause(uint64_t epoch);
   jaal_status Snapshot(uint64_t epoch, Reply reply);
+  jaal_status Screenshot(uint64_t epoch, Reply reply);
   jaal_status Act(uint64_t epoch, std::string_view request, Reply reply);
+  bool RequiresApproval() const;
+  bool HoldApproval(base::DictValue request, ApprovalDecision decision);
+  jaal_status ResolveApproval(uint64_t epoch, std::string_view id,
+                              bool approve);
 
  private:
   friend class content::WebContentsUserData<BrowserService>;
@@ -63,6 +80,10 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
     std::string_view method;
     base::DictValue params;
   };
+  struct PendingApproval {
+    ApprovalDecision decision;
+    base::OneShotTimer timeout;
+  };
   using ProtocolReply = base::OnceCallback<void(base::DictValue)>;
 
   // content::WebContentsObserver:
@@ -86,9 +107,11 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
 
   jaal_status CheckLease(uint64_t epoch) const;
   bool Allows(const GURL& url) const;
+  void ScrollToNode(int backend_id);
   void ReleaseSession();
   void EndLease(jaal_status status);
   void InvalidateRefs();
+  void StartGuardedNavigation();
 
   void Begin(Reply reply);
   void Finish(jaal_status status, base::DictValue result = {});
@@ -121,6 +144,13 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   bool ax_enabled_ = false;
   url::Origin origin_;
   LeaseEvent lease_event_;
+  ApprovalEvent approval_event_;
+  std::unique_ptr<BrowserRequestGuard> request_guard_;
+  GURL initial_url_;
+  base::RepeatingTimer initial_navigation_;
+  base::TimeTicks initial_deadline_;
+  std::map<std::string, std::unique_ptr<PendingApproval>, std::less<>>
+      approvals_;
   scoped_refptr<content::DevToolsAgentHost> host_;
   base::ScopedClosureRunner capturer_;
   Tree tree_;
@@ -135,6 +165,7 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   uint64_t action_document_ = 0;
   std::deque<Command> commands_;
   base::ListValue diffs_;
+  base::WeakPtrFactory<BrowserService> approval_weak_factory_{this};
   base::WeakPtrFactory<BrowserService> weak_factory_{this};
 };
 

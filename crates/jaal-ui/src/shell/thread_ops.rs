@@ -1,10 +1,12 @@
+use crate::theme::TypeScale;
+mod agent_rows;
 use std::time::Duration;
 
 use gpui::{AnyElement, AppContext, Context, div, prelude::*, px, svg};
 use jaal_engine::{Error, Tab};
 use serde_json::{Value, json};
 
-use super::Shell;
+use super::{Shell, tab_element_id};
 use crate::{
     ai::{self, Thread},
     icons, log,
@@ -235,7 +237,11 @@ impl Shell {
                 request["model"] = self.settings.ai.model(&provider).into();
             }
         }
-        let reply = self.ai.send(request);
+        let reply = if let Some(events) = self.prepare_thread_browser(&mut request, cx) {
+            self.ai.send_with_browser_events(request, events)
+        } else {
+            self.ai.send(request)
+        };
         cx.spawn(async move |this, cx| {
             let result = reply
                 .await
@@ -284,9 +290,11 @@ impl Shell {
         }
     }
 
-    fn update_thread(&self, cx: &mut Context<Self>) {
+    pub(super) fn update_thread(&self, cx: &mut Context<Self>) {
         if let (Some(view), Some(thread)) = (&self.thread_view, &self.selected_thread) {
-            let transcript = self.ai.transcript(&thread.id);
+            let mut transcript = self.ai.transcript(&thread.id);
+            transcript.browser = self.browser_thread_tabs(&thread.id);
+            transcript.browser_step = self.browser_thread_step(&thread.id);
             let theme = self.theme.clone();
             let error = self.thread_error.clone();
             let can_reply = self.settings.ai.threads_on();
@@ -369,50 +377,65 @@ impl Shell {
                     .selected_thread
                     .as_ref()
                     .is_some_and(|thread| thread.id == id);
+                let step = self.browser_thread_step(&thread.id);
                 let children: Vec<_> = self
                     .owned_thread_tabs(thread)
-                    .iter()
-                    .filter_map(|tab| self.row_for(*tab))
+                    .into_iter()
+                    .filter(|tab| !self.is_agent_tab(*tab))
+                    .filter_map(|tab| self.row_for(tab))
                     .enumerate()
                     .map(|(index, row)| self.render_today_tab(index, row, None, cx))
                     .collect();
                 let count = self.related_tabs_to_thread(thread).len();
-                let thread_id = id.clone();
-                let row = div()
-                    .id(gpui::SharedString::from(format!("ai-thread-row-{id}")))
-                    .relative()
-                    .children(crate::overlay::trace_ai_off_target("sidebar thread"))
-                    .h(px(36.))
-                    .flex_none()
-                    .px(px(9.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(px(10.))
-                    .text_size(px(12.5))
-                    .text_color(self.theme.ink)
-                    .when(selected, |row| row.bg(self.theme.fill))
-                    .hover(|row| row.bg(self.theme.fill_hover))
-                    .child(
-                        svg()
-                            .path(icons::FILE)
-                            .size(px(15.))
-                            .text_color(self.theme.accent_ink),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(thread.title.clone()),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)));
                 div()
                     .flex()
                     .flex_col()
-                    .child(row)
+                    .child(
+                        div()
+                            .id(gpui::SharedString::from(format!("ai-thread-row-{id}")))
+                            .relative()
+                            .h(px(36.))
+                            .flex_none()
+                            .px(px(9.))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .rounded(px(10.))
+                            .text_size(px(12.5))
+                            .text_color(self.theme.ink)
+                            .when(selected, |row| row.bg(self.theme.fill))
+                            .children(crate::thread_browser_view::fixture_target("thread"))
+                            .children(crate::overlay::trace_ai_off_target("sidebar thread"))
+                            .hover(|row| row.bg(self.theme.fill_hover))
+                            .child(
+                                svg()
+                                    .path(icons::FILE)
+                                    .size(px(15.))
+                                    .text_color(self.theme.accent_ink),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(thread.title.clone()),
+                            )
+                            .children(step.map(|step| {
+                                div()
+                                    .max_w(px(108.))
+                                    .truncate()
+                                    .caption()
+                                    .text_color(self.theme.ink_3)
+                                    .child(step)
+                            }))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)),
+                            ),
+                    )
                     .child(div().pl(px(12.)).children(children))
+                    .children(self.agent_tab_rows(&thread.id, cx))
                     .when(count > 0, |group| {
+                        let thread_id = thread.id.clone();
                         let label = if count == 1 {
                             "Add 1 related tab".into()
                         } else {

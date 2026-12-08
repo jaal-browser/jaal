@@ -293,6 +293,7 @@ One `run` call can fill a form, walk five result pages and return three lines. T
 
 - **The browser approves the effect, not the model** (2A). A4 holds the real network request in the engine and fails closed.
 - **What counts as an effect.** A request caused by an agent action that sends a body to the page's site: a form submit, or a fetch with a body. Reading, searching and GET forms pass.
+- **Approval coverage.** A navigation throttle holds form writes before sending them. In-process Fetch interception holds same-site writes from page and service-worker targets. If jaal cannot attach to a worker, agent actions on the tab stay blocked. A worker approval can appear when another tab triggered the write. WebSocket messages are outside this coverage.
 - **The card** opens at the button. It shows the site, the signed-in account, the recipient or amount, and the fields. The choices are Approve once, Take over and Deny. Its menu has "Don't ask on this site in this thread". Payment forms always ask. If the site, account or payload changes, jaal asks again.
 - **Blocked places.** Agents can't lease `chrome://` pages, extension pages, the Web Store, jaal's own pages or local files. Settings › AI has a "Never for agents" site list.
 - **Receipt.** Each run keeps a short text record in its thread: pages, approved actions, sign-ins, and the site's confirmation or failure, marked confirmed, failed or uncertain. No screenshots are stored.
@@ -456,15 +457,15 @@ Keys: Ctrl+Shift+H opens Rewind. Left and Right step one page visit. Shift steps
 |---|---|---|
 | Activity | tab opens, closes, moves and activations; a sidebar checkpoint every 15 minutes and after big changes; per visit the address, title, start, end, active time, scroll position, space and opener | on |
 | Page text | the visible main text when the user leaves the page, up to 20 KB, in SQLite full-text search | on, own switch |
-| Captures | one picture per visit, taken after 5 s in front and again at leaving if the page scrolled; 640 px wide WebP | on, own switch |
+| Captures | one picture per visit, taken after 5 s in front and again at leaving if the page scrolled; 960 px wide WebP (A7b review, 2026-12-08) | on, own switch |
 
 Never recorded: typed text, private windows, the Agent profile, tabs an agent is driving (those stay with their thread), pages showing a password or payment field, and skipped sites. A capture paints over every text field the user typed in.
 
 ### Disk
 
-- The estimate is 300 visits a day at about 35 KB per capture and 6 KB of text, so about 15 MB a day.
+- The estimate is 300 visits a day at about 35 KB per 640 px capture and 6 KB of text, so about 15 MB a day. A 960 px capture has 2.25 times the pixels, so A7a measures again at 960.
 - Rewind keeps 90 days or 2 GB, whichever comes first. It drops the oldest captures first, then text. Activity stays for as long as History does.
-- A7 measures three real days first. If a day passes 25 MB, captures drop to 480 px.
+- A7 measures three real days first. If a day passes 25 MB, captures drop to 640 px, then 480 px. If 960 px doesn't fit the budget on a typical day, captures stay at 640 px and the Rewind page never shows them wider than they are ([A7b spec](design/2026-12-08/a7b-rewind.md#change-to-a7a-captures-are-960-px-wide)).
 - Files sit in the profile folder with the same protection as history. Nothing syncs.
 
 ### Asking
@@ -539,7 +540,7 @@ Each step ends with a check that passes or fails. "In flight" names work that st
 | A6 | Vault: `sign_in`, the picker, grants, sealing, the log | new, Opus | An agent signs in to a fixture site. A check tries every read path and the password appears in none. A lookalike origin gets `wrong_site`. |
 | A6b | 1Password: fill with the extension, the CLI path, one-time codes | new, Opus | With the extension, the user's fill resumes the thread. With `op`, a 1Password item appears in the picker and fills with its code. Neither value appears in any tool result. |
 | A7a | Rewind recorder, store, limits, and the three-day disk measurement | new, Sol | A scripted day of 300 visits is recorded. Skipped sites and password pages leave no text and no capture. The measured size is reported. |
-| A7b | Rewind page: timeline, moment view, restore | new, Opus | Scrubbing to Tuesday 3:40 PM shows that page and its tabs. Restore opens them in a new folder and Today is unchanged. Screenshots match the mockup in both themes. |
+| A7b | Rewind page: timeline, moment view, restore. Spec: [a7b-rewind.md](design/2026-12-08/a7b-rewind.md) | designed, Opus reviews, Sol builds the store additions | Scrubbing to Tuesday 3:40 PM shows that page and its tabs. Restore opens them in a new folder and Today is unchanged. Screenshots match the mockup in both themes. |
 | A7c | Rewind ask and recaps | new, Sol | "What was I reading about TLBs?" returns the fixture page with its excerpt, and the thread shows exactly the excerpts sent. |
 | A8 | Remote callers and more providers | later | Chitti on the Mac mini runs a task in the laptop's jaal over Tailscale. |
 | A9 | AI off | new, Sol builds the check, Opus reviews the screens | `check-ai-off` finds no `jaal-ai` process and no pipe, and each screen in section 9 shows no AI control and no gap. |

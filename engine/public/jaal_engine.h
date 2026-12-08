@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 20
+#define JAAL_ENGINE_ABI_MINOR 21
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -348,6 +348,9 @@ typedef enum jaal_event_kind {
   JAAL_EVENT_COMPOSER_CATALOG = 24,
   JAAL_EVENT_COMPOSER_HISTORY_CLEARED = 25,
   JAAL_EVENT_COMPOSER_INPUT = 26,
+  // 1.21. The leased tab has a request awaiting user approval. `url`
+  // contains a JSON summary. `tab` and `lease_epoch` identify the lease.
+  JAAL_EVENT_BROWSER_APPROVAL = 27,
 } jaal_event_kind;
 
 // One event. Fields that don't apply to `kind` are zero or null. Strings are
@@ -357,18 +360,18 @@ typedef struct jaal_event {
   jaal_event_kind kind;
   jaal_handle window;
   jaal_handle tab;
+  // JAAL_EVENT_TAB_REMOVED: an empty string means the initial blank tab
+  // closed before a page committed. Null means no such information.
   const char* url;
   const char* title;
   uint8_t loading;
   uint8_t active;
-  // Added in 1.1. Check `struct_size` before reading them from an older
-  // engine.
+  // Check `struct_size` before reading fields added in 1.1.
   // JAAL_EVENT_KEY: a Windows virtual-key code and JAAL_MOD_* bits.
   uint32_t key_code;
   uint32_t modifiers;
   uint8_t key_reserved;
-  // JAAL_EVENT_WINDOW_STATE: the client area in DIPs, physical pixels per
-  // DIP, and whether the window is the active one.
+  // JAAL_EVENT_WINDOW_STATE: client area in DIPs, scale and activation.
   uint8_t window_active;
   jaal_window_state window_state;
   int32_t client_width;
@@ -868,21 +871,15 @@ typedef struct jaal_engine_api {
 
   // Snapshot the primary document as {nodes: [{ref, role, name, children,
   // ...}]}, in tree order. Only one snapshot or batch can run per lease.
-  jaal_status (*browser_snapshot)(jaal_handle tab,
-                                  uint64_t epoch,
-                                  jaal_browser_reply reply,
-                                  void* user_data);
+  jaal_status (*browser_snapshot)(jaal_handle tab, uint64_t epoch, jaal_browser_reply reply, void* user_data);
 
   // `request` is a JSON array of {type, ref, ...}. Types are click, fill
   // (text), press (key), select (label), and scroll (delta_x, delta_y).
   // Each completed action adds {upsert: [node], removed: [ref]} to `diffs`.
   // A stopped batch includes `stopped` with an error, such as `stale_ref`,
   // alongside the completed diffs. A raw CDP {method: ...} request is denied.
-  jaal_status (*browser_act)(jaal_handle tab,
-                             uint64_t epoch,
-                             const char* request,
-                             jaal_browser_reply reply,
-                             void* user_data);
+  jaal_status (*browser_act)(jaal_handle tab, uint64_t epoch, const char* request,
+                             jaal_browser_reply reply, void* user_data);
 
   // 1.17. Copies the current tab favicon at 32 px. Use the image ID from
   // a tab state event to avoid reading the icon of a later navigation.
@@ -921,12 +918,15 @@ typedef struct jaal_engine_api {
 
   // ABI 1.20. Autoplay exception for the HTTP(S) origin of url.
   // False removes the exception. Changes take effect on the next load.
-  jaal_status (*get_site_autoplay)(jaal_handle window,
-                                  const char* url,
-                                  uint8_t* out_allowed);
-  jaal_status (*set_site_autoplay)(jaal_handle window,
-                                  const char* url,
-                                  uint8_t allowed);
+  jaal_status (*get_site_autoplay)(jaal_handle window, const char* url, uint8_t* out_allowed);
+  jaal_status (*set_site_autoplay)(jaal_handle window, const char* url, uint8_t allowed);
+
+  // ABI 1.21. See docs/engine.md for browser lease and approval semantics.
+  jaal_status (*browser_screenshot)(jaal_handle tab, uint64_t epoch, jaal_browser_reply reply, void* user_data);
+  jaal_status (*browser_lease_start_guarded)(jaal_handle tab, uint64_t* out_epoch);
+  jaal_status (*browser_approval_resolve)(jaal_handle tab, uint64_t epoch, const char* request_id, uint8_t approve);
+  jaal_status (*browser_open_leased)(jaal_handle window, const char* url, jaal_handle* out_tab, uint64_t* out_epoch);
+  jaal_status (*browser_lease_pause)(jaal_handle tab, uint64_t epoch);
 } jaal_engine_api;
 
 // Returns the call table, or null when `abi_major` isn't the engine's or

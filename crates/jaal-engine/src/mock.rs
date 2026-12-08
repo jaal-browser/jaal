@@ -164,6 +164,7 @@ impl State {
             self.emit(Event::TabRemoved {
                 tab,
                 window_closing: true,
+                closed_before_commit: false,
             });
         }
         self.emit(Event::WindowClosed(window));
@@ -303,6 +304,7 @@ impl State {
         self.emit(Event::TabRemoved {
             tab,
             window_closing: false,
+            closed_before_commit: false,
         });
         if let Some(active) = activated {
             self.emit(Event::TabState(self.tab_state(active, None)));

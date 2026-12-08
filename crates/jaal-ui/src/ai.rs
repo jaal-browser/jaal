@@ -80,6 +80,8 @@ impl Thread {
 pub(crate) struct Transcript {
     pub messages: Vec<(String, String)>,
     pub approvals: Vec<Approval>,
+    pub browser: Vec<crate::thread_browser_view::TabWork>,
+    pub browser_step: Option<String>,
     pub status: String,
     pub error: Option<String>,
 }
@@ -144,12 +146,25 @@ impl Ai {
     pub fn send(&self, request: Value) -> oneshot::Receiver<Result<Value, String>> {
         #[cfg(windows)]
         if let Some(profile) = &self.profile {
-            return windows::send(profile, request);
+            return windows::send(profile, request, None);
         }
         let _ = request;
         let (send, receive) = oneshot::channel();
         let _ = send.send(Err("Ask needs a regular Windows profile.".into()));
         receive
+    }
+
+    pub fn send_with_browser_events(
+        &self,
+        request: Value,
+        events: futures::channel::mpsc::UnboundedSender<Value>,
+    ) -> oneshot::Receiver<Result<Value, String>> {
+        #[cfg(windows)]
+        if let Some(profile) = &self.profile {
+            return windows::send(profile, request, Some(events));
+        }
+        drop(events);
+        self.send(request)
     }
 
     /// Stops jaal-ai when the user turns AI off. A running reply ends as
@@ -244,6 +259,8 @@ impl Ai {
                 Ok(Transcript {
                     messages,
                     approvals,
+                    browser: Vec::new(),
+                    browser_step: None,
                     status,
                     error,
                 })

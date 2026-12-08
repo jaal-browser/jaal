@@ -8,6 +8,7 @@
 //! and saves both whenever they change.
 
 mod favorites;
+mod today;
 
 use super::drag_view::{Mark, lifted_shadow};
 use super::{Shell, TabClose, TabRow};
@@ -1548,60 +1549,6 @@ impl Shell {
                 .left(px(motion::mix(from, 0., t)))
         })
         .into_any_element()
-    }
-
-    /// Today's rows, with the gap where held rows would land.
-    fn today_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let space = self.layout.active_space;
-        let lifted: HashSet<Tab> = self
-            .lifted_rows()
-            .into_iter()
-            .filter_map(|row| match row {
-                Dragged::Tab(tab) => Some(tab),
-                _ => None,
-            })
-            .collect();
-        let rows = drag::today_rows(&self.today_tabs(space), &lifted, self.drop_target());
-        let first = rows.iter().flatten().next().copied();
-        self.mark_kind(Mark::TodayTop, SlotKind::TodayTop { first });
-        self.mark_kind(Mark::TodayEnd, SlotKind::TodayEnd);
-        rows.iter()
-            .enumerate()
-            .filter_map(|(index, row)| match row {
-                Some(tab) => {
-                    let next = rows[index + 1..].iter().flatten().next().copied();
-                    let row = self.row_for(*tab)?;
-                    Some(self.render_today_tab(index, row, Some(next), cx))
-                }
-                None => Some(self.render_gap(0)),
-            })
-            .collect()
-    }
-
-    /// Empty room under Today takes drops too.
-    fn render_today_end(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .id("today-end")
-            .relative()
-            .flex_1()
-            .min_h(px(30.))
-            .rounded(px(8.))
-            // Nothing here: it holds the window, as Arc's sidebar does,
-            // and has the sidebar's own menu.
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, window, _| {
-                    this.grab_window(event, window)
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    let entries = this.sidebar_menu();
-                    this.open_menu(entries, event, window, cx)
-                }),
-            )
-            .child(self.measure(Mark::TodayEnd))
     }
 
     /// The space's pinned list and Today, in one scrolling list under the

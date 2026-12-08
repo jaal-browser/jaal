@@ -138,6 +138,8 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
     await image("first-use");
     await click("See what moved");
     await waitFor(`${tabCount} moves with reasons`, 5_000, () => readLog(log).includes(`ui: cleanup details ${tabCount} moves with reasons`));
+    await waitFor("expanded details control rendered", 5_000, () =>
+      readLog(log).slice(logStart).includes("ui: cleanup control [Hide moves] "));
     await image("details");
     await click("Undo");
     await waitFor("undo restores complete sidebar layout and Today order", 5_000, () =>

@@ -1,3 +1,6 @@
+mod dispatch;
+#[cfg(windows)]
+mod outside;
 #[path = "rewind_tools.rs"]
 mod rewind_tools;
 
@@ -21,6 +24,8 @@ fn space_tab_id(tab: Tab) -> String {
 
 pub(super) struct BrowserWork {
     pub(super) runs: HashMap<String, Run>,
+    #[cfg(windows)]
+    outside_calls: HashMap<String, outside::OutsideCall>,
     pub(super) tabs: HashMap<Tab, AgentTab>,
     pub(super) vault: crate::vault::Vault,
     /// The profile folder's name, which grants are tied to.
@@ -37,6 +42,7 @@ pub(super) struct Run {
     pages: Vec<String>,
     pub(super) effects: Vec<String>,
     step: Option<String>,
+    outside_window: Option<jaal_engine::Window>,
 }
 
 pub(super) struct AgentTab {
@@ -104,13 +110,22 @@ impl Shell {
         request: &mut Value,
         cx: &mut Context<Self>,
     ) -> Option<mpsc::UnboundedSender<Value>> {
+        self.prepare_browser_for_window(request, None, cx)
+    }
+
+    pub(super) fn prepare_browser_for_window(
+        &mut self,
+        request: &mut Value,
+        outside_window: Option<jaal_engine::Window>,
+        cx: &mut Context<Self>,
+    ) -> Option<mpsc::UnboundedSender<Value>> {
         if request["method"] != "ask" {
             return None;
         }
         request["browserTools"] = json!(false);
         request["rewindTools"] = json!(false);
         let browser = self.settings.ai.browser_use;
-        let rewind = self.rewind_ask_on();
+        let rewind = outside_window.is_none() && self.rewind_ask_on();
         if !(browser || rewind) || !self.ai.available() {
             return None;
         }
@@ -127,9 +142,11 @@ impl Shell {
                 pages: Vec::new(),
                 effects: Vec::new(),
                 step: None,
+                outside_window,
             },
         );
         if browser
+            && outside_window.is_none()
             && let Some(row) = self.active_row()
             && request["page"]["url"] == row.url
         {
@@ -154,92 +171,6 @@ impl Shell {
         })
         .detach();
         Some(send)
-    }
-
-    fn browser_tool(&mut self, run_id: &str, frame: Value, cx: &mut Context<Self>) {
-        let Some(run) = self.thread_browser.runs.get_mut(run_id) else {
-            return;
-        };
-        if frame["threadId"] != run.thread || frame["runId"] != run_id {
-            return;
-        }
-        let call = &frame["call"];
-        if matches!(
-            call["method"].as_str(),
-            Some("rewind_search" | "rewind_recap" | "rewind_open")
-        ) {
-            if run.rewind {
-                self.rewind_tool(frame, cx);
-            } else {
-                self.browser_reply(&frame, Err("Rewind Ask is off".into()));
-            }
-            return;
-        }
-        if !run.browser {
-            self.browser_reply(&frame, Err("Browser use is off".into()));
-            return;
-        }
-        run.step = call["title"].as_str().map(str::to_owned);
-        let thread = run.thread.clone();
-        let space = run.space;
-        match call["method"].as_str() {
-            Some("tabs") => {
-                if let Some(attach) = call["attach"].as_str() {
-                    let result = self.attach_browser_tab(run_id, &thread, space, attach);
-                    self.browser_reply(&frame, result);
-                } else {
-                    self.browser_reply(&frame, Ok(self.list_browser_tabs(run_id, space)));
-                }
-            }
-            Some("open") => match self.open_browser_tab(run_id, &thread, space, call) {
-                Ok(tab) => {
-                    if let Some(owned) = self.thread_browser.tabs.get_mut(&tab) {
-                        owned.queue.push_back(frame);
-                    }
-                    self.pump_browser_tab(tab, cx);
-                }
-                Err(error) => self.browser_reply(&frame, Err(error)),
-            },
-            Some(
-                "snapshot" | "act" | "screenshot" | "read" | "find" | "sign_in" | "list_accounts"
-                | "request_takeover",
-            ) => {
-                let tab_id = call["tab"].as_str();
-                if let Some((&tab, owned)) = self
-                    .thread_browser
-                    .tabs
-                    .iter_mut()
-                    .find(|(_, item)| item.run == run_id && Some(item.id.as_str()) == tab_id)
-                {
-                    match call["method"].as_str() {
-                        Some("request_takeover") => {
-                            let paused = owned
-                                .lease
-                                .map_or(Ok(()), |lease| self.engine.browser_lease_pause(lease));
-                            if paused.is_ok() {
-                                owned.paused = true;
-                                self.activate_tab(tab, cx);
-                            }
-                            self.browser_reply(
-                                &frame,
-                                paused
-                                    .map(|()| json!({"status": "needs_user"}))
-                                    .map_err(|_| BLOCKED.into()),
-                            );
-                        }
-                        _ => {
-                            owned.queue.push_back(frame);
-                            self.pump_browser_tab(tab, cx);
-                        }
-                    }
-                } else {
-                    self.browser_reply(&frame, Err(BLOCKED.into()));
-                }
-            }
-            _ => self.browser_reply(&frame, Err("Unknown browser tool".into())),
-        }
-        self.update_thread(cx);
-        cx.notify();
     }
 
     pub(super) fn browser_run_active(&self, frame: &Value) -> bool {
@@ -311,12 +242,13 @@ impl Shell {
         run: &str,
         thread: &str,
         space: u64,
+        outside: Option<jaal_engine::Window>,
         call: &Value,
     ) -> Result<Tab, String> {
         let url = call["url"].as_str().ok_or("Missing browser URL")?;
         let lease = self
             .engine
-            .browser_open_leased(self.engine_window, url)
+            .browser_open_leased(outside.unwrap_or(self.engine_window), url)
             .map_err(|error| {
                 if error == Error::Denied {
                     BLOCKED.into()
@@ -324,7 +256,14 @@ impl Shell {
                     error.to_string()
                 }
             })?;
-        self.add_browser_tab(run, thread, space, lease, true);
+        if outside.is_some() {
+            let mut entry = AgentTab::new(run.to_owned(), thread.to_owned());
+            entry.lease = Some(lease);
+            entry.opening = true;
+            self.thread_browser.tabs.insert(lease.tab, entry);
+        } else {
+            self.add_browser_tab(run, thread, space, lease, true);
+        }
         Ok(lease.tab)
     }
 
@@ -546,6 +485,10 @@ impl Shell {
     }
 
     fn end_browser_run(&mut self, run: &str, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        self.thread_browser
+            .outside_calls
+            .retain(|_, call| call.run != run);
         if let Some(work) = self.thread_browser.runs.remove(run)
             && (!work.pages.is_empty() || !work.effects.is_empty())
         {

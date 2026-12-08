@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+  "crates/jaal-cli",
   "crates/jaal-engine-sys",
   "crates/jaal-engine",
   "crates/jaal-launcher",

@@ -138,7 +138,7 @@ impl ThreadView {
     }
 
     fn submit(&mut self, text: &str, cx: &mut Context<Self>) {
-        if !self.can_reply || text.trim().is_empty() {
+        if !self.can_reply || self.thread.provider == "outside" || text.trim().is_empty() {
             return;
         }
         let request = if self.transcript.status == "running" {
@@ -171,6 +171,7 @@ impl Render for ThreadView {
                 .hover(|style| style.bg(theme.fill_hover))
                 .child(label)
         };
+        let outside = self.thread.provider == "outside";
         let running = self.transcript.status == "running";
         let status = match self.transcript.status.as_str() {
             "" if self.request_error.is_none() => "Thinking…",
@@ -382,7 +383,14 @@ impl Render for ThreadView {
                         .child("AI is off"),
                 )
             })
-            .when(self.can_reply, |page| {
+            .when(self.can_reply && outside && running, |page| {
+                page.child(button("stop-outside", "Stop").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.request(json!({ "method": "interrupt" }), cx);
+                    },
+                )))
+            })
+            .when(self.can_reply && !outside, |page| {
                 page.child(
                     div()
                         .w_full()

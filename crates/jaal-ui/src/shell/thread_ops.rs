@@ -237,6 +237,14 @@ impl Shell {
         let id = request["threadId"].as_str().map(str::to_owned);
         // A follow-up stays on its thread's provider, with that provider's
         // chosen model.
+        #[cfg(windows)]
+        if request["method"] == "interrupt"
+            && id
+                .as_deref()
+                .is_some_and(|thread| self.stop_outside_thread(thread, cx))
+        {
+            return;
+        }
         if request["method"] == "ask" && request["model"].is_null() {
             let provider = self
                 .ai
@@ -287,6 +295,8 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             loop {
                 let Ok(active) = this.update(cx, |shell, cx| {
+                    #[cfg(windows)]
+                    shell.expire_outside_grants(cx);
                     shell.refresh_threads(cx);
                     shell.selected_thread.is_some()
                 }) else {
@@ -301,7 +311,7 @@ impl Shell {
         .detach();
     }
 
-    fn refresh_threads(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn refresh_threads(&mut self, cx: &mut Context<Self>) {
         if self.ai.refresh() {
             self.push_library(cx);
             self.update_thread(cx);
@@ -380,6 +390,21 @@ impl Shell {
         }
         self.save_layout();
         cx.notify();
+    }
+
+    pub(super) fn sidebar_agent_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut rows = self.thread_rows(cx);
+        if self.settings.ai.threads_on()
+            && let Some(card) = self.outside_pairing_card(cx)
+        {
+            rows.insert(0, card);
+        }
+        rows
+    }
+
+    #[cfg(not(windows))]
+    fn outside_pairing_card(&self, _cx: &mut Context<Self>) -> Option<AnyElement> {
+        None
     }
 
     pub(super) fn thread_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {

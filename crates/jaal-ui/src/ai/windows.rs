@@ -272,6 +272,7 @@ impl Worker {
             return Ok(Ok(Value::Null));
         }
         let run = request["runId"].as_str().map(str::to_owned);
+        let registering_events = events.is_some();
         if let (Some(run), Some(events)) = (&run, events) {
             self.browser_events.insert(run.clone(), events);
         }
@@ -284,7 +285,7 @@ impl Worker {
             if response["kind"] == "result" && response["id"] == id {
                 return Ok(match response["error"].as_str() {
                     Some(error) => {
-                        if let Some(run) = run {
+                        if registering_events && let Some(run) = run {
                             self.browser_events.remove(&run);
                         }
                         Err(error.to_owned())
@@ -311,7 +312,7 @@ impl Worker {
             Some("browser-end") => {
                 self.browser_events.remove(&run);
             }
-            Some("browser-request") => {
+            Some("browser-request" | "outside-result") => {
                 if let Some(sender) = self.browser_events.get(&run) {
                     let _ = sender.unbounded_send(frame);
                 }

@@ -25,7 +25,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 24
+#define JAAL_ENGINE_ABI_MINOR 25
 
 typedef enum jaal_status {
   JAAL_OK = 0,

@@ -206,6 +206,7 @@ impl SettingsView {
         cx.notify();
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn row(&self, row: &Row, control: &Control, cx: &mut Context<Self>) -> AnyElement {
         let id = row.id;
         let theme = &self.data.theme;
@@ -490,6 +491,7 @@ impl SettingsView {
 }
 
 impl Render for SettingsView {
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.data.theme;
         let query = self.search.read(cx).text();

@@ -27,7 +27,10 @@ const TIMEOUT: Duration = Duration::from_secs(36);
 const TICK: Duration = Duration::from_millis(20);
 
 pub(super) fn send(profile: &Path, request: Value) -> oneshot::Receiver<Result<(), String>> {
-    let mut workers = WORKERS.get_or_init(Mutex::default).lock().unwrap();
+    let mut workers = WORKERS
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let tx = workers.entry(profile.to_owned()).or_insert_with(|| {
         let (tx, rx) = mpsc::channel();
         let profile = profile.to_owned();
@@ -54,7 +57,7 @@ fn supervise(profile: &Path, jobs: mpsc::Receiver<Job>) {
                     if worker.is_none() {
                         worker = Some(Worker::start(profile)?);
                     }
-                    worker.as_mut().unwrap().submit(request)
+                    worker.as_mut().expect("started above").submit(request)
                 })();
                 let response = response.unwrap_or_else(|error| {
                     worker.take();

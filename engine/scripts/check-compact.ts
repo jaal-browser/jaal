@@ -15,7 +15,6 @@ import { join } from "node:path";
 import {
   EXE,
   devToolsFlag,
-  devToolsHttp,
   children,
   closeDevToolsBrowser,
   sharedOverlayRequested,
@@ -32,29 +31,10 @@ import {
   waitFor,
   watchForeground,
 } from "./accept";
+import { CTRL, FOCUS, keyPress, pages, send } from "./devtools";
 
 const profile = profileDir("engine-compact", "check");
 
-/// Sends DevTools commands to the example.com page, one after the other.
-async function devtools(...commands: { method: string; params?: object }[]) {
-  const r = devToolsHttp(profile, `/json`);
-  const target = (JSON.parse(r) as { type: string; url: string; webSocketDebuggerUrl: string }[]).find(
-    (t) => t.type === "page" && t.url.includes("example.com"),
-  );
-  if (!target) throw new Error("no example.com page");
-  const socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve) => (socket.onopen = resolve));
-  for (const [index, command] of commands.entries()) {
-    const answer = new Promise((resolve) => {
-      socket.onmessage = (message) => {
-        if (JSON.parse(String(message.data)).id === index + 1) resolve(null);
-      };
-    });
-    socket.send(JSON.stringify({ id: index + 1, ...command }));
-    await answer;
-  }
-  socket.close();
-}
 
 // One log per start, so the first run's log stays to read.
 let log = "";
@@ -141,13 +121,7 @@ try {
   // Ctrl+L in the page: the address lifts into the command bar in the
   // middle of the page (the address bar's option B), so the hidden sidebar
   // stays hidden.
-  await devtools(
-    { method: "Emulation.setFocusEmulationEnabled", params: { enabled: true } },
-    ...["rawKeyDown", "keyUp"].map((type) => ({
-      method: "Input.dispatchKeyEvent",
-      params: { type, windowsVirtualKeyCode: 0x4c, nativeVirtualKeyCode: 0x4c, modifiers: 2 },
-    })),
-  );
+  await send(pages(profile).find((t) => t.url.includes("example.com")), [FOCUS, ...keyPress(0x4c, CTRL)]);
   // The bar's window: 620 DIPs wide plus 128 on each side for its shadow.
   const bar = await waitFor("the command bar with the address", 5_000, () =>
     readLog(log).includes("ui: command bar opened (ThisTab)") &&

@@ -12,7 +12,8 @@
 
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { EXE, devToolsFlag, devToolsHttp, children, finish, inBackground, profileDir, ps, readLog, record, sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
+import { EXE, devToolsFlag, children, finish, inBackground, profileDir, ps, readLog, record, sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
+import { click, CTRL, evaluate, FOCUS, keyPress, pages, send } from "./devtools";
 
 const profile = profileDir("engine-find", "check");
 const log = join(profile, "..", "check-ui.log");
@@ -23,52 +24,13 @@ const PAGE =
 
 rmSync(log, { force: true });
 
-type Target = { type: string; url: string; webSocketDebuggerUrl: string };
-function page(): Target | undefined {
-  const r = devToolsHttp(profile, `/json`);
-  try {
-    return (JSON.parse(r) as Target[]).find((t) => t.type === "page" && t.url.startsWith("data:"));
-  } catch {
-    return undefined;
-  }
-}
+const page = () => pages(profile).find((t) => t.url.startsWith("data:"));
 
-/// Sends DevTools commands to the page, one after the other.
-async function devtools(...commands: { method: string; params?: object }[]): Promise<unknown[]> {
-  const target = page();
-  if (!target) throw new Error("no page");
-  const socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve) => (socket.onopen = resolve));
-  const answers: unknown[] = [];
-  for (const [index, command] of commands.entries()) {
-    const answer = new Promise((resolve) => {
-      socket.onmessage = (message) => {
-        const data = JSON.parse(String(message.data));
-        if (data.id === index + 1) resolve(data.result);
-      };
-    });
-    socket.send(JSON.stringify({ id: index + 1, ...command }));
-    answers.push(await answer);
-  }
-  socket.close();
-  return answers;
-}
 
 // A user's Ctrl+F reaches a page in the active window. The check's window
 // may lose activation to whatever the laptop's user is doing, and an
 // inactive page drops DevTools' keys, so the page is told to act focused.
-const ctrlF = () =>
-  devtools(
-    { method: "Emulation.setFocusEmulationEnabled", params: { enabled: true } },
-    ...["mousePressed", "mouseReleased"].map((type) => ({
-      method: "Input.dispatchMouseEvent",
-      params: { type, x: 300, y: 200, button: "left", clickCount: 1 },
-    })),
-    ...["rawKeyDown", "keyUp"].map((type) => ({
-      method: "Input.dispatchKeyEvent",
-      params: { type, windowsVirtualKeyCode: 0x46, nativeVirtualKeyCode: 0x46, modifiers: 2 },
-    })),
-  );
+const ctrlF = () => send(page(), [FOCUS, ...click(300, 200), ...keyPress(0x46, CTRL)]);
 
 const lastFound = () => [...readLog(log).matchAll(/ui: found (\d+) of (\d+)/g)].pop()?.slice(1).join(" of ");
 
@@ -139,10 +101,7 @@ try {
       (!shared || !sharedRegion(main.hwnd, log, "find-bar")),
   ).catch(() => false);
   await sleep(500);
-  const [selection] = (await devtools({
-    method: "Runtime.evaluate",
-    params: { expression: "String(getSelection())", returnByValue: true },
-  })) as { result: { value: string } }[];
+  const [selection] = await send<{ result: { value: string } }>(page(), [evaluate("String(getSelection())")]);
   record(
     "find: Esc closes the bar and keeps the match selected",
     closed === true && selection.result.value === "apple",

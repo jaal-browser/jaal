@@ -12,8 +12,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { REPO } from "../engine/scripts/lib";
 
-export const CONFIG = join(REPO, ".cargo", "config.toml");
-export const WANT = `# Written by scripts/cargo-cache.ts (untracked).
+const CONFIG = join(REPO, ".cargo", "config.toml");
+const WANT = `# Written by scripts/cargo-cache.ts (untracked).
 [build]
 rustc-wrapper = "sccache"
 

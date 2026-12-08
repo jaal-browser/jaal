@@ -60,12 +60,24 @@ function seed(profile: string) {
 const pipes = () => readdirSync("\\\\.\\pipe\\").filter((name) => name.startsWith("jaal-ai-v1-"));
 
 function assertNoWorker(pid: number, existingPipes: Set<string>, log: string) {
+  const observedPipes = pipes().filter((name) => !existingPipes.has(name));
+  // A second check can start a sidecar on another desktop. Match its pipe
+  // by name without collecting the rest of any process's command line.
+  const processSnapshot = `
+    Get-CimInstance Win32_Process |
+      Select-Object ProcessId, ParentProcessId, Name, @{Name='AiPipe';Expression={
+        if ($_.Name -ieq 'jaal-ai.exe' -and $_.CommandLine -match 'jaal-ai-v1-[a-f0-9-]{36}') {
+          $Matches[0]
+        }
+      }} |
+      ConvertTo-Json -Compress
+  `;
   const processes = Bun.spawnSync([
     "powershell", "-NoProfile", "-NonInteractive", "-Command",
-    "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Json -Compress",
+    processSnapshot,
   ]);
   assert.equal(processes.exitCode, 0, processes.stderr.toString());
-  const rows: { ProcessId: number; ParentProcessId: number; Name: string }[] =
+  const rows: { ProcessId: number; ParentProcessId: number; Name: string; AiPipe: string | null }[] =
     JSON.parse(processes.stdout.toString());
   assert(rows.some((row) => row.ProcessId === pid), "browser missing from the process snapshot");
   const descendants = new Set([pid]);
@@ -78,7 +90,15 @@ function assertNoWorker(pid: number, existingPipes: Set<string>, log: string) {
   }
   assert(!rows.some((row) =>
     descendants.has(row.ProcessId) && /^jaal-ai\.exe$/i.test(row.Name)), "jaal-ai is in the browser PID tree");
-  assert.deepEqual(pipes().filter((name) => !existingPipes.has(name)), [], "a new jaal-ai pipe exists");
+  const foreignPipes = new Set(rows
+    .filter((row) => !descendants.has(row.ProcessId))
+    .map((row) => row.AiPipe));
+  const activePipes = new Set(pipes());
+  assert.deepEqual(
+    observedPipes.filter((name) => activePipes.has(name) && !foreignPipes.has(name)),
+    [],
+    "a new jaal-ai pipe has no owner outside the browser PID tree",
+  );
   assert(!/ui: AI (worker started|one-shot process ran)/.test(readLog(log)), "jaal-ai started and already exited");
 }
 

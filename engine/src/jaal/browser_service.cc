@@ -185,7 +185,8 @@ bool BrowserService::RequiresApproval() const {
 
 bool BrowserService::HoldApproval(base::DictValue request,
                                   ApprovalDecision decision) {
-  if (!epoch_ || !approval_event_ || approvals_.size() >= 32) {
+  if (!epoch_ || !approval_event_ || approvals_.size() >= 32 ||
+      !request_guard_ || !request_guard_->Ready()) {
     return false;
   }
   std::string id = base::Uuid::GenerateRandomV4().AsLowercaseString();

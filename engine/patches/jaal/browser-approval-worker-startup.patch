@@ -1,0 +1,176 @@
+diff --git a/content/browser/devtools/protocol/fetch_handler.cc b/content/browser/devtools/protocol/fetch_handler.cc
+index c91690a..6470345 100644
+--- a/content/browser/devtools/protocol/fetch_handler.cc
++++ b/content/browser/devtools/protocol/fetch_handler.cc
+@@ -23,6 +23,7 @@
+ #include "net/http/http_request_headers.h"
+ #include "net/http/http_response_headers.h"
+ #include "net/http/http_status_code.h"
++#include "url/origin.h"
+ #include "net/http/http_util.h"
+ #include "services/network/public/cpp/header_util.h"
+
+@@ -34,8 +35,34 @@ auto& FailClosedFetchClients() {
+   return *clients;
+ }
+
++auto& GuardedServiceWorkerOrigins() {
++  static base::NoDestructor<std::set<std::pair<const BrowserContext*, url::Origin>>>
++      origins;
++  return *origins;
++}
++
+ }  // namespace
+
++bool BeginGuardingServiceWorkers(const BrowserContext* context,
++                                 const url::Origin& origin) {
++  DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  return GuardedServiceWorkerOrigins().emplace(context, origin).second;
++}
++
++void EndGuardingServiceWorkers(const BrowserContext* context,
++                               const url::Origin& origin) {
++  DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  GuardedServiceWorkerOrigins().erase({context, origin});
++}
++
++bool ShouldBlockGuardedWorkerFactory(const BrowserContext* context,
++                                     const url::Origin& origin,
++                                     DevToolsAgentHostImpl* host) {
++  DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  return GuardedServiceWorkerOrigins().contains({context, origin}) &&
++         !protocol::FetchHandler::HasGuardedSession(host);
++}
++
+ void SetFailClosedFetchDetach(DevToolsAgentHostClient* client, bool enabled) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
+   if (enabled) {
+@@ -197,6 +224,19 @@ Response ToInterceptionPatterns(
+   return Response::Success();
+ }
+
++// static
++bool FetchHandler::HasGuardedSession(DevToolsAgentHostImpl* host) {
++  if (!host) {
++    return false;
++  }
++  for (const auto* handler : ForAgentHost(host)) {
++    if (handler->interceptor_ && handler->guarded_patterns_installed_) {
++      return true;
++    }
++  }
++  return false;
++}
++
+ bool FetchHandler::MaybeCreateProxyForInterception(
+     int process_id,
+     StoragePartition* storage_partition,
+@@ -243,6 +283,7 @@ void FetchHandler::Enable(
+   }
+   interceptor_->SetPatterns(std::move(interception_patterns),
+                             handleAuth.value_or(false));
++  guarded_patterns_installed_ = FailClosedFetchClients().contains(client_.get());
+   update_loader_factories_callback_.Run(
+       base::BindOnce(&EnableCallback::sendSuccess, std::move(callback)));
+ }
+diff --git a/content/browser/devtools/protocol/fetch_handler.h b/content/browser/devtools/protocol/fetch_handler.h
+index 8bab55e..d9887bf 100644
+--- a/content/browser/devtools/protocol/fetch_handler.h
++++ b/content/browser/devtools/protocol/fetch_handler.h
+@@ -52,6 +52,7 @@ class FetchHandler : public DevToolsDomainHandler, public Fetch::Backend {
+   ~FetchHandler() override;
+
+   static std::vector<FetchHandler*> ForAgentHost(DevToolsAgentHostImpl* host);
++  static bool HasGuardedSession(DevToolsAgentHostImpl* host);
+
+   bool MaybeCreateProxyForInterception(
+       int process_id,
+@@ -124,6 +125,7 @@ class FetchHandler : public DevToolsDomainHandler, public Fetch::Backend {
+   const raw_ptr<DevToolsIOContext> io_context_;
+   std::unique_ptr<Fetch::Frontend> frontend_;
+   std::unique_ptr<DevToolsURLLoaderInterceptor> interceptor_;
++  bool guarded_patterns_installed_ = false;
+   UpdateLoaderFactoriesCallback update_loader_factories_callback_;
+   raw_ptr<DevToolsAgentHostClient> client_;
+   bool did_modifications_ = false;
+diff --git a/content/browser/service_worker/embedded_worker_instance.cc b/content/browser/service_worker/embedded_worker_instance.cc
+index 26a26a0..ec7d4c4 100644
+--- a/content/browser/service_worker/embedded_worker_instance.cc
++++ b/content/browser/service_worker/embedded_worker_instance.cc
+@@ -12,6 +12,7 @@
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
+ #include "base/functional/callback_helpers.h"
++#include "base/memory/self_deleting.h"
+ #include "base/observer_list.h"
+ #include "base/time/time.h"
+ #include "base/trace_event/trace_event.h"
+@@ -49,12 +50,18 @@
+ #include "content/public/common/content_switches.h"
+ #include "content/public/common/url_constants.h"
+ #include "ipc/constants.mojom.h"
++#include "jaal/fetch_detach_policy.h"  // nogncheck
++#include "mojo/public/cpp/bindings/remote.h"
+ #include "mojo/public/cpp/bindings/self_owned_receiver.h"
++#include "net/base/net_errors.h"
+ #include "net/base/isolation_info.h"
+ #include "net/base/network_isolation_key.h"
+ #include "net/cookies/site_for_cookies.h"
+ #include "services/metrics/public/cpp/ukm_source_id.h"
++#include "services/network/public/cpp/self_deleting_url_loader_factory.h"
++#include "services/network/public/cpp/url_loader_completion_status.h"
+ #include "services/network/public/mojom/client_security_state.mojom.h"
++#include "services/network/public/mojom/url_loader.mojom.h"
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/public/common/service_worker/embedded_worker_status.h"
+ #include "third_party/blink/public/mojom/loader/url_loader_factory_bundle.mojom.h"
+@@ -70,6 +77,31 @@ namespace content {
+
+ namespace {
+
++// A guarded worker must never receive an unfiltered network factory while
++// jaal is attaching. Fetch.enable replaces this factory on the UI sequence.
++class GuardedWorkerPendingFactory : public network::SelfDeletingURLLoaderFactory {
++ public:
++  GuardedWorkerPendingFactory(
++      mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver,
++      base::SelfDeletingPassKey key)
++      : SelfDeletingURLLoaderFactory(std::move(receiver), key) {}
++  ~GuardedWorkerPendingFactory() override = default;
++
++ private:
++  void CreateLoaderAndStart(
++      mojo::PendingReceiver<network::mojom::URLLoader> loader,
++      int32_t request_id,
++      uint32_t options,
++      const network::ResourceRequest& request,
++      mojo::PendingRemote<network::mojom::URLLoaderClient> client,
++      const net::MutableNetworkTrafficAnnotationTag& traffic_annotation)
++      override {
++    mojo::Remote<network::mojom::URLLoaderClient> completion(std::move(client));
++    completion->OnComplete(
++        network::URLLoaderCompletionStatus(net::ERR_BLOCKED_BY_CLIENT));
++  }
++};
++
+ // When a service worker version's failure count exceeds
+ // |kMaxSameProcessFailureCount|, the embedded worker is forced to start in a
+ // new process.
+@@ -872,6 +904,17 @@ EmbeddedWorkerInstance::CreateFactoryBundle(
+       default_factory_receiver = factory_bundle->pending_default_factory()
+                                      .InitWithNewPipeAndPassReceiver();
+
++  if (factory_type ==
++          ContentBrowserClient::URLLoaderFactoryType::kServiceWorkerSubResource &&
++      ShouldBlockGuardedWorkerFactory(
++          rph->GetBrowserContext(), storage_key.origin(),
++          ServiceWorkerDevToolsManager::GetInstance()->GetDevToolsAgentHostForWorker(
++              rph->GetID(), routing_id))) {
++    base::MakeSelfDeleting<GuardedWorkerPendingFactory>(
++        std::move(default_factory_receiver));
++    return factory_bundle;
++  }
++
+   // In certain tests, the worker is started before response headers (and thus
+   // the client security state) are known. Use a default value instead.
+   if (!client_security_state) {

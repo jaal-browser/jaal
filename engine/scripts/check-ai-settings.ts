@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish, inBackground,
+  EXE, barWindowWidth, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish, inBackground,
   profileDir, ps, readLog, record, sharedOverlayRequested, sharedRegion, sleep, stopTree,
   topLevel, waitFor, watchForeground,
 } from "./accept";
@@ -175,7 +175,7 @@ try {
     const bar = await waitFor("the command bar", 8_000, () => shared
       ? sharedRegion(main.hwnd, log, "command-bar")
       : children(main.hwnd).find((window) => window.visible && window.className === "Zed::Window"
-        && Math.abs(window.rect.right - window.rect.left - 876 * scale) < 4));
+        && Math.abs(window.rect.right - window.rect.left - barWindowWidth(log, scale)) < 4));
     const prompt = "What is on this page?";
     ps("postchars", bar.hwnd, prompt);
     await marker(`ui: composer local Ask "${prompt}"`, beforeAsk);

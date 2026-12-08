@@ -183,8 +183,11 @@ bool Eligible(content::WebContents* contents, content::RenderFrameHost* frame) {
       !frame->GetLastCommittedURL().SchemeIsHTTPOrHTTPS() ||
       frame->GetLastCommittedURL().has_username() ||
       frame->GetLastCommittedURL().has_password() ||
-      frame->GetLastCommittedOrigin().opaque() ||
-      BrowserService::FromWebContents(contents)) {
+      frame->GetLastCommittedOrigin().opaque()) {
+    return false;
+  }
+  const auto* service = BrowserService::FromWebContents(contents);
+  if (service && service->HasLease()) {
     return false;
   }
   auto* profile = Profile::FromBrowserContext(contents->GetBrowserContext());

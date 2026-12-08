@@ -61,7 +61,8 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
   };
   const browser = Bun.spawn([
     EXE, `--user-data-dir=${profile}`, devToolsFlag(profile),
-    ...(windowHeight ? [`--window-size=780,${windowHeight}`] : []), ...inBackground(),
+    // Chrome reads the last --window-size, so this one wins over inBackground()'s.
+    ...inBackground(), ...(windowHeight ? [`--window-size=780,${windowHeight}`] : []),
   ], {
     env: {
       ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,

@@ -104,6 +104,8 @@ bun engine/scripts/checks.ts --only address-bar,sidebar --jobs 1
 
 The mirror hardlinks a saved engine and copies the UI DLL. Never point checks at `out/Release`: the build rewrites `chrome.exe`, `resources.pak` and the V8 snapshot in place, so a running check would mix two builds. If replacing the DLL by hand, verify it is a separate file with `fsutil hardlink list`.
 
+The Depot runner's browser window has a 764x524 client, so rows that fit on a laptop can fall below the fold there. Set `$env:JAAL_CHECK_WINDOW_SIZE = "780,532"` to open check windows at that size.
+
 The suite runs on inactive Windows desktops with fresh profiles and separate ports. It holds a slot in the heavy-job queue it shares with Rust and Chromium builds; a `check-*.ts` run on its own queues the same way. A failed attempt retries alone. Both `FAIL` and `FLAKY` return a nonzero exit. Logs under `target/profiles/check-runs/` point to each check's artifacts. Run `bun engine/scripts/check-daily.ts` separately for the live-site soak. It needs network access and at least 3 GiB of available RAM, and writes under `target/daily/`.
 
 The following acceptance checks drive the foreground. Run one at a time with the desktop free. If a screen saver blocks input, use `engine/scripts/win-input.ps1 wake` before a run.

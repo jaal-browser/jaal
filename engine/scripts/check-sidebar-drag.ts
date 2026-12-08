@@ -9,7 +9,7 @@
 // Clicks, drags and wheel turns are posted to the sidebar's window: the
 // pointer, the keyboard and the foreground stay the developer's.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { EXE, children, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 
@@ -75,6 +75,7 @@ async function check(theme: "light" | "dark") {
   const pinned = () => layout().spaces[0].pinned;
   const folder = () => pinned().find((node) => node.kind === "folder" && node.id !== 3);
   seed(profile);
+  rmSync(log, { force: true });
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
     env: { ...process.env, JAAL_UI_THEME: theme, JAAL_UI_URL: TODAY.join("|"), JAAL_UI_LOG: log },
     stdout: "ignore",

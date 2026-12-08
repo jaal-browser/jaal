@@ -1,6 +1,11 @@
 use super::*;
 
 impl Shell {
+    fn cleanup_actions_above_moves(&self) -> bool {
+        // A full move list and receipt can push its actions below the sidebar viewport.
+        self.info.is_some_and(|window| window.client_height < 660)
+    }
+
     pub(in crate::shell) fn render_cleanup_panel(
         &self,
         cx: &mut Context<Self>,
@@ -31,12 +36,10 @@ impl Shell {
                 Panel::Confirm(rule) => self.render_cleanup_rule_confirm(body, rule, cx),
                 Panel::Loading => body.child("Finding tabs to move..."),
                 Panel::Preview { moves, .. } => self.render_cleanup_preview_body(body, moves, cx),
-                Panel::Details => {
-                    if let Some(undo) = &self.cleanup.undo {
-                        body = body.child(self.render_cleanup_moves(&undo.moves, cx));
-                    }
-                    body
+                Panel::Details if !self.cleanup_actions_above_moves() => {
+                    self.render_cleanup_details(body, cx)
                 }
+                Panel::Details => body,
             };
         }
         if self.cleanup.hint {
@@ -44,6 +47,10 @@ impl Shell {
                 .child("Review the moves or use Undo to put tabs back. Add a rule to tell jaal what goes where."));
         }
         body = self.render_cleanup_receipt(body, cx);
+        if self.cleanup_actions_above_moves() && matches!(self.cleanup.panel, Some(Panel::Details))
+        {
+            body = self.render_cleanup_details(body, cx);
+        }
         body = self.render_cleanup_learning(body, cx);
         (self.cleanup.panel.is_some()
             || self.cleanup.status.is_some()
@@ -63,6 +70,16 @@ impl Shell {
                 .into_any_element()
         })
     }
+
+    fn render_cleanup_details(&self, body: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
+        body.children(
+            self.cleanup
+                .undo
+                .as_ref()
+                .map(|undo| self.render_cleanup_moves(&undo.moves, cx)),
+        )
+    }
+
     fn render_cleanup_preview_body(
         &self,
         body: gpui::Div,
@@ -90,8 +107,12 @@ impl Shell {
                     |shell, _, cx| shell.apply_cleanup(cx),
                 ))
             });
-        body.child(self.render_cleanup_moves(moves, cx))
-            .child(footer)
+        let moves = self.render_cleanup_moves(moves, cx);
+        if self.cleanup_actions_above_moves() {
+            body.child(footer).child(moves)
+        } else {
+            body.child(moves).child(footer)
+        }
     }
 
     fn render_cleanup_receipt(&self, mut body: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {

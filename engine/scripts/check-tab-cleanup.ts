@@ -23,8 +23,10 @@ const fixture = Bun.serve({
   ),
 });
 
-async function exercise(theme: "light" | "dark", narrow = false) {
-  const variant = narrow ? "narrow" : theme;
+async function exercise(theme: "light" | "dark", size?: "narrow" | "short") {
+  const narrow = size === "narrow";
+  const short = size === "short";
+  const variant = size ?? theme;
   const profile = join(root, variant);
   const log = join(root, `${variant}.log`);
   const file = join(profile, "Default", "jaal-sidebar.json");
@@ -55,7 +57,10 @@ async function exercise(theme: "light" | "dark", narrow = false) {
       && saved.tabs.filter((tab) => tab.kind === "pinned" && items.has(tab.id)).length === 3
       && saved.favorites[0]?.id === 3 && saved.spaces[0]?.pinned[0]?.id === 4;
   };
-  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
+  const browser = Bun.spawn([
+    EXE, `--user-data-dir=${profile}`, devToolsFlag(profile),
+    ...(short ? ["--window-size=780,532"] : []), ...inBackground(),
+  ], {
     env: {
       ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
       JAAL_UI_CHECK_CLEANUP: "1", ...(narrow && { JAAL_UI_CHECK_CLEANUP_NARROW: "1" }), JAAL_UI_URL: "about:blank", JAAL_UI_THEME: theme, JAAL_UI_LOG: log,
@@ -84,9 +89,12 @@ async function exercise(theme: "light" | "dark", narrow = false) {
       const saved = layout();
       return saved?.tabs.length === 20 && saved.tabs.every((tab) => tab.kind === "today" && tab.id === 1) ? saved : undefined;
     });
-    const size = await waitFor("window scale", 15_000, () => readLog(log).match(/scale: ([\d.]+)/));
+    const windowScale = await waitFor("window scale", 15_000, () => readLog(log).match(/scale: ([\d.]+)/));
     const main = await waitFor("browser window", 10_000, () => topLevel(browser.pid).find((window) => window.owner === "0"));
-    const scale = Number(size[1]);
+    const scale = Number(windowScale[1]);
+    if (short && (main.rect.bottom - main.rect.top) / scale > 535) {
+      throw new Error("The short check did not open a 532 pixel window");
+    }
     const sidebar = await waitFor("sidebar", 10_000, () => sharedOverlayRequested()
       ? sharedRegion(main.hwnd, log, "sidebar")
       : children(main.hwnd).find((view) => view.visible && view.className === "Zed::Window"
@@ -185,8 +193,10 @@ try {
     await exercise(theme);
     record(`tab cleanup (${theme})`, true, "20 moves with reasons, exact undo and preview before apply");
   }
-  await exercise("dark", true);
+  await exercise("dark", "narrow");
   record("tab cleanup (200 px)", true, "menu, preview, receipt and actions fit the narrow sidebar");
+  await exercise("light", "short");
+  record("tab cleanup (short window)", true, "Undo and Apply moves remain reachable at 532 px");
 } catch (error) {
   record("tab cleanup", false, String(error));
 } finally {

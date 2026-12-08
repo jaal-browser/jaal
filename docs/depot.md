@@ -20,6 +20,8 @@ bun engine/scripts/depot.ts
 
 The compile check uses the local `out/Release` configuration. It compiles jaal sources, standalone jaal headers, and the Chromium translation units modified by the patch series for that platform. It records the commit in `target/jaal-compile-check.sha`. The dispatch script verifies the pushed branch and stamp, reapplies and checks the Chromium patches under the build lock, and checks the Rust bindings. Use `bun engine/scripts/depot.ts --dry-run` to run the dispatch checks without starting a workflow. This script always selects `depot-windows-2025-32`.
 
+The script also builds the UI library and launcher in the heavy-job queue, as the workflow does before it starts on Chromium. When an earlier Windows run already compiled the same engine, `--compiled-in <run ID>` replaces the local stamp. It accepts the run only if its "Compile jaal sources and standalone headers" and "Build the engine" steps passed, and only if nothing under `engine/` outside `engine/scripts/` has changed since that run's commit, apart from C++ comments and whitespace. A later browser check failure in that run doesn't matter.
+
 A GitHub-hosted job checks that the dispatch resolved to the same SHA before it allocates a Windows runner. The local stamp is checked by the dispatch script.
 
 The compile check asks Ninja for jaal's object files. Chromium may still need to build tools and generated inputs before it can compile those objects, especially with an empty output cache.

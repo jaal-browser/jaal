@@ -337,6 +337,7 @@ class JaalBrowserWindow : public BrowserWindow,
   bool forwarding_wheel_ = false;
   // True while Windows blurs what is behind the window (SetPaint).
   bool blurs_behind_ = false;
+  std::optional<bool> glass_dark_;
   // Chrome's question "close anyway?" while the app decides
   // (ConfirmBrowserCloseWithPendingDownloads).
   base::OnceCallback<void(bool)> close_with_downloads_callback_;

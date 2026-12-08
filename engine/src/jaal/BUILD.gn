@@ -64,6 +64,12 @@ jaal_sources = [
 if (is_mac) {
   jaal_sources += [ "browser_window_mac.mm" ]
 }
+if (is_win) {
+  jaal_sources += [
+    "glass_accent_win.cc",
+    "glass_accent_win.h",
+  ]
+}
 
 template("jaal_source_set") {
   source_set(target_name) {

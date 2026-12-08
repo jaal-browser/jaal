@@ -1004,7 +1004,6 @@ macro_rules! mock_call {
     };
 }
 
-#[expect(clippy::too_many_lines, reason = "one arm per event kind")]
 impl Engine {
     #[inline]
     fn api(&self) -> Result<&'static sys::jaal_engine_api, Error> {

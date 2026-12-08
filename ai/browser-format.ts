@@ -220,6 +220,10 @@ export function actResult(before: Tree | undefined, after: Tree | undefined, out
   const lines = pageLines(after, false);
   const prior = before && pageLines(before, false);
   const previous = new Map(prior?.map(line => [line.ref, line.text]));
+  const currentRefs = new Set(lines.map(line => line.ref));
+  const priorOrder = prior?.filter(line => currentRefs.has(line.ref)).map(line => line.ref);
+  const currentOrder = lines.filter(line => previous.has(line.ref)).map(line => line.ref);
+  const reordered = priorOrder?.some((ref, index) => ref !== currentOrder[index]);
   const diff: string[] = [];
   for (const line of lines) {
     const old = previous.get(line.ref);
@@ -231,7 +235,7 @@ export function actResult(before: Tree | undefined, after: Tree | undefined, out
   const url = after.url ? " " + JSON.stringify(clip(clean(after.url), 160)) : "";
   const full = [`page ${title}${url}`, ...lines.map(line => line.text)];
   const navigated = before && root(before)?.ref !== root(after)?.ref;
-  const replace = !before || navigated || tokens(diff.join("\n")) > tokens(full.join("\n"));
+  const replace = !before || navigated || reordered || tokens(diff.join("\n")) > tokens(full.join("\n"));
   const label = replace ? `\nsnapshot${navigated ? " · navigated" : ""}` : "";
   return bounded(replace ? full : diff, 500, header + label + `\n<page ${id}>`, `</page ${id}>`,
     navigated ? 4000 : Infinity, (count) => `[… ${count} more changes. Read a fresh snapshot.]`);

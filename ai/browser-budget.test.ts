@@ -124,3 +124,31 @@ test("scoped reads, find, and snapshots respect budgets without returning editab
   expect(tokens(found)).toBeLessThanOrEqual(300);
   expect(await output("find", { text: "secret" })).toBe("No matches.");
 });
+
+test("acts return only the settled change across the batch", async () => {
+  const button = { ref: "e1", role: "button", name: "Run" };
+  const status = { ref: "e2", role: "heading", name: "Starting" };
+  const transient = { ref: "e3", role: "heading", name: "Intermediate" };
+  const final = { ...status, name: "Finished" };
+  const untouched = Array.from({ length: 10 }, (_, index) => ({
+    ref: "e" + (index + 4), role: "link", name: "Unchanged link " + index,
+  }));
+  let samples = 0;
+  const call = browserToolHandler(async request => {
+    if (request.method === "act") {
+      return { diffs: [{ upsert: [transient] }, { removed: ["e3"] }] };
+    }
+    const state = [status, { ...status, name: "Updating" }][samples++] ?? final;
+    return { nodes: [button, state, ...untouched] };
+  });
+  await call("snapshot", { title, tab });
+  const result = await call("act", { title, tab, actions: [
+    { type: "click", ref: "e1" }, { type: "click", ref: "e1" },
+  ] });
+  const text = result.content[0]?.text;
+  expect(text).toContain("settled: true");
+  expect(text).toContain('~ e2 heading "Finished"');
+  expect(text).not.toContain("Intermediate");
+  expect(text).not.toContain("Unchanged link");
+  expect(samples).toBe(4);
+});

@@ -41,7 +41,10 @@ let id = 0;
 async function rpc(method: string, params = {}) {
   mcp.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) + "\n");
   mcp.stdin.flush();
-  const reply = (await responses.next()).value;
+  let reply;
+  do {
+    reply = (await responses.next()).value;
+  } while (reply && reply.id === undefined && typeof reply.method === "string");
   if (reply?.id !== id || reply.error) throw new Error("MCP request failed: " + JSON.stringify(reply));
   return reply.result;
 }

@@ -1,6 +1,24 @@
 use super::apply::moved_title;
 use super::*;
 
+/// With JAAL_UI_CHECK_CLEANUP set, logs where a control's center is, so the
+/// Cleanup check clicks it wherever the layout put it.
+fn control_trace(label: gpui::SharedString) -> Option<impl IntoElement> {
+    std::env::var_os("JAAL_UI_CHECK_CLEANUP")?;
+    Some(
+        gpui::canvas(
+            move |bounds, _, _| {
+                let x = f32::from(bounds.origin.x + bounds.size.width * 0.5);
+                let y = f32::from(bounds.origin.y + bounds.size.height * 0.5);
+                log(&format!("ui: cleanup control [{label}] {x} {y}"));
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0(),
+    )
+}
+
 impl Shell {
     fn cleanup_control(
         &self,
@@ -11,23 +29,7 @@ impl Shell {
     ) -> Stateful<gpui::Div> {
         let accent = self.theme.accent;
         base.relative()
-            .when(
-                std::env::var_os("JAAL_UI_CHECK_CLEANUP").is_some(),
-                |button| {
-                    button.child(
-                        gpui::canvas(
-                            move |bounds, _, _| {
-                                let x = f32::from(bounds.origin.x + bounds.size.width * 0.5);
-                                let y = f32::from(bounds.origin.y + bounds.size.height * 0.5);
-                                log(&format!("ui: cleanup control [{label}] {x} {y}"));
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .inset_0(),
-                    )
-                },
-            )
+            .children(control_trace(label))
             .focusable()
             .tab_stop(true)
             .focus(move |style| style.border_1().border_color(accent))
@@ -82,6 +84,29 @@ impl Shell {
         };
         self.cleanup_control(button, label.clone(), cx, action)
             .child(div().truncate().child(label))
+    }
+
+    /// A standard button for the receipt's wrapping row: it fills what its
+    /// line leaves, so a row too narrow for all of them stacks them evenly.
+    pub(super) fn receipt_button(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        kind: crate::ui::ButtonKind,
+        cx: &mut Context<Self>,
+        action: impl Fn(&mut Shell, &mut gpui::Window, &mut Context<Shell>) + 'static,
+    ) -> gpui::Div {
+        div()
+            .relative()
+            .flex()
+            .flex_grow()
+            .child(
+                crate::ui::Button::new(id, label, kind, &self.theme)
+                    .tab_stop(&self.theme)
+                    .grow()
+                    .on_click(cx.listener(move |shell, _, window, cx| action(shell, window, cx))),
+            )
+            .children(control_trace(label.into()))
     }
 
     fn cleanup_menu_row(

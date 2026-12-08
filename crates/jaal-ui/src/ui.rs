@@ -6,8 +6,8 @@
 //! times.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, Entity, IntoElement, ParentElement, RenderOnce,
-    Rgba, SharedString, Styled, Svg, Window, div, prelude::*, px, relative, svg,
+    AnyElement, App, ClickEvent, Div, ElementId, Entity, IntoElement, MouseButton, ParentElement,
+    RenderOnce, Rgba, SharedString, Styled, Svg, Window, div, prelude::*, px, relative, svg,
 };
 
 use crate::icons;
@@ -257,6 +257,9 @@ pub struct Button {
     /// Ink and fill under the pointer, for a destructive action that stays
     /// quiet until then.
     danger: Option<(Rgba, Rgba)>,
+    /// The focus ring's color, when Tab can reach the button.
+    ring: Option<Rgba>,
+    grow: bool,
     on_click: Option<OnClick>,
 }
 
@@ -286,6 +289,8 @@ impl Button {
             hover,
             ink,
             danger: None,
+            ring: None,
+            grow: false,
             on_click: None,
         }
     }
@@ -325,6 +330,21 @@ impl Button {
         self
     }
 
+    /// Lets Tab reach the button, which then wears the accent ring and
+    /// answers Enter and Space. A click doesn't focus it, so the ring shows
+    /// only for keyboard focus.
+    pub fn tab_stop(mut self, theme: &Theme) -> Self {
+        self.ring = Some(theme.accent);
+        self
+    }
+
+    /// Fills what its line leaves, with the label centered, so buttons in a
+    /// wrapping row stack evenly when the row is narrow.
+    pub fn grow(mut self) -> Self {
+        self.grow = true;
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -348,7 +368,8 @@ impl RenderOnce for Button {
             .id(self.id)
             .group("jaal-button")
             .h(px(size::CONTROL))
-            .flex_none()
+            .when(self.grow, |button| button.flex_grow().justify_center())
+            .when(!self.grow, |button| button.flex_none())
             .px(px(space::S3))
             .flex()
             .items_center()
@@ -365,6 +386,21 @@ impl RenderOnce for Button {
             }))
             .child(self.label)
             .when(self.disabled, |button| button.opacity(0.45))
+            .when_some(self.ring.filter(|_| !self.disabled), |button, ring| {
+                button
+                    .focusable()
+                    .tab_stop(true)
+                    // The ring's width is held at rest, so focus moves nothing.
+                    .border_1()
+                    .border_color(gpui::transparent_black())
+                    .focus(move |style| style.border_color(ring))
+                    // GPUI focuses an element on mouse down unless a listener
+                    // prevents the default; this one runs before that, and
+                    // after the pressed style, which still shows.
+                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                        window.prevent_default();
+                    })
+            })
             .when(!self.disabled, |button| {
                 button
                     // The accent has no darker step; a primary button

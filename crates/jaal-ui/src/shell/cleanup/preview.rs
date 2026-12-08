@@ -112,86 +112,71 @@ impl Shell {
                 None | Some(Panel::Details | Panel::Loading)
             );
         if receipt || self.cleanup.hint {
-            let mut footer = div()
+            use crate::ui::ButtonKind;
+            let details = matches!(self.cleanup.panel, Some(Panel::Details));
+            let footer = div()
                 .flex()
                 .flex_none()
-                .items_center()
-                .justify_end()
-                .gap(px(if self.sidebar_width() <= 200 {
-                    ui::GAP / 2.
-                } else {
-                    ui::GAP
-                }));
-            if receipt {
-                footer = footer
-                    .child(
-                        self.cleanup_button_styled(
-                            "cleanup-undo",
-                            "Undo",
-                            CleanupButtonStyle::Secondary,
+                .flex_wrap()
+                .gap(px(crate::theme::space::S2))
+                .when(receipt, |footer| {
+                    footer.child(self.receipt_button(
+                        "cleanup-undo",
+                        "Undo",
+                        ButtonKind::Secondary,
+                        cx,
+                        |shell, _, cx| shell.undo_cleanup(cx),
+                    ))
+                })
+                .when(
+                    receipt && !matches!(self.cleanup.panel, Some(Panel::Loading)),
+                    |footer| {
+                        footer.child(self.receipt_button(
+                            "cleanup-details",
+                            if details {
+                                "Hide moves"
+                            } else {
+                                "See what moved"
+                            },
+                            ButtonKind::Ghost,
                             cx,
-                            |shell, _, cx| shell.undo_cleanup(cx),
-                        )
-                        .flex_none(),
-                    )
-                    .when(
-                        !matches!(self.cleanup.panel, Some(Panel::Loading)),
-                        |footer| {
-                            footer.child(
-                                self.cleanup_button_styled(
-                                    "cleanup-details",
-                                    if matches!(self.cleanup.panel, Some(Panel::Details)) {
-                                        "Hide moves"
-                                    } else {
-                                        "See what moved"
-                                    },
-                                    CleanupButtonStyle::Secondary,
-                                    cx,
-                                    |shell, _, cx| {
-                                        shell.cleanup.panel = if matches!(
-                                            shell.cleanup.panel,
-                                            Some(Panel::Details)
-                                        ) {
-                                            None
-                                        } else {
-                                            if let Some(undo) = &shell.cleanup.undo {
-                                                log(&format!(
-                                                    "ui: cleanup details {} moves with reasons",
-                                                    undo.moves.len()
-                                                ));
-                                            }
-                                            shell
-                                                .cleanup
-                                                .preview_scroll
-                                                .set_offset(point(px(0.), px(0.)));
-                                            Some(Panel::Details)
-                                        };
-                                        cx.notify();
-                                    },
-                                )
-                                .flex_none(),
-                            )
-                        },
-                    );
-            }
-            if self.cleanup.hint {
-                footer = footer.child(
-                    self.cleanup_button_styled(
+                            |shell, _, cx| shell.toggle_cleanup_details(cx),
+                        ))
+                    },
+                )
+                .when(self.cleanup.hint, |footer| {
+                    footer.child(self.receipt_button(
                         "cleanup-hint-dismiss",
                         "Got it",
-                        CleanupButtonStyle::Primary,
+                        ButtonKind::Primary,
                         cx,
                         |shell, _, cx| {
                             shell.cleanup.hint = false;
                             cx.notify();
                         },
-                    )
-                    .flex_none(),
-                );
-            }
+                    ))
+                });
             body = body.child(footer);
         }
         body
+    }
+
+    fn toggle_cleanup_details(&mut self, cx: &mut Context<Self>) {
+        self.cleanup.panel = if matches!(self.cleanup.panel, Some(Panel::Details)) {
+            None
+        } else {
+            if let Some(undo) = &self.cleanup.undo {
+                log(&format!(
+                    "ui: cleanup details {} moves with reasons",
+                    undo.moves.len()
+                ));
+            }
+            self.cleanup
+                .preview_scroll
+                .set_offset(point(px(0.), px(0.)));
+            Some(Panel::Details)
+        };
+        cx.notify();
     }
 
     fn render_cleanup_learning(&self, mut body: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {

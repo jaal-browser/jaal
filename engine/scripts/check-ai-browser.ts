@@ -1,6 +1,6 @@
 // Drive a browser run in each theme with the fake provider and a loopback page.
 import { Database } from "bun:sqlite";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE, children, finish, inBackground, profileDir, ps, readLog, record,
@@ -37,7 +37,6 @@ const fixture = Bun.serve({
 const shared = sharedOverlayRequested();
 const url = `http://127.0.0.1:${fixture.port}/form`;
 const prompt = "Fill the note on the local fixture form and submit it after I take over and give the tab back.";
-const featureSource = join(REPO, "crates", "jaal-ui", "src", "shell", "thread_browser.rs");
 
 function assistantText(store: string): string {
   if (!existsSync(store)) return "";
@@ -54,12 +53,14 @@ function assistantText(store: string): string {
 }
 
 async function journey(theme: "light" | "dark", sidecar: string, enabled: boolean) {
-  const profile = profileDir(`ai-browser-${theme}`, "check");
+  const profile = profileDir(`ai-browser-${theme}`, enabled ? "check" : "disabled");
   const artifacts = join(profile, "..");
-  const log = join(artifacts, `browser-${theme}.log`);
+  const log = join(artifacts, `browser-${theme}-${enabled ? "on" : "off"}.log`);
   const screenshot = join(artifacts, `browser-approval-${theme}.png`);
   const store = join(profile, "Default", "jaal-ai", "jaal-ai.sqlite");
   rmSync(log, { force: true });
+  mkdirSync(join(profile, "jaal-ai"), { recursive: true });
+  writeFileSync(join(profile, "jaal-ai", "settings.json"), JSON.stringify({ browserUse: enabled }));
   const before = bodies.length;
   const beforeVisits = formVisits;
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
@@ -135,16 +136,15 @@ async function journey(theme: "light" | "dark", sidecar: string, enabled: boolea
 }
 
 try {
-  const gate = /^const ENABLED: bool = (true|false);$/m.exec(readFileSync(featureSource, "utf8"));
-  if (!gate) throw new Error("Could not determine the expected browser tools gate");
-  const enabled = gate[1] === "true";
   const path = process.env.JAAL_AI_EXECUTABLE ?? join(REPO, "target", "release", "jaal-ai.exe");
   if (!existsSync(path)) {
     const build = Bun.spawn([process.execPath, "run", "build:ai"], { cwd: REPO, stdout: "inherit", stderr: "inherit" });
     if (await build.exited !== 0) throw new Error("Could not build jaal-ai.exe");
   }
-  await journey("light", path, enabled);
-  await journey("dark", path, enabled);
+  for (const theme of ["light", "dark"] as const) {
+    await journey(theme, path, false);
+    await journey(theme, path, true);
+  }
 } catch (error) {
   record("AI browser", false, String(error));
 } finally {

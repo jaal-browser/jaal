@@ -94,6 +94,8 @@ pub(crate) struct Approval {
 
 pub(crate) struct Ai {
     profile: Option<PathBuf>,
+    #[cfg(all(test, feature = "mock-test"))]
+    pub(crate) requests: Option<std::cell::RefCell<Vec<Value>>>,
     #[cfg(windows)]
     db: Option<rusqlite::Connection>,
     #[cfg(windows)]
@@ -120,6 +122,8 @@ impl Ai {
     ) -> Self {
         let mut this = Self {
             profile: profile.map(Path::to_owned),
+            #[cfg(all(test, feature = "mock-test"))]
+            requests: None,
             #[cfg(windows)]
             db: None,
             #[cfg(windows)]
@@ -140,10 +144,21 @@ impl Ai {
     }
 
     pub fn available(&self) -> bool {
+        #[cfg(all(test, feature = "mock-test"))]
+        if self.requests.is_some() {
+            return true;
+        }
         cfg!(windows) && self.profile.is_some()
     }
 
     pub fn send(&self, request: Value) -> oneshot::Receiver<Result<Value, String>> {
+        #[cfg(all(test, feature = "mock-test"))]
+        if let Some(requests) = &self.requests {
+            requests.borrow_mut().push(request);
+            let (send, receive) = oneshot::channel();
+            let _ = send.send(Ok(Value::Null));
+            return receive;
+        }
         #[cfg(windows)]
         if let Some(profile) = &self.profile {
             return windows::send(profile, request, None);

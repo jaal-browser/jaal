@@ -77,7 +77,7 @@ async function shortcut(page: Target, code: number) {
 const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
   env: {
     ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
-    JAAL_UI_URL: startPage, JAAL_UI_THEME: "light", JAAL_UI_LOG: log,
+    JAAL_UI_URL: startPage, JAAL_UI_THEME: "light", JAAL_UI_LOG: log, JAAL_UI_CHECK_AI_SETTINGS: "1",
   },
   stdout: "ignore", stderr: "ignore",
 });
@@ -158,6 +158,35 @@ try {
     const before = current().length;
     await click(`section-${section}`);
     await traced(`layout-${section}-${theme}`, before);
+  };
+  const askWithBrowserSwitch = async (enabled: boolean) => {
+    const target = `ai-feature-AiBrowser-${!enabled}`;
+    await reveal(target);
+    const changed = current().length;
+    await click(target);
+    await traced(`ai-feature-AiBrowser-${enabled}`, changed);
+    const settings = await waitFor("the settings view", 8_000, view);
+    ps("postkey", settings.hwnd, "esc");
+    await marker("ui: settings closed", changed);
+    const beforeAsk = current().length;
+    await shortcut(page, 0x4a);
+    await marker("ui: command bar opened (Ask)", beforeAsk);
+    const scale = Number((await waitFor("browser scale", 8_000, () => current().match(/scale: ([\d.]+)/)))[1]);
+    const bar = await waitFor("the command bar", 8_000, () => shared
+      ? sharedRegion(main.hwnd, log, "command-bar")
+      : children(main.hwnd).find((window) => window.visible && window.className === "Zed::Window"
+        && Math.abs(window.rect.right - window.rect.left - 876 * scale) < 4));
+    const prompt = "What is on this page?";
+    ps("postchars", bar.hwnd, prompt);
+    await marker(`ui: suggestions for "${prompt}"`, beforeAsk);
+    ps("postkey", bar.hwnd, "enter");
+    const request = await marker("ui: Ask browser tools ", beforeAsk);
+    record(`ai settings: the next Ask honors Browser use ${enabled ? "on" : "off"}`,
+      request.trimEnd() === `ui: Ask browser tools ${enabled}`, request);
+    const reopening = current().length;
+    await shortcut(page, 0xbc);
+    await marker("ui: settings opened", reopening);
+    await openSection("Ai", "dark");
   };
   const setTheme = async (theme: "light" | "dark") => {
     await openSection("Appearance", theme === "dark" ? "light" : "dark");
@@ -266,6 +295,9 @@ try {
   await shortcut(page, 0xbc);
   await marker("ui: settings opened", before);
   await openSection("Ai", "dark");
+
+  await askWithBrowserSwitch(false);
+  await askWithBrowserSwitch(true);
 
   before = current().length;
   await click("ai-master-true");

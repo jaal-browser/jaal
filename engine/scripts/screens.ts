@@ -351,9 +351,15 @@ async function thread(
   const bar = await waitFor("the composer's window", 5_000, () =>
     views().find((v) => Math.abs(v.rect.right - v.rect.left - px(876)) < 4));
   ps("postchars", bar.hwnd, QUESTION);
-  await waitFor("results for the question", 10_000, () => since().includes(`ui: suggestions for "${QUESTION}"`));
-  ps("postkey", bar.hwnd, "down");
-  await sleep(300);
+  // A question ranks Ask first and stays local; anything else waits for
+  // Chrome's rows, with Ask second.
+  const askFirst = `ui: composer local Ask "${QUESTION}"`;
+  await waitFor("results for the question", 15_000, () =>
+    since().includes(askFirst) || since().includes(`ui: suggestions for "${QUESTION}"`));
+  if (!since().includes(askFirst)) {
+    ps("postkey", bar.hwnd, "down");
+    await sleep(300);
+  }
   ps("postkey", bar.hwnd, "enter");
   await waitFor("the thread page", 8_000, () => since().includes("ui: AI thread page opened"));
   await waitFor("a step running", 20_000, () => /ui: AI thread steps [2-9]/.test(since()));

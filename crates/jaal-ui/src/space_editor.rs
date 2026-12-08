@@ -9,6 +9,7 @@
 //! Like the menus, it is drawn inside the sidebar's window (menu.rs says
 //! why); while it is open that window reaches over the page for it.
 
+mod cleanup;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -968,8 +969,6 @@ impl Render for SpaceEditor {
             );
         let editor_box = div()
             .id("space-editor")
-            // What is under it in the sidebar (the room under Today, which
-            // holds the window) must not take its clicks too.
             .occlude()
             .w(px(WIDTH))
             .max_h(max_height)
@@ -991,6 +990,7 @@ impl Render for SpaceEditor {
                     .flex_col()
                     .p(px(PADDING))
                     .child(head)
+                    .child(self.render_cleanup_instruction(cx))
                     .child(self.render_pad(cx))
                     .child(self.render_presets(cx))
                     .child(self.render_feel(cx)),

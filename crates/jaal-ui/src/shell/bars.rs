@@ -275,7 +275,7 @@ impl Shell {
             )
             .collect();
         BarContext {
-            ai_available: self.ai.available(),
+            ai_available: self.settings.ai_enabled && self.ai.available(),
             mode,
             tabs,
             close_targets,

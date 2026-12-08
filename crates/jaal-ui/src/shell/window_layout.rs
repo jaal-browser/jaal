@@ -201,9 +201,14 @@ impl Shell {
     }
 
     pub(crate) fn sidebar_width(&self) -> i32 {
-        self.layout
-            .sidebar_width
-            .clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
+        // Cleanup's narrow screenshot exercises the layout below the normal
+        // resize limit without changing the browser's supported width range.
+        let minimum = if std::env::var_os("JAAL_UI_CHECK_CLEANUP_NARROW").is_some() {
+            200
+        } else {
+            SIDEBAR_MIN_WIDTH
+        };
+        self.layout.sidebar_width.clamp(minimum, SIDEBAR_MAX_WIDTH)
     }
 
     pub(super) fn resize_sidebar_to(&mut self, x: f32, cx: &mut Context<Self>) {

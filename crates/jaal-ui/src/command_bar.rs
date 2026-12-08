@@ -1,6 +1,7 @@
 //! The engine blurs the page in Chromium's compositor because GPUI cannot
 //! read the page's pixels.
 
+mod actions;
 mod render;
 
 use crate::bar_model::{self, ActiveTab, Block, Command, OpenTab, Pick, Results, Resume, Site};
@@ -849,6 +850,9 @@ impl CommandBar {
 
     #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn accept(&mut self, disposition: Disposition, cx: &mut Context<Self>) {
+        if self.accept_cleanup_rule(cx) {
+            return;
+        }
         let picked = if disposition == Disposition::Ask {
             if !self.context.ai_available || self.typed.trim().is_empty() {
                 return;
@@ -963,23 +967,6 @@ impl CommandBar {
                 Pick::Run(run) => shell.run_bar_command(run, cx),
             }
             shell.close_command_bar(true, cx);
-        });
-    }
-
-    fn close(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
-        self.suggest_task = None;
-        let _ = self.engine.stop_suggesting(self.engine_window);
-        let _ = self
-            .shell
-            .update(cx, |shell, cx| shell.close_command_bar(refocus_page, cx));
-    }
-
-    /// Ctrl+T, Ctrl+L or Ctrl+S while the bar is open: the shell does what
-    /// it does from the page, once this window's update is over.
-    fn hand_to_shell(&mut self, shortcut: crate::shell::Shortcut, cx: &mut Context<Self>) {
-        let shell = self.shell.clone();
-        cx.defer(move |cx| {
-            let _ = shell.update(cx, |shell, cx| shell.run_shortcut_later(shortcut, cx));
         });
     }
 }

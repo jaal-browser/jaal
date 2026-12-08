@@ -66,6 +66,7 @@ function checkPushedHead() {
 
 checkStamp();
 checkPushedHead();
+if (values["compile-on-depot"]) console.log(`No local compile check for ${head}: the run's compile-check step is the first compile.`);
 // The workflow builds these before Chromium. Two PRs that merged cleanly but
 // did not compile together once failed a paid run at this step. A preflight
 // run only checks the disk.

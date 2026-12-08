@@ -97,7 +97,8 @@ try {
       if (fill) {
         const fields = Object.entries(fill).map(([name, value]) =>
           ({ name, type: "textbox", target: ref(page, name), value }));
-        page = await call("browser_fill_form", { fields });
+        const filled = await call("browser_fill_form", { fields });
+        if (filled.includes("[ref=")) page = filled;
       }
       const click = step.method === "sign_in" ? "Sign in" : step.click;
       if (click) {

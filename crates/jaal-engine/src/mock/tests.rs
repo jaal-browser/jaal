@@ -95,7 +95,8 @@ fn foreground_tabs_load_close_and_reopen_with_their_history() {
         next(&mut events),
         Event::TabRemoved {
             tab,
-            window_closing: false
+            window_closing: false,
+            closed_before_commit: false,
         }
     );
     assert_eq!(states(&mut events)[0].tab, other);
@@ -172,7 +173,8 @@ fn closing_a_window_invalidates_its_handles_and_chromium_calls_explain_the_limit
         next(&mut events),
         Event::TabRemoved {
             tab,
-            window_closing: true
+            window_closing: true,
+            closed_before_commit: false,
         }
     );
     assert_eq!(next(&mut events), Event::WindowClosed(window));

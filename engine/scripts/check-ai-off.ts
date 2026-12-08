@@ -194,6 +194,7 @@ async function exercise(theme: "light" | "dark") {
     ps("postkey", bar.hwnd, "esc");
     await line("ui: command bar closed", before);
     before = current().length;
+    await page.key("j", 0x4a, 2);
     await page.key("m", 0x4d, 10);
     await sleep(300);
     assert(!current().slice(before).includes("ui: command bar opened"));

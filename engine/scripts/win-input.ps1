@@ -515,6 +515,7 @@ switch ($Command) {
     # A key without modifiers, by name (enter, esc, f3...).
     $h = [IntPtr][long]$A
     $vk = VirtualKey $B.ToLower()
+    if ($C -eq "timestamp") { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
     [void][JaalWin]::PostMessageW($h, 0x0100, [IntPtr][int]$vk, [IntPtr]1)  # WM_KEYDOWN
     [void][JaalWin]::PostMessageW($h, 0x0101, [IntPtr][int]$vk, [IntPtr]0xC0000001L)  # WM_KEYUP
   }

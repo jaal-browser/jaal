@@ -158,9 +158,18 @@ impl Render for ThreadView {
         };
         let running = self.transcript.status == "running";
         let status = match self.transcript.status.as_str() {
-            "" if self.request_error.is_none() => "Opening thread…",
+            "" if self.request_error.is_none() => "Thinking…",
             "running" if !self.transcript.approvals.is_empty() => "Waiting for approval",
-            "running" => "Responding…",
+            "running"
+                if self
+                    .transcript
+                    .messages
+                    .last()
+                    .is_some_and(|(role, _)| role == "assistant") =>
+            {
+                "Responding…"
+            }
+            "running" => "Thinking…",
             "cancelled" | "interrupted" => "Stopped",
             "failed" => "Reply failed",
             _ => "",
@@ -277,7 +286,41 @@ impl Render for ThreadView {
                             .children(messages)
                             .children(approvals)
                             .when(!status.is_empty(), |view| {
-                                view.child(div().px(px(16.)).text_color(theme.ink_3).child(status))
+                                view.child(
+                                    div()
+                                        .relative()
+                                        .px(px(16.))
+                                        .text_color(theme.ink_3)
+                                        .child(status)
+                                        .when(
+                                            status == "Thinking…"
+                                                && std::env::var("JAAL_AI_PROVIDER").as_deref()
+                                                    == Ok("fake"),
+                                            |line| {
+                                                line.child(
+                                                    gpui::canvas(
+                                                        |_, _, _| (),
+                                                        |bounds, (), _, _| {
+                                                            if bounds.size.height > px(0.) {
+                                                                let now =
+                                                                    std::time::SystemTime::now()
+                                                                        .duration_since(
+                                                                            std::time::UNIX_EPOCH,
+                                                                        )
+                                                                        .unwrap_or_default()
+                                                                        .as_millis();
+                                                                crate::log(&format!(
+                                                                    "ui: Thinking painted at {now}"
+                                                                ));
+                                                            }
+                                                        },
+                                                    )
+                                                    .absolute()
+                                                    .inset_0(),
+                                                )
+                                            },
+                                        ),
+                                )
                             })
                             .children(
                                 self.request_error

@@ -28,9 +28,8 @@ impl Shell {
             closed: false,
         };
         let page = tab.and_then(|tab| {
-            self.active_row()
-                .filter(|row| row.tab == tab)
-                .filter(|row| row.url.starts_with("https://") || row.url.starts_with("http://"))
+            self.row_for(tab)
+                .filter(|row| ai::is_web_page(&row.url))
                 .map(|row| {
                     (
                         tab,

@@ -208,16 +208,11 @@ impl SettingsView {
     pub(super) fn provider_row(&self, id: Setting, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.data.theme;
         let row = self.provider_state(id);
-        let detail = if !self.data.ai.settings.enabled && row.status.is_none() {
-            "Not checked".into()
-        } else {
-            Self::provider_detail(&row)
-        };
-        let controls = if self.data.ai.settings.enabled {
-            self.provider_controls(&row, cx)
-        } else {
-            Vec::new()
-        };
+        let detail = Self::provider_detail(&row);
+        let controls = self.provider_controls(&row, cx);
+        // While AI is off the accounts stay usable, but a bright switch would
+        // read as AI running, so the whole row is muted.
+        let ai_on = self.data.ai.settings.enabled;
         let ProviderState {
             provider,
             name,
@@ -235,7 +230,7 @@ impl SettingsView {
             .justify_center()
             .rounded(px(radius::MEDIUM))
             .bg(theme.fill)
-            .when(!enabled, |tile| tile.opacity(0.5))
+            .when(!enabled || !ai_on, |tile| tile.opacity(0.5))
             .child(logo(provider, theme.dark, 18.))
             .into_any_element();
         let state = match status {
@@ -253,7 +248,7 @@ impl SettingsView {
             .child(
                 div()
                     .body()
-                    .when(!enabled, |label| label.text_color(theme.ink_3))
+                    .when(!enabled || !ai_on, |label| label.text_color(theme.ink_3))
                     .child(name),
             )
             .when(is_default, |label| {
@@ -278,9 +273,26 @@ impl SettingsView {
         let detail = div()
             .caption()
             .truncate()
-            .text_color(if danger { theme.danger } else { theme.ink_3 })
+            .text_color(match (danger, ai_on) {
+                (true, _) => theme.danger,
+                (false, true) => theme.ink_3,
+                (false, false) => theme.ink_4,
+            })
             .child(detail)
             .into_any_element();
+        let controls = if ai_on {
+            controls
+        } else {
+            vec![
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::S2))
+                    .opacity(0.5)
+                    .children(controls)
+                    .into_any_element(),
+            ]
+        };
         self.ai_row(id, Some(tile), label, detail, controls)
     }
 }

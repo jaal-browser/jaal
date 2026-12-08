@@ -53,11 +53,13 @@ impl SettingsView {
         if !on && (rows.len() > 1 || shows(Setting::AiEnabled)) {
             out.push(self.ai_off());
         }
-        // With AI off, Settings still lists the cached accounts.
+        // With AI off, Settings still lists the accounts: connecting one
+        // turns AI on (docs/ai.md, section 9).
         let accounts = pick(&[Setting::Codex, Setting::Claude]);
         if !accounts.is_empty() {
             let note = match (on && ai.checking, &ai.providers) {
                 (true, _) => Some("Checking…"),
+                (false, None) => Some("Not checked yet"),
                 _ => None,
             };
             out.push(self.group("Accounts", note));

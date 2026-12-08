@@ -16,6 +16,7 @@ impl Shell {
         window.on_window_should_close(cx, move |_, _| engine.close_window(handle).is_err());
         window.focus(&self.focus_handle);
         self.mock_window_changed(window, cx);
+        self.start_live_mock(cx);
     }
 
     pub(super) fn mock_window_changed(
@@ -84,7 +85,7 @@ impl Shell {
             .absolute()
             .left(px(left))
             .right(px(right))
-            .top(frame)
+            .top(px(self.page_top() as f32))
             .bottom(frame)
             .flex()
             .flex_col()

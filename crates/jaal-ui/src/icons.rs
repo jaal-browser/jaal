@@ -55,6 +55,20 @@ pub const OPEN: &str = "icons/open.svg";
 pub const RESTORE: &str = "icons/restore.svg";
 pub const PAUSE: &str = "icons/pause.svg";
 pub const NEXT: &str = "icons/next.svg";
+pub const THREAD: &str = "icons/thread.svg";
+pub const HAND: &str = "icons/hand.svg";
+pub const STOP: &str = "icons/stop.svg";
+pub const SHIELD: &str = "icons/shield.svg";
+pub const ALERT: &str = "icons/alert.svg";
+pub const MORE: &str = "icons/more.svg";
+pub const PENCIL: &str = "icons/pencil.svg";
+pub const RECEIPT: &str = "icons/receipt.svg";
+pub const EYE: &str = "icons/eye.svg";
+/// A popover's tip, filled: pointing down from a box above its target, or up.
+pub const TIP_DOWN: &str = "icons/tip-down.svg";
+pub const TIP_UP: &str = "icons/tip-up.svg";
+/// The arc of a spinner, over a ring drawn by the caller.
+pub const ARC: &str = "icons/arc.svg";
 pub const WINDOW_MINIMIZE: &str = "icons/window-minimize.svg";
 pub const WINDOW_MAXIMIZE: &str = "icons/window-maximize.svg";
 pub const WINDOW_RESTORE: &str = "icons/window-restore.svg";
@@ -203,6 +217,31 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         RESTORE => outline(r#"<path d="M3 3v3.5h3.5"/><path d="M3.4 6.5A5 5 0 1 1 3.6 10"/>"#),
         CHEVRON_DOWN => outline(r#"<path d="m4 6 4 4 4-4"/>"#),
         CHECK => outline(r#"<path d="m3.5 8.5 3 3 6-7"/>"#),
+        // The A4c live view's icons, from its mockup.
+        THREAD => outline(
+            r#"<path d="M2.8 4.4c0-.9.7-1.6 1.6-1.6h7.2c.9 0 1.6.7 1.6 1.6v4.8c0 .9-.7 1.6-1.6 1.6H7.2L4.4 13v-2.2c-.9 0-1.6-.7-1.6-1.6z"/>"#,
+        ),
+        HAND => outline(
+            r#"<path d="M5.4 8.4V4.2a1 1 0 0 1 2 0v3.4M7.4 7.2V3.4a1 1 0 0 1 2 0v3.8M9.4 7.4V4.4a1 1 0 0 1 2 0v4.8c0 2.6-1.6 4.4-4 4.4-1.6 0-2.6-.8-3.4-2L2.6 9c-.4-.6-.2-1.2.4-1.4.4-.2.9 0 1.2.4l1.2 1.4"/>"#,
+        ),
+        STOP => outline(r#"<rect x="4" y="4" width="8" height="8" rx="1.6"/>"#),
+        SHIELD => outline(
+            r#"<path d="M8 2.5 3.6 4.2v3.5c0 2.9 1.8 4.8 4.4 5.8 2.6-1 4.4-2.9 4.4-5.8V4.2z"/>"#,
+        ),
+        ALERT => outline(r#"<circle cx="8" cy="8" r="5.8"/><path d="M8 5v3.4M8 10.9v.1"/>"#),
+        MORE => outline(
+            r#"<circle cx="3.8" cy="8" r=".7"/><circle cx="8" cy="8" r=".7"/><circle cx="12.2" cy="8" r=".7"/>"#,
+        ),
+        PENCIL => outline(r#"<path d="M10.4 3.2 12.8 5.6 6 12.4l-3 .6.6-3z"/>"#),
+        RECEIPT => outline(
+            r#"<path d="M4 2.6h8v10.8l-1.4-1-1.3 1-1.3-1-1.3 1-1.3-1-1.4 1z"/><path d="M6 5.6h4M6 8h4"/>"#,
+        ),
+        EYE => outline(
+            r#"<path d="M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8z"/><circle cx="8" cy="8" r="2"/>"#,
+        ),
+        TIP_DOWN => outline(r##"<path d="M0 8h16L8 15z" fill="#000" stroke="none"/>"##),
+        TIP_UP => outline(r##"<path d="M0 8h16L8 1z" fill="#000" stroke="none"/>"##),
+        ARC => Some(("0 0 16 16", "2", r#"<path d="M8 1.5a6.5 6.5 0 0 1 6.5 6.5"/>"#)),
         "icons/space-code.svg" => {
             outline(r#"<path d="m6 4.5-3.5 3.5L6 11.5M10 4.5 13.5 8 10 11.5"/>"#)
         }
@@ -444,6 +483,18 @@ mod tests {
             RESTORE,
             PAUSE,
             NEXT,
+            THREAD,
+            HAND,
+            STOP,
+            SHIELD,
+            ALERT,
+            MORE,
+            PENCIL,
+            RECEIPT,
+            EYE,
+            TIP_DOWN,
+            TIP_UP,
+            ARC,
         ]
         .into_iter()
         .chain([

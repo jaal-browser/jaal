@@ -216,6 +216,18 @@ impl Shell {
         })
     }
 
+    /// Ctrl+1 to Ctrl+8 pick that tab in the sidebar's order; Ctrl+9 the last.
+    pub(super) fn select_tab_shortcut(&mut self, shortcut: super::Shortcut, cx: &mut Context<Self>) {
+        let order = self.tab_order();
+        let tab = match shortcut {
+            super::Shortcut::SelectTab(number) => order.get(number.saturating_sub(1)),
+            _ => order.last(),
+        };
+        if let Some(&tab) = tab {
+            self.activate_tab(tab, cx);
+        }
+    }
+
     /// The open tabs in the order the sidebar shows them: favorites, then
     /// the active space's pinned items (inside open folders), then its Today
     /// tabs. Ctrl+Tab and Ctrl+1 to 9 walk this order, as Chrome's walk its
@@ -1680,24 +1692,7 @@ impl Shell {
                             theme.ink_3
                         },
                     ))
-                    // A tab came back from Later in this space.
-                    .when(
-                        !on && self
-                            .woke
-                            .iter()
-                            .any(|tab| self.places.get(tab) == Some(&Place::Today(id))),
-                        |button| {
-                            button.child(
-                                div()
-                                    .absolute()
-                                    .top(px(2.))
-                                    .right(px(3.))
-                                    .size(px(6.))
-                                    .rounded_full()
-                                    .bg(theme.accent),
-                            )
-                        },
-                    )
+                    .children(self.space_dot(id).filter(|_| !on))
                     .child(self.measure(Mark::Space(id)))
                     .into_any_element()
             })

@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use super::Shell;
 use crate::{ai, sidebar::Place};
 
+mod handoff;
+
 const ENABLED: bool = true;
 const BLOCKED: &str = "This browser action is blocked. Do not try another route.";
 
@@ -29,6 +31,8 @@ struct Run {
     pages: Vec<String>,
     effects: Vec<String>,
     step: Option<String>,
+    /// Browser calls so far, for the agent bar's "Step 4".
+    steps: u32,
 }
 
 pub(super) struct AgentTab {
@@ -105,6 +109,8 @@ impl Shell {
                     title,
                     paused: owned.paused,
                     approvals: owned.approvals.clone(),
+                    agent: self.agent_label(thread),
+                    step: self.browser_thread_step(thread),
                 })
             })
             .collect()
@@ -129,6 +135,7 @@ impl Shell {
                 pages: Vec::new(),
                 effects: Vec::new(),
                 step: None,
+                steps: 0,
             },
         );
         if let Some(row) = self.active_row()
@@ -164,7 +171,12 @@ impl Shell {
             return;
         }
         let call = &frame["call"];
-        run.step = call["title"].as_str().map(str::to_owned);
+        let title = call["title"].as_str().map(str::to_owned);
+        // A browser script's calls share their script's title: one step.
+        if title != run.step {
+            run.steps += 1;
+        }
+        run.step = title;
         let thread = run.thread.clone();
         let space = run.space;
         match call["method"].as_str() {
@@ -503,7 +515,17 @@ impl Shell {
     }
 
     fn end_browser_run(&mut self, run: &str, cx: &mut Context<Self>) {
-        if let Some(work) = self.thread_browser.runs.remove(run)
+        let work = self.thread_browser.runs.remove(run);
+        let tabs: Vec<_> = self
+            .thread_browser
+            .tabs
+            .iter()
+            .filter_map(|(tab, owned)| (owned.run == run).then_some(*tab))
+            .collect();
+        if let Some(work) = &work {
+            self.end_live_view(&work.thread, work.steps, &tabs);
+        }
+        if let Some(work) = work
             && (!work.pages.is_empty() || !work.effects.is_empty())
         {
             let text = work
@@ -517,16 +539,11 @@ impl Shell {
                 "method": "browser-receipt", "runId": run, "threadId": work.thread, "text": &text[..clip],
             })));
         }
-        let tabs: Vec<_> = self
-            .thread_browser
-            .tabs
-            .iter()
-            .filter_map(|(tab, owned)| (owned.run == run).then_some(*tab))
-            .collect();
         for tab in tabs {
             self.clear_browser_tab(tab);
         }
         self.update_thread(cx);
+        self.sync_live_view(cx);
         cx.notify();
     }
 
@@ -604,7 +621,17 @@ impl Shell {
                     .filter(|owned| owned.lease == Some(*lease))
                 {
                     owned.paused = true;
+                    self.live.edits.insert(lease.tab, 0);
                 }
+            }
+            Event::BrowserUserEdit { lease, count }
+                if self
+                    .thread_browser
+                    .tabs
+                    .get(&lease.tab)
+                    .is_some_and(|owned| owned.lease == Some(*lease)) =>
+            {
+                self.live.edits.insert(lease.tab, *count);
             }
             Event::BrowserLeaseEnded(lease)
                 if self
@@ -619,6 +646,7 @@ impl Shell {
             _ => return,
         }
         self.update_thread(cx);
+        self.sync_live_view(cx);
         cx.notify();
     }
 
@@ -650,7 +678,9 @@ impl Shell {
                 return;
             }
             owned.paused = true;
+            self.live.edits.insert(tab, 0);
             self.activate_tab(tab, cx);
+            self.sync_live_view(cx);
             cx.notify();
             return;
         }
@@ -689,35 +719,7 @@ impl Shell {
         }
         self.pump_browser_tab(tab, cx);
         self.update_thread(cx);
-        cx.notify();
-    }
-
-    pub(crate) fn give_back_browser_tab(&mut self, thread: &str, tab: Tab, cx: &mut Context<Self>) {
-        let Some(owned) =
-            self.thread_browser.tabs.get_mut(&tab).filter(|owned| {
-                owned.thread == thread && owned.paused && owned.approvals.is_empty()
-            })
-        else {
-            return;
-        };
-        if let Some(lease) = owned.lease.take() {
-            let _ = self.engine.browser_lease_end(lease);
-        }
-        owned.paused = false;
-        owned.dispatch_serial += 1;
-        if let Some(frame) = owned.active.take() {
-            if frame["call"]["method"] == "act" {
-                let mut result = owned.result.take().unwrap_or_else(|| json!({}));
-                result["stopped"] = json!("taken_over");
-                result["note"] =
-                    json!("The user took over and gave back the tab. Read a fresh snapshot.");
-                self.browser_reply(&frame, Ok(result));
-            } else {
-                owned.queue.push_front(frame);
-            }
-        }
-        self.pump_browser_tab(tab, cx);
-        self.update_thread(cx);
+        self.sync_live_view(cx);
         cx.notify();
     }
 }

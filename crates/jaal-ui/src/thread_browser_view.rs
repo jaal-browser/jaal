@@ -1,10 +1,12 @@
-use gpui::{AnyElement, SharedString, WeakEntity, div, prelude::*, px};
+use std::rc::Rc;
+
+use gpui::{AnyElement, App, SharedString, WeakEntity, Window, div, prelude::*, px};
 use jaal_engine::Tab;
 use serde_json::Value;
 
 use crate::{
     shell::Shell,
-    theme::{Theme, TypeScale},
+    theme::Theme,
 };
 
 pub(crate) fn fixture_target(name: &'static str) -> Option<AnyElement> {
@@ -31,6 +33,9 @@ pub(crate) struct TabWork {
     pub title: String,
     pub paused: bool,
     pub approvals: Vec<Value>,
+    /// The agent's short name and its step title, for the approval card.
+    pub agent: String,
+    pub step: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -85,90 +90,20 @@ pub(crate) fn work_rows(
         }
         rows.push(row.into_any_element());
         for request in &work.approvals {
-            rows.extend(approval_card(request, tab, thread, shell, theme));
-        }
-    }
-    rows
-}
-
-fn approval_card(
-    request: &Value,
-    tab: Tab,
-    thread: &str,
-    shell: &WeakEntity<Shell>,
-    theme: &Theme,
-) -> Option<AnyElement> {
-    let id = request["id"].as_str()?;
-    let url = request["url"].as_str()?;
-    let method = request["method"].as_str().unwrap_or("Send");
-    let fields = request["fields"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|field| {
-            Some(div().child(format!(
-                "{} · {}",
-                field["name"].as_str()?,
-                field["value"].as_str()?
-            )))
-        });
-    let actions = [
-        ("Approve once", Decision::Approve),
-        ("Take over", Decision::TakeOver),
-        ("Deny", Decision::Deny),
-    ]
-    .into_iter()
-    .map(|(label, decision)| {
-        let shell = shell.clone();
-        let thread = thread.to_owned();
-        let id = id.to_owned();
-        div()
-            .id(SharedString::from(format!("browser-approval-{id}-{label}")))
-            .relative()
-            .cursor_pointer()
-            .px(px(11.))
-            .py(px(6.))
-            .rounded(px(8.))
-            .bg(theme.fill)
-            .hover(|style| style.bg(theme.fill_hover))
-            .child(label)
-            .when(decision == Decision::Approve, |button| {
-                button.children(fixture_target("approve"))
-            })
-            .on_click(move |_, _, cx| {
+            let Some(facts) = crate::live_view::facts(request, work.step.as_deref()) else {
+                continue;
+            };
+            let (shell, thread, id) = (shell.clone(), thread.to_owned(), facts.id.clone());
+            let decide = Rc::new(move |decision, _: &mut Window, cx: &mut App| {
                 let _ = shell.update(cx, |shell, cx| {
                     shell.decide_browser_request(&thread, tab, &id, decision, cx)
                 });
-            })
-    });
-    Some(
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .rounded(px(12.))
-            .border_1()
-            .border_color(theme.line)
-            .p(px(14.))
-            .child(div().strong().child("Approve browser request?"))
-            .child(format!("{method} {url}"))
-            .children(
-                request["button"]
-                    .as_str()
-                    .filter(|text| !text.is_empty())
-                    .map(|text| {
-                        div()
-                            .text_color(theme.ink_2)
-                            .child(format!("Button · {text}"))
-                    }),
-            )
-            .children(request["worker"].as_str().map(|worker| {
-                div()
-                    .text_color(theme.ink_2)
-                    .child(format!("Service worker · {worker}"))
-            }))
-            .children(fields)
-            .child(div().flex().gap(px(8.)).children(actions))
-            .into_any_element(),
-    )
+            });
+            rows.push(
+                crate::live_popover::approval_card(&facts, &work.agent, theme, decide, None)
+                    .into_any_element(),
+            );
+        }
+    }
+    rows
 }

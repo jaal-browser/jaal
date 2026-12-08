@@ -103,7 +103,7 @@ pub(crate) fn window_options(cx: &App) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
-            size(px(1120.), px(720.)),
+            mock_size(),
             cx,
         ))),
         titlebar: Some(TitlebarOptions {
@@ -114,6 +114,17 @@ pub(crate) fn window_options(cx: &App) -> WindowOptions {
         show: !cfg!(any(target_os = "windows", target_os = "macos")) || !background(),
         ..Default::default()
     }
+}
+
+/// `JAAL_UI_MOCK_SIZE=1366x768` sizes the window for screenshots that sit
+/// next to a design's; 1120 by 720 otherwise.
+fn mock_size() -> gpui::Size<gpui::Pixels> {
+    let parsed = std::env::var("JAAL_UI_MOCK_SIZE").ok().and_then(|text| {
+        let (width, height) = text.split_once('x')?;
+        Some((width.parse::<f32>().ok()?, height.parse::<f32>().ok()?))
+    });
+    let (width, height) = parsed.unwrap_or((1120., 720.));
+    size(px(width), px(height))
 }
 
 fn background() -> bool {

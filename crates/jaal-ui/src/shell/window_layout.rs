@@ -47,16 +47,28 @@ impl Shell {
             .engine
             .set_window_paint(self.engine_window, &self.theme.paint);
         let page_alone = self.layout_mode == Some(LayoutMode::PageAlone);
+        // The lease edge: the default overlay mode has no GPUI surface in
+        // the frame around the page, so the engine's outline and shadow take
+        // the accent instead of the spec's 2 + 3 ring.
+        let (outline, shadow, blur, offset) = self.live_edge_style().map_or(
+            (
+                theme::argb(self.theme.card_outline),
+                theme::argb(self.theme.card_shadow),
+                10.,
+                2.,
+            ),
+            |(outline, glow, blur)| (outline, glow, blur, 0.),
+        );
         let _ = self.engine.set_window_style(
             self.engine_window,
             WindowStyle {
                 background_top: theme::argb(self.theme.chrome_top),
                 background_bottom: theme::argb(self.theme.chrome_bottom),
                 page_corner_radius: if page_alone { 0. } else { PAGE_RADIUS },
-                page_shadow_color: theme::argb(self.theme.card_shadow),
-                page_shadow_blur: 10.,
-                page_shadow_offset_y: 2.,
-                page_outline_color: theme::argb(self.theme.card_outline),
+                page_shadow_color: shadow,
+                page_shadow_blur: blur,
+                page_shadow_offset_y: offset,
+                page_outline_color: outline,
             },
         );
     }
@@ -87,10 +99,12 @@ impl Shell {
             && self.applied_width == width
             && self.applied_reach == reach
             && self.applied_right == right
+            && self.live.applied_dock == self.live.docked
         {
             return;
         }
         self.applied_right = right;
+        self.live.applied_dock = self.live.docked;
         self.applied_reach = reach;
         if self.layout_mode != Some(mode) {
             log(&format!("ui: layout {mode:?}"));
@@ -135,6 +149,12 @@ impl Shell {
         if !self.shared_overlay {
             let _ = self.engine.update_view(self.engine_window, self.view, view);
         }
+        // The agent bar's strip: the page starts under it, so the bar
+        // covers none of it.
+        let page = Placement {
+            top: page.top.map(|_| self.page_top()),
+            ..page
+        };
         let _ = self.engine.set_page_placement(self.engine_window, page);
         self.place_library(page);
         if let Some((bar, _)) = &self.find_bar

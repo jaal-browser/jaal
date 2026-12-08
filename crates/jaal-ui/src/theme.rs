@@ -36,6 +36,57 @@ pub mod sidebar_panel {
     pub const LIST_FADE_HEIGHT: f32 = 16.;
 }
 
+/// The A4c live view: the agent bar's buttons, the approval card's
+/// question and rows, and the small pills. Their own sizes, from the spec.
+pub mod live {
+    /// The bar's strip above the page: 8 of frame, the 32 tall bar.
+    pub const BAR_STRIP: i32 = 40;
+    pub const BAR_HEIGHT: f32 = 32.;
+    pub const BUTTON: f32 = 13.;
+    pub const QUESTION: f32 = 15.;
+    pub const ROW: f32 = 12.5;
+    pub const PILL: f32 = 11.5;
+    pub const MONO: &str = "Cascadia Mono";
+}
+
+/// Type styles for the live view, as `TypeScale` does for the rest.
+pub trait LiveType: Styled + Sized {
+    /// The bar's buttons: 13 semibold.
+    fn button_text(self) -> Self {
+        self.text_size(px(live::BUTTON))
+            .line_height(px(16.))
+            .font_weight(text::STRONG)
+    }
+    /// Ghost and danger buttons, and the change chip's quieter weight.
+    fn medium(self) -> Self {
+        self.font_weight(FontWeight::MEDIUM)
+    }
+    /// The approval card's question: 15 semibold.
+    fn question(self) -> Self {
+        self.text_size(px(live::QUESTION))
+            .line_height(px(20.))
+            .font_weight(text::STRONG)
+    }
+    /// The card's fact rows and the change list: 12.5 on 18.
+    fn fact(self) -> Self {
+        self.text_size(px(live::ROW)).line_height(px(18.))
+    }
+    /// "Needs you" pills: 11.5 semibold.
+    fn pill(self) -> Self {
+        self.text_size(px(live::PILL))
+            .line_height(px(16.))
+            .font_weight(text::STRONG)
+    }
+    /// The held request line, in mono.
+    fn request_line(self) -> Self {
+        self.text_size(px(live::PILL))
+            .line_height(px(16.))
+            .font_family(live::MONO)
+    }
+}
+
+impl<T: Styled> LiveType for T {}
+
 /// What the design's `system-ui` resolves to on Windows 11.
 #[cfg(not(target_os = "macos"))]
 pub const FONT: &str = "Segoe UI Variable Text";
@@ -253,6 +304,16 @@ pub struct Theme {
     /// The page card's shadow and hairline, drawn by the engine.
     pub card_shadow: Rgba,
     pub card_outline: Rgba,
+    /// "Needs you": a fixed amber, so waiting reads the same in every
+    /// space. Its fill, its words, and the icon ink on a `wait` chip.
+    pub wait: Rgba,
+    pub wait_fill: Rgba,
+    pub wait_ink: Rgba,
+    pub on_wait: Rgba,
+    /// Behind a failed run's alert.
+    pub danger_fill: Rgba,
+    /// The approval card: `surface`, a step lighter in dark.
+    pub popover: Rgba,
 }
 
 impl Theme {
@@ -340,6 +401,12 @@ impl Theme {
                 pop_shadow: vec![shadow(black(0.45), 4., 12., 0.)],
                 card_shadow: black(0.35),
                 card_outline: white(0.09),
+                wait: oklch(0.8, 0.13, 78., 1.),
+                wait_fill: oklch(0.8, 0.13, 78., 0.2),
+                wait_ink: oklch(0.87, 0.11, 82., 1.),
+                on_wait: oklch(0.25, 0.05, 70., 1.),
+                danger_fill: oklch(0.72, 0.16, 27., 0.18),
+                popover: oklch(0.24, 0.01, h, 1.),
             }
         } else {
             Self {
@@ -387,6 +454,12 @@ impl Theme {
                 ],
                 card_shadow: oklch(0.3, 0.03, h, 0.08),
                 card_outline: oklch(0.3, 0.03, h, 0.14),
+                wait: oklch(0.75, 0.15, 75., 1.),
+                wait_fill: oklch(0.75, 0.15, 75., 0.22),
+                wait_ink: oklch(0.47, 0.11, 65., 1.),
+                on_wait: oklch(0.25, 0.05, 70., 1.),
+                danger_fill: oklch(0.56, 0.19, 27., 0.12),
+                popover: white(1.),
             }
         }
     }

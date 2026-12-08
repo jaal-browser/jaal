@@ -202,6 +202,7 @@ impl Shell {
             thread: &thread,
             tab: tab_key(tab),
             private: false,
+            // The engine reports no payment form until batch-4 detects one.
             payment: false,
             now: vault::now(),
         };
@@ -372,6 +373,7 @@ impl Shell {
                 thread,
                 tab: tab_key(tab),
                 private: false,
+                // The engine reports no payment form until batch-4 detects one.
                 payment: false,
                 now: vault::now(),
             },

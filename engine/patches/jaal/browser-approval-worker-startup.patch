@@ -156,9 +156,9 @@ index 26a26a0..a46fdb3 100644
 +        downstream_(std::move(downstream)),
 +        context_(std::move(context)),
 +        origin_(std::move(origin)) {}
-+  ~GuardedWorkerPendingFactory() override = default;
 +
 + private:
++  ~GuardedWorkerPendingFactory() override = default;
 +  void CreateLoaderAndStart(
 +      mojo::PendingReceiver<network::mojom::URLLoader> loader,
 +      int32_t request_id,

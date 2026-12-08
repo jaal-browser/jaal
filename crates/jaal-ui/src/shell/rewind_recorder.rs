@@ -13,7 +13,7 @@ use jaal_engine::{Event, RewindPage, Tab, TabState};
 
 use crate::rewind::{DocumentPrivacy, RecordingPolicy, Store, TabEvent, Visit};
 
-use super::{Shell, TabRow};
+use super::Shell;
 
 const CAPTURE_DELAY: Duration = Duration::from_secs(5);
 const CAPTURE_WIDTH: u32 = 640;
@@ -62,10 +62,6 @@ pub(super) struct Recorder {
 }
 
 impl Shell {
-    pub(crate) fn active_row(&self) -> Option<&TabRow> {
-        self.tabs.iter().find(|row| Some(row.tab) == self.active)
-    }
-
     pub(super) fn rewind_event(&mut self, event: &Event, cx: &mut Context<Self>) {
         let policy = &self.settings.rewind;
         if self.rewind.policy.as_deref() != Some(policy) {

@@ -119,7 +119,12 @@ async function json<T>(prefix: string): Promise<T> {
 
 try {
   await waitFor("3 GiB of free RAM", 60_000, () => freemem() >= 3 * 1024 ** 3);
-  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
+  const trace = process.env.JAAL_BROWSER_FETCH_TRACE === "1" ? [
+    "--jaal-test-browser-fetch-log",
+    "--enable-logging",
+    `--log-file=${join(dirname(profile), "browser-fetch.log")}`,
+  ] : [];
+  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground(), ...trace], {
     env: {
       ...process.env,
       JAAL_UI_BROWSER_SERVICE_CHECK: String(fixture.port),

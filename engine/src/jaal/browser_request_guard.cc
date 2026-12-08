@@ -6,9 +6,11 @@
 #include <utility>
 
 #include "base/base64.h"
+#include "base/command_line.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/strings/string_util.h"
 #include "base/strings/string_view_util.h"
@@ -24,6 +26,12 @@ namespace jaal {
 namespace {
 
 constexpr size_t kMaxBody = 64 * 1024;
+
+bool TraceBrowserFetchForTesting() {
+  const auto* command_line = base::CommandLine::ForCurrentProcess();
+  return command_line->HasSwitch("jaal-skip-setup") &&
+         command_line->HasSwitch("jaal-test-browser-fetch-log");
+}
 
 auto& GuardedOrigins() {
   static base::NoDestructor<
@@ -174,13 +182,33 @@ void BrowserRequestGuard::DispatchProtocolMessage(
     failed_ = true;
     return;
   }
-  if (parsed->FindInt("id") == target->second.enable_id) {
+  const auto reply_id = parsed->FindInt("id");
+  if (reply_id && TraceBrowserFetchForTesting()) {
+    LOG(INFO) << "jaal browser fetch reply id=" << *reply_id
+              << " ok=" << (parsed->FindDict("result") != nullptr);
+  }
+  if (reply_id == target->second.enable_id) {
     target->second.ready = parsed->FindDict("result") != nullptr;
     failed_ |= !target->second.ready;
   }
   const auto* method = parsed->FindString("method");
   auto* params = parsed->FindDict("params");
   if (method && *method == "Fetch.requestPaused" && params) {
+    if (TraceBrowserFetchForTesting()) {
+      const auto* request_id = params->FindString("requestId");
+      const auto* resource_type = params->FindString("resourceType");
+      const auto* request = params->FindDict("request");
+      const auto* request_url = request ? request->FindString("url") : nullptr;
+      const auto* http_method = request ? request->FindString("method") : nullptr;
+      LOG(INFO) << "jaal browser fetch event method=" << *method
+                << " requestId=" << (request_id ? *request_id : "")
+                << " resourceType=" << (resource_type ? *resource_type : "")
+                << " httpMethod=" << (http_method ? *http_method : "")
+                << " origin="
+                << (request_url
+                        ? url::Origin::Create(GURL(*request_url)).Serialize()
+                        : "");
+    }
     // The next DevTools command may deliver a reply inline.
     base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE,
@@ -266,6 +294,12 @@ void BrowserRequestGuard::Send(content::DevToolsAgentHost* host,
                                int id,
                                std::string_view method,
                                base::DictValue params) {
+  if (TraceBrowserFetchForTesting()) {
+    const auto* request_id = params.FindString("requestId");
+    LOG(INFO) << "jaal browser fetch send id=" << id << " method=" << method
+              << " requestId=" << (request_id ? *request_id : "")
+              << " origin=" << origin_.Serialize();
+  }
   std::string json;
   if (!base::JSONWriter::Write(base::DictValue()
                                    .Set("id", id)

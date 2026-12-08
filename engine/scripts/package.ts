@@ -92,23 +92,21 @@ function tar(cwd: string, archive: string, folder: string) {
   writeFileSync(join(cwd, `${archive}.sha256`), `${sha256File(join(cwd, archive))}  ${archive}\n`);
 }
 
-if (import.meta.main) {
-  const flag = (name: string) => {
-    const at = process.argv.indexOf(name);
-    const value = at > 0 ? process.argv[at + 1] : undefined;
-    if (!value) {
-      console.error(`package.ts needs ${name}`);
-      process.exit(1);
-    }
-    return value;
-  };
-  const os = flag("--os");
-  const arch = flag("--arch");
-  const n = flag("--n");
-  const dest = flag("--dest");
-  const out = join(chromiumSrc(), "out", flag("--out"));
-  if (os !== "windows" && os !== "macos") throw new Error(`--os is windows or macos, not ${os}`);
+export type EngineManifest = {
+  name: string;
+  os: string;
+  arch: string;
+  build: string;
+  chromium: { version: string; commit: string };
+  jaal: { version: string; commit: string };
+  abi: { major: number; minor: number };
+  gn_args: string;
+  ui_library: { file: string; dir: string };
+  missing: string[];
+  files: ManifestFile[];
+};
 
+function packEngine(os: string, arch: string, n: string, dest: string, out: string, head: string) {
   const { version, commit } = lock();
   const name = archiveName(version, n, os, arch);
   const folder = join(dest, name);
@@ -132,13 +130,13 @@ if (import.meta.main) {
   }
 
   const files = listFiles(folder);
-  const manifest = {
+  const manifest: EngineManifest = {
     name,
     os,
     arch,
     build: n,
     chromium: { version, commit },
-    jaal: { version: jaalVersion(), commit: run(["git", "rev-parse", "HEAD"], REPO).out.trim() },
+    jaal: { version: jaalVersion(), commit: head },
     abi: readEngineAbi(join(ENGINE, "public", "jaal_engine.h")),
     gn_args: readFileSync(join(out, "args.gn"), "utf8"),
     ui_library: uiLibrary,
@@ -158,6 +156,41 @@ if (import.meta.main) {
     tar(dest, `${symbols}.tar.gz`, symbols);
     console.log(`${symbols}.tar.gz: ${pdbs.join(", ") || "no PDBs"}`);
   }
+
+  return { folder, manifest };
+}
+
+// The app records this commit as its jaal version and keeps the commit that
+// built the engine as engine_jaal.
+function prebuiltEngine(folder: string, head: string) {
+  const engine = JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8")) as EngineManifest;
+  const manifest = { ...engine, jaal: { version: jaalVersion(), commit: head }, engine_jaal: engine.jaal };
+  return { folder, manifest };
+}
+
+if (import.meta.main) {
+  const flag = (name: string) => {
+    const at = process.argv.indexOf(name);
+    const value = at > 0 ? process.argv[at + 1] : undefined;
+    if (!value) {
+      console.error(`package.ts needs ${name}`);
+      process.exit(1);
+    }
+    return value;
+  };
+  const os = flag("--os");
+  const arch = flag("--arch");
+  const dest = flag("--dest");
+  if (os !== "windows" && os !== "macos") throw new Error(`--os is windows or macos, not ${os}`);
+  const head = run(["git", "rev-parse", "HEAD"], REPO).out.trim();
+  // --engine-dir takes an engine archive an earlier run packed, extracted,
+  // so a UI-only release puts this commit's UI on it without building Chromium.
+  const prebuilt = process.argv.includes("--engine-dir") ? flag("--engine-dir") : undefined;
+  if (prebuilt && os !== "windows") throw new Error("--engine-dir takes a Windows engine");
+  const { folder, manifest } = prebuilt
+    ? prebuiltEngine(prebuilt, head)
+    : packEngine(os, arch, flag("--n"), dest, join(chromiumSrc(), "out", flag("--out")), head);
+  const uiLibrary = manifest.ui_library;
 
   const uiAt = process.argv.indexOf("--ui");
   if (uiAt > 0) {
@@ -188,7 +221,7 @@ if (import.meta.main) {
       ...manifest,
       name: app,
       display_version: displayVersion(jaalVersion()),
-      engine_archive: name,
+      engine_archive: manifest.name,
       files: listFiles(appFolder).filter((file) => file.path !== "manifest.json"),
     };
     writeFileSync(join(appFolder, "manifest.json"), `${JSON.stringify(appManifest, null, 2)}

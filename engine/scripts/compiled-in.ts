@@ -14,9 +14,10 @@ const compileScripts = [
 ];
 const cppSource = /\.(?:c|cc|cpp|h|hh|hpp|m|mm)$/;
 
-type RunView = {
+export type RunView = {
   headSha: string;
   workflowName: string;
+  displayTitle?: string;
   args: string;
   jobs: { name: string; steps: { name: string; conclusion: string }[] }[];
 };
@@ -109,10 +110,11 @@ export function compiledInProblem(
   }
 }
 
-export function checkCompiledIn(runId: string, repository: string, head: string, args: string): string | undefined {
-  if (!/^\d+$/.test(runId)) return `--compiled-in takes a workflow run ID, not ${runId}.`;
+// Reads a workflow run, with the GN args its build job used, and fetches its
+// head commit. Returns why it could not as a string.
+export function readRun(runId: string, repository: string): RunView | string {
   const gh = (...flags: string[]) => run(["gh", "run", "view", runId, "--repo", repository, ...flags], REPO, { allowFail: true });
-  const view = gh("--json", "headSha,workflowName,jobs");
+  const view = gh("--json", "headSha,workflowName,displayTitle,jobs");
   if (!view.ok) return `Could not read run ${runId}: ${view.err.trim()}`;
   const parsed = JSON.parse(view.out) as Omit<RunView, "args" | "jobs"> & { jobs: (RunView["jobs"][number] & { databaseId: number })[] };
   const build = parsed.jobs.find((job) => job.name === "build");
@@ -123,5 +125,12 @@ export function checkCompiledIn(runId: string, repository: string, head: string,
   const known = () => run(["git", "cat-file", "-e", `${parsed.headSha}^{commit}`], REPO, { allowFail: true }).ok;
   if (!known()) run(["git", "fetch", "--quiet", "origin", parsed.headSha], REPO, { allowFail: true });
   if (!known()) return `Could not fetch ${parsed.headSha}, the head of run ${runId}.`;
-  return compiledInProblem({ ...parsed, args: runArgs }, head, args, (base) => engineChanges(base, head));
+  return { ...parsed, args: runArgs };
+}
+
+export function checkCompiledIn(runId: string, repository: string, head: string, args: string): string | undefined {
+  if (!/^\d+$/.test(runId)) return `--compiled-in takes a workflow run ID, not ${runId}.`;
+  const view = readRun(runId, repository);
+  if (typeof view === "string") return view;
+  return compiledInProblem(view, head, args, (base) => engineChanges(base, head));
 }

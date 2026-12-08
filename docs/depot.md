@@ -32,6 +32,28 @@ The workflows build the Rust UI, sync Chromium at [the locked commit](../engine/
 
 Download the build log even when a run fails. Check the selected toolchain and available disk space before retrying a cold build. If Mac build logs fail in `//jaal`, check the platform guards and bundle work in the [Mac port plan](engine-mac.md).
 
+## UI-only releases
+
+When nothing that builds the engine has changed, a release can ship new `jaal-ui`, `jaal-launcher` and `jaal-ai` builds on the engine an earlier Windows run built. [release-windows.yml](../.github/workflows/release-windows.yml) skips the Chromium checkout and build. It downloads the engine artifact, builds the Rust side, packs with Velopack, runs "Check the optimized browser" and drafts the release from `main`.
+
+```sh
+bun run version:next                  # bumps VERSION and starts docs/releases/<version>.md
+bun engine/scripts/depot.ts --ui-only --engine-run <run ID>
+```
+
+`--engine-run` names an Engine (Windows) run, or an earlier UI-only run, which keeps its own copy of the engine. `depot.ts` refuses the dispatch in these cases:
+
+- The engine run did not pass "Compile jaal sources and standalone headers" and "Build the engine" with the same `--args`.
+- An engine input changed since the run's commit. This is the `--compiled-in` comparison: `engine/` outside `engine/scripts/`, the scripts that build the tree, and `engine-windows.yml`. C++ comment and whitespace edits don't count. Any change to `engine-windows.yml` makes older engines unusable, so the next release needs a full build.
+- The run has no engine artifact for the pinned Chromium, or the artifact has expired.
+- `docs/releases/<VERSION>.md` has no list items, a GitHub release for `VERSION` already exists, or the delta run packaged the same `VERSION`.
+
+The workflow checks the engine again before it builds anything. `ui-release.ts` checks the archive against its SHA-256 and every file against the engine's manifest. It compares the manifest's Chromium version and ABI with `chromium.lock` and `jaal_engine.h` at HEAD, and the engine inputs between the manifest's commit and HEAD.
+
+The workflow runs on `depot-windows-2025-8` ($0.032 a minute, a quarter of the 32-core runner's rate). The UI build and the one-at-a-time browser checks don't use 32 cores. The 4-core runner has 16 GB, enough for the checks' 3 GiB gate, but Chromium checks on 4 cores are untested and may hit their timeouts. Add `--daily` for the 30-minute daily-use check. It is off by default. By default the delta comes from the engine run's update feed, unless that run packaged the same version. Pass `--delta-from-run` to name another run.
+
+GitHub keeps artifacts for 90 days, the most a public repository allows. Each UI-only run uploads the engine again under the same name, which starts a new 90 days, so name the newest UI-only run to keep a long chain going. When the artifact has expired, run a full build.
+
 ## Blacksmith
 
 The Windows release build needs about 60 GiB free; the workflow builds on the runner drive with the most room. Ask Blacksmith about more Windows storage if the preflight fails. To build the Windows daily driver, leave `preflight_only` off and use `windows-x64-release`. The workflow uploads the packages, installs the fallback ZIP, then runs the native checks against the copy installed by Velopack Setup.exe. It runs those checks one at a time on the runner desktop because Chromium's network service can fail to start on an inactive desktop. Builds from a branch leave their packages in Actions. A successful build from `main` creates a draft release.
@@ -45,7 +67,7 @@ The macOS workflow can also stage and ad-hoc sign the app with `-f package_app=t
 - `jaal-<VERSION>-windows-x64` contains the fallback app ZIP, checksum and `install.ps1`. Extract before running the installer.
 - `jaal-updates-windows-x64` contains the Velopack installer and update feed. `build-log-<n>-<os>-<arch>` contains the build output.
 
-For local packaging, use [package.ts](../engine/scripts/package.ts). On Windows `--ui <jaal_ui.dll>` includes the installer ZIP. Bump [VERSION](../VERSION) for each build people install. The Chromium pin is separate.
+For local packaging, use [package.ts](../engine/scripts/package.ts). On Windows `--ui <jaal_ui.dll>` includes the installer ZIP, and `--engine-dir <extracted engine archive>` packs the app from an earlier engine instead of a build folder. Bump [VERSION](../VERSION) with `bun run version:next` for each build people install. The Chromium pin is separate.
 
 ## Windows update feed
 

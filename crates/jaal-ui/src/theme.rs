@@ -21,6 +21,20 @@ pub const SIDEBAR_MAX_WIDTH: i32 = 480;
 pub const PAGE_FRAME: i32 = 8;
 pub const PAGE_RADIUS: f32 = 10.;
 
+/// Compact controls and section headings in sidebar panels.
+pub mod sidebar_panel {
+    pub const CAPTION: f32 = 12.;
+    pub const COMPACT_CAPTION: f32 = 11.;
+    pub const BODY: f32 = 13.5;
+    pub const TITLE: f32 = 16.;
+    pub const GAP: f32 = 4.;
+    pub const PADDING: f32 = 12.;
+    pub const BUTTON_RADIUS: f32 = 7.;
+    pub const BUTTON_HEIGHT: f32 = 28.;
+    pub const ROW_HEIGHT: f32 = 36.;
+    pub const PREVIEW_HEIGHT: f32 = 224.;
+}
+
 /// What the design's `system-ui` resolves to on Windows 11.
 #[cfg(not(target_os = "macos"))]
 pub const FONT: &str = "Segoe UI Variable Text";

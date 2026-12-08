@@ -303,6 +303,7 @@ impl Shell {
             SavePasswords => pref_switch("save_passwords"),
             Import => button("Import", "Bring passwords from another browser"),
             Extensions => button("Manage", "Enable, configure or remove extensions"),
+            AiEnabled => on(self.settings.ai_enabled),
             Codex => status(&self.provider_status.0),
             Claude => status(&self.provider_status.1),
             DefaultModel => text(
@@ -347,6 +348,10 @@ impl Shell {
             }
             Setting::NewTabs => {
                 settings.new_tabs_at_top = value == "true";
+                self.save_settings(settings)
+            }
+            Setting::AiEnabled => {
+                settings.ai_enabled = value == "true";
                 self.save_settings(settings)
             }
             Setting::DefaultModel => {

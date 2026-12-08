@@ -77,6 +77,8 @@ pub mod size {
     pub const CHIP: f32 = 20.;
     /// Icons and favicons in rows, buttons and menus.
     pub const ICON: f32 = 16.;
+    /// The icon above an empty state's title.
+    pub const ICON_LARGE: f32 = 24.;
 }
 
 /// Type styles as methods, so a size always comes with its line height:

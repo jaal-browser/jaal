@@ -1,7 +1,7 @@
 use gpui::{
-    Context, DispatchPhase, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
-    MouseUpEvent, ScrollWheelEvent, Window, canvas, div, linear_color_stop, linear_gradient,
-    prelude::*, px, uniform_list,
+    Context, DispatchPhase, KeyDownEvent, MouseButton, MouseDownEvent, MouseExitEvent,
+    MouseMoveEvent, MouseUpEvent, ScrollWheelEvent, Window, canvas, div, linear_color_stop,
+    linear_gradient, prelude::*, px, uniform_list,
 };
 use jaal_engine::TabCommand;
 use jaal_shared::bench::{frames_enabled, mark};
@@ -37,6 +37,9 @@ impl Shell {
         if self.step_color_change() {
             window.request_animation_frame();
         }
+        // The drag's clock, auto-scroll and hover beats, before the rows
+        // are laid out and measure themselves again.
+        self.drag_frame(window, cx);
         let theme = self.theme.clone();
         let rows = self.rows.clone();
         let row_ink = theme.ink_2;
@@ -116,6 +119,9 @@ impl Shell {
             .text_color(theme.ink)
             .key_context(SIDEBAR_CONTEXT)
             .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                this.sidebar_key(event, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &NextSidebarControl, window, _| {
                 if this.menu.is_none() && this.renaming.is_none() {
                     window.focus_next();
@@ -277,6 +283,7 @@ impl Shell {
                         .size_full(),
                     )
             })
+            .children(self.render_favorites(cx))
             .child(self.render_lists(window, cx))
             .when(!rows.is_empty(), |sidebar| {
                 sidebar
@@ -343,7 +350,8 @@ impl Shell {
                 })
             })
             .child(self.render_foot(cx))
-            .children(self.render_favorite_drop(cx))
+            .children(self.render_favorite_drop())
+            .children(self.render_drag_layer(cx))
             .when(!self.native_modal, |sidebar| {
                 sidebar.children(self.render_overlay(window, cx))
             })

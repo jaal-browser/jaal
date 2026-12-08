@@ -1,14 +1,18 @@
 //! The sidebar's lists (docs/design/jaal.html): favorites, the active
 //! space's pinned tabs and folders, Today, and the space switcher. Every
-//! entry can be dragged to another list or another space, and right-clicked
-//! for its menu.
+//! entry can be dragged to another list or another space (drag_view.rs),
+//! selected with Ctrl and Shift, and right-clicked for its menu.
 //!
 //! The lists live in `Layout` (sidebar.rs). The tabs live in the engine; this
 //! file keeps track of each open tab's place and of the window's tab order,
 //! and saves both whenever they change.
 
+mod favorites;
+
+use super::drag_view::{Mark, lifted_shadow};
 use super::{Shell, TabClose, TabRow};
 use crate::command_bar::BarMode;
+use crate::drag::{self, Dragged, PinRow, SlotKind, Target};
 use crate::icons;
 use crate::log;
 use crate::menu::{self, Action, Entry, OpenMenu};
@@ -16,7 +20,6 @@ use crate::motion;
 use crate::sidebar::{self, Id, Node, Place, Saved, Spot};
 use crate::space_editor::{self, Mode, SpaceEditor};
 use crate::text_input::{TextInput, TextInputEvent};
-use crate::theme::Theme;
 use gpui::{
     AnimationExt, AnyElement, ClipboardItem, Context, Focusable, FontWeight, KeyBinding,
     MouseButton, MouseDownEvent, SharedString, Window, actions, anchored, deferred, div, point,
@@ -41,57 +44,7 @@ pub fn bind_keys(cx: &mut gpui::App) {
     ]);
 }
 use jaal_engine::Tab;
-
-/// What is being dragged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Dragged {
-    /// A tab from Today.
-    Tab(Tab),
-    /// A pinned item or folder.
-    Node(Id),
-    Favorite(Id),
-}
-
-/// Where it is dropped.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Target {
-    /// Before this Today tab.
-    TodayTab(Tab),
-    TodayEnd,
-    /// Before this pinned item, or into this folder.
-    Node(Id),
-    PinnedEnd,
-    /// Before this favorite.
-    Favorite(Id),
-    FavoritesEnd,
-    /// To the end of this space.
-    Space(Id),
-}
-
-/// What follows the pointer while a row is dragged.
-pub struct DragPreview {
-    title: SharedString,
-    theme: Theme,
-}
-
-impl Render for DragPreview {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = &self.theme;
-        div()
-            .w(px(180.))
-            .h(px(30.))
-            .px(px(9.))
-            .flex()
-            .items_center()
-            .rounded(px(8.))
-            .bg(theme.raised)
-            .shadow(theme.raised_shadow.clone())
-            .font_family(crate::theme::FONT)
-            .text_size(px(13.))
-            .text_color(theme.ink)
-            .child(div().truncate().child(self.title.clone()))
-    }
-}
+use std::collections::HashSet;
 
 /// A row in the sidebar's lists: the design's 34 DIPs, as asked on
 /// 2026-12-03 ("the tabs' text and height a little larger").
@@ -99,9 +52,8 @@ pub(super) const ROW: f32 = 34.;
 /// Their titles.
 pub(super) const ROW_TEXT: f32 = 13.5;
 
-/// Favorites are big tiles, three to a row.
-const FAVORITE_COLUMNS: usize = 3;
-const FAVORITE_GAP: f32 = 7.;
+/// Favorites are big tiles; sidebar::favorite_columns says how many to a
+/// row.
 const FAVORITE_HEIGHT: f32 = 44.;
 impl Shell {
     // Places and tab order ------------------------------------------------
@@ -139,6 +91,14 @@ impl Shell {
     }
 
     pub(super) fn on_tab_moved(&mut self, tab: Tab, index: usize) {
+        // A move the sidebar made itself is already in the strip; applying it
+        // again after later moves could undo them. Chrome reports moves in
+        // the order they were asked for, so another move in between (a new
+        // tab going to the top) leaves the queue as it is.
+        if self.expected_moves.front() == Some(&(tab, index)) {
+            self.expected_moves.pop_front();
+            return;
+        }
         self.strip.retain(|other| *other != tab);
         let index = index.min(self.strip.len());
         self.strip.insert(index, tab);
@@ -725,30 +685,6 @@ impl Shell {
         entries
     }
 
-    fn favorite_menu(&self, saved: &Saved) -> Vec<Entry> {
-        let mut entries = vec![
-            Entry::item(
-                Some(icons::LINK),
-                "Copy link",
-                Action::CopyLink(saved.url.clone()),
-            ),
-            Entry::item(
-                Some(icons::STAR),
-                "Remove from favorites",
-                Action::RemoveFavorite(saved.id),
-            ),
-        ];
-        if let Some(tab) = self.tab_for(Place::Favorite(saved.id)) {
-            entries.push(Entry::Separator);
-            entries.push(Entry::item(
-                Some(icons::CLOSE),
-                "Close tab",
-                Action::CloseTab(tab),
-            ));
-            entries.extend(self.ask_menu_entry(tab));
-        }
-        entries
-    }
     fn space_menu(&self, id: Id) -> Vec<Entry> {
         let mut entries = vec![
             Entry::item(Some(icons::SPACES), "Edit space", Action::EditSpace(id)),
@@ -780,10 +716,10 @@ impl Shell {
             Action::CloseTab(tab) => self.close_tab_in_place(tab),
             Action::UnloadTab(tab) => self.request_tab_close(tab, TabClose::Unload),
             Action::MoveTabToFolder(tab, folder) => {
-                self.drop_on(Target::Node(folder), Dragged::Tab(tab), cx)
+                self.drop_on(Target::Into(folder), Dragged::Tab(tab), cx);
             }
             Action::MoveNodeToFolder(id, folder) => {
-                self.drop_on(Target::Node(folder), Dragged::Node(id), cx)
+                self.drop_on(Target::Into(folder), Dragged::Node(id), cx);
             }
             Action::MuteTab(tab, mute) => {
                 let action = if mute {
@@ -799,10 +735,18 @@ impl Shell {
             Action::HideSidebar => self.run_shortcut(super::Shortcut::ToggleSidebar, window, cx),
             Action::SidebarRight(right) => self.set_sidebar_right(right, cx),
             Action::Snooze(tab, wake, label) => self.snooze_tab(tab, wake, label, cx),
-            Action::PinTab(tab) => self.drop_on(Target::PinnedEnd, Dragged::Tab(tab), cx),
-            Action::FavoriteTab(tab) => self.drop_on(Target::FavoritesEnd, Dragged::Tab(tab), cx),
-            Action::FavoriteItem(id) => self.drop_on(Target::FavoritesEnd, Dragged::Node(id), cx),
-            Action::Unpin(id) => self.drop_on(Target::TodayEnd, Dragged::Node(id), cx),
+            Action::PinTab(tab) => {
+                self.drop_on(Target::PINNED_END, Dragged::Tab(tab), cx);
+            }
+            Action::FavoriteTab(tab) => {
+                self.drop_on(Target::FavoritesEnd, Dragged::Tab(tab), cx);
+            }
+            Action::FavoriteItem(id) => {
+                self.drop_on(Target::FavoritesEnd, Dragged::Node(id), cx);
+            }
+            Action::Unpin(id) => {
+                self.drop_on(Target::TodayEnd, Dragged::Node(id), cx);
+            }
             Action::RemoveFavorite(id) => {
                 if let Some(tab) = self.tab_for(Place::Favorite(id)) {
                     self.places
@@ -811,27 +755,16 @@ impl Shell {
                 self.layout.take_favorite(id);
             }
             Action::MoveTabToSpace(tab, space) => {
-                self.drop_on(Target::Space(space), Dragged::Tab(tab), cx)
+                self.drop_on(Target::Space(space), Dragged::Tab(tab), cx);
             }
             Action::MoveNodeToSpace(id, space) => {
-                self.drop_on(Target::Space(space), Dragged::Node(id), cx)
+                self.drop_on(Target::Space(space), Dragged::Node(id), cx);
             }
             Action::NewFolder(before) => {
-                let id = self.layout.new_id();
                 let space = before
                     .and_then(|id| self.layout.space_of_node(id))
                     .unwrap_or(self.layout.active_space);
-                // Each new folder takes the color after the last one made,
-                // so folders side by side tell apart.
-                let color = self.last_folder_color.next();
-                self.last_folder_color = color;
-                let folder = Node::Folder {
-                    id,
-                    title: "New folder".into(),
-                    open: true,
-                    children: Vec::new(),
-                    color,
-                };
+                let (id, folder) = self.new_folder();
                 self.layout
                     .put_node(space, folder, before.map(Spot::Before).unwrap_or(Spot::End));
                 self.start_rename(id, cx);
@@ -852,6 +785,12 @@ impl Shell {
             Action::NewSpace => self.new_space(window, cx),
             Action::EditSpace(id) => self.open_space_editor(id, Mode::Edit, window, cx),
             Action::DeleteSpace(id) => self.delete_space(id, cx),
+            Action::FolderFromSelection
+            | Action::MoveSelectionToSpace(_)
+            | Action::PinSelection
+            | Action::UnpinSelection
+            | Action::FavoriteSelection
+            | Action::CloseSelection => self.run_selection_action(&action, cx),
         }
         self.save_layout();
         self.schedule_tab_strip_sync(cx);
@@ -889,7 +828,7 @@ impl Shell {
         }
     }
 
-    fn close_pin(&mut self, id: Id, cx: &mut Context<Self>) {
+    pub(super) fn close_pin(&mut self, id: Id, cx: &mut Context<Self>) {
         if let Some(tab) = self.tab_for(Place::Pinned(id)) {
             self.close_tab_in_place(tab);
         } else {
@@ -897,7 +836,7 @@ impl Shell {
         }
     }
 
-    fn start_rename(&mut self, id: Id, cx: &mut Context<Self>) {
+    pub(super) fn start_rename(&mut self, id: Id, cx: &mut Context<Self>) {
         let Some(Node::Folder { title, .. }) = self.layout.node_mut(id) else {
             return;
         };
@@ -940,12 +879,19 @@ impl Shell {
     // Drag and drop -------------------------------------------------------
 
     /// What a drop does. The menus use it too: "Pin" is a drop on the pinned
-    /// list, "Move to" a drop on a space.
+    /// list, "Move to" a drop on a space. Returns the row it became, when it
+    /// is still in the sidebar. Its tab stays the same tab: a page only
+    /// loads when a sleeping pinned item or favorite goes to Today.
     #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
-    pub(super) fn drop_on(&mut self, target: Target, dragged: Dragged, cx: &mut Context<Self>) {
+    pub(super) fn drop_on(
+        &mut self,
+        target: Target,
+        dragged: Dragged,
+        cx: &mut Context<Self>,
+    ) -> Option<Dragged> {
         log(&format!("ui: drop {dragged:?} on {target:?}"));
         let active = self.layout.active_space;
-        match target {
+        let row = match target {
             Target::TodayTab(_) | Target::TodayEnd => {
                 let tab = match dragged {
                     Dragged::Tab(tab) => Some(tab),
@@ -965,30 +911,27 @@ impl Shell {
                         .take_favorite(id)
                         .and_then(|saved| self.wake(Place::Favorite(saved.id), &saved.url, cx)),
                 };
-                if let Some(tab) = tab {
-                    self.places.insert(tab, Place::Today(active));
-                    self.move_before(
-                        tab,
-                        if let Target::TodayTab(before) = target {
-                            Some(before)
-                        } else {
-                            None
-                        },
-                    );
-                }
-            }
-            Target::Node(_) | Target::PinnedEnd => {
-                let spot = match target {
-                    Target::Node(id) => match self.layout.node_mut(id) {
-                        Some(Node::Folder { .. }) => Spot::Into(id),
-                        _ => Spot::Before(id),
+                let tab = tab?;
+                self.places.insert(tab, Place::Today(active));
+                self.move_before(
+                    tab,
+                    match target {
+                        Target::TodayTab(before) if before != tab => Some(before),
+                        _ => None,
                     },
-                    _ => Spot::End,
+                );
+                Some(Dragged::Tab(tab))
+            }
+            Target::Pinned { .. } | Target::Into(_) => {
+                let folder = match target {
+                    Target::Into(folder) => Some(folder),
+                    Target::Pinned { parent, .. } => parent,
+                    _ => None,
                 };
-                let space = match target {
-                    Target::Node(id) => self.layout.space_of_node(id).unwrap_or(active),
-                    _ => active,
-                };
+                let space = folder
+                    .and_then(|folder| self.layout.space_of_node(folder))
+                    .unwrap_or(active);
+                let spot = target.spot();
                 match dragged {
                     Dragged::Tab(tab) => {
                         if matches!(self.places.get(&tab), Some(Place::Today(_)))
@@ -997,23 +940,26 @@ impl Shell {
                             self.record_cleanup_move(tab, space, Some(folder));
                         }
                         let saved = self.saved_from_tab(tab);
-                        self.places.insert(tab, Place::Pinned(saved.id));
+                        let id = saved.id;
+                        self.places.insert(tab, Place::Pinned(id));
                         self.layout.put_node(space, Node::Item(saved), spot);
+                        Some(Dragged::Node(id))
                     }
                     Dragged::Node(id) => {
-                        if Target::Node(id) != target
-                            && let Some(node) = self.layout.take_node(id)
-                        {
-                            self.layout.put_node(space, node, spot);
+                        if folder == Some(id) || spot == Spot::Before(id) {
+                            return Some(Dragged::Node(id));
                         }
+                        let node = self.layout.take_node(id)?;
+                        self.layout.put_node(space, node, spot);
+                        Some(Dragged::Node(id))
                     }
                     Dragged::Favorite(id) => {
-                        if let Some(saved) = self.layout.take_favorite(id) {
-                            if let Some(tab) = self.tab_for(Place::Favorite(id)) {
-                                self.places.insert(tab, Place::Pinned(id));
-                            }
-                            self.layout.put_node(space, Node::Item(saved), spot);
+                        let saved = self.layout.take_favorite(id)?;
+                        if let Some(tab) = self.tab_for(Place::Favorite(id)) {
+                            self.places.insert(tab, Place::Pinned(id));
                         }
+                        self.layout.put_node(space, Node::Item(saved), spot);
+                        Some(Dragged::Node(id))
                     }
                 }
             }
@@ -1025,17 +971,21 @@ impl Shell {
                 match dragged {
                     Dragged::Tab(tab) => {
                         let saved = self.saved_from_tab(tab);
-                        self.places.insert(tab, Place::Favorite(saved.id));
+                        let id = saved.id;
+                        self.places.insert(tab, Place::Favorite(id));
                         self.layout.put_favorite(saved, before);
+                        Some(Dragged::Favorite(id))
                     }
                     Dragged::Node(id) => {
-                        if let Some(Node::Item(saved)) = self.layout.node_mut(id).cloned() {
-                            self.layout.take_node(id);
-                            if let Some(tab) = self.tab_for(Place::Pinned(id)) {
-                                self.places.insert(tab, Place::Favorite(id));
-                            }
-                            self.layout.put_favorite(saved, before);
+                        let Some(Node::Item(saved)) = self.layout.node(id).cloned() else {
+                            return None;
+                        };
+                        self.layout.take_node(id);
+                        if let Some(tab) = self.tab_for(Place::Pinned(id)) {
+                            self.places.insert(tab, Place::Favorite(id));
                         }
+                        self.layout.put_favorite(saved, before);
+                        Some(Dragged::Favorite(id))
                     }
                     Dragged::Favorite(id) => {
                         if before != Some(id)
@@ -1043,40 +993,62 @@ impl Shell {
                         {
                             self.layout.put_favorite(saved, before);
                         }
+                        Some(Dragged::Favorite(id))
                     }
                 }
             }
-            Target::Space(space) => match dragged {
-                Dragged::Tab(tab) => {
-                    if matches!(self.places.get(&tab), Some(Place::Today(source)) if *source != space)
-                    {
-                        self.record_cleanup_move(tab, space, None);
-                    }
-                    if self.places.get(&tab) == Some(&Place::Today(active))
-                        && Some(tab) == self.active
-                    {
-                        self.hold_space = true;
-                        if let Some(other) = self
-                            .today_tabs(active)
-                            .into_iter()
-                            .find(|other| *other != tab)
+            Target::Space(space) => {
+                match dragged {
+                    Dragged::Tab(tab) => {
+                        if matches!(self.places.get(&tab), Some(Place::Today(source)) if *source != space)
                         {
-                            let _ = self.engine.activate_tab(other);
+                            self.record_cleanup_move(tab, space, None);
+                        }
+                        if self.places.get(&tab) == Some(&Place::Today(active))
+                            && Some(tab) == self.active
+                            && space != active
+                        {
+                            self.hold_space = true;
+                            if let Some(other) = self
+                                .today_tabs(active)
+                                .into_iter()
+                                .find(|other| *other != tab)
+                            {
+                                let _ = self.engine.activate_tab(other);
+                            }
+                        }
+                        self.places.insert(tab, Place::Today(space));
+                    }
+                    Dragged::Node(id) => {
+                        if let Some(node) = self.layout.take_node(id) {
+                            self.layout.put_node(space, node, Spot::End);
                         }
                     }
-                    self.places.insert(tab, Place::Today(space));
+                    Dragged::Favorite(_) => {}
                 }
-                Dragged::Node(id) => {
-                    if let Some(node) = self.layout.take_node(id) {
-                        self.layout.put_node(space, node, Spot::End);
-                    }
-                }
-                Dragged::Favorite(_) => {}
-            },
-        }
-        self.save_layout();
+                (space == active).then_some(dragged)
+            }
+        };
         self.schedule_tab_strip_sync(cx);
-        cx.notify();
+        row
+    }
+
+    /// A new, open folder that isn't anywhere yet, in the color after the
+    /// last one made, so folders side by side tell apart.
+    pub(super) fn new_folder(&mut self) -> (Id, Node) {
+        let id = self.layout.new_id();
+        let color = self.last_folder_color.next();
+        self.last_folder_color = color;
+        (
+            id,
+            Node::Folder {
+                id,
+                title: "New folder".into(),
+                open: true,
+                children: Vec::new(),
+                color,
+            },
+        )
     }
 
     /// A favorite or pinned item for an open tab, from what it shows now.
@@ -1103,7 +1075,8 @@ impl Shell {
     }
 
     /// Moves a tab in the engine's order to just before `before`, or to the
-    /// end.
+    /// end. The sidebar's copy of the order changes at once, so the drop
+    /// shows in the next frame instead of when the engine's event comes.
     fn move_before(&mut self, tab: Tab, before: Option<Tab>) {
         let Some(from) = self.strip.iter().position(|other| *other == tab) else {
             return;
@@ -1116,8 +1089,11 @@ impl Shell {
                 Some(target) => target,
                 None => self.strip.len() - 1,
             };
-        if to != from {
-            let _ = self.engine.move_tab(tab, to);
+        if to != from && self.engine.move_tab(tab, to).is_ok() {
+            self.strip.remove(from);
+            self.strip.insert(to, tab);
+            self.expected_moves.push_back((tab, to));
+            self.save_layout();
         }
     }
 
@@ -1139,153 +1115,79 @@ impl Shell {
 
     // Rendering -----------------------------------------------------------
 
-    /// Drag, drop and right-click for one sidebar entry.
+    /// Press (which may become a drag) and right-click for one sidebar row.
+    /// A right-click on a row of a selection opens the selection's menu.
     fn interactive(
         &self,
         element: gpui::Stateful<gpui::Div>,
-        dragged: Dragged,
-        target: Target,
-        title: SharedString,
+        row: Dragged,
         menu: Vec<Entry>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let theme = self.theme.clone();
-        let accent_fill = self.theme.accent_fill;
         element
-            .on_drag(dragged, move |_, _, _, cx| {
-                let title = title.clone();
-                let theme = theme.clone();
-                cx.new(|_| DragPreview { title, theme })
-            })
-            .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill))
-            .on_drop(
-                cx.listener(move |this, dragged: &Dragged, _, cx| {
-                    this.drop_on(target, *dragged, cx)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.press_row(row, event, window, cx)
                 }),
             )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.open_menu(menu.clone(), event, window, cx)
+                    let entries = if this.selection.len() > 1 && this.selection.contains(row) {
+                        this.selection_menu()
+                    } else {
+                        menu.clone()
+                    };
+                    this.open_menu(entries, event, window, cx)
                 }),
             )
     }
 
-    /// A drop zone that shows only while something is dragged.
-    fn drop_zone(
+    /// A list row's surface: raised when its tab is the active one, tinted
+    /// when selected, and, just after a drop, still a little lifted.
+    fn row_surface(
         &self,
-        id: &'static str,
-        text: &'static str,
-        target: Target,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+        element: gpui::Stateful<gpui::Div>,
+        row: Dragged,
+        active: bool,
+    ) -> gpui::Stateful<gpui::Div> {
         let theme = &self.theme;
-        let accent_fill = theme.accent_fill;
-        div()
-            .id(id)
-            .h(px(30.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(8.))
-            .border_1()
-            .border_dashed()
-            .border_color(theme.line)
-            .text_size(px(12.))
-            .text_color(theme.ink_3)
-            .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill))
-            .on_drop(
-                cx.listener(move |this, dragged: &Dragged, _, cx| {
-                    this.drop_on(target, *dragged, cx)
-                }),
-            )
-            .child(text)
-    }
-
-    fn render_favorites(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme.clone();
-        if self.layout.favorites.is_empty() {
-            // While a drag is on, render_favorite_drop shows where to drop.
-            return div().into_any_element();
-        }
-        let inner = self.sidebar_width() as f32 - 20.;
-        let width =
-            (inner - FAVORITE_GAP * (FAVORITE_COLUMNS as f32 - 1.)) / FAVORITE_COLUMNS as f32;
-        let tiles: Vec<AnyElement> = self
-            .layout
-            .favorites
-            .iter()
-            .map(|saved| {
-                let id = saved.id;
-                let place = Place::Favorite(id);
-                let tab = self.tab_for(place);
-                let active = self.library_view.is_none() && tab.is_some() && tab == self.active;
-                let live = tab.and_then(|tab| self.row_for(tab));
-                let url = saved.url.clone();
-                let tile = div()
-                    .id(("favorite", id as usize))
-                    .w(px(width))
-                    .h(px(FAVORITE_HEIGHT))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(11.))
-                    .when(active, |tile| {
-                        tile.bg(theme.raised).shadow(theme.raised_shadow.clone())
-                    })
-                    .when(!active, |tile| {
-                        tile.bg(theme.tile)
-                            .border_1()
-                            .border_color(theme.tile_edge)
-                            .hover(|style| style.bg(theme.tile_hover))
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_place(place, &url, cx)))
-                    .child(self.page_favicon("favorite", &saved.url, live));
-                self.interactive(
-                    tile,
-                    Dragged::Favorite(id),
-                    Target::Favorite(id),
-                    saved.title.clone().into(),
-                    self.favorite_menu(saved),
-                    cx,
-                )
-                .with_animation(("favorite-in", id as usize), motion::pop_in(), |tile, t| {
-                    let t = motion::pop(t);
-                    tile.opacity(t.clamp(0., 1.))
-                        .relative()
-                        .top(px(motion::mix(4., 0., t)))
-                })
-                .into_any_element()
+        let selected = self.selection.contains(row);
+        let settle = self.settle_lift(row);
+        let (raised, raised_shadow, fill_hover) =
+            (theme.raised, theme.raised_shadow.clone(), theme.fill_hover);
+        element
+            .when(active, |row| row.bg(raised).shadow(raised_shadow))
+            .when(selected, |row| row.bg(theme.accent_fill))
+            .when(!active && !selected, |row| {
+                row.hover(move |style| style.bg(fill_hover))
             })
-            .collect();
-        let accent_fill = theme.accent_fill;
-        div()
-            .id("favorites")
-            .mt(px(10.))
-            .mb(px(2.))
-            .flex()
-            .flex_wrap()
-            .gap(px(FAVORITE_GAP))
-            .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill).rounded(px(10.)))
-            .on_drop(cx.listener(|this, dragged: &Dragged, _, cx| {
-                this.drop_on(Target::FavoritesEnd, *dragged, cx)
-            }))
-            .children(tiles)
-            .into_any_element()
+            .when_some(settle.filter(|_| !active && !selected), |row, t| {
+                let mut surface = raised;
+                surface.a *= t;
+                row.bg(surface)
+            })
+            .when_some(settle, |row, t| row.shadow(lifted_shadow(theme, t)))
     }
 
     fn render_space_label(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
         let space = self.layout.active();
         let id = space.id;
-        let accent_fill = theme.accent_fill;
+        let lifted = self.lifted_rows();
+        let first = space
+            .pinned
+            .iter()
+            .map(|node| node.id())
+            .find(|id| !lifted.contains(&Dragged::Node(*id)));
+        self.mark_kind(Mark::Label, SlotKind::Label { first });
         // With nothing pinned there is no list to drop into: while a tab is
         // dragged, the name says it takes one.
-        let drop_hint = space.pinned.is_empty() && cx.has_active_drag();
+        let drop_hint = space.pinned.is_empty() && self.dragging();
         div()
             .id("space-label")
+            .relative()
             .mt(px(14.))
             .h(px(24.))
             .flex_none()
@@ -1297,10 +1199,6 @@ impl Shell {
             .text_size(px(11.5))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(theme.ink_2)
-            .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill))
-            .on_drop(cx.listener(|this, dragged: &Dragged, _, cx| {
-                this.drop_on(Target::PinnedEnd, *dragged, cx)
-            }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -1331,19 +1229,41 @@ impl Shell {
                         .child("Drop to pin"),
                 )
             })
+            .child(self.measure(Mark::Label))
     }
 
+    /// The active space's pinned list, without the lifted rows, with a gap
+    /// where they would land.
     fn render_pinned(&self, cx: &mut Context<Self>) -> AnyElement {
         let space = self.layout.active();
-        if space.pinned.is_empty() {
+        let lifted: HashSet<Id> = self
+            .lifted_rows()
+            .into_iter()
+            .filter_map(|row| match row {
+                Dragged::Node(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        let rows = drag::pinned_rows(&space.pinned, &lifted, self.drop_target());
+        if rows.is_empty() {
             // Nothing pinned takes no room, as in Arc and Zen. The space's
             // name above is where a tab drops to be pinned.
             return div().into_any_element();
         }
-        let rows: Vec<AnyElement> = sidebar::visible(&space.pinned)
+        let rows: Vec<AnyElement> = rows
             .into_iter()
             .enumerate()
-            .map(|(index, (depth, node))| self.render_node(index, depth, node, cx))
+            .map(|(index, row)| match row {
+                PinRow::Node { depth, node, facts } => {
+                    let id = node.id();
+                    self.mark_kind(
+                        Mark::Row(Dragged::Node(id)),
+                        SlotKind::Node { id, depth, facts },
+                    );
+                    self.render_node(index, depth, node, cx)
+                }
+                PinRow::Gap { depth } => self.render_gap(depth),
+            })
             .collect();
         div()
             .flex()
@@ -1362,105 +1282,123 @@ impl Shell {
     ) -> AnyElement {
         let theme = self.theme.clone();
         let id = node.id();
+        let dragged = Dragged::Node(id);
         let row = div()
             .id(("node", id as usize))
             .group("node")
             .h(px(ROW))
             .flex_none()
-            .ml(px(16. * depth as f32))
+            .ml(px(drag::INDENT * depth as f32))
             .px(px(9.))
             .flex()
             .items_center()
             .gap(px(9.))
             .rounded(px(10.))
             .text_size(px(ROW_TEXT));
-        let title: SharedString;
         let element = match node {
-            Node::Folder {
-                title: name,
-                children,
-                open,
-                color,
-                ..
-            } => {
-                let (open, color) = (*open, *color);
-                title = name.clone().into();
-                let renaming = self
-                    .renaming
-                    .as_ref()
-                    .filter(|(renamed, ..)| *renamed == id)
-                    .map(|(_, input, _)| input.clone());
-                row.hover(|style| style.bg(theme.fill_hover))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(Node::Folder { open, .. }) = this.layout.node_mut(id) {
-                            *open = !*open;
-                        }
-                        this.save_layout();
-                        this.schedule_tab_strip_sync(cx);
-                        cx.notify();
-                    }))
-                    .text_color(theme.ink)
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(crate::space_icon::folder(theme.folder(color), open, 16.))
-                    .child(match renaming {
-                        Some(input) => div().flex_1().child(input).into_any_element(),
-                        None => div()
-                            .flex_1()
-                            .truncate()
-                            .child(title.clone())
-                            .into_any_element(),
-                    })
-                    // Closed, a folder says how many pages it holds.
-                    .when(!open, |row| {
-                        row.child(
-                            div()
-                                .text_size(px(11.5))
-                                .font_weight(FontWeight::NORMAL)
-                                .text_color(theme.ink_3)
-                                .child(sidebar::item_count(children).to_string()),
-                        )
-                    })
-            }
+            Node::Folder { .. } => self.folder_row(row, node, cx),
             Node::Item(saved) => {
                 let place = Place::Pinned(id);
                 let tab = self.tab_for(place);
                 let live = tab.and_then(|tab| self.row_for(tab));
                 let active = self.library_view.is_none() && tab.is_some() && tab == self.active;
-                title = live
+                let title = live
                     .map(|row| row.title.clone())
                     .unwrap_or_else(|| saved.title.clone().into());
                 let url = saved.url.clone();
-                row.when(active, |row| {
-                    row.bg(theme.raised).shadow(theme.raised_shadow.clone())
-                })
-                .when(!active, |row| row.hover(|style| style.bg(theme.fill_hover)))
-                .when(tab.is_none(), |row| row.text_color(theme.ink_2))
-                .on_click(cx.listener(move |this, _, _, cx| this.open_place(place, &url, cx)))
-                .child(
-                    div()
-                        .flex_none()
-                        .when(tab.is_none(), |icon| icon.opacity(0.45))
-                        .child(self.page_favicon("pinned", &saved.url, live)),
-                )
-                .child(div().flex_1().min_w_0().truncate().child(title.clone()))
-                .child(self.close_button(
-                    ("close-node", id as usize),
-                    active,
-                    "node",
-                    move |this, cx| this.close_pin(id, cx),
-                    cx,
-                ))
+                self.row_surface(row, dragged, active)
+                    .when(tab.is_none(), |row| row.text_color(theme.ink_2))
+                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                        if !this.click_row(dragged, event.modifiers(), cx) {
+                            this.open_place(place, &url, cx)
+                        }
+                    }))
+                    .child(
+                        div()
+                            .flex_none()
+                            .when(tab.is_none(), |icon| icon.opacity(0.45))
+                            .child(self.page_favicon("pinned", &saved.url, live)),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(title))
+                    .child(self.close_button(
+                        ("close-node", id as usize),
+                        active,
+                        "node",
+                        move |this, cx| this.close_pin(id, cx),
+                        cx,
+                    ))
             }
         };
-        let row = self.interactive(
-            element,
-            Dragged::Node(id),
-            Target::Node(id),
-            title,
-            self.node_menu(node),
-            cx,
-        );
-        self.arrive(row, ("node-in", id as usize), index)
+        let row = self.interactive(element, dragged, self.node_menu(node), cx);
+        self.slide(
+            Mark::Row(dragged),
+            self.arrive(row, ("node-in", id as usize), index),
+        )
+    }
+
+    /// A folder's row: its icon opens while rows are held over it.
+    fn folder_row(
+        &self,
+        row: gpui::Stateful<gpui::Div>,
+        node: &Node,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let theme = self.theme.clone();
+        let id = node.id();
+        let dragged = Dragged::Node(id);
+        let Node::Folder {
+            title: name,
+            children,
+            open,
+            color,
+            ..
+        } = node
+        else {
+            return row;
+        };
+        let (open, color) = (*open, *color);
+        let title: SharedString = name.clone().into();
+        let renaming = self
+            .renaming
+            .as_ref()
+            .filter(|(renamed, ..)| *renamed == id)
+            .map(|(_, input, _)| input.clone());
+        // Rows held over a folder's middle go into it.
+        let into = self.drop_target() == Some(Target::Into(id));
+        self.row_surface(row, dragged, false)
+            .when(into, |row| row.bg(theme.accent_fill))
+            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                if this.click_row(dragged, event.modifiers(), cx) {
+                    return;
+                }
+                if let Some(Node::Folder { open, .. }) = this.layout.node_mut(id) {
+                    *open = !*open;
+                }
+                this.save_layout();
+                this.schedule_tab_strip_sync(cx);
+                cx.notify();
+            }))
+            .text_color(if into { theme.accent_ink } else { theme.ink })
+            .font_weight(FontWeight::MEDIUM)
+            .child(crate::space_icon::folder(
+                theme.folder(color),
+                open || into,
+                16.,
+            ))
+            .child(match renaming {
+                Some(input) => div().flex_1().child(input).into_any_element(),
+                None => div().flex_1().truncate().child(title).into_any_element(),
+            })
+            // Closed, a folder says how many pages it holds.
+            .when(!open, |row| {
+                row.child(
+                    div()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(theme.ink_3)
+                        .child(sidebar::item_count(children).to_string()),
+                )
+            })
     }
 
     /// The cross that closes a row's tab. It shows on the active row and on
@@ -1508,7 +1446,6 @@ impl Shell {
 
     fn render_today_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
-        let accent_fill = theme.accent_fill;
         div()
             .id("today")
             .h(px(28.))
@@ -1519,10 +1456,6 @@ impl Shell {
             .gap(px(8.))
             .text_size(px(11.))
             .text_color(theme.ink_3)
-            .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill))
-            .on_drop(cx.listener(|this, dragged: &Dragged, _, cx| {
-                this.drop_on(Target::TodayEnd, *dragged, cx)
-            }))
             .child("Today")
             .child(div().flex_1().h(px(1.)).bg(theme.line))
             .child(self.render_cleanup_button(cx))
@@ -1537,14 +1470,21 @@ impl Shell {
             )
     }
 
+    /// A tab's row. `slot` is the tab shown below it, past any gap, when
+    /// the row is a place in Today; a thread's tabs have none.
     pub(super) fn render_today_tab(
         &self,
         index: usize,
         row: &TabRow,
+        slot: Option<Option<Tab>>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme.clone();
         let tab = row.tab;
+        let dragged = Dragged::Tab(tab);
+        if let Some(next) = slot {
+            self.mark_kind(Mark::Row(dragged), SlotKind::Tab { tab, next });
+        }
         let active = self.library_view.is_none() && Some(tab) == self.active;
         let element = div()
             .id(("tab", super::tab_element_id(tab)))
@@ -1556,12 +1496,14 @@ impl Shell {
             .items_center()
             .gap(px(9.))
             .rounded(px(10.))
-            .text_size(px(ROW_TEXT))
-            .when(active, |row| {
-                row.bg(theme.raised).shadow(theme.raised_shadow.clone())
-            })
-            .when(!active, |row| row.hover(|style| style.bg(theme.fill_hover)))
-            .on_click(cx.listener(move |this, _, _, cx| this.activate_tab(tab, cx)))
+            .text_size(px(ROW_TEXT));
+        let element = self
+            .row_surface(element, dragged, active)
+            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                if !this.click_row(dragged, event.modifiers(), cx) {
+                    this.activate_tab(tab, cx)
+                }
+            }))
             .child(self.page_favicon("today", &row.url, Some(row)))
             .child(div().flex_1().min_w_0().truncate().child(row.title.clone()))
             // Back from Later: an accent mark until it is looked at.
@@ -1581,15 +1523,12 @@ impl Shell {
                 move |this, _| this.close_tab_in_place(tab),
                 cx,
             ));
-        let element = self.interactive(
-            element,
-            Dragged::Tab(tab),
-            Target::TodayTab(tab),
-            row.title.clone(),
-            self.tab_menu(tab),
-            cx,
-        );
-        self.arrive(element, ("today-in", super::tab_element_id(tab)), index)
+        let element = self.interactive(element, dragged, self.tab_menu(tab), cx);
+        let element = self.arrive(element, ("today-in", super::tab_element_id(tab)), index);
+        match slot {
+            Some(_) => self.slide(Mark::Row(dragged), element),
+            None => element,
+        }
     }
 
     /// A row that slides in and fades up the first time it shows: a new
@@ -1611,7 +1550,62 @@ impl Shell {
         .into_any_element()
     }
 
-    /// Favorites, the space's pinned list, and Today, in one scrolling list.
+    /// Today's rows, with the gap where held rows would land.
+    fn today_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let space = self.layout.active_space;
+        let lifted: HashSet<Tab> = self
+            .lifted_rows()
+            .into_iter()
+            .filter_map(|row| match row {
+                Dragged::Tab(tab) => Some(tab),
+                _ => None,
+            })
+            .collect();
+        let rows = drag::today_rows(&self.today_tabs(space), &lifted, self.drop_target());
+        let first = rows.iter().flatten().next().copied();
+        self.mark_kind(Mark::TodayTop, SlotKind::TodayTop { first });
+        self.mark_kind(Mark::TodayEnd, SlotKind::TodayEnd);
+        rows.iter()
+            .enumerate()
+            .filter_map(|(index, row)| match row {
+                Some(tab) => {
+                    let next = rows[index + 1..].iter().flatten().next().copied();
+                    let row = self.row_for(*tab)?;
+                    Some(self.render_today_tab(index, row, Some(next), cx))
+                }
+                None => Some(self.render_gap(0)),
+            })
+            .collect()
+    }
+
+    /// Empty room under Today takes drops too.
+    fn render_today_end(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("today-end")
+            .relative()
+            .flex_1()
+            .min_h(px(30.))
+            .rounded(px(8.))
+            // Nothing here: it holds the window, as Arc's sidebar does,
+            // and has the sidebar's own menu.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, _| {
+                    this.grab_window(event, window)
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    let entries = this.sidebar_menu();
+                    this.open_menu(entries, event, window, cx)
+                }),
+            )
+            .child(self.measure(Mark::TodayEnd))
+    }
+
+    /// The space's pinned list and Today, in one scrolling list under the
+    /// favorites.
     pub(super) fn render_lists(
         &mut self,
         window: &mut Window,
@@ -1625,93 +1619,89 @@ impl Shell {
             self.focus_rename = false;
         }
         let theme = self.theme.clone();
-        let space = self.layout.active_space;
-        let today: Vec<AnyElement> = self
-            .today_tabs(space)
-            .into_iter()
-            .filter_map(|tab| self.row_for(tab))
-            .enumerate()
-            .map(|(index, row)| self.render_today_tab(index, row, cx))
-            .collect();
-        div()
+        let today = self.today_rows(cx);
+        let scroll = self.drag.motion.borrow().scroll.clone();
+        // Once the lists scroll under the favorites, a hairline marks where
+        // they go under.
+        let under = !self.layout.favorites.is_empty() && f32::from(scroll.offset().y) < -0.5;
+        let lists = div()
             .id("lists")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&scroll)
             .flex()
             .flex_col()
-            .child(self.render_favorites(cx))
             .child(self.render_space_label(cx))
             .child(self.render_pinned(cx))
             .children(self.render_archived_line(cx))
-            .child(self.render_today_header(cx))
-            .children(self.render_cleanup_panel(cx))
             .child(
                 div()
-                    .id("new-tab")
-                    .h(px(ROW))
+                    .relative()
                     .flex_none()
-                    .px(px(9.))
                     .flex()
-                    .items_center()
-                    .gap(px(9.))
-                    .rounded(px(10.))
-                    .text_size(px(ROW_TEXT))
-                    .text_color(theme.ink_2)
-                    .hover(|style| style.bg(theme.fill_hover))
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.open_command_bar(BarMode::NewTab, cx)),
-                    )
-                    .child(
-                        svg()
-                            .path(icons::PLUS)
-                            .size(px(16.))
-                            .text_color(theme.ink_3),
-                    )
-                    .child(div().flex_1().child("New tab"))
+                    .flex_col()
+                    .child(self.render_today_header(cx))
+                    .children(self.render_cleanup_panel(cx))
                     .child(
                         div()
-                            .text_size(px(11.))
-                            .text_color(theme.ink_3)
-                            .child(crate::shortcut_label("Ctrl+T")),
-                    ),
+                            .id("new-tab")
+                            .h(px(ROW))
+                            .flex_none()
+                            .px(px(9.))
+                            .flex()
+                            .items_center()
+                            .gap(px(9.))
+                            .rounded(px(10.))
+                            .text_size(px(ROW_TEXT))
+                            .text_color(theme.ink_2)
+                            .hover(|style| style.bg(theme.fill_hover))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_command_bar(BarMode::NewTab, cx)
+                            }))
+                            .child(
+                                svg()
+                                    .path(icons::PLUS)
+                                    .size(px(16.))
+                                    .text_color(theme.ink_3),
+                            )
+                            .child(div().flex_1().child("New tab"))
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme.ink_3)
+                                    .child(crate::shortcut_label("Ctrl+T")),
+                            ),
+                    )
+                    .children(self.thread_rows(cx))
+                    .child(self.measure(Mark::TodayTop)),
             )
-            .children(self.thread_rows(cx))
             .child(div().flex().flex_col().gap(px(2.)).children(today))
-            // Empty room under Today takes drops too.
-            .child({
-                let accent_fill = theme.accent_fill;
-                div()
-                    .id("today-end")
-                    .flex_1()
-                    .min_h(px(30.))
-                    .rounded(px(8.))
-                    // Nothing here: it holds the window, as Arc's sidebar does,
-                    // and has the sidebar's own menu.
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event: &MouseDownEvent, window, _| {
-                            this.grab_window(event, window)
-                        }),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                            let entries = this.sidebar_menu();
-                            this.open_menu(entries, event, window, cx)
-                        }),
-                    )
-                    .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill))
-                    .on_drop(cx.listener(|this, dragged: &Dragged, _, cx| {
-                        this.drop_on(Target::TodayEnd, *dragged, cx)
-                    }))
+            .child(self.render_today_end(cx));
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(lists)
+            .when(under, |wrap| {
+                wrap.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(px(4.))
+                        .right(px(4.))
+                        .h(px(1.))
+                        .bg(theme.line),
+                )
             })
     }
 
     /// The space switcher and the + that makes a space.
     pub(super) fn render_foot(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme.clone();
-        let accent_fill = theme.accent_fill;
+        let target = self.drop_target();
         let spaces: Vec<AnyElement> = self
             .layout
             .spaces
@@ -1719,6 +1709,8 @@ impl Shell {
             .map(|space| {
                 let id = space.id;
                 let on = id == self.layout.active_space;
+                // Rows held over another space's button go to that space.
+                let drop = target == Some(Target::Space(id));
                 div()
                     .id(("space", id as usize))
                     .relative()
@@ -1728,14 +1720,11 @@ impl Shell {
                     .items_center()
                     .justify_center()
                     .rounded(px(7.))
-                    .when(on, |button| button.bg(theme.fill))
-                    .when(!on, |button| {
+                    .when(on && !drop, |button| button.bg(theme.fill))
+                    .when(drop, |button| button.bg(theme.accent_fill))
+                    .when(!on && !drop, |button| {
                         button.hover(|style| style.bg(theme.fill_hover))
                     })
-                    .drag_over::<Dragged>(move |style, _, _, _| style.bg(accent_fill))
-                    .on_drop(cx.listener(move |this, dragged: &Dragged, _, cx| {
-                        this.drop_on(Target::Space(id), *dragged, cx)
-                    }))
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.set_active_space(id, true, cx)),
                     )
@@ -1750,7 +1739,11 @@ impl Shell {
                         &space.icon,
                         space.look.accent_hue(),
                         18.,
-                        if on { theme.accent_ink } else { theme.ink_3 },
+                        if on || drop {
+                            theme.accent_ink
+                        } else {
+                            theme.ink_3
+                        },
                     ))
                     // A tab came back from Later in this space.
                     .when(
@@ -1770,6 +1763,7 @@ impl Shell {
                             )
                         },
                     )
+                    .child(self.measure(Mark::Space(id)))
                     .into_any_element()
             })
             .collect();
@@ -2042,34 +2036,6 @@ impl Shell {
         );
         let (px_, py) = (f32::from(position.x) - shift, f32::from(position.y));
         px_ >= x && px_ <= x + menu::WIDTH && py >= y && py <= y + sub_height
-    }
-
-    /// With no favorites yet, a drag shows where to drop one: over the
-    /// address field, so nothing in the lists moves under the pointer.
-    pub(super) fn render_favorite_drop(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.layout.favorites.is_empty() || !cx.has_active_drag() {
-            return None;
-        }
-        Some(
-            div()
-                .absolute()
-                .top(px(42.))
-                .left(px(10.))
-                .w(px(self.sidebar_width() as f32 - 20.))
-                .h(px(32.))
-                .flex()
-                .flex_col()
-                .justify_center()
-                .bg(self.theme.chrome_top)
-                .rounded(px(9.))
-                .child(self.drop_zone(
-                    "favorites-drop",
-                    "Drop here to add a favorite",
-                    Target::FavoritesEnd,
-                    cx,
-                ))
-                .into_any_element(),
-        )
     }
 
     /// What floats over the sidebar: the site panel, and a menu (which may

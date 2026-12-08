@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jaal A4c: browser-use live view</title>
+<!--
+  Mockups for a4c-live-view.md. Colors are Theme::from_look in
+  crates/jaal-ui/src/theme.rs on main (2026-12-08), for the Dev space
+  (chrome hue 250, accent hue 250). Sizes are DIPs. Favicons are the sites'
+  real icons, saved under a4c-live-view/fav/.
+
+  Query: ?theme=dark  ?w=1920  ?state=<id>  ?shot (one window, no sheet).
+  Without state, every state is shown in order.
+-->
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { padding: 20px 24px 48px; background: #eeeef0; color: #1d1d1f; font: 13.5px/20px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+body[data-theme="dark"] { background: #0e0e10; color: #ececef; }
+.sheet-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 8px; }
+.sheet-head h1 { margin: 0 8px 0 0; font-size: 16px; line-height: 22px; font-weight: 600; }
+.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgb(0 0 0 / .06); }
+body[data-theme="dark"] .seg { background: rgb(255 255 255 / .08); }
+.seg a { padding: 2px 10px; border-radius: 6px; color: inherit; opacity: .7; text-decoration: none; font-size: 12px; line-height: 20px; }
+.seg a[aria-current="true"] { background: #fff; opacity: 1; font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+body[data-theme="dark"] .seg a[aria-current="true"] { background: #2e2e32; }
+.sheet-note { max-width: 100ch; margin: 0 0 24px; opacity: .72; }
+.frame h2 { margin: 0 0 4px; font-size: 14px; line-height: 20px; font-weight: 600; }
+.frame .cap { max-width: 100ch; margin: 0 0 10px; opacity: .72; }
+.frame { margin-bottom: 40px; }
+.fit { position: relative; }
+body.shot { padding: 0; background: #000; }
+body.shot .sheet-head, body.shot .sheet-note, body.shot .frame h2, body.shot .frame .cap { display: none; }
+body.shot .frame { margin: 0; }
+
+/* ---------- Theme::from_look, hue 250 (Dev) ---------- */
+.win {
+  --h: 250; --ha: 250;
+  --chrome-top: oklch(0.932 0.014 var(--h)); --chrome-bottom: oklch(0.9 0.02 var(--h));
+  --ink: oklch(0.24 0.012 var(--h)); --ink-2: oklch(0.38 0.014 var(--h)); --ink-3: oklch(0.57 0.018 var(--h)); --ink-4: oklch(0.7 0.016 var(--h));
+  --fill: oklch(0.3 0.03 var(--h) / .075); --fill-hover: oklch(0.3 0.03 var(--h) / .05); --fill-press: oklch(0.3 0.03 var(--h) / .11);
+  --line: oklch(0.3 0.03 var(--h) / .1); --line-strong: oklch(0.3 0.03 var(--h) / .26);
+  --tile: oklch(1 0 0 / .5); --tile-edge: oklch(0.3 0.03 var(--h) / .1);
+  --surface: #fff; --surface-2: oklch(0.975 0.004 var(--h)); --selected: oklch(0.3 0.03 var(--h) / .085); --icon-plate: oklch(0.9 0.006 var(--h));
+  --accent: oklch(0.57 0.15 var(--ha)); --accent-ink: oklch(0.47 0.14 var(--ha)); --accent-fill: oklch(0.57 0.15 var(--ha) / .14); --on-accent: #fff;
+  --danger: oklch(0.56 0.19 27); --danger-fill: oklch(0.56 0.19 27 / .12);
+  --raised: #fff; --raised-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .08), 0 1px 1.5px oklch(0.3 0.03 var(--h) / .12);
+  --menu: oklch(0.985 0.006 var(--h) / .98); --glass-edge: oklch(0.25 0.03 var(--h) / .2);
+  --pop-shadow: 0 0 0 .5px var(--glass-edge), 0 2px 3px oklch(0.25 0.03 var(--h) / .08), 0 4px 6px oklch(0.25 0.03 var(--h) / .2);
+  --glass-shadow: 0 0 0 .5px var(--glass-edge), 0 2px 3px oklch(0.25 0.03 var(--h) / .06), 0 18px 22px oklch(0.25 0.03 var(--h) / .22);
+  --card-shadow: 0 0 0 .5px oklch(0.3 0.03 var(--h) / .14), 0 2px 10px oklch(0.3 0.03 var(--h) / .08);
+  /* New for A4c: "needs you". Fixed hue, so it reads the same in every space. */
+  --wait: oklch(0.75 0.15 75); --wait-fill: oklch(0.75 0.15 75 / .22); --wait-ink: oklch(0.47 0.11 65);
+}
+.win[data-theme="dark"] {
+  --chrome-top: oklch(0.255 0.016 var(--h)); --chrome-bottom: oklch(0.215 0.018 var(--h));
+  --ink: oklch(0.95 0.006 var(--h)); --ink-2: oklch(0.8 0.012 var(--h)); --ink-3: oklch(0.62 0.016 var(--h)); --ink-4: oklch(0.48 0.016 var(--h));
+  --fill: oklch(1 0 0 / .075); --fill-hover: oklch(1 0 0 / .05); --fill-press: oklch(1 0 0 / .11);
+  --line: oklch(1 0 0 / .085); --line-strong: oklch(1 0 0 / .22);
+  --tile: oklch(1 0 0 / .06); --tile-edge: oklch(1 0 0 / .08);
+  --surface: oklch(0.17 0.006 var(--h)); --surface-2: oklch(0.2 0.008 var(--h)); --selected: oklch(1 0 0 / .09); --icon-plate: oklch(0.9 0.006 var(--h));
+  --accent: oklch(0.74 0.13 var(--ha)); --accent-ink: oklch(0.82 0.11 var(--ha)); --accent-fill: oklch(0.74 0.13 var(--ha) / .2); --on-accent: oklch(0.2 0.04 var(--ha));
+  --danger: oklch(0.72 0.16 27); --danger-fill: oklch(0.72 0.16 27 / .18);
+  --raised: oklch(1 0 0 / .12); --raised-shadow: 0 0 0 .5px oklch(1 0 0 / .06), 0 1px 1.5px oklch(0 0 0 / .3);
+  --menu: oklch(0.27 0.012 var(--h) / .98); --glass-edge: oklch(1 0 0 / .14);
+  --pop-shadow: 0 0 0 .5px var(--glass-edge), 0 4px 6px oklch(0 0 0 / .45);
+  --glass-shadow: 0 0 0 .5px var(--glass-edge), 0 18px 22px oklch(0 0 0 / .5);
+  --card-shadow: 0 0 0 .5px oklch(1 0 0 / .09), 0 2px 10px oklch(0 0 0 / .35);
+  --wait: oklch(0.8 0.13 78); --wait-fill: oklch(0.8 0.13 78 / .2); --wait-ink: oklch(0.87 0.11 82);
+}
+
+/* ---------- Window and sidebar ---------- */
+.win { position: relative; overflow: hidden; border-radius: 8px; background: linear-gradient(180deg, var(--chrome-top), var(--chrome-bottom)); color: var(--ink); cursor: default; user-select: none; transform-origin: 0 0; box-shadow: 0 0 0 1px rgb(0 0 0 / .12), 0 10px 30px rgb(0 0 0 / .12); }
+body.shot .win { border-radius: 0; box-shadow: none; }
+:where(.win) button { font: inherit; color: inherit; border: 0; padding: 0; background: none; }
+.ic { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.fv { width: 16px; height: 16px; flex: none; display: block; border-radius: 3px; }
+.win[data-theme="dark"] .fv.plate { background: var(--icon-plate); padding: 1px; border-radius: 4px; }
+.t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.grow { flex: 1; }
+.num { font-variant-numeric: tabular-nums; }
+
+.side { position: absolute; inset: 0 auto 0 0; width: 236px; padding: 0 10px; display: flex; flex-direction: column; }
+.top { display: flex; align-items: center; height: 44px; margin: 0 -2px; }
+.ib { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 7px; color: var(--ink-2); }
+.ib.off { opacity: .4; }
+.wb { width: 28px; height: 28px; display: grid; place-items: center; color: var(--ink-2); }
+.wb svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.url { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--fill); color: var(--ink-3); font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+.url b { font-weight: 500; color: var(--ink); }
+.favs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.tile { height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--tile); box-shadow: inset 0 0 0 .5px var(--tile-edge); }
+.row { position: relative; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; color: var(--ink); }
+.row.on { background: var(--raised); box-shadow: var(--raised-shadow); }
+.row .n { font-size: 12px; color: var(--ink-3); }
+.row .tail { font-size: 12px; color: var(--ink-3); }
+.row.folder > .ic { color: oklch(0.64 0.14 250); }
+.win[data-theme="dark"] .row.folder > .ic { color: oklch(0.72 0.12 245); }
+.divider { display: flex; align-items: center; gap: 12px; height: 28px; padding: 0 8px 0 10px; font-size: 12px; color: var(--ink-3); }
+.divider hr { flex: 1; height: 1px; margin: 0; border: 0; background: var(--line); }
+.kids { position: relative; margin-left: 18px; }
+.kids::before { content: ""; position: absolute; left: -6px; top: 4px; bottom: 4px; width: 1px; background: var(--line-strong); }
+.foot { display: flex; align-items: center; height: 44px; margin-top: auto; }
+.sp { position: relative; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; }
+.sp.on { background: var(--fill); }
+.sp i { width: 10px; height: 10px; border-radius: 50%; }
+.sp u { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--wait); box-shadow: 0 0 0 1.5px var(--chrome-bottom); }
+
+/* Thread rows */
+.tg { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border-radius: 4px; background: var(--accent-fill); color: var(--accent-ink); }
+.tg .ic { width: 12px; height: 12px; stroke-width: 1.6; }
+.row.thread { font-weight: 600; }
+.st-ic { width: 14px; height: 14px; color: var(--ink-3); stroke-width: 2; }
+.st-ic.bad { color: var(--danger); }
+.step { display: block; height: 22px; line-height: 22px; padding: 0 8px 0 10px; font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step.need { color: var(--wait-ink); }
+.pill { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 11.5px; line-height: 16px; font-weight: 600; white-space: nowrap; }
+.pill.need { background: var(--wait-fill); color: var(--wait-ink); }
+/* The mark on a driven tab's favicon. */
+.fvw { position: relative; width: 16px; height: 16px; flex: none; }
+.fvw i { position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--chrome-top); }
+.row.on .fvw i { box-shadow: 0 0 0 1.5px var(--surface); }
+.win[data-theme="dark"] .row.on .fvw i { box-shadow: 0 0 0 1.5px oklch(0.37 0.014 var(--h)); }
+.fvw i.drive { background: var(--accent); }
+.fvw i.drive::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--accent); animation: pulse 1.6s ease-out infinite; }
+.fvw i.need { background: var(--wait); }
+.fvw i.held { background: var(--ink-4); }
+@keyframes pulse { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(2.4); } }
+.spin { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+body.shot .spin { animation: none; transform: rotate(30deg); }
+body.shot .fvw i.drive::after { animation: none; opacity: .25; transform: scale(1.9); }
+
+/* ---------- Page card ---------- */
+.page { position: absolute; left: 236px; right: 8px; bottom: 8px; top: 8px; border-radius: 10px; overflow: hidden; box-shadow: var(--card-shadow); }
+.page.docked { top: 48px; }
+/* The lease edge lives in the 8 px frame around the page, outside the page rect. */
+.edge { position: absolute; left: 236px; right: 8px; bottom: 8px; top: 48px; border-radius: 10px; pointer-events: none; box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--accent-fill); }
+
+/* ---------- Agent bar: GPUI chrome above the page ---------- */
+.abar { position: absolute; left: 236px; right: 8px; top: 8px; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 0 0 2px; white-space: nowrap; }
+.abar > * { flex: none; }
+.abar .who { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; background: var(--accent); color: var(--on-accent); }
+.abar .who .ic { width: 13px; height: 13px; stroke-width: 1.7; }
+.abar .who.need { background: var(--wait); color: oklch(0.25 0.05 70); }
+.abar .who.you { background: var(--fill-press); color: var(--ink); }
+.abar .who.done { background: var(--accent-fill); color: var(--accent-ink); }
+.abar .who.bad { background: var(--danger-fill); color: var(--danger); }
+.abar .title { font-weight: 600; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.abar .sep { width: 1px; height: 16px; background: var(--line-strong); }
+.abar .now { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px 0 8px; margin-left: -8px; border-radius: 7px; color: var(--ink-2); }
+.abar .now .t { flex: 0 1 auto; }
+.abar .now .count { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.abar .now > .ic { width: 12px; height: 12px; color: var(--ink-3); }
+.abar .now.bad { color: var(--danger); }
+.abar .grow { flex: 1; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 7px; background: var(--fill); font-weight: 600; font-size: 13px; white-space: nowrap; color: var(--ink); }
+.btn .ic { width: 14px; height: 14px; }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.ghost { background: transparent; color: var(--ink-2); font-weight: 500; }
+.btn.danger { background: transparent; color: var(--danger); font-weight: 500; }
+.btn.icon { width: 28px; padding: 0; background: transparent; color: var(--ink-2); }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px 0 8px; border-radius: 11px; background: var(--fill); color: var(--ink); font-size: 12px; font-weight: 600; }
+.chip.open { background: var(--fill-press); }
+.chip .ic { width: 12px; height: 12px; color: var(--ink-3); }
+.key { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 5px; background: var(--fill); font-size: 11px; line-height: 14px; color: var(--ink-3); font-weight: 500; }
+
+/* ---------- Popovers in jaal's chrome ---------- */
+.pop { position: absolute; z-index: 8; border-radius: 12px; background: var(--menu); box-shadow: var(--glass-shadow); color: var(--ink); }
+.diff { width: 440px; padding: 12px; }
+.diff h4 { margin: 0 4px 8px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-3); }
+.diff .ch { display: grid; grid-template-columns: 16px 1fr; gap: 2px 10px; padding: 8px 4px; border-top: 1px solid var(--line); }
+.diff .ch:first-of-type { border-top: 0; }
+.diff .ch .ic { width: 14px; height: 14px; margin-top: 3px; color: var(--ink-3); }
+.diff .ch b { font-weight: 600; }
+.diff .ch .was { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--line-strong); }
+.diff .ch .is { color: var(--ink); }
+.diff .ch .is mark { background: var(--accent-fill); color: inherit; border-radius: 3px; padding: 0 2px; }
+.diff .ch > span:last-child { min-width: 0; font-size: 12.5px; line-height: 18px; }
+.diff .foot2 { display: flex; align-items: center; gap: 8px; margin: 4px -12px -12px; padding: 10px 16px; border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; background: var(--fill-hover); font-size: 12px; line-height: 16px; color: var(--ink-3); }
+
+/* ---------- Overlay above the page: drawn by the engine (Chromium layer) ---------- */
+.ov { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+.hl { position: absolute; border-radius: 8px; box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--accent-fill); }
+.hl.need { box-shadow: 0 0 0 2px var(--wait), 0 0 0 5px var(--wait-fill); }
+.acur { position: absolute; display: flex; align-items: flex-start; }
+.acur svg { width: 20px; height: 20px; flex: none; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .35)); }
+.acur span { margin: 15px 0 0 -3px; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: 600 12px/20px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; white-space: nowrap; box-shadow: 0 0 0 1.5px rgb(255 255 255 / .9), 0 1px 3px rgb(0 0 0 / .25); }
+.win[data-theme="dark"] .acur span { box-shadow: 0 0 0 1.5px rgb(0 0 0 / .55), 0 1px 3px rgb(0 0 0 / .4); }
+.acur .ripple { position: absolute; left: -9.5px; top: -10.5px; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--accent); opacity: .5; }
+.ucur { position: absolute; width: 18px; height: 18px; filter: drop-shadow(0 1px 1px rgb(0 0 0 / .35)); }
+
+/* Approval card: GPUI popover anchored to the held button. */
+.ask { width: 388px; padding: 16px; background: var(--surface); }
+.win[data-theme="dark"] .ask { background: oklch(0.24 0.01 var(--h)); }
+.ask .lead { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ask .lead b { color: var(--ink); font-weight: 600; }
+.ask h3 { margin: 10px 0 12px; font-size: 15px; line-height: 20px; font-weight: 600; }
+.ask dl { display: grid; grid-template-columns: 84px 1fr; gap: 8px 12px; margin: 0; font-size: 12.5px; line-height: 18px; }
+.ask dt { color: var(--ink-3); }
+.ask dd { margin: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.ask dd .ic { width: 12px; height: 12px; color: var(--ink-3); }
+.ask dd small { color: var(--ink-3); font-size: 12px; }
+.ask .lbl { height: 18px; padding: 0 7px; border-radius: 9px; font-size: 11.5px; line-height: 18px; font-weight: 600; }
+.ask .req { margin: 12px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--fill-hover); font: 11.5px/16px "Cascadia Mono", Consolas, ui-monospace, monospace; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ask .req b { color: var(--ink-2); font-weight: 600; }
+.ask .acts { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+.ask .note { display: flex; align-items: center; gap: 8px; margin: 12px -16px -16px; padding: 10px 16px; border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.ask .note .ic { width: 14px; height: 14px; }
+.ask .tip { position: absolute; width: 14px; height: 14px; background: inherit; transform: rotate(45deg); border-radius: 0 0 3px 0; box-shadow: .5px .5px 0 var(--glass-edge); }
+
+/* ---------- The site: GitHub's new-issue form, simplified ---------- */
+.site { --bg: #fff; --fg: #1f2328; --mut: #59636e; --line: #d1d9e0; --sunk: #f6f8fa; --go: #1f883d; --link: #0969da; --err-bg: #ffebe9; --err-fg: #d1242f; --err-line: #ffcecb;
+  position: absolute; inset: 0; background: var(--bg); color: var(--fg); font: 14px/21px -apple-system, "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+.win[data-theme="dark"] .site { --bg: #0d1117; --fg: #f0f6fc; --mut: #9198a1; --line: #3d444d; --sunk: #151b23; --go: #238636; --link: #4493f8; --err-bg: #25171c; --err-fg: #f85149; --err-line: #5c2a2e; }
+.g-head { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px; background: var(--sunk); border-bottom: 1px solid var(--line); }
+.g-logo { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; }
+.win[data-theme="dark"] .g-logo { background: #f0f6fc; }
+.g-logo img { width: 24px; height: 24px; }
+.g-crumb { font-size: 14px; }
+.g-crumb b { font-weight: 600; }
+.g-crumb span { color: var(--mut); margin: 0 4px; }
+.g-search { margin-left: auto; width: 240px; height: 32px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); display: flex; align-items: center; padding: 0 10px; color: var(--mut); font-size: 13px; }
+.g-ava { width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, #6e8efb, #a777e3); }
+.g-tabs { display: flex; gap: 8px; height: 48px; align-items: flex-end; padding: 0 24px; background: var(--sunk); border-bottom: 1px solid var(--line); }
+.g-tabs span { padding: 0 8px 12px; color: var(--fg); font-size: 14px; }
+.g-tabs span.on { box-shadow: inset 0 -2px 0 #fd8c73; font-weight: 600; }
+.g-tabs i { font-style: normal; display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 10px; background: rgb(129 139 152 / .2); font-size: 12px; line-height: 18px; text-align: center; }
+.g-body { max-width: 1012px; margin: 0 auto; padding: 24px 32px; }
+.g-body h1 { margin: 0 0 16px; font-size: 24px; line-height: 32px; font-weight: 600; }
+.g-cols { display: grid; grid-template-columns: 1fr 256px; gap: 32px; }
+.g-lbl { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.g-in { display: flex; align-items: center; height: 36px; padding: 0 12px; border-radius: 6px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); margin-bottom: 16px; white-space: nowrap; overflow: hidden; }
+.g-in.focus { box-shadow: inset 0 0 0 2px var(--link); }
+.g-ta { border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; margin-bottom: 16px; }
+.g-ta .bar { display: flex; gap: 16px; height: 40px; align-items: center; padding: 0 12px; background: var(--sunk); border-bottom: 1px solid var(--line); color: var(--mut); font-size: 13px; }
+.g-ta .bar b { color: var(--fg); font-weight: 600; }
+.g-ta .txt { padding: 10px 12px; font: 13px/20px "Cascadia Mono", Consolas, ui-monospace, monospace; white-space: pre-wrap; min-height: 200px; }
+.g-ta .txt.focus { box-shadow: inset 0 0 0 2px var(--link); }
+.g-sub { display: flex; justify-content: flex-end; gap: 8px; }
+.g-btn { display: inline-flex; align-items: center; height: 32px; padding: 0 16px; border-radius: 6px; font-size: 14px; font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); background: var(--sunk); }
+.g-btn.go { background: var(--go); color: #fff; box-shadow: none; }
+.g-side > div { padding: 12px 0 16px; border-bottom: 1px solid var(--line); }
+.g-side > div:first-child { padding-top: 0; }
+.g-side h5 { display: flex; justify-content: space-between; margin: 0 0 6px; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--mut); }
+.g-side p { margin: 0; font-size: 12px; line-height: 18px; color: var(--mut); }
+.g-labels { display: flex; gap: 4px; flex-wrap: wrap; }
+.g-label { height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; line-height: 20px; font-weight: 600; }
+.g-label.bug { background: #d73a4a26; color: #d1242f; box-shadow: inset 0 0 0 1px #d73a4a66; }
+.g-label.win { background: #0075ca1f; color: #0969da; box-shadow: inset 0 0 0 1px #0075ca55; }
+.win[data-theme="dark"] .g-label.bug { color: #ff7b72; }
+.win[data-theme="dark"] .g-label.win { color: #58a6ff; }
+.g-flash { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; padding: 12px 16px; border-radius: 6px; background: var(--err-bg); color: var(--err-fg); box-shadow: inset 0 0 0 1px var(--err-line); font-size: 14px; }
+.g-issue h1 { font-size: 28px; line-height: 36px; font-weight: 400; margin-bottom: 8px; }
+.g-issue h1 span { color: var(--mut); font-weight: 300; }
+.g-meta { display: flex; align-items: center; gap: 8px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); color: var(--mut); font-size: 14px; }
+.g-open { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 16px; background: var(--go); color: #fff; font-weight: 600; }
+.g-comment { border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.g-comment .h { height: 40px; display: flex; align-items: center; padding: 0 16px; background: var(--sunk); border-bottom: 1px solid var(--line); color: var(--mut); font-size: 14px; }
+.g-comment .h b { color: var(--fg); margin-right: 4px; }
+.g-comment .b { padding: 16px; }
+.g-comment .b p { margin: 0 0 12px; }
+.g-comment .b h4 { margin: 0 0 4px; font-size: 14px; }
+
+/* ---------- MDN-like reading page for the background state ---------- */
+.doc { position: absolute; inset: 0; background: var(--bg); color: var(--fg); font: 16px/26px system-ui, "Segoe UI", sans-serif; --bg: #fff; --fg: #1b1b1b; --mut: #696969; --line: #e2e2e2; --sunk: #f9f9fb; --link: #0069c2; }
+.win[data-theme="dark"] .doc { --bg: #1b1b1b; --fg: #fff; --mut: #9e9e9e; --line: #2f2f2f; --sunk: #232323; --link: #8cb4ff; }
+.d-head { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 32px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.d-head img { width: 24px; height: 24px; }
+.d-head b { font-size: 16px; }
+.d-head span { color: var(--mut); }
+.d-wrap { display: grid; grid-template-columns: 240px minmax(0, 720px); gap: 48px; justify-content: center; padding: 32px; }
+.d-nav { font-size: 14px; line-height: 30px; color: var(--mut); }
+.d-nav b { color: var(--fg); }
+.doc h1 { margin: 0 0 16px; font-size: 36px; line-height: 44px; font-weight: 700; letter-spacing: -.01em; }
+.doc p { margin: 0 0 16px; }
+.doc code { font: 14px "Cascadia Mono", Consolas, monospace; background: var(--sunk); padding: 1px 4px; border-radius: 4px; }
+.doc pre { margin: 0 0 16px; padding: 16px; background: var(--sunk); border-radius: 6px; font: 14px/22px "Cascadia Mono", Consolas, monospace; }
+.doc a { color: var(--link); text-decoration: underline; }
+
+@media (prefers-reduced-motion: reduce) { .spin, .fvw i.drive::after { animation: none; } }
+</style>
+</head>
+<body>
+<script>
+const q = new URLSearchParams(location.search);
+const THEME = q.get('theme') === 'dark' ? 'dark' : 'light';
+const W = q.get('w') === '1920' ? 1920 : 1366;
+const H = W === 1920 ? 1080 : 768;
+const SHOT = q.has('shot');
+const FAV = (host, cls = '') => `<img class="fv${host === 'github.com' ? ' plate' : ''} ${cls}" src="a4c-live-view/fav/${host}.png" alt="">`;
+
+const PATHS = {
+  side: '<rect x="2" y="3" width="12" height="10" rx="2.2"/><path d="M6.2 3v10"/>',
+  back: '<path d="M9.8 3.5 5.3 8l4.5 4.5"/>', fwd: '<path d="M6.2 3.5 10.7 8l-4.5 4.5"/>',
+  reload: '<path d="M12.6 8.4A4.7 4.7 0 1 1 11.2 4.6M12.4 2.6v2.6H9.8"/>',
+  plus: '<path d="M8 3.2v9.6M3.2 8h9.6"/>',
+  library: '<rect x="2.4" y="3" width="3" height="10" rx=".9"/><rect x="6.4" y="3" width="3" height="10" rx=".9"/><path d="m10.8 4.6 2-.5 2 7.6-2 .5z"/>',
+  folder: '<path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5v6.6c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="currentColor" stroke="none"/>',
+  thread: '<path d="M2.8 4.4c0-.9.7-1.6 1.6-1.6h7.2c.9 0 1.6.7 1.6 1.6v4.8c0 .9-.7 1.6-1.6 1.6H7.2L4.4 13v-2.2c-.9 0-1.6-.7-1.6-1.6z"/>',
+  hand: '<path d="M5.4 8.4V4.2a1 1 0 0 1 2 0v3.4M7.4 7.2V3.4a1 1 0 0 1 2 0v3.8M9.4 7.4V4.4a1 1 0 0 1 2 0v4.8c0 2.6-1.6 4.4-4 4.4-1.6 0-2.6-.8-3.4-2L2.6 9c-.4-.6-.2-1.2.4-1.4.4-.2.9 0 1.2.4l1.2 1.4"/>',
+  stop: '<rect x="4" y="4" width="8" height="8" rx="1.6"/>',
+  check: '<path d="m3.6 8.4 2.8 2.8 6-6.4"/>',
+  pause: '<path d="M5.6 3.8v8.4M10.4 3.8v8.4"/>',
+  chevd: '<path d="M4 6.4 8 10.4l4-4"/>',
+  x: '<path d="m4.6 4.6 6.8 6.8M11.4 4.6l-6.8 6.8"/>',
+  shield: '<path d="M8 2.5 3.6 4.2v3.5c0 2.9 1.8 4.8 4.4 5.8 2.6-1 4.4-2.9 4.4-5.8V4.2z"/>',
+  lock: '<rect x="3.8" y="7" width="8.4" height="6.2" rx="1.6"/><path d="M5.7 7V5.5a2.3 2.3 0 0 1 4.6 0V7"/>',
+  alert: '<circle cx="8" cy="8" r="5.8"/><path d="M8 5v3.4M8 10.9v.1"/>',
+  more: '<circle cx="3.8" cy="8" r=".7"/><circle cx="8" cy="8" r=".7"/><circle cx="12.2" cy="8" r=".7"/>',
+  pencil: '<path d="M10.4 3.2 12.8 5.6 6 12.4l-3 .6.6-3z"/>',
+  tag: '<path d="M2.8 3.6v3.8l5.6 5.6 4.6-4.6-5.6-5.6H3.6z"/><circle cx="5.6" cy="6" r=".8"/>',
+  receipt: '<path d="M4 2.6h8v10.8l-1.4-1-1.3 1-1.3-1-1.3 1-1.3-1-1.4 1z"/><path d="M6 5.6h4M6 8h4"/>',
+  eye: '<path d="M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8z"/><circle cx="8" cy="8" r="2"/>',
+};
+const I = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 16 16">${PATHS[n]}</svg>`;
+
+// Each state: what the bar, the overlay, the sidebar and the page show.
+const STATES = [
+  ['working', 'Agent working', 'Sol fills in the title. The bar has the step and Stop; the engine draws the cursor and a 600 ms highlight on the field it just filled. The 2 px edge sits in the frame around the page, not on it.'],
+  ['approval', 'Waiting for approval', 'The submit is a POST, so the engine holds it. The bar turns to "Needs you"; the card opens at the held button and says in plain words what will be sent, to whom, as whom. Nothing is sent until Approve once.'],
+  ['paused', 'You took over', 'A click in the page paused Sol before its next action. The edge and cursor are gone, and the bar counts what the person changed. Give back is the main button.'],
+  ['giveback', 'Give back: what changed', 'The change count opens the list Sol will be given with a fresh look at the page. The same list goes into the thread as a "You changed" step.'],
+  ['finished', 'Finished', 'The site answered with the new issue. The bar says what was done and stays until the person clicks in the page, switches tab or closes it. The receipt is in the thread.'],
+  ['failed', 'Failed', 'The site refused the submit. The bar says what happened in the site\'s words and points to the thread. No retry button: an effect that may have half-happened is the person\'s call.'],
+  ['background', 'In the background', 'The person reads another tab. A tab nobody is looking at draws no bar and no overlay. The sidebar carries the status: the thread\'s step, the driven tab\'s mark, "Needs you" on a waiting thread, and the dot on a space with a waiting run.'],
+];
+
+const THREAD = 'File the favicon bug';
+const TITLE0 = 'Favicons go blank after the laptop sleeps';
+const TITLE1 = 'Favicons go blank after the laptop sleeps (Windows 11)';
+const BODY = `**What happens**
+After the laptop wakes from sleep, every favicon in the sidebar is blank until jaal restarts.
+
+**Steps**
+1. Open a few tabs
+2. Sleep the laptop for 5 minutes or more
+3. Wake it and look at the sidebar
+
+**Expected**
+Icons stay as they were.`;
+
+function sidebar(state) {
+  const bg = state === 'background';
+  const addr = bg ? '<b>developer.mozilla.org</b>/en-US/docs/Web/API/Intersection_Observer_API' : state === 'finished' ? '<b>github.com</b>/jaal-browser/jaal/issues/131' : '<b>github.com</b>/jaal-browser/jaal/issues/new';
+  const favs = ['github.com', 'vercel.com', 'figma.com', 'youtube.com', 'docs.google.com', 'stackoverflow.com'].map((h) => `<span class="tile">${FAV(h)}</span>`).join('');
+  const st = {
+    working: ['<i class="spin"></i>', 'Filling in the title · step 4', 'drive', ''],
+    approval: ['<span class="pill need">Needs you</span>', 'Waiting for you to approve the submit', 'need', ' need'],
+    paused: [I('pause', 'st-ic'), 'Paused · you\'re driving', 'held', ''],
+    giveback: [I('pause', 'st-ic'), 'Paused · you changed 2 things', 'held', ''],
+    finished: [I('check', 'st-ic'), 'Created issue #131', '', ''],
+    failed: [I('alert', 'st-ic bad'), 'Stopped · GitHub couldn\'t create the issue', '', ''],
+    background: ['<i class="spin"></i>', 'Adding the labels · step 5', 'drive', ''],
+  }[state];
+  const ghTitle = state === 'finished' ? 'Favicons go blank after the laptop… · Issue #131' : 'New issue · jaal-browser/jaal';
+  const tab = (host, title, { on = false, tail = '', mark = '' } = {}) => `<div class="row${on ? ' on' : ''}"><span class="fvw">${FAV(host)}${mark ? `<i class="${mark}"></i>` : ''}</span><span class="t">${title}</span>${tail ? `<span class="tail">${tail}</span>` : ''}</div>`;
+  const today = `
+    <div class="row thread"><span class="tg">${I('thread')}</span><span class="t">${THREAD}</span>${st[0]}</div>
+    <div class="kids"><div class="step${st[3]}">${st[1]}</div>
+      ${tab('github.com', ghTitle, { on: !bg, mark: st[2] })}
+      ${tab('docs.google.com', 'Favicon bug notes', { tail: 'yours' })}</div>
+    ${bg ? `<div class="row thread"><span class="tg">${I('thread')}</span><span class="t">Redeploy studi</span><span class="pill need">Needs you</span></div>
+    <div class="kids"><div class="step need">Waiting for you to approve Redeploy</div>${tab('vercel.com', 'studi-web · Deployments', { mark: 'need' })}</div>` : ''}
+    ${tab('developer.mozilla.org', 'Intersection Observer API · MDN', { on: bg })}
+    ${tab('docs.rs', 'gpui::Window · docs.rs')}
+    ${tab('chromium.org', 'Views overview · The Chromium Projects')}
+    ${tab('rust-lang.org', 'Rust 1.92 release notes')}`;
+  const spaces = [['School', 42], ['Dev', 250], ['Personal', 155], ['Work', 300]].map(([n, h]) =>
+    `<span class="sp${n === 'Dev' ? ' on' : ''}" title="${n}"><i style="background:oklch(${THEME === 'dark' ? '0.76 0.11' : '0.6 0.13'} ${h})"></i>${bg && n === 'School' ? '<u></u>' : ''}</span>`).join('');
+  return `<aside class="side">
+    <div class="top"><button class="ib">${I('side')}</button><button class="ib">${I('back')}</button><button class="ib off">${I('fwd')}</button><button class="ib">${I('reload')}</button><span class="grow"></span>
+      <span class="wb"><svg viewBox="0 0 10 10"><path d="M1 5h8"/></svg></span><span class="wb"><svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" rx="1"/></svg></span><span class="wb"><svg viewBox="0 0 10 10"><path d="m1.5 1.5 7 7M8.5 1.5l-7 7"/></svg></span></div>
+    <div class="url"><span class="t">${addr}</span></div>
+    <div class="favs">${favs}</div>
+    <div class="row folder">${I('folder')}<span class="t">jaal</span><span class="n">6</span></div>
+    <div class="row folder">${I('folder')}<span class="t">Studi</span><span class="n">3</span></div>
+    <div class="divider"><hr><span>Clean up</span></div>
+    <div class="row" style="color:var(--ink-2)">${I('plus')}<span class="t">New tab</span></div>
+    ${today}
+    <div class="foot"><button class="ib">${I('library')}</button><span class="grow"></span>${spaces}<span class="grow"></span><button class="ib">${I('plus')}</button></div>
+  </aside>`;
+}
+
+function bar(state) {
+    switch (state) {
+    case 'working': return `<div class="abar"><span class="who">${I('thread')}</span><span class="title">${THREAD}</span><span class="sep"></span>
+      <span class="now"><span class="t">Filling in the title</span><span class="count">Step 4</span>${I('chevd')}</span><span class="grow"></span>
+      <button class="btn">${I('hand')}Take over</button><button class="btn ghost">${I('stop')}Stop</button></div>`;
+    case 'approval': return `<div class="abar"><span class="who need">${I('shield')}</span><span class="title">${THREAD}</span><span class="sep"></span>
+      <span class="now"><span class="t">Needs you: approve <b style="color:var(--ink);font-weight:600">Submit new issue</b></span><span class="count">Step 6</span>${I('chevd')}</span><span class="grow"></span>
+      <button class="btn">${I('hand')}Take over</button><button class="btn ghost">${I('stop')}Stop</button></div>`;
+    case 'paused': case 'giveback': return `<div class="abar"><span class="who you">${I('hand')}</span><span class="title">You're driving</span><span class="sep"></span>
+      <span class="now"><span class="t">Sol paused before step 5</span></span><span class="chip${state === 'giveback' ? ' open' : ''}" data-anchor="chip">2 changes${I('chevd')}</span><span class="grow"></span>
+      <button class="btn primary">Give back</button><button class="btn ghost">${I('stop')}Stop</button></div>`;
+    case 'finished': return `<div class="abar"><span class="who done">${I('check')}</span><span class="title">${THREAD}</span><span class="sep"></span>
+      <span class="now"><span class="t">Done · GitHub created issue #131</span><span class="count">7 steps</span></span><span class="grow"></span>
+      <button class="btn ghost">${I('receipt')}Receipt</button><button class="btn">Open thread</button><button class="btn icon" title="Close">${I('x')}</button></div>`;
+    case 'failed': return `<div class="abar"><span class="who bad">${I('alert')}</span><span class="title">${THREAD}</span><span class="sep"></span>
+      <span class="now"><span class="t"><b style="color:var(--danger);font-weight:600">Stopped at step 6</b> · GitHub said it couldn't create the issue</span></span><span class="grow"></span>
+      <button class="btn">Open thread</button><button class="btn icon" title="Close">${I('x')}</button></div>`;
+  }
+  return '';
+}
+
+function ghForm(state) {
+  const mine = state === 'paused' || state === 'giveback';
+  const title = mine ? TITLE1 : TITLE0;
+  const body = mine ? BODY + '\n\nSeen on 0.3.2 in both themes.' : BODY;
+  const caret = '<i style="display:inline-block;width:1.5px;height:17px;margin-left:1px;vertical-align:-3px;background:currentColor"></i>';
+  return `<div class="site">
+    <div class="g-head"><span class="g-logo"><img src="a4c-live-view/fav/github.com.png" alt=""></span><span class="g-crumb">jaal-browser<span>/</span><b>jaal</b></span><span class="g-search">Type / to search</span><span class="g-ava"></span></div>
+    <div class="g-tabs"><span>Code</span><span class="on">Issues<i>42</i></span><span>Pull requests<i>13</i></span><span>Actions</span><span>Projects</span></div>
+    <div class="g-body">
+      ${state === 'failed' ? `<div class="g-flash">${I('alert')}We couldn't create this issue. Try again in a few minutes.</div>` : ''}
+      <h1>Create new issue</h1>
+      <div class="g-cols"><div>
+        <p class="g-lbl">Add a title</p>
+        <div class="g-in" data-anchor="title"><span data-anchor="title-text">${title}</span></div>
+        <p class="g-lbl">Add a description</p>
+        <div class="g-ta"><div class="bar"><b>Write</b><span>Preview</span></div><div class="txt${mine ? ' focus' : ''}" data-anchor="body">${body}${mine ? caret : ''}</div></div>
+        <div class="g-sub"><span class="g-btn">Cancel</span><span class="g-btn go" data-anchor="submit">Submit new issue</span></div>
+      </div>
+      <div class="g-side">
+        <div><h5>Assignees</h5><p>No one</p></div>
+        <div data-anchor="labels"><h5>Labels</h5>${state === 'working' ? '<p>None yet</p>' : '<div class="g-labels"><span class="g-label bug">bug</span><span class="g-label win">windows</span></div>'}</div>
+        <div><h5>Projects</h5><p>None yet</p></div>
+        <div><h5>Milestone</h5><p>No milestone</p></div>
+      </div></div>
+    </div></div>`;
+}
+
+function ghIssue() {
+  return `<div class="site">
+    <div class="g-head"><span class="g-logo"><img src="a4c-live-view/fav/github.com.png" alt=""></span><span class="g-crumb">jaal-browser<span>/</span><b>jaal</b></span><span class="g-search">Type / to search</span><span class="g-ava"></span></div>
+    <div class="g-tabs"><span>Code</span><span class="on">Issues<i>43</i></span><span>Pull requests<i>13</i></span><span>Actions</span><span>Projects</span></div>
+    <div class="g-body g-issue">
+      <h1>${TITLE1} <span>#131</span></h1>
+      <div class="g-meta"><span class="g-open">Open</span><span><b style="color:var(--fg)">kn23</b> opened this issue now · 0 comments</span></div>
+      <div class="g-cols"><div class="g-comment"><div class="h"><b>kn23</b> commented now</div><div class="b">
+        <h4>What happens</h4><p>After the laptop wakes from sleep, every favicon in the sidebar is blank until jaal restarts.</p>
+        <h4>Steps</h4><p>1. Open a few tabs<br>2. Sleep the laptop for 5 minutes or more<br>3. Wake it and look at the sidebar</p>
+        <h4>Expected</h4><p>Icons stay as they were.</p><p style="margin:0">Seen on 0.3.2 in both themes.</p></div></div>
+      <div class="g-side"><div><h5>Assignees</h5><p>No one</p></div><div><h5>Labels</h5><div class="g-labels"><span class="g-label bug">bug</span><span class="g-label win">windows</span></div></div><div><h5>Milestone</h5><p>No milestone</p></div></div></div>
+    </div></div>`;
+}
+
+function mdn() {
+  return `<div class="doc"><div class="d-head"><img src="a4c-live-view/fav/developer.mozilla.org.png" alt=""><b>MDN Web Docs</b><span>References · Guides · Plus</span></div>
+    <div class="d-wrap"><nav class="d-nav"><b>Intersection Observer API</b><br>IntersectionObserver<br>IntersectionObserverEntry<br>Timing element visibility<br>Related topics</nav>
+    <article><h1>Intersection Observer API</h1>
+      <p>The Intersection Observer API provides a way to asynchronously observe changes in the intersection of a target element with an ancestor element or with a top-level document's viewport.</p>
+      <p>Historically, detecting visibility of an element, or the relative visibility of two elements in relation to each other, has been a difficult task. Implementing intersection detection in the past involved event handlers and loops calling methods like <code>Element.getBoundingClientRect()</code>.</p>
+      <pre>const observer = new IntersectionObserver(callback, {
+  root: document.querySelector("#scrollArea"),
+  rootMargin: "0px",
+  threshold: 1.0,
+});</pre>
+      <p>The degree of intersection between the target element and its root is the <a>intersection ratio</a>.</p></article></div></div>`;
+}
+
+// Popovers and the overlay need the page's layout, so they are placed after render.
+function place(win, state) {
+  const page = win.querySelector('.page');
+  const ov = win.querySelector('.ov');
+  const pr = page.getBoundingClientRect();
+  const wr = win.getBoundingClientRect();
+  const s = wr.width / W;  // the gallery scales the window
+  const box = (el) => { const r = el.getBoundingClientRect(); return { x: (r.left - pr.left) / s, y: (r.top - pr.top) / s, w: r.width / s, h: r.height / s }; };
+  const cursor = `<svg viewBox="0 0 20 20"><path d="M3.5 2.5 16 9.2l-5.6 1.6-2.6 5.2z" fill="var(--accent)" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg><span>Sol</span>`;
+  if (state === 'working') {
+    const b = box(page.querySelector('[data-anchor="title"]'));
+    const t = box(page.querySelector('[data-anchor="title-text"]'));
+    // The arrow's tip is at (3.5, 2.5) in its 20 px box.
+    ov.innerHTML = `<i class="hl" style="left:${b.x - 3}px;top:${b.y - 3}px;width:${b.w + 6}px;height:${b.h + 6}px"></i>
+      <span class="acur" style="left:${t.x + t.w + 24 - 3.5}px;top:${b.y + b.h / 2 - 4 - 2.5}px"><i class="ripple"></i>${cursor}</span>`;
+  }
+  if (state === 'approval') {
+    const b = box(page.querySelector('[data-anchor="submit"]'));
+    ov.innerHTML = `<i class="hl need" style="left:${b.x - 3}px;top:${b.y - 3}px;width:${b.w + 6}px;height:${b.h + 6}px"></i>
+      <span class="acur" style="left:${b.x + b.w - 34 - 3.5}px;top:${b.y + b.h - 11 - 2.5}px">${cursor}</span>`;
+    // The card: above the button, right edges aligned, tip pointing down at it.
+    const card = win.querySelector('.ask');
+    const ch = card.offsetHeight;
+    const left = 236 + b.x + b.w - 388 + 6;
+    const top = (pr.top - wr.top) / s + b.y - ch - 14;
+    card.style.left = left + 'px'; card.style.top = top + 'px';
+    const tip = card.querySelector('.tip');
+    tip.style.left = (388 - b.w / 2 - 6 - 7) + 'px'; tip.style.bottom = '-7px';
+  }
+  if (state === 'paused' || state === 'giveback') {
+    const b = box(page.querySelector('[data-anchor="body"]'));
+    ov.innerHTML = `<svg class="ucur" style="left:${b.x + 300}px;top:${b.y + b.h - 26}px" viewBox="0 0 18 18"><path d="M3 2v12.2l3.3-3 2 4.6 2-.9-2-4.5h4.5z" fill="#111" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+  }
+  if (state === 'giveback') {
+    const chip = win.querySelector('[data-anchor="chip"]').getBoundingClientRect();
+    const d = win.querySelector('.diff');
+    d.style.left = (chip.left - wr.left) / s - 12 + 'px';
+    d.style.top = (chip.bottom - wr.top) / s + 8 + 'px';
+  }
+}
+
+function render(state) {
+  const docked = state !== 'background';
+  const driven = state === 'working' || state === 'approval';
+  const page = state === 'background' ? mdn() : state === 'finished' ? ghIssue() : ghForm(state);
+  const ask = state === 'approval' ? `<div class="pop ask"><i class="tip"></i>
+      <div class="lead"><span class="pill need">Needs you</span><span>Sol wants to press <b>Submit new issue</b></span></div>
+      <h3>Create a public issue in jaal-browser/jaal?</h3>
+      <dl>
+        <dt>Site</dt><dd>${I('lock')}github.com</dd>
+        <dt>As</dt><dd>kn23 <small>· signed in on this profile</small></dd>
+        <dt>Title</dt><dd>${TITLE0}</dd>
+        <dt>Description</dt><dd>11 lines <small>· starts "What happens"</small></dd>
+        <dt>Labels</dt><dd><span class="lbl g-label bug" style="font-weight:600">bug</span><span class="lbl g-label win" style="font-weight:600">windows</span></dd>
+        <dt>Who sees it</dt><dd>Anyone. The repository is public.</dd>
+      </dl>
+      <div class="req"><b>POST</b> /jaal-browser/jaal/issues · 4 fields</div>
+      <div class="acts"><button class="btn primary">Approve once</button><button class="btn">${I('hand')}Take over</button><span class="grow"></span><button class="btn danger">Deny</button><button class="btn icon">${I('more')}</button></div>
+      <div class="note">${I('shield')}If the site, the account or what's sent changes, jaal asks again.</div>
+    </div>` : '';
+  const diff = state === 'giveback' ? `<div class="pop diff">
+      <h4>Since Sol paused, you changed</h4>
+      <div class="ch">${I('pencil')}<span><b>Title</b><br><span class="was">${TITLE0}</span><br><span class="is">${TITLE0}<mark> (Windows 11)</mark></span></span></div>
+      <div class="ch">${I('pencil')}<span><b>Description</b>, 1 line added<br><span class="is"><mark>Seen on 0.3.2 in both themes.</mark></span></span></div>
+      <div class="foot2">${I('eye')}<span class="t">Sol gets this list and a fresh look at the page.</span></div>
+    </div>` : '';
+  return `<div class="win" data-theme="${THEME}" style="width:${W}px;height:${H}px">
+    ${sidebar(state)}
+    ${bar(state)}
+    ${driven ? '<div class="edge"></div>' : ''}
+    <main class="page${docked ? ' docked' : ''}">${page}<div class="ov"></div></main>
+    ${ask}${diff}
+  </div>`;
+}
+
+document.body.dataset.theme = THEME;
+if (SHOT) document.body.classList.add('shot');
+const only = q.get('state');
+const list = STATES.filter(([id]) => !only || id === only);
+const link = (o) => { const p = new URLSearchParams(location.search); for (const [k, v] of Object.entries(o)) v == null ? p.delete(k) : p.set(k, v); return '?' + p; };
+document.body.innerHTML = `<div class="sheet-head"><h1>A4c · Browser-use live view</h1>
+    <span class="seg"><a href="${link({ state: null })}" aria-current="${!only}">All</a>${STATES.map(([id, label]) => `<a href="${link({ state: id })}" aria-current="${only === id}">${label}</a>`).join('')}</span>
+    <span class="seg"><a href="${link({ theme: null })}" aria-current="${THEME === 'light'}">Light</a><a href="${link({ theme: 'dark' })}" aria-current="${THEME === 'dark'}">Dark</a></span>
+    <span class="seg"><a href="${link({ w: null })}" aria-current="${W === 1366}">1366</a><a href="${link({ w: 1920 })}" aria-current="${W === 1920}">1920</a></span></div>
+  <p class="sheet-note">jaal's live view while a thread drives a tab, in the Dev space. The bar is GPUI chrome in the 40 px above the page, so it covers no page pixel. The engine draws the cursor and highlight in a layer above the page; nothing is injected into the site. Spec: a4c-live-view.md.</p>`
+  + list.map(([id, label, note]) => `<section class="frame"><h2>${label}</h2><p class="cap">${note}</p><div class="fit">${render(id)}</div></section>`).join('');
+
+const fit = () => document.querySelectorAll('.fit').forEach((box) => {
+  const win = box.firstElementChild;
+  const s = SHOT ? 1 : Math.min(1, box.clientWidth / W);
+  win.style.transform = s === 1 ? '' : `scale(${s})`;
+  box.style.height = H * s + 'px';
+});
+fit();
+document.querySelectorAll('.frame').forEach((f, i) => place(f.querySelector('.win'), list[i][0]));
+if (!SHOT) addEventListener('resize', () => { fit(); document.querySelectorAll('.frame').forEach((f, i) => place(f.querySelector('.win'), list[i][0])); });
+</script>
+</body>
+</html>

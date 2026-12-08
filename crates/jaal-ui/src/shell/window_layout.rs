@@ -337,7 +337,8 @@ impl Shell {
                     || this.menu.is_some()
                     || this.space_editor.is_some()
                     || this.renaming.is_some()
-                    || cx.has_active_drag();
+                    || cx.has_active_drag()
+                    || this.dragging();
                 if this.sidebar_out && !in_use {
                     this.slide_sidebar_away(cx);
                 }

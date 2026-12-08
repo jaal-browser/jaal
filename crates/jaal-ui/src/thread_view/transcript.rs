@@ -176,7 +176,12 @@ impl ThreadView {
         };
         let lead = match url {
             Some(url) => self.favicon(url, size::ICON),
-            None => ui::icon(icons::SEARCH, theme.ink_3).into_any_element(),
+            None if title.starts_with("Search") => {
+                ui::icon(icons::SEARCH, theme.ink_3).into_any_element()
+            }
+            // Thinking, commands and tools: the words say what it is, and
+            // the empty slot keeps the text in line.
+            None => div().size(px(size::ICON)).flex_none().into_any_element(),
         };
         let link = url.map(str::to_owned);
         div()

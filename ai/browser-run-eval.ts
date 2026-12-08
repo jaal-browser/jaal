@@ -29,16 +29,20 @@ for (const [index, fixture] of fixtures.entries()) {
   let document = 1;
   let checked = false;
   let foundPrice = false;
+  let opened = false;
   const filled = new Set<string>();
   const calls: unknown[] = [];
   const server = serveBrowserTools(async request => {
     const page = fixtureTree(state, document, checked);
     if (request.method === "open") {
       if (request.url !== start) throw new Error("Only this fixture URL can be opened");
+      opened = true;
       return { ...page, tab: "1" };
     }
-    if (request.method === "tabs") return [];
-    if (request.tab !== "1") throw new Error("Unknown fixture tab");
+    if (request.method === "tabs") {
+      return opened ? [{ tab: "1", spaceTab: "1:1", title: fixturePage(state).heading, url: page.url }] : [];
+    }
+    if (!opened || request.tab !== "1") throw new Error("Unknown fixture tab");
     if (request.method === "snapshot" || request.method === "read" || request.method === "find") {
       if (state === "product" && (request.method === "read" || request.method === "find")) foundPrice = true;
       return page;

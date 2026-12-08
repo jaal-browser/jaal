@@ -38,7 +38,7 @@ test("one QuickJS tool call navigates and reads through the guarded dispatcher",
     throw new Error("Unexpected " + request.method);
   };
   const call = browserToolHandler(dispatch, await sandbox());
-  const pending = call("run", { title: "Look up a mug", script: `
+  const pending = call("run", { title: "Search the shop, open the third mug and read its price", script: `
     const active = open("https://example.test/shop");
     const results = active.act([
       {type: "fill", ref: "e103", text: "mugs"},

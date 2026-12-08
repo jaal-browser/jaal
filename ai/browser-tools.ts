@@ -68,7 +68,10 @@ export const browserTools = [
 const runTool = {
   name: "run",
   description: "Combine dependent browser operations in one synchronous QuickJS script. Use tabs(), tab(id), open(url), signIn(tab), and takeover(tab, reason). open returns a tab with .page (the first snapshot). Tabs support snapshot(options), act(actions), click(ref), fill({ref: text}), read(from), find(text), refs(text, role?), and wait(milliseconds). refs returns matching element IDs in page order. Other tab methods return text. Example: const t = open(url); t.click(t.refs('Details', 'link')[0]); return t.read(); Look up new refs after navigation in the same script. Use return to send a short result and state to keep JSON data in the thread. Site writes still wait for user approval in jaal.",
-  inputSchema: object({ title, script: { type: "string", minLength: 1, maxLength: 32_768 } }),
+  inputSchema: object({
+    title: { type: "string", minLength: 1, maxLength: 128 },
+    script: { type: "string", minLength: 1, maxLength: 32_768 },
+  }),
 };
 
 function record(value: unknown): Record<string, unknown> {
@@ -297,7 +300,11 @@ export function browserToolHandler(
     try {
       const args = record(input);
       exact(args, ["title", "script"]);
-      const step = request("tabs", { title: args.title }).title;
+      if (typeof args.title !== "string" || args.title.length > 128 || /[\p{Cc}\p{Cf}]/u.test(args.title)) {
+        throw new Error("Provide a short, plain-text script title");
+      }
+      const label = Array.from(args.title.trim()).slice(0, 40).join("");
+      const step = request("tabs", { title: label }).title;
       if (typeof args.script !== "string" || !args.script.trim() ||
           args.script.includes("\0") || Buffer.byteLength(args.script) > 32_768) {
         throw new Error("Expected a script of up to 32 KiB");

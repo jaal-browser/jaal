@@ -7,24 +7,22 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Context, Div, FontWeight, SharedString, Stateful, WeakEntity, Window,
-    WindowHandle, div, prelude::*, px,
+    AnyElement, App, Context, Div, SharedString, Stateful, WeakEntity, Window, WindowHandle, div,
+    prelude::*, px,
 };
 use jaal_engine::{Engine, FieldBox, NativeView, Placement, Tab, ViewOptions};
 
 use crate::command_bar::{child_window_options, glass_shadow};
 use crate::shell::Shell;
 use crate::shell::vault_ops::{PendingSignIn, SignInChoice};
-use crate::theme::{self, PAGE_FRAME, Theme};
+use crate::theme::{self, PAGE_FRAME, Theme, TypeScale};
 use crate::vault::{self, Scope};
 
 /// The design's scales (jaal-design): 4 px steps, three type sizes.
 const S1: f32 = 4.;
 const S2: f32 = 8.;
 const S3: f32 = 12.;
-const CAPTION: f32 = 12.;
 const CAPTION_LINE: f32 = 16.;
-const BODY: f32 = 13.5;
 const BODY_LINE: f32 = 20.;
 const ROW: f32 = 36.;
 const CONTROL: f32 = 32.;
@@ -117,8 +115,7 @@ pub(crate) fn body(
         .flex()
         .flex_col()
         .font_family(theme::FONT)
-        .text_size(px(BODY))
-        .line_height(px(BODY_LINE))
+        .body()
         .text_color(theme.ink)
         .child(
             div()
@@ -137,14 +134,13 @@ pub(crate) fn body(
                         .child(
                             div()
                                 .truncate()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .strong()
                                 .child(format!("{} wants to sign in", pending.agent)),
                         )
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(CAPTION))
-                                .line_height(px(CAPTION_LINE))
+                                .caption()
                                 .text_color(theme.ink_3)
                                 .child(format!("to {site} · pick the account to use")),
                         ),
@@ -158,13 +154,7 @@ pub(crate) fn body(
                 .flex()
                 .flex_col()
                 .gap(px(S1))
-                .child(
-                    div()
-                        .text_size(px(CAPTION))
-                        .line_height(px(CAPTION_LINE))
-                        .text_color(theme.ink_3)
-                        .child("Allow"),
-                )
+                .child(div().caption().text_color(theme.ink_3).child("Allow"))
                 .child(div().flex().flex_wrap().gap(px(S1)).children(scopes)),
         )
         .child(
@@ -187,8 +177,7 @@ pub(crate) fn body(
                 .px(px(S2))
                 .pt(px(S2))
                 .pb(px(S3))
-                .text_size(px(CAPTION))
-                .line_height(px(CAPTION_LINE))
+                .caption()
                 .text_color(theme.ink_3)
                 .child(format!(
                     "jaal fills the password. {} never sees it.",
@@ -253,7 +242,7 @@ fn account_row(
                 .flex_none()
                 .max_w(px(120.))
                 .truncate()
-                .text_size(px(CAPTION))
+                .caption()
                 .text_color(theme.ink_3)
                 .child(account.label.clone()),
         )
@@ -268,12 +257,12 @@ fn scope_chip(key: &str, scope: Scope, on: bool, theme: &Theme, choose: Choose) 
         .flex()
         .items_center()
         .rounded(px(RADIUS_SMALL))
-        .text_size(px(CAPTION))
+        .caption()
         .cursor_pointer()
         .when(on, |chip| {
             chip.bg(theme.accent_fill)
                 .text_color(theme.accent_ink)
-                .font_weight(FontWeight::SEMIBOLD)
+                .strong()
         })
         .when(!on, |chip| {
             chip.text_color(theme.ink_2)
@@ -303,7 +292,7 @@ fn choice_button(
             button
                 .bg(theme.accent)
                 .text_color(theme.on_accent)
-                .font_weight(FontWeight::SEMIBOLD)
+                .strong()
                 .hover(|style| style.opacity(0.92))
         })
         .when(!primary, |button| {

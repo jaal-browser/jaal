@@ -130,7 +130,7 @@ The page resize when the bar comes or goes is not animated: resizing Chromium ev
 
 ## Engine events and calls
 
-Already there: `JAAL_EVENT_BROWSER_LEASE_PAUSED` and `_ENDED` (1.16), `JAAL_EVENT_BROWSER_APPROVAL`, `browser_lease_pause` and `browser_approval_resolve` (1.21, PR #102). A4c adds these on the next free minor after 1.24, written 1.25 here. New `jaal_event` fields start past the previous struct's size, as the header asks.
+Already there: `JAAL_EVENT_BROWSER_LEASE_PAUSED` and `_ENDED` (1.16), `JAAL_EVENT_BROWSER_APPROVAL`, `browser_lease_pause` and `browser_approval_resolve` (1.21, PR #102). A4c adds these on the first free C API minor after whatever is on main when the engine work starts. Other open PRs claim minors too, so this spec fixes no number. New `jaal_event` fields start past the previous struct's size, as the header asks.
 
 | Name | Kind | Carries | The UI uses it for |
 |---|---|---|---|

@@ -134,10 +134,12 @@ async function setup(browser: ReturnType<typeof start>) {
       await capture(section, theme);
     }
   }
-  async function select(setting: string, item: string) {
+  // Short choices are segmented controls with every option showing; longer
+  // ones open a list from their select button first.
+  async function select(setting: string, item: string, segmented = false) {
     const before = current().length;
-    await click(`select-${setting}`);
-    await click(`option-${setting}-${item}`, before);
+    if (!segmented) await click(`select-${setting}`);
+    await click(`option-${setting}-${item}`, segmented ? 0 : before);
     await marker(`ui: settings changed ${setting}`, before);
   }
   async function composer(text: string) {
@@ -181,7 +183,7 @@ try {
   await first.layout("Appearance", "light", beforeAppearance);
   const light = await first.capture("Appearance", "light");
   const beforeTheme = first.current().length;
-  await first.select("Theme", "dark");
+  await first.select("Theme", "dark", true);
   await first.layout("Appearance", "dark", beforeTheme);
   const dark = await first.capture("Appearance", "dark");
   const x = settings.rect.left - first.main.rect.left + 12;

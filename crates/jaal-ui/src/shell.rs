@@ -350,7 +350,11 @@ pub struct Shell {
     settings_error: Option<String>,
     settings_view: Option<Hosted<crate::settings_view::SettingsView>>,
     settings_status: Option<String>,
-    provider_status: (String, String),
+    /// jaal-ai's provider list: the cached one at start, then each check's.
+    pub(crate) providers: Option<crate::ai::providers::ProviderList>,
+    /// A provider being signed in or out, and what the row says meanwhile.
+    provider_busy: Option<(String, String)>,
+    provider_checking: bool,
     build_info: (String, String),
     #[cfg(target_os = "windows")]
     pub(crate) update_checking: bool,
@@ -444,18 +448,9 @@ impl Shell {
         let (library, library_path) = Shell::load_library(profile_dir.as_deref());
         let layout = layout_path.as_deref().map(Layout::load).unwrap_or_default();
         let settings_path = profile_dir.as_deref().map(crate::settings::Settings::path);
-        let (settings, settings_error) = match settings_path
+        let (settings, settings_error) = profile_dir
             .as_deref()
-            .map(crate::settings::Settings::load)
-        {
-            Some(Ok(settings)) => (settings, None),
-            Some(Err(error)) => {
-                let message = format!("Could not read settings ({error}).");
-                log(&message);
-                (crate::settings::Settings::default(), Some(message))
-            }
-            None => (crate::settings::Settings::default(), None),
-        };
+            .map_or_else(Default::default, crate::settings::Settings::load_profile);
         let theme = Self::theme_with_settings(&layout.active().look, dark, &settings);
         let restoring = config.restore.then(|| layout.tabs.clone());
         let view = if engine.is_mock() {
@@ -528,7 +523,6 @@ impl Shell {
         let composer_access = engine.refresh_composer(engine_window);
         let private_window = matches!(composer_access, Err(jaal_engine::Error::Denied));
         let learning_profile = composer_access.ok().and(profile_dir.as_deref());
-        let warm_ai = settings.ai_enabled && !private_window;
         let mut this = Self {
             engine,
             engine_window,
@@ -592,12 +586,17 @@ impl Shell {
             library,
             library_path,
             library_view: None,
+            ai: crate::ai::Ai::new(profile_dir.as_deref(), &settings.ai, private_window),
             settings,
             settings_path,
             settings_error,
             settings_view: None,
             settings_status: None,
-            provider_status: ("Checking…".into(), "Checking…".into()),
+            providers: profile_dir
+                .as_deref()
+                .and_then(crate::ai::providers::cached),
+            provider_busy: None,
+            provider_checking: false,
             #[cfg(target_os = "windows")]
             build_info: crate::updates::build_info(),
             #[cfg(not(target_os = "windows"))]
@@ -611,7 +610,6 @@ impl Shell {
             update_status: String::new(),
             #[cfg(target_os = "windows")]
             update_restart: crate::updates::Restart::default(),
-            ai: crate::ai::Ai::new(profile_dir.as_deref(), warm_ai),
             cleanup: cleanup::Cleanup::new(profile_dir.as_deref(), learning_profile.is_none(), cx),
             thread_view: None,
             selected_thread: None,

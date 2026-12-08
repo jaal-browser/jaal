@@ -15,14 +15,16 @@ use crate::{
 
 impl Shell {
     pub fn ask(&mut self, prompt: String, tab: Option<Tab>, cx: &mut Context<Self>) {
-        if !self.settings.ai_enabled {
+        if !self.settings.ai.threads_on() {
+            log("ui: Ask ignored because AI threads are off");
             return;
         }
+        let choice = self.ai_choice();
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,
             title: prompt.trim().chars().take(88).collect(),
-            provider: std::env::var("JAAL_AI_PROVIDER").unwrap_or_else(|_| "codex".into()),
+            provider: choice.provider.clone(),
             closed: false,
         };
         let page = tab.and_then(|tab| {
@@ -41,10 +43,9 @@ impl Shell {
         self.show_thread(thread.clone(), cx);
         let run = ai::id();
         let engine = self.engine;
-        let model = self.settings.default_model.clone();
         let Some((tab, page)) = page else {
             self.send_ai(
-                ai::ask_request(&thread.id, thread.space, &run, &prompt, &model, None),
+                ai::ask_request(&thread.id, thread.space, &run, &prompt, &choice, None),
                 cx,
             );
             return;
@@ -90,7 +91,7 @@ impl Shell {
                     .filter(|_| shell.row_for(tab).is_some_and(|row| row.url == page.url));
                 let attachment = include_metadata.then_some((&page, snapshot));
                 let request =
-                    ai::ask_request(&thread.id, thread.space, &run, &prompt, &model, attachment);
+                    ai::ask_request(&thread.id, thread.space, &run, &prompt, &choice, attachment);
                 if let Some(text) = request["page"]["text"].as_str() {
                     log(&format!("ui: Ask attached {} page text bytes", text.len()));
                 } else {
@@ -199,8 +200,37 @@ impl Shell {
         cx.notify();
     }
 
-    pub fn send_ai(&mut self, request: Value, cx: &mut Context<Self>) {
+    /// The provider and model a new thread in the active space uses, from
+    /// the space's model or Settings → AI.
+    pub(crate) fn ai_choice(&self) -> ai::providers::Choice {
+        ai::providers::choice(
+            &self.settings.ai,
+            self.providers.as_ref(),
+            self.settings.space_models.get(&self.layout.active_space),
+        )
+    }
+
+    pub fn send_ai(&mut self, mut request: Value, cx: &mut Context<Self>) {
+        if !self.settings.ai.enabled {
+            // Turning AI off promises that jaal-ai never starts.
+            log("ui: AI request ignored because AI is off");
+            return;
+        }
         let id = request["threadId"].as_str().map(str::to_owned);
+        // A follow-up stays on its thread's provider, with that provider's
+        // chosen model.
+        if request["method"] == "ask" && request["model"].is_null() {
+            let provider = self
+                .ai
+                .threads
+                .iter()
+                .chain(self.selected_thread.as_ref())
+                .find(|thread| Some(&thread.id) == id.as_ref())
+                .map(|thread| thread.provider.clone());
+            if let Some(provider) = provider {
+                request["model"] = self.settings.ai.model(&provider).into();
+            }
+        }
         let reply = self.ai.send(request);
         cx.spawn(async move |this, cx| {
             let result = reply

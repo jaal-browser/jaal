@@ -26,7 +26,7 @@ impl Shell {
     pub(in crate::shell) fn schedule_cleanup_digest(&mut self, tab: Tab, cx: &mut Context<Self>) {
         let Some(row) = self.row_for(tab) else { return };
         let url = row.url.clone();
-        if !self.settings.ai_enabled
+        if !self.settings.ai.cleanup_on()
             || self.cleanup.path.is_none()
             || row.loading
             || !self.cleanup_visible_for_three_seconds(tab, &url)
@@ -63,7 +63,7 @@ impl Shell {
                     shell.cleanup.digest_lease = None;
                 }
                 if shell.active != Some(tab)
-                    && shell.settings.ai_enabled
+                    && shell.settings.ai.cleanup_on()
                     && shell.row_for(tab).is_some_and(|row| row.url == url)
                     && let Some(text) = text
                 {

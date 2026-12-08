@@ -10,7 +10,7 @@ use crate::{find_bar::FindBar, log, overlay::Hosted, sidebar::Place};
 
 impl Shell {
     fn ask_available(&self) -> bool {
-        self.settings.ai_enabled && self.ai.available()
+        self.settings.ai.threads_on() && self.ai.available()
     }
 
     pub(super) fn ask_menu_entry(&self, tab: Tab) -> Option<crate::menu::Entry> {

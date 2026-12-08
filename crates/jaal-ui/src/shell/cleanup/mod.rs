@@ -395,7 +395,7 @@ impl Shell {
                 &candidate,
                 &self.layout,
                 &self.cleanup.prefs.rules,
-                !self.settings.ai_enabled || private_site,
+                !self.settings.ai.cleanup_on() || private_site,
             ) {
                 moves.extend(rule_move(&candidate, source, rule));
             } else if private_site {
@@ -422,7 +422,7 @@ impl Shell {
         let (mut moves, unmatched) = self.plan_rule_moves(source);
         self.cleanup.status = None;
         if unmatched.is_empty()
-            || !self.settings.ai_enabled
+            || !self.settings.ai.cleanup_on()
             || !self.ai.available()
             || self.cleanup.path.is_none()
         {
@@ -453,18 +453,17 @@ impl Shell {
             let mut provider_failed = false;
             for batch in tabs.chunks(40) {
                 let reply = this.update(cx, |shell, _| {
-                    if !shell.settings.ai_enabled || !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
+                    if !shell.settings.ai.cleanup_on() || !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
                         return None;
                     }
                     let recent: Vec<_> = shell.cleanup.recent.iter().map(|item| json!({
                         "host": item.host, "space": item.space, "folder": item.folder, "title": item.title,
                     })).collect();
                     let thread_titles: Vec<_> = threads.iter().enumerate().map(|(id, (_, title))| json!({"id": id, "title": title})).collect();
-                    Some(shell.ai.send(json!({
-                        "method": "cleanup", "task": "moves",
-                        "input": {"tabs": batch, "spaces": shell.cleanup_spaces(), "threads": thread_titles,
-                            "rules": shell.cleanup.prefs.rules, "recentMoves": recent},
-                    })))
+                    Some(shell.ai.send(shell.cleanup_request("moves", json!({
+                        "tabs": batch, "spaces": shell.cleanup_spaces(), "threads": thread_titles,
+                        "rules": shell.cleanup.prefs.rules, "recentMoves": recent,
+                    }))))
                 }).ok().flatten();
                 let Some(reply) = reply else { break };
                 let Some(result) = reply.await.ok().and_then(Result::ok)
@@ -474,7 +473,7 @@ impl Shell {
                 };
                 let valid_id = |id| batch.iter().any(|tab| tab["id"].as_u64() == Some(id as u64));
                 let should_continue = this.update(cx, |shell, cx| {
-                    if !shell.settings.ai_enabled || !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
+                    if !shell.settings.ai.cleanup_on() || !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
                         return false;
                     }
                     moves.extend(shell.validate_cleanup_batch(source, &unmatched, &threads, result, valid_id));
@@ -497,7 +496,7 @@ impl Shell {
                 if !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
                     return;
                 }
-                if provider_failed && !staged && shell.settings.ai_enabled {
+                if provider_failed && !staged && shell.settings.ai.cleanup_on() {
                     shell.cleanup.status = Some("AI unavailable. Showing available matches.".into());
                 }
                 shell.show_cleanup_preview(source, moves, staged, cx);
@@ -507,7 +506,9 @@ impl Shell {
     }
 
     pub(super) fn related_tabs_to_thread(&self, thread: &crate::ai::Thread) -> Vec<Tab> {
-        if !self.settings.ai_enabled || thread.closed || !cleanup_space(&self.layout, thread.space)
+        if !self.settings.ai.cleanup_on()
+            || thread.closed
+            || !cleanup_space(&self.layout, thread.space)
         {
             return Vec::new();
         }

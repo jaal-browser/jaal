@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Frame, jsonLines, line } from "./jsonl";
-import type { ProviderDriver, ProviderEvent } from "./provider";
+import type { Model, ProbeResult, ProviderDriver, ProviderEvent } from "./provider";
 
 export function codexExecutable(): string {
   const native = Bun.which("codex.exe");
@@ -126,6 +126,90 @@ export function codexProtocol(
   };
 }
 
+function codexEnvironment() {
+  const env = { ...process.env };
+  delete env.OPENAI_API_KEY;
+  delete env.CODEX_API_KEY;
+  delete env.CODEX_MANAGED_BY_NPM;
+  return env;
+}
+
+function appServer(cwd: string, emit: (event: ProviderEvent) => void) {
+  const proc = Bun.spawn([codexExecutable(), "app-server", "--stdio",
+    "-c", "mcp_servers={}", "-c", 'approval_policy="on-request"',
+    "-c", 'sandbox_mode="read-only"', "-c", 'model_provider="openai"'], {
+    cwd, env: codexEnvironment(), stdin: "pipe", stdout: "pipe", stderr: "ignore", windowsHide: true,
+  });
+  const protocol = codexProtocol((frame) => {
+    proc.stdin.write(line(frame));
+    proc.stdin.flush();
+  }, emit);
+  const initialize = async () => {
+    await protocol.request("initialize", { clientInfo: { name: "jaal", version: "0.1.0" } });
+    proc.stdin.write(line({ method: "initialized" }));
+    proc.stdin.flush();
+  };
+  return { proc, protocol, initialize };
+}
+
+/** Codex names its fast, cheap models this way, or says so in the description. */
+const SMALL = /mini|nano|luna|affordable|simpler tasks|easier tasks/i;
+const PLANS: Record<string, string> = { plus: "Plus", pro: "Pro", team: "Team", business: "Business", enterprise: "Enterprise", edu: "Edu", go: "Go", free: "Free" };
+
+/** Reads the ChatGPT account and its models from app-server. Nothing is sent to a model. */
+export async function codexProbe(): Promise<ProbeResult> {
+  try {
+    codexExecutable();
+  } catch {
+    return { status: "missing", detail: "Install Codex, then sign in with ChatGPT.", models: [] };
+  }
+  const { proc, protocol, initialize } = appServer(process.cwd(), () => {});
+  const pump = (async () => {
+    const reader = proc.stdout.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      protocol.ingest(value);
+    }
+  })().catch(() => {});
+  try {
+    await initialize();
+    const { account } = await protocol.request("account/read", { refreshToken: false });
+    if (account?.type !== "chatgpt") return { status: "signedOut", models: [] };
+    const plan = PLANS[account.planType];
+    const listed = await protocol.request("model/list", {}).catch(() => ({ data: [] }));
+    const models = (listed.data as Frame[] ?? []).filter((model) => !model.hidden && typeof model.id === "string")
+      .map((model): Model => ({
+        id: model.id,
+        name: model.displayName || model.id,
+        ...(model.isDefault ? { default: true } : {}),
+        ...(SMALL.test(`${model.id} ${model.description ?? ""}`) ? { small: true } : {}),
+      }));
+    return { status: "signedIn", account: [account.email, plan].filter(Boolean).join(" · ") || undefined, models };
+  } finally {
+    proc.kill();
+    await pump;
+  }
+}
+
+async function codexCommand(args: string[], timeout: number) {
+  const proc = Bun.spawn([codexExecutable(), ...args], {
+    env: codexEnvironment(), stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true,
+  });
+  const timer = setTimeout(() => proc.kill(), timeout);
+  const code = await proc.exited;
+  clearTimeout(timer);
+  return code;
+}
+
+/** OpenAI's own `codex login`: it opens the browser and finishes on its localhost callback. */
+export async function codexSignIn() {
+  if (await codexCommand(["login"], 10 * 60_000) !== 0) throw new Error("Codex couldn't finish signing in. Try again.");
+}
+
+export async function codexSignOut() {
+  if (await codexCommand(["logout"], 30_000) !== 0) throw new Error("Couldn't sign out of Codex.");
+}
 
 type Protocol = ReturnType<typeof codexProtocol>;
 
@@ -137,14 +221,10 @@ const threadOptions = {
 
 const spawnCodex = (args: string[], cwd: string, env: Record<string, string | undefined>) =>
   Bun.spawn([codexExecutable(), ...args], {
-    cwd, env, stdin: "pipe", stdout: "pipe", stderr: "ignore",
+    cwd, env, stdin: "pipe", stdout: "pipe", stderr: "ignore", windowsHide: true,
   });
 
-function launch(cwd: string, spawn: typeof spawnCodex, smallJob = false) {
-  const env = { ...process.env };
-  delete env.OPENAI_API_KEY;
-  delete env.CODEX_API_KEY;
-  delete env.CODEX_MANAGED_BY_NPM;
+function launch(cwd: string, spawn: typeof spawnCodex, smallJob = false, warmModel?: string) {
   const proc = spawn(["app-server", "--stdio",
     "-c", 'model_provider="openai"',
     "-c", "features.plugins=false", "-c", "features.apps=false",
@@ -153,7 +233,7 @@ function launch(cwd: string, spawn: typeof spawnCodex, smallJob = false) {
     "-c", "cloud.skills.enabled=false",
     "-c", "features.shell_tool=false", "-c", "features.hooks=false",
     "--disable", "in_app_browser", "--disable", "browser_use_external",
-    "-c", 'web_search="disabled"', "-c", "project_doc_max_bytes=0"], cwd, env);
+    "-c", 'web_search="disabled"', "-c", "project_doc_max_bytes=0"], cwd, codexEnvironment());
   const write = (frame: Frame) => {
     proc.stdin.write(line(frame));
     proc.stdin.flush();
@@ -224,7 +304,7 @@ function launch(cwd: string, spawn: typeof spawnCodex, smallJob = false) {
   let firstThread: string | undefined;
   const warm = ready.then(async (options) => {
     if (smallJob) return;
-    const { thread } = await startup.request("thread/start", options);
+    const { thread } = await startup.request("thread/start", { ...options, ...(warmModel ? { model: warmModel } : {}) });
     firstThread = thread.id;
     loaded.add(thread.id);
   }).finally(() => protocols.delete(startup));
@@ -253,7 +333,7 @@ function launch(cwd: string, spawn: typeof spawnCodex, smallJob = false) {
     },
     async thread(protocol: Protocol, nativeId: string | null, model?: string) {
       const defaults = await ready;
-      if (!nativeId && !model) {
+      if (!nativeId && model === warmModel) {
         await warm.catch(() => {});
         if (firstThread) {
           const id = firstThread;
@@ -274,13 +354,13 @@ function launch(cwd: string, spawn: typeof spawnCodex, smallJob = false) {
 
 export function createCodex(spawn = spawnCodex) {
   let client: ReturnType<typeof launch> | undefined;
-  const get = (cwd: string) => {
-    if (!client?.alive()) client = launch(cwd, spawn);
+  const get = (cwd: string, model?: string) => {
+    if (!client?.alive()) client = launch(cwd, spawn, false, model);
     return client;
   };
   const driver: ProviderDriver = {
     start({ cwd, prompt, nativeId, model, smallJob, emit }) {
-      const server = smallJob ? launch(cwd, spawn, true) : get(cwd);
+      const server = smallJob ? launch(cwd, spawn, true) : get(cwd, model);
       const protocol = server.channel(emit);
       const fail = (error: unknown) => protocol.finish({
         kind: "terminal", status: "failed", error: error instanceof Error ? error.message : String(error),
@@ -329,7 +409,7 @@ export function createCodex(spawn = spawnCodex) {
   };
   return {
     driver,
-    warm(cwd: string) { return get(cwd).warm; },
+    warm(cwd: string, model?: string) { return get(cwd, model).warm; },
     close() { client?.close(); },
   };
 }

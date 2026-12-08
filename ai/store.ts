@@ -1,10 +1,24 @@
 import { Database } from "bun:sqlite";
+import type { SentFile } from "./attachments";
 import type { ProviderEvent } from "./provider";
 
 type Thread = { id: string; provider: string; native_id: string | null };
 
-/** What left the device for one run: the exact text, and the pages it carried. */
-export type Sent = { model: string; text: string; pages: { title: string; url: string }[] };
+/** What left the device for one run: the exact text, and the pages and files it carried. */
+export type Sent = { model: string; text: string; pages: { title: string; url: string }[]; files?: SentFile[] };
+
+/**
+ * A thread's name, from its first prompt: whole words, with an ellipsis when
+ * the prompt runs on. Shell::ask names the sidebar row the same way before
+ * the sidecar answers (composer/attachments.rs has the Rust copy's tests).
+ */
+export function threadTitle(prompt: string, limit = 60): string {
+  const letters = Array.from(prompt.replace(/\s+/g, " ").trim());
+  if (letters.length <= limit) return letters.join("");
+  const cut = letters.slice(0, limit).join("");
+  const space = cut.lastIndexOf(" ");
+  return (space > limit / 2 ? cut.slice(0, space) : cut).replace(/[\s.,;:!?-]+$/, "") + "…";
+}
 
 export class Store {
   readonly db: Database;
@@ -52,7 +66,7 @@ export class Store {
 
   begin(id: string, space: number, runId: string, prompt: string, provider: string, sent?: Sent): Thread {
     return this.db.transaction(() => {
-      const title = Array.from(prompt.replace(/\s+/g, " ")).slice(0, 88).join("");
+      const title = threadTitle(prompt);
       this.db.run("INSERT OR IGNORE INTO threads (id,space,title,provider) VALUES (?,?,?,?)", [id, space, title, provider]);
       this.db.run("UPDATE threads SET model=coalesce(?,model), updated=? WHERE id=?", [sent?.model ?? null, Date.now(), id]);
       const thread = this.db.query<Thread, [string]>("SELECT id,provider,native_id FROM threads WHERE id=?").get(id)!;

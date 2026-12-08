@@ -271,9 +271,18 @@ export function fakeDrivers(root: string): Drivers {
     mkdirSync(root, { recursive: true });
     writeFileSync(file, JSON.stringify({ ...read(), [id]: signedIn }));
   };
+  // check-ai-attach.ts: what each run handed its provider, to prove an
+  // attached file got that far.
+  const inputs = process.env.JAAL_AI_FAKE_INPUT_LOG;
+  const logged = (id: string, run: ProviderDriver): ProviderDriver => !inputs ? run : {
+    start(input) {
+      appendFileSync(inputs, JSON.stringify({ provider: id, prompt: input.prompt, files: input.files ?? [] }) + "\n");
+      return run.start(input);
+    },
+  };
   const driver = (id: string, name: string, account: string, models: Model[], run: ProviderDriver): Driver => ({
     name,
-    run,
+    run: logged(id, run),
     async probe() {
       return read()[id] ? { status: "signedIn", account, models } : { status: "signedOut", models };
     },

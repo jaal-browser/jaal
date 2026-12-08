@@ -437,7 +437,7 @@ export function createCodex(spawn = spawnCodex) {
     return client;
   };
   const driver: ProviderDriver = {
-    start({ cwd, prompt, nativeId, model, smallJob, browserMcpUrl, emit }) {
+    start({ cwd, prompt, files = [], nativeId, model, smallJob, browserMcpUrl, emit }) {
       const server = smallJob || browserMcpUrl ? launch(cwd, spawn, smallJob, model, smallJob ? undefined : browserMcpUrl) : get(cwd, model);
       const protocol = server.channel(emit);
       const fail = (error: unknown) => protocol.finish({
@@ -453,7 +453,13 @@ export function createCodex(spawn = spawnCodex) {
         protocol.session(threadId);
         startingTurn = true;
         const { turn } = await protocol.request("turn/start", {
-          threadId, input: [{ type: "text", text: prompt }], ...(effort ? { effort } : {}),
+          threadId,
+          // Codex reads an attached image from disk itself.
+          input: [
+            { type: "text", text: prompt },
+            ...files.filter((file) => file.kind === "image").map(({ path }) => ({ type: "localImage", path })),
+          ],
+          ...(effort ? { effort } : {}),
         });
         if (cancelled) await protocol.request("turn/interrupt", { threadId, turnId: turn.id });
       };

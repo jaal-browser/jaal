@@ -7,7 +7,19 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Options, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { ProviderFile } from "./attachments";
 import type { Model, ProbeResult, ProviderDriver, ProviderEvent } from "./provider";
+
+/** Claude Code takes an attached image or PDF as a base64 block ahead of the text. */
+function fileBlock(file: ProviderFile) {
+  const data = readFileSync(file.path).toString("base64");
+  return file.kind === "image"
+    ? { type: "image" as const, source: { type: "base64" as const, media_type: file.media, data } }
+    : {
+      type: "document" as const, title: file.name,
+      source: { type: "base64" as const, media_type: "application/pdf" as const, data },
+    };
+}
 
 /** The SDK spawns a real executable: it can't run the npm `.cmd` launcher. */
 function claudeExecutable(): string {
@@ -207,7 +219,7 @@ const loadQuery = async (): Promise<QueryFunction> => (await import("@anthropic-
 
 export function claudeDriver(load: () => Promise<QueryFunction> = loadQuery): ProviderDriver {
   return {
-    start({ cwd, prompt, nativeId, model, smallJob, emit }) {
+    start({ cwd, prompt, files = [], nativeId, model, smallJob, emit }) {
       let running: Query | undefined;
       // An interrupt sent before Claude starts the turn is lost, so Stop waits
       // for the turn's first message (T3's provider rules).
@@ -217,12 +229,15 @@ export function claudeDriver(load: () => Promise<QueryFunction> = loadQuery): Pr
       });
       const abort = new AbortController();
       const messages = inbox();
-      const user = (text: string): SDKUserMessage => {
+      const user = (text: string, files: ProviderFile[] = []): SDKUserMessage => {
         const uuid = crypto.randomUUID() as SDKUserMessage["uuid"] & string;
         protocol.sent(uuid);
-        return { type: "user", uuid, session_id: "", parent_tool_use_id: null, message: { role: "user", content: text } };
+        return {
+          type: "user", uuid, session_id: "", parent_tool_use_id: null,
+          message: { role: "user", content: files.length ? [...files.map(fileBlock), { type: "text", text }] : text },
+        };
       };
-      messages.push(user(prompt));
+      messages.push(user(prompt, files));
       const run = async () => {
         const query = await load();
         if (abort.signal.aborted) return;

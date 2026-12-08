@@ -1,4 +1,6 @@
 // Drivers and instances follow T3 Code's provider model. See third_party/t3code.
+import type { ProviderFile } from "./attachments";
+
 export type Terminal = "completed" | "interrupted" | "cancelled" | "failed";
 /** Why a turn failed, so the thread can say what to do: wait for the reset, or sign in. */
 export type ErrorKind = "usage_limit" | "auth" | "provider";
@@ -23,6 +25,8 @@ export interface ProviderDriver {
   start(input: {
     cwd: string;
     prompt: string;
+    /** Attached images and PDFs. Text files are already part of `prompt`. */
+    files?: ProviderFile[];
     nativeId: string | null;
     model?: string;
     browserMcpUrl?: string;

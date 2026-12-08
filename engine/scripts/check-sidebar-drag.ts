@@ -1,8 +1,8 @@
 // `bun engine/scripts/check-sidebar-drag.ts`: checks dragging, selecting and
 // the fixed favorites in the real app, in light and dark. It reorders Today
-// by dragging, Ctrl+clicks three tabs and makes a folder of them from their
-// menu, drags a tab into that folder, then opens a long folder and scrolls
-// the lists to check that the favorites stay where they were.
+// by dragging, drags a tab into a folder, Ctrl+clicks three tabs and makes a
+// folder of them from their menu, then opens a long folder and scrolls the
+// lists to check that the favorites stay where they were.
 //
 // Pages come from a local server. The profile starts with one favorite and a
 // closed folder of 24 pages, so the list can grow long without opening tabs.
@@ -35,7 +35,6 @@ const LABEL = 157;
 const READING = 186;
 const TODAY_FIRST = 282;
 const ROW = 36;
-const NEW_FOLDER = READING + ROW;
 
 /// The first entry of a menu opened at `y`: 5 DIPs of padding, 28 DIP rows.
 const firstEntry = (y: number) => y + 5 + 14;
@@ -74,6 +73,7 @@ async function check(theme: "light" | "dark") {
   const layout = (): Layout => JSON.parse(readFileSync(file, "utf8"));
   const pinned = () => layout().spaces[0].pinned;
   const folder = () => pinned().find((node) => node.kind === "folder" && node.id !== 3);
+  const reading = () => pinned().find((node) => node.id === 3);
   seed(profile);
   rmSync(log, { force: true });
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
@@ -116,6 +116,14 @@ async function check(theme: "light" | "dark") {
     const cancelled = /ui: drag cancelled/.test(readLog(log)) && (readLog(log).match(/ui: dropped/g) ?? []).length === 1;
     record(name("Esc during a drag puts the tab back"), cancelled, cancelled ? "cancelled" : "no cancel in the log");
 
+    // c, the last Today tab, onto Reading's row: into the folder. This goes
+    // before the new folder: three tabs from one host moved into a folder make
+    // Clean up offer a rule above Today, which moves Today's rows down.
+    ps("postdrag", hwnd(), px(X), px(TODAY_FIRST + 3 * ROW), px(X), px(READING));
+    await settle();
+    const into = reading()?.children?.map((node) => node.url) ?? [];
+    record(name("dragging a tab onto a folder's row puts it in the folder"), into.at(-1) === TODAY[2], JSON.stringify(into.slice(-2)));
+
     // Ctrl+click the first three: a, d, b.
     for (let index = 0; index < 3; index++) {
       ps("postmodclick", hwnd(), px(X), px(TODAY_FIRST + index * ROW), "ctrl");
@@ -141,21 +149,12 @@ async function check(theme: "light" | "dark") {
       JSON.stringify(urls),
     );
 
-    // c, the last Today tab, onto the new folder's row: into the folder.
-    // Below the folder's row: its three tabs, Today's 28 DIP header, the
-    // 34 DIP New tab row, then c.
-    const lastToday = NEW_FOLDER + 17 + 3 * ROW + 28 + 34 + 17;
-    ps("postdrag", hwnd(), px(X), px(lastToday), px(X), px(NEW_FOLDER));
-    await settle();
-    const into = folder()?.children?.map((node) => node.url) ?? [];
-    record(name("dragging a tab onto a folder's row puts it in the folder"), into.at(-1) === TODAY[2], JSON.stringify(into));
-
-    // Open Reading: 24 more rows, more than the window shows.
+    // Open Reading: 25 more rows, more than the window shows.
     ps("postclick", hwnd(), px(X), px(READING));
     await settle();
     const before = [...readLog(log).matchAll(/ui: lists scrolled (\d+), favorites at Some\((\d+)\)/g)].pop();
     screenshot("top");
-    ps("postwheel", hwnd(), px(X), px(LABEL + 200), "down", 6);
+    ps("postwheel", hwnd(), px(X), px(LABEL + 200), 6, "down");
     await settle();
     const after = [...readLog(log).matchAll(/ui: lists scrolled (\d+), favorites at Some\((\d+)\)/g)].pop();
     screenshot("scrolled");

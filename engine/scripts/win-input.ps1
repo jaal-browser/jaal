@@ -42,7 +42,7 @@
 #   win-input.ps1 postmodclick <hwnd> <x> <y> <ctrl|shift>
 #                                          left click with Ctrl or Shift held,
 #                                          as the button messages' MK_ flags
-#   win-input.ps1 postwheel <hwnd> <x> <y> <up|down> [notches]
+#   win-input.ps1 postwheel <hwnd> <x> <y> <notches> <up|down>
 #                                          a vertical wheel turn, posted
 #   win-input.ps1 postdraghold <hwnd> <x1> <y1> <x2> <y2>
 #                                          postdrag without the release
@@ -421,22 +421,6 @@ switch ($Command) {
     [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]$key, $lp)        # WM_MOUSEMOVE
     [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr](1 -bor $key), $lp)  # WM_LBUTTONDOWN
     [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]$key, $lp)        # WM_LBUTTONUP
-  }
-  "postwheel" {
-    # E notches (default 1) of 120 each, up or down, at client pixel (B, C).
-    # Wheel messages carry screen coordinates.
-    $h = [IntPtr][long]$A
-    $p = New-Object JaalWin+POINT
-    $p.X = [int]$B; $p.Y = [int]$C
-    [void][JaalWin]::ClientToScreen($h, [ref]$p)
-    $lp = [IntPtr](([int]$p.Y -shl 16) -bor ([int]$p.X -band 0xFFFF))
-    $amount = if ($D -eq "down") { -120 } else { 120 }
-    $wp = [IntPtr](($amount -band 0xFFFF) -shl 16)
-    $notches = if ($E) { [int]$E } else { 1 }
-    for ($i = 0; $i -lt $notches; $i++) {
-      [void][JaalWin]::PostMessageW($h, 0x020A, $wp, $lp)  # WM_MOUSEWHEEL
-      Start-Sleep -Milliseconds 30
-    }
   }
   "postright" {
     $h = [IntPtr][long]$A

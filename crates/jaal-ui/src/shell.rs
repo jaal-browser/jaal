@@ -1715,12 +1715,12 @@ mod tests;
 mod mock {
     mod tests {
         use super::super::*;
+        use crate::drag::{Dragged, Target};
         use crate::library::How;
         use crate::menu::Action;
         use crate::sidebar::Node;
         use gpui::{KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
         use jaal_engine::mock::MockEngine;
-        use sidebar_view::{Dragged, Target};
 
         const PINNED: &str = "https://example.org/";
         const OTHER: &str = "https://example.com/";

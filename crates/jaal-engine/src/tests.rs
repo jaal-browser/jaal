@@ -1,10 +1,10 @@
 //! Drives the safe API the way a UI library does, against a fake engine
 //! table, and checks exactly what crosses the C boundary.
 
+mod browser_live_view;
 mod browser_service;
 use super::*;
-use std::cell::RefCell;
-use std::sync::Mutex;
+use std::{cell::RefCell, sync::Mutex};
 
 // The fake engine's memory of the last calls. Tests run on many threads, so
 // each test serialises on LOCK and resets the record first.

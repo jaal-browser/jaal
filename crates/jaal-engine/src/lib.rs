@@ -13,7 +13,7 @@ use std::marker::PhantomData;
 mod api;
 mod browser_service;
 mod rewind;
-pub use browser_service::BrowserLease;
+pub use browser_service::*;
 pub use rewind::RewindPage;
 mod downloads;
 mod events;

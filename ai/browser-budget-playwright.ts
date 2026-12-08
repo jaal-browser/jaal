@@ -22,6 +22,7 @@ const chrome = process.env.JAAL_BUDGET_CHROME;
 const mcp = Bun.spawn([
   process.execPath, "x", "--package", "@playwright/mcp@0.0.86", "playwright-mcp",
   "--headless", "--user-data-dir", profile, "--browser", "chrome",
+  "--output-dir", profile,
   ...(chrome ? ["--executable-path", chrome] : []),
 ], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
 
@@ -70,7 +71,15 @@ try {
     async function call(name: string, args: object, shows?: string) {
       if (!names.has(name)) throw new Error("Unavailable Playwright tool " + name);
       const result = await rpc("tools/call", { name, arguments: args });
-      const text = result.content.map((block: { text?: string }) => block.text ?? "").join("\n");
+      let text = result.content.map((block: { text?: string }) => block.text ?? "").join("\n");
+      const attached = text.match(/\[Snapshot\]\(([^\n)]*?)(page-[\dTZ-]+\.yml)\)/);
+      if (attached) {
+        const [, , filename] = attached;
+        const snapshot = await Bun.file(join(profile, filename)).text();
+        // Refs are in the linked artifact. Count the text the agent must read
+        // to use them, with a fixed link in place of the generated filename.
+        text = text.replace(attached[0], "[Snapshot](snapshot.yml)") + "\n" + snapshot;
+      }
       if (result.isError || shows && !text.includes(shows)) throw new Error(name + " failed: " + text);
       counts.push(tokens(text));
       return text;

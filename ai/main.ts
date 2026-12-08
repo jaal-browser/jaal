@@ -2,6 +2,7 @@ import { suggest } from "./cleanup";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
+import { browserSandbox, type ScriptMemory } from "./browser-sandbox";
 import { serveBrowserTools } from "./browser-tools";
 import { type Frame, jsonLines, line } from "./jsonl";
 import { drivers, instance, listProviders, type ProviderEvent, type ProviderTurn } from "./provider";
@@ -41,6 +42,7 @@ if (!pipe?.startsWith("\\\\.\\pipe\\jaal-ai-v1-")) {
   throw new Error("jaal-ai needs the browser's versioned pipe and profile");
 }
 const providers = await drivers(root, mode);
+const sandbox = await browserSandbox(root);
 
 const cwd = join(root, "workspace");
 mkdirSync(cwd, { recursive: true });
@@ -54,6 +56,7 @@ type Run = {
   browserCalls: Map<string, { resolve: (value: unknown) => void; reject: (reason: Error) => void }>;
 };
 const active = new Map<string, Run>();
+const scriptMemory = new Map<string, ScriptMemory>();
 const closeRun = (run: Run) => {
   for (const call of run.browserCalls.values()) call.reject(new Error("Browser run ended"));
   run.browserCalls.clear();
@@ -152,6 +155,8 @@ const ingest = jsonLines((request) => {
         // Only the browser can opt a run into real tool dispatch. Old browser
         // builds lack enforcement and never send this capability.
         if (request.browserTools === true) {
+          const memory = scriptMemory.get(threadId) ?? {};
+          scriptMemory.set(threadId, memory);
           run.browser = serveBrowserTools((call) => {
             if (active.get(threadId) !== run || run.browserCalls.size >= 32) {
               throw new Error("Browser run is unavailable");
@@ -161,7 +166,7 @@ const ingest = jsonLines((request) => {
             run.browserCalls.set(id, { resolve, reject });
             send({ kind: "browser-request", id, threadId, runId, call });
             return promise;
-          });
+          }, sandbox, { memory });
         }
         run.turn = driver.run.start({
           cwd, prompt, nativeId: thread.native_id, model, browserMcpUrl: run.browser?.url, emit,
@@ -175,6 +180,7 @@ const ingest = jsonLines((request) => {
       store.browserReceipt(threadId, runId, text);
     } else if (method === "shelve") {
       store.shelve(threadId, request.closed === true);
+      if (request.closed === true) scriptMemory.delete(threadId);
     } else if (current?.turn) {
       if (method === "interrupt") await current.turn.interrupt();
       else if (method === "steer" && typeof text === "string" && text.trim() && text.length <= 64_000) {

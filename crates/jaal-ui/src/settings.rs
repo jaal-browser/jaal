@@ -29,6 +29,7 @@ pub(crate) struct Settings {
     /// "Model for this space", by space ID. Spaces belong to a profile, so
     /// this stays in the profile's file. Absent: the app's default.
     pub space_models: BTreeMap<crate::sidebar::Id, ModelRef>,
+    pub space_mcp_disabled: BTreeMap<crate::sidebar::Id, Vec<String>>,
     /// Before Settings → AI, one model for every provider, per profile.
     /// Read once into `ai.models` and never written again.
     #[serde(skip_serializing)]
@@ -49,6 +50,7 @@ impl Default for Settings {
             new_tabs_at_top: true,
             ai: AiSettings::default(),
             space_models: BTreeMap::new(),
+            space_mcp_disabled: BTreeMap::new(),
             default_model: String::new(),
             ai_enabled: None,
             rewind: crate::rewind::RecordingPolicy::default(),

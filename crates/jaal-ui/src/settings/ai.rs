@@ -45,6 +45,7 @@ pub(crate) struct AiSettings {
     /// The user's MCP servers in T3 Code's `mcpServers` shape, kept as
     /// written. Secrets live in the OS credential store, never here.
     pub mcp_servers: serde_json::Map<String, serde_json::Value>,
+    pub disabled_skills: Vec<String>,
     /// Sites agents never lease, such as a bank.
     pub never_for_agents: Vec<String>,
 }
@@ -64,6 +65,7 @@ impl Default for AiSettings {
             rewind_ask: true,
             other_apps: false,
             mcp_servers: serde_json::Map::new(),
+            disabled_skills: Vec::new(),
             never_for_agents: Vec::new(),
         }
     }

@@ -60,6 +60,9 @@ test("the driver runs the user's Claude Code without API keys, settings or local
       for await (const message of prompt as AsyncIterable<SDKUserMessage>) {
         prompts.push(String(message.message.content));
         yield* rows.slice(0, 3);
+        for (const tool of ["Bash", "Edit", "Write", "mcp__host_only__lookup"]) {
+          expect(await options.canUseTool!(tool, {}, {} as never)).toMatchObject({ behavior: "deny" });
+        }
         const allowed = await options.canUseTool!("WebSearch", { query: "jaal address bar" }, {} as never);
         expect(allowed?.behavior).toBe("allow");
         yield* rows.slice(3, -1);

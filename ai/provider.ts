@@ -26,6 +26,8 @@ export interface ProviderDriver {
     nativeId: string | null;
     model?: string;
     browserMcpUrl?: string;
+    toolServers?: Record<string, string>;
+    skillInstructions?: string;
     smallJob?: boolean;
     emit: (event: ProviderEvent) => void;
   }): ProviderTurn;

@@ -5,8 +5,7 @@ import { join } from "node:path";
 import { browserSandbox, type ScriptMemory } from "./browser-sandbox";
 import { serveBrowserTools } from "./browser-tools";
 import { type Frame, jsonLines, line } from "./jsonl";
-import { turnEvents } from "./events";
-import { drivers, instance, listProviders, type ProviderTurn } from "./provider";
+import { drivers, instance, listProviders, type ProviderEvent, type ProviderTurn } from "./provider";
 import { Store } from "./store";
 
 const [, , command, profile, ...rest] = process.argv;
@@ -134,21 +133,18 @@ const ingest = jsonLines((request) => {
       const run: Run = { runId, browserCalls: new Map() };
       active.set(threadId, run);
       scheduleIdle();
-      const emit = turnEvents(providerId, (event) => {
+      const emit = (event: ProviderEvent) => {
         if (active.get(threadId) !== run) return;
         store.record(threadId, runId, event);
-        send({ kind: "core-event", threadId, runId, event });
-        if (event.type === "turn.terminal") {
+        if (event.kind === "terminal") {
           active.delete(threadId);
           if (run.browser) send({ kind: "browser-end", threadId, runId });
           closeRun(run);
           scheduleIdle();
         }
-      });
+      };
       try {
         if (thread.provider !== providerId) throw new Error("This thread belongs to another provider");
-        send({ kind: "core-event", threadId, runId,
-          event: { type: "thread.updated", title: thread.title, model, instance: providerId } });
         const page = request.page;
         const prompt = page && typeof page.url === "string" && typeof page.title === "string" &&
             typeof page.text === "string"

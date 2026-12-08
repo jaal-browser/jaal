@@ -21,6 +21,7 @@ pub const PAGE_RADIUS: f32 = 10.;
 /// Compact controls and section headings in sidebar panels.
 pub mod sidebar_panel {
     pub const CAPTION: f32 = 12.;
+    pub const COMPACT_CAPTION: f32 = 11.;
     pub const BODY: f32 = 13.5;
     pub const TITLE: f32 = 16.;
     pub const GAP: f32 = 4.;

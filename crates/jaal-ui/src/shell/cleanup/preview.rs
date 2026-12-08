@@ -101,31 +101,46 @@ impl Shell {
                 None | Some(Panel::Details | Panel::Loading)
             );
         if receipt || self.cleanup.hint {
-            let mut footer = div().flex().items_center().justify_end().gap(px(ui::GAP));
+            let mut footer =
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(if self.sidebar_width() <= 200 {
+                        ui::GAP / 2.
+                    } else {
+                        ui::GAP
+                    }));
             if receipt {
                 footer = footer
-                    .child(self.cleanup_button_styled(
-                        "cleanup-undo",
-                        "Undo",
-                        CleanupButtonStyle::Secondary,
-                        cx,
-                        |shell, _, cx| shell.undo_cleanup(cx),
-                    ))
+                    .child(
+                        self.cleanup_button_styled(
+                            "cleanup-undo",
+                            "Undo",
+                            CleanupButtonStyle::Secondary,
+                            cx,
+                            |shell, _, cx| shell.undo_cleanup(cx),
+                        )
+                        .flex_none(),
+                    )
                     .when(
                         !matches!(self.cleanup.panel, Some(Panel::Loading)),
                         |footer| {
-                            footer.child(self.cleanup_button_styled(
-                                "cleanup-details",
-                                if matches!(self.cleanup.panel, Some(Panel::Details)) {
-                                    "Hide moves"
-                                } else {
-                                    "See what moved"
-                                },
-                                CleanupButtonStyle::Secondary,
-                                cx,
-                                |shell, _, cx| {
-                                    shell.cleanup.panel =
-                                        if matches!(shell.cleanup.panel, Some(Panel::Details)) {
+                            footer.child(
+                                self.cleanup_button_styled(
+                                    "cleanup-details",
+                                    if matches!(self.cleanup.panel, Some(Panel::Details)) {
+                                        "Hide moves"
+                                    } else {
+                                        "See what moved"
+                                    },
+                                    CleanupButtonStyle::Secondary,
+                                    cx,
+                                    |shell, _, cx| {
+                                        shell.cleanup.panel = if matches!(
+                                            shell.cleanup.panel,
+                                            Some(Panel::Details)
+                                        ) {
                                             None
                                         } else {
                                             if let Some(undo) = &shell.cleanup.undo {
@@ -140,23 +155,28 @@ impl Shell {
                                                 .set_offset(point(px(0.), px(0.)));
                                             Some(Panel::Details)
                                         };
-                                    cx.notify();
-                                },
-                            ))
+                                        cx.notify();
+                                    },
+                                )
+                                .flex_none(),
+                            )
                         },
                     );
             }
             if self.cleanup.hint {
-                footer = footer.child(self.cleanup_button_styled(
-                    "cleanup-hint-dismiss",
-                    "Got it",
-                    CleanupButtonStyle::Primary,
-                    cx,
-                    |shell, _, cx| {
-                        shell.cleanup.hint = false;
-                        cx.notify();
-                    },
-                ));
+                footer = footer.child(
+                    self.cleanup_button_styled(
+                        "cleanup-hint-dismiss",
+                        "Got it",
+                        CleanupButtonStyle::Primary,
+                        cx,
+                        |shell, _, cx| {
+                            shell.cleanup.hint = false;
+                            cx.notify();
+                        },
+                    )
+                    .flex_none(),
+                );
             }
             body = body.child(footer);
         }

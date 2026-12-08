@@ -55,16 +55,21 @@ impl Shell {
     ) -> Stateful<gpui::Div> {
         let label = label.into();
         let theme = &self.theme;
+        let narrow = self.sidebar_width() <= 200;
         let button = div()
             .id(id)
-            .px(px(ui::GAP))
+            .px(px(if narrow { ui::GAP / 2. } else { ui::GAP - 1. }))
             .h(px(ui::BUTTON_HEIGHT))
             .min_w_0()
             .flex()
             .items_center()
             .justify_center()
             .rounded(px(ui::BUTTON_RADIUS))
-            .text_size(px(ui::CAPTION))
+            .text_size(px(if narrow {
+                ui::COMPACT_CAPTION
+            } else {
+                ui::CAPTION
+            }))
             .hover(|row| row.bg(theme.fill_hover));
         let button = match style {
             CleanupButtonStyle::Quiet => button.text_color(theme.ink_2),
@@ -90,6 +95,9 @@ impl Shell {
     ) -> Stateful<gpui::Div> {
         let theme = &self.theme;
         let row = menu::row(id, theme)
+            .when(self.sidebar_width() <= 200, |row| {
+                row.px(px(ui::BUTTON_RADIUS)).gap(px(ui::GAP * 1.5))
+            })
             .text_size(px(ui::CAPTION))
             .child(
                 svg()

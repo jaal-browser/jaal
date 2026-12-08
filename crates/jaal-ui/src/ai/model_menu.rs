@@ -25,6 +25,21 @@ pub(crate) fn logo(provider: &str, dark: bool, size: f32) -> AnyElement {
     img(image).size(px(size)).flex_none().into_any_element()
 }
 
+/// The picked model's name, or "Provider default" when the account doesn't
+/// list it.
+pub(crate) fn model_name(usable: &[&Instance], choice: &Choice) -> String {
+    usable
+        .iter()
+        .find(|instance| instance.id == choice.provider)
+        .and_then(|instance| {
+            instance
+                .models
+                .iter()
+                .find(|model| model.id == choice.model)
+        })
+        .map_or_else(|| "Provider default".into(), |model| model.name.clone())
+}
+
 /// What a pick means: a model, or None for "Same as default".
 pub(crate) type OnPick = Rc<dyn Fn(Option<Choice>, &mut Window, &mut App)>;
 

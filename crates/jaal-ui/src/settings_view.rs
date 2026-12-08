@@ -1,15 +1,16 @@
 mod ai;
+mod controls;
 
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable, KeyBinding, ScrollHandle,
-    SharedString, Stateful, Subscription, WeakEntity, Window, actions, canvas, div, point,
-    prelude::*, px, svg,
+    SharedString, Subscription, WeakEntity, Window, actions, canvas, div, point, prelude::*, px,
+    svg,
 };
 
 use crate::{
     ai::providers::ProviderList,
     icons, overlay,
-    settings::{AiSettings, Control, OptionItem, ROWS, Row, Section, Setting},
+    settings::{AiSettings, Control, ROWS, Row, Section, Setting},
     shell::{CloseTab, FocusAddress, NewTab, OpenSettings, Shell, Shortcut, ToggleCommandBar},
     text_input::{TextInput, TextInputEvent},
     theme::{FONT, PAGE_RADIUS, Theme, TypeScale, radius, size, space},
@@ -230,102 +231,6 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The on/off switch used by every row.
-    fn switch(
-        &self,
-        id: Setting,
-        on: bool,
-        editable: bool,
-        cx: &mut Context<Self>,
-    ) -> Stateful<gpui::Div> {
-        let theme = &self.data.theme;
-        div()
-            .id(SharedString::from(format!("toggle-{id:?}")))
-            .relative()
-            .flex_none()
-            .w(px(space::S8 + 2.))
-            .h(px(space::S5))
-            .rounded(px(space::S5 / 2.))
-            .px(px(3.))
-            .flex()
-            .items_center()
-            .when(on, |style| style.justify_end())
-            .bg(if on { theme.accent } else { theme.line_strong })
-            .child(div().size(px(14.)).rounded(px(7.)).bg(if on {
-                theme.on_accent
-            } else {
-                theme.raised
-            }))
-            .when(editable, |button| {
-                button
-                    .tab_index(0)
-                    .when(self.keyboard, |button| {
-                        button.focus(|s| s.border_1().border_color(theme.accent_ink))
-                    })
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let value = match id.provider() {
-                            Some(_) => if on { "disable" } else { "enable" }.to_string(),
-                            None => (!on).to_string(),
-                        };
-                        this.set(id, value, cx)
-                    }))
-            })
-            .when(!editable, |button| button.opacity(0.5))
-    }
-
-    /// Two to four short choices side by side, the current one raised.
-    fn segmented(
-        &self,
-        id: Setting,
-        value: &str,
-        items: &'static [OptionItem],
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = &self.data.theme;
-        div()
-            .flex()
-            .flex_none()
-            .p(px(2.))
-            .gap(px(2.))
-            .rounded(px(radius::MEDIUM))
-            .bg(theme.fill)
-            .children(items.iter().map(|item| {
-                let (label, key) = (item.0, item.1);
-                let current = value == label;
-                div()
-                    .id(key)
-                    .tab_index(0)
-                    .when(self.keyboard, |segment| {
-                        segment.focus(|s| s.border_1().border_color(theme.accent))
-                    })
-                    .h(px(size::CONTROL - 8.))
-                    .px(px(space::S3))
-                    .flex()
-                    .items_center()
-                    .rounded(px(radius::SMALL))
-                    .body()
-                    .text_color(if current { theme.ink } else { theme.ink_2 })
-                    .when(current, |segment| {
-                        segment.bg(theme.raised).shadow(theme.raised_shadow.clone())
-                    })
-                    .when(!current, |segment| {
-                        segment
-                            .cursor_pointer()
-                            .hover(|style| style.text_color(theme.ink))
-                    })
-                    .child(label)
-                    .children(trace(format!("option-{id:?}-{key}")))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if !current {
-                            this.set(id, key.into(), cx);
-                        }
-                        window.focus(&this.focus);
-                    }))
-            }))
-            .into_any_element()
-    }
-
     #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn row(&self, row: &Row, control: &Control, cx: &mut Context<Self>) -> AnyElement {
         let id = row.id;
@@ -343,7 +248,7 @@ impl SettingsView {
                     } else {
                         "View shortcuts"
                     },
-                    ai::Kind::Secondary,
+                    controls::Kind::Secondary,
                     cx.listener(move |this, _, _, cx| {
                         this.editing = None;
                         this.choosing = (!open).then_some(id);
@@ -371,44 +276,7 @@ impl SettingsView {
             }
             Control::Select {
                 value, editable, ..
-            } => {
-                let open = self.choosing == Some(id);
-                div()
-                    .id("select")
-                    .h(px(size::CONTROL))
-                    .px(px(space::S3))
-                    .flex()
-                    .items_center()
-                    .gap(px(space::S2))
-                    .rounded(px(radius::MEDIUM))
-                    .bg(if open { theme.fill_press } else { theme.fill })
-                    .body()
-                    .child(div().max_w(px(190.)).truncate().child(value.clone()))
-                    .child(
-                        svg()
-                            .path(icons::CHEVRON_DOWN)
-                            .size(px(12.))
-                            .flex_none()
-                            .text_color(theme.ink_3),
-                    )
-                    .children(trace(format!("select-{id:?}")))
-                    .when(*editable, |button| {
-                        button
-                            .tab_index(0)
-                            .when(self.keyboard, |button| {
-                                button.focus(|s| s.border_1().border_color(theme.accent))
-                            })
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme.fill_hover))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.editing = None;
-                                this.choosing = (this.choosing != Some(id)).then_some(id);
-                                cx.notify();
-                            }))
-                    })
-                    .when(!editable, |button| button.opacity(0.5))
-                    .into_any_element()
-            }
+            } => self.select(id, value, *editable, cx),
             Control::Text {
                 value,
                 placeholder,
@@ -425,7 +293,7 @@ impl SettingsView {
                     self.button(
                         "edit".into(),
                         "Change",
-                        ai::Kind::Secondary,
+                        controls::Kind::Secondary,
                         cx.listener(move |this, _, window, cx| {
                             this.start_editing(id, &value, placeholder, window, cx);
                         }),
@@ -444,7 +312,7 @@ impl SettingsView {
                     self.button(
                         format!("run-{id:?}"),
                         label,
-                        ai::Kind::Secondary,
+                        controls::Kind::Secondary,
                         cx.listener(move |this, _, _, cx| {
                             this.call(cx, move |shell, cx| shell.run_setting(id, cx));
                         }),
@@ -601,7 +469,7 @@ impl SettingsView {
                             .child(self.button(
                                 "save".into(),
                                 "Save",
-                                ai::Kind::Primary,
+                                controls::Kind::Primary,
                                 cx.listener(move |this, _, window, cx| {
                                     let value = edit.read(cx).text().to_string();
                                     this.set(id, value, cx);

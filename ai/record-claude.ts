@@ -61,10 +61,9 @@ const rows = traffic.flatMap((message): object[] => {
     return [{ type: "system", subtype: "init", session_id, model: message.model, permissionMode: message.permissionMode }];
   }
   if (message.type === "stream_event") {
-    const event = message.event as Record<string, any>;
-    if (event.type === "message_start") {
-      event.message = { id: id(event.message.id, "fixture-message"), type: "message", role: "assistant", model: event.message.model, content: [] };
-    }
+    const event = message.event.type === "message_start"
+      ? { ...message.event, message: { id: id(message.event.message.id, "fixture-message"), type: "message", role: "assistant", model: message.event.message.model, content: [] } }
+      : message.event;
     return [{ type: "stream_event", session_id, parent_tool_use_id: message.parent_tool_use_id, uuid: id(message.uuid, "fixture-event"), event }];
   }
   if (message.type === "result") {

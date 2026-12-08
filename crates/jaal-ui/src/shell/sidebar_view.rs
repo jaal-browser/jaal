@@ -528,17 +528,7 @@ impl Shell {
             return;
         };
         let shell = cx.entity().downgrade();
-        let system_dark = self.dark;
-        let right = self.layout.sidebar_right;
-        let ai = self
-            .settings
-            .ai
-            .threads_on()
-            .then(|| crate::space_editor::SpaceAi {
-                settings: self.settings.ai.clone(),
-                providers: self.providers.clone(),
-                model: self.settings.space_models.get(&id).cloned(),
-            });
+        let (system_dark, right, ai) = (self.dark, self.layout.sidebar_right, self.space_ai(id));
         self.space_editor = Some(cx.new(|cx| {
             SpaceEditor::new(shell, space, mode, system_dark, right, window, cx).with_ai(ai)
         }));

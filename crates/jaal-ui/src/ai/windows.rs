@@ -46,7 +46,10 @@ pub(super) fn send(profile: &Path, request: Value) -> oneshot::Receiver<Result<(
 /// Worker's Drop stops jaal-ai.
 pub(super) fn stop(profile: &Path) {
     if let Some(workers) = WORKERS.get() {
-        workers.lock().unwrap().remove(profile);
+        workers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(profile);
     }
 }
 

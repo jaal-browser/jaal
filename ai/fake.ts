@@ -53,7 +53,10 @@ export const fake: ProviderDriver = {
     if (input.smallJob) return cleanupFixture.start(input);
     const { browserMcpUrl, emit, nativeId } = input;
     const fixture = process.env.JAAL_AI_BROWSER_FIXTURE_URL;
-    if (!browserMcpUrl && !fixture) return recorded.start(input);
+    // Every Ask has browser tools since #125, so a browser path must be asked
+    // for: a fixture page (the browser check) or the tabs probe (main.test.ts).
+    const tabsProbe = process.env.JAAL_AI_FAKE_BROWSER_TABS === "1";
+    if (!fixture && !(tabsProbe && browserMcpUrl)) return recorded.start(input);
     const abort = new AbortController();
     const titles: Record<string, string> = {
       tabs: "Listing fixture tabs", open: "Opening the fixture",

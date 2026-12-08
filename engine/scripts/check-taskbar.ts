@@ -2,13 +2,14 @@
 // disposable Velopack layout. The root launcher and updater are markers
 // only. Start Chrome directly with an isolated test profile.
 import assert from "node:assert/strict";
-import { linkSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { finish, inBackground, OUT, profileDir, record, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 
 const profile = profileDir("engine-taskbar", "profile");
 const root = join(dirname(profile), "test install");
 const current = join(root, "current");
+const log = join(dirname(profile), "ui.log");
 const title = "jaal taskbar test";
 const launcher = join(root, `${title}.exe`);
 const fixture = `<package><metadata><id>jaal-browser</id><version>1.0.0</version><mainExe>jaal-launcher.exe</mainExe><title>${title}</title></metadata></package>`;
@@ -27,8 +28,9 @@ writeFileSync(join(root, "Update.exe"), "");
 writeFileSync(launcher, "");
 writeFileSync(join(current, "sq.version"), fixture);
 
+rmSync(log, { force: true });
 const browser = Bun.spawn([join(current, "chrome.exe"), `--user-data-dir=${profile}`, ...inBackground()], {
-  env: { ...process.env, JAAL_UPDATE_URL: "", JAAL_UI_URL: "about:blank", JAAL_UI_SOUND: "off", JAAL_UI_LOG: join(dirname(profile), "ui.log") },
+  env: { ...process.env, JAAL_UPDATE_URL: "", JAAL_UI_URL: "about:blank", JAAL_UI_SOUND: "off", JAAL_UI_LOG: log },
   stdout: "ignore", stderr: "ignore",
 });
 const foreground = watchForeground(browser.pid, "taskbar identity");

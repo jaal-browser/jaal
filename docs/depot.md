@@ -22,6 +22,8 @@ The compile check uses the local `out/Release` configuration and records the com
 
 A GitHub-hosted job checks that the dispatch resolved to the same SHA before it allocates a Windows runner. The local stamp is checked by the dispatch script.
 
+The compile check asks Ninja for jaal's object files. Chromium may still need to build tools and generated inputs before it can compile those objects, especially with an empty output cache.
+
 Windows defaults to `windows-x64-release`. Use `--args windows-x64-official` for ThinLTO, `--preflight-only` for a disk check, `--fresh-out` to skip the output cache, or `--delta-from-run <run ID>` to seed an update delta. The Mac workflow uses the Apple Silicon runner and defaults to `macos-arm64-release`.
 
 The workflows build the Rust UI, sync Chromium at [the locked commit](../engine/chromium.lock) with Chrome and V8 PGO data, and apply and check the patch series. They compile the jaal objects and standalone headers with the selected GN args before starting the full engine build. The workflows cache the Chromium checkout by commit and the build folder by commit and args. Windows installs the required Visual Studio and SDK if the image lacks them. The Mac job fetches the Metal toolchain if missing.

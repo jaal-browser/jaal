@@ -117,27 +117,6 @@ if (windows) {
 // depot_tools' gn and autoninja are .bat files on Windows, which only cmd runs.
 const shell = (cmd: string[]) => (windows ? ["cmd", "/c", ...cmd] : cmd);
 
-// A new output folder has no build files until GN makes them; after that
-// ninja runs GN itself whenever args.gn changes.
-const headerCount = compileOnly ? generateHeaderChecks(src) : 0;
-if (compileOnly || !existsSync(join(out, "build.ninja"))) {
-  const gen = Bun.spawnSync(shell(["gn", "gen", out]), { cwd: src, env, stdout: "inherit", stderr: "inherit" });
-  if (gen.exitCode !== 0) process.exit(gen.exitCode ?? 1);
-}
-
-const abiPath = join(out, ENGINE_ABI_FILE);
-const abi = windows && !compileOnly ? readEngineAbi(join(src, "jaal", "public", "jaal_engine.h")) : undefined;
-if (abi) rmSync(abiPath, { force: true });
-if (!compileOnly) rmSync(join(out, BUILD_INFO), { force: true });
-
-const targets = compileOnly ? jaalObjects(src, out, headerCount) : ["chrome"];
-const proc = Bun.spawn(shell(["autoninja", "-C", out, "-j", jobs, "-k", compileOnly ? "1" : "0", ...targets]), {
-  cwd: src,
-  env,
-  stdout: "pipe",
-  stderr: "pipe",
-});
-
 async function pump(stream: ReadableStream<Uint8Array>) {
   const decoder = new TextDecoder();
   for await (const chunk of stream) {
@@ -146,8 +125,35 @@ async function pump(stream: ReadableStream<Uint8Array>) {
     appendFileSync(log, text);
   }
 }
-await Promise.all([pump(proc.stdout), pump(proc.stderr)]);
-const code = await proc.exited;
+
+async function runLogged(command: string[]) {
+  const proc = Bun.spawn(shell(command), { cwd: src, env, stdout: "pipe", stderr: "pipe" });
+  await Promise.all([pump(proc.stdout), pump(proc.stderr)]);
+  return proc.exited;
+}
+
+function finish(code: number): never {
+  const minutes = ((Date.now() - started.getTime()) / 60000).toFixed(1);
+  appendFileSync(log, `exit ${code} after ${minutes} min\n`);
+  console.log(`exit ${code} after ${minutes} min`);
+  process.exit(code);
+}
+
+// A new output folder has no build files until GN makes them; after that
+// ninja runs GN itself whenever args.gn changes.
+const headerCount = compileOnly ? generateHeaderChecks(src) : 0;
+if (compileOnly || !existsSync(join(out, "build.ninja"))) {
+  const code = await runLogged(["gn", "gen", out]);
+  if (code !== 0) finish(code);
+}
+
+const abiPath = join(out, ENGINE_ABI_FILE);
+const abi = windows && !compileOnly ? readEngineAbi(join(src, "jaal", "public", "jaal_engine.h")) : undefined;
+if (abi) rmSync(abiPath, { force: true });
+if (!compileOnly) rmSync(join(out, BUILD_INFO), { force: true });
+
+const targets = compileOnly ? jaalObjects(src, out, headerCount) : ["chrome"];
+const code = await runLogged(["autoninja", "-C", out, "-j", jobs, "-k", compileOnly ? "1" : "0", ...targets]);
 if (code === 0 && abi) {
   // Tie the compiled ABI to this DLL, even if the source tree changes later.
   const chromeSha256 = await hashFile(join(out, "chrome.dll"));
@@ -164,7 +170,4 @@ if (code === 0 && local && windows) {
     console.log("Compile check passed. A clean, unchanged commit is required to record it for Depot.");
   }
 }
-const minutes = ((Date.now() - started.getTime()) / 60000).toFixed(1);
-appendFileSync(log, `exit ${code} after ${minutes} min\n`);
-console.log(`exit ${code} after ${minutes} min`);
-process.exit(code);
+finish(code);

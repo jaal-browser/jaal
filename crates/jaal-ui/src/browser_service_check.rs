@@ -53,41 +53,7 @@ impl Check {
     pub(crate) fn on_event(&mut self, event: &Event) {
         match event {
             Event::TabState(state) | Event::TabInserted(state) if !state.loading => {
-                if !self.started
-                    && state.url == self.first
-                    && state.title == "Browser service fixture"
-                {
-                    self.started = true;
-                    check(self.start(state.tab));
-                    if let Some(window) = state.window {
-                        check(self.start_initial(window, true));
-                    }
-                } else if state.url == self.next && state.title == "New fixture document" {
-                    let pending = self.navigating.borrow_mut().take();
-                    if let Some((lease, old_ref)) = pending {
-                        self.takeover = Some(lease);
-                        let engine = self.engine;
-                        check(engine.browser_snapshot(lease, move |result| {
-                            check(check_after_navigation(engine, lease, old_ref, result));
-                        }));
-                    }
-                } else if state.url == self.next && state.title == "Start takeover batch" {
-                    if let Some(lease) = self.takeover {
-                        let engine = self.engine;
-                        check(engine.browser_snapshot(lease, move |result| {
-                            check(result.and_then(|snapshot| {
-                                start_takeover_batch(engine, lease, &snapshot)
-                            }));
-                        }));
-                    }
-                } else if state.url == self.approval_url
-                    && state.title == "Browser approval fixture"
-                    && self.approval.is_none()
-                {
-                    check(self.start_approval(state.tab));
-                } else if state.url == self.approval_url && self.approval.is_some() {
-                    self.approval_fixture_command(state.window, &state.title);
-                }
+                self.on_page(state);
             }
             Event::BrowserLeasePaused(lease) if Some(*lease) == self.takeover => {
                 log(&format!("browser-service: paused {}", lease.epoch));
@@ -172,6 +138,41 @@ impl Check {
                 log("browser-service: approval rearmed true");
             }
             _ => {}
+        }
+    }
+
+    fn on_page(&mut self, state: &jaal_engine::TabState) {
+        if !self.started && state.url == self.first && state.title == "Browser service fixture" {
+            self.started = true;
+            check(self.start(state.tab));
+            if let Some(window) = state.window {
+                check(self.start_initial(window, true));
+            }
+        } else if state.url == self.next && state.title == "New fixture document" {
+            let pending = self.navigating.borrow_mut().take();
+            if let Some((lease, old_ref)) = pending {
+                self.takeover = Some(lease);
+                let engine = self.engine;
+                check(engine.browser_snapshot(lease, move |result| {
+                    check(check_after_navigation(engine, lease, old_ref, result));
+                }));
+            }
+        } else if state.url == self.next && state.title == "Start takeover batch" {
+            if let Some(lease) = self.takeover {
+                let engine = self.engine;
+                check(engine.browser_snapshot(lease, move |result| {
+                    check(
+                        result.and_then(|snapshot| start_takeover_batch(engine, lease, &snapshot)),
+                    );
+                }));
+            }
+        } else if state.url == self.approval_url
+            && state.title == "Browser approval fixture"
+            && self.approval.is_none()
+        {
+            check(self.start_approval(state.tab));
+        } else if state.url == self.approval_url && self.approval.is_some() {
+            self.approval_fixture_command(state.window, &state.title);
         }
     }
 
@@ -333,9 +334,8 @@ fn check_after_navigation(
             check(result.and_then(|result| {
                 log(&format!("browser-service: stale batch {result}"));
                 engine.browser_snapshot(lease, move |result| {
-                    check(result.and_then(|value| {
+                    check(result.map(|value| {
                         log(&format!("browser-service: before takeover {value}"));
-                        Ok(())
                     }));
                 })
             }));

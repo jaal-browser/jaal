@@ -13,9 +13,7 @@ mod agent_window;
 mod api;
 mod browser_service;
 mod rewind;
-pub use browser_service::{
-    AgentOverlay, BrowserAction, BrowserActionKind, BrowserActionPhase, BrowserLease,
-};
+pub use browser_service::*;
 pub use rewind::RewindPage;
 mod downloads;
 mod error;

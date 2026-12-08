@@ -58,18 +58,20 @@ const release = process.argv.includes("--release");
 const argsName = flag("--args") ?? (release ? "windows-x64-release" : "windows-x64-dev");
 const outName = flag("--out") ?? (release ? "Daily" : flag("--args") ? argsName : "Release");
 const out = join(src, "out", outName);
-const args = readFileSync(join(ENGINE, "args", `${argsName}.gn`), "utf8");
 const local = process.env.GITHUB_ACTIONS !== "true";
 const compileOnly = process.argv.includes("--compile-check");
-let head: string | undefined;
+const head = compileOnly && local && windows ? cleanHead() : undefined;
 if (local) {
   const task = `${compileOnly ? "compile check" : "engine build"} out/${outName}`;
   await holdSlot(task);
   if (compileOnly && windows) {
     rmSync(compileStamp, { force: true });
-    head = cleanHead();
   }
   await holdHeavy(task);
+  if (head && cleanHead() !== head) {
+    console.error("The checkout changed while waiting to compile. Rerun the compile check.");
+    process.exit(1);
+  }
   for (const script of ["apply.ts", "check.ts"]) {
     const step = Bun.spawnSync([process.execPath, join(import.meta.dir, script)], {
       // Bun's Windows child needs the slot tokens written after startup.
@@ -78,6 +80,7 @@ if (local) {
     if (step.exitCode !== 0) process.exit(step.exitCode ?? 1);
   }
 }
+const args = readFileSync(join(ENGINE, "args", `${argsName}.gn`), "utf8");
 mkdirSync(out, { recursive: true });
 // Changing args.gn makes GN regenerate and can rebuild everything, so only
 // write it when it differs.

@@ -6,7 +6,7 @@
 #
 # Cloud builds cost money and need the developer's go (AGENTS.md › Safety):
 # this workflow only starts by hand, from the Actions tab or
-# `gh workflow run engine-macos.yml`. Never add a push or pull_request
+# an approved manual dispatch. Never add a push or pull_request
 # trigger to it.
 name: Engine (macOS)
 

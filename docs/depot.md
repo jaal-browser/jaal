@@ -20,6 +20,8 @@ bun engine/scripts/depot.ts
 
 The compile check uses the local `out/Release` configuration and records the commit in `target/jaal-compile-check.sha`. The dispatch script verifies the pushed branch and stamp, reapplies and checks the Chromium patches under the build lock, and checks the Rust bindings. Use `bun engine/scripts/depot.ts --dry-run` to run the dispatch checks without starting a workflow. This script always selects `depot-windows-2025-32`.
 
+A GitHub-hosted job checks that the dispatch resolved to the same SHA before it allocates a Windows runner. The local stamp is checked by the dispatch script.
+
 Windows defaults to `windows-x64-release`. Use `--args windows-x64-official` for ThinLTO, `--preflight-only` for a disk check, `--fresh-out` to skip the output cache, or `--delta-from-run <run ID>` to seed an update delta. The Mac workflow uses the Apple Silicon runner and defaults to `macos-arm64-release`.
 
 The workflows build the Rust UI, sync Chromium at [the locked commit](../engine/chromium.lock) with Chrome and V8 PGO data, and apply and check the patch series. They compile the jaal objects and standalone headers with the selected GN args before starting the full engine build. The workflows cache the Chromium checkout by commit and the build folder by commit and args. Windows installs the required Visual Studio and SDK if the image lacks them. The Mac job fetches the Metal toolchain if missing.

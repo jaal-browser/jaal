@@ -103,7 +103,7 @@ const ingest = jsonLines((request) => {
     (error) => send({ kind: "result", id: request.id, error: error instanceof Error ? error.message : String(error) }),
   );
 });
-socket.on("data", (data) => {
+socket.on("data", (data: Buffer) => {
   try {
     ingest(data);
   } catch {

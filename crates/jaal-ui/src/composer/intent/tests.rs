@@ -139,6 +139,7 @@ fn top(ranked: &Ranked) -> &Row {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "predates the slop gates")]
 fn typed_intent_table() {
     let fixture = Fixture::new();
     let mut count = 0;

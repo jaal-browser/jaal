@@ -622,6 +622,31 @@ fn engine_with(table: *const sys::jaal_engine_api) -> Result<Engine, Error> {
     }
 }
 
+/// The table an older engine allocates: only the fields before `end`.
+fn older_table(
+    table: sys::jaal_engine_api,
+    end: usize,
+    abi_minor: u32,
+) -> *const sys::jaal_engine_api {
+    let word = std::mem::size_of::<usize>();
+    assert!(end.is_multiple_of(word) && end <= std::mem::size_of::<sys::jaal_engine_api>());
+    let table = sys::jaal_engine_api {
+        struct_size: end as u32,
+        abi_minor,
+        ..table
+    };
+    let mut old = vec![0_usize; end / word];
+    // SAFETY: `old` holds `end` pointer-aligned bytes, all inside `table`.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            (&raw const table).cast::<u8>(),
+            old.as_mut_ptr().cast::<u8>(),
+            end,
+        );
+    }
+    old.leak().as_ptr().cast()
+}
+
 fn reset() -> std::sync::MutexGuard<'static, ()> {
     let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     RECORD.with_borrow_mut(|r| *r = Record::default());
@@ -691,23 +716,12 @@ fn abi_1_14_keeps_restored_tabs_and_requires_1_15_for_overlays() {
     }
 
     let _guard = reset();
-    let prefix = std::mem::offset_of!(sys::jaal_engine_api, window_attach_overlay);
     let mut table = *fake_table(ABI_MAJOR);
     table.abi_minor = 14;
-    table.struct_size = prefix as u32;
     table.tab_open_restored = Some(restore);
     table.window_attach_overlay = Some(attach);
-
-    let mut old_table = vec![0_usize; prefix / std::mem::size_of::<usize>()];
-    // SAFETY: the destination holds the complete pointer-aligned 1.14 table.
-    unsafe {
-        std::ptr::copy_nonoverlapping(
-            (&raw const table).cast::<u8>(),
-            old_table.as_mut_ptr().cast::<u8>(),
-            prefix,
-        );
-    }
-    let older = engine_with(old_table.as_ptr().cast()).unwrap();
+    let end = std::mem::offset_of!(sys::jaal_engine_api, window_attach_overlay);
+    let older = engine_with(older_table(table, end, 14)).unwrap();
     let browser = older.create_window().unwrap();
     let view = NativeView::from_raw(std::ptr::null_mut());
     assert_eq!(
@@ -899,20 +913,8 @@ fn abi_1_19_keeps_composer_and_requires_1_20_for_site_autoplay() {
 #[test]
 fn abi_1_13_keeps_address_bar_calls_without_the_restored_tab_call() {
     let _guard = reset();
-    let prefix = std::mem::offset_of!(sys::jaal_engine_api, tab_open_restored);
-    let mut table = *fake_table(ABI_MAJOR);
-    table.struct_size = prefix as u32;
-    table.abi_minor = 13;
-    let mut old_table = vec![0_usize; prefix / std::mem::size_of::<usize>()];
-    // SAFETY: the allocation has room for the full, pointer-aligned 1.13 table.
-    unsafe {
-        std::ptr::copy_nonoverlapping(
-            (&raw const table).cast::<u8>(),
-            old_table.as_mut_ptr().cast::<u8>(),
-            prefix,
-        );
-    }
-    let engine = engine_with(old_table.as_ptr().cast()).unwrap();
+    let end = std::mem::offset_of!(sys::jaal_engine_api, tab_open_restored);
+    let engine = engine_with(older_table(*fake_table(ABI_MAJOR), end, 13)).unwrap();
     let window = engine.create_window().unwrap();
     engine.set_default_search(window, "ddg").unwrap();
     assert_eq!(
@@ -928,20 +930,8 @@ fn abi_1_13_keeps_address_bar_calls_without_the_restored_tab_call() {
 #[test]
 fn abi_1_12_keeps_import_and_reports_the_new_address_calls_unavailable() {
     let _guard = reset();
-    let prefix = std::mem::offset_of!(sys::jaal_engine_api, set_default_search);
-    let mut table = *fake_table(ABI_MAJOR);
-    table.struct_size = prefix as u32;
-    table.abi_minor = 12;
-    let mut old_table = vec![0_usize; prefix / std::mem::size_of::<usize>()];
-    // SAFETY: the old table holds the entire pointer-aligned 1.12 prefix.
-    unsafe {
-        std::ptr::copy_nonoverlapping(
-            (&raw const table).cast::<u8>(),
-            old_table.as_mut_ptr().cast::<u8>(),
-            prefix,
-        );
-    }
-    let engine = engine_with(old_table.as_ptr().cast()).unwrap();
+    let end = std::mem::offset_of!(sys::jaal_engine_api, set_default_search);
+    let engine = engine_with(older_table(*fake_table(ABI_MAJOR), end, 12)).unwrap();
     let window = engine.create_window().unwrap();
     assert!(engine.supports_import());
     engine.scan_imports().unwrap();
@@ -962,20 +952,8 @@ fn abi_1_12_keeps_import_and_reports_the_new_address_calls_unavailable() {
 #[test]
 fn abi_1_11_can_open_a_window_and_reports_import_unavailable() {
     let _guard = reset();
-    let prefix = std::mem::offset_of!(sys::jaal_engine_api, import_scan);
-    let mut table = *fake_table(ABI_MAJOR);
-    table.struct_size = prefix as u32;
-    table.abi_minor = 11;
-    let mut old_table = vec![0_usize; prefix / std::mem::size_of::<usize>()];
-    // SAFETY: the old table has room for the full, pointer-aligned 1.11 prefix.
-    unsafe {
-        std::ptr::copy_nonoverlapping(
-            (&raw const table).cast::<u8>(),
-            old_table.as_mut_ptr().cast::<u8>(),
-            prefix,
-        );
-    }
-    let engine = engine_with(old_table.as_ptr().cast()).unwrap();
+    let end = std::mem::offset_of!(sys::jaal_engine_api, import_scan);
+    let engine = engine_with(older_table(*fake_table(ABI_MAJOR), end, 11)).unwrap();
     assert!(engine.create_window().is_ok());
     assert!(!engine.supports_import());
     assert_eq!(engine.scan_imports(), Err(Error::Unsupported));

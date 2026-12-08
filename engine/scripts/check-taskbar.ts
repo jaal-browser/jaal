@@ -1,4 +1,4 @@
-﻿// Read the actual Shell property store from a running window in a
+// Read the actual Shell property store from a running window in a
 // disposable Velopack layout. The root launcher and updater are markers
 // only. Start Chrome directly with an isolated test profile.
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ const root = join(dirname(profile), "test install");
 const current = join(root, "current");
 const title = "jaal taskbar test";
 const launcher = join(root, `${title}.exe`);
-const fixture = `<package><metadata><id>jaal-browser</id><version>1.0.0</version><title>${title}</title></metadata></package>`;
+const fixture = `<package><metadata><id>jaal-browser</id><version>1.0.0</version><mainExe>jaal-launcher.exe</mainExe><title>${title}</title></metadata></package>`;
 
 function linkRuntime(from: string, to: string) {
   mkdirSync(to, { recursive: true });
@@ -28,7 +28,7 @@ writeFileSync(launcher, "");
 writeFileSync(join(current, "sq.version"), fixture);
 
 const browser = Bun.spawn([join(current, "chrome.exe"), `--user-data-dir=${profile}`, ...inBackground()], {
-  env: { ...process.env, JAAL_UPDATE_URL: "", JAAL_UI_URL: "about:blank", JAAL_UI_SOUND: "off" },
+  env: { ...process.env, JAAL_UPDATE_URL: "", JAAL_UI_URL: "about:blank", JAAL_UI_SOUND: "off", JAAL_UI_LOG: join(dirname(profile), "ui.log") },
   stdout: "ignore", stderr: "ignore",
 });
 const foreground = watchForeground(browser.pid, "taskbar identity");

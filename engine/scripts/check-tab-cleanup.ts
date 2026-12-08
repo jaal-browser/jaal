@@ -23,8 +23,12 @@ const fixture = Bun.serve({
   ),
 });
 
-async function exercise(theme: "light" | "dark", narrow = false) {
-  const variant = narrow ? "narrow" : theme;
+async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "many") {
+  const narrow = size === "narrow";
+  const short = size === "short";
+  const tabCount = size === "many" ? 40 : 20;
+  const windowHeight = short ? 532 : size === "many" ? 900 : undefined;
+  const variant = size ?? theme;
   const profile = join(root, variant);
   const log = join(root, `${variant}.log`);
   const file = join(profile, "Default", "jaal-sidebar.json");
@@ -50,12 +54,15 @@ async function exercise(theme: "light" | "dark", narrow = false) {
     const folder = dev?.pinned.find((node) => node.title === "Fixture notes");
     if (!saved || !folder || folder.children?.length !== 3) return false;
     const items = new Set(folder.children.map((item) => item.id));
-    return saved.tabs.length === 20
-      && saved.tabs.filter((tab) => tab.kind === "today" && tab.id === 2).length === 17
+    return saved.tabs.length === tabCount
+      && saved.tabs.filter((tab) => tab.kind === "today" && tab.id === 2).length === tabCount - 3
       && saved.tabs.filter((tab) => tab.kind === "pinned" && items.has(tab.id)).length === 3
       && saved.favorites[0]?.id === 3 && saved.spaces[0]?.pinned[0]?.id === 4;
   };
-  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
+  const browser = Bun.spawn([
+    EXE, `--user-data-dir=${profile}`, devToolsFlag(profile),
+    ...(windowHeight ? [`--window-size=780,${windowHeight}`] : []), ...inBackground(),
+  ], {
     env: {
       ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
       JAAL_UI_CHECK_CLEANUP: "1", ...(narrow && { JAAL_UI_CHECK_CLEANUP_NARROW: "1" }), JAAL_UI_URL: "about:blank", JAAL_UI_THEME: theme, JAAL_UI_LOG: log,
@@ -72,21 +79,24 @@ async function exercise(theme: "light" | "dark", narrow = false) {
     cdp = await DevTools.connect(ws);
     const blank = (await cdp.pages()).find((page) => page.url === "about:blank");
     if (!blank) throw new Error("Missing launch tab");
-    for (let index = 1; index <= 20; index++) {
+    for (let index = 1; index <= tabCount; index++) {
       await cdp.send("Target.createTarget", { url: new URL(String(index), fixture.url).href, background: true });
     }
     await cdp.send("Target.closeTarget", { targetId: blank.targetId });
     await waitFor("all fixture titles", 25_000, () => {
       const content = readLog(log);
-      return Array.from({ length: 20 }, (_, index) => content.includes(`title: "Fixture ${index + 1}"`)).every(Boolean);
+      return Array.from({ length: tabCount }, (_, index) => content.includes(`title: "Fixture ${index + 1}"`)).every(Boolean);
     });
-    const before = await waitFor("20 tabs in Today", 10_000, () => {
+    const before = await waitFor(`${tabCount} tabs in Today`, 10_000, () => {
       const saved = layout();
-      return saved?.tabs.length === 20 && saved.tabs.every((tab) => tab.kind === "today" && tab.id === 1) ? saved : undefined;
+      return saved?.tabs.length === tabCount && saved.tabs.every((tab) => tab.kind === "today" && tab.id === 1) ? saved : undefined;
     });
-    const size = await waitFor("window scale", 15_000, () => readLog(log).match(/scale: ([\d.]+)/));
+    const windowScale = await waitFor("window scale", 15_000, () => readLog(log).match(/scale: ([\d.]+)/));
     const main = await waitFor("browser window", 10_000, () => topLevel(browser.pid).find((window) => window.owner === "0"));
-    const scale = Number(size[1]);
+    const scale = Number(windowScale[1]);
+    if (windowHeight && Math.abs((main.rect.bottom - main.rect.top) / scale - windowHeight) > 20) {
+      throw new Error(`The check did not open a ${windowHeight} pixel window`);
+    }
     const sidebar = await waitFor("sidebar", 10_000, () => sharedOverlayRequested()
       ? sharedRegion(main.hwnd, log, "sidebar")
       : children(main.hwnd).find((view) => view.visible && view.className === "Zed::Window"
@@ -120,20 +130,20 @@ async function exercise(theme: "light" | "dark", narrow = false) {
     await waitFor("cleanup menu opens", 5_000, () => readLog(log).includes("ui: cleanup menu toggled"));
     await image("menu");
     await click("Clean up now");
-    await waitFor("20 moves applied by default", 20_000, () => readLog(log).includes("ui: cleanup applied 20 moves"));
+    await waitFor(`${tabCount} moves applied by default`, 20_000, () => readLog(log).includes(`ui: cleanup applied ${tabCount} moves`));
     await waitFor("tabs moved to Dev", 5_000, moved);
     const originalOrder = order("before");
-    if (!originalOrder || new Set(JSON.parse(originalOrder)).size !== 20) throw new Error("Expected 20 distinct Today titles");
+    if (!originalOrder || new Set(JSON.parse(originalOrder)).size !== tabCount) throw new Error(`Expected ${tabCount} distinct Today titles`);
     if (readLog(log).includes("ui: cleanup preview")) throw new Error("Default cleanup requested approval");
     await image("first-use");
     await click("See what moved");
-    await waitFor("20 moves with reasons", 5_000, () => readLog(log).includes("ui: cleanup details 20 moves with reasons"));
+    await waitFor(`${tabCount} moves with reasons`, 5_000, () => readLog(log).includes(`ui: cleanup details ${tabCount} moves with reasons`));
     await image("details");
     await click("Undo");
     await waitFor("undo restores complete sidebar layout and Today order", 5_000, () =>
       JSON.stringify(layout()) === JSON.stringify(before) && order("after undo") === originalOrder);
 
-    if (theme === "light" && process.env.JAAL_CLEANUP_BENCH === "1") {
+    if (variant === "light" && process.env.JAAL_CLEANUP_BENCH === "1") {
       const timings: number[] = [];
       for (let run = 0; run < 5; run++) {
         await click("Clean up");
@@ -155,7 +165,7 @@ async function exercise(theme: "light" | "dark", narrow = false) {
     await waitFor("preview setting enabled", 5_000, () => readLog(log).includes("ui: cleanup preview setting changed"));
     await click("Clean up");
     await click("Clean up now");
-    await waitFor("preview has 20 proposed moves", 20_000, () => readLog(log).includes("ui: cleanup preview 20 moves with reasons"));
+    await waitFor(`preview has ${tabCount} proposed moves`, 20_000, () => readLog(log).includes(`ui: cleanup preview ${tabCount} moves with reasons`));
     if (JSON.stringify(layout()) !== JSON.stringify(before)) throw new Error("Preview changed the sidebar");
     await image("preview");
     await click("Apply moves");
@@ -185,8 +195,12 @@ try {
     await exercise(theme);
     record(`tab cleanup (${theme})`, true, "20 moves with reasons, exact undo and preview before apply");
   }
-  await exercise("dark", true);
+  await exercise("dark", "narrow");
   record("tab cleanup (200 px)", true, "menu, preview, receipt and actions fit the narrow sidebar");
+  await exercise("light", "short");
+  record("tab cleanup (short window)", true, "Undo and Apply moves remain reachable at 532 px");
+  await exercise("light", "many");
+  record("tab cleanup (40 moves)", true, "Undo restores the exact order at 900 px");
 } catch (error) {
   record("tab cleanup", false, String(error));
 } finally {

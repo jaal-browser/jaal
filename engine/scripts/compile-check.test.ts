@@ -26,6 +26,17 @@ test("the compile gate selects upstream objects named by the patch series", () =
 
     expect(patchedChromiumObjects(src, out, [worker, worker, mac, header], "win32"))
       .toEqual([workerObject]);
+    const otherPlatforms = [
+      "chrome/common/chrome_paths_linux.cc", "chrome/common/chrome_paths_android.cc",
+      "chrome/browser/extensions/api/messaging/launch_context_posix.cc", "base/mac/foundation_util.cc",
+    ];
+    for (const path of otherPlatforms) {
+      mkdirSync(dirname(join(src, path)), { recursive: true });
+      writeFileSync(join(src, path), "");
+    }
+    expect(patchedChromiumObjects(src, out, [worker, ...otherPlatforms], "win32")).toEqual([workerObject]);
+    expect(() => patchedChromiumObjects(src, out, [worker, otherPlatforms[0]], "linux"))
+      .toThrow(`No Chromium compile target for patched sources: ${otherPlatforms[0]}`);
     expect(() => patchedChromiumObjects(src, out, [worker, mac], "darwin"))
       .toThrow(`No Chromium compile target for patched sources: ${mac}`);
   } finally {

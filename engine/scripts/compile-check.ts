@@ -44,7 +44,16 @@ export function jaalObjects(src: string, out: string, headerCount: number): stri
 }
 
 const nativeSource = /\.(c|cc|cpp|cxx|m|mm)$/;
-const windowsSource = /(?:\/win\/|_win\.[^.]+$)/;
+// Chromium's names for sources that only some platforms compile. A patch can
+// touch one that this platform's build never lists, such as Helium's
+// chrome_paths_linux.cc.
+const platformOnly: [RegExp, NodeJS.Platform[]][] = [
+  [/(?:\/win\/|_win\.[^.]+$)/, ["win32"]],
+  [/(?:\/mac\/|_mac\.[^.]+$)/, ["darwin"]],
+  [/(?:\/linux\/|_linux\.[^.]+$)/, ["linux"]],
+  [/_posix\.[^.]+$/, ["darwin", "linux"]],
+  [/(?:\/(?:android|chromeos|ios|fuchsia)\/|_(?:android|chromeos|ios|fuchsia)\.[^.]+$)/, []],
+];
 
 export function patchedChromiumObjects(
   src: string,
@@ -56,7 +65,7 @@ export function patchedChromiumObjects(
   for (const path of paths) {
     if (!nativeSource.test(path) || !existsSync(join(src, path))) continue;
     if (platform !== "darwin" && /\.mm?$/.test(path)) continue;
-    if (platform !== "win32" && windowsSource.test(path)) continue;
+    if (platformOnly.some(([name, platforms]) => name.test(path) && !platforms.includes(platform))) continue;
     sources.set(relative(out, join(src, path)).replaceAll("\\", "/"), path);
   }
   if (!sources.size) return [];

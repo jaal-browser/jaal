@@ -24,7 +24,7 @@ const fixture = Bun.serve({
 });
 const url = (name: string, host = domain) => `http://${host}:${fixture.port}/${name}`;
 const profile = join(root, "regular");
-const database = (directory: string) => join(directory, "Default", "rewind.sqlite");
+const database = (directory: string) => join(directory, "Default", "jaal-rewind", "rewind.sqlite");
 const day = 24 * 60 * 60 * 1_000;
 type Row = { id: number; url: string; text: number; capture: number };
 

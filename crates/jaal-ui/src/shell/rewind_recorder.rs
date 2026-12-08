@@ -76,7 +76,15 @@ impl Shell {
         if let Event::WindowState(state) = event
             && state.window == self.engine_window
         {
-            self.rewind.window_active = state.active;
+            // The Windows browser check keeps its fixture behind the desktop.
+            let fixture = std::env::var_os("JAAL_UI_CHECK_REWIND").is_some();
+            self.rewind.window_active = state.active || fixture;
+            if fixture {
+                crate::log(&format!(
+                    "rewind fixture: enabled={} paused={} ai={}",
+                    policy.enabled, policy.paused, self.settings.ai.enabled
+                ));
+            }
         }
         if !policy.enabled || policy.paused || self.engine.is_mock() {
             return;
@@ -90,7 +98,7 @@ impl Shell {
                 self.rewind_state(state, cx);
             }
             Event::WindowState(state) if state.window == self.engine_window => {
-                self.rewind_window(state.active, cx);
+                self.rewind_window(self.rewind.window_active, cx);
             }
             Event::TabMoved { tab, .. } => {
                 self.rewind.event(*tab, TabEvent::Move);

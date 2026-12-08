@@ -233,6 +233,26 @@ fn offer<'a>(hits: &mut Vec<(i32, Hit<'a>)>, score: i32, hit: Hit<'a>) {
 #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
 pub(crate) fn rank(input: Query<'_>) -> Ranked {
     let text = input.text.trim();
+    if !input.allow_ask
+        && let Some(filter) = text.strip_prefix('@')
+    {
+        let filter = filter.trim_start().to_lowercase();
+        let blocks = input
+            .tabs
+            .iter()
+            .filter(|tab| {
+                tab.title.to_lowercase().contains(&filter)
+                    || tab.url.to_lowercase().contains(&filter)
+            })
+            .take(MAX_ROWS)
+            .map(|tab| Block::Row(bar_model::tab_row(tab)))
+            .collect();
+        return Ranked {
+            results: Results { blocks },
+            bang: None,
+            can_promote_chrome: false,
+        };
+    }
     let needle = text.to_lowercase();
     let mut hits = Vec::with_capacity(MAX_ROWS + 2);
     let mut bang = None;

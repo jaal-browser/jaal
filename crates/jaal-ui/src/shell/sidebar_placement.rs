@@ -10,6 +10,27 @@ impl Shell {
         }
     }
 
+    /// A space's Today tabs, with new tabs first while Chromium moves them.
+    pub(super) fn today_tabs(&self, space: Id) -> Vec<Tab> {
+        self.new_today
+            .iter()
+            .rev()
+            .chain(
+                self.strip
+                    .iter()
+                    .filter(|tab| !self.new_today.contains(tab)),
+            )
+            .copied()
+            .filter(|tab| match self.places.get(tab) {
+                Some(Place::Today(id)) => *id == space,
+                Some(Place::Thread { space: id, .. }) => {
+                    *id == space && !self.settings.ai.threads_on()
+                }
+                _ => false,
+            })
+            .collect()
+    }
+
     /// A new tab: where the last session had it, where the sidebar asked for
     /// it, or in the active space's Today.
     pub(super) fn on_tab_inserted(

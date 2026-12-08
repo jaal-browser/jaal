@@ -151,9 +151,8 @@ mod tests {
     use super::*;
     use gpui::TestAppContext;
 
-    #[gpui::test]
-    fn a_history_suggestion_opens_a_tab(cx: &mut TestAppContext) {
-        let window = cx.update(|cx| {
+    fn browser(cx: &mut TestAppContext) -> gpui::WindowHandle<crate::shell::Shell> {
+        cx.update(|cx| {
             crate::bind_keys(cx);
             let (engine, events) = mock_engine(cx);
             open_browser(
@@ -172,7 +171,32 @@ mod tests {
                 cx,
             )
             .expect("mock browser window")
-        });
+        })
+    }
+
+    #[gpui::test]
+    fn ctrl_enter_opens_the_selected_suggestion_when_ai_is_off(cx: &mut TestAppContext) {
+        let window = browser(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.change_setting(crate::settings::Setting::AiEnabled, "false", cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.simulate_keystrokes(window.into(), "secondary-t");
+        cx.simulate_keystrokes(window.into(), "e x a m p l e . o");
+        cx.simulate_keystrokes(window.into(), "secondary-enter");
+        let active = window
+            .update(cx, |shell, _, _| {
+                shell.active_row().map(|tab| tab.url.clone())
+            })
+            .unwrap();
+        assert_eq!(active.as_deref(), Some("https://example.org/"));
+    }
+
+    #[gpui::test]
+    fn a_history_suggestion_opens_a_tab(cx: &mut TestAppContext) {
+        let window = browser(cx);
         cx.run_until_parked();
         let tabs = |cx: &mut TestAppContext| {
             window

@@ -273,12 +273,11 @@ impl Shell {
                     .filter_map(|(_, node)| self.tab_for(Place::Pinned(node.id()))),
             );
         }
-        for thread in self
-            .ai
-            .threads
-            .iter()
-            .filter(|thread| !thread.closed && thread.space == self.layout.active_space)
-        {
+        for thread in self.ai.threads.iter().filter(|thread| {
+            self.settings.ai.threads_on()
+                && !thread.closed
+                && thread.space == self.layout.active_space
+        }) {
             order.extend(self.owned_thread_tabs(thread));
         }
         order.extend(self.today_tabs(self.layout.active_space));
@@ -304,21 +303,6 @@ impl Shell {
             self.shelve_thread(&id, cx);
         }
         cx.notify();
-    }
-
-    /// A space's Today tabs, with new tabs first while Chromium moves them.
-    pub(super) fn today_tabs(&self, space: Id) -> Vec<Tab> {
-        self.new_today
-            .iter()
-            .rev()
-            .chain(
-                self.strip
-                    .iter()
-                    .filter(|tab| !self.new_today.contains(tab)),
-            )
-            .copied()
-            .filter(|tab| self.places.get(tab) == Some(&Place::Today(space)))
-            .collect()
     }
 
     /// Writes the layout, with each open tab's place in tab order. Not while

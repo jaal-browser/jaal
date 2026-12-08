@@ -514,52 +514,6 @@ impl CommandBar {
         }
     }
 
-    pub(crate) fn buffered_input(
-        &mut self,
-        text: &str,
-        key: jaal_engine::Key,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        match key.code {
-            13 => {
-                let disposition = if key.ctrl {
-                    Disposition::Ask
-                } else if key.shift {
-                    Disposition::Background
-                } else if key.alt {
-                    Disposition::NewTab
-                } else {
-                    Disposition::Current
-                };
-                self.accept(disposition, cx);
-                true
-            }
-            27 => {
-                self.close(true, cx);
-                true
-            }
-            8 => {
-                use unicode_segmentation::UnicodeSegmentation;
-                let mut typed = self.typed.clone();
-                if let Some((at, _)) = typed.grapheme_indices(true).next_back() {
-                    typed.truncate(at);
-                }
-                self.input
-                    .update(cx, |input, cx| input.set_text(typed.clone(), cx));
-                self.on_typed(&typed, true, cx);
-                false
-            }
-            _ if !text.is_empty() => {
-                let typed = format!("{}{text}", self.typed);
-                self.input
-                    .update(cx, |input, cx| input.set_text(typed.clone(), cx));
-                self.on_typed(&typed, false, cx);
-                false
-            }
-            _ => false,
-        }
-    }
-
     pub(crate) fn set_catalog(&mut self, catalog: std::rc::Rc<Catalog>, cx: &mut Context<Self>) {
         self.context.catalog = catalog;
         if self.typed.trim().is_empty() || self.commands_mode || self.original_address_selected {
@@ -606,6 +560,7 @@ impl CommandBar {
         });
         if self.commands_mode
             || self.typed.trim().is_empty()
+            || (!self.context.ai_available && self.typed.trim_start().starts_with('@'))
             || local_only
             || self
                 .typed
@@ -880,8 +835,8 @@ impl CommandBar {
         if self.accept_cleanup_rule(cx) {
             return;
         }
-        let picked = if disposition == Disposition::Ask {
-            if !self.context.ai_available || self.typed.trim().is_empty() {
+        let picked = if disposition == Disposition::Ask && self.context.ai_available {
+            if self.typed.trim().is_empty() {
                 return;
             }
             Some(Pick::Ask(self.typed.trim().to_owned()))
@@ -910,6 +865,9 @@ impl CommandBar {
             }
             (Some(pick), _) => pick,
             (None, _) if self.commands_mode => return,
+            (None, _) if !self.context.ai_available && self.typed.trim_start().starts_with('@') => {
+                return;
+            }
             // Ctrl+L's address as it was: load it again.
             (None, Some(this_tab)) if self.original_address_selected => {
                 Pick::Go(this_tab.url.clone())

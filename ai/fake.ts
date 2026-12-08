@@ -47,13 +47,15 @@ const recorded = replay(fixture, 85);
 export const fake: ProviderDriver = {
   start(input) {
     const { browserMcpUrl, emit, nativeId } = input;
-    if (!browserMcpUrl) return recorded.start(input);
+    const fixture = process.env.JAAL_AI_BROWSER_FIXTURE_URL;
+    if (!browserMcpUrl && !fixture) return recorded.start(input);
     const abort = new AbortController();
     const titles: Record<string, string> = {
       tabs: "Listing fixture tabs", open: "Opening the fixture",
       snapshot: "Reading the fixture", act: "Using the fixture form",
     };
     const call = async (name: string, args: object) => {
+      if (!browserMcpUrl) throw new Error("Browser tools are unavailable.");
       const response = await fetch(browserMcpUrl, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
@@ -72,8 +74,9 @@ export const fake: ProviderDriver = {
     const run = async () => {
       emit({ kind: "session", nativeId: nativeId ?? "fixture-browser-thread" });
       emit({ kind: "turn", turnId: "fixture-browser-turn" });
-      const fixture = process.env.JAAL_AI_BROWSER_FIXTURE_URL;
-      if (!fixture) {
+      if (!browserMcpUrl) {
+        emit({ kind: "delta", itemId: "fixture-browser-result", text: "Browser tools are unavailable." });
+      } else if (!fixture) {
         emit({ kind: "delta", itemId: "fixture-browser-result", text: await call("tabs", {}) });
       } else {
         const url = new URL(fixture);

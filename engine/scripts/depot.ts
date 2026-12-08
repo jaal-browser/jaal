@@ -34,8 +34,10 @@ const head = cleanHead();
 if (!head) refuse("Commit or remove local changes first.");
 const branch = run(["git", "branch", "--show-current"], REPO).out.trim();
 if (!branch) refuse("Check out a branch first.");
-if (!existsSync(compileStamp) || readFileSync(compileStamp, "utf8").trim() !== head) {
-  refuse(`No passing compile check for ${head}. Run bun engine/scripts/build.ts --compile-check on this commit.`);
+function checkStamp() {
+  if (!existsSync(compileStamp) || readFileSync(compileStamp, "utf8").trim() !== head) {
+    refuse(`No passing compile check for ${head}. Run bun engine/scripts/build.ts --compile-check on this commit.`);
+  }
 }
 
 function checkPushedHead() {
@@ -46,8 +48,10 @@ function checkPushedHead() {
   }
 }
 
+checkStamp();
 checkPushedHead();
 await holdSlot("verify Depot dispatch");
+checkStamp();
 for (const [script, ...flags] of [["apply.ts"], ["check.ts"], ["bindgen.ts", "--check"]]) {
   const step = Bun.spawnSync([process.execPath, join(import.meta.dir, script), ...flags], {
     cwd: REPO, env: { ...process.env }, stdout: "inherit", stderr: "inherit",

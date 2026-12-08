@@ -144,6 +144,6 @@ jaal_source_set("compile_check_headers") {
   testonly = true
   sources = []
   foreach(header, filter_include(jaal_sources, [ "*.h" ]) + hook_headers) {
-    sources += [ "$target_gen_dir/compile_check/${header}.cc" ]
+    sources += [ "compile_check/${header}.cc" ]
   }
 }

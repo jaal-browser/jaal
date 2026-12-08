@@ -14,6 +14,7 @@
 // Keeps going past failures (-k 0) so one run shows every compile error.
 // Runs on Windows and, for the Depot Mac build, on macOS. Output and timing
 // go to <checkout>/../build-<out>.log as well as the terminal.
+// --compile-check builds the jaal objects without linking Chrome.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, homedir } from "node:os";
@@ -60,11 +61,15 @@ const out = join(src, "out", outName);
 const args = readFileSync(join(ENGINE, "args", `${argsName}.gn`), "utf8");
 const local = process.env.GITHUB_ACTIONS !== "true";
 const compileOnly = process.argv.includes("--compile-check");
-const head = compileOnly && local && windows ? cleanHead() : undefined;
-if (compileOnly && local && windows) rmSync(compileStamp, { force: true });
+let head: string | undefined;
 if (local) {
-  await holdSlot(`build out/${outName}`);
-  await holdHeavy(`engine build out/${outName}`);
+  const task = `${compileOnly ? "compile check" : "engine build"} out/${outName}`;
+  await holdSlot(task);
+  if (compileOnly && windows) {
+    rmSync(compileStamp, { force: true });
+    head = cleanHead();
+  }
+  await holdHeavy(task);
   for (const script of ["apply.ts", "check.ts"]) {
     const step = Bun.spawnSync([process.execPath, join(import.meta.dir, script)], {
       // Bun's Windows child needs the slot tokens written after startup.
@@ -111,7 +116,7 @@ const shell = (cmd: string[]) => (windows ? ["cmd", "/c", ...cmd] : cmd);
 
 // A new output folder has no build files until GN makes them; after that
 // ninja runs GN itself whenever args.gn changes.
-const headerCount = compileOnly ? generateHeaderChecks(src, out) : 0;
+const headerCount = compileOnly ? generateHeaderChecks(src) : 0;
 if (compileOnly || !existsSync(join(out, "build.ninja"))) {
   const gen = Bun.spawnSync(shell(["gn", "gen", out]), { cwd: src, env, stdout: "inherit", stderr: "inherit" });
   if (gen.exitCode !== 0) process.exit(gen.exitCode ?? 1);

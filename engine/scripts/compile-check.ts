@@ -9,11 +9,11 @@ export function cleanHead(): string | undefined {
   return run(["git", "rev-parse", "HEAD"], REPO).out.trim();
 }
 
-export function generateHeaderChecks(src: string, out: string): number {
+export function generateHeaderChecks(src: string): number {
   const headers = ownFiles(src).filter(({ to }) => to.endsWith(".h"));
   for (const { to } of headers) {
     const header = relative(join(src, "jaal"), to).replaceAll("\\", "/");
-    const path = join(out, "gen", "jaal", "compile_check", `${header}.cc`);
+    const path = join(src, "jaal", "compile_check", `${header}.cc`);
     const contents = `#include "jaal/${header}"\n`;
     mkdirSync(dirname(path), { recursive: true });
     if (Bun.file(path).size === contents.length && readFileSync(path, "utf8") === contents) continue;

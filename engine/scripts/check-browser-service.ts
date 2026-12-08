@@ -21,6 +21,8 @@ const steps = new Map<string, boolean>();
 const writes = new Set(["/plain", "/mutated", "/fetch", "/worker-write", "/deny",
   "/worker-deny", "/beacon", "/end-held", "/takeover-held", "/auto-form-write", "/auto-fetch-write"]);
 let step = "";
+let workerRegistrationAt: number | undefined;
+let workerReadMs: number | undefined;
 const fixture = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -32,7 +34,16 @@ const fixture = Bun.serve({
       received.set(path, bodies);
       return new Response(null, { status: 204 });
     }
-    if (path === "/approval-next") return new Response(step);
+    if (path === "/approval-next") {
+      if (step === "register-worker") workerRegistrationAt ??= performance.now();
+      return new Response(step);
+    }
+    if (path === "/worker-registration-read") {
+      if (workerRegistrationAt !== undefined) {
+        workerReadMs ??= performance.now() - workerRegistrationAt;
+      }
+      return new Response(null, { status: 204 });
+    }
     if (path === "/auto-form" || path === "/auto-fetch") {
       const page = path === "/auto-form" ?
         `<form method="post" action="/auto-form-write"><input name="note" value="auto"></form>
@@ -64,13 +75,15 @@ const fixture = Bun.serve({
         const form = document.querySelector("form");
         const done = (step, ok) => fetch("/approval-result?" + new URLSearchParams({step, ok}));
         navigator.serviceWorker.addEventListener("message", event => done(event.data.path, event.data.ok));
-        navigator.serviceWorker.register("/worker.js").then(() => navigator.serviceWorker.ready);
         let previous = "";
         setInterval(async () => {
           const next = await (await fetch("/approval-next")).text();
           if (!next || next === previous) return;
           previous = next;
-          if (next === "plain" || next === "mutated") {
+          if (next === "register-worker") {
+            void navigator.serviceWorker.register("/worker.js");
+            void fetch("/worker-registration-read");
+          } else if (next === "plain" || next === "mutated") {
             form.action = "/" + next;
             form.onsubmit = () => { form.elements.note.value = next === "plain" ? "before" : "changed"; };
             form.requestSubmit();
@@ -190,6 +203,10 @@ try {
       line("paused screenshot ") === "Err(Denied)",
       `fixture received trusted pointer input and lease ${epoch} paused and ended`);
     await waitFor("guarded fixture lease", 10_000, () => line("approval armed "));
+    step = "register-worker";
+    const workerRead = await waitFor("a page GET during worker registration", 10_000, () => workerReadMs);
+    record("browser approval: a page GET continues during worker registration",
+      workerRead <= 1000, `${workerRead.toFixed(1)} ms from the registration instruction to the server GET`);
     for (const path of ["plain", "mutated", "fetch", "worker-write", "deny", "worker-deny", "beacon", "end-held"]) {
       step = path;
       const denied = path.endsWith("deny") || path === "end-held";

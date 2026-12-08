@@ -51,6 +51,7 @@ class BrowserRequestGuard : public content::DevToolsAgentHostClient,
 
   bool Attach(content::DevToolsAgentHost* host);
   void ObserveWorker(content::DevToolsAgentHost* host);
+  void AttachWorker(content::DevToolsAgentHost* host);
   void RequestPaused(content::DevToolsAgentHost* host,
                      bool controlled,
                      base::DictValue params);
@@ -74,6 +75,7 @@ class BrowserRequestGuard : public content::DevToolsAgentHostClient,
   const scoped_refptr<content::DevToolsAgentHost> page_;
   const url::Origin origin_;
   std::map<content::DevToolsAgentHost*, Target> targets_;
+  std::set<std::string> workers_to_attach_;
   int sequence_ = 0;
   bool observing_ = false;
   bool failed_ = false;

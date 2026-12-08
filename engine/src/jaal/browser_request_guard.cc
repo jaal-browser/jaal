@@ -11,7 +11,6 @@
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/logging.h"
-#include "base/no_destructor.h"
 #include "base/strings/string_util.h"
 #include "base/strings/string_view_util.h"
 #include "base/task/single_thread_task_runner.h"
@@ -31,13 +30,6 @@ bool TraceBrowserFetchForTesting() {
   const auto* command_line = base::CommandLine::ForCurrentProcess();
   return command_line->HasSwitch("jaal-skip-setup") &&
          command_line->HasSwitch("jaal-test-browser-fetch-log");
-}
-
-auto& GuardedOrigins() {
-  static base::NoDestructor<
-      std::set<std::pair<const content::BrowserContext*, url::Origin>>>
-      origins;
-  return *origins;
 }
 
 std::optional<std::string> RequestBytes(const base::DictValue& request) {
@@ -76,7 +68,7 @@ BrowserRequestGuard::BrowserRequestGuard(BrowserService& service,
 BrowserRequestGuard::~BrowserRequestGuard() {
   if (observing_) {
     content::DevToolsAgentHost::RemoveObserver(this);
-    GuardedOrigins().erase({context_.get(), origin_});
+    content::EndGuardingServiceWorkers(context_, origin_);
   }
   DenyHeldRequests();
   auto targets = std::move(targets_);
@@ -87,7 +79,7 @@ BrowserRequestGuard::~BrowserRequestGuard() {
 }
 
 void BrowserRequestGuard::Start() {
-  if (!GuardedOrigins().emplace(context_.get(), origin_).second) {
+  if (!content::BeginGuardingServiceWorkers(context_, origin_)) {
     failed_ = true;
     return;
   }
@@ -95,13 +87,11 @@ void BrowserRequestGuard::Start() {
   failed_ = !Attach(page_.get());
   observing_ = true;
   content::DevToolsAgentHost::AddObserver(this);
-  for (const auto& host : content::DevToolsAgentHost::GetOrCreateAll()) {
-    ObserveWorker(host.get());
-  }
 }
 
 bool BrowserRequestGuard::Ready() const {
-  return !failed_ && targets_.contains(page_.get()) &&
+  return !failed_ && workers_to_attach_.empty() &&
+         targets_.contains(page_.get()) &&
          std::ranges::all_of(
              targets_, [](const auto& entry) { return entry.second.ready; });
 }
@@ -133,9 +123,23 @@ bool BrowserRequestGuard::Attach(content::DevToolsAgentHost* host) {
 }
 
 void BrowserRequestGuard::ObserveWorker(content::DevToolsAgentHost* host) {
-  if (host->GetType() == content::DevToolsAgentHost::kTypeServiceWorker &&
-      host->GetBrowserContext() == context_ &&
-      url::Origin::Create(host->GetURL()) == origin_ && !Attach(host)) {
+  if (host->GetType() != content::DevToolsAgentHost::kTypeServiceWorker ||
+      host->GetBrowserContext() != context_ ||
+      url::Origin::Create(host->GetURL()) != origin_ ||
+      targets_.contains(host) || !workers_to_attach_.insert(host->GetId()).second) {
+    return;
+  }
+  // Creation notifications can arrive inside the worker host constructor,
+  // before Chromium binds its factory updater. Attach on the next UI task.
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(&BrowserRequestGuard::AttachWorker,
+                                weak_factory_.GetWeakPtr(),
+                                base::RetainedRef(host)));
+}
+
+void BrowserRequestGuard::AttachWorker(content::DevToolsAgentHost* host) {
+  if (workers_to_attach_.erase(host->GetId()) &&
+      (host->GetBrowserContext() != context_ || !Attach(host))) {
     failed_ = true;
   }
 }

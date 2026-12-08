@@ -21,6 +21,7 @@ jaal/firefox-primary-password-check.patch
 # engagement. The autoplay switch needs to require interaction on this page.
 jaal/block-autoplay.patch
 jaal/browser-approval-fail-closed.patch
+jaal/browser-approval-worker-startup.patch
 jaal/browser-approval-navigation-hook.patch
 # Upstream fixes that landed after our milestone, with their bug. Drop each
 # at the rebase that has it.

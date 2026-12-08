@@ -76,6 +76,9 @@ pub(super) struct AgentTab {
     dispatch_serial: u64,
     pub(super) approvals: Vec<Value>,
     result: Option<Value>,
+    /// The page's address and title. An outside agent's tab lives in the
+    /// Agent window, which has no sidebar rows to read them from.
+    pub(super) page: Option<(String, String)>,
 }
 
 impl AgentTab {
@@ -93,6 +96,7 @@ impl AgentTab {
             dispatch_serial: 0,
             approvals: Vec::new(),
             result: None,
+            page: None,
         }
     }
 
@@ -519,6 +523,12 @@ impl Shell {
         self.on_vault_event(event, cx);
         if self.thread_browser.runs.is_empty() {
             return;
+        }
+        if let Event::TabInserted(state) | Event::TabState(state) = event
+            && !state.url.is_empty()
+            && let Some(tab) = self.thread_browser.tabs.get_mut(&state.tab)
+        {
+            tab.page = Some((state.url.clone(), state.title.clone()));
         }
         match event {
             Event::TabInserted(state) | Event::TabState(state)

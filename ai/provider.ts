@@ -24,6 +24,7 @@ export interface ProviderDriver {
     prompt: string;
     nativeId: string | null;
     model?: string;
+    smallJob?: boolean;
     emit: (event: ProviderEvent) => void;
   }): ProviderTurn;
 }

@@ -153,6 +153,23 @@ test("trap: \"default\" is never sent to Claude Code as a model ID", async () =>
   }
 });
 
+test("Clean up's small jobs run on Claude Code with no tools at all", async () => {
+  process.env.JAAL_CLAUDE_EXECUTABLE = "C:\\Claude\\claude.exe";
+  try {
+    const { query, state } = scripted();
+    const turn = claudeDriver(async () => query).start({
+      cwd: ".", prompt: "Sort these tabs", nativeId: null, model: "haiku", smallJob: true, emit() {},
+    });
+    await settle();
+    expect(state.options?.tools).toEqual([]);
+    expect(state.options?.model).toBe("haiku");
+    expect(state.options?.mcpServers).toEqual({});
+    turn.close();
+  } finally {
+    delete process.env.JAAL_CLAUDE_EXECUTABLE;
+  }
+});
+
 test("trap: Stop waits for Claude's turn-started signal before interrupting", async () => {
   process.env.JAAL_CLAUDE_EXECUTABLE = "C:\\Claude\\claude.exe";
   try {

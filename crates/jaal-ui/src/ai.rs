@@ -68,6 +68,14 @@ pub(crate) struct Thread {
     pub closed: bool,
 }
 
+impl Thread {
+    pub fn owner_key(&self) -> Option<[u8; 16]> {
+        u128::from_str_radix(&self.id.replace('-', ""), 16)
+            .ok()
+            .map(u128::to_be_bytes)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Transcript {
     pub messages: Vec<(String, String)>,
@@ -116,7 +124,7 @@ impl Ai {
         cfg!(windows) && self.profile.is_some()
     }
 
-    pub fn send(&self, request: Value) -> oneshot::Receiver<Result<(), String>> {
+    pub fn send(&self, request: Value) -> oneshot::Receiver<Result<Value, String>> {
         #[cfg(windows)]
         if let Some(profile) = &self.profile {
             return windows::send(profile, request);

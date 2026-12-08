@@ -543,6 +543,19 @@ impl Shell {
             })
     }
 
+    /// A Clean up request for jaal-ai, on the small-jobs provider and model.
+    pub(crate) fn cleanup_request(
+        &self,
+        task: &str,
+        input: serde_json::Value,
+    ) -> serde_json::Value {
+        let small = crate::ai::providers::small_choice(&self.settings.ai, self.providers.as_ref());
+        serde_json::json!({
+            "method": "cleanup", "task": task, "input": input,
+            "provider": small.provider, "model": small.model,
+        })
+    }
+
     /// What the space editor's Model row shows. None while threads are off.
     pub(crate) fn space_ai(
         &self,

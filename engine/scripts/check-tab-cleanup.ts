@@ -1,0 +1,195 @@
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  EXE, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish, inBackground,
+  profileDir, ps, readLog, record, sharedOverlayRequested, sharedRegion, stopTree, topLevel,
+  sleep, waitFor, watchForeground,
+} from "./accept";
+import { DevTools } from "./daily-devtools";
+import { REPO } from "./lib";
+
+type Place = { kind: string; id: number };
+type Node = { id: number; title: string; children?: Node[] };
+type Layout = { tabs: Place[]; spaces: { id: number; pinned: Node[] }[]; favorites: Node[] };
+
+const root = profileDir("engine-tab-cleanup", "check");
+const sidecar = process.env.JAAL_AI_EXECUTABLE ?? join(root, "jaal-ai.exe");
+const fixture = Bun.serve({
+  hostname: "127.0.0.1", port: 0,
+  fetch: (request) => new Response(
+    `<!doctype html><title>Fixture ${Number(new URL(request.url).pathname.slice(1))}</title>
+    <main><p>Project notes for the fixture tab.</p><form><textarea>Private fixture value</textarea></form></main>`,
+    { headers: { "Content-Type": "text/html" } },
+  ),
+});
+
+async function exercise(theme: "light" | "dark", narrow = false) {
+  const variant = narrow ? "narrow" : theme;
+  const profile = join(root, variant);
+  const log = join(root, `${variant}.log`);
+  const file = join(profile, "Default", "jaal-sidebar.json");
+  rmSync(log, { force: true });
+  mkdirSync(join(profile, "Default"), { recursive: true });
+  writeFileSync(file, JSON.stringify({
+    version: 1, next_id: 5, active_space: 1, tabs: [], compact: false, sidebar_width: narrow ? 200 : 236,
+    favorites: [{ id: 3, title: "Protected favorite", url: new URL("90", fixture.url).href }],
+    spaces: [
+      { id: 1, name: "Personal", icon: "user", pinned: [
+        { kind: "item", id: 4, title: "Protected pin", url: new URL("91", fixture.url).href },
+      ] },
+      { id: 2, name: "Dev", icon: "code", pinned: [] },
+    ],
+  }));
+  const layout = (): Layout | undefined => {
+    try { return JSON.parse(readFileSync(file, "utf8")); }
+    catch { return undefined; }
+  };
+  const moved = () => {
+    const saved = layout();
+    const dev = saved?.spaces.find((space) => space.id === 2);
+    const folder = dev?.pinned.find((node) => node.title === "Fixture notes");
+    if (!saved || !folder || folder.children?.length !== 3) return false;
+    const items = new Set(folder.children.map((item) => item.id));
+    return saved.tabs.length === 20
+      && saved.tabs.filter((tab) => tab.kind === "today" && tab.id === 2).length === 17
+      && saved.tabs.filter((tab) => tab.kind === "pinned" && items.has(tab.id)).length === 3
+      && saved.favorites[0]?.id === 3 && saved.spaces[0]?.pinned[0]?.id === 4;
+  };
+  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
+    env: {
+      ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
+      JAAL_UI_CHECK_CLEANUP: "1", ...(narrow && { JAAL_UI_CHECK_CLEANUP_NARROW: "1" }), JAAL_UI_URL: "about:blank", JAAL_UI_THEME: theme, JAAL_UI_LOG: log,
+    },
+    stdout: "ignore", stderr: "ignore",
+  });
+  const foreground = watchForeground(browser.pid, `tab cleanup (${theme})`);
+  let cdp: DevTools | undefined;
+  try {
+    const ws = await waitFor("DevTools endpoint", 20_000, () => {
+      try { return JSON.parse(devToolsHttp(profile, "/json/version")).webSocketDebuggerUrl as string; }
+      catch { return undefined; }
+    });
+    cdp = await DevTools.connect(ws);
+    const blank = (await cdp.pages()).find((page) => page.url === "about:blank");
+    if (!blank) throw new Error("Missing launch tab");
+    for (let index = 1; index <= 20; index++) {
+      await cdp.send("Target.createTarget", { url: new URL(String(index), fixture.url).href, background: true });
+    }
+    await cdp.send("Target.closeTarget", { targetId: blank.targetId });
+    await waitFor("all fixture titles", 25_000, () => {
+      const content = readLog(log);
+      return Array.from({ length: 20 }, (_, index) => content.includes(`title: "Fixture ${index + 1}"`)).every(Boolean);
+    });
+    const before = await waitFor("20 tabs in Today", 10_000, () => {
+      const saved = layout();
+      return saved?.tabs.length === 20 && saved.tabs.every((tab) => tab.kind === "today" && tab.id === 1) ? saved : undefined;
+    });
+    const size = await waitFor("window scale", 15_000, () => readLog(log).match(/scale: ([\d.]+)/));
+    const main = await waitFor("browser window", 10_000, () => topLevel(browser.pid).find((window) => window.owner === "0"));
+    const scale = Number(size[1]);
+    const sidebar = await waitFor("sidebar", 10_000, () => sharedOverlayRequested()
+      ? sharedRegion(main.hwnd, log, "sidebar")
+      : children(main.hwnd).find((view) => view.visible && view.className === "Zed::Window"
+        && view.rect.right - view.rect.left < 300 * scale));
+    if (narrow && Math.abs((sidebar.rect.right - sidebar.rect.left) / scale - 200) > 1) {
+      throw new Error("The narrow check did not open a 200 pixel sidebar");
+    }
+    const order = (event: "before" | "after undo") => {
+      const marker = `ui: cleanup Today ${event} `;
+      const line = readLog(log).split(/\r?\n/).findLast((line) => line.includes(marker));
+      return line?.slice(line.indexOf(marker) + marker.length);
+    };
+    let logStart = 0;
+    async function click(label: string) {
+      const [x, y] = await waitFor(`control ${label}`, 5_000, () => {
+        const control = readLog(log).slice(logStart).split(/\r?\n/).findLast(
+          (line) => line.includes(`ui: cleanup control [${label}] `),
+        );
+        return control?.split(" ").slice(-2).map(Number);
+      });
+      logStart = readLog(log).length;
+      ps("postclick", sidebar.hwnd, Math.round(x * scale), Math.round(y * scale));
+    }
+    async function image(name: string) {
+      await sleep(220);
+      const path = join(root, `${variant}-${name}.png`);
+      ps("print", main.hwnd, path);
+      console.log(path);
+    }
+    await click("Clean up");
+    await waitFor("cleanup menu opens", 5_000, () => readLog(log).includes("ui: cleanup menu toggled"));
+    await image("menu");
+    await click("Clean up now");
+    await waitFor("20 moves applied by default", 20_000, () => readLog(log).includes("ui: cleanup applied 20 moves"));
+    await waitFor("tabs moved to Dev", 5_000, moved);
+    const originalOrder = order("before");
+    if (!originalOrder || new Set(JSON.parse(originalOrder)).size !== 20) throw new Error("Expected 20 distinct Today titles");
+    if (readLog(log).includes("ui: cleanup preview")) throw new Error("Default cleanup requested approval");
+    await image("first-use");
+    await click("See what moved");
+    await waitFor("20 moves with reasons", 5_000, () => readLog(log).includes("ui: cleanup details 20 moves with reasons"));
+    await image("details");
+    await click("Undo");
+    await waitFor("undo restores complete sidebar layout and Today order", 5_000, () =>
+      JSON.stringify(layout()) === JSON.stringify(before) && order("after undo") === originalOrder);
+
+    if (theme === "light" && process.env.JAAL_CLEANUP_BENCH === "1") {
+      const timings: number[] = [];
+      for (let run = 0; run < 5; run++) {
+        await click("Clean up");
+        const start = performance.now();
+        await click("Clean up now");
+        await waitFor("benchmark run moved all tabs", 20_000, moved);
+        timings.push(performance.now() - start);
+        await click("Undo");
+        await waitFor("benchmark fixture restored", 5_000, () =>
+          JSON.stringify(layout()) === JSON.stringify(before) && order("after undo") === originalOrder);
+      }
+      const ordered = timings.toSorted((a, b) => a - b);
+      console.log(JSON.stringify({ scenario: "20 tabs, warm fake provider", runsMs: timings,
+        medianMs: ordered[2], rangeMs: [ordered[0], ordered[4]], failedRuns: 0 }));
+    }
+
+    await click("Clean up");
+    await click("Show me first");
+    await waitFor("preview setting enabled", 5_000, () => readLog(log).includes("ui: cleanup preview setting changed"));
+    await click("Clean up");
+    await click("Clean up now");
+    await waitFor("preview has 20 proposed moves", 20_000, () => readLog(log).includes("ui: cleanup preview 20 moves with reasons"));
+    if (JSON.stringify(layout()) !== JSON.stringify(before)) throw new Error("Preview changed the sidebar");
+    await image("preview");
+    await click("Apply moves");
+    await waitFor("preview applied", 5_000, moved);
+    await waitFor("preview moves reached Dev", 5_000, moved);
+    await click("Undo");
+    await waitFor("preview undo restores complete sidebar layout and Today order", 5_000, () =>
+      JSON.stringify(layout()) === JSON.stringify(before) && order("after undo") === originalOrder);
+    await closeDevToolsBrowser(profile);
+    const exited = await Promise.race([browser.exited.then(() => true), sleep(15_000).then(() => false)]);
+    if (!exited) throw new Error("Browser did not shut down");
+  } finally {
+    cdp?.close();
+    if (browser.exitCode === null) stopTree(browser.pid);
+    foreground();
+  }
+}
+
+try {
+  if (!process.env.JAAL_AI_EXECUTABLE) {
+    const build = Bun.spawn([process.execPath, "run", "build:ai", sidecar], {
+      cwd: REPO, stdout: "inherit", stderr: "inherit",
+    });
+    if (await build.exited !== 0) throw new Error("Could not build jaal-ai.exe");
+  }
+  for (const theme of ["light", "dark"] as const) {
+    await exercise(theme);
+    record(`tab cleanup (${theme})`, true, "20 moves with reasons, exact undo and preview before apply");
+  }
+  await exercise("dark", true);
+  record("tab cleanup (200 px)", true, "menu, preview, receipt and actions fit the narrow sidebar");
+} catch (error) {
+  record("tab cleanup", false, String(error));
+} finally {
+  fixture.stop(true);
+}
+process.exit(finish());

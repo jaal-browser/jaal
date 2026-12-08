@@ -75,6 +75,12 @@ impl AiSettings {
         self.enabled && self.threads
     }
 
+    /// Whether Clean up may ask a model: AI and its Clean up switch are on.
+    /// Off, Clean up uses the user's rules alone.
+    pub fn cleanup_on(&self) -> bool {
+        self.enabled && self.cleanup
+    }
+
     pub fn is_enabled(&self, provider: &str) -> bool {
         !self.disabled.iter().any(|id| id == provider)
     }

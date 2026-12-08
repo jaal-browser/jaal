@@ -1,3 +1,4 @@
+import { suggest } from "./cleanup";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
@@ -68,6 +69,23 @@ const ingest = jsonLines((request) => {
   const execute = async () => {
     const { method, id, runId, space, text, model } = request;
     if (request.version !== 1 || typeof id !== "string") throw new Error("Invalid jaal AI request");
+    if (method === "cleanup") {
+      if (active) throw new Error("Wait for the current reply to finish");
+      const task = request.task;
+      if (task !== "moves" && task !== "rule") throw new Error("Invalid cleanup task");
+      if (JSON.stringify(request.input ?? null).length > 64_000) throw new Error("Cleanup input is too long");
+      if (model !== undefined && (typeof model !== "string" || !/^[a-zA-Z0-9-_.:/]{0,100}$/.test(model))) {
+        throw new Error("Invalid model ID");
+      }
+      // Clean up runs on the small-jobs provider Settings › AI picked.
+      const driver = instance(providers, typeof request.provider === "string" ? request.provider : "codex");
+      clearTimeout(idle);
+      try {
+        return await suggest(driver.run, cwd, task, request.input, model || undefined);
+      } finally {
+        scheduleIdle();
+      }
+    }
     if (typeof request.threadId !== "string" || !/^[0-9a-f-]{36}$/.test(request.threadId)) {
       throw new Error("Invalid thread ID");
     }
@@ -125,7 +143,7 @@ const ingest = jsonLines((request) => {
     scheduleIdle();
   };
   void execute().then(
-    () => send({ kind: "result", id: request.id }),
+    (value) => send({ kind: "result", id: request.id, value }),
     (error) => send({ kind: "result", id: request.id, error: error instanceof Error ? error.message : String(error) }),
   );
 });

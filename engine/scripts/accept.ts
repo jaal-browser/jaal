@@ -261,12 +261,16 @@ export const SKIP_SETUP = "--jaal-skip-setup";
 /// --jaal-background), and Chrome keeps drawing pages that other windows
 /// cover, which it otherwise treats as hidden. Chrome reads only the last
 /// --disable-features, so other features a check turns off go in `disabled`.
+/// JAAL_CHECK_WINDOW_SIZE=780,532 opens the window at the Depot runner's
+/// size (a 764x524 client), which hides rows a laptop window shows.
 export function inBackground(...disabled: string[]): string[] {
+  const size = process.env.JAAL_CHECK_WINDOW_SIZE;
   return [
     "--jaal-background",
     SKIP_SETUP,
     "--mute-audio",
     `--disable-features=${["CalculateNativeWinOcclusion", ...disabled].join(",")}`,
+    ...(size ? [`--window-size=${size}`] : []),
   ];
 }
 

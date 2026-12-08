@@ -19,8 +19,9 @@ use crate::drag::{self, Allowed, Dragged, SlotKind, Target};
 use crate::log;
 use crate::motion;
 use crate::sidebar::{Id, Node, Place};
+use crate::theme::{TypeScale, radius};
 use gpui::{
-    AnyElement, Bounds, BoxShadow, Context, DispatchPhase, FontWeight, IntoElement, MouseButton,
+    AnyElement, Bounds, BoxShadow, Context, DispatchPhase, IntoElement, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderImage, SharedString, Size,
     Window, anchored, canvas, deferred, div, point, prelude::*, px,
 };
@@ -161,7 +162,7 @@ impl Shell {
                 .h(px(super::sidebar_view::ROW))
                 .flex_none()
                 .ml(px(drag::INDENT * depth as f32))
-                .rounded(px(10.))
+                .rounded(px(radius::MEDIUM))
                 .bg(self.theme.accent_fill)
                 .into_any_element(),
         )
@@ -387,14 +388,16 @@ impl Shell {
             .h(px(height))
             .flex()
             .items_center()
-            .when(card.tile, |face| face.justify_center().rounded(px(11.)))
+            .when(card.tile, |face| {
+                face.justify_center().rounded(px(radius::LARGE))
+            })
             .when(!card.tile, |face| {
-                face.px(px(9.)).gap(px(9.)).rounded(px(10.))
+                face.px(px(9.)).gap(px(9.)).rounded(px(radius::MEDIUM))
             })
             .bg(theme.raised)
             .shadow(lifted_shadow(theme, lift_t))
             .font_family(crate::theme::FONT)
-            .text_size(px(super::sidebar_view::ROW_TEXT))
+            .body()
             .text_color(theme.ink)
             .child(match card.folder {
                 Some(color) => {
@@ -409,7 +412,13 @@ impl Shell {
                 ),
             })
             .when(!card.tile, |face| {
-                face.child(div().flex_1().truncate().child(card.title.clone()))
+                face.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(card.title.clone()),
+                )
             })
             .when(count > 1, |face| {
                 face.child(
@@ -424,8 +433,8 @@ impl Shell {
                         .rounded_full()
                         .bg(theme.accent)
                         .text_color(theme.on_accent)
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .caption()
+                        .strong()
                         .child(count.to_string()),
                 )
             });
@@ -438,7 +447,7 @@ impl Shell {
                 .left(px(inset))
                 .w(px(width - inset * 2.))
                 .h(px(height))
-                .rounded(px(10.))
+                .rounded(px(radius::MEDIUM))
                 .bg(theme.raised)
                 .opacity(1. - 0.3 * depth as f32)
                 .shadow(theme.raised_shadow.clone())

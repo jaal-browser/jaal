@@ -248,6 +248,7 @@ impl Shell {
                 "cleanup",
                 &item.candidate.url,
                 self.row_for(item.candidate.tab),
+                size::ICON,
             ))
             .child(
                 div()

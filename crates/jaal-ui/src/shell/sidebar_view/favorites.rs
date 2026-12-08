@@ -63,7 +63,7 @@ impl Shell {
                 div()
                     .w_full()
                     .h(px(FAVORITE_HEIGHT))
-                    .rounded(px(11.))
+                    .rounded(px(radius::LARGE))
                     .bg(self.theme.accent_fill)
                     .into_any_element(),
             ),
@@ -120,7 +120,7 @@ impl Shell {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(11.))
+            .rounded(px(radius::LARGE))
             .when(active, |tile| {
                 tile.bg(theme.raised).shadow(theme.raised_shadow.clone())
             })
@@ -129,6 +129,7 @@ impl Shell {
                     .border_1()
                     .border_color(theme.tile_edge)
                     .hover(|style| style.bg(theme.tile_hover))
+                    .active(|style| style.bg(theme.fill_press))
             })
             .when_some(self.settle_lift(row), |tile, t| {
                 tile.shadow(lifted_shadow(&theme, t))
@@ -138,7 +139,7 @@ impl Shell {
                     this.open_place(place, &url, cx)
                 }
             }))
-            .child(self.page_favicon("favorite", &saved.url, live));
+            .child(self.page_favicon("favorite", &saved.url, live, FAVORITE_ICON));
         let tile = self
             .interactive(tile, row, self.favorite_menu(saved), cx)
             .with_animation(("favorite-in", id as usize), motion::pop_in(), |tile, t| {
@@ -169,7 +170,7 @@ impl Shell {
                 .flex_col()
                 .justify_center()
                 .bg(theme.chrome_top)
-                .rounded(px(9.))
+                .rounded(px(radius::MEDIUM))
                 .child(
                     div()
                         .id("favorites-drop")
@@ -179,7 +180,7 @@ impl Shell {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(8.))
+                        .rounded(px(radius::MEDIUM))
                         .border_1()
                         .border_dashed()
                         .border_color(if over {
@@ -188,7 +189,7 @@ impl Shell {
                             theme.line_strong
                         })
                         .when(over, |zone| zone.bg(theme.accent_fill))
-                        .text_size(px(12.))
+                        .caption()
                         .text_color(if over { theme.accent_ink } else { theme.ink_3 })
                         .child("Drop here to add a favorite")
                         .child(self.measure(Mark::Favorites)),

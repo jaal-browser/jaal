@@ -3,14 +3,13 @@
 //! play button, until the tab closes or its sound starts elsewhere. A click
 //! on it shows the tab.
 
-use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, ParentElement, Styled, div, prelude::*, px, svg,
-};
+use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled, div, prelude::*, px, svg};
 use jaal_engine::{MediaAction, Tab};
 
 use super::{Shell, split_url};
 use crate::icons;
 use crate::log;
+use crate::theme::{TypeScale, radius, size};
 
 /// The tab the player shows, and whether the player paused it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,9 +83,15 @@ impl Shell {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(8.))
+                .rounded(px(radius::MEDIUM))
                 .hover(|style| style.bg(theme.fill))
-                .child(svg().path(icon).size(px(16.)).text_color(theme.ink_2))
+                .active(|style| style.bg(theme.fill_press))
+                .child(
+                    svg()
+                        .path(icon)
+                        .size(px(size::ICON))
+                        .text_color(theme.ink_2),
+                )
         };
         let sub = if row.muted {
             format!("{host} · Muted")
@@ -107,31 +112,30 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .rounded(px(12.))
+                .rounded(px(radius::LARGE))
                 .bg(theme.tile)
                 .border_1()
                 .border_color(theme.tile_edge)
                 .on_click(cx.listener(move |this, _, _, cx| this.activate_tab(tab, cx)))
-                .child(self.page_favicon("media", &row.url, Some(row)))
+                .child(self.page_favicon("media", &row.url, Some(row), size::ICON))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .line_height(px(15.))
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(12.5))
-                                .font_weight(FontWeight::MEDIUM)
+                                .caption()
+                                .strong()
                                 .text_color(theme.ink)
                                 .child(row.title.clone()),
                         )
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(11.))
+                                .caption()
                                 .text_color(theme.ink_3)
                                 .child(sub),
                         ),

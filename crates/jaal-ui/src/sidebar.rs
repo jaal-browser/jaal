@@ -433,7 +433,7 @@ impl Layout {
 }
 
 /// The space between favorites' tiles, in DIPs.
-pub const FAVORITE_GAP: f32 = 7.;
+pub const FAVORITE_GAP: f32 = 8.;
 /// The narrowest a favorite's tile gets: a favicon with room around it.
 pub const FAVORITE_MIN_WIDTH: f32 = 60.;
 

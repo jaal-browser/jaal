@@ -80,6 +80,39 @@ impl Shell {
             .child(div().truncate().child(label))
     }
 
+    /// One of the quiet actions on the line above Today's tabs: a small
+    /// icon and a word, as "Clean up" and "Clear" are drawn on the landing
+    /// page.
+    pub(in crate::shell) fn divider_action(
+        &self,
+        id: &'static str,
+        icon: &'static str,
+        label: &'static str,
+    ) -> Stateful<gpui::Div> {
+        let theme = &self.theme;
+        div()
+            .id(id)
+            .h(px(size::CHIP + 2.))
+            .px(px(space::S1 + 1.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(space::S1 + 1.))
+            .rounded(px(radius::SMALL))
+            .caption()
+            .text_color(theme.ink_3)
+            .hover(|style| style.bg(theme.fill_hover).text_color(theme.ink_2))
+            .active(|style| style.bg(theme.fill_press))
+            .child(
+                svg()
+                    .path(icon)
+                    .size(px(space::S3))
+                    .flex_none()
+                    .text_color(theme.ink_3),
+            )
+            .child(label)
+    }
+
     fn cleanup_menu_row(
         &self,
         id: &'static str,
@@ -94,13 +127,13 @@ impl Shell {
             .when(self.sidebar_width() <= 200, |row| {
                 row.px(px(ui::BUTTON_RADIUS)).gap(px(ui::GAP * 1.5))
             })
-            .caption()
+            .body()
             .child(
                 svg()
                     .path(icon)
-                    .size(px(16.))
+                    .size(px(size::ICON))
                     .flex_none()
-                    .text_color(theme.ink_2),
+                    .text_color(theme.ink_3),
             )
             .child(div().flex_1().min_w_0().truncate().child(label));
         let row = match accessory {
@@ -112,32 +145,22 @@ impl Shell {
                     .flex_none()
                     .text_color(theme.ink_3),
             ),
-            MenuAccessory::Switch(on) => row.child(
-                div()
-                    .w(px(30.))
-                    .h(px(18.))
-                    .flex_none()
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .px(px(2.))
-                    .bg(if on { theme.accent } else { theme.line_strong })
-                    .when(on, |track| track.justify_end())
-                    .child(div().size(px(14.)).rounded_full().bg(if on {
-                        theme.on_accent
-                    } else {
-                        theme.raised
-                    })),
-            ),
+            MenuAccessory::Switch(on) => row.child(crate::ui::switch(on, None, theme)),
         };
+        // The row the keyboard is on fills like the pointed one. An accent
+        // ring here drew a box round "Clean up now" each time the menu
+        // opened.
+        let fill = theme.fill;
         self.cleanup_control(row, label.into(), cx, action)
+            .focus(move |style| style.bg(fill))
     }
 
     pub(in crate::shell) fn render_cleanup_button(
         &self,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        self.cleanup_button("cleanup", "Clean up", cx, |shell, window, cx| {
+        let button = self.divider_action("cleanup", icons::BROOM, "Clean up");
+        self.cleanup_control(button, "Clean up".into(), cx, |shell, window, cx| {
             if matches!(shell.cleanup.panel, Some(Panel::Loading)) {
                 return;
             }
@@ -183,7 +206,7 @@ impl Shell {
                     self.cleanup_menu_row(
                         "cleanup-now",
                         "Clean up now",
-                        icons::SPARKLE,
+                        icons::BROOM,
                         MenuAccessory::None,
                         cx,
                         |shell, _, cx| shell.preview_cleanup(cx),

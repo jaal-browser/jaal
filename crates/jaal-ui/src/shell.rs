@@ -1290,12 +1290,12 @@ impl Shell {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(6.))
+                .rounded(px(theme::radius::SMALL))
                 .hover(|style| style.bg(theme.fill))
-                .active(|style| style.bg(theme.line))
+                .active(|style| style.bg(theme.fill_press))
                 // The row under the buttons drags the window.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(svg().path(icon).size(px(10.)).text_color(theme.ink))
+                .child(svg().path(icon).size(px(10.)).text_color(theme.ink_2))
         };
         let active = self.active_row();
         let has_tab = active.is_some();
@@ -1312,18 +1312,14 @@ impl Shell {
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .rounded(px(7.))
+                .rounded(px(theme::radius::SMALL))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .when(enabled, |button| {
                     button
                         .hover(|style| style.bg(theme.fill))
-                        .active(|style| style.bg(theme.line))
+                        .active(|style| style.bg(theme.fill_press))
                 })
-                .child(svg().path(icon).size(px(16.)).text_color(if enabled {
-                    theme.ink_2
-                } else {
-                    theme.ink_3
-                }))
+                .child(svg().path(icon).size(px(theme::size::ICON)).text_color(tint))
         };
         div()
             .id("top")

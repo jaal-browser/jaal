@@ -16,7 +16,7 @@ use crate::log;
 use crate::menu::{Action, Entry};
 use crate::motion;
 use crate::site_controls::{Connection, connection_for};
-use crate::theme::TypeScale;
+use crate::theme::{TypeScale, radius};
 use gpui::{
     AnimationExt, AnyElement, Bounds, Context, FontWeight, MouseButton, MouseDownEvent, Pixels,
     SharedString, Window, anchored, canvas, deferred, div, point, prelude::*, px, svg,
@@ -161,7 +161,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(9.))
+                .rounded(px(radius::MEDIUM))
                 .bg(theme.fill)
                 .hover(|style| style.bg(theme.line))
                 .child(svg().path(icon).size(px(17.)).text_color(theme.ink))
@@ -218,7 +218,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(9.))
+                    .rounded(px(radius::MEDIUM))
                     .bg(theme.fill)
                     .hover(|style| style.bg(theme.line))
                     .when(row.info.pinned, |tile| {
@@ -263,7 +263,7 @@ impl Shell {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded(px(7.))
+                                .rounded(px(radius::SMALL))
                                 .bg(gpui::rgb(badge_color))
                                 .text_size(px(9.))
                                 .line_height(px(11.))
@@ -282,7 +282,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(9.))
+                    .rounded(px(radius::MEDIUM))
                     .bg(theme.fill)
                     .hover(|style| style.bg(theme.line))
                     .on_click(
@@ -298,13 +298,8 @@ impl Shell {
             ))
             .collect();
 
-        let heading = |label: &'static str| {
-            div()
-                .text_size(px(12.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.ink)
-                .child(label)
-        };
+        let heading =
+            |label: &'static str| div().caption().strong().text_color(theme.ink).child(label);
         let settings_url = site_settings_url(&url);
         let (lock, connection) = match connection_for(&url) {
             Connection::Secure => (icons::LOCK, "Secure"),
@@ -324,7 +319,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(7.))
+                .rounded(px(radius::SMALL))
                 .hover(|style| style.bg(theme.line))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.run_tab_command(command);
@@ -342,7 +337,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap(px(2.))
-                    .rounded(px(8.))
+                    .rounded(px(radius::MEDIUM))
                     .bg(theme.fill)
                     .child(zoom_button(
                         "panel-zoom-out",
@@ -357,8 +352,8 @@ impl Shell {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(px(7.))
-                            .text_size(px(12.))
+                            .rounded(px(radius::SMALL))
+                            .caption()
                             .text_color(if zoom == 100 { theme.ink_3 } else { theme.ink })
                             .hover(|style| style.bg(theme.line))
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -384,7 +379,7 @@ impl Shell {
                     .items_center()
                     .justify_center()
                     .gap(px(3.))
-                    .rounded(px(9.))
+                    .rounded(px(radius::MEDIUM))
                     .bg(theme.fill)
                     .hover(|style| style.bg(theme.line))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -392,12 +387,7 @@ impl Shell {
                         this.run_tab_command(command);
                     }))
                     .child(svg().path(icon).size(px(16.)).text_color(theme.ink))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(theme.ink_2)
-                            .child(label),
-                    )
+                    .child(div().caption().text_color(theme.ink_2).child(label))
             };
         let tools = div()
             .flex()
@@ -447,8 +437,8 @@ impl Shell {
                             .id("panel-manage")
                             .px(px(6.))
                             .py(px(2.))
-                            .rounded(px(6.))
-                            .text_size(px(12.))
+                            .rounded(px(radius::SMALL))
+                            .caption()
                             .text_color(theme.ink_3)
                             .hover(|style| style.bg(theme.fill).text_color(theme.ink_2))
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -469,7 +459,7 @@ impl Shell {
                         .flex()
                         .items_center()
                         .gap(px(10.))
-                        .rounded(px(9.))
+                        .rounded(px(radius::MEDIUM))
                         .hover(|style| style.bg(theme.fill_hover))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             match this
@@ -519,7 +509,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .rounded(px(9.))
+                    .rounded(px(radius::MEDIUM))
                     .hover(|style| style.bg(theme.fill_hover))
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.open_from_panel(&settings_url, cx)),
@@ -537,7 +527,7 @@ impl Shell {
                     .child(
                         div().flex().flex_col().child("Site settings").child(
                             div()
-                                .text_size(px(11.5))
+                                .caption()
                                 .text_color(theme.ink_3)
                                 .child("Permissions, cookies and data"),
                         ),
@@ -555,9 +545,9 @@ impl Shell {
                             .flex()
                             .items_center()
                             .gap(px(6.))
-                            .rounded(px(8.))
+                            .rounded(px(radius::MEDIUM))
                             .bg(theme.fill)
-                            .text_size(px(12.5))
+                            .body()
                             .child(svg().path(lock).size(px(14.)).text_color(theme.ink_2))
                             .child(connection),
                     )
@@ -569,7 +559,7 @@ impl Shell {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(px(8.))
+                            .rounded(px(radius::MEDIUM))
                             .bg(theme.fill)
                             .hover(|style| style.bg(theme.line))
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -604,7 +594,7 @@ impl Shell {
             .flex()
             .flex_col()
             .occlude()
-            .rounded(px(13.))
+            .rounded(px(radius::LARGE))
             .when(self.shared_overlay, |panel| {
                 panel
                     .relative()
@@ -615,7 +605,7 @@ impl Shell {
             .border_color(theme.glass_edge)
             .shadow(theme.glass_shadow.clone())
             .font_family(crate::theme::FONT)
-            .text_size(px(13.))
+            .body()
             .text_color(theme.ink)
             .child(contents)
             .with_animation("site-panel-in", motion::pop_in(), |panel, t| {

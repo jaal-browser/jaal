@@ -25,7 +25,7 @@ pub const PAGE_RADIUS: f32 = 10.;
 pub mod sidebar_panel {
     pub const GAP: f32 = 4.;
     pub const PADDING: f32 = 12.;
-    pub const BUTTON_RADIUS: f32 = 7.;
+    pub const BUTTON_RADIUS: f32 = super::radius::MEDIUM;
     pub const BUTTON_HEIGHT: f32 = 28.;
     pub const ROW_HEIGHT: f32 = 36.;
     pub const PREVIEW_HEIGHT: f32 = 224.;
@@ -38,7 +38,9 @@ pub const FONT: &str = "Segoe UI Variable Text";
 #[cfg(target_os = "macos")]
 pub const FONT: &str = ".AppleSystemUIFont";
 
-/// Four sizes and two weights. Each size has one job.
+/// Four sizes and two weights for the chrome, where each size has one job,
+/// and a larger pair for pages that are read, not scanned: a thread's
+/// answer, a long explanation.
 pub mod text {
     use gpui::FontWeight;
 
@@ -51,8 +53,18 @@ pub mod text {
     /// A page's one heading, such as "Library".
     pub const DISPLAY: f32 = 22.;
 
+    /// Prose a person reads top to bottom, on 24 px lines.
+    pub const READING: f32 = 15.;
+    /// The heading of a page of prose, such as a thread's question.
+    pub const HEADING: f32 = 24.;
+
     /// Headings, the selected tab, a primary button. Never body text.
     pub const STRONG: FontWeight = FontWeight::SEMIBOLD;
+    /// A label that leads a line without shouting: a card's title, a
+    /// name beside its value.
+    pub const MEDIUM: FontWeight = FontWeight::MEDIUM;
+    /// A page heading: between semibold and bold, as on the landing page.
+    pub const HEAVY: FontWeight = FontWeight(650.);
 }
 
 /// Every gap, padding and margin, in DIPs: a 4 px grid.
@@ -111,8 +123,19 @@ pub trait TypeScale: Styled + Sized {
             .line_height(px(28.))
             .font_weight(text::STRONG)
     }
+    fn reading(self) -> Self {
+        self.text_size(px(text::READING)).line_height(px(24.))
+    }
+    fn heading(self) -> Self {
+        self.text_size(px(text::HEADING))
+            .line_height(px(32.))
+            .font_weight(text::HEAVY)
+    }
     fn strong(self) -> Self {
         self.font_weight(text::STRONG)
+    }
+    fn medium(self) -> Self {
+        self.font_weight(text::MEDIUM)
     }
     fn regular(self) -> Self {
         self.font_weight(FontWeight::NORMAL)
@@ -226,6 +249,8 @@ pub struct Theme {
     /// Elevation, lowest first. Level 1: the one raised thing in the
     /// sidebar, the active tab.
     pub raised: Rgba,
+    /// A raised control under the pointer.
+    pub raised_hover: Rgba,
     pub raised_shadow: Vec<BoxShadow>,
     /// Level 3: the command bar's glass, its hairline edge and the shadow
     /// under it; menus use the same shadow.
@@ -325,6 +350,7 @@ impl Theme {
                 on_accent: oklch(0.2, 0.04, ha, 1.),
                 danger: oklch(0.72, 0.16, 27., 1.),
                 raised: white(0.12),
+                raised_hover: white(0.17),
                 raised_shadow: vec![
                     shadow(white(0.06), 0., 0., 0.5),
                     shadow(black(0.3), 1., 3., 0.),
@@ -357,8 +383,8 @@ impl Theme {
                 icon_plate: oklch(0.3, 0.012, h, 1.),
                 line: oklch(0.3, 0.03, h, 0.1),
                 line_strong: oklch(0.3, 0.03, h, 0.26),
-                tile: white(0.5),
-                tile_hover: white(0.72),
+                tile: oklch(0.3, 0.03, h, 0.05),
+                tile_hover: oklch(0.3, 0.03, h, 0.085),
                 tile_edge: oklch(0.3, 0.03, h, 0.1),
                 accent: oklch(0.57, 0.15, ha, 1.),
                 accent_ink: oklch(0.47, 0.14, ha, 1.),
@@ -366,13 +392,16 @@ impl Theme {
                 on_accent: white(1.),
                 danger: oklch(0.56, 0.19, 27., 1.),
                 raised: white(1.),
+                raised_hover: oklch(0.975, 0.004, h, 1.),
                 raised_shadow: vec![
                     shadow(oklch(0.3, 0.03, h, 0.08), 0., 0., 0.5),
                     shadow(oklch(0.3, 0.03, h, 0.12), 1., 3., 0.),
                 ],
                 glass: oklch(0.985, 0.006, h, 0.74),
                 menu: oklch(0.985, 0.006, h, 0.98),
-                glass_edge: oklch(0.25, 0.03, h, 0.2),
+                // The design's edge is half a pixel at 24%. GPUI draws a
+                // whole one, so the alpha carries the half.
+                glass_edge: oklch(0.25, 0.03, h, 0.12),
                 glass_shadow: vec![
                     shadow(oklch(0.25, 0.03, h, 0.06), 2., 6., 0.),
                     shadow(oklch(0.25, 0.03, h, 0.22), 18., 44., 0.),
@@ -385,6 +414,11 @@ impl Theme {
                 card_outline: oklch(0.3, 0.03, h, 0.14),
             }
         }
+    }
+
+    /// The shadow under a card on a page: [`crate::ui::card`].
+    pub fn card_lift(&self) -> Vec<BoxShadow> {
+        vec![shadow(self.card_shadow, 2., 10., 0.)]
     }
 
     /// The theme `space` asks for.

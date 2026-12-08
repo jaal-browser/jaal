@@ -16,6 +16,7 @@ use super::{
     Shortcut, ShowHistory, TaskManager, ToggleCommandBar, ToggleFullscreen, ToggleSidebar,
     ViewSource, ZoomIn, ZoomOut, ZoomReset, bounds_to_rect,
 };
+use crate::theme::TypeScale;
 use crate::{close_prompt, find_bar, log, overlay, theme};
 
 impl Shell {
@@ -114,8 +115,7 @@ impl Shell {
             // solid colors, since the page under it isn't blurred.
             .when(out, |sidebar| sidebar.bg(chrome))
             .font_family(theme::FONT)
-            .text_size(px(13.))
-            .line_height(px(17.))
+            .body()
             .text_color(theme.ink)
             .key_context(SIDEBAR_CONTEXT)
             .track_focus(&self.focus_handle)
@@ -295,10 +295,10 @@ impl Shell {
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .text_size(px(11.))
+                            .caption()
                             .text_color(theme.ink_3)
                             .child("Test rows")
-                            .child(div().flex_1().h(px(1.)).bg(theme.line)),
+                            .child(crate::ui::hairline(&theme).flex_1()),
                     )
                     .child(
                         uniform_list("rows", rows.len(), move |range, _window, _cx| {

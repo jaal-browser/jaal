@@ -11,7 +11,7 @@ use crate::{
     icons, log,
     overlay::Hosted,
     sidebar::Place,
-    theme::TypeScale,
+    theme::{TypeScale, radius, space},
     thread_view::ThreadView,
 };
 
@@ -486,23 +486,28 @@ impl Shell {
                         div()
                             .id(gpui::SharedString::from(format!("ai-thread-row-{id}")))
                             .relative()
-                            .h(px(36.))
+                            .h(px(super::sidebar_view::ROW))
                             .flex_none()
                             .px(px(9.))
                             .flex()
                             .items_center()
-                            .gap(px(8.))
-                            .rounded(px(10.))
-                            .text_size(px(12.5))
+                            .gap(px(9.))
+                            .rounded(px(radius::MEDIUM))
+                            .body()
+                            .strong()
                             .text_color(self.theme.ink)
-                            .when(selected, |row| row.bg(self.theme.fill))
+                            .when(selected, |row| row.bg(self.theme.selected))
                             .children(crate::thread_browser_view::fixture_target("thread"))
                             .children(crate::overlay::trace_ai_off_target("sidebar thread"))
                             .hover(|row| row.bg(self.theme.fill_hover))
                             .child(
+                                // The spool is drawn a little larger than
+                                // the outlines and sits in their 16 px box.
                                 svg()
-                                    .path(icons::FILE)
-                                    .size(px(15.))
+                                    .path(icons::SPOOL)
+                                    .size(px(18.))
+                                    .mx(px(-1.))
+                                    .flex_none()
                                     .text_color(self.theme.accent_ink),
                             )
                             .child(
@@ -512,19 +517,49 @@ impl Shell {
                                     .truncate()
                                     .child(thread.title.clone()),
                             )
-                            .children(step.map(|step| {
-                                div()
-                                    .max_w(px(108.))
-                                    .truncate()
-                                    .caption()
-                                    .text_color(self.theme.ink_3)
-                                    .child(step)
-                            }))
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)),
                             ),
                     )
-                    .child(div().pl(px(12.)).children(children))
+                    // What the thread is doing now, then its tabs, hung
+                    // from one line under the spool.
+                    .when(step.is_some() || !children.is_empty(), |group| {
+                        group.child(
+                            div()
+                                .relative()
+                                .ml(px(crate::drag::INDENT))
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .left(px(-5.))
+                                        .top(px(space::S1))
+                                        .bottom(px(space::S1))
+                                        .w(px(1.))
+                                        .bg(self.theme.line_strong),
+                                )
+                                .children(step.map(|step| {
+                                    div()
+                                        .h(px(space::S6))
+                                        .flex_none()
+                                        .px(px(9.))
+                                        .flex()
+                                        .items_center()
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .truncate()
+                                                .caption()
+                                                .text_color(self.theme.ink_2)
+                                                .child(step),
+                                        )
+                                }))
+                                .children(children),
+                        )
+                    })
                     .children(self.agent_tab_rows(&thread.id, cx))
                     .when(count > 0, |group| {
                         let thread_id = thread.id.clone();

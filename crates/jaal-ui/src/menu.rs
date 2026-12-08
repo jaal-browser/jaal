@@ -1,6 +1,7 @@
 //! The sidebar's right-click menus (docs/design/jaal.html, the "tab menu"
-//! view): "every menu is the command bar's glass, one size down, and the
-//! pointed row takes the accent tint".
+//! view): every menu is the command bar's glass, one size down. The pointed
+//! row takes the neutral fill, as in the Library's menus: the accent marks
+//! one thing in a view, and a menu's hover isn't it.
 //!
 //! A menu is drawn inside the sidebar's own window, on top of its lists, not
 //! in a window of its own over the page like the site controls. Windows
@@ -17,7 +18,7 @@ pub const WIDTH: f32 = 220.;
 pub const PADDING: f32 = 5.;
 pub const ITEM_HEIGHT: f32 = 28.;
 pub const SEPARATOR_HEIGHT: f32 = 9.;
-pub const RADIUS: f32 = 11.;
+pub const RADIUS: f32 = crate::theme::radius::LARGE;
 /// How far a menu stays from the window's edges.
 const EDGE: f32 = 8.;
 
@@ -39,7 +40,7 @@ pub fn surface(id: &'static str, theme: &crate::theme::Theme, shared: bool) -> S
 }
 
 pub fn row(id: impl Into<ElementId>, theme: &crate::theme::Theme) -> Stateful<Div> {
-    let highlight = theme.accent_fill;
+    let (highlight, press) = (theme.fill, theme.fill_press);
     div()
         .id(id)
         .h(px(ITEM_HEIGHT))
@@ -48,8 +49,9 @@ pub fn row(id: impl Into<ElementId>, theme: &crate::theme::Theme) -> Stateful<Di
         .flex()
         .items_center()
         .gap(px(9.))
-        .rounded(px(7.))
+        .rounded(px(RADIUS - PADDING))
         .hover(move |style| style.bg(highlight))
+        .active(move |style| style.bg(press))
 }
 
 /// What a menu item does. The shell carries it out.

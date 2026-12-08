@@ -3,11 +3,15 @@
 
 use std::time::{Duration, Instant};
 
-use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled, div, prelude::*, px};
+use gpui::{
+    AnimationExt, AnyElement, Context, ElementId, IntoElement, ParentElement, SharedString, Styled,
+    div, prelude::*, px,
+};
 
 use super::Shell;
+use crate::motion;
 use crate::sidebar::Id;
-use crate::theme::TypeScale;
+use crate::theme::{TypeScale, radius, space};
 
 const TOAST_FOR: Duration = Duration::from_millis(6500);
 
@@ -79,30 +83,49 @@ impl Shell {
     pub(in crate::shell) fn render_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let toast = self.toast.as_ref()?;
         let theme = &self.theme;
+        // The same surface as the menus and the Clean up panel: the toast
+        // was an inverted black box, a fourth look in one sidebar.
+        let body = div()
+            .mt(px(6.))
+            .min_h(px(38.))
+            .flex_none()
+            .px(px(space::S3))
+            .py(px(space::S2))
+            .flex()
+            .items_center()
+            .gap(px(space::S2))
+            .rounded(px(radius::LARGE))
+            .bg(theme.menu)
+            .border_1()
+            .border_color(theme.glass_edge)
+            .shadow(theme.pop_shadow.clone())
+            .text_color(theme.ink)
+            .caption()
+            // min_w_0 lets a long line wrap inside the sidebar.
+            .child(div().flex_1().min_w_0().child(toast.text.clone()))
+            .children(toast.action.map(|(label, action)| {
+                div()
+                    .id("toast-action")
+                    .mr(px(-space::S1))
+                    .px(px(space::S1))
+                    .rounded(px(radius::SMALL))
+                    .strong()
+                    .text_color(theme.accent_ink)
+                    .hover(|style| style.bg(theme.fill))
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| this.run_toast(action, cx)))
+            }));
+        // A new line of text is a new toast, and arrives again.
+        let arriving = ElementId::Name(SharedString::from(toast.text.clone()));
         Some(
-            div()
-                .mt(px(6.))
-                .min_h(px(38.))
-                .flex_none()
-                .px(px(12.))
-                .py(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .rounded(px(11.))
-                .bg(if theme.dark { theme.raised } else { theme.ink })
-                .text_color(if theme.dark { theme.ink } else { theme.raised })
-                .caption()
-                // min_w_0 lets a long line wrap inside the sidebar.
-                .child(div().flex_1().min_w_0().child(toast.text.clone()))
-                .children(toast.action.map(|(label, action)| {
-                    div()
-                        .id("toast-action")
-                        .strong()
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| this.run_toast(action, cx)))
-                }))
-                .into_any_element(),
+            body.with_animation(arriving, motion::OPEN.animation(), |toast, t| {
+                let t = motion::OPEN.ease(t);
+                toast
+                    .opacity(t.clamp(0., 1.))
+                    .relative()
+                    .top(px(motion::mix(6., 0., t)))
+            })
+            .into_any_element(),
         )
     }
 }

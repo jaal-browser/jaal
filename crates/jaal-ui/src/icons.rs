@@ -45,6 +45,11 @@ pub const MOON: &str = "icons/space-moon.svg";
 pub const MINUS: &str = "icons/minus.svg";
 pub const HARMONY: &str = "icons/harmony.svg";
 pub const TRASH: &str = "icons/trash.svg";
+/// Clean up: a broom, as on the landing page. Lucide's drawing (ISC).
+pub const BROOM: &str = "icons/broom.svg";
+/// The mark of an AI thread: a spool with a loose end. Filled, and heavier
+/// than the outlines, because thin wraps blur into bars at 16 px.
+pub const SPOOL: &str = "icons/spool.svg";
 pub const LIBRARY: &str = "icons/library.svg";
 pub const PLAY: &str = "icons/play.svg";
 pub const SOUND: &str = "icons/sound.svg";
@@ -149,6 +154,16 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         TRASH => outline(
             r#"<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v3.5M9 7v3.5"/>"#,
         ),
+        BROOM => Some((
+            "0 0 24 24",
+            "2.1",
+            r#"<path d="m16 22-1-4M19 13.99a1 1 0 0 0 1-1V12a2 2 0 0 0-2-2h-3a1 1 0 0 1-1-1V4a2 2 0 0 0-4 0v5a1 1 0 0 1-1 1H6a2 2 0 0 0-2 2v.99a1 1 0 0 0 1 1M5 14h14l1.973 6.767A1 1 0 0 1 20 22H4a1 1 0 0 1-.973-1.233zM8 22l1-4"/>"#,
+        )),
+        SPOOL => Some((
+            "0 0 24 24",
+            "2",
+            r##"<rect x="6.7" y="6" width="8.6" height="12" fill="#000" fill-opacity=".4" stroke="none"/><rect x="4.3" y="2.6" width="13.4" height="4.2" rx="1.7" fill="#000" stroke="none"/><rect x="4.3" y="17.2" width="13.4" height="4.2" rx="1.7" fill="#000" stroke="none"/><path stroke-linecap="butt" d="m6.7 10.6 8.6-2m-8.6 6.2 8.6-2"/><path stroke-width="1.9" d="M15.3 13c3.6 0 5.9 1.6 5.9 4.1 0 1.8-1.2 3-2.9 3.3"/>"##,
+        )),
         LIBRARY => outline(r#"<path d="M3 3v10M6 3v10M9 3.4l3.6 9.3"/>"#),
         UP => outline(r#"<path d="M4.5 9.8 8 6.3l3.5 3.5"/>"#),
         DOWNLOAD => outline(r#"<path d="M8 3v7m0 0L5.2 7.3M8 10l2.8-2.7M3.5 12.5h9"/>"#),
@@ -434,6 +449,8 @@ mod tests {
             CRASH,
             HARMONY,
             TRASH,
+            BROOM,
+            SPOOL,
             LIBRARY,
             PLAY,
             SOUND,

@@ -31,7 +31,7 @@ use crate::{
     icons, log, menu,
     sidebar::{FolderColor, Id, Layout, Node, Place, Spot},
     text_input::TextInput,
-    theme::{TypeScale, sidebar_panel as ui},
+    theme::{TypeScale, radius, sidebar_panel as ui, size, space},
 };
 
 #[derive(Clone)]

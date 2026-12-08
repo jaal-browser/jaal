@@ -1,12 +1,13 @@
 //! The controls Settings rows share: buttons, switches, segmented choices
 //! and the closed drop-down.
-use gpui::{AnyElement, Context, SharedString, Stateful, div, prelude::*, px, svg};
+use gpui::{AnyElement, Context, ElementId, SharedString, Stateful, div, prelude::*, px, svg};
 
 use super::{SettingsView, trace};
 use crate::{
     icons,
     settings::{OptionItem, Setting},
     theme::{TypeScale, radius, size, space},
+    ui,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -72,23 +73,10 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Stateful<gpui::Div> {
         let theme = &self.data.theme;
-        div()
+        let moved = (self.toggled == Some(id))
+            .then(|| ElementId::from(SharedString::from(format!("knob-{id:?}-{on}"))));
+        ui::switch(on, moved, theme)
             .id(SharedString::from(format!("toggle-{id:?}")))
-            .relative()
-            .flex_none()
-            .w(px(space::S8 + 2.))
-            .h(px(space::S5))
-            .rounded(px(space::S5 / 2.))
-            .px(px(3.))
-            .flex()
-            .items_center()
-            .when(on, |style| style.justify_end())
-            .bg(if on { theme.accent } else { theme.line_strong })
-            .child(div().size(px(14.)).rounded(px(7.)).bg(if on {
-                theme.on_accent
-            } else {
-                theme.raised
-            }))
             .when(editable, |button| {
                 button
                     .tab_index(0)
@@ -97,6 +85,7 @@ impl SettingsView {
                     })
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggled = Some(id);
                         let value = match id.provider() {
                             Some(_) => if on { "disable" } else { "enable" }.to_string(),
                             None => (!on).to_string(),
@@ -105,6 +94,24 @@ impl SettingsView {
                     }))
             })
             .when(!editable, |button| button.opacity(0.5))
+    }
+
+    /// Rows that belong together, in one quiet panel with a hairline
+    /// between them. Loose rows with a rule under each read as a form.
+    pub(super) fn group(&self, rows: Vec<AnyElement>) -> gpui::Div {
+        let theme = &self.data.theme;
+        let last = rows.len().saturating_sub(1);
+        div()
+            .rounded(px(radius::LARGE))
+            .bg(theme.surface_2)
+            .px(px(space::S4))
+            .children(rows.into_iter().enumerate().map(|(index, row)| {
+                div()
+                    .when(index < last, |row| {
+                        row.border_b_1().border_color(theme.line)
+                    })
+                    .child(row)
+            }))
     }
 
     /// Two to four short choices side by side, the current one raised.

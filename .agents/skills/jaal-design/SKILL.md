@@ -5,7 +5,7 @@ description: Rules, tokens and components for jaal's visible UI. Use before buil
 
 # Design jaal's UI
 
-jaal should feel like Arc's sidebar, Linear's lists, Raycast's speed and Things' calm. Good design here is the default path: tokens in [`theme.rs`](../../../crates/jaal-ui/src/theme.rs), motion in [`motion.rs`](../../../crates/jaal-ui/src/motion.rs), components in [`ui.rs`](../../../crates/jaal-ui/src/ui.rs), and the Library ([`library_view.rs`](../../../crates/jaal-ui/src/library_view.rs)) as the worked example. Copy its structure for a new page.
+jaal should feel like Arc's sidebar, Linear's lists, Raycast's speed and Things' calm. **What good looks like is the browser drawing on the landing page**: [`landing-reference.jpg`](landing-reference.jpg), drawn from the same tokens in the jaal-site repo's `app/kit.css`. Judge every screenshot against it, side by side. Good design here is the default path: tokens in [`theme.rs`](../../../crates/jaal-ui/src/theme.rs), motion in [`motion.rs`](../../../crates/jaal-ui/src/motion.rs), components in [`ui.rs`](../../../crates/jaal-ui/src/ui.rs), and the Library ([`library_view.rs`](../../../crates/jaal-ui/src/library_view.rs)) as the worked example. Copy its structure for a new page.
 
 ## Steps
 
@@ -13,7 +13,7 @@ jaal should feel like Arc's sidebar, Linear's lists, Raycast's speed and Things'
 2. Build it from `ui.rs` components and theme tokens only. When no component fits, add one to `ui.rs`, built from tokens, rather than styling a one-off in the view.
 3. Cover every state in the table below.
 4. Run `cargo test -p jaal-ui --features mock --test design_tokens`. It fails on any raw color, font size or font weight outside theme.rs.
-5. Take the screenshots in the checklist, look at each one against the rules, fix what's off, and shoot again until every box is ticked.
+5. Take the screenshots in the checklist. Put each beside the nearest thing in the landing reference at the same scale, fix what looks worse, and shoot again until every box is ticked. Passing the rules below is not the bar: a grey slab on white passes them all.
 
 ## Rules
 
@@ -27,14 +27,16 @@ jaal should feel like Arc's sidebar, Linear's lists, Raycast's speed and Things'
 | `text::BODY` `.body()` | 13.5 / 20 | rows, buttons, fields, menus (the sidebar's row size) |
 | `text::TITLE` `.title()` | 16 / 22, strong | a panel's, dialog's or empty state's title |
 | `text::DISPLAY` `.display()` | 22 / 28, strong | a page's one heading, if it needs one |
-| weights | regular (the default), `STRONG` (`.strong()`) | strong for headings, section headers and the primary button only |
+| `text::READING` `.reading()` | 15 / 24 | prose read top to bottom: a thread's answer. Never a list |
+| `text::HEADING` `.heading()` | 24 / 32, weight 650 | the heading of a page of prose |
+| weights | regular (the default), `MEDIUM` (`.medium()`), `STRONG` (`.strong()`) | strong for headings, section headers and the primary button; medium for a label that leads its line, such as a card's title |
 | `space::S1` `S2` `S3` `S4` `S5` `S6` `S8` `S12` | 4 8 12 16 20 24 32 48 | every gap, padding and margin |
 | `radius::SMALL/MEDIUM/LARGE` | 6 / 8 / 12 | chips / rows, buttons, fields, menu items / menus, panels |
 | `size::ROW/CONTROL/CHIP/ICON` | 36 / 32 / 20 / 16 | row height / button, field, tab / chip / icon |
 
 A box inside another takes the outer radius minus the padding: a `LARGE` menu with `S1` padding holds `MEDIUM` items.
 
-**Colors from the theme only.** Text is `ink` (primary), `ink_2` (secondary), `ink_3` (meta, icons at rest), `ink_4` (disabled). Content sits on `surface`; an inset panel on `surface_2`. A selected row or tab is `selected`, never the accent. Hover is `fill_hover`. The **accent** is for one thing per view: the primary button, focus rings, and a control that is on. No tinted banners, no accent text for links in running copy, no colors invented per view.
+**Colors from the theme only.** Text is `ink` (primary), `ink_2` (secondary), `ink_3` (meta, icons at rest), `ink_4` (disabled). Content sits on `surface`; an inset panel on `surface_2`. A selected row or tab in a list is `selected`. Hover is `fill_hover`. The **accent** is for one thing per view: the primary button, focus rings, a control that is on, and the one row that says what Enter will do (`accent_fill`, its mark in `accent`). A view with no accent pixel reads as grey; a view with two reads as noise. Links in running copy and banners stay in ink.
 
 **Real favicons only.** Show a page with `favicons::render` (or `Favicons::render_page`, which also traces), passing `Favicons::image(url)`. A page with no saved icon borrows its site's: the origin's home page, any page on the same host, then the registrable domain. The neutral globe shows only when none of those has one. Never a letter tile, a colored square or a made-up logo. Files use `icons::FILE`.
 
@@ -43,6 +45,10 @@ One-color icons that would vanish on the row (GitHub's white mark in light mode)
 **One primary action per view.** One `Button::primary`. The rest are `secondary`, and quiet or rare ones (Forget, Show in folder) are `ghost`. Enter does the primary action.
 
 **A row's actions live on the row.** No side panel of details. Give a `ListRow` its actions with `.action(ui::IconButton::new(id, icon, "Label", theme))`: they show at the row's right end, over the meta, on hover and while the row is selected, and each names itself in a tooltip. A click on the row does the main action (open, restore); Enter does it for the selected row and Delete removes it. A destructive one adds `.danger_on_hover(theme)`. More about a row (a task's pages) opens inline beneath it.
+
+**Raised, not grey.** A control on the chrome or over a page is `ButtonKind::Raised`: white with a hairline shadow. One thing that needs a decision sits in a `ui::card`. `ButtonKind::Secondary` and `chip`, the `fill` slabs, are for forms and lists; quiet actions are plain words (`Ghost`).
+
+**Hairlines are borders.** Draw a rule with `ui::hairline(theme)` or a `border_b_1()` on the box above it. A 1 px `div` covers two device pixels at 125%.
 
 **Whitespace before borders.** Group with space first (more above a header than below it, `S4` vs `S1`), then a tone (`surface_2`), and a line only when both fail. Count the edges on screen: a box in a box, or two edges a few px apart, means one of them goes. No card around every row.
 
@@ -85,6 +91,7 @@ Put this in the PR with the screenshot paths, and tick only what you looked at:
 - [ ] A motion capture of each new animation: the `*-open-strip.png` frame strip, or `ps("printseries", ...)` from `engine/scripts/accept.ts` for others.
 - [ ] Squint at each screenshot: the view's one job leads, its groups read as groups.
 - [ ] Every row, header and control starts on the view's grid; no near misses.
-- [ ] No letter tiles, no raw colors, at most the four type sizes and two weights.
+- [ ] Each screenshot sits beside the nearest part of `landing-reference.jpg` at the same scale in the PR, and doesn't look worse.
+- [ ] No letter tiles, no raw colors, only the sizes and weights in the table.
 - [ ] Every state in the table above is covered or ruled out.
 - [ ] A reviewer who didn't build it looked at the screenshots before merge.

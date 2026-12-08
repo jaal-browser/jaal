@@ -1,6 +1,7 @@
 pub(crate) mod agents;
 mod ai;
 mod controls;
+mod nav;
 mod vault_page;
 
 use gpui::{
@@ -85,6 +86,8 @@ pub(crate) struct SettingsView {
     confirm: Option<Setting>,
     /// Focus rings show once Tab moves focus, not after a click.
     keyboard: bool,
+    /// The switch a click last changed: its knob slides over.
+    toggled: Option<Setting>,
     vault_page: Option<VaultPage>,
     focus: FocusHandle,
     scroll: ScrollHandle,
@@ -134,6 +137,7 @@ impl SettingsView {
             model_menu: None,
             confirm: None,
             keyboard: false,
+            toggled: None,
             vault_page: None,
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
@@ -349,8 +353,6 @@ impl SettingsView {
         };
         div()
             .id(SharedString::from(format!("setting-{id:?}")))
-            .border_b_1()
-            .border_color(theme.line)
             .child(
                 div()
                     .min_h(px(space::S12 + space::S2))
@@ -524,44 +526,7 @@ impl Render for SettingsView {
             .map(|row| format!("{:?}", row.id))
             .collect::<Vec<_>>()
             .join(",");
-        let nav = div()
-            .flex()
-            .gap(px(2.))
-            .flex_none()
-            .when(narrow, |region| region.flex_wrap())
-            .when(!narrow, |region| region.flex_col().w(px(160.)))
-            .children(Section::ALL.map(|section| {
-                let current = !searching && self.section == section;
-                div()
-                    .id(section.label())
-                    .relative()
-                    .tab_index(0)
-                    .when(self.keyboard, |button| {
-                        button.focus(|style| style.border_1().border_color(theme.accent))
-                    })
-                    .px(px(space::S2))
-                    .h(px(size::CONTROL))
-                    .flex()
-                    .gap(px(space::S2))
-                    .items_center()
-                    .rounded(px(radius::MEDIUM))
-                    .cursor_pointer()
-                    .body()
-                    .text_color(if current { theme.ink } else { theme.ink_2 })
-                    .when(current, |button| button.bg(theme.selected))
-                    .when(!current, |button| {
-                        button.hover(|style| style.bg(theme.fill_hover))
-                    })
-                    .child(
-                        svg()
-                            .path(section.icon())
-                            .size(px(size::ICON))
-                            .text_color(if current { theme.ink_2 } else { theme.ink_3 }),
-                    )
-                    .child(section.label())
-                    .children(trace(format!("section-{section:?}")))
-                    .on_click(cx.listener(move |this, _, _, cx| this.select_section(section, cx)))
-            }));
+        let nav = self.nav(searching, narrow, cx);
         let sections = Section::ALL
             .into_iter()
             .filter_map(|section| {
@@ -580,13 +545,13 @@ impl Render for SettingsView {
                             .any(|(id, control)| *id == row.id && matches!(control, Control::Ai))
                     })
                     .collect();
-                let mut rows: Vec<AnyElement> = if ai_rows.is_empty() {
+                let ai: Vec<AnyElement> = if ai_rows.is_empty() {
                     Vec::new()
                 } else {
                     self.ai_section(&ai_rows, cx)
                 };
-                if self.data.ai.settings.enabled || section != Section::Ai {
-                    rows.extend(
+                let rows: Vec<AnyElement> =
+                    if self.data.ai.settings.enabled || section != Section::Ai {
                         matched
                             .iter()
                             .filter(|row| !ai_rows.iter().any(|ai| ai.id == row.id))
@@ -596,17 +561,20 @@ impl Render for SettingsView {
                                     .iter()
                                     .find(|(id, _)| *id == row.id)
                                     .map(|(_, control)| self.row(row, control, cx))
-                            }),
-                    );
-                }
-                if rows.is_empty() {
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                if ai.is_empty() && rows.is_empty() {
                     return None;
                 }
                 Some(
                     div()
                         .pb(px(space::S6))
-                        .child(div().pb(px(space::S2)).title().child(section.label()))
-                        .children(rows)
+                        .child(div().pb(px(space::S3)).title().child(section.label()))
+                        .children(ai)
+                        .when(!rows.is_empty(), |body| body.child(self.group(rows)))
                         .children(
                             (section == Section::Ai && self.data.ai.settings.enabled)
                                 .then(|| self.connected_agents(cx))
@@ -619,6 +587,7 @@ impl Render for SettingsView {
                                     .tab_index(0)
                                     .focus(|style| style.text_color(theme.accent_ink))
                                     .mt(px(space::S2))
+                                    .ml(px(space::S4))
                                     .py(px(space::S1))
                                     .cursor_pointer()
                                     .caption()

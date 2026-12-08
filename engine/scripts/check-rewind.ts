@@ -31,6 +31,7 @@ type Row = { id: number; url: string; text: number; capture: number };
 function rows(directory = profile): Row[] {
   if (!existsSync(database(directory))) return [];
   using db = new Database(database(directory), { readonly: true });
+  db.exec("PRAGMA busy_timeout = 1000");
   return db.query<Row, []>(`
     SELECT v.id, v.url, EXISTS(SELECT 1 FROM visit_text WHERE rowid=v.id) AS text,
       EXISTS(SELECT 1 FROM visit_captures WHERE visit=v.id) AS capture
@@ -131,12 +132,13 @@ async function proof() {
   });
 
   seed(profile, false, true);
+  const beforePause = rows().length;
   await session(profile, "paused", async (browser, log) => {
     await waitFor("Rewind and AI settings", 12_000, () =>
       readLog(log).includes("rewind fixture: enabled=true paused=true ai=false"));
     await visit(browser, profile, url("paused"));
     await visit(browser, profile, url("paused-departure"));
-    record("Pausing Rewind stops recording", !rows().some(row => row.url === url("paused")), "the paused fixture loaded");
+    record("Pausing Rewind stops recording", rows().length === beforePause, "two fixtures loaded with no new visits");
   });
 
   const privateProfile = join(root, "private");
@@ -152,6 +154,13 @@ async function proof() {
     if (info.targetInfo?.browserContextId !== browserContextId) throw new Error("Fixture tab escaped the private context");
     await waitFor("jaal observed the private tab", 12_000, () =>
       readLog(log).split("\n").some(line => line.startsWith("TabState(") && line.includes(url("private"))));
+    const departure = url("private-departure");
+    await send(pages(privateProfile).find(item => item.id === targetId), [{
+      method: "Page.navigate", params: { url: departure },
+    }]);
+    await waitFor("jaal observed the private departure", 12_000, () =>
+      readLog(log).split("\n").some(line => line.startsWith("TabState(") && line.includes(departure) && line.includes("loading: false")));
+    await sleep(1_000);
     await send(browser, [{ method: "Target.disposeBrowserContext", params: { browserContextId } }]);
   });
   const stores = [...new Bun.Glob("**/rewind.sqlite").scanSync({ cwd: privateProfile })];

@@ -34,6 +34,23 @@ pub(super) struct BrowserWork {
     pub(super) picker: Option<(super::Hosted<crate::vault_view::VaultPicker>, Tab)>,
 }
 
+impl BrowserWork {
+    pub(super) fn new(profile: Option<&std::path::Path>) -> Self {
+        Self {
+            runs: HashMap::new(),
+            #[cfg(windows)]
+            outside_calls: HashMap::new(),
+            tabs: HashMap::new(),
+            vault: crate::vault::Vault::open(profile),
+            vault_profile: profile.and_then(|path| path.file_name()).map_or_else(
+                || "Default".into(),
+                |name| name.to_string_lossy().into_owned(),
+            ),
+            picker: None,
+        }
+    }
+}
+
 pub(super) struct Run {
     thread: String,
     space: u64,

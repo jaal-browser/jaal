@@ -1,10 +1,10 @@
 // Run the native Windows browser checks. Each child owns its browser process
 // tree and profile. The runner keeps the output of both attempts on failure.
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync } from "node:fs";
 import { availableParallelism, freemem } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { EXE, UI_LIBRARY, sleep } from "./accept";
+import { checkEngineFiles, sleep } from "./accept";
 import { REPO } from "./lib";
 import { holdHeavy } from "./slot";
 
@@ -52,9 +52,7 @@ async function main() {
     throw new Error("--runner-desktop requires a GitHub Actions runner");
   }
   if (process.platform !== "win32") throw new Error("the native browser checks run on Windows");
-  for (const path of [EXE, UI_LIBRARY]) {
-    if (!existsSync(path)) throw new Error(`missing ${path}. Build the browser and UI or point JAAL_ENGINE_OUT at a mirror.`);
-  }
+  checkEngineFiles();
 
   // One ticket for the whole suite; its checks share it.
   await holdHeavy(`browser checks: ${values.only ?? "all"}`);

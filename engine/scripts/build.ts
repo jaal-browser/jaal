@@ -1,4 +1,4 @@
-// `bun engine/scripts/build.ts [--release] [--args <name> --out <dir>] [--jobs N] [--regenerate]`:
+// `bun engine/scripts/build.ts [--release] [--args <name> --out <dir>] [--jobs N]`:
 // build the engine in the Chromium checkout: out/Release with
 // engine/args/windows-x64-dev.gn, or with --release out/Daily with
 // windows-x64-release.gn, the optimized build to use day to day (a first
@@ -23,6 +23,23 @@ import { cleanHead, compileStamp, generateHeaderChecks, jaalObjects, patchedChro
 import { BUILD_INFO, ENGINES, buildInfo, describe, saveEngine } from "./engines";
 import { ENGINE, ENGINE_ABI_FILE, chromiumSrc, hashFile, readEngineAbi } from "./lib";
 import { HEAVY_QUEUE, holdHeavy, holdSlot, outsideBuilds, tickets } from "./slot";
+
+// Unknown arguments stop the script. They used to fall through to a full
+// 12-job Chromium build, so a typo or a flag from a newer build.ts (an old
+// checkout running `--status`) started one by accident.
+const VALUED = new Set(["--args", "--out", "--jobs"]);
+const SWITCHES = new Set(["--release", "--status", "--compile-check"]);
+for (let i = 2; i < process.argv.length; i++) {
+  const arg = process.argv[i];
+  const value = VALUED.has(arg) ? process.argv[++i] : undefined;
+  if (SWITCHES.has(arg) || (value !== undefined && !value.startsWith("--"))) continue;
+  console.error(
+    VALUED.has(arg)
+      ? `build.ts: ${arg} needs a value.`
+      : `build.ts: unknown argument ${arg}. Use --release, --status, --compile-check, --args <name>, --out <dir> or --jobs N.`,
+  );
+  process.exit(2);
+}
 
 const windows = process.platform === "win32";
 if (!windows && process.platform !== "darwin") {

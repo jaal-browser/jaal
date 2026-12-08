@@ -16,6 +16,14 @@ use crate::{
 };
 
 impl Shell {
+    pub(crate) fn rewind_page_icon(&self, url: &str, theme: &crate::theme::Theme) -> AnyElement {
+        crate::favicons::render(
+            self.favicons.image(url).as_ref(),
+            crate::favicons::Ground::of(theme),
+            crate::theme::size::ICON,
+        )
+    }
+
     pub fn ask(&mut self, prompt: String, tab: Option<Tab>, cx: &mut Context<Self>) {
         if !self.settings.ai.threads_on() {
             log("ui: Ask ignored because AI threads are off");
@@ -241,7 +249,14 @@ impl Shell {
                 request["model"] = self.settings.ai.model(&provider).into();
             }
         }
-        let reply = if let Some(events) = self.prepare_thread_browser(&mut request, cx) {
+        let events = self.prepare_thread_browser(&mut request, cx);
+        if request["method"] == "ask" && std::env::var_os("JAAL_UI_CHECK_AI_SETTINGS").is_some() {
+            log(&format!(
+                "ui: Ask browser tools {}",
+                request["browserTools"].as_bool().unwrap_or(false)
+            ));
+        }
+        let reply = if let Some(events) = events {
             self.ai.send_with_browser_events(request, events)
         } else {
             self.ai.send(request)

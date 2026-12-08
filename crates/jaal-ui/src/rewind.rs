@@ -4,6 +4,9 @@ use std::path::Path;
 use rusqlite::{Connection, params};
 use url::Url;
 
+mod read;
+pub use read::{Day, DayVisit, Excerpt, Usage};
+
 const TEXT_LIMIT: usize = 20_000;
 const CHECKPOINT_INTERVAL_MS: i64 = 15 * 60 * 1_000;
 const RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1_000;
@@ -30,7 +33,8 @@ pub struct Visit<'a> {
     pub ended_at: i64,
     pub active_ms: i64,
     pub scroll: (i32, i32),
-    pub space: Option<&'a str>,
+    pub space: Option<u64>,
+    pub tab: Option<&'a str>,
     pub opener: Option<i64>,
 }
 
@@ -39,6 +43,8 @@ pub struct Visit<'a> {
 pub struct RecordingPolicy {
     pub enabled: bool,
     pub paused: bool,
+    pub paused_since: Option<i64>,
+    pub enabled_at: Option<i64>,
     pub index_text: bool,
     pub save_capture: bool,
     pub skipped_sites: HashSet<String>,
@@ -49,6 +55,8 @@ impl Default for RecordingPolicy {
         Self {
             enabled: false,
             paused: false,
+            paused_since: None,
+            enabled_at: None,
             index_text: true,
             save_capture: true,
             skipped_sites: DEFAULT_SKIPPED_SITES
@@ -81,16 +89,21 @@ impl RecordingPolicy {
     }
 
     fn permits(&self, site: &str, privacy: DocumentPrivacy) -> bool {
-        let site = site.trim_end_matches('.');
         self.enabled
             && !self.paused
             && matches!(privacy, DocumentPrivacy::Cleared)
-            && !self.skipped_sites.iter().any(|skipped| {
-                site == skipped
-                    || site
-                        .strip_suffix(skipped)
-                        .is_some_and(|prefix| prefix.ends_with('.'))
-            })
+            && self.allows_site(site)
+    }
+
+    pub(crate) fn allows_site(&self, site: &str) -> bool {
+        let site = site.trim_end_matches('.');
+        !self.skipped_sites.iter().any(|skipped| {
+            let skipped = skipped.trim_end_matches('.').to_ascii_lowercase();
+            site == skipped
+                || site
+                    .strip_suffix(&skipped)
+                    .is_some_and(|prefix| prefix.ends_with('.'))
+        })
     }
 }
 
@@ -120,12 +133,22 @@ impl Store {
         Ok(Self::new(db)?)
     }
 
-    fn new(db: Connection) -> rusqlite::Result<Self> {
+    fn new(mut db: Connection) -> rusqlite::Result<Self> {
         let auto_vacuum: i64 = db.pragma_query_value(None, "auto_vacuum", |row| row.get(0))?;
         if auto_vacuum == 0 {
             db.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;")?;
         }
         db.execute_batch(include_str!("rewind.sql"))?;
+        let migration = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let tab_column: bool = migration.query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_info('visits') WHERE name='tab')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !tab_column {
+            migration.execute_batch("ALTER TABLE visits ADD COLUMN tab TEXT;")?;
+        }
+        migration.commit()?;
         // FTS segments can retain deleted tokens without this setting.
         db.execute(
             "INSERT INTO visit_text(visit_text, rank) VALUES ('secure-delete', 1)",
@@ -160,8 +183,8 @@ impl Store {
         let tx = self.0.transaction()?;
         tx.execute(
             "INSERT INTO visits
-             (site, url, title, started_at, ended_at, active_ms, scroll_x, scroll_y, space, opener)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             (site, url, title, started_at, ended_at, active_ms, scroll_x, scroll_y, space, opener, tab)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 site,
                 visit.url,
@@ -171,8 +194,9 @@ impl Store {
                 visit.active_ms,
                 visit.scroll.0,
                 visit.scroll.1,
-                visit.space,
+                visit.space.map(|space| format!("id:{space}")),
                 visit.opener,
+                visit.tab,
             ],
         )?;
         let id = tx.last_insert_rowid();
@@ -346,13 +370,41 @@ impl Store {
         )
     }
 
-    pub(crate) fn capture_width_for(&self, now: i64) -> rusqlite::Result<u32> {
-        self.capture_width_with_limit(now, DAILY_CAPTURE_BUDGET)
+    pub(crate) fn capture_width_for(&self, now: i64, ceiling: u32) -> rusqlite::Result<u32> {
+        let today = now.div_euclid(DAY_MS) * DAY_MS;
+        self.0.execute(
+            "INSERT OR IGNORE INTO rewind_capture_policy VALUES (?1,?1,?2)",
+            params![ceiling, today],
+        )?;
+        let (width, since): (u32, i64) = self.0.query_row(
+            "SELECT width, measured_since FROM rewind_capture_policy WHERE ceiling=?",
+            [ceiling],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let budget = DAILY_CAPTURE_BUDGET.min(CONTENT_BUDGET / 90);
+        if width > 480 && self.capture_over_budget(now, since, budget)? {
+            let lower = if width == 960 { 640 } else { 480 };
+            self.0.execute(
+                "UPDATE rewind_capture_policy SET width=?1, measured_since=?2 WHERE ceiling=?3",
+                params![lower, today, ceiling],
+            )?;
+            return Ok(lower);
+        }
+        Ok(width)
     }
 
+    #[cfg(test)]
     fn capture_width_with_limit(&self, now: i64, bytes: i64) -> rusqlite::Result<u32> {
+        Ok(if self.capture_over_budget(now, 0, bytes)? {
+            480
+        } else {
+            640
+        })
+    }
+
+    fn capture_over_budget(&self, now: i64, since: i64, bytes: i64) -> rusqlite::Result<bool> {
         self.0.query_row(
-            "SELECT CASE WHEN count(*) = 3 AND max(bytes) > ?2 THEN 480 ELSE 640 END
+            "SELECT count(*) = 3 AND max(bytes) > ?2
              FROM (
                 SELECT visits.started_at / ?1 AS day,
                        sum(coalesce(length(visit_captures.webp), 0) +
@@ -360,10 +412,10 @@ impl Store {
                 FROM visits
                 LEFT JOIN visit_captures ON visit_captures.visit = visits.id
                 LEFT JOIN visit_text ON visit_text.rowid = visits.id
-                WHERE visits.started_at < ?3
+                WHERE visits.started_at < ?3 AND visits.started_at >= ?4
                 GROUP BY day ORDER BY day DESC LIMIT 3
              )",
-            params![DAY_MS, bytes, now.div_euclid(DAY_MS) * DAY_MS],
+            params![DAY_MS, bytes, now.div_euclid(DAY_MS) * DAY_MS, since],
             |row| row.get(0),
         )
     }
@@ -398,7 +450,8 @@ mod tests {
                     ended_at: now + 1,
                     active_ms: 1,
                     scroll: (0, 8),
-                    space: Some("Work"),
+                    space: Some(1),
+                    tab: Some("session-tab"),
                     opener: None,
                 },
                 Some(text),
@@ -407,6 +460,59 @@ mod tests {
             )
             .unwrap()
             .unwrap()
+    }
+
+    #[test]
+    fn ask_ranks_matching_excerpts_and_excludes_previously_recorded_sites() {
+        let mut store = Store::new(Connection::open_in_memory().unwrap()).unwrap();
+        let kept = visit(
+            &mut store,
+            "https://example.test/tlb",
+            12,
+            "TLBs cache page translations.",
+        );
+        visit(
+            &mut store,
+            "https://excluded.test/tlb",
+            13,
+            "TLBs in excluded text.",
+        );
+        let mut policy = RecordingPolicy::default();
+        policy.skipped_sites.insert("excluded.test".into());
+        let hits = store
+            .ranked(
+                Some("What was I reading about TLBs?"),
+                (0, 100),
+                None,
+                8,
+                0,
+                &policy,
+            )
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].visit, kept);
+        assert_eq!(hits[0].space, Some(1));
+        assert!(hits[0].excerpt.contains("cache page translations."));
+        let recap = store.ranked(None, (0, 100), None, 8, 0, &policy).unwrap();
+        assert_eq!(recap[0].excerpt, "TLBs cache page translations.");
+    }
+
+    #[test]
+    fn a_day_exposes_tab_identity_checkpoints_and_pause_history() {
+        let mut store = Store::new(Connection::open_in_memory().unwrap()).unwrap();
+        let first = visit(&mut store, "https://example.test/tlb", 12, "TLBs");
+        store.checkpoint(13, true, &[first]).unwrap();
+        store.record_pause(14, true).unwrap();
+        store.record_pause(19, false).unwrap();
+        let day = store.day(10, 20).unwrap();
+        assert_eq!(day.visits[0].tab.as_deref(), Some("session-tab"));
+        assert_eq!(day.checkpoints[0].2, vec![first]);
+        assert_eq!(day.pauses, vec![(14, Some(19))]);
+        assert_eq!(
+            store.capture(first).unwrap().as_deref(),
+            Some(&b"fixture capture"[..])
+        );
+        assert!(store.usage().unwrap().pictures > 0);
     }
 
     #[test]
@@ -548,6 +654,7 @@ mod tests {
             active_ms: 1,
             scroll: (0, 0),
             space: None,
+            tab: None,
             opener: None,
         };
         let mut record = |policy: &RecordingPolicy, privacy| {

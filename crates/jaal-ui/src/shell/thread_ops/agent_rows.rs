@@ -2,6 +2,44 @@ use super::*;
 use crate::theme::TypeScale;
 
 impl Shell {
+    pub(super) fn browser_thread_tabs(
+        &self,
+        thread: &str,
+    ) -> Vec<crate::thread_browser_view::TabWork> {
+        self.thread_browser
+            .tabs
+            .iter()
+            .filter_map(|(&tab, owned)| {
+                if owned.thread != thread {
+                    return None;
+                }
+                let row = self.tabs().iter().find(|row| row.tab == tab);
+                // A page without a title shows its site, not a cut-off URL.
+                let title = row.map_or_else(
+                    || "Opening page".into(),
+                    |row| match row.title.as_ref() {
+                        "" => crate::shell::split_url(&row.url).0,
+                        title if title == row.url => crate::shell::split_url(&row.url).0,
+                        title => title.to_owned(),
+                    },
+                );
+                Some(crate::thread_browser_view::TabWork {
+                    tab,
+                    title,
+                    icon: row.and_then(|row| {
+                        row.favicon
+                            .as_ref()
+                            .map(|(_, image)| image.clone())
+                            .or_else(|| self.favicons.image(&row.url))
+                    }),
+                    paused: owned.paused,
+                    approvals: owned.approvals.clone(),
+                    sign_in: owned.sign_in.clone(),
+                })
+            })
+            .collect()
+    }
+
     pub(super) fn agent_tab_rows(
         &self,
         thread_id: &str,

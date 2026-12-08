@@ -1,3 +1,6 @@
+#[path = "rewind_tools.rs"]
+mod rewind_tools;
+
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
@@ -9,7 +12,6 @@ use serde_json::{Value, json};
 use super::Shell;
 use crate::{ai, sidebar::Place};
 
-const ENABLED: bool = true;
 const BLOCKED: &str = "This browser action is blocked. Do not try another route.";
 
 fn space_tab_id(tab: Tab) -> String {
@@ -30,6 +32,8 @@ pub(super) struct BrowserWork {
 pub(super) struct Run {
     thread: String,
     space: u64,
+    browser: bool,
+    rewind: bool,
     pages: Vec<String>,
     pub(super) effects: Vec<String>,
     step: Option<String>,
@@ -95,50 +99,19 @@ impl Shell {
             .step
             .clone()
     }
-    pub(super) fn browser_thread_tabs(
-        &self,
-        thread: &str,
-    ) -> Vec<crate::thread_browser_view::TabWork> {
-        self.thread_browser
-            .tabs
-            .iter()
-            .filter_map(|(&tab, owned)| {
-                if owned.thread != thread {
-                    return None;
-                }
-                let row = self.tabs().iter().find(|row| row.tab == tab);
-                // A page without a title shows its site, not a cut-off URL.
-                let title = row.map_or_else(
-                    || "Opening page".into(),
-                    |row| match row.title.as_ref() {
-                        "" => super::split_url(&row.url).0,
-                        title if title == row.url => super::split_url(&row.url).0,
-                        title => title.to_owned(),
-                    },
-                );
-                Some(crate::thread_browser_view::TabWork {
-                    tab,
-                    title,
-                    icon: row.and_then(|row| {
-                        row.favicon
-                            .as_ref()
-                            .map(|(_, image)| image.clone())
-                            .or_else(|| self.favicons.image(&row.url))
-                    }),
-                    paused: owned.paused,
-                    approvals: owned.approvals.clone(),
-                    sign_in: owned.sign_in.clone(),
-                })
-            })
-            .collect()
-    }
-
     pub(super) fn prepare_thread_browser(
         &mut self,
         request: &mut Value,
         cx: &mut Context<Self>,
     ) -> Option<mpsc::UnboundedSender<Value>> {
-        if !ENABLED || request["method"] != "ask" || !self.ai.available() {
+        if request["method"] != "ask" {
+            return None;
+        }
+        request["browserTools"] = json!(false);
+        request["rewindTools"] = json!(false);
+        let browser = self.settings.ai.browser_use;
+        let rewind = self.rewind_ask_on();
+        if !(browser || rewind) || !self.ai.available() {
             return None;
         }
         let run = request["runId"].as_str()?.to_owned();
@@ -149,12 +122,15 @@ impl Shell {
             Run {
                 thread: thread.clone(),
                 space,
+                browser,
+                rewind,
                 pages: Vec::new(),
                 effects: Vec::new(),
                 step: None,
             },
         );
-        if let Some(row) = self.active_row()
+        if browser
+            && let Some(row) = self.active_row()
             && request["page"]["url"] == row.url
         {
             self.thread_browser
@@ -162,7 +138,8 @@ impl Shell {
                 .entry(row.tab)
                 .or_insert_with(|| AgentTab::new(run.clone(), thread));
         }
-        request["browserTools"] = json!(true);
+        request["browserTools"] = json!(browser);
+        request["rewindTools"] = json!(rewind);
         let (send, mut events) = mpsc::unbounded();
         cx.spawn(async move |this, cx| {
             while let Some(event) = events.next().await {
@@ -187,6 +164,21 @@ impl Shell {
             return;
         }
         let call = &frame["call"];
+        if matches!(
+            call["method"].as_str(),
+            Some("rewind_search" | "rewind_recap" | "rewind_open")
+        ) {
+            if run.rewind {
+                self.rewind_tool(frame, cx);
+            } else {
+                self.browser_reply(&frame, Err("Rewind Ask is off".into()));
+            }
+            return;
+        }
+        if !run.browser {
+            self.browser_reply(&frame, Err("Browser use is off".into()));
+            return;
+        }
         run.step = call["title"].as_str().map(str::to_owned);
         let thread = run.thread.clone();
         let space = run.space;
@@ -248,6 +240,13 @@ impl Shell {
         }
         self.update_thread(cx);
         cx.notify();
+    }
+
+    pub(super) fn browser_run_active(&self, frame: &Value) -> bool {
+        frame["runId"]
+            .as_str()
+            .and_then(|id| self.thread_browser.runs.get(id))
+            .is_some_and(|run| frame["threadId"] == run.thread)
     }
 
     fn list_browser_tabs(&self, run: &str, space: u64) -> Value {

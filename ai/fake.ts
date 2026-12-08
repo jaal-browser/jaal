@@ -53,7 +53,11 @@ export const fake: ProviderDriver = {
     if (input.smallJob) return cleanupFixture.start(input);
     const { browserMcpUrl, emit, nativeId } = input;
     const fixture = process.env.JAAL_AI_BROWSER_FIXTURE_URL;
-    if (!browserMcpUrl && !fixture) return recorded.start(input);
+    const rewindFixture = process.env.JAAL_AI_REWIND_FIXTURE;
+    // Every Ask has browser tools since #125, so a browser path must be asked
+    // for: a fixture page (the browser check) or the tabs probe (main.test.ts).
+    const tabsProbe = process.env.JAAL_AI_FAKE_BROWSER_TABS === "1";
+    if (!fixture && !rewindFixture && !(tabsProbe && browserMcpUrl)) return recorded.start(input);
     const abort = new AbortController();
     const titles: Record<string, string> = {
       tabs: "Listing fixture tabs", open: "Opening the fixture",
@@ -71,7 +75,7 @@ export const fake: ProviderDriver = {
         headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
         body: JSON.stringify({
           jsonrpc: "2.0", id: 1, method: "tools/call",
-          params: { name, arguments: { ...args, title: titles[name] } },
+          params: { name, arguments: name.startsWith("rewind_") ? args : { ...args, title: titles[name] } },
         }),
         signal: abort.signal,
       });
@@ -89,6 +93,16 @@ export const fake: ProviderDriver = {
       emit({ kind: "turn", turnId: "fixture-browser-turn" });
       if (!browserMcpUrl) {
         emit({ kind: "delta", itemId: "fixture-browser-result", text: "Browser tools are unavailable." });
+      } else if (rewindFixture) {
+        const recap = rewindFixture === "recap";
+        const query = input.prompt.split("\n", 1)[0];
+        const result = recap
+          ? await call("rewind_recap", { start: Date.now() - 86_400_000, end: Date.now() })
+          : await call("rewind_search", { query });
+        const hits = JSON.parse(result) as { title: string; excerpt: string }[];
+        if (hits.length !== 1) throw new Error("The Rewind fixture expected one match");
+        const { title, excerpt } = hits[0];
+        emit({ kind: "delta", itemId: "fixture-rewind-answer", text: `${title}\n${excerpt}` });
       } else if (!fixture) {
         emit({ kind: "delta", itemId: "fixture-browser-result", text: await call("tabs", {}) });
       } else {
@@ -170,11 +184,13 @@ const cleanupFixture: ProviderDriver = {
     const timer = setTimeout(() => {
       const data = JSON.parse(input.prompt.slice(input.prompt.lastIndexOf("\n") + 1));
       const space = data.spaces.find((space: { name: string }) => space.name === "Dev")?.id;
-      const moves = space === undefined ? [] : (data.tabs ?? [])
+      const tabs = data.tabs ?? [];
+      const longList = tabs.length > 20;
+      const moves = space === undefined ? [] : tabs
         .filter((tab: { title: string }) => tab.title.startsWith("Fixture"))
         .map((tab: { id: number; title: string }) => [
-          tab.id, space, Number(tab.title.slice("Fixture ".length)) >= 18 ? "Fixture notes" : null,
-          "Fixture belongs in Dev",
+          tab.id, space, Number(tab.title.slice("Fixture ".length)) >= (longList ? 38 : 18) ? "Fixture notes" : null,
+          longList ? "For Dev" : "Fixture belongs in Dev",
         ]);
       const result = data.words
         ? { space, domain: "github.com", keyword: null }

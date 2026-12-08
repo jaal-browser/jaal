@@ -42,6 +42,59 @@ pub fn section_header(label: impl Into<SharedString>, theme: &Theme) -> Div {
         .child(label.into())
 }
 
+pub(crate) fn excerpt_row(
+    id: impl Into<ElementId>,
+    leading: AnyElement,
+    title: String,
+    caption: String,
+    excerpt: String,
+    theme: &Theme,
+    open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    div()
+        .id(id)
+        .tab_index(0)
+        .flex()
+        .items_start()
+        .gap(px(space::S3))
+        .p(px(space::S2))
+        .rounded(px(radius::MEDIUM))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.fill_hover))
+        .focus(|style| style.bg(theme.selected))
+        .active(|style| style.bg(theme.selected))
+        .on_click(open)
+        .child(
+            div()
+                .flex_none()
+                .size(px(size::ICON))
+                .mt(px(space::S1))
+                .child(leading),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .child(div().body().text_color(theme.ink).child(title))
+                .child(div().caption().text_color(theme.ink_3).child(caption))
+                .child(
+                    div()
+                        .mt(px(space::S2))
+                        .px(px(space::S3))
+                        .py(px(space::S2))
+                        .rounded(px(radius::SMALL))
+                        .bg(theme.surface_2)
+                        .body()
+                        .text_color(theme.ink_2)
+                        .whitespace_normal()
+                        .child(excerpt),
+                ),
+        )
+        .into_any_element()
+}
+
 /// One line in a list: icon, title, quiet detail, then a right-aligned
 /// meta such as a time. The icon slot is always 16 px, so titles line up
 /// whether or not a row has an icon yet.
@@ -414,6 +467,7 @@ pub struct NavItem {
     icon: Option<&'static str>,
     badge: Option<AnyElement>,
     selected: bool,
+    compact: bool,
     ink: Rgba,
     quiet: Rgba,
     hover: Rgba,
@@ -429,6 +483,7 @@ impl NavItem {
             icon: None,
             badge: None,
             selected: false,
+            compact: false,
             ink: theme.ink,
             quiet: theme.ink_2,
             hover: theme.fill_hover,
@@ -453,6 +508,12 @@ impl NavItem {
         self
     }
 
+    /// Tighter sides, for a row of items in a narrow view.
+    pub fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
+        self
+    }
+
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -470,7 +531,7 @@ impl RenderOnce for NavItem {
             .id(self.id)
             .h(px(size::CONTROL))
             .flex_none()
-            .px(px(space::S3))
+            .px(px(if self.compact { space::S2 } else { space::S3 }))
             .flex()
             .items_center()
             .gap(px(space::S2))

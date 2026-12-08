@@ -529,26 +529,26 @@ Each step ends with a check that passes or fails. "In flight" names work that st
 
 | Step | Work | State | Done when |
 |---|---|---|---|
-| A0 | `verify-jaal` skill, changed-files check | done | |
+| A0 | `verify-jaal` skill, changed-files check | done, #69 | |
 | A1 | `jaal-ai` with the fake and Codex providers, Ask, threads in Today | done, #69 | |
 | A3 | Browser service in the engine | done, #68 | |
 | A1b | Composer and thread system (section 3, section 1) | in flight, Opus | Ctrl+Enter starts a thread on the default model. Two tabs added with `@` nest under it and return to their places when the thread closes. The thread survives a restart. |
-| A1c | Settings › AI and the Claude Code provider | in flight, Opus | Settings lists both instances with status and account. A thread on Claude streams a reply. The space editor's model overrides the default. |
-| A1d | Ask latency | in flight, Sol | Ctrl+Enter to first token is within 2 s warm and 5 s cold, median of five runs, spread reported. |
+| A1c | Settings › AI and the Claude Code provider | done, #103 | Settings lists both instances with status and account. A thread on Claude streams a reply. The space editor's model overrides the default. |
+| A1d | Ask latency | latency improvements merged, #100. Timing target pending | Ctrl+Enter to first token is within 2 s warm and 5 s cold, median of five runs, spread reported. |
 | A1e | Core v2: the event table, runtime requests, per-thread MCP config, tool limits, skills | new, Sol | A replayed Codex and a replayed Claude run both render steps and an approval. A thread's agent has no shell tool. A skill with `sites:` is listed only on its site. |
-| A2 | Tab cleanup with digests, rules and space instructions | in flight, Sol | Clean up on 40 fixture tabs moves them, the toast's Undo restores the sidebar, a rule made from words matches the tabs it showed, and no tab under a thread moved. |
-| A4 | Browser use from threads: tools, approval held in the engine, receipts | in flight, Sol | A thread fills a fixture form, the submit waits for approval, Deny sends nothing, and the receipt says confirmed. |
-| A4b | Page format, net diffs, settle, `read`, `find`, budgets | new, Sol | The budget test passes. On F1 to F4 the scripted token totals meet section 4's targets, including half of Playwright MCP's. |
-| A4c | Live view: agent bar, overlay, sidebar status, Take over and Give back. Spec: [a4c-live-view.md](design/2026-12-08/a4c-live-view.md) | designed, Opus reviews, Sol builds the engine events on the first free ABI minor on main | In a real-browser screenshot the bar, cursor and highlight match the mockup in both themes, and the bar covers no page pixel. A click in the page pauses the agent within one action, and Give back resumes it with a diff. |
-| A4d | `run` in a QuickJS sandbox | new, Sol | F1 to F4 meet the `run` step targets in the opt-in eval. A script that tries file or network access fails. |
+| A2 | Tab cleanup with digests, rules and space instructions | done, #97, #131 | Clean up on 40 fixture tabs moves them, the toast's Undo restores the sidebar, a rule made from words matches the tabs it showed, and no tab under a thread moved. |
+| A4 | Browser use from threads: tools, approval held in the engine, receipts | done, #102 | A thread fills a fixture form, the submit waits for approval, Deny sends nothing, and the receipt says confirmed. |
+| A4b | Page format, net diffs, settle, `read`, `find`, budgets | done, #116 | The budget test passes. On F1 to F4 the scripted token totals meet section 4's targets, including half of Playwright MCP's. |
+| A4c | Live view: agent bar, overlay, sidebar status, Take over and Give back. Spec: [a4c-live-view.md](design/2026-12-08/a4c-live-view.md) | design merged, #118. Build in flight | In a real-browser screenshot the bar, cursor and highlight match the mockup in both themes, and the bar covers no page pixel. A click in the page pauses the agent within one action, and Give back resumes it with a diff. |
+| A4d | `run` in a QuickJS sandbox | done, #125 | F1 to F4 meet the `run` step targets in the opt-in eval. A script that tries file or network access fails. |
 | A5 | `jaal` CLI, `jaal mcp`, pairing, the Agent profile, skill install | new, Sol, with Opus for the pairing card | Claude Code and Codex finish F1 through the CLI and through MCP. The session shows as a thread in the Agents space. An unpaired process gets nothing. |
 | A6 | Vault: `sign_in`, the picker, grants, sealing, the log | new, Opus | An agent signs in to a fixture site. A check tries every read path and the password appears in none. A lookalike origin gets `wrong_site`. |
 | A6b | 1Password: fill with the extension, the CLI path, one-time codes | new, Opus | With the extension, the user's fill resumes the thread. With `op`, a 1Password item appears in the picker and fills with its code. Neither value appears in any tool result. |
-| A7a | Rewind recorder, store, limits, and the three-day disk measurement | new, Sol | A scripted day of 300 visits is recorded. Skipped sites and password pages leave no text and no capture. The measured size is reported. |
-| A7b | Rewind page: timeline, moment view, restore. Spec: [a7b-rewind.md](design/2026-12-08/a7b-rewind.md) | designed, Opus reviews, Sol builds the store additions | Scrubbing to Tuesday 3:40 PM shows that page and its tabs. Restore opens them in a new folder and Today is unchanged. Screenshots match the mockup in both themes. |
+| A7a | Rewind recorder, store, limits, and the three-day disk measurement | recorder and checks merged, #101, #126, #130. Three-day measurement pending | A scripted day of 300 visits is recorded. Skipped sites and password pages leave no text and no capture. The measured size is reported. |
+| A7b | Rewind page: timeline, moment view, restore. Spec: [a7b-rewind.md](design/2026-12-08/a7b-rewind.md) | design merged, #120. Build in flight | Scrubbing to Tuesday 3:40 PM shows that page and its tabs. Restore opens them in a new folder and Today is unchanged. Screenshots match the mockup in both themes. |
 | A7c | Rewind ask and recaps | new, Sol | "What was I reading about TLBs?" returns the fixture page with its excerpt, and the thread shows exactly the excerpts sent. |
 | A8 | Remote callers and more providers | later | Chitti on the Mac mini runs a task in the laptop's jaal over Tailscale. |
-| A9 | AI off | new, Sol builds the check, Opus reviews the screens | `check-ai-off` finds no `jaal-ai` process and no pipe, and each screen in section 9 shows no AI control and no gap. |
+| A9 | AI off | done, #115, #117 | `check-ai-off` finds no `jaal-ai` process and no pipe, and each screen in section 9 shows no AI control and no gap. |
 | A10 | Teach by doing and recipes from Rewind | later | A takeover's steps save as a skill, and the next run on that site uses it. |
 
 A4b, A5 and A7a can start now. A4c and A4d follow A4. A6 follows A4. A7b follows the Library redesign (#80).

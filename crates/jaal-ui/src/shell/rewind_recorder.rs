@@ -4,10 +4,11 @@ use std::{
     rc::Rc,
     sync::atomic::{AtomicU32, Ordering},
     sync::mpsc::{SyncSender, sync_channel},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use futures::channel::oneshot;
 use gpui::Context;
 use jaal_engine::{Event, RewindPage, Tab, TabState};
 
@@ -28,7 +29,7 @@ struct ActiveVisit {
     tab: Tab,
     url: String,
     title: String,
-    space: String,
+    space: u64,
     at: i64,
     started: Instant,
     sample: Arc<Mutex<Samples>>,
@@ -49,6 +50,7 @@ enum Write {
     Event(Tab, i64, TabEvent),
     Forget(Tab),
     Checkpoint(i64, Vec<Tab>),
+    Pause(i64, bool),
 }
 
 #[derive(Default)]
@@ -59,12 +61,42 @@ pub(super) struct Recorder {
     capture_width: Arc<AtomicU32>,
     opened: HashSet<Tab>,
     policy: Option<Rc<RecordingPolicy>>,
+    departure: Option<(Tab, oneshot::Receiver<()>)>,
 }
 
 impl Shell {
     pub(super) fn rewind_event(&mut self, event: &Event, cx: &mut Context<Self>) {
         let policy = &self.settings.rewind;
         if self.rewind.policy.as_deref() != Some(policy) {
+            let pause_changed = self
+                .rewind
+                .policy
+                .as_ref()
+                .map(|old| old.enabled && old.paused)
+                != Some(policy.enabled && policy.paused);
+            if pause_changed
+                && !self.engine.is_mock()
+                && let Some(profile) = self
+                    .settings_path
+                    .as_deref()
+                    .and_then(std::path::Path::parent)
+                && (policy.enabled && policy.paused
+                    || profile.join("jaal-rewind/rewind.sqlite").is_file())
+            {
+                let width = Arc::clone(&self.rewind.capture_width);
+                let ceiling = self.engine.rewind_capture_ceiling();
+                let writer = self
+                    .rewind
+                    .writer
+                    .get_or_insert_with(|| start_writer(profile.into(), width, ceiling));
+                let paused = policy.enabled && policy.paused;
+                let at = if paused {
+                    policy.paused_since.unwrap_or_else(now_ms)
+                } else {
+                    now_ms()
+                };
+                let _ = writer.try_send(Write::Pause(at, paused));
+            }
             self.rewind = Recorder {
                 policy: Some(Rc::new(policy.clone())),
                 window_active: self.rewind.window_active,
@@ -74,7 +106,15 @@ impl Shell {
         if let Event::WindowState(state) = event
             && state.window == self.engine_window
         {
-            self.rewind.window_active = state.active;
+            // The Windows browser check keeps its fixture behind the desktop.
+            let fixture = std::env::var_os("JAAL_UI_CHECK_REWIND").is_some();
+            self.rewind.window_active = state.active || fixture;
+            if fixture {
+                crate::log(&format!(
+                    "rewind fixture: enabled={} paused={} ai={}",
+                    policy.enabled, policy.paused, self.settings.ai.enabled
+                ));
+            }
         }
         if !policy.enabled || policy.paused || self.engine.is_mock() {
             return;
@@ -88,7 +128,7 @@ impl Shell {
                 self.rewind_state(state, cx);
             }
             Event::WindowState(state) if state.window == self.engine_window => {
-                self.rewind_window(state.active, cx);
+                self.rewind_window(self.rewind.window_active, cx);
             }
             Event::TabMoved { tab, .. } => {
                 self.rewind.event(*tab, TabEvent::Move);
@@ -105,7 +145,9 @@ impl Shell {
                 }
                 self.rewind.forget(*tab);
             }
-            Event::BrowserLeasePaused(lease) | Event::BrowserLeaseEnded(lease) => {
+            Event::BrowserLeasePaused(lease) | Event::BrowserLeaseEnded(lease)
+                if !self.is_internal_cleanup_lease(*lease) =>
+            {
                 self.rewind.forget(lease.tab);
             }
             _ => {}
@@ -138,7 +180,7 @@ impl Shell {
             self.finish_rewind_visit(true);
             self.rewind.forget(state.tab);
         }
-        if !state.active || state.loading {
+        if !state.active {
             return;
         }
         if self
@@ -150,7 +192,9 @@ impl Shell {
             return;
         }
         self.finish_rewind_visit(false);
-        self.start_rewind_visit(state.tab, &state.url, &state.title, cx);
+        if !state.loading {
+            self.start_rewind_visit(state.tab, &state.url, &state.title, cx);
+        }
     }
 
     fn start_rewind_visit(&mut self, tab: Tab, url: &str, title: &str, cx: &mut Context<Self>) {
@@ -185,7 +229,11 @@ impl Shell {
             tab,
             url: url.into(),
             title: title.into(),
-            space: self.layout.active().name.clone(),
+            space: self
+                .places
+                .get(&tab)
+                .and_then(|place| self.space_of(*place))
+                .unwrap_or(self.layout.active_space),
             at,
             started: Instant::now(),
             sample: Arc::clone(&sample),
@@ -194,7 +242,9 @@ impl Shell {
         if !self.settings.rewind.save_capture {
             return;
         }
-        let width = self.rewind.capture_width();
+        let width = self
+            .rewind
+            .capture_width(self.engine.rewind_capture_ceiling());
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(CAPTURE_DELAY).await;
             let _ = this.update(cx, |shell, _| {
@@ -239,12 +289,15 @@ impl Shell {
         };
         let active_ms = active.started.elapsed().as_millis().min(i64::MAX as u128) as i64;
         let engine = self.engine;
-        let width = self.rewind.capture_width();
+        let width = self
+            .rewind
+            .capture_width(self.engine.rewind_capture_ceiling());
         let capture_width = Arc::clone(&self.rewind.capture_width);
+        let ceiling = self.engine.rewind_capture_ceiling();
         let writer = self
             .rewind
             .writer
-            .get_or_insert_with(|| start_writer(profile.into(), capture_width))
+            .get_or_insert_with(|| start_writer(profile.into(), capture_width, ceiling))
             .clone();
         let visible_tabs = self.tabs.iter().map(|row| row.tab).collect();
         let url = active.url.clone();
@@ -273,6 +326,10 @@ impl Shell {
             return;
         }
         let policy = Rc::downgrade(policy);
+        // Cleanup uses a browser lease. Keep it from attaching during the
+        // departure read, including a replacement capture after scrolling.
+        let (complete, departure) = oneshot::channel();
+        self.rewind.departure = Some((tab, departure));
         let _ = engine.rewind_read_page(tab, &expected_url, 0, move |page| {
             let (Some(policy), Ok(mut page)) = (policy.upgrade(), page) else {
                 return;
@@ -314,11 +371,24 @@ impl Shell {
                         let _ = writer
                             .try_send(Write::Visit(Box::new(FinishedVisit { page, ..finished })));
                     }
+                    drop(complete);
                 });
             } else {
                 let _ = writer.try_send(Write::Visit(Box::new(finished)));
             }
         });
+    }
+
+    pub(super) fn take_rewind_departure(&mut self, tab: Tab) -> Option<oneshot::Receiver<()>> {
+        if self
+            .rewind
+            .departure
+            .as_ref()
+            .is_some_and(|(leaving, _)| *leaving == tab)
+        {
+            return self.rewind.departure.take().map(|(_, departure)| departure);
+        }
+        None
     }
 
     pub(super) fn rewind_checkpoint(&self) {
@@ -330,9 +400,10 @@ impl Shell {
 }
 
 impl Recorder {
-    fn capture_width(&self) -> u32 {
+    fn capture_width(&self, ceiling: u32) -> u32 {
         match self.capture_width.load(Ordering::Relaxed) {
             480 => 480,
+            960 => 960.min(ceiling),
             _ => CAPTURE_WIDTH,
         }
     }
@@ -359,7 +430,11 @@ impl Recorder {
     }
 }
 
-fn start_writer(profile: PathBuf, capture_width: Arc<AtomicU32>) -> SyncSender<Write> {
+fn start_writer(
+    profile: PathBuf,
+    capture_width: Arc<AtomicU32>,
+    ceiling: u32,
+) -> SyncSender<Write> {
     let (sender, receiver) = sync_channel(32);
     std::thread::spawn(move || {
         let mut store = None;
@@ -367,7 +442,7 @@ fn start_writer(profile: PathBuf, capture_width: Arc<AtomicU32>) -> SyncSender<W
         let mut previous_day = None;
         while let Ok(write) = receiver.recv() {
             if store.is_none() {
-                if !matches!(&write, Write::Visit(_)) {
+                if !matches!(&write, Write::Visit(_) | Write::Pause(..)) {
                     continue;
                 }
                 match Store::open(&profile) {
@@ -384,10 +459,16 @@ fn start_writer(profile: PathBuf, capture_width: Arc<AtomicU32>) -> SyncSender<W
                 let now = now_ms();
                 let day = now.div_euclid(86_400_000);
                 if previous_day != Some(day)
-                    && let Ok(width) = store.capture_width_for(now)
+                    && let Ok(width) = store.capture_width_for(now, ceiling)
                 {
                     previous_day = Some(day);
                     capture_width.store(width, Ordering::Relaxed);
+                    if let Ok(usage) = store.usage() {
+                        crate::log(&format!(
+                            "rewind: {} px capture tier, {} bytes on disk",
+                            width, usage.total
+                        ));
+                    }
                 }
                 if let Err(error) = write_record(store, &mut cleared_tabs, write) {
                     crate::log(&format!("rewind: could not save activity: {error}"));
@@ -411,6 +492,7 @@ fn write_record(
                 let tab = Tab::from_raw(jaal_engine::sys::jaal_handle { slot, generation });
                 cleared_tabs.get(&tab).copied()
             });
+            let tab = tab_key(active.tab);
             let visit = Visit {
                 url: &active.url,
                 title: &active.title,
@@ -418,7 +500,8 @@ fn write_record(
                 ended_at: finished.ended,
                 active_ms: finished.active_ms,
                 scroll: (page.x, page.y),
-                space: Some(&active.space),
+                space: Some(active.space),
+                tab: Some(&tab),
                 opener,
             };
             if let Some(id) = store.record_visit(
@@ -454,8 +537,16 @@ fn write_record(
         Write::Checkpoint(at, tabs) => {
             checkpoint(store, cleared_tabs, at, false, &tabs)?;
         }
+        Write::Pause(at, paused) => store.record_pause(at, paused)?,
     }
     Ok(())
+}
+
+fn tab_key(tab: Tab) -> String {
+    static SESSION: OnceLock<String> = OnceLock::new();
+    let session = SESSION.get_or_init(crate::ai::id);
+    let handle = tab.raw();
+    format!("{session}:{}:{}", handle.slot, handle.generation)
 }
 
 fn checkpoint(

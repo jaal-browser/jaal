@@ -169,3 +169,37 @@ test("every documented sign-in status reaches the agent and nothing else does", 
     expect(JSON.parse(textOf(result))).toEqual({ status: expected });
   }
 });
+
+test("without a browser fixture the fake replays the recorded reply even with browser tools on", async () => {
+  const previous = process.env.JAAL_AI_BROWSER_FIXTURE_URL;
+  delete process.env.JAAL_AI_BROWSER_FIXTURE_URL;
+  let calls = 0;
+  const server = serveBrowserTools(async () => {
+    calls++;
+    return {};
+  });
+  const reply = async (browserMcpUrl?: string) => {
+    let text = "";
+    const done = Promise.withResolvers<ProviderEvent>();
+    const turn = fake.start({
+      cwd: ".", prompt: "Ask", nativeId: null, browserMcpUrl,
+      emit(event) {
+        if (event.kind === "delta") text += event.text;
+        if (event.kind === "terminal") done.resolve(event);
+      },
+    });
+    const terminal = await done.promise;
+    turn.close();
+    return { text, terminal };
+  };
+  try {
+    const withoutTools = await reply();
+    const withTools = await reply(server.url);
+    expect(withTools).toEqual(withoutTools);
+    expect(withTools.terminal).toEqual({ kind: "terminal", status: "completed" });
+    expect(calls).toBe(0);
+  } finally {
+    await server.close();
+    if (previous !== undefined) process.env.JAAL_AI_BROWSER_FIXTURE_URL = previous;
+  }
+}, 30_000);

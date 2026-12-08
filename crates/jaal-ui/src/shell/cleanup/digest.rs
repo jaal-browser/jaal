@@ -39,10 +39,17 @@ impl Shell {
             return;
         }
         let engine = self.engine;
+        let rewind = self.take_rewind_departure(tab);
         cx.spawn(async move |this, cx| {
+            if let Some(departure) = rewind {
+                let _ = departure.await;
+            }
             let lease = this
                 .update(cx, |shell, _| {
-                    if shell.active == Some(tab) || shell.cleanup.digest_lease.is_some() {
+                    if shell.active == Some(tab)
+                        || shell.cleanup.digest_lease.is_some()
+                        || shell.row_for(tab).is_none_or(|row| row.url != url)
+                    {
                         return None;
                     }
                     let lease = engine.browser_lease_start(tab).ok()?;

@@ -1,3 +1,4 @@
+import { rewindToolHandler, rewindTools, type RewindRequest } from "./rewind-tools";
 import type { BrowserSandbox, ScriptMemory } from "./browser-sandbox";
 import { randomUUID } from "node:crypto";
 import { actResult, applyEngineDiffs, changes, find, read, snapshot, tabsResult, tokens, tree } from "./browser-format";
@@ -392,13 +393,19 @@ export function browserToolHandler(
 }
 
 export function serveBrowserTools(
-  dispatch: (request: BrowserRequest) => Promise<unknown>,
+  dispatch: (request: BrowserRequest | RewindRequest) => Promise<unknown>,
   sandbox?: BrowserSandbox,
-  options: { observe?: (name: unknown, args: unknown, result: BrowserToolResult) => void; memory?: ScriptMemory } = {},
+  options: { observe?: (name: unknown, args: unknown, result: BrowserToolResult) => void; memory?: ScriptMemory; rewind?: (text: string) => void; browser?: boolean } = {},
 ) {
   const path = "/" + randomUUID();
   const controller = new AbortController();
   const call = browserToolHandler(dispatch, sandbox, controller.signal, options.memory);
+  const rewind = options.rewind && rewindToolHandler(dispatch, options.rewind);
+  const tools = [
+    ...(options.browser === false ? [] : browserTools),
+    ...(options.browser !== false && sandbox ? [runTool] : []),
+    ...(rewind ? rewindTools : []),
+  ];
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -431,9 +438,14 @@ export function serveBrowserTools(
         case "ping":
           return reply({ result: {} });
         case "tools/list":
-          return reply({ result: { tools: sandbox ? [...browserTools, runTool] : browserTools } });
+          return reply({ result: { tools } });
         case "tools/call": {
-          const result = await call(frame.params?.name, frame.params?.arguments);
+          const name = frame.params?.name;
+          const result = rewind && typeof name === "string" && rewindTools.some(tool => tool.name === name)
+            ? await rewind(name, frame.params?.arguments)
+            : options.browser === false
+              ? { isError: true, content: [{ type: "text" as const, text: "Browser tool unavailable" }] }
+              : await call(name, frame.params?.arguments);
           options.observe?.(frame.params?.name, frame.params?.arguments, result);
           return reply({ result });
         }

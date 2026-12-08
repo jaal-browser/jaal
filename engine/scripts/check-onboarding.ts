@@ -43,6 +43,7 @@ import {
   topLevel,
   waitFor,
   watchForeground,
+  barWindowWidth,
 } from "./accept";
 
 const profile = profileDir("engine-onboarding", "check");
@@ -343,7 +344,7 @@ try {
     const shared = sharedOverlayRequested();
     const commandBar = () => shared ? sharedRegion(main.hwnd, log, "command-bar")
       : children(main.hwnd).find((child) =>
-        child.visible && child.className === "Zed::Window" && Math.abs(child.rect.right - child.rect.left - (620 + 256) * scale) < 4,
+        child.visible && child.className === "Zed::Window" && Math.abs(child.rect.right - child.rect.left - barWindowWidth(log, scale)) < 4,
       );
     for (const [text, kind, url] of [["orchard", "bookmark", bookmarkUrl], ["aviary", "history", historyUrl]]) {
       await openCommandBar();

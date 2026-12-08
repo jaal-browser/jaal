@@ -317,7 +317,7 @@ impl CommandBar {
             && !matches!(picked, Some(Pick::Ask(_)));
         let left = if simple {
             None
-        } else if self.mention.is_some() {
+        } else if self.mention.is_some() && !self.choosing_model {
             Some(("Esc", "Done adding tabs"))
         } else if self.typed.is_empty() && !self.commands_mode && !self.choosing_model {
             Some((">", "Commands"))

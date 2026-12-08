@@ -10,6 +10,7 @@ import { basename, join } from "node:path";
 import {
   EXE, UI_LIBRARY, children, devToolsFlag, finish, inBackground, ps, readDevToolsPortFile, readLog, record,
   sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground, width,
+  barWindowWidth,
 } from "./accept";
 import { DevTools, Page, type Target } from "./daily-devtools";
 import { DailyReport, type Sample } from "./daily-report";
@@ -335,7 +336,7 @@ async function closeOverlay(browser: Browser, hwnd: string, overlay: Overlay) {
   );
 }
 
-async function openOverlay(browser: Browser, page: Page, key: "f" | "k", dip: number) {
+async function openOverlay(browser: Browser, page: Page, key: "f" | "k", dip: () => number) {
   const overlay = key === "f" ? "find-bar" : "command-bar";
   await activate(browser, page);
   await page.key(key, key.toUpperCase().charCodeAt(0), 2);
@@ -343,7 +344,7 @@ async function openOverlay(browser: Browser, page: Page, key: "f" | "k", dip: nu
     sharedOverlayRequested()
       ? sharedRegion(browser.main.hwnd, browser.log, overlay)
       : children(browser.main.hwnd).find((c) => c.visible && c.className === "Zed::Window"
-        && Math.abs(width(c.rect) - dip * browser.scale) < 4),
+        && Math.abs(width(c.rect) - dip() * browser.scale) < 4),
   );
 }
 
@@ -463,7 +464,7 @@ async function downloadRfc(browser: Browser, page: Page) {
 }
 
 async function findInPage(browser: Browser, page: Page) {
-  const bar = await openOverlay(browser, page, "f", 348);
+  const bar = await openOverlay(browser, page, "f", () => 348);
   const match = "avian carriers";
   const mark = readLog(browser.log).length;
   try {
@@ -484,7 +485,7 @@ async function suggestions(browser: Browser, page: Page) {
   // Leave the text version in history so this exercises history suggestions
   // even when Chromium would rank an open-tab suggestion higher.
   await visit(page, { name: "RFC 1149 (HTML)", url: RFC_HTML });
-  const bar = await openOverlay(browser, page, "k", 620 + 256);
+  const bar = await openOverlay(browser, page, "k", () => barWindowWidth(browser.log, 1));
   const mark = readLog(browser.log).length;
   try {
     ps("postchars", bar.hwnd, "rfc1149.txt");

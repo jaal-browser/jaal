@@ -44,6 +44,7 @@ import {
   waitFor,
   watchForeground,
   barWindowWidth,
+  barFit,
 } from "./accept";
 import { CTRL, FOCUS, keyPress, pages as pagesOf, send, type Target } from "./devtools";
 
@@ -255,12 +256,13 @@ try {
     listed !== null && listed[1].includes("Hide sidebar") && listed[1].includes("Open history"),
     `${listed?.[1] ?? "none logged"}; ${shots.commands}`,
   );
-  // However many there are, the list scrolls past eight rows: the field,
-  // eight rows and the footer, 100 + 6 + 320 DIPs.
+  // However many there are, the list scrolls past eight rows: the field
+  // and the footer, the list's edge and padding, and eight rows, 87 + 9 +
+  // 320 DIPs. The bar's window adds its shadow's margin on each side.
   const tall = shared
     ? sharedRegion(main.hwnd, log, "command-bar")
     : children(main.hwnd).find((c) => c.hwnd === commandBar.hwnd);
-  const barHeight = tall ? Math.round((tall.rect.bottom - tall.rect.top) / scale) - (shared ? 0 : 256) : -1;
+  const barHeight = tall ? Math.round((tall.rect.bottom - tall.rect.top) / scale) - (shared ? 0 : 2 * (barFit(log)?.margin ?? Number.NaN)) : -1;
   record("address bar: the command list scrolls instead of growing past eight rows", barHeight > 0 && barHeight <= 426, `bar ${barHeight} DIPs tall`);
   record("address bar: command mode prompts for a command", fresh().includes("ui: bar placeholder Type a command"), shots.commands);
   ps("postchars", commandBar.hwnd, "pin");

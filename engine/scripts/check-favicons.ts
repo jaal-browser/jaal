@@ -7,6 +7,7 @@ import {
   EXE, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish,
   inBackground, profileDir, ps, readLog, record, sharedOverlayRequested,
   sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground,
+  barWindowWidth,
 } from "./accept";
 import { targets as allTargets } from "./devtools";
 import { DevTools } from "./daily-devtools";
@@ -166,7 +167,7 @@ async function composerAndLibrary(run: Run, theme: string) {
   ps("postclick", side.hwnd, px(68), px(192));
   const bar = await waitFor("the composer", 10_000, () => shared
     ? sharedRegion(main.hwnd, run.log, "command-bar")
-    : views().find((view) => Math.abs(view.rect.right - view.rect.left - px(876)) < 4),
+    : views().find((view) => Math.abs(view.rect.right - view.rect.left - barWindowWidth(run.log, scale)) < 4),
   );
   // Match the open tab by title so the favicon stays in the results.
   ps("postchars", bar.hwnd, "today");

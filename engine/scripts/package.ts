@@ -70,7 +70,7 @@ export function copyWindowsEngine(out: string, folder: string): string[] {
   const missing: string[] = [];
   for (const file of WINDOWS_APP_FILES) {
     if (existsSync(join(out, file))) cpSync(join(out, file), join(folder, file));
-    else missing.push(file);
+    else if (!file.endsWith(".sig")) missing.push(file);
   }
   // The version's assembly manifest, such as 156.0.8078.88.manifest.
   for (const file of readdirSync(out).filter((f) => /^\d+\.\d+\.\d+\.\d+\.manifest$/.test(f))) {

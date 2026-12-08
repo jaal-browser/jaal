@@ -40,6 +40,18 @@ The Windows release build needs about 60 GiB free; the workflow builds on the ru
 
 The macOS workflow can also stage and ad-hoc sign the app with `-f package_app=true`. That mode requires the native UI library to export both entry points before the workflow downloads Chromium. The hosted sidebar and native browser checks still need the [Mac port](engine-mac.md).
 
+## Widevine VMP signing on Windows
+
+The Windows engine enables Widevine support and lets Chromium's component updater fetch the CDM into the browser's data directory. The first scheduled update starts about a minute after launch. Reload the player if it checked for Widevine before the download finished. Review Widevine licensing with Google before distributing a build that uses the CDM. [Google Widevine overview](https://developers.google.com/widevine/drm/overview)
+
+Some services require Verified Media Path (VMP) before their license server will authorize playback. Castlabs reserves free EVS signing for its Electron releases. Custom Chromium builds like jaal need a commercial Third Party Labs (3PL) audit. [Castlabs EVS documentation](https://github.com/castlabs/electron-releases/wiki/EVS#3pl)
+
+1. Contact `3pl@castlabs.com` for the custom Chromium audit. Give Castlabs the jaal repository, Chromium pin, and the intended Windows distribution. Complete the audit and accept the applicable agreements with Castlabs. [Castlabs Widevine certification](https://castlabs.com/security/widevine-certification/)
+2. Install the EVS client with `python -m pip install castlabs-evs==1.3.3`. If you need an account, run `python -m castlabs_evs.account signup` and enter the code sent to your email. Give Castlabs the account name so it can enable 3PL access. Once enabled, run `python -m castlabs_evs.account reauth` to refresh your authorization. [EVS account and 3PL setup](https://github.com/castlabs/electron-releases/wiki/EVS)
+3. In the repository's **Settings → Secrets and variables → Actions**, add `EVS_ACCOUNT_NAME` and `EVS_PASSWD` as repository secrets. Use the approved EVS account name and password.
+4. Start **Engine (Windows)** by hand with `vmp_sign` checked. The CLI equivalent is `gh workflow run engine-windows.yml --repo jaal-browser/jaal -f vmp_sign=true`. The build enables CDM host verification, then uses `python -m castlabs_evs.vmp --no-ask sign --streaming <binary>` on `chrome.exe` and `chrome.dll`. If we Authenticode-sign those binaries in the future, do that before VMP signing. Keep `chrome.exe.sig` and `chrome.dll.sig` in the directory with `chrome.dll`. Both Windows installers carry those files. [EVS signing for custom builds](https://github.com/castlabs/electron-releases/wiki/EVS#signing-a-3pl-application)
+5. Install the signed artifact in a test profile. In the Castlabs lab, select the Production backend and click **Load Content**. Check the log for `PLATFORM_SOFTWARE_VERIFIED`, then test an authorized stream on the service you want to support. [Castlabs VMP Lab](https://castlabs.github.io/wv-vmp-lab/)
+
 ## Artifacts
 
 - `jaal-engine-<chromium>-<n>-<os>-<arch>` has the engine archive, SHA-256 and manifest. The manifest records source commits, ABI, args, UI library slot and per-file hashes.

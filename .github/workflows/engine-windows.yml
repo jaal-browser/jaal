@@ -94,6 +94,7 @@ jobs:
     outputs:
       version: ${{ steps.package.outputs.version }}
       app: ${{ steps.package.outputs.app }}
+      engine: ${{ steps.package.outputs.name }}
     defaults:
       run:
         shell: pwsh
@@ -240,7 +241,18 @@ jobs:
       # The last build folder for this Chromium and args file, so a change to
       # //jaal recompiles only what it touches (plus the final link).
       - name: Restore the build folder
+        id: out-cache
         if: inputs.reuse_out
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.JAAL_CHROMIUM_SRC }}\out\${{ inputs.args }}
+          key: out-windows-${{ steps.lock.outputs.commit }}-${{ inputs.args }}-${{ github.run_id }}
+          restore-keys: out-windows-${{ steps.lock.outputs.commit }}-${{ inputs.args }}-
+
+      # Run 48055091689 lost its restore to "Premature close" and compiled all
+      # 60,797 steps cold. A real miss costs this retry a second.
+      - name: Retry restoring the build folder
+        if: inputs.reuse_out && steps.out-cache.outputs.cache-matched-key == ''
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.JAAL_CHROMIUM_SRC }}\out\${{ inputs.args }}
@@ -435,6 +447,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: jaal-updates-windows-x64
@@ -445,40 +459,21 @@ jobs:
           name: ${{ needs.build.outputs.app }}
           path: zip
 
+      # The release keeps the engine and its symbols after the artifacts
+      # expire, for UI-only releases (docs/depot.md).
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.engine }}
+          path: release-engine/engine
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.engine }}-symbols
+          path: release-engine/symbols
+
       - name: Draft the release
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
           APP: ${{ needs.build.outputs.app }}
-        run: |
-          channel=stable
-          release_flags=()
-          if [[ "$VERSION" == *-* ]]; then
-            channel=alpha
-            release_flags+=(--prerelease)
-          fi
-
-          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "A release already exists for $VERSION. Review it and the artifacts from this run."
-            exit 1
-          fi
-
-          # Velopack lists the newly built files here. Earlier packages kept
-          # in updates/ for delta generation belong to their own releases.
-          manifest="assets.$channel.json"
-          filenames=$(jq -er '.[].RelativeFileName' "updates/$manifest")
-          assets=("updates/$manifest" "zip/$APP.zip" "zip/$APP.zip.sha256")
-          while IFS= read -r filename; do
-            assets+=("updates/$filename")
-          done <<< "$filenames"
-
-          index="releases.$channel.json"
-          # GithubSource merges the feeds from individual published releases.
-          jq -e --arg version "$VERSION" \
-            '{Assets: [.Assets[] | select(.Version == $version)]} | select(any(.Assets[]; .Type == "Full"))' \
-            "updates/$index" > "$index"
-          assets+=("$index")
-
-          gh release create "$VERSION" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
-            --draft --title "$VERSION" --target "$GITHUB_SHA" --generate-notes "${release_flags[@]}"
+        run: bash engine/scripts/draft-release.sh

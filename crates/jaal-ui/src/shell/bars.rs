@@ -123,6 +123,7 @@ impl Shell {
         }));
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn bar_context(&self, mode: BarMode) -> BarContext {
         let place_of = |tab: Tab| self.places.get(&tab).copied();
         let is_today = |tab: Tab| matches!(place_of(tab), Some(Place::Today(_)));

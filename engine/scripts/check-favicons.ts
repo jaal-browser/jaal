@@ -8,6 +8,7 @@ import {
   inBackground, profileDir, ps, readLog, record, sharedOverlayRequested,
   sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
+import { targets as allTargets } from "./devtools";
 import { DevTools } from "./daily-devtools";
 
 function icon(red: boolean): Uint8Array {
@@ -84,13 +85,7 @@ function start(theme: "light" | "dark") {
 
 type Run = ReturnType<typeof start>;
 const mainWindow = (run: Run) => topLevel(run.browser.pid).find((w) => w.owner === "0");
-const targets = (): { id: string; type: string; url: string }[] => {
-  try {
-    return JSON.parse(devToolsHttp(profile, "/json"));
-  } catch {
-    return [];
-  }
-};
+const targets = () => allTargets(profile);
 
 async function sidebar(run: Run) {
   const main = await waitFor("the browser window", 15_000, () => mainWindow(run));

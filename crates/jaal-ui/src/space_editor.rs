@@ -386,6 +386,7 @@ impl SpaceEditor {
             }))
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_pad(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
         let look = &self.space.look;
@@ -623,6 +624,7 @@ impl SpaceEditor {
             .child(step("presets-next", icons::FORWARD, 1, page + 1 < pages))
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_feel(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
         let grain = self.space.look.grain;
@@ -790,6 +792,7 @@ impl SpaceEditor {
             )
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_picker(&self, max_height: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
         let hue = self.space.look.accent_hue();
@@ -919,6 +922,7 @@ impl SpaceEditor {
 }
 
 impl Render for SpaceEditor {
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme.clone();
         let editor = cx.entity().downgrade();

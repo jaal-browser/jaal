@@ -93,7 +93,7 @@ pub struct FindBar {
 impl FindBar {
     /// Opens the bar over `tab`'s page with `text` in it, selected, and
     /// gives it keyboard focus. A non-empty `text` is searched at once.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "predates the slop gates")]
     pub fn open(
         shell: WeakEntity<Shell>,
         engine: Engine,
@@ -126,7 +126,7 @@ impl FindBar {
         Some((bar, view))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "predates the slop gates")]
     pub(crate) fn new(
         shell: WeakEntity<Shell>,
         engine: Engine,

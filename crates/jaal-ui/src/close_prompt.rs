@@ -86,7 +86,7 @@ pub struct ClosePrompt {
 }
 
 impl ClosePrompt {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "predates the slop gates")]
     pub fn open(
         shell: WeakEntity<Shell>,
         engine: Engine,

@@ -186,6 +186,7 @@ impl Shell {
         .into_any_element()
     }
 
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_download(&self, download: &Download, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.theme;
         let id = download.id;

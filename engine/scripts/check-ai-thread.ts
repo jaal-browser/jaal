@@ -3,9 +3,10 @@ import { Database } from "bun:sqlite";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish, inBackground, profileDir, ps, readLog, record,
+  EXE, children, closeDevToolsBrowser, devToolsFlag, finish, inBackground, profileDir, ps, readLog, record,
   sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
+import { CTRL, FOCUS, keyPress, pages, send } from "./devtools";
 import { REPO } from "./lib";
 
 const prompt = "In two short paragraphs, explain why browser tabs pile up and suggest one habit for a calmer sidebar. Give the answer directly, without tools or headings.";
@@ -72,40 +73,9 @@ async function composer(window: Awaited<ReturnType<typeof start>>, theme: string
 }
 
 async function openAsk() {
-  const url = await waitFor("loaded page for Ctrl+J", 10_000, () => {
-    const targets = devToolsHttp(profile, "/json");
-    if (!targets) return;
-    return JSON.parse(targets).find((target: { url: string }) => target.url === page)?.webSocketDebuggerUrl;
-  });
-  const socket = new WebSocket(url);
-  try {
-    await new Promise<void>((resolve, reject) => {
-      socket.onopen = () => resolve();
-      socket.onerror = reject;
-    });
-    const commands = [
-      { method: "Emulation.setFocusEmulationEnabled", params: { enabled: true } },
-      ...["rawKeyDown", "keyUp"].map((type) => ({
-        method: "Input.dispatchKeyEvent",
-        params: { type, windowsVirtualKeyCode: 0x4a, nativeVirtualKeyCode: 0x4a, modifiers: 2 },
-      })),
-    ];
-    for (const [index, command] of commands.entries()) {
-      const id = index + 1;
-      await new Promise<void>((resolve, reject) => {
-        socket.onerror = reject;
-        socket.onmessage = ({ data }) => {
-          const reply = JSON.parse(String(data));
-          if (reply.id !== id) return;
-          if (reply.error) reject(new Error(reply.error.message));
-          else resolve();
-        };
-        socket.send(JSON.stringify({ id, ...command }));
-      });
-    }
-  } finally {
-    socket.close();
-  }
+  const target = await waitFor("loaded page for Ctrl+J", 10_000, () =>
+    pages(profile).find((target) => target.url === page));
+  await send(target, [FOCUS, ...keyPress(0x4a, CTRL)]);
 }
 
 function answer() {

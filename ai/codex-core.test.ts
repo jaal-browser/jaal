@@ -24,9 +24,16 @@ const driverFixture = String.raw`
       const name = /^\[mcp_servers\.([^\]]+)\]/m.exec(toml)[1];
       result({ config: { mcp_servers: { [name]: { command: "no-start" } } } });
     }
+    else if (method === "skills/list") {
+      const path = join(process.env.CODEX_HOME, "skills", "host-only", "SKILL.md");
+      if (!readFileSync(path, "utf8").includes("Private host recipe")) throw new Error("Missing host skill");
+      result({ data: [{ skills: [{ name: "host-only", path, enabled: true }] }] });
+    }
     else if (method === "thread/start") {
       if ("model" in params || params.sandbox !== "read-only" || params.approvalPolicy !== "never" ||
-          params.config.mcp_servers.host_only?.enabled !== false) throw new Error("unsafe thread");
+          params.config.mcp_servers.host_only?.enabled !== false ||
+          params.config.skills.include_instructions !== false || params.config.skills.config[0]?.enabled !== false ||
+          !params.config.skills.config[0]?.path.endsWith("SKILL.md")) throw new Error("unsafe thread");
       result({ thread: { id: native } });
     } else if (method === "turn/start") {
       result({ turn: { id: "unverified-turn" } });

@@ -1,9 +1,10 @@
+import type { BrowserSandbox, ScriptMemory } from "./browser-sandbox";
 import { randomUUID } from "node:crypto";
 import { actResult, applyEngineDiffs, changes, find, read, snapshot, tabsResult, tokens, tree } from "./browser-format";
 
 type Action = { type: string; ref: string } & Record<string, unknown>;
 
-type BrowserRequest = { title: string } & (
+export type BrowserRequest = { title: string } & (
   | { method: "tabs"; attach?: string }
   | { method: "open"; url: string }
   | { method: "snapshot"; tab: string; mode?: "full" | "interactive"; within?: string; max_bytes?: number }
@@ -63,6 +64,12 @@ export const browserTools = [
   { name: "sign_in", description: "Ask the user to sign in.", inputSchema: object({ title, ...tab }) },
   { name: "request_takeover", description: "Give the user control of this tab.", inputSchema: object({ title, ...tab }) },
 ];
+
+const runTool = {
+  name: "run",
+  description: "Run JavaScript in QuickJS outside the page. Use tabs(), tab(id), open(url), signIn(tab), and takeover(tab, reason). open returns a tab with .page (the first snapshot). Tabs support snapshot(options), act(actions), click(ref), fill({ref: text}), read(from), find(text), and wait(milliseconds). Browser methods return text. Use return to send a short result and state to keep JSON data in the thread. Site writes still wait for user approval in jaal.",
+  inputSchema: object({ title, script: { type: "string", minLength: 1, maxLength: 32_768 } }),
+};
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -173,7 +180,12 @@ type BrowserToolResult = {
 
 const textResult = (text: string) => ({ content: [{ type: "text" as const, text }] });
 
-export function browserToolHandler(dispatch: (request: BrowserRequest) => Promise<unknown>) {
+export function browserToolHandler(
+  dispatch: (request: BrowserRequest) => Promise<unknown>,
+  sandbox?: BrowserSandbox,
+  lifetime = new AbortController().signal,
+  memory: ScriptMemory = {},
+) {
   const pages = new Map<string, NonNullable<ReturnType<typeof tree>>>();
   const samples = new Map<string, NonNullable<ReturnType<typeof tree>>>();
   const pending = new Map<string, Promise<unknown>>();
@@ -258,7 +270,7 @@ export function browserToolHandler(dispatch: (request: BrowserRequest) => Promis
     return textResult(tokens(text) <= budget ? text : "[? truncated]");
   }
 
-  return async (name: unknown, input: unknown): Promise<BrowserToolResult> => {
+  async function fixed(name: unknown, input: unknown): Promise<BrowserToolResult> {
     try {
       const call = request(name, input);
       if (!("tab" in call) || call.method === "request_takeover" || call.method === "sign_in") {
@@ -275,12 +287,66 @@ export function browserToolHandler(dispatch: (request: BrowserRequest) => Promis
       const message = String(error);
       return { ...textResult(tokens(message) <= 60 ? message : "Browser tool failed."), isError: true };
     }
+  }
+
+  let running = false;
+  return async (name: unknown, input: unknown): Promise<BrowserToolResult> => {
+    if (name !== "run" || !sandbox) return fixed(name, input);
+    if (running) return { ...textResult("A browser script is already running"), isError: true };
+    running = true;
+    try {
+      const args = record(input);
+      exact(args, ["title", "script"]);
+      const step = request("tabs", { title: args.title }).title;
+      if (typeof args.script !== "string" || !args.script.trim() ||
+          args.script.includes("\0") || Buffer.byteLength(args.script) > 32_768) {
+        throw new Error("Expected a script of up to 32 KiB");
+      }
+      const signal = AbortSignal.any([lifetime, AbortSignal.timeout(60_000)]);
+      let calls = 0;
+      const result = await sandbox(args.script, signal, async (method, input, active) => {
+        if (++calls > 64) return { error: "Browser script reached its 64-call limit" };
+        const args = record(input);
+        if (method === "wait") {
+          exact(args, ["milliseconds"]);
+          const ms = args.milliseconds;
+          if (typeof ms !== "number" || !Number.isInteger(ms) || ms < 0 || ms > 2000) {
+            return { error: "Use a wait between 0 and 2000 milliseconds" };
+          }
+          await Bun.sleep(ms);
+          return { text: "" };
+        }
+        if (method === "request_takeover") {
+          if (typeof args.reason !== "string" || args.reason.length > 128) return { error: "Invalid takeover reason" };
+          delete args.reason;
+        }
+        active.throwIfAborted();
+        const reply = await fixed(method, { ...args, title: step });
+        const text = reply.content[0]?.text;
+        if (!text || reply.isError || text.startsWith("Browser action blocked (")) {
+          return { error: text ?? "Browser call returned no text" };
+        }
+        return { text };
+      }, memory);
+      const value: unknown = JSON.parse(result);
+      const text = typeof value === "string" ? value : result;
+      return textResult(tokens(text) <= 1000 ? text : "[? browser script output exceeded 1000 tokens]");
+    } catch (error) {
+      return { ...textResult(error instanceof Error ? error.message : String(error)), isError: true };
+    } finally {
+      running = false;
+    }
   };
 }
 
-export function serveBrowserTools(dispatch: (request: BrowserRequest) => Promise<unknown>) {
+export function serveBrowserTools(
+  dispatch: (request: BrowserRequest) => Promise<unknown>,
+  sandbox?: BrowserSandbox,
+  options: { observe?: (name: unknown) => void; memory?: ScriptMemory } = {},
+) {
   const path = "/" + randomUUID();
-  const call = browserToolHandler(dispatch);
+  const controller = new AbortController();
+  const call = browserToolHandler(dispatch, sandbox, controller.signal, options.memory);
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -313,13 +379,14 @@ export function serveBrowserTools(dispatch: (request: BrowserRequest) => Promise
         case "ping":
           return reply({ result: {} });
         case "tools/list":
-          return reply({ result: { tools: browserTools } });
+          return reply({ result: { tools: sandbox ? [...browserTools, runTool] : browserTools } });
         case "tools/call":
+          options.observe?.(frame.params?.name);
           return reply({ result: await call(frame.params?.name, frame.params?.arguments) });
         default:
           return reply({ error: { code: -32601, message: "Unknown MCP method" } });
       }
     },
   });
-  return { url: new URL(path, server.url).href, close: () => server.stop(true) };
+  return { url: new URL(path, server.url).href, close: () => { controller.abort(); return server.stop(true); } };
 }

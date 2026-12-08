@@ -528,6 +528,7 @@ impl Shell {
         let composer_access = engine.refresh_composer(engine_window);
         let private_window = matches!(composer_access, Err(jaal_engine::Error::Denied));
         let learning_profile = composer_access.ok().and(profile_dir.as_deref());
+        let warm_ai = settings.ai_enabled && !private_window;
         let mut this = Self {
             engine,
             engine_window,
@@ -610,7 +611,7 @@ impl Shell {
             update_status: String::new(),
             #[cfg(target_os = "windows")]
             update_restart: crate::updates::Restart::default(),
-            ai: crate::ai::Ai::new(profile_dir.as_deref()),
+            ai: crate::ai::Ai::new(profile_dir.as_deref(), warm_ai),
             cleanup: cleanup::Cleanup::new(profile_dir.as_deref(), learning_profile.is_none(), cx),
             thread_view: None,
             selected_thread: None,
@@ -1689,7 +1690,6 @@ enum EventKind {
 
 #[cfg(test)]
 mod tests;
-
 #[cfg(all(test, feature = "mock-test"))]
 mod mock {
     mod tests {

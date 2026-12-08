@@ -9,8 +9,12 @@ use crate::composer::{Entry, Source};
 use crate::{find_bar::FindBar, log, overlay::Hosted, sidebar::Place};
 
 impl Shell {
+    fn ask_available(&self) -> bool {
+        self.settings.ai_enabled && self.ai.available()
+    }
+
     pub(super) fn ask_menu_entry(&self, tab: Tab) -> Option<crate::menu::Entry> {
-        (self.ai.available()
+        (self.ask_available()
             && self
                 .row_for(tab)
                 .is_some_and(|row| crate::ai::is_web_page(&row.url)))
@@ -40,7 +44,7 @@ impl Shell {
     fn open_bar(&mut self, mode: BarMode, ask_tab: Option<Tab>, cx: &mut Context<Self>) {
         if self.native_modal
             || self.layout_mode == Some(LayoutMode::PageAlone)
-            || (mode == BarMode::Ask && !self.ai.available())
+            || (mode == BarMode::Ask && !self.ask_available())
         {
             return;
         }
@@ -303,7 +307,7 @@ impl Shell {
             )
             .collect();
         BarContext {
-            ai_available: self.settings.ai_enabled && self.ai.available(),
+            ai_available: self.ask_available(),
             mode,
             tabs,
             close_targets,

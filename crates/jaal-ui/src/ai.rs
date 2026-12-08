@@ -166,7 +166,7 @@ pub(crate) fn is_web_page(url: &str) -> bool {
 }
 
 impl Ai {
-    pub fn new(profile: Option<&Path>) -> Self {
+    pub fn new(profile: Option<&Path>, warm: bool) -> Self {
         let mut this = Self {
             profile: profile.map(Path::to_owned),
             #[cfg(windows)]
@@ -176,8 +176,10 @@ impl Ai {
             threads: Vec::new(),
         };
         this.refresh();
+        #[cfg(not(windows))]
+        let _ = warm;
         #[cfg(windows)]
-        if let Some(profile) = &this.profile {
+        if warm && let Some(profile) = &this.profile {
             drop(windows::send(profile, json!({ "method": "warm" })));
         }
         this

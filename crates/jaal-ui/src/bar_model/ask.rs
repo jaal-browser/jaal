@@ -8,7 +8,7 @@ pub(crate) fn ask_row(text: &str, title: &str, keys: &'static str) -> Row {
         detail: if text.is_empty() {
             String::new()
         } else {
-            "Ask Codex in a new thread".into()
+            "Ask in a new thread".into()
         },
         kind: "Ask".into(),
         keys,

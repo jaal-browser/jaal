@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use super::{LayoutMode, Shell, Shortcut};
 use crate::bar_model::{self, ActiveTab, CommandState, OpenTab, Resume, Run, Site};
-use crate::command_bar::{BarContext, BarMode, CommandBar};
+use crate::command_bar::{BarContext, BarMode, CommandBar, fit::Fit};
 use crate::composer::{Entry, Source};
 use crate::{find_bar::FindBar, log, overlay::Hosted, sidebar::Place};
 
@@ -57,17 +57,17 @@ impl Shell {
         if ask_tab.is_some() {
             context.ask_tab = ask_tab;
         }
+        let fit = self.bar_fit();
         let owned_popup = self.shared_overlay
             && self
                 .info
-                .is_some_and(|info| info.client_width < crate::command_bar::BAR_WIDTH);
+                .is_some_and(|info| Fit::overflows(info.client_width));
         if self.engine.is_mock() || (self.shared_overlay && !owned_popup) {
             self.later_in_window(cx, move |this, window, cx| {
                 if matches!(mode, BarMode::NewTab | BarMode::Ask) && this.composer_input.is_none() {
                     return;
                 }
                 let theme = this.theme.clone();
-                let insets = (this.page_left(), this.page_right());
                 let bar = cx.new(|cx| {
                     CommandBar::new(
                         shell,
@@ -75,7 +75,7 @@ impl Shell {
                         this.engine_window,
                         context,
                         theme,
-                        insets,
+                        fit,
                         true,
                         window,
                         cx,
@@ -84,7 +84,10 @@ impl Shell {
                 crate::activate(window);
                 this.command_bar = Some(Hosted::inline(bar));
                 this.replay_composer_input(cx);
-                log(&format!("ui: command bar opened ({mode:?})"));
+                log(&format!(
+                    "ui: command bar opened ({mode:?}), {} wide, margin {}",
+                    fit.width, fit.margin
+                ));
                 cx.notify();
             });
             return;
@@ -95,14 +98,17 @@ impl Shell {
             self.engine_window,
             context,
             self.theme.clone(),
-            (self.page_left(), self.page_right()),
+            fit,
             owned_popup,
             cx,
         )
         .and_then(|(bar, view)| Hosted::attached(bar, view, cx));
         match bar {
             Some(bar) => {
-                log(&format!("ui: command bar opened ({mode:?})"));
+                log(&format!(
+                    "ui: command bar opened ({mode:?}), {} wide, margin {}",
+                    fit.width, fit.margin
+                ));
                 self.command_bar = Some(bar);
                 self.replay_composer_input(cx);
             }
@@ -155,6 +161,25 @@ impl Shell {
                 }
             });
         }));
+    }
+
+    /// The bar's width and place for this window's size and layout.
+    /// The window or the sidebar changed under an open bar: fit it again.
+    pub(super) fn refit_command_bar(&self, cx: &mut Context<Self>) {
+        let Some(bar) = self.command_bar.as_ref().map(|bar| bar.entity.clone()) else {
+            return;
+        };
+        let fit = self.bar_fit();
+        // A layout change can come from inside the bar's own update, such as
+        // a pick that opens the Library.
+        cx.defer(move |cx| bar.update(cx, |bar, cx| bar.set_fit(fit, cx)));
+    }
+
+    fn bar_fit(&self) -> Fit {
+        let (width, height) = self.info.map_or((i32::MAX, i32::MAX), |info| {
+            (info.client_width, info.client_height)
+        });
+        Fit::new(self.page_left(), self.page_right(), width, height)
     }
 
     #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
@@ -213,6 +238,8 @@ impl Shell {
                 .map(|saved| site(Place::Pinned(saved.id), saved)),
         );
 
+        let now = crate::library::now();
+        let offset = crate::library::local_offset();
         let resume = self
             .library
             .tasks
@@ -231,12 +258,7 @@ impl Shell {
                         last.title.clone()
                     },
                     url: last.url.clone(),
-                    kind: match (&task.later, task.how) {
-                        (Some(later), _) => format!("Later \u{b7} {}", later.label),
-                        (None, crate::library::How::Archived) => "Archived".into(),
-                        (None, _) if task.kept => "Saved".into(),
-                        (None, _) => "Closed".into(),
-                    },
+                    kind: library_label(task, now, offset),
                 })
             })
             .take(bar_model::MAX_CONTINUE)
@@ -274,20 +296,23 @@ impl Shell {
             })
             .chain(self.library.tasks.iter().rev().filter_map(|task| {
                 let last = task.last_page()?;
-                Some(Entry::new(
-                    if task.later.is_some() {
-                        Source::Later
-                    } else if task.saved {
-                        Source::Saved
-                    } else {
-                        Source::Journal
-                    },
-                    task.title.clone(),
-                    last.url.clone(),
-                    bar_model::Pick::Reopen(task.id),
-                    1,
-                    task.closed,
-                ))
+                Some(
+                    Entry::new(
+                        if task.later.is_some() {
+                            Source::Later
+                        } else if task.saved {
+                            Source::Saved
+                        } else {
+                            Source::Journal
+                        },
+                        task.title.clone(),
+                        last.url.clone(),
+                        bar_model::Pick::Reopen(task.id),
+                        1,
+                        task.closed,
+                    )
+                    .with_label(library_label(task, now, offset)),
+                )
             }))
             .chain(
                 self.downloads
@@ -321,15 +346,41 @@ impl Shell {
             sites,
             resume,
             commands,
-            space_name: space.name.clone(),
-            space_icon: space.icon.clone(),
-            space_hue: space.look.accent_hue(),
             ask_tab: self
                 .active_row()
                 .filter(|row| crate::ai::is_web_page(&row.url))
                 .map(|row| row.tab),
             this_tab: active,
+            providers: self.signed_in_providers().cloned().collect(),
+            providers_known: self.providers.is_some(),
+            default_model: self.ai_choice(),
         }
+    }
+
+    /// The bar's Library row and Ctrl+Shift+Enter: the Library at
+    /// `section`, with `query` in its search.
+    pub fn open_library_query(
+        &mut self,
+        section: crate::library_view::Section,
+        query: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_library(section, cx);
+        self.later_in_window(cx, move |this, _, cx| {
+            if let Some(library) = &this.library_view {
+                let query = query.clone();
+                match library.child {
+                    Some((window, _)) => {
+                        cx.defer(move |cx| {
+                            let _ = window.update(cx, |view, _, cx| view.search_for(query, cx));
+                        });
+                    }
+                    None => library
+                        .entity
+                        .update(cx, |view, cx| view.search_for(query, cx)),
+                }
+            }
+        });
     }
 
     /// Runs a command the bar picked, once the bar's own update is over:
@@ -479,5 +530,105 @@ impl Shell {
             self.refocus_page(cx);
         }
         cx.notify();
+    }
+}
+
+/// What a Library entry says at the right of its row: "Closed 4:20 PM",
+/// "Closed yesterday", "Closed Dec 3", or "Later · 6:00 PM".
+pub(crate) fn library_label(task: &crate::library::Task, now: i64, offset: i64) -> String {
+    use crate::library::{How, clock_12, day_label};
+    if let Some(later) = &task.later {
+        let when = if later.wake == crate::library::NEVER {
+            "someday".into()
+        } else if day_label(later.wake, now, offset) == "Today" {
+            clock_12(later.wake, offset)
+        } else if (later.wake + offset).div_euclid(86_400) - (now + offset).div_euclid(86_400) == 1
+        {
+            "tomorrow".into()
+        } else {
+            later.label.to_lowercase()
+        };
+        return format!("Later \u{b7} {when}");
+    }
+    if task.saved {
+        return "Saved".into();
+    }
+    let verb = if task.how == How::Archived {
+        "Archived"
+    } else {
+        "Closed"
+    };
+    match day_label(task.closed, now, offset).as_str() {
+        "Today" => format!("{verb} {}", clock_12(task.closed, offset)),
+        "Yesterday" => format!("{verb} yesterday"),
+        day => format!("{verb} {day}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::library_label;
+    use crate::library::{NEVER, Task};
+    use serde_json::json;
+
+    // 2024-07-02 15:00 UTC, a Tuesday; offsets are 0 here.
+    const NOW: i64 = 1_719_878_400 + 15 * 3600;
+    const HOUR: i64 = 3600;
+
+    fn task(closed: i64, how: &str, later: Option<(i64, &str)>, saved: bool) -> Task {
+        serde_json::from_value(json!({
+            "id": 1, "title": "Notes", "named": "longest", "space": 1,
+            "pages": [{ "url": "https://notes.example/", "title": "Notes" }],
+            "opened": closed - 60, "closed": closed, "how": how, "saved": saved,
+            "later": later.map(|(wake, label)| json!({ "wake": wake, "label": label, "count": 1 })),
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn library_rows_say_when_they_closed_or_come_back() {
+        let label = |task: &Task| library_label(task, NOW, 0);
+        assert_eq!(
+            label(&task(NOW - 2 * HOUR, "closed", None, false)),
+            "Closed 1:00 PM"
+        );
+        assert_eq!(
+            label(&task(NOW - 24 * HOUR, "closed", None, false)),
+            "Closed yesterday"
+        );
+        assert_eq!(
+            label(&task(NOW - 30 * 24 * HOUR, "archived", None, false)),
+            "Archived Jun 2"
+        );
+        assert_eq!(label(&task(NOW, "closed", None, true)), "Saved");
+        let evening = NOW + 3 * HOUR;
+        assert_eq!(
+            label(&task(
+                NOW,
+                "snoozed",
+                Some((evening, "This evening")),
+                false
+            )),
+            "Later \u{b7} 6:00 PM"
+        );
+        let tomorrow = NOW + 18 * HOUR;
+        assert_eq!(
+            label(&task(NOW, "snoozed", Some((tomorrow, "Tomorrow")), false)),
+            "Later \u{b7} tomorrow"
+        );
+        let saturday = NOW + 4 * 24 * HOUR;
+        assert_eq!(
+            label(&task(
+                NOW,
+                "snoozed",
+                Some((saturday, "This weekend")),
+                false
+            )),
+            "Later \u{b7} this weekend"
+        );
+        assert_eq!(
+            label(&task(NOW, "snoozed", Some((NEVER, "Indefinitely")), false)),
+            "Later \u{b7} someday"
+        );
     }
 }

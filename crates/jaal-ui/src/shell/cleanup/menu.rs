@@ -65,11 +65,7 @@ impl Shell {
             .items_center()
             .justify_center()
             .rounded(px(ui::BUTTON_RADIUS))
-            .text_size(px(if narrow {
-                ui::COMPACT_CAPTION
-            } else {
-                ui::CAPTION
-            }))
+            .caption()
             .hover(|row| row.bg(theme.fill_hover));
         let button = match style {
             CleanupButtonStyle::Quiet => button.text_color(theme.ink_2),
@@ -77,7 +73,7 @@ impl Shell {
             CleanupButtonStyle::Primary => button
                 .bg(theme.accent)
                 .text_color(theme.on_accent)
-                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .strong()
                 .hover(|row| row.bg(theme.accent).opacity(0.88)),
         };
         self.cleanup_control(button, label.clone(), cx, action)
@@ -98,7 +94,7 @@ impl Shell {
             .when(self.sidebar_width() <= 200, |row| {
                 row.px(px(ui::BUTTON_RADIUS)).gap(px(ui::GAP * 1.5))
             })
-            .text_size(px(ui::CAPTION))
+            .caption()
             .child(
                 svg()
                     .path(icon)

@@ -88,6 +88,8 @@ impl Shell {
             && self.applied_reach == reach
             && self.applied_right == right
         {
+            // The same layout in a resized window.
+            self.refit_command_bar(cx);
             return;
         }
         self.applied_right = right;
@@ -150,6 +152,7 @@ impl Shell {
         if mode == LayoutMode::PageAlone {
             self.close_command_bar(false, cx);
         }
+        self.refit_command_bar(cx);
         cx.notify();
     }
 

@@ -183,7 +183,6 @@ const SLIDE_SHADOW: i32 = 24;
 
 const HIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(350);
 
-const HISTORY_URL: &str = "chrome://history";
 const CLEAR_DATA_URL: &str = "chrome://settings/clearBrowserData";
 
 pub fn split_url(url: &str) -> (String, String) {
@@ -1035,7 +1034,7 @@ impl Shell {
                 }
             }
             Shortcut::ReopenClosedTab => self.reopen_closed_tab(cx),
-            Shortcut::ShowHistory => self.open_tab(HISTORY_URL, cx),
+            Shortcut::ShowHistory => self.open_library(crate::library_view::Section::History, cx),
             Shortcut::Find => self.open_find_bar(cx),
             Shortcut::ToggleSidebar => self.toggle_sidebar(cx),
             Shortcut::FindNext | Shortcut::FindPrevious => {

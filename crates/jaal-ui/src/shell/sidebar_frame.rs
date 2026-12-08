@@ -546,10 +546,7 @@ impl Render for Shell {
             .as_ref()
             .filter(|bar| bar.child.is_none())
             .map(|bar| {
-                let placement = bar
-                    .entity
-                    .read(cx)
-                    .placement((self.page_left(), self.page_right()));
+                let placement = bar.entity.read(cx).placement();
                 gpui::deferred(overlay::place(window, placement).child(bar.entity.clone()))
                     .with_priority(4)
             });

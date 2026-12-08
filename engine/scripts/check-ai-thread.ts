@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   EXE, children, closeDevToolsBrowser, devToolsFlag, finish, inBackground, profileDir, ps, readLog, record,
   sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground,
+  barWindowWidth,
 } from "./accept";
 import { CTRL, FOCUS, keyPress, pages, send } from "./devtools";
 import { REPO } from "./lib";
@@ -56,7 +57,7 @@ async function start(theme: "light" | "dark") {
 async function openedBar(window: Awaited<ReturnType<typeof start>>) {
   const { main, scale, views } = window;
   return waitFor("command bar", 8_000, () => shared ? sharedRegion(main.hwnd, log, "command-bar")
-    : views().find((view) => Math.abs(view.rect.right - view.rect.left - 876 * scale) < 4));
+    : views().find((view) => Math.abs(view.rect.right - view.rect.left - barWindowWidth(log, scale)) < 4));
 }
 
 async function composer(window: Awaited<ReturnType<typeof start>>, theme: string) {

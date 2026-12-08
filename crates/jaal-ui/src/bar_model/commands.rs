@@ -131,8 +131,15 @@ pub fn commands(state: &CommandState) -> Vec<Command> {
         command(
             Run::Shortcut(Shortcut::ShowHistory),
             "Open history",
-            "visited pages",
+            "visited pages library journal",
             "Ctrl H",
+            icons::CLOCK,
+        ),
+        command(
+            Run::OpenPage("chrome://history"),
+            "Chrome history",
+            "visited pages chrome://history",
+            "",
             icons::CLOCK,
         ),
         command(

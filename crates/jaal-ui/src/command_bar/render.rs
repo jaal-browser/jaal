@@ -8,10 +8,10 @@ use gpui::{AnimationExt, AnyElement, Context, Window, div, prelude::*, px, svg};
 use jaal_engine::Tab;
 
 use super::{
-    AcceptCompletion, AskDraft, BAR_RADIUS, BAR_WIDTH, BLUR, BarMode, CONTEXT, ChooseModel,
-    CommandBar, Disposition, FOOTER_HEIGHT, INPUT_HEIGHT, LIST_PADDING, MARGIN, OpenInBackground,
-    OpenInNewTab, SearchLibrary, SelectNext, SelectPrevious, TILE_GAP, TILE_ROW_PADDING,
-    TILE_WIDTH, bar_height, glass_shadow,
+    AcceptCompletion, AskDraft, BAR_RADIUS, BLUR, BarMode, CONTEXT, ChooseModel, CommandBar,
+    Disposition, FOOTER_HEIGHT, INPUT_HEIGHT, LIST_PADDING, MARGIN, OpenInBackground, OpenInNewTab,
+    SearchLibrary, SelectNext, SelectPrevious, TILE_GAP, TILE_ROW_PADDING, bar_height,
+    glass_shadow,
 };
 use crate::bar_model::{self, Block, Chip, Lead, Pick, Row, Tile};
 use crate::theme::{self, TypeScale, radius, size, space};
@@ -83,7 +83,9 @@ impl CommandBar {
             .gap(px(space::S2))
             .caption()
             .text_color(if selected { theme.ink_2 } else { theme.ink_3 })
-            .when(!row.kind.is_empty(), |end| end.child(row.kind.clone()))
+            .when(!row.kind.is_empty() && !self.fit.compact(), |end| {
+                end.child(row.kind.clone())
+            })
             .when(!row.keys.is_empty(), |end| {
                 end.child(ui::keycap(row.keys, theme))
             })
@@ -182,7 +184,7 @@ impl CommandBar {
             Lead::Glyph(_) => ("", None),
         };
         div()
-            .w(px(TILE_WIDTH))
+            .w(px(self.fit.tile_width()))
             .flex_none()
             .flex()
             .flex_col()
@@ -321,7 +323,7 @@ impl CommandBar {
             .gap(px(space::S3))
             .caption()
             .text_color(theme.ink_3)
-            .children(left)
+            .children(left.filter(|_| !self.fit.compact()))
             .child(div().flex_1())
             .when_some(enter.filter(|word| !word.is_empty()), |footer, word| {
                 footer.child(hint("\u{21b5}", word))
@@ -551,7 +553,7 @@ impl Render for CommandBar {
             .p(px(MARGIN as f32))
             .children(glass_shadow(
                 MARGIN as f32,
-                BAR_WIDTH as f32,
+                self.fit.width as f32,
                 height,
                 BAR_RADIUS,
                 theme.glass_shadow.clone(),

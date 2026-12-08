@@ -310,13 +310,13 @@ async function composer(
   from = lines();
   ps("postkey", bar.hwnd, "enter");
   ps("postkey", bar.hwnd, "enter");
-  await waitFor("two tabs given", 5_000, () => (since(from).match(/ui: bar mentioned/g) ?? []).length >= 2);
+  await waitFor("two tabs given", 15_000, () => (since(from).match(/ui: bar mentioned/g) ?? []).length >= 2);
   await shot("mention-chips");
   // The model chip ends the field's row: its chevron is 20 DIPs in from
   // the bar's right edge (margin 128, padding 12).
   from = lines();
   ps("postclick", bar.hwnd, px(876 - 128 - 12 - 12), px(128 + 1 + 26));
-  await waitFor("the model list", 5_000, () => since(from).includes("ui: bar model list true"));
+  await waitFor("the model list", 15_000, () => since(from).includes("ui: bar model list true"));
   await shot("models");
   await close(bar);
 }

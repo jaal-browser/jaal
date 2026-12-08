@@ -13,20 +13,20 @@
 //
 // Like the checks, it never takes the foreground: clicks are posted to the
 // windows. Set JAAL_ENGINE_OUT to an engine mirror to shoot a worktree's UI.
-// It holds the checks' desktop lock (accept.ts), runs one browser at a time,
-// waits for 3 GiB of free memory before each, and stops each one by its PID
-// when its pictures are taken, or when the script ends early.
+// It runs one browser at a time: before each it waits for 3 GiB of free
+// memory, then takes the checks' desktop lock (accept.ts), and it stops the
+// browser by its PID and lets the lock go when its pictures are taken.
 
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { freemem } from "node:os";
 import { join, resolve } from "node:path";
 import {
   EXE,
   children,
   devToolsFlag,
   devToolsHttp,
+  holdDesktopWhenFree,
   inBackground,
   profileDir,
   ps,
@@ -182,10 +182,7 @@ async function shoot({ theme, width, height }: Shot) {
   );
   const log = join(profile, "..", `screens-${name}.log`);
   rmSync(log, { force: true });
-  while (freemem() < 3 * 1024 ** 3) {
-    console.log(`waiting for 3 GiB of free memory (${(freemem() / 1024 ** 3).toFixed(1)} GiB)`);
-    await sleep(10_000);
-  }
+  const releaseDesktop = await holdDesktopWhenFree(3 * 1024 ** 3);
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
     env: {
       ...process.env,
@@ -266,6 +263,7 @@ async function shoot({ theme, width, height }: Shot) {
   } finally {
     stopTree(browser.pid);
     running = undefined;
+    releaseDesktop();
   }
 }
 

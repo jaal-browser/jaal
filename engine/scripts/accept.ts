@@ -2,7 +2,7 @@
 // window through win-input.ps1, and starting and stopping the engine.
 
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { freemem, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { ENGINE, REPO, chromiumSrc } from "./lib";
 import { holdHeavy } from "./slot";
@@ -24,9 +24,11 @@ if (isBrowserCheck) await holdHeavy(`browser check: ${entry}`);
 let checkArtifacts: string | undefined;
 let inputWorker: { request: string; reply: string; errors: string } | undefined;
 
+const DESKTOP_LOCK = join(tmpdir(), "jaal-checks.lock");
+
 /// Keep the foreground acceptance and benchmark runs out of each other's way.
-function holdDesktopLock() {
-  const lock = join(tmpdir(), "jaal-checks.lock");
+/// Returns a function that lets go; exiting lets go too.
+function holdDesktopLock(lock = DESKTOP_LOCK): () => void {
   const owner = join(lock, "pid");
   const alive = (pid: number) => {
     try {
@@ -58,14 +60,33 @@ function holdDesktopLock() {
       Bun.sleepSync(1000);
     }
   }
-  process.on("exit", () => {
+  const release = () => {
     if (existsSync(owner) && readFileSync(owner, "utf8") === String(process.pid)) {
       rmSync(lock, { recursive: true, force: true });
     }
-  });
+  };
+  process.on("exit", release);
+  return release;
 }
 
-if (/^(acceptance|bench)/.test(entry) || entry === "check-daily.ts" || entry === "screens.ts") holdDesktopLock();
+if (/^(acceptance|bench)/.test(entry) || entry === "check-daily.ts") holdDesktopLock();
+
+/// Waits until `bytes` of memory are free, then takes the desktop lock and
+/// returns the function that lets it go. The lock waits for the memory, not
+/// the other way round: a run waiting on memory while it held the lock kept
+/// every other browser check out for an hour.
+export async function holdDesktopWhenFree(
+  bytes: number,
+  options: { lock?: string; free?: () => number; wait?: (ms: number) => Promise<void> } = {},
+): Promise<() => void> {
+  const free = options.free ?? freemem;
+  const wait = options.wait ?? ((ms: number) => Bun.sleep(ms));
+  while (free() < bytes) {
+    console.log(`waiting for ${(bytes / 1024 ** 3).toFixed(0)} GiB of free memory (${(free() / 1024 ** 3).toFixed(1)} GiB)`);
+    await wait(10_000);
+  }
+  return holdDesktopLock(options.lock);
+}
 
 export type Rect = { left: number; top: number; right: number; bottom: number };
 

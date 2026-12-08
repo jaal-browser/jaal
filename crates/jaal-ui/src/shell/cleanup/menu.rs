@@ -2,7 +2,7 @@ use super::apply::moved_title;
 use super::*;
 
 impl Shell {
-    pub(in crate::shell) fn cleanup_control(
+    fn cleanup_control(
         &self,
         base: Stateful<gpui::Div>,
         label: gpui::SharedString,
@@ -35,7 +35,7 @@ impl Shell {
             .on_click(cx.listener(move |shell, _, window, cx| action(shell, window, cx)))
     }
 
-    pub(in crate::shell) fn cleanup_button(
+    pub(super) fn cleanup_button(
         &self,
         id: impl Into<gpui::ElementId>,
         label: impl Into<gpui::SharedString>,
@@ -45,7 +45,7 @@ impl Shell {
         self.cleanup_button_styled(id, label, CleanupButtonStyle::Quiet, cx, action)
     }
 
-    pub(in crate::shell) fn cleanup_button_styled(
+    pub(super) fn cleanup_button_styled(
         &self,
         id: impl Into<gpui::ElementId>,
         label: impl Into<gpui::SharedString>,
@@ -79,7 +79,7 @@ impl Shell {
             .child(div().truncate().child(label))
     }
 
-    pub(in crate::shell) fn cleanup_menu_row(
+    fn cleanup_menu_row(
         &self,
         id: &'static str,
         label: &'static str,

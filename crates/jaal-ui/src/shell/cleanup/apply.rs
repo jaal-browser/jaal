@@ -53,7 +53,7 @@ pub(super) fn undo_moves(
 }
 
 impl Shell {
-    pub(in crate::shell) fn cleanup_move_is_current(&self, source: Id, item: &Move) -> bool {
+    pub(super) fn cleanup_move_is_current(&self, source: Id, item: &Move) -> bool {
         cleanup_space(&self.layout, source)
             && self.places.get(&item.candidate.tab) == Some(&Place::Today(source))
             && cleanup_space(&self.layout, item.destination)
@@ -68,7 +68,7 @@ impl Shell {
                 })
     }
 
-    pub(in crate::shell) fn show_cleanup_preview(
+    pub(super) fn show_cleanup_preview(
         &mut self,
         source: Id,
         mut moves: Vec<Move>,
@@ -101,14 +101,14 @@ impl Shell {
         cx.notify();
     }
 
-    pub(in crate::shell) fn apply_cleanup(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn apply_cleanup(&mut self, cx: &mut Context<Self>) {
         if let Some(Panel::Preview { source, moves }) = self.cleanup.panel.take() {
             self.apply_cleanup_moves(source, moves, false);
         }
         cx.notify();
     }
 
-    pub(in crate::shell) fn place_cleanup_tab(&mut self, item: &Move, folder: Option<Id>) -> Place {
+    fn place_cleanup_tab(&mut self, item: &Move, folder: Option<Id>) -> Place {
         let tab = item.candidate.tab;
         let place = if let Some(folder) = folder {
             let saved = self.saved_from_tab(tab);
@@ -130,12 +130,7 @@ impl Shell {
         place
     }
 
-    pub(in crate::shell) fn apply_cleanup_moves(
-        &mut self,
-        source: Id,
-        moves: Vec<Move>,
-        staged: bool,
-    ) {
+    pub(super) fn apply_cleanup_moves(&mut self, source: Id, moves: Vec<Move>, staged: bool) {
         self.cleanup.panel = None;
         if !moves
             .iter()
@@ -192,7 +187,7 @@ impl Shell {
         self.save_layout();
     }
 
-    pub(in crate::shell) fn undo_cleanup(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn undo_cleanup(&mut self, cx: &mut Context<Self>) {
         if let Some(undo) = self.cleanup.undo.take()
             && cleanup_space(&self.layout, undo.source)
         {

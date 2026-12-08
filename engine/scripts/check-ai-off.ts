@@ -100,6 +100,10 @@ async function exercise(theme: "light" | "dark") {
       catch { return undefined; }
     });
     cdp = await DevTools.connect(endpoint);
+    await waitFor("fixture tab", 10_000, () => {
+      const targets: { url: string }[] = JSON.parse(devToolsHttp(profile, "/json"));
+      return targets.some((target) => target.url === startPage);
+    });
     const tab = (await cdp.pages()).find((page) => page.url === startPage);
     assert(tab, "the fixture tab opened");
     const page = await cdp.page(tab.targetId);

@@ -363,14 +363,12 @@ typedef struct jaal_event {
   const char* title;
   uint8_t loading;
   uint8_t active;
-  // Added in 1.1. Check `struct_size` before reading them from an older
-  // engine.
+  // Check `struct_size` before reading fields added in 1.1.
   // JAAL_EVENT_KEY: a Windows virtual-key code and JAAL_MOD_* bits.
   uint32_t key_code;
   uint32_t modifiers;
   uint8_t key_reserved;
-  // JAAL_EVENT_WINDOW_STATE: the client area in DIPs, physical pixels per
-  // DIP, and whether the window is the active one.
+  // JAAL_EVENT_WINDOW_STATE: client area in DIPs, scale and activation.
   uint8_t window_active;
   jaal_window_state window_state;
   int32_t client_width;

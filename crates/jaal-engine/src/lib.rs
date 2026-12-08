@@ -812,8 +812,7 @@ pub enum Event {
     QuitCancelled,
     WindowClosed(Window),
     TabInserted(TabState),
-    /// A tab left its window. `window_closing` is true when the window is
-    /// closing all its tabs: it closed, or the app is quitting.
+    /// A tab left its window, possibly during shutdown or before a page committed.
     TabRemoved {
         tab: Tab,
         window_closing: bool,
@@ -990,7 +989,6 @@ unsafe fn event_from_raw_for_abi(event: *const sys::jaal_event, abi_minor: u32) 
     let has_favicon_data = abi_minor >= FAVICON_ABI_MINOR
         && size
             >= std::mem::offset_of!(sys::jaal_event, favicon_png_size) + std::mem::size_of::<u32>();
-    // Only these two kinds carry an index; the field is 0 on the others.
     let carries_index = matches!(
         field!(kind),
         sys::jaal_event_kind::JAAL_EVENT_TAB_INSERTED | sys::jaal_event_kind::JAAL_EVENT_TAB_MOVED

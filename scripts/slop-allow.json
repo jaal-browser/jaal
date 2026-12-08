@@ -1,7 +1,7 @@
 {
   "files": {
     "crates/jaal-engine/src/lib.rs": 2203,
-    "crates/jaal-engine/src/tests.rs": 2357,
+    "crates/jaal-engine/src/tests.rs": 2313,
     "crates/jaal-ui/src/bar_model.rs": 1051,
     "crates/jaal-ui/src/command_bar.rs": 1115,
     "crates/jaal-ui/src/library.rs": 876,
@@ -9,7 +9,7 @@
     "crates/jaal-ui/src/onboarding/import.rs": 1526,
     "crates/jaal-ui/src/onboarding/mod.rs": 1135,
     "crates/jaal-ui/src/onboarding/sound.rs": 992,
-    "crates/jaal-ui/src/shell.rs": 1988,
+    "crates/jaal-ui/src/shell.rs": 1923,
     "crates/jaal-ui/src/shell/library_ops.rs": 823,
     "crates/jaal-ui/src/shell/sidebar_view.rs": 2203,
     "crates/jaal-ui/src/space_editor.rs": 1077,

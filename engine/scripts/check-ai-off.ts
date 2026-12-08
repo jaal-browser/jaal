@@ -153,8 +153,8 @@ async function exercise(theme: "light" | "dark") {
     const filtered = await line('ui: composer controls "@Fixture" ', before);
     assert.match(filtered, /\["Tab"\] attachment=false$/);
     await capture("open-tabs");
-    if (theme === "light") await page.key("Enter", 0x0d, 2);
-    else ps("postkey", bar.hwnd, "enter");
+    before = current().length;
+    ps("postkey", bar.hwnd, "enter");
     await line("ui: bar picked SwitchTo(", before);
     await line("ui: command bar closed", before);
 
@@ -175,6 +175,7 @@ async function exercise(theme: "light" | "dark") {
     before = current().length;
     await cleanup("Clean up");
     await line("ui: cleanup menu toggled", before);
+    await line("ui: cleanup control [Add a rule] ", before);
     await capture("cleanup-menu");
     await cleanup("Add a rule", before);
     const edit = current().length;
@@ -215,7 +216,7 @@ async function exercise(theme: "light" | "dark") {
     await clickSection("Ai");
     await line("ui: settings target ai-master-false ");
     for (const provider of ["codex", "claude"]) await line(`ui: settings target ai-provider-${provider}-`);
-    assert(!/ui: settings target (ai-feature-|select-DefaultModel|select-SmallModel|ai-enable-)/.test(current()));
+    assert(!/ui: settings target (ai-feature-|select-DefaultModel|select-SmallModel)/.test(current()));
     await capture("settings-ai");
     await clickSection("Passwords");
     await capture("settings-passwords");

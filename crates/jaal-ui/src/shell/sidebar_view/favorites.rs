@@ -32,6 +32,7 @@ impl Shell {
                 "Close tab",
                 Action::CloseTab(tab),
             ));
+            entries.extend(self.ask_menu_entry(tab));
         }
         entries
     }

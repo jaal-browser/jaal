@@ -193,6 +193,7 @@ fn run(args: &[&str], profile: &Path) -> Result<Vec<u8>, String> {
     let output = command
         .output()
         .map_err(|error| format!("Couldn't start jaal AI ({error})."))?;
+    crate::log("ui: AI one-shot process ran");
     if !output.status.success() {
         return Err("jaal AI couldn't check the providers.".into());
     }

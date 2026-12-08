@@ -189,6 +189,9 @@ fn evening_date() -> Option<(i16, i8, i8)> {
 }
 
 impl Shell {
+    pub(super) fn dismiss_cleanup_panel(&mut self) {
+        self.cleanup.panel = None;
+    }
     fn cleanup_candidate(&self, tab: Tab) -> Option<Candidate> {
         let row = self.row_for(tab)?;
         let mut url = url::Url::parse(&row.url).ok()?;
@@ -395,7 +398,7 @@ impl Shell {
                 &candidate,
                 &self.layout,
                 &self.cleanup.prefs.rules,
-                !self.settings.ai.cleanup_on() || private_site,
+                private_site,
             ) {
                 moves.extend(rule_move(&candidate, source, rule));
             } else if private_site {

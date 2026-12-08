@@ -233,12 +233,11 @@ impl Shell {
                     .filter_map(|(_, node)| self.tab_for(Place::Pinned(node.id()))),
             );
         }
-        for thread in self
-            .ai
-            .threads
-            .iter()
-            .filter(|thread| !thread.closed && thread.space == self.layout.active_space)
-        {
+        for thread in self.ai.threads.iter().filter(|thread| {
+            self.settings.ai.threads_on()
+                && !thread.closed
+                && thread.space == self.layout.active_space
+        }) {
             order.extend(self.owned_thread_tabs(thread));
         }
         order.extend(self.today_tabs(self.layout.active_space));
@@ -264,21 +263,6 @@ impl Shell {
             self.shelve_thread(&id, cx);
         }
         cx.notify();
-    }
-
-    /// A space's Today tabs, with new tabs first while Chromium moves them.
-    pub(super) fn today_tabs(&self, space: Id) -> Vec<Tab> {
-        self.new_today
-            .iter()
-            .rev()
-            .chain(
-                self.strip
-                    .iter()
-                    .filter(|tab| !self.new_today.contains(tab)),
-            )
-            .copied()
-            .filter(|tab| self.places.get(tab) == Some(&Place::Today(space)))
-            .collect()
     }
 
     /// Writes the layout, with each open tab's place in tab order. Not while
@@ -566,7 +550,6 @@ impl Shell {
         (!folders.is_empty())
             .then(|| Entry::submenu(Some(icons::FOLDER), "Move to folder", folders))
     }
-
     fn tab_menu(&self, tab: Tab) -> Vec<Entry> {
         let row = self.row_for(tab);
         let url = row.map(|row| row.url.clone()).unwrap_or_default();
@@ -608,9 +591,9 @@ impl Shell {
             Entry::item(Some(icons::CLOSE), "Close tab", Action::CloseTab(tab))
                 .with_shortcut(crate::shortcut_label("Ctrl+W")),
         );
+        entries.extend(self.ask_menu_entry(tab));
         entries
     }
-
     /// The menu of the sidebar's empty room.
     pub(super) fn sidebar_menu(&self) -> Vec<Entry> {
         let right = self.layout.sidebar_right;
@@ -697,6 +680,7 @@ impl Shell {
                 "Unload",
                 Action::UnloadTab(tab),
             ));
+            entries.extend(self.ask_menu_entry(tab));
         }
         entries
     }
@@ -717,13 +701,13 @@ impl Shell {
         }
         entries
     }
-
     pub fn run_menu_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         log(&format!("ui: menu {action:?}"));
         match action {
             Action::Settings => {
                 self.open_settings(crate::settings::Section::General, String::new(), cx)
             }
+            Action::AskAboutTab(tab) => self.open_ask_for_tab(tab, cx),
             Action::CopyLink(url) => cx.write_to_clipboard(ClipboardItem::new_string(url)),
             Action::PinExtension(id, pinned) => self.set_extension_pinned(&id, pinned, cx),
             Action::ManageExtension(id) => {

@@ -1,6 +1,26 @@
 use gpui::{App, Entity, Render, Window, WindowHandle, canvas, prelude::*, px};
 use jaal_engine::{Engine, NativeView, OverlayBlur, Placement};
 
+pub(crate) fn trace_ai_off_target(target: &'static str) -> Option<impl gpui::IntoElement> {
+    std::env::var_os("JAAL_UI_CHECK_AI_OFF")?;
+    Some(
+        canvas(
+            move |bounds, window, _| {
+                let center = bounds.center();
+                let scale = window.scale_factor();
+                crate::log(&format!(
+                    "ui: {target} target {} {}",
+                    (f32::from(center.x) * scale).round(),
+                    (f32::from(center.y) * scale).round(),
+                ));
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0(),
+    )
+}
+
 pub(crate) struct Hosted<V> {
     pub entity: Entity<V>,
     pub child: Option<(WindowHandle<V>, NativeView)>,

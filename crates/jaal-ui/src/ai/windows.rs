@@ -4,7 +4,11 @@ use std::io::{self, Read, Write};
 use std::os::windows::{io::FromRawHandle, process::CommandExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, OnceLock, mpsc};
+use std::sync::{
+    Arc, Mutex, OnceLock,
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
 use std::time::{Duration, Instant};
 
 use futures::channel::oneshot;
@@ -22,7 +26,12 @@ use windows_sys::Win32::System::Pipes::{
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 type Job = (Value, oneshot::Sender<Result<Value, String>>);
-static WORKERS: OnceLock<Mutex<HashMap<PathBuf, mpsc::Sender<Job>>>> = OnceLock::new();
+struct WorkerQueue {
+    jobs: mpsc::Sender<Job>,
+    stopped: Arc<AtomicBool>,
+}
+
+static WORKERS: OnceLock<Mutex<HashMap<PathBuf, WorkerQueue>>> = OnceLock::new();
 const TIMEOUT: Duration = Duration::from_secs(36);
 const TICK: Duration = Duration::from_millis(20);
 
@@ -34,28 +43,31 @@ pub(super) fn send(profile: &Path, request: Value) -> oneshot::Receiver<Result<V
     let tx = workers.entry(profile.to_owned()).or_insert_with(|| {
         let (tx, rx) = mpsc::channel();
         let profile = profile.to_owned();
-        std::thread::spawn(move || supervise(&profile, rx));
-        tx
+        let stopped = Arc::new(AtomicBool::new(false));
+        let worker_stop = stopped.clone();
+        std::thread::spawn(move || supervise(&profile, rx, &worker_stop));
+        WorkerQueue { jobs: tx, stopped }
     });
     let (reply, rx) = oneshot::channel();
-    let _ = tx.send((request, reply));
+    let _ = tx.jobs.send((request, reply));
     rx
 }
 
-/// Drops the profile's worker: its thread sees the closed channel, and the
-/// Worker's Drop stops jaal-ai.
+/// Cancels requests already queued or waiting for a sidecar reply.
 pub(super) fn stop(profile: &Path) {
-    if let Some(workers) = WORKERS.get() {
-        workers
+    if let Some(workers) = WORKERS.get()
+        && let Some(queue) = workers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(profile);
+            .remove(profile)
+    {
+        queue.stopped.store(true, Ordering::Release);
     }
 }
 
-fn supervise(profile: &Path, jobs: mpsc::Receiver<Job>) {
+fn supervise(profile: &Path, jobs: mpsc::Receiver<Job>, stopped: &AtomicBool) {
     let mut worker: Option<Worker> = None;
-    loop {
+    while !stopped.load(Ordering::Acquire) {
         if let Some(child) = worker.as_mut()
             && !matches!(child.process.try_wait(), Ok(None))
         {
@@ -65,14 +77,20 @@ fn supervise(profile: &Path, jobs: mpsc::Receiver<Job>) {
         match jobs.recv_timeout(Duration::from_secs(1)) {
             Ok((request, reply)) => {
                 let response = (|| -> io::Result<Result<Value, String>> {
+                    check_stopped(stopped)?;
                     if worker.is_none() {
-                        worker = Some(Worker::start(profile)?);
+                        worker = Some(Worker::start(profile, stopped)?);
                     }
-                    worker.as_mut().expect("started above").submit(request)
+                    worker
+                        .as_mut()
+                        .expect("started above")
+                        .submit(request, stopped)
                 })();
                 let response = response.unwrap_or_else(|error| {
                     worker.take();
-                    recover_runs(profile);
+                    if !stopped.load(Ordering::Acquire) {
+                        recover_runs(profile);
+                    }
                     Err(error.to_string())
                 });
                 let _ = reply.send(response);
@@ -81,6 +99,13 @@ fn supervise(profile: &Path, jobs: mpsc::Receiver<Job>) {
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
     }
+}
+
+fn check_stopped(stopped: &AtomicBool) -> io::Result<()> {
+    if stopped.load(Ordering::Acquire) {
+        return Err(io::Error::new(io::ErrorKind::Interrupted, "AI is off"));
+    }
+    Ok(())
 }
 
 fn recover_runs(profile: &Path) {
@@ -150,7 +175,7 @@ fn create_pipe(pipe: &str) -> io::Result<File> {
 }
 
 impl Worker {
-    fn start(profile: &Path) -> io::Result<Self> {
+    fn start(profile: &Path, stopped: &AtomicBool) -> io::Result<Self> {
         let name = format!(r"\\.\pipe\jaal-ai-v1-{}", super::id());
         let pipe = create_pipe(&name)?;
         let process = Command::new(super::providers::executable())
@@ -165,6 +190,7 @@ impl Worker {
             .map_err(|error| {
                 io::Error::new(error.kind(), format!("Could not start jaal AI: {error}"))
             })?;
+        crate::log(&format!("ui: AI worker started (PID {})", process.id()));
         let mut worker = Self {
             pipe,
             process,
@@ -174,6 +200,7 @@ impl Worker {
         let handle = worker.pipe.as_raw_handle();
         let until = Instant::now() + TIMEOUT;
         loop {
+            check_stopped(stopped)?;
             if unsafe { ConnectNamedPipe(handle, std::ptr::null_mut()) } != 0 {
                 break;
             }
@@ -198,7 +225,7 @@ impl Worker {
         {
             return Err(io::Error::last_os_error());
         }
-        if worker.receive(until)?["kind"] != "ready" {
+        if worker.receive(until, stopped)?["kind"] != "ready" {
             return Err(io::Error::other(
                 "jaal AI did not complete the pipe handshake",
             ));
@@ -206,7 +233,12 @@ impl Worker {
         Ok(worker)
     }
 
-    fn submit(&mut self, mut request: Value) -> io::Result<Result<Value, String>> {
+    fn submit(
+        &mut self,
+        mut request: Value,
+        stopped: &AtomicBool,
+    ) -> io::Result<Result<Value, String>> {
+        check_stopped(stopped)?;
         let id = super::id();
         request["version"] = json!(1);
         request["id"] = json!(id);
@@ -215,7 +247,7 @@ impl Worker {
         self.pipe.write_all(&bytes)?;
         let until = Instant::now() + TIMEOUT;
         loop {
-            let response = self.receive(until)?;
+            let response = self.receive(until, stopped)?;
             if response["kind"] == "result" && response["id"] == id {
                 return Ok(match response["error"].as_str() {
                     Some(error) => Err(error.to_owned()),
@@ -225,9 +257,10 @@ impl Worker {
         }
     }
 
-    fn receive(&mut self, until: Instant) -> io::Result<Value> {
+    fn receive(&mut self, until: Instant, stopped: &AtomicBool) -> io::Result<Value> {
         use std::os::windows::io::AsRawHandle;
         loop {
+            check_stopped(stopped)?;
             if let Some(end) = self.pending.iter().position(|byte| *byte == b'\n') {
                 let value: Value =
                     serde_json::from_slice(&self.pending.drain(..=end).collect::<Vec<_>>())?;

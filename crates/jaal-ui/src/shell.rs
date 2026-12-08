@@ -86,7 +86,7 @@ actions!(
         DevToolsInspect,
         ViewSource,
         TaskManager,
-        ShowDownloads,
+        OpenAsk,
         ClearBrowsingData,
         NextTab,
         PreviousTab,
@@ -136,7 +136,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-shift-c", DevToolsInspect, None),
         KeyBinding::new("secondary-u", ViewSource, None),
         KeyBinding::new("shift-escape", TaskManager, None),
-        KeyBinding::new("secondary-j", ShowDownloads, None),
+        KeyBinding::new("secondary-j", OpenAsk, None),
         KeyBinding::new("secondary-shift-delete", ClearBrowsingData, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-pagedown", NextTab, None),
@@ -604,6 +604,7 @@ impl Shell {
             library,
             library_path,
             library_view: None,
+            ai: crate::ai::Ai::new(profile_dir.as_deref(), &settings.ai, private_window),
             settings,
             settings_path,
             settings_error,
@@ -627,7 +628,6 @@ impl Shell {
             update_status: String::new(),
             #[cfg(target_os = "windows")]
             update_restart: crate::updates::Restart::default(),
-            ai: crate::ai::Ai::new(profile_dir.as_deref()),
             cleanup: cleanup::Cleanup::new(profile_dir.as_deref(), learning_profile.is_none(), cx),
             thread_view: None,
             selected_thread: None,
@@ -1281,6 +1281,7 @@ impl Shell {
             Shortcut::GoForward => self.navigate_active(NavAction::Forward),
             Shortcut::ReloadHard => self.run_tab_command(TabCommand::ReloadHard),
             Shortcut::Command(command) => self.run_tab_command(command),
+            Shortcut::OpenAsk => self.open_command_bar(BarMode::Ask, cx),
             Shortcut::ShowDownloads => {
                 self.open_library(crate::library_view::Section::Downloads, cx)
             }
@@ -1712,140 +1713,4 @@ enum EventKind {
 mod tests;
 
 #[cfg(all(test, feature = "mock-test"))]
-mod mock {
-    mod tests {
-        use super::super::*;
-        use crate::drag::{Dragged, Target};
-        use crate::library::How;
-        use crate::menu::Action;
-        use crate::sidebar::Node;
-        use gpui::{KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
-        use jaal_engine::mock::MockEngine;
-
-        const PINNED: &str = "https://example.org/";
-        const OTHER: &str = "https://example.com/";
-
-        fn browser(cx: &mut TestAppContext) -> (MockEngine, gpui::WindowHandle<Shell>) {
-            let (mock, events) = MockEngine::new();
-            let window = cx.update(|cx| {
-                crate::bind_keys(cx);
-                crate::start_browser(
-                    mock.engine(),
-                    Config {
-                        urls: vec![OTHER.into(), PINNED.into()],
-                        restore: false,
-                        startup_pages: false,
-                        fake_rows: 0,
-                        dark: Some(false),
-                        frameless: false,
-                        shared_overlay: false,
-                        bench: Default::default(),
-                    },
-                    events,
-                    Default::default(),
-                    cx,
-                )
-                .expect("mock browser window")
-            });
-            cx.run_until_parked();
-            (mock, window)
-        }
-
-        fn pin(window: gpui::WindowHandle<Shell>, cx: &mut TestAppContext) -> Tab {
-            let tab = window
-                .update(cx, |shell, _, cx| {
-                    let tab = shell
-                        .tabs()
-                        .iter()
-                        .find(|row| row.url == PINNED)
-                        .unwrap()
-                        .tab;
-                    shell.drop_on(Target::PINNED_END, Dragged::Tab(tab), cx);
-                    shell.activate_tab(tab, cx);
-                    tab
-                })
-                .unwrap();
-            cx.run_until_parked();
-            tab
-        }
-
-        #[gpui::test]
-        fn closing_a_pinned_tab_removes_the_pin_and_reopens_in_today(cx: &mut TestAppContext) {
-            let (_mock, window) = browser(cx);
-            pin(window, cx);
-            cx.simulate_keystrokes(window.into(), "secondary-w");
-            window
-                .update(cx, |shell, _, _| {
-                    assert!(shell.layout.active().pinned.is_empty());
-                    assert!(shell.tabs().iter().all(|row| row.url != PINNED));
-                    let [task] = shell.library.tasks.as_slice() else {
-                        panic!("expected one closed task");
-                    };
-                    assert_eq!(task.how, How::Closed);
-                    assert_eq!(task.last_page().unwrap().url, PINNED);
-                })
-                .unwrap();
-            cx.simulate_keystrokes(window.into(), "secondary-shift-t");
-            cx.simulate_keystrokes(window.into(), "secondary-shift-t");
-            window
-                .update(cx, |shell, _, _| {
-                    assert!(shell.layout.active().pinned.is_empty());
-                    let today = shell.today_tabs(shell.layout.active_space);
-                    assert_eq!(
-                        shell
-                            .tabs()
-                            .iter()
-                            .filter(|row| row.url == PINNED && today.contains(&row.tab))
-                            .count(),
-                        1
-                    );
-                })
-                .unwrap();
-        }
-
-        #[gpui::test]
-        fn unloaded_pin_stays_until_its_close_button_is_used(cx: &mut TestAppContext) {
-            let (_mock, window) = browser(cx);
-            let tab = pin(window, cx);
-            window
-                .update(cx, |shell, window, cx| {
-                    shell.run_menu_action(Action::UnloadTab(tab), window, cx);
-                })
-                .unwrap();
-            cx.run_until_parked();
-            window
-                .update(cx, |shell, window, _| {
-                    let [Node::Item(pin)] = shell.layout.active().pinned.as_slice() else {
-                        panic!("expected the pin to stay");
-                    };
-                    assert_eq!(pin.url, PINNED);
-                    assert!(shell.tabs().iter().all(|row| row.url != PINNED));
-                    assert!(shell.library.tasks.is_empty());
-                    window.focus(&shell.focus_handle);
-                })
-                .unwrap();
-            cx.simulate_keystrokes(window.into(), "tab");
-            // GPUI buttons activate on release.
-            VisualTestContext::from_window(window.into(), cx).simulate_event(KeyUpEvent {
-                keystroke: Keystroke::parse("enter").unwrap(),
-            });
-            window
-                .update(cx, |shell, _, _| {
-                    assert!(shell.layout.active().pinned.is_empty());
-                    let [task] = shell.library.tasks.as_slice() else {
-                        panic!("expected one closed task");
-                    };
-                    assert_eq!(task.how, How::Closed);
-                    assert_eq!(task.last_page().unwrap().url, PINNED);
-                })
-                .unwrap();
-            cx.simulate_keystrokes(window.into(), "secondary-shift-t");
-            window
-                .update(cx, |shell, _, _| {
-                    assert!(shell.layout.active().pinned.is_empty());
-                    assert!(shell.tabs().iter().any(|row| row.url == PINNED));
-                })
-                .unwrap();
-        }
-    }
-}
+mod mock;

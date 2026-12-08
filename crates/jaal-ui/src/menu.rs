@@ -55,6 +55,7 @@ pub fn row(id: impl Into<ElementId>, theme: &crate::theme::Theme) -> Stateful<Di
 /// What a menu item does. The shell carries it out.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
+    AskAboutTab(Tab),
     Settings,
     CopyLink(String),
     CloseTab(Tab),

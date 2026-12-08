@@ -3,9 +3,10 @@ import { Database } from "bun:sqlite";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, children, finish, inBackground, profileDir, ps, readLog, record,
+  EXE, children, closeDevToolsBrowser, devToolsFlag, finish, inBackground, profileDir, ps, readLog, record,
   sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
+import { CTRL, FOCUS, keyPress, pages, send } from "./devtools";
 import { REPO } from "./lib";
 
 const prompt = "In two short paragraphs, explain why browser tabs pile up and suggest one habit for a calmer sidebar. Give the answer directly, without tools or headings.";
@@ -21,14 +22,22 @@ const shared = sharedOverlayRequested();
 let browser: ReturnType<typeof Bun.spawn> | undefined;
 let foreground: (() => void) | undefined;
 let log = join(artifacts, "light.log");
+const server = Bun.serve({
+  hostname: "127.0.0.1", port: 0,
+  fetch: () => new Response("<h1>Ask fixture</h1><p>A page for the recorded Ask check.</p>", {
+    headers: { "Content-Type": "text/html" },
+  }),
+});
+const page = server.url.href;
+
 
 async function start(theme: "light" | "dark") {
   if (theme === "dark") log = join(artifacts, "dark.log");
   rmSync(log, { force: true });
-  browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
+  browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
     env: {
       ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
-      JAAL_UI_URL: "about:blank", JAAL_UI_THEME: theme, JAAL_UI_LOG: log,
+      JAAL_UI_URL: page, JAAL_UI_THEME: theme, JAAL_UI_LOG: log,
     },
     stdout: "ignore", stderr: "ignore",
   });
@@ -44,18 +53,29 @@ async function start(theme: "light" | "dark") {
   return { main, views, side, scale, clickSidebar };
 }
 
+async function openedBar(window: Awaited<ReturnType<typeof start>>) {
+  const { main, scale, views } = window;
+  return waitFor("command bar", 8_000, () => shared ? sharedRegion(main.hwnd, log, "command-bar")
+    : views().find((view) => Math.abs(view.rect.right - view.rect.left - 876 * scale) < 4));
+}
+
 async function composer(window: Awaited<ReturnType<typeof start>>, theme: string) {
-  const { main, scale, views, clickSidebar } = window;
+  const { main, clickSidebar } = window;
   // New tab occupies the row before the first Today item.
   clickSidebar(68, 156);
-  const bar = await waitFor("command bar", 8_000, () => shared ? sharedRegion(main.hwnd, log, "command-bar")
-    : views().find((view) => Math.abs(view.rect.right - view.rect.left - 876 * scale) < 4));
+  const bar = await openedBar(window);
   ps("postchars", bar.hwnd, prompt);
   await waitFor("results for the typed text", 10_000, () => readLog(log).includes(`ui: suggestions for "${prompt}"`));
   ps("postkey", bar.hwnd, "down");
   await sleep(350);
   ps("print", main.hwnd, join(artifacts, `composer-${theme}.png`));
   return bar;
+}
+
+async function openAsk() {
+  const target = await waitFor("loaded page for Ctrl+J", 10_000, () =>
+    pages(profile).find((target) => target.url === page));
+  await send(target, [FOCUS, ...keyPress(0x4a, CTRL)]);
 }
 
 function answer() {
@@ -75,6 +95,7 @@ function answer() {
 
 async function close(main: string) {
   ps("close", main);
+  await closeDevToolsBrowser(profile);
   const ended = await Promise.race([browser!.exited.then(() => true), sleep(15_000).then(() => false)]);
   if (!ended) throw new Error("Chrome stayed open after closing its window");
   foreground?.();
@@ -90,9 +111,28 @@ try {
     if (await build.exited !== 0) throw new Error("Could not build jaal-ai.exe");
   }
   const first = await start("light");
-  const bar = await composer(first, "light");
-  ps("postkey", bar.hwnd, "enter");
-  await waitFor("Ask selected", 6_000, () => readLog(log).includes("ui: bar picked Ask"));
+  const empty = await composer(first, "light");
+  await waitFor("Ask first on an empty composer", 6_000, () =>
+    readLog(log).includes('ui: bar first row "Ask about this page", This tab: true'));
+  ps("postkey", empty.hwnd, "esc");
+  await waitFor("regular composer closed", 6_000, () => readLog(log).includes("ui: command bar closed"));
+  const mark = readLog(log).length;
+  const fresh = () => readLog(log).slice(mark);
+  await openAsk();
+  const bar = await openedBar(first);
+  await waitFor("Ctrl+J opens Ask with This tab", 6_000, () =>
+    fresh().includes("ui: command bar opened (Ask)") &&
+    fresh().includes('ui: bar first row "Ask about this page", This tab: true'));
+  ps("print", first.main.hwnd, join(artifacts, "ask-composer-light.png"));
+  ps("postchars", bar.hwnd, prompt);
+  const enter = Number(ps("postkey", bar.hwnd, "enter", "timestamp"));
+  const thinking = await waitFor("Thinking painted in the thread", 6_000, () =>
+    fresh().match(/ui: Thinking painted at (\d+)/));
+  const feedbackMs = Number(thinking[1]) - enter;
+  record("Thinking paints within 300 ms of Enter", Number.isSafeInteger(feedbackMs) &&
+    feedbackMs >= 0 && feedbackMs <= 300, `${feedbackMs} ms from key dispatch to GPUI paint`);
+  await waitFor("Ask selected without moving down", 6_000, () => fresh().includes("ui: bar picked Ask"));
+  record("Ctrl+J selects Ask and attaches the page", true, artifacts);
   await waitFor("partial reply rendered", 25_000, () => /ui: AI thread rendered running \([1-9]\d* reply bytes\)/.test(readLog(log)));
   await waitFor("completed reply rendered", 25_000, () => /ui: AI thread rendered completed \([1-9]\d* reply bytes\)/.test(readLog(log)));
   const reply = answer();
@@ -118,6 +158,7 @@ try {
 } catch (error) {
   record("AI thread", false, String(error));
 } finally {
+  server.stop();
   if (browser && browser.exitCode === null) {
     stopTree(browser.pid);
     await browser.exited;

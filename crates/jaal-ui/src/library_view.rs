@@ -1,9 +1,7 @@
 //! The Library covers the page area beside the sidebar. It searches Journal,
 //! Later, Saved and Downloads, and shows the selected task on the right.
 //!
-//! It is a GPUI window of its own that the engine keeps over the page, as
-//! the command bar is. The shell owns the records (library.rs) and sends a
-//! fresh copy whenever they change; every action goes back to the shell.
+//! The shell owns the records and receives every action.
 
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
@@ -512,6 +510,8 @@ impl LibraryView {
                     let id = thread.id.clone();
                     div()
                         .id(gpui::SharedString::from(format!("library-ai-thread-{id}")))
+                        .relative()
+                        .children(crate::overlay::trace_ai_off_target("library thread"))
                         .flex()
                         .items_center()
                         .gap(px(8.))

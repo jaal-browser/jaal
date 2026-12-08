@@ -68,7 +68,7 @@ impl Shell {
                 .child(input.clone()),
         );
         if target.is_none() && (!self.settings.ai.cleanup_on() || !self.ai.available()) {
-            body = body.child("Move this domain to");
+            body = body.child("Move matching tabs to");
             for space in self
                 .layout
                 .spaces
@@ -85,14 +85,13 @@ impl Shell {
                         let words = input.read(cx).text().to_owned();
                         if let Some(mut rule) =
                             Rule::parse_for(&words, &shell.layout, Some((space_id, None)))
-                            && rule.domain.is_some()
                         {
                             rule.instruction = false;
                             shell.cleanup.panel = Some(Panel::Confirm(rule));
                             shell.cleanup.status = None;
                         } else {
                             shell.cleanup.status =
-                                Some("Enter a domain such as github.com.".into());
+                                Some("Enter a site address or words from the tab title.".into());
                         }
                         cx.notify();
                     },

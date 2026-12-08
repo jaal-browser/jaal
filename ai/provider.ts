@@ -57,6 +57,8 @@ export interface Driver {
   probe(): Promise<ProbeResult>;
   signIn(): Promise<void>;
   signOut(): Promise<void>;
+  warm?(cwd: string, model?: string): Promise<void>;
+  close?(): void;
 }
 
 /** One account of a driver (T3's instance). jaal has one per driver for now. */
@@ -104,10 +106,12 @@ export function pickModel(models: Model[], chosen: string, small = false): strin
 /** The drivers jaal ships, or recorded ones for checks (JAAL_AI_PROVIDER=fake). */
 export async function drivers(root: string, mode: string): Promise<Drivers> {
   if (mode === "fake") return (await import("./fake")).fakeDrivers(root);
-  const { codex, codexProbe, codexSignIn, codexSignOut } = await import("./codex");
+  const { createCodex, codexProbe, codexSignIn, codexSignOut } = await import("./codex");
   const { claude, claudeProbe, claudeSignIn, claudeSignOut } = await import("./claude");
+  const codex = createCodex();
   return {
-    codex: { name: "Codex", run: codex, probe: codexProbe, signIn: codexSignIn, signOut: codexSignOut },
+    codex: { name: "Codex", run: codex.driver, probe: codexProbe, signIn: codexSignIn, signOut: codexSignOut,
+      warm: codex.warm, close: codex.close },
     claude: { name: "Claude Code", run: claude, probe: () => claudeProbe(), signIn: claudeSignIn, signOut: claudeSignOut },
   };
 }

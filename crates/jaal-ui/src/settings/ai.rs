@@ -126,6 +126,24 @@ mod tests {
     use crate::settings::Settings;
 
     #[test]
+    fn ai_master_switch_overrides_both_features() {
+        let mut settings = AiSettings {
+            enabled: false,
+            ..AiSettings::default()
+        };
+        assert!(!settings.threads_on());
+        assert!(!settings.cleanup_on());
+        settings.enabled = true;
+        assert!(settings.threads_on());
+        assert!(settings.cleanup_on());
+        settings.threads = false;
+        assert!(!settings.threads_on());
+        assert!(settings.cleanup_on());
+        settings.cleanup = false;
+        assert!(!settings.cleanup_on());
+    }
+
+    #[test]
     fn ai_settings_keep_the_users_mcp_servers_in_jaal_ais_file() {
         let root = std::env::temp_dir().join(format!("jaal-ai-mcp-{}", std::process::id()));
         let profile = root.join("Default");

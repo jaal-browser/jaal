@@ -196,7 +196,7 @@ impl Shell {
                 } else if self.settings.ai.cleanup_on() && self.ai.available() {
                     "Keep GitHub in Dev"
                 } else {
-                    "github.com"
+                    "Site or words in the title"
                 },
                 self.theme.ink.into(),
                 self.theme.ink_3.into(),

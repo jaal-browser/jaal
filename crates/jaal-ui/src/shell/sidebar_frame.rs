@@ -10,10 +10,10 @@ use super::sidebar_view::{NextSidebarControl, PreviousSidebarControl, SIDEBAR_CO
 use super::window_layout::SidebarReveal;
 use super::{
     ClearBrowsingData, CloseTab, DevTools, DevToolsConsole, DevToolsInspect, EDGE, Find, FindNext,
-    FindPrevious, FocusAddress, GoBack, GoForward, LayoutMode, NewTab, NextTab, PreviousTab, Print,
-    ROW_HEIGHT, Reload, ReloadHard, ReopenClosedTab, SelectLastTab, SelectTab1, SelectTab2,
-    SelectTab3, SelectTab4, SelectTab5, SelectTab6, SelectTab7, SelectTab8, Shell, Shortcut,
-    ShowDownloads, ShowHistory, TaskManager, ToggleCommandBar, ToggleFullscreen, ToggleSidebar,
+    FindPrevious, FocusAddress, GoBack, GoForward, LayoutMode, NewTab, NextTab, OpenAsk,
+    PreviousTab, Print, ROW_HEIGHT, Reload, ReloadHard, ReopenClosedTab, SelectLastTab, SelectTab1,
+    SelectTab2, SelectTab3, SelectTab4, SelectTab5, SelectTab6, SelectTab7, SelectTab8, Shell,
+    Shortcut, ShowHistory, TaskManager, ToggleCommandBar, ToggleFullscreen, ToggleSidebar,
     ViewSource, ZoomIn, ZoomOut, ZoomReset, bounds_to_rect,
 };
 use crate::{close_prompt, find_bar, log, overlay, theme};
@@ -207,8 +207,8 @@ impl Shell {
             .on_action(cx.listener(|this, _: &TaskManager, window, cx| {
                 this.run_shortcut(Shortcut::Command(TabCommand::TaskManager), window, cx)
             }))
-            .on_action(cx.listener(|this, _: &ShowDownloads, window, cx| {
-                this.run_shortcut(Shortcut::ShowDownloads, window, cx)
+            .on_action(cx.listener(|this, _: &OpenAsk, window, cx| {
+                this.run_shortcut(Shortcut::OpenAsk, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ClearBrowsingData, window, cx| {
                 this.run_shortcut(Shortcut::ClearBrowsingData, window, cx)

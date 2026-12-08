@@ -8,9 +8,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { freemem, getPriority, setPriority } from "node:os";
 import { basename, join } from "node:path";
 import {
-  EXE, UI_LIBRARY, children, devToolsFlag, finish, inBackground, ps, readDevToolsPortFile, readLog, record,
-  sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground, width,
-  barWindowWidth,
+  EXE, UI_LIBRARY, barWindowWidth, children, devToolsFlag, finish, inBackground, ps, readDevToolsPortFile, readLog,
+  record, sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground, width,
 } from "./accept";
 import { DevTools, Page, type Target } from "./daily-devtools";
 import { DailyReport, type Sample } from "./daily-report";

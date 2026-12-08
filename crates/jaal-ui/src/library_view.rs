@@ -68,11 +68,12 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 /// The row whose Later menu is open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum LaterFor {
     Task(Id),
-    /// A page in History, by its place in the list shown.
-    Page(usize),
+    /// A page in History, by its URL: the list can change under an open
+    /// menu when a fresh history arrives.
+    Page(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,8 +151,8 @@ pub struct LibraryView {
     data: Snapshot,
     section: Section,
     selected: Option<Id>,
-    /// The picked page in History, by its place in the list shown.
-    picked_page: Option<usize>,
+    /// The picked page in History, by its URL.
+    picked_page: Option<String>,
     /// Tasks showing their pages under their rows.
     expanded: Vec<Id>,
     query: Entity<TextInput>,
@@ -383,10 +384,15 @@ impl LibraryView {
 
     fn move_selection(&mut self, step: isize, cx: &mut Context<Self>) {
         if self.in_history() {
-            let count = self.pages().len();
-            if count > 0 {
-                let at = self.picked_page.map_or(-1, |at| at as isize);
-                self.picked_page = Some((at + step).clamp(0, count as isize - 1) as usize);
+            let urls: Vec<String> = self.pages().iter().map(|visit| visit.url.clone()).collect();
+            let at = self
+                .picked_page
+                .as_ref()
+                .and_then(|picked| urls.iter().position(|url| url == picked))
+                .map_or(-1, |at| at as isize);
+            if !urls.is_empty() {
+                let next = (at + step).clamp(0, urls.len() as isize - 1) as usize;
+                self.picked_page = Some(urls[next].clone());
                 self.reveal_selected = true;
                 cx.notify();
             }
@@ -412,8 +418,11 @@ impl LibraryView {
     fn open_selected(&mut self, cx: &mut Context<Self>) {
         if self.in_history() {
             let pages = self.pages();
+            let picked = self.picked_page.as_ref();
             if let Some(url) = pages
-                .get(self.picked_page.unwrap_or(0))
+                .iter()
+                .find(|visit| Some(&visit.url) == picked)
+                .or(pages.first())
                 .map(|visit| visit.url.clone())
             {
                 self.call(cx, move |shell, cx| shell.open_history_page(&url, cx));

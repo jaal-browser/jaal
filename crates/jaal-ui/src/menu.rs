@@ -100,6 +100,14 @@ pub enum Action {
     PinExtension(String, bool),
     /// Opens the extension's page in chrome://extensions.
     ManageExtension(String),
+    /// For the rows selected with Ctrl and Shift: a folder holding them,
+    /// another space, the pinned list, Today, the favorites, or closed.
+    FolderFromSelection,
+    MoveSelectionToSpace(Id),
+    PinSelection,
+    UnpinSelection,
+    FavoriteSelection,
+    CloseSelection,
 }
 
 #[derive(Debug, Clone, PartialEq)]

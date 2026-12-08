@@ -19,7 +19,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { cleanHead, compileStamp, generateHeaderChecks, jaalObjects } from "./compile-check";
+import { cleanHead, compileStamp, generateHeaderChecks, jaalObjects, patchedChromiumObjects } from "./compile-check";
 import { BUILD_INFO, ENGINES, buildInfo, describe, saveEngine } from "./engines";
 import { ENGINE, ENGINE_ABI_FILE, chromiumSrc, hashFile, readEngineAbi } from "./lib";
 import { HEAVY_QUEUE, holdHeavy, holdSlot, outsideBuilds, tickets } from "./slot";
@@ -152,7 +152,9 @@ const abi = windows && !compileOnly ? readEngineAbi(join(src, "jaal", "public", 
 if (abi) rmSync(abiPath, { force: true });
 if (!compileOnly) rmSync(join(out, BUILD_INFO), { force: true });
 
-const targets = compileOnly ? jaalObjects(src, out, headerCount) : ["chrome"];
+const targets = compileOnly
+  ? [...jaalObjects(src, out, headerCount), ...patchedChromiumObjects(src, out)]
+  : ["chrome"];
 const code = await runLogged(["autoninja", "-C", out, "-j", jobs, "-k", compileOnly ? "1" : "0", ...targets]);
 if (code === 0 && abi) {
   // Tie the compiled ABI to this DLL, even if the source tree changes later.

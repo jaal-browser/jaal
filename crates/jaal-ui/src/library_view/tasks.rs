@@ -88,12 +88,10 @@ impl LibraryView {
                     thread.title.clone(),
                     theme,
                 )
-                // The AI-off check clicks the icon's middle, inside the row.
-                .leading(
-                    div()
-                        .relative()
-                        .child(ui::icon(icons::SPARKLE, theme.ink_3))
-                        .children(crate::overlay::trace_ai_off_target("library thread")),
+                .leading(ui::icon(icons::SPARKLE, theme.ink_3))
+                .when_some(
+                    crate::overlay::trace_ai_off_target("library thread"),
+                    |row, trace| row.trailing(trace),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let id = id.clone();
@@ -198,7 +196,7 @@ impl LibraryView {
             ),
         )
         .when(task.later.is_none(), |row| {
-            row.action(self.later_button(LaterFor::Task(id), cx))
+            row.action(self.later_button(LaterFor::Task(id), key, cx))
         })
         .action(
             IconButton::new(("task-save", key), icons::BOOKMARK, save_label, theme).on_click(
@@ -284,7 +282,7 @@ impl LibraryView {
                 .into_any_element();
         }
         let (now, offset) = (library::now(), library::local_offset());
-        let minutes = match task.minutes() {
+        let minutes = match ((task.closed - task.opened) / 60).max(0) {
             0 => "under a minute".to_string(),
             minutes => format!("{minutes} min"),
         };

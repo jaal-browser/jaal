@@ -363,6 +363,27 @@ impl Layout {
             .map(|space| space.id)
     }
 
+    pub fn node(&self, id: Id) -> Option<&Node> {
+        self.spaces.iter().find_map(|space| find(&space.pinned, id))
+    }
+
+    /// Everything inside a folder, at any depth.
+    pub fn descendants(&self, id: Id) -> Vec<Id> {
+        fn walk(nodes: &[Node], out: &mut Vec<Id>) {
+            for node in nodes {
+                out.push(node.id());
+                if let Node::Folder { children, .. } = node {
+                    walk(children, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        if let Some(Node::Folder { children, .. }) = self.node(id) {
+            walk(children, &mut out);
+        }
+        out
+    }
+
     pub fn node_mut(&mut self, id: Id) -> Option<&mut Node> {
         self.spaces
             .iter_mut()
@@ -409,6 +430,19 @@ impl Layout {
             }
         }
     }
+}
+
+/// The space between favorites' tiles, in DIPs.
+pub const FAVORITE_GAP: f32 = 7.;
+/// The narrowest a favorite's tile gets: a favicon with room around it.
+pub const FAVORITE_MIN_WIDTH: f32 = 60.;
+
+/// How many equal columns of favorites a grid `width` DIPs wide holds: as
+/// many as stay at least `FAVORITE_MIN_WIDTH` wide. Every column has the
+/// same width, so a short last row lines up with the rows above it.
+pub fn favorite_columns(width: f32) -> usize {
+    let fit = (width + FAVORITE_GAP) / (FAVORITE_MIN_WIDTH + FAVORITE_GAP);
+    (fit.floor().max(1.)) as usize
 }
 
 /// The pages a folder holds, at any depth.
@@ -565,6 +599,31 @@ fn dissolve(nodes: &mut Vec<Node>, id: Id) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn favorites_fill_each_row_with_as_many_tiles_as_fit() {
+        // The sidebar's lists are its width less 20 DIPs of padding:
+        // 216 at the narrowest sidebar, 460 at the widest.
+        for (width, columns) in [
+            (216., 3),
+            (260., 3),
+            (261., 4),
+            (300., 4),
+            (380., 5),
+            (460., 6),
+        ] {
+            assert_eq!(favorite_columns(width), columns, "at {width}");
+        }
+        for width in 216..=460 {
+            let width = width as f32;
+            let columns = favorite_columns(width) as f32;
+            let tile = (width - FAVORITE_GAP * (columns - 1.)) / columns;
+            assert!(tile >= FAVORITE_MIN_WIDTH, "{tile} DIP tiles at {width}");
+            let more = (width - FAVORITE_GAP * columns) / (columns + 1.);
+            assert!(more < FAVORITE_MIN_WIDTH, "one more column fits at {width}");
+        }
+    }
+
     use super::*;
 
     fn item(id: Id) -> Node {

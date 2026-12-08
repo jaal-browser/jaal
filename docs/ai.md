@@ -305,7 +305,7 @@ Mockup: [live view](design/proposals/2026-12-07-ai-v2/live-view.html), with four
 - **The agent bar.** A 32 px bar docked in jaal's chrome, above the page: thread title, step title and step count on the left, Take over and Stop on the right. A click on the step opens the last five steps.
   - It sits outside the page, so it never covers the site's own header or a control the agent needs. A floating pill did both. A pill that moves out of the way also moves Stop away from where the user reaches for it.
   - The page area gets 40 px shorter while the bar shows. jaal resizes the page once, before the turn's first action on a visible tab, and once more when the turn ends. The bar stays through a takeover, so the page doesn't resize between actions.
-- **In the tab.** GPUI draws the rest above the page in a click-through overlay. Nothing is injected into the page, so a site can't read, move or fake it.
+- **In the tab.** GPUI draws the bar in the strip above the page and the edge in the frame around it. The engine draws the cursor and highlight in a click-through layer above the page, because it sends the input and knows the element's box at that moment. Nothing is injected into the page, so a site can't read, move or fake it. Details are in the [A4c spec](design/2026-12-08/a4c-live-view.md).
   - A 2 px accent edge around the page while an agent holds the lease.
   - The agent's cursor, tagged with the model's short name, or the client's name for an outside agent. It glides to each target in 200 ms and shows a ripple on click.
   - A highlight on the element being used, for 600 ms. Filled text appears at once. There is no fake typing.
@@ -313,7 +313,7 @@ Mockup: [live view](design/proposals/2026-12-07-ai-v2/live-view.html), with four
 - **Take over.** A click or a key press in the page, or the button, pauses the lease at once. The edge and cursor go away. The bar reads "You're driving", says where the agent paused and how many fields the user changed, and makes **Give back** its main button. Scrolling and moving the mouse don't take over, so the user can read along.
 - **Give back.** jaal takes a fresh snapshot and tells the agent what the user did and how the page changed. The agent then continues.
 - **From the thread page.** Each working tab shows a live card: a small picture refreshed after each action, and the step title. A click opens the tab. Pictures stay in memory.
-- **Engine addition.** An action event with the tab, the action type, the ref, the element's box in page coordinates and the title. It takes the next free ABI minor at merge.
+- **Engine addition.** An action event, a user-edit event during a pause, and calls to style the overlay, list the person's changes and resume the lease. The [A4c spec](design/2026-12-08/a4c-live-view.md) names them. They take the first free ABI minor on main when the work starts.
 - Sites that offer WebMCP tools get used before clicking through their UI.
 
 ### Targets
@@ -456,15 +456,15 @@ Keys: Ctrl+Shift+H opens Rewind. Left and Right step one page visit. Shift steps
 |---|---|---|
 | Activity | tab opens, closes, moves and activations; a sidebar checkpoint every 15 minutes and after big changes; per visit the address, title, start, end, active time, scroll position, space and opener | on |
 | Page text | the visible main text when the user leaves the page, up to 20 KB, in SQLite full-text search | on, own switch |
-| Captures | one picture per visit, taken after 5 s in front and again at leaving if the page scrolled; 640 px wide WebP | on, own switch |
+| Captures | one picture per visit, taken after 5 s in front and again at leaving if the page scrolled; 960 px wide WebP (A7b review, 2026-12-08) | on, own switch |
 
 Never recorded: typed text, private windows, the Agent profile, tabs an agent is driving (those stay with their thread), pages showing a password or payment field, and skipped sites. A capture paints over every text field the user typed in.
 
 ### Disk
 
-- The estimate is 300 visits a day at about 35 KB per capture and 6 KB of text, so about 15 MB a day.
+- The estimate is 300 visits a day at about 35 KB per 640 px capture and 6 KB of text, so about 15 MB a day. A 960 px capture has 2.25 times the pixels, so A7a measures again at 960.
 - Rewind keeps 90 days or 2 GB, whichever comes first. It drops the oldest captures first, then text. Activity stays for as long as History does.
-- A7 measures three real days first. If a day passes 25 MB, captures drop to 480 px.
+- A7 measures three real days first. If a day passes 25 MB, captures drop to 640 px, then 480 px. If 960 px doesn't fit the budget on a typical day, captures stay at 640 px and the Rewind page never shows them wider than they are ([A7b spec](design/2026-12-08/a7b-rewind.md#change-to-a7a-captures-are-960-px-wide)).
 - Files sit in the profile folder with the same protection as history. Nothing syncs.
 
 ### Asking
@@ -533,13 +533,13 @@ Each step ends with a check that passes or fails. "In flight" names work that st
 | A2 | Tab cleanup with digests, rules and space instructions | in flight, Sol | Clean up on 40 fixture tabs moves them, the toast's Undo restores the sidebar, a rule made from words matches the tabs it showed, and no tab under a thread moved. |
 | A4 | Browser use from threads: tools, approval held in the engine, receipts | in flight, Sol | A thread fills a fixture form, the submit waits for approval, Deny sends nothing, and the receipt says confirmed. |
 | A4b | Page format, net diffs, settle, `read`, `find`, budgets | new, Sol | The budget test passes. On F1 to F4 the scripted token totals meet section 4's targets, including half of Playwright MCP's. |
-| A4c | Live view: agent bar, overlay, sidebar status, Take over and Give back | new, Opus designs and reviews, Sol builds the engine event on the next free ABI minor | In a real-browser screenshot the bar, cursor and highlight match the mockup in both themes, and the bar covers no page pixel. A click in the page pauses the agent within one action, and Give back resumes it with a diff. |
+| A4c | Live view: agent bar, overlay, sidebar status, Take over and Give back. Spec: [a4c-live-view.md](design/2026-12-08/a4c-live-view.md) | designed, Opus reviews, Sol builds the engine events on the first free ABI minor on main | In a real-browser screenshot the bar, cursor and highlight match the mockup in both themes, and the bar covers no page pixel. A click in the page pauses the agent within one action, and Give back resumes it with a diff. |
 | A4d | `run` in a QuickJS sandbox | new, Sol | F1 to F4 meet the `run` step targets in the opt-in eval. A script that tries file or network access fails. |
 | A5 | `jaal` CLI, `jaal mcp`, pairing, the Agent profile, skill install | new, Sol, with Opus for the pairing card | Claude Code and Codex finish F1 through the CLI and through MCP. The session shows as a thread in the Agents space. An unpaired process gets nothing. |
 | A6 | Vault: `sign_in`, the picker, grants, sealing, the log | new, Opus | An agent signs in to a fixture site. A check tries every read path and the password appears in none. A lookalike origin gets `wrong_site`. |
 | A6b | 1Password: fill with the extension, the CLI path, one-time codes | new, Opus | With the extension, the user's fill resumes the thread. With `op`, a 1Password item appears in the picker and fills with its code. Neither value appears in any tool result. |
 | A7a | Rewind recorder, store, limits, and the three-day disk measurement | new, Sol | A scripted day of 300 visits is recorded. Skipped sites and password pages leave no text and no capture. The measured size is reported. |
-| A7b | Rewind page: timeline, moment view, restore | new, Opus | Scrubbing to Tuesday 3:40 PM shows that page and its tabs. Restore opens them in a new folder and Today is unchanged. Screenshots match the mockup in both themes. |
+| A7b | Rewind page: timeline, moment view, restore. Spec: [a7b-rewind.md](design/2026-12-08/a7b-rewind.md) | designed, Opus reviews, Sol builds the store additions | Scrubbing to Tuesday 3:40 PM shows that page and its tabs. Restore opens them in a new folder and Today is unchanged. Screenshots match the mockup in both themes. |
 | A7c | Rewind ask and recaps | new, Sol | "What was I reading about TLBs?" returns the fixture page with its excerpt, and the thread shows exactly the excerpts sent. |
 | A8 | Remote callers and more providers | later | Chitti on the Mac mini runs a task in the laptop's jaal over Tailscale. |
 | A9 | AI off | new, Sol builds the check, Opus reviews the screens | `check-ai-off` finds no `jaal-ai` process and no pipe, and each screen in section 9 shows no AI control and no gap. |
@@ -556,7 +556,7 @@ A4b, A5 and A7a can start now. A4c and A4d follow A4. A6 follows A4. A7b follows
 - The 1Password CLI path depends on `op` reading a one-time code through the desktop app on Windows. A6b checks it first. If it fails, 1Password users keep the extension path and import.
 - Actor login may need Chrome's agent code that jaal doesn't build. A6 starts with that spike.
 - Rewind's disk estimate is a guess until A7a measures it.
-- The overlay sits in an owned popup in the default Windows mode. Its stacking over native prompts needs the same checks as the shared overlay in the [engine guide](engine.md#windows-overlays).
+- The approval card and the change list sit in an owned popup in the default Windows mode. Their stacking over native prompts needs the same checks as the shared overlay in the [engine guide](engine.md#windows-overlays). The cursor and highlight are an engine layer and hide while a native modal is up.
 - `jaal-ai` adds a Bun runtime of about 90 MB on disk. Measure its memory with `benchmark-checklist` before calling it light.
 
 ## Research behind this plan

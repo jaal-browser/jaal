@@ -1,8 +1,9 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { REPO, ownFiles, run } from "./lib";
+import { REPO, ownFiles, patchedFiles, run, series } from "./lib";
 
 export const compileStamp = join(REPO, "target", "jaal-compile-check.sha");
+const compileEdge = /^build (\S+\.(?:obj|o)): (?:cc|cxx|objc|objcxx) (\S+)/gm;
 
 export function cleanHead(): string | undefined {
   if (run(["git", "status", "--porcelain"], REPO).out) return;
@@ -27,7 +28,7 @@ export function jaalObjects(src: string, out: string, headerCount: number): stri
   // individual objects so Ninja only follows prerequisites for compilation.
   const objects = (target: string) =>
     [...readFileSync(join(out, "obj", "jaal", `${target}.ninja`), "utf8")
-      .matchAll(/^build (\S+\.(?:obj|o)): (?:cc|cxx|objc|objcxx) (\S+)/gm)];
+      .matchAll(compileEdge)];
   const production = objects("jaal");
   const headers = objects("compile_check_headers");
   const inputs = new Set(production.map((match) => match[2]));
@@ -40,4 +41,43 @@ export function jaalObjects(src: string, out: string, headerCount: number): stri
   }
   console.log(`Compiling ${production.length} jaal sources and ${headers.length} standalone headers.`);
   return [...production, ...headers].map((match) => match[1]);
+}
+
+const nativeSource = /\.(c|cc|cpp|cxx|m|mm)$/;
+const windowsSource = /(?:\/win\/|_win\.[^.]+$)/;
+
+export function patchedChromiumObjects(
+  src: string,
+  out: string,
+  paths = series().flatMap((patch) => patchedFiles(patch).map(({ path }) => path)),
+  platform: NodeJS.Platform = process.platform,
+): string[] {
+  const sources = new Map<string, string>();
+  for (const path of paths) {
+    if (!nativeSource.test(path) || !existsSync(join(src, path))) continue;
+    if (platform !== "darwin" && /\.mm?$/.test(path)) continue;
+    if (platform !== "win32" && windowsSource.test(path)) continue;
+    sources.set(relative(out, join(src, path)).replaceAll("\\", "/"), path);
+  }
+  if (!sources.size) return [];
+
+  const matched = new Set<string>();
+  const objects = new Set<string>();
+  // The default toolchain's obj tree lists one build edge per compiled source
+  // and output. GN labels do not reliably match the source's directory.
+  for (const path of new Bun.Glob("**/*.ninja").scanSync({ cwd: join(out, "obj"), absolute: true })) {
+    const ninja = readFileSync(path, "utf8");
+    const edges = ninja.matchAll(compileEdge);
+    for (const [, output, input] of edges) {
+      if (!sources.has(input)) continue;
+      matched.add(input);
+      objects.add(output);
+    }
+  }
+  const missing = [...sources].filter(([input]) => !matched.has(input)).map(([, path]) => path);
+  if (missing.length) {
+    throw new Error(`No Chromium compile target for patched sources: ${missing.join(", ")}`);
+  }
+  console.log(`Compiling ${objects.size} object targets for ${sources.size} patched Chromium sources.`);
+  return [...objects].sort();
 }

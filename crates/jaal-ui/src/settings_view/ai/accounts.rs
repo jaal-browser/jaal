@@ -73,7 +73,7 @@ impl SettingsView {
     }
 
     /// The account, a sign-out warning, or why the provider can't be used.
-    fn provider_detail(row: &ProviderState) -> SharedString {
+    fn provider_detail(row: &ProviderState<'_>) -> SharedString {
         let ProviderState {
             provider,
             instance,
@@ -120,7 +120,11 @@ impl SettingsView {
     }
 
     /// Sign in or out, Make default, Get it, and the provider's switch.
-    fn provider_controls(&self, row: &ProviderState, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn provider_controls(
+        &self,
+        row: &ProviderState<'_>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let ProviderState {
             id,
             provider,

@@ -3,6 +3,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
+#include "ui/views/accessible_pane_view.h"
 #include "ui/views/view.h"
 
 namespace jaal {

@@ -123,6 +123,9 @@ async function check(theme: "light" | "dark") {
     await settle();
     const into = reading()?.children?.map((node) => node.url) ?? [];
     record(name("dragging a tab onto a folder's row puts it in the folder"), into.at(-1) === TODAY[2], JSON.stringify(into.slice(-2)));
+    // A drop opens the folder; closed again, Today is back where it was.
+    ps("postclick", hwnd(), px(X), px(READING));
+    await settle();
 
     // Ctrl+click the first three: a, d, b.
     for (let index = 0; index < 3; index++) {

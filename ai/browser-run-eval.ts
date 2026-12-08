@@ -21,6 +21,8 @@ const tasks = [
 ] as const;
 
 for (const [index, fixture] of fixtures.entries()) {
+  const selected = process.argv.filter(arg => /^F[1-4]$/.test(arg));
+  if (selected.length && !selected.includes(fixture.id)) continue;
   const [task, limit] = tasks[index];
   const start = fixtureTree(fixture.start, 1).url;
   let state = fixture.start;
@@ -71,14 +73,19 @@ for (const [index, fixture] of fixtures.entries()) {
     }
     return state === "submitted" || state === "saved"
       ? { diffs, stopped: "approval_required", approval: "approved" } : { diffs };
-  }, sandbox, { observe: name => calls.push(name) });
+  }, sandbox, {
+    observe(name, args, result) {
+      calls.push(name);
+      if (process.argv.includes("--trace")) console.log(fixture.id, JSON.stringify({ name, args, result }));
+    },
+  });
 
   const finished = Promise.withResolvers<Extract<ProviderEvent, { kind: "terminal" }>>();
   let answer = "";
   const turn = codex.driver.start({
     cwd, nativeId: null, model: process.env.JAAL_RUN_EVAL_MODEL, browserMcpUrl: server.url,
     prompt: `Use jaal run for this synthetic browser fixture. Open ${start}. ${task}
-Keep all browser operations in run calls. Browser approval and vault steps are simulated by the fixture.`,
+Combine dependent operations inside a script, including ref lookup and reading results after navigation. Browser approval and vault steps are simulated by the fixture.`,
     emit(event) {
       if (event.kind === "terminal") finished.resolve(event);
       if (event.kind === "delta") answer += event.text;

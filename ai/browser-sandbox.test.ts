@@ -45,7 +45,7 @@ test("one QuickJS tool call navigates and reads through the guarded dispatcher",
       {type: "click", ref: "e104"},
     ]);
     if (!results.includes("Stone mug")) throw new Error("Search did not find the mug");
-    active.click("e205");
+    active.click(tab(1).refs("mug", "link")[2]);
     return active.find("Price");
   ` });
   await Promise.race([held.promise, pending.then(() => { throw new Error("Script ended before approval"); })]);

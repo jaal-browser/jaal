@@ -67,7 +67,7 @@ export const browserTools = [
 
 const runTool = {
   name: "run",
-  description: "Run JavaScript in QuickJS outside the page. Use tabs(), tab(id), open(url), signIn(tab), and takeover(tab, reason). open returns a tab with .page (the first snapshot). Tabs support snapshot(options), act(actions), click(ref), fill({ref: text}), read(from), find(text), and wait(milliseconds). Browser methods return text. Use return to send a short result and state to keep JSON data in the thread. Site writes still wait for user approval in jaal.",
+  description: "Combine dependent browser operations in one synchronous QuickJS script. Use tabs(), tab(id), open(url), signIn(tab), and takeover(tab, reason). open returns a tab with .page (the first snapshot). Tabs support snapshot(options), act(actions), click(ref), fill({ref: text}), read(from), find(text), refs(text, role?), and wait(milliseconds). refs returns matching element IDs in page order. Other tab methods return text. Example: const t = open(url); t.click(t.refs('Details', 'link')[0]); return t.read(); Look up new refs after navigation in the same script. Use return to send a short result and state to keep JSON data in the thread. Site writes still wait for user approval in jaal.",
   inputSchema: object({ title, script: { type: "string", minLength: 1, maxLength: 32_768 } }),
 };
 
@@ -342,7 +342,7 @@ export function browserToolHandler(
 export function serveBrowserTools(
   dispatch: (request: BrowserRequest) => Promise<unknown>,
   sandbox?: BrowserSandbox,
-  options: { observe?: (name: unknown) => void; memory?: ScriptMemory } = {},
+  options: { observe?: (name: unknown, args: unknown, result: BrowserToolResult) => void; memory?: ScriptMemory } = {},
 ) {
   const path = "/" + randomUUID();
   const controller = new AbortController();
@@ -380,9 +380,11 @@ export function serveBrowserTools(
           return reply({ result: {} });
         case "tools/list":
           return reply({ result: { tools: sandbox ? [...browserTools, runTool] : browserTools } });
-        case "tools/call":
-          options.observe?.(frame.params?.name);
-          return reply({ result: await call(frame.params?.name, frame.params?.arguments) });
+        case "tools/call": {
+          const result = await call(frame.params?.name, frame.params?.arguments);
+          options.observe?.(frame.params?.name, frame.params?.arguments, result);
+          return reply({ result });
+        }
         default:
           return reply({ error: { code: -32601, message: "Unknown MCP method" } });
       }

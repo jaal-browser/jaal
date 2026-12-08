@@ -11,7 +11,9 @@
   };
 
   const tab = (id, page) => {
+    id = String(id);
     const act = actions => call("act", { tab: id, actions });
+    const find = text => call("find", { tab: id, text });
     return {
       id, page,
       snapshot: (options = {}) => call("snapshot", { ...options, tab: id }),
@@ -19,7 +21,11 @@
       click: ref => act([{ type: "click", ref }]),
       fill: fields => act(Object.entries(fields).map(([ref, text]) => ({ type: "fill", ref, text }))),
       read: from => call("read", { tab: id, from }),
-      find: text => call("find", { tab: id, text }),
+      find,
+      refs: (text, role) => find(text).split("\n").flatMap(line => {
+        const match = /^\s*(e\d+) (\S+) /.exec(line);
+        return match && (!role || match[2] === role) ? [match[1]] : [];
+      }),
       wait: milliseconds => call("wait", { milliseconds }),
     };
   };

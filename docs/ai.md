@@ -285,7 +285,7 @@ The hard limit is 5 s, after which the reply says `settled: false`. The reply al
 
 ### `run`
 
-`run` executes JavaScript in a QuickJS sandbox inside `jaal-ai` or the `jaal` command. The sandbox has no file, network or process access. It has the browser calls only: `tabs()`, `open(url)`, `tab.snapshot()`, `tab.act([...])`, `tab.click(ref)`, `tab.fill({e12: "text"})`, `tab.read()`, `tab.find(text)`, `tab.wait(...)`, `signIn(tab)` and `takeover(tab, reason)`. Put JSON data in `state` to keep it across calls in the current thread. Each script gets a fresh QuickJS context. One call runs for at most 60 seconds, with 250 ms of continuous execution between browser replies, a 16 MiB QuickJS heap, and a 1,000-token result cap. It never evaluates script inside a page.
+`run` executes JavaScript in a QuickJS sandbox inside `jaal-ai` or the `jaal` command. The sandbox has no file, network or process access. It has the browser calls only: `tabs()`, `open(url)`, `tab.snapshot()`, `tab.act([...])`, `tab.click(ref)`, `tab.fill({e12: "text"})`, `tab.read()`, `tab.find(text)`, `tab.refs(text, role?)`, `tab.wait(...)`, `signIn(tab)` and `takeover(tab, reason)`. Put JSON data in `state` to keep it across calls in the current thread. Each script gets a fresh QuickJS context. One call runs for at most 60 seconds, with 250 ms of continuous execution between browser replies, a 16 MiB QuickJS heap, and a 1,000-token result cap. It never evaluates script inside a page.
 
 The worker runs inside `jaal-ai` and uses `rquickjs` 0.15.0. The binding and its bundled QuickJS are MIT licensed and compatible with jaal's GPL-3.0. Their notices ship in the sidecar executable.
 

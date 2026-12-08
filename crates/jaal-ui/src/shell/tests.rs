@@ -1,4 +1,3 @@
-
 #[test]
 fn only_a_tab_that_showed_a_page_leaves_a_close_in_the_journal() {
     assert!(!super::records_tab_close(false, true, None));

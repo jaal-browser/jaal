@@ -8,6 +8,8 @@ const TEXT_LIMIT: usize = 20_000;
 const CHECKPOINT_INTERVAL_MS: i64 = 15 * 60 * 1_000;
 const RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1_000;
 const CONTENT_BUDGET: i64 = 2_000_000_000;
+const DAY_MS: i64 = 24 * 60 * 60 * 1_000;
+const DAILY_CAPTURE_BUDGET: i64 = 25_000_000;
 const DEFAULT_SKIPPED_SITES: &[&str] = &[
     "mail.google.com",
     "outlook.live.com",
@@ -334,6 +336,28 @@ impl Store {
             "SELECT coalesce(sum(pgsize), 0) FROM dbstat
              WHERE name = 'visit_captures' OR name GLOB 'visit_text_*'",
             [],
+            |row| row.get(0),
+        )
+    }
+
+    pub(crate) fn capture_width_for(&self, now: i64) -> rusqlite::Result<u32> {
+        self.0.query_row(
+            "SELECT CASE WHEN count(*) = 3 AND max(bytes) > ?2 THEN 480 ELSE 640 END
+             FROM (
+                SELECT visits.started_at / ?1 AS day,
+                       sum(coalesce(length(visit_captures.webp), 0) +
+                           coalesce(length(CAST(visit_text.body AS BLOB)), 0)) AS bytes
+                FROM visits
+                LEFT JOIN visit_captures ON visit_captures.visit = visits.id
+                LEFT JOIN visit_text ON visit_text.rowid = visits.id
+                WHERE visits.started_at < ?3
+                GROUP BY day ORDER BY day DESC LIMIT 3
+             )",
+            params![
+                DAY_MS,
+                DAILY_CAPTURE_BUDGET,
+                now.div_euclid(DAY_MS) * DAY_MS
+            ],
             |row| row.get(0),
         )
     }

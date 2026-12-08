@@ -19,6 +19,7 @@ using RewindReply =
 jaal_status ReadRewindPage(content::WebContents* contents,
                            const char* expected_url,
                            uint32_t width,
+                           jaal_handle opener,
                            RewindReply reply);
 
 jaal_status ApiRewindReadPage(jaal_handle tab,

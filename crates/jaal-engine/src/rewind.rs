@@ -6,6 +6,7 @@ pub struct RewindPage {
     pub text: String,
     pub x: i32,
     pub y: i32,
+    pub opener: Option<[u32; 2]>,
     #[serde(skip)]
     pub webp: Vec<u8>,
 }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 #include "base/functional/bind.h"
@@ -197,10 +198,14 @@ bool Eligible(content::WebContents* contents, content::RenderFrameHost* frame) {
 
 class Read : public base::RefCounted<Read> {
  public:
-  Read(content::RenderFrameHost* frame, uint32_t width, RewindReply reply)
+  Read(content::RenderFrameHost* frame,
+       uint32_t width,
+       jaal_handle opener,
+       RewindReply reply)
       : document_(frame->GetWeakDocumentPtr()),
         url_(frame->GetLastCommittedURL()),
         width_(width),
+        opener_(opener),
         reply_(std::move(reply)) {}
 
   void Start() {
@@ -308,6 +313,13 @@ class Read : public base::RefCounted<Read> {
     }
     if (status == JAAL_OK) {
       value.GetDict().Remove("masks");
+      if (opener_.slot && opener_.slot <= std::numeric_limits<int>::max() &&
+          opener_.generation <= std::numeric_limits<int>::max()) {
+        value.GetDict().Set("opener",
+                            base::ListValue()
+                                .Append(static_cast<int>(opener_.slot))
+                                .Append(static_cast<int>(opener_.generation)));
+      }
     }
     auto json = status == JAAL_OK ? base::WriteJson(value) : std::nullopt;
     if (status == JAAL_OK && !json) {
@@ -320,6 +332,7 @@ class Read : public base::RefCounted<Read> {
   content::WeakDocumentPtr document_;
   GURL url_;
   uint32_t width_;
+  jaal_handle opener_;
   RewindReply reply_;
 };
 
@@ -328,6 +341,7 @@ class Read : public base::RefCounted<Read> {
 jaal_status ReadRewindPage(content::WebContents* contents,
                            const char* expected_url,
                            uint32_t width,
+                           jaal_handle opener,
                            RewindReply reply) {
   if (!expected_url || (width && width != 480 && width != 640)) {
     return JAAL_ERR_INVALID;
@@ -337,7 +351,8 @@ jaal_status ReadRewindPage(content::WebContents* contents,
       frame->GetLastCommittedURL() != GURL(expected_url)) {
     return JAAL_ERR_DENIED;
   }
-  auto read = base::MakeRefCounted<Read>(frame, width, std::move(reply));
+  auto read =
+      base::MakeRefCounted<Read>(frame, width, opener, std::move(reply));
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(&Read::Start, std::move(read)));
   return JAAL_OK;
@@ -355,8 +370,17 @@ jaal_status Engine::RewindReadPage(jaal_handle handle,
   if (!tab) {
     return JAAL_ERR_GONE;
   }
+  auto* contents = tab->GetContents();
+  auto* opener = contents->GetOpener();
+  auto* opener_tab =
+      opener ? tabs::TabInterface::MaybeGetFromContents(
+                   content::WebContents::FromRenderFrameHost(opener))
+             : nullptr;
+  const auto opener_handle =
+      opener_tab ? tabs_.Find(opener_tab).value_or(jaal_handle{})
+                 : jaal_handle{};
   return ReadRewindPage(
-      tab->GetContents(), url, width,
+      contents, url, width, opener_handle,
       base::BindOnce(
           [](jaal_rewind_reply reply, uintptr_t data, jaal_status status,
              std::string json, std::vector<uint8_t> webp) {

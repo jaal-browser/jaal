@@ -2,6 +2,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
     rc::Rc,
+    sync::atomic::{AtomicU32, Ordering},
     sync::mpsc::{SyncSender, sync_channel},
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -19,7 +20,7 @@ const CAPTURE_WIDTH: u32 = 640;
 
 #[derive(Default)]
 struct Samples {
-    document: Option<String>,
+    initial: Option<RewindPage>,
     first: Option<RewindPage>,
 }
 
@@ -55,6 +56,7 @@ pub(super) struct Recorder {
     active: Option<ActiveVisit>,
     window_active: bool,
     writer: Option<SyncSender<Write>>,
+    capture_width: Arc<AtomicU32>,
     opened: HashSet<Tab>,
     policy: Option<Rc<RecordingPolicy>>,
 }
@@ -64,7 +66,6 @@ impl Shell {
         self.tabs.iter().find(|row| Some(row.tab) == self.active)
     }
 
-    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     pub(super) fn rewind_event(&mut self, event: &Event, cx: &mut Context<Self>) {
         let policy = &self.settings.rewind;
         if self.rewind.policy.as_deref() != Some(policy) {
@@ -98,6 +99,14 @@ impl Shell {
             }
             Event::TabRemoved { tab, .. } => {
                 self.rewind.event(*tab, TabEvent::Close);
+                if self
+                    .rewind
+                    .active
+                    .as_ref()
+                    .is_some_and(|visit| visit.tab == *tab)
+                {
+                    self.finish_rewind_visit(true);
+                }
                 self.rewind.forget(*tab);
             }
             Event::BrowserLeasePaused(lease) | Event::BrowserLeaseEnded(lease) => {
@@ -110,7 +119,7 @@ impl Shell {
     fn rewind_window(&mut self, active: bool, cx: &mut Context<Self>) {
         self.rewind.window_active = active;
         if !active {
-            self.finish_rewind_visit();
+            self.finish_rewind_visit(false);
         } else if let Some(row) = self.active_row() {
             let (tab, url, title, loading) =
                 (row.tab, row.url.clone(), row.title.to_string(), row.loading);
@@ -124,9 +133,13 @@ impl Shell {
         if !self.rewind.window_active {
             return;
         }
-        if self.rewind.active.as_ref().is_some_and(|visit| {
-            visit.tab == state.tab && (visit.url != state.url || state.loading)
-        }) {
+        if self
+            .rewind
+            .active
+            .as_ref()
+            .is_some_and(|visit| visit.tab == state.tab && visit.url != state.url && !state.loading)
+        {
+            self.finish_rewind_visit(true);
             self.rewind.forget(state.tab);
         }
         if !state.active || state.loading {
@@ -140,7 +153,7 @@ impl Shell {
         {
             return;
         }
-        self.finish_rewind_visit();
+        self.finish_rewind_visit(false);
         self.start_rewind_visit(state.tab, &state.url, &state.title, cx);
     }
 
@@ -157,7 +170,7 @@ impl Shell {
                 if let Ok(page) = page
                     && let Ok(mut document) = document.lock()
                 {
-                    document.document = Some(page.document);
+                    document.initial = Some(page);
                 }
             })
             .is_err()
@@ -182,6 +195,7 @@ impl Shell {
         if !self.settings.rewind.save_capture {
             return;
         }
+        let width = self.rewind.capture_width();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(CAPTURE_DELAY).await;
             let _ = this.update(cx, |shell, _| {
@@ -192,23 +206,25 @@ impl Shell {
                 }) else {
                     return;
                 };
-                let _ =
-                    shell
-                        .engine
-                        .rewind_read_page(tab, &active.url, CAPTURE_WIDTH, move |page| {
-                            if let Ok(page) = page
-                                && let Ok(mut sample) = sample.lock()
-                                && sample.document.as_ref() == Some(&page.document)
-                            {
-                                sample.first = Some(page);
-                            }
-                        });
+                let _ = shell
+                    .engine
+                    .rewind_read_page(tab, &active.url, width, move |page| {
+                        if let Ok(page) = page
+                            && let Ok(mut sample) = sample.lock()
+                            && sample
+                                .initial
+                                .as_ref()
+                                .is_some_and(|initial| initial.document == page.document)
+                        {
+                            sample.first = Some(page);
+                        }
+                    });
             });
         })
         .detach();
     }
 
-    fn finish_rewind_visit(&mut self) {
+    fn finish_rewind_visit(&mut self, document_gone: bool) {
         let Some(active) = self.rewind.active.take() else {
             return;
         };
@@ -224,24 +240,52 @@ impl Shell {
         };
         let active_ms = active.started.elapsed().as_millis().min(i64::MAX as u128) as i64;
         let engine = self.engine;
+        let width = self.rewind.capture_width();
+        let capture_width = Arc::clone(&self.rewind.capture_width);
         let writer = self
             .rewind
             .writer
-            .get_or_insert_with(|| start_writer(profile.into()))
+            .get_or_insert_with(|| start_writer(profile.into(), capture_width))
             .clone();
         let visible_tabs = self.tabs.iter().map(|row| row.tab).collect();
         let url = active.url.clone();
         let tab = active.tab;
-        let policy = Rc::downgrade(policy);
+        let expected_url = url.clone();
         let ended = now_ms();
-        let _ = engine.rewind_read_page(tab, &url.clone(), 0, move |page| {
+        if document_gone {
+            let Ok(mut samples) = active.sample.lock() else {
+                return;
+            };
+            let Some(mut page) = samples.first.take().or_else(|| samples.initial.take()) else {
+                return;
+            };
+            // Chromium already removed the document. Index text only from a
+            // fresh departure read, and keep the last verified viewport.
+            page.text.clear();
+            drop(samples);
+            let _ = writer.try_send(Write::Visit(Box::new(FinishedVisit {
+                active,
+                ended,
+                active_ms,
+                page,
+                policy: (**policy).clone(),
+                visible_tabs,
+            })));
+            return;
+        }
+        let policy = Rc::downgrade(policy);
+        let _ = engine.rewind_read_page(tab, &expected_url, 0, move |page| {
             let (Some(policy), Ok(mut page)) = (policy.upgrade(), page) else {
                 return;
             };
             let Ok(mut sample) = active.sample.lock() else {
                 return;
             };
-            if sample.document.as_ref() != Some(&page.document) {
+            if sample
+                .initial
+                .as_ref()
+                .is_none_or(|initial| initial.document != page.document)
+            {
                 return;
             }
             let first = sample.first.take();
@@ -264,7 +308,7 @@ impl Shell {
             };
             if replace_capture {
                 let guard = Rc::downgrade(&policy);
-                let _ = engine.rewind_read_page(tab, &url, CAPTURE_WIDTH, move |replacement| {
+                let _ = engine.rewind_read_page(tab, &url, width, move |replacement| {
                     if let (Some(_), Ok(page)) = (guard.upgrade(), replacement)
                         && page.document == finished.page.document
                     {
@@ -287,6 +331,13 @@ impl Shell {
 }
 
 impl Recorder {
+    fn capture_width(&self) -> u32 {
+        match self.capture_width.load(Ordering::Relaxed) {
+            480 => 480,
+            _ => CAPTURE_WIDTH,
+        }
+    }
+
     fn event(&mut self, tab: Tab, event: TabEvent) {
         let at = now_ms();
         if let Some(active) = self.active.as_mut().filter(|active| active.tab == tab) {
@@ -308,11 +359,12 @@ impl Recorder {
     }
 }
 
-fn start_writer(profile: PathBuf) -> SyncSender<Write> {
+fn start_writer(profile: PathBuf, capture_width: Arc<AtomicU32>) -> SyncSender<Write> {
     let (sender, receiver) = sync_channel(32);
     std::thread::spawn(move || {
         let mut store = None;
         let mut cleared_tabs = HashMap::new();
+        let mut previous_day = None;
         while let Ok(write) = receiver.recv() {
             if store.is_none() {
                 if !matches!(&write, Write::Visit(_)) {
@@ -328,10 +380,18 @@ fn start_writer(profile: PathBuf) -> SyncSender<Write> {
                     }
                 }
             }
-            if let Some(store) = &mut store
-                && let Err(error) = write_record(store, &mut cleared_tabs, write)
-            {
-                crate::log(&format!("rewind: could not save activity: {error}"));
+            if let Some(store) = &mut store {
+                let now = now_ms();
+                let day = now.div_euclid(86_400_000);
+                if previous_day != Some(day)
+                    && let Ok(width) = store.capture_width_for(now)
+                {
+                    previous_day = Some(day);
+                    capture_width.store(width, Ordering::Relaxed);
+                }
+                if let Err(error) = write_record(store, &mut cleared_tabs, write) {
+                    crate::log(&format!("rewind: could not save activity: {error}"));
+                }
             }
         }
     });
@@ -347,6 +407,10 @@ fn write_record(
         Write::Visit(finished) => {
             let active = finished.active;
             let page = finished.page;
+            let opener = page.opener.and_then(|[slot, generation]| {
+                let tab = Tab::from_raw(jaal_engine::sys::jaal_handle { slot, generation });
+                cleared_tabs.get(&tab).copied()
+            });
             let visit = Visit {
                 url: &active.url,
                 title: &active.title,
@@ -355,7 +419,7 @@ fn write_record(
                 active_ms: finished.active_ms,
                 scroll: (page.x, page.y),
                 space: Some(&active.space),
-                opener: None,
+                opener,
             };
             if let Some(id) = store.record_visit(
                 &finished.policy,

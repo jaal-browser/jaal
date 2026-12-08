@@ -18,6 +18,34 @@ Regenerate the [Rust bindings](../crates/jaal-engine-sys/src/bindings.rs) after 
 
 ABI 1.21 adds guarded leases. `browser_open_leased` starts the lease before loading the URL in a background tab. `browser_screenshot` returns `{"png":"<base64>"}` through the reply callback. `browser_lease_pause` pauses agent input while preserving held requests. Resolve each browser-issued request ID once using its tab and lease epoch. See the [approval rules](ai.md) for covered requests.
 
+## The vault
+
+ABI 1.24 adds agent sign-in ([docs/ai.md section 6](ai.md#6-the-vault)). The engine fills secrets into the page itself. No call, reply or event carries a password, a one-time code, a passkey or a cookie, and GPUI never holds one. GPUI owns the policy: grants, per-login rules, the picker, the approval card and the log. The engine owns the secrets and refuses a fill that its own checks don't allow, whatever GPUI asked.
+
+| Call or event | Does |
+|---|---|
+| `vault_list_accounts(tab, epoch)` | The saved logins that may fill the leased tab, with the sign-in field's box for the picker. JSON: `{origin, form, field: {x, y, width, height}, accounts: [{id, username, label, source}]}` |
+| `vault_list_logins(window)` | Every saved login in the profile, for Settings: `[{id, origin, username, label}]` |
+| `vault_fill(tab, epoch, account_id, submit, reply)` | Fills one login, submits it when `submit` is 1, seals the tab, and replies `{status}` |
+| `vault_clear(tab, epoch)` | Empties every field the vault filled in the document, after a failed sign-in |
+| `vault_seal_state(tab)` | 1 from a fill until the tab leaves the filled document |
+| `vault_authenticate(window, reason, reply)` | Windows Hello through Chrome's `DeviceAuthenticator`; replies `{ok}` |
+| `vault_lock(window)` | Locks the profile's vault: fills answer `locked` until `vault_authenticate` succeeds |
+| `JAAL_EVENT_VAULT_SEAL` | `tab` and `active` (1 sealed, 0 unsealed) |
+| `JAAL_EVENT_VAULT_LOCKED` | `window`; the vault locked because the user locked Windows or called `vault_lock` |
+
+The native side lives in `engine/src/jaal/vault.cc`, one `WebContentsUserData` per tab beside `BrowserService`. It needs no Chromium patch and no shared header change. Its deps are public targets: `//components/password_manager/content/browser`, `//components/password_manager/core/browser/actor_login:frame_util`, `//chrome/browser/device_reauth` and `//ui/base/idle`. The browser service asks `VaultTab::IsSealed` while it builds a snapshot.
+
+- **Which logins.** `ContentPasswordManagerDriver::GetForRenderFrameHost` on each frame, then the `PasswordManager`'s form managers. A login qualifies when `password_manager_util::GetMatchType` is `kExact` or `kAffiliated`. PSL and grouped matches never fill, as in actor login.
+- **Which frame.** `actor_login::IsValidFrameAndOriginToFill`: the primary main frame or a same-site child, never a fenced frame or one under a cross-origin ancestor. The main frame must be potentially trustworthy (HTTPS or localhost).
+- **The check before the fill.** The tab's lease epoch must match, the committed origin must be the one `vault_list_accounts` reported, and the login must be one of the sign-in form's best matches with match type `kExact` or `kAffiliated`. The form fetcher already resolved affiliations for that origin, so the engine doesn't ask `AffiliationService` again. A moved page answers `wrong_site`, a login that isn't a match `no_account`, and neither fills anything.
+- **Filling.** `PasswordManagerDriver::FillField` with `FieldPropertiesFlags::kAutofilledActorLogin` for the username and password. `TriggerFormSubmission` is Android-only, so a submit runs a script in Chrome's isolated world that clicks the filled form's submit button, or calls `requestSubmit()` when it has none. The script sees which fields hold text, never the text. A username-first form fills the username, and the next `vault_fill` on the same origin fills the password.
+- **Status.** After a submit the engine looks at the page once a second for up to 10 seconds, skipping seconds while it loads. `signed_in`: no password field shows. `needs_code`: a field with `autocomplete="one-time-code"` shows. `needs_user`: a reCAPTCHA, hCaptcha or Cloudflare challenge shows, or the password field is still there after a navigation. `filled`: filled without a submit, no button or form to submit, or the password field still there and nothing navigated.
+- **Seal.** From the fill until the primary page changes, the browser service's snapshot drops `value` from every text field whose value is masked bullets or whose name says password, passcode, one-time, OTP, verification code, security code or PIN, and marks it `"secret": true`. `browser_act` refuses `fill` on any `type=password` field with `Use sign_in`, sealed or not. The UI masks the same fields again and also refuses `read`, `find` and `screenshot` while sealed ([vault.rs](../crates/jaal-ui/src/vault.rs)).
+- **Lock.** `vault_lock` and a locked Windows session lock every regular profile's vault. The engine polls `ui::CheckIdleStateIsLocked` every 5 seconds once a vault call has run.
+- **Private profiles** answer `JAAL_ERR_DENIED` to every vault call.
+- **One-time-code seeds** (A6b) sit beside the profile's logins, encrypted with OSCrypt. They aren't in 1.24.
+
 ## Where the code lives
 
 | Path | Contents |

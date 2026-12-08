@@ -17,6 +17,9 @@
 //! - `JAAL_UI_FRAME=system`: keep the system title bar.
 //! - `JAAL_UI_OVERLAYS=gpui` or `--jaal-overlays=gpui`: use the shared client overlay.
 //! - `JAAL_UI_LOG`: a file that gets one line per engine event and UI action.
+//! - `JAAL_UI_VAULT_DEMO` (mock only): `picker`, `card`, `access` or
+//!   `activity` shows that vault surface with sample data
+//!   (shell/vault_ops.rs).
 //! - Setup (onboarding/), which a fresh profile shows before the browser
 //!   window unless `--jaal-skip-setup` is passed: `JAAL_UI_FAKE_IMPORT=1`
 //!   lists the design's fake browsers (`JAAL_UI_FAKE_IMPORT_MS`, how long
@@ -55,6 +58,7 @@ mod overlay;
 pub mod rewind;
 mod search_bangs;
 mod settings;
+mod settings_vault;
 mod settings_view;
 pub mod shell;
 pub mod sidebar;
@@ -71,6 +75,8 @@ mod thread_view;
 pub mod ui;
 #[cfg(windows)]
 mod updates;
+mod vault;
+mod vault_view;
 
 #[cfg(target_os = "windows")]
 use jaal_engine::{ABI_MAJOR, sys};

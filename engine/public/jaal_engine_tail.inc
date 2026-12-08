@@ -20,3 +20,27 @@
   jaal_status (*rewind_read_page)(jaal_handle tab, const char* expected_url,
                                  uint32_t width, jaal_rewind_reply reply,
                                  void* user_data);
+
+  // 1.24. The vault: agent sign-in. JSON shapes and statuses are in
+  // docs/engine.md "The vault". The engine fills secrets into the page
+  // itself; no call, reply or event carries a password, one-time code,
+  // passkey or cookie. Private profiles answer JAAL_ERR_DENIED. Sizes work
+  // as in extensions_list. list_accounts answers JAAL_ERR_CANCELLED while
+  // the page's logins load, and list_logins until the profile's first load.
+  jaal_status (*vault_list_accounts)(jaal_handle tab, uint64_t epoch,
+                                     char* json, uint32_t json_size,
+                                     uint32_t* out_size);
+  jaal_status (*vault_list_logins)(jaal_handle window, char* json,
+                                   uint32_t json_size, uint32_t* out_size);
+  // Fills `account_id` and submits when `submit` is 1, after checking the
+  // origin again. Replies {"status": "..."} and seals the tab.
+  jaal_status (*vault_fill)(jaal_handle tab, uint64_t epoch,
+                            const char* account_id, uint8_t submit,
+                            jaal_browser_reply reply, void* user_data);
+  jaal_status (*vault_clear)(jaal_handle tab, uint64_t epoch);
+  jaal_status (*vault_seal_state)(jaal_handle tab, uint8_t* out_sealed);
+  // Windows Hello with `reason` (UTF-8). Replies {"ok": bool}; answers
+  // JAAL_ERR_UNSUPPORTED when the system can't confirm the user.
+  jaal_status (*vault_authenticate)(jaal_handle window, const char* reason,
+                                    jaal_browser_reply reply, void* user_data);
+  jaal_status (*vault_lock)(jaal_handle window);

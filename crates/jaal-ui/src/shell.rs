@@ -23,6 +23,7 @@ mod sidebar_view;
 mod site_panel;
 mod thread_browser;
 mod thread_ops;
+pub(crate) mod vault_ops;
 mod window_layout;
 mod window_prompts;
 
@@ -654,7 +655,7 @@ impl Shell {
             update_status: String::new(),
             #[cfg(target_os = "windows")]
             update_restart: crate::updates::Restart::default(),
-            thread_browser: thread_browser::BrowserWork::default(),
+            thread_browser: thread_browser::BrowserWork::new(profile_dir.as_deref()),
             cleanup: cleanup::Cleanup::new(profile_dir.as_deref(), learning_profile.is_none(), cx),
             thread_view: None,
             selected_thread: None,

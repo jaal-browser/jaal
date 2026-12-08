@@ -275,6 +275,8 @@ pub(crate) enum Setting {
     HttpsFirst,
     PasswordManager,
     SavePasswords,
+    AgentAccess,
+    AgentActivity,
     Import,
     Extensions,
     AiEnabled,
@@ -446,6 +448,18 @@ pub(crate) const ROWS: &[Row] = {
             section: Page::Passwords,
             label: "Offer to save passwords",
             keywords: "passwords credentials",
+        },
+        Row {
+            id: AgentAccess,
+            section: Page::Passwords,
+            label: "Agent access",
+            keywords: "ai sign in logins codex claude vault allow never revoke lock",
+        },
+        Row {
+            id: AgentActivity,
+            section: Page::Passwords,
+            label: "Agent activity",
+            keywords: "ai sign in log history codex claude vault",
         },
         Row {
             id: Import,

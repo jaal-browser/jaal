@@ -17,36 +17,57 @@ fn space_tab_id(tab: Tab) -> String {
     format!("{}:{}", handle.slot, handle.generation)
 }
 
-#[derive(Default)]
 pub(super) struct BrowserWork {
-    runs: HashMap<String, Run>,
+    pub(super) runs: HashMap<String, Run>,
     pub(super) tabs: HashMap<Tab, AgentTab>,
+    pub(super) vault: crate::vault::Vault,
+    /// The profile folder's name, which grants are tied to.
+    pub(super) vault_profile: String,
+    /// The account picker over the sign-in field of this tab.
+    pub(super) picker: Option<(super::Hosted<crate::vault_view::VaultPicker>, Tab)>,
 }
 
-struct Run {
+impl BrowserWork {
+    pub(super) fn new(profile: Option<&std::path::Path>) -> Self {
+        Self {
+            runs: HashMap::new(),
+            tabs: HashMap::new(),
+            vault: crate::vault::Vault::open(profile),
+            vault_profile: profile.and_then(|path| path.file_name()).map_or_else(
+                || "Default".into(),
+                |name| name.to_string_lossy().into_owned(),
+            ),
+            picker: None,
+        }
+    }
+}
+
+pub(super) struct Run {
     thread: String,
     space: u64,
     pages: Vec<String>,
-    effects: Vec<String>,
+    pub(super) effects: Vec<String>,
     step: Option<String>,
 }
 
 pub(super) struct AgentTab {
     pub(super) thread: String,
-    run: String,
-    id: String,
+    pub(super) run: String,
+    pub(super) id: String,
     pub(super) lease: Option<BrowserLease>,
     pub(super) paused: bool,
     opening: bool,
     queue: VecDeque<Value>,
-    active: Option<Value>,
+    pub(super) active: Option<Value>,
+    /// A `sign_in` waiting for the user's approval.
+    pub(super) sign_in: Option<super::vault_ops::PendingSignIn>,
     dispatch_serial: u64,
     pub(super) approvals: Vec<Value>,
     result: Option<Value>,
 }
 
 impl AgentTab {
-    fn new(run: String, thread: String) -> Self {
+    pub(super) fn new(run: String, thread: String) -> Self {
         Self {
             thread,
             run,
@@ -56,6 +77,7 @@ impl AgentTab {
             opening: false,
             queue: VecDeque::new(),
             active: None,
+            sign_in: None,
             dispatch_serial: 0,
             approvals: Vec::new(),
             result: None,
@@ -63,7 +85,12 @@ impl AgentTab {
     }
 
     fn next_call(&mut self) -> Option<Value> {
-        if self.opening || self.paused || self.active.is_some() || !self.approvals.is_empty() {
+        if self.opening
+            || self.paused
+            || self.active.is_some()
+            || self.sign_in.is_some()
+            || !self.approvals.is_empty()
+        {
             return None;
         }
         self.queue.pop_front()
@@ -94,17 +121,28 @@ impl Shell {
                 if owned.thread != thread {
                     return None;
                 }
-                let title = self
-                    .tabs()
-                    .iter()
-                    .find(|row| row.tab == tab)
-                    .map(|row| row.title.to_string())
-                    .unwrap_or_else(|| "Opening page".into());
+                let row = self.tabs().iter().find(|row| row.tab == tab);
+                // A page without a title shows its site, not a cut-off URL.
+                let title = row.map_or_else(
+                    || "Opening page".into(),
+                    |row| match row.title.as_ref() {
+                        "" => super::split_url(&row.url).0,
+                        title if title == row.url => super::split_url(&row.url).0,
+                        title => title.to_owned(),
+                    },
+                );
                 Some(crate::thread_browser_view::TabWork {
                     tab,
                     title,
+                    icon: row.and_then(|row| {
+                        row.favicon
+                            .as_ref()
+                            .map(|(_, image)| image.clone())
+                            .or_else(|| self.favicons.image(&row.url))
+                    }),
                     paused: owned.paused,
                     approvals: owned.approvals.clone(),
+                    sign_in: owned.sign_in.clone(),
                 })
             })
             .collect()
@@ -186,7 +224,7 @@ impl Shell {
                 Err(error) => self.browser_reply(&frame, Err(error)),
             },
             Some(
-                "snapshot" | "act" | "screenshot" | "read" | "find" | "sign_in"
+                "snapshot" | "act" | "screenshot" | "read" | "find" | "sign_in" | "list_accounts"
                 | "request_takeover",
             ) => {
                 let tab_id = call["tab"].as_str();
@@ -197,9 +235,6 @@ impl Shell {
                     .find(|(_, item)| item.run == run_id && Some(item.id.as_str()) == tab_id)
                 {
                     match call["method"].as_str() {
-                        Some("sign_in") => {
-                            self.browser_reply(&frame, Ok(json!({"status": "needs_user"})))
-                        }
                         Some("request_takeover") => {
                             let paused = owned
                                 .lease
@@ -333,7 +368,7 @@ impl Shell {
         json!({"tab": id})
     }
 
-    fn pump_browser_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+    pub(super) fn pump_browser_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
             return;
         };
@@ -341,6 +376,13 @@ impl Shell {
             return;
         };
         let method = frame["call"]["method"].as_str().unwrap_or("").to_owned();
+        if let Err(refused) = self.thread_browser.vault.gate(tab, &method, &frame["call"]) {
+            self.browser_reply(&frame, Err(refused.into()));
+            return self.pump_browser_tab(tab, cx);
+        }
+        let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
+            return;
+        };
         let actions = frame["call"]["actions"].clone();
         let engine = self.engine;
         let lease = owned.lease;
@@ -397,6 +439,10 @@ impl Shell {
                         lease
                     }
                 };
+                if matches!(method.as_str(), "sign_in" | "list_accounts") {
+                    let found = engine.vault_list_accounts(lease)?;
+                    return serde_json::to_value(found).map_err(|_| Error::Internal);
+                }
                 let (send, receive) = futures::channel::oneshot::channel();
                 let reply = move |result| {
                     let _ = send.send(result);
@@ -465,7 +511,27 @@ impl Shell {
             owned.result = result.ok();
             return;
         }
+        let method = owned
+            .active
+            .as_ref()
+            .and_then(|frame| frame["call"]["method"].as_str())
+            .unwrap_or("")
+            .to_owned();
+        if method == "sign_in" {
+            let hint = owned
+                .active
+                .as_ref()
+                .and_then(|frame| frame["call"]["hint"].as_str().map(str::to_owned));
+            return self.begin_sign_in(tab, hint, result, cx);
+        }
         if let Some(frame) = owned.active.take() {
+            let result = result.map(|raw| {
+                if method == "list_accounts" {
+                    super::vault_ops::accounts_for_agent(raw)
+                } else {
+                    self.thread_browser.vault.answer(tab, raw)
+                }
+            });
             self.browser_reply(
                 &frame,
                 result.map_err(|error| {
@@ -480,7 +546,7 @@ impl Shell {
         self.pump_browser_tab(tab, cx);
     }
 
-    fn browser_reply(&self, frame: &Value, result: Result<Value, String>) {
+    pub(super) fn browser_reply(&self, frame: &Value, result: Result<Value, String>) {
         let mut response = json!({
             "kind": "browser-result", "id": frame["id"], "threadId": frame["threadId"], "runId": frame["runId"],
         });
@@ -531,6 +597,7 @@ impl Shell {
     }
 
     pub(super) fn on_thread_browser_event(&mut self, event: &Event, cx: &mut Context<Self>) {
+        self.on_vault_event(event, cx);
         if self.thread_browser.runs.is_empty() {
             return;
         }

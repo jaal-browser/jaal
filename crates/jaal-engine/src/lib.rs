@@ -834,11 +834,14 @@ enum Backend {
 macro_rules! mock_call {
     ($engine:expr, $method:ident($($arg:expr),* $(,)?)) => {
         #[cfg(feature = "mock")]
-        if let Backend::Mock(id) = $engine.backend {
-            return mock::with_state(id, |state| state.$method($($arg),*));
+        if let $crate::Backend::Mock(id) = $engine.backend {
+            return $crate::mock::with_state(id, |state| state.$method($($arg),*));
         }
     };
 }
+
+mod vault;
+pub use vault::{FieldBox, VaultAccount, VaultAccounts, VaultLogin};
 
 impl Engine {
     #[inline]

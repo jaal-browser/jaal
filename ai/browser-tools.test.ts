@@ -21,7 +21,10 @@ test("browser tools validate arguments before dispatch", async () => {
     ["sign_in", { tab: "a" }, { method: "sign_in", tab: "a" }],
     ["request_takeover", { tab: "a" }, { method: "request_takeover", tab: "a" }],
   ] as const) {
-    expect(await call(name, { ...args, title })).toEqual({ content: [{ type: "text", text: '{"ok":true}' }] });
+    // sign_in answers carry only a documented status, so `{ok: true}` reads
+    // as an unknown one and goes to the user.
+    const text = name === "sign_in" ? '{"status":"needs_user"}' : '{"ok":true}';
+    expect(await call(name, { ...args, title })).toEqual({ content: [{ type: "text", text }] });
     expect(dispatched.at(-1)).toEqual({ ...expected, title });
   }
   expect(await call("screenshot", { tab: "a", title })).toEqual({
@@ -35,6 +38,9 @@ test("browser tools validate arguments before dispatch", async () => {
   expect((await call("open", { title, url: "file:///private" })).isError).toBe(true);
   expect((await call("tabs", {})).isError).toBe(true);
   expect((await call("tabs", { title: "x".repeat(41) })).isError).toBe(true);
+  expect(dispatched).toHaveLength(9);
+  expect((await call("sign_in", { tab: "a", title, hint: "x".repeat(129) })).isError).toBe(true);
+  expect((await call("sign_in", { tab: "a", title, password: "x" })).isError).toBe(true);
   expect(dispatched).toHaveLength(9);
   await call("tabs", { title, attach: "9:2" });
   expect(dispatched.at(-1)).toEqual({ method: "tabs", title, attach: "9:2" });
@@ -104,7 +110,10 @@ test("MCP advertises only the fixed tools with short descriptions", async () => 
     expect((await rpc(await request("initialize"))).result.capabilities).toEqual({ tools: {} });
     const { result } = await rpc(await request("tools/list"));
     expect(result.tools.map((tool: { name: string }) => tool.name))
-      .toEqual(["tabs", "open", "snapshot", "act", "read", "find", "screenshot", "sign_in", "request_takeover"]);
+      .toEqual([
+        "tabs", "open", "snapshot", "act", "read", "find", "screenshot",
+        "list_accounts", "sign_in", "request_takeover",
+      ]);
     // ASCII byte length is a conservative upper bound on byte-pair tokens.
     const descriptionBudget = 375;
     expect(Buffer.byteLength(browserTools.map((tool) => tool.description).join("\n")))
@@ -116,5 +125,47 @@ test("MCP advertises only the fixed tools with short descriptions", async () => 
     ]);
   } finally {
     await server.close();
+  }
+});
+
+function textOf(result: { content: object[] }): string {
+  const part = result.content[0];
+  if (!part || !("text" in part) || typeof part.text !== "string") throw new Error("no text part");
+  return part.text;
+}
+
+test("sign_in passes the hint and returns only the documented fields", async () => {
+  const secret = "hunter2-Sup3r$ecret";
+  const sent: unknown[] = [];
+  const call = browserToolHandler(async (request) => {
+    sent.push(request);
+    if (request.method === "list_accounts") {
+      return [{ id: "a1", username: "ada", label: "github.com", source: "jaal", password: secret }];
+    }
+    return { status: "signed_in", account: { username: "ada", label: "github.com", password: secret }, cookie: secret };
+  });
+  const title = "Signing in";
+  const listed = await call("list_accounts", { tab: "t", title });
+  expect(JSON.parse(textOf(listed))).toEqual([
+    { id: "a1", username: "ada", label: "github.com", source: "jaal" },
+  ]);
+  const signed = await call("sign_in", { tab: "t", title, hint: "work" });
+  expect(sent.at(-1)).toEqual({ method: "sign_in", title, tab: "t", hint: "work" });
+  expect(JSON.parse(textOf(signed))).toEqual({
+    status: "signed_in", account: { username: "ada", label: "github.com" },
+  });
+  for (const result of [listed, signed]) expect(JSON.stringify(result)).not.toContain(secret);
+});
+
+test("every documented sign-in status reaches the agent and nothing else does", async () => {
+  const statuses = [
+    "signed_in", "filled", "needs_code", "needs_user", "denied",
+    "no_account", "no_signin_form", "wrong_site", "locked",
+  ];
+  for (const status of [...statuses, "logged_in_probably"]) {
+    const call = browserToolHandler(async () => ({ status }));
+    const result = await call("sign_in", { tab: "t", title: "Signing in" });
+    const expected = statuses.includes(status) ? status : "needs_user";
+    expect(JSON.parse(textOf(result))).toEqual({ status: expected });
   }
 });

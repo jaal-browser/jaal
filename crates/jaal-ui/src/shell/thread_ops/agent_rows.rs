@@ -12,7 +12,9 @@ impl Shell {
             .map(|work| {
                 let tab = work.tab;
                 let thread_id = thread_id.to_owned();
-                let status = if work.paused {
+                let status = if work.sign_in.is_some() {
+                    "Wants to sign in"
+                } else if work.paused {
                     "You took over"
                 } else if work.approvals.is_empty() {
                     "Agent tab"
@@ -36,8 +38,13 @@ impl Shell {
                     .caption()
                     .text_color(self.theme.ink_2)
                     .hover(|row| row.bg(self.theme.fill_hover))
+                    .child(crate::favicons::render(
+                        work.icon.as_ref(),
+                        self.theme.ink_3,
+                        14.,
+                    ))
                     .child(div().truncate().flex_1().child(work.title))
-                    .child(div().text_color(self.theme.accent_ink).child(status))
+                    .child(div().text_color(self.theme.ink_3).child(status))
                     .children(crate::thread_browser_view::fixture_target("agent-tab"))
                     .when(work.paused && work.approvals.is_empty(), |row| {
                         row.child(

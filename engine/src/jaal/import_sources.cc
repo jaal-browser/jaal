@@ -5,7 +5,6 @@
 #include <map>
 #include <set>
 #include <utility>
-
 #include "base/base_paths.h"
 #include "base/environment.h"
 #include "base/files/file_enumerator.h"
@@ -26,6 +25,7 @@
 #include "base/version.h"
 #include "build/build_config.h"
 #include "components/crx_file/id_util.h"
+#include "components/history/core/browser/url_row.h"
 #include "components/search_engines/template_url_data.h"
 #include "components/search_engines/template_url_data_util.h"
 #include "extensions/common/extension_urls.h"

@@ -4,7 +4,6 @@
 #include <map>
 #include <set>
 #include <utility>
-
 #include "base/files/scoped_temp_dir.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
@@ -26,6 +25,8 @@
 #include "components/history/core/browser/history_backend.h"
 #include "components/history/core/browser/history_database.h"
 #include "components/history/core/browser/history_db_task.h"
+#include "components/history/core/browser/history_types.h"
+#include "components/history/core/browser/url_row.h"
 #include "components/history/core/browser/history_service.h"
 #include "components/keyed_service/core/service_access_type.h"
 #include "components/password_manager/core/browser/import/import_results.h"
@@ -40,7 +41,6 @@
 #include "content/public/browser/service_process_host.h"
 #include "extensions/browser/extension_registry.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
-
 namespace jaal {
 
 namespace {

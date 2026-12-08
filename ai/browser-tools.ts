@@ -2,7 +2,7 @@ import { rewindToolHandler, rewindTools, type RewindRequest } from "./rewind-too
 import type { BrowserSandbox, ScriptMemory } from "./browser-sandbox";
 import { randomUUID } from "node:crypto";
 import outsideBrowserTools from "./browser-tools.json";
-import { actResult, applyEngineDiffs, changes, find, read, snapshot, tabsResult, tokens, tree } from "./browser-format";
+import { actResult, applyEngineDiffs, changes, find, read, snapshot, snapshotData, tabsResult, tokens, tree } from "./browser-format";
 
 type Action = { type: string; ref: string } & Record<string, unknown>;
 
@@ -441,6 +441,11 @@ export function serveBrowserTools(
 class SignInRequired extends Error {}
 
 export function normalizeBrowserToolResult(call: BrowserRequest, result: unknown): unknown {
+  // Outside clients get the lines A4's snapshot shows, not the engine's whole
+  // tree. In that tree a label's text comes before its field, with the field's name.
+  const page = tree(result);
+  if (call.method === "open" && page) return snapshotData(page);
+  if (call.method === "snapshot" && page) return snapshotData(page, call.mode, call.within, call.max_bytes);
   if (call.method === "act" && result && typeof result === "object" && "stopped" in result) {
     if (result.stopped === "Use sign_in") throw new SignInRequired("Use sign_in");
     if (["page_blocked", "navigation_outside_grant", "unsupported_target"].includes(String(result.stopped))) {

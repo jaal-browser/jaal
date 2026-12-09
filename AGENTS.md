@@ -8,7 +8,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Before packaging or starting a cloud build, read the [Depot runbook](docs/depot.md).
 - Before changing Helium's patches or the built-in uBlock Origin, read the [Helium plan](docs/engine-helium.md).
 - Before any AI, agent, MCP or browser-use work, read the [AI plan](docs/ai.md).
-- Before any UI work (a screen, row, menu, animation or mockup), load [jaal-design](.agents/skills/jaal-design/SKILL.md). Build from its tokens and `ui.rs` components, and finish its before-merge checklist.
+- Before writing code that draws anything in `crates/jaal-ui` (a page, card, row, menu or animation) or a mockup, load [jaal-design](.agents/skills/jaal-design/SKILL.md). Mock it up to the landing page's quality bar, build from the mockup, and finish the fidelity check.
 
 ## Map
 
@@ -20,6 +20,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 | `crates/jaal-ui-hello`, `crates/jaal-shared` | M1 test UI, address parsing and benchmark helpers |
 | `third_party/gpui` | Vendored GPUI. Read the [patch notes](third_party/gpui/JAAL.md) before editing |
 | [Browser design](docs/design/jaal.html) | CSS color tokens and design reference |
+| `docs/design/reference` | The quality bar (the landing page's browser drawing) and a jaal page drawn to it |
 | `docs/brand/icon` | Icon assets. Regenerate with `bun run icons` |
 | `bakeoff/pages` | Local benchmark fixtures. Regenerate with `bun run pages` |
 | `target/acceptance/m2/screens` | Optional M2 screenshot export from `--save-screens` |
@@ -56,7 +57,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 | A test fails when the behavior it names breaks | Review |
 | Comments say why, never what | Review |
 
-CI runs on Linux, so it never lints Windows-only Rust. Run `bun run check` on Windows before merging a change to Windows code. CI prints the PR's net lines per area. A PR that grows the code says why in its description.
+CI runs on Linux, so it never lints Windows-only Rust. Run `bun run check` on Windows before merging a change to Windows code. CI prints the PR's net lines per area. A PR that changes no Rust input (`scripts/ci-scope.ts` lists them) runs only `bun run check:js` in CI; pushes to main run everything. When Rust starts reading a file outside `crates/`, add it there; `ci-scope.test.ts` fails until you do. A PR that grows the code says why in its description.
 
 ## Working with me
 

@@ -4,7 +4,8 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { devToolsFlag, devToolsPort } from "./accept";
+import { devToolsFlag, devToolsPort, refuseScreenCommand } from "./accept";
+import { machineJobs, suites } from "./checks";
 
 const checks = readdirSync(import.meta.dir).filter((name) => /^check-.+\.ts$/.test(name));
 
@@ -42,6 +43,36 @@ test("every check that reads the UI's log clears it before starting", () => {
     return text.includes("JAAL_UI_LOG") && !text.includes("rmSync(log");
   });
   expect(stale).toEqual([]);
+});
+
+// On a runner every check shares one desktop, so one that clicked, typed or
+// read the screen would steer or read another check's browser.
+test("a browser check may not act on the whole screen", () => {
+  for (const command of ["click", "key", "type", "front", "pixel", "row", "span", "shot", "foreground"]) {
+    expect(() => refuseScreenCommand("check-x.ts", command)).toThrow(`check-x.ts used win-input ${command}, which acts on the whole screen.`);
+  }
+  for (const command of ["postclick", "postkey", "postchars", "print", "client", "close", "hittest"]) {
+    expect(() => refuseScreenCommand("check-x.ts", command)).not.toThrow();
+  }
+});
+
+test("the laptop keeps to its shared slots and a runner sizes the suite to its cores and memory", () => {
+  const gib = 1024 ** 3;
+  expect(machineJobs(false, 16, 16 * gib)).toBe(3);
+  expect(machineJobs(false, 8, 16 * gib)).toBe(2);
+  expect(machineJobs(false, 4, 16 * gib)).toBe(1);
+  // GitHub's windows-2025: 4 cores, 16 GiB.
+  expect(machineJobs(true, 4, 16 * gib)).toBe(2);
+  expect(machineJobs(true, 8, 32 * gib)).toBe(4);
+  expect(machineJobs(true, 32, 128 * gib)).toBe(8);
+  expect(machineJobs(true, 32, 6 * gib)).toBe(4);
+  expect(machineJobs(true, 2, gib)).toBe(1);
+});
+
+test("the release suite names real checks", () => {
+  const names = checks.map((name) => name.slice("check-".length, -".ts".length));
+  expect(suites.release.filter((name) => !names.includes(name))).toEqual([]);
+  expect(suites.release).not.toContain("daily");
 });
 
 test("a browser restart waits for its own DevTools port", () => {

@@ -2,6 +2,8 @@
 // ranked list), in the real browser.
 //
 // A local site has three pages. The browser opens on "Garden notes", then:
+//   - Ctrl+K and "notes" in one burst: the session's first query lists the
+//     garden page from history.
 //   - Ctrl+L lifts the tab's address into the centered bar, selected; typing
 //     its address and Enter loads it again, and then typing the other
 //     page's address and Enter loads that in the same tab.
@@ -95,23 +97,32 @@ const targets = () => pagesOf(profile);
 const ctrlKey = (url: string, code: number) =>
   send(targets().find((t) => t.url.startsWith(url)), [FOCUS, ...keyPress(code, CTRL)]);
 
+const VK_K = 0x4b;
 const VK_L = 0x4c;
 const VK_T = 0x54;
 
-// WM_SYSKEYDOWN's context bit says Alt was down when Enter was pressed.
-// Posting to the bar leaves the developer's keyboard and foreground alone.
-function altEnter(hwnd: string) {
+function postMessages(hwnd: string, what: string, messages: [number, number, number][]) {
   const user32 = dlopen("user32.dll", {
     PostMessageW: { args: ["u64", "u32", "u64", "i64"], returns: "i32" },
   });
   try {
-    for (const [message, bits] of [[0x104, 0x201c0001], [0x105, 0xe01c0001]]) {
-      if (!user32.symbols.PostMessageW(BigInt(hwnd), message, 13n, BigInt(bits))) throw Error("could not post Alt+Enter");
+    for (const [message, wParam, lParam] of messages) {
+      if (!user32.symbols.PostMessageW(BigInt(hwnd), message, BigInt(wParam), BigInt(lParam))) throw Error(`could not post ${what}`);
     }
   } finally {
     user32.close();
   }
 }
+
+// WM_SYSKEYDOWN's context bit says Alt was down when Enter was pressed.
+// Posting to the bar leaves the developer's keyboard and foreground alone.
+const altEnter = (hwnd: string) =>
+  postMessages(hwnd, "Alt+Enter", [[0x104, 13, 0x201c0001], [0x105, 13, 0xe01c0001]]);
+
+// postchars spaces its WM_CHARs 15 ms apart; these all queue at once, as a
+// paste or a fast typist's text does.
+const postBurst = (hwnd: string, text: string) =>
+  postMessages(hwnd, text, Array.from({ length: text.length }, (_, index) => [0x102, text.charCodeAt(index), 1]));
 
 let mark = 0;
 /// What the UI logged since the last `since()`.
@@ -157,6 +168,30 @@ try {
         ? fresh()
         : undefined,
     );
+
+  // The session's first query, arriving in one burst so Chrome is asked
+  // only once. "notes" is inside the visited page's address and title, not
+  // at its start, so only Chrome's history index finds it, and that index
+  // must be loaded before the first query rather than by it.
+  since();
+  await ctrlKey(GARDEN, VK_K);
+  const first = await openBar("the bar for the session's first query");
+  postBurst(first.hwnd, "notes");
+  const firstAnswer = await waitFor("Chrome's suggestions for notes", 15_000, () =>
+    fresh().match(/ui: suggestions for "notes": (.*)/)?.[1],
+  ).catch(() => undefined);
+  // A query for a prefix would start the index load and hide the bug.
+  const firstAsked = readLog(log).match(/ui: asked Chrome for "([^"]*)"/)?.[1];
+  record(
+    "address bar: the session's first query lists a visited page from history",
+    firstAsked === "notes" && firstAnswer?.split(", ").includes(`history ${GARDEN}`) === true,
+    firstAsked === "notes"
+      ? firstAnswer ?? "Chrome never answered"
+      : `the burst reached Chrome in pieces: it was asked "${firstAsked}" first`,
+  );
+  ps("postkey", first.hwnd, "esc");
+  await closed(first.hwnd);
+  await sleep(500);
 
   // Ctrl+L: this tab's address, selected, in the centered bar.
   since();
@@ -335,7 +370,7 @@ try {
 
   for (const [shortcut, key, input, expected] of [
     ["Ctrl+L", VK_L, `${HOST}/new-address`, `http://${HOST}/new-address`],
-    ["Ctrl+K", 0x4b, `${HOST}/gar`, GARDEN],
+    ["Ctrl+K", VK_K, `${HOST}/gar`, GARDEN],
   ] as const) {
     const before = targets();
     const active = shortcut === "Ctrl+L" ? GARDEN : `http://${HOST}/new-address`;

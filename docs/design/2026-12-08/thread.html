@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Thread page</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<style>
+:root {
+  --h: 75;
+  --ha: 42;
+  --chrome-top: oklch(0.932 0.014 var(--h));
+  --chrome-bottom: oklch(0.9 0.02 var(--h));
+  --ink: oklch(0.27 0.012 var(--h));
+  --ink-2: oklch(0.47 0.018 var(--h));
+  --ink-3: oklch(0.56 0.02 var(--h));
+  --fill: oklch(0.35 0.04 var(--h) / 0.085);
+  --fill-soft: oklch(0.35 0.04 var(--h) / 0.05);
+  --line: oklch(0.35 0.04 var(--h) / 0.14);
+  --line-strong: oklch(0.35 0.04 var(--h) / 0.26);
+  --accent: oklch(0.58 0.15 var(--ha));
+  --accent-ink: oklch(0.47 0.14 var(--ha));
+  --accent-fill: oklch(0.58 0.15 var(--ha) / 0.12);
+  --ok: oklch(0.55 0.13 155);
+  --raised-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.12), 0 1px 2.5px oklch(0.3 0.04 var(--h) / 0.16);
+  --card-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.16), 0 2px 10px oklch(0.3 0.04 var(--h) / 0.12);
+  --pop-shadow: 0 0 0 0.5px oklch(0.25 0.03 var(--h) / 0.2), 0 2px 6px oklch(0.25 0.03 var(--h) / 0.06), 0 14px 36px oklch(0.25 0.03 var(--h) / 0.14);
+  --menu-shadow: 0 0 0 0.5px oklch(0.25 0.03 var(--h) / 0.22), 0 4px 12px oklch(0.25 0.03 var(--h) / 0.08), 0 18px 48px oklch(0.25 0.03 var(--h) / 0.2);
+  --sel: oklch(0.35 0.04 var(--h) / 0.08);
+  --pg-line: #ececea;
+  --pg-sunk: #f7f6f3;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .22 0 0 0 0 .14 0 0 0 0 .08 0 0 0 .62 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --sys: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sys-display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1366px; height: 768px; overflow: hidden; background: var(--chrome-bottom); }
+body { color: var(--ink); font: 13.5px/20px var(--sys); -webkit-font-smoothing: antialiased; }
+p, h1, h2, h3, ol, ul { margin: 0; }
+.ic { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.fv { width: 16px; height: 16px; flex: none; display: block; border-radius: 3.6px; object-fit: contain; }
+.logo { width: 16px; height: 16px; flex: none; display: block; }
+.tm { stroke: none; } .tm-a { fill: currentColor; } .tm-b { fill: currentColor; opacity: 0.4; } .tm-l { stroke: currentColor; fill: none; }
+.spool { width: 16px; height: 16px; flex: none; color: var(--accent-ink); }
+.t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.grow { flex: 1; }
+[data-state] { display: none !important; }
+.show { display: revert !important; }
+.show.flex { display: flex !important; }
+
+/* ---------- Window and sidebar ---------- */
+.win { position: relative; width: 1366px; height: 768px; overflow: hidden;
+  background: var(--grain),
+    radial-gradient(75% 60% at 100% 100%, oklch(0.87 0.07 calc(var(--ha) - 34) / 0.7), transparent 66%),
+    radial-gradient(70% 55% at 0% 100%, oklch(0.88 0.07 var(--ha) / 0.8), transparent 64%),
+    linear-gradient(180deg, var(--chrome-top), var(--chrome-bottom)); }
+.side { position: absolute; inset: 0 auto 0 0; width: 236px; padding: 0 8px; display: flex; flex-direction: column; }
+.top, .foot { display: flex; align-items: center; height: 44px; flex: none; }
+.ib { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 7px; color: var(--ink-2); }
+.ib.off { opacity: 0.4; }
+.wb { width: 28px; height: 28px; display: grid; place-items: center; color: var(--ink-2); }
+.wb svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.url { display: flex; align-items: center; gap: 8px; height: 36px; flex: none; padding: 0 12px; border-radius: 8px; background: var(--fill); color: var(--ink-2); }
+.url .logo { width: 14px; height: 14px; }
+.space { display: flex; align-items: center; gap: 8px; height: 40px; margin-top: 10px; padding: 0 8px 0 12px; font-weight: 600; flex: none; }
+.space .sw { width: 10px; height: 10px; border-radius: 3px; background: oklch(0.62 0.13 var(--ha)); }
+.divider { display: flex; align-items: center; gap: 10px; height: 28px; flex: none; padding: 0 8px 0 12px; font-size: 12px; color: var(--ink-3); }
+.divider hr { flex: 1; height: 1px; margin: 0; border: 0; background: var(--line); }
+.row { position: relative; display: flex; align-items: center; gap: 10px; height: 36px; flex: none; padding: 0 8px 0 12px; border-radius: 8px; color: var(--ink); }
+.row.on { background: #fff; box-shadow: var(--raised-shadow); }
+.row.thread .t { font-weight: 600; }
+.side .list { display: flex; flex-direction: column; gap: 2px; }
+.newtab { color: var(--ink-2); }
+.newtab .ic { color: var(--ink-3); }
+.need { width: 18px; height: 18px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--accent-fill); }
+.need i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px #fff; }
+.spin { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 1.75px solid var(--line); border-top-color: var(--ink-2); transform: rotate(40deg); }
+.chev-s { width: 12px; height: 12px; color: var(--ink-3); }
+.count { flex: none; height: 18px; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--fill); color: var(--ink-2); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
+/* The thread's tabs hang off a rail under it. */
+.kids { position: relative; margin-left: 19px; padding-left: 9px; display: flex; flex-direction: column; gap: 2px; }
+.kids::before { content: ""; position: absolute; left: 0; top: 2px; bottom: 14px; width: 1.5px; border-radius: 1px; background: var(--line-strong); }
+.kids .row { height: 32px; padding-left: 9px; font-size: 12.5px; color: var(--ink-2); }
+.kids .row::before { content: ""; position: absolute; left: -9px; top: 15px; width: 8px; height: 1.5px; background: var(--line-strong); }
+.kids .row.here { color: var(--ink); }
+.fvw { position: relative; width: 16px; height: 16px; flex: none; }
+.fvw i { position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px oklch(0.93 0.015 var(--h)); }
+.kids .who { flex: none; font-size: 11px; color: var(--accent-ink); font-weight: 600; }
+.spaces { display: flex; align-items: center; gap: 4px; }
+.sp { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; }
+.sp i { width: 8px; height: 8px; border-radius: 50%; background: oklch(0.6 0.13 var(--c)); opacity: 0.5; }
+.sp.on { background: var(--fill); }
+.sp.on i { opacity: 1; width: 10px; height: 10px; border-radius: 3px; }
+
+/* ---------- Page ---------- */
+.page { position: absolute; left: 236px; top: 8px; right: 8px; bottom: 8px; border-radius: 10px; overflow: hidden; background: #fff; box-shadow: var(--card-shadow); }
+.ptop { position: absolute; left: 0; right: 0; top: 0; height: 42px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 20px; color: var(--ink-2); font-size: 12.5px; z-index: 3; background: linear-gradient(#fff 70%, rgb(255 255 255 / 0)); }
+.crumb { display: flex; align-items: center; gap: 6px; }
+.crumb .ic { width: 12px; height: 12px; color: var(--ink-3); }
+.crumb b { font-weight: 500; color: var(--ink); }
+.pbtn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 7px; color: var(--ink-2); font-size: 12.5px; }
+.pbtn .ic { width: 14px; height: 14px; }
+
+/* ---------- Prompt box ---------- */
+.box { width: 720px; border-radius: 18px; background: #fff; box-shadow: var(--pop-shadow); }
+.box.focus { box-shadow: 0 0 0 1px oklch(0.58 0.15 var(--ha) / 0.45), 0 0 0 4px oklch(0.58 0.15 var(--ha) / 0.09), 0 12px 32px oklch(0.3 0.06 var(--ha) / 0.09); }
+.box .text { padding: 15px 18px 6px; font-size: 15px; line-height: 23px; min-height: 52px; color: var(--ink); }
+.box .text.tall { min-height: 76px; }
+.box .ph { color: var(--ink-3); }
+.caret { display: inline-block; width: 1.5px; height: 19px; margin: 0 1px -4px 0; background: var(--accent); }
+.mention { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px 0 5px; margin: 0 1px; border-radius: 6px; background: var(--fill); font-size: 13.5px; vertical-align: 1px; }
+.mention .fv { width: 14px; height: 14px; }
+.tools { display: flex; align-items: center; gap: 4px; height: 48px; padding: 0 10px 0 10px; }
+.tb { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; min-width: 30px; padding: 0 8px; border-radius: 9px; color: var(--ink-2); font-size: 12.5px; white-space: nowrap; }
+.tb.sq { padding: 0; width: 30px; }
+.tb.ring { box-shadow: inset 0 0 0 1px var(--line); }
+.tb.open { background: var(--fill); color: var(--ink); }
+.tb .ic { width: 16px; height: 16px; }
+.tb .ic.sm { width: 11px; height: 11px; color: var(--ink-3); }
+.tb .logo { width: 15px; height: 15px; }
+.tb b { font-weight: 600; color: var(--ink); }
+.tb .lvl { color: var(--ink-3); }
+.sep-v { width: 1px; height: 16px; background: var(--line); margin: 0 4px; }
+.send { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 10px; background: var(--accent); color: #fff; box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.35), 0 1px 2px oklch(0.4 0.12 var(--ha) / 0.4); margin-left: 4px; }
+.send.off { background: var(--fill); color: var(--ink-3); box-shadow: none; }
+.send .ic { width: 16px; height: 16px; stroke-width: 1.8; }
+.send.stop { background: var(--ink); }
+.send.stop i { width: 10px; height: 10px; border-radius: 2.5px; background: #fff; }
+.attach-row { display: flex; gap: 6px; padding: 10px 12px 0; }
+.att { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px 0 8px; border-radius: 9px; background: var(--pg-sunk); box-shadow: inset 0 0 0 1px var(--pg-line); font-size: 12.5px; color: var(--ink); }
+.att small { color: var(--ink-3); font-size: 11.5px; }
+.att .x { width: 10px; height: 10px; color: var(--ink-3); }
+.att.sugg { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); }
+.att.sugg .plus { width: 11px; height: 11px; color: var(--ink-3); }
+
+/* ---------- Menus ---------- */
+.menu { position: absolute; z-index: 5; border-radius: 14px; background: oklch(0.99 0.003 var(--h)); box-shadow: var(--menu-shadow); padding: 6px; font-size: 13px; }
+.mhead { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; font-size: 11.5px; color: var(--ink-3); font-weight: 600; letter-spacing: 0.01em; }
+.mhead .logo { width: 13px; height: 13px; }
+.mi { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 9px; color: var(--ink); }
+.mi.sel { background: var(--sel); }
+.mi .ic { color: var(--ink-2); }
+.mi small { color: var(--ink-3); font-size: 12px; }
+.mi .kbd { margin-left: auto; }
+.mi .check { width: 14px; height: 14px; color: var(--accent-ink); stroke-width: 2; }
+.msep { height: 1px; margin: 5px 6px; background: var(--line); }
+.msearch { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line); color: var(--ink-3); }
+.kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: #fff; box-shadow: var(--raised-shadow); font-size: 11px; font-weight: 600; color: var(--ink-2); }
+.badge { height: 18px; padding: 0 6px; border-radius: 5px; font-size: 11px; font-weight: 600; line-height: 18px; background: var(--accent-fill); color: var(--accent-ink); }
+.badge.n { background: var(--fill); color: var(--ink-2); }
+
+/* Picker B: models on the left, how hard it thinks on the right. */
+.pick2 { display: grid; grid-template-columns: 1fr 196px; gap: 0; padding: 0; overflow: hidden; }
+.pick2 .models { padding: 6px; border-right: 1px solid var(--line); }
+.pick2 .think { padding: 14px 14px 12px; background: oklch(0.975 0.005 var(--h)); display: flex; flex-direction: column; }
+.think h4 { margin: 0; font-size: 11.5px; font-weight: 600; color: var(--ink-3); letter-spacing: 0.01em; }
+.think .now { margin-top: 6px; display: flex; align-items: center; gap: 8px; }
+.think .now .logo { width: 18px; height: 18px; }
+.think .now b { font-size: 13.5px; }
+.scale { margin-top: 14px; display: flex; flex-direction: column; gap: 3px; }
+.lv { display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: 8px; color: var(--ink-2); }
+.lv .bars { display: flex; gap: 3px; align-items: flex-end; height: 14px; }
+.lv .bars i { width: 6px; border-radius: 2px; background: var(--line-strong); }
+.lv .bars i:nth-child(1) { height: 5px; } .lv .bars i:nth-child(2) { height: 8px; } .lv .bars i:nth-child(3) { height: 11px; } .lv .bars i:nth-child(4) { height: 14px; } .lv .bars i:nth-child(5) { height: 14px; }
+.lv .bars i.on { background: var(--accent); }
+.lv.sel { background: #fff; box-shadow: var(--raised-shadow); color: var(--ink); font-weight: 600; }
+.lv small { display: block; font-size: 11.5px; font-weight: 400; color: var(--ink-3); line-height: 14px; }
+.think .hint { margin-top: auto; padding-top: 12px; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink-3); }
+.mrow { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 10px; min-height: 42px; padding: 4px 10px; border-radius: 9px; }
+.mrow.sel { background: var(--sel); }
+.mrow .logo { width: 16px; height: 16px; }
+.mrow b { display: block; font-weight: 600; font-size: 13px; line-height: 18px; }
+.mrow span small { display: block; font-size: 11.5px; line-height: 15px; color: var(--ink-3); }
+.mrow .side-r { display: flex; align-items: center; gap: 6px; }
+.mrow .check { width: 14px; height: 14px; color: var(--accent-ink); stroke-width: 2; }
+
+
+.pick3 { display: grid; grid-template-columns: 44px 1fr 176px; padding: 0; overflow: hidden; height: 300px; }
+.pick3 .rail { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; background: oklch(0.96 0.007 var(--h)); border-right: 1px solid var(--line); }
+.rb { position: relative; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: var(--ink-3); }
+.rb .logo { width: 18px; height: 18px; }
+.rb.on { background: #fff; box-shadow: var(--raised-shadow); }
+.rb .pill { position: absolute; right: -6px; top: 6px; width: 3px; height: 20px; border-radius: 2px; background: var(--accent); }
+.rsep { width: 20px; height: 1px; background: var(--line); margin: 2px 0; }
+.pick3 .models { padding: 6px; }
+.pick3 .mrow { grid-template-columns: 16px 1fr auto; min-height: 34px; }
+.pick3 .mrow b { font-weight: 500; }
+.pick3 .mrow.sel b { font-weight: 600; }
+.mhead .acct { margin-left: auto; font-weight: 400; }
+.more { height: 32px; display: flex; align-items: center; padding: 0 10px; font-size: 12.5px; color: var(--ink-3); }
+.pick3 .think { padding: 12px 10px 10px; background: oklch(0.975 0.005 var(--h)); border-left: 1px solid var(--line); display: flex; flex-direction: column; }
+.pick3 .think h4 { display: flex; padding: 0 6px; }
+.pick3 .think h4 span { margin-left: auto; font-weight: 400; }
+.pick3 .scale { margin-top: 10px; }
+.pick3 .lv { grid-template-columns: 30px 1fr 14px; height: 34px; }
+.pick3 .lv .check { width: 14px; height: 14px; color: var(--accent-ink); stroke-width: 2; }
+.lvname { display: flex; align-items: center; gap: 6px; }
+.lv .tag { font-size: 11px; color: var(--ink-3); font-weight: 400; }
+.lv .bars i { width: 4px; }
+.lv .bars { gap: 2px; }
+/* Inline HTML: no frame; it sits on the thread like the rest of the answer. */
+.html.bare { box-shadow: none; border-radius: 0; position: relative; }
+.html.bare .canvas { padding: 8px 0 0; }
+.html .float { position: absolute; right: 0; top: 6px; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 8px; background: oklch(0.99 0.003 var(--h) / 0.85); backdrop-filter: blur(12px); box-shadow: var(--raised-shadow); font-size: 12px; color: var(--ink-2); }
+.html .float .ic { width: 13px; height: 13px; }
+.st.live .lbl { background: linear-gradient(90deg, var(--ink) 0%, var(--ink) 40%, var(--ink-3) 50%, var(--ink) 60%, var(--ink) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* ---------- New thread page ---------- */
+.hero { position: absolute; left: 50%; top: 170px; transform: translateX(-50%); width: 720px; }
+.hero h1 { font: 600 30px/38px var(--sys-display); letter-spacing: -0.012em; text-align: center; }
+.hero .sub { margin: 8px 0 26px; text-align: center; color: var(--ink-3); font-size: 13px; }
+.starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; }
+.starter { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); font-size: 12.5px; }
+.starter .fv { width: 14px; height: 14px; }
+
+/* ---------- Running thread ---------- */
+.doc { position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow: hidden; }
+.col { width: 720px; margin: 0 auto; padding-top: 54px; }
+.col h1 { font: 600 28px/36px var(--sys-display); letter-spacing: -0.012em; }
+.meta { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--ink-2); font-size: 12.5px; }
+.meta .logo { width: 14px; height: 14px; }
+.meta b { font-weight: 600; color: var(--ink); }
+.meta .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--ink-3); opacity: 0.7; }
+.meta .fv { width: 14px; height: 14px; }
+.you { display: flex; justify-content: flex-end; margin-top: 20px; }
+.you p { max-width: 540px; padding: 9px 14px; border-radius: 16px 16px 4px 16px; background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; line-height: 21px; }
+.you .mention { background: #fff; box-shadow: var(--raised-shadow); }
+.work { margin-top: 16px; }
+.wsum { display: flex; align-items: center; gap: 8px; height: 28px; color: var(--ink-3); font-size: 12.5px; }
+.wsum .ic { width: 12px; height: 12px; }
+.steps { margin: 2px 0 0 6px; padding-left: 16px; border-left: 1.5px solid var(--line); display: flex; flex-direction: column; }
+.st { display: flex; align-items: center; gap: 9px; height: 28px; color: var(--ink-2); font-size: 13px; }
+.st .k { width: 14px; height: 14px; color: var(--ink-3); }
+.st .fv { width: 14px; height: 14px; }
+.st code { font: 12.5px var(--mono); color: var(--ink); }
+.st .r { margin-left: auto; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.st.live { color: var(--ink); font-weight: 600; }
+.st.live .spin { width: 12px; height: 12px; border-top-color: var(--accent); }
+.md { margin-top: 14px; font-size: 14.5px; line-height: 24px; color: var(--ink); }
+.md p + p, .md p + h3, .md table + p, .md .html + p { margin-top: 12px; }
+.md h3 { font: 600 16px/24px var(--sys); margin-top: 18px; }
+.md code { font: 13px var(--mono); padding: 1px 5px; border-radius: 5px; background: var(--fill-soft); }
+.md .math { margin: 12px 0; padding: 12px 0; text-align: center; font-size: 15px; }
+.md .katex { font-size: 1.12em; }
+.md table { margin-top: 12px; width: 100%; border-collapse: separate; border-spacing: 0; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--pg-line); font-size: 13.5px; overflow: hidden; }
+.md th, .md td { padding: 7px 12px; text-align: left; border-top: 1px solid var(--pg-line); font-variant-numeric: tabular-nums; }
+.md th { border-top: 0; background: var(--pg-sunk); font-weight: 600; color: var(--ink-2); font-size: 12.5px; }
+.md td.n, .md th.n { text-align: right; }
+.cite { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 6px; background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; color: var(--ink-2); vertical-align: 1px; }
+.cite .fv { width: 12px; height: 12px; }
+/* Inline HTML: a page drawn by the agent, shown in a sandboxed view. */
+.html { margin-top: 16px; border-radius: 12px; box-shadow: 0 0 0 1px var(--pg-line), 0 1px 3px oklch(0.3 0.03 var(--h) / 0.06); overflow: hidden; }
+.html .bar { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--pg-line); background: var(--pg-sunk); font-size: 12px; color: var(--ink-2); }
+.html .bar .ic { width: 13px; height: 13px; color: var(--ink-3); }
+.html .bar a { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 6px; color: var(--ink-2); }
+.html .canvas { height: 210px; padding: 14px 18px 10px; background: #fff; }
+.reply-wrap { position: absolute; left: 0; right: 0; bottom: 0; height: 120px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 14px; background: linear-gradient(180deg, rgb(255 255 255 / 0), #fff 30%); z-index: 4; }
+.status { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); display: none; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="spool" viewBox="0 0 24 24">
+      <rect class="tm-b" x="6.7" y="6" width="8.6" height="12"/>
+      <rect class="tm-a" x="4.3" y="2.6" width="13.4" height="4.2" rx="1.7"/>
+      <rect class="tm-a" x="4.3" y="17.2" width="13.4" height="4.2" rx="1.7"/>
+      <path class="tm-l" stroke-width="2" stroke-linecap="butt" d="M6.7 10.6l8.6-2M6.7 14.8l8.6-2"/>
+      <path class="tm-l" stroke-width="1.9" stroke-linecap="round" d="M15.3 13c3.6 0 5.9 1.6 5.9 4.1 0 1.8-1.2 3-2.9 3.3"/>
+    </symbol>
+    <symbol id="chev" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></symbol>
+    <symbol id="down" viewBox="0 0 16 16"><path d="M4 6.4 8 10.4l4-4"/></symbol>
+    <symbol id="plus" viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></symbol>
+    <symbol id="up" viewBox="0 0 16 16"><path d="M8 12.8V3.4M4.4 7 8 3.4 11.6 7"/></symbol>
+    <symbol id="at" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.6"/><path d="M10.6 8v1a1.9 1.9 0 0 0 3.8 0V8a6.4 6.4 0 1 0-2.5 5.1"/></symbol>
+    <symbol id="x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+    <symbol id="check" viewBox="0 0 16 16"><path d="m3.6 8.4 2.8 2.8 6-6.4"/></symbol>
+    <symbol id="file" viewBox="0 0 16 16"><path d="M9.2 2.4H5a1.4 1.4 0 0 0-1.4 1.4v8.4A1.4 1.4 0 0 0 5 13.6h6a1.4 1.4 0 0 0 1.4-1.4V5.6z"/><path d="M9.2 2.4v3.2h3.2"/></symbol>
+    <symbol id="image" viewBox="0 0 16 16"><rect x="2.4" y="3" width="11.2" height="10" rx="2"/><circle cx="6" cy="6.6" r="1.1"/><path d="m13.6 10.4-3-3-6.2 5.6"/></symbol>
+    <symbol id="tabs" viewBox="0 0 16 16"><rect x="2.4" y="4.4" width="11.2" height="8.6" rx="1.8"/><path d="M4.6 4.4V3.6a1.2 1.2 0 0 1 1.2-1.2h4.4a1.2 1.2 0 0 1 1.2 1.2v.8"/></symbol>
+    <symbol id="shot" viewBox="0 0 16 16"><path d="M2.6 5.4V4a1.4 1.4 0 0 1 1.4-1.4h1.4M10.6 2.6H12A1.4 1.4 0 0 1 13.4 4v1.4M13.4 10.6V12a1.4 1.4 0 0 1-1.4 1.4h-1.4M5.4 13.4H4A1.4 1.4 0 0 1 2.6 12v-1.4"/><circle cx="8" cy="8" r="2"/></symbol>
+    <symbol id="lib" viewBox="0 0 16 16"><rect x="2.4" y="3" width="3" height="10" rx=".9"/><rect x="6.4" y="3" width="3" height="10" rx=".9"/><path d="m9.2 4.7 2.2-.6c.4-.1.8.1.9.5l2 7.3c.1.4-.1.8-.5.9l-2.2.6c-.4.1-.8-.1-.9-.5l-2-7.3c-.1-.4.1-.8.5-.9z"/></symbol>
+    <symbol id="globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M2.4 8h11.2M8 2.4c1.6 1.6 2.4 3.4 2.4 5.6s-.8 4-2.4 5.6c-1.6-1.6-2.4-3.4-2.4-5.6s.8-4 2.4-5.6z"/></symbol>
+    <symbol id="read" viewBox="0 0 16 16"><path d="M2.6 4.2c1.8-.6 3.6-.4 5.4.8 1.8-1.2 3.6-1.4 5.4-.8v8c-1.8-.6-3.6-.4-5.4.8-1.8-1.2-3.6-1.4-5.4-.8z"/><path d="M8 5v8"/></symbol>
+    <symbol id="search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.4"/><path d="m10.3 10.3 3.2 3.2"/></symbol>
+    <symbol id="code" viewBox="0 0 16 16"><path d="m5.6 4.6-3.2 3.4 3.2 3.4M10.4 4.6l3.2 3.4-3.2 3.4"/></symbol>
+    <symbol id="open" viewBox="0 0 16 16"><path d="M9.6 2.6h3.8v3.8M13.4 2.6 8 8M11.4 9.6v2.6a1.2 1.2 0 0 1-1.2 1.2H3.8a1.2 1.2 0 0 1-1.2-1.2V5.8a1.2 1.2 0 0 1 1.2-1.2h2.6"/></symbol>
+    <symbol id="copy" viewBox="0 0 16 16"><rect x="5.4" y="5.4" width="8" height="8" rx="1.6"/><path d="M10.6 5.4V4a1.4 1.4 0 0 0-1.4-1.4H4A1.4 1.4 0 0 0 2.6 4v5.2A1.4 1.4 0 0 0 4 10.6h1.4"/></symbol>
+    <symbol id="clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.3"/></symbol>
+    <symbol id="enter" viewBox="0 0 16 16"><path d="M12.5 4v3.4a1.6 1.6 0 0 1-1.6 1.6H4M6.6 6.4 4 9l2.6 2.6"/></symbol>
+    <symbol id="star" viewBox="0 0 16 16"><path d="m8 2.6 1.7 3.4 3.7.5-2.7 2.6.7 3.7L8 11l-3.4 1.8.7-3.7-2.7-2.6 3.7-.5z"/></symbol>
+    <symbol id="eye" viewBox="0 0 16 16"><path d="M1.8 8s2.3-4.4 6.2-4.4S14.2 8 14.2 8s-2.3 4.4-6.2 4.4S1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.9"/></symbol>
+    <symbol id="lr" viewBox="0 0 16 16"><path d="M5.6 4.6 2.4 8l3.2 3.4M10.4 4.6 13.6 8l-3.2 3.4"/></symbol>
+  </defs>
+</svg>
+
+<div class="win">
+  <aside class="side">
+    <div class="top">
+      <span class="ib"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2.2"/><path d="M6.2 3v10"/></svg></span>
+      <span class="ib"><svg class="ic" viewBox="0 0 16 16"><path d="M9.8 3.5 5.3 8l4.5 4.5"/></svg></span>
+      <span class="ib off"><svg class="ic" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></svg></span>
+      <span class="ib"><svg class="ic" viewBox="0 0 16 16"><path d="M12.6 8.4A4.7 4.7 0 1 1 11.2 4.6M12.4 2.6v2.6H9.8"/></svg></span>
+      <span class="grow"></span>
+      <span class="wb"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></span>
+      <span class="wb"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.5"/></svg></span>
+      <span class="wb"><svg viewBox="0 0 10 10"><path d="m.5.5 9 9M9.5.5l-9 9"/></svg></span>
+    </div>
+    <div class="url" data-state="new picker picker2 plus mention"><svg class="spool tm" viewBox="0 0 24 24"><use href="#spool"/></svg><span class="t">New thread</span></div>
+    <div class="url" data-state="run collapsed scrolled"><img class="logo" src="composer/logo/codex-light.svg" alt=""><span class="t">Index fund growth</span></div>
+    <div class="space"><span class="sw"></span><span>Personal</span></div>
+    <div class="row newtab"><svg class="ic"><use href="#plus"/></svg><span class="t">New tab</span></div>
+    <div class="divider"><span>Today</span><hr></div>
+    <div class="list">
+      <div class="row on thread" data-state="new picker picker2 plus mention"><svg class="spool tm" viewBox="0 0 24 24"><use href="#spool"/></svg><span class="t">New thread</span></div>
+
+      <div class="row on thread" data-state="run scrolled"><img class="logo" src="composer/logo/codex-light.svg" alt=""><span class="t">Index fund growth</span><span class="spin"></span><svg class="ic chev-s"><use href="#down"/></svg></div>
+      <div class="kids" data-state="run scrolled">
+        <div class="row here"><span class="fvw"><img class="fv" src="composer/fav/en.wikipedia.org.png" alt=""><i></i></span><span class="t">Compound interest</span><span class="who">Sol</span></div>
+        <div class="row"><img class="fv" src="composer/fav/nytimes.com.png" alt=""><span class="t">How Much to Save for Retirement</span></div>
+        <div class="row"><img class="fv" src="composer/fav/reddit.com.png" alt=""><span class="t">r/Bogleheads · 30 years in</span></div>
+      </div>
+      <div class="row on thread" data-state="collapsed"><img class="logo" src="composer/logo/codex-light.svg" alt=""><span class="t">Index fund growth</span><span class="spin"></span><span class="count">3</span></div>
+
+      <div class="row thread"><img class="logo" src="composer/logo/claude.svg" alt=""><span class="t">File the favicon bug</span><span class="need"><i></i></span></div>
+      <div class="row"><img class="fv" src="composer/fav/rust-lang.org.png" alt=""><span class="t">Understanding Ownership</span></div>
+      <div class="row"><img class="fv" src="composer/fav/github.com.png" alt=""><span class="t">Fix flaky login test · PR #214</span></div>
+      <div class="row"><img class="fv" src="composer/fav/vercel.com.png" alt=""><span class="t">Redeploy studi</span></div>
+      <div class="row"><img class="fv" src="composer/fav/youtube.com.png" alt=""><span class="t">Lo-fi beats to study to</span></div>
+    </div>
+    <span class="grow"></span>
+    <div class="foot">
+      <span class="ib"><svg class="ic"><use href="#lib"/></svg></span>
+      <span class="grow"></span>
+      <div class="spaces"><span class="sp on" style="--c:42"><i></i></span><span class="sp" style="--c:250"><i></i></span><span class="sp" style="--c:155"><i></i></span></div>
+      <span class="grow"></span>
+      <span class="ib"><svg class="ic"><use href="#plus"/></svg></span>
+    </div>
+  </aside>
+
+  <main class="page">
+    <!-- ===== New thread ===== -->
+    <div data-state="new picker picker2 plus mention">
+      <div class="ptop"><span class="crumb"><span>Personal</span><svg class="ic"><use href="#chev"/></svg><span>Threads</span><svg class="ic"><use href="#chev"/></svg><b>New thread</b></span></div>
+      <div class="hero">
+        <h1>What should we work on?</h1>
+        <p class="sub">The agent works in its own tabs under this thread and asks before it sends or buys anything.</p>
+        <div class="box focus">
+          <div class="text tall" data-state="new picker picker2 plus"><span class="caret"></span><span class="ph">Ask anything. @ tabs and files, / commands</span></div>
+          <div class="text tall" data-state="mention">How much would $10k grow in an index fund over 30 years? Use <span class="mention"><img class="fv" src="composer/fav/en.wikipedia.org.png" alt="">Compound interest</span> and @ny<span class="caret"></span></div>
+          <div class="tools">
+            <span class="tb sq" data-state="new picker picker2 mention"><svg class="ic"><use href="#plus"/></svg></span>
+            <span class="tb sq open" data-state="plus"><svg class="ic"><use href="#plus"/></svg></span>
+            <span class="tb sq"><svg class="ic"><use href="#at"/></svg></span>
+            <span class="att sugg" style="margin-left:4px"><svg class="ic plus"><use href="#plus"/></svg><img class="fv" src="composer/fav/rust-lang.org.png" alt="">Understanding Ownership</span>
+            <span class="grow"></span>
+            <!-- Picker A: two chips -->
+            <span class="tb" data-state="new plus mention"><img class="logo" src="composer/logo/codex-light.svg" alt=""><b>GPT-6.2 Sol</b><svg class="ic sm"><use href="#down"/></svg></span>
+            <span class="tb" data-state="new plus mention"><span class="lvl">High</span><svg class="ic sm"><use href="#down"/></svg></span>
+            <span class="tb open" data-state="picker"><img class="logo" src="composer/logo/codex-light.svg" alt=""><b>GPT-6.2 Sol</b><svg class="ic sm"><use href="#down"/></svg></span>
+            <span class="tb" data-state="picker"><span class="lvl">High</span><svg class="ic sm"><use href="#down"/></svg></span>
+            <!-- Picker B: one chip -->
+            <span class="tb open" data-state="picker2"><img class="logo" src="composer/logo/claude.svg" alt=""><b>Opus 5.5</b><span class="lvl">· Max</span><svg class="ic sm"><use href="#down"/></svg></span>
+            <span class="send off" data-state="new picker picker2 plus"><svg class="ic"><use href="#up"/></svg></span>
+            <span class="send" data-state="mention"><svg class="ic"><use href="#up"/></svg></span>
+          </div>
+        </div>
+        <div class="starters" data-state="new">
+          <span class="starter"><img class="fv" src="composer/fav/rust-lang.org.png" alt="">Summarize this tab</span>
+          <span class="starter"><svg class="ic" style="width:14px;height:14px;color:var(--ink-3)"><use href="#tabs"/></svg>Compare my open tabs</span>
+          <span class="starter"><svg class="ic" style="width:14px;height:14px;color:var(--ink-3)"><use href="#globe"/></svg>Research and write it up</span>
+        </div>
+      </div>
+
+      <!-- Plus menu -->
+      <div class="menu" data-state="plus" style="left:216px;top:395px;width:260px">
+        <div class="mi sel"><svg class="ic"><use href="#file"/></svg>Add files<span class="kbd">Ctrl U</span></div>
+        <div class="mi"><svg class="ic"><use href="#image"/></svg>Add a photo or screenshot</div>
+        <div class="mi"><svg class="ic"><use href="#shot"/></svg>Capture this tab</div>
+        <div class="msep"></div>
+        <div class="mi"><svg class="ic"><use href="#tabs"/></svg>Add tabs<span class="kbd">@</span></div>
+        <div class="mi"><svg class="ic"><use href="#lib"/></svg>From the Library</div>
+        <div class="msep"></div>
+        <div class="mi"><svg class="ic"><use href="#globe"/></svg>Can browse the web<span class="grow"></span><svg class="ic check"><use href="#check"/></svg></div>
+      </div>
+
+      <!-- @ list -->
+      <div class="menu" data-state="mention" style="left:300px;top:395px;width:360px">
+        <div class="mhead">Tabs</div>
+        <div class="mi sel"><img class="fv" src="composer/fav/nytimes.com.png" alt=""><span class="t">How Much to Save for Retirement</span><small>nytimes.com</small></div>
+        <div class="mi"><img class="fv" src="composer/fav/news.ycombinator.com.png" alt=""><span class="t">Ask HN: Index funds in 2026?</span><small>news.ycombinator.com</small></div>
+        <div class="mhead">Library</div>
+        <div class="mi"><svg class="ic"><use href="#clock"/></svg><span class="t">NY State 529 plan · nysaves.org</span><small>History</small></div>
+        <div class="msep"></div>
+        <div class="mi"><svg class="ic"><use href="#file"/></svg><span class="t">A file…</span></div>
+        <div class="mi"><svg class="ic"><use href="#tabs"/></svg><span class="t">All of Today</span><small>7 tabs</small></div>
+      </div>
+
+      <!-- Picker A: model list grouped by lab; reasoning is its own chip -->
+      <div class="menu" data-state="picker" style="left:556px;top:396px;width:300px;max-height:356px;overflow:hidden">
+        <div class="msearch"><svg class="ic"><use href="#search"/></svg>Search models</div>
+        <div class="mhead"><img class="logo" src="composer/logo/codex-light.svg" alt="">ChatGPT</div>
+        <div class="mrow sel"><img class="logo" src="composer/logo/codex-light.svg" alt=""><span><b>GPT-6.2 Sol</b><small>Best for long browser jobs</small></span><span class="side-r"><svg class="ic check"><use href="#check"/></svg></span></div>
+        <div class="mrow"><img class="logo" src="composer/logo/codex-light.svg" alt=""><span><b>GPT-6.2</b><small>Everyday questions</small></span><span class="side-r"></span></div>
+        <div class="mrow"><img class="logo" src="composer/logo/codex-light.svg" alt=""><span><b>GPT-6.2 mini</b><small>Fastest</small></span><span class="side-r"><span class="badge n">Fast</span></span></div>
+        <div class="msep"></div>
+        <div class="mhead"><img class="logo" src="composer/logo/claude.svg" alt="">Claude</div>
+        <div class="mrow"><img class="logo" src="composer/logo/claude.svg" alt=""><span><b>Opus 5.5</b><small>Deep research and writing</small></span><span class="side-r"></span></div>
+        <div class="mrow"><img class="logo" src="composer/logo/claude.svg" alt=""><span><b>Sonnet 5.5</b><small>Balanced</small></span><span class="side-r"></span></div>
+      </div>
+
+      <!-- Picker B: one chip. Labs on a rail, models, then how hard it thinks. -->
+      <div class="menu pick3" data-state="picker2" style="left:330px;top:395px;width:528px">
+        <div class="rail">
+          <span class="rb"><svg class="ic"><use href="#star"/></svg></span>
+          <span class="rsep"></span>
+          <span class="rb"><img class="logo" src="composer/logo/codex-light.svg" alt=""></span>
+          <span class="rb on"><img class="logo" src="composer/logo/claude.svg" alt=""><i class="pill"></i></span>
+        </div>
+        <div class="models">
+          <div class="msearch"><svg class="ic"><use href="#search"/></svg>Search all models</div>
+          <div class="mhead">Claude <span class="acct">kausthubh@ · Max plan</span></div>
+          <div class="mrow sel"><img class="logo" src="composer/logo/claude.svg" alt=""><span><b>Opus 5.5</b></span><span class="side-r"><svg class="ic check"><use href="#check"/></svg></span></div>
+          <div class="mrow"><img class="logo" src="composer/logo/claude.svg" alt=""><span><b>Sonnet 5.5</b></span><span class="side-r"></span></div>
+          <div class="mrow"><img class="logo" src="composer/logo/claude.svg" alt=""><span><b>Haiku 5.5</b></span><span class="side-r"><span class="badge n">Fast</span></span></div>
+          <div class="mrow"><img class="logo" src="composer/logo/claude.svg" alt=""><span><b>Fable 5.2</b></span><span class="side-r"><span class="badge">New</span></span></div>
+          <div class="more">Show older models</div>
+        </div>
+        <div class="think">
+          <h4>Thinking <span>Opus 5.5</span></h4>
+          <div class="scale">
+            <div class="lv"><span class="bars"><i class="on"></i><i class=""></i><i class=""></i><i class=""></i></span><span class="lvname">Low</span><i></i></div>
+            <div class="lv"><span class="bars"><i class="on"></i><i class="on"></i><i class=""></i><i class=""></i></span><span class="lvname">Medium</span><i></i></div>
+            <div class="lv"><span class="bars"><i class="on"></i><i class="on"></i><i class="on"></i><i class=""></i></span><span class="lvname">High<small class="tag">Default</small></span><i></i></div>
+            <div class="lv sel"><span class="bars"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><span class="lvname">Max</span><svg class="ic check"><use href="#check"/></svg></div>
+          </div>
+          <div class="hint"><span class="kbd" style="height:18px;min-width:18px"><svg class="ic" style="width:11px;height:11px"><use href="#lr"/></svg></span>moves between columns</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== A running thread ===== -->
+    <div data-state="run collapsed scrolled">
+      <div class="ptop"><span class="crumb"><span>Personal</span><svg class="ic"><use href="#chev"/></svg><span>Threads</span><svg class="ic"><use href="#chev"/></svg><b>Index fund growth</b></span><span class="grow"></span><span class="pbtn"><svg class="ic"><use href="#tabs"/></svg>3 tabs</span></div>
+      <div class="doc">
+        <div class="col">
+          <h1>Index fund growth</h1>
+          <div class="meta"><img class="logo" src="composer/logo/codex-light.svg" alt=""><b>GPT-6.2 Sol</b><span>High</span><span class="dot"></span><span>working in 3 tabs</span><span class="dot"></span><span>9:41 PM</span></div>
+
+          <div class="you"><p>How much would $10k grow in an index fund over 30 years? Use <span class="mention"><img class="fv" src="composer/fav/en.wikipedia.org.png" alt="">Compound interest</span> and show a chart.</p></div>
+
+          <div class="work">
+            <div class="wsum"><svg class="ic"><use href="#down"/></svg>Working for 41s · read 2 pages, searched once</div>
+            <div class="steps">
+              <div class="st"><svg class="ic k"><use href="#eye"/></svg>Read <img class="fv" src="composer/fav/en.wikipedia.org.png" alt="">Compound interest<span class="r">2,140 words</span></div>
+              <div class="st"><svg class="ic k"><use href="#search"/></svg>Searched “S&amp;P 500 average annual return since 1957”<span class="r">8 results</span></div>
+              <div class="st"><svg class="ic k"><use href="#eye"/></svg>Read <img class="fv" src="composer/fav/nytimes.com.png" alt="">How Much to Save for Retirement<span class="r">1,480 words</span></div>
+              <div class="st"><svg class="ic k"><use href="#code"/></svg>Drew <code>growth.html</code><span class="r">0.4s</span></div>
+              <div class="st live"><span class="spin"></span><span class="lbl">Reading r/Bogleheads · 30 years in</span><img class="fv" src="composer/fav/reddit.com.png" alt=""></div>
+            </div>
+          </div>
+
+          <div class="md">
+            <p>Assuming yearly compounding, the balance after <i>t</i> years is</p>
+            <div class="math" id="eq"></div>
+            <p>With $P = 10{,}000$ and the long-run S&amp;P 500 return of about 10% a year before inflation <span class="cite"><img class="fv" src="composer/fav/en.wikipedia.org.png" alt="">Wikipedia</span>, or 7% after it:</p>
+            <table>
+              <tr><th>Yearly return</th><th class="n">10 years</th><th class="n">20 years</th><th class="n">30 years</th></tr>
+              <tr><td>4% (bonds)</td><td class="n">$14,802</td><td class="n">$21,911</td><td class="n">$32,434</td></tr>
+              <tr><td>7% (after inflation)</td><td class="n">$19,672</td><td class="n">$38,697</td><td class="n">$76,123</td></tr>
+              <tr><td>10% (nominal)</td><td class="n">$25,937</td><td class="n">$67,275</td><td class="n">$174,494</td></tr>
+            </table>
+            <div class="html bare">
+              <span class="float"><svg class="ic"><use href="#open"/></svg>Open in a tab</span>
+              <div class="canvas">
+                <svg width="684" height="186" viewBox="0 0 684 186" font-family="Segoe UI" font-size="11">
+                  <g stroke="#ececea"><path d="M40 20H660M40 70H660M40 120H660M40 170H660"/></g>
+                  <g fill="#8a8578"><text x="6" y="24">$180k</text><text x="6" y="74">$120k</text><text x="12" y="124">$60k</text><text x="26" y="174">$0</text>
+                  <text x="36" y="186">0</text><text x="240" y="186">10</text><text x="446" y="186">20</text><text x="646" y="186">30 yrs</text></g>
+                  <path d="M40 162 C 250 158, 450 151, 660 143" fill="none" stroke="#9aa3ad" stroke-width="2"/>
+                  <path d="M40 162 C 260 155, 460 137, 660 107" fill="none" stroke="#c9a227" stroke-width="2"/>
+                  <path d="M40 162 C 330 154, 520 112, 660 25" fill="none" stroke="oklch(0.58 0.15 42)" stroke-width="2.4"/>
+                  <circle cx="660" cy="25" r="3.5" fill="oklch(0.58 0.15 42)"/>
+                  <g font-weight="600"><text x="540" y="30" fill="oklch(0.47 0.14 42)">10% · $174k</text><text x="604" y="98" fill="#8f7414">7% · $76k</text><text x="604" y="135" fill="#6b737c">4% · $32k</text></g>
+                </svg>
+              </div>
+            </div>
+            <p>The gap is the point: at 10%, the last decade adds more than the first two together.</p>
+          </div>
+        </div>
+      </div>
+      <div class="reply-wrap">
+        <div class="box">
+          <div class="text" style="min-height:44px;padding-top:12px"><span class="ph">Ask a follow-up, or steer the agent</span></div>
+          <div class="tools" style="height:44px">
+            <span class="tb sq"><svg class="ic"><use href="#plus"/></svg></span>
+            <span class="tb sq"><svg class="ic"><use href="#at"/></svg></span>
+            <span class="grow"></span>
+            <span class="tb"><img class="logo" src="composer/logo/codex-light.svg" alt=""><b>GPT-6.2 Sol</b><span class="lvl">· High</span><svg class="ic sm"><use href="#down"/></svg></span>
+            <span class="send stop"><i></i></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+const state = new URLSearchParams(location.search).get("state") || "new";
+for (const el of document.querySelectorAll("[data-state]")) {
+  if (el.dataset.state.split(" ").includes(state)) {
+    el.removeAttribute("data-state");
+  }
+}
+if (state === "scrolled") document.querySelector(".col").style.transform = "translateY(-360px)";
+if (window.katex) {
+  katex.render("A = P\\,(1 + r)^{t}", document.getElementById("eq"), { displayMode: true });
+  for (const p of document.querySelectorAll(".md p")) {
+    p.innerHTML = p.innerHTML.replace(/\$([^$]+)\$/g, (_, tex) => katex.renderToString(tex));
+  }
+}
+</script>
+</body>
+</html>

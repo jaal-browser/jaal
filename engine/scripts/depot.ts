@@ -5,9 +5,13 @@ import { cleanHead, compileStamp } from "./compile-check";
 import { checkCompiledIn } from "./compiled-in";
 import { REPO, run } from "./lib";
 import { holdSlot } from "./slot";
+import { dispatchUiOnly } from "./ui-dispatch";
 
 const repository = "jaal-browser/jaal";
 const runner = "depot-windows-2025-32";
+
+// A UI-only release builds no engine, so none of the checks below apply.
+if (process.argv.includes("--ui-only")) process.exit(dispatchUiOnly(process.argv.slice(2), repository));
 
 function refuse(message: string): never {
   console.error(`Depot dispatch refused. ${message}`);

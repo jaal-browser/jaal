@@ -13,6 +13,8 @@
 #   win-input.ps1 postclickseries <hwnd> <clickhwnd> <x> <y> <prefix> <n>   click, then n frames of hwnd
 #   win-input.ps1 state <hwnd>             -> minimized, maximized or normal
 #   win-input.ps1 foreground               -> the foreground window's handle
+#   win-input.ps1 workheight               -> the primary display's work area
+#                                          height in DIPs, as --window-size counts
 #   win-input.ps1 shot <hwnd> <png>        screenshot of the window's rectangle
 #   win-input.ps1 pixel <x> <y>            -> "r g b" of one screen pixel
 #   win-input.ps1 row <x1> <x2> <y>        -> "step min max" for one screen row:
@@ -233,6 +235,41 @@ switch ($Command) {
     [void][JaalWin]::SetForegroundWindow($h)
   }
   "foreground" { [long][JaalWin]::GetForegroundWindow() }
+  "workheight" {
+    # Chrome scales --window-size by the monitor's own DPI, which can differ
+    # from the system DPI this process got from SetProcessDPIAware, so this
+    # thread reads the primary monitor per-monitor aware.
+    if (-not ('JaalMonitor' -as [type])) {
+      Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class JaalMonitor {
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)] struct INFO { public int Size; public RECT Monitor; public RECT Work; public uint Flags; }
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(long point, uint flags);
+  [DllImport("user32.dll")] static extern bool GetMonitorInfoW(IntPtr monitor, ref INFO info);
+  [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
+  public static int WorkHeight() {
+    IntPtr before = SetThreadDpiAwarenessContext(new IntPtr(-4));
+    try {
+      IntPtr monitor = MonitorFromPoint(0, 1);
+      INFO info = new INFO();
+      info.Size = Marshal.SizeOf(typeof(INFO));
+      uint x, y;
+      if (!GetMonitorInfoW(monitor, ref info) || GetDpiForMonitor(monitor, 0, out x, out y) != 0) {
+        throw new InvalidOperationException("no primary monitor");
+      }
+      return (info.Work.Bottom - info.Work.Top) * 96 / (int)y;
+    } finally {
+      SetThreadDpiAwarenessContext(before);
+    }
+  }
+}
+"@
+    }
+    [JaalMonitor]::WorkHeight()
+  }
   "watchforeground" {
     # Until process A exits: every 100 ms, a line in file B when the
     # foreground window is one of A's: the time, the window and its class,

@@ -8,7 +8,9 @@ use velopack::locator::{LocationContext, auto_locate_app_manifest};
 use windows::Win32::{
     Foundation::{HWND, PROPERTYKEY},
     System::{
-        Com::StructuredStorage::{PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0},
+        Com::StructuredStorage::{
+            PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0, PropVariantClear,
+        },
         Variant::VT_LPWSTR,
     },
     UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
@@ -95,39 +97,89 @@ fn on_taskbar(window: windows_sys::Win32::Foundation::HWND) -> bool {
     }
 }
 
+struct Identity {
+    command: OsString,
+    icon: OsString,
+    title: String,
+    id: String,
+}
+
+/// The installed app's taskbar identity, read once because every window
+/// shown asks for it. `None` outside a Velopack install.
+fn identity() -> Option<&'static Identity> {
+    static IDENTITY: std::sync::OnceLock<Option<Identity>> = std::sync::OnceLock::new();
+    IDENTITY
+        .get_or_init(|| {
+            let install = auto_locate_app_manifest(LocationContext::FromCurrentExe).ok()?;
+            let title = install.get_manifest_title();
+            let launcher = install.get_root_dir().join(format!("{title}.exe"));
+            if !launcher.is_file() {
+                crate::log(&format!(
+                    "ui: taskbar launcher missing: {}",
+                    launcher.display()
+                ));
+                return None;
+            }
+            // The root stub keeps new pins on the launcher across Velopack updates.
+            let mut command = OsString::from("\"");
+            command.push(&launcher);
+            command.push("\"");
+            let mut icon = launcher.into_os_string();
+            icon.push(",0");
+            Some(Identity {
+                command,
+                icon,
+                id: install.get_app_user_model_id(),
+                title,
+            })
+        })
+        .as_ref()
+}
+
 pub(crate) fn set_identity(hwnd: HWND) {
-    let Ok(install) = auto_locate_app_manifest(LocationContext::FromCurrentExe) else {
+    let Some(identity) = identity() else {
         return;
     };
-    let title = install.get_manifest_title();
-    let launcher = install.get_root_dir().join(format!("{title}.exe"));
-    if !launcher.is_file() {
-        crate::log(&format!(
-            "ui: taskbar launcher missing: {}",
-            launcher.display()
-        ));
-        return;
-    }
-    // The root stub keeps new pins on the launcher across Velopack updates.
-    let mut command = OsString::from("\"");
-    command.push(&launcher);
-    command.push("\"");
-    let mut icon = launcher.into_os_string();
-    icon.push(",0");
-    let id = install.get_app_user_model_id();
     let apply = || -> windows::core::Result<()> {
         // SAFETY: a top-level HWND of this process, on its UI thread. A
         // window that closed meanwhile makes the call fail, not crash.
         let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(hwnd)? };
-        set_string(&store, &RELAUNCH_COMMAND, &command)?;
-        set_string(&store, &RELAUNCH_ICON, &icon)?;
-        set_string(&store, &RELAUNCH_DISPLAY_NAME, OsStr::new(&title))?;
+        // An installed web app's window keeps the ID and relaunch command
+        // Chromium gives it, so it groups with its own pin.
+        if is_web_app(&store) {
+            return Ok(());
+        }
+        set_string(&store, &RELAUNCH_COMMAND, &identity.command)?;
+        set_string(&store, &RELAUNCH_ICON, &identity.icon)?;
+        set_string(&store, &RELAUNCH_DISPLAY_NAME, OsStr::new(&identity.title))?;
         // Assign the ID last so the taskbar sees the relaunch details when
         // it first associates the window with the shortcut.
-        set_string(&store, &APP_ID, OsStr::new(&id))
+        set_string(&store, &APP_ID, OsStr::new(&identity.id))
     };
     if let Err(error) = apply() {
         crate::log(&format!("ui: could not set taskbar identity: {error}"));
+    }
+}
+
+/// Chromium gives an app window a relaunch command with `--app-id=` when
+/// it creates the window, before the window shows.
+fn is_web_app(store: &IPropertyStore) -> bool {
+    // SAFETY: GetValue returns a copy this function owns and clears. The
+    // string is read only when the variant says it holds one.
+    unsafe {
+        let Ok(mut value) = store.GetValue(&RELAUNCH_COMMAND) else {
+            return false;
+        };
+        let inner = &value.Anonymous.Anonymous;
+        let web_app = inner.vt == VT_LPWSTR
+            && !inner.Anonymous.pwszVal.is_null()
+            && inner
+                .Anonymous
+                .pwszVal
+                .to_string()
+                .is_ok_and(|command| command.contains("--app-id="));
+        let _ = PropVariantClear(&mut value);
+        web_app
     }
 }
 

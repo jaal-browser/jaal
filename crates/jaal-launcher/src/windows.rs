@@ -14,6 +14,7 @@ struct Install {
     profile: PathBuf,
     launcher: PathBuf,
     binaries: PathBuf,
+    app_id: String,
 }
 
 impl Install {
@@ -40,6 +41,7 @@ impl Install {
             profile,
             launcher: root.join(format!("{title}.exe")),
             binaries: locator.get_current_bin_dir(),
+            app_id: locator.get_app_user_model_id(),
         })
     }
 
@@ -47,7 +49,7 @@ impl Install {
         let Some(pinned) = crate::pins::pinned_dir() else {
             return;
         };
-        let count = crate::pins::repair(&pinned, &self.binaries, &self.launcher);
+        let count = crate::pins::repair(&pinned, &self.binaries, &self.launcher, &self.app_id);
         if count > 0 {
             eprintln!("jaal launcher: pointed {count} taskbar pin(s) at the launcher");
         }
@@ -209,7 +211,9 @@ pub fn launch() -> Result<(), Box<dyn std::error::Error>> {
         .on_before_uninstall_fast_callback(|_| hook(install.unregister()))
         .run();
 
-    install.repair_pins();
     install.start_browser()?;
+    // The install and update hooks above repair pins too. A start catches
+    // any they missed, once the browser is on its way.
+    install.repair_pins();
     Ok(())
 }

@@ -1,5 +1,6 @@
 pub(crate) mod agents;
 mod ai;
+pub(crate) mod cleanup;
 mod controls;
 mod vault_page;
 
@@ -14,7 +15,7 @@ use crate::{
     icons, overlay,
     settings::{AiSettings, Control, ROWS, Row, Section, Setting},
     settings_vault::VaultPage,
-    shell::{CloseTab, FocusAddress, NewTab, OpenSettings, Shell, Shortcut, ToggleCommandBar},
+    shell::{Shell, Shortcut, on_shortcuts},
     text_input::{TextInput, TextInputEvent},
     theme::{FONT, PAGE_RADIUS, Theme, TypeScale, radius, size, space},
 };
@@ -58,6 +59,7 @@ pub(crate) struct Snapshot {
     pub controls: Vec<(Setting, Control)>,
     pub status: Option<String>,
     pub ai: AiSnapshot,
+    pub cleanup: cleanup::CleanupSnapshot,
     pub vault: crate::settings_vault::VaultSettings,
     #[cfg(windows)]
     pub agents: Vec<agents::ConnectedAgent>,
@@ -86,6 +88,7 @@ pub(crate) struct SettingsView {
     /// Focus rings show once Tab moves focus, not after a click.
     keyboard: bool,
     vault_page: Option<VaultPage>,
+    rule_editor: Option<cleanup::RuleEditor>,
     focus: FocusHandle,
     scroll: ScrollHandle,
     _subscription: Subscription,
@@ -135,6 +138,7 @@ impl SettingsView {
             confirm: None,
             keyboard: false,
             vault_page: None,
+            rule_editor: None,
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             _subscription: subscription,
@@ -170,6 +174,7 @@ impl SettingsView {
         self.model_menu = None;
         self.confirm = None;
         self.vault_page = None;
+        self.rule_editor = None;
         self.search.update(cx, |input, cx| input.set_text("", cx));
         self.scroll.set_offset(point(px(0.), px(0.)));
         crate::log(&format!("ui: settings section {section:?}"));
@@ -249,7 +254,7 @@ impl SettingsView {
         let theme = &self.data.theme;
         let mut description = None;
         let widget = match control {
-            Control::Ai => return div().into_any_element(),
+            Control::Ai | Control::Cleanup => return div().into_any_element(),
             Control::BangCatalog => {
                 description = Some("Search another site with a shortcut such as !w".into());
                 let open = self.choosing == Some(id);
@@ -574,14 +579,15 @@ impl Render for SettingsView {
                     .iter()
                     .copied()
                     .filter(|row| {
-                        self.data
-                            .controls
-                            .iter()
-                            .any(|(id, control)| *id == row.id && matches!(control, Control::Ai))
+                        self.data.controls.iter().any(|(id, control)| {
+                            *id == row.id && matches!(control, Control::Ai | Control::Cleanup)
+                        })
                     })
                     .collect();
                 let mut rows: Vec<AnyElement> = if ai_rows.is_empty() {
                     Vec::new()
+                } else if section == Section::Cleanup {
+                    self.cleanup_section(&ai_rows, cx)
                 } else {
                     self.ai_section(&ai_rows, cx)
                 };
@@ -612,26 +618,29 @@ impl Render for SettingsView {
                                 .then(|| self.connected_agents(cx))
                                 .flatten(),
                         )
-                        .when(section != Section::Ai, |section_body| {
-                            section_body.child(
-                                div()
-                                    .id(SharedString::from(format!("advanced-{section:?}")))
-                                    .tab_index(0)
-                                    .focus(|style| style.text_color(theme.accent_ink))
-                                    .mt(px(space::S2))
-                                    .py(px(space::S1))
-                                    .cursor_pointer()
-                                    .caption()
-                                    .text_color(theme.ink_3)
-                                    .hover(|style| style.text_color(theme.accent_ink))
-                                    .child("Advanced in Chrome settings ›")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.call(cx, move |shell, cx| {
-                                            shell.open_settings_link(section.chrome(), cx)
-                                        });
-                                    })),
-                            )
-                        }),
+                        .when(
+                            !matches!(section, Section::Ai | Section::Cleanup),
+                            |section_body| {
+                                section_body.child(
+                                    div()
+                                        .id(SharedString::from(format!("advanced-{section:?}")))
+                                        .tab_index(0)
+                                        .focus(|style| style.text_color(theme.accent_ink))
+                                        .mt(px(space::S2))
+                                        .py(px(space::S1))
+                                        .cursor_pointer()
+                                        .caption()
+                                        .text_color(theme.ink_3)
+                                        .hover(|style| style.text_color(theme.accent_ink))
+                                        .child("Advanced in Chrome settings ›")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.call(cx, move |shell, cx| {
+                                                shell.open_settings_link(section.chrome(), cx)
+                                            });
+                                        })),
+                                )
+                            },
+                        ),
                 )
             })
             .collect::<Vec<_>>();
@@ -670,25 +679,15 @@ impl Render for SettingsView {
                     }
                 }),
             )
-            .on_action(cx.listener(|this, _: &CloseTab, _, cx| this.close(cx)))
-            .on_action(cx.listener(|this, _: &NewTab, _, cx| {
-                this.call(cx, |shell, cx| {
-                    shell.run_shortcut_later(Shortcut::NewTab, cx)
+            .map(|settings| {
+                on_shortcuts(settings, cx, |this: &mut Self, shortcut, window, cx| {
+                    if shortcut == Shortcut::OpenSettings {
+                        window.focus(&this.search.focus_handle(cx));
+                    } else {
+                        this.call(cx, move |shell, cx| shell.run_shortcut_later(shortcut, cx));
+                    }
                 })
-            }))
-            .on_action(cx.listener(|this, _: &FocusAddress, _, cx| {
-                this.call(cx, |shell, cx| {
-                    shell.run_shortcut_later(Shortcut::FocusAddress, cx)
-                })
-            }))
-            .on_action(cx.listener(|this, _: &ToggleCommandBar, _, cx| {
-                this.call(cx, |shell, cx| {
-                    shell.run_shortcut_later(Shortcut::ToggleCommandBar, cx)
-                })
-            }))
-            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
-                window.focus(&this.search.focus_handle(cx));
-            }))
+            })
             .size_full()
             .relative()
             .occlude()

@@ -20,7 +20,7 @@ impl Schedule {
     ];
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub(super) struct Rule {
     pub words: String,
     pub space: Id,

@@ -1,5 +1,6 @@
 use super::apply::moved_title;
 use super::*;
+use crate::settings_view::cleanup::AUTO_CLEAN;
 
 impl Shell {
     fn cleanup_control(
@@ -228,15 +229,16 @@ impl Shell {
                     MenuAccessory::Switch(self.cleanup.prefs.show_first),
                     cx,
                     |shell, _, cx| {
-                        shell.cleanup.prefs.show_first = !shell.cleanup.prefs.show_first;
-                        shell.cleanup.save();
                         shell.cleanup.panel = None;
-                        log("ui: cleanup preview setting changed");
-                        cx.notify();
+                        shell.set_cleanup_show_first(!shell.cleanup.prefs.show_first, cx);
                     },
                 ));
         } else {
-            for (index, (schedule, label)) in Schedule::OPTIONS.into_iter().enumerate() {
+            for (index, ((schedule, label), key)) in Schedule::OPTIONS
+                .into_iter()
+                .zip(AUTO_CLEAN.iter().map(|item| item.1))
+                .enumerate()
+            {
                 let active = self.cleanup.prefs.schedule == schedule;
                 let row = self.cleanup_menu_row(
                     [
@@ -249,12 +251,8 @@ impl Shell {
                     MenuAccessory::Switch(active),
                     cx,
                     move |shell, _, cx| {
-                        shell.cleanup.prefs.schedule = schedule;
-                        shell.cleanup.above_threshold.clear();
-                        shell.cleanup.save();
                         shell.cleanup.panel = None;
-                        shell.start_cleanup_clock(cx);
-                        cx.notify();
+                        shell.set_cleanup_schedule(key, cx);
                     },
                 );
                 surface = surface

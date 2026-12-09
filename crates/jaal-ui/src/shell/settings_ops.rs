@@ -13,7 +13,7 @@ use crate::{
     overlay::Hosted,
     settings::{Archive, Control, OptionItem, ROWS, Section, Setting},
     settings_view::{AiSnapshot, SettingsView, Snapshot},
-    theme::{SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, Theme},
+    theme::Theme,
 };
 
 const STARTUP: &[OptionItem] = &[
@@ -140,6 +140,7 @@ impl Shell {
 
     pub(crate) fn close_settings(&mut self, refocus: bool, cx: &mut Context<Self>) {
         if let Some(view) = self.settings_view.take() {
+            self.close_view_on_tab_activation = false;
             view.close(self.engine, self.engine_window, cx);
             log("ui: settings closed");
             self.sync_vault_picker(cx);
@@ -217,6 +218,7 @@ impl Shell {
             status: self.settings_status.clone(),
             #[cfg(windows)]
             agents: self.outside_agents_for_settings(),
+            cleanup: self.cleanup_snapshot(),
             ai: AiSnapshot {
                 settings: self.settings.ai.clone(),
                 providers: self.providers.clone(),
@@ -304,7 +306,6 @@ impl Shell {
                 },
                 SIDES,
             ),
-            SidebarWidth => text(self.sidebar_width().to_string(), "Width in pixels", true),
             Compact => on(self.layout.compact),
             Archive => selection(
                 match self.settings.archive {
@@ -331,6 +332,9 @@ impl Shell {
             AiEnabled | Codex | Claude | DefaultModel | SmallModel | AiThreads | AiBrowser
             | AiCleanup | Rewind | AiOtherApps | AiTools | AiAgents | AiSites | AiData => {
                 Control::Ai
+            }
+            CleanupAi | CleanupModel | CleanupAuto | CleanupShowFirst | CleanupRules => {
+                Control::Cleanup
             }
             ClearData => button("Open", "History, cookies and cached files"),
             Cookies => pref("cookie_controls", &|pref| Control::Switch {
@@ -403,17 +407,21 @@ impl Shell {
                 self.set_sidebar_right(value == "right", cx);
                 Ok(())
             }
-            Setting::SidebarWidth => match value.trim().parse::<i32>() {
-                Ok(width) if (SIDEBAR_MIN_WIDTH..=SIDEBAR_MAX_WIDTH).contains(&width) => {
-                    self.layout.sidebar_width = width;
-                    self.apply_layout(cx);
-                    self.save_layout();
-                    Ok(())
-                }
-                _ => Err(format!(
-                    "Enter a width from {SIDEBAR_MIN_WIDTH} to {SIDEBAR_MAX_WIDTH} pixels."
-                )),
-            },
+            Setting::CleanupAi => {
+                let Some(result) = self.change_ai_setting(Setting::AiCleanup, value, settings, cx)
+                else {
+                    return;
+                };
+                result
+            }
+            Setting::CleanupAuto => {
+                self.set_cleanup_schedule(value, cx);
+                Ok(())
+            }
+            Setting::CleanupShowFirst => {
+                self.set_cleanup_show_first(value == "true", cx);
+                Ok(())
+            }
             Setting::Compact => {
                 if self.layout.compact != (value == "true") {
                     self.toggle_sidebar(cx);

@@ -81,4 +81,12 @@ extern JaalNavigationThrottleHook g_jaal_navigation_throttle;
 using JaalAutoplayFlagsHook = int32_t (*)(Profile*, const GURL&);
 extern JaalAutoplayFlagsHook g_jaal_autoplay_flags;
 
+namespace aura {
+class Window;
+}
+
+// Called after Chromium places its native Windows input child over an Aura page.
+using JaalPageInputWindowPlacedHook = void (*)(aura::Window* page);
+extern JaalPageInputWindowPlacedHook g_jaal_page_input_window_placed;
+
 #endif  // JAAL_HOOKS_H_

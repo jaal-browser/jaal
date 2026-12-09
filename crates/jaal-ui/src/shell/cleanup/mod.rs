@@ -5,6 +5,7 @@ mod digest;
 mod preview;
 mod rule_ui;
 mod rules;
+mod settings_page;
 
 #[cfg(test)]
 mod tests;

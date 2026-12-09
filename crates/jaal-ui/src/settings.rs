@@ -182,6 +182,7 @@ pub enum Section {
     General,
     Appearance,
     Tabs,
+    Cleanup,
     Search,
     Privacy,
     Passwords,
@@ -192,10 +193,11 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::General,
         Self::Appearance,
         Self::Tabs,
+        Self::Cleanup,
         Self::Search,
         Self::Privacy,
         Self::Passwords,
@@ -210,6 +212,7 @@ impl Section {
             Self::General => "General",
             Self::Appearance => "Appearance",
             Self::Tabs => "Tabs & Spaces",
+            Self::Cleanup => "Clean up",
             Self::Search => "Search",
             Self::Privacy => "Privacy & Security",
             Self::Passwords => "Passwords",
@@ -225,6 +228,7 @@ impl Section {
             Self::General => icons::SITE,
             Self::Appearance => icons::SUN,
             Self::Tabs => icons::SPACES,
+            Self::Cleanup => icons::FOLDER,
             Self::Search => icons::SEARCH,
             Self::Privacy => icons::LOCK,
             Self::Passwords => icons::BOOKMARK,
@@ -244,7 +248,7 @@ impl Section {
             Self::Privacy => "chrome://settings/privacy",
             Self::Passwords => "chrome://password-manager/settings",
             Self::Extensions => "chrome://extensions",
-            Self::Ai => "chrome://settings",
+            Self::Ai | Self::Cleanup => "chrome://settings",
             Self::Updates | Self::About => "chrome://version",
         }
     }
@@ -258,12 +262,16 @@ pub(crate) enum Setting {
     Theme,
     Transparency,
     SidebarSide,
-    SidebarWidth,
     Compact,
     Archive,
     NewTabs,
     Spaces,
     Profiles,
+    CleanupAi,
+    CleanupModel,
+    CleanupAuto,
+    CleanupShowFirst,
+    CleanupRules,
     DefaultSearch,
     Bangs,
     Keywords,
@@ -348,12 +356,6 @@ pub(crate) const ROWS: &[Row] = {
             keywords: "position left right",
         },
         Row {
-            id: SidebarWidth,
-            section: Page::Appearance,
-            label: "Sidebar width",
-            keywords: "size resize narrow wide",
-        },
-        Row {
             id: Compact,
             section: Page::Appearance,
             label: "Compact mode",
@@ -382,6 +384,36 @@ pub(crate) const ROWS: &[Row] = {
             section: Page::Tabs,
             label: "Profiles",
             keywords: "account people profile name",
+        },
+        Row {
+            id: CleanupAi,
+            section: Page::Cleanup,
+            label: "Sort with AI",
+            keywords: "tab cleanup tidy model ai",
+        },
+        Row {
+            id: CleanupModel,
+            section: Page::Cleanup,
+            label: "Clean up model",
+            keywords: "small jobs fast ai",
+        },
+        Row {
+            id: CleanupAuto,
+            section: Page::Cleanup,
+            label: "Auto clean",
+            keywords: "schedule evening 15 tabs today automatic",
+        },
+        Row {
+            id: CleanupShowFirst,
+            section: Page::Cleanup,
+            label: "Show me first",
+            keywords: "preview review before moving tabs",
+        },
+        Row {
+            id: CleanupRules,
+            section: Page::Cleanup,
+            label: "Clean up rules",
+            keywords: "keep move site domain words space",
         },
         Row {
             id: DefaultSearch,
@@ -629,6 +661,8 @@ pub(crate) enum Control {
     Status(String),
     /// Drawn by the AI section from `Snapshot::ai`.
     Ai,
+    /// Drawn by the Clean up section from `Snapshot::cleanup`.
+    Cleanup,
 }
 
 impl Setting {

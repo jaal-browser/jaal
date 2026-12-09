@@ -9,7 +9,9 @@
 #                                          esc, enter, f11, a, ctrl+t, alt+f4, win+up
 #   win-input.ps1 type <text>              types the text into the focused window
 #   win-input.ps1 place <hwnd> <x> <y> <w> <h>   moves and resizes the window
-#   win-input.ps1 show <hwnd> <minimize|maximize|restore>
+#   win-input.ps1 show <hwnd> <minimize|maximize|restore|minimizeinactive|showinactive>
+#                                          the inactive two minimize and restore
+#                                          without activating any window
 #   win-input.ps1 postclickseries <hwnd> <clickhwnd> <x> <y> <prefix> <n>   click, then n frames of hwnd
 #   win-input.ps1 state <hwnd>             -> minimized, maximized or normal
 #   win-input.ps1 foreground               -> the foreground window's handle
@@ -57,6 +59,13 @@
 #   win-input.ps1 postclick <hwnd> <x> <y> left click at client coordinates,
 #                                          posted to the window: no pointer move,
 #                                          no foreground change
+#   win-input.ps1 sendchord <hwnd> <ctrl|ctrl+shift> <key>
+#                                          a Ctrl or Ctrl+Shift chord sent to the
+#                                          window, with no key really pressed
+#   win-input.ps1 childat <hwnd> <x> <y>   -> "hwnd class" of the direct child a real
+#                                          click at that client pixel reaches: the
+#                                          topmost visible one there that doesn't
+#                                          answer WM_NCHITTEST with HTTRANSPARENT
 param([string]$Command, [string]$A, [string]$B, [string]$C, [string]$D, [string]$E, [string]$F)
 $ErrorActionPreference = "Stop"
 if (-not ('JaalWin' -as [type])) {
@@ -148,6 +157,42 @@ public static class JaalWin {
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [StructLayout(LayoutKind.Sequential)]
+  private struct MSG { public IntPtr Window; public uint Id; public IntPtr W, L; public uint Time; public POINT Position; public uint Private; }
+  [DllImport("user32.dll")] static extern bool PeekMessageW(out MSG msg, IntPtr h, uint low, uint high, uint remove);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
+  [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] state);
+  [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] state);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  // A posted key leaves the modifier state alone, and GPUI reads Ctrl and
+  // Shift from GetKeyState. Sharing the window thread's input state for the
+  // length of the chord holds them down for it alone: no real key is pressed
+  // and no window is activated.
+  public static void SendChord(IntPtr h, bool ctrl, bool shift, int vk) {
+    uint pid;
+    uint thread = GetWindowThreadProcessId(h, out pid);
+    uint self = GetCurrentThreadId();
+    // AttachThreadInput requires both threads to have a message queue.
+    MSG message;
+    PeekMessageW(out message, IntPtr.Zero, 0, 0, 0);
+    if (!AttachThreadInput(self, thread, true)) throw new Exception("could not share the window's input state");
+    try {
+      byte[] before = new byte[256];
+      if (!GetKeyboardState(before)) throw new Exception("could not read the window's keyboard state");
+      byte[] held = (byte[])before.Clone();
+      if (ctrl) { held[0x11] = 0x80; held[0xA2] = 0x80; }
+      if (shift) { held[0x10] = 0x80; held[0xA0] = 0x80; }
+      if (!SetKeyboardState(held)) throw new Exception("could not set the window's keyboard state");
+      try {
+        SendMessageW(h, 0x0100, (IntPtr)vk, (IntPtr)1);
+        SendMessageW(h, 0x0101, (IntPtr)vk, unchecked((IntPtr)0xC0000001L));
+      } finally {
+        SetKeyboardState(before);
+      }
+    } finally {
+      AttachThreadInput(self, thread, false);
+    }
+  }
   [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr d);
   // A screen saver runs on its own desktop, where a WM_CLOSE ends it. While it
   // runs, SendInput and screen copies from the default desktop fail.
@@ -179,7 +224,7 @@ public static class JaalWin {
 $keys = @{
   esc = 0x1B; enter = 0x0D; tab = 0x09; space = 0x20; backspace = 0x08; delete = 0x2E
   up = 0x26; down = 0x28; left = 0x25; right = 0x27; home = 0x24; end = 0x23
-  ctrl = 0x11; shift = 0x10; alt = 0x12; win = 0x5B
+  ctrl = 0x11; shift = 0x10; alt = 0x12; win = 0x5B; comma = 0xBC
 }
 function VirtualKey([string]$name) {
   if ($keys.ContainsKey($name)) { return $keys[$name] }
@@ -327,7 +372,7 @@ public static class JaalMonitor {
     [void][JaalWin]::SetWindowPos([IntPtr][long]$A, [IntPtr]::Zero, [int]$B, [int]$C, [int]$D, [int]$E, 0x0004 -bor 0x0010)
   }
   "show" {
-    $cmd = @{ minimize = 6; maximize = 3; restore = 9 }[$B]
+    $cmd = @{ minimize = 6; maximize = 3; restore = 9; showinactive = 4; minimizeinactive = 7 }[$B]
     [void][JaalWin]::ShowWindow([IntPtr][long]$A, $cmd)
   }
   "state" {
@@ -592,6 +637,27 @@ public static class JaalMonitor {
     [void][JaalWin]::PostMessageW($h, 0x020B, [IntPtr](([int]$D -shl 16) -bor $flag), $lp)  # WM_XBUTTONDOWN
     [void][JaalWin]::PostMessageW($h, 0x020C, [IntPtr]([int]$D -shl 16), $lp)  # WM_XBUTTONUP
   }
+  "childat" {
+    $h = [IntPtr][long]$A
+    $p = New-Object JaalWin+POINT
+    $p.X = [int]$B; $p.Y = [int]$C
+    [void][JaalWin]::ClientToScreen($h, [ref]$p)
+    $lp = [IntPtr](([int]$p.Y -shl 16) -bor ([int]$p.X -band 0xFFFF))
+    # GW_CHILD, then GW_HWNDNEXT: the children from the top of the z-order.
+    $child = [JaalWin]::GetWindow($h, 5)
+    $hit = $null
+    while ($child -ne [IntPtr]::Zero -and -not $hit) {
+      $r = New-Object JaalWin+RECT
+      [void][JaalWin]::GetWindowRect($child, [ref]$r)
+      if ([JaalWin]::IsWindowVisible($child) -and $p.X -ge $r.Left -and $p.X -lt $r.Right -and
+          $p.Y -ge $r.Top -and $p.Y -lt $r.Bottom -and
+          [long][JaalWin]::SendMessageW($child, 0x0084, [IntPtr]::Zero, $lp) -ne -1) {  # WM_NCHITTEST, HTTRANSPARENT
+        $hit = $child
+      }
+      $child = [JaalWin]::GetWindow($child, 2)
+    }
+    if ($hit) { "$($hit.ToInt64()) $([JaalWin]::ClassName($hit))" } else { "0 none" }
+  }
   "hittest" {
     # What window A says is at its client pixel (B, C): Windows' HT* code,
     # such as 1 for the client area, 2 for a title bar, 12 for the top
@@ -612,6 +678,10 @@ public static class JaalMonitor {
       [void][JaalWin]::PostMessageW($h, 0x0102, [IntPtr][int]$unit, [IntPtr]1)  # WM_CHAR
       Start-Sleep -Milliseconds 15
     }
+  }
+  "sendchord" {
+    $mods = $B.ToLower().Split("+")
+    [JaalWin]::SendChord([IntPtr][long]$A, $mods -contains "ctrl", $mods -contains "shift", (VirtualKey $C.ToLower()))
   }
   "postkey" {
     # A key without modifiers, by name (enter, esc, f3...).

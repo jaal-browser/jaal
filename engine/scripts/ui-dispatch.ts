@@ -105,7 +105,6 @@ export function dispatchUiOnly(argv: string[], repository: string): number {
       "engine-release": { type: "string" },
       "delta-from-run": { type: "string" },
       "delta-from-release": { type: "string" },
-      "full-checks": { type: "boolean" },
       daily: { type: "boolean" },
       "dry-run": { type: "boolean" },
     },
@@ -169,7 +168,7 @@ export function dispatchUiOnly(argv: string[], repository: string): number {
   const dispatch = [
     "gh", "workflow", "run", "release-windows.yml", "--repo", repository, "--ref", branch,
     "-f", `checked_sha=${head}`, "-f", `runner=${values.runner}`, "-f", `engine_artifact=${source.artifact}`,
-    "-f", `full_checks=${Boolean(values["full-checks"])}`, "-f", `daily_check=${Boolean(values.daily)}`,
+    "-f", `daily_check=${Boolean(values.daily)}`,
   ];
   if (engineRun) dispatch.push("-f", `engine_run=${engineRun}`);
   if (engineRelease) dispatch.push("-f", `engine_release=${engineRelease}`);

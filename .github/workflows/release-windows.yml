@@ -42,10 +42,6 @@ on:
         description: Published release whose full package seeds the delta
         type: string
         required: false
-      full_checks:
-        description: Run every browser check instead of the release suite
-        type: boolean
-        default: false
       daily_check:
         description: Also run the 30-minute daily-use check
         type: boolean
@@ -255,14 +251,11 @@ jobs:
 
       # On an inactive desktop Chromium's network service can die during
       # startup, so the checks share the runner's desktop. They only post
-      # input to their own windows, so they run side by side.
+      # input to their own windows, so they run side by side. The whole suite
+      # runs on full engine builds; check-import needs the Chromium checkout.
       - name: Check the optimized browser
-        timeout-minutes: 45
-        env:
-          SUITE: ${{ inputs.full_checks && 'all' || 'release' }}
-        run: |
-          $suite = if ($env:SUITE -eq 'all') { @() } else { @('--suite', $env:SUITE) }
-          bun engine/scripts/checks.ts @suite --jobs auto --runner-desktop
+        timeout-minutes: 20
+        run: bun engine/scripts/checks.ts --suite release --jobs auto --runner-desktop
 
       - name: Run the daily-use check
         if: inputs.daily_check && !cancelled() && steps.install.outcome == 'success'

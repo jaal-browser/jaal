@@ -202,6 +202,8 @@ impl Shell {
             favicons: self.favicons.clone(),
             controls: ROWS
                 .iter()
+                // With AI off, Settings › Rewind has no Asking row.
+                .filter(|row| row.id != Setting::Rewind || self.settings.ai.enabled)
                 .map(|row| {
                     let mut control = self.setting_control(row.id);
                     if let Control::Button { value, .. } = &mut control {
@@ -336,8 +338,9 @@ impl Shell {
             Autoplay => pref_switch("block_autoplay"),
             AdBlocking => status("Coming"),
             AiEnabled | Codex | Claude | DefaultModel | SmallModel | AiThreads | AiBrowser
-            | AiCleanup | Rewind | AiOtherApps | AiTools | AiAgents | AiSites | AiData => {
-                Control::Ai
+            | AiCleanup | AiOtherApps | AiTools | AiAgents | AiSites | AiData => Control::Ai,
+            Rewind | RewindRecord | RewindText | RewindCaptures | RewindSkipped | RewindStorage => {
+                self.rewind_control(id)
             }
             ClearData => button("Open", "History, cookies and cached files"),
             Cookies => pref("cookie_controls", &|pref| Control::Switch {
@@ -406,6 +409,10 @@ impl Shell {
                 };
                 result
             }
+            Setting::RewindRecord
+            | Setting::RewindText
+            | Setting::RewindCaptures
+            | Setting::RewindSkipped => self.change_rewind_setting(id, value, settings),
             Setting::SidebarSide => {
                 self.set_sidebar_right(value == "right", cx);
                 Ok(())
@@ -689,6 +696,10 @@ impl Shell {
             }
             CheckUpdates => {
                 self.request_update(cx);
+                return;
+            }
+            RewindStorage => {
+                self.run_rewind_setting(cx);
                 return;
             }
             Profiles => "chrome://settings/manageProfile",

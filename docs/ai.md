@@ -456,6 +456,8 @@ Rewind is the Library's second section. It is opt-in, recorded per profile, and 
 
 Keys: Ctrl+Shift+H opens Rewind. Left and Right step one page visit. Shift steps one stretch. `/` focuses the box. Enter opens the page. Esc returns to now.
 
+Restore can't put back scroll positions yet: that needs the engine's one-shot scroll after load (A7b spec, "Store and engine additions"). The tab in front opens and the rest wait unloaded in the folder.
+
 ### What is recorded
 
 | Layer | What | Default when Rewind is on |
@@ -491,7 +493,7 @@ Never recorded: typed text, private windows, the Agent profile, tabs an agent is
 
 ## 9. With AI off
 
-AI is off until the user connects an account in setup or in Settings › AI. Setup has one optional screen for it, with Skip. Settings › AI has a main switch and one switch each for threads, browser use, AI in Clean up, Rewind's ask, and other apps. Rewind's recording has its own switch in the Library and doesn't need AI.
+AI is off until the user connects an account in setup or in Settings › AI. Setup has one optional screen for it, with Skip. Settings › AI has a main switch and one switch each for threads, browser use, AI in Clean up, and other apps. Rewind's recording has its own switch in the Library and in Settings › Rewind, which also holds page text, captures, skipped sites, asking Rewind, and the disk it uses with Delete everything. Recording doesn't need AI.
 
 | Place | With AI off |
 |---|---|

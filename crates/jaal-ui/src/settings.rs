@@ -187,17 +187,19 @@ pub enum Section {
     Passwords,
     Extensions,
     Ai,
+    Rewind,
     Updates,
     About,
 }
 
 impl Section {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::General,
         Self::Appearance,
         Self::Tabs,
         Self::Search,
         Self::Privacy,
+        Self::Rewind,
         Self::Passwords,
         Self::Extensions,
         Self::Ai,
@@ -215,6 +217,7 @@ impl Section {
             Self::Passwords => "Passwords",
             Self::Extensions => "Extensions",
             Self::Ai => "AI",
+            Self::Rewind => "Rewind",
             Self::Updates => "Updates",
             Self::About => "About",
         }
@@ -230,9 +233,15 @@ impl Section {
             Self::Passwords => icons::BOOKMARK,
             Self::Extensions => icons::EXTENSION,
             Self::Ai => icons::SPARKLE,
+            Self::Rewind => icons::REWIND,
             Self::Updates => icons::DOWNLOAD,
             Self::About => icons::ACTIVITY,
         }
+    }
+
+    /// Whether the section ends with a link to Chrome's own settings.
+    pub fn chrome_advanced(self) -> bool {
+        !matches!(self, Self::Ai | Self::Rewind)
     }
 
     pub fn chrome(self) -> &'static str {
@@ -244,7 +253,7 @@ impl Section {
             Self::Privacy => "chrome://settings/privacy",
             Self::Passwords => "chrome://password-manager/settings",
             Self::Extensions => "chrome://extensions",
-            Self::Ai => "chrome://settings",
+            Self::Ai | Self::Rewind => "chrome://settings",
             Self::Updates | Self::About => "chrome://version",
         }
     }
@@ -288,6 +297,11 @@ pub(crate) enum Setting {
     AiBrowser,
     AiCleanup,
     Rewind,
+    RewindRecord,
+    RewindText,
+    RewindCaptures,
+    RewindSkipped,
+    RewindStorage,
     AiOtherApps,
     AiTools,
     AiAgents,
@@ -522,12 +536,6 @@ pub(crate) const ROWS: &[Row] = {
             keywords: "tab cleanup tidy rules ai",
         },
         Row {
-            id: Rewind,
-            section: Page::Ai,
-            label: "Ask Rewind",
-            keywords: "rewind journal memory activity search ai",
-        },
-        Row {
             id: AiOtherApps,
             section: Page::Ai,
             label: "Let other apps use jaal",
@@ -556,6 +564,42 @@ pub(crate) const ROWS: &[Row] = {
             section: Page::Ai,
             label: "What jaal sends",
             keywords: "ai privacy data openai anthropic",
+        },
+        Row {
+            id: RewindRecord,
+            section: Page::Rewind,
+            label: "Record with Rewind",
+            keywords: "rewind on off pause history timeline activity journal memory",
+        },
+        Row {
+            id: RewindText,
+            section: Page::Rewind,
+            label: "Save page text for search",
+            keywords: "rewind words full text index search",
+        },
+        Row {
+            id: RewindCaptures,
+            section: Page::Rewind,
+            label: "Save a picture of each page",
+            keywords: "rewind captures screenshots pictures images",
+        },
+        Row {
+            id: RewindSkipped,
+            section: Page::Rewind,
+            label: "Sites Rewind skips",
+            keywords: "rewind skip exclude never record private bank mail",
+        },
+        Row {
+            id: Rewind,
+            section: Page::Rewind,
+            label: "Asking Rewind",
+            keywords: "rewind ask ai questions threads",
+        },
+        Row {
+            id: RewindStorage,
+            section: Page::Rewind,
+            label: "Space used",
+            keywords: "rewind disk storage size delete erase clear everything",
         },
         Row {
             id: Version,
@@ -664,92 +708,4 @@ pub(crate) fn is_settings_url(text: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_old_profile_keeps_its_space_theme_and_archive_default() {
-        let profile =
-            std::env::temp_dir().join(format!("jaal-settings-old-{}", std::process::id()));
-        std::fs::create_dir_all(&profile).unwrap();
-        let path = Settings::path(&profile);
-        let _ = std::fs::remove_file(&path);
-        assert_eq!(Settings::load(&path).unwrap(), Settings::default());
-        std::fs::write(&path, r#"{"opaque": true}"#).unwrap();
-        let settings = Settings::load(&path).unwrap();
-        assert!(settings.opaque);
-        assert_eq!(settings.theme, None);
-        assert_eq!(settings.archive.seconds(), Some(43_200));
-        settings.save(&path).unwrap();
-        assert_eq!(Settings::load(&path).unwrap(), settings);
-        assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap()["version"],
-            VERSION
-        );
-        std::fs::remove_file(path).unwrap();
-        std::fs::remove_dir(profile).unwrap();
-    }
-
-    #[test]
-    fn ai_settings_are_shared_by_profiles_and_keep_an_old_default_model() {
-        let root = std::env::temp_dir().join(format!("jaal-ai-settings-{}", std::process::id()));
-        let (work, home) = (root.join("Work"), root.join("Default"));
-        std::fs::create_dir_all(&work).unwrap();
-        std::fs::create_dir_all(&home).unwrap();
-        std::fs::write(
-            Settings::path(&work),
-            r#"{"default_model": "gpt-6-luna", "ai_enabled": false}"#,
-        )
-        .unwrap();
-
-        let mut settings = Settings::load(&Settings::path(&work)).unwrap();
-        settings.load_ai(&work).unwrap();
-        assert!(!settings.ai.enabled);
-        assert_eq!(settings.ai.provider, "codex");
-        assert_eq!(settings.ai.model("codex"), "gpt-6-luna");
-
-        settings.ai.provider = "claude".into();
-        settings.ai.disabled.push("codex".into());
-        settings.ai.save(&work).unwrap();
-        settings.save(&Settings::path(&work)).unwrap();
-        let written = std::fs::read_to_string(Settings::path(&work)).unwrap();
-        assert!(
-            !written.contains("default_model")
-                && !written.contains("ai_enabled")
-                && !written.contains("claude")
-        );
-
-        let mut other = Settings::default();
-        other.load_ai(&home).unwrap();
-        assert_eq!(other.ai.provider, "claude");
-        assert!(!other.ai.is_enabled("codex"));
-        assert_eq!(other.ai.small_provider(), "claude");
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn a_newer_file_is_reported_to_the_caller() {
-        let path =
-            std::env::temp_dir().join(format!("jaal-settings-newer-{}.json", std::process::id()));
-        std::fs::write(&path, r#"{"version": 900}"#).unwrap();
-        assert_eq!(
-            Settings::load(&path).unwrap_err().kind(),
-            io::ErrorKind::InvalidData
-        );
-        std::fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    fn composer_finds_a_setting_by_its_name_or_keyword() {
-        assert_eq!(
-            composer_target("autoplay"),
-            Some((Section::Privacy, "Block autoplay"))
-        );
-        assert_eq!(
-            composer_target("sidebar side"),
-            Some((Section::Appearance, "Sidebar side"))
-        );
-        assert_eq!(composer_target("how do birds fly"), None);
-        assert_eq!(composer_target("google"), None);
-    }
-}
+mod tests;

@@ -803,7 +803,7 @@ impl Shell {
         self.request_tab_close(tab, TabClose::Close);
     }
 
-    fn request_tab_close(&mut self, tab: Tab, request: TabClose) {
+    pub(super) fn request_tab_close(&mut self, tab: Tab, request: TabClose) {
         let pinned = matches!(self.places.get(&tab), Some(Place::Pinned(_)));
         if pinned
             && self.strip.len() == 1

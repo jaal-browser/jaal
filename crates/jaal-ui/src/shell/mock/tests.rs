@@ -1,3 +1,5 @@
+mod rewind;
+
 use super::super::*;
 use crate::drag::{Dragged, Target};
 use crate::library::How;

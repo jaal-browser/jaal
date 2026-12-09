@@ -294,6 +294,35 @@ impl Theme {
         };
         oklch(l, c, h, 1.)
     }
+
+    /// A Rewind stretch's ground on the timeline, in its space's accent
+    /// hue, so a block reads as its space in any window.
+    pub fn stretch_tint(&self, hue: f32) -> Rgba {
+        self.stretch(hue, if self.dark { 0.17 } else { 0.15 })
+    }
+
+    /// The stretch under the playhead.
+    pub fn stretch_tint_on(&self, hue: f32) -> Rgba {
+        self.stretch(hue, if self.dark { 0.32 } else { 0.28 })
+    }
+
+    /// The ring around the stretch under the playhead.
+    pub fn stretch_edge(&self, hue: f32) -> Rgba {
+        self.stretch(hue, if self.dark { 0.6 } else { 0.55 })
+    }
+
+    /// One visit's mark under the timeline.
+    pub fn visit_tick(&self, hue: f32) -> Rgba {
+        self.stretch(hue, 0.6)
+    }
+
+    fn stretch(&self, hue: f32, alpha: f32) -> Rgba {
+        if self.dark {
+            oklch(0.72, 0.11, hue, alpha)
+        } else {
+            oklch(0.62, 0.13, hue, alpha)
+        }
+    }
 }
 
 /// A shadow with the design's CSS numbers.

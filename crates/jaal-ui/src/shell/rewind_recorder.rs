@@ -62,6 +62,8 @@ pub(super) struct Recorder {
     opened: HashSet<Tab>,
     policy: Option<Rc<RecordingPolicy>>,
     departure: Option<(Tab, oneshot::Receiver<()>)>,
+    /// The Library's Rewind page's state, kept across policy changes.
+    pub(super) page: super::library_ops::RewindPage,
 }
 
 impl Shell {
@@ -100,6 +102,7 @@ impl Shell {
             self.rewind = Recorder {
                 policy: Some(Rc::new(policy.clone())),
                 window_active: self.rewind.window_active,
+                page: std::mem::take(&mut self.rewind.page),
                 ..Recorder::default()
             };
         }

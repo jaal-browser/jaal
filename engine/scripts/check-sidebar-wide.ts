@@ -80,7 +80,7 @@ try {
   let edge = 233;
   for (const step of [30, 30, 60, 60, 80]) {
     ps("postdrag", find()!.hwnd, px(edge), px(400), px(edge + step), px(400));
-    await waitFor("the new width", 5_000, () => !alive() || width() >= edge + step - 4).catch(() => false);
+    await waitFor("the new width", 5_000, () => !alive() || width() >= Math.min(edge + step, 480) - 4).catch(() => false);
     if (!alive()) break;
     edge = width() - 3;
   }

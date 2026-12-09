@@ -386,17 +386,14 @@ impl TextLayout {
                 // again under each new truncation width, and runs cut to an
                 // earlier, narrower width no longer add up to the text: the
                 // shaper then slices it mid-character and panics.
-                let mut runs = runs.clone();
+                let mut cut_runs = None;
                 let text = if let Some(truncate_width) = truncate_width {
-                    line_wrapper.truncate_line(
-                        text.clone(),
-                        truncate_width,
-                        &truncation_suffix,
-                        &mut runs,
-                    )
+                    let cut = cut_runs.insert(runs.clone());
+                    line_wrapper.truncate_line(text.clone(), truncate_width, &truncation_suffix, cut)
                 } else {
                     text.clone()
                 };
+                let runs = cut_runs.as_ref().unwrap_or(&runs);
                 let len = text.len();
 
                 let Some(lines) = window

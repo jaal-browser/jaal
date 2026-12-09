@@ -184,6 +184,14 @@ fn a_narrow_window_holds_the_sidebar_back_so_the_page_keeps_600_dips(cx: &mut Te
     assert_eq!(width(cx), (480, 480));
     resize(900., cx);
     assert_eq!(width(cx), (292, 480));
+    window
+        .update(cx, |shell, _, cx| {
+            shell.resizing = Some((0., shell.sidebar_width()));
+            shell.resize_sidebar_to(100., cx);
+            shell.resizing = None;
+        })
+        .unwrap();
+    assert_eq!(width(cx), (292, 480));
     resize(1300., cx);
     assert_eq!(width(cx), (480, 480));
 }

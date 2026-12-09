@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
 use gpui::{
-    App, Context, Entity, Focusable, FontWeight, ScrollHandle, Subscription, WeakEntity, Window,
-    WindowHandle, div, prelude::*, px,
+    App, Context, Entity, Focusable, FontWeight, KeyBinding, ScrollHandle, Subscription,
+    WeakEntity, Window, WindowHandle, actions, div, prelude::*, px,
 };
 
 mod rewind;
@@ -16,6 +16,20 @@ use crate::{
     theme::{FONT, PAGE_RADIUS, Theme, oklch},
 };
 
+actions!(thread_page, [SendPrompt]);
+
+const CONTEXT: &str = "ThreadPage";
+
+/// Ctrl+Enter sends too, so Ctrl+Enter twice from the composer starts a
+/// thread with the typed words.
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new(
+        "secondary-enter",
+        SendPrompt,
+        Some(CONTEXT),
+    )]);
+}
+
 pub(crate) struct ThreadView {
     shell: WeakEntity<Shell>,
     thread: Thread,
@@ -27,6 +41,8 @@ pub(crate) struct ThreadView {
     reveal_sign_in: bool,
     request_error: Option<String>,
     can_reply: bool,
+    /// Opened by New thread: the first send starts the thread.
+    unstarted: bool,
     expanded_rewind: HashSet<usize>,
     _prompt_events: Subscription,
 }
@@ -97,6 +113,7 @@ impl ThreadView {
             transcript: Transcript::default(),
             request_error: None,
             can_reply: false,
+            unstarted: false,
             expanded_rewind: HashSet::new(),
         }
     }
@@ -123,6 +140,18 @@ impl ThreadView {
         cx.notify();
     }
 
+    /// A thread New thread opened: `draft` waits in the prompt, and the
+    /// first send starts the thread.
+    pub fn unstarted(&mut self, draft: String, cx: &mut Context<Self>) {
+        self.unstarted = true;
+        self.prompt.update(cx, |input, cx| {
+            input.set_placeholder("Ask anything", cx);
+            input.set_text(draft, cx);
+        });
+        crate::log("ui: new thread page, not started");
+        cx.notify();
+    }
+
     pub fn error(&mut self, error: String, cx: &mut Context<Self>) {
         self.request_error = Some(error);
         cx.notify();
@@ -139,6 +168,18 @@ impl ThreadView {
 
     fn submit(&mut self, text: &str, cx: &mut Context<Self>) {
         if !self.can_reply || self.thread.provider == "outside" || text.trim().is_empty() {
+            return;
+        }
+        if self.unstarted {
+            self.unstarted = false;
+            let prompt = text.trim().to_owned();
+            self.thread.title = prompt.chars().take(88).collect();
+            self.prompt.update(cx, |input, cx| input.set_text("", cx));
+            let thread = self.thread.clone();
+            let _ = self
+                .shell
+                .update(cx, |shell, cx| shell.start_thread(&thread, prompt, cx));
+            cx.notify();
             return;
         }
         let request = if self.transcript.status == "running" {
@@ -174,6 +215,7 @@ impl Render for ThreadView {
         let outside = self.thread.provider == "outside";
         let running = self.transcript.status == "running";
         let status = match self.transcript.status.as_str() {
+            "" if self.unstarted => "",
             "" if self.request_error.is_none() => "Thinking…",
             "running"
                 if !self.transcript.approvals.is_empty()
@@ -292,6 +334,11 @@ impl Render for ThreadView {
                     }))))
         });
         div()
+            .key_context(CONTEXT)
+            .on_action(cx.listener(|this, _: &SendPrompt, _, cx| {
+                let text = this.prompt.read(cx).text().to_owned();
+                this.submit(&text, cx);
+            }))
             .size_full()
             .relative()
             .occlude()

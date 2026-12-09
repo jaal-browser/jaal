@@ -43,6 +43,17 @@ impl Install {
         })
     }
 
+    fn repair_pins(&self) {
+        let Some(pinned) = crate::pins::pinned_dir() else {
+            return;
+        };
+        match crate::pins::repair(&pinned, &self.binaries, &self.launcher) {
+            Ok(0) => {}
+            Ok(count) => eprintln!("jaal launcher: pointed {count} taskbar pin(s) at the launcher"),
+            Err(error) => eprintln!("jaal launcher: could not check taskbar pins: {error}"),
+        }
+    }
+
     fn registry_paths(&self) -> (String, String, String) {
         let prog_id = format!("{}HTML", self.name);
         (
@@ -188,11 +199,18 @@ pub fn launch() -> Result<(), Box<dyn std::error::Error>> {
     // The hooks keep Windows Default Apps pointed at the same root launcher.
     VelopackApp::build()
         .set_auto_apply_on_startup(false)
-        .on_after_install_fast_callback(|_| hook(install.register()))
-        .on_after_update_fast_callback(|_| hook(install.register()))
+        .on_after_install_fast_callback(|_| {
+            install.repair_pins();
+            hook(install.register());
+        })
+        .on_after_update_fast_callback(|_| {
+            install.repair_pins();
+            hook(install.register());
+        })
         .on_before_uninstall_fast_callback(|_| hook(install.unregister()))
         .run();
 
+    install.repair_pins();
     install.start_browser()?;
     Ok(())
 }

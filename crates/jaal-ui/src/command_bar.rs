@@ -867,7 +867,7 @@ impl CommandBar {
             match pick {
                 Pick::Ask(text) => {
                     shell.close_command_bar(false, cx);
-                    shell.ask(text, ask, cx);
+                    shell.ask_from_bar(text, ask, disposition == Disposition::Ask, cx);
                     return;
                 }
                 // Handled above, without leaving the bar.

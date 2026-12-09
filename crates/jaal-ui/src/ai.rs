@@ -1,5 +1,6 @@
 //! Profile-local AI threads. Chromium owns the pages underneath this UI.
 pub(crate) mod model_menu;
+pub(crate) mod picker;
 pub(crate) mod providers;
 #[cfg(windows)]
 mod windows;
@@ -33,16 +34,8 @@ pub(crate) fn ask_request(
     request
 }
 
-/// Several tabs for one Ask, as `@` and the This tab chip give them, each
-/// with the readable text of its snapshot.
-pub(crate) fn attach_pages(request: &mut Value, pages: &[(PageAttachment, Option<Value>)]) {
-    request["pages"] = pages
-        .iter()
-        .map(|(page, snapshot)| page_json(page, snapshot.as_ref()))
-        .collect();
-}
-
-fn page_json(page: &PageAttachment, snapshot: Option<&Value>) -> Value {
+/// One page as the model reads it: its address, title and readable text.
+pub(crate) fn page_json(page: &PageAttachment, snapshot: Option<&Value>) -> Value {
     let mut text = String::new();
     let nodes = snapshot.and_then(|snapshot| snapshot["nodes"].as_array());
     for node in nodes.into_iter().flatten() {

@@ -55,6 +55,9 @@ pub const OPEN: &str = "icons/open.svg";
 pub const RESTORE: &str = "icons/restore.svg";
 pub const PAUSE: &str = "icons/pause.svg";
 pub const NEXT: &str = "icons/next.svg";
+pub const AT: &str = "icons/at.svg";
+pub const STOP: &str = "icons/stop.svg";
+pub const SEND: &str = "icons/send.svg";
 pub const WINDOW_MINIMIZE: &str = "icons/window-minimize.svg";
 pub const WINDOW_MAXIMIZE: &str = "icons/window-maximize.svg";
 pub const WINDOW_RESTORE: &str = "icons/window-restore.svg";
@@ -136,6 +139,11 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         MUTE => outline(
             r#"<path d="M2.8 6.2h2.4L8.5 3.5v9L5.2 9.8H2.8z"/><path d="m10.6 6.3 3.4 3.4m0-3.4-3.4 3.4"/>"#,
         ),
+        AT => outline(
+            r#"<circle cx="8" cy="8" r="2.4"/><path d="M10.4 5.6v3.2c0 1 .7 1.7 1.6 1.7 1 0 1.5-1 1.5-2.5a5.5 5.5 0 1 0-2.4 4.5"/>"#,
+        ),
+        STOP => outline(r##"<rect x="4.5" y="4.5" width="7" height="7" rx="1.4" fill="#000"/>"##),
+        SEND => outline(r#"<path d="M8 12.5v-9M4 7.5l4-4 4 4"/>"#),
         PAUSE => outline(r#"<path d="M5.6 3.8v8.4M10.4 3.8v8.4"/>"#),
         NEXT => outline(
             r##"<path d="M11.8 3.8v8.4"/><path fill="#000" d="M3.8 4.4c0-.4.4-.6.7-.4l5.4 3.6c.3.2.3.6 0 .8l-5.4 3.6c-.3.2-.7 0-.7-.4z"/>"##,
@@ -410,6 +418,9 @@ mod tests {
             FORWARD,
             RELOAD,
             PLUS,
+            AT,
+            STOP,
+            SEND,
             CLOSE,
             SEARCH,
             SITE,

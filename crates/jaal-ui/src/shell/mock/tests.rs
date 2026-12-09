@@ -35,6 +35,82 @@ fn ask_reads_the_browser_use_switch_for_each_request(cx: &mut TestAppContext) {
         .unwrap();
 }
 
+#[gpui::test]
+fn a_new_thread_sends_the_model_and_reasoning_picked_with_the_keyboard(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    window
+        .update(cx, |shell, _, cx| {
+            shell.ai.requests = Some(Default::default());
+            shell.providers = crate::ai::providers::ProviderList::parse(
+                br#"{"version":1,"checkedAt":1,"instances":[
+                  {"id":"codex","name":"ChatGPT","status":"signedIn","models":[
+                    {"id":"gpt-6.2-sol","name":"GPT-6.2-Sol","default":true,"efforts":["low","medium","high"],"defaultEffort":"medium"},
+                    {"id":"gpt-6-luna","name":"GPT-6-Luna","small":true}]},
+                  {"id":"claude","name":"Claude","status":"signedIn","models":[
+                    {"id":"opus","name":"Opus 5.5","default":true,"efforts":["low","medium","high","xhigh","max"],"defaultEffort":"medium"},
+                    {"id":"haiku","name":"Haiku 5.5","small":true}]}]}"#,
+            );
+            shell.open_new_thread("Plan a trip to Lisbon".into(), cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    // The picker opens on ChatGPT. Left to the labs, down to Claude, right
+    // to its models, Enter on Opus, then three steps from Medium to Max.
+    for keys in [
+        "secondary-shift-m",
+        "left",
+        "down",
+        "right",
+        "enter",
+        "down",
+        "down",
+        "down",
+        "enter",
+    ] {
+        cx.simulate_keystrokes(window.into(), keys);
+        cx.run_until_parked();
+    }
+    window
+        .update(cx, |shell, _, _| {
+            let requests = shell.ai.requests.as_ref().unwrap().borrow();
+            assert!(
+                requests.iter().all(|request| request["method"] != "ask"),
+                "nothing sends before Enter"
+            );
+        })
+        .unwrap();
+    cx.simulate_keystrokes(window.into(), "enter");
+    cx.run_until_parked();
+    window
+        .update(cx, |shell, _, _| {
+            let requests = shell.ai.requests.as_ref().unwrap().borrow();
+            let ask = requests
+                .iter()
+                .find(|request| request["method"] == "ask")
+                .expect("an ask");
+            assert_eq!(ask["text"], "Plan a trip to Lisbon");
+            assert_eq!(ask["provider"], "claude");
+            assert_eq!(ask["model"], "opus");
+            assert_eq!(ask["effort"], "max");
+            assert_eq!(ask["title"]["provider"], "claude");
+            assert!(
+                ask["pages"].is_null(),
+                "the offered page goes only when taken"
+            );
+            // "Use the last model and reasoning I picked" is on by default.
+            assert_eq!(shell.settings.ai.provider, "claude");
+            assert_eq!(shell.settings.ai.effort, "max");
+            assert_eq!(
+                shell
+                    .selected_thread
+                    .as_ref()
+                    .map(|thread| thread.title.as_str()),
+                Some("Plan a trip to Lisbon")
+            );
+        })
+        .unwrap();
+}
+
 fn browser(cx: &mut TestAppContext) -> (MockEngine, gpui::WindowHandle<Shell>) {
     let (mock, events) = MockEngine::new();
     let window = cx.update(|cx| {

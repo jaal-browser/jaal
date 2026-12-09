@@ -105,7 +105,7 @@ impl ProviderList {
         })
     }
 
-    fn parse(bytes: &[u8]) -> Option<Self> {
+    pub(crate) fn parse(bytes: &[u8]) -> Option<Self> {
         serde_json::from_slice::<Self>(bytes)
             .ok()
             .filter(|list| list.version == 1)

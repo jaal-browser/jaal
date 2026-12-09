@@ -1,27 +1,66 @@
 use std::collections::HashSet;
 
 use gpui::{
-    App, Context, Entity, Focusable, FontWeight, ScrollHandle, Subscription, WeakEntity, Window,
-    WindowHandle, div, prelude::*, px,
+    AnyElement, App, Context, Entity, FocusHandle, Focusable, Rgba, ScrollHandle, Subscription,
+    WeakEntity, Window, WindowHandle, div, prelude::*, px,
 };
 
+mod mention;
+mod prompt_box;
 mod rewind;
+mod transcript;
 use jaal_engine::{Engine, NativeView, Placement, ViewOptions};
 use serde_json::{Value, json};
 
+pub(crate) use crate::ai::picker::ModelPick;
+pub(crate) use mention::{MAX_PAGES, MentionTab};
+use prompt_box::Menu;
+pub(crate) use prompt_box::{Prefill, PromptContext};
+
 use crate::{
-    ai::{Thread, Transcript},
+    ai::{Thread, Transcript, providers::Instance},
+    prompt_input::{self, Attachment, PromptEvent, PromptInput},
     shell::Shell,
-    text_input::{TextInput, TextInputEvent},
-    theme::{FONT, PAGE_RADIUS, Theme, oklch},
+    theme::{FONT, PAGE_RADIUS, Theme, TypeScale, size, space},
 };
+
+/// What the shell hands the page on each refresh.
+pub(crate) struct ThreadUpdate {
+    pub transcript: Transcript,
+    pub theme: Theme,
+    pub can_reply: bool,
+    pub context: PromptContext,
+    pub title: Option<String>,
+}
+
+/// How a page opens: on a thread that has run, or on a new one.
+pub(crate) struct Opening {
+    pub thread: Thread,
+    pub theme: Theme,
+    pub started: bool,
+    pub pick: ModelPick,
+    pub prefill: Option<Prefill>,
+}
 
 pub(crate) struct ThreadView {
     shell: WeakEntity<Shell>,
     thread: Thread,
     theme: Theme,
     transcript: Transcript,
-    prompt: Entity<TextInput>,
+    prompt: Entity<PromptInput>,
+    /// The plus menu and the model picker take the keys while open.
+    menu_focus: FocusHandle,
+    menu: Option<Menu>,
+    mention_library_only: bool,
+    pick: ModelPick,
+    context: PromptContext,
+    /// The accounts the picker offers: all of them on a new thread, the
+    /// thread's own once it has run, since jaal-ai keeps a thread on one
+    /// provider.
+    instances: Vec<Instance>,
+    /// The page the thread was opened over, until it is taken or sent.
+    offered: Option<Attachment>,
+    started: bool,
     scroll: ScrollHandle,
     /// A sign-in card just arrived; scroll its header into view.
     reveal_sign_in: bool,
@@ -31,20 +70,28 @@ pub(crate) struct ThreadView {
     _prompt_events: Subscription,
 }
 
+fn prompt_colors(theme: &Theme) -> prompt_input::Colors {
+    prompt_input::Colors {
+        ink: theme.ink.into(),
+        placeholder: theme.ink_3.into(),
+        accent: theme.accent.into(),
+        chip: theme.fill.into(),
+    }
+}
+
 impl ThreadView {
     pub fn open(
         shell: WeakEntity<Shell>,
         engine: Engine,
         engine_window: jaal_engine::Window,
-        thread: Thread,
-        theme: Theme,
+        opening: Opening,
         placement: Placement,
         cx: &mut App,
     ) -> Option<(WindowHandle<Self>, NativeView)> {
         let window = cx
             .open_window(
                 crate::command_bar::child_window_options(1000, 700),
-                |window, cx| cx.new(|cx| Self::new(shell, thread, theme, window, cx)),
+                |window, cx| cx.new(|cx| Self::new(shell, opening, window, cx)),
             )
             .ok()?;
         let native = window
@@ -62,35 +109,54 @@ impl ThreadView {
 
     pub fn new(
         shell: WeakEntity<Shell>,
-        thread: Thread,
-        theme: Theme,
+        opening: Opening,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let prompt = cx.new(|cx| {
-            TextInput::new(
-                "Ask a follow-up",
-                theme.ink.into(),
-                theme.ink_3.into(),
-                theme.accent.into(),
-                cx,
-            )
-        });
+        let Opening {
+            thread,
+            theme,
+            started,
+            pick,
+            prefill,
+        } = opening;
+        let prompt =
+            cx.new(|cx| PromptInput::new(placeholder(started, false), prompt_colors(&theme), cx));
+        let offered = prefill.as_ref().and_then(|prefill| prefill.offered.clone());
+        if let Some(prefill) = prefill.filter(|prefill| !prefill.prompt.is_empty()) {
+            prompt.update(cx, |input, cx| input.set_text(&prefill.prompt, cx));
+        }
         window.focus(&prompt.focus_handle(cx));
-        let _prompt_events = cx.subscribe(&prompt, |this: &mut Self, _, event, cx| match event {
-            TextInputEvent::Submit(text) => this.submit(text, cx),
-            TextInputEvent::Cancel => {
-                let _ = this
-                    .shell
-                    .update(cx, |shell, cx| shell.hide_thread(true, cx));
-            }
-            TextInputEvent::Changed(_) => {}
-        });
+        let _prompt_events =
+            cx.subscribe_in(&prompt, window, |this, _, event, window, cx| match event {
+                PromptEvent::Submit => this.submit(window, cx),
+                PromptEvent::Cancel if this.menu.is_some() => {
+                    if matches!(this.menu, Some(Menu::Mention(_))) {
+                        this.prompt
+                            .update(cx, |input, cx| input.drop_mention_query(cx));
+                    }
+                    this.close_menu(window, cx);
+                }
+                PromptEvent::Cancel => {
+                    let _ = this
+                        .shell
+                        .update(cx, |shell, cx| shell.hide_thread(true, cx));
+                }
+                PromptEvent::Changed => this.prompt_changed(cx),
+            });
         Self {
             shell,
             thread,
             theme,
             prompt,
+            menu_focus: cx.focus_handle(),
+            menu: None,
+            mention_library_only: false,
+            pick,
+            context: PromptContext::default(),
+            instances: Vec::new(),
+            offered,
+            started,
             scroll: ScrollHandle::new(),
             reveal_sign_in: false,
             _prompt_events,
@@ -101,13 +167,14 @@ impl ThreadView {
         }
     }
 
-    pub fn update(
-        &mut self,
-        transcript: Transcript,
-        theme: Theme,
-        can_reply: bool,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn update(&mut self, update: ThreadUpdate, cx: &mut Context<Self>) {
+        let ThreadUpdate {
+            transcript,
+            theme,
+            can_reply,
+            context,
+            title,
+        } = update;
         let signing_in =
             |transcript: &Transcript| transcript.browser.iter().any(|work| work.sign_in.is_some());
         // A waiting sign-in holds the scroll at its card instead of
@@ -117,15 +184,51 @@ impl ThreadView {
         } else if self.scroll.max_offset().height + self.scroll.offset().y <= px(32.) {
             self.scroll.scroll_to_bottom();
         }
+        self.started |= !transcript.messages.is_empty() || !transcript.status.is_empty();
         self.transcript = transcript;
+        if theme != self.theme {
+            self.prompt
+                .update(cx, |input, cx| input.set_colors(prompt_colors(&theme), cx));
+        }
         self.theme = theme;
         self.can_reply = can_reply;
+        if let Some(title) = title {
+            self.thread.title = title;
+        }
+        self.context = context;
+        self.sync_instances();
+        let running = self.running();
+        self.prompt.update(cx, |input, cx| {
+            input.set_placeholder(placeholder(self.started, running), cx);
+        });
         cx.notify();
+    }
+
+    fn sync_instances(&mut self) {
+        self.instances = self
+            .context
+            .instances
+            .iter()
+            .filter(|instance| !self.started || instance.id == self.thread.provider)
+            .cloned()
+            .collect();
     }
 
     pub fn error(&mut self, error: String, cx: &mut Context<Self>) {
         self.request_error = Some(error);
         cx.notify();
+    }
+
+    fn running(&self) -> bool {
+        self.transcript.status == "running"
+    }
+
+    fn can_compose(&self) -> bool {
+        self.can_reply && self.thread.provider != "outside"
+    }
+
+    fn page_bg(&self) -> Rgba {
+        self.theme.surface
     }
 
     fn request(&mut self, mut request: Value, cx: &mut Context<Self>) {
@@ -137,327 +240,187 @@ impl ThreadView {
         cx.notify();
     }
 
-    fn submit(&mut self, text: &str, cx: &mut Context<Self>) {
-        if !self.can_reply || self.thread.provider == "outside" || text.trim().is_empty() {
+    fn stop(&mut self, cx: &mut Context<Self>) {
+        self.request(json!({ "method": "interrupt" }), cx);
+    }
+
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Menu::Mention(mention)) = &self.menu {
+            let selected = mention.selected;
+            return self.pick_mention(selected, window, cx);
+        }
+        let input = self.prompt.read(cx);
+        if self.menu.is_some() || !self.can_compose() || input.is_empty() {
             return;
         }
-        let request = if self.transcript.status == "running" {
-            json!({ "method": "steer", "text": text })
-        } else {
-            json!({ "method": "ask", "text": text, "space": self.thread.space, "runId": crate::ai::id() })
-        };
+        let text = input.plain_text().trim().to_owned();
+        let attachments: Vec<Attachment> = input.attachments().cloned().collect();
+        if self.running() {
+            self.prompt.update(cx, |input, cx| input.set_text("", cx));
+            return self.request(json!({ "method": "steer", "text": text }), cx);
+        }
+        if self.instances.is_empty() {
+            return self.connect_account(cx);
+        }
+        let first = !self.started;
+        self.started = true;
+        self.offered = None;
+        self.request_error = None;
+        self.thread.provider = self.pick.choice.provider.clone();
+        self.sync_instances();
+        let effort = self.pick.effort(&self.instances);
         self.prompt.update(cx, |input, cx| input.set_text("", cx));
-        self.request(request, cx);
+        let thread = self.thread.clone();
+        let choice = self.pick.choice.clone();
+        let _ = self.shell.update(cx, |shell, cx| {
+            shell.send_prompt(thread, text, attachments, (choice, effort), first, cx);
+        });
+        cx.notify();
+    }
+}
+
+/// A click target for the browser checks: "ui: thread target <name>" with
+/// its bounds in device pixels.
+fn trace(target: String) -> Option<AnyElement> {
+    std::env::var_os("JAAL_UI_LOG")?;
+    Some(
+        gpui::canvas(
+            move |bounds, window, _| {
+                let pixel = |px| (f32::from(px) * window.scale_factor()).round() as i32;
+                crate::log(&format!(
+                    "ui: thread target {target} {} {} {} {}",
+                    pixel(bounds.left()),
+                    pixel(bounds.top()),
+                    pixel(bounds.right()),
+                    pixel(bounds.bottom()),
+                ));
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .inset_0()
+        .into_any_element(),
+    )
+}
+
+fn placeholder(started: bool, running: bool) -> &'static str {
+    match (started, running) {
+        (false, _) => "Ask anything. @ adds tabs, pages and files",
+        (true, true) => "Steer the agent, or ask a follow-up",
+        (true, false) => "Ask a follow-up",
+    }
+}
+
+impl ThreadView {
+    fn render_path(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &self.theme;
+        let step = || crate::ui::icon(crate::icons::CHEVRON, theme.ink_4).size(px(size::ICON - 4.));
+        div()
+            .flex_none()
+            .h(px(size::ROW + space::S3))
+            .px(px(space::S5))
+            .flex()
+            .items_center()
+            .gap(px(space::S2))
+            .body()
+            .text_color(theme.ink_3)
+            .when(!self.context.space.is_empty(), |path| {
+                path.child(self.context.space.clone()).child(step())
+            })
+            .child("Threads")
+            .child(step())
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .strong()
+                    .text_color(theme.ink)
+                    .child(if self.started {
+                        self.thread.title.clone()
+                    } else {
+                        "New thread".into()
+                    }),
+            )
+            .child(div().flex_1())
+            .when(self.started, |path| {
+                path.child(
+                    crate::ui::Button::ghost(
+                        "close-ai-thread",
+                        if self.can_reply {
+                            "Close thread"
+                        } else {
+                            "Close"
+                        },
+                        theme,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let id = this.thread.id.clone();
+                        let _ = this
+                            .shell
+                            .update(cx, |shell, cx| shell.shelve_thread(&id, cx));
+                    })),
+                )
+            })
+    }
+
+    fn render_hero(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = &self.theme;
+        div()
+            .flex_1()
+            .min_h_0()
+            .px(px(space::S6))
+            .pb(px(space::S12 * 2.))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .child(div().heading().text_color(theme.ink).child("What should we work on?"))
+            .child(
+                div()
+                    .mt(px(space::S2))
+                    .mb(px(space::S6))
+                    .text_center()
+                    .body()
+                    .text_color(theme.ink_2)
+                    .child("The agent works in its own tabs under this thread and asks before it sends or buys anything."),
+            )
+            .child(if self.can_compose() {
+                self.render_prompt_box(true, window, cx)
+            } else {
+                div().text_color(theme.ink_3).child("AI is off").into_any_element()
+            })
+            .children(self.request_error.clone().map(|error| {
+                div().mt(px(space::S3)).text_color(theme.ink_2).child(error)
+            }))
+            .into_any_element()
     }
 }
 
 impl Render for ThreadView {
-    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme.clone();
-        let page_bg = if theme.dark {
-            oklch(0.17, 0.006, theme.hue, 1.)
-        } else {
-            oklch(1., 0., 0., 1.)
-        };
-        let button = |id: &'static str, label: &'static str| {
-            div()
-                .id(id)
-                .cursor_pointer()
-                .px(px(11.))
-                .py(px(6.))
-                .rounded(px(8.))
-                .bg(theme.fill)
-                .hover(|style| style.bg(theme.fill_hover))
-                .child(label)
-        };
-        let outside = self.thread.provider == "outside";
-        let running = self.transcript.status == "running";
-        let status = match self.transcript.status.as_str() {
-            "" if self.request_error.is_none() => "Thinking…",
-            "running"
-                if !self.transcript.approvals.is_empty()
-                    || self
-                        .transcript
-                        .browser
-                        .iter()
-                        .any(|work| !work.approvals.is_empty() || work.sign_in.is_some()) =>
-            {
-                "Waiting for approval"
-            }
-            "running" if self.transcript.browser_step.is_some() => {
-                self.transcript.browser_step.as_deref().unwrap_or_default()
-            }
-            "running"
-                if self
-                    .transcript
-                    .messages
-                    .last()
-                    .is_some_and(|(role, _)| role == "assistant") =>
-            {
-                "Responding…"
-            }
-            "running" => "Thinking…",
-            "cancelled" | "interrupted" => "Stopped",
-            "failed" => "Reply failed",
-            _ => "",
-        };
-        // Lanes are the scroll's direct children, so a new sign-in card
-        // can be scrolled to with its header in view.
-        let lane = || {
-            div()
-                .w_full()
-                .max_w(px(760.))
-                .flex_none()
-                .px(px(24.))
-                .flex()
-                .flex_col()
-                .gap(px(18.))
-        };
-        let has_history =
-            !self.transcript.messages.is_empty() || !self.transcript.approvals.is_empty();
-        let work = crate::thread_browser_view::work_rows(
-            &self.transcript.browser,
-            &self.thread.id,
-            &self.shell,
-            &theme,
-        );
-        // GPUI measures "top of item" against the scroll's bounds from the
-        // last frame, which are empty on the thread's first frame; scrolling
-        // then would land at the bottom. Wait a frame for real bounds.
-        if self.reveal_sign_in && !work.is_empty() {
-            if self.scroll.bounds().size.height > px(0.) {
-                self.reveal_sign_in = false;
-                self.scroll.scroll_to_top_of_item(usize::from(has_history));
-            } else {
-                window.request_animation_frame();
-            }
-        }
-        let error = self
-            .request_error
-            .as_ref()
-            .or(self.transcript.error.as_ref());
-        // An outside session's messages come from the agent, which its title
-        // names, not from the user or from Codex.
-        let provider = if outside {
-            "Outside agent"
-        } else if self.thread.provider == "fake" {
-            "Recorded Codex"
-        } else {
-            "Codex"
-        };
-        let messages = self
-            .transcript
-            .messages
-            .iter()
-            .enumerate()
-            .map(|(index, (role, text))| {
-                if role == "rewind" {
-                    return self.rewind_receipt(index, text, cx).into_any_element();
-                }
-                let user = role == "user";
-                div()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(5.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .when(user, |view| view.rounded(px(12.)).bg(theme.fill))
-                    .child(div().text_color(theme.ink_3).text_size(px(12.)).child(
-                        if user && !outside {
-                            "You"
-                        } else if role == "browser" {
-                            "Browser"
-                        } else {
-                            provider
-                        },
-                    ))
-                    .child(div().min_w_0().whitespace_normal().child(text.clone()))
-                    .into_any_element()
-            });
-        let approvals = self.transcript.approvals.iter().filter(|_| self.can_reply).map(|request| {
-            let accept_id = request.id.clone();
-            let decline_id = request.id.clone();
-            div().flex().flex_col().gap(px(8.)).rounded(px(12.)).border_1()
-                .border_color(theme.line).p(px(14.))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(request.title.clone()))
-                .child(request.detail.clone())
-                .child(div().flex().gap(px(8.))
-                    .child(button("deny-ai", "Decline").on_click(cx.listener(move |this, _, _, cx| {
-                        this.request(json!({ "method": "answer", "requestId": decline_id, "accept": false }), cx);
-                    })))
-                    .child(button("allow-ai", "Approve once").on_click(cx.listener(move |this, _, _, cx| {
-                        this.request(json!({ "method": "answer", "requestId": accept_id, "accept": true }), cx);
-                    }))))
-        });
-        div()
+        let page = div()
             .size_full()
             .relative()
             .occlude()
             .flex()
             .flex_col()
-            .bg(page_bg)
+            .bg(self.page_bg())
             .rounded(px(PAGE_RADIUS))
             .font_family(FONT)
-            .text_color(theme.ink)
+            .text_color(self.theme.ink)
+            .on_action(
+                cx.listener(|this, _: &prompt_input::Up, _, cx| this.move_mention(false, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &prompt_input::Down, _, cx| this.move_mention(true, cx)),
+            )
+            .on_key_down(cx.listener(Self::page_key))
             .child(crate::overlay::body("ai-thread", 0., 0.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .px(px(24.))
-                    .py(px(14.))
-                    .border_b_1()
-                    .border_color(theme.line)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.thread.title.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(theme.ink_3)
-                            .child(provider),
-                    )
-                    .child(
-                        button(
-                            "close-ai-thread",
-                            if self.can_reply {
-                                "Close thread"
-                            } else {
-                                "Close"
-                            },
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let id = this.thread.id.clone();
-                            let _ = this
-                                .shell
-                                .update(cx, |shell, cx| shell.shelve_thread(&id, cx));
-                        })),
-                    ),
-            )
-            .child(
-                div()
-                    .id("ai-transcript")
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .py(px(28.))
-                    .gap(px(18.))
-                    .when(has_history, |view| {
-                        view.child(lane().children(messages).children(approvals))
-                    })
-                    .when(!work.is_empty(), |view| view.child(lane().children(work)))
-                    .when(!status.is_empty() || error.is_some(), |view| {
-                        view.child(
-                            lane()
-                                .when(!status.is_empty(), |view| {
-                                    view.child(status_line(status, &theme))
-                                })
-                                .children(error.map(|error| {
-                                    div()
-                                        .px(px(16.))
-                                        .text_color(theme.ink_2)
-                                        .child(error.clone())
-                                })),
-                        )
-                    }),
-            )
-            .when(!self.can_reply, |page| {
-                page.child(
-                    div()
-                        .px(px(24.))
-                        .py(px(14.))
-                        .border_t_1()
-                        .border_color(theme.line)
-                        .text_color(theme.ink_3)
-                        .child("AI is off"),
-                )
-            })
-            .when(self.can_reply && outside && running, |page| {
-                page.child(button("stop-outside", "Stop").on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.request(json!({ "method": "interrupt" }), cx);
-                    },
-                )))
-            })
-            .when(self.can_reply && !outside, |page| {
-                page.child(
-                    div()
-                        .w_full()
-                        .max_w(px(760.))
-                        .mx_auto()
-                        .p(px(24.))
-                        .flex()
-                        .gap(px(8.))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .px(px(12.))
-                                .py(px(5.))
-                                .rounded(px(10.))
-                                .border_1()
-                                .border_color(theme.line)
-                                .child(self.prompt.clone()),
-                        )
-                        .child(
-                            button("send-ai", if running { "Steer" } else { "Send" }).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    let text = this.prompt.read(cx).text().to_owned();
-                                    this.submit(&text, cx);
-                                }),
-                            ),
-                        )
-                        .when(running, |view| {
-                            view.child(button("stop-ai", "Stop").on_click(cx.listener(
-                                |this, _, _, cx| {
-                                    this.request(json!({ "method": "interrupt" }), cx);
-                                },
-                            )))
-                        }),
-                )
-            })
+            .child(self.render_path(cx));
+        if self.started {
+            page.child(self.render_conversation(window, cx))
+        } else {
+            page.child(self.render_hero(window, cx))
+        }
     }
-}
-
-/// The thread's status. With the fake provider it logs when "Thinking…"
-/// first paints, which the AI latency check measures.
-fn status_line(status: &str, theme: &Theme) -> impl IntoElement {
-    div()
-        .relative()
-        .px(px(16.))
-        .text_color(theme.ink_3)
-        .child(status.to_owned())
-        .when(
-            status == "Thinking…" && std::env::var("JAAL_AI_PROVIDER").as_deref() == Ok("fake"),
-            |line| {
-                line.child(
-                    gpui::canvas(
-                        |_, _, _| (),
-                        |bounds, (), _, _| {
-                            if bounds.size.height > px(0.) {
-                                let now = std::time::SystemTime::now()
-                                    .duration_since(std::time::UNIX_EPOCH)
-                                    .unwrap_or_default()
-                                    .as_millis();
-                                crate::log(&format!("ui: Thinking painted at {now}"));
-                            }
-                        },
-                    )
-                    .absolute()
-                    .inset_0(),
-                )
-            },
-        )
 }

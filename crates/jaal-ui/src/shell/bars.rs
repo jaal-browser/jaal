@@ -291,6 +291,7 @@ impl Shell {
             in_today: is_today(row.tab),
         });
         let commands = bar_model::commands(&CommandState {
+            threads: self.settings.ai.threads_on(),
             sidebar_hidden: self.layout.compact,
             space_name: space.name.clone(),
             today: self.today_tabs(space.id).len(),
@@ -414,6 +415,7 @@ impl Shell {
                 Run::Shortcut(shortcut) => this.run_shortcut(shortcut, window, cx),
                 Run::Menu(action) => this.run_menu_action(action, window, cx),
                 Run::ClearToday => this.clear_today(cx),
+                Run::NewThread => this.open_new_thread(String::new(), cx),
                 Run::OpenPage(url) => this.open_tab(url, cx),
                 Run::SwitchSpace(id) => this.set_active_space(id, true, cx),
                 Run::SetDarkMode => {

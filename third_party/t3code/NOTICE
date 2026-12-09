@@ -16,6 +16,16 @@ https://github.com/pingdotgg/t3code/blob/a154aa719262b714f65e043f020516cfb3764ef
 https://github.com/pingdotgg/t3code/blob/a154aa719262b714f65e043f020516cfb3764ef1/apps/server/src/provider/Drivers/ClaudeExecutable.ts
 https://github.com/pingdotgg/t3code/blob/a154aa719262b714f65e043f020516cfb3764ef1/packages/contracts/src/providerInstance.ts
 
+ai/title.ts, ai/claude.ts's model list and the thread page's model picker
+(crates/jaal-ui/src/ai/picker.rs) adapt these T3 Code sources at
+e26ff10a3de299c3d8ed4e87b533a2b487e25260: the thread title prompt and its
+sanitizer, Claude's model catalog with each model's reasoning levels, and
+the model picker's lab rail, model list and effort column.
+https://github.com/pingdotgg/t3code/blob/e26ff10a3de299c3d8ed4e87b533a2b487e25260/packages/provider-core/src/server/textGenerationPrompts.ts
+https://github.com/pingdotgg/t3code/blob/e26ff10a3de299c3d8ed4e87b533a2b487e25260/packages/provider-core/src/server/textGenerationUtils.ts
+https://github.com/pingdotgg/t3code/blob/e26ff10a3de299c3d8ed4e87b533a2b487e25260/apps/server/src/provider/ClaudeModelCatalog.ts
+https://github.com/pingdotgg/t3code/blob/e26ff10a3de299c3d8ed4e87b533a2b487e25260/apps/mobile-nitro/src/features/modelPicker/ModelPicker.tsx
+
 crates/jaal-ui/src/ai/logos/ holds T3 Code's provider marks from
 apps/mobile-nitro/src/features/modelPicker/icons/ at the same revision. The
 marks belong to OpenAI and Anthropic and name their products.

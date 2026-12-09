@@ -81,6 +81,7 @@ pub enum Run {
     OpenDownload(u32),
     SetUpAgain,
     ImportFromBrowser,
+    NewThread,
 }
 
 #[derive(Debug, Clone, PartialEq)]

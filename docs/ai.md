@@ -159,12 +159,13 @@ A model's `id` is the provider's own ID. Claude's models are Claude Code's alias
 
 ### Settings › AI
 
-The choices are app-wide in `<user data>/jaal-ai/settings.json`: the main switch, the default provider and its model per provider, the small-jobs model, turned-off accounts, one switch per feature (`threads`, `browserUse`, `cleanup`, `rewindAsk`, `otherApps`), `mcpServers` and `neverForAgents`. The page lists them in that order: Accounts, the two models, "Use AI for", Tools, Connected agents, Never for agents, then what jaal sends. A space's own model is in its profile's `jaal-settings.json` under `space_models` and is set from the space editor's Model row.
+The choices are app-wide in `<user data>/jaal-ai/settings.json`: the main switch, the default provider and its model per provider, the default reasoning, whether a thread's pick becomes the default (`useLastPick`), the small-jobs model, turned-off accounts, one switch per feature (`threads`, `browserUse`, `cleanup`, `rewindAsk`, `otherApps`), `mcpServers` and `neverForAgents`. The page lists them in that order: Accounts, the two models, "Use AI for", Tools, Connected agents, Never for agents, then what jaal sends. A space's own model is in its profile's `jaal-settings.json` under `space_models` and is set from the space editor's Model row.
 
 ### Models
 
-- **Default model.** One `{instance, model}` for the install, set in Settings › AI or with "Make default" in the model chip's menu. A space can override it. Until the user picks, it is the first ready instance's default.
-- **Small-jobs model.** A separate setting for tab cleanup, titles, rule parsing, Rewind query rewriting and recaps. With ChatGPT it is a one-turn Codex session with no tools on the account's fastest model. With Claude it is a one-turn Claude Code session with no tools on a Haiku-class model. Without either, those features use rules alone.
+- **Default model.** One `{instance, model}` and a reasoning level for the install, set in Settings › AI with the thread page's picker. "Use the last model and reasoning I picked" is on by default: a pick in a thread's model chip becomes the default for the next thread. A space's own model overrides both and runs at the model's default reasoning. Until the user picks, it is the first ready instance's default.
+- **Reasoning.** Each model lists the levels its provider takes (`efforts`, `defaultEffort` in the provider list), as T3 Code's model manifest does. A level the model lacks falls back to its default.
+- **Small-jobs model.** A separate setting for tab cleanup, thread titles (2 to 5 words, under 28 characters; until it answers, the title is the prompt's first line), rule parsing, Rewind query rewriting and recaps. With ChatGPT it is a one-turn Codex session with no tools on the account's fastest model. With Claude it is a one-turn Claude Code session with no tools on a Haiku-class model. Without either, those features use rules alone.
 
 ### Tools, MCP and skills per thread
 
@@ -180,11 +181,12 @@ The choices are app-wide in `<user data>/jaal-ai/settings.json`: the main switch
 
 1. Ctrl+T opens the composer over the current page. There is no new-tab page.
 2. The user types. Enter does the top hit, as today: open a site, search, run a command, or Ask when the text reads as a question.
-3. **Ctrl+Enter always starts a thread** with the typed text on the default model. The footer says so: `↵ Open · Ctrl+↵ Ask Sol`.
+3. **Ctrl+Enter opens a new thread page** with the typed text in its box, on the default model, offering the current page as a "+ page title" chip. Ctrl+Enter or Enter there sends. The footer says so: `↵ Open · Ctrl+↵ Ask Sol`.
 4. The thread row appears at the top of Today, selected. The page area shows the thread page. The first reply streams in.
 
-- **Model chip.** At the right of the input. A click or Ctrl+Shift+M lists the models by instance. A pick applies to this thread. The last row is "Make default".
-- **`@` adds tabs.** `@` opens a tab picker that stays open for several picks: "This tab", then Today by recency, then pinned tabs, then "All of Today". Each pick becomes a chip with the site's real icon. Backspace removes a chip. On send, the tabs nest under the thread as section 1 describes.
+- **Model chip.** In the thread page's box: one chip, "Opus 5.5 · Max". A click or Ctrl+Shift+M opens one panel with the labs on a rail, the lab's models, and a Thinking column with rising bars. Left and Right move between the columns; typing searches every lab. A pick applies to this thread, and becomes the default while "Use the last model and reasoning I picked" is on. Once a thread has run, the panel lists only its provider.
+- **`@` adds pages.** In the thread page's box, `@` lists open tabs, then matching Library pages (Later and Archive), then "A file" and "All of Today". Each pick becomes a chip with the site's real icon. Backspace removes a chip. A prompt carries 8 pages at most. On send, the tabs nest under the thread as section 1 describes.
+- **+ adds files.** Text files up to 256 KB go to the model whole; Ctrl+U opens the file picker. Images and screenshots wait until jaal-ai can send them.
 - **Ctrl+J** opens the composer with the current tab already attached. It uses the same send path.
 - **No account yet.** Ctrl+Enter keeps the prompt and shows one row, "Connect ChatGPT or Claude", which opens Settings › AI. The prompt sends after the account connects.
 - **Latency.** The sidecar and the provider session are warm after first use. Target: Ctrl+Enter to first visible token within 2 s warm and 5 s cold, median of five runs.
@@ -193,7 +195,7 @@ The choices are app-wide in `<user data>/jaal-ai/settings.json`: the main switch
 
 - It is drawn by GPUI over the page area, like the Library (1A). The address field reads `jaal/thread/<title>`.
 - Messages render Markdown. Steps (`turn_item`) show as one quiet line each and open on click. Sources are cards with the real icon, the title and how far the agent read.
-- The box at the bottom sends follow-ups. Enter sends and Shift+Enter adds a line. During a running turn, Enter steers on Codex and queues on Claude. Stop interrupts. `@` works here too.
+- A new thread shows "What should we work on?" over the box. Once sent, the box moves to the bottom and sends follow-ups. Enter sends and Shift+Enter adds a line. During a running turn, Enter steers on Codex and queues on Claude, and the send button becomes Stop. `@` and + work here too.
 - A line under each of the agent's replies, "Sent to Sol: 2 pages, 1 selection", opens the exact text that left the device.
 
 ### The thread row

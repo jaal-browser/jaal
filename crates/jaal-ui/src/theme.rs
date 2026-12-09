@@ -51,6 +51,8 @@ pub mod text {
     pub const TITLE: f32 = 16.;
     /// A page's one heading, such as "Library".
     pub const DISPLAY: f32 = 22.;
+    /// A thread's title, and the question over a new thread's box.
+    pub const HEADING: f32 = 30.;
 
     /// Headings, the selected tab and a primary button.
     pub const STRONG: FontWeight = FontWeight::SEMIBOLD;
@@ -110,6 +112,11 @@ pub trait TypeScale: Styled + Sized {
     fn display(self) -> Self {
         self.text_size(px(text::DISPLAY))
             .line_height(px(28.))
+            .font_weight(text::STRONG)
+    }
+    fn heading(self) -> Self {
+        self.text_size(px(text::HEADING))
+            .line_height(px(38.))
             .font_weight(text::STRONG)
     }
     fn strong(self) -> Self {

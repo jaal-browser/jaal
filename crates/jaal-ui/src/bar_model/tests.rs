@@ -374,6 +374,7 @@ fn state() -> CommandState {
         space_name: "Work".into(),
         today: 2,
         other_spaces: vec![(7, "Personal".into())],
+        threads: true,
         tab: Some(ActiveTab {
             tab: tab(1),
             url: "https://jaal.app/".into(),
@@ -427,6 +428,7 @@ fn commands_run_what_the_shortcuts_and_menus_do_and_show_the_keys() {
     );
     assert_eq!(find("Hide sidebar").keys, "Ctrl S");
     assert_eq!(find("Open history").keys, "Ctrl H");
+    assert_eq!(find("New thread").run, Run::NewThread);
     assert_eq!(
         find("Downloads").run,
         Run::Shortcut(Shortcut::ShowDownloads)
@@ -457,6 +459,7 @@ fn commands_that_need_a_tab_or_tabs_to_clear_leave_the_list_without_one() {
         sidebar_hidden: true,
         today: 0,
         tab: None,
+        threads: false,
         ..state()
     });
     let all: Vec<&str> = list.iter().map(|command| command.title.as_str()).collect();
@@ -468,8 +471,12 @@ fn commands_that_need_a_tab_or_tabs_to_clear_leave_the_list_without_one() {
         "Zoom in",
         "Move this tab to Personal",
         "Pin this tab",
+        "New thread",
     ] {
-        assert!(!all.contains(&gone), "{gone} is listed without a tab");
+        assert!(
+            !all.contains(&gone),
+            "{gone} is listed without what it needs"
+        );
     }
 }
 

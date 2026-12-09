@@ -1,8 +1,9 @@
 mod agent_rows;
+mod prompt;
 use std::time::Duration;
 
 use gpui::{AnyElement, AppContext, Context, div, prelude::*, px, svg};
-use jaal_engine::{Error, Tab};
+use jaal_engine::Tab;
 use serde_json::{Value, json};
 
 use super::{Shell, tab_element_id};
@@ -10,9 +11,10 @@ use crate::{
     ai::{self, Thread},
     icons, log,
     overlay::Hosted,
+    prompt_input::{Attachment, Source},
     sidebar::Place,
     theme::TypeScale,
-    thread_view::ThreadView,
+    thread_view::{ModelPick, Opening, Prefill, ThreadUpdate, ThreadView},
 };
 
 impl Shell {
@@ -55,108 +57,39 @@ impl Shell {
             return;
         }
         // The composer's chip, or the space's model, or the default.
-        let choice = context.model.unwrap_or_else(|| self.ai_choice());
+        let pick = context.model.map_or_else(
+            || self.new_thread_pick(),
+            |choice| ModelPick {
+                choice,
+                effort: None,
+            },
+        );
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,
-            title: prompt.trim().chars().take(88).collect(),
-            provider: choice.provider.clone(),
+            title: prompt::placeholder_title(&prompt),
+            provider: pick.choice.provider.clone(),
             closed: false,
         };
-        // Only web pages: a tab on a jaal page or a file has nothing to give.
-        let pages: Vec<(Tab, ai::PageAttachment)> = context
+        let attachments = context
             .tabs
             .into_iter()
-            .filter_map(|tab| {
-                let row = self.row_for(tab)?;
-                ai::is_web_page(&row.url).then(|| {
-                    (
-                        tab,
-                        ai::PageAttachment {
-                            url: row.url.clone(),
-                            title: row.title.to_string(),
-                        },
-                    )
-                })
-            })
+            .filter_map(|tab| self.row_for(tab))
+            .filter(|row| ai::is_web_page(&row.url))
             .take(crate::composer::MAX_TABS)
+            .map(|row| Attachment {
+                source: Source::Tab(row.tab),
+                url: row.url.clone(),
+                title: row.title.to_string(),
+                icon: None,
+            })
             .collect();
-        self.show_thread(thread.clone(), cx);
-        let run = ai::id();
-        let engine = self.engine;
-        let request =
-            move || ai::ask_request(&thread.id, thread.space, &run, &prompt, &choice, None);
-        if pages.is_empty() {
-            self.send_ai(request(), cx);
-            return;
-        }
-        cx.spawn(async move |this, cx| {
-            let mut attached = Vec::with_capacity(pages.len());
-            for (tab, page) in pages {
-                let mut lease = engine.browser_lease_start(tab);
-                // A3 refuses to start a lease while the page is loading. Give
-                // this document a moment to finish before using metadata alone.
-                for _ in 0..20 {
-                    if !matches!(lease, Err(Error::Cancelled)) {
-                        break;
-                    }
-                    cx.background_executor()
-                        .timer(Duration::from_millis(250))
-                        .await;
-                    let same_page = this.update(cx, |shell, _| {
-                        shell.row_for(tab).is_some_and(|row| row.url == page.url)
-                    });
-                    if !matches!(same_page, Ok(true)) {
-                        break;
-                    }
-                    lease = engine.browser_lease_start(tab);
-                }
-                // A denied lease can mean this is a private window.
-                if !matches!(lease, Ok(_) | Err(Error::Unsupported | Error::Cancelled)) {
-                    continue;
-                }
-                let snapshot = if let Ok(lease) = lease {
-                    let (send, receive) = futures::channel::oneshot::channel();
-                    let _ = engine.browser_snapshot(lease, move |snapshot| {
-                        let _ = send.send(snapshot.ok());
-                    });
-                    let snapshot = receive.await.ok().flatten();
-                    // Leave the engine callback before closing its DevTools session.
-                    let _ = engine.browser_lease_end(lease);
-                    snapshot
-                } else {
-                    None
-                };
-                // The snapshot may complete after navigation in the same tab.
-                let current = this
-                    .update(cx, |shell, _| {
-                        shell.row_for(tab).is_some_and(|row| row.url == page.url)
-                    })
-                    .unwrap_or(false);
-                attached.push((page, snapshot.filter(|_| current)));
-            }
-            let _ = this.update(cx, |shell, cx| {
-                let mut request = request();
-                if attached.is_empty() {
-                    log("ui: Ask could not attach the selected tab");
-                } else {
-                    ai::attach_pages(&mut request, &attached);
-                    let bytes: usize = request["pages"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|page| page["text"].as_str())
-                        .map(str::len)
-                        .sum();
-                    log(&format!(
-                        "ui: Ask attached {} tabs, {bytes} page text bytes",
-                        attached.len()
-                    ));
-                }
-                shell.send_ai(request, cx);
-            });
-        })
-        .detach();
+        self.show_thread(thread.clone(), None, cx);
+        let effort = self
+            .providers
+            .as_ref()
+            .and_then(|list| pick.effort(&list.instances));
+        self.send_prompt(thread, prompt, attachments, (pick.choice, effort), true, cx);
     }
 
     pub fn reopen_thread(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -174,7 +107,7 @@ impl Shell {
                     cx,
                 );
             }
-            self.show_thread(thread, cx);
+            self.show_thread(thread, None, cx);
         }
     }
 
@@ -208,7 +141,7 @@ impl Shell {
         self.hide_thread(true, cx);
     }
 
-    fn show_thread(&mut self, thread: Thread, cx: &mut Context<Self>) {
+    fn show_thread(&mut self, thread: Thread, prefill: Option<Prefill>, cx: &mut Context<Self>) {
         self.close_settings(false, cx);
         self.close_library(false, cx);
         self.close_find_bar(false, cx);
@@ -218,13 +151,25 @@ impl Shell {
         // The thread's card asks instead of the picker over the page.
         self.sync_vault_picker(cx);
         let shell = cx.entity().downgrade();
+        let opening = Opening {
+            started: prefill.is_none(),
+            pick: if prefill.is_some() {
+                self.new_thread_pick()
+            } else {
+                self.thread_pick(&thread)
+            },
+            prefill,
+            theme: self.theme.clone(),
+            thread,
+        };
         if self.shared_overlay || self.engine.is_mock() {
             self.later_in_window(cx, move |this, window, cx| {
-                if this.selected_thread.as_ref().map(|selected| &selected.id) != Some(&thread.id) {
+                if this.selected_thread.as_ref().map(|selected| &selected.id)
+                    != Some(&opening.thread.id)
+                {
                     return;
                 }
-                let theme = this.theme.clone();
-                let page = cx.new(|cx| ThreadView::new(shell, thread, theme, window, cx));
+                let page = cx.new(|cx| ThreadView::new(shell, opening, window, cx));
                 crate::activate(window);
                 this.thread_view = Some(Hosted::inline(page));
                 this.update_thread(cx);
@@ -236,8 +181,7 @@ impl Shell {
                 shell,
                 self.engine,
                 self.engine_window,
-                thread,
-                self.theme.clone(),
+                opening,
                 self.page_placement,
                 cx,
             )
@@ -390,10 +334,23 @@ impl Shell {
                     transcript.status
                 ));
             }
+            let title = self
+                .ai
+                .threads
+                .iter()
+                .find(|known| known.id == thread.id)
+                .map(|known| known.title.clone());
+            let update = ThreadUpdate {
+                transcript,
+                theme,
+                can_reply,
+                context: self.prompt_context(),
+                title,
+            };
             let entity = view.entity.clone();
             cx.defer(move |cx| {
                 entity.update(cx, |view, cx| {
-                    view.update(transcript, theme, can_reply, cx);
+                    view.update(update, cx);
                     if let Some(error) = error {
                         view.error(error, cx);
                     }

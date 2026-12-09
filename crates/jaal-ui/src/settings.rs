@@ -283,6 +283,7 @@ pub(crate) enum Setting {
     Codex,
     Claude,
     DefaultModel,
+    AiLastPick,
     SmallModel,
     AiThreads,
     AiBrowser,
@@ -495,7 +496,13 @@ pub(crate) const ROWS: &[Row] = {
             id: DefaultModel,
             section: Page::Ai,
             label: "Default model",
-            keywords: "threads ai model ask provider space",
+            keywords: "threads ai model ask provider space reasoning thinking effort",
+        },
+        Row {
+            id: AiLastPick,
+            section: Page::Ai,
+            label: "Use the last model and reasoning I picked",
+            keywords: "remember default model reasoning thinking effort threads",
         },
         Row {
             id: SmallModel,

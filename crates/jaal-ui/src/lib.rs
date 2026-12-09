@@ -55,6 +55,7 @@ pub mod mock;
 pub mod motion;
 pub mod onboarding;
 mod overlay;
+mod prompt_input;
 pub mod rewind;
 mod search_bangs;
 mod settings;
@@ -392,6 +393,7 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
 #[cfg(any(target_os = "windows", feature = "mock"))]
 fn bind_keys(cx: &mut gpui::App) {
     text_input::bind_keys(cx);
+    prompt_input::bind_keys(cx);
     shell::bind_keys(cx);
     command_bar::bind_keys(cx);
     library_view::bind_keys(cx);

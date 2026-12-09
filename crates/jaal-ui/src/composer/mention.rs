@@ -25,7 +25,7 @@ pub(crate) fn without_mention(text: &str) -> String {
 
 /// How well `query` finds `text`: at the start, at a word, anywhere, or as
 /// letters in order. None when it doesn't.
-fn score(text: &str, query: &str) -> Option<u32> {
+pub(crate) fn score(text: &str, query: &str) -> Option<u32> {
     if query.is_empty() {
         return Some(0);
     }

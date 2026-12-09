@@ -328,10 +328,9 @@ impl Shell {
             Keywords => button("Manage", "Add your own site search shortcuts"),
             Autoplay => pref_switch("block_autoplay"),
             AdBlocking => status("Coming"),
-            AiEnabled | Codex | Claude | DefaultModel | SmallModel | AiThreads | AiBrowser
-            | AiCleanup | Rewind | AiOtherApps | AiTools | AiAgents | AiSites | AiData => {
-                Control::Ai
-            }
+            AiEnabled | Codex | Claude | DefaultModel | AiLastPick | SmallModel | AiThreads
+            | AiBrowser | AiCleanup | Rewind | AiOtherApps | AiTools | AiAgents | AiSites
+            | AiData => Control::Ai,
             ClearData => button("Open", "History, cookies and cached files"),
             Cookies => pref("cookie_controls", &|pref| Control::Switch {
                 on: pref.value.as_i64() == Some(1),
@@ -390,6 +389,7 @@ impl Shell {
             | Setting::AiCleanup
             | Setting::Rewind
             | Setting::AiOtherApps
+            | Setting::AiLastPick
             | Setting::DefaultModel
             | Setting::SmallModel
             | Setting::Codex
@@ -477,6 +477,7 @@ impl Shell {
             | Setting::AiBrowser
             | Setting::AiCleanup
             | Setting::Rewind
+            | Setting::AiLastPick
             | Setting::AiOtherApps => {
                 let on = value == "true";
                 match id {
@@ -484,6 +485,7 @@ impl Shell {
                     Setting::AiBrowser => settings.ai.browser_use = on,
                     Setting::AiCleanup => settings.ai.cleanup = on,
                     Setting::Rewind => settings.ai.rewind_ask = on,
+                    Setting::AiLastPick => settings.ai.use_last_pick = on,
                     _ => settings.ai.other_apps = on,
                 }
                 let result = self.save_settings(settings);
@@ -501,13 +503,19 @@ impl Shell {
                 result
             }
             Setting::DefaultModel | Setting::SmallModel => {
-                // "provider\tmodel" from the model menu.
-                let (provider, model) = value.split_once('\t').unwrap_or((value, ""));
+                // "provider\tmodel", then the reasoning from the default
+                // model's picker.
+                let mut parts = value.splitn(3, '\t');
+                let provider = parts.next().unwrap_or_default();
+                let model = parts.next().unwrap_or_default();
                 if !self.offers_model(provider, model) {
                     Err("That model isn't offered by a signed-in provider.".into())
                 } else if id == Setting::DefaultModel {
                     settings.ai.provider = provider.into();
                     settings.ai.models.insert(provider.into(), model.into());
+                    if let Some(effort) = parts.next() {
+                        settings.ai.effort = effort.into();
+                    }
                     self.save_settings(settings)
                 } else {
                     settings.ai.small_provider = provider.into();

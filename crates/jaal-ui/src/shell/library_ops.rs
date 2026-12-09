@@ -414,7 +414,7 @@ impl Shell {
             self.show_toast("Couldn't remove that page from history".into(), None, cx);
             return false;
         }
-        log("ui: library deleted a history page");
+        log(&format!("ui: library deleted a history page: {url}"));
         self.history_visits = std::rc::Rc::new(
             self.history_visits
                 .iter()

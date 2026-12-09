@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { patchedChromiumObjects } from "./compile-check";
+import { patchedChromiumObjects, targetBatches } from "./compile-check";
 
 test("the compile gate selects upstream objects named by the patch series", () => {
   const src = mkdtempSync(join(tmpdir(), "jaal-patched-object-"));
@@ -42,4 +42,13 @@ test("the compile gate selects upstream objects named by the patch series", () =
   } finally {
     rmSync(src, { recursive: true, force: true });
   }
+});
+
+test("the compile gate splits its objects into command lines cmd.exe accepts", () => {
+  const objects = Array.from({ length: 190 }, (_, index) => `obj/chrome/browser/browser/patched_source_number_${index}.obj`);
+  const batches = targetBatches(objects, 6000);
+  expect(batches.flat()).toEqual(objects);
+  expect(batches.length).toBeGreaterThan(1);
+  for (const batch of batches) expect(batch.join(" ").length).toBeLessThan(6000);
+  expect(targetBatches(["chrome"], 6000)).toEqual([["chrome"]]);
 });

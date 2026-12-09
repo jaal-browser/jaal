@@ -90,3 +90,23 @@ export function patchedChromiumObjects(
   console.log(`Compiling ${objects.size} object targets for ${sources.size} patched Chromium sources.`);
   return [...objects].sort();
 }
+
+// cmd.exe refuses a command line over 8,191 characters, and Helium's series
+// patches about 190 Chromium sources. The compile check asks Ninja for its
+// objects in batches whose arguments stay under `limit` characters.
+export function targetBatches(targets: string[], limit: number): string[][] {
+  const batches: string[][] = [];
+  let batch: string[] = [];
+  let length = 0;
+  for (const target of targets) {
+    if (batch.length && length + target.length + 1 > limit) {
+      batches.push(batch);
+      batch = [];
+      length = 0;
+    }
+    batch.push(target);
+    length += target.length + 1;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}

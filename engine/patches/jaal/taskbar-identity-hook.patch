@@ -1,0 +1,27 @@
+diff --git a/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc b/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
+--- a/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
++++ b/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
+@@ -20,9 +20,12 @@
+ #include "chrome/common/pref_names.h"
+ #include "components/prefs/pref_service.h"
+ #include "extensions/browser/extension_registry.h"
++#include "jaal/hooks.h"  // nogncheck
+ #include "ui/base/win/shell.h"
+ #include "ui/views/win/hwnd_util.h"
+
+ using extensions::ExtensionRegistry;
+
++JaalSetTaskbarIdentityHook g_jaal_set_taskbar_identity = nullptr;
++
+ BrowserWindowPropertyManager::BrowserWindowPropertyManager(
+@@ -48,6 +51,10 @@ BrowserWindowPropertyManager::~BrowserWindowPropertyManager() {
+ }
+
+ void BrowserWindowPropertyManager::UpdateWindowProperties() {
++  if (g_jaal_set_taskbar_identity && g_jaal_set_taskbar_identity(hwnd_)) {
++    return;
++  }
++
+   const BrowserWindowInterface* browser = view_->browser();
+   Profile* profile = const_cast<Profile*>(browser->GetProfile());
+

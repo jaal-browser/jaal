@@ -28,9 +28,16 @@ const RELAUNCH_ICON: PROPERTYKEY = app_user_model_key(3);
 const RELAUNCH_DISPLAY_NAME: PROPERTYKEY = app_user_model_key(4);
 const APP_ID: PROPERTYKEY = app_user_model_key(5);
 
-pub(crate) fn set_identity(hwnd: HWND) {
+/// # Safety
+/// The caller must own this live top-level HWND on the current UI thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn jaal_ui_set_taskbar_identity(hwnd: *mut std::ffi::c_void) -> bool {
+    set_identity(HWND(hwnd))
+}
+
+pub(crate) fn set_identity(hwnd: HWND) -> bool {
     let Ok(install) = auto_locate_app_manifest(LocationContext::FromCurrentExe) else {
-        return;
+        return false;
     };
     let title = install.get_manifest_title();
     let launcher = install.get_root_dir().join(format!("{title}.exe"));
@@ -39,7 +46,7 @@ pub(crate) fn set_identity(hwnd: HWND) {
             "ui: taskbar launcher missing: {}",
             launcher.display()
         ));
-        return;
+        return false;
     }
     // The root stub keeps new pins on the launcher across Velopack updates.
     let mut command = OsString::from("\"");
@@ -60,7 +67,9 @@ pub(crate) fn set_identity(hwnd: HWND) {
     };
     if let Err(error) = apply() {
         crate::log(&format!("ui: could not set taskbar identity: {error}"));
+        return false;
     }
+    true
 }
 
 fn set_string(

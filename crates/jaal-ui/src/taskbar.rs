@@ -24,6 +24,7 @@ const fn app_user_model_key(pid: u32) -> PROPERTYKEY {
 }
 
 const RELAUNCH_COMMAND: PROPERTYKEY = app_user_model_key(2);
+const RELAUNCH_ICON: PROPERTYKEY = app_user_model_key(3);
 const RELAUNCH_DISPLAY_NAME: PROPERTYKEY = app_user_model_key(4);
 const APP_ID: PROPERTYKEY = app_user_model_key(5);
 
@@ -34,18 +35,24 @@ pub(crate) fn set_identity(hwnd: HWND) {
     let title = install.get_manifest_title();
     let launcher = install.get_root_dir().join(format!("{title}.exe"));
     if !launcher.is_file() {
+        crate::log(&format!(
+            "ui: taskbar launcher missing: {}",
+            launcher.display()
+        ));
         return;
     }
-    // Use the same stable root executable as the Velopack shortcut so a pin
-    // survives updates and opens the profile chosen by the launcher.
+    // The root stub keeps new pins on the launcher across Velopack updates.
     let mut command = OsString::from("\"");
-    command.push(launcher);
+    command.push(&launcher);
     command.push("\"");
+    let mut icon = launcher.into_os_string();
+    icon.push(",0");
     let id = install.get_app_user_model_id();
     let apply = || -> windows::core::Result<()> {
         // SAFETY: Chromium supplied this live top-level HWND on its UI thread.
         let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(hwnd)? };
         set_string(&store, &RELAUNCH_COMMAND, &command)?;
+        set_string(&store, &RELAUNCH_ICON, &icon)?;
         set_string(&store, &RELAUNCH_DISPLAY_NAME, OsStr::new(&title))?;
         // Assign the ID last so the taskbar sees the relaunch details when
         // it first associates the window with the shortcut.

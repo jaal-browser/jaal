@@ -453,40 +453,6 @@ impl LibraryView {
         }
     }
 
-    /// Delete forgets the selected task, or in History deletes the picked
-    /// page from Chrome's history, and the next one down takes its place.
-    fn remove_selected(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.in_history() {
-            let picked = self.picked_page.as_ref();
-            if let Some(url) = self
-                .pages()
-                .iter()
-                .find(|visit| Some(&visit.url) == picked)
-                .map(|visit| visit.url.clone())
-            {
-                self.delete_page(url, cx);
-            }
-            return;
-        }
-        // Forgetting a task has no Undo, so a Delete typed into the search
-        // never reaches it; only a focused list forgets.
-        if self.query.focus_handle(cx).is_focused(window) {
-            return;
-        }
-        let Some(id) = self.selected else {
-            return;
-        };
-        let ids: Vec<Id> = self.visible().iter().map(|task| task.id).collect();
-        let at = ids.iter().position(|each| *each == id);
-        self.selected = at.and_then(|at| {
-            ids.get(at + 1)
-                .or_else(|| ids.get(at.checked_sub(1)?))
-                .copied()
-        });
-        self.call(cx, move |shell, cx| shell.forget_task(id, cx));
-        cx.notify();
-    }
-
     fn space_name(&self, id: Id) -> String {
         self.data
             .spaces

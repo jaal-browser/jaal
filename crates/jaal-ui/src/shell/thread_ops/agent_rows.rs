@@ -171,13 +171,16 @@ impl Shell {
         let tabs = agents.len() + owned.len();
         let collapsed = self.thread_tabs_collapsed(&thread.id);
         let open = self.fold_open(&thread.id);
-        let full = rail_height(agents.len()) + owned.len() as f32 * ROW;
+        // The Today list's 2 px between rows also sits above the body, inside
+        // the folding height, so a group ends a fold flush with its row.
+        let full = CHILD_GAP + rail_height(agents.len()) + owned.len() as f32 * ROW;
         // The body is the same element folding or not, so the rows in it keep
         // their ids and their own animations.
         let body = (tabs > 0 && (!collapsed || open.is_some())).then(|| {
             div()
                 .flex()
                 .flex_col()
+                .pt(px(CHILD_GAP))
                 .when_some(open, |body, open| {
                     body.overflow_hidden().h(px(full * open)).opacity(open)
                 })
@@ -191,6 +194,7 @@ impl Shell {
         div()
             .flex()
             .flex_col()
+            .pb(px(CHILD_GAP))
             .child(self.thread_row(thread, tabs, collapsed, cx))
             .children(body)
             .into_any_element()

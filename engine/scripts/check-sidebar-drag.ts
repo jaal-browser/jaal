@@ -105,8 +105,9 @@ async function check(theme: "light" | "dark") {
     const dropped = /ui: dropped 1 rows on TodayTab/.test(readLog(log)) && /TabMoved/.test(readLog(log));
     record(name("dragging a Today tab up moves it there"), dropped, dropped ? "the engine moved the tab" : "no drop on a Today tab in the log");
 
-    // Esc while carrying b puts it back.
-    ps("postdraghold", hwnd(), px(X), px(TODAY_FIRST + ROW), px(X), px(TODAY_FIRST + 3 * ROW));
+    // Esc while carrying b puts it back. The hold ends off c's middle, where
+    // resting would arm a folder instead of showing the gap.
+    ps("postdraghold", hwnd(), px(X), px(TODAY_FIRST + ROW), px(X), px(TODAY_FIRST + 3 * ROW - 12));
     await sleep(300);
     screenshot("dragging");
     ps("postkey", hwnd(), "esc");

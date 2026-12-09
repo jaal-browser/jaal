@@ -155,7 +155,8 @@ impl Shell {
     pub(super) fn render_gap(&self, depth: usize) -> AnyElement {
         // Held on a row for a folder, the rows won't land here.
         let mut fill = self.theme.accent_fill;
-        if let Some(t) = self.folding().and_then(|row| self.fold_shown(row)) {
+        let folded = self.folding().or(self.drag.unfolded.map(|(row, _)| row));
+        if let Some(t) = folded.and_then(|row| self.fold_shown(row)) {
             fill.a *= 1. - t.clamp(0., 1.);
         }
         self.slide(
@@ -191,7 +192,6 @@ impl Shell {
         if self.dragging() {
             self.auto_scroll(dt, window);
             self.hover_beat(now, window, cx);
-            self.fold_beat(window);
             if self
                 .drag
                 .lift
@@ -202,6 +202,7 @@ impl Shell {
                 window.request_animation_frame();
             }
         }
+        self.fold_beat(window);
         self.drag
             .settling
             .retain(|_, at| at.elapsed().as_secs_f32() < drag::SETTLE_SECS);
@@ -610,6 +611,9 @@ impl Shell {
             let aimed = drag::list_target(&slots, middle, left, lift.target, allowed);
             lift.quick = resting.and(aimed);
             if resting.is_some() {
+                // A folder's or a space's wait from before the rest doesn't
+                // open or switch under it.
+                lift.hover = None;
                 lift.target
             } else {
                 aimed
@@ -667,7 +671,7 @@ impl Shell {
             .as_ref()
             .filter(|_| drop)
             .and_then(Fold::armed_row);
-        self.drag.unfolded = None;
+        self.settle_fold(lift.fold.as_ref(), fold.is_some());
         let landed: Vec<Dragged> = match (fold, target) {
             (Some(with), _) => {
                 let folder = self.drop_fold(with, &lift.rows, cx);

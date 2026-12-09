@@ -8,8 +8,10 @@
 //! tabs the active tab already opened (TabStripModel's insertion index for
 //! link transitions), while a tab the app asks for goes to the end. So a new
 //! tab inserted there that the app didn't ask for came from the active tab.
-//! A link from another app also goes to the end, so when the active tab's
-//! run ends the strip, such a link lands under it too.
+//! Chrome puts a reopened closed tab back at its old index, so the app
+//! counts the reopens it asks for. A link from another app, or a tab an
+//! extension opens, goes to the end, so when the active tab's run ends the
+//! strip, such a tab lands under it too.
 
 use super::Shell;
 use crate::log;
@@ -22,8 +24,17 @@ use std::collections::{HashMap, HashSet};
 pub(super) struct Openers {
     /// Tabs the app asked for whose insert hasn't arrived.
     ours: HashSet<Tab>,
+    /// Closed tabs the app asked Chrome to reopen whose insert hasn't
+    /// arrived.
+    reopens: usize,
     /// Tabs opened from links, by the tab they came from.
     opened_by: HashMap<Tab, Tab>,
+}
+
+impl Openers {
+    pub(super) fn expect_restored_tab(&mut self) {
+        self.reopens += 1;
+    }
 }
 
 impl Shell {
@@ -69,6 +80,10 @@ impl Shell {
     /// tab. Pinned tabs and favorites send their links to the top of Today.
     pub(super) fn opener_place(&mut self, tab: Tab, index: usize) -> Option<Place> {
         if self.openers.ours.remove(&tab) {
+            return None;
+        }
+        if self.openers.reopens > 0 {
+            self.openers.reopens -= 1;
             return None;
         }
         let active = self.active?;

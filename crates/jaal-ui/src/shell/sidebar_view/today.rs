@@ -67,6 +67,7 @@ impl Shell {
         let (hover, ink) = (theme.fill_hover, theme.ink_2);
         div()
             .id(id)
+            .group(id)
             .h(px(22.))
             .px(px(5.))
             .flex()
@@ -81,7 +82,8 @@ impl Shell {
                     .path(icon)
                     .size(px(size::ICON_SMALL))
                     .flex_none()
-                    .text_color(theme.ink_3),
+                    .text_color(theme.ink_3)
+                    .group_hover(id, move |style| style.text_color(ink)),
             )
             .child(label)
     }

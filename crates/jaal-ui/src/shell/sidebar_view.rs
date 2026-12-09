@@ -1296,44 +1296,39 @@ impl Shell {
             .gap(px(9.))
             .rounded(px(10.))
             .text_size(px(ROW_TEXT));
-        let element =
-            match node {
-                Node::Folder { .. } => self.folder_row(row, node, cx),
-                Node::Item(saved) => {
-                    let place = Place::Pinned(id);
-                    let tab = self.tab_for(place);
-                    let live = tab.and_then(|tab| self.row_for(tab));
-                    let active = self.library_view.is_none() && tab.is_some() && tab == self.active;
-                    let title = live
-                        .map(|row| row.title.clone())
-                        .unwrap_or_else(|| saved.title.clone().into());
-                    let url = saved.url.clone();
-                    self.row_surface(row, dragged, active)
-                        .when(tab.is_none(), |row| row.text_color(theme.ink_2))
-                        .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
-                            if !this.click_row(dragged, event.modifiers(), cx) {
-                                this.open_place(place, &url, cx)
-                            }
-                        }))
-                        .child(
-                            div()
-                                .flex_none()
-                                .when(tab.is_none(), |icon| icon.opacity(0.45))
-                                .child(self.fold_icon(
-                                    dragged,
-                                    self.page_favicon("pinned", &saved.url, live),
-                                )),
-                        )
-                        .child(div().flex_1().min_w_0().truncate().child(title))
-                        .child(self.close_button(
-                            ("close-node", id as usize),
-                            active,
-                            "node",
-                            move |this, cx| this.close_pin(id, cx),
-                            cx,
-                        ))
-                }
-            };
+        let element = match node {
+            Node::Folder { .. } => self.folder_row(row, node, cx),
+            Node::Item(saved) => {
+                let place = Place::Pinned(id);
+                let tab = self.tab_for(place);
+                let live = tab.and_then(|tab| self.row_for(tab));
+                let active = self.library_view.is_none() && tab.is_some() && tab == self.active;
+                let title = live
+                    .map(|row| row.title.clone())
+                    .unwrap_or_else(|| saved.title.clone().into());
+                let url = saved.url.clone();
+                self.row_surface(row, dragged, active)
+                    .when(tab.is_none(), |row| self.asleep_ink(row, dragged))
+                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                        if !this.click_row(dragged, event.modifiers(), cx) {
+                            this.open_place(place, &url, cx)
+                        }
+                    }))
+                    .child(self.fold_icon(
+                        dragged,
+                        self.page_favicon("pinned", &saved.url, live),
+                        tab.is_none(),
+                    ))
+                    .child(div().flex_1().min_w_0().truncate().child(title))
+                    .child(self.close_button(
+                        ("close-node", id as usize),
+                        active,
+                        "node",
+                        move |this, cx| this.close_pin(id, cx),
+                        cx,
+                    ))
+            }
+        };
         let row = self.interactive(element, dragged, self.node_menu(node), cx);
         self.slide(
             Mark::Row(dragged),
@@ -1483,7 +1478,11 @@ impl Shell {
                     this.activate_tab(tab, cx)
                 }
             }))
-            .child(self.fold_icon(dragged, self.page_favicon("today", &row.url, Some(row))))
+            .child(self.fold_icon(
+                dragged,
+                self.page_favicon("today", &row.url, Some(row)),
+                false,
+            ))
             .child(div().flex_1().min_w_0().truncate().child(row.title.clone()))
             // Back from Later: an accent mark until it is looked at.
             .when(self.woke.contains(&tab), |row| {

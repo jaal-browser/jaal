@@ -103,6 +103,21 @@ impl Shell {
         }
     }
 
+    /// At the end of a press: a drop on an armed row made its folder, and
+    /// otherwise its armed look fades as when the rows move off it.
+    pub(super) fn settle_fold(&mut self, fold: Option<&Fold>, folded: bool) {
+        if folded {
+            self.drag.unfolded = None;
+        } else if let Some(Fold {
+            row,
+            armed: Some(_),
+            ..
+        }) = fold
+        {
+            self.drag.unfolded = Some((*row, Instant::now()));
+        }
+    }
+
     /// The row a drop now makes a folder with.
     pub(super) fn folding(&self) -> Option<Dragged> {
         self.drag.lift.as_ref()?.fold.as_ref()?.armed_row()
@@ -151,7 +166,9 @@ impl Shell {
         ring.a *= t;
         element
             .bg(fill)
-            .text_color(self.theme.accent_ink)
+            .when(self.fold_inked(row), |row| {
+                row.text_color(self.theme.accent_ink)
+            })
             .shadow(vec![BoxShadow {
                 color: ring.into(),
                 offset: point(px(0.), px(0.)),
@@ -160,26 +177,58 @@ impl Shell {
             }])
     }
 
+    /// Whether `row`'s title takes the accent's ink: from halfway through
+    /// the armed look, so it changes color once, under the fill.
+    fn fold_inked(&self, row: Dragged) -> bool {
+        self.fold_shown(row).is_some_and(|t| t >= 0.5)
+    }
+
+    /// The quieter title of a pinned page with no open tab, unless the row
+    /// is armed.
+    pub(in crate::shell) fn asleep_ink(
+        &self,
+        element: Stateful<Div>,
+        row: Dragged,
+    ) -> Stateful<Div> {
+        if self.fold_inked(row) {
+            element
+        } else {
+            element.text_color(self.theme.ink_2)
+        }
+    }
+
     /// A row's icon, which turns into the new folder's while the row is
-    /// armed.
-    pub(in crate::shell) fn fold_icon(&self, row: Dragged, icon: AnyElement) -> AnyElement {
-        let Some(t) = self.fold_shown(row) else {
-            return icon;
-        };
-        let t = t.clamp(0., 1.);
+    /// armed. A page with no open tab shows its icon `dim`, but not the
+    /// folder's.
+    pub(in crate::shell) fn fold_icon(
+        &self,
+        row: Dragged,
+        icon: AnyElement,
+        dim: bool,
+    ) -> AnyElement {
+        let rest = if dim { 0.45 } else { 1. };
+        let t = self.fold_shown(row).unwrap_or(0.).clamp(0., 1.);
         let color = self.theme.folder(self.last_folder_color.next());
         div()
             .relative()
             .size(px(16.))
             .flex_none()
-            .child(div().absolute().inset_0().opacity(1. - t).child(icon))
             .child(
                 div()
                     .absolute()
                     .inset_0()
-                    .opacity(t)
-                    .child(crate::space_icon::folder(color, true, 16.)),
+                    .opacity(rest * (1. - t))
+                    .child(icon),
             )
+            .when(t > 0., |icon| {
+                icon.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .opacity(t)
+                        .child(crate::space_icon::folder(color, true, 16.)),
+                )
+            })
             .into_any_element()
     }
 

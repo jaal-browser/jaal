@@ -92,12 +92,13 @@ async function check(theme: "light" | "dark") {
     await waitFor("the drop", 3_000, () => /ui: dropped 1 rows into a new folder/.test(readLog(log)));
     await sleep(900);
     screenshot("dropped");
-    const made = pinned().find((node) => node.kind === "folder" && node.id !== 3);
+    const nodes = pinned();
+    const made = nodes.at(-1);
     const urls = made?.children?.map((node) => node.url) ?? [];
     record(
       name("holding a tab on another tab makes a folder holding both, the held-on tab first"),
-      pinned().at(-1) === made && JSON.stringify(urls) === JSON.stringify([TODAY[2], TODAY[3]]),
-      `pinned: ${JSON.stringify(pinned().map((node) => node.title))}; new folder: ${JSON.stringify(urls)}`,
+      made?.kind === "folder" && made.id !== 3 && JSON.stringify(urls) === JSON.stringify([TODAY[2], TODAY[3]]),
+      `pinned: ${JSON.stringify(nodes.map((node) => node.title))}; new folder: ${JSON.stringify(urls)}`,
     );
   } catch (error) {
     record(name("run"), false, String(error instanceof Error ? error.message : error));

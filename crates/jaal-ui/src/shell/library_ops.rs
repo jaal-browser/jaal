@@ -228,6 +228,7 @@ impl Shell {
         while matches!(self.recent_closes.last(), Some(RecentClose::Chrome)) {
             match self.engine.restore_closed_tab(self.engine_window) {
                 Ok(()) => {
+                    self.openers.expect_restored_tab();
                     self.recent_closes.pop();
                     return;
                 }
@@ -247,7 +248,7 @@ impl Shell {
             return;
         }
         match self.engine.restore_closed_tab(self.engine_window) {
-            Ok(()) => {}
+            Ok(()) => self.openers.expect_restored_tab(),
             Err(jaal_engine::Error::Cancelled) => log("ui: no closed tab to reopen"),
             Err(error) => log(&format!("ui: could not reopen a closed tab: {error}")),
         }

@@ -112,3 +112,4 @@ The following acceptance checks drive the foreground. Run one at a time with the
 
 - M1 checks startup, ABI rejection and beforeunload. Build `cargo build -p jaal-ui-hello --release` and again with `--features wrong-abi --target-dir target/wrong-abi`, then run `bun engine/scripts/acceptance.ts`.
 - M2 checks the real GPUI shell. Run `bun engine/scripts/acceptance-m2.ts` with the release UI built. For the stack sample, also build `cargo build -p jaal-ui --release --target-dir target/symbols --config "profile.release.debug='line-tables-only'"`. Logs and screenshots go to `target/acceptance/m2/`. Pass `--save-screens` to copy named screenshots under its `screens/` subdirectory.
+- Glass checks that a space at 0% opacity shows the windows behind it, active or not, and that 100% paints solid. Run `bun engine/scripts/acceptance-glass.ts` with transparency effects on in Windows settings. Screenshots go to `target/acceptance/glass/`.

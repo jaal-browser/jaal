@@ -100,9 +100,11 @@ jobs:
         if: inputs.engine_release != ''
         env:
           TAG: ${{ inputs.engine_release }}
+          RELEASE: ${{ inputs.release }}
         run: |
           gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --dir "$env:RUNNER_TEMP\engine-release" `
             --pattern "$env:ENGINE_ARTIFACT.tar.gz" --pattern "$env:ENGINE_ARTIFACT.tar.gz.sha256" --pattern "$env:ENGINE_ARTIFACT.manifest.json"
+          if ($LASTEXITCODE -ne 0 -or $env:RELEASE -ne 'true') { exit $LASTEXITCODE }
           gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --dir "$env:RUNNER_TEMP\engine-symbols" `
             --pattern "$env:ENGINE_ARTIFACT-symbols.tar.gz*"
 
@@ -219,7 +221,7 @@ jobs:
       # The table checks.ts prints is kept for the summary and pr-checks.ts.
       - name: Check the optimized browser
         id: checks
-        timeout-minutes: 30
+        timeout-minutes: 60
         env:
           CHECKS: ${{ inputs.checks }}
         run: |

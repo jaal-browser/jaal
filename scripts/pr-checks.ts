@@ -6,12 +6,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:f
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-const usage = "bun scripts/pr-checks.ts --pr <n> --checks <suite | a,b> [--runner depot-windows-2025-8|depot-windows-2025-32|windows-2025] [--engine-run <id> --engine-artifact <name>] [--run <id>]";
+const usage = "bun scripts/pr-checks.ts --pr <n> --checks <suite | a,b> [--runner depot-windows-2025-8|depot-windows-2025-32|windows-2025] [--engine-run <id> | --engine-release <tag>] [--engine-artifact <name>] [--run <id>]";
 const workflow = "pr-checks-windows.yml";
 const runners = ["depot-windows-2025-8", "depot-windows-2025-32", "windows-2025"];
 const repo = join(import.meta.dir, "..");
 const poll = 30_000;
-const deadline = 90 * 60_000;
+// The job itself may run 150 minutes.
+const deadline = 160 * 60_000;
+const pollFailures = 5;
 
 type Step = { name: string; status: string; conclusion: string | null };
 type Job = { name: string; status: string; conclusion: string | null; startedAt: string; completedAt: string; steps: Step[] };
@@ -44,10 +46,10 @@ function findFile(dir: string, name: string): string | undefined {
   return undefined;
 }
 
-type Options = { checks?: string; runner: string; "engine-run"?: string; "engine-artifact"?: string; "workflow-ref"?: string };
+type Options = { checks?: string; runner: string; "engine-run"?: string; "engine-release"?: string; "engine-artifact"?: string; "workflow-ref"?: string };
 
 function dispatch(values: Options, ref: string, request: string): string {
-  const fields = { ref, checks: values.checks, runner: values.runner, engine_run: values["engine-run"], engine_artifact: values["engine-artifact"], request };
+  const fields = { ref, checks: values.checks, runner: values.runner, engine_run: values["engine-run"], engine_release: values["engine-release"], engine_artifact: values["engine-artifact"], request };
   const args = ["workflow", "run", workflow, "--ref", values["workflow-ref"] ?? "main"];
   for (const [key, value] of Object.entries(fields)) if (value) args.push("-f", `${key}=${value}`);
   const printed = /\/actions\/runs\/(\d+)/.exec(gh(args))?.[1];
@@ -69,8 +71,17 @@ function minutes(job: Job): number {
 async function wait(id: string): Promise<Run> {
   const started = Date.now();
   let last = "";
+  let failures = 0;
   for (;;) {
-    const view = JSON.parse(gh(["run", "view", id, "--json", "status,conclusion,url,displayTitle,jobs"])) as Run;
+    let view: Run;
+    try {
+      view = JSON.parse(gh(["run", "view", id, "--json", "status,conclusion,url,displayTitle,jobs"])) as Run;
+      failures = 0;
+    } catch (error) {
+      if (++failures >= pollFailures) throw error;
+      await Bun.sleep(poll);
+      continue;
+    }
     if (view.status === "completed") return view;
     const job = view.jobs.find((j) => j.status === "in_progress");
     const step = job?.steps.find((s) => s.status === "in_progress")?.name ?? view.status;
@@ -88,6 +99,7 @@ async function main() {
       checks: { type: "string" },
       runner: { type: "string", default: runners[0] },
       "engine-run": { type: "string" },
+      "engine-release": { type: "string" },
       "engine-artifact": { type: "string" },
       "workflow-ref": { type: "string" },
       run: { type: "string" },
@@ -97,7 +109,11 @@ async function main() {
   if (values.help) return console.log(usage);
   if (!values.pr || !/^\d+$/.test(values.pr)) throw new Error("--pr <number> is required");
   if (!runners.includes(values.runner)) throw new Error(`--runner is one of ${runners.join(", ")}`);
-  if (Boolean(values["engine-run"]) !== Boolean(values["engine-artifact"])) throw new Error("pass --engine-run and --engine-artifact together");
+  if (values.run !== undefined && !/^\d+$/.test(values.run)) throw new Error("--run takes a run ID");
+  if (values["engine-run"] && values["engine-release"]) throw new Error("name --engine-run or --engine-release, not both");
+  if (Boolean(values["engine-run"] || values["engine-release"]) !== Boolean(values["engine-artifact"])) {
+    throw new Error("--engine-artifact goes with --engine-run or --engine-release");
+  }
 
   let id = values.run;
   if (!id) {
@@ -112,7 +128,9 @@ async function main() {
     console.log(`Resume with --pr ${values.pr} --run ${id} if this stops.`);
   }
 
-  const run = await wait(id);
+  const run = await wait(id).catch((error: unknown) => {
+    throw new Error(`${error instanceof Error ? error.message : error}\nThe run goes on; resume with --pr ${values.pr} --run ${id}.`);
+  });
   const dir = join(repo, "target", "pr-checks", values.pr, id);
   // gh run download refuses to overwrite, and a resumed run downloads again.
   rmSync(dir, { recursive: true, force: true });
@@ -130,7 +148,7 @@ async function main() {
     const width = Math.max(...results.map((r) => r.name.length));
     console.log("");
     for (const r of results) console.log(`  ${r.name.padEnd(width)}  ${r.result}`);
-  } else {
+  } else if (download.exitCode === 0) {
     console.log("\nNo check results: the run stopped before the checks finished. Read the failed step's log on the run page.");
   }
   console.log(download.exitCode === 0 ? `\nLogs and screenshots: ${dir}` : `\nCould not download the artifacts: ${download.stderr.toString().trim()}`);

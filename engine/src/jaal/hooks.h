@@ -86,4 +86,12 @@ extern JaalAutoplayFlagsHook g_jaal_autoplay_flags;
 // built-in uBlock Origin there.
 extern void (*g_jaal_add_component_extensions)(Profile* profile);
 
+namespace aura {
+class Window;
+}
+
+// Called after Chromium places its native Windows input child over an Aura page.
+using JaalPageInputWindowPlacedHook = void (*)(aura::Window* page);
+extern JaalPageInputWindowPlacedHook g_jaal_page_input_window_placed;
+
 #endif  // JAAL_HOOKS_H_

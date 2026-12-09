@@ -100,7 +100,6 @@ namespace jaal {
 
 namespace {
 
-const char kJaalBrowserWindowKey[] = "__JAAL_BROWSER_WINDOW__";
 #if BUILDFLAG(IS_WIN)
 // Synchronous, geometry-only message handled by the shared GPUI child.
 constexpr UINT kOverlayWheelHit = WM_APP + 0x4a;

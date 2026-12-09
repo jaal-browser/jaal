@@ -9,7 +9,9 @@
 #                                          esc, enter, f11, a, ctrl+t, alt+f4, win+up
 #   win-input.ps1 type <text>              types the text into the focused window
 #   win-input.ps1 place <hwnd> <x> <y> <w> <h>   moves and resizes the window
-#   win-input.ps1 show <hwnd> <minimize|maximize|restore>
+#   win-input.ps1 show <hwnd> <minimize|maximize|restore|minimizeinactive|showinactive>
+#                                          the inactive two minimize and restore
+#                                          without activating any window
 #   win-input.ps1 postclickseries <hwnd> <clickhwnd> <x> <y> <prefix> <n>   click, then n frames of hwnd
 #   win-input.ps1 state <hwnd>             -> minimized, maximized or normal
 #   win-input.ps1 foreground               -> the foreground window's handle
@@ -57,6 +59,10 @@
 #   win-input.ps1 postclick <hwnd> <x> <y> left click at client coordinates,
 #                                          posted to the window: no pointer move,
 #                                          no foreground change
+#   win-input.ps1 childat <hwnd> <x> <y>   -> "hwnd class" of the direct child a real
+#                                          click at that client pixel reaches: the
+#                                          topmost visible one there that doesn't
+#                                          answer WM_NCHITTEST with HTTRANSPARENT
 param([string]$Command, [string]$A, [string]$B, [string]$C, [string]$D, [string]$E, [string]$F)
 $ErrorActionPreference = "Stop"
 if (-not ('JaalWin' -as [type])) {
@@ -327,7 +333,7 @@ public static class JaalMonitor {
     [void][JaalWin]::SetWindowPos([IntPtr][long]$A, [IntPtr]::Zero, [int]$B, [int]$C, [int]$D, [int]$E, 0x0004 -bor 0x0010)
   }
   "show" {
-    $cmd = @{ minimize = 6; maximize = 3; restore = 9 }[$B]
+    $cmd = @{ minimize = 6; maximize = 3; restore = 9; showinactive = 4; minimizeinactive = 7 }[$B]
     [void][JaalWin]::ShowWindow([IntPtr][long]$A, $cmd)
   }
   "state" {
@@ -591,6 +597,27 @@ public static class JaalMonitor {
     $flag = if ([int]$D -eq 1) { 0x20 } else { 0x40 }  # MK_XBUTTON1, MK_XBUTTON2
     [void][JaalWin]::PostMessageW($h, 0x020B, [IntPtr](([int]$D -shl 16) -bor $flag), $lp)  # WM_XBUTTONDOWN
     [void][JaalWin]::PostMessageW($h, 0x020C, [IntPtr]([int]$D -shl 16), $lp)  # WM_XBUTTONUP
+  }
+  "childat" {
+    $h = [IntPtr][long]$A
+    $p = New-Object JaalWin+POINT
+    $p.X = [int]$B; $p.Y = [int]$C
+    [void][JaalWin]::ClientToScreen($h, [ref]$p)
+    $lp = [IntPtr](([int]$p.Y -shl 16) -bor ([int]$p.X -band 0xFFFF))
+    # GW_CHILD, then GW_HWNDNEXT: the children from the top of the z-order.
+    $child = [JaalWin]::GetWindow($h, 5)
+    $hit = $null
+    while ($child -ne [IntPtr]::Zero -and -not $hit) {
+      $r = New-Object JaalWin+RECT
+      [void][JaalWin]::GetWindowRect($child, [ref]$r)
+      if ([JaalWin]::IsWindowVisible($child) -and $p.X -ge $r.Left -and $p.X -lt $r.Right -and
+          $p.Y -ge $r.Top -and $p.Y -lt $r.Bottom -and
+          [long][JaalWin]::SendMessageW($child, 0x0084, [IntPtr]::Zero, $lp) -ne -1) {  # WM_NCHITTEST, HTTRANSPARENT
+        $hit = $child
+      }
+      $child = [JaalWin]::GetWindow($child, 2)
+    }
+    if ($hit) { "$($hit.ToInt64()) $([JaalWin]::ClassName($hit))" } else { "0 none" }
   }
   "hittest" {
     # What window A says is at its client pixel (B, C): Windows' HT* code,

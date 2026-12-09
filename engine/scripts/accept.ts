@@ -119,8 +119,22 @@ export function finish(): number {
   return failed ? 1 : 0;
 }
 
+// win-input commands that act on the whole screen, the pointer or the
+// focused window rather than on one window. A browser check runs on an
+// inactive desktop on the laptop, where they fail, and on a CI runner beside
+// other checks on one shared desktop, where they would read or steer another
+// check's browser. checks.ts runs checks in parallel there because of this.
+const screenCommands = new Set(["front", "click", "move", "wheel", "hwheel", "key", "type", "shot", "pixel", "row", "span", "foreground", "wake"]);
+
+export function refuseScreenCommand(script: string, command: string) {
+  if (screenCommands.has(command)) {
+    throw new Error(`${script} used win-input ${command}, which acts on the whole screen. A browser check posts input to its own windows and captures them with print.`);
+  }
+}
+
 /// Runs one win-input.ps1 command and returns what it printed.
 export function ps(...args: (string | number)[]): string {
+  if (isBrowserCheck) refuseScreenCommand(entry, String(args[0]));
   if (isBrowserCheck && checkArtifacts) return workerInput(checkArtifacts, args.map(String));
   const r = Bun.spawnSync(
     ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", helper, ...args.map(String)],

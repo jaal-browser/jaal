@@ -42,6 +42,10 @@ on:
         description: Published release whose full package seeds the delta
         type: string
         required: false
+      full_checks:
+        description: Run every browser check instead of the release suite
+        type: boolean
+        default: false
       daily_check:
         description: Also run the 30-minute daily-use check
         type: boolean
@@ -249,10 +253,16 @@ jobs:
       - name: Enable animation effects for the sidebar check
         run: ./engine/scripts/ci-animation-effects.ps1
 
-      # On an inactive desktop Chromium's network service can die during startup.
+      # On an inactive desktop Chromium's network service can die during
+      # startup, so the checks share the runner's desktop. They only post
+      # input to their own windows, so they run side by side.
       - name: Check the optimized browser
         timeout-minutes: 45
-        run: bun engine/scripts/checks.ts --jobs 1 --runner-desktop
+        env:
+          SUITE: ${{ inputs.full_checks && 'all' || 'release' }}
+        run: |
+          $suite = if ($env:SUITE -eq 'all') { @() } else { @('--suite', $env:SUITE) }
+          bun engine/scripts/checks.ts @suite --jobs auto --runner-desktop
 
       - name: Run the daily-use check
         if: inputs.daily_check && !cancelled() && steps.install.outcome == 'success'

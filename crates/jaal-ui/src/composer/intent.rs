@@ -17,7 +17,7 @@ pub(crate) enum Source {
     History,
     Bookmark,
     Later,
-    /// A favorite or a pinned tab in the sidebar.
+    Favorite,
     Pinned,
     Journal,
     Download,
@@ -103,6 +103,7 @@ impl Entry {
             Source::History => ("History", icons::CLOCK),
             Source::Bookmark => ("Bookmark", icons::BOOKMARK),
             Source::Later => ("Later", icons::CLOCK),
+            Source::Favorite => ("Favorite", icons::BOOKMARK),
             Source::Pinned => ("Pinned", icons::BOOKMARK),
             Source::Journal => ("Closed", icons::CLOCK),
             // A file, never a page's favicon.

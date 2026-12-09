@@ -50,9 +50,7 @@ impl Shell {
         dir: Option<&std::path::Path>,
     ) -> (Library, Option<std::path::PathBuf>) {
         let path = dir.map(Library::path);
-        let mut library = path.as_deref().map(Library::load).unwrap_or_default();
-        // Pages saved from History before Saved was removed have no section.
-        library.drop_loose_kept();
+        let library = path.as_deref().map(Library::load).unwrap_or_default();
         (library, path)
     }
 

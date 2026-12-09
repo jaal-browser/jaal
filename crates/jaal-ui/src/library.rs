@@ -1,6 +1,5 @@
-//! The Library's records include the Journal of
-//! closed and archived tabs and Later (snoozed tabs). Stored as JSON in
-//! the profile's folder, next to the sidebar's file.
+//! The Library's records: the Journal of closed and archived tabs, and Later
+//! (snoozed tabs). Stored as JSON in the profile's folder, beside the sidebar's.
 //!
 //! No AI: a closed tab is one task, holding the pages it went through. A
 //! task is named after the search that started it, or the page that was in
@@ -80,6 +79,8 @@ pub struct Task {
     /// so an older build still reads the file.
     #[serde(default)]
     pub kept: bool,
+    #[serde(default, rename = "saved", skip_serializing)]
+    saved_by_an_older_build: bool,
 }
 
 impl Task {
@@ -194,6 +195,7 @@ impl Library {
             .ok()
             .and_then(|text| serde_json::from_str::<Library>(&text).ok())
             .filter(|library| library.version == VERSION)
+            .map(Library::saved_to_later)
             .unwrap_or_default()
     }
 
@@ -243,6 +245,7 @@ impl Library {
             later: None,
             snooze_count,
             kept: false,
+            saved_by_an_older_build: false,
         });
         // Old tasks go, unless they are waiting.
         self.tasks

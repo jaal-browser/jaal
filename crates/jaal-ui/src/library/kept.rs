@@ -2,7 +2,7 @@
 //! (`Task::kept`), so Later lists them, but Archive doesn't: they never
 //! were tabs. One that is no longer waiting goes.
 
-use super::{How, Library, Page, Task};
+use super::{How, Library, NEVER, Page, Task};
 use crate::sidebar::Id;
 
 impl Library {
@@ -40,6 +40,22 @@ impl Library {
             None => self.record_kept(space, page, now)?,
         };
         self.snooze(id, wake, label)
+    }
+
+    /// Builds before Saved was removed could save a page from History or a
+    /// task from Archive. Those wait in Later, Indefinitely, so nothing the
+    /// user saved is dropped or ages out.
+    pub(super) fn saved_to_later(mut self) -> Self {
+        let saved: Vec<Id> = self
+            .tasks
+            .iter()
+            .filter(|task| task.saved_by_an_older_build && task.later.is_none())
+            .map(|task| task.id)
+            .collect();
+        for id in saved {
+            self.snooze(id, NEVER, "Indefinitely");
+        }
+        self
     }
 
     /// Archive: the tabs that left the sidebar, newest first.
@@ -104,16 +120,47 @@ mod tests {
     }
 
     #[test]
-    fn a_page_saved_from_history_by_an_older_build_goes() {
+    fn what_an_older_build_saved_waits_in_later_indefinitely() {
+        let dir = std::env::temp_dir().join(format!("jaal-saved-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a temp folder");
+        let path = Library::path(&dir);
+        let task = |id: u32, url: &str, saved: bool, kept: bool| {
+            format!(
+                r#"{{"id":{id},"title":"T{id}","named":"longest","space":1,
+                "pages":[{{"url":"{url}","title":"T{id}"}}],"opened":30,"closed":30,
+                "how":"closed","saved":{saved},"kept":{kept}}}"#
+            )
+        };
+        let tasks = [
+            task(1, URL, true, true),
+            task(2, "https://saved.example/", true, false),
+            task(3, "https://closed.example/", false, false),
+        ];
         let text = format!(
-            r#"{{"version":1,"next_id":2,"tasks":[{{"id":1,"title":"A recipe","named":"longest",
-            "space":1,"pages":[{{"url":"{URL}","title":"A recipe"}}],"opened":30,"closed":30,
-            "how":"closed","saved":true,"kept":true}}]}}"#
+            r#"{{"version":{},"next_id":4,"tasks":[{}]}}"#,
+            super::super::VERSION,
+            tasks.join(",")
         );
-        let mut library: Library = serde_json::from_str(&text).expect("it reads the field");
+        std::fs::write(&path, text).expect("the old file");
 
-        library.drop_loose_kept();
+        let library = Library::load(&path);
+        library.save(&path).expect("the library saves");
+        let saved_again = std::fs::read_to_string(&path).expect("the new file");
+        std::fs::remove_dir_all(&dir).expect("the temp folder goes");
 
-        assert!(library.tasks.is_empty());
+        let waiting: Vec<_> = library
+            .waiting()
+            .iter()
+            .map(|task| {
+                let later = task.later.as_ref().expect("waiting");
+                (task.id, later.wake, later.label.as_str())
+            })
+            .collect();
+        assert_eq!(
+            waiting,
+            [(1, NEVER, "Indefinitely"), (2, NEVER, "Indefinitely")]
+        );
+        assert_eq!(library.tasks.len(), 3);
+        assert!(!saved_again.contains("\"saved\""));
     }
 }

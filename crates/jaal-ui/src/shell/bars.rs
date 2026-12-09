@@ -316,7 +316,11 @@ impl Shell {
             .iter()
             .map(|(place, saved)| {
                 Entry::new(
-                    Source::Pinned,
+                    if matches!(place, Place::Favorite(_)) {
+                        Source::Favorite
+                    } else {
+                        Source::Pinned
+                    },
                     saved.title.clone(),
                     saved.url.clone(),
                     bar_model::Pick::OpenSite(*place, saved.url.clone()),

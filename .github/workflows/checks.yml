@@ -34,6 +34,10 @@ jobs:
     timeout-minutes: 25
     env:
       CARGO_INCREMENTAL: '0'
+      # Nothing in CI reads debug info. Without it the Rust cache restores
+      # faster and test binaries link faster.
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      LINUX_LIBS: libasound2-dev libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -46,16 +50,49 @@ jobs:
         run: bun scripts/net-lines.ts HEAD^1 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install JavaScript dependencies
         run: bun install --frozen-lockfile
+      - name: Pick checks
+        id: scope
+        env:
+          # A pull request's merge commit has the base branch as its first parent.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+        run: |
+          bun scripts/ci-scope.ts ${BASE:+"$BASE"} >> "$GITHUB_OUTPUT"
+          echo "apt-key=apt-$ImageOS-$ImageVersion-$(echo "$LINUX_LIBS" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - name: Run JavaScript checks
+        if: steps.scope.outputs.rust != 'true'
+        run: bun run check:js
+      # The .deb files, keyed to the runner image. apt-get install pulls
+      # util-linux updates with these, and a stalled Ubuntu mirror made that
+      # step take 3 and 11 minutes (runs 48118672916, 48089376387).
+      - name: Restore Linux libraries
+        if: steps.scope.outputs.rust == 'true'
+        id: apt
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/apt-debs
+          key: ${{ steps.scope.outputs.apt-key }}
       - name: Install Rust and Linux libraries
+        if: steps.scope.outputs.rust == 'true'
+        env:
+          DEBS: ${{ runner.temp }}/apt-debs
+          CACHED: ${{ steps.apt.outputs.cache-hit }}
         run: |
           rustup toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update
-          sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends \
-            libasound2-dev libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+          if [ "$CACHED" != "true" ]; then
+            mkdir -p "$DEBS/partial"
+            sudo apt-get update -q
+            # shellcheck disable=SC2086 # LINUX_LIBS is a list of packages.
+            sudo apt-get install -y --no-install-recommends --download-only -o Dir::Cache::Archives="$DEBS" $LINUX_LIBS
+            sudo rm -rf "$DEBS/partial" "$DEBS/lock"
+            sudo chown -R "$USER" "$DEBS"
+          fi
+          sudo dpkg -i "$DEBS"/*.deb
       - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
+        if: steps.scope.outputs.rust == 'true'
         with:
           shared-key: linux-fast-checks
       - name: Run workspace checks
+        if: steps.scope.outputs.rust == 'true'
         env:
           # The onboarding fallback test needs a Windows-shaped home path.
           USERPROFILE: ${{ runner.temp }}/jaal-test-home

@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Thread approval</title>
+<style>
+:root {
+  --h: 75;
+  --ha: 42;
+  --chrome-top: oklch(0.932 0.014 var(--h));
+  --chrome-bottom: oklch(0.9 0.02 var(--h));
+  --ink: oklch(0.27 0.012 var(--h));
+  --ink-2: oklch(0.47 0.018 var(--h));
+  --ink-3: oklch(0.56 0.02 var(--h));
+  --fill: oklch(0.35 0.04 var(--h) / 0.085);
+  --fill-soft: oklch(0.35 0.04 var(--h) / 0.05);
+  --line: oklch(0.35 0.04 var(--h) / 0.14);
+  --line-strong: oklch(0.35 0.04 var(--h) / 0.26);
+  --accent: oklch(0.58 0.15 var(--ha));
+  --accent-ink: oklch(0.47 0.14 var(--ha));
+  --accent-fill: oklch(0.58 0.15 var(--ha) / 0.12);
+  --ok: oklch(0.55 0.13 155);
+  --raised: #fff;
+  --raised-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.12), 0 1px 2.5px oklch(0.3 0.04 var(--h) / 0.16);
+  --card-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.16), 0 2px 10px oklch(0.3 0.04 var(--h) / 0.12);
+  --pop-shadow: 0 0 0 0.5px oklch(0.25 0.03 var(--h) / 0.2), 0 2px 6px oklch(0.25 0.03 var(--h) / 0.06), 0 14px 36px oklch(0.25 0.03 var(--h) / 0.14);
+  --pg-line: #ececea;
+  --pg-sunk: #f7f6f3;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .22 0 0 0 0 .14 0 0 0 0 .08 0 0 0 .62 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --sys: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sys-display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1366px; height: 768px; overflow: hidden; background: var(--chrome-bottom); }
+body { color: var(--ink); font: 13.5px/20px var(--sys); -webkit-font-smoothing: antialiased; }
+p, h1, h2, h3, dl, dd, ol { margin: 0; padding: 0; }
+ol { list-style: none; }
+
+.ic { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.fv { width: 16px; height: 16px; flex: none; display: block; border-radius: 3.6px; object-fit: contain; }
+.tm { stroke: none; }
+.tm-a { fill: currentColor; }
+.tm-b { fill: currentColor; opacity: 0.4; }
+.tm-l { stroke: currentColor; fill: none; }
+.t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* ---------- Window ---------- */
+.win {
+  position: relative;
+  width: 1366px;
+  height: 768px;
+  overflow: hidden;
+  background:
+    var(--grain),
+    radial-gradient(75% 60% at 100% 100%, oklch(0.87 0.07 calc(var(--ha) - 34) / 0.7), transparent 66%),
+    radial-gradient(70% 55% at 0% 100%, oklch(0.88 0.07 var(--ha) / 0.8), transparent 64%),
+    linear-gradient(180deg, var(--chrome-top), var(--chrome-bottom));
+}
+
+/* ---------- Sidebar ---------- */
+.side { position: absolute; inset: 0 auto 0 0; width: 236px; padding: 0 8px; display: flex; flex-direction: column; }
+.top, .foot { display: flex; align-items: center; height: 44px; flex: none; }
+.ib { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 7px; color: var(--ink-2); }
+.ib.off { opacity: 0.4; }
+.wb { width: 28px; height: 28px; display: grid; place-items: center; color: var(--ink-2); }
+.wb svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.grow { flex: 1; }
+.url { display: flex; align-items: center; gap: 8px; height: 36px; flex: none; padding: 0 12px; border-radius: 8px; background: var(--fill); color: var(--ink-2); }
+.url .ic { color: var(--ink-3); width: 14px; height: 14px; }
+.space { display: flex; align-items: center; gap: 8px; height: 40px; margin-top: 10px; padding: 0 8px 0 12px; font-weight: 600; flex: none; }
+.space .sw { width: 10px; height: 10px; border-radius: 3px; background: oklch(0.62 0.13 var(--ha)); box-shadow: inset 0 0 0 0.5px oklch(0.3 0.1 var(--ha) / 0.3); }
+.space .more { margin-left: auto; color: var(--ink-3); }
+.divider { display: flex; align-items: center; gap: 10px; height: 28px; flex: none; padding: 0 8px 0 12px; font-size: 12px; color: var(--ink-3); }
+.divider hr { flex: 1; height: 1px; margin: 0; border: 0; background: var(--line); }
+.act { display: inline-flex; align-items: center; gap: 5px; }
+.act .ic { width: 12px; height: 12px; }
+.row { position: relative; display: flex; align-items: center; gap: 10px; height: 36px; flex: none; padding: 0 8px 0 12px; border-radius: 8px; color: var(--ink); }
+.row.on { background: var(--raised); box-shadow: var(--raised-shadow); }
+.row.thread { font-weight: 600; }
+.tg { width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--accent-ink); }
+.tg .tm { width: 18px; height: 18px; }
+.need { width: 18px; height: 18px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--accent-fill); }
+.need i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px #fff; }
+.kids { position: relative; margin-left: 16px; }
+.kids::before { content: ""; position: absolute; left: -4px; top: 6px; bottom: 6px; width: 1px; background: var(--line-strong); }
+.kids .row { height: 32px; color: var(--ink-2); font-size: 12.5px; }
+.fvw { position: relative; width: 16px; height: 16px; flex: none; }
+.fvw i { position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px oklch(0.93 0.015 var(--h)); }
+.side .list { display: flex; flex-direction: column; gap: 2px; }
+.newtab { color: var(--ink-2); }
+.newtab .ic { color: var(--ink-3); }
+.spaces { display: flex; align-items: center; gap: 4px; }
+.sp { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; }
+.sp i { width: 8px; height: 8px; border-radius: 50%; background: oklch(0.6 0.13 var(--c)); opacity: 0.5; }
+.sp.on { background: var(--fill); }
+.sp.on i { opacity: 1; width: 10px; height: 10px; border-radius: 3px; }
+
+/* ---------- Page ---------- */
+.page {
+  position: absolute; left: 236px; top: 8px; right: 8px; bottom: 8px;
+  border-radius: 10px; overflow: hidden; background: #fff; box-shadow: var(--card-shadow);
+}
+.ptop { position: absolute; left: 0; right: 0; top: 0; height: 42px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 20px; color: var(--ink-2); font-size: 12.5px; z-index: 2; }
+.crumb { display: flex; align-items: center; gap: 6px; }
+.crumb .ic { width: 12px; height: 12px; color: var(--ink-3); }
+.crumb b { font-weight: 500; color: var(--ink); }
+.pbtn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 7px; color: var(--ink-2); font-size: 12.5px; }
+.pbtn.box { box-shadow: inset 0 0 0 1px var(--line); }
+.pbtn .ic { width: 14px; height: 14px; }
+.pbtn .ic.sm { width: 12px; height: 12px; color: var(--ink-3); }
+
+.doc { position: absolute; left: 0; right: 0; top: 42px; bottom: 0; overflow: hidden; }
+.col { width: 720px; margin: 0 auto; padding-top: 24px; }
+
+h1 { font: 600 30px/38px var(--sys-display); letter-spacing: -0.012em; }
+.meta { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--ink-2); font-size: 12.5px; }
+.mark { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; background: var(--accent); color: #fff; box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.4), 0 1px 2px oklch(0.4 0.12 var(--ha) / 0.35); }
+.mark .tm { width: 15px; height: 15px; }
+.meta b { font-weight: 600; color: var(--ink); }
+.meta .sep { width: 3px; height: 3px; border-radius: 50%; background: var(--ink-3); opacity: 0.7; }
+.meta .fv { width: 14px; height: 14px; }
+
+/* The work, on one thread: finished steps are quiet nodes, the live step is the clay one. */
+.work { position: relative; margin-top: 22px; }
+.work::before { content: ""; position: absolute; left: 9.5px; top: 14px; bottom: 30px; width: 1px; background: var(--line-strong); }
+.step { position: relative; display: flex; align-items: center; gap: 12px; height: 30px; padding-right: 4px; color: var(--ink-2); }
+.node { position: relative; width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 50%; background: #fff; }
+.node::before { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: oklch(0.95 0.008 var(--h)); box-shadow: inset 0 0 0 1px var(--line); }
+.node .ic { position: relative; width: 10px; height: 10px; stroke-width: 2; color: var(--ink-2); }
+.step .what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step .what q { quotes: "\2018" "\2019"; color: var(--ink); }
+.step .what code { font: 12.5px/20px var(--sys); color: var(--ink); }
+.step .res { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.step .res .fv { width: 12px; height: 12px; }
+.step .chev { width: 12px; height: 12px; color: var(--ink-3); }
+
+.say { margin: 14px 0 0 32px; font-size: 14.5px; line-height: 23px; color: var(--ink); max-width: 640px; }
+
+.now { position: relative; display: flex; align-items: center; gap: 12px; height: 30px; margin-top: 10px; font-weight: 600; color: var(--accent-ink); }
+.now .node::before { background: #fff; box-shadow: inset 0 0 0 1.5px var(--accent); }
+.now .node::after { content: ""; position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-fill); }
+.now small { font-weight: 400; color: var(--ink-3); font-size: 12px; }
+
+/* ---------- The ask ---------- */
+.ask {
+  margin: 8px 0 0 32px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 0 0 1px oklch(0.58 0.15 var(--ha) / 0.42), 0 0 0 5px oklch(0.58 0.15 var(--ha) / 0.07), 0 10px 30px oklch(0.3 0.06 var(--ha) / 0.1);
+  overflow: hidden;
+}
+.ask-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 18px 0; }
+.ask-fv { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 10px; background: #fff; box-shadow: var(--raised-shadow); }
+.ask-fv .fv { width: 20px; height: 20px; border-radius: 4px; }
+.ask-head h2 { font: 600 15.5px/22px var(--sys); letter-spacing: -0.003em; }
+.ask-head h2 .btnname { display: inline-block; padding: 0 6px; border-radius: 5px; background: #1f883d; color: #fff; font-size: 13px; line-height: 20px; font-weight: 600; vertical-align: 1px; }
+.ask-head p { color: var(--ink-2); font-size: 13px; line-height: 19px; margin-top: 1px; }
+.ask-head p b { font-weight: 600; color: var(--ink); }
+
+.ask-body { display: grid; grid-template-columns: 1fr 232px; align-items: start; gap: 16px; padding: 14px 18px 16px; }
+.facts { display: grid; grid-template-columns: 84px 1fr; align-content: start; border-radius: 10px; background: var(--pg-sunk); box-shadow: inset 0 0 0 1px var(--pg-line); }
+.facts dt, .facts dd { padding: 7px 0; border-top: 1px solid var(--pg-line); }
+.facts dt:first-of-type, .facts dd:first-of-type { border-top: 0; }
+.facts dt { padding-left: 12px; color: var(--ink-3); font-size: 12.5px; }
+.facts dd { padding-right: 12px; min-width: 0; }
+.facts .site { display: flex; align-items: center; gap: 7px; }
+.facts .site .fv { width: 14px; height: 14px; }
+.facts .site small { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-3); }
+.facts .site small .ic { width: 11px; height: 11px; }
+.facts .ttl { font-weight: 600; }
+.desc { color: var(--ink-2); font-size: 12.5px; line-height: 18px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.desc b { font-weight: 600; color: var(--ink); }
+.more-l { display: flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 12px; color: var(--accent-ink); font-weight: 600; }
+.more-l span { color: var(--ink-3); font-weight: 400; }
+.more-l .ic { width: 11px; height: 11px; }
+.labels { display: flex; gap: 6px; }
+.lb { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; line-height: 20px; }
+.lb.bug { background: #fbe9eb; color: #b3261e; box-shadow: inset 0 0 0 1px #f3c7cc; }
+.lb.lwin { background: #e7f0fd; color: #1f5fbf; box-shadow: inset 0 0 0 1px #c6daf8; }
+
+/* A live look at Sol's tab, stopped on the button it wants to press. */
+.peek { display: flex; flex-direction: column; gap: 8px; }
+.shot { position: relative; height: 150px; border-radius: 10px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px var(--pg-line), 0 1px 3px oklch(0.3 0.03 var(--h) / 0.08); font-family: -apple-system, "Segoe UI", system-ui, sans-serif; color: #1f2328; }
+.shot .gh-top { display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; background: #f6f8fa; border-bottom: 1px solid #d1d9e0; font-size: 11px; font-weight: 600; }
+.shot .gh-top .fv { width: 12px; height: 12px; }
+.shot .gh-top span { color: #59636e; font-weight: 400; }
+.shot .gh-top em { margin-left: auto; font-style: normal; font-weight: 400; color: #59636e; }
+.shot .gh-body { padding: 0 10px; }
+.gh-area { height: 40px; padding: 4px 8px 0; border: 1px solid #d1d9e0; border-top: 0; border-radius: 0 0 6px 6px; }
+.gh-area i { display: block; height: 4px; margin-bottom: 5px; border-radius: 2px; background: #e3e6ea; }
+.gh-row { display: flex; align-items: center; gap: 5px; height: 28px; font-size: 10.5px; }
+.gh-k { color: #59636e; margin-right: 3px; }
+.gh-chip { height: 16px; padding: 0 7px; border-radius: 8px; font-size: 10px; line-height: 16px; font-weight: 600; }
+.gh-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; height: 40px; border-top: 1px solid #eef0f2; font-size: 11px; font-weight: 600; }
+.gh-cancel { height: 26px; padding: 0 10px; border-radius: 6px; line-height: 26px; background: #f6f8fa; box-shadow: inset 0 0 0 1px #d1d9e0; }
+.gh-go { position: relative; height: 26px; padding: 0 10px; border-radius: 6px; background: #1f883d; color: #fff; line-height: 26px; }
+.gh-go::before { content: ""; position: absolute; inset: -4px; border-radius: 9px; box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 5px oklch(0.58 0.15 var(--ha) / 0.16); }
+.shot .glow { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1.5px oklch(0.68 0.17 var(--ha) / 0.75), inset 0 0 14px 1px oklch(0.68 0.17 var(--ha) / 0.18); }
+.cur { position: absolute; display: flex; align-items: flex-start; }
+.cur svg { width: 16px; height: 16px; filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.3)); }
+.cur span { margin: 11px 0 0 -2px; height: 16px; padding: 0 6px; border-radius: 8px; background: var(--accent); color: #fff; font: 600 10px/16px var(--sys); }
+.peek-cap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); padding: 0 2px; }
+.peek-cap a { margin-left: auto; color: var(--accent-ink); font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: 3px; }
+.peek-cap a .ic { width: 11px; height: 11px; }
+.held { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+
+.ask-foot { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 12px 0 18px; border-top: 1px solid var(--pg-line); background: oklch(0.985 0.004 var(--h)); }
+.note { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; font-size: 12px; line-height: 16px; color: var(--ink-2); text-wrap: balance; }
+.note .ic { width: 14px; height: 14px; color: var(--ink-3); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 8px; font: 600 13.5px/20px var(--sys); white-space: nowrap; color: var(--ink); border: 0; }
+.btn .ic { width: 14px; height: 14px; }
+.btn.ghost { color: var(--ink-2); font-weight: 500; }
+.btn.raised { background: #fff; box-shadow: var(--raised-shadow); }
+.btn.raised .ic { color: var(--accent-ink); }
+.btn.primary { padding: 0 6px 0 14px; background: var(--accent); color: #fff; box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.35), 0 1px 2px oklch(0.4 0.12 var(--ha) / 0.4); }
+.key { display: inline-grid; place-items: center; height: 20px; padding: 0 5px; border-radius: 5px; background: rgb(255 255 255 / 0.2); font-size: 11px; font-weight: 600; }
+.key .ic { width: 12px; height: 12px; stroke-width: 1.7; }
+
+/* ---------- Reply ---------- */
+.reply-wrap { position: absolute; left: 0; right: 0; bottom: 0; height: 96px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 14px; background: linear-gradient(180deg, rgb(255 255 255 / 0), #fff 34%); }
+.reply { display: flex; align-items: center; gap: 10px; width: 720px; height: 48px; padding: 0 8px 0 16px; border-radius: 14px; background: #fff; box-shadow: var(--pop-shadow); }
+.reply .ph { flex: 1; color: var(--ink-3); font-size: 14px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 8px; color: var(--ink-2); font-size: 12.5px; }
+.chip .tm { width: 14px; height: 14px; color: var(--accent-ink); }
+.chip .ic.sm { width: 11px; height: 11px; color: var(--ink-3); }
+.send { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: var(--fill); color: var(--ink-3); }
+.send .ic { width: 15px; height: 15px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="spool" viewBox="0 0 24 24">
+      <rect class="tm-b" x="6.7" y="6" width="8.6" height="12"/>
+      <rect class="tm-a" x="4.3" y="2.6" width="13.4" height="4.2" rx="1.7"/>
+      <rect class="tm-a" x="4.3" y="17.2" width="13.4" height="4.2" rx="1.7"/>
+      <path class="tm-l" stroke-width="2" stroke-linecap="butt" d="M6.7 10.6l8.6-2M6.7 14.8l8.6-2"/>
+      <path class="tm-l" stroke-width="1.9" stroke-linecap="round" d="M15.3 13c3.6 0 5.9 1.6 5.9 4.1 0 1.8-1.2 3-2.9 3.3"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="win">
+  <aside class="side">
+    <div class="top">
+      <span class="ib"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2.2"/><path d="M6.2 3v10"/></svg></span>
+      <span class="ib"><svg class="ic" viewBox="0 0 16 16"><path d="M9.8 3.5 5.3 8l4.5 4.5"/></svg></span>
+      <span class="ib off"><svg class="ic" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></svg></span>
+      <span class="ib"><svg class="ic" viewBox="0 0 16 16"><path d="M12.6 8.4A4.7 4.7 0 1 1 11.2 4.6M12.4 2.6v2.6H9.8"/></svg></span>
+      <span class="grow"></span>
+      <span class="wb"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></span>
+      <span class="wb"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.5"/></svg></span>
+      <span class="wb"><svg viewBox="0 0 10 10"><path d="m.5.5 9 9M9.5.5l-9 9"/></svg></span>
+    </div>
+    <div class="url">
+      <svg class="ic tm" viewBox="0 0 24 24" style="color:var(--accent-ink)"><use href="#spool"/></svg>
+      <span class="t">Thread · File the favicon bug</span>
+    </div>
+
+    <div class="space">
+      <span class="sw"></span>
+      <span>Personal</span>
+      <svg class="ic more" viewBox="0 0 16 16"><circle cx="3.8" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.2" cy="8" r=".6"/></svg>
+    </div>
+
+    <div class="row newtab">
+      <svg class="ic" viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>
+      <span class="t">New tab</span>
+    </div>
+
+    <div class="divider">
+      <span>Today</span><hr>
+      <span class="act"><svg class="ic" viewBox="0 0 16 16"><g transform="scale(.6667)" stroke-width="2.25"><path d="M16 22l-1-4M19 13.99a1 1 0 0 0 1-1V12a2 2 0 0 0-2-2h-3a1 1 0 0 1-1-1V4a2 2 0 0 0-4 0v5a1 1 0 0 1-1 1H6a2 2 0 0 0-2 2v.99a1 1 0 0 0 1 1M5 14h14l1.973 6.767A1 1 0 0 1 20 22H4a1 1 0 0 1-.973-1.233zM8 22l1-4"/></g></svg>Clean up</span>
+    </div>
+
+    <div class="list">
+      <div class="row on thread">
+        <span class="tg"><svg class="ic tm" viewBox="0 0 24 24"><use href="#spool"/></svg></span>
+        <span class="t">File the favicon bug</span>
+        <span class="need" title="Needs you"><i></i></span>
+      </div>
+      <div class="kids">
+        <div class="row">
+          <span class="fvw"><img class="fv" src="fav/github.com.png" alt=""><i></i></span>
+          <span class="t">github.com/jaal-browser/jaal/issues/new</span>
+        </div>
+      </div>
+      <div class="row">
+        <img class="fv" src="fav/vercel.com.png" alt="">
+        <span class="t">Redeploy studi</span>
+      </div>
+      <div class="row">
+        <img class="fv" src="fav/rust-lang.org.png" alt="">
+        <span class="t">Rust</span>
+      </div>
+      <div class="row">
+        <img class="fv" src="fav/developer.mozilla.org.png" alt="">
+        <span class="t">MDN Web Docs</span>
+      </div>
+    </div>
+
+    <span class="grow"></span>
+    <div class="foot">
+      <span class="ib"><svg class="ic" viewBox="0 0 16 16"><rect x="2.4" y="3" width="3" height="10" rx=".9"/><rect x="6.4" y="3" width="3" height="10" rx=".9"/><path d="m9.2 4.7 2.2-.6c.4-.1.8.1.9.5l2 7.3c.1.4-.1.8-.5.9l-2.2.6c-.4.1-.8-.1-.9-.5l-2-7.3c-.1-.4.1-.8.5-.9z"/></svg></span>
+      <span class="grow"></span>
+      <div class="spaces">
+        <span class="sp on" style="--c:42"><i></i></span>
+        <span class="sp" style="--c:250"><i></i></span>
+        <span class="sp" style="--c:155"><i></i></span>
+      </div>
+      <span class="grow"></span>
+      <span class="ib"><svg class="ic" viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg></span>
+    </div>
+  </aside>
+
+  <main class="page">
+    <div class="ptop">
+      <span class="crumb"><span>Personal</span><svg class="ic" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></svg><span>Threads</span><svg class="ic" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></svg><b>File the favicon bug</b></span>
+      <span class="grow"></span>
+      <span class="pbtn"><svg class="ic" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.3"/></svg>2 min</span>
+      <span class="pbtn"><svg class="ic" viewBox="0 0 16 16"><circle cx="3.8" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.2" cy="8" r=".6"/></svg></span>
+    </div>
+
+    <div class="doc">
+      <div class="col">
+        <h1>File the favicon bug</h1>
+        <div class="meta">
+          <span class="mark"><svg class="tm" viewBox="0 0 24 24"><use href="#spool"/></svg></span>
+          <b>Sol</b>
+          <span class="sep"></span>
+          <span>working in its own tab on</span>
+          <img class="fv" src="fav/github.com.png" alt="">
+          <span>github.com</span>
+          <span class="sep"></span>
+          <span>9:41 PM</span>
+        </div>
+
+        <div class="work">
+          <ol>
+            <li class="step">
+              <span class="node"><svg class="ic" viewBox="0 0 16 16"><path d="m3.6 8.4 2.8 2.8 6-6.4"/></svg></span>
+              <span class="what">Read the jaal repo’s open issues</span>
+              <span class="res">38 open</span>
+              <svg class="ic chev" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></svg>
+            </li>
+            <li class="step">
+              <span class="node"><svg class="ic" viewBox="0 0 16 16"><path d="m3.6 8.4 2.8 2.8 6-6.4"/></svg></span>
+              <span class="what">Searched for <q>favicon sleep</q></span>
+              <span class="res">No match</span>
+              <svg class="ic chev" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></svg>
+            </li>
+            <li class="step">
+              <span class="node"><svg class="ic" viewBox="0 0 16 16"><path d="m3.6 8.4 2.8 2.8 6-6.4"/></svg></span>
+              <span class="what">Opened <code>github.com/jaal-browser/jaal/issues/new</code></span>
+              <span class="res"><img class="fv" src="fav/github.com.png" alt="">Sol’s tab</span>
+              <svg class="ic chev" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></svg>
+            </li>
+            <li class="step">
+              <span class="node"><svg class="ic" viewBox="0 0 16 16"><path d="m3.6 8.4 2.8 2.8 6-6.4"/></svg></span>
+              <span class="what">Filled in the title, description and labels</span>
+              <span class="res">3 fields</span>
+              <svg class="ic chev" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></svg>
+            </li>
+          </ol>
+
+          <div class="now">
+            <span class="node"></span>
+            <span>Waiting for your OK</span>
+            <small>Sol stopped before submitting</small>
+          </div>
+        </div>
+
+        <section class="ask">
+          <div class="ask-head">
+            <span class="ask-fv"><img class="fv" src="fav/github.com.png" alt=""></span>
+            <div>
+              <h2>Press <span class="btnname">Submit new issue</span> on github.com?</h2>
+              <p>This creates a <b>public issue</b> in jaal-browser/jaal that anyone can read.</p>
+            </div>
+          </div>
+          <div class="ask-body">
+            <dl class="facts">
+              <dt>Site</dt>
+              <dd class="site"><img class="fv" src="fav/github.com.png" alt="">github.com<small><svg class="ic" viewBox="0 0 16 16"><rect x="3.8" y="7" width="8.4" height="6.2" rx="1.6"/><path d="M5.7 7V5.5a2.3 2.3 0 0 1 4.6 0V7"/></svg>Signed in</small></dd>
+              <dt>Title</dt>
+              <dd class="ttl">Favicons go blank after the laptop sleeps</dd>
+              <dt>Description</dt>
+              <dd>
+                <p class="desc"><b>What happens</b> — after the laptop sleeps and wakes, every tab in the sidebar loses its favicon. Titles stay; reloading the tab brings the icon back.</p>
+                <span class="more-l">Show all <span>· 10 lines</span></span>
+              </dd>
+              <dt>Labels</dt>
+              <dd class="labels"><span class="lb bug">bug</span><span class="lb lwin">windows</span></dd>
+            </dl>
+
+            <div class="peek">
+              <div class="shot">
+                <div class="gh-top"><img class="fv" src="fav/github.com.png" alt=""><span>jaal-browser /</span> jaal <em>Create new issue</em></div>
+                <div class="gh-body">
+                  <div class="gh-area"><i style="width:88%"></i><i style="width:64%"></i><i style="width:80%"></i><i style="width:36%"></i></div>
+                  <div class="gh-row"><span class="gh-k">Labels</span><span class="gh-chip" style="background:#fbe9eb;color:#b3261e">bug</span><span class="gh-chip" style="background:#e7f0fd;color:#1f5fbf">windows</span></div>
+                  <div class="gh-foot">
+                    <span class="gh-cancel">Cancel</span>
+                    <span class="gh-go">Submit new issue</span>
+                  </div>
+                </div>
+                <div class="cur" style="left:178px;top:123px">
+                  <svg viewBox="0 0 22 22"><path d="M3 2.5 18.5 9l-6.6 2.2L9 18z" fill="oklch(0.58 0.15 42)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+                  <span>Sol</span>
+                </div>
+                <div class="glow"></div>
+              </div>
+              <div class="peek-cap"><span class="held"></span>Paused in Sol’s tab<a>Open<svg class="ic" viewBox="0 0 16 16"><path d="M3.4 8h9.2M9 4.4 12.6 8 9 11.6"/></svg></a></div>
+            </div>
+          </div>
+          <div class="ask-foot">
+            <span class="note"><svg class="ic" viewBox="0 0 16 16"><path d="M8 2.5 3.6 4.2v3.5c0 2.9 1.8 4.8 4.4 5.8 2.6-1 4.4-2.9 4.4-5.8V4.2z"/></svg>If the site, the account or what’s sent changes, jaal asks again.</span>
+            <span class="btn ghost">Deny</span>
+            <span class="btn raised"><svg class="ic" viewBox="0 0 16 16"><g transform="scale(.6667)" stroke-width="2.25"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></g></svg>Take over</span>
+            <span class="btn primary">Approve once<span class="key">Enter</span></span>
+          </div>
+        </section>
+      </div>
+
+      <div class="reply-wrap">
+        <div class="reply">
+          <span class="ph">Ask a follow-up</span>
+          <span class="chip"><svg class="tm" viewBox="0 0 24 24"><use href="#spool"/></svg>Sol<svg class="ic sm" viewBox="0 0 16 16"><path d="M4 6.4 8 10.4l4-4"/></svg></span>
+          <span class="send"><svg class="ic" viewBox="0 0 16 16"><path d="M8 12.8V3.4M4.4 7 8 3.4 11.6 7"/></svg></span>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

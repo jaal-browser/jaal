@@ -2,7 +2,7 @@
 // Windows browser checks in pr-checks-windows.yml instead of on the laptop,
 // waits for them, downloads the logs to target/pr-checks/<n>/<run ID>/ and
 // prints a result per check. Exits 0 only when every check passed.
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -15,7 +15,7 @@ const deadline = 90 * 60_000;
 
 type Step = { name: string; status: string; conclusion: string | null };
 type Job = { name: string; status: string; conclusion: string | null; startedAt: string; completedAt: string; steps: Step[] };
-type Run = { status: string; conclusion: string; url: string; headSha: string; jobs: Job[] };
+type Run = { status: string; conclusion: string; url: string; displayTitle: string; jobs: Job[] };
 export type CheckResult = { name: string; result: "PASS" | "FLAKY" | "FAIL" };
 
 function gh(args: string[]): string {
@@ -70,7 +70,7 @@ async function wait(id: string): Promise<Run> {
   const started = Date.now();
   let last = "";
   for (;;) {
-    const view = JSON.parse(gh(["run", "view", id, "--json", "status,conclusion,url,headSha,jobs"])) as Run;
+    const view = JSON.parse(gh(["run", "view", id, "--json", "status,conclusion,url,displayTitle,jobs"])) as Run;
     if (view.status === "completed") return view;
     const job = view.jobs.find((j) => j.status === "in_progress");
     const step = job?.steps.find((s) => s.status === "in_progress")?.name ?? view.status;
@@ -114,12 +114,14 @@ async function main() {
 
   const run = await wait(id);
   const dir = join(repo, "target", "pr-checks", values.pr, id);
+  // gh run download refuses to overwrite, and a resumed run downloads again.
+  rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const download = Bun.spawnSync(["gh", "run", "download", id, "--dir", dir], { cwd: repo, stdout: "pipe", stderr: "pipe" });
   const table = existsSync(dir) ? findFile(dir, "checks.txt") : undefined;
   const results = table ? parseCheckTable(readFileSync(table, "utf8")) : [];
 
-  console.log(`\nRun ${id} ${run.conclusion} at ${run.headSha.slice(0, 10)}: ${run.url}`);
+  console.log(`\n${run.displayTitle}: ${run.conclusion}\n${run.url}`);
   for (const job of run.jobs) {
     const failed = job.steps.filter((step) => step.conclusion === "failure").map((step) => step.name);
     console.log(`  ${job.name}: ${job.conclusion} in ${minutes(job).toFixed(1)} min${failed.length ? `, failed at: ${failed.join(", ")}` : ""}`);

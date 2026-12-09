@@ -17,6 +17,7 @@ import { type EngineManifest, type ManifestFile, listFiles } from "./package";
 export const SHIP_SCRIPTS = ["engine/scripts/build.ts"];
 
 export type Artifact = { name: string; expired: boolean; expires_at: string };
+export type Release = { isDraft: boolean; tagName: string; assets: { name: string }[] };
 
 export function engineArchivePattern(chromium: string): RegExp {
   return new RegExp(`^jaal-engine-${chromium.replaceAll(".", "\\.")}-[A-Za-z0-9_.]+-windows-x64$`);
@@ -30,6 +31,22 @@ export function artifactProblem(artifacts: Artifact[], name: RegExp | string, ru
     return `Run ${runId}'s ${found.name} artifact expired on ${found.expires_at.slice(0, 10)}. ` +
       "Name a published release that carries the engine with --engine-release, or start a full build.";
   }
+}
+
+// The engine archive a published release carries for `chromium`, with the
+// SHA-256, manifest and symbols that ship beside it, or why it has none.
+export function releaseEngine(release: Release, chromium: string): { artifact: string } | { problem: string } {
+  const tag = release.tagName;
+  // The workflow's token can't see drafts, and a draft can still change.
+  if (release.isDraft) return { problem: `Release ${tag} is a draft. Publish it, or name its run with --engine-run.` };
+  const pattern = engineArchivePattern(chromium);
+  const names = release.assets.map((asset) => asset.name);
+  const artifact = names.map((name) => name.replace(/\.tar\.gz$/, "")).find((name) => pattern.test(name));
+  if (!artifact) return { problem: `Release ${tag} has no Windows engine for Chromium ${chromium}.` };
+  const wanted = [`${artifact}.tar.gz`, `${artifact}.tar.gz.sha256`, `${artifact}.manifest.json`, `${artifact}-symbols.tar.gz`];
+  const absent = wanted.filter((name) => !names.includes(name));
+  if (absent.length) return { problem: `Release ${tag} has no ${absent.join(", ")}.` };
+  return { artifact };
 }
 
 // version:next starts a notes file with only its heading.

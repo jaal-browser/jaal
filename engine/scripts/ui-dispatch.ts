@@ -9,7 +9,8 @@ import { compiledInProblem, readRun } from "./compiled-in";
 import { REPO, jaalVersion, lock, run } from "./lib";
 import type { EngineManifest } from "./package";
 import {
-  type Artifact, artifactProblem, engineArchivePattern, engineProblem, fetchCommit, hasNotes, here, releaseProblem,
+  type Artifact, type Release, artifactProblem, engineArchivePattern, engineProblem, fetchCommit, hasNotes, here, releaseEngine,
+  releaseProblem,
 } from "./ui-release";
 
 // GitHub's hosted runner is free for a public repository. The Depot runner is
@@ -18,7 +19,6 @@ const runners = ["windows-2025", "depot-windows-2025-8"];
 const updates = "jaal-updates-windows-x64";
 
 type Source = { problem: string } | { artifact: string; version?: string };
-type Release = { isDraft: boolean; tagName: string; assets: { name: string }[] };
 
 function gh(args: string[]) {
   return run(["gh", ...args], REPO, { allowFail: true });
@@ -38,10 +38,7 @@ function artifactsOf(runId: string, repository: string): Artifact[] | string {
 function releaseOf(tag: string, repository: string): Release | string {
   const view = gh(["release", "view", tag, "--repo", repository, "--json", "isDraft,tagName,assets"]);
   if (!view.ok) return `Could not read release ${tag}: ${view.err.trim()}`;
-  const release = JSON.parse(view.out) as Release;
-  // The workflow's token can't see drafts, and a draft can still change.
-  if (release.isDraft) return `Release ${tag} is a draft. Publish it, or name its run with --engine-run.`;
-  return release;
+  return JSON.parse(view.out) as Release;
 }
 
 // An Engine (Windows) run passed its compile steps with `args` from the same
@@ -68,17 +65,14 @@ function fromRun(runId: string, repository: string, head: string, args: string):
 function fromRelease(tag: string, repository: string, head: string): Source {
   const release = releaseOf(tag, repository);
   if (typeof release === "string") return { problem: release };
-  const pattern = engineArchivePattern(lock().version);
-  const names = release.assets.map((asset) => asset.name);
-  const artifact = names.map((name) => name.replace(/\.tar\.gz$/, "")).find((name) => pattern.test(name));
-  const wanted = artifact && [`${artifact}.tar.gz`, `${artifact}.tar.gz.sha256`, `${artifact}.manifest.json`, `${artifact}-symbols.tar.gz`];
-  const absent = wanted ? wanted.filter((name) => !names.includes(name)) : ["a Windows engine archive"];
-  if (absent.length) return { problem: `Release ${tag} has no ${absent.join(", ")}.` };
+  const engine = releaseEngine(release, lock().version);
+  if ("problem" in engine) return engine;
+  const { artifact } = engine;
   const manifest = gh(["release", "download", tag, "--repo", repository, "--pattern", `${artifact}.manifest.json`, "--output", "-"]);
   if (!manifest.ok) return { problem: `Could not download ${artifact}.manifest.json: ${manifest.err.trim()}` };
   const problem = engineProblem(JSON.parse(manifest.out) as EngineManifest, here(head, fetchCommit));
   if (problem) return { problem: `Release ${tag} cannot supply the engine for ${head}. ${problem}` };
-  return { artifact: artifact ?? "", version: release.tagName };
+  return { artifact, version: release.tagName };
 }
 
 function deltaFromRun(runId: string, repository: string): { version?: string } | string {
@@ -92,6 +86,7 @@ function deltaFromRun(runId: string, repository: string): { version?: string } |
 function deltaFromRelease(tag: string, repository: string): { version?: string } | string {
   const release = releaseOf(tag, repository);
   if (typeof release === "string") return release;
+  if (release.isDraft) return `Release ${tag} is a draft. Publish it, or name its run with --delta-from-run.`;
   const names = release.assets.map((asset) => asset.name);
   if (!names.some((name) => name.endsWith("-full.nupkg")) || !names.some((name) => /^releases\.\w+\.json$/.test(name))) {
     return `Release ${tag} has no full package and feed to seed a delta.`;

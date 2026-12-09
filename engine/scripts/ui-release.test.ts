@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { ENGINE, REPO, lock, readEngineAbi, run } from "./lib";
 import { type EngineManifest, listFiles } from "./package";
 import { engineChanges } from "./compiled-in";
-import { SHIP_SCRIPTS, artifactProblem, engineArchivePattern, engineProblem, hasNotes, releaseProblem } from "./ui-release";
+import {
+  SHIP_SCRIPTS, artifactProblem, engineArchivePattern, engineProblem, hasNotes, releaseEngine, releaseProblem,
+} from "./ui-release";
 
 const head = "b".repeat(40);
 const built = "a".repeat(40);
@@ -62,6 +64,22 @@ test("the engine artifact must exist for this Chromium and not have expired", ()
   expect(engine.test("jaal-engine-156.0.8078.88-46-windows-x64-symbols")).toBe(false);
 });
 
+test("a release supplies an engine only when published with its archive, checksum, manifest and symbols", () => {
+  const engine = "jaal-engine-156.0.8078.88-47-windows-x64";
+  const shipped = [`${engine}.tar.gz`, `${engine}.tar.gz.sha256`, `${engine}.manifest.json`, `${engine}-symbols.tar.gz`];
+  const release = (names: string[], isDraft = false) => ({ isDraft, tagName: "0.1.0-alpha.3", assets: names.map((name) => ({ name })) });
+  const others = ["jaal-browser-alpha-Setup.exe", "releases.alpha.json"];
+  expect(releaseEngine(release([...others, ...shipped]), "156.0.8078.88")).toEqual({ artifact: engine });
+  expect(releaseEngine(release(shipped, true), "156.0.8078.88"))
+    .toEqual({ problem: "Release 0.1.0-alpha.3 is a draft. Publish it, or name its run with --engine-run." });
+  expect(releaseEngine(release(others), "156.0.8078.88"))
+    .toEqual({ problem: "Release 0.1.0-alpha.3 has no Windows engine for Chromium 156.0.8078.88." });
+  expect(releaseEngine(release(shipped), "157.0.1.1"))
+    .toEqual({ problem: "Release 0.1.0-alpha.3 has no Windows engine for Chromium 157.0.1.1." });
+  expect(releaseEngine(release(shipped.filter((name) => !name.endsWith(".manifest.json") && !name.includes("-symbols"))), "156.0.8078.88"))
+    .toEqual({ problem: `Release 0.1.0-alpha.3 has no ${engine}.manifest.json, ${engine}-symbols.tar.gz.` });
+});
+
 test("a change to build.ts stops an engine from shipping again but not a compile stand-in", () => {
   const repo = mkdtempSync(join(tmpdir(), "jaal-ship-scripts-"));
   const git = (...args: string[]) => run(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], repo).out.trim();
@@ -99,14 +117,14 @@ test("a release needs written notes, a new version and an older delta base", () 
 test("the workflow's engine check passes an intact archive and refuses a changed one", () => {
   const root = mkdtempSync(join(tmpdir(), "jaal-ui-release-"));
   const name = "jaal-engine-test-1-windows-x64";
-  const pack = (tamper: (folder: string) => void) => {
+  const pack = (tamper: (folder: string) => void, abi = readEngineAbi(join(ENGINE, "public", "jaal_engine.h"))) => {
     const work = mkdtempSync(join(root, "work-"));
     const folder = join(work, name);
     mkdirSync(join(folder, "locales"), { recursive: true });
     writeFileSync(join(folder, "chrome.exe"), "engine");
     writeFileSync(join(folder, "locales", "en-US.pak"), "strings");
     const engine: EngineManifest = {
-      ...manifest, name, chromium: lock(), abi: readEngineAbi(join(ENGINE, "public", "jaal_engine.h")),
+      ...manifest, name, chromium: lock(), abi,
       jaal: { version: "0.1.0-alpha.3", commit: run(["git", "rev-parse", "HEAD"], REPO).out.trim() }, files: listFiles(folder),
     };
     writeFileSync(join(folder, "manifest.json"), JSON.stringify(engine));
@@ -135,6 +153,13 @@ test("the workflow's engine check passes an intact archive and refuses a changed
     const refused = check(corrupt);
     expect(refused.exitCode).toBe(1);
     expect(refused.stderr.toString()).toContain(`${name}.tar.gz does not match its SHA-256.`);
+
+    const header = readEngineAbi(join(ENGINE, "public", "jaal_engine.h"));
+    const older = check(pack(() => {}, { ...header, minor: header.minor + 1 }));
+    expect(older.exitCode).toBe(1);
+    expect(older.stderr.toString()).toContain(
+      `The engine has ABI ${header.major}.${header.minor + 1}; the UI at HEAD is built for ${header.major}.${header.minor}.`,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

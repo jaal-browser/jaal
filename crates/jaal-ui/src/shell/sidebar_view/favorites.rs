@@ -1,6 +1,5 @@
 //! The favorites: a grid of tiles fixed above the lists.
 
-use super::FAVORITE_HEIGHT;
 use crate::drag::{self, Dragged, Target};
 use crate::icons;
 use crate::menu::{Action, Entry};
@@ -8,8 +7,15 @@ use crate::motion;
 use crate::shell::Shell;
 use crate::shell::drag_view::{Mark, lifted_shadow};
 use crate::sidebar::{self, Id, Place, Saved};
+use crate::theme::radius;
 use gpui::{AnimationExt, AnyElement, Context, div, prelude::*, px};
 use std::collections::HashSet;
+
+/// Favorites are big tiles, a step above a row so a site reads at a glance;
+/// sidebar::favorite_columns says how many to a row.
+const FAVORITE_HEIGHT: f32 = 52.;
+/// A favorite's icon, larger than a row's so the tile doesn't look empty.
+pub(in crate::shell) const FAVORITE_ICON: f32 = 20.;
 
 impl Shell {
     fn favorite_menu(&self, saved: &Saved) -> Vec<Entry> {
@@ -37,8 +43,8 @@ impl Shell {
         entries
     }
 
-    /// The favorites, fixed above the scrolling lists: equal tiles, as many
-    /// to a row as fit the sidebar. Each row of tiles is its own flex row
+    /// The favorites, fixed above the scrolling lists: equal tiles spread
+    /// evenly over as few rows as fit the sidebar. Each row of tiles is its own flex row
     /// whose cells share its width, so a fraction of a pixel never wraps a
     /// tile onto the next row, as flex-wrap with computed widths did.
     pub(in crate::shell) fn render_favorites(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -55,7 +61,7 @@ impl Shell {
         if tiles.is_empty() {
             return None;
         }
-        let columns = sidebar::favorite_columns(self.sidebar_width() as f32 - 20.);
+        let columns = sidebar::favorite_columns(self.sidebar_width() as f32 - 20., tiles.len());
         let mut cells = tiles.into_iter().map(|tile| match tile {
             Some(id) => self.render_favorite(id, cx),
             None => self.slide(
@@ -63,7 +69,7 @@ impl Shell {
                 div()
                     .w_full()
                     .h(px(FAVORITE_HEIGHT))
-                    .rounded(px(11.))
+                    .rounded(px(radius::LARGE))
                     .bg(self.theme.accent_fill)
                     .into_any_element(),
             ),
@@ -120,7 +126,7 @@ impl Shell {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(11.))
+            .rounded(px(radius::LARGE))
             .when(active, |tile| {
                 tile.bg(theme.raised).shadow(theme.raised_shadow.clone())
             })
@@ -138,7 +144,7 @@ impl Shell {
                     this.open_place(place, &url, cx)
                 }
             }))
-            .child(self.page_favicon("favorite", &saved.url, live));
+            .child(self.page_favicon("favorite", &saved.url, live, FAVORITE_ICON));
         let tile = self
             .interactive(tile, row, self.favorite_menu(saved), cx)
             .with_animation(("favorite-in", id as usize), motion::pop_in(), |tile, t| {

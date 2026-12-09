@@ -7,7 +7,7 @@
 //! file keeps track of each open tab's place and of the window's tab order,
 //! and saves both whenever they change.
 
-mod favorites;
+pub(super) mod favorites;
 mod today;
 
 use super::drag_view::{Mark, lifted_shadow};
@@ -53,9 +53,6 @@ pub(super) const ROW: f32 = 34.;
 /// Their titles.
 pub(super) const ROW_TEXT: f32 = 13.5;
 
-/// Favorites are big tiles; sidebar::favorite_columns says how many to a
-/// row.
-const FAVORITE_HEIGHT: f32 = 44.;
 impl Shell {
     // Places and tab order ------------------------------------------------
 
@@ -1318,7 +1315,7 @@ impl Shell {
                         div()
                             .flex_none()
                             .when(tab.is_none(), |icon| icon.opacity(0.45))
-                            .child(self.page_favicon("pinned", &saved.url, live)),
+                            .child(self.page_favicon("pinned", &saved.url, live, 16.)),
                     )
                     .child(div().flex_1().min_w_0().truncate().child(title))
                     .child(self.close_button(
@@ -1505,7 +1502,7 @@ impl Shell {
                     this.activate_tab(tab, cx)
                 }
             }))
-            .child(self.page_favicon("today", &row.url, Some(row)))
+            .child(self.page_favicon("today", &row.url, Some(row), 16.))
             .child(div().flex_1().min_w_0().truncate().child(row.title.clone()))
             // Back from Later: an accent mark until it is looked at.
             .when(self.woke.contains(&tab), |row| {

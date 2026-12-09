@@ -387,7 +387,10 @@ impl Shell {
             .h(px(height))
             .flex()
             .items_center()
-            .when(card.tile, |face| face.justify_center().rounded(px(11.)))
+            .when(card.tile, |face| {
+                face.justify_center()
+                    .rounded(px(crate::theme::radius::LARGE))
+            })
             .when(!card.tile, |face| {
                 face.px(px(9.)).gap(px(9.)).rounded(px(10.))
             })
@@ -405,7 +408,11 @@ impl Shell {
                     &card.url,
                     card.image.as_ref(),
                     crate::favicons::Ground::of(theme),
-                    16.,
+                    if card.tile {
+                        super::sidebar_view::favorites::FAVORITE_ICON
+                    } else {
+                        16.
+                    },
                 ),
             })
             .when(!card.tile, |face| {

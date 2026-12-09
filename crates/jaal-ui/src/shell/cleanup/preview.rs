@@ -248,6 +248,7 @@ impl Shell {
                 "cleanup",
                 &item.candidate.url,
                 self.row_for(item.candidate.tab),
+                16.,
             ))
             .child(
                 div()

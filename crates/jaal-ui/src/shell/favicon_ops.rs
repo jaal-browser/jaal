@@ -58,6 +58,7 @@ impl Shell {
         surface: &'static str,
         url: &str,
         live: Option<&TabRow>,
+        size: f32,
     ) -> gpui::AnyElement {
         let url = live.map_or(url, |row| row.url.as_str());
         let image = match live {
@@ -73,7 +74,7 @@ impl Shell {
             url,
             image.as_ref(),
             favicons::Ground::of(&self.theme),
-            16.,
+            size,
         )
     }
 }

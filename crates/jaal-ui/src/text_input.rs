@@ -215,6 +215,11 @@ impl TextInput {
     }
 
     fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
+        // With nothing after the cursor, Delete has nothing to remove here:
+        // whatever holds the field may use it, as the Library's list does.
+        if self.selected_range.is_empty() && self.cursor_offset() >= self.content.len() {
+            return cx.propagate();
+        }
         if self.selected_range.is_empty() {
             self.select_to(self.next_boundary(self.cursor_offset()), cx)
         }

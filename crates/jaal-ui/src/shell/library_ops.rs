@@ -405,6 +405,25 @@ impl Shell {
         self.save_library(cx);
     }
 
+    /// Deletes every visit to a page from Chrome's history. The row leaves
+    /// History now; the composer catalog the engine sends after agrees.
+    pub fn delete_history_page(&mut self, url: &str, cx: &mut Context<Self>) {
+        if let Err(error) = self.engine.delete_history_url(self.engine_window, url) {
+            log(&format!("ui: delete history page: {error:?}"));
+            self.show_toast("Couldn't remove that page from history".into(), None, cx);
+            return;
+        }
+        log("ui: library deleted a history page");
+        self.history_visits = std::rc::Rc::new(
+            self.history_visits
+                .iter()
+                .filter(|visit| visit.url != url)
+                .cloned()
+                .collect(),
+        );
+        self.push_library(cx);
+    }
+
     /// Puts a page from History in Later.
     pub fn snooze_page(
         &mut self,

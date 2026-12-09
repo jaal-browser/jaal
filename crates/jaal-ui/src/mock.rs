@@ -205,6 +205,32 @@ mod tests {
     }
 
     #[gpui::test]
+    fn delete_in_history_takes_the_page_out_of_the_address_bar(cx: &mut TestAppContext) {
+        let window = browser(cx);
+        cx.run_until_parked();
+        let open_typed = |text: &str, cx: &mut TestAppContext| {
+            cx.simulate_keystrokes(window.into(), "secondary-t");
+            cx.simulate_keystrokes(window.into(), text);
+            cx.simulate_keystrokes(window.into(), "enter");
+            cx.run_until_parked();
+            window
+                .update(cx, |shell, _, _| {
+                    shell.active_row().map(|tab| tab.url.clone())
+                })
+                .unwrap()
+        };
+        cx.simulate_keystrokes(window.into(), "secondary-h");
+        cx.run_until_parked();
+        cx.simulate_keystrokes(window.into(), "g p u i down delete escape");
+        cx.run_until_parked();
+        assert_eq!(
+            open_typed("e x a m p l e . o", cx).as_deref(),
+            Some("https://example.org/")
+        );
+        assert_ne!(open_typed("g p u i", cx).as_deref(), Some("https://gpui.rs/"));
+    }
+
+    #[gpui::test]
     fn a_history_suggestion_opens_a_tab(cx: &mut TestAppContext) {
         let window = browser(cx);
         cx.run_until_parked();

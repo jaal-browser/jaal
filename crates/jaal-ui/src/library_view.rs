@@ -452,11 +452,13 @@ impl LibraryView {
         }
     }
 
-    /// Delete forgets the selected task, and the next one down takes its
-    /// place. History has no way yet to delete a page from Chrome's
-    /// history, so Delete does nothing there.
+    /// Delete forgets the selected task, or in History deletes the picked
+    /// page from Chrome's history, and the next one down takes its place.
     fn remove_selected(&mut self, cx: &mut Context<Self>) {
         if self.in_history() {
+            if let Some(url) = self.picked_page.clone() {
+                self.delete_page(url, cx);
+            }
             return;
         }
         let Some(id) = self.selected else {

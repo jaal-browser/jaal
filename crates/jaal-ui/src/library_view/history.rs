@@ -95,8 +95,8 @@ impl LibraryView {
         }
     }
 
-    /// One page: favicon, title, host and time, with Open in new tab, Save
-    /// and Later at its end.
+    /// One page: favicon, title, host and time, with Open in new tab, Save,
+    /// Later and Remove from history at its end.
     fn history_row(
         &self,
         index: usize,
@@ -152,8 +152,37 @@ impl LibraryView {
                 })),
             )
             .action(self.later_button(later, index, cx))
+            .action(
+                IconButton::new(
+                    ("history-delete", index),
+                    icons::TRASH,
+                    "Remove from history",
+                    theme,
+                )
+                .danger_on_hover(theme)
+                .on_click({
+                    let url = visit.url.clone();
+                    cx.listener(move |this, _, _, cx| this.delete_page(url.clone(), cx))
+                }),
+            )
             .on_click(Self::open_page(&visit.url, cx))
             .into_any_element()
+    }
+
+    /// Deletes a page from Chrome's history. When it was the picked row,
+    /// the next one down takes its place, as Delete does for tasks.
+    pub(super) fn delete_page(&mut self, url: String, cx: &mut Context<Self>) {
+        if self.picked_page.as_ref() == Some(&url) {
+            let urls: Vec<&str> = self.pages().iter().map(|visit| visit.url.as_str()).collect();
+            let at = urls.iter().position(|each| *each == url);
+            self.picked_page = at.and_then(|at| {
+                urls.get(at + 1)
+                    .or_else(|| urls.get(at.checked_sub(1)?))
+                    .map(|next| (*next).to_string())
+            });
+        }
+        self.call(cx, move |shell, cx| shell.delete_history_page(&url, cx));
+        cx.notify();
     }
 
     fn open_page(url: &str, cx: &mut Context<Self>) -> OpenPage {

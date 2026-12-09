@@ -55,16 +55,26 @@ const INSTRUCTIONS: Record<CleanupTask, string> = {
   recap: "Each stretch is a run of pages someone visited. Return JSON {names:[[id,name,line]]}. Use the supplied numeric IDs. A name is 2 to 5 plain words for what they worked on. A line is one sentence under 90 characters on what they did. Sentence case, no quotes.",
 };
 
-/** Rewind's stretches for a recap: page titles and sites, clipped. */
+/** Six stretches' names and lines fit the 1,200-byte reply. The browser
+ * sends no more than this per request. */
+const RECAP_STRETCHES = 6;
+
+/** Rewind's stretches for a recap: page titles and sites, clipped, then
+ * pages dropped from the fullest stretch until the prompt fits. */
 export function recapInput(input: unknown): unknown {
   if (!input || typeof input !== "object" || !("stretches" in input) || !Array.isArray(input.stretches)) return input;
-  const stretches = input.stretches.slice(0, 20).map((stretch: Record<string, unknown>) => ({
+  const stretches = input.stretches.slice(0, RECAP_STRETCHES).map((stretch: Record<string, unknown>) => ({
     id: stretch.id,
     pages: (Array.isArray(stretch.pages) ? stretch.pages : []).slice(0, 6).map((page: Record<string, unknown>) => ({
       title: clip(page.title, 60),
       site: clip(page.site, 40),
     })),
   }));
+  while (bytes(JSON.stringify({ stretches })) > 5_300) {
+    const fullest = stretches.reduce((a, b) => b.pages.length > a.pages.length ? b : a);
+    if (fullest.pages.length <= 1) throw new Error("Recap input exceeds its budget");
+    fullest.pages.pop();
+  }
   return { stretches };
 }
 

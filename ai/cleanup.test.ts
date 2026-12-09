@@ -45,11 +45,21 @@ test("a recap names each stretch by its ID from the fake provider", async () => 
   })).toEqual({ names: [[7, "Reading Translation lookaside buffer", "Read the fixture pages."]] });
 });
 
-test("a recap keeps twenty stretches of six short pages", () => {
+test("a recap keeps six stretches of six short pages", () => {
   const page = { title: "t".repeat(200), site: "s".repeat(200) };
   const stretches = Array.from({ length: 30 }, (_, id) => ({ id, pages: Array(9).fill(page) }));
   const input = recapInput({ stretches }) as { stretches: { pages: { title: string }[] }[] };
-  expect(input.stretches).toHaveLength(20);
+  expect(input.stretches).toHaveLength(6);
   expect(input.stretches[0].pages).toHaveLength(6);
   expect(input.stretches[0].pages[0].title).toHaveLength(60);
+});
+
+test("a recap of escaped, multibyte titles keeps every ID and fits the request budget", async () => {
+  const page = { title: '"\長'.repeat(60), site: "ペ".repeat(60) };
+  const stretches = Array.from({ length: 30 }, (_, id) => ({ id, pages: Array(9).fill(page) }));
+  const input = recapInput({ stretches }) as { stretches: { id: number; pages: unknown[] }[] };
+  expect(input.stretches.map(stretch => stretch.id)).toEqual([0, 1, 2, 3, 4, 5]);
+  expect(input.stretches.every(stretch => stretch.pages.length >= 1)).toBe(true);
+  expect(new TextEncoder().encode(JSON.stringify(input)).length).toBeLessThanOrEqual(5_300);
+  await expect(suggest(fake, ".", "recap", { stretches })).resolves.toHaveProperty("names");
 });

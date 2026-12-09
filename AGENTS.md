@@ -57,7 +57,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 | A test fails when the behavior it names breaks | Review |
 | Comments say why, never what | Review |
 
-CI runs on Linux, so it never lints Windows-only Rust. Run `bun run check` on Windows before merging a change to Windows code. CI prints the PR's net lines per area. A PR that grows the code says why in its description.
+CI runs on Linux, so it never lints Windows-only Rust. Run `bun run check` on Windows before merging a change to Windows code. CI prints the PR's net lines per area. A PR that changes no Rust input (`scripts/ci-scope.ts` lists them) runs only `bun run check:js` in CI; pushes to main run everything. When Rust starts reading a file outside `crates/`, add it there; `ci-scope.test.ts` fails until you do. A PR that grows the code says why in its description.
 
 ## Working with me
 

@@ -14,7 +14,8 @@
     "version:next": "bun scripts/version.ts",
     "ui": "bun scripts/heavy.ts cargo build --locked -p jaal-ui --release",
     "check": "bun scripts/check.ts",
-    "check:changed": "bun scripts/check.ts --changed"
+    "check:changed": "bun scripts/check.ts --changed",
+    "check:js": "bun scripts/slop.ts && tsc -p . && bun test ./engine/scripts ./tools/board ./scripts"
   },
   "devDependencies": {
     "@resvg/resvg-js": "2.6.2",

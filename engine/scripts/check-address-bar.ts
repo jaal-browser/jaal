@@ -122,7 +122,7 @@ const altEnter = (hwnd: string) =>
 // postchars spaces its WM_CHARs 15 ms apart; these all queue at once, as a
 // paste or a fast typist's text does.
 const postBurst = (hwnd: string, text: string) =>
-  postMessages(hwnd, text, [...text].map((unit) => [0x102, unit.charCodeAt(0), 1]));
+  postMessages(hwnd, text, Array.from({ length: text.length }, (_, index) => [0x102, text.charCodeAt(index), 1]));
 
 let mark = 0;
 /// What the UI logged since the last `since()`.
@@ -180,10 +180,14 @@ try {
   const firstAnswer = await waitFor("Chrome's suggestions for notes", 15_000, () =>
     fresh().match(/ui: suggestions for "notes": (.*)/)?.[1],
   ).catch(() => undefined);
+  // A query for a prefix would start the index load and hide the bug.
+  const firstAsked = readLog(log).match(/ui: asked Chrome for "([^"]*)"/)?.[1];
   record(
     "address bar: the session's first query lists a visited page from history",
-    firstAnswer?.split(", ").includes(`history ${GARDEN}`) === true,
-    firstAnswer ?? "Chrome never answered",
+    firstAsked === "notes" && firstAnswer?.split(", ").includes(`history ${GARDEN}`) === true,
+    firstAsked === "notes"
+      ? firstAnswer ?? "Chrome never answered"
+      : `the burst reached Chrome in pieces: it was asked "${firstAsked}" first`,
   );
   ps("postkey", first.hwnd, "esc");
   await closed(first.hwnd);
@@ -366,7 +370,7 @@ try {
 
   for (const [shortcut, key, input, expected] of [
     ["Ctrl+L", VK_L, `${HOST}/new-address`, `http://${HOST}/new-address`],
-    ["Ctrl+K", 0x4b, `${HOST}/gar`, GARDEN],
+    ["Ctrl+K", VK_K, `${HOST}/gar`, GARDEN],
   ] as const) {
     const before = targets();
     const active = shortcut === "Ctrl+L" ? GARDEN : `http://${HOST}/new-address`;

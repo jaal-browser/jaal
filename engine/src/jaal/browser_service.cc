@@ -664,7 +664,10 @@ BrowserService::Tree BrowserService::MakeTree(
                     .Set("role", Text(*ax, "role.value"))
                     .Set("name", Text(*ax, "name.value"));
     if (const auto* value = ax->FindByDottedPath("value.value")) {
-      if (!sensitive_edit_labels_.contains(Text(*ax, "name.value"))) {
+      // A field with no name can't be matched to the user's sensitive edits.
+      const auto name = Text(*ax, "name.value");
+      if (!sensitive_edit_labels_.contains(name) &&
+          (!name.empty() || sensitive_edit_labels_.empty())) {
         json.Set("value", value->Clone());
       }
     }

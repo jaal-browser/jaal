@@ -194,6 +194,8 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   base::ListValue paused_submits_;
   uint32_t edit_count_ = 0;
   bool reading_edits_ = false;
+  // The document_ of the read reading_edits_ waits on.
+  uint64_t reading_document_ = 0;
   bool edits_changed_ = false;
   base::WeakPtrFactory<BrowserService> approval_weak_factory_{this};
   base::WeakPtrFactory<BrowserService> weak_factory_{this};

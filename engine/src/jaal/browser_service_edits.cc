@@ -34,7 +34,8 @@ constexpr std::u16string_view kReadControls =
     // The snapshot names a field by its accessibility name, which can come
     // from any of these, so a sensitive edit hides the value under each.
     const text = (value) => (value || '').replace(/\s+/g, ' ').trim().slice(0, 120);
-    const names = () => [label, ...Array.from(control.labels ?? [], (item) => item.textContent),
+    const names = () => [label, Array.from(control.labels ?? [], (item) => item.textContent).join(' '),
+      ...Array.from(control.labels ?? [], (item) => item.textContent),
       control.ariaLabel, control.placeholder, control.title, control.name, control.id,
       (control.getAttribute('aria-labelledby') || '').split(/\s+/)
         .map((id) => document.getElementById(id)?.textContent || '').join(' ')]
@@ -168,6 +169,7 @@ void BrowserService::ReadChanges(bool baseline, Reply reply) {
     return;
   }
   reading_edits_ = true;
+  reading_document_ = document_;
   std::u16string script(kReadControls);
   script += baseline ? u"(true)" : u"(false)";
   // A navigation or renderer exit can drop the frame's Mojo callback.
@@ -195,10 +197,10 @@ void BrowserService::OnChanges(uint64_t epoch,
                                uint64_t document,
                                Reply reply,
                                base::Value fields) {
-  // Any reply under this lease ends the read it answers. A navigation that
-  // starts but never commits moves document_ without a new page, and the
-  // timer would wait on reading_edits_ for good.
-  if (epoch == epoch_) {
+  // A reply ends the read it answers even when document_ has moved on: a
+  // navigation that starts but never commits moves it without a new page,
+  // and the timer would wait on reading_edits_ for good.
+  if (epoch == epoch_ && document == reading_document_) {
     reading_edits_ = false;
   }
   if (epoch != epoch_ || document != document_ || !paused_) {

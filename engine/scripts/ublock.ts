@@ -62,6 +62,8 @@ function unzip(zip: string, dest: string) {
 
 export async function installUblock(out: string, lock = ublockLock()): Promise<string> {
   const target = join(out, "extensions", "ublock");
+  // Older builds staged here, and packaging copies extensions/ whole.
+  rmSync(join(out, "extensions", "ublock.staging"), { recursive: true, force: true });
   if (existsSync(join(target, MARKER)) && readFileSync(join(target, MARKER), "utf8") === markerText(lock)) {
     return target;
   }

@@ -193,8 +193,8 @@ const char* BrowserApprovalNavigation::GetNameForLogging() {
   return "JaalBrowserApproval";
 }
 
-// "otp" also sits inside ordinary names such as "footprint", so it counts
-// only as a whole word.
+// "otp" also sits inside ordinary names such as "footprint". It counts at the
+// start of a word, at a camelCase hump ("smsOtp") or after "t" ("totpCode").
 bool IsSensitiveName(std::string_view label) {
   const std::string name = base::ToLowerASCII(label);
   for (std::string_view part :
@@ -206,8 +206,8 @@ bool IsSensitiveName(std::string_view label) {
   }
   for (size_t at = name.find("otp"); at != std::string::npos;
        at = name.find("otp", at + 1)) {
-    if ((at == 0 || !base::IsAsciiAlpha(name[at - 1])) &&
-        (at + 3 == name.size() || !base::IsAsciiAlpha(name[at + 3]))) {
+    if (at == 0 || !base::IsAsciiAlpha(name[at - 1]) ||
+        base::IsAsciiUpper(label[at]) || name[at - 1] == 't') {
       return true;
     }
   }
@@ -274,9 +274,13 @@ std::optional<base::DictValue> SummarizeApproval(
       entry.Set("value", "[redacted]");
     }
   }
-  // A GET form's values are also in the query, which the card shows.
+  // The card shows the URL. A GET form's values are in its query, and a POST
+  // can carry a code there too.
+  for (const auto& field : FormFields(url.query())) {
+    any_sensitive |= IsSensitiveName(*field.GetDict().FindString("name"));
+  }
   GURL shown = url;
-  if (any_sensitive && method == "GET") {
+  if (any_sensitive) {
     GURL::Replacements clean;
     clean.ClearQuery();
     shown = url.ReplaceComponents(clean);

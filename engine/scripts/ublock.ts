@@ -56,7 +56,7 @@ export function adaptRelease(dir: string, lock: UblockLock) {
 
 function unzip(zip: string, dest: string) {
   // Windows' own tar reads zip files; Git's GNU tar doesn't.
-  if (process.platform === "win32") run([join(process.env.SystemRoot ?? "C:\Windows", "System32", "tar.exe"), "-xf", zip, "-C", dest], REPO);
+  if (process.platform === "win32") run([join(process.env.SystemRoot ?? String.raw`C:\Windows`, "System32", "tar.exe"), "-xf", zip, "-C", dest], REPO);
   else run(["unzip", "-q", zip, "-d", dest], REPO);
 }
 
@@ -76,16 +76,22 @@ export async function installUblock(out: string, lock = ublockLock()): Promise<s
     writeFileSync(zipPath, bytes);
   }
   checkZip(readFileSync(zipPath), lock);
-  const staging = join(out, "extensions", "ublock.staging");
+  // Outside extensions/, which packaging copies whole, so a failed unpack
+  // never ships beside the real folder.
+  const staging = join(out, "ublock.staging");
   rmSync(staging, { recursive: true, force: true });
   mkdirSync(staging, { recursive: true });
-  unzip(zipPath, staging);
-  const unpacked = join(staging, "uBlock0.chromium");
-  adaptRelease(unpacked, lock);
-  writeFileSync(join(unpacked, MARKER), markerText(lock));
-  rmSync(target, { recursive: true, force: true });
-  renameSync(unpacked, target);
-  rmSync(staging, { recursive: true, force: true });
+  try {
+    unzip(zipPath, staging);
+    const unpacked = join(staging, "uBlock0.chromium");
+    adaptRelease(unpacked, lock);
+    writeFileSync(join(unpacked, MARKER), markerText(lock));
+    rmSync(target, { recursive: true, force: true });
+    mkdirSync(join(out, "extensions"), { recursive: true });
+    renameSync(unpacked, target);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
   return target;
 }
 

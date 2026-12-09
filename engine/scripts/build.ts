@@ -170,6 +170,16 @@ const abi = windows && !compileOnly ? readEngineAbi(join(src, "jaal", "public", 
 if (abi) rmSync(abiPath, { force: true });
 if (!compileOnly) rmSync(join(out, BUILD_INFO), { force: true });
 
+// The engine loads its built-in uBlock Origin from beside chrome.exe. Fetch
+// it before the compile so a failed download costs seconds, not the build.
+if (!compileOnly && windows) {
+  try {
+    console.log(`uBlock Origin in ${await installUblock(out)}`);
+  } catch (error) {
+    console.error(`uBlock Origin: ${error instanceof Error ? error.message : String(error)}`);
+    finish(1);
+  }
+}
 const batches = compileOnly
   ? targetBatches([...jaalObjects(src, out, headerCount), ...patchedChromiumObjects(src, out)], 6000)
   : [["chrome"]];
@@ -183,8 +193,6 @@ if (code === 0 && abi) {
   const chromeSha256 = await hashFile(join(out, "chrome.dll"));
   writeFileSync(abiPath, `${JSON.stringify({ abi, chromeSha256 })}\n`);
 }
-// The engine loads its built-in uBlock Origin from beside chrome.exe.
-if (code === 0 && !compileOnly && windows) console.log(`uBlock Origin in ${await installUblock(out)}`);
 if (code === 0 && local && windows) {
   if (!compileOnly) {
     console.log(`saved the engine in ${saveEngine(out, argsName)}`);

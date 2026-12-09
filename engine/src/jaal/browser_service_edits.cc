@@ -31,6 +31,14 @@ constexpr std::u16string_view kReadControls =
     if (['hidden', 'file', 'button', 'submit', 'reset', 'image'].includes(type)) continue;
     const label = (control.labels?.[0]?.textContent || control.ariaLabel ||
                    control.name || control.id || 'Field').trim().slice(0, 120);
+    // The snapshot names a field by its accessibility name, which can come
+    // from any of these, so a sensitive edit hides the value under each.
+    const text = (value) => (value || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const names = () => [label, ...Array.from(control.labels ?? [], (item) => item.textContent),
+      control.ariaLabel, control.placeholder, control.title, control.name, control.id,
+      (control.getAttribute('aria-labelledby') || '').split(/\s+/)
+        .map((id) => document.getElementById(id)?.textContent || '').join(' ')]
+      .map(text).filter(Boolean);
     const sensitive = type === 'password' ||
       /one-time-code|current-password|new-password|cc-/i.test(control.autocomplete) ||
       /password|passcode|(?:^|[^a-z])otp(?:$|[^a-z])|verification.?code|security.?code/i
@@ -42,7 +50,7 @@ constexpr std::u16string_view kReadControls =
     } else if (state.has(control) && state.get(control).value !== value) {
       const before = state.get(control);
       changes.push(sensitive || before.sensitive ?
-        {label, sensitive: true} :
+        {label, sensitive: true, names: [...new Set(names())]} :
         {label, before: before.value.slice(0, 2048), after: value.slice(0, 2048),
          sensitive: false});
     }
@@ -187,25 +195,44 @@ void BrowserService::OnChanges(uint64_t epoch,
                                uint64_t document,
                                Reply reply,
                                base::Value fields) {
+  // Any reply under this lease ends the read it answers. A navigation that
+  // starts but never commits moves document_ without a new page, and the
+  // timer would wait on reading_edits_ for good.
+  if (epoch == epoch_) {
+    reading_edits_ = false;
+  }
   if (epoch != epoch_ || document != document_ || !paused_) {
     if (reply) {
       std::move(reply).Run(JAAL_ERR_CANCELLED, {});
     }
     return;
   }
-  reading_edits_ = false;
   const bool have_fields = fields.is_list();
   if (have_fields) {
-    edits_changed_ |= changed_fields_ != fields.GetList();
-    changed_fields_ = std::move(fields).TakeList();
-    for (const auto& field : changed_fields_) {
-      const auto& entry = field.GetDict();
-      if (entry.FindBool("sensitive").value_or(false)) {
-        if (const auto* label = entry.FindString("label")) {
-          sensitive_edit_labels_.insert(*label);
+    auto list = std::move(fields).TakeList();
+    for (auto& field : list) {
+      auto* entry = field.GetIfDict();
+      if (!entry) {
+        continue;
+      }
+      // The other names stay in the engine; the changes JSON keeps one label.
+      const auto names = entry->Extract("names");
+      if (!entry->FindBool("sensitive").value_or(false)) {
+        continue;
+      }
+      if (const auto* label = entry->FindString("label")) {
+        sensitive_edit_labels_.insert(*label);
+      }
+      if (names && names->is_list()) {
+        for (const auto& name : names->GetList()) {
+          if (const auto* text = name.GetIfString()) {
+            sensitive_edit_labels_.insert(*text);
+          }
         }
       }
     }
+    edits_changed_ |= changed_fields_ != list;
+    changed_fields_ = std::move(list);
   }
   if (reply) {
     auto all_fields = previous_document_edits_.Clone();

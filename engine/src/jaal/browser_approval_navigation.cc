@@ -193,6 +193,27 @@ const char* BrowserApprovalNavigation::GetNameForLogging() {
   return "JaalBrowserApproval";
 }
 
+// "otp" also sits inside ordinary names such as "footprint", so it counts
+// only as a whole word.
+bool IsSensitiveName(std::string_view label) {
+  const std::string name = base::ToLowerASCII(label);
+  for (std::string_view part :
+       {"password", "passwd", "passcode", "secret", "token", "csrf",
+        "verification_code", "one-time-code"}) {
+    if (name.find(part) != std::string::npos) {
+      return true;
+    }
+  }
+  for (size_t at = name.find("otp"); at != std::string::npos;
+       at = name.find("otp", at + 1)) {
+    if ((at == 0 || !base::IsAsciiAlpha(name[at - 1])) &&
+        (at + 3 == name.size() || !base::IsAsciiAlpha(name[at + 3]))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 }  // namespace
 
 std::optional<base::DictValue> SummarizeApproval(
@@ -241,24 +262,29 @@ std::optional<base::DictValue> SummarizeApproval(
   } else if (!body.empty()) {
     return std::nullopt;
   }
+  bool any_sensitive = false;
   for (auto& field : fields) {
     auto& entry = field.GetDict();
-    const auto& label = *entry.FindString("name");
-    const auto name = base::ToLowerASCII(label);
-    const bool sensitive = name.find("password") != std::string::npos || name.find("passwd") != std::string::npos ||
-        name.find("passcode") != std::string::npos || name.find("secret") != std::string::npos ||
-        name.find("token") != std::string::npos || name.find("otp") != std::string::npos || name.find("csrf") != std::string::npos ||
-        name.find("verification_code") != std::string::npos || name.find("one-time-code") != std::string::npos;
+    const std::string label = *entry.FindString("name");
+    const bool sensitive = IsSensitiveName(label);
+    any_sensitive |= sensitive;
     entry.Set("label", label);
     entry.Set("sensitive", sensitive);
     if (sensitive) {
       entry.Set("value", "[redacted]");
     }
   }
+  // A GET form's values are also in the query, which the card shows.
+  GURL shown = url;
+  if (any_sensitive && method == "GET") {
+    GURL::Replacements clean;
+    clean.ClearQuery();
+    shown = url.ReplaceComponents(clean);
+  }
   return base::DictValue()
       .Set("path", url.path())
       .Set("method", method)
-      .Set("url", url.spec())
+      .Set("url", shown.spec())
       .Set("origin", origin.Serialize())
       .Set("fields", std::move(fields))
       .Set("bodyHash", base::HexEncode(crypto::hash::Sha256(body)));

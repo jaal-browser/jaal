@@ -38,7 +38,8 @@ pub const FONT: &str = "Segoe UI Variable Text";
 #[cfg(target_os = "macos")]
 pub const FONT: &str = ".AppleSystemUIFont";
 
-/// Four sizes and two weights. Each size has one job.
+/// Type sizes, each named for its job. A view that needs another size adds
+/// one here with its first use.
 pub mod text {
     use gpui::FontWeight;
 
@@ -51,7 +52,7 @@ pub mod text {
     /// A page's one heading, such as "Library".
     pub const DISPLAY: f32 = 22.;
 
-    /// Headings, the selected tab, a primary button. Never body text.
+    /// Headings, the selected tab and a primary button.
     pub const STRONG: FontWeight = FontWeight::SEMIBOLD;
 }
 
@@ -210,7 +211,7 @@ pub struct Theme {
     /// A panel inset in the surface, such as the Library's details: one
     /// tone apart, so it groups without a border.
     pub surface_2: Rgba,
-    /// The selected row or tab, in a list: neutral, never the accent.
+    /// The selected row or tab, in a list: a neutral fill.
     pub selected: Rgba,
     /// A small tile behind a favicon that would vanish on this theme, such
     /// as GitHub's white mark in light mode (favicons::render decides).

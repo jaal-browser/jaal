@@ -18,7 +18,7 @@ use crate::shell::vault_ops::{PendingSignIn, SignInChoice};
 use crate::theme::{self, PAGE_FRAME, Theme, TypeScale};
 use crate::vault::{self, Scope};
 
-/// The design's scales (jaal-design): 4 px steps, three type sizes.
+/// The design's 4 px spacing steps and line heights (jaal-design).
 const S1: f32 = 4.;
 const S2: f32 = 8.;
 const S3: f32 = 12.;

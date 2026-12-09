@@ -1,8 +1,8 @@
 //! The Later button at the end of a row, and the snoozes it offers.
 
 use gpui::{
-    AnyElement, Context, Corner, ParentElement, Styled, anchored, deferred, div, prelude::*, px,
-    relative,
+    AnyElement, Context, Corner, ElementId, ParentElement, Styled, anchored, deferred, div,
+    prelude::*, px, relative,
 };
 
 use super::{LaterFor, LibraryView};
@@ -15,16 +15,10 @@ impl LibraryView {
     /// The Later button; under it, while open, the snoozes to pick from.
     /// Opening it selects the row, so its actions stay in view while the
     /// pointer moves into the menu.
-    /// `key` tells this row's button from the others'.
-    pub(super) fn later_button(
-        &self,
-        target: LaterFor,
-        key: usize,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn later_button(&self, target: LaterFor, cx: &mut Context<Self>) -> AnyElement {
         let id = match target {
-            LaterFor::Task(_) => ("task-later", key),
-            LaterFor::Page(_) => ("history-later", key),
+            LaterFor::Task(id) => ElementId::from(("task-later", id as usize)),
+            LaterFor::Page(_) => ElementId::from("history-later"),
         };
         let menu =
             (self.later_for.as_ref() == Some(&target)).then(|| self.later_menu(target.clone(), cx));

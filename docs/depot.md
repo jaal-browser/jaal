@@ -44,7 +44,9 @@ bun engine/scripts/depot.ts --ui-only --engine-release <published version>
 bun engine/scripts/depot.ts --ui-only --engine-run <Engine (Windows) run ID>
 ```
 
-Every release drafted by the UI-only workflow, and by the Windows engine workflow once it uses `draft-release.sh`, carries the engine archive, its SHA-256, manifest and symbols as assets: 198 MB and 81 MB for Chromium 156, under GitHub's 2 GiB asset limit. Release assets don't expire, so `--engine-release` works for as long as the release exists. The workflow token can't read draft releases, so name an unpublished build's run with `--engine-run` instead. Actions artifacts last 90 days, the most a public repository allows.
+Every release the UI-only workflow drafts carries the engine archive, its SHA-256, manifest and symbols as assets: 198 MB and 81 MB for Chromium 156, under GitHub's 2 GiB asset limit. Release assets don't expire, so `--engine-release` works for as long as the release exists. The Windows engine workflow's drafts don't carry the engine yet, so the first UI-only release after a full build names that build's run with `--engine-run`, and its own draft then carries the engine. The workflow token can't read draft releases, so name an unpublished build's run with `--engine-run` too. Actions artifacts last 90 days, the most a public repository allows.
+
+`engine-windows.yml` counts as an engine input, so any edit to it rules out every older engine. Make edits to it, such as moving its drafts to `draft-release.sh` or its browser checks to `--jobs auto`, in the same PR as an engine change that needs a full build anyway.
 
 The dispatch is refused in these cases:
 
@@ -55,7 +57,7 @@ The dispatch is refused in these cases:
 
 The workflow checks the engine again before the Rust build. `ui-release.ts` checks the archive against its SHA-256, every file against the manifest, the manifest's Chromium and ABI against `chromium.lock` and `jaal_engine.h`, and the engine inputs between the manifest's commit and HEAD.
 
-The workflow runs on GitHub's `windows-2025` runner by default, which costs nothing for a public repository. `--runner depot-windows-2025-8` uses Depot at $0.032 a minute, a quarter of the 32-core rate; the UI build and the one-at-a-time browser checks don't need 32 cores. Add `--daily` for the 30-minute daily-use check, which is off by default. By default the delta comes from the engine's run or release, unless it shipped the same version. Pass `--delta-from-run` or `--delta-from-release` to name another.
+The workflow runs on GitHub's `windows-2025` runner by default, which costs nothing for a public repository. `--runner depot-windows-2025-8` uses Depot at $0.032 a minute, a quarter of the 32-core rate. The UI build and the browser checks don't need 32 cores. The workflow runs the release suite (`checks.ts --suite release`: launch from the installer's handler, address bar, sidebar, AI thread, AI off, Settings, Library and restore) side by side with `--jobs auto`. Add `--full-checks` for every browser check, and `--daily` for the 30-minute daily-use check. Both are off by default; a full engine build always runs both. By default the delta comes from the engine's run or release, unless it shipped the same version. Pass `--delta-from-run` or `--delta-from-release` to name another.
 
 ## Blacksmith
 

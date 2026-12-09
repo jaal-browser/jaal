@@ -110,8 +110,10 @@ export function filesAtCommit(src: string, commit: string, paths: string[]): Map
   return files;
 }
 
-export function run(cmd: string[], cwd: string, opts: { allowFail?: boolean } = {}) {
-  const r = Bun.spawnSync(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
+export function run(cmd: string[], cwd: string, opts: { allowFail?: boolean; input?: string } = {}) {
+  const r = Bun.spawnSync(cmd, {
+    cwd, stdout: "pipe", stderr: "pipe", ...(opts.input === undefined ? {} : { stdin: Buffer.from(opts.input) }),
+  });
   const out = r.stdout.toString();
   const err = r.stderr.toString();
   if (r.exitCode !== 0 && !opts.allowFail) {

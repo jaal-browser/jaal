@@ -149,3 +149,19 @@ test("a patch that fails leaves the tree as it was", () => {
     rmSync(tree.root, { recursive: true, force: true });
   }
 });
+
+test("apply resets the index for more patched files than fit on a Windows command line", () => {
+  const files = Array.from({ length: 400 }, (_, index) => `${"long-chromium-source-path-".repeat(4)}${index}.cc`);
+  const tree = fixture(files);
+  try {
+    const diff = files.map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-stock\n+patched\n`);
+    writeFileSync(join(tree.checkout, "..", "engine", "patches", "many.patch"), diff.join(""));
+    writeFileSync(tree.series, "many.patch\n");
+    run(["git", "add", "."], tree.checkout);
+    tree.apply();
+    expect(files.every((path) => tree.contents(path) === "patched\n")).toBe(true);
+    expect(run(["git", "diff", "--cached", "--name-only"], tree.checkout).out.trim()).toBe("");
+  } finally {
+    rmSync(tree.root, { recursive: true, force: true });
+  }
+});

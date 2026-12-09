@@ -88,8 +88,9 @@ Changes from upstream, each marked `jaal:` in the code:
   sidebar tab titles must still end in "…".
 
 - Frames on demand on Windows (`platform/windows/vsync.rs`, `platform.rs`,
-  `window.rs`; `PlatformWindow::schedule_frame`, `Window::wants_frame`,
-  the end of `App::flush_effects`): upstream's VSync thread invalidated
+  `window.rs`, `events.rs`; `PlatformWindow::schedule_frame`,
+  `Window::wants_frame`, the end of `App::flush_effects`, the
+  `ValidateRect` order in `draw_window`): upstream's VSync thread invalidated
   every window at every vblank, so an idle sidebar woke Chromium's UI
   thread 60 or more times a second. A window now asks for a frame when it
   is dirty, has a next-frame callback, has a frame to present, or had

@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Composer</title>
+<style>
+:root {
+  --h: 75;
+  --ha: 42;
+  --chrome-top: oklch(0.932 0.014 var(--h));
+  --chrome-bottom: oklch(0.9 0.02 var(--h));
+  --ink: oklch(0.27 0.012 var(--h));
+  --ink-2: oklch(0.47 0.018 var(--h));
+  --ink-3: oklch(0.56 0.02 var(--h));
+  --fill: oklch(0.35 0.04 var(--h) / 0.085);
+  --fill-soft: oklch(0.35 0.04 var(--h) / 0.05);
+  --line: oklch(0.35 0.04 var(--h) / 0.14);
+  --line-strong: oklch(0.35 0.04 var(--h) / 0.26);
+  --accent: oklch(0.58 0.15 var(--ha));
+  --accent-ink: oklch(0.47 0.14 var(--ha));
+  --accent-fill: oklch(0.58 0.15 var(--ha) / 0.12);
+  --raised: #fff;
+  --raised-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.12), 0 1px 2.5px oklch(0.3 0.04 var(--h) / 0.16);
+  --card-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.16), 0 2px 10px oklch(0.3 0.04 var(--h) / 0.12);
+  --pop-shadow: 0 0 0 0.5px oklch(0.25 0.03 var(--h) / 0.2), 0 2px 6px oklch(0.25 0.03 var(--h) / 0.06), 0 14px 36px oklch(0.25 0.03 var(--h) / 0.14);
+  --glass: oklch(0.975 0.006 var(--h) / 0.93);
+  --glass-edge: oklch(0.3 0.03 var(--h) / 0.16);
+  --glass-shadow: 0 0 0 0.5px oklch(0.25 0.03 var(--h) / 0.22), 0 4px 12px oklch(0.25 0.03 var(--h) / 0.08), 0 24px 64px oklch(0.25 0.03 var(--h) / 0.22);
+  --sel: oklch(0.35 0.04 var(--h) / 0.09);
+  --pg-line: #ececea;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .22 0 0 0 0 .14 0 0 0 0 .08 0 0 0 .62 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --sys: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sys-display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1366px; height: 768px; overflow: hidden; background: var(--chrome-bottom); }
+body { color: var(--ink); font: 13.5px/20px var(--sys); -webkit-font-smoothing: antialiased; }
+p, h1, h2 { margin: 0; }
+.ic { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.fv { width: 16px; height: 16px; flex: none; display: block; border-radius: 3.6px; object-fit: contain; }
+.tm { stroke: none; }
+.tm-a { fill: currentColor; }
+.tm-b { fill: currentColor; opacity: 0.4; }
+.tm-l { stroke: currentColor; fill: none; }
+.t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.grow { flex: 1; }
+
+/* ---------- Window and sidebar, as in the reference ---------- */
+.win { position: relative; width: 1366px; height: 768px; overflow: hidden;
+  background: var(--grain),
+    radial-gradient(75% 60% at 100% 100%, oklch(0.87 0.07 calc(var(--ha) - 34) / 0.7), transparent 66%),
+    radial-gradient(70% 55% at 0% 100%, oklch(0.88 0.07 var(--ha) / 0.8), transparent 64%),
+    linear-gradient(180deg, var(--chrome-top), var(--chrome-bottom)); }
+.side { position: absolute; inset: 0 auto 0 0; width: 236px; padding: 0 8px; display: flex; flex-direction: column; }
+.top, .foot { display: flex; align-items: center; height: 44px; flex: none; }
+.ib { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 7px; color: var(--ink-2); }
+.ib.off { opacity: 0.4; }
+.wb { width: 28px; height: 28px; display: grid; place-items: center; color: var(--ink-2); }
+.wb svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.url { display: flex; align-items: center; gap: 8px; height: 36px; flex: none; padding: 0 12px; border-radius: 8px; background: var(--fill); color: var(--ink-2); }
+.url .fv { width: 14px; height: 14px; }
+.space { display: flex; align-items: center; gap: 8px; height: 40px; margin-top: 10px; padding: 0 8px 0 12px; font-weight: 600; flex: none; }
+.space .sw { width: 10px; height: 10px; border-radius: 3px; background: oklch(0.62 0.13 var(--ha)); }
+.divider { display: flex; align-items: center; gap: 10px; height: 28px; flex: none; padding: 0 8px 0 12px; font-size: 12px; color: var(--ink-3); }
+.divider hr { flex: 1; height: 1px; margin: 0; border: 0; background: var(--line); }
+.row { position: relative; display: flex; align-items: center; gap: 10px; height: 36px; flex: none; padding: 0 8px 0 12px; border-radius: 8px; color: var(--ink); }
+.row.on { background: var(--raised); box-shadow: var(--raised-shadow); }
+.row.thread { font-weight: 600; }
+.tg { width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--accent-ink); }
+.tg .tm { width: 18px; height: 18px; }
+.need { width: 18px; height: 18px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--accent-fill); }
+.need i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px #fff; }
+.side .list { display: flex; flex-direction: column; gap: 2px; }
+.newtab { color: var(--ink-2); }
+.newtab .ic { color: var(--ink-3); }
+.spaces { display: flex; align-items: center; gap: 4px; }
+.sp { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; }
+.sp i { width: 8px; height: 8px; border-radius: 50%; background: oklch(0.6 0.13 var(--c)); opacity: 0.5; }
+.sp.on { background: var(--fill); }
+.sp.on i { opacity: 1; width: 10px; height: 10px; border-radius: 3px; }
+.slide-in { animation: none; }
+
+/* ---------- The page under the bar ---------- */
+.page { position: absolute; left: 236px; top: 8px; right: 8px; bottom: 8px; border-radius: 10px; overflow: hidden; background: #fff; box-shadow: var(--card-shadow); }
+.site { height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 40px; border-bottom: 1px solid #eee; font-weight: 600; }
+.site img { width: 22px; height: 22px; }
+.site span { color: #555; font-weight: 400; margin-left: 18px; }
+.art { width: 720px; margin: 36px auto 0; }
+.art h1 { font: 700 32px/40px Georgia, serif; color: #1b1b1b; }
+.art p { margin-top: 18px; font: 16px/27px Georgia, serif; color: #333; }
+.art code { font: 14px Consolas, monospace; background: #f3f3f3; padding: 1px 4px; border-radius: 3px; }
+.art .box { margin-top: 20px; height: 120px; border-radius: 8px; background: #1e1e2a; }
+
+/* ---------- The composer ---------- */
+.scrim { position: absolute; inset: 0; }
+.bar { position: absolute; left: calc(236px + (1366px - 236px - 8px - 640px) / 2); top: 104px; width: 640px;
+  border-radius: 14px; background: var(--glass); backdrop-filter: blur(28px) saturate(1.3);
+  box-shadow: var(--glass-shadow); overflow: hidden; }
+.field { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 18px; }
+.field .ic { color: var(--ink-3); }
+.field .q { flex: 1; font-size: 17px; line-height: 24px; color: var(--ink); white-space: nowrap; }
+.field .q.ph { color: var(--ink-3); }
+.field .q .caret { display: inline-block; width: 1.5px; height: 20px; margin: 0 1px -4px; background: var(--accent); }
+.field .q .fill { background: oklch(0.58 0.15 var(--ha) / 0.18); color: var(--ink-2); }
+.field .scope { font-size: 12px; color: var(--ink-3); }
+.hair { height: 1px; background: var(--line); }
+.list { padding: 6px; }
+.sec { display: flex; align-items: center; height: 28px; padding: 6px 12px 0; font-size: 12px; color: var(--ink-3); }
+.sec:first-child { padding-top: 2px; height: 24px; }
+.r { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 12px; border-radius: 9px; color: var(--ink); }
+.r.sel { background: var(--sel); }
+.r .host { color: var(--ink-3); font-size: 12.5px; margin-left: 2px; white-space: nowrap; }
+.r .ttl { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.r .main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow: hidden; }
+.r .main .host { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.r .kind { flex: none; font-size: 12px; color: var(--ink-3); white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+.r .kind .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.r .kind.waits { color: var(--accent-ink); font-weight: 600; }
+.r .act { flex: none; display: none; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); }
+.r.sel .act { display: flex; }
+.r.sel .kind { display: none; }
+.kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: #fff; box-shadow: var(--raised-shadow); font-size: 11px; font-weight: 600; color: var(--ink-2); }
+.spool { width: 16px; height: 16px; flex: none; color: var(--accent-ink); }
+.r.thread .ttl { font-weight: 600; }
+
+/* Top hit: the row Enter does, a little taller, with its action spelled out. */
+.hit { height: 52px; gap: 14px; }
+.hit .badge { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 9px; background: #fff; box-shadow: var(--raised-shadow); }
+.hit .badge .fv { width: 18px; height: 18px; }
+.hit .badge.ai { background: var(--accent); color: #fff; box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.4), 0 1px 2px oklch(0.4 0.12 var(--ha) / 0.35); }
+.hit .badge.ai .tm { width: 19px; height: 19px; }
+.hit .two { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hit .two b { font-weight: 600; font-size: 14px; line-height: 20px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hit .two small { font-size: 12px; line-height: 16px; color: var(--ink-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+
+/* Threads in the list: the lab's logo, a live status, the tabs it works in. */
+.r .logo { width: 16px; height: 16px; flex: none; }
+.r.th .ttl { font-weight: 600; flex: none; max-width: 52%; }
+.st { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.st.waits { color: var(--accent-ink); font-weight: 600; }
+.st .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.st .spin { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--line); border-top-color: var(--ink-2); }
+.stack { flex: none; display: flex; align-items: center; padding-left: 4px; }
+.stack .fv { width: 18px; height: 18px; padding: 2px; margin-left: -3px; border-radius: 5px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+.r.sel .stack { display: none; }
+.hit .badge { position: relative; }
+.hit .badge .logo { width: 18px; height: 18px; }
+.hit .badge .plus { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: #fff; box-shadow: 0 0 0 2px oklch(0.975 0.006 var(--h)); }
+.hit .badge .plus .ic { width: 10px; height: 10px; stroke-width: 2.2; }
+.hit.new .two b { font-size: 14.5px; }
+.hit .two small { display: flex; align-items: center; gap: 4px; }
+
+/* Favorites: one row of equal cells that fills the bar's width. */
+.favs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; padding: 10px 12px 6px; }
+.fav { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 10px 4px 8px; border-radius: 10px; }
+.fav .plate { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; background: #fff; box-shadow: var(--raised-shadow); }
+.fav .plate .fv { width: 20px; height: 20px; }
+.fav span { max-width: 100%; font-size: 12px; line-height: 16px; color: var(--ink-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.bfoot { display: flex; align-items: center; gap: 14px; height: 36px; padding: 0 18px; font-size: 12px; color: var(--ink-3); border-top: 1px solid var(--line); }
+.bfoot .h { display: inline-flex; align-items: center; gap: 6px; }
+.bfoot .h.do { color: var(--ink-2); }
+
+/* ---------- The new thread page ---------- */
+.ptop { position: absolute; left: 0; right: 0; top: 0; height: 42px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 20px; color: var(--ink-2); font-size: 12.5px; }
+.crumb { display: flex; align-items: center; gap: 6px; }
+.crumb .ic { width: 12px; height: 12px; color: var(--ink-3); }
+.crumb b { font-weight: 500; color: var(--ink); }
+.compose { position: absolute; left: 50%; top: 168px; width: 680px; transform: translateX(-50%); }
+.compose h1 { font: 600 30px/38px var(--sys-display); letter-spacing: -0.012em; text-align: center; }
+.compose .sub { margin-top: 6px; text-align: center; color: var(--ink-3); font-size: 13px; }
+.prompt { margin-top: 26px; border-radius: 16px; background: #fff; box-shadow: 0 0 0 1px oklch(0.58 0.15 var(--ha) / 0.5), 0 0 0 4px oklch(0.58 0.15 var(--ha) / 0.1), 0 10px 30px oklch(0.3 0.06 var(--ha) / 0.08); }
+.prompt .text { min-height: 92px; padding: 16px 18px 0; font-size: 15px; line-height: 23px; color: var(--ink-3); }
+.prompt .text .caret { display: inline-block; width: 1.5px; height: 19px; margin: 0 1px -4px 0; background: var(--accent); }
+.prompt .bot { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 10px 0 12px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: 8px; font-size: 12.5px; color: var(--ink-2); }
+.chip.box { box-shadow: inset 0 0 0 1px var(--line); }
+.chip.dashed { box-shadow: inset 0 0 0 1px var(--line); border: 0; color: var(--ink-3); background: repeating-linear-gradient(0deg, transparent, transparent); }
+.chip .fv { width: 14px; height: 14px; }
+.chip .tm { width: 14px; height: 14px; color: var(--accent-ink); }
+.chip .ic.sm { width: 11px; height: 11px; color: var(--ink-3); }
+.chip .x { width: 10px; height: 10px; color: var(--ink-3); }
+.send { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: var(--fill); color: var(--ink-3); }
+.send .ic { width: 15px; height: 15px; }
+.recent { margin-top: 34px; }
+.recent .sec { padding: 0 6px; height: 24px; }
+.recent .r { padding: 0 6px; height: 34px; color: var(--ink-2); }
+.recent .r .kind { font-size: 12px; }
+
+/* Annotations around each shot */
+.note { position: absolute; left: calc(236px + (1366px - 236px - 8px - 640px) / 2); width: 640px; font-size: 12px; line-height: 17px; color: var(--ink-2); }
+
+[data-state] { display: none; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="spool" viewBox="0 0 24 24">
+      <rect class="tm-b" x="6.7" y="6" width="8.6" height="12"/>
+      <rect class="tm-a" x="4.3" y="2.6" width="13.4" height="4.2" rx="1.7"/>
+      <rect class="tm-a" x="4.3" y="17.2" width="13.4" height="4.2" rx="1.7"/>
+      <path class="tm-l" stroke-width="2" stroke-linecap="butt" d="M6.7 10.6l8.6-2M6.7 14.8l8.6-2"/>
+      <path class="tm-l" stroke-width="1.9" stroke-linecap="round" d="M15.3 13c3.6 0 5.9 1.6 5.9 4.1 0 1.8-1.2 3-2.9 3.3"/>
+    </symbol>
+    <symbol id="search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.4"/><path d="m10.3 10.3 3.2 3.2"/></symbol>
+    <symbol id="clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.3"/></symbol>
+    <symbol id="enter" viewBox="0 0 16 16"><path d="M12.5 4v3.4a1.6 1.6 0 0 1-1.6 1.6H4M6.6 6.4 4 9l2.6 2.6"/></symbol>
+    <symbol id="chev" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></symbol>
+    <symbol id="down" viewBox="0 0 16 16"><path d="M4 6.4 8 10.4l4-4"/></symbol>
+    <symbol id="plus" viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></symbol>
+    <symbol id="up" viewBox="0 0 16 16"><path d="M8 12.8V3.4M4.4 7 8 3.4 11.6 7"/></symbol>
+    <symbol id="x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+  </defs>
+</svg>
+
+<div class="win">
+  <aside class="side">
+    <div class="top">
+      <span class="ib"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2.2"/><path d="M6.2 3v10"/></svg></span>
+      <span class="ib"><svg class="ic" viewBox="0 0 16 16"><path d="M9.8 3.5 5.3 8l4.5 4.5"/></svg></span>
+      <span class="ib off"><svg class="ic" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></svg></span>
+      <span class="ib"><svg class="ic" viewBox="0 0 16 16"><path d="M12.6 8.4A4.7 4.7 0 1 1 11.2 4.6M12.4 2.6v2.6H9.8"/></svg></span>
+      <span class="grow"></span>
+      <span class="wb"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></span>
+      <span class="wb"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.5"/></svg></span>
+      <span class="wb"><svg viewBox="0 0 10 10"><path d="m.5.5 9 9M9.5.5l-9 9"/></svg></span>
+    </div>
+    <div class="url" data-state="a b typed newth"><img class="fv" src="composer/fav/rust-lang.org.png" alt=""><span class="t">doc.rust-lang.org/book/ch04-01</span></div>
+    <div class="url" data-state="thread"><svg class="ic tm" viewBox="0 0 24 24" style="color:var(--accent-ink);width:14px;height:14px"><use href="#spool"/></svg><span class="t">New thread</span></div>
+
+    <div class="space"><span class="sw"></span><span>Personal</span></div>
+    <div class="row newtab"><svg class="ic"><use href="#plus"/></svg><span class="t">New tab</span></div>
+    <div class="divider"><span>Today</span><hr></div>
+    <div class="list">
+      <div class="row on thread" data-state="thread">
+        <span class="tg"><svg class="ic tm" viewBox="0 0 24 24"><use href="#spool"/></svg></span>
+        <span class="t">New thread</span>
+      </div>
+      <div class="row">
+        <img class="fv" src="composer/logo/claude.svg" alt="">
+        <span class="t" style="font-weight:600">File the favicon bug</span>
+        <span class="need"><i></i></span>
+      </div>
+      <div class="row" data-state="a b typed newth" style="font-weight:600"><img class="fv" src="composer/logo/codex-light.svg" alt=""><span class="t">Index fund growth</span></div>
+      <div class="row on" data-state="a b typed newth"><img class="fv" src="composer/fav/rust-lang.org.png" alt=""><span class="t">Understanding Ownership</span></div>
+      <div class="row" data-state="thread"><img class="fv" src="composer/fav/rust-lang.org.png" alt=""><span class="t">Understanding Ownership</span></div>
+      <div class="row"><img class="fv" src="composer/fav/github.com.png" alt=""><span class="t">Fix flaky login test · PR #214</span></div>
+      <div class="row"><img class="fv" src="composer/fav/vercel.com.png" alt=""><span class="t">Redeploy studi</span></div>
+      <div class="row"><img class="fv" src="composer/fav/stackoverflow.com.png" alt=""><span class="t">Favicon not showing in Chrome</span></div>
+      <div class="row"><img class="fv" src="composer/fav/youtube.com.png" alt=""><span class="t">Lo-fi beats to study to</span></div>
+    </div>
+    <span class="grow"></span>
+    <div class="foot">
+      <span class="ib"><svg class="ic" viewBox="0 0 16 16"><rect x="2.4" y="3" width="3" height="10" rx=".9"/><rect x="6.4" y="3" width="3" height="10" rx=".9"/><path d="m9.2 4.7 2.2-.6c.4-.1.8.1.9.5l2 7.3c.1.4-.1.8-.5.9l-2.2.6c-.4.1-.8-.1-.9-.5l-2-7.3c-.1-.4.1-.8.5-.9z"/></svg></span>
+      <span class="grow"></span>
+      <div class="spaces"><span class="sp on" style="--c:42"><i></i></span><span class="sp" style="--c:250"><i></i></span><span class="sp" style="--c:155"><i></i></span></div>
+      <span class="grow"></span>
+      <span class="ib"><svg class="ic"><use href="#plus"/></svg></span>
+    </div>
+  </aside>
+
+  <main class="page">
+    <!-- The page the bar opened over. -->
+    <div data-state="a b typed newth">
+      <div class="site"><img src="composer/fav/rust-lang.org.png" alt="">The Rust Programming Language<span>Chapter 4</span></div>
+      <div class="art">
+        <h1>What Is Ownership?</h1>
+        <p><i>Ownership</i> is a set of rules that govern how a Rust program manages memory. All programs have to manage the way they use a computer’s memory while running. Some languages have garbage collection that regularly looks for no-longer-used memory as the program runs.</p>
+        <p>Because ownership is a new concept for many programmers, it does take some time to get used to. The good news is that the more experienced you become with Rust and the rules of the ownership system, the easier you’ll find it to naturally develop code that is safe and efficient.</p>
+        <div class="box"></div>
+        <p>When you understand ownership, you’ll have a solid foundation for understanding the features that make Rust unique. In this chapter, you’ll learn ownership by working through some examples that focus on a very common data structure: strings.</p>
+      </div>
+    </div>
+
+    <!-- After Enter on New thread: the thread page, nothing sent yet. -->
+    <div data-state="thread">
+      <div class="ptop"><span class="crumb"><span>Personal</span><svg class="ic"><use href="#chev"/></svg><span>Threads</span><svg class="ic"><use href="#chev"/></svg><b>New thread</b></span></div>
+      <div class="compose">
+        <h1>What should Sol do?</h1>
+        <p class="sub">It works in its own tabs and asks before it sends or buys anything.</p>
+        <div class="prompt">
+          <div class="text"><span class="caret"></span>Ask, or give it a job</div>
+          <div class="bot">
+            <span class="chip box"><svg class="ic" style="width:12px;height:12px;color:var(--ink-3)"><use href="#plus"/></svg><img class="fv" src="composer/fav/rust-lang.org.png" alt="">Understanding Ownership</span>
+            <span class="chip"><svg class="ic" style="width:14px;height:14px;color:var(--ink-3)"><use href="#plus"/></svg>Tabs or files</span>
+            <span class="grow"></span>
+            <span class="chip"><svg class="tm" viewBox="0 0 24 24"><use href="#spool"/></svg>Sol<svg class="ic sm"><use href="#down"/></svg></span>
+            <span class="send"><svg class="ic"><use href="#up"/></svg></span>
+          </div>
+        </div>
+        <div class="recent">
+          <div class="sec">Recent threads</div>
+          <div class="r"><svg class="spool tm" viewBox="0 0 24 24"><use href="#spool"/></svg><span class="main"><span class="ttl" style="color:var(--ink)">File the favicon bug</span></span><span class="kind waits"><span class="dot"></span>Needs you</span></div>
+          <div class="r"><svg class="spool tm" viewBox="0 0 24 24"><use href="#spool"/></svg><span class="main"><span class="ttl" style="color:var(--ink)">Compare Rust web frameworks</span></span><span class="kind">Yesterday</span></div>
+          <div class="r"><svg class="spool tm" viewBox="0 0 24 24"><use href="#spool"/></svg><span class="main"><span class="ttl" style="color:var(--ink)">Plan the Lisbon weekend</span></span><span class="kind">Dec 5</span></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- A: empty, favorites kept as one even row, then Recent (tabs and threads). -->
+  <div class="bar" data-state="a">
+    <div class="field"><svg class="ic"><use href="#search"/></svg><span class="q ph"><span class="caret" style="background:var(--accent);display:inline-block;width:1.5px;height:20px;margin:0 2px -4px 0"></span>Search, open a tab or thread, or type a command</span></div>
+    <div class="hair"></div>
+    <div class="favs">
+      <div class="fav"><span class="plate"><img class="fv" src="composer/fav/github.com.png" alt=""></span><span>GitHub</span></div>
+      <div class="fav"><span class="plate"><img class="fv" src="composer/fav/mail.google.com.ico" alt=""></span><span>Gmail</span></div>
+      <div class="fav"><span class="plate"><img class="fv" src="composer/fav/calendar.google.com.ico" alt=""></span><span>Calendar</span></div>
+      <div class="fav"><span class="plate"><img class="fv" src="composer/fav/figma.com.png" alt=""></span><span>Figma</span></div>
+      <div class="fav"><span class="plate"><img class="fv" src="composer/fav/claude.ai.png" alt=""></span><span>Claude</span></div>
+      <div class="fav"><span class="plate"><img class="fv" src="composer/fav/canvas.instructure.com.png" alt=""></span><span>Canvas</span></div>
+    </div>
+    <div class="list" style="padding-top:2px">
+      <div class="sec">Recent</div>
+      <div class="r sel thread"><svg class="spool tm" viewBox="0 0 24 24"><use href="#spool"/></svg><span class="main"><span class="ttl">File the favicon bug</span></span><span class="kind waits"><span class="dot"></span>Needs you</span><span class="act">Open thread <span class="kbd"><svg class="ic" style="width:12px;height:12px"><use href="#enter"/></svg></span></span></div>
+      <div class="r"><img class="fv" src="composer/fav/github.com.png" alt=""><span class="main"><span class="ttl">Fix flaky login test · PR #214</span><span class="host">github.com</span></span><span class="kind">Tab</span></div>
+      <div class="r"><img class="fv" src="composer/fav/vercel.com.png" alt=""><span class="main"><span class="ttl">Redeploy studi</span><span class="host">vercel.com</span></span><span class="kind">Tab</span></div>
+      <div class="r"><img class="fv" src="composer/fav/docs.rs.png" alt=""><span class="main"><span class="ttl">tokio::sync::Mutex</span><span class="host">docs.rs</span></span><span class="kind">Closed 9:42 PM</span></div>
+    </div>
+    <div class="bfoot"><span class="h"><span class="kbd">&gt;</span>Commands</span><span class="h"><span class="kbd">Ctrl H</span>Library</span></div>
+  </div>
+
+  <!-- B: empty, no favorites (the sidebar has them): one Recent list. -->
+  <div class="bar" data-state="b">
+    <div class="field"><svg class="ic"><use href="#search"/></svg><span class="q ph"><span class="caret" style="background:var(--accent);display:inline-block;width:1.5px;height:20px;margin:0 2px -4px 0"></span>Search, or go to a tab or thread</span></div>
+    <div class="hair"></div>
+    <div class="list">
+      <div class="sec">Recent</div>
+      <div class="r th sel"><img class="logo" src="composer/logo/codex-light.svg" alt=""><span class="main"><span class="ttl">Index fund growth</span><span class="st"><span class="spin"></span>Reading Wikipedia</span></span><span class="stack"><img class="fv" src="composer/fav/en.wikipedia.org.png" alt=""><img class="fv" src="composer/fav/nytimes.com.png" alt=""><img class="fv" src="composer/fav/reddit.com.png" alt=""></span><span class="act">Go to thread <span class="kbd"><svg class="ic" style="width:12px;height:12px"><use href="#enter"/></svg></span></span></div>
+      <div class="r th"><img class="logo" src="composer/logo/claude.svg" alt=""><span class="main"><span class="ttl">File the favicon bug</span><span class="st waits"><span class="dot"></span>Needs you</span></span><span class="stack"><img class="fv" src="composer/fav/github.com.png" alt=""></span></div>
+      <div class="r"><img class="fv" src="composer/fav/github.com.png" alt=""><span class="main"><span class="ttl">Fix flaky login test · PR #214</span><span class="host">github.com</span></span><span class="kind">Tab</span></div>
+      <div class="r"><img class="fv" src="composer/fav/vercel.com.png" alt=""><span class="main"><span class="ttl">Redeploy studi</span><span class="host">vercel.com</span></span><span class="kind">Tab</span></div>
+      <div class="r"><img class="fv" src="composer/fav/youtube.com.png" alt=""><span class="main"><span class="ttl">Lo-fi beats to study to</span><span class="host">youtube.com</span></span><span class="kind">Tab</span></div>
+      <div class="sec">Closed</div>
+      <div class="r"><img class="fv" src="composer/fav/docs.rs.png" alt=""><span class="main"><span class="ttl">tokio::sync::Mutex</span><span class="host">docs.rs</span></span><span class="kind">9:42 PM</span></div>
+      <div class="r"><img class="fv" src="composer/fav/news.ycombinator.com.png" alt=""><span class="main"><span class="ttl">Show HN: A browser drawn with GPUI</span><span class="host">news.ycombinator.com</span></span><span class="kind">9:30 PM</span></div>
+    </div>
+    <div class="bfoot"><span class="h"><span class="kbd">&gt;</span>Commands</span><span class="h"><span class="kbd">Ctrl H</span>Library</span></div>
+  </div>
+
+  <div class="bar" data-state="typed">
+    <div class="field"><svg class="ic"><use href="#search"/></svg><span class="q">fav<span class="caret"></span></span></div>
+    <div class="hair"></div>
+    <div class="list">
+      <div class="r hit th sel"><span class="badge"><img class="logo" src="composer/logo/claude.svg" alt=""></span><span class="two"><b>File the favicon bug</b><small><span class="st waits"><span class="dot"></span>Needs you</span> · waiting for your OK on github.com</small></span><span class="stack"><img class="fv" src="composer/fav/github.com.png" alt=""></span><span class="act">Go to thread <span class="kbd"><svg class="ic" style="width:12px;height:12px"><use href="#enter"/></svg></span></span></div>
+      <div class="r"><img class="fv" src="composer/fav/stackoverflow.com.png" alt=""><span class="main"><span class="ttl">Favicon not showing in Chrome</span><span class="host">stackoverflow.com</span></span><span class="kind">Tab</span></div>
+      <div class="r"><img class="fv" src="composer/fav/github.com.png" alt=""><span class="main"><span class="ttl">Favicons go blank after sleep · Issue #212</span><span class="host">github.com</span></span><span class="kind">History</span></div>
+      <div class="r"><svg class="ic" style="color:var(--ink-3)"><use href="#search"/></svg><span class="main"><span class="ttl">fav</span><span class="host">Google</span></span><span class="kind">Search</span></div>
+      <div class="r"><svg class="ic" style="color:var(--ink-3)"><use href="#search"/></svg><span class="main"><span class="ttl">favicon generator</span></span><span class="kind">Search</span></div>
+    </div>
+    <div class="bfoot"><span class="h"><span class="kbd">Alt Enter</span>Open in a new tab</span></div>
+  </div>
+
+  <div class="bar" data-state="newth">
+    <div class="field"><svg class="ic"><use href="#search"/></svg><span class="q">new th<span class="fill">read</span></span></div>
+    <div class="hair"></div>
+    <div class="list">
+      <div class="r hit new sel"><span class="badge ai"><svg class="tm" viewBox="0 0 24 24"><use href="#spool"/></svg></span><span class="two"><b>New thread</b><small>Opens a thread page. You write the prompt there.</small></span><span class="act">Start <span class="kbd"><svg class="ic" style="width:12px;height:12px"><use href="#enter"/></svg></span></span></div>
+      <div class="sec">Threads</div>
+      <div class="r th"><img class="logo" src="composer/logo/codex-light.svg" alt=""><span class="main"><span class="ttl">Index fund growth</span><span class="st"><span class="spin"></span>Reading Wikipedia</span></span><span class="stack"><img class="fv" src="composer/fav/en.wikipedia.org.png" alt=""><img class="fv" src="composer/fav/nytimes.com.png" alt=""><img class="fv" src="composer/fav/reddit.com.png" alt=""></span></div>
+      <div class="r th"><img class="logo" src="composer/logo/claude.svg" alt=""><span class="main"><span class="ttl">File the favicon bug</span><span class="st waits"><span class="dot"></span>Needs you</span></span><span class="stack"><img class="fv" src="composer/fav/github.com.png" alt=""></span></div>
+      <div class="r th"><img class="logo" src="composer/logo/claude.svg" alt=""><span class="main"><span class="ttl">Rust web frameworks</span><span class="st">Done · yesterday</span></span><span class="stack"><img class="fv" src="composer/fav/docs.rs.png" alt=""><img class="fv" src="composer/fav/github.com.png" alt=""></span></div>
+    </div>
+    <div class="bfoot"><span class="h"><span class="kbd">Tab</span>Complete</span></div>
+  </div>
+</div>
+
+<script>
+const state = new URLSearchParams(location.search).get("state") || "a";
+for (const el of document.querySelectorAll("[data-state]")) {
+  if (el.dataset.state.split(" ").includes(state)) el.style.display = el.classList.contains("bar") ? "block" : (el.classList.contains("row") || el.classList.contains("url") ? "flex" : "block");
+}
+</script>
+</body>
+</html>

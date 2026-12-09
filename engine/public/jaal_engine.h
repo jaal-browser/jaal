@@ -435,12 +435,12 @@ typedef struct jaal_engine_api {
   // Added in 1.8.
   // The recent downloads of `window`'s profile, newest first, as a JSON
   // array (UTF-8, not NUL-terminated). Each has: "id" (for download_act),
-  // "name" (the file's name), "host" (where it came from), "state"
-  // ("in_progress", "complete", "cancelled" or "interrupted"), "paused",
-  // "received" and "total" (bytes; total 0 when unknown), "seconds_left"
-  // (-1 when unknown), "dangerous" (Chrome holds it until download_act
-  // keeps or discards it), "can_resume", "file_exists" and, from Dec 2026
-  // engines, "started" (Unix seconds). Sizes work as in extensions_list.
+  // "name", "host" (where it came from), "state" ("in_progress", "complete",
+  // "cancelled" or "interrupted"), "paused", "received" and "total" (bytes;
+  // total 0 when unknown), "seconds_left" (-1 when unknown), "dangerous"
+  // (held until download_act keeps or discards it), "can_resume",
+  // "file_exists" and, from Dec 2026 engines, "started" (Unix seconds) and
+  // "path" (empty until Chrome picks it). Sizes work as in extensions_list.
   jaal_status (*downloads_list)(jaal_handle window,
                                 char* json,
                                 uint32_t json_size,

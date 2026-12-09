@@ -232,7 +232,11 @@ mod tests {
         // Lists first, so a pin that won't load can't stop the rest.
         std::fs::write(pinned.join("A broken app.lnk"), b"not a link").expect("a broken pin");
         make_pin(&pinned.join("jaal (2).lnk"), &chrome, "");
-        make_pin(&pinned.join("Profile 1.lnk"), &chrome, "--profile-directory=\"Profile 1\"");
+        make_pin(
+            &pinned.join("Profile 1.lnk"),
+            &chrome,
+            "--profile-directory=\"Profile 1\"",
+        );
         make_pin(&pinned.join("Web app.lnk"), &chrome, "--app-id=abc");
         make_pin(&pinned.join("Other.lnk"), &other, "");
 
@@ -252,7 +256,10 @@ mod tests {
             ("--profile-directory=\"Profile 1\"", JAAL_ID)
         );
         assert!(same_path(&web_app.0, &launcher), "{}", web_app.0.display());
-        assert_eq!((web_app.1.as_str(), web_app.2.as_str()), ("--app-id=abc", ""));
+        assert_eq!(
+            (web_app.1.as_str(), web_app.2.as_str()),
+            ("--app-id=abc", "")
+        );
         assert!(same_path(&untouched.0, &other), "{}", untouched.0.display());
         assert_eq!(untouched.2, "");
     }

@@ -326,7 +326,7 @@ unsafe extern "C" fn fake_tab_find_stop(tab: sys::jaal_handle) -> sys::jaal_stat
     sys::jaal_status::JAAL_OK
 }
 
-const FAKE_DOWNLOADS: &str = r#"[{"id":7,"name":"report.pdf","host":"example.com","state":"in_progress","paused":false,"received":1048576.0,"total":4194304.0,"seconds_left":12,"dangerous":false,"can_resume":true,"file_exists":true},{"id":3,"name":"setup.exe","host":"files.example","state":"in_progress","paused":false,"received":0.0,"total":0.0,"seconds_left":-1,"dangerous":true,"can_resume":false,"file_exists":true}]"#;
+const FAKE_DOWNLOADS: &str = r#"[{"id":7,"name":"report.pdf","host":"example.com","state":"in_progress","paused":false,"received":1048576.0,"total":4194304.0,"seconds_left":12,"dangerous":false,"can_resume":true,"file_exists":true,"path":"D:\\report.pdf"},{"id":3,"name":"setup.exe","host":"files.example","state":"in_progress","paused":false,"received":0.0,"total":0.0,"seconds_left":-1,"dangerous":true,"can_resume":false,"file_exists":true}]"#;
 
 unsafe extern "C" fn fake_downloads_list(
     _window: sys::jaal_handle,
@@ -1560,8 +1560,8 @@ fn downloads_are_listed_with_unknowns_as_none_and_actions_reach_the_engine() {
     assert_eq!(downloads[0].name, "report.pdf");
     assert_eq!(downloads[0].state, DownloadState::InProgress);
     assert_eq!(downloads[0].seconds_left, Some(12));
-    assert_eq!(downloads[0].received, 1048576.0);
-    assert_eq!(downloads[1].seconds_left, None);
+    assert_eq!((downloads[0].received, &*downloads[0].path), (1048576.0, r"D:\report.pdf"));
+    assert_eq!((downloads[1].seconds_left, &*downloads[1].path), (None, ""));
     assert!(downloads[1].dangerous);
     RECORD.with_borrow(|r| {
         assert_eq!(

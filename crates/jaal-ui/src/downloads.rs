@@ -133,6 +133,7 @@ mod tests {
             can_resume: false,
             file_exists: true,
             started: 0.,
+            path: String::new(),
         }
     }
 

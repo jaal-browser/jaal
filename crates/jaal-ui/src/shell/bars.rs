@@ -8,6 +8,27 @@ use crate::command_bar::{BarContext, BarMode, CommandBar, fit::Fit};
 use crate::composer::{Entry, Source};
 use crate::{find_bar::FindBar, log, overlay::Hosted, sidebar::Place};
 
+/// Readies the window's bar: Chrome's composer catalog, and its address-bar
+/// providers. The first suggestion query builds the providers, and with them
+/// the history index that matches words inside visited addresses and titles.
+/// That index loads from the history database in the background, so the
+/// first query of a session finished without those matches and nothing asked
+/// again. Building it as the window opens, with nothing typed and so nothing
+/// sent to the search engine, starts that load when Chrome's own omnibox
+/// does. A private window has no history to load and skips it.
+pub(super) fn prepare(
+    engine: jaal_engine::Engine,
+    window: jaal_engine::Window,
+) -> Result<(), jaal_engine::Error> {
+    let composer = engine.refresh_composer(window);
+    if !matches!(composer, Err(jaal_engine::Error::Denied))
+        && engine.suggest(window, "", 0, true).is_ok()
+    {
+        let _ = engine.stop_suggesting(window);
+    }
+    composer
+}
+
 impl Shell {
     fn ask_available(&self) -> bool {
         self.settings.ai.threads_on() && self.ai.available()

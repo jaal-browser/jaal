@@ -565,7 +565,7 @@ impl Shell {
         .detach();
 
         log(&format!("ui: {} test rows", config.fake_rows));
-        let composer_access = engine.refresh_composer(engine_window);
+        let composer_access = bars::prepare(engine, engine_window);
         let private_window = matches!(composer_access, Err(jaal_engine::Error::Denied));
         let learning_profile = composer_access.ok().and(profile_dir.as_deref());
         let mut this = Self {

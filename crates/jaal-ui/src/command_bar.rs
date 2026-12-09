@@ -625,14 +625,13 @@ impl CommandBar {
                 .timer(std::time::Duration::from_millis(20))
                 .await;
             let _ = bar.update(cx, |bar, _| {
-                if let Err(error) = bar.engine.suggest(
+                let asked = bar.engine.suggest(
                     bar.engine_window,
                     &bar.typed,
                     bar.typed.len(),
                     bar.prevent_inline,
-                ) {
-                    log(&format!("ui: suggestions: {error}"));
-                }
+                );
+                log(&format!("ui: asked Chrome for {:?}: {asked:?}", bar.typed));
             });
         }));
     }

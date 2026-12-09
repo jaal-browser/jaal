@@ -45,6 +45,8 @@ pub mod text {
 
     /// Meta under or beside a title, section headers, counts, shortcuts.
     pub const CAPTION: f32 = 12.;
+    /// A count pill or a model's short name at a sidebar row's end.
+    pub const BADGE: f32 = 11.;
     /// Rows, buttons, fields and menus: the sidebar's row size.
     pub const BODY: f32 = 13.5;
     /// The title of a panel, a dialog or an empty state.
@@ -98,6 +100,11 @@ pub mod size {
 pub trait TypeScale: Styled + Sized {
     fn caption(self) -> Self {
         self.text_size(px(text::CAPTION)).line_height(px(16.))
+    }
+    fn badge_text(self) -> Self {
+        self.text_size(px(text::BADGE))
+            .line_height(px(14.))
+            .font_weight(text::STRONG)
     }
     fn body(self) -> Self {
         self.text_size(px(text::BODY)).line_height(px(20.))

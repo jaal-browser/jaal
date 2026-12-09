@@ -20,6 +20,8 @@
 //! - `JAAL_UI_VAULT_DEMO` (mock only): `picker`, `card`, `access` or
 //!   `activity` shows that vault surface with sample data
 //!   (shell/vault_ops.rs).
+//! - `JAAL_UI_THREAD_DEMO` (mock only): `run` or `collapsed` puts threads
+//!   and their agents' tabs in the sidebar (shell/thread_ops/demo.rs).
 //! - Setup (onboarding/), which a fresh profile shows before the browser
 //!   window unless `--jaal-skip-setup` is passed: `JAAL_UI_FAKE_IMPORT=1`
 //!   lists the design's fake browsers (`JAAL_UI_FAKE_IMPORT_MS`, how long

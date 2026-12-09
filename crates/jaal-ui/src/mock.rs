@@ -100,6 +100,15 @@ fn open_browser(
         })
         .detach();
     }
+    if let Ok(which) = std::env::var("JAAL_UI_THREAD_DEMO") {
+        cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(800))
+                .await;
+            let _ = handle.update(cx, |shell, _, cx| shell.thread_demo(&which, cx));
+        })
+        .detach();
+    }
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     if background() {
         #[cfg(target_os = "macos")]

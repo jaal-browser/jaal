@@ -1,11 +1,292 @@
+//! A thread's row in Today and the tabs its agent works in, hung off a rail
+//! under it. The group folds to a count and unfolds again
+//! (docs/design/2026-12-08/thread.html, states `run` and `collapsed`).
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+use gpui::{Animation, AnimationExt, PathBuilder, Rgba, SharedString, canvas, point};
+
 use super::*;
-use crate::theme::TypeScale;
+use crate::motion;
+use crate::shell::sidebar_view::ROW;
+use crate::theme::{Theme, radius, size};
+use crate::thread_browser_view::{TabWork, fixture_target};
+
+const CHILD_ROW: f32 = 32.;
+const CHILD_GAP: f32 = 2.;
+/// The rail sits under the thread's 16 px icon, which starts 9 px in.
+const RAIL_INSET: f32 = 16.;
+const RAIL_TO_ROW: f32 = 9.;
+const RAIL_WIDTH: f32 = 1.5;
+const THREAD_ROW: &str = "thread-row";
+
+/// Which threads have their tabs folded under their row, for this session.
+#[derive(Default)]
+pub(in crate::shell) struct ThreadGroups {
+    collapsed: HashSet<String>,
+    /// When each thread last folded or unfolded, and how many times: each
+    /// toggle starts its animation afresh.
+    toggled: HashMap<String, (Instant, usize)>,
+    /// The tab each thread's agent acted in last. Between two calls the agent
+    /// is in no tab, and the mark stays where it was instead of blinking.
+    here: RefCell<HashMap<String, Tab>>,
+}
+
+/// What a thread's row says at its right end.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Status {
+    /// A tab waits for an approval or a sign-in.
+    NeedsYou,
+    Working,
+    Idle,
+}
+
+/// The thread's group is folding or unfolding: the animation's key and its
+/// start and end, 0 folded and 1 open.
+struct Fold {
+    key: (SharedString, usize),
+    preset: motion::Preset,
+    from: f32,
+    to: f32,
+}
 
 impl Shell {
-    pub(super) fn browser_thread_tabs(
+    pub(in crate::shell) fn thread_tabs_collapsed(&self, thread: &str) -> bool {
+        self.drag.thread_groups.collapsed.contains(thread)
+    }
+
+    pub(in crate::shell) fn toggle_thread_tabs(&mut self, thread: &str, cx: &mut Context<Self>) {
+        let groups = &mut self.drag.thread_groups;
+        let collapsed = !groups.collapsed.remove(thread);
+        if collapsed {
+            groups.collapsed.insert(thread.to_owned());
+        }
+        let count = groups.toggled.get(thread).map_or(0, |(_, count)| count + 1);
+        groups
+            .toggled
+            .insert(thread.to_owned(), (Instant::now(), count));
+        log(&format!(
+            "ui: thread tabs {}",
+            if collapsed { "collapsed" } else { "expanded" }
+        ));
+        // The folded rows leave the tree once their animation is over.
+        let wait = fold_preset(collapsed).duration;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(motion::duration(wait) + Duration::from_millis(16))
+                .await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn fold(&self, thread: &str) -> Option<Fold> {
+        let (at, count) = *self.drag.thread_groups.toggled.get(thread)?;
+        let collapsed = self.thread_tabs_collapsed(thread);
+        let preset = fold_preset(collapsed);
+        (at.elapsed() < motion::duration(preset.duration)).then(|| {
+            let (from, to) = if collapsed { (1., 0.) } else { (0., 1.) };
+            Fold {
+                key: (format!("thread-fold-{thread}").into(), count),
+                preset,
+                from,
+                to,
+            }
+        })
+    }
+
+    fn thread_status(&self, thread: &str) -> Status {
+        let mut tabs = self
+            .thread_browser
+            .tabs
+            .values()
+            .filter(|owned| owned.thread == thread)
+            .peekable();
+        // An agent's tabs last as long as its run, so a thread with any is
+        // at work.
+        if tabs.peek().is_none() {
+            return if self.browser_run_going(thread) {
+                Status::Working
+            } else {
+                Status::Idle
+            };
+        }
+        if tabs.any(|owned| owned.sign_in.is_some() || !owned.approvals.is_empty()) {
+            Status::NeedsYou
+        } else {
+            Status::Working
+        }
+    }
+
+    /// The thread's row, then its tabs on the rail and the tabs the user put
+    /// with it. Folded, only the row shows, with a count of the tabs.
+    pub(super) fn thread_group(
+        &self,
+        thread: &Thread,
+        owned: Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let agents = self.agent_tab_rows(thread, cx);
+        let tabs = agents.len() + owned.len();
+        let collapsed = self.thread_tabs_collapsed(&thread.id);
+        let fold = self.fold(&thread.id);
+        let full = rail_height(agents.len()) + owned.len() as f32 * ROW;
+        let body = (tabs > 0 && (!collapsed || fold.is_some())).then(|| {
+            let content = div()
+                .flex()
+                .flex_col()
+                .when(!agents.is_empty(), |content| {
+                    content.child(rail(&self.theme).children(agents))
+                })
+                .when(!owned.is_empty(), |content| {
+                    content.child(div().pl(px(12.)).children(owned))
+                });
+            match fold {
+                Some(Fold {
+                    key,
+                    preset,
+                    from,
+                    to,
+                }) => div()
+                    .overflow_hidden()
+                    .child(content)
+                    .with_animation(key, preset.animation(), move |body, t| {
+                        let open = motion::mix(from, to, preset.ease(t)).clamp(0., 1.);
+                        body.h(px(full * open)).opacity(open)
+                    })
+                    .into_any_element(),
+                None => content.into_any_element(),
+            }
+        });
+        div()
+            .flex()
+            .flex_col()
+            .child(self.thread_row(thread, tabs, collapsed, cx))
+            .children(body)
+            .into_any_element()
+    }
+
+    fn thread_row(
+        &self,
+        thread: &Thread,
+        tabs: usize,
+        collapsed: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = &self.theme;
+        let id = thread.id.clone();
+        let selected = self
+            .selected_thread
+            .as_ref()
+            .is_some_and(|selected| selected.id == id);
+        let status = match self.thread_status(&id) {
+            Status::NeedsYou => Some(needs_you(theme)),
+            Status::Working => Some(spinner(theme)),
+            Status::Idle => None,
+        };
+        let (raised, shadow, hover) = (theme.raised, theme.raised_shadow.clone(), theme.fill_hover);
+        div()
+            .id(SharedString::from(format!("ai-thread-row-{id}")))
+            .group(THREAD_ROW)
+            .relative()
+            .h(px(ROW))
+            .flex_none()
+            .px(px(9.))
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .rounded(px(10.))
+            .body()
+            .text_color(theme.ink)
+            .when(selected, |row| row.bg(raised).shadow(shadow))
+            .when(!selected, |row| row.hover(move |row| row.bg(hover)))
+            .children(fixture_target("thread"))
+            .children(crate::overlay::trace_ai_off_target("sidebar thread"))
+            .child(ai::model_menu::logo(&thread.provider, theme.dark, size::ICON))
+            .child(div().flex_1().min_w_0().truncate().strong().child(thread.title.clone()))
+            .children(status)
+            .when(tabs > 0, |row| {
+                row.child(self.thread_tabs_toggle(&id, tabs, collapsed, cx))
+            })
+            .on_click(cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)))
+    }
+
+    /// The chevron that folds the group, or the count of its tabs while it is
+    /// folded; hovering the row shows the chevron in the count's place.
+    fn thread_tabs_toggle(
         &self,
         thread: &str,
-    ) -> Vec<crate::thread_browser_view::TabWork> {
+        tabs: usize,
+        collapsed: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = &self.theme;
+        let chevron = |path| {
+            svg()
+                .path(path)
+                .size(px(12.))
+                .flex_none()
+                .text_color(theme.ink_3)
+        };
+        let label = format!("thread-tabs {tabs}");
+        let thread = thread.to_owned();
+        div()
+            .id(SharedString::from(format!("thread-tabs-toggle-{thread}")))
+            .relative()
+            .h(px(18.))
+            .min_w(px(18.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .map(|slot| {
+                if collapsed {
+                    slot.child(
+                        div()
+                            .h(px(18.))
+                            .min_w(px(18.))
+                            .px(px(6.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(9.))
+                            .bg(theme.fill)
+                            .text_color(theme.ink_2)
+                            .badge_text()
+                            .debug_selector(move || label)
+                            .group_hover(THREAD_ROW, |pill| pill.opacity(0.))
+                            .child(tabs.to_string()),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .opacity(0.)
+                            .group_hover(THREAD_ROW, |over| over.opacity(1.))
+                            .child(chevron(icons::CHEVRON)),
+                    )
+                } else {
+                    slot.child(chevron(icons::CHEVRON_DOWN))
+                }
+            })
+            .debug_selector(|| "thread-tabs-toggle".into())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_thread_tabs(&thread, cx);
+            }))
+            .into_any_element()
+    }
+}
+
+impl Shell {
+    pub(in crate::shell) fn browser_thread_tabs(&self, thread: &str) -> Vec<TabWork> {
         self.thread_browser
             .tabs
             .iter()
@@ -32,7 +313,7 @@ impl Shell {
                         title => title.to_owned(),
                     },
                 );
-                Some(crate::thread_browser_view::TabWork {
+                Some(TabWork {
                     tab,
                     title,
                     icon: row
@@ -46,71 +327,324 @@ impl Shell {
             .collect()
     }
 
-    pub(super) fn agent_tab_rows(
-        &self,
-        thread_id: &str,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        self.browser_thread_tabs(thread_id)
-            .into_iter()
+    /// The agent's tabs in the sidebar's tab order.
+    fn agent_tab_rows(&self, thread: &Thread, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut tabs = self.browser_thread_tabs(&thread.id);
+        tabs.sort_by_key(|work| {
+            let place = self.strip.iter().position(|tab| *tab == work.tab);
+            (place.unwrap_or(usize::MAX), tab_element_id(work.tab))
+        });
+        let here = self.agent_here(&thread.id, &tabs);
+        let who: SharedString = self.model_short_name(&thread.provider).into();
+        tabs.into_iter()
             .map(|work| {
-                let tab = work.tab;
-                let thread_id = thread_id.to_owned();
-                let status = if work.sign_in.is_some() {
-                    "Wants to sign in"
-                } else if work.paused {
-                    "You took over"
-                } else if work.approvals.is_empty() {
-                    "Agent tab"
-                } else {
-                    "Waiting for approval"
-                };
-                div()
-                    .id(gpui::SharedString::from(format!(
-                        "agent-tab-{}",
-                        tab_element_id(tab)
-                    )))
-                    .relative()
-                    .ml(px(18.))
-                    .px(px(9.))
-                    .h(px(32.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(px(8.))
-                    .cursor_pointer()
-                    .caption()
-                    .text_color(self.theme.ink_2)
-                    .hover(|row| row.bg(self.theme.fill_hover))
-                    .child(crate::favicons::render(
-                        work.icon.as_ref(),
-                        crate::favicons::Ground::of(&self.theme),
-                        14.,
-                    ))
-                    .child(div().truncate().flex_1().child(work.title))
-                    .child(div().text_color(self.theme.ink_3).child(status))
-                    .children(crate::thread_browser_view::fixture_target("agent-tab"))
-                    .when(work.paused && work.approvals.is_empty(), |row| {
-                        row.child(
-                            div()
-                                .id(gpui::SharedString::from(format!(
-                                    "agent-tab-give-back-{}",
-                                    tab_element_id(tab)
-                                )))
-                                .relative()
-                                .px(px(4.))
-                                .underline()
-                                .child("Give back")
-                                .children(crate::thread_browser_view::fixture_target("give-back"))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.give_back_browser_tab(&thread_id, tab, cx);
-                                })),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| this.activate_tab(tab, cx)))
-                    .into_any_element()
+                let who = (here == Some(work.tab)).then(|| who.clone());
+                self.agent_tab_row(&thread.id, work, who, cx)
             })
             .collect()
+    }
+
+    /// The tab the agent is acting in: the one with a call under way, or the
+    /// last one that had one while the agent thinks.
+    fn agent_here(&self, thread: &str, tabs: &[TabWork]) -> Option<Tab> {
+        let acting = tabs
+            .iter()
+            .find(|work| {
+                self.thread_browser
+                    .tabs
+                    .get(&work.tab)
+                    .is_some_and(|owned| owned.active.is_some())
+            })
+            .map(|work| work.tab);
+        let mut here = self.drag.thread_groups.here.borrow_mut();
+        if let Some(tab) = acting {
+            here.insert(thread.to_owned(), tab);
+            return Some(tab);
+        }
+        here.get(thread)
+            .copied()
+            .filter(|tab| tabs.iter().any(|work| work.tab == *tab && !work.paused))
+    }
+
+    /// The thread's model as its lab names it for short: "Sol" for
+    /// GPT-6.2-Sol. Without the provider list, the lab's name.
+    fn model_short_name(&self, provider: &str) -> String {
+        let chosen = self.settings.ai.model(provider);
+        self.providers
+            .as_ref()
+            .and_then(|list| list.instance(provider))
+            .and_then(|instance| {
+                let models = &instance.models;
+                models
+                    .iter()
+                    .find(|model| model.id == chosen)
+                    .or_else(|| models.iter().find(|model| model.default))
+            })
+            .and_then(|model| short_name(&model.name))
+            .unwrap_or_else(|| lab_name(provider).into())
+    }
+
+    fn agent_tab_row(
+        &self,
+        thread: &str,
+        work: TabWork,
+        who: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = &self.theme;
+        let tab = work.tab;
+        let thread = thread.to_owned();
+        // Waiting on the user reads in the accent, like the row's dot.
+        let status = if work.sign_in.is_some() {
+            Some(("Wants to sign in", theme.accent_ink))
+        } else if work.paused {
+            Some(("You took over", theme.ink_3))
+        } else if work.approvals.is_empty() {
+            None
+        } else {
+            Some(("Needs approval", theme.accent_ink))
+        };
+        let hover = theme.fill_hover;
+        div()
+            .id(SharedString::from(format!(
+                "agent-tab-{}",
+                tab_element_id(tab)
+            )))
+            .debug_selector(move || format!("agent-tab {}", tab_element_id(tab)))
+            .relative()
+            .h(px(CHILD_ROW))
+            .flex_none()
+            .pl(px(RAIL_TO_ROW))
+            .pr(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .rounded(px(radius::MEDIUM))
+            .cursor_pointer()
+            .caption()
+            .text_color(if who.is_some() { theme.ink } else { theme.ink_2 })
+            .hover(move |row| row.bg(hover))
+            .child(elbow(theme))
+            .child(self.agent_favicon(&work, who.is_some()))
+            .child(div().flex_1().min_w_0().truncate().child(work.title))
+            .children(status.map(|(status, color)| {
+                div()
+                    .flex_shrink()
+                    .min_w_0()
+                    .max_w(gpui::relative(0.5))
+                    .truncate()
+                    .text_color(color)
+                    .child(status)
+            }))
+            .children(who.filter(|_| status.is_none()).map(|who| {
+                div()
+                    .flex_none()
+                    .badge_text()
+                    .text_color(theme.accent_ink)
+                    .child(who)
+            }))
+            .children(fixture_target("agent-tab"))
+            .when(work.paused && work.approvals.is_empty(), |row| {
+                row.child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "agent-tab-give-back-{}",
+                            tab_element_id(tab)
+                        )))
+                        .relative()
+                        .flex_none()
+                        .px(px(4.))
+                        .underline()
+                        .child("Give back")
+                        .children(fixture_target("give-back"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.give_back_browser_tab(&thread, tab, cx);
+                        })),
+                )
+            })
+            .on_click(cx.listener(move |this, _, _, cx| this.activate_tab(tab, cx)))
+            .into_any_element()
+    }
+
+    /// The page's icon, with an accent dot on the tab the agent is in.
+    fn agent_favicon(&self, work: &TabWork, here: bool) -> impl IntoElement {
+        let theme = &self.theme;
+        div()
+            .relative()
+            .size(px(size::ICON))
+            .flex_none()
+            .child(crate::favicons::render(
+                work.icon.as_ref(),
+                crate::favicons::Ground::of(theme),
+                size::ICON,
+            ))
+            .when(here, |icon| {
+                // The ring is the chrome's color, so the dot sits on the
+                // sidebar rather than on the icon.
+                icon.child(
+                    div()
+                        .absolute()
+                        .right(px(-4.5))
+                        .bottom(px(-4.5))
+                        .size(px(11.))
+                        .rounded_full()
+                        .bg(theme.chrome_top)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(div().size(px(8.)).rounded_full().bg(theme.accent)),
+                )
+            })
+    }
+}
+
+fn fold_preset(collapsed: bool) -> motion::Preset {
+    if collapsed {
+        motion::CLOSE
+    } else {
+        motion::OPEN
+    }
+}
+
+fn rail_height(rows: usize) -> f32 {
+    match rows {
+        0 => 0.,
+        rows => rows as f32 * CHILD_ROW + (rows - 1) as f32 * CHILD_GAP,
+    }
+}
+
+/// The column the agent's tabs hang in, with the rail down its left edge.
+fn rail(theme: &Theme) -> gpui::Div {
+    div()
+        .relative()
+        .ml(px(RAIL_INSET))
+        .pl(px(RAIL_TO_ROW))
+        .flex()
+        .flex_col()
+        .gap(px(CHILD_GAP))
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .top(px(2.))
+                .bottom(px(14.))
+                .w(px(RAIL_WIDTH))
+                .rounded(px(1.))
+                .bg(theme.line_strong),
+        )
+}
+
+/// The tick from the rail to a row, level with its icon's middle.
+fn elbow(theme: &Theme) -> impl IntoElement {
+    div()
+        .absolute()
+        .left(px(-RAIL_TO_ROW))
+        .top(px(CHILD_ROW / 2. - 1.))
+        .w(px(RAIL_TO_ROW - 1.))
+        .h(px(RAIL_WIDTH))
+        .bg(theme.line_strong)
+}
+
+fn needs_you(theme: &Theme) -> AnyElement {
+    div()
+        .size(px(18.))
+        .flex_none()
+        .rounded_full()
+        .bg(theme.accent_fill)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .size(px(12.))
+                .rounded_full()
+                .bg(theme.raised)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(div().size(px(8.)).rounded_full().bg(theme.accent)),
+        )
+        .into_any_element()
+}
+
+/// A ring with a turning arc. It holds still when the system reduces
+/// motion.
+fn spinner(theme: &Theme) -> AnyElement {
+    let (track, arc) = (theme.line, theme.ink_2);
+    if motion::reduced() {
+        return ring(track, arc, 0.).into_any_element();
+    }
+    div()
+        .size(px(14.))
+        .flex_none()
+        .with_animation(
+            "thread-spinner",
+            Animation::new(Duration::from_millis(900)).repeat(),
+            move |spinner, turn| spinner.child(ring(track, arc, turn)),
+        )
+        .into_any_element()
+}
+
+fn ring(track: Rgba, arc: Rgba, turn: f32) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let (x, y) = (f32::from(bounds.center().x), f32::from(bounds.center().y));
+            let radius = 7. - 1.75 / 2.;
+            let path = |from: f32, sweep: f32| {
+                let mut builder = PathBuilder::stroke(px(1.75));
+                let steps = 24;
+                for step in 0..=steps {
+                    let angle = from + sweep * step as f32 / steps as f32;
+                    let at = point(px(x + radius * angle.cos()), px(y + radius * angle.sin()));
+                    if step == 0 {
+                        builder.move_to(at);
+                    } else {
+                        builder.line_to(at);
+                    }
+                }
+                builder.build().ok()
+            };
+            let tau = std::f32::consts::TAU;
+            if let Some(path) = path(0., tau) {
+                window.paint_path(path, track);
+            }
+            if let Some(path) = path(turn * tau - tau * 0.375, tau / 4.) {
+                window.paint_path(path, arc);
+            }
+        },
+    )
+    .size(px(14.))
+    .flex_none()
+}
+
+fn lab_name(provider: &str) -> &'static str {
+    match provider {
+        "claude" => "Claude",
+        _ => "Codex",
+    }
+}
+
+/// A model's name for short: its last word with a letter in it, so
+/// "GPT-6.2-Sol" is "Sol" and "Claude Opus 4.5" is "Opus". A name that says
+/// only "Default" has none.
+fn short_name(name: &str) -> Option<String> {
+    name.split([' ', '-'])
+        .rev()
+        .find(|word| word.chars().any(char::is_alphabetic) && !word.eq_ignore_ascii_case("default"))
+        .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_names_keep_the_word_that_names_the_model() {
+        assert_eq!(short_name("GPT-6.2-Sol").as_deref(), Some("Sol"));
+        assert_eq!(short_name("Claude Opus 4.5").as_deref(), Some("Opus"));
+        assert_eq!(short_name("Haiku").as_deref(), Some("Haiku"));
+        assert_eq!(short_name("Default"), None);
     }
 }

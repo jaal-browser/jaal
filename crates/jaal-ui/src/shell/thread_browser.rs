@@ -118,6 +118,13 @@ impl Shell {
         self.thread_browser.tabs.contains_key(&tab)
     }
 
+    pub(super) fn browser_run_going(&self, thread: &str) -> bool {
+        self.thread_browser
+            .runs
+            .values()
+            .any(|run| run.thread == thread)
+    }
+
     pub(super) fn browser_thread_step(&self, thread: &str) -> Option<String> {
         self.thread_browser
             .runs

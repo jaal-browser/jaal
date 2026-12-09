@@ -1,4 +1,6 @@
-mod agent_rows;
+pub(super) mod agent_rows;
+#[cfg(feature = "mock")]
+mod demo;
 use std::time::Duration;
 
 use gpui::{AnyElement, AppContext, Context, div, prelude::*, px, svg};
@@ -464,13 +466,7 @@ impl Shell {
             .iter()
             .filter(|thread| !thread.closed && thread.space == self.layout.active_space)
             .map(|thread| {
-                let id = thread.id.clone();
-                let selected = self
-                    .selected_thread
-                    .as_ref()
-                    .is_some_and(|thread| thread.id == id);
-                let step = self.browser_thread_step(&thread.id);
-                let children: Vec<_> = self
+                let owned: Vec<_> = self
                     .owned_thread_tabs(thread)
                     .into_iter()
                     .filter(|tab| !self.is_agent_tab(*tab))
@@ -482,50 +478,7 @@ impl Shell {
                 div()
                     .flex()
                     .flex_col()
-                    .child(
-                        div()
-                            .id(gpui::SharedString::from(format!("ai-thread-row-{id}")))
-                            .relative()
-                            .h(px(36.))
-                            .flex_none()
-                            .px(px(9.))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .rounded(px(10.))
-                            .text_size(px(12.5))
-                            .text_color(self.theme.ink)
-                            .when(selected, |row| row.bg(self.theme.fill))
-                            .children(crate::thread_browser_view::fixture_target("thread"))
-                            .children(crate::overlay::trace_ai_off_target("sidebar thread"))
-                            .hover(|row| row.bg(self.theme.fill_hover))
-                            .child(
-                                svg()
-                                    .path(icons::FILE)
-                                    .size(px(15.))
-                                    .text_color(self.theme.accent_ink),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(thread.title.clone()),
-                            )
-                            .children(step.map(|step| {
-                                div()
-                                    .max_w(px(108.))
-                                    .truncate()
-                                    .caption()
-                                    .text_color(self.theme.ink_3)
-                                    .child(step)
-                            }))
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)),
-                            ),
-                    )
-                    .child(div().pl(px(12.)).children(children))
-                    .children(self.agent_tab_rows(&thread.id, cx))
+                    .child(self.thread_group(thread, owned, cx))
                     .when(count > 0, |group| {
                         let thread_id = thread.id.clone();
                         let label = if count == 1 {

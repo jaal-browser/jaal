@@ -440,10 +440,17 @@ mod tests {
         assert!(lightness(look.solid(false).0) < 0.03);
         look.mode = Mode::Light;
         assert!(lightness(base(&look)) > 0.97);
-        look.colors[0].1 = 0.3;
+        // Up the pad a space keeps the shade it had before the pad's bottom
+        // went to black: lightness 0.27 at the same color.
+        let strong = Dot(0.3, 0.3);
+        look.colors[0] = strong;
         look.mode = Mode::Dark;
-        let strong = base(&look);
-        assert!((0.12..0.25).contains(&lightness(strong)), "{strong:?}");
+        let before = oklch(0.27, strong.chroma() * 0.6, strong.hue(), 1.);
+        let now = base(&look);
+        assert!(
+            (lightness(now) - lightness(before)).abs() < 0.02,
+            "{now:?} against {before:?}"
+        );
     }
 
     #[test]

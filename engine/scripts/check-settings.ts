@@ -1,6 +1,6 @@
 // Drives Settings over the page using the same input paths as the Library
 // and composer checks. Keeps a fresh profile and light/dark captures.
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish,
@@ -24,7 +24,7 @@ const fixture = Bun.serve({
 const origin = `http://127.0.0.1:${fixture.port}`;
 const startPage = `${origin}/settings-check`;
 const shared = sharedOverlayRequested();
-const sections = ["General", "Appearance", "Tabs", "Search", "Privacy", "Passwords", "Extensions", "Ai", "Updates", "About"];
+const sections = ["General", "Appearance", "Tabs", "Cleanup", "Search", "Privacy", "Passwords", "Extensions", "Ai", "Updates", "About"];
 const watchers: (() => void)[] = [];
 
 function start() {
@@ -192,6 +192,12 @@ try {
     brightness(dark, x, y) < 90, "light and dark pixels from the browser captures");
   await first.captureSections("dark");
 
+  await first.click("section-Cleanup");
+  await first.layout("Cleanup", "dark");
+  const beforePreview = first.current().length;
+  await first.click("cleanup-show-first-false");
+  await first.marker("ui: settings target cleanup-show-first-true ", beforePreview);
+  await first.select("CleanupAuto", "tabs", true);
   await first.click("section-Search");
   await first.select("DefaultSearch", "google");
   await first.select("DefaultSearch", "duckduckgo");
@@ -217,6 +223,11 @@ try {
   await second.layout("General", "dark");
   const persistedSearch = await second.searchAutoplay();
   await second.marker(`ui: settings target autoplay-${!wasOn} `, persistedSearch);
+  await second.click("section-Cleanup");
+  await second.marker("ui: settings target cleanup-show-first-true ", persistedSearch);
+  const cleanup = JSON.parse(readFileSync(join(profile, "Default", "tab-cleanup.json"), "utf8")) as { schedule: string };
+  record("settings: Clean up preview and schedule persist", cleanup.schedule === "threshold",
+    `preview is on after restart, saved schedule is ${cleanup.schedule}`);
   const restarted = await second.opened("settings");
   ps("postkey", restarted.hwnd, "esc");
   await second.marker("ui: settings closed", persistedSearch);

@@ -140,6 +140,7 @@ impl Shell {
 
     pub(crate) fn close_settings(&mut self, refocus: bool, cx: &mut Context<Self>) {
         if let Some(view) = self.settings_view.take() {
+            self.close_view_on_tab_activation = false;
             view.close(self.engine, self.engine_window, cx);
             log("ui: settings closed");
             self.sync_vault_picker(cx);

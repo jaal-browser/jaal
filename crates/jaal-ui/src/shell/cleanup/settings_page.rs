@@ -1,6 +1,6 @@
 //! What Settings › Clean up shows and changes. The Clean up menu in Today
 //! changes the same preferences through these.
-use super::*;
+use super::{rules::valid_folder, *};
 use crate::settings_view::cleanup::{AUTO_CLEAN, CleanupRule, CleanupSnapshot};
 
 /// A rule read from words: at once, or once the small model has read them.
@@ -81,13 +81,7 @@ impl Shell {
     }
 
     pub(crate) fn remove_cleanup_rule(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self
-            .cleanup
-            .prefs
-            .rules
-            .get(index)
-            .is_some_and(|rule| !rule.instruction)
-        {
+        if index < self.cleanup.prefs.rules.len() {
             self.cleanup.prefs.rules.remove(index);
             self.cleanup.save();
             log("ui: cleanup rule removed");
@@ -103,12 +97,14 @@ impl Shell {
         index: Option<usize>,
         words: String,
         cx: &mut Context<Self>,
+        done: impl FnOnce(bool, &mut Context<Self>) + 'static,
     ) {
         let words: String = words.trim().chars().take(500).collect();
         if words.is_empty() {
             if let Some(index) = index {
                 self.remove_cleanup_rule(index, cx);
             }
+            done(true, cx);
             return;
         }
         let original = index.and_then(|index| {
@@ -120,17 +116,30 @@ impl Shell {
                 .cloned()
         });
         if index.is_some() && original.is_none() {
+            self.settings_status = Some("The rule changed. Open it again to edit it.".into());
+            self.refresh_settings(cx);
+            done(false, cx);
             return;
         }
-        match self.read_cleanup_rule(&words, None, cx) {
-            RuleRead::Now(rule) => self.store_cleanup_rule(index.zip(original), rule, cx),
+        let (matcher, target) = match (&original, words.rsplit_once(' ')) {
+            (Some(rule), Some((matcher, tail))) if tail.eq_ignore_ascii_case("here") => {
+                (matcher, Some((rule.space, rule.folder)))
+            }
+            _ => (words.as_str(), None),
+        };
+        match self.read_cleanup_rule(matcher, target, cx) {
+            RuleRead::Now(rule) => {
+                let saved = self.store_cleanup_rule(index.zip(original), words, rule, cx);
+                done(saved, cx);
+            }
             RuleRead::Later(read) => {
                 self.settings_status = Some("Reading the rule…".into());
                 self.refresh_settings(cx);
                 cx.spawn(async move |this, cx| {
                     let rule = read.await;
                     let _ = this.update(cx, |shell, cx| {
-                        shell.store_cleanup_rule(index.zip(original), rule, cx)
+                        let saved = shell.store_cleanup_rule(index.zip(original), words, rule, cx);
+                        done(saved, cx);
                     });
                 })
                 .detach();
@@ -141,10 +150,26 @@ impl Shell {
     fn store_cleanup_rule(
         &mut self,
         edit: Option<(usize, Rule)>,
+        words: String,
         rule: Option<Rule>,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         self.settings_status = None;
+        let rule = rule.and_then(|mut rule| {
+            rule.words = words;
+            rule.instruction = false;
+            if let Some((_, original)) = &edit
+                && original.space == rule.space
+                && rule.folder.is_none()
+            {
+                rule.folder = original.folder;
+            }
+            (cleanup_space(&self.layout, rule.space)
+                && rule
+                    .folder
+                    .is_none_or(|folder| valid_folder(&self.layout, rule.space, folder)))
+            .then_some(rule)
+        });
         let rules = &mut self.cleanup.prefs.rules;
         match (rule, edit) {
             (Some(mut rule), Some((index, original))) if rules.get(index) == Some(&original) => {
@@ -160,12 +185,14 @@ impl Shell {
                     Some("Name one of your spaces, as in \"Keep GitHub in Dev\".".into());
             }
         }
-        if self.settings_status.is_none() {
+        let saved = self.settings_status.is_none();
+        if saved {
             self.cleanup.save();
             log("ui: cleanup rule saved");
         }
         self.refresh_settings(cx);
         cx.notify();
+        saved
     }
 
     /// The rule `words` describe. Words that name a space are read here;

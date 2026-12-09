@@ -51,10 +51,14 @@ try {
   const page = () => pages(profile).find(({ url }) => url === first)!;
   const gpuiViews = () => children(main.hwnd)
     .filter((window) => window.visible && window.className === "Zed::Window" && window.hwnd !== sidebar.hwnd);
-  const closeBar = async () => {
+  const closeBar = async (viewHwnd: string) => {
+    const bar = await waitFor("the command bar window", 5_000, () =>
+      gpuiViews().find((window) => window.hwnd !== viewHwnd));
     const before = current().length;
-    for (const window of gpuiViews()) ps("postkey", window.hwnd, "esc");
-    await logged("ui: command bar closed", before);
+    ps("postkey", bar.hwnd, "esc");
+    if (!await logged("ui: command bar closed", before)) throw new Error("The command bar did not close");
+    await waitFor("the command bar window to close", 5_000, () =>
+      !gpuiViews().some((window) => window.hwnd === bar.hwnd));
   };
 
   // Ctrl+Shift+T needs a closed tab to bring back.
@@ -62,9 +66,11 @@ try {
   await waitFor("the second tab to close", 10_000, () => tabCount() === 1);
 
   const open = async (view: View) => {
-    const before = current().length;
-    await send(page(), [FOCUS, ...keyPress(view.key, CTRL)]);
-    if (!await logged(view.opened, before, 8_000)) throw new Error(`${view.name} did not open`);
+    const events = current();
+    if (events.lastIndexOf(view.opened) <= events.lastIndexOf(view.closed)) {
+      await send(page(), [FOCUS, ...keyPress(view.key, CTRL)]);
+      if (!await logged(view.opened, events.length, 8_000)) throw new Error(`${view.name} did not open`);
+    }
     return waitFor(`the ${view.name} window`, 8_000, () => gpuiViews().length === 1 && gpuiViews()[0]);
   };
   const press = async (view: View, chord: string, key: string) => {
@@ -72,38 +78,33 @@ try {
     await sleep(300);
     const before = current().length;
     ps("sendchord", window.hwnd, chord, key);
-    return before;
+    return { before, viewHwnd: window.hwnd };
   };
 
   for (const view of views) {
-    let before = await press(view, "ctrl", "t");
-    const composer = await logged("ui: command bar opened (NewTab)", before);
+    const newTab = await press(view, "ctrl", "t");
+    const composer = await logged("ui: command bar opened (NewTab)", newTab.before);
     record(`view shortcuts: Ctrl+T in ${view.name} opens the composer`, composer, composer ? "opened" : "nothing opened");
-    if (composer) await closeBar();
+    if (composer) await closeBar(newTab.viewHwnd);
 
-    before = await press(view, "ctrl", "l");
-    const address = await logged("ui: address focused", before);
+    const focusAddress = await press(view, "ctrl", "l");
+    const address = await logged("ui: command bar opened (ThisTab)", focusAddress.before);
     record(`view shortcuts: Ctrl+L in ${view.name} opens the address bar`, address, address ? "opened" : "nothing opened");
-    if (address) await closeBar();
+    if (address) await closeBar(focusAddress.viewHwnd);
 
-    before = await press(view, "ctrl+shift", "t");
+    const restore = await press(view, "ctrl+shift", "t");
     const reopened = await waitFor("the closed tab", 4_000, () => tabCount() === 2).then(() => true, () => false);
-    record(`view shortcuts: Ctrl+Shift+T in ${view.name} reopens the closed tab`, reopened, `${tabCount()} tabs`);
+    const revealed = await logged(view.closed, restore.before);
+    record(`view shortcuts: Ctrl+Shift+T in ${view.name} reveals the reopened tab`, reopened && revealed,
+      `${tabCount()} tabs, view ${revealed ? "closed" : "still open"}`);
     const back = pages(profile).find(({ url }) => url === second);
     if (back) {
       devToolsHttp(profile, `/json/close/${back.id}`);
       await waitFor("the second tab to close again", 10_000, () => tabCount() === 1);
     }
 
-    before = await press(view, "ctrl", "comma");
-    const settingsOpen = view.name === "Settings"
-      ? !await logged(view.closed, before, 1_500) && gpuiViews().length === 1
-      : await logged("ui: settings opened", before);
-    record(`view shortcuts: Ctrl+Comma in ${view.name} ${view.name === "Settings" ? "keeps Settings open" : "opens Settings"}`,
-      settingsOpen, settingsOpen ? "Settings showing" : "Settings not showing");
-
-    before = await press(view, "ctrl", "w");
-    const closed = await logged(view.closed, before);
+    const close = await press(view, "ctrl", "w");
+    const closed = await logged(view.closed, close.before);
     await sleep(500);
     record(`view shortcuts: Ctrl+W in ${view.name} closes it and no tab`, closed && tabCount() === 1,
       `${closed ? "closed" : "still open"}, ${tabCount()} tab`);

@@ -44,6 +44,7 @@ pub(crate) const AUTO_CLEAN: &[OptionItem] = &[
 pub(super) struct RuleEditor {
     index: Option<usize>,
     input: Entity<TextInput>,
+    saving: bool,
     _subscription: Subscription,
 }
 
@@ -245,7 +246,7 @@ impl SettingsView {
             ))
             .child(self.button(
                 "cleanup-rule-save".into(),
-                "Save",
+                if editor.saving { "Saving?" } else { "Save" },
                 Kind::Primary,
                 cx.listener(|this, _, window, cx| this.save_rule(window, cx)),
             ))
@@ -289,20 +290,45 @@ impl SettingsView {
         self.rule_editor = Some(RuleEditor {
             index,
             input,
+            saving: false,
             _subscription: subscription,
         });
         cx.notify();
     }
 
     fn save_rule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editor) = self.rule_editor.take() else {
+        let Some(editor) = self.rule_editor.as_mut().filter(|editor| !editor.saving) else {
             return;
         };
         let words = editor.input.read(cx).text().to_owned();
         let index = editor.index;
-        window.focus(&self.focus);
+        let input = editor.input.entity_id();
+        editor.saving = true;
+        let view = cx.entity().downgrade();
+        let window = window.window_handle();
         self.call(cx, move |shell, cx| {
-            shell.save_cleanup_rule(index, words, cx)
+            shell.save_cleanup_rule(index, words, cx, move |saved, cx| {
+                cx.defer(move |cx| {
+                    let _ = window.update(cx, |_, window, cx| {
+                        let _ = view.update(cx, |this, cx| {
+                            let Some(editor) = this
+                                .rule_editor
+                                .as_mut()
+                                .filter(|editor| editor.input.entity_id() == input)
+                            else {
+                                return;
+                            };
+                            if saved {
+                                this.rule_editor = None;
+                                window.focus(&this.focus);
+                            } else {
+                                editor.saving = false;
+                            }
+                            cx.notify();
+                        });
+                    });
+                });
+            });
         });
         cx.notify();
     }

@@ -259,6 +259,21 @@ pub(crate) fn on_shortcuts<V: 'static, E: gpui::InteractiveElement>(
 }
 
 impl super::Shell {
+    pub(super) fn reopen_shortcut_target(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.reopen_closed_tab(cx)
+            && (self.settings_view.is_some() || self.library_view.is_some())
+        {
+            self.close_view_on_tab_activation = true;
+        }
+    }
+
+    pub(super) fn finish_view_tab_activation(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.close_view_on_tab_activation {
+            self.close_settings(false, cx);
+            self.close_library(false, cx);
+        }
+    }
+
     pub(super) fn close_shortcut_target(
         &mut self,
         window: &mut gpui::Window,

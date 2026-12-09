@@ -6,7 +6,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE, children, devToolsFlag, finish, inBackground, profileDir, ps, readLog,
-  record, sleep, stopTree, topLevel, waitFor, watchForeground,
+  record, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
 import { CTRL, FOCUS, evaluate, keyPress, pages, send } from "./devtools";
 
@@ -40,7 +40,10 @@ const fixture = Bun.serve({
 });
 const startPage = `http://127.0.0.1:${fixture.port}/video`;
 
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground()], {
+// This check needs the same native occlusion updates as a regular browser
+// window. Keep the background launch and the isolated check desktop.
+const background = inBackground().filter((arg) => arg !== "--disable-features=CalculateNativeWinOcclusion");
+const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...background], {
   env: { ...process.env, JAAL_UI_URL: startPage, JAAL_UI_THEME: "light", JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",
@@ -56,6 +59,22 @@ const pageClicks = async () => {
 try {
   await waitFor("the video tab", 30_000, videoTab);
   const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((window) => window.owner === "0"));
+  const pageInputWindow = () => children(main.hwnd)
+    .find((window) => window.className === "Chrome_RenderWidgetHostHWND");
+  await waitFor("the page input window", 10_000, () => pageInputWindow()?.visible);
+  const [playing] = await send<{ result: { value?: boolean } }>(videoTab(), [{
+    method: "Runtime.evaluate",
+    params: {
+      expression: `new Promise(resolve => {
+        const ready = () => !v.paused && v.currentTime > 0;
+        if (ready()) resolve(true);
+        else v.addEventListener("timeupdate", () => { if (ready()) resolve(true); });
+      })`,
+      awaitPromise: true,
+      returnByValue: true,
+    },
+  }]);
+  if (!playing.result.value) throw new Error("The video fixture did not start playing");
   await waitFor("the sidebar", 10_000, () => children(main.hwnd).find((window) => window.visible && window.className === "Zed::Window"));
   const baseline = children(main.hwnd).map((window) => window.hwnd);
   const current = () => readLog(log);
@@ -91,10 +110,10 @@ try {
 
   ps("show", main.hwnd, "minimizeinactive");
   await waitFor("the window to minimize", 5_000, () => ps("state", main.hwnd) === "minimized");
-  await sleep(500);
+  await waitFor("Chromium to detach the hidden page input window", 5_000, () => !pageInputWindow());
   ps("show", main.hwnd, "showinactive");
   await waitFor("the window to come back", 5_000, () => ps("state", main.hwnd) !== "minimized");
-  await sleep(1_000);
+  await waitFor("Chromium to reattach the page input window", 5_000, () => pageInputWindow()?.visible);
   const clicksBefore = await pageClicks();
   const back = await clickSection("Tabs");
   const clicksAfter = await pageClicks();

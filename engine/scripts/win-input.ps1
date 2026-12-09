@@ -157,6 +157,9 @@ public static class JaalWin {
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [StructLayout(LayoutKind.Sequential)]
+  private struct MSG { public IntPtr Window; public uint Id; public IntPtr W, L; public uint Time; public POINT Position; public uint Private; }
+  [DllImport("user32.dll")] static extern bool PeekMessageW(out MSG msg, IntPtr h, uint low, uint high, uint remove);
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
   [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] state);
   [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] state);
@@ -169,14 +172,17 @@ public static class JaalWin {
     uint pid;
     uint thread = GetWindowThreadProcessId(h, out pid);
     uint self = GetCurrentThreadId();
+    // AttachThreadInput requires both threads to have a message queue.
+    MSG message;
+    PeekMessageW(out message, IntPtr.Zero, 0, 0, 0);
     if (!AttachThreadInput(self, thread, true)) throw new Exception("could not share the window's input state");
     try {
       byte[] before = new byte[256];
-      GetKeyboardState(before);
+      if (!GetKeyboardState(before)) throw new Exception("could not read the window's keyboard state");
       byte[] held = (byte[])before.Clone();
       if (ctrl) { held[0x11] = 0x80; held[0xA2] = 0x80; }
       if (shift) { held[0x10] = 0x80; held[0xA0] = 0x80; }
-      SetKeyboardState(held);
+      if (!SetKeyboardState(held)) throw new Exception("could not set the window's keyboard state");
       try {
         SendMessageW(h, 0x0100, (IntPtr)vk, (IntPtr)1);
         SendMessageW(h, 0x0101, (IntPtr)vk, unchecked((IntPtr)0xC0000001L));

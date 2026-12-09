@@ -49,9 +49,9 @@ try {
   const props = await readProperties(win.hwnd);
   assert.deepEqual(props.slice(0, 3), ["velopack.jaal-browser", `"${launcher}"`, title]);
   assert.equal(props[3], `${launcher},0`);
-  record("Windows taskbar relaunch uses the root launcher's command and icon", true, launcher);
+  record("Windows taskbar relaunch properties name the root launcher for command and icon", true, launcher);
 } catch (error) {
-  record("Windows taskbar relaunch uses the root launcher's command and icon", false, String(error));
+  record("Windows taskbar relaunch properties name the root launcher for command and icon", false, String(error));
 } finally {
   if (browser.exitCode === null) stopTree(browser.pid);
   await browser.exited;

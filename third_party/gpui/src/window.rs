@@ -1121,6 +1121,9 @@ impl Window {
                 handle
                     .update(&mut cx, |_, window, _| {
                         window.complete_frame();
+                        if window.wants_frame() {
+                            window.platform_window.schedule_frame();
+                        }
                     })
                     .log_err();
             }
@@ -1704,6 +1707,7 @@ impl Window {
     /// Schedule the given closure to be run directly after the current frame is rendered.
     pub fn on_next_frame(&self, callback: impl FnOnce(&mut Window, &mut App) + 'static) {
         RefCell::borrow_mut(&self.next_frame_callbacks).push(Box::new(callback));
+        self.platform_window.schedule_frame();
     }
 
     /// Schedule a frame to be drawn on the next animation frame.
@@ -1967,6 +1971,17 @@ impl Window {
 
     fn complete_frame(&self) {
         self.platform_window.completed_frame();
+    }
+
+    // jaal: what the frame callback below would act on at the next vblank.
+    // Platforms that draw only on request (Windows) get a frame while this
+    // holds; see `PlatformWindow::schedule_frame`.
+    pub(crate) fn wants_frame(&self) -> bool {
+        self.invalidator.is_dirty()
+            || self.needs_present.get()
+            || !self.next_frame_callbacks.borrow().is_empty()
+            || (self.active.get()
+                && self.last_input_timestamp.get().elapsed() < Duration::from_secs(1))
     }
 
     /// Produces a new frame and assigns it to `rendered_frame`. To actually show

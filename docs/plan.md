@@ -16,3 +16,4 @@ The alpha targets Windows and Apple Silicon. Chromium owns browser services and 
 - Sync is outside alpha scope.
 - jaal's distributed app is GPL-3.0. It carries Helium's patches and a built-in uBlock Origin, both GPL-3.0, as Ardia does. See the [Helium plan](engine-helium.md).
 - Publish the alpha for Mac and Windows.
+

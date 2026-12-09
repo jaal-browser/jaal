@@ -79,8 +79,9 @@ pub struct Task {
     /// so an older build still reads the file.
     #[serde(default)]
     pub kept: bool,
-    #[serde(default, rename = "saved", skip_serializing)]
-    saved_by_an_older_build: bool,
+    /// Legacy Saved items with a timed reminder stay in Later after it ends.
+    #[serde(default, alias = "saved", skip_serializing_if = "std::ops::Not::not")]
+    keep_after_reminder: bool,
 }
 
 impl Task {
@@ -92,11 +93,6 @@ impl Task {
         // Earlier files kept the count only on the pending wake.
         self.snooze_count
             .max(self.later.as_ref().map_or(0, |later| later.count))
-    }
-
-    pub fn clear_later(&mut self) {
-        self.snooze_count = self.snooze_count();
-        self.later = None;
     }
 }
 
@@ -245,7 +241,7 @@ impl Library {
             later: None,
             snooze_count,
             kept: false,
-            saved_by_an_older_build: false,
+            keep_after_reminder: false,
         });
         // Old tasks go, unless they are waiting.
         self.tasks

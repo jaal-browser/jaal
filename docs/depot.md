@@ -36,7 +36,7 @@ Download the build log even when a run fails. Check the selected toolchain and a
 
 ## UI-only releases
 
-When nothing that builds the engine has changed, a release can ship new `jaal-ui`, `jaal-launcher` and `jaal-ai` builds on an engine an earlier build made. [release-windows.yml](../.github/workflows/release-windows.yml) skips the Chromium checkout and build. It downloads the engine, builds the Rust side, packs with Velopack, runs "Check the optimized browser" and drafts the release from `main`. The checks live in [ui-dispatch.ts](../engine/scripts/ui-dispatch.ts) and [ui-release.ts](../engine/scripts/ui-release.ts).
+When nothing that builds the engine has changed, a release can ship new `jaal-ui`, `jaal-launcher` and `jaal-ai` builds on an engine an earlier build made. [release-windows.yml](../.github/workflows/release-windows.yml) skips the Chromium checkout and build. It downloads the engine, builds the Rust side, packs with Velopack, runs "Check the optimized browser" and drafts the release from `main`. The build and check steps live in [windows-app.yml](../.github/workflows/windows-app.yml), which the [PR checks](engine.md#running-the-browser-checks) also run. The checks live in [ui-dispatch.ts](../engine/scripts/ui-dispatch.ts) and [ui-release.ts](../engine/scripts/ui-release.ts).
 
 ```sh
 bun run version:next      # bumps VERSION and starts docs/releases/<version>.md

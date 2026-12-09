@@ -93,7 +93,16 @@ For a local install, build `cargo build -p jaal-ui --release` and run `bun engin
 
 ## Running the browser checks
 
-Build `jaal_ui.dll` with `bun run ui`, then mirror the engine so checks have their own UI DLL. The mirror links the saved engine built from this worktree's engine sources, or else the newest saved engine whose ABI covers this worktree's header, which is right for UI-only work.
+A PR's browser checks run on a Depot Windows runner, not on the laptop. From the PR's worktree, after pushing:
+
+```sh
+bun scripts/pr-checks.ts --pr 159 --checks sidebar,favicons
+bun scripts/pr-checks.ts --pr 159 --checks release --runner windows-2025
+```
+
+It dispatches [pr-checks-windows.yml](../.github/workflows/pr-checks-windows.yml) on the PR's head commit, waits, downloads the logs and screenshots to `target/pr-checks/<pr>/<run ID>/` and prints PASS, FLAKY or FAIL per check. It exits 0 only when every check passed. `--checks` takes a suite, one check or a comma list. The runner builds the UI on the saved engine named in the workflow, installs it with Velopack and runs `checks.ts --runner-desktop`. A PR whose engine inputs differ from that engine's commit fails at "Check the engine against this commit"; it needs a new engine build. The default runner is `depot-windows-2025-8` (paid, $0.032 a minute); `windows-2025` is free and slower to start. If the script stops, `--pr <n> --run <run ID>` waits for the same run again. Each run's job summary repeats the table.
+
+Run checks locally only for quick iteration while editing. Build `jaal_ui.dll` with `bun run ui`, then mirror the engine so checks have their own UI DLL. The mirror links the saved engine built from this worktree's engine sources, or else the newest saved engine whose ABI covers this worktree's header, which is right for UI-only work.
 
 ```powershell
 bun engine/scripts/mirror-engine.ts

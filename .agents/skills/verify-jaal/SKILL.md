@@ -12,6 +12,10 @@ Run commands from this checkout. Use `bun run check:changed` while editing and `
 - **Mock.** Use for sidebar layout and GPUI interactions. Run `cargo run -p jaal-ui --features mock --bin jaal-mock -- --jaal-background`. The mock uses in-memory state by default. Set `JAAL_UI_MOCK_PROFILE` to a folder under `target/profiles/` to load and save its `jaal-sidebar.json`, for example to seed favorites or a sidebar width before a screenshot. Use the real engine for storage, navigation, native windows, and release evidence.
 - **Real.** Use PowerShell on Windows. After an engine change, build it first with `bun engine/scripts/build.ts` ([worktree-jaal](../worktree-jaal/SKILL.md)); UI-only changes skip that. Build the UI with `bun run ui`; it waits its turn in the heavy-job queue and runs at Idle priority. Run `bun engine/scripts/mirror-engine.ts` and set `$env:JAAL_ENGINE_OUT = (Resolve-Path target/engine-mirror).Path`. Read the line saying which engine it mirrored. Wait for 3 GiB available RAM before starting a browser check.
 
+## Check a PR
+
+Run a PR's browser checks on Depot, not on the laptop: push, then `bun scripts/pr-checks.ts --pr <n> --checks sidebar,favicons` (a suite, one check or a comma list). It waits for the run, saves logs and screenshots under `target/pr-checks/<n>/<run ID>/` and prints PASS, FLAKY or FAIL per check; exit 0 means all passed. Read the screenshots there for visual changes. Details: [Running the browser checks](../../../docs/engine.md#running-the-browser-checks). Use the local runs below only for quick iteration while editing.
+
 ## Drive the change
 
 Start with `bun engine/scripts/checks.ts --help` to see the check names. Run a single journey with `bun engine/scripts/checks.ts --only sidebar --jobs 1`, replacing `sidebar` with the affected journey. The runner creates a fresh profile under `target/profiles/`, launches behind the desktop, and writes logs under `target/profiles/check-runs/`.

@@ -48,8 +48,9 @@ function dispatch(values: Record<string, string | undefined>, ref: string, reque
   const fields = { ref, checks: values.checks, runner: values.runner, engine_run: values["engine-run"], engine_artifact: values["engine-artifact"], request };
   const args = ["workflow", "run", workflow, "--ref", values["workflow-ref"] ?? "main"];
   for (const [key, value] of Object.entries(fields)) if (value) args.push("-f", `${key}=${value}`);
-  gh(args);
-  // workflow_dispatch returns no run ID; the request tag in the run name finds it.
+  const printed = /\/actions\/runs\/(\d+)/.exec(gh(args))?.[1];
+  if (printed) return printed;
+  // Older gh prints no run URL; the request tag in the run name finds it.
   for (let tries = 0; tries < 20; tries++) {
     Bun.sleepSync(3000);
     const runs = JSON.parse(gh(["run", "list", "--workflow", workflow, "--event", "workflow_dispatch", "--limit", "30", "--json", "databaseId,displayTitle"])) as { databaseId: number; displayTitle: string }[];

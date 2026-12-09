@@ -407,11 +407,12 @@ impl Shell {
 
     /// Deletes every visit to a page from Chrome's history. The row leaves
     /// History now; the composer catalog the engine sends after agrees.
-    pub fn delete_history_page(&mut self, url: &str, cx: &mut Context<Self>) {
+    /// Returns whether the engine deleted it.
+    pub fn delete_history_page(&mut self, url: &str, cx: &mut Context<Self>) -> bool {
         if let Err(error) = self.engine.delete_history_url(self.engine_window, url) {
             log(&format!("ui: delete history page: {error:?}"));
             self.show_toast("Couldn't remove that page from history".into(), None, cx);
-            return;
+            return false;
         }
         log("ui: library deleted a history page");
         self.history_visits = std::rc::Rc::new(
@@ -422,6 +423,7 @@ impl Shell {
                 .collect(),
         );
         self.push_library(cx);
+        true
     }
 
     /// Puts a page from History in Later.

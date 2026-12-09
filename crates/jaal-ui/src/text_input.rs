@@ -79,6 +79,10 @@ pub struct TextInput {
     /// The command bar asks Chrome for no inline completion after one, as
     /// Chrome's own field does.
     last_edit_deleted: bool,
+    /// Whether Delete with nothing after the caret goes to whatever holds
+    /// the field. Only a field whose holder wants the key opts in, so a
+    /// stray Delete in a rename field can't remove the row being renamed.
+    passes_delete_at_end: bool,
 }
 
 impl EventEmitter<TextInputEvent> for TextInput {}
@@ -106,7 +110,15 @@ impl TextInput {
             scroll_x: px(0.),
             is_selecting: false,
             last_edit_deleted: false,
+            passes_delete_at_end: false,
         }
+    }
+
+    /// Lets Delete with nothing after the caret reach the field's holder,
+    /// as the Library's search does for its list.
+    pub fn passing_delete_at_end(mut self) -> Self {
+        self.passes_delete_at_end = true;
+        self
     }
 
     pub fn text(&self) -> &str {
@@ -215,9 +227,10 @@ impl TextInput {
     }
 
     fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
-        // With nothing after the cursor, Delete has nothing to remove here:
-        // whatever holds the field may use it, as the Library's list does.
-        if self.selected_range.is_empty() && self.cursor_offset() >= self.content.len() {
+        if self.passes_delete_at_end
+            && self.selected_range.is_empty()
+            && self.cursor_offset() >= self.content.len()
+        {
             return cx.propagate();
         }
         if self.selected_range.is_empty() {

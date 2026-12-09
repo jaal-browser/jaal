@@ -169,20 +169,40 @@ impl LibraryView {
             .into_any_element()
     }
 
-    /// Deletes a page from Chrome's history. When it was the picked row,
-    /// the next one down takes its place, as Delete does for tasks.
+    /// Deletes a page from Chrome's history. When it was the picked row and
+    /// the engine took it out, the next one down takes its place, as Delete
+    /// does for tasks; a refused delete leaves the pick on the page it named.
     pub(super) fn delete_page(&mut self, url: String, cx: &mut Context<Self>) {
-        if self.picked_page.as_ref() == Some(&url) {
-            let urls: Vec<&str> = self.pages().iter().map(|visit| visit.url.as_str()).collect();
-            let at = urls.iter().position(|each| *each == url);
-            self.picked_page = at.and_then(|at| {
-                urls.get(at + 1)
-                    .or_else(|| urls.get(at.checked_sub(1)?))
-                    .map(|next| (*next).to_string())
-            });
+        if self.leaving {
+            return;
         }
-        self.call(cx, move |shell, cx| shell.delete_history_page(&url, cx));
-        cx.notify();
+        let urls: Vec<&str> = self
+            .pages()
+            .iter()
+            .map(|visit| visit.url.as_str())
+            .collect();
+        let next = urls.iter().position(|each| *each == url).and_then(|at| {
+            urls.get(at + 1)
+                .or_else(|| urls.get(at.checked_sub(1)?))
+                .map(|next| (*next).to_string())
+        });
+        let shell = self.shell.clone();
+        let view = cx.entity().downgrade();
+        // Deferred like `call`: the shell pushes the new Library back into
+        // this view, which can't happen while this view is being updated.
+        cx.defer(move |cx| {
+            let deleted = shell
+                .update(cx, |shell, cx| shell.delete_history_page(&url, cx))
+                .unwrap_or(false);
+            if deleted {
+                let _ = view.update(cx, |this, cx| {
+                    if this.picked_page.as_ref() == Some(&url) {
+                        this.picked_page = next;
+                        cx.notify();
+                    }
+                });
+            }
+        });
     }
 
     fn open_page(url: &str, cx: &mut Context<Self>) -> OpenPage {

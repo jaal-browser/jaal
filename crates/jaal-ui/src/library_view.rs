@@ -255,6 +255,7 @@ impl LibraryView {
                 theme.accent.into(),
                 cx,
             )
+            .passing_delete_at_end()
         });
         window.focus(&query.focus_handle(cx));
         let subscriptions = vec![cx.subscribe_in(
@@ -323,6 +324,8 @@ impl LibraryView {
             .update(cx, |input, cx| input.set_text(query.clone(), cx));
         self.query_text = query;
         self.selected = None;
+        self.picked_page = None;
+        self.later_for = None;
         cx.notify();
     }
 
@@ -456,7 +459,13 @@ impl LibraryView {
     /// page from Chrome's history, and the next one down takes its place.
     fn remove_selected(&mut self, cx: &mut Context<Self>) {
         if self.in_history() {
-            if let Some(url) = self.picked_page.clone() {
+            let picked = self.picked_page.as_ref();
+            if let Some(url) = self
+                .pages()
+                .iter()
+                .find(|visit| Some(&visit.url) == picked)
+                .map(|visit| visit.url.clone())
+            {
                 self.delete_page(url, cx);
             }
             return;

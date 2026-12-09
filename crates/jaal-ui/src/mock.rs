@@ -227,7 +227,10 @@ mod tests {
             open_typed("e x a m p l e . o", cx).as_deref(),
             Some("https://example.org/")
         );
-        assert_ne!(open_typed("g p u i", cx).as_deref(), Some("https://gpui.rs/"));
+        assert_eq!(
+            open_typed("g p u i", cx).as_deref(),
+            Some("https://www.google.com/search?q=gpui")
+        );
     }
 
     #[gpui::test]

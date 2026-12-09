@@ -433,16 +433,11 @@ impl Shell {
         let theme = &self.theme;
         let tab = work.tab;
         let thread = thread.to_owned();
-        // Waiting on the user reads in the accent, like the row's dot.
-        let status = if work.sign_in.is_some() {
-            Some(("Wants to sign in", theme.accent_ink))
-        } else if work.paused {
-            Some(("You took over", theme.ink_3))
-        } else if work.approvals.is_empty() {
-            None
-        } else {
-            Some(("Needs approval", theme.accent_ink))
-        };
+        // A tab waiting on an approval or a sign-in wears the thread row's
+        // needs-you mark: words there would leave the title a few letters,
+        // and the thread page says what it waits for.
+        let waits = work.sign_in.is_some() || !work.approvals.is_empty();
+        let status = (work.paused && !waits).then_some("You took over");
         let hover = theme.fill_hover;
         div()
             .id(SharedString::from(format!(
@@ -466,16 +461,17 @@ impl Shell {
             .child(elbow(theme))
             .child(self.agent_favicon(&work, who.is_some()))
             .child(div().flex_1().min_w_0().truncate().child(work.title))
-            .children(status.map(|(status, color)| {
+            .children(status.map(|status| {
                 div()
                     .flex_shrink()
                     .min_w_0()
                     .max_w(gpui::relative(0.5))
                     .truncate()
-                    .text_color(color)
+                    .text_color(theme.ink_3)
                     .child(status)
             }))
-            .children(who.filter(|_| status.is_none()).map(|who| {
+            .when(waits, |row| row.child(needs_you(theme)))
+            .children(who.filter(|_| status.is_none() && !waits).map(|who| {
                 div()
                     .flex_none()
                     .badge_text()

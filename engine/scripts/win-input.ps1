@@ -236,10 +236,39 @@ switch ($Command) {
   }
   "foreground" { [long][JaalWin]::GetForegroundWindow() }
   "workheight" {
-    Add-Type -AssemblyName System.Windows.Forms
-    $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-    $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
-    try { [Math]::Floor($area.Height * 96 / $g.DpiY) } finally { $g.Dispose() }
+    # Chrome scales --window-size by the monitor's own DPI, which can differ
+    # from the system DPI this process got from SetProcessDPIAware, so this
+    # thread reads the primary monitor per-monitor aware.
+    if (-not ('JaalMonitor' -as [type])) {
+      Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class JaalMonitor {
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)] struct INFO { public int Size; public RECT Monitor; public RECT Work; public uint Flags; }
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(long point, uint flags);
+  [DllImport("user32.dll")] static extern bool GetMonitorInfoW(IntPtr monitor, ref INFO info);
+  [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
+  public static int WorkHeight() {
+    IntPtr before = SetThreadDpiAwarenessContext(new IntPtr(-4));
+    try {
+      IntPtr monitor = MonitorFromPoint(0, 1);
+      INFO info = new INFO();
+      info.Size = Marshal.SizeOf(typeof(INFO));
+      uint x, y;
+      if (!GetMonitorInfoW(monitor, ref info) || GetDpiForMonitor(monitor, 0, out x, out y) != 0) {
+        throw new InvalidOperationException("no primary monitor");
+      }
+      return (info.Work.Bottom - info.Work.Top) * 96 / (int)y;
+    } finally {
+      SetThreadDpiAwarenessContext(before);
+    }
+  }
+}
+"@
+    }
+    [JaalMonitor]::WorkHeight()
   }
   "watchforeground" {
     # Until process A exits: every 100 ms, a line in file B when the

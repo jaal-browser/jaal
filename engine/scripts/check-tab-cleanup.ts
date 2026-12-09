@@ -23,14 +23,21 @@ const fixture = Bun.serve({
   ),
 });
 
+// Windows caps a window near its screen's height. The Depot runner opens
+// every window at 780x532, its work area less Chrome's 10 px margins, so a
+// 900 px window never fit there. The tall case asks for what the screen
+// holds; the 900 px layout is covered only on screens that can show it.
+function tallHeight(): number {
+  const work = Number(ps("workheight"));
+  if (!Number.isFinite(work) || work < 400) throw new Error(`Unexpected work area height: ${work}`);
+  return Math.min(900, work);
+}
+
 async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "many"): Promise<number | undefined> {
   const narrow = size === "narrow";
   const short = size === "short";
   const tabCount = size === "many" ? 40 : 20;
-  // Windows caps a window near its screen's height. The Depot runner opens
-  // every window at 780x532, its work area less Chrome's 10 px margins, so
-  // 900 px never fit there; the tall case asks for what the screen holds.
-  const windowHeight = short ? 532 : size === "many" ? Math.min(900, Number(ps("workheight"))) : undefined;
+  const windowHeight = short ? 532 : size === "many" ? tallHeight() : undefined;
   const variant = size ?? theme;
   const profile = join(root, variant);
   const log = join(root, `${variant}.log`);

@@ -44,7 +44,9 @@ function findFile(dir: string, name: string): string | undefined {
   return undefined;
 }
 
-function dispatch(values: Record<string, string | undefined>, ref: string, request: string): string {
+type Options = { checks?: string; runner: string; "engine-run"?: string; "engine-artifact"?: string; "workflow-ref"?: string };
+
+function dispatch(values: Options, ref: string, request: string): string {
   const fields = { ref, checks: values.checks, runner: values.runner, engine_run: values["engine-run"], engine_artifact: values["engine-artifact"], request };
   const args = ["workflow", "run", workflow, "--ref", values["workflow-ref"] ?? "main"];
   for (const [key, value] of Object.entries(fields)) if (value) args.push("-f", `${key}=${value}`);

@@ -30,6 +30,7 @@ pub(crate) mod vault_ops;
 mod window_layout;
 mod window_prompts;
 
+pub(crate) use shortcuts::on_shortcuts;
 pub use shortcuts::{Shortcut, is_reserved_shortcut, shortcut_for};
 
 use crate::close_prompt::ClosePrompt;
@@ -1034,6 +1035,8 @@ impl Shell {
             Shortcut::CloseTab => {
                 if self.settings_view.is_some() {
                     self.close_settings(true, cx);
+                } else if self.library_view.is_some() {
+                    self.close_library(true, cx);
                 } else if let Some(thread) = &self.selected_thread {
                     self.shelve_thread(&thread.id.clone(), cx);
                 } else if !self.selection.is_empty() && !self.typing(window, cx) {

@@ -36,13 +36,7 @@ impl Shell {
                         ("cleanup-delete", index),
                         "Remove",
                         cx,
-                        move |shell, _, cx| {
-                            if index < shell.cleanup.prefs.rules.len() {
-                                shell.cleanup.prefs.rules.remove(index);
-                                shell.cleanup.save();
-                                cx.notify();
-                            }
-                        },
+                        move |shell, _, cx| shell.remove_cleanup_rule(index, cx),
                     )),
             );
         }
@@ -172,6 +166,7 @@ impl Shell {
                     }
                     shell.cleanup.prefs.rules.push(rule.clone());
                     shell.cleanup.save();
+                    shell.refresh_settings(cx);
                 }
                 shell.cleanup.panel = Some(Panel::Rules);
                 cx.notify();

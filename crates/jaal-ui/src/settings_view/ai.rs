@@ -114,7 +114,7 @@ impl SettingsView {
         out
     }
 
-    fn group(&self, label: &'static str, note: Option<&'static str>) -> AnyElement {
+    pub(super) fn group(&self, label: &'static str, note: Option<&'static str>) -> AnyElement {
         let theme = &self.data.theme;
         div()
             .pt(px(space::S6))
@@ -262,7 +262,7 @@ impl SettingsView {
 
     /// A row on the Settings grid: a label with one line under it, and the
     /// controls on the right.
-    fn ai_row(
+    pub(super) fn ai_row(
         &self,
         id: Setting,
         leading: Option<AnyElement>,
@@ -302,7 +302,7 @@ impl SettingsView {
             .into_any_element()
     }
 
-    fn caption_text(&self, text: impl Into<SharedString>) -> AnyElement {
+    pub(super) fn caption_text(&self, text: impl Into<SharedString>) -> AnyElement {
         div()
             .caption()
             .text_color(self.data.theme.ink_3)

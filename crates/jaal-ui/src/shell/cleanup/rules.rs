@@ -1,3 +1,4 @@
+use super::settings_page::RuleRead;
 use super::*;
 
 pub(super) fn valid_folder(layout: &Layout, space: Id, folder: Id) -> bool {
@@ -212,7 +213,7 @@ impl Shell {
         cx.notify();
     }
 
-    fn interpret_cleanup_rule(
+    pub(super) fn interpret_cleanup_rule(
         &self,
         value: serde_json::Value,
         words: String,
@@ -267,51 +268,32 @@ impl Shell {
             return;
         }
         self.cleanup.status = None;
-        let parsed = if target.is_none() {
-            Rule::parse(words, &self.layout)
-        } else {
-            Rule::parse_for(words, &self.layout, target)
-        };
-        let use_model =
-            self.settings.ai.cleanup_on() && self.ai.available() && self.cleanup.path.is_some();
-        let needs_model = parsed.as_ref().is_none_or(|rule| {
-            rule.domain.is_none()
-                && (rule.words.split_whitespace().count() > 5 || rule.words.contains(','))
-        });
-        if !use_model || !needs_model {
-            if let Some(rule) = parsed {
-                self.cleanup.panel = Some(Panel::Confirm(rule));
-            } else {
+        match self.read_cleanup_rule(words, target, cx) {
+            RuleRead::Now(Some(rule)) => self.cleanup.panel = Some(Panel::Confirm(rule)),
+            RuleRead::Now(None) => {
                 self.cleanup.status =
                     Some("Try 'Keep GitHub in Dev' with an existing space.".into());
             }
-        } else {
-            let words = words.to_owned();
-            let reply = self.ai.send(self.cleanup_request(
-                "rule",
-                json!({"words": words, "spaces": self.cleanup_spaces(), "target": target}),
-            ));
-            self.cleanup.panel = Some(Panel::Loading);
-            cx.spawn(async move |this, cx| {
-                let response = reply.await.ok().and_then(Result::ok);
-                let _ = this.update(cx, |shell, cx| {
-                    let interpreted = response
-                        .filter(|_| shell.settings.ai.cleanup_on())
-                        .and_then(|value| shell.interpret_cleanup_rule(value, words, target));
-                    if !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
-                        return;
-                    }
-                    if let Some(rule) = interpreted.or(parsed) {
-                        shell.cleanup.panel = Some(Panel::Confirm(rule));
-                    } else {
-                        shell.cleanup.panel = None;
-                        shell.cleanup.status =
-                            Some("Try 'Keep GitHub in Dev' with an existing space.".into());
-                    }
-                    cx.notify();
-                });
-            })
-            .detach();
+            RuleRead::Later(read) => {
+                self.cleanup.panel = Some(Panel::Loading);
+                cx.spawn(async move |this, cx| {
+                    let rule = read.await;
+                    let _ = this.update(cx, |shell, cx| {
+                        if !matches!(shell.cleanup.panel, Some(Panel::Loading)) {
+                            return;
+                        }
+                        if let Some(rule) = rule {
+                            shell.cleanup.panel = Some(Panel::Confirm(rule));
+                        } else {
+                            shell.cleanup.panel = None;
+                            shell.cleanup.status =
+                                Some("Try 'Keep GitHub in Dev' with an existing space.".into());
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
         }
         cx.notify();
     }

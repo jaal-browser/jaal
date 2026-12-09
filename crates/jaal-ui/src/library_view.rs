@@ -737,6 +737,11 @@ impl Render for LibraryView {
             .on_action(
                 cx.listener(|this, _: &CollapseSelected, _, cx| this.expand_selected(false, cx)),
             )
+            .map(|library| {
+                crate::shell::on_shortcuts(library, cx, |this: &mut Self, shortcut, _, cx| {
+                    this.call(cx, move |shell, cx| shell.run_shortcut_later(shortcut, cx));
+                })
+            })
             .size_full()
             .rounded(px(PAGE_RADIUS))
             .relative()

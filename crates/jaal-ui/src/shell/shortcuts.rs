@@ -195,6 +195,69 @@ pub fn shortcut_for(key: Key) -> Option<Shortcut> {
     }
 }
 
+/// Hands the browser's shortcuts, as GPUI actions, to `run`. The sidebar,
+/// the Library and Settings are windows of their own, and a key goes only to
+/// the one with the keyboard, so each of them registers these.
+pub(crate) fn on_shortcuts<V: 'static, E: gpui::InteractiveElement>(
+    element: E,
+    cx: &mut gpui::Context<V>,
+    run: impl Fn(&mut V, Shortcut, &mut gpui::Window, &mut gpui::Context<V>) + Clone + 'static,
+) -> E {
+    use super::*;
+    macro_rules! bind {
+        ($($action:ty => $shortcut:expr),+ $(,)?) => {{
+            let element = element;
+            $(
+                let each = run.clone();
+                let element = element.on_action(cx.listener(move |view, _: &$action, window, cx| {
+                    each(view, $shortcut, window, cx)
+                }));
+            )+
+            element
+        }};
+    }
+    bind!(
+        NewTab => Shortcut::NewTab,
+        OpenSettings => Shortcut::OpenSettings,
+        CloseTab => Shortcut::CloseTab,
+        FocusAddress => Shortcut::FocusAddress,
+        ToggleCommandBar => Shortcut::ToggleCommandBar,
+        ReopenClosedTab => Shortcut::ReopenClosedTab,
+        ShowHistory => Shortcut::ShowHistory,
+        Find => Shortcut::Find,
+        FindNext => Shortcut::FindNext,
+        FindPrevious => Shortcut::FindPrevious,
+        ToggleFullscreen => Shortcut::ToggleFullscreen,
+        ToggleSidebar => Shortcut::ToggleSidebar,
+        Reload => Shortcut::Reload,
+        ReloadHard => Shortcut::ReloadHard,
+        GoBack => Shortcut::GoBack,
+        GoForward => Shortcut::GoForward,
+        ZoomIn => Shortcut::Command(TabCommand::ZoomIn),
+        ZoomOut => Shortcut::Command(TabCommand::ZoomOut),
+        ZoomReset => Shortcut::Command(TabCommand::ZoomReset),
+        Print => Shortcut::Command(TabCommand::Print),
+        DevTools => Shortcut::Command(TabCommand::DevTools),
+        DevToolsConsole => Shortcut::Command(TabCommand::DevToolsConsole),
+        DevToolsInspect => Shortcut::Command(TabCommand::DevToolsInspect),
+        ViewSource => Shortcut::Command(TabCommand::ViewSource),
+        TaskManager => Shortcut::Command(TabCommand::TaskManager),
+        OpenAsk => Shortcut::OpenAsk,
+        ClearBrowsingData => Shortcut::ClearBrowsingData,
+        NextTab => Shortcut::NextTab,
+        PreviousTab => Shortcut::PreviousTab,
+        SelectTab1 => Shortcut::SelectTab(1),
+        SelectTab2 => Shortcut::SelectTab(2),
+        SelectTab3 => Shortcut::SelectTab(3),
+        SelectTab4 => Shortcut::SelectTab(4),
+        SelectTab5 => Shortcut::SelectTab(5),
+        SelectTab6 => Shortcut::SelectTab(6),
+        SelectTab7 => Shortcut::SelectTab(7),
+        SelectTab8 => Shortcut::SelectTab(8),
+        SelectLastTab => Shortcut::LastTab,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

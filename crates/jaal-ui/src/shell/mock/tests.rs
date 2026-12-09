@@ -157,3 +157,33 @@ fn unloaded_pin_stays_until_its_close_button_is_used(cx: &mut TestAppContext) {
         })
         .unwrap();
 }
+
+#[gpui::test]
+fn a_narrow_window_holds_the_sidebar_back_so_the_page_keeps_600_dips(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    let resize = |width: f32, cx: &mut TestAppContext| {
+        VisualTestContext::from_window(window.into(), cx)
+            .simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
+        cx.run_until_parked();
+    };
+    let width = |cx: &mut TestAppContext| {
+        window
+            .update(cx, |shell, _, _| {
+                (shell.sidebar_width(), shell.layout.sidebar_width)
+            })
+            .unwrap()
+    };
+    resize(1300., cx);
+    window
+        .update(cx, |shell, _, cx| {
+            shell.resizing = Some((0., shell.sidebar_width()));
+            shell.resize_sidebar_to(1000., cx);
+            shell.resizing = None;
+        })
+        .unwrap();
+    assert_eq!(width(cx), (480, 480));
+    resize(900., cx);
+    assert_eq!(width(cx), (292, 480));
+    resize(1300., cx);
+    assert_eq!(width(cx), (480, 480));
+}

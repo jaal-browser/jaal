@@ -86,7 +86,9 @@ jobs:
             sudo rm -rf "$DEBS/partial" "$DEBS/lock"
             sudo chown -R "$USER" "$DEBS"
           fi
-          sudo dpkg -i "$DEBS"/*.deb
+          # apt, not dpkg -i: it orders the upgrades (libasound2-data breaks
+          # the image's older libasound2t64) and needs nothing from the network.
+          sudo apt-get install -y --no-install-recommends --no-download "$DEBS"/*.deb
       - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         if: steps.scope.outputs.rust == 'true'
         with:

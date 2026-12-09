@@ -21,6 +21,7 @@ use crate::motion;
 use crate::sidebar::{self, Id, Node, Place, Saved, Spot};
 use crate::space_editor::{self, Mode, SpaceEditor};
 use crate::text_input::{TextInput, TextInputEvent};
+use crate::theme::size;
 use gpui::{
     AnimationExt, AnyElement, ClipboardItem, Context, Focusable, FontWeight, KeyBinding,
     MouseButton, MouseDownEvent, SharedString, Window, actions, anchored, deferred, div, point,
@@ -1315,7 +1316,7 @@ impl Shell {
                         div()
                             .flex_none()
                             .when(tab.is_none(), |icon| icon.opacity(0.45))
-                            .child(self.page_favicon("pinned", &saved.url, live, crate::theme::size::ICON)),
+                            .child(self.page_favicon("pinned", &saved.url, live, size::ICON)),
                     )
                     .child(div().flex_1().min_w_0().truncate().child(title))
                     .child(self.close_button(
@@ -1502,7 +1503,7 @@ impl Shell {
                     this.activate_tab(tab, cx)
                 }
             }))
-            .child(self.page_favicon("today", &row.url, Some(row), crate::theme::size::ICON))
+            .child(self.page_favicon("today", &row.url, Some(row), size::ICON))
             .child(div().flex_1().min_w_0().truncate().child(row.title.clone()))
             // Back from Later: an accent mark until it is looked at.
             .when(self.woke.contains(&tab), |row| {

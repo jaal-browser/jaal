@@ -172,7 +172,7 @@ const DOWNLOADS = ["kolam-patterns.pdf", "flight-itinerary.ics", "chromium-src.t
 // The Library's sections, in their row's order. The Library logs which fit
 // on its row and which are in More ("ui: library row"), and where each item
 // is ("ui: library section"), so a narrow window shoots them all too.
-const LIBRARY_SECTIONS = ["History", "Archive", "Rewind", "Later", "Saved", "Downloads"];
+const LIBRARY_SECTIONS = ["History", "Archive", "Rewind", "Later", "Downloads"];
 const lastMatch = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].at(-1);
 
 async function shoot({ theme, width, height }: Shot) {

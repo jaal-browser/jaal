@@ -1,6 +1,6 @@
 //! The Library's records include the Journal of
-//! closed and archived tabs, Later (snoozed tabs) and Saved. Saved as JSON
-//! in the profile's folder, next to the sidebar's file.
+//! closed and archived tabs and Later (snoozed tabs). Stored as JSON in
+//! the profile's folder, next to the sidebar's file.
 //!
 //! No AI: a closed tab is one task, holding the pages it went through. A
 //! task is named after the search that started it, or the page that was in
@@ -76,9 +76,7 @@ pub struct Task {
     pub later: Option<Later>,
     #[serde(default)]
     snooze_count: u32,
-    #[serde(default)]
-    pub saved: bool,
-    /// Saved or put off from History; never a tab. A field, not a `How`,
+    /// Put off from History; never a tab. A field, not a `How`,
     /// so an older build still reads the file.
     #[serde(default)]
     pub kept: bool,
@@ -244,12 +242,11 @@ impl Library {
             how,
             later: None,
             snooze_count,
-            saved: false,
             kept: false,
         });
-        // Old tasks go, unless the user saved them or they are waiting.
+        // Old tasks go, unless they are waiting.
         self.tasks
-            .retain(|task| task.saved || task.later.is_some() || closed - task.closed < KEEP_SECS);
+            .retain(|task| task.later.is_some() || closed - task.closed < KEEP_SECS);
         Some(id)
     }
 
@@ -706,7 +703,7 @@ mod tests {
     }
 
     #[test]
-    fn old_tasks_go_unless_saved_or_waiting() {
+    fn old_tasks_go_unless_waiting() {
         let mut library = Library::default();
         let old = library
             .record(
@@ -726,7 +723,7 @@ mod tests {
                 How::Closed,
             )
             .unwrap();
-        library.task_mut(kept).unwrap().saved = true;
+        library.snooze(kept, KEEP_SECS * 2, "Later");
         library.record(
             1,
             vec![page("https://new.example/", "New", 1)],

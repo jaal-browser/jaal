@@ -22,10 +22,9 @@ const DOT: f32 = 6.;
 
 /// The order sections leave the row for More. Rewind goes first, as it
 /// holds nothing yet; then the rest from the end of the row.
-const LEAVE_FIRST: [Section; 5] = [
+const LEAVE_FIRST: [Section; 4] = [
     Section::Rewind,
     Section::Downloads,
-    Section::Saved,
     Section::Later,
     Section::Archive,
 ];
@@ -345,39 +344,26 @@ mod tests {
 
     #[test]
     fn rewind_leaves_first_then_the_sections_from_the_end() {
-        // Six at 80 with 4 px gaps take 500; four and More take 70 + 4 more.
-        let (shown, hidden) = fit(&row(), Section::History, 420., 70.);
-        assert_eq!(
-            shown,
-            [
-                Section::History,
-                Section::Archive,
-                Section::Later,
-                Section::Saved
-            ]
-        );
+        // Five at 80 with 4 px gaps take 416; three and More take 248 + 74.
+        let (shown, hidden) = fit(&row(), Section::History, 340., 70.);
+        assert_eq!(shown, [Section::History, Section::Archive, Section::Later]);
         assert_eq!(hidden, [Section::Rewind, Section::Downloads]);
     }
 
     #[test]
     fn the_open_section_keeps_its_place_on_the_row() {
-        let (shown, hidden) = fit(&row(), Section::Downloads, 420., 70.);
+        let (shown, hidden) = fit(&row(), Section::Downloads, 340., 70.);
         assert_eq!(
             shown,
-            [
-                Section::History,
-                Section::Archive,
-                Section::Later,
-                Section::Downloads
-            ]
+            [Section::History, Section::Archive, Section::Downloads]
         );
-        assert_eq!(hidden, [Section::Rewind, Section::Saved]);
+        assert_eq!(hidden, [Section::Rewind, Section::Later]);
     }
 
     #[test]
     fn history_stays_when_nothing_else_fits() {
         let (shown, hidden) = fit(&row(), Section::History, 100., 70.);
         assert_eq!(shown, [Section::History]);
-        assert_eq!(hidden.len(), 5);
+        assert_eq!(hidden.len(), 4);
     }
 }

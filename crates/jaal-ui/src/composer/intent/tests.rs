@@ -82,8 +82,8 @@ impl Fixture {
                     Pick::Reopen(30),
                 ),
                 page(
-                    Source::Saved,
-                    "Saved Recipe",
+                    Source::Pinned,
+                    "Pinned Recipe",
                     "https://cook.test/",
                     Pick::Reopen(31),
                 ),
@@ -325,8 +325,8 @@ fn typed_intent_table() {
         Pick::Reopen(30),
     );
     assert_cases(
-        &["saved recipe", "saved rec", "COOK.TEST"],
-        "Saved",
+        &["pinned recipe", "pinned rec", "COOK.TEST"],
+        "Pinned",
         Pick::Reopen(31),
     );
     assert_cases(

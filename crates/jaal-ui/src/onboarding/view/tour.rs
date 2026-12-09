@@ -73,7 +73,7 @@ impl Setup {
                 "The Library".into(),
                 None,
                 format!(
-                    "Closed tabs, Later, Saved and Downloads, with one search.{}",
+                    "Closed tabs, Later and Downloads, with one search.{}",
                     if bookmarks > 0 {
                         " Use the command bar to find your imported bookmarks."
                     } else {

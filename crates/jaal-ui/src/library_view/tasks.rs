@@ -196,7 +196,7 @@ impl LibraryView {
             ),
         )
         .when(task.later.is_none(), |row| {
-            row.action(self.later_button(LaterFor::Task(id), key, cx))
+            row.action(self.later_button(LaterFor::Task(id), cx))
         })
         .action(
             IconButton::new(("task-save", key), icons::BOOKMARK, save_label, theme).on_click(

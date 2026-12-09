@@ -14,9 +14,9 @@ use std::rc::Rc;
 
 use gpui::{
     AnimationExt, AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding,
-    Pixels, ScrollHandle, Subscription, WeakEntity, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, canvas, div, point, prelude::*,
-    px, size,
+    MouseButton, Pixels, ScrollHandle, Subscription, WeakEntity, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions,
+    canvas, div, point, prelude::*, px, size,
 };
 use jaal_engine::{Download, Engine, NativeView};
 
@@ -264,10 +264,7 @@ impl LibraryView {
             |this: &mut Self, _, event, _, cx| match event {
                 TextInputEvent::Changed(text) => {
                     this.query_text = text.clone();
-                    this.selected = None;
-                    this.picked_page = None;
-                    this.later_for = None;
-                    cx.notify();
+                    this.clear_selection(cx);
                 }
                 TextInputEvent::Submit(_) => this.open_selected(cx),
                 TextInputEvent::Cancel => this.close(cx),
@@ -306,12 +303,9 @@ impl LibraryView {
 
     pub fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.section = section;
-        self.selected = None;
-        self.picked_page = None;
-        self.later_for = None;
         self.sections_menu = false;
         self.renaming = None;
-        cx.notify();
+        self.clear_selection(cx);
     }
 
     pub(super) fn focus_search(&self, window: &mut Window, cx: &App) {
@@ -323,6 +317,10 @@ impl LibraryView {
         self.query
             .update(cx, |input, cx| input.set_text(query.clone(), cx));
         self.query_text = query;
+        self.clear_selection(cx);
+    }
+
+    fn clear_selection(&mut self, cx: &mut Context<Self>) {
         self.selected = None;
         self.picked_page = None;
         self.later_for = None;
@@ -589,6 +587,10 @@ impl LibraryView {
             .when_some(search_width, |search, width| {
                 search.w(px(width)).flex_shrink().min_w(px(160.))
             })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.clear_selection(cx)),
+            )
             .child(ui::search_field(&self.query, focused, &self.data.theme));
         div()
             .flex_none()

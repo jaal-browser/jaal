@@ -1,7 +1,8 @@
 //! The Library's History: Chrome's history, a row a page, by day.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, ParentElement, Styled, Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, ElementId, ParentElement, Styled, Window, div,
+    prelude::*, px,
 };
 
 use super::{HOST_FROM, LaterFor, LibraryView, Visit};
@@ -48,7 +49,7 @@ impl LibraryView {
         let mut last_header = String::new();
         let mut picked = None;
         let shown = pages.len();
-        for (index, visit) in pages.iter().enumerate() {
+        for visit in &pages {
             let heading = library::day_label(visit.at, now, offset);
             if heading != last_header {
                 children.push(ui::section_header(heading.clone(), &theme).into_any_element());
@@ -57,7 +58,7 @@ impl LibraryView {
             if self.picked_page.as_ref() == Some(&visit.url) {
                 picked = Some(children.len());
             }
-            children.push(self.history_row(index, visit, show_host, cx));
+            children.push(self.history_row(visit, show_host, cx));
         }
         if shown == HISTORY_SHOWN {
             children.push(
@@ -97,13 +98,7 @@ impl LibraryView {
 
     /// One page: favicon, title, host and time, with Open in new tab, Save,
     /// Later and Remove from history at its end.
-    fn history_row(
-        &self,
-        index: usize,
-        visit: &Visit,
-        show_host: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn history_row(&self, visit: &Visit, show_host: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.data.theme;
         let (host, _) = split_url(&visit.url);
         let title = if visit.title.trim().is_empty() {
@@ -120,53 +115,48 @@ impl LibraryView {
         let picked = self.picked_page.as_ref() == Some(&visit.url)
             || self.later_for.as_ref() == Some(&later);
         let (url, page_title) = (visit.url.clone(), visit.title.clone());
-        ListRow::new(("history-page", index), title, theme)
-            .leading(self.page_favicon(&visit.url))
-            .when(show_host && !host.is_empty(), |row| row.detail(host))
-            .when(saved, |row| {
-                row.trailing(ui::icon(icons::BOOKMARK, theme.ink_3))
-            })
-            .meta(library::clock_12(visit.at, library::local_offset()))
-            .selected(picked)
-            .action(
-                IconButton::new(
-                    ("history-open", index),
-                    icons::OPEN,
-                    "Open in new tab",
-                    theme,
-                )
+        // An incoming catalog can reorder the rows while the mouse is down.
+        ListRow::new(
+            (ElementId::from("history-page"), visit.url.clone()),
+            title,
+            theme,
+        )
+        .leading(self.page_favicon(&visit.url))
+        .when(show_host && !host.is_empty(), |row| row.detail(host))
+        .when(saved, |row| {
+            row.trailing(ui::icon(icons::BOOKMARK, theme.ink_3))
+        })
+        .meta(library::clock_12(visit.at, library::local_offset()))
+        .selected(picked)
+        .action(
+            IconButton::new("history-open", icons::OPEN, "Open in new tab", theme)
                 .on_click(Self::open_page(&visit.url, cx)),
+        )
+        .action(
+            IconButton::new(
+                "history-save",
+                icons::BOOKMARK,
+                if saved { "Remove from Saved" } else { "Save" },
+                theme,
             )
-            .action(
-                IconButton::new(
-                    ("history-save", index),
-                    icons::BOOKMARK,
-                    if saved { "Remove from Saved" } else { "Save" },
-                    theme,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let (url, title) = (url.clone(), page_title.clone());
-                    this.call(cx, move |shell, cx| {
-                        shell.toggle_page_saved(&url, &title, cx)
-                    });
-                })),
-            )
-            .action(self.later_button(later, index, cx))
-            .action(
-                IconButton::new(
-                    ("history-delete", index),
-                    icons::TRASH,
-                    "Remove from history",
-                    theme,
-                )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let (url, title) = (url.clone(), page_title.clone());
+                this.call(cx, move |shell, cx| {
+                    shell.toggle_page_saved(&url, &title, cx)
+                });
+            })),
+        )
+        .action(self.later_button(later, cx))
+        .action(
+            IconButton::new("history-delete", icons::TRASH, "Remove from history", theme)
                 .danger_on_hover(theme)
                 .on_click({
                     let url = visit.url.clone();
                     cx.listener(move |this, _, _, cx| this.delete_page(url.clone(), cx))
                 }),
-            )
-            .on_click(Self::open_page(&visit.url, cx))
-            .into_any_element()
+        )
+        .on_click(Self::open_page(&visit.url, cx))
+        .into_any_element()
     }
 
     /// Deletes a page from Chrome's history. When it was the picked row and
@@ -198,8 +188,11 @@ impl LibraryView {
                 let _ = view.update(cx, |this, cx| {
                     if this.picked_page.as_ref() == Some(&url) {
                         this.picked_page = next;
-                        cx.notify();
                     }
+                    if matches!(&this.later_for, Some(LaterFor::Page(page)) if page == &url) {
+                        this.later_for = None;
+                    }
+                    cx.notify();
                 });
             }
         });

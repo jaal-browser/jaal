@@ -61,12 +61,13 @@ jobs:
       - name: Run JavaScript checks
         if: steps.scope.outputs.rust != 'true'
         run: bun run check:js
-      # The .deb files, keyed to the runner image. apt-get install pulls
-      # util-linux updates with these, and a stalled Ubuntu mirror made that
-      # step take 3 and 11 minutes (runs 48118672916, 48089376387).
+      # apt's .deb archive, kept per runner image. apt-get install also pulls
+      # util-linux updates, and a stalled Ubuntu mirror made those downloads
+      # take 3 and 11 minutes (runs 48118672916, 48089376387). The package
+      # lists still update each run, in 1 to 19 s; apt downloads only the
+      # packages the cache lacks.
       - name: Restore Linux libraries
         if: steps.scope.outputs.rust == 'true'
-        id: apt
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/apt-debs
@@ -75,20 +76,16 @@ jobs:
         if: steps.scope.outputs.rust == 'true'
         env:
           DEBS: ${{ runner.temp }}/apt-debs
-          CACHED: ${{ steps.apt.outputs.cache-hit }}
         run: |
           rustup toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update
-          if [ "$CACHED" != "true" ]; then
-            mkdir -p "$DEBS/partial"
-            sudo apt-get update -q
-            # shellcheck disable=SC2086 # LINUX_LIBS is a list of packages.
-            sudo apt-get install -y --no-install-recommends --download-only -o Dir::Cache::Archives="$DEBS" $LINUX_LIBS
-            sudo rm -rf "$DEBS/partial" "$DEBS/lock"
-            sudo chown -R "$USER" "$DEBS"
-          fi
-          # apt, not dpkg -i: it orders the upgrades (libasound2-data breaks
-          # the image's older libasound2t64) and needs nothing from the network.
-          sudo apt-get install -y --no-install-recommends --no-download "$DEBS"/*.deb
+          mkdir -p "$DEBS/partial"
+          echo "$(find "$DEBS" -name '*.deb' | wc -l) .deb files from the cache"
+          sudo apt-get update -q
+          # shellcheck disable=SC2086 # LINUX_LIBS is a list of packages.
+          sudo apt-get install -y --no-install-recommends \
+            -o Dir::Cache::Archives="$DEBS" -o APT::Keep-Downloaded-Packages=true $LINUX_LIBS
+          sudo rm -rf "$DEBS/partial" "$DEBS/lock"
+          sudo chown -R "$USER" "$DEBS"
       - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         if: steps.scope.outputs.rust == 'true'
         with:

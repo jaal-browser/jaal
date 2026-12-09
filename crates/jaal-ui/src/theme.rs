@@ -89,6 +89,8 @@ pub mod size {
     pub const CHIP: f32 = 20.;
     /// Icons and favicons in rows, buttons and menus.
     pub const ICON: f32 = 16.;
+    /// Icons beside caption text, such as Today's Clean up and Clear.
+    pub const ICON_SMALL: f32 = 12.;
     /// The icon above an empty state's title.
     pub const ICON_LARGE: f32 = 24.;
 }

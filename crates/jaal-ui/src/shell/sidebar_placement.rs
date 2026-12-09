@@ -40,22 +40,26 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let index = index.unwrap_or(self.strip.len()).min(self.strip.len());
-        self.strip.insert(index, tab);
         let launching = self.launch_tabs > 0;
         self.launch_tabs = self.launch_tabs.saturating_sub(1);
+        let fresh = self.restoring.is_none() && !launching && !self.startup_pages;
+        let opener = (fresh && !self.places.contains_key(&tab))
+            .then(|| self.opener_place(tab, index))
+            .flatten();
+        self.strip.insert(index, tab);
         let restored = self
             .restoring
             .as_ref()
             .and_then(|places| places.get(index).copied())
             .filter(|place| self.place_is_free(*place));
-        let place = restored.unwrap_or(Place::Today(self.layout.active_space));
+        let place = restored
+            .or(opener)
+            .unwrap_or(Place::Today(self.layout.active_space));
         if let std::collections::hash_map::Entry::Vacant(entry) = self.places.entry(tab) {
             entry.insert(place);
-            if self.restoring.is_none()
-                && !launching
-                && !self.startup_pages
-                && self.settings.new_tabs_at_top
-            {
+            // A tab from a link keeps the place Chrome gave it, under its
+            // opener.
+            if fresh && opener.is_none() && self.settings.new_tabs_at_top {
                 self.new_today.push(tab);
             }
         }

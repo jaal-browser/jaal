@@ -72,9 +72,11 @@ try {
     const line = await waitFor(prefix, 7_000, () => current().split(/\r?\n/).findLast((entry) => entry.startsWith(prefix)));
     const [x0, y0, x1, y1] = line.split(" ").slice(-4).map(Number);
     const [mainLeft, mainTop] = ps("client", main.hwnd).split(/\s+/).map(Number);
-    const x = settings.rect.left - mainLeft + Math.floor((x0 + x1) / 2);
-    const y = settings.rect.top - mainTop + Math.floor((y0 + y1) / 2);
+    const [settingsLeft, settingsTop] = ps("client", settings.hwnd).split(/\s+/).map(Number);
+    const x = settingsLeft - mainLeft + Math.floor((x0 + x1) / 2);
+    const y = settingsTop - mainTop + Math.floor((y0 + y1) / 2);
     const [hit, className] = ps("childat", main.hwnd, x, y).split(/\s+/);
+    if (hit === "0") return { hit: false, className, shown: false };
     const [hitLeft, hitTop] = ps("client", hit).split(/\s+/).map(Number);
     const after = current().length;
     ps("postclick", hit, x + mainLeft - hitLeft, y + mainTop - hitTop);

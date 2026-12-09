@@ -1,0 +1,30 @@
+diff --git a/content/browser/renderer_host/render_widget_host_view_aura.cc b/content/browser/renderer_host/render_widget_host_view_aura.cc
+--- a/content/browser/renderer_host/render_widget_host_view_aura.cc
++++ b/content/browser/renderer_host/render_widget_host_view_aura.cc
+@@ -125,6 +125,7 @@
+ #include "content/browser/renderer_host/input/stylus_handwriting_controller_win.h"
+ #include "content/browser/renderer_host/legacy_render_widget_host_win.h"
+ #include "content/common/features.h"
++#include "jaal/hooks.h"  // nogncheck
+ #include "ui/accessibility/platform/ax_fragment_root_win.h"
+ #include "ui/accessibility/platform/browser_accessibility_manager_win.h"
+ #include "ui/accessibility/platform/browser_accessibility_win.h"
+@@ -167,4 +168,6 @@
+ DEFINE_UI_CLASS_PROPERTY_KEY(InputScope,
+                              kLastInputScopeKey,
+                              static_cast<InputScope>(-1))
++
++JaalPageInputWindowPlacedHook g_jaal_page_input_window_placed = nullptr;
+ #endif
+@@ -3451,6 +3454,11 @@
+     if (!host()->IsHidden()) {
+       legacy_render_widget_host_HWND_->Show();
+     }
++    // SetBounds can put this child ahead of jaal's own views, including
++    // when an existing page comes back from occlusion.
++    if (weak_this && g_jaal_page_input_window_placed) {
++      g_jaal_page_input_window_placed(window_.get());
++    }
+   }
+ }
+ #endif

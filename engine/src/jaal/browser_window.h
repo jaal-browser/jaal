@@ -31,6 +31,10 @@
 
 class BrowserWindowInterface;
 
+namespace aura {
+class Window;
+}
+
 namespace extensions {
 class ExtensionViewHost;
 }
@@ -73,7 +77,9 @@ class JaalBrowserWindow : public BrowserWindow,
   // Returns the jaal window for `browser`, or null when Chrome made its own.
   static JaalBrowserWindow* FromBrowser(BrowserWindowInterface* browser);
 
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_WIN)
+  static void OnPageInputWindowPlaced(aura::Window* page);
+#elif BUILDFLAG(IS_MAC)
   void* GetNativeNSWindowHandle() const;
 #endif
 
@@ -303,6 +309,8 @@ class JaalBrowserWindow : public BrowserWindow,
   void OnWindowCloseRequested(views::Widget::ClosedReason close_reason);
   void ProcessFullscreen(bool fullscreen);
   void RaiseAttachedViewsLater();
+
+  static constexpr char kJaalBrowserWindowKey[] = "__JAAL_BROWSER_WINDOW__";
 
   const raw_ptr<BrowserWindowInterface> browser_;
   std::unique_ptr<WidgetDelegate> widget_delegate_;

@@ -1032,19 +1032,7 @@ impl Shell {
             Shortcut::OpenSettings => {
                 self.open_settings(crate::settings::Section::General, String::new(), cx)
             }
-            Shortcut::CloseTab => {
-                if self.settings_view.is_some() {
-                    self.close_settings(true, cx);
-                } else if self.library_view.is_some() {
-                    self.close_library(true, cx);
-                } else if let Some(thread) = &self.selected_thread {
-                    self.shelve_thread(&thread.id.clone(), cx);
-                } else if !self.selection.is_empty() && !self.typing(window, cx) {
-                    self.close_selection(cx);
-                } else {
-                    self.close_active_tab();
-                }
-            }
+            Shortcut::CloseTab => self.close_shortcut_target(window, cx),
             Shortcut::ReopenClosedTab => self.reopen_closed_tab(cx),
             Shortcut::ShowHistory => self.open_library(crate::library_view::Section::History, cx),
             Shortcut::Find => self.open_find_bar(cx),

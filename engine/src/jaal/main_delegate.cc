@@ -38,6 +38,20 @@
 
 namespace jaal {
 
+#if BUILDFLAG(IS_WIN)
+void JaalBrowserWindow::OnPageInputWindowPlaced(aura::Window* page) {
+  views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(page);
+  if (!widget) {
+    return;
+  }
+  auto* window = static_cast<JaalBrowserWindow*>(
+      widget->GetNativeWindowProperty(kJaalBrowserWindowKey));
+  if (window) {
+    window->RaiseAttachedViewsLater();
+  }
+}
+#endif
+
 namespace {
 
 #if BUILDFLAG(IS_WIN)
@@ -160,6 +174,7 @@ std::optional<int> JaalMainDelegate::BasicStartupComplete() {
     g_jaal_add_browser_main_parts = &AddBrowserMainParts;
 #if BUILDFLAG(IS_WIN)
     g_jaal_process_shell_launch = &ProcessShellLaunch;
+    g_jaal_page_input_window_placed = &JaalBrowserWindow::OnPageInputWindowPlaced;
 #endif
     g_jaal_skip_extension_post_install_dialog = true;
     g_jaal_should_record_closed_window = &ShouldRecordClosedWindow;

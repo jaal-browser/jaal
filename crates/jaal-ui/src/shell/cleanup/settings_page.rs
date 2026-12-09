@@ -81,7 +81,13 @@ impl Shell {
     }
 
     pub(crate) fn remove_cleanup_rule(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index < self.cleanup.prefs.rules.len() {
+        if self
+            .cleanup
+            .prefs
+            .rules
+            .get(index)
+            .is_some_and(|rule| !rule.instruction)
+        {
             self.cleanup.prefs.rules.remove(index);
             self.cleanup.save();
             log("ui: cleanup rule removed");
@@ -105,14 +111,27 @@ impl Shell {
             }
             return;
         }
+        let original = index.and_then(|index| {
+            self.cleanup
+                .prefs
+                .rules
+                .get(index)
+                .filter(|rule| !rule.instruction)
+                .cloned()
+        });
+        if index.is_some() && original.is_none() {
+            return;
+        }
         match self.read_cleanup_rule(&words, None, cx) {
-            RuleRead::Now(rule) => self.store_cleanup_rule(index, rule, cx),
+            RuleRead::Now(rule) => self.store_cleanup_rule(index.zip(original), rule, cx),
             RuleRead::Later(read) => {
                 self.settings_status = Some("Reading the rule…".into());
                 self.refresh_settings(cx);
                 cx.spawn(async move |this, cx| {
                     let rule = read.await;
-                    let _ = this.update(cx, |shell, cx| shell.store_cleanup_rule(index, rule, cx));
+                    let _ = this.update(cx, |shell, cx| {
+                        shell.store_cleanup_rule(index.zip(original), rule, cx)
+                    });
                 })
                 .detach();
             }
@@ -121,16 +140,19 @@ impl Shell {
 
     fn store_cleanup_rule(
         &mut self,
-        index: Option<usize>,
+        edit: Option<(usize, Rule)>,
         rule: Option<Rule>,
         cx: &mut Context<Self>,
     ) {
         self.settings_status = None;
         let rules = &mut self.cleanup.prefs.rules;
-        match (rule, index.filter(|index| *index < rules.len())) {
-            (Some(mut rule), Some(index)) => {
-                rule.ask_first = rules[index].ask_first;
+        match (rule, edit) {
+            (Some(mut rule), Some((index, original))) if rules.get(index) == Some(&original) => {
+                rule.ask_first = original.ask_first;
                 rules[index] = rule;
+            }
+            (Some(_), Some(_)) => {
+                self.settings_status = Some("The rule changed. Open it again to edit it.".into());
             }
             (Some(rule), None) => rules.push(rule),
             (None, _) => {

@@ -258,6 +258,26 @@ pub(crate) fn on_shortcuts<V: 'static, E: gpui::InteractiveElement>(
     )
 }
 
+impl super::Shell {
+    pub(super) fn close_shortcut_target(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        if self.settings_view.is_some() {
+            self.close_settings(true, cx);
+        } else if self.library_view.is_some() {
+            self.close_library(true, cx);
+        } else if let Some(thread) = &self.selected_thread {
+            self.shelve_thread(&thread.id.clone(), cx);
+        } else if !self.selection.is_empty() && !self.typing(window, cx) {
+            self.close_selection(cx);
+        } else {
+            self.close_active_tab();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

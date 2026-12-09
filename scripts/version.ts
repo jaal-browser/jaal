@@ -31,6 +31,18 @@ export function nextVersion(current: string, kind = ""): string {
   return kind;
 }
 
+// Negative when `a` comes before `b`: 0.1.0-alpha.9 < 0.1.0-beta.1 < 0.1.0 < 0.1.1-alpha.1.
+export function versionOrder(a: string, b: string): number {
+  const key = (version: string) => {
+    const parts = shape.exec(version);
+    if (!parts) throw new Error(`"${version}" is not MAJOR.MINOR.PATCH with an optional -alpha.N or -beta.N`);
+    const stage = { alpha: 0, beta: 1 }[parts[4] ?? ""] ?? 2;
+    return [Number(parts[1]), Number(parts[2]), Number(parts[3]), stage, Number(parts[5] ?? 0)];
+  };
+  const [left, right] = [key(a), key(b)];
+  return left.map((part, i) => part - right[i]).find((difference) => difference !== 0) ?? 0;
+}
+
 if (import.meta.main) {
   const current = jaalVersion();
   const next = nextVersion(current, process.argv[2] ?? "");

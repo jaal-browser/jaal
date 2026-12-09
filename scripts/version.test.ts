@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { nextVersion } from "./version";
+import { nextVersion, versionOrder } from "./version";
 
 test("the next version follows the current stage", () => {
   expect(nextVersion("0.1.0-alpha.3")).toBe("0.1.0-alpha.4");
@@ -24,4 +24,11 @@ test("a bump that goes backwards or names no version is refused", () => {
   expect(() => nextVersion("0.1.0-alpha.3", "next")).toThrow(
     'Name alpha, beta, stable or a version such as 0.2.0-alpha.1, not "next".',
   );
+});
+
+test("versions order by number, then alpha before beta before stable", () => {
+  const sorted = ["0.1.1-alpha.1", "0.1.0", "0.1.0-alpha.10", "0.1.0-beta.1", "0.1.0-alpha.9", "0.2.0"].sort(versionOrder);
+  expect(sorted).toEqual(["0.1.0-alpha.9", "0.1.0-alpha.10", "0.1.0-beta.1", "0.1.0", "0.1.1-alpha.1", "0.2.0"]);
+  expect(versionOrder("0.1.0-alpha.4", "0.1.0-alpha.4")).toBe(0);
+  expect(() => versionOrder("private-alpha-1", "0.1.0")).toThrow();
 });

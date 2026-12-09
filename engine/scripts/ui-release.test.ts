@@ -57,6 +57,8 @@ test("the engine artifact must exist for this Chromium and not have expired", ()
   expect(artifactProblem(listed.slice(0, 2), engine, "1")).toBe("Run 1 has no Windows engine artifact.");
   expect(artifactProblem(listed, engineArchivePattern("157.0.1.1"), "1")).toBe("Run 1 has no Windows engine artifact.");
   expect(artifactProblem(listed, "jaal-updates-windows-x64", "1")).toBe("Run 1 has no jaal-updates-windows-x64 artifact.");
+  expect(artifactProblem([artifact("jaal-updates-windows-x64", true)], "jaal-updates-windows-x64", "1", "Name a published release with --delta-from-release."))
+    .toBe("Run 1's jaal-updates-windows-x64 artifact expired on 2027-03-08. Name a published release with --delta-from-release.");
   expect(artifactProblem([artifact("jaal-engine-156.0.8078.88-46-windows-x64", true)], engine, "1"))
     .toBe("Run 1's jaal-engine-156.0.8078.88-46-windows-x64 artifact expired on 2027-03-08. " +
       "Name a published release that carries the engine with --engine-release, or start a full build.");
@@ -109,7 +111,12 @@ test("a release needs written notes, a new version and an older delta base", () 
   expect(releaseProblem({ ...ok, released: true }))
     .toBe("A GitHub release for 0.1.0-alpha.4 already exists. Bump VERSION with bun run version:next.");
   expect(releaseProblem({ ...ok, deltaVersion: "0.1.0-alpha.4" }))
-    .toBe("The delta source already shipped 0.1.0-alpha.4. Bump VERSION, or name an earlier release with --delta-from-release.");
+    .toBe("The delta source shipped 0.1.0-alpha.4, which is not older than 0.1.0-alpha.4. " +
+      "Bump VERSION with bun run version:next, or name an earlier release with --delta-from-release.");
+  expect(releaseProblem({ ...ok, deltaVersion: "0.1.0-alpha.10" }))
+    .toBe("The delta source shipped 0.1.0-alpha.10, which is not older than 0.1.0-alpha.4. " +
+      "Bump VERSION with bun run version:next, or name an earlier release with --delta-from-release.");
+  expect(releaseProblem({ ...ok, version: "0.1.0-beta.1", deltaVersion: "0.1.0-alpha.10" })).toBeUndefined();
   expect(hasNotes("# jaal 0.1.0-alpha.4\n\n")).toBe(false);
   expect(hasNotes("# jaal 0.1.0-alpha.4\n\n## Tabs\n\n- Pinned tabs close into the Library. (#150)\n")).toBe(true);
 });
@@ -153,6 +160,12 @@ test("the workflow's engine check passes an intact archive and refuses a changed
     const refused = check(corrupt);
     expect(refused.exitCode).toBe(1);
     expect(refused.stderr.toString()).toContain(`${name}.tar.gz does not match its SHA-256.`);
+
+    const unsummed = pack(() => {});
+    rmSync(join(unsummed.artifact, `${name}.tar.gz.sha256`));
+    const unchecked = check(unsummed);
+    expect(unchecked.exitCode).toBe(1);
+    expect(unchecked.stderr.toString()).toContain(`${name}.tar.gz has no .sha256 file beside it.`);
 
     const header = readEngineAbi(join(ENGINE, "public", "jaal_engine.h"));
     const older = check(pack(() => {}, { ...header, minor: header.minor + 1 }));

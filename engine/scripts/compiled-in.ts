@@ -14,10 +14,9 @@ const compileScripts = [
 ];
 const cppSource = /\.(?:c|cc|cpp|h|hh|hpp|m|mm)$/;
 
-export type RunView = {
+type RunView = {
   headSha: string;
   workflowName: string;
-  displayTitle?: string;
   args: string;
   jobs: { name: string; steps: { name: string; conclusion: string }[] }[];
 };
@@ -116,7 +115,7 @@ export function compiledInProblem(
 // head commit. Returns why it could not as a string.
 export function readRun(runId: string, repository: string): RunView | string {
   const gh = (...flags: string[]) => run(["gh", "run", "view", runId, "--repo", repository, ...flags], REPO, { allowFail: true });
-  const view = gh("--json", "headSha,workflowName,displayTitle,jobs");
+  const view = gh("--json", "headSha,workflowName,jobs");
   if (!view.ok) return `Could not read run ${runId}: ${view.err.trim()}`;
   const parsed = JSON.parse(view.out) as Omit<RunView, "args" | "jobs"> & { jobs: (RunView["jobs"][number] & { databaseId: number })[] };
   const build = parsed.jobs.find((job) => job.name === "build");

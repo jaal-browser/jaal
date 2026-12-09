@@ -5,15 +5,17 @@
 // `bun engine/scripts/ui-release.ts <engine folder> <dest>` to check and
 // extract the engine it downloaded, and refuses unless it matches HEAD.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { versionOrder } from "../../scripts/version";
 import { engineChanges } from "./compiled-in";
 import { ENGINE, REPO, lock, readEngineAbi, run } from "./lib";
 import { type EngineManifest, type ManifestFile, listFiles } from "./package";
 
 // build.ts picks the targets and writes args.gn. --compiled-in leaves it out
 // because its local stamp never ran the workflow's build.ts, but an engine
-// that ships again has to come from the same one.
+// that ships again has to come from the same one. The archive's file lists
+// live in lib.ts, which compiled-in.ts already counts.
 export const SHIP_SCRIPTS = ["engine/scripts/build.ts"];
 
 export type Artifact = { name: string; expired: boolean; expires_at: string };
@@ -23,14 +25,14 @@ export function engineArchivePattern(chromium: string): RegExp {
   return new RegExp(`^jaal-engine-${chromium.replaceAll(".", "\\.")}-[A-Za-z0-9_.]+-windows-x64$`);
 }
 
-// Why the artifact named `name` in run `runId` cannot be downloaded, or undefined.
-export function artifactProblem(artifacts: Artifact[], name: RegExp | string, runId: string): string | undefined {
+const engineHint = "Name a published release that carries the engine with --engine-release, or start a full build.";
+
+// Why the artifact named `name` in run `runId` cannot be downloaded, or
+// undefined. `hint` says what to do instead when it expired.
+export function artifactProblem(artifacts: Artifact[], name: RegExp | string, runId: string, hint = engineHint): string | undefined {
   const found = artifacts.find((artifact) => (typeof name === "string" ? artifact.name === name : name.test(artifact.name)));
   if (!found) return `Run ${runId} has no ${typeof name === "string" ? name : "Windows engine"} artifact.`;
-  if (found.expired) {
-    return `Run ${runId}'s ${found.name} artifact expired on ${found.expires_at.slice(0, 10)}. ` +
-      "Name a published release that carries the engine with --engine-release, or start a full build.";
-  }
+  if (found.expired) return `Run ${runId}'s ${found.name} artifact expired on ${found.expires_at.slice(0, 10)}. ${hint}`;
 }
 
 // The engine archive a published release carries for `chromium`, with the
@@ -60,8 +62,11 @@ export function releaseProblem(release: { version: string; notes: boolean; relea
   const { version } = release;
   if (!release.notes) return `Write what changed in docs/releases/${version}.md first. bun run version:next starts it.`;
   if (release.released) return `A GitHub release for ${version} already exists. Bump VERSION with bun run version:next.`;
-  if (release.deltaVersion === version) {
-    return `The delta source already shipped ${version}. Bump VERSION, or name an earlier release with --delta-from-release.`;
+  // Velopack offers a delta only to clients on its base, so the base has to
+  // come before the version that ships.
+  if (release.deltaVersion && versionOrder(release.deltaVersion, version) >= 0) {
+    return `The delta source shipped ${release.deltaVersion}, which is not older than ${version}. ` +
+      "Bump VERSION with bun run version:next, or name an earlier release with --delta-from-release.";
   }
 }
 
@@ -130,6 +135,7 @@ if (import.meta.main) {
   const archives = readdirSync(from).filter((file) => file.endsWith(".tar.gz"));
   if (archives.length !== 1) refuse(`Expected one engine archive in ${from}, found ${archives.join(", ") || "none"}.`);
   const archive = join(from, archives[0]);
+  if (!existsSync(`${archive}.sha256`)) refuse(`${archives[0]} has no .sha256 file beside it.`);
   const recorded = readFileSync(`${archive}.sha256`, "utf8").split(/\s+/)[0];
   if (sha256(archive) !== recorded) refuse(`${archives[0]} does not match its SHA-256.`);
   mkdirSync(dest, { recursive: true });

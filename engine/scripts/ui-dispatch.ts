@@ -75,12 +75,21 @@ function fromRelease(tag: string, repository: string, head: string): Source {
   return { artifact, version: release.tagName };
 }
 
+// The newest published release named for a version, skipping tags such as private-alpha-1.
+function latestRelease(repository: string): string | undefined {
+  const list = gh(["release", "list", "--repo", repository, "--exclude-drafts", "--limit", "20", "--json", "tagName"]);
+  if (!list.ok) return undefined;
+  return (JSON.parse(list.out) as { tagName: string }[]).map((release) => release.tagName)
+    .find((tag) => /^\d+\.\d+\.\d+(?:-(?:alpha|beta)\.\d+)?$/.test(tag));
+}
+
 function deltaFromRun(runId: string, repository: string): { version?: string } | string {
   const view = readRun(runId, repository);
   if (typeof view === "string") return view;
   const artifacts = artifactsOf(runId, repository);
   if (typeof artifacts === "string") return artifacts;
-  return artifactProblem(artifacts, updates, runId) ?? { version: versionAt(view.headSha) };
+  const hint = "Name a published release with --delta-from-release.";
+  return artifactProblem(artifacts, updates, runId, hint) ?? { version: versionAt(view.headSha) };
 }
 
 function deltaFromRelease(tag: string, repository: string): { version?: string } | string {
@@ -134,7 +143,9 @@ export function dispatchUiOnly(argv: string[], repository: string): number {
   const version = jaalVersion();
   let deltaRun = values["delta-from-run"];
   let deltaRelease = values["delta-from-release"];
-  // By default the engine's own source seeds the delta, unless it shipped this version.
+  // Clients update from the newest published release, so its package seeds
+  // the delta. Before the first one, the engine's own source does.
+  if (!deltaRun && !deltaRelease) deltaRelease = latestRelease(repository);
   if (!deltaRun && !deltaRelease && source.version !== version) {
     if (engineRun) deltaRun = engineRun;
     else deltaRelease = engineRelease;
@@ -159,6 +170,7 @@ export function dispatchUiOnly(argv: string[], repository: string): number {
   for (const command of [
     [join(REPO, "scripts", "heavy.ts"), "cargo", "build", "--locked", "-p", "jaal-ui", "-p", "jaal-launcher", "--release"],
     [join(import.meta.dir, "bindgen.ts"), "--check"],
+    [join(REPO, "ai", "build.ts")],
   ]) {
     const step = Bun.spawnSync([process.execPath, ...command], { cwd: REPO, env: { ...process.env }, stdout: "inherit", stderr: "inherit" });
     if (step.exitCode !== 0) return refuse(`${command.slice(0, 2).join(" ")} failed.`);

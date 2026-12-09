@@ -251,6 +251,11 @@ fn esc_clears_the_words_before_it_closes_the_composer(cx: &mut TestAppContext) {
     // closes it.
     cx.simulate_keystrokes(window.into(), "secondary-t escape");
     assert!(!open(cx));
+    // Ctrl+L edits this tab's address, and one Esc leaves it as it was.
+    cx.simulate_keystrokes(window.into(), "secondary-l g i t");
+    assert!(open(cx));
+    cx.simulate_keystrokes(window.into(), "escape");
+    assert!(!open(cx));
 }
 
 #[gpui::test]

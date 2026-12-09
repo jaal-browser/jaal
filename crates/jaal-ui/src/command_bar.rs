@@ -85,6 +85,8 @@ pub(crate) struct BarContext {
     /// The window's open tabs, without the active one when the bar loads
     /// into it.
     pub tabs: Vec<OpenTab>,
+    /// The tabs the sidebar shows, last looked at first.
+    pub recent: Vec<OpenTab>,
     pub close_targets: Vec<OpenTab>,
     pub catalog: std::rc::Rc<Catalog>,
     pub learning: Learning,
@@ -321,12 +323,8 @@ impl CommandBar {
         bar.selected = (!original_address_selected && !bar.results.picks().is_empty()).then_some(0);
         bar.height.settle(bar.results.height());
         bar.applied_height = bar.list_height();
-        if let Some(text) = bar
-            .context
-            .restore
-            .take()
-            .filter(|_| !original_address_selected)
-        {
+        let restore = bar.context.restore.take();
+        if let Some(text) = restore.filter(|_| !original_address_selected) {
             bar.restore(text, cx);
         } else if !original_address_selected {
             if let Some(Block::Row(row)) = bar.results.blocks.first()
@@ -386,8 +384,8 @@ impl CommandBar {
             self.set_bang(None);
             let context = &self.context;
             let this_tab = context.this_tab.as_ref().map(|this_tab| this_tab.tab);
-            let mut results =
-                bar_model::for_nothing(&context.threads, &context.tabs, this_tab, &context.resume);
+            let (threads, recent, resume) = (&context.threads, &context.recent, &context.resume);
+            let mut results = bar_model::for_nothing(threads, recent, this_tab, resume);
             // Only Ctrl+J opens on Ask; Ctrl+T goes places first.
             if self.context.ai_available && self.context.mode == BarMode::Ask {
                 results.blocks.insert(
@@ -766,7 +764,7 @@ impl CommandBar {
         }
         let (pick, mode) = if new_tab && matches!(pick, Pick::Search(_)) {
             (pick, BarMode::NewTab)
-        } else if new_tab {
+        } else if new_tab && !matches!(pick, Pick::OpenThread(_) | Pick::NewThread) {
             let url = if matches!(pick, Pick::Reopen(_)) {
                 self.selected
                     .and_then(|index| self.results.page_url(index))

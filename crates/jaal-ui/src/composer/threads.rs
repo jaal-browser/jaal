@@ -13,17 +13,27 @@ pub(crate) fn wants_new_thread(text: &str) -> bool {
     on_the_way("thread") || on_the_way("new thread")
 }
 
-/// Threads whose titles hold every typed word, newest first.
+fn words(text: &str) -> Vec<String> {
+    (text.split(|letter: char| !letter.is_alphanumeric()))
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// Threads with a title word starting with each typed word, so "is" does
+/// not find "this list".
 pub(crate) fn matching(threads: &[ThreadRow], text: &str) -> Vec<ThreadRow> {
-    let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
-    if words.is_empty() {
+    let typed = words(text);
+    if typed.is_empty() {
         return Vec::new();
     }
     threads
         .iter()
         .filter(|thread| {
-            let title = thread.title.to_lowercase();
-            words.iter().all(|word| title.contains(word.as_str()))
+            let title = words(&thread.title);
+            typed
+                .iter()
+                .all(|word| title.iter().any(|start| start.starts_with(word.as_str())))
         })
         .take(MAX_RECENT_THREADS)
         .cloned()
@@ -59,6 +69,10 @@ pub(crate) fn add_threads(results: &mut Results, threads: &[ThreadRow], text: &s
             for thread in threads.iter().take(MAX_RECENT_THREADS) {
                 at += 1;
                 results.blocks.insert(at, Block::Thread(thread.clone()));
+            }
+            // The web search and Chrome's rows below are not threads.
+            if results.blocks.len() > at + 1 {
+                results.blocks.insert(at + 1, Block::Section("Search"));
             }
         }
         return true;

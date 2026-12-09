@@ -60,7 +60,9 @@ impl CommandBar {
             8 => {
                 use unicode_segmentation::UnicodeSegmentation;
                 let mut typed = self.typed.clone();
-                if let Some((at, _)) = typed.grapheme_indices(true).next_back() {
+                if self.restored_selected(cx) {
+                    typed.clear();
+                } else if let Some((at, _)) = typed.grapheme_indices(true).next_back() {
                     typed.truncate(at);
                 }
                 self.input
@@ -133,7 +135,8 @@ impl CommandBar {
 impl CommandBar {
     /// Esc clears the words first, then closes the bar.
     pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
-        if self.typed.is_empty() {
+        // Ctrl+L edits this tab's address; Esc leaves it as it was.
+        if self.typed.is_empty() || self.context.mode == BarMode::ThisTab {
             return self.close(true, cx);
         }
         log("ui: bar cleared");

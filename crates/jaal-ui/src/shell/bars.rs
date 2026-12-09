@@ -237,6 +237,11 @@ impl Shell {
             .filter(|row| !(loads_here && Some(row.tab) == self.active))
             .cloned()
             .collect();
+        let mut recent: Vec<OpenTab> = (self.tab_order().into_iter())
+            .filter_map(|tab| close_targets.iter().find(|open| open.tab == tab).cloned())
+            .collect();
+        let last_seen = |open: &OpenTab| self.tracks.get(&open.tab).map(|track| track.last_seen);
+        recent.sort_by_key(|open| std::cmp::Reverse(last_seen(open)));
         let space = self.layout.active();
         let mut sites: Vec<(Place, &crate::sidebar::Saved)> = self
             .layout
@@ -363,6 +368,7 @@ impl Shell {
             ai_available: self.ask_available(),
             mode,
             tabs,
+            recent,
             close_targets,
             catalog: self.composer_catalog.clone(),
             learning: self.composer_learning.clone(),
@@ -380,15 +386,13 @@ impl Shell {
         }
     }
 
-    /// The space's open threads for the composer, newest first: what each
-    /// is doing and the pages it works in.
+    /// The space's open threads for the composer, running ones first, then
+    /// newest first: what each is doing and the pages it works in.
     fn composer_threads(&self) -> Vec<ThreadRow> {
         if !self.settings.ai.threads_on() {
             return Vec::new();
         }
-        self.ai
-            .threads
-            .iter()
+        let mut rows: Vec<ThreadRow> = (self.ai.threads.iter())
             .filter(|thread| !thread.closed && thread.space == self.layout.active_space)
             .map(|thread| {
                 let agent: Vec<(Tab, &super::thread_browser::AgentTab)> =
@@ -428,7 +432,9 @@ impl Shell {
                     top: false,
                 }
             })
-            .collect()
+            .collect();
+        rows.sort_by_key(|row| matches!(row.state, ThreadState::Idle));
+        rows
     }
 
     /// The bar's Library row and Ctrl+Shift+Enter: the Library at

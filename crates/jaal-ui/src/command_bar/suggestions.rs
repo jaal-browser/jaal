@@ -33,11 +33,14 @@ impl CommandBar {
         let inline = bar_model::inline_completion(&self.typed, &self.suggestions);
         // Chrome can finish resolving a provisional fallback while Enter is
         // still on the default. Once the user moves, or has had time to read
-        // the first row, only append new rows under it.
+        // the first row, only append new rows under it. An answer card goes
+        // on top however late it comes: it is what a typed sum asked for,
+        // and a slow Chrome must not turn it into a plain row.
+        let answer = matches!(chrome.blocks.first(), Some(Block::Answer(_)));
         if self.can_promote_chrome
             && !self.manual_selection
             && self.draft_route.is_none()
-            && self.top_is_fresh()
+            && (answer || self.top_is_fresh())
         {
             let promote = match chrome.blocks.first() {
                 Some(Block::Answer(_)) => true,

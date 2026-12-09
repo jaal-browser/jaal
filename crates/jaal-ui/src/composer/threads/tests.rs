@@ -72,6 +72,7 @@ fn typing_thread_puts_new_thread_on_top_with_the_threads_under_it() {
         Some(Lead::Glyph(icons::SPOOL))
     );
     assert_eq!(results.blocks[1], Block::Section("Threads"));
+    assert_eq!(results.blocks[4], Block::Section("Search"));
 }
 
 #[test]
@@ -111,4 +112,23 @@ fn a_matching_thread_sits_under_a_page_top_hit() {
         ]
     );
     assert!(!add_threads(&mut results, &threads, "roof"));
+}
+
+#[test]
+fn typed_words_match_the_starts_of_title_words() {
+    let threads = vec![
+        thread("a", "How this list works"),
+        thread("b", "Tabs pile-up"),
+    ];
+    let found = |text: &str| -> Vec<Pick> {
+        matching(&threads, text)
+            .into_iter()
+            .map(|row| row.pick)
+            .collect()
+    };
+    assert_eq!(found("is"), Vec::<Pick>::new());
+    assert_eq!(found("how is"), Vec::<Pick>::new());
+    assert_eq!(found("how li"), vec![Pick::OpenThread("a".into())]);
+    assert_eq!(found("pile"), vec![Pick::OpenThread("b".into())]);
+    assert_eq!(found("tabs up"), vec![Pick::OpenThread("b".into())]);
 }

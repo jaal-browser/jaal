@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
 use gpui::{
-    App, Context, Entity, Focusable, FontWeight, KeyBinding, ScrollHandle, Subscription,
-    WeakEntity, Window, WindowHandle, actions, div, prelude::*, px,
+    App, Context, Entity, Focusable, FontWeight, ScrollHandle, Subscription, WeakEntity, Window,
+    WindowHandle, actions, div, prelude::*, px,
 };
 
 mod rewind;
@@ -22,8 +22,9 @@ const CONTEXT: &str = "ThreadPage";
 
 /// Ctrl+Enter sends too, so Ctrl+Enter twice from the composer starts a
 /// thread with the typed words.
+#[cfg(any(target_os = "windows", feature = "mock"))]
 pub fn bind_keys(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new(
+    cx.bind_keys([gpui::KeyBinding::new(
         "secondary-enter",
         SendPrompt,
         Some(CONTEXT),

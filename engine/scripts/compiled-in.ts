@@ -75,7 +75,9 @@ export function cppTokens(source: string): string {
 
 // Compile inputs that differ between the compiled run and HEAD in more than
 // C++ comments or whitespace.
-export function engineChanges(base: string, head: string, repo = REPO): string[] {
+// `extra` adds scripts that count only for the caller, as build.ts does for an
+// engine that ships again.
+export function engineChanges(base: string, head: string, repo = REPO, extra: string[] = []): string[] {
   const read = (sha: string, path: string) => {
     const file = run(["git", "show", `${sha}:${path}`], repo, { allowFail: true });
     return file.ok ? file.out : undefined;
@@ -83,7 +85,7 @@ export function engineChanges(base: string, head: string, repo = REPO): string[]
   // Git drops a path that matches any exclude, so the scripts need their own diff.
   const diff = (...paths: string[]) => run(["git", "diff", "--name-only", base, head, "--", ...paths], repo).out
     .split("\n").map((line) => line.trim()).filter(Boolean);
-  const changed = [...diff("engine/", ":(exclude)engine/scripts/"), ...diff(...compileScripts)];
+  const changed = [...diff("engine/", ":(exclude)engine/scripts/"), ...diff(...compileScripts, ...extra)];
   return changed.filter((path) => {
     if (!cppSource.test(path)) return true;
     const before = read(base, path);
@@ -109,8 +111,9 @@ export function compiledInProblem(
   }
 }
 
-export function checkCompiledIn(runId: string, repository: string, head: string, args: string): string | undefined {
-  if (!/^\d+$/.test(runId)) return `--compiled-in takes a workflow run ID, not ${runId}.`;
+// Reads a workflow run, with the GN args its build job used, and fetches its
+// head commit. Returns why it could not as a string.
+export function readRun(runId: string, repository: string): RunView | string {
   const gh = (...flags: string[]) => run(["gh", "run", "view", runId, "--repo", repository, ...flags], REPO, { allowFail: true });
   const view = gh("--json", "headSha,workflowName,jobs");
   if (!view.ok) return `Could not read run ${runId}: ${view.err.trim()}`;
@@ -123,5 +126,12 @@ export function checkCompiledIn(runId: string, repository: string, head: string,
   const known = () => run(["git", "cat-file", "-e", `${parsed.headSha}^{commit}`], REPO, { allowFail: true }).ok;
   if (!known()) run(["git", "fetch", "--quiet", "origin", parsed.headSha], REPO, { allowFail: true });
   if (!known()) return `Could not fetch ${parsed.headSha}, the head of run ${runId}.`;
-  return compiledInProblem({ ...parsed, args: runArgs }, head, args, (base) => engineChanges(base, head));
+  return { ...parsed, args: runArgs };
+}
+
+export function checkCompiledIn(runId: string, repository: string, head: string, args: string): string | undefined {
+  if (!/^\d+$/.test(runId)) return `--compiled-in takes a workflow run ID, not ${runId}.`;
+  const view = readRun(runId, repository);
+  if (typeof view === "string") return view;
+  return compiledInProblem(view, head, args, (base) => engineChanges(base, head));
 }

@@ -34,6 +34,31 @@ The workflows build the Rust UI, sync Chromium at [the locked commit](../engine/
 
 Download the build log even when a run fails. Check the selected toolchain and available disk space before retrying a cold build. If Mac build logs fail in `//jaal`, check the platform guards and bundle work in the [Mac port plan](engine-mac.md).
 
+## UI-only releases
+
+When nothing that builds the engine has changed, a release can ship new `jaal-ui`, `jaal-launcher` and `jaal-ai` builds on an engine an earlier build made. [release-windows.yml](../.github/workflows/release-windows.yml) skips the Chromium checkout and build. It downloads the engine, builds the Rust side, packs with Velopack, runs "Check the optimized browser" and drafts the release from `main`. The checks live in [ui-dispatch.ts](../engine/scripts/ui-dispatch.ts) and [ui-release.ts](../engine/scripts/ui-release.ts).
+
+```sh
+bun run version:next      # bumps VERSION and starts docs/releases/<version>.md
+bun engine/scripts/depot.ts --ui-only --engine-release <published version>
+bun engine/scripts/depot.ts --ui-only --engine-run <Engine (Windows) run ID>
+```
+
+Every release the UI-only workflow drafts carries the engine archive, its SHA-256, manifest and symbols as assets: 198 MB and 81 MB for Chromium 156, under GitHub's 2 GiB asset limit. Release assets don't expire, so `--engine-release` works for as long as the release exists. The Windows engine workflow's drafts don't carry the engine yet, so the first UI-only release after a full build names that build's run with `--engine-run`, and its own draft then carries the engine. The workflow token can't read draft releases, so name an unpublished build's run with `--engine-run` too. Actions artifacts last 90 days, the most a public repository allows.
+
+`engine-windows.yml` counts as an engine input, so any edit to it rules out every older engine. Make edits to it, such as moving its drafts to `draft-release.sh` or its browser checks to `--jobs auto`, in the same PR as an engine change that needs a full build anyway.
+
+The dispatch is refused in these cases:
+
+- The engine's commit and HEAD differ in an engine input. This is the `--compiled-in` comparison (`engine/` outside `engine/scripts/`, the scripts that build the tree, and `engine-windows.yml`) plus `build.ts`. C++ comment and whitespace edits don't count. Any change to `engine-windows.yml` or `build.ts` rules out every older engine, so the next release needs a full build.
+- An engine run did not pass "Compile jaal sources and standalone headers" and "Build the engine" with the same `--args`, or its engine or symbols artifact is missing or expired.
+- An engine release is a draft, lacks the engine assets, or its manifest's Chromium or ABI differs from HEAD.
+- `docs/releases/<VERSION>.md` has no list items, a GitHub release for `VERSION` already exists, or the delta source shipped the same `VERSION` or lacks its update feed.
+
+The workflow checks the engine again before the Rust build. `ui-release.ts` checks the archive against its SHA-256, every file against the manifest, the manifest's Chromium and ABI against `chromium.lock` and `jaal_engine.h`, and the engine inputs between the manifest's commit and HEAD.
+
+The workflow runs on GitHub's `windows-2025` runner by default, which costs nothing for a public repository. `--runner depot-windows-2025-8` uses Depot at $0.032 a minute, a quarter of the 32-core rate. The UI build and the browser checks don't need 32 cores. The workflow runs the release suite (`checks.ts --suite release`: launch from the installer's handler, address bar, sidebar, AI thread, AI off, Settings, Library and restore) side by side with `--jobs auto`. On `windows-2025` it took 78 seconds. The whole suite runs only on full engine builds, since `check-import` reads a file from the Chromium checkout. Add `--daily` for the 30-minute daily-use check, which is off by default; a full engine build always runs it. By default the delta comes from the newest published release, since clients update from it, or from the engine's run or release before any is published. The delta source must be older than `VERSION`. Pass `--delta-from-run` or `--delta-from-release` to name another.
+
 ## Blacksmith
 
 The Windows release build needs about 60 GiB free; the workflow builds on the runner drive with the most room. Ask Blacksmith about more Windows storage if the preflight fails. To build the Windows daily driver, leave `preflight_only` off and use `windows-x64-release`. The workflow uploads the packages, installs the fallback ZIP, then runs the native checks against the copy installed by Velopack Setup.exe. It runs those checks one at a time on the runner desktop because Chromium's network service can fail to start on an inactive desktop. Builds from a branch leave their packages in Actions. A successful build from `main` creates a draft release.
@@ -47,7 +72,7 @@ The macOS workflow can also stage and ad-hoc sign the app with `-f package_app=t
 - `jaal-<VERSION>-windows-x64` contains the fallback app ZIP, checksum and `install.ps1`. Extract before running the installer.
 - `jaal-updates-windows-x64` contains the Velopack installer and update feed. `build-log-<n>-<os>-<arch>` contains the build output.
 
-For local packaging, use [package.ts](../engine/scripts/package.ts). On Windows `--ui <jaal_ui.dll>` includes the installer ZIP. Bump [VERSION](../VERSION) for each build people install. The Chromium pin is separate.
+For local packaging, use [package.ts](../engine/scripts/package.ts). On Windows `--ui <jaal_ui.dll>` includes the installer ZIP, and `--engine-dir <extracted engine archive>` packs the app from an earlier engine instead of a build folder. Bump [VERSION](../VERSION) with `bun run version:next` for each build people install. The Chromium pin is separate.
 
 ## Windows update feed
 

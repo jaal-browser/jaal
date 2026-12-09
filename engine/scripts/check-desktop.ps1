@@ -1,6 +1,7 @@
 # Confine one check and its browser processes to a job. On a developer's
-# machine, give them a desktop that never becomes the input desktop.
-param([string]$Executable, [string]$Script, [switch]$UseRunnerDesktop)
+# machine, give them a desktop that never becomes the input desktop. On a
+# runner, checks.ts passes -Slots: the runner is the suite's own machine.
+param([string]$Executable, [string]$Script, [switch]$UseRunnerDesktop, [int]$Slots = 0)
 
 $ErrorActionPreference = 'Stop'
 [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal'
@@ -81,10 +82,10 @@ public static class JaalCheckDesktop {
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
 
-    public static int Run(string executable, string script, bool useRunnerDesktop) {
+    public static int Run(string executable, string script, bool useRunnerDesktop, int slots) {
         // Other worktrees use these slots too. Windows releases the slot if
         // its launcher exits, including when the runner kills a timed-out check.
-        int capacity = Math.Min(3, Math.Max(1, Environment.ProcessorCount / 4));
+        int capacity = slots > 0 ? slots : Math.Min(3, Math.Max(1, Environment.ProcessorCount / 4));
         var waited = Stopwatch.StartNew();
         while (waited.Elapsed < TimeSpan.FromMinutes(1)) {
             var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(MemoryStatus)) };
@@ -174,7 +175,7 @@ public static class JaalCheckDesktop {
 }
 "@
 
-if ($UseRunnerDesktop -and $env:GITHUB_ACTIONS -ne 'true') {
-    throw '-UseRunnerDesktop requires a GitHub Actions runner.'
+if (($UseRunnerDesktop -or $Slots -gt 0) -and $env:GITHUB_ACTIONS -ne 'true') {
+    throw '-UseRunnerDesktop and -Slots require a GitHub Actions runner.'
 }
-exit [JaalCheckDesktop]::Run($Executable, $Script, $UseRunnerDesktop.IsPresent)
+exit [JaalCheckDesktop]::Run($Executable, $Script, $UseRunnerDesktop.IsPresent, $Slots)

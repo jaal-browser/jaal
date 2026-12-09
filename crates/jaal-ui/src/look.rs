@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use crate::theme::{argb, oklch};
 
 /// A color on the pad: `x` the hue (0 to 1 around the wheel), `y` how
-/// strong (0 is the strongest, 1 grey). Saved as `[x, y]`.
+/// strong (0 is the strongest, 1 no color). Saved as `[x, y]`. The pad's
+/// bottom also leans to the mode's extreme: black in dark, white in light.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct Dot(pub f32, pub f32);
 
@@ -30,6 +31,12 @@ impl Dot {
     pub fn swatch(self) -> Rgba {
         oklch(0.72, self.chroma(), self.hue(), 1.)
     }
+
+    /// How far toward black (dark) or white (light) the chrome goes, 0 to
+    /// 1. Squared so the pad's upper half keeps the shades spaces had.
+    fn depth(self) -> f32 {
+        self.1.clamp(0., 1.).powi(2)
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -42,8 +49,9 @@ pub enum Mode {
 }
 
 pub const MAX_COLORS: usize = 3;
-/// The dial's range: under 15% the sidebar's words lose their ground.
-pub const MIN_OPACITY: f32 = 0.15;
+/// At the bottom of the dial only the blurred desktop and the veil the
+/// engine lays over it are left.
+pub const MIN_OPACITY: f32 = 0.0;
 pub const DEFAULT_OPACITY: f32 = 0.5;
 pub const DEFAULT_GRAIN: f32 = 0.3;
 /// Stars in the galaxy, per 520 by 700 DIPs.
@@ -66,6 +74,19 @@ pub struct Look {
     /// Film grain, 0 to 1.
     #[serde(default = "default_grain")]
     pub grain: f32,
+}
+
+pub fn percent(share: f32) -> String {
+    format!("{}%", (share * 100.).round())
+}
+
+/// The opacity dial's value, its ends named for what the window becomes.
+pub fn opacity_label(opacity: f32) -> String {
+    match percent(opacity).as_str() {
+        "0%" => "Glass".into(),
+        "100%" => "Solid".into(),
+        other => other.into(),
+    }
 }
 
 fn default_opacity() -> f32 {
@@ -172,9 +193,14 @@ impl Look {
     /// The chrome's color under one dot, before opacity.
     fn chrome_color(dot: Dot, dark: bool) -> Rgba {
         if dark {
-            oklch(0.27, dot.chroma() * 0.6, dot.hue(), 1.)
+            oklch(0.27 - 0.17 * dot.depth(), dot.chroma() * 0.6, dot.hue(), 1.)
         } else {
-            oklch(0.93, dot.chroma() * 0.55, dot.hue(), 1.)
+            oklch(
+                0.93 + 0.06 * dot.depth(),
+                dot.chroma() * 0.55,
+                dot.hue(),
+                1.,
+            )
         }
     }
 
@@ -198,9 +224,9 @@ impl Look {
         let solid = |dot: Dot| {
             let tint = dot.chroma() / Dot(0., 0.55).chroma();
             if dark {
-                oklch(0.205, 0.02 * tint, dot.hue(), 1.)
+                oklch(0.205 - 0.105 * dot.depth(), 0.02 * tint, dot.hue(), 1.)
             } else {
-                oklch(0.945, 0.022 * tint, dot.hue(), 1.)
+                oklch(0.945 + 0.045 * dot.depth(), 0.022 * tint, dot.hue(), 1.)
             }
         };
         let top = solid(self.first());
@@ -391,7 +417,41 @@ mod tests {
         look.opacity = 1.;
         assert!(!look.paint(false).blur_behind);
         look.opacity = 0.;
-        assert_eq!(look.paint(false).opacity, MIN_OPACITY);
+        assert_eq!(look.paint(false).opacity, 0.);
+        assert!(look.paint(false).blur_behind);
+    }
+
+    #[test]
+    fn the_pads_bottom_paints_black_in_dark_and_white_in_light() {
+        let lightness = |color: Rgba| (color.r + color.g + color.b) / 3.;
+        let mut look = Look::new(Dot(0.3, 1.));
+        look.mode = Mode::Dark;
+        let base = |look: &Look| {
+            let argb = look.paint(false).base;
+            let channel = |shift: u32| ((argb >> shift) & 0xff) as f32 / 255.;
+            Rgba {
+                r: channel(16),
+                g: channel(8),
+                b: channel(0),
+                a: 1.,
+            }
+        };
+        assert!(lightness(base(&look)) < 0.03, "{:?}", base(&look));
+        assert!(lightness(look.solid(false).0) < 0.03);
+        look.mode = Mode::Light;
+        assert!(lightness(base(&look)) > 0.97);
+        look.colors[0].1 = 0.3;
+        look.mode = Mode::Dark;
+        let strong = base(&look);
+        assert!((0.12..0.25).contains(&lightness(strong)), "{strong:?}");
+    }
+
+    #[test]
+    fn the_dial_names_its_ends() {
+        assert_eq!(opacity_label(0.), "Glass");
+        assert_eq!(opacity_label(0.004), "Glass");
+        assert_eq!(opacity_label(0.5), "50%");
+        assert_eq!(opacity_label(1.), "Solid");
     }
 
     #[test]

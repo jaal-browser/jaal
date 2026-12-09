@@ -116,7 +116,8 @@ pub(crate) fn set_identity(hwnd: HWND) {
     icon.push(",0");
     let id = install.get_app_user_model_id();
     let apply = || -> windows::core::Result<()> {
-        // SAFETY: Chromium supplied this live top-level HWND on its UI thread.
+        // SAFETY: a top-level HWND of this process, on its UI thread. A
+        // window that closed meanwhile makes the call fail, not crash.
         let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(hwnd)? };
         set_string(&store, &RELAUNCH_COMMAND, &command)?;
         set_string(&store, &RELAUNCH_ICON, &icon)?;

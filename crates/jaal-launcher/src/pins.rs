@@ -1,6 +1,7 @@
-//! Taskbar pins made before alpha.3 start `current\chrome.exe` with no
-//! arguments, so Chromium opens its own default data folder instead of
-//! jaal's profile. Velopack keeps a pin's target when it updates the pin's icon, so the
+//! A pin made from a running jaal window before jaal set the window's
+//! relaunch command starts `current\chrome.exe` with no arguments, so
+//! Chromium opens its own default data folder instead of jaal's profile.
+//! Velopack keeps a pin's target when it updates the pin's icon, so the
 //! launcher points these pins at itself.
 
 use std::path::{Path, PathBuf};
@@ -9,7 +10,7 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoUninitialize, IPersistFile, STGM_READ,
 };
-use windows::Win32::UI::Shell::{IShellLinkW, SLGP_RAWPATH, ShellLink};
+use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows::core::{HSTRING, Interface, PCWSTR};
 
 /// Where Explorer keeps the current user's taskbar pins.
@@ -22,53 +23,70 @@ pub fn pinned_dir() -> Option<PathBuf> {
 }
 
 /// Points every pin in `pinned` that starts `binaries\chrome.exe` at
-/// `launcher`. Returns how many it changed.
-pub fn repair(pinned: &Path, binaries: &Path, launcher: &Path) -> windows::core::Result<usize> {
+/// `launcher`, and returns how many it changed. A pin it can't read or
+/// save, such as another app's, is reported and skipped.
+pub fn repair(pinned: &Path, binaries: &Path, launcher: &Path) -> usize {
     let Ok(entries) = std::fs::read_dir(pinned) else {
-        return Ok(0);
+        return 0;
     };
     let chrome = binaries.join("chrome.exe");
     // SAFETY: paired with CoUninitialize below on this thread.
     let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    let mut repaired = 0;
-    let result = entries
+    let repaired = entries
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| {
             path.extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
         })
-        .try_for_each(|pin| {
-            if retarget(&pin, &chrome, launcher)? {
-                repaired += 1;
+        .filter(|pin| match retarget(pin, &chrome, launcher) {
+            Ok(changed) => changed,
+            Err(error) => {
+                eprintln!("jaal launcher: skipped pin {}: {error}", pin.display());
+                false
             }
-            Ok(())
-        });
+        })
+        .count();
     if com.is_ok() {
         // SAFETY: CoInitializeEx succeeded on this thread above.
         unsafe { CoUninitialize() };
     }
-    result.map(|()| repaired)
+    repaired
 }
 
-fn retarget(pin: &Path, chrome: &Path, launcher: &Path) -> windows::core::Result<bool> {
-    // SAFETY: plain COM calls on objects this function owns; the buffer's
-    // length is passed with it.
+fn load(pin: &Path) -> windows::core::Result<(IShellLinkW, IPersistFile)> {
+    // SAFETY: plain COM calls on objects this function creates.
     unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         let file: IPersistFile = link.cast()?;
         file.Load(&HSTRING::from(pin), STGM_READ)?;
-        let mut target = [0u16; 1024];
-        link.GetPath(&mut target, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)?;
-        let length = target
-            .iter()
-            .position(|unit| *unit == 0)
-            .unwrap_or(target.len());
-        let target = PathBuf::from(String::from_utf16_lossy(&target[..length]));
-        if !same_path(&target, chrome) {
-            return Ok(false);
-        }
-        let launcher_text = HSTRING::from(launcher);
+        Ok((link, file))
+    }
+}
+
+/// The target with environment variables expanded: a link can store
+/// `%LOCALAPPDATA%\...`, which `SLGP_RAWPATH` would return as is.
+fn target(link: &IShellLinkW) -> windows::core::Result<PathBuf> {
+    let mut target = [0u16; 1024];
+    // SAFETY: the slice carries its length; no find data is requested.
+    unsafe { link.GetPath(&mut target, std::ptr::null_mut(), 0)? };
+    let length = target
+        .iter()
+        .position(|unit| *unit == 0)
+        .unwrap_or(target.len());
+    Ok(PathBuf::from(String::from_utf16_lossy(&target[..length])))
+}
+
+fn retarget(pin: &Path, chrome: &Path, launcher: &Path) -> windows::core::Result<bool> {
+    let (link, file) = load(pin)?;
+    if !same_path(&target(&link)?, chrome) {
+        return Ok(false);
+    }
+    let launcher_text = HSTRING::from(launcher);
+    // SAFETY: plain COM calls on the link loaded above. Saving to a null
+    // name writes back to the loaded file and keeps the pin's
+    // AppUserModelID, which jaal's windows must match to share its button.
+    unsafe {
         link.SetPath(&launcher_text)?;
         link.SetArguments(&HSTRING::new())?;
         if let Some(root) = launcher.parent() {
@@ -89,7 +107,7 @@ mod tests {
     use super::*;
 
     fn make_pin(path: &Path, target: &Path) {
-        // SAFETY: as in `retarget`.
+        // SAFETY: as in `load`.
         unsafe {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED)
                 .ok()
@@ -104,22 +122,8 @@ mod tests {
     }
 
     fn target_of(path: &Path) -> PathBuf {
-        // SAFETY: as in `retarget`.
-        unsafe {
-            let link: IShellLinkW =
-                CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).expect("a shell link");
-            let file: IPersistFile = link.cast().expect("a persist file");
-            file.Load(&HSTRING::from(path), STGM_READ)
-                .expect("the pin loads");
-            let mut target = [0u16; 1024];
-            link.GetPath(&mut target, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
-                .expect("a target");
-            let length = target
-                .iter()
-                .position(|unit| *unit == 0)
-                .expect("a terminator");
-            PathBuf::from(String::from_utf16_lossy(&target[..length]))
-        }
+        let (link, _) = load(path).expect("the pin loads");
+        target(&link).expect("a target")
     }
 
     #[test]
@@ -136,11 +140,13 @@ mod tests {
         for exe in [&chrome, &launcher, &other] {
             std::fs::write(exe, b"").expect("a marker exe");
         }
+        // Lists before jaal's pin, so a pin that won't load can't stop the rest.
+        std::fs::write(pinned.join("A broken app.lnk"), b"not a link").expect("a broken pin");
         make_pin(&pinned.join("jaal (2).lnk"), &chrome);
         make_pin(&pinned.join("Other.lnk"), &other);
 
-        let repaired = repair(&pinned, &binaries, &launcher).expect("the pins load");
-        let again = repair(&pinned, &binaries, &launcher).expect("the pins load");
+        let repaired = repair(&pinned, &binaries, &launcher);
+        let again = repair(&pinned, &binaries, &launcher);
         let jaal = target_of(&pinned.join("jaal (2).lnk"));
         let untouched = target_of(&pinned.join("Other.lnk"));
         std::fs::remove_dir_all(&dir).expect("the temp folder goes");

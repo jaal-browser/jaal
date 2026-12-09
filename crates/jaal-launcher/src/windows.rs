@@ -47,10 +47,9 @@ impl Install {
         let Some(pinned) = crate::pins::pinned_dir() else {
             return;
         };
-        match crate::pins::repair(&pinned, &self.binaries, &self.launcher) {
-            Ok(0) => {}
-            Ok(count) => eprintln!("jaal launcher: pointed {count} taskbar pin(s) at the launcher"),
-            Err(error) => eprintln!("jaal launcher: could not check taskbar pins: {error}"),
+        let count = crate::pins::repair(&pinned, &self.binaries, &self.launcher);
+        if count > 0 {
+            eprintln!("jaal launcher: pointed {count} taskbar pin(s) at the launcher");
         }
     }
 

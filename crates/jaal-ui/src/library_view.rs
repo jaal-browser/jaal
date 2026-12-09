@@ -455,7 +455,7 @@ impl LibraryView {
 
     /// Delete forgets the selected task, or in History deletes the picked
     /// page from Chrome's history, and the next one down takes its place.
-    fn remove_selected(&mut self, cx: &mut Context<Self>) {
+    fn remove_selected(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.in_history() {
             let picked = self.picked_page.as_ref();
             if let Some(url) = self
@@ -466,6 +466,11 @@ impl LibraryView {
             {
                 self.delete_page(url, cx);
             }
+            return;
+        }
+        // Forgetting a task has no Undo, so a Delete typed into the search
+        // never reaches it; only a focused list forgets.
+        if self.query.focus_handle(cx).is_focused(window) {
             return;
         }
         let Some(id) = self.selected else {
@@ -743,7 +748,11 @@ impl Render for LibraryView {
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_selection(1, cx)))
             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.move_selection(-1, cx)))
             .on_action(cx.listener(|this, _: &OpenSelected, _, cx| this.open_selected(cx)))
-            .on_action(cx.listener(|this, _: &RemoveSelected, _, cx| this.remove_selected(cx)))
+            .on_action(
+                cx.listener(|this, _: &RemoveSelected, window, cx| {
+                    this.remove_selected(window, cx)
+                }),
+            )
             .on_action(
                 cx.listener(|this, _: &ExpandSelected, _, cx| this.expand_selected(true, cx)),
             )

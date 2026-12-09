@@ -21,17 +21,16 @@ type OpenPage = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 impl LibraryView {
     /// History's pages: the newest, or those matching the search.
     pub(super) fn pages(&self) -> Vec<&Visit> {
+        self.matching_pages().take(HISTORY_SHOWN).collect()
+    }
+
+    fn matching_pages(&self) -> impl Iterator<Item = &Visit> {
         let query = self.query_text.trim().to_lowercase();
-        self.data
-            .history
-            .iter()
-            .filter(|visit| {
-                query.is_empty()
-                    || visit.title.to_lowercase().contains(&query)
-                    || visit.url.to_lowercase().contains(&query)
-            })
-            .take(HISTORY_SHOWN)
-            .collect()
+        self.data.history.iter().filter(move |visit| {
+            query.is_empty()
+                || visit.title.to_lowercase().contains(&query)
+                || visit.url.to_lowercase().contains(&query)
+        })
     }
 
     /// Chrome's history by day: one row a page, newest first. A click
@@ -166,9 +165,10 @@ impl LibraryView {
         if self.leaving {
             return;
         }
+        // The page past the drawn rows slides up into view, so the next
+        // pick comes from every match, not only the drawn ones.
         let urls: Vec<&str> = self
-            .pages()
-            .iter()
+            .matching_pages()
             .map(|visit| visit.url.as_str())
             .collect();
         let next = urls.iter().position(|each| *each == url).and_then(|at| {

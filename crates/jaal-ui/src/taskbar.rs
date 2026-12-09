@@ -14,6 +14,17 @@ use windows::Win32::{
     UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
 };
 use windows::core::{GUID, PWSTR};
+use windows_sys::Win32::{
+    System::Threading::GetCurrentProcessId,
+    UI::{
+        Accessibility::{HWINEVENTHOOK, SetWinEventHook},
+        WindowsAndMessaging::{
+            EVENT_OBJECT_SHOW, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetWindow,
+            GetWindowLongPtrW, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT, WS_EX_APPWINDOW,
+            WS_EX_TOOLWINDOW,
+        },
+    },
+};
 
 // System.AppUserModel keys from the Windows SDK's propkey.h.
 const fn app_user_model_key(pid: u32) -> PROPERTYKEY {
@@ -27,6 +38,62 @@ const RELAUNCH_COMMAND: PROPERTYKEY = app_user_model_key(2);
 const RELAUNCH_ICON: PROPERTYKEY = app_user_model_key(3);
 const RELAUNCH_DISPLAY_NAME: PROPERTYKEY = app_user_model_key(4);
 const APP_ID: PROPERTYKEY = app_user_model_key(5);
+
+/// Gives every window this process shows on the taskbar jaal's identity,
+/// so setup, popups and DevTools group under the one pinned jaal button.
+/// GPUI ignores a window's `app_id` on Windows, and Chromium gives the
+/// windows it makes its own per-profile ID.
+pub(crate) fn label_every_window() {
+    static HOOK: std::sync::Once = std::sync::Once::new();
+    HOOK.call_once(|| {
+        // SAFETY: `on_show` is a plain function that lives as long as the
+        // process, and the hook is never removed. Out-of-context events
+        // arrive on this, the UI thread, through its message loop.
+        let hook = unsafe {
+            SetWinEventHook(
+                EVENT_OBJECT_SHOW,
+                EVENT_OBJECT_SHOW,
+                std::ptr::null_mut(),
+                Some(on_show),
+                GetCurrentProcessId(),
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            )
+        };
+        if hook.is_null() {
+            crate::log("ui: could not watch for new taskbar windows");
+        }
+    });
+}
+
+unsafe extern "system" fn on_show(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    window: windows_sys::Win32::Foundation::HWND,
+    object: i32,
+    _child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if object == OBJID_WINDOW && !window.is_null() && on_taskbar(window) {
+        set_identity(HWND(window));
+    }
+}
+
+/// Windows' own rule for a taskbar button: a top-level window with no
+/// owner that isn't a tool window, or any window marked as an app window.
+fn on_taskbar(window: windows_sys::Win32::Foundation::HWND) -> bool {
+    // SAFETY: these only read the window tree and styles; a window that
+    // closed meanwhile answers null or 0.
+    unsafe {
+        if GetAncestor(window, GA_ROOT) != window {
+            return false;
+        }
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
+        style & WS_EX_APPWINDOW != 0
+            || (GetWindow(window, GW_OWNER).is_null() && style & WS_EX_TOOLWINDOW == 0)
+    }
+}
 
 pub(crate) fn set_identity(hwnd: HWND) {
     let Ok(install) = auto_locate_app_manifest(LocationContext::FromCurrentExe) else {

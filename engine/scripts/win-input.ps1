@@ -13,6 +13,8 @@
 #   win-input.ps1 postclickseries <hwnd> <clickhwnd> <x> <y> <prefix> <n>   click, then n frames of hwnd
 #   win-input.ps1 state <hwnd>             -> minimized, maximized or normal
 #   win-input.ps1 foreground               -> the foreground window's handle
+#   win-input.ps1 workheight               -> the primary display's work area
+#                                          height in DIPs, as --window-size counts
 #   win-input.ps1 shot <hwnd> <png>        screenshot of the window's rectangle
 #   win-input.ps1 pixel <x> <y>            -> "r g b" of one screen pixel
 #   win-input.ps1 row <x1> <x2> <y>        -> "step min max" for one screen row:
@@ -233,6 +235,12 @@ switch ($Command) {
     [void][JaalWin]::SetForegroundWindow($h)
   }
   "foreground" { [long][JaalWin]::GetForegroundWindow() }
+  "workheight" {
+    Add-Type -AssemblyName System.Windows.Forms
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
+    try { [Math]::Floor($area.Height * 96 / $g.DpiY) } finally { $g.Dispose() }
+  }
   "watchforeground" {
     # Until process A exits: every 100 ms, a line in file B when the
     # foreground window is one of A's: the time, the window and its class,

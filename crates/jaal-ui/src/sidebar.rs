@@ -435,7 +435,7 @@ impl Layout {
 /// The space between favorites' tiles, in DIPs.
 pub const FAVORITE_GAP: f32 = 8.;
 /// The narrowest a favorite's tile gets: a favicon with room around it.
-pub const FAVORITE_MIN_WIDTH: f32 = 72.;
+pub const FAVORITE_MIN_WIDTH: f32 = 66.;
 
 /// How many equal columns `count` favorites take in a grid `width` DIPs
 /// wide. Rows hold as many tiles as stay `FAVORITE_MIN_WIDTH` wide, then

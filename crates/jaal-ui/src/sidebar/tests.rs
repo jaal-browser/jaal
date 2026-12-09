@@ -3,13 +3,14 @@ fn favorites_fill_each_row_with_as_many_tiles_as_fit() {
     // The sidebar's lists are its width less 20 DIPs of padding:
     // 216 at the narrowest sidebar, 460 at the widest.
     for (width, columns) in [
-        (216., 2),
-        (232., 3),
-        (311., 3),
-        (312., 4),
-        (391., 4),
-        (392., 5),
-        (460., 5),
+        (216., 3),
+        (287., 3),
+        (288., 4),
+        (361., 4),
+        (362., 5),
+        (435., 5),
+        (436., 6),
+        (460., 6),
     ] {
         assert_eq!(favorite_columns(width, 99), columns, "at {width}");
     }
@@ -26,7 +27,7 @@ fn favorites_fill_each_row_with_as_many_tiles_as_fit() {
 #[test]
 fn favorites_spread_evenly_over_the_rows_they_need() {
     let rows = |count: usize| {
-        let columns = favorite_columns(369., count);
+        let columns = favorite_columns(300., count);
         (0..count)
             .collect::<Vec<_>>()
             .chunks(columns)
@@ -39,7 +40,7 @@ fn favorites_spread_evenly_over_the_rows_they_need() {
     assert_eq!(rows(7), [4, 3]);
     assert_eq!(rows(8), [4, 4]);
     assert_eq!(rows(9), [3, 3, 3]);
-    assert_eq!(favorite_columns(369., 0), 1);
+    assert_eq!(favorite_columns(300., 0), 1);
 }
 
 use super::*;

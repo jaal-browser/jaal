@@ -409,9 +409,9 @@ impl Shell {
                     card.image.as_ref(),
                     crate::favicons::Ground::of(theme),
                     if card.tile {
-                        super::sidebar_view::favorites::FAVORITE_ICON
+                        crate::theme::size::FAVORITE_ICON
                     } else {
-                        16.
+                        crate::theme::size::ICON
                     },
                 ),
             })

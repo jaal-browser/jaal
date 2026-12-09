@@ -2,11 +2,11 @@
 //! under it. The group folds to a count and unfolds again
 //! (docs/design/2026-12-08/thread.html, states `run` and `collapsed`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
-use gpui::{Animation, AnimationExt, PathBuilder, Rgba, SharedString, canvas, point};
+use gpui::{PathBuilder, Rgba, SharedString, canvas, point};
 
 use super::*;
 use crate::motion;
@@ -21,35 +21,34 @@ const RAIL_INSET: f32 = 16.;
 const RAIL_TO_ROW: f32 = 9.;
 const RAIL_WIDTH: f32 = 1.5;
 const THREAD_ROW: &str = "thread-row";
+/// One turn of the spinner.
+const SPIN_TURN_MS: u128 = 900;
+/// How often the spinner steps. Each step draws the whole sidebar, so it
+/// steps slower than the display does.
+const SPIN_STEP: Duration = Duration::from_millis(33);
+const FOLD_STEP: Duration = Duration::from_millis(8);
 
 /// Which threads have their tabs folded under their row, for this session.
 #[derive(Default)]
 pub(in crate::shell) struct ThreadGroups {
     collapsed: HashSet<String>,
-    /// When each thread last folded or unfolded, and how many times: each
-    /// toggle starts its animation afresh.
-    toggled: HashMap<String, (Instant, usize)>,
+    /// When each thread last folded or unfolded, and how open its group was
+    /// then (0 folded, 1 open), so a toggle mid-fold turns back from there.
+    toggled: HashMap<String, (Instant, f32)>,
     /// The tab each thread's agent acted in last. Between two calls the agent
     /// is in no tab, and the mark stays where it was instead of blinking.
     here: RefCell<HashMap<String, Tab>>,
+    /// A task is redrawing the sidebar for a fold or a spinner.
+    ticking: Cell<bool>,
 }
 
 /// What a thread's row says at its right end.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Status {
+pub(in crate::shell) enum Status {
     /// A tab waits for an approval or a sign-in.
     NeedsYou,
     Working,
     Idle,
-}
-
-/// The thread's group is folding or unfolding: the animation's key and its
-/// start and end, 0 folded and 1 open.
-struct Fold {
-    key: (SharedString, usize),
-    preset: motion::Preset,
-    from: f32,
-    to: f32,
 }
 
 impl Shell {
@@ -58,47 +57,86 @@ impl Shell {
     }
 
     pub(in crate::shell) fn toggle_thread_tabs(&mut self, thread: &str, cx: &mut Context<Self>) {
+        let was_collapsed = self.thread_tabs_collapsed(thread);
+        let from = self
+            .fold_open(thread)
+            .unwrap_or(if was_collapsed { 0. } else { 1. });
         let groups = &mut self.drag.thread_groups;
-        let collapsed = !groups.collapsed.remove(thread);
-        if collapsed {
+        if was_collapsed {
+            groups.collapsed.remove(thread);
+        } else {
             groups.collapsed.insert(thread.to_owned());
         }
-        let count = groups.toggled.get(thread).map_or(0, |(_, count)| count + 1);
         groups
             .toggled
-            .insert(thread.to_owned(), (Instant::now(), count));
+            .insert(thread.to_owned(), (Instant::now(), from));
         log(&format!(
             "ui: thread tabs {}",
-            if collapsed { "collapsed" } else { "expanded" }
+            if was_collapsed { "expanded" } else { "collapsed" }
         ));
-        // The folded rows leave the tree once their animation is over.
-        let wait = fold_preset(collapsed).duration;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(motion::duration(wait) + Duration::from_millis(16))
-                .await;
-            let _ = this.update(cx, |_, cx| cx.notify());
-        })
-        .detach();
         cx.notify();
     }
 
-    fn fold(&self, thread: &str) -> Option<Fold> {
-        let (at, count) = *self.drag.thread_groups.toggled.get(thread)?;
+    /// How open the thread's group is while it folds or unfolds, 0 folded
+    /// and 1 open; None once it has settled.
+    pub(in crate::shell) fn fold_open(&self, thread: &str) -> Option<f32> {
+        let (at, from) = *self.drag.thread_groups.toggled.get(thread)?;
         let collapsed = self.thread_tabs_collapsed(thread);
         let preset = fold_preset(collapsed);
-        (at.elapsed() < motion::duration(preset.duration)).then(|| {
-            let (from, to) = if collapsed { (1., 0.) } else { (0., 1.) };
-            Fold {
-                key: (format!("thread-fold-{thread}").into(), count),
-                preset,
-                from,
-                to,
-            }
-        })
+        let t = at.elapsed().as_secs_f32() / motion::duration(preset.duration).as_secs_f32();
+        let to = if collapsed { 0. } else { 1. };
+        (t < 1.).then(|| motion::mix(from, to, preset.ease(t)).clamp(0., 1.))
     }
 
-    fn thread_status(&self, thread: &str) -> Status {
+    /// Redraws the sidebar while a group folds or a thread's spinner turns.
+    /// The fold and the spinner read the clock when they draw, so the rows
+    /// keep their element ids and nothing inside them starts over.
+    pub(in crate::shell) fn keep_ticking(&self, cx: &mut Context<Self>) {
+        let groups = &self.drag.thread_groups;
+        if groups.ticking.get() {
+            return;
+        }
+        let Some(first) = self.next_tick() else {
+            return;
+        };
+        groups.ticking.set(true);
+        cx.spawn(async move |this, cx| {
+            let mut wait = first;
+            loop {
+                cx.background_executor().timer(wait).await;
+                let next = this.update(cx, |this, cx| {
+                    cx.notify();
+                    let next = this.next_tick();
+                    if next.is_none() {
+                        this.drag.thread_groups.ticking.set(false);
+                    }
+                    next
+                });
+                match next {
+                    Ok(Some(next)) => wait = next,
+                    _ => break,
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn next_tick(&self) -> Option<Duration> {
+        let mut threads = self
+            .ai
+            .threads
+            .iter()
+            .filter(|thread| !thread.closed && thread.space == self.layout.active_space);
+        if threads.clone().any(|thread| self.fold_open(&thread.id).is_some()) {
+            return Some(FOLD_STEP);
+        }
+        let spinning = self.settings.ai.threads_on()
+            && !motion::reduced()
+            && threads.any(|thread| self.thread_status(&thread.id) == Status::Working);
+        spinning.then_some(SPIN_STEP)
+    }
+
+    pub(in crate::shell) fn thread_status(&self, thread: &str) -> Status {
         let mut tabs = self
             .thread_browser
             .tabs
@@ -132,34 +170,23 @@ impl Shell {
         let agents = self.agent_tab_rows(thread, cx);
         let tabs = agents.len() + owned.len();
         let collapsed = self.thread_tabs_collapsed(&thread.id);
-        let fold = self.fold(&thread.id);
+        let open = self.fold_open(&thread.id);
         let full = rail_height(agents.len()) + owned.len() as f32 * ROW;
-        let body = (tabs > 0 && (!collapsed || fold.is_some())).then(|| {
-            let content = div()
+        // The body is the same element folding or not, so the rows in it keep
+        // their ids and their own animations.
+        let body = (tabs > 0 && (!collapsed || open.is_some())).then(|| {
+            div()
                 .flex()
                 .flex_col()
-                .when(!agents.is_empty(), |content| {
-                    content.child(rail(&self.theme).children(agents))
+                .when_some(open, |body, open| {
+                    body.overflow_hidden().h(px(full * open)).opacity(open)
                 })
-                .when(!owned.is_empty(), |content| {
-                    content.child(div().pl(px(12.)).children(owned))
-                });
-            match fold {
-                Some(Fold {
-                    key,
-                    preset,
-                    from,
-                    to,
-                }) => div()
-                    .overflow_hidden()
-                    .child(content)
-                    .with_animation(key, preset.animation(), move |body, t| {
-                        let open = motion::mix(from, to, preset.ease(t)).clamp(0., 1.);
-                        body.h(px(full * open)).opacity(open)
-                    })
-                    .into_any_element(),
-                None => content.into_any_element(),
-            }
+                .when(!agents.is_empty(), |body| {
+                    body.child(rail(&self.theme).children(agents))
+                })
+                .when(!owned.is_empty(), |body| {
+                    body.child(div().pl(px(12.)).children(owned))
+                })
         });
         div()
             .flex()
@@ -205,7 +232,7 @@ impl Shell {
             .when(!selected, |row| row.hover(move |row| row.bg(hover)))
             .children(fixture_target("thread"))
             .children(crate::overlay::trace_ai_off_target("sidebar thread"))
-            .child(ai::model_menu::logo(&thread.provider, theme.dark, size::ICON))
+            .child(thread_mark(&thread.provider, theme))
             .child(div().flex_1().min_w_0().truncate().strong().child(thread.title.clone()))
             .children(status)
             .when(tabs > 0, |row| {
@@ -335,7 +362,7 @@ impl Shell {
             (place.unwrap_or(usize::MAX), tab_element_id(work.tab))
         });
         let here = self.agent_here(&thread.id, &tabs);
-        let who: SharedString = self.model_short_name(&thread.provider).into();
+        let who: SharedString = self.model_short_name(thread).into();
         tabs.into_iter()
             .map(|work| {
                 let who = (here == Some(work.tab)).then(|| who.clone());
@@ -367,9 +394,17 @@ impl Shell {
     }
 
     /// The thread's model as its lab names it for short: "Sol" for
-    /// GPT-6.2-Sol. Without the provider list, the lab's name.
-    fn model_short_name(&self, provider: &str) -> String {
-        let chosen = self.settings.ai.model(provider);
+    /// GPT-6.2-Sol. Without the provider list, the lab's name. A thread
+    /// keeps no model of its own, so this is the one its space or Settings
+    /// picks for the thread's provider.
+    fn model_short_name(&self, thread: &Thread) -> String {
+        let provider = thread.provider.as_str();
+        let chosen = self
+            .settings
+            .space_models
+            .get(&thread.space)
+            .filter(|space| space.provider == provider)
+            .map_or_else(|| self.settings.ai.model(provider), |space| space.model.as_str());
         self.providers
             .as_ref()
             .and_then(|list| list.instance(provider))
@@ -568,22 +603,32 @@ fn needs_you(theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// A ring with a turning arc. It holds still when the system reduces
-/// motion.
+/// A ring with a turning arc, turned by the clock as `keep_ticking` redraws.
+/// It holds still when the system reduces motion.
 fn spinner(theme: &Theme) -> AnyElement {
-    let (track, arc) = (theme.line, theme.ink_2);
-    if motion::reduced() {
-        return ring(track, arc, 0.).into_any_element();
+    let turn = if motion::reduced() {
+        0.
+    } else {
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis());
+        (now % SPIN_TURN_MS) as f32 / SPIN_TURN_MS as f32
+    };
+    ring(theme.line, theme.ink_2, turn).into_any_element()
+}
+
+/// The lab's logo for Codex and Claude. An outside agent or a test provider
+/// has no lab jaal knows, and wears the AI mark.
+fn thread_mark(provider: &str, theme: &Theme) -> AnyElement {
+    match provider {
+        "claude" | "codex" => ai::model_menu::logo(provider, theme.dark, size::ICON),
+        _ => svg()
+            .path(icons::SPARKLE)
+            .size(px(size::ICON))
+            .flex_none()
+            .text_color(theme.ink_2)
+            .into_any_element(),
     }
-    div()
-        .size(px(14.))
-        .flex_none()
-        .with_animation(
-            "thread-spinner",
-            Animation::new(Duration::from_millis(900)).repeat(),
-            move |spinner, turn| spinner.child(ring(track, arc, turn)),
-        )
-        .into_any_element()
 }
 
 fn ring(track: Rgba, arc: Rgba, turn: f32) -> impl IntoElement {
@@ -622,7 +667,8 @@ fn ring(track: Rgba, arc: Rgba, turn: f32) -> impl IntoElement {
 fn lab_name(provider: &str) -> &'static str {
     match provider {
         "claude" => "Claude",
-        _ => "Codex",
+        "codex" => "Codex",
+        _ => "Agent",
     }
 }
 

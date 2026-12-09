@@ -461,6 +461,7 @@ impl Shell {
         if !self.settings.ai.threads_on() {
             return Vec::new();
         }
+        self.keep_ticking(cx);
         self.ai
             .threads
             .iter()

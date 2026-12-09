@@ -35,6 +35,55 @@ fn ask_reads_the_browser_use_switch_for_each_request(cx: &mut TestAppContext) {
         .unwrap();
 }
 
+#[gpui::test]
+fn a_thread_row_shows_whether_its_agent_works_or_waits(cx: &mut TestAppContext) {
+    use super::super::thread_browser::AgentTab;
+    use super::super::thread_ops::agent_rows::Status;
+    let (_mock, window) = browser(cx);
+    window
+        .update(cx, |shell, _, _| {
+            let tab = shell.tabs()[0].tab;
+            assert_eq!(shell.thread_status("thread"), Status::Idle);
+            shell
+                .thread_browser
+                .tabs
+                .insert(tab, AgentTab::new("run".into(), "thread".into()));
+            assert_eq!(shell.thread_status("thread"), Status::Working);
+            shell
+                .thread_browser
+                .tabs
+                .get_mut(&tab)
+                .unwrap()
+                .approvals
+                .push(serde_json::json!({ "id": "approval" }));
+            assert_eq!(shell.thread_status("thread"), Status::NeedsYou);
+            assert_eq!(shell.thread_status("another thread"), Status::Idle);
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn folding_back_mid_fold_turns_from_where_the_group_is(cx: &mut TestAppContext) {
+    // With reduced motion a fold is over at once and there is no middle.
+    if crate::motion::reduced() {
+        return;
+    }
+    let (_mock, window) = browser(cx);
+    window
+        .update(cx, |shell, _, cx| {
+            shell.toggle_thread_tabs("thread", cx);
+            assert!(shell.thread_tabs_collapsed("thread"));
+            assert!(shell.fold_open("thread").is_some_and(|open| open > 0.9));
+            shell.toggle_thread_tabs("thread", cx);
+            assert!(!shell.thread_tabs_collapsed("thread"));
+            assert!(
+                shell.fold_open("thread").is_some_and(|open| open > 0.9),
+                "unfolding right after folding starts nearly open, not folded",
+            );
+        })
+        .unwrap();
+}
+
 fn browser(cx: &mut TestAppContext) -> (MockEngine, gpui::WindowHandle<Shell>) {
     let (mock, events) = MockEngine::new();
     let window = cx.update(|cx| {

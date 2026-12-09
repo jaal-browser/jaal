@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { codexProtocol, createCodex } from "./codex";
+import { codexModels, codexProtocol, createCodex } from "./codex";
 import { replay } from "./fake";
 import fixture from "./fixtures/codex-reply.jsonl" with { type: "text" };
 import { line, type Frame } from "./jsonl";
@@ -152,4 +152,76 @@ test("Ask reuses its warmed Codex process and reconnects after it exits", async 
   } finally {
     codex.close();
   }
+});
+
+test("turn/start carries the chosen effort, low when none was sent, and title jobs get their own instructions", async () => {
+  const server = `
+    import { createInterface } from "node:readline";
+    const send = (frame) => console.log(JSON.stringify(frame));
+    const instructions = new Map();
+    let ids = 0;
+    for await (const row of createInterface({ input: process.stdin })) {
+      const { id, method, params } = JSON.parse(row);
+      const result = (result) => send({ id, result });
+      if (method === "initialize") result({});
+      else if (method === "account/read") result({ account: { type: "chatgpt" } });
+      else if (method === "config/read") result({ config: {} });
+      else if (method === "model/list") result({ data: [{ model: "gpt-6-mini", hidden: false, isDefault: false,
+        supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "medium" }] }] });
+      else if (method === "thread/start") {
+        const id = "thread-" + ++ids;
+        instructions.set(id, params.developerInstructions);
+        result({ thread: { id } });
+      } else if (method === "turn/start") {
+        const { threadId, effort } = params;
+        const turn = { id: "turn-" + threadId, status: "completed" };
+        result({ turn });
+        send({ method: "turn/started", params: { threadId, turn } });
+        send({ method: "item/agentMessage/delta", params: { threadId, turnId: turn.id, itemId: "reply",
+          delta: JSON.stringify({ effort: effort ?? null, instructions: instructions.get(threadId) }) } });
+        send({ method: "turn/completed", params: { threadId, turn } });
+      } else if (method !== "initialized") throw new Error("Unexpected request " + method);
+    }
+  `;
+  const codex = createCodex((_args, cwd, env) => Bun.spawn([process.execPath, "-e", server], {
+    cwd, env, stdin: "pipe", stdout: "pipe", stderr: "ignore",
+  }));
+  const ask = (input: { effort?: string; smallJob?: boolean; instructions?: string }) =>
+    new Promise<{ effort: string | null; instructions: string }>((resolve, reject) => {
+      let text = "";
+      const turn = codex.driver.start({
+        cwd: ".", prompt: "A question", nativeId: null, ...input, emit(event) {
+          if (event.kind === "delta") text += event.text;
+          if (event.kind === "terminal") {
+            turn.close();
+            if (event.status === "completed") resolve(JSON.parse(text));
+            else reject(new Error(event.error ?? event.status));
+          }
+        },
+      });
+    });
+  try {
+    expect((await ask({ effort: "high" })).effort).toBe("high");
+    expect((await ask({})).effort).toBe("low");
+    expect(await ask({ smallJob: true, instructions: "Name this thread." }))
+      .toEqual({ effort: "low", instructions: "Name this thread." });
+  } finally {
+    codex.close();
+  }
+});
+
+test("Codex models list their efforts lowest first, without none, and their default", () => {
+  expect(codexModels([
+    { id: "gpt-6.2-sol", model: "gpt-6.2-sol", displayName: "GPT-6.2-Sol", description: "Frontier model", hidden: false,
+      isDefault: true, defaultReasoningEffort: "medium", supportedReasoningEfforts: [
+        { reasoningEffort: "none", description: "Off" }, { reasoningEffort: "low", description: "Fast" },
+        { reasoningEffort: "medium", description: "Balanced" }, { reasoningEffort: "xhigh", description: "Deep" },
+      ] },
+    { id: "gpt-6-luna", model: "gpt-6-luna", displayName: "GPT-6-Luna", description: "", hidden: false,
+      isDefault: false, defaultReasoningEffort: "none", supportedReasoningEfforts: [] },
+    { id: "hidden", model: "hidden", displayName: "Hidden", hidden: true },
+  ])).toEqual([
+    { id: "gpt-6.2-sol", name: "GPT-6.2-Sol", default: true, efforts: ["low", "medium", "xhigh"], defaultEffort: "medium" },
+    { id: "gpt-6-luna", name: "GPT-6-Luna", small: true },
+  ]);
 });

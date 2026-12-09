@@ -14,7 +14,8 @@ export class Store {
       PRAGMA foreign_keys = ON;
       CREATE TABLE IF NOT EXISTS threads (
         id TEXT PRIMARY KEY, space INTEGER NOT NULL, title TEXT NOT NULL,
-        provider TEXT NOT NULL, native_id TEXT, closed INTEGER NOT NULL DEFAULT 0
+        provider TEXT NOT NULL, native_id TEXT, closed INTEGER NOT NULL DEFAULT 0,
+        renamed INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS runs (
         id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(id),
@@ -29,18 +30,36 @@ export class Store {
         title TEXT NOT NULL, detail TEXT NOT NULL, PRIMARY KEY(run_id, id)
       );
     `);
+    const columns = this.db.query<{ name: string }, []>("PRAGMA table_info(threads)").all();
+    if (!columns.some((column) => column.name === "renamed")) {
+      this.db.exec("ALTER TABLE threads ADD COLUMN renamed INTEGER NOT NULL DEFAULT 0");
+    }
     this.disconnect();
   }
 
-  begin(id: string, space: number, runId: string, prompt: string, provider: string): Thread {
+  /** `created` is true when this run started the thread, so it still needs a real title. */
+  begin(id: string, space: number, runId: string, prompt: string, provider: string): Thread & { created: boolean } {
     return this.db.transaction(() => {
-      const title = Array.from(prompt.replace(/\s+/g, " ")).slice(0, 88).join("");
-      this.db.run("INSERT OR IGNORE INTO threads (id,space,title,provider) VALUES (?,?,?,?)", [id, space, title, provider]);
-      const thread = this.db.query<Thread, [string]>("SELECT * FROM threads WHERE id=?").get(id)!;
+      // A placeholder until the small-jobs model names the thread.
+      const line = prompt.trim().split(/\r?\n/, 1)[0] ?? "";
+      const title = Array.from(line.replace(/\s+/g, " ")).slice(0, 88).join("");
+      const { changes } = this.db.run(
+        "INSERT OR IGNORE INTO threads (id,space,title,provider) VALUES (?,?,?,?)", [id, space, title, provider],
+      );
+      const thread = this.db.query<Thread, [string]>("SELECT id,provider,native_id FROM threads WHERE id=?").get(id)!;
       this.db.run("INSERT INTO runs (id,thread_id,status) VALUES (?,?,'running')", [runId, id]);
       this.db.run("INSERT INTO messages (run_id,item_id,role,text) VALUES (?,?,'user',?)", [runId, runId, prompt]);
-      return thread;
+      return { ...thread, created: changes > 0 };
     })();
+  }
+
+  /** A title from the small-jobs model. A name the user gave the thread wins, even if it came first. */
+  setGeneratedTitle(id: string, title: string) {
+    this.db.run("UPDATE threads SET title=? WHERE id=? AND renamed=0", [title, id]);
+  }
+
+  rename(id: string, title: string): boolean {
+    return this.db.run("UPDATE threads SET title=?,renamed=1 WHERE id=?", [title, id]).changes > 0;
   }
 
   provider(id: string): string | undefined {

@@ -6,10 +6,11 @@ use super::{How, Later, Library, NEVER, Page, Task};
 use crate::sidebar::Id;
 
 impl Task {
-    /// Finishes the current reminder while keeping a legacy Saved item in Later.
+    /// Finishes the current reminder. A legacy Saved item then waits in
+    /// Later indefinitely, so opening it never loses what was saved.
     pub fn clear_later(&mut self) {
         self.snooze_count = self.snooze_count();
-        self.later = std::mem::take(&mut self.keep_after_reminder).then(|| Later {
+        self.later = self.keep_after_reminder.then(|| Later {
             wake: NEVER,
             label: "Indefinitely".into(),
             count: self.snooze_count,
@@ -194,6 +195,13 @@ mod tests {
             assert_eq!(reminder.wake, NEVER);
             assert_eq!(reminder.count, 2);
             assert!(library.wake_due(101).is_empty());
+
+            for id in [1, 2, 4] {
+                library.task_mut(id).expect("the task").clear_later();
+            }
+            library.drop_loose_kept();
+            let still_waiting: Vec<_> = library.waiting().iter().map(|task| task.id).collect();
+            assert_eq!(still_waiting, [1, 2, 4], "opening a saved item keeps it");
         }
     }
 }

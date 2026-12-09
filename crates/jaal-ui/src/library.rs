@@ -79,7 +79,7 @@ pub struct Task {
     /// so an older build still reads the file.
     #[serde(default)]
     pub kept: bool,
-    /// Legacy Saved items with a timed reminder stay in Later after it ends.
+    /// Legacy Saved items stay in Later until forgotten.
     #[serde(default, alias = "saved", skip_serializing_if = "std::ops::Not::not")]
     keep_after_reminder: bool,
 }

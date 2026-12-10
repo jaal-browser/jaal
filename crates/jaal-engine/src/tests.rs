@@ -1560,7 +1560,10 @@ fn downloads_are_listed_with_unknowns_as_none_and_actions_reach_the_engine() {
     assert_eq!(downloads[0].name, "report.pdf");
     assert_eq!(downloads[0].state, DownloadState::InProgress);
     assert_eq!(downloads[0].seconds_left, Some(12));
-    assert_eq!((downloads[0].received, &*downloads[0].path), (1048576.0, r"D:\report.pdf"));
+    assert_eq!(
+        (downloads[0].received, &*downloads[0].path),
+        (1048576.0, r"D:\report.pdf")
+    );
     assert_eq!((downloads[1].seconds_left, &*downloads[1].path), (None, ""));
     assert!(downloads[1].dangerous);
     RECORD.with_borrow(|r| {

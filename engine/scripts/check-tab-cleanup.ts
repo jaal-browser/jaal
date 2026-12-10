@@ -22,7 +22,7 @@ const fixture = Bun.serve({
   fetch: (request) => new Response(
     `<!doctype html><title>${pageTitle(new URL(request.url).pathname)}</title>
     <main><p>Project notes for the fixture tab.</p><form><textarea>Private fixture value</textarea></form></main>`,
-    { headers: { "Content-Type": "text/html" } },
+    { headers: { "Content-Type": "text/html; charset=utf-8" } },
   ),
 });
 

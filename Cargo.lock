@@ -3066,6 +3066,7 @@ version = "0.1.0"
 dependencies = [
  "embed-resource",
  "velopack",
+ "windows 0.61.3",
  "windows-sys 0.61.2",
  "winreg",
 ]

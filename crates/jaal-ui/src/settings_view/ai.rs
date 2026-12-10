@@ -98,9 +98,11 @@ impl SettingsView {
             out.push(self.group("Connected agents", None));
             out.push(self.empty_list(
                 Setting::AiAgents,
-                "No apps connected",
-                "When Claude Code, Codex or another agent pairs with jaal, it shows here \
-                 with what it may do, and you can disconnect it.",
+                "Connect Claude Code or Codex",
+                "For Claude Code, run claude mcp add --scope user jaal -- jaal mcp in a \
+                 terminal. For Codex, run codex mcp add jaal -- jaal mcp. Approve the card \
+                 jaal shows the first time. Paired agents are listed below, where you can \
+                 revoke them.",
             ));
         }
         if shows(Setting::AiSites) {

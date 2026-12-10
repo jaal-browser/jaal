@@ -128,14 +128,14 @@ jobs:
       - name: Build the UI library and launcher
         env:
           JAAL_UPDATE_URL: ${{ vars.JAAL_UPDATE_URL }}
-        run: cargo build --locked -p jaal-ui -p jaal-launcher --release
+        run: cargo build --locked -p jaal-ui -p jaal-launcher -p jaal-cli --release
 
       - name: Package
         id: package
         run: |
           bun run build:ai
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          bun engine/scripts/package.ts --engine-dir "$env:RUNNER_TEMP\engine\$env:ENGINE_ARTIFACT" --os windows --arch x64 --dest "$env:RUNNER_TEMP\dist" --ui target\release\jaal_ui.dll --ai target\release\jaal-ai.exe
+          bun engine/scripts/package.ts --engine-dir "$env:RUNNER_TEMP\engine\$env:ENGINE_ARTIFACT" --os windows --arch x64 --dest "$env:RUNNER_TEMP\dist" --ui target\release\jaal_ui.dll --ai target\release\jaal-ai.exe --cli target\release\jaal.exe
           $jaal = (Get-Content VERSION -Raw).Trim()
           "version=$jaal" >> $env:GITHUB_OUTPUT
           "app=jaal-$jaal-windows-x64" >> $env:GITHUB_OUTPUT
@@ -158,7 +158,7 @@ jobs:
 
       - name: Pack the Windows installer and update feed
         run: |
-          bun engine/scripts/pack-update.ts --engine "$env:RUNNER_TEMP\engine\$env:ENGINE_ARTIFACT" --ui target\release\jaal_ui.dll --launcher target\release\jaal-launcher.exe --ai target\release\jaal-ai.exe --dest "$env:RUNNER_TEMP\updates"
+          bun engine/scripts/pack-update.ts --engine "$env:RUNNER_TEMP\engine\$env:ENGINE_ARTIFACT" --ui target\release\jaal_ui.dll --launcher target\release\jaal-launcher.exe --ai target\release\jaal-ai.exe --cli target\release\jaal.exe --dest "$env:RUNNER_TEMP\updates"
 
       - name: Upload the Windows installer and update feed
         if: inputs.release

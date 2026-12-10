@@ -15,7 +15,7 @@ $installed = [xml](Get-Content "$testInstall\current\sq.version" -Raw)
 if ($installed.package.metadata.version -ne $env:VERSION) {
   throw "Expected $env:VERSION in sq.version, found $($installed.package.metadata.version)"
 }
-foreach ($file in 'jaal.exe', 'Update.exe', 'current\chrome.exe', 'current\jaal_ui.dll') {
+foreach ($file in 'jaal.exe', 'Update.exe', 'current\chrome.exe', 'current\jaal_ui.dll', 'current\jaal-cli.exe', 'bin\jaal.exe') {
   if (-not (Test-Path -LiteralPath "$testInstall\$file" -PathType Leaf)) {
     throw "Setup.exe did not install $file"
   }

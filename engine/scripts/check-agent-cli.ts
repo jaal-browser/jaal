@@ -15,9 +15,16 @@ import { REPO, run } from "./lib";
 
 const shipped = join(OUT, "jaal-cli.exe");
 const installed = existsSync(join(dirname(OUT), "Update.exe"));
-let cli = join(REPO, "target", "release", "jaal.exe");
+const release = process.env.JAAL_CARGO_RELEASE_DIR ?? join(REPO, "target", "release");
+let cli = join(release, "jaal.exe");
 const sidecar = process.env.JAAL_AI_EXECUTABLE ??
-  (existsSync(join(OUT, "jaal-ai.exe")) ? join(OUT, "jaal-ai.exe") : join(REPO, "target", "release", "jaal-ai.exe"));
+  (existsSync(join(OUT, "jaal-ai.exe")) ? join(OUT, "jaal-ai.exe") : join(release, "jaal-ai.exe"));
+// engine-windows.yml packs the command only once the engine batch adds
+// --cli there, so a full engine build's install has none to check yet.
+if (installed && !existsSync(shipped)) {
+  console.log(`SKIP agent CLI: ${OUT} ships no jaal-cli.exe`);
+  process.exit(0);
+}
 const profile = profileDir("engine-agent-cli", "check");
 const log = join(profile, "..", "check-ui.log");
 rmSync(log, { force: true });
@@ -35,7 +42,7 @@ const env = { ...process.env, JAAL_A5_FIXTURE: crypto.randomUUID().slice(0, 18) 
 function newTerminalPath(): string {
   const value = (key: string) => {
     const out = run(["reg", "query", key, "/v", "Path"], REPO, { allowFail: true }).out;
-    return /\bPath\s+REG_(?:EXPAND_)?SZ\s+(.*)$/m.exec(out)?.[1].trim() ?? "";
+    return /\bPath\s+REG_(?:EXPAND_)?SZ\s+(.*)$/im.exec(out)?.[1].trim() ?? "";
   };
   const machine = value("HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment");
   const expand = (path: string) => path.replace(/%([^%]+)%/g, (whole, name: string) => process.env[name] ?? whole);

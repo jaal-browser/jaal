@@ -244,6 +244,8 @@ pub fn launch() -> Result<(), Box<dyn std::error::Error>> {
     // The install and update hooks above repair pins too. A start catches
     // any they missed, once the browser is on its way.
     install.repair_pins();
-    install.command.finish_pending();
+    if let Err(error) = install.command.finish_pending() {
+        eprintln!("jaal command: {error}");
+    }
     Ok(())
 }

@@ -44,10 +44,14 @@ impl JaalCommand {
 
     /// Swaps in a copy an earlier install left waiting because the old one
     /// was running.
-    pub fn finish_pending(&self) {
+    pub fn finish_pending(&self) -> io::Result<()> {
         let fresh = self.bin.join(PENDING);
-        if fresh.exists() {
-            let _ = fs::rename(fresh, self.bin.join(COMMAND));
+        if !fresh.exists() {
+            return Ok(());
+        }
+        match fs::rename(fresh, self.bin.join(COMMAND)) {
+            Err(error) if error.kind() != io::ErrorKind::PermissionDenied => Err(error),
+            _ => Ok(()),
         }
     }
 
@@ -56,10 +60,18 @@ impl JaalCommand {
         if changed && self.environment == "Environment" {
             announce_environment();
         }
-        match fs::remove_dir_all(&self.bin) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
+        if !self.bin.exists() {
+            return Ok(());
         }
+        if fs::remove_dir_all(&self.bin).is_ok() {
+            return Ok(());
+        }
+        // A `jaal mcp` an agent host still runs can't be deleted, but it can
+        // move. The temp folder is on the same volume and Windows clears it.
+        let aside =
+            std::env::temp_dir().join(format!("jaal-uninstalled-{}.exe", std::process::id()));
+        fs::rename(self.bin.join(COMMAND), aside)?;
+        fs::remove_dir_all(&self.bin)
     }
 }
 
@@ -207,6 +219,20 @@ mod tests {
         names
     }
 
+    /// Starts a copy of cmd.exe as `bin\jaal.exe`, standing in for a
+    /// `jaal mcp` an agent host keeps open.
+    fn run_from(bin: &Path) -> std::process::Child {
+        fs::create_dir_all(bin).unwrap();
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        fs::copy(system.join("cmd.exe"), bin.join(COMMAND)).unwrap();
+        std::process::Command::new(bin.join(COMMAND))
+            .args(["/c", "pause"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
     #[test]
     fn leaves_a_running_copy_in_place_until_the_next_start() {
         let root = std::env::temp_dir().join(format!("jaal-command-{}", std::process::id()));
@@ -220,26 +246,25 @@ mod tests {
             bin: bin.clone(),
             environment: String::new(),
         };
-        // A copy of cmd.exe running from bin stands in for a `jaal mcp` an
-        // agent host keeps open.
-        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
-        fs::copy(system.join("cmd.exe"), bin.join(COMMAND)).unwrap();
-        let mut running = std::process::Command::new(bin.join(COMMAND))
-            .args(["/c", "pause"])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null())
-            .spawn()
-            .unwrap();
+        let mut running = run_from(&bin);
         let placed = place(&shipped, &bin);
         let while_running = names(&bin);
-        command.finish_pending();
+        let early_start = command.finish_pending();
         let after_early_start = names(&bin);
         running.kill().unwrap();
         running.wait().unwrap();
         assert!(!placed.unwrap());
+        early_start.unwrap();
         assert_eq!(while_running, [COMMAND, PENDING]);
         assert_eq!(after_early_start, [COMMAND, PENDING]);
-        command.finish_pending();
+        // Windows can hold the image for a moment after the process exits.
+        for _ in 0..50 {
+            command.finish_pending().unwrap();
+            if !bin.join(PENDING).exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
         assert_eq!(names(&bin), [COMMAND]);
         assert_eq!(fs::read_to_string(bin.join(COMMAND)).unwrap(), "new");
         assert!(place(&shipped, &bin).unwrap());
@@ -268,8 +293,14 @@ mod tests {
             String::from_reg_value(&value).unwrap(),
             bin.to_string_lossy()
         );
-        fs::create_dir_all(&bin).unwrap();
-        command.uninstall().unwrap();
+        let mut running = run_from(&bin);
+        let uninstalled = command.uninstall();
+        running.kill().unwrap();
+        running.wait().unwrap();
+        let aside =
+            std::env::temp_dir().join(format!("jaal-uninstalled-{}.exe", std::process::id()));
+        let _ = fs::remove_file(aside);
+        uninstalled.unwrap();
         assert_eq!(stored.get_value::<String, _>("Path").unwrap(), "");
         assert!(!bin.exists());
         let parent = key.trim_end_matches(r"\Environment");

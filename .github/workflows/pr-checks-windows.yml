@@ -26,7 +26,8 @@ on:
           - depot-windows-2025-8
           - depot-windows-2025-32
           - windows-2025
-        default: depot-windows-2025-8
+        # Free. pr-checks.ts always names the runner, Depot until Dec 11.
+        default: windows-2025
       # The newest published engine; release assets don't expire. Move both
       # when a new engine ships.
       engine_release:

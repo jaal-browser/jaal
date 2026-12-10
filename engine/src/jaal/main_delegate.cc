@@ -33,6 +33,10 @@
 #include "url/gurl.h"
 #include "url/url_constants.h"
 
+#if BUILDFLAG(IS_WIN)
+#include "ui/views/win/hwnd_util.h"
+#endif
+
 #if BUILDFLAG(IS_MAC)
 #include "base/apple/bundle_locations.h"
 #endif
@@ -77,8 +81,15 @@ std::unique_ptr<BrowserWindow, BrowserWindowDeleter> CreateJaalBrowserWindow(
   if (browser->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL) {
     return nullptr;
   }
-  return std::unique_ptr<BrowserWindow, BrowserWindowDeleter>(
+  auto window = std::unique_ptr<BrowserWindow, BrowserWindowDeleter>(
       new JaalBrowserWindow(browser));
+#if BUILDFLAG(IS_WIN)
+  if (g_jaal_set_taskbar_identity) {
+    g_jaal_set_taskbar_identity(
+        views::HWNDForNativeWindow(window->GetNativeWindow()));
+  }
+#endif
+  return window;
 }
 
 // Whether a closing window joins the closed tabs that Ctrl+Shift+T reopens.
@@ -229,6 +240,12 @@ std::optional<int> JaalMainDelegate::PreBrowserMain() {
                << abi_major() << "; this engine is " << JAAL_ENGINE_ABI_MAJOR;
     return kExitUiLibraryAbiMismatch;
   }
+#if BUILDFLAG(IS_WIN)
+  // Older UI DLLs still use the first-window path in the UI.
+  g_jaal_set_taskbar_identity = reinterpret_cast<JaalSetTaskbarIdentityHook>(
+      base::GetFunctionPointerFromNativeLibrary(
+          g_ui_library, "jaal_ui_set_taskbar_identity"));
+#endif
   return std::nullopt;
 }
 

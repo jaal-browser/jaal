@@ -30,4 +30,6 @@ Start with `bun engine/scripts/checks.ts --help` to see the check names. Run a s
 
 Run `bun engine/scripts/checks.ts --only ai-thread --jobs 1` for the recorded AI journey. It builds the sidecar and saves composer and thread screenshots in both themes under the run's profile directory. For live Codex, run `bun run build:ai` before mirroring the engine. The browser starts the sidecar at profile startup. The sidecar uses the existing `codex login` ChatGPT session.
 
+For the Windows taskbar, build the launcher with `bun scripts/heavy.ts cargo build --locked -p jaal-launcher --release`. Then run `bun engine/scripts/checks.ts --only taskbar --jobs 1` against the engine with the taskbar patch. The check launches the old pin's command in a disposable install and checks the profile it opens and the Shell properties of the browser, a popup and first-run setup.
+
 For a visual change, exercise the same action and inspect the resulting real-browser screenshot. Use light and dark when the change uses theme colors. For a manual start use a new directory under `target/profiles/` with `--user-data-dir`, and record the PID. Close that browser before finishing. Keep the logs and screenshots.

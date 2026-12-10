@@ -75,10 +75,12 @@ helium/patches/helium-macos/helium/macos/prevent-reset-on-keychain-unavailabilit
 jaal/helium-fixups.patch
 jaal/chrome-dll-links-jaal.patch
 jaal/chrome-main-jaal-delegate.patch
+jaal/installed-launcher-win.patch
 jaal/browser-main-parts-hook.patch
 jaal/shell-launch-hook.patch
 jaal/webui-browser-enabled-hook.patch
 jaal/browser-window-factory-hook.patch
+jaal/taskbar-identity-hook.patch
 jaal/webui-browser-page-flag-only.patch
 jaal/skip-extension-post-install-dialog.patch
 jaal/skip-last-window-in-closed-tabs.patch

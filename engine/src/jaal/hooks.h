@@ -53,6 +53,11 @@ extern JaalAddBrowserMainPartsHook g_jaal_add_browser_main_parts;
 using JaalProcessShellLaunchHook = bool (*)(const base::CommandLine&);
 extern JaalProcessShellLaunchHook g_jaal_process_shell_launch;
 
+// Windows: gives Chromium-owned browser windows the installed app's identity.
+// The argument is the HWND. False leaves Chromium's own properties in place.
+using JaalSetTaskbarIdentityHook = bool (*)(void*);
+extern JaalSetTaskbarIdentityHook g_jaal_set_taskbar_identity;
+
 // chrome/browser/ui/extensions/extension_install_ui_desktop.cc: when true,
 // Chrome shows nothing after an extension installs. Its "has been added"
 // dialog anchors to the toolbar's extensions button. jaal has no toolbar, so

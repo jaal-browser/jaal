@@ -7,7 +7,7 @@ use gpui::{
     px,
 };
 
-use super::{HOST_FROM, LaterFor, LibraryView, Section, time_range};
+use super::{HOST_FROM, LaterFor, LibraryView, Section};
 use crate::icons;
 use crate::library::{self, Task};
 use crate::shell::split_url;
@@ -332,5 +332,38 @@ impl LibraryView {
                 ),
             )
             .into_any_element()
+    }
+}
+
+/// "8:44 – 8:58 AM", or "11:40 AM – 12:10 PM" across noon.
+pub(super) fn time_range(from: i64, to: i64, offset: i64) -> String {
+    let (start, end) = (
+        library::clock_12(from, offset),
+        library::clock_12(to, offset),
+    );
+    match (start.rsplit_once(' '), end.rsplit_once(' ')) {
+        (Some((time, half)), Some((_, end_half))) if half == end_half => {
+            format!("{time} – {end}")
+        }
+        _ => format!("{start} – {end}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::time_range;
+
+    #[test]
+    fn a_time_range_says_am_or_pm_once_unless_it_crosses_noon() {
+        let nine = 9 * 3600;
+        assert_eq!(time_range(nine, nine + 14 * 60, 0), "9:00 – 9:14 AM");
+        assert_eq!(
+            time_range(nine + 3 * 3600, nine + 4 * 3600, 0),
+            "12:00 – 1:00 PM"
+        );
+        assert_eq!(
+            time_range(nine + 2 * 3600, nine + 4 * 3600, 0),
+            "11:00 AM – 1:00 PM"
+        );
     }
 }

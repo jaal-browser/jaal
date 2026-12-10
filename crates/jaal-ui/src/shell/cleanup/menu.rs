@@ -1,8 +1,7 @@
-use super::apply::moved_title;
 use super::*;
 
 impl Shell {
-    fn cleanup_control(
+    pub(super) fn cleanup_control(
         &self,
         base: Stateful<gpui::Div>,
         label: gpui::SharedString,
@@ -32,7 +31,45 @@ impl Shell {
             .tab_stop(true)
             .focus(move |style| style.border_1().border_color(accent))
             .cursor_pointer()
-            .on_click(cx.listener(move |shell, _, window, cx| action(shell, window, cx)))
+            .on_click(
+                cx.listener(move |shell, event: &gpui::ClickEvent, window, cx| {
+                    // A control inside a clickable row, such as a rule's Remove,
+                    // acts alone.
+                    cx.stop_propagation();
+                    // GPUI focuses a control on mouse down, which would draw the
+                    // keyboard ring after every click and keep the keyboard
+                    // from the page. Dropping focus hands it back unless the
+                    // action focuses a field. Keys keep their place.
+                    if !event.is_keyboard() {
+                        window.blur();
+                    }
+                    action(shell, window, cx);
+                }),
+            )
+    }
+
+    /// A 24 px icon button named by its label, such as the card's Dismiss.
+    pub(super) fn cleanup_icon_button(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        icon: &'static str,
+        label: &'static str,
+        cx: &mut Context<Self>,
+        action: impl Fn(&mut Shell, &mut gpui::Window, &mut Context<Shell>) + 'static,
+    ) -> Stateful<gpui::Div> {
+        let theme = &self.theme;
+        let button = div()
+            .id(id)
+            .size(px(24.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(crate::theme::radius::SMALL))
+            .text_color(theme.ink_3)
+            .hover(|button| button.bg(theme.fill_hover).text_color(theme.ink_2))
+            .child(svg().path(icon).size(px(14.)).text_color(theme.ink_3));
+        self.cleanup_control(button, label.into(), cx, action)
     }
 
     pub(super) fn cleanup_button(
@@ -80,7 +117,7 @@ impl Shell {
             .child(div().truncate().child(label))
     }
 
-    fn cleanup_menu_row(
+    pub(super) fn cleanup_menu_row(
         &self,
         id: &'static str,
         label: &'static str,
@@ -105,12 +142,27 @@ impl Shell {
             .child(div().flex_1().min_w_0().truncate().child(label));
         let row = match accessory {
             MenuAccessory::None => row,
-            MenuAccessory::Submenu => row.child(
-                svg()
-                    .path(icons::CHEVRON)
-                    .size(px(14.))
+            MenuAccessory::Submenu(value) => row.child(
+                div()
                     .flex_none()
-                    .text_color(theme.ink_3),
+                    .flex()
+                    .items_center()
+                    .gap(px(ui::GAP))
+                    .text_color(theme.ink_3)
+                    .children(value)
+                    .child(
+                        svg()
+                            .path(icons::CHEVRON)
+                            .size(px(14.))
+                            .flex_none()
+                            .text_color(theme.ink_3),
+                    ),
+            ),
+            MenuAccessory::Count(count) => row.child(
+                div()
+                    .flex_none()
+                    .text_color(theme.ink_3)
+                    .child(count.to_string()),
             ),
             MenuAccessory::Switch(on) => row.child(
                 div()
@@ -133,29 +185,68 @@ impl Shell {
         self.cleanup_control(row, label.into(), cx, action)
     }
 
+    /// "Clean up" and the chevron beside it. A click cleans up at once.
     pub(in crate::shell) fn render_cleanup_button(
         &self,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let button = self.today_action("cleanup", icons::BROOM, "Clean up");
-        self.cleanup_control(button, "Clean up".into(), cx, |shell, window, cx| {
-            if matches!(shell.cleanup.panel, Some(Panel::Loading)) {
-                return;
-            }
-            shell.cleanup.panel = if shell.cleanup.panel.is_some() {
-                None
-            } else {
-                window.focus(&shell.cleanup.menu_focus);
-                Some(Panel::Menu)
-            };
-            shell.cleanup.status = shell
-                .cleanup
-                .undo
-                .as_ref()
-                .map(|undo| moved_title(&shell.layout, &undo.moves));
-            log("ui: cleanup menu toggled");
-            cx.notify();
-        })
+        let theme = &self.theme;
+        let working = matches!(self.cleanup.panel, Some(Panel::Loading(_)));
+        let open = matches!(self.cleanup.panel, Some(Panel::Menu | Panel::Schedule));
+        let clean = self
+            .today_action("cleanup", icons::BROOM, "Clean up")
+            .when(working, |clean| clean.text_color(theme.ink_2));
+        let more = div()
+            .id("cleanup-more")
+            .h(px(22.))
+            .w(px(16.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(crate::theme::radius::SMALL))
+            .when(open, |more| more.bg(theme.fill_hover))
+            .hover(|more| more.bg(theme.fill_hover))
+            .child(
+                svg()
+                    .path(icons::CHEVRON_DOWN)
+                    .size(px(10.))
+                    .text_color(theme.ink_3),
+            );
+        div()
+            .flex()
+            .items_center()
+            .child(
+                self.cleanup_control(clean, "Clean up".into(), cx, |shell, _, cx| {
+                    if matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
+                        return;
+                    }
+                    shell.cleanup.panel = None;
+                    shell.cleanup.hint = false;
+                    log("ui: cleanup started");
+                    shell.preview_cleanup(true, cx);
+                    cx.notify();
+                }),
+            )
+            .child(self.cleanup_control(
+                more,
+                "Clean up options".into(),
+                cx,
+                |shell, window, cx| {
+                    if matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
+                        return;
+                    }
+                    shell.cleanup.panel =
+                        if matches!(shell.cleanup.panel, Some(Panel::Menu | Panel::Schedule)) {
+                            None
+                        } else {
+                            window.focus(&shell.cleanup.menu_focus);
+                            Some(Panel::Menu)
+                        };
+                    shell.cleanup.status = None;
+                    log("ui: cleanup menu toggled");
+                    cx.notify();
+                },
+            ))
     }
 
     fn cleanup_menu_surface(&self, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
@@ -179,42 +270,46 @@ impl Shell {
     pub(super) fn render_cleanup_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         let mut surface = self.cleanup_menu_surface(cx);
         if matches!(self.cleanup.panel, Some(Panel::Menu)) {
+            let schedule = Some(match self.cleanup.prefs.schedule {
+                Schedule::Off => "Off",
+                Schedule::Threshold => "15+ tabs",
+                Schedule::Evening => "Evenings",
+            });
             surface = surface
                 .child(
                     self.cleanup_menu_row(
-                        "cleanup-now",
-                        "Clean up now",
-                        icons::SPARKLE,
+                        "cleanup-add",
+                        "Add a rule",
+                        icons::PLUS,
                         MenuAccessory::None,
                         cx,
-                        |shell, _, cx| shell.preview_cleanup(cx),
+                        |shell, window, cx| shell.open_cleanup_rule(None, window, cx),
                     )
                     .track_focus(&self.cleanup.menu_focus),
                 )
                 .child(self.cleanup_menu_row(
-                    "cleanup-add",
-                    "Add a rule",
-                    icons::PLUS,
-                    MenuAccessory::None,
-                    cx,
-                    |shell, window, cx| shell.open_cleanup_rule(None, window, cx),
-                ))
-                .child(self.cleanup_menu_row(
                     "cleanup-rules",
                     "Rules",
-                    icons::FILE,
-                    MenuAccessory::None,
+                    icons::LIST,
+                    MenuAccessory::Count(self.cleanup.prefs.rules.len()),
                     cx,
                     |shell, _, cx| {
                         shell.cleanup.panel = Some(Panel::Rules);
                         cx.notify();
                     },
                 ))
+                .child(
+                    div()
+                        .h(px(1.))
+                        .mx(px(8.))
+                        .my(px(ui::GAP))
+                        .bg(self.theme.line),
+                )
                 .child(self.cleanup_menu_row(
                     "cleanup-auto",
                     "Auto clean",
                     icons::CLOCK,
-                    MenuAccessory::Submenu,
+                    MenuAccessory::Submenu(schedule),
                     cx,
                     |shell, window, cx| {
                         shell.cleanup.panel = Some(Panel::Schedule);
@@ -225,7 +320,7 @@ impl Shell {
                 .child(self.cleanup_menu_row(
                     "cleanup-show-first",
                     "Show me first",
-                    icons::SITE,
+                    icons::EYE,
                     MenuAccessory::Switch(self.cleanup.prefs.show_first),
                     cx,
                     |shell, _, cx| {

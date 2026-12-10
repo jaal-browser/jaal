@@ -266,7 +266,15 @@ impl TextInput {
         cx.emit(TextInputEvent::Cancel);
     }
 
-    fn on_mouse_down(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // GPUI focuses the field on this press; the window needs the
+        // keyboard too.
+        crate::take_keyboard(window);
         self.is_selecting = true;
         if event.modifiers.shift {
             self.select_to(self.index_for_mouse_position(event.position), cx);

@@ -22,6 +22,11 @@ Changes from upstream, each marked `jaal:` in the code:
   other format is converted to, so a colored SVG image showed with red and
   blue swapped. jaal's planet icons are colored SVG images.
 
+- `src/window.rs`, `Frame::clear`: test builds now clear `debug_bounds`
+  with the rest of the frame. Upstream keeps every selector ever drawn, so
+  `VisualTestContext::debug_bounds` still found an element after it was
+  gone.
+
 - `src/taffy.rs`: two float literals typed as `f32`. Rust 1.99 warns about
   the untyped ones, and as a path dependency gpui's warnings now show.
 

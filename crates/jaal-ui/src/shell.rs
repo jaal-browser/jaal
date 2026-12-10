@@ -510,21 +510,8 @@ impl Shell {
         });
 
         let config_dark = config.dark;
-        let subscriptions = vec![
-            // A click on the page takes the keyboard from the sidebar: what
-            // floats over the sidebar closes, as a menu does on a click
-            // outside it.
-            cx.observe_window_activation(window, |this, window, cx| {
-                if !window.is_window_active() {
-                    this.close_site_panel(cx);
-                    this.close_menu(cx);
-                    this.close_downloads(cx);
-                    // A drag can't outlive the window's focus, and Ctrl+W from
-                    // the page closes its own tab, not rows picked earlier.
-                    this.finish_drag(false, cx);
-                    this.selection.clear();
-                }
-            }),
+        let mut subscriptions = Vec::from(Self::keyboard_subscriptions(window, cx));
+        subscriptions.extend([
             cx.observe_window_appearance(window, move |this, window, cx| {
                 if config_dark.is_none() {
                     this.dark = matches!(
@@ -538,7 +525,7 @@ impl Shell {
                     cx.notify();
                 }
             }),
-        ];
+        ]);
 
         #[cfg(feature = "mock")]
         let subscriptions = if engine.is_mock() {
@@ -1035,7 +1022,9 @@ impl Shell {
                 }
             }
             Shortcut::ReopenClosedTab => self.reopen_closed_tab(cx),
-            Shortcut::ShowHistory => self.open_library(crate::library_view::Section::History, cx),
+            Shortcut::ShowHistory | Shortcut::ShowDownloads | Shortcut::ShowRewind => {
+                self.open_library(shortcut.library_section(), cx)
+            }
             Shortcut::Find => self.open_find_bar(cx),
             Shortcut::ToggleSidebar => self.toggle_sidebar(cx),
             Shortcut::FindNext | Shortcut::FindPrevious => {
@@ -1056,9 +1045,6 @@ impl Shell {
             Shortcut::ReloadHard => self.run_tab_command(TabCommand::ReloadHard),
             Shortcut::Command(command) => self.run_tab_command(command),
             Shortcut::OpenAsk => self.open_command_bar(BarMode::Ask, cx),
-            Shortcut::ShowDownloads => {
-                self.open_library(crate::library_view::Section::Downloads, cx)
-            }
             Shortcut::ClearBrowsingData => self.open_tab(CLEAR_DATA_URL, cx),
             Shortcut::NextTab | Shortcut::PreviousTab => {
                 let order = self.tab_order();

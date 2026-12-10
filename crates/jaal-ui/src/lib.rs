@@ -349,6 +349,7 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
         .with_assets(icons::Icons)
         .run_embedded(move |cx| {
             bind_keys(cx);
+            taskbar::label_every_window();
             if !first_run {
                 if let Some(_shell) = start_browser(engine, config, receiver, browser_window, cx) {
                     #[cfg(windows)]
@@ -394,6 +395,7 @@ fn bind_keys(cx: &mut gpui::App) {
     text_input::bind_keys(cx);
     shell::bind_keys(cx);
     command_bar::bind_keys(cx);
+    thread_view::bind_keys(cx);
     library_view::bind_keys(cx);
     space_editor::bind_keys(cx);
     find_bar::bind_keys(cx);

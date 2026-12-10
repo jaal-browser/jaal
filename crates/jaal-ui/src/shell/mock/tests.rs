@@ -157,3 +157,158 @@ fn unloaded_pin_stays_until_its_close_button_is_used(cx: &mut TestAppContext) {
         })
         .unwrap();
 }
+
+#[gpui::test]
+fn a_narrow_window_holds_the_sidebar_back_so_the_page_keeps_400_dips(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    let resize = |width: f32, cx: &mut TestAppContext| {
+        VisualTestContext::from_window(window.into(), cx)
+            .simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
+        cx.run_until_parked();
+    };
+    let width = |cx: &mut TestAppContext| {
+        window
+            .update(cx, |shell, _, _| {
+                (shell.sidebar_width(), shell.layout.sidebar_width)
+            })
+            .unwrap()
+    };
+    resize(1300., cx);
+    window
+        .update(cx, |shell, _, cx| {
+            shell.resizing = Some((0., shell.sidebar_width()));
+            shell.resize_sidebar_to(1000., cx);
+            shell.resizing = None;
+        })
+        .unwrap();
+    assert_eq!(width(cx), (480, 480));
+    resize(700., cx);
+    assert_eq!(width(cx), (292, 480));
+    window
+        .update(cx, |shell, _, cx| {
+            shell.resizing = Some((0., shell.sidebar_width()));
+            shell.resize_sidebar_to(100., cx);
+            shell.resizing = None;
+        })
+        .unwrap();
+    assert_eq!(width(cx), (292, 480));
+    resize(1300., cx);
+    assert_eq!(width(cx), (480, 480));
+}
+
+fn ai_requests(
+    window: gpui::WindowHandle<Shell>,
+    cx: &mut TestAppContext,
+) -> Vec<serde_json::Value> {
+    window
+        .update(cx, |shell, _, _| {
+            shell
+                .ai
+                .requests
+                .get_or_insert_with(Default::default)
+                .borrow()
+                .clone()
+        })
+        .unwrap()
+}
+
+fn active_url(window: gpui::WindowHandle<Shell>, cx: &mut TestAppContext) -> String {
+    window
+        .update(cx, |shell, _, _| shell.active_row().unwrap().url.clone())
+        .unwrap()
+}
+
+#[gpui::test]
+fn ctrl_enter_twice_from_the_composer_starts_a_thread_with_the_typed_words(
+    cx: &mut TestAppContext,
+) {
+    let (_mock, window) = browser(cx);
+    ai_requests(window, cx);
+    cx.simulate_keystrokes(window.into(), "secondary-t h e l l o secondary-enter");
+    let opened = window
+        .update(cx, |shell, _, _| {
+            (shell.command_bar.is_some(), shell.selected_thread.clone())
+        })
+        .unwrap();
+    assert!(!opened.0, "the composer closed");
+    assert_eq!(
+        opened.1.map(|thread| thread.title).as_deref(),
+        Some("New thread")
+    );
+    assert!(
+        ai_requests(window, cx).is_empty(),
+        "the thread waits for its prompt"
+    );
+    cx.simulate_keystrokes(window.into(), "secondary-enter");
+    let requests = ai_requests(window, cx);
+    let [ask] = requests.as_slice() else {
+        panic!("expected one request, got {requests:?}");
+    };
+    assert_eq!(ask["method"], "ask");
+    assert_eq!(ask["text"], "hello");
+    let title = window
+        .update(cx, |shell, _, _| {
+            shell.selected_thread.clone().map(|thread| thread.title)
+        })
+        .unwrap();
+    assert_eq!(title.as_deref(), Some("hello"));
+}
+
+#[gpui::test]
+fn typing_new_thread_and_enter_opens_an_empty_thread_page(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    ai_requests(window, cx);
+    cx.simulate_keystrokes(window.into(), "secondary-t n e w space t h r e a d enter");
+    let thread = window
+        .update(cx, |shell, _, _| shell.selected_thread.clone())
+        .unwrap();
+    assert_eq!(
+        thread.map(|thread| thread.title).as_deref(),
+        Some("New thread")
+    );
+    assert!(ai_requests(window, cx).is_empty());
+    cx.simulate_keystrokes(window.into(), "h i enter");
+    let requests = ai_requests(window, cx);
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert_eq!(requests[0]["text"], "hi");
+}
+
+#[gpui::test]
+fn esc_clears_the_words_before_it_closes_the_composer(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    let open = |cx: &mut TestAppContext| {
+        window
+            .update(cx, |shell, _, _| shell.command_bar.is_some())
+            .unwrap()
+    };
+    cx.simulate_keystrokes(window.into(), "secondary-t g i t escape");
+    assert!(open(cx), "the first Esc only clears");
+    cx.simulate_keystrokes(window.into(), "escape");
+    assert!(!open(cx));
+    // Nothing was left typed, so the next composer opens empty and one Esc
+    // closes it.
+    cx.simulate_keystrokes(window.into(), "secondary-t escape");
+    assert!(!open(cx));
+    // Ctrl+L edits this tab's address, and one Esc leaves it as it was.
+    cx.simulate_keystrokes(window.into(), "secondary-l g i t");
+    assert!(open(cx));
+    cx.simulate_keystrokes(window.into(), "escape");
+    assert!(!open(cx));
+}
+
+#[gpui::test]
+fn reopening_the_composer_soon_brings_back_its_words_selected(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    cx.simulate_keystrokes(window.into(), "secondary-t z e b r a secondary-k");
+    cx.simulate_keystrokes(window.into(), "secondary-t enter");
+    assert!(
+        active_url(window, cx).contains("zebra"),
+        "{}",
+        active_url(window, cx)
+    );
+    // Taken once: typing replaces the words that came back.
+    cx.simulate_keystrokes(window.into(), "secondary-t o k a p i secondary-k");
+    cx.simulate_keystrokes(window.into(), "secondary-t q u a g g a enter");
+    let url = active_url(window, cx);
+    assert!(url.contains("quagga") && !url.contains("okapi"), "{url}");
+}

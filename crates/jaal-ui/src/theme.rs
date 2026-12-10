@@ -17,9 +17,21 @@ pub const SIDEBAR_WIDTH: i32 = 236;
 /// How wide the user may drag the sidebar. The narrowest is the design's
 /// width, which the sidebar's menus and boxes are drawn for.
 pub const SIDEBAR_MIN_WIDTH: i32 = SIDEBAR_WIDTH;
+/// The widest the sidebar gets in any window, as Zen stops its sidebar at
+/// a fixed width (`zen.view.sidebar-expanded.max-width`, 500 px).
 pub const SIDEBAR_MAX_WIDTH: i32 = 480;
+/// The narrowest the page gets beside a wide sidebar: a phone's width, which
+/// every responsive site has a layout for.
+pub const PAGE_MIN_WIDTH: i32 = 400;
 pub const PAGE_FRAME: i32 = 8;
 pub const PAGE_RADIUS: f32 = 10.;
+
+/// The widest the sidebar may be in a window whose client area is
+/// `client_width` DIPs wide: `SIDEBAR_MAX_WIDTH`, or less in a narrow window
+/// so the page keeps `PAGE_MIN_WIDTH`, but never under the design's width.
+pub fn sidebar_max_width(client_width: i32) -> i32 {
+    (client_width - PAGE_MIN_WIDTH - PAGE_FRAME).clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
+}
 
 /// Compact controls in sidebar panels; their type is the TypeScale's.
 pub mod sidebar_panel {
@@ -91,6 +103,11 @@ pub mod size {
     pub const ICON: f32 = 16.;
     /// The icon above an empty state's title.
     pub const ICON_LARGE: f32 = 24.;
+    /// A favorite's tile, a step taller than a row so a site reads at a
+    /// glance.
+    pub const FAVORITE: f32 = 52.;
+    /// A favorite's icon, larger than a row's so the tile doesn't look empty.
+    pub const FAVORITE_ICON: f32 = 20.;
 }
 
 /// Type styles as methods, so a size always comes with its line height:
@@ -457,5 +474,15 @@ mod tests {
             }),
             0x33ff_0080
         );
+    }
+
+    #[test]
+    fn the_sidebar_stops_at_480_dips_and_sooner_in_a_narrow_window() {
+        assert_eq!(sidebar_max_width(1920), SIDEBAR_MAX_WIDTH);
+        assert_eq!(sidebar_max_width(888), SIDEBAR_MAX_WIDTH);
+        assert_eq!(sidebar_max_width(764), 356);
+        assert_eq!(sidebar_max_width(764) + PAGE_MIN_WIDTH + PAGE_FRAME, 764);
+        assert_eq!(sidebar_max_width(600), SIDEBAR_MIN_WIDTH);
+        assert_eq!(sidebar_max_width(0), SIDEBAR_MIN_WIDTH);
     }
 }

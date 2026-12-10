@@ -31,7 +31,7 @@ public static class TaskbarProperties {
         IPropertyStore store;
         Marshal.ThrowExceptionForHR(SHGetPropertyStoreForWindow(window, ref iid, out store));
         try {
-            uint[] ids = { 5, 2, 4 };
+            uint[] ids = { 5, 2, 4, 3 };
             string[] strings = new string[ids.Length];
             for (int index = 0; index < ids.Length; index++) {
                 Key key = new Key { Format = new Guid("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"), Id = ids[index] };

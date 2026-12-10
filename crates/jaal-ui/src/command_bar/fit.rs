@@ -5,10 +5,7 @@
 
 use jaal_engine::{Placement, ViewOptions};
 
-use super::{
-    BAR_RADIUS, BAR_TOP, BAR_WIDTH, BLUR, FOOTER_HEIGHT, INPUT_HEIGHT, LIST_PADDING, TILE_COLUMNS,
-    TILE_GAP, TILE_ROW_PADDING,
-};
+use super::{BAR_RADIUS, BAR_TOP, BAR_WIDTH, BLUR, FOOTER_HEIGHT, INPUT_HEIGHT, LIST_PADDING};
 
 /// Room around the bar for its shadow, which fades out about 84 DIPs below
 /// it.
@@ -78,13 +75,6 @@ impl Fit {
 
     pub(crate) fn compact(self) -> bool {
         self.width < COMPACT_BELOW
-    }
-
-    /// One of the empty bar's tiles: they share the row inside the bar's
-    /// edge, its padding and the row's.
-    pub(crate) fn tile_width(self) -> f32 {
-        let row = self.width - 2 * (1 + LIST_PADDING + TILE_ROW_PADDING);
-        (row - (TILE_COLUMNS - 1) * TILE_GAP) as f32 / TILE_COLUMNS as f32
     }
 
     /// The bar's window: the bar and its shadow's margin.

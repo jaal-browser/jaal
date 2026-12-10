@@ -1,4 +1,4 @@
-//! The Library's task rows, in Archive, Later, Saved and a search across
+//! The Library's task rows, in Archive, Later and a search across
 //! them: a row a tab that left the sidebar, its actions at the row's end,
 //! and its pages beneath it when expanded.
 
@@ -146,7 +146,7 @@ impl LibraryView {
                 icons::SEARCH,
                 "No matches",
                 format!(
-                    "Nothing in Archive, Later or Saved matches “{}”.",
+                    "Nothing in Archive or Later matches “{}”.",
                     self.query_text.trim()
                 ),
                 theme,
@@ -157,12 +157,6 @@ impl LibraryView {
                 icons::CLOCK,
                 "Nothing waiting",
                 "Snooze a tab from its menu, or a page from History. It comes back at the time you pick.",
-                theme,
-            ),
-            Section::Saved => EmptyState::new(
-                icons::BOOKMARK,
-                "Nothing saved yet",
-                "Save a page from History, or a task from Archive, to keep it here.",
                 theme,
             ),
             _ => EmptyState::new(
@@ -190,9 +184,6 @@ impl LibraryView {
         let row = ListRow::new(("task", id as usize), task.title.clone(), theme)
             .leading(self.page_favicon(url))
             .when(show_host && !detail.is_empty(), |row| row.detail(detail))
-            .when(task.saved && self.section != Section::Saved, |row| {
-                row.trailing(ui::icon(icons::BOOKMARK, theme.ink_3))
-            })
             .when_some(meta, |row, meta| row.meta(meta))
             .selected(selected)
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -216,11 +207,6 @@ impl LibraryView {
         } else {
             (icons::RESTORE, "Restore")
         };
-        let save_label = if task.saved {
-            "Remove from Saved"
-        } else {
-            "Save"
-        };
         row.action(
             IconButton::new(("task-pages", key), pages_icon, pages_label, theme)
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_expanded(id, cx))),
@@ -235,13 +221,6 @@ impl LibraryView {
         .when(task.later.is_none(), |row| {
             row.action(self.later_button(LaterFor::Task(id), cx))
         })
-        .action(
-            IconButton::new(("task-save", key), icons::BOOKMARK, save_label, theme).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.call(cx, move |shell, cx| shell.toggle_task_saved(id, cx));
-                }),
-            ),
-        )
         .action(
             IconButton::new(
                 ("task-forget", key),

@@ -17,7 +17,8 @@ pub(crate) enum Source {
     History,
     Bookmark,
     Later,
-    Saved,
+    Favorite,
+    Pinned,
     Journal,
     Download,
 }
@@ -102,7 +103,8 @@ impl Entry {
             Source::History => ("History", icons::CLOCK),
             Source::Bookmark => ("Bookmark", icons::BOOKMARK),
             Source::Later => ("Later", icons::CLOCK),
-            Source::Saved => ("Saved", icons::BOOKMARK),
+            Source::Favorite => ("Favorite", icons::BOOKMARK),
+            Source::Pinned => ("Pinned", icons::BOOKMARK),
             Source::Journal => ("Closed", icons::CLOCK),
             // A file, never a page's favicon.
             Source::Download => ("Download", icons::FILE),
@@ -649,7 +651,7 @@ fn library_row(text: &str, hits: &[(i32, Hit<'_>)], library: &[Entry]) -> Option
     }
     let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
     // Closed and archived tasks list in Archive; the Library's History is Chrome's.
-    let (mut archive, mut later, mut saved, mut downloads) = (0, 0, 0, 0);
+    let (mut archive, mut later, mut downloads) = (0, 0, 0);
     for entry in library.iter().filter(|entry| entry.in_library()) {
         if !entry.matches_words(&words) {
             continue;
@@ -657,11 +659,10 @@ fn library_row(text: &str, hits: &[(i32, Hit<'_>)], library: &[Entry]) -> Option
         match entry.source() {
             Source::Download => downloads += 1,
             Source::Later => later += 1,
-            Source::Saved => saved += 1,
             _ => archive += 1,
         }
     }
-    if archive + later + saved + downloads == 0 {
+    if archive + later + downloads == 0 {
         return None;
     }
     let best = hits.iter().find_map(|(_, hit)| match hit {
@@ -670,18 +671,15 @@ fn library_row(text: &str, hits: &[(i32, Hit<'_>)], library: &[Entry]) -> Option
     });
     let section = match best {
         Some(Source::Later) => Section::Later,
-        Some(Source::Saved) => Section::Saved,
         Some(Source::Download) => Section::Downloads,
         Some(_) => Section::Archive,
         None if archive > 0 => Section::Archive,
         None if later > 0 => Section::Later,
-        None if saved > 0 => Section::Saved,
         None => Section::Downloads,
     };
     let counts: Vec<String> = [
         (archive, "Archive"),
         (later, "Later"),
-        (saved, "Saved"),
         (downloads, "Downloads"),
     ]
     .into_iter()

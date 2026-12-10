@@ -397,14 +397,6 @@ impl Shell {
         self.reopen(space, Some(url.to_string()), Reopen::Library, cx);
     }
 
-    /// Saves a page from History, or takes it back out of Saved.
-    pub fn toggle_page_saved(&mut self, url: &str, title: &str, cx: &mut Context<Self>) {
-        let page = history_page(url, title);
-        let space = self.layout.active_space;
-        self.library.toggle_kept(space, page, library::now());
-        self.save_library(cx);
-    }
-
     /// Deletes every visit to a page from Chrome's history. The row leaves
     /// History now; the composer catalog the engine sends after agrees.
     /// Returns whether the engine deleted it.
@@ -444,13 +436,6 @@ impl Shell {
 
     pub fn snooze_task(&mut self, id: Id, wake: i64, label: &str, cx: &mut Context<Self>) {
         self.library.snooze(id, wake, label);
-        self.save_library(cx);
-    }
-
-    pub fn toggle_task_saved(&mut self, id: Id, cx: &mut Context<Self>) {
-        if let Some(task) = self.library.task_mut(id) {
-            task.saved = !task.saved;
-        }
         self.save_library(cx);
     }
 

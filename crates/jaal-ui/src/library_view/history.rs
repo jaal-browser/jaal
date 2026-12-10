@@ -95,8 +95,8 @@ impl LibraryView {
         }
     }
 
-    /// One page: favicon, title, host and time, with Open in new tab, Save,
-    /// Later and Remove from history at its end.
+    /// One page: favicon, title, host and time, with Open in new tab, Later
+    /// and Remove from history at its end.
     fn history_row(&self, visit: &Visit, show_host: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.data.theme;
         let (host, _) = split_url(&visit.url);
@@ -105,15 +105,9 @@ impl LibraryView {
         } else {
             visit.title.clone()
         };
-        let saved = self
-            .data
-            .library
-            .kept(&visit.url)
-            .is_some_and(|task| task.saved);
         let later = LaterFor::Page(visit.url.clone());
         let picked = self.picked_page.as_ref() == Some(&visit.url)
             || self.later_for.as_ref() == Some(&later);
-        let (url, page_title) = (visit.url.clone(), visit.title.clone());
         // An incoming catalog can reorder the rows while the mouse is down.
         ListRow::new(
             (ElementId::from("history-page"), visit.url.clone()),
@@ -122,28 +116,11 @@ impl LibraryView {
         )
         .leading(self.page_favicon(&visit.url))
         .when(show_host && !host.is_empty(), |row| row.detail(host))
-        .when(saved, |row| {
-            row.trailing(ui::icon(icons::BOOKMARK, theme.ink_3))
-        })
         .meta(library::clock_12(visit.at, library::local_offset()))
         .selected(picked)
         .action(
             IconButton::new("history-open", icons::OPEN, "Open in new tab", theme)
                 .on_click(Self::open_page(&visit.url, cx)),
-        )
-        .action(
-            IconButton::new(
-                "history-save",
-                icons::BOOKMARK,
-                if saved { "Remove from Saved" } else { "Save" },
-                theme,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let (url, title) = (url.clone(), page_title.clone());
-                this.call(cx, move |shell, cx| {
-                    shell.toggle_page_saved(&url, &title, cx)
-                });
-            })),
         )
         .action(self.later_button(later, cx))
         .action(

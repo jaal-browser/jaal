@@ -86,6 +86,12 @@ Changes from upstream, each marked `jaal:` in the code:
   shooting the composer with two `@` tabs
   (`bun engine/scripts/screens.ts --composer`): the chip titles and long
   sidebar tab titles must still end in "…".
+  Each measure cuts its own copy of the text's runs. Measured again under a
+  wider width, runs already cut to the narrower one no longer add up to the
+  text, and DirectWrite's `layout_line` sliced a title mid-character and
+  panicked, so dragging the sidebar wider crashed alpha.3 and alpha.4.
+  `engine/scripts/check-sidebar-wide.ts` drags it wider over titles that
+  mix ASCII and emoji.
 
 - Frames on demand on Windows (`platform/windows/vsync.rs`, `platform.rs`,
   `window.rs`, `events.rs`; `PlatformWindow::schedule_frame`,

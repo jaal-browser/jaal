@@ -112,7 +112,7 @@ impl Shell {
                 .border_1()
                 .border_color(theme.tile_edge)
                 .on_click(cx.listener(move |this, _, _, cx| this.activate_tab(tab, cx)))
-                .child(self.page_favicon("media", &row.url, Some(row)))
+                .child(self.page_favicon("media", &row.url, Some(row), crate::theme::size::ICON))
                 .child(
                     div()
                         .flex_1()

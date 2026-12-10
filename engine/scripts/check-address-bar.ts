@@ -47,6 +47,7 @@ import {
   watchForeground,
   barWindowWidth,
   barFit,
+  escapeBar,
 } from "./accept";
 import { CTRL, FOCUS, keyPress, pages as pagesOf, send, type Target } from "./devtools";
 
@@ -189,7 +190,7 @@ try {
       ? firstAnswer ?? "Chrome never answered"
       : `the burst reached Chrome in pieces: it was asked "${firstAsked}" first`,
   );
-  ps("postkey", first.hwnd, "esc");
+  await escapeBar(first.hwnd, log);
   await closed(first.hwnd);
   await sleep(500);
 
@@ -307,8 +308,8 @@ try {
   record("address bar: Enter on a command runs it (Pin this tab)", pinned === true, pinned ? "pinned" : "not run");
   await closed(commandBar.hwnd);
 
-  // The other tab closes; the empty bar shows the pinned page as a tile and
-  // the closed one under Continue.
+  // The other tab closes; the empty bar leaves out the tab you are on and
+  // shows the closed one under Closed.
   const other = targets().find((t) => t.url === OTHER);
   if (other) devToolsHttp(profile, `/json/close/${other.id}`);
   await waitFor("the other tab to close", 5_000, () => targets().length === 1).catch(() => undefined);
@@ -316,15 +317,15 @@ try {
   since();
   await ctrlKey(GARDEN, VK_T);
   const empty = await openBar("the empty bar");
-  const lists = await waitFor("the empty bar's list", 5_000, () => fresh().match(/ui: bar empty: tiles \[([^\]]*)\], continue \[([^\]]*)\]/)).catch(
+  const lists = await waitFor("the empty bar's list", 5_000, () => fresh().match(/ui: bar empty: recent \[([^\]]*)\], closed \[([^\]]*)\]/)).catch(
     () => null,
   );
   await sleep(500);
   ps("print", main.hwnd, shots.empty);
   record(
-    "address bar: with nothing typed, the space's sites are tiles and the closed tab is under Continue",
-    lists !== null && lists[1].includes("Garden notes") && lists[2].includes("Other page"),
-    `tiles [${lists?.[1]}], continue [${lists?.[2]}]; ${shots.empty}`,
+    "address bar: with nothing typed, the closed tab is under Closed and the current tab is not listed",
+    lists !== null && !lists[1].includes("Garden notes") && lists[2].includes("Other page"),
+    `recent [${lists?.[1]}], closed [${lists?.[2]}]; ${shots.empty}`,
   );
   ps("postkey", empty.hwnd, "esc");
   const escaped = await closed(empty.hwnd);
@@ -355,7 +356,7 @@ try {
     ),
   )).catch(() => undefined);
   record("address bar: a page first opened in a new tab completes inline", !!inline, inline ?? "no completion shown");
-  ps("postkey", repeat.hwnd, "esc");
+  await escapeBar(repeat.hwnd, log);
   await closed(repeat.hwnd);
 
   // `>`, "toggle sid", Enter: the sidebar hides.
@@ -398,7 +399,7 @@ try {
   const shot = join(profile, "..", "address-bar-answer.png");
   ps("print", main.hwnd, shot);
   record("address bar: Chromium's calculator answer appears in a card", servedAnswer && answer === true, shot);
-  ps("postkey", calculator.hwnd, "esc");
+  await escapeBar(calculator.hwnd, log);
   await closed(calculator.hwnd);
 
   const compose = async (text: string, page = GARDEN) => {
@@ -414,7 +415,7 @@ try {
     fresh().includes('ui: composer local Search "lofi" Search YouTube'),
   ).catch(() => false);
   record("composer: yt lofi puts YouTube search first", youtube === true, "Search YouTube · lofi");
-  ps("postkey", siteSearch.hwnd, "esc");
+  await escapeBar(siteSearch.hwnd, log);
   await closed(siteSearch.hwnd);
 
   const bang = await compose("lofi !yt");
@@ -422,7 +423,7 @@ try {
     fresh().includes('ui: composer local Search "lofi" Search YouTube'),
   ).catch(() => false);
   record("composer: a trailing !yt resolves to YouTube search", bangSearch === true, "lofi !yt");
-  ps("postkey", bang.hwnd, "esc");
+  await escapeBar(bang.hwnd, log);
   await closed(bang.hwnd);
 
   const question = await compose("what is a tab group");
@@ -430,7 +431,7 @@ try {
     fresh().includes('ui: composer local Ask "what is a tab group"'),
   ).catch(() => false);
   record("composer: a question offers Ask", ask === true, "what is a tab group");
-  ps("postkey", question.hwnd, "esc");
+  await escapeBar(question.hwnd, log);
   await closed(question.hwnd);
 
   const fixtures = ["example.com/garden-notes", "example.com/other-page", "unrelated.example/"].map((address) =>

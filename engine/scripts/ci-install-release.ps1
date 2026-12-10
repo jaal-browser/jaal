@@ -15,9 +15,14 @@ $installed = [xml](Get-Content "$testInstall\current\sq.version" -Raw)
 if ($installed.package.metadata.version -ne $env:VERSION) {
   throw "Expected $env:VERSION in sq.version, found $($installed.package.metadata.version)"
 }
-foreach ($file in 'jaal.exe', 'Update.exe', 'current\chrome.exe', 'current\jaal_ui.dll', 'current\jaal-cli.exe', 'bin\jaal.exe') {
+foreach ($file in 'jaal.exe', 'Update.exe', 'current\chrome.exe', 'current\jaal_ui.dll', 'current\jaal-cli.exe') {
   if (-not (Test-Path -LiteralPath "$testInstall\$file" -PathType Leaf)) {
     throw "Setup.exe did not install $file"
   }
+}
+# The install hook copies the jaal command next to the profile, outside the
+# Velopack root.
+if (-not (Test-Path -LiteralPath "$env:LOCALAPPDATA\jaal\bin\jaal.exe" -PathType Leaf)) {
+  throw "The install hook did not place $env:LOCALAPPDATA\jaal\bin\jaal.exe"
 }
 "JAAL_ENGINE_OUT=$testInstall\current" >> $env:GITHUB_ENV

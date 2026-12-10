@@ -100,7 +100,7 @@ impl SettingsView {
                 Setting::AiAgents,
                 "Connect Claude Code or Codex",
                 "For Claude Code, run claude mcp add --scope user jaal -- jaal mcp in a \
-                 terminal. For Codex, run codex mcp add jaal -- jaal mcp. Approve the card \
+                 new terminal. For Codex, run codex mcp add jaal -- jaal mcp. Approve the card \
                  jaal shows the first time. Paired agents are listed below, where you can \
                  revoke them.",
             ));

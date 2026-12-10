@@ -2,9 +2,11 @@
 //!
 //! Velopack's root already holds `jaal.exe`, its launcher stub, so the CLI
 //! ships as `current\jaal-cli.exe` and the install and update hooks copy it to
-//! `<root>\bin\jaal.exe`, a folder that holds nothing else. A copy, not a link:
-//! an MCP host keeps `jaal mcp` running for hours, and a process running from
-//! `current\` would hold that folder while Velopack swaps it on update.
+//! a `bin` folder outside the Velopack root that holds nothing else. An MCP
+//! host keeps `jaal mcp` running for hours. Run from `current\`, it would hold
+//! that folder while Velopack swaps it, and Velopack stops processes under its
+//! root before an update. jaal binds a pairing to the executable's path, so
+//! the copy keeps one path across updates.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -18,6 +20,7 @@ use winreg::types::FromRegValue;
 
 pub const SHIPPED: &str = "jaal-cli.exe";
 const COMMAND: &str = "jaal.exe";
+const PENDING: &str = "jaal.exe.new";
 
 pub struct JaalCommand {
     pub shipped: PathBuf,
@@ -29,7 +32,9 @@ pub struct JaalCommand {
 
 impl JaalCommand {
     pub fn install(&self) -> io::Result<()> {
-        place(&self.shipped, &self.bin)?;
+        if !place(&self.shipped, &self.bin)? {
+            eprintln!("jaal command: the old copy is running; the next start swaps in the new one");
+        }
         let changed = edit_path(&self.environment, |path| with_entry(path, &self.bin))?;
         if changed && self.environment == "Environment" {
             announce_environment();
@@ -37,33 +42,46 @@ impl JaalCommand {
         Ok(())
     }
 
+    /// Swaps in a copy an earlier install left waiting because the old one
+    /// was running.
+    pub fn finish_pending(&self) {
+        let fresh = self.bin.join(PENDING);
+        if fresh.exists() {
+            let _ = fs::rename(fresh, self.bin.join(COMMAND));
+        }
+    }
+
     pub fn uninstall(&self) -> io::Result<()> {
         let changed = edit_path(&self.environment, |path| without_entry(path, &self.bin))?;
         if changed && self.environment == "Environment" {
             announce_environment();
         }
-        Ok(())
+        match fs::remove_dir_all(&self.bin) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
     }
 }
 
-fn place(shipped: &Path, bin: &Path) -> io::Result<()> {
+/// Puts `shipped` at `bin\jaal.exe` and returns whether it is there now.
+/// Windows refuses to replace a running executable. Renaming the running one
+/// aside would change the path its pairing is bound to, so the new copy waits
+/// as `jaal.exe.new` for [`JaalCommand::finish_pending`].
+fn place(shipped: &Path, bin: &Path) -> io::Result<bool> {
     fs::create_dir_all(bin)?;
     let target = bin.join(COMMAND);
-    let fresh = bin.join("jaal.exe.new");
+    let fresh = bin.join(PENDING);
     fs::copy(shipped, &fresh)?;
-    // Windows refuses to replace a running executable but lets it be renamed,
-    // so a `jaal mcp` still running from the old copy moves aside.
-    if fs::rename(&fresh, &target).is_err() {
-        let aside = bin.join(format!("jaal-{}.old", std::process::id()));
-        fs::rename(&target, aside)?;
-        fs::rename(&fresh, &target)?;
-    }
-    for entry in fs::read_dir(bin)?.flatten() {
-        if entry.path().extension() == Some(OsStr::new("old")) {
-            let _ = fs::remove_file(entry.path());
+    match fs::rename(&fresh, &target) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied && target.exists() => {
+            Ok(false)
+        }
+        Err(error) => {
+            let _ = fs::remove_file(&fresh);
+            Err(error)
         }
     }
-    Ok(())
 }
 
 /// Rewrites the Path value under `HKCU\<key>`, keeping its registry type, and
@@ -147,7 +165,8 @@ fn announce_environment() {
             0,
             name.as_ptr() as isize,
             SMTO_ABORTIFHUNG,
-            1000,
+            // Per window. The update hook has 15 s in all.
+            200,
             std::ptr::null_mut(),
         );
     }
@@ -189,14 +208,18 @@ mod tests {
     }
 
     #[test]
-    fn replaces_a_running_copy_and_sweeps_old_ones() {
+    fn leaves_a_running_copy_in_place_until_the_next_start() {
         let root = std::env::temp_dir().join(format!("jaal-command-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let bin = root.join("bin");
         fs::create_dir_all(&bin).unwrap();
         let shipped = root.join(SHIPPED);
         fs::write(&shipped, "new").unwrap();
-        fs::write(bin.join("jaal-1.old"), "older").unwrap();
+        let command = JaalCommand {
+            shipped: shipped.clone(),
+            bin: bin.clone(),
+            environment: String::new(),
+        };
         // A copy of cmd.exe running from bin stands in for a `jaal mcp` an
         // agent host keeps open.
         let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
@@ -208,14 +231,18 @@ mod tests {
             .spawn()
             .unwrap();
         let placed = place(&shipped, &bin);
-        let aside = format!("jaal-{}.old", std::process::id());
         let while_running = names(&bin);
+        command.finish_pending();
+        let after_early_start = names(&bin);
         running.kill().unwrap();
         running.wait().unwrap();
-        placed.unwrap();
+        assert!(!placed.unwrap());
+        assert_eq!(while_running, [COMMAND, PENDING]);
+        assert_eq!(after_early_start, [COMMAND, PENDING]);
+        command.finish_pending();
+        assert_eq!(names(&bin), [COMMAND]);
         assert_eq!(fs::read_to_string(bin.join(COMMAND)).unwrap(), "new");
-        assert_eq!(while_running, [aside.as_str(), COMMAND]);
-        place(&shipped, &bin).unwrap();
+        assert!(place(&shipped, &bin).unwrap());
         assert_eq!(names(&bin), [COMMAND]);
         fs::remove_dir_all(&root).unwrap();
     }
@@ -226,7 +253,7 @@ mod tests {
             r"Software\jaal-command-test-{}\Environment",
             std::process::id()
         );
-        let bin = PathBuf::from(r"C:\jaal-test\bin");
+        let bin = std::env::temp_dir().join(format!("jaal-command-key-{}", std::process::id()));
         let command = JaalCommand {
             shipped: PathBuf::new(),
             bin: bin.clone(),
@@ -237,9 +264,14 @@ mod tests {
         let stored = RegKey::predef(HKEY_CURRENT_USER).open_subkey(&key).unwrap();
         let value = stored.get_raw_value("Path").unwrap();
         assert_eq!(value.vtype, RegType::REG_EXPAND_SZ);
-        assert_eq!(String::from_reg_value(&value).unwrap(), r"C:\jaal-test\bin");
+        assert_eq!(
+            String::from_reg_value(&value).unwrap(),
+            bin.to_string_lossy()
+        );
+        fs::create_dir_all(&bin).unwrap();
         command.uninstall().unwrap();
         assert_eq!(stored.get_value::<String, _>("Path").unwrap(), "");
+        assert!(!bin.exists());
         let parent = key.trim_end_matches(r"\Environment");
         RegKey::predef(HKEY_CURRENT_USER)
             .delete_subkey_all(parent)

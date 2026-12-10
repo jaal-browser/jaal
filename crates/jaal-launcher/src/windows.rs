@@ -24,18 +24,23 @@ impl Install {
         let root = locator.get_root_dir();
         let id = locator.get_manifest_id();
         let title = locator.get_manifest_title();
-        let (name, profile, environment) = if id == "jaal-browser" {
+        let (name, profile, bin, environment) = if id == "jaal-browser" {
             // Velopack removes its entire root on uninstall. The ZIP and
-            // Velopack installs share the profile outside that root.
+            // Velopack installs share the profile outside that root. The
+            // `jaal` command lives there too, out of reach of Velopack's
+            // update.
             let local = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is missing")?;
+            let jaal = PathBuf::from(local).join("jaal");
             (
                 "jaal".to_owned(),
-                PathBuf::from(local).join("jaal").join("User Data"),
+                jaal.join("User Data"),
+                jaal.join("bin"),
                 "Environment".to_owned(),
             )
         } else if id.starts_with("jaal-update-test-") {
             let environment = format!(r"Software\{id}\Environment");
-            (id, root.with_extension("profile"), environment)
+            let profile = root.with_extension("profile");
+            (id, profile, root.with_extension("bin"), environment)
         } else {
             return Err(format!("unexpected jaal package ID {id}").into());
         };
@@ -46,7 +51,7 @@ impl Install {
             launcher: root.join(format!("{title}.exe")),
             command: crate::command::JaalCommand {
                 shipped: binaries.join(crate::command::SHIPPED),
-                bin: root.join("bin"),
+                bin,
                 environment,
             },
             binaries,
@@ -239,5 +244,6 @@ pub fn launch() -> Result<(), Box<dyn std::error::Error>> {
     // The install and update hooks above repair pins too. A start catches
     // any they missed, once the browser is on its way.
     install.repair_pins();
+    install.command.finish_pending();
     Ok(())
 }

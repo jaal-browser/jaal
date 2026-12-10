@@ -77,7 +77,7 @@ if (values["compile-on-depot"]) console.log(`No local compile check for ${head}:
 if (!values["preflight-only"]) {
   const ui = Bun.spawnSync([
     process.execPath, join(REPO, "scripts", "heavy.ts"),
-    "cargo", "build", "--locked", "-p", "jaal-ui", "-p", "jaal-launcher", "--release",
+    "cargo", "build", "--locked", "-p", "jaal-ui", "-p", "jaal-launcher", "-p", "jaal-cli", "--release",
   ], { cwd: REPO, env: { ...process.env }, stdout: "inherit", stderr: "inherit" });
   if (ui.exitCode !== 0) refuse("The UI library and launcher do not build.");
 }

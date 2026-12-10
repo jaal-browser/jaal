@@ -39,7 +39,7 @@ const capabilities = ["HKCU", "Software", "Clients", "StartMenuInternet", appId,
 const registeredApps = "HKCU\\Software\\RegisteredApplications";
 // A test install puts its bin folder on this stand-in Path, never the real one.
 const environment = `HKCU\\Software\\${appId}\\Environment`;
-const bin = join(install, "bin");
+const bin = join(work, "install.bin");
 const testKeys = [
   `HKCU\\Software\\Clients\\StartMenuInternet\\${appId}`,
   `HKCU\\Software\\Classes\\${appId}HTML`,
@@ -175,6 +175,7 @@ try {
   }
   assert.ok(shortcutPaths.every((path) => !existsSync(path)), "shortcut remains after uninstall");
   assert.ok(!query(environment, "Path").out.includes(bin), "bin stays on the Path after uninstall");
+  assert.ok(!existsSync(bin), "the jaal command stays after uninstall");
   assert.equal(readFileSync(marker, "utf8"), "acceptance profile\n");
   attemptedInstall = false;
   console.log("PASS Uninstall removes the test app, registration, and shortcuts and keeps the profile");

@@ -1,10 +1,10 @@
 // The `jaal` command an outside agent runs. On an installed release
-// (JAAL_ENGINE_OUT is <install>\current) it checks that the install put
-// <install>\bin on the user's PATH and that a new terminal finds `jaal` there,
-// not Velopack's root jaal.exe. Then it pairs through the card, runs
+// (JAAL_ENGINE_OUT is <install>\current) it checks that a new terminal finds
+// `jaal` as the install's copy of current\jaal-cli.exe, not Velopack's root
+// jaal.exe. Then it pairs through the card, runs
 // `jaal status`, and lists the MCP tools and calls `tabs` through `jaal mcp`,
 // the way `claude mcp add jaal -- jaal mcp` runs it.
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { jsonLines, line, type Frame } from "../../ai/jsonl";
 import {
@@ -13,10 +13,9 @@ import {
 } from "./accept";
 import { REPO, run } from "./lib";
 
-const install = dirname(OUT);
-const bin = join(install, "bin");
-const installed = existsSync(join(install, "Update.exe"));
-const cli = installed ? join(bin, "jaal.exe") : join(REPO, "target", "release", "jaal.exe");
+const shipped = join(OUT, "jaal-cli.exe");
+const installed = existsSync(join(dirname(OUT), "Update.exe"));
+let cli = join(REPO, "target", "release", "jaal.exe");
 const sidecar = process.env.JAAL_AI_EXECUTABLE ??
   (existsSync(join(OUT, "jaal-ai.exe")) ? join(OUT, "jaal-ai.exe") : join(REPO, "target", "release", "jaal-ai.exe"));
 const profile = profileDir("engine-agent-cli", "check");
@@ -44,18 +43,17 @@ function newTerminalPath(): string {
 
 function checkInstall() {
   if (!installed) {
-    record("jaal on the PATH", true, `skipped: ${OUT} is not a Velopack install; using ${cli}`);
+    console.log(`SKIP jaal on the PATH: ${OUT} is not a Velopack install; using ${cli}`);
     return;
   }
   const where = Bun.spawnSync(["where.exe", "jaal"], {
     env: { ...process.env, PATH: newTerminalPath() }, stdout: "pipe", stderr: "pipe",
   });
   const found = where.stdout.toString().split(/\r?\n/)[0]?.trim() ?? "";
-  if (found.toLowerCase() !== cli.toLowerCase()) {
-    throw new Error(`A new terminal resolves jaal to ${found || "nothing"}, not ${cli}`);
+  if (!found || !existsSync(shipped) || !readFileSync(found).equals(readFileSync(shipped))) {
+    throw new Error(`A new terminal resolves jaal to ${found || "nothing"}, not a copy of ${shipped}`);
   }
-  const help = Bun.spawnSync([cli, "--help"], { stdout: "pipe" }).stdout.toString();
-  if (!help.includes("jaal mcp")) throw new Error(`${cli} is not the jaal command`);
+  cli = found;
   record("jaal on the PATH", true, `a new terminal runs ${found}`);
 }
 
@@ -68,7 +66,7 @@ async function command(...args: string[]) {
 }
 
 async function mcp() {
-  const server = Bun.spawn([cli, "mcp"], { env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  const server = Bun.spawn([cli, "mcp"], { env, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
   const pending = new Map<number, (frame: Frame) => void>();
   let id = 0;
   const drain = (async () => {

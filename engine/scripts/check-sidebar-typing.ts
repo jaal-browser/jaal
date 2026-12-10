@@ -2,10 +2,15 @@
 // "Add a rule" and the space editor's name.
 //
 // The window is made its thread's active window first, as after the person
-// last clicked it, but never brought to the foreground. Keys are then posted
-// to whichever window Windows says has keyboard focus, which is where the
-// person's typing goes. Posting them straight to the sidebar's window, as
-// other checks do, would pass even when the page still has the keyboard.
+// last clicked it. Keys are then posted to whichever window Windows says has
+// keyboard focus, which is where the person's typing goes. Posting them
+// straight to the sidebar's window, as other checks do, would pass even when
+// the page still has the keyboard.
+//
+// An active window comes to the front once the desktop has been idle a
+// while, so this runs only where that takes no one's foreground: on the
+// desktop checks.ts gives each check, which never takes input, or on a CI
+// runner, where no one sits and the foreground watch is left out.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -51,6 +56,13 @@ const spaceNames = () => {
   }
 };
 
+const runner = process.env.GITHUB_ACTIONS === "true";
+if (!runner && ps("inputdesktop").trim() === "1") {
+  record("sidebar typing: runs on a desktop no one uses", false,
+    "this desktop takes the person's input; run bun engine/scripts/checks.ts --only sidebar-typing");
+  process.exit(finish());
+}
+
 seed();
 rmSync(log, { force: true });
 const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
@@ -58,7 +70,7 @@ const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()]
   stdout: "ignore",
   stderr: "ignore",
 });
-const foreground = watchForeground(browser.pid, "sidebar typing");
+const foreground = runner ? () => {} : watchForeground(browser.pid, "sidebar typing");
 const current = () => readLog(log);
 const line = (prefix: string, after = 0) =>
   waitFor(prefix, 8_000, () => current().slice(after).split(/\r?\n/).findLast((entry) => entry.startsWith(prefix)));

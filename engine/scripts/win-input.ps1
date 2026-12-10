@@ -60,7 +60,10 @@
 #   win-input.ps1 keyboardfocus <hwnd>     -> the window with keyboard focus in
 #                                          that window's thread, or 0
 #   win-input.ps1 activatebehind <hwnd>    makes the window its thread's active
-#                                          window without the foreground
+#                                          window; on an idle desktop that also
+#                                          brings it to the front
+#   win-input.ps1 inputdesktop             -> 1 when this runs on the desktop
+#                                          that takes the person's input
 param([string]$Command, [string]$A, [string]$B, [string]$C, [string]$D, [string]$E, [string]$F)
 $ErrorActionPreference = "Stop"
 if (-not ('JaalWin' -as [type])) {
@@ -192,8 +195,8 @@ public static class JaalWin {
     return info.Focus;
   }
   // Makes the window its thread's active window, as when the person last
-  // used it, without the foreground: only the foreground thread's
-  // activation brings a window to the front.
+  // used it. Once the desktop has been idle past the foreground lock,
+  // Windows brings it to the front too.
   public static bool ActivateBehind(IntPtr h) {
     uint pid;
     uint thread = GetWindowThreadProcessId(h, out pid);
@@ -207,6 +210,25 @@ public static class JaalWin {
     GUITHREADINFO info = new GUITHREADINFO();
     info.Size = Marshal.SizeOf(info);
     return GetGUIThreadInfo(thread, ref info) && info.Active == h;
+  }
+  [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint thread);
+  [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool GetUserObjectInformationW(IntPtr h, int index, System.Text.StringBuilder info, int length, out int needed);
+  static string DesktopName(IntPtr desk) {
+    var name = new System.Text.StringBuilder(256);
+    int needed;
+    return GetUserObjectInformationW(desk, 2, name, name.Capacity * 2, out needed) ? name.ToString() : "";  // UOI_NAME
+  }
+  // Whether this process runs on the desktop that takes the person's input.
+  // check-desktop.ps1 gives each check one that never does.
+  public static bool OnInputDesktop() {
+    IntPtr input = OpenInputDesktop(0, false, 0x0001);  // DESKTOP_READOBJECTS
+    if (input == IntPtr.Zero) return false;
+    try {
+      return DesktopName(input) == DesktopName(GetThreadDesktop(GetCurrentThreadId()));
+    } finally {
+      CloseDesktop(input);
+    }
   }
 }
 "@
@@ -652,6 +674,7 @@ public static class JaalMonitor {
     }
   }
   "keyboardfocus" { [long][JaalWin]::KeyboardFocus([IntPtr][long]$A) }
+  "inputdesktop" { if ([JaalWin]::OnInputDesktop()) { 1 } else { 0 } }
   "activatebehind" {
     if (-not [JaalWin]::ActivateBehind([IntPtr][long]$A)) { throw "window $A did not become its thread's active window" }
   }

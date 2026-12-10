@@ -10,7 +10,7 @@ const usage = "bun scripts/pr-checks.ts --pr <n> --checks <suite | a,b> [--runne
 const workflow = "pr-checks-windows.yml";
 const runners = ["depot-windows-2025-8", "depot-windows-2025-32", "windows-2025"];
 // The Depot plan ends on Dec 11. The free runner takes about twice as long.
-const defaultRunner = Date.now() < Date.parse("2026-12-12T00:00:00-05:00") ? runners[0] : "windows-2025";
+const defaultRunner = Date.now() < Date.parse("2026-12-11T00:00:00-05:00") ? runners[0] : "windows-2025";
 const repo = join(import.meta.dir, "..");
 const poll = 30_000;
 // The job itself may run 150 minutes.

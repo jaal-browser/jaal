@@ -185,13 +185,11 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .child(div().strong().child(title))
-                    .children(detail.map(|detail| {
-                        div()
-                            .caption()
-                            .text_color(self.theme.ink_2)
-                            .truncate()
-                            .child(detail)
-                    })),
+                    .children(
+                        detail.map(|detail| {
+                            div().caption().text_color(self.theme.ink_2).child(detail)
+                        }),
+                    ),
             )
     }
 }

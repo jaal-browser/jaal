@@ -333,9 +333,10 @@ impl Shell {
                 chip,
                 space.name.clone().into(),
                 cx,
-                move |shell, _, cx| {
-                    if let Some(Panel::Edit(_, _, picked)) = &mut shell.cleanup.panel {
+                move |shell, window, cx| {
+                    if let Some(Panel::Edit(input, _, picked)) = &mut shell.cleanup.panel {
                         *picked = (*picked != Some(id)).then_some(id);
+                        window.focus(&input.focus_handle(cx));
                     }
                     cx.notify();
                 },

@@ -437,6 +437,7 @@ impl Shell {
                 rows = rows.child(
                     div()
                         .h(px(MOVE_REASON))
+                        .flex_none()
                         .pl(px(22.))
                         .caption()
                         .text_color(self.theme.ink_3)

@@ -31,12 +31,19 @@ impl Shell {
             .tab_stop(true)
             .focus(move |style| style.border_1().border_color(accent))
             .cursor_pointer()
-            .on_click(cx.listener(move |shell, _, window, cx| {
-                // A control inside a clickable row, such as a rule's Remove,
-                // acts alone.
-                cx.stop_propagation();
-                action(shell, window, cx);
-            }))
+            .on_click(
+                cx.listener(move |shell, event: &gpui::ClickEvent, window, cx| {
+                    // A control inside a clickable row, such as a rule's Remove,
+                    // acts alone.
+                    cx.stop_propagation();
+                    // GPUI focuses a control on mouse down, which would draw the
+                    // keyboard ring after every click. Keys keep their place.
+                    if !event.is_keyboard() {
+                        window.focus(&shell.focus_handle);
+                    }
+                    action(shell, window, cx);
+                }),
+            )
     }
 
     /// A 24 px icon button named by its label, such as the card's Dismiss.

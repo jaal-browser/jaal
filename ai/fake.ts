@@ -185,7 +185,7 @@ const cleanupFixture: ProviderDriver = {
   start(input) {
     const timer = setTimeout(() => {
       const data = JSON.parse(input.prompt.slice(input.prompt.lastIndexOf("\n") + 1));
-      const space = data.spaces.find((space: { name: string }) => space.name === "Dev")?.id;
+      const space = data.spaces?.find((space: { name: string }) => space.name === "Dev")?.id;
       const tabs = data.tabs ?? [];
       const longList = tabs.length > 20;
       const moves = space === undefined ? [] : tabs
@@ -194,9 +194,13 @@ const cleanupFixture: ProviderDriver = {
           tab.id, space, Number(tab.title.slice("Fixture ".length)) >= (longList ? 38 : 18) ? "Fixture notes" : null,
           longList ? "For Dev" : "Fixture belongs in Dev",
         ]);
-      const result = data.words
+      const recap = Array.isArray(data.stretches) && {
+        names: data.stretches.map((stretch: { id: number; pages: { title: string }[] }) =>
+          [stretch.id, `Reading ${stretch.pages[0]?.title ?? "pages"}`, "Read the fixture pages."]),
+      };
+      const result = recap || (data.words
         ? { space, domain: "github.com", keyword: null }
-        : { moves, related: [] };
+        : { moves, related: [] });
       input.emit({ kind: "delta", itemId: "cleanup", text: JSON.stringify(result) });
       input.emit({ kind: "terminal", status: "completed" });
     }, 85);

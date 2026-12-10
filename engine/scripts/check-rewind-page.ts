@@ -115,9 +115,9 @@ async function run(theme: "light" | "dark") {
     ps("place", main.hwnd, 40, 40, WIDTHS[0], 768);
     await sleep(900);
 
-    const field = views().find((view) => view.hwnd === library.hwnd) ?? library;
-    const fieldWidth = field.rect.right - field.rect.left;
-    ps("postclick", library.hwnd, fieldWidth - px(16 + 60), px(16 + 16));
+    const search = await waitFor("where the search is", 5_000, () =>
+      [...readLog(log).matchAll(/ui: library section Search (\d+) (\d+)/g)].at(-1));
+    ps("postclick", library.hwnd, Number(search[1]), Number(search[2]));
     await sleep(300);
     const searchBefore = readLog(log).length;
     ps("postchars", library.hwnd, "lighthouse");

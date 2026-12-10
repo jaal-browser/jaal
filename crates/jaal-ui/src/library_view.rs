@@ -581,6 +581,8 @@ impl LibraryView {
         let sections = self.render_sections(width, available, window, cx);
         let focused = self.query.focus_handle(cx).is_focused(window);
         let search = div()
+            .relative()
+            .children(sections::trace("Search"))
             .when_some(search_width, |search, width| {
                 search.w(px(width)).flex_shrink().min_w(px(160.))
             })

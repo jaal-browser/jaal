@@ -89,9 +89,10 @@ pub(super) fn text_width(window: &Window, label: &str, font_size: f32) -> f32 {
     f32::from(line.width)
 }
 
-/// With JAAL_UI_LOG set, logs where a section's item is, in window pixels,
-/// so screens.ts and the checks find it wherever the row put it.
-fn trace(name: &'static str) -> Option<impl IntoElement> {
+/// With JAAL_UI_LOG set, logs where a section's item or the search is, in
+/// window pixels, so screens.ts and the checks find it wherever the row put
+/// it.
+pub(super) fn trace(name: &'static str) -> Option<impl IntoElement> {
     std::env::var_os("JAAL_UI_LOG")?;
     Some(
         canvas(

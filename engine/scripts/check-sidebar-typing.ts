@@ -120,7 +120,7 @@ try {
   await pageHasKeyboard("a click on the page gives the page the keyboard");
 
   let before = current().length;
-  await cleanup("Clean up");
+  await cleanup("Clean up options");
   await line("ui: cleanup menu toggled", before);
   await cleanup("Add a rule", before);
   const edit = current().length;
@@ -130,15 +130,16 @@ try {
   record("sidebar typing: Add a rule gives the sidebar the keyboard",
     ruleFocus === sidebar.hwnd, `keys go to ${ruleFocus}, sidebar ${sidebar.hwnd}`);
   await cleanup("Dev", before);
+  await cleanup("Next", edit);
   await cleanup("Save rule", edit);
   if (ruleFocus === sidebar.hwnd) await pageHasKeyboard("saving the rule gives the page the keyboard back");
   const reopen = current().length;
-  await cleanup("Clean up");
-  await cleanup("Clean up", reopen);
-  await cleanup("Clean up now", reopen);
+  // Controls log their place as they paint, and the sidebar may not paint again
+  // after Save rule. Clean up has not moved since the editor opened.
+  await cleanup("Clean up", edit);
   const applied = await line("ui: cleanup applied", reopen).catch(() => "no cleanup applied");
   record("sidebar typing: the typed rule moves the fixture tab to Dev",
-    applied === "ui: cleanup applied 1 moves", applied);
+    applied === "ui: cleanup applied 1 moves, archived 0", applied);
   ps("print", main.hwnd, join(root, "cleanup.png"));
 
   readPage();

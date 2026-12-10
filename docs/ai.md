@@ -34,6 +34,7 @@ The developer's decisions, with dates. Sections 1 to 11 fill in the rest.
 6. **Everything can be turned off**, and jaal still works and looks finished without AI (2026-12-07).
 7. **Tab cleanup just does it**, then shows a toast with Undo (2026-12-06).
 8. **Outside agents get one standing permission per agent**, set on a pairing card. A task card appears only for a request outside that permission. The AI lead decided this on 2026-12-07. It matches decision 7: routine work starts without a prompt and can be stopped.
+9. **A click on Clean up always cleans up** a Today of two or more pages (2026-12-09). Only an automatic run, or a Today of 0 or 1 pages, may say there was nothing to do.
 
 ## 1. Threads, spaces and profiles
 
@@ -414,8 +415,9 @@ jaal never stores the 1Password account password, never automates the extension'
 
 ## 7. Tab cleanup and grouping
 
-- A **Clean up** button sits next to Clear in Today. Its menu has Clean up now, Add a rule, Rules, and Auto clean (off, when Today passes 15 tabs, or every evening).
-- **It just does it.** Domain rules move tabs at once. The model's moves follow when they arrive. A toast says "Moved 12 · Undo · See what moved". One Undo restores spaces, folders, threads and order. "Show me first" is a setting, and any rule can be set to Ask first.
+- A **Clean up** button with a broom sits next to Clear in Today. A click cleans up. The chevron beside it opens Add a rule, Rules, Auto clean (off, when Today passes 15 tabs, or every evening) and Show me first.
+- **It just does it.** Domain rules move tabs at once. The model's moves follow when they arrive, while a broom sweeps in the card. The card then says "Moved 12 tabs to Dev · Undo · See what moved". One Undo restores spaces, folders, threads and order, and reopens archived tabs. "Show me first" is a setting, and any rule can be set to Ask first.
+- **The default cleanup.** When a click's rules and model move nothing, Clean up still acts on Today's pages, in this order: a copy of another open page and a page not opened within the user's auto-archive delay go to the Library's Archive (none when auto-archive is Never) (never the tab in front or one playing sound); two or more pages from one site go into a folder named for the site, reusing a folder of that name; if none of that applies, the pages go into one folder named for the day ("Dec 9"). The model is asked to group related tabs into a new folder in their own space when no other space fits, so with AI on the default runs only when the model finds nothing.
 
 ### Page context for every tab
 

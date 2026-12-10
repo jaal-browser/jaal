@@ -441,6 +441,20 @@ impl Theme {
         }
     }
 
+    /// Finished, as Clean up's check once it has moved the tabs: the mark's
+    /// color and the fill under it. Green stays put whatever the space's hue.
+    pub fn done(&self) -> (Rgba, Rgba) {
+        let (lightness, fill) = if self.dark {
+            (0.76, 0.16)
+        } else {
+            (0.55, 0.13)
+        };
+        (
+            oklch(lightness, 0.13, 155., 1.),
+            oklch(lightness, 0.13, 155., fill),
+        )
+    }
+
     /// The theme `space` asks for.
     pub fn of_space(space: &crate::sidebar::Space, system_dark: bool) -> Self {
         Self::from_look(&space.look, system_dark)

@@ -45,6 +45,7 @@ enum Reopen {
     Library,
     Wake,
     UndoClose,
+    Cleanup,
 }
 
 impl Shell {
@@ -268,18 +269,19 @@ impl Shell {
         self.record_tab(tab, None, cx);
     }
 
-    /// Writes `tab`'s task into the Journal now, before it closes.
-    fn record_tab(&mut self, tab: Tab, leaving: Option<Leaving>, cx: &mut Context<Self>) {
-        let Some(mut track) = self.tracks.remove(&tab) else {
-            return;
-        };
-        let Some(space) = self
+    /// Writes `tab`'s task into the Journal now, before it closes, and
+    /// returns its ID.
+    fn record_tab(
+        &mut self,
+        tab: Tab,
+        leaving: Option<Leaving>,
+        cx: &mut Context<Self>,
+    ) -> Option<Id> {
+        let mut track = self.tracks.remove(&tab)?;
+        let space = self
             .places
             .get(&tab)
-            .and_then(|place| self.space_of(*place))
-        else {
-            return;
-        };
+            .and_then(|place| self.space_of(*place))?;
         if let (Some(since), Some(page)) = (track.front_since.take(), track.pages.last_mut()) {
             page.front_secs += since.elapsed().as_secs();
         }
@@ -288,12 +290,9 @@ impl Shell {
             Some(Leaving::Archived) => How::Archived,
             None => How::Closed,
         };
-        let Some(id) = self
+        let id = self
             .library
-            .record(space, track.pages, track.opened, library::now(), how)
-        else {
-            return;
-        };
+            .record(space, track.pages, track.opened, library::now(), how)?;
         if let Some(Leaving::Snoozed { wake, label }) = leaving
             && let Some(count) = self.library.snooze(id, wake, &label)
         {
@@ -315,6 +314,32 @@ impl Shell {
             );
         }
         self.save_library(cx);
+        Some(id)
+    }
+
+    /// Clean up's archive: the tab closes into the Library's Archive.
+    /// Returns its Library entry, for Undo.
+    pub(super) fn archive_cleanup_tab(&mut self, tab: Tab, cx: &mut Context<Self>) -> Option<Id> {
+        let id = self.record_tab(tab, Some(Leaving::Archived), cx);
+        self.close_tab_in_place(tab);
+        id
+    }
+
+    /// Clean up's Undo for an archived tab: the page opens again behind the
+    /// one in front, and its Library entry goes.
+    pub(super) fn restore_cleanup_tab(
+        &mut self,
+        space: Id,
+        url: &str,
+        task: Option<Id>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(task) = task
+            && self.library.forget(task).is_some()
+        {
+            self.save_library(cx);
+        }
+        self.reopen(space, Some(url.to_owned()), Reopen::Cleanup, cx);
     }
 
     /// Snoozes an open tab: it goes into Later now and comes back at
@@ -350,7 +375,8 @@ impl Shell {
             self.layout.active_space
         };
         let woke = source == Reopen::Wake;
-        match self.engine.open_tab(self.engine_window, &url, !woke) {
+        let front = matches!(source, Reopen::Library | Reopen::UndoClose);
+        match self.engine.open_tab(self.engine_window, &url, front) {
             Ok(tab) => {
                 self.places.insert(tab, Place::Today(space));
                 if woke {

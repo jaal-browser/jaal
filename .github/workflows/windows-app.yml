@@ -112,8 +112,11 @@ jobs:
       - name: Check the engine against this commit
         run: bun engine/scripts/ui-release.ts "$env:RUNNER_TEMP\engine-release" "$env:RUNNER_TEMP\engine"
 
-      # The SDK the engine build uses, installed when the image lacks it.
+      # A release links against the SDK the engine build uses, installed when
+      # the image lacks it: 3 minutes on Depot. The PR checks use the image's
+      # SDK, since the UI needs nothing newer.
       - name: Install Windows SDK 10.0.28000
+        if: inputs.release
         run: ./engine/scripts/ci-windows-sdk.ps1
 
       # Depot's Windows image ships rustup with no default toolchain.

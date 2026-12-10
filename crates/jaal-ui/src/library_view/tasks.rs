@@ -2,7 +2,10 @@
 //! them: a row a tab that left the sidebar, its actions at the row's end,
 //! and its pages beneath it when expanded.
 
-use gpui::{AnyElement, Context, ParentElement, SharedString, Styled, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, Focusable, ParentElement, SharedString, Styled, Window, div, prelude::*,
+    px,
+};
 
 use super::{HOST_FROM, LaterFor, LibraryView, Section, time_range};
 use crate::icons;
@@ -13,6 +16,40 @@ use crate::theme::{TypeScale, radius, size as sizes, space};
 use crate::ui::{self, Button, EmptyState, IconButton, ListRow};
 
 impl LibraryView {
+    /// Delete forgets the selected task, or in History deletes the picked
+    /// page from Chrome's history, and the next one down takes its place.
+    pub(super) fn remove_selected(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.in_history() {
+            let picked = self.picked_page.as_ref();
+            if let Some(url) = self
+                .pages()
+                .iter()
+                .find(|visit| Some(&visit.url) == picked)
+                .map(|visit| visit.url.clone())
+            {
+                self.delete_page(url, cx);
+            }
+            return;
+        }
+        // Forgetting a task has no Undo, so a Delete typed into the search
+        // never reaches it; only a focused list forgets.
+        if self.query.focus_handle(cx).is_focused(window) {
+            return;
+        }
+        let Some(id) = self.selected else {
+            return;
+        };
+        let ids: Vec<Id> = self.visible().iter().map(|task| task.id).collect();
+        let at = ids.iter().position(|each| *each == id);
+        self.selected = at.and_then(|at| {
+            ids.get(at + 1)
+                .or_else(|| ids.get(at.checked_sub(1)?))
+                .copied()
+        });
+        self.call(cx, move |shell, cx| shell.forget_task(id, cx));
+        cx.notify();
+    }
+
     pub(super) fn render_list(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.data.theme.clone();
         let show_host = width >= HOST_FROM;
@@ -196,7 +233,7 @@ impl LibraryView {
             ),
         )
         .when(task.later.is_none(), |row| {
-            row.action(self.later_button(LaterFor::Task(id), key, cx))
+            row.action(self.later_button(LaterFor::Task(id), cx))
         })
         .action(
             IconButton::new(("task-save", key), icons::BOOKMARK, save_label, theme).on_click(

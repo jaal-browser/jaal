@@ -6,7 +6,7 @@
 // plus a frame strip of the Library opening. With --sections it also saves
 // each Library section, and History and Archive again with their first row
 // selected. With --composer it saves the composer instead of the Library:
-// empty, typed, giving tabs with `@`, and its model list.
+// empty, typed, and "new th" offering a new thread.
 //
 // The profile under target/profiles/screens has a Library of realistic tasks
 // and three downloads (two finished, one still running). The tabs it opens
@@ -51,7 +51,7 @@ const SECTIONS = process.argv.includes("--sections");
 const COMPOSER = process.argv.includes("--composer");
 
 // Settings → AI's list of providers, as two signed-in accounts would leave
-// it, so the composer's model chip and list have something to show.
+// it, so the composer offers threads.
 const PROVIDERS = {
   version: 1,
   checkedAt: 0,
@@ -312,8 +312,8 @@ async function shoot({ theme, width, height }: Shot) {
   }
 }
 
-/// The composer over the page: empty, typed, `@` with two tabs given, and
-/// the model list.
+/// The composer over the page: empty, typed, and "new th" offering a new
+/// thread.
 async function composer(
   main: string,
   side: string,
@@ -361,22 +361,9 @@ async function composer(
 
   bar = await open();
   from = lines();
-  ps("postchars", bar.hwnd, "Compare these two @");
-  // The tab list comes from the bar alone, without Chrome.
-  await sleep(300);
-  await shot("mention");
-  from = lines();
-  ps("postkey", bar.hwnd, "enter");
-  ps("postkey", bar.hwnd, "enter");
-  await waitFor("two tabs given", 15_000, () => (since(from).match(/ui: bar mentioned/g) ?? []).length >= 2);
-  await shot("mention-chips");
-  // The model chip ends the field's row: its chevron is 24 DIPs in from
-  // the bar's right edge (the row's padding and half the chevron's slot).
-  from = lines();
-  const { width, margin } = bar.fit;
-  ps("postclick", bar.hwnd, px(margin + width - 12 - 12), px(margin + 1 + 26));
-  await waitFor("the model list", 15_000, () => since(from).includes("ui: bar model list true"));
-  await shot("models");
+  ps("postchars", bar.hwnd, "new th");
+  await waitFor("New thread on top", 8_000, () => /ui: composer local {2}"New thread"/.test(since(from)));
+  await shot("new-thread");
   await close(bar);
 }
 

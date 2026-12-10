@@ -60,7 +60,9 @@ impl CommandBar {
             8 => {
                 use unicode_segmentation::UnicodeSegmentation;
                 let mut typed = self.typed.clone();
-                if let Some((at, _)) = typed.grapheme_indices(true).next_back() {
+                if self.restored_selected(cx) {
+                    typed.clear();
+                } else if let Some((at, _)) = typed.grapheme_indices(true).next_back() {
                     typed.truncate(at);
                 }
                 self.input
@@ -69,7 +71,13 @@ impl CommandBar {
                 false
             }
             _ if !text.is_empty() => {
-                let typed = format!("{}{text}", self.typed);
+                // Text brought back on reopening is selected: a key replaces it.
+                let kept = if self.restored_selected(cx) {
+                    ""
+                } else {
+                    self.typed.as_str()
+                };
+                let typed = format!("{kept}{text}");
                 self.input
                     .update(cx, |input, cx| input.set_text(typed.clone(), cx));
                 self.on_typed(&typed, false, cx);
@@ -79,12 +87,35 @@ impl CommandBar {
         }
     }
 
+    /// Closes without a pick: Esc on an empty field, a click outside, or
+    /// Ctrl+T again. What was typed waits for the next bar for a moment.
     pub(super) fn close(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
         self.suggest_task = None;
         let _ = self.engine.stop_suggesting(self.engine_window);
-        let _ = self
-            .shell
-            .update(cx, |shell, cx| shell.close_command_bar(refocus_page, cx));
+        let typed = (!self.commands_mode && !self.original_address_selected)
+            .then(|| self.typed.trim().to_owned())
+            .filter(|typed| !typed.is_empty());
+        let mode = self.context.mode;
+        let _ = self.shell.update(cx, |shell, cx| {
+            shell.keep_composer_text(mode, typed);
+            shell.close_command_bar(refocus_page, cx);
+        });
+    }
+
+    /// The bar opened moments after one closed with words in it: they come
+    /// back selected, so typing replaces them and Enter still goes.
+    pub(super) fn restore(&mut self, text: String, cx: &mut Context<Self>) {
+        let all = 0..text.len();
+        self.input.update(cx, |input, cx| {
+            input.set_text_selecting(text.clone(), all, cx)
+        });
+        log(&format!("ui: bar restored \"{text}\""));
+        self.on_typed(&text, true, cx);
+    }
+
+    fn restored_selected(&self, cx: &App) -> bool {
+        let input = self.input.read(cx);
+        !self.typed.is_empty() && input.selected_range() == (0..self.typed.len())
     }
 
     /// Ctrl+T, Ctrl+L or Ctrl+S while the bar is open: the shell does what
@@ -102,32 +133,47 @@ impl CommandBar {
 }
 
 impl CommandBar {
-    /// Esc leaves the model list or an `@` before it closes the bar.
+    /// Esc clears the words first, then closes the bar.
     pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
-        if self.choosing_model {
-            return self.choose_model(cx);
+        // Ctrl+L edits this tab's address; Esc leaves it as it was.
+        if self.typed.is_empty() || self.context.mode == BarMode::ThisTab {
+            return self.close(true, cx);
         }
-        if self.needs_provider {
-            self.needs_provider = false;
-            return self.show_results(cx);
-        }
-        if self.mention.is_some() {
-            let text = composer::without_mention(&self.typed);
-            self.input
-                .update(cx, |input, cx| input.set_text(text.clone(), cx));
-            return self.on_typed(&text, true, cx);
-        }
-        self.close(true, cx);
+        log("ui: bar cleared");
+        self.input.update(cx, |input, cx| input.set_text("", cx));
+        self.on_typed("", true, cx);
     }
 
     pub(super) fn select(&mut self, down: bool, cx: &mut Context<Self>) {
         if self.results.picks().is_empty() {
             return;
         }
-        self.selected = Some(match self.selected {
+        let at = match self.selected {
             Some(index) => self.results.step(index, down),
             None => 0,
-        });
+        };
+        self.select_at(at, cx);
+    }
+
+    /// The pointer moved over a row: it becomes the one highlight. A list
+    /// that moves under a still pointer selects nothing.
+    pub(super) fn point_at(
+        &mut self,
+        at: usize,
+        position: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let moved = self
+            .pointer
+            .replace(position)
+            .is_some_and(|old| old != position);
+        if moved && self.selected != Some(at) {
+            self.select_at(at, cx);
+        }
+    }
+
+    fn select_at(&mut self, at: usize, cx: &mut Context<Self>) {
+        self.selected = Some(at);
         self.manual_selection = true;
         self.draft_route = match self.selected.and_then(|index| self.results.kind_at(index)) {
             Some("Ask") => Some("Ask"),
@@ -138,39 +184,21 @@ impl CommandBar {
         cx.notify();
     }
 
-    pub(super) fn move_along_tiles(&mut self, right: bool, cx: &mut Context<Self>) {
-        let tiles = self.results.tile_range();
-        if let Some(index) = self.selected.filter(|index| tiles.contains(index)) {
-            self.selected = Some(if right {
-                (index + 1).min(tiles.end - 1)
-            } else {
-                index.saturating_sub(1).max(tiles.start)
-            });
-            cx.notify();
-        }
-    }
-
     pub(super) fn search_library(&mut self, cx: &mut Context<Self>) {
         let query = self.typed.trim().to_owned();
-        let pick = self
+        // The Library search row for these words names its section.
+        let section = self
             .results
             .blocks
             .iter()
             .find_map(|block| match block {
-                // The Library search row for these words, not another
-                // Library-block row such as Make default or Open the Library.
-                Block::Library(row)
-                    if !query.is_empty()
-                        && matches!(&row.pick, Pick::OpenLibrary(_, words) if *words == query) =>
-                {
-                    Some(row.pick.clone())
-                }
+                Block::Library(bar_model::Row {
+                    pick: Pick::OpenLibrary(section, words),
+                    ..
+                }) if !query.is_empty() && *words == query => Some(*section),
                 _ => None,
             })
-            .unwrap_or(Pick::OpenLibrary(
-                crate::library_view::Section::History,
-                query,
-            ));
-        self.finish(pick, cx);
+            .unwrap_or(crate::library_view::Section::History);
+        self.open_library(section, query, cx);
     }
 }

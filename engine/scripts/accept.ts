@@ -425,6 +425,19 @@ export function readLog(path: string): string {
   return existsSync(path) ? readFileSync(path, "utf8") : "";
 }
 
+/// Esc in the command bar clears what was typed before it closes the bar,
+/// so a second Esc follows once the log says the first one only cleared.
+export async function escapeBar(hwnd: string, log: string) {
+  const mark = readLog(log).length;
+  ps("postkey", hwnd, "esc");
+  const answer = await waitFor("the bar to clear or close", 3_000, () => {
+    const lines = readLog(log).slice(mark);
+    if (lines.includes("ui: bar cleared")) return "cleared";
+    return lines.includes("ui: command bar closed") ? "closed" : undefined;
+  }).catch(() => "timeout");
+  if (answer === "cleared") ps("postkey", hwnd, "esc");
+}
+
 /// The last command bar the log saw open: its width and its shadow's margin
 /// on each side, in DIPs. The margin shrinks to keep the bar's window off
 /// the sidebar, so a narrower page gets a narrower window.

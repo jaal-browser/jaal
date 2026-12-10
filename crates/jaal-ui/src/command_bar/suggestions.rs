@@ -20,14 +20,7 @@ impl CommandBar {
             ));
         }
         self.suggestions = suggestions;
-        // The model list, the Connect row and the `@` list own the list
-        // while they show, so a late answer for the same text stays out.
-        if self.commands_mode
-            || self.original_address_selected
-            || self.choosing_model
-            || self.needs_provider
-            || self.mention.is_some()
-        {
+        if self.commands_mode || self.original_address_selected {
             return;
         }
         let chrome = bar_model::for_typed(
@@ -37,11 +30,18 @@ impl CommandBar {
             false,
             matches!(self.context.mode, BarMode::ThisTab | BarMode::Navigate),
         );
-        let before = self.list_height();
         let inline = bar_model::inline_completion(&self.typed, &self.suggestions);
         // Chrome can finish resolving a provisional fallback while Enter is
-        // still on the default. Once the user moves, only append new rows.
-        if self.can_promote_chrome && !self.manual_selection && self.draft_route.is_none() {
+        // still on the default. Once the user moves, or has had time to read
+        // the first row, only append new rows under it. An answer card goes
+        // on top however late it comes: it is what a typed sum asked for,
+        // and a slow Chrome must not turn it into a plain row.
+        let answer = matches!(chrome.blocks.first(), Some(Block::Answer(_)));
+        if self.can_promote_chrome
+            && !self.manual_selection
+            && self.draft_route.is_none()
+            && (answer || self.top_is_fresh())
+        {
             let promote = match chrome.blocks.first() {
                 Some(Block::Answer(_)) => true,
                 Some(Block::TopHit(row)) if row.kind != "Search" => {
@@ -62,12 +62,13 @@ impl CommandBar {
                 } else {
                     self.results.blocks[0] = block;
                 }
+                self.top_since = std::time::Instant::now();
             }
         }
         if self.suggestions.done {
             self.append_suggestions(chrome);
         }
-        self.update_view(before, cx);
+        self.resize(cx);
         if self.suggestions.done
             && let Some(Block::Answer(row)) = self.results.blocks.first()
         {
@@ -131,13 +132,16 @@ impl CommandBar {
     }
 
     pub(super) fn show_results(&mut self, cx: &mut Context<Self>) {
-        let before = self.list_height();
+        let old_top = self.results.picks().first().map(|pick| (*pick).clone());
         let was_selected = self
             .selected
             .filter(|index| *index > 0)
             .and_then(|index| self.results.picks().get(index).map(|pick| (*pick).clone()));
         self.results = self.list();
         let picks = self.results.picks();
+        if picks.first().copied() != old_top.as_ref() {
+            self.top_since = std::time::Instant::now();
+        }
         // A row below the top hit stays selected as Chrome's answers reorder
         // the list, so Enter opens what the user moved to.
         let draft = self.draft_route.and_then(|route| {
@@ -167,6 +171,6 @@ impl CommandBar {
             }
         }
         self.reveal_selected();
-        self.update_view(before, cx);
+        self.resize(cx);
     }
 }

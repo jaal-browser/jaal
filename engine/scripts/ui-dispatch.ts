@@ -168,7 +168,7 @@ export function dispatchUiOnly(argv: string[], repository: string): number {
   // The workflow builds these first. Two PRs that merged cleanly but did not
   // compile together once failed a paid run at this step.
   for (const command of [
-    [join(REPO, "scripts", "heavy.ts"), "cargo", "build", "--locked", "-p", "jaal-ui", "-p", "jaal-launcher", "--release"],
+    [join(REPO, "scripts", "heavy.ts"), "cargo", "build", "--locked", "-p", "jaal-ui", "-p", "jaal-launcher", "-p", "jaal-cli", "--release"],
     [join(import.meta.dir, "bindgen.ts"), "--check"],
     [join(REPO, "ai", "build.ts")],
   ]) {

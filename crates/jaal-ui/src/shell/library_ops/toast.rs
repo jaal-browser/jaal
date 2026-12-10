@@ -9,7 +9,7 @@ use super::Shell;
 use crate::sidebar::Id;
 use crate::theme::TypeScale;
 
-const TOAST_FOR: Duration = Duration::from_millis(6500);
+pub(super) const TOAST_FOR: Duration = Duration::from_millis(6500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::shell) enum ToastAction {
@@ -19,6 +19,10 @@ pub(in crate::shell) enum ToastAction {
     CloseIt(Id),
     /// Reopens the last tabs closed, as Ctrl+Shift+T that many times.
     Reopen(usize),
+    /// Keeps what a Rewind delete was about to remove.
+    KeepRewind,
+    /// Takes back a Rewind Restore's folder.
+    UndoRestore(Id),
 }
 
 pub(in crate::shell) struct Toast {
@@ -66,6 +70,8 @@ impl Shell {
                     self.reopen_closed_tab(cx);
                 }
             }
+            ToastAction::KeepRewind => self.keep_rewind(cx),
+            ToastAction::UndoRestore(folder) => self.undo_rewind_restore(folder, cx),
             ToastAction::CloseIt(id) => {
                 if let Some(task) = self.library.task_mut(id) {
                     task.later = None;

@@ -153,6 +153,11 @@ impl Shell {
             .on_action(cx.listener(|this, _: &ShowHistory, window, cx| {
                 this.run_shortcut(Shortcut::ShowHistory, window, cx)
             }))
+            .on_action(
+                cx.listener(|this, _: &crate::library_view::ShowRewind, window, cx| {
+                    this.run_shortcut(Shortcut::ShowRewind, window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &Find, window, cx| {
                 this.run_shortcut(Shortcut::Find, window, cx)
             }))

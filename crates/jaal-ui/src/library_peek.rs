@@ -22,9 +22,11 @@ use crate::shell::Shell;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::theme::{self, Theme, TypeScale, size, space};
 use crate::ui;
+#[cfg(any(target_os = "windows", feature = "mock"))]
+use gpui::KeyBinding;
 use gpui::{
-    AnimationExt, App, Context, Entity, FocusHandle, Focusable, KeyBinding, KeyDownEvent, Pixels,
-    Point, Subscription, WeakEntity, Window, WindowHandle, actions, div, prelude::*, px,
+    AnimationExt, App, Context, Entity, FocusHandle, Focusable, KeyDownEvent, Pixels, Point,
+    Subscription, WeakEntity, Window, WindowHandle, actions, div, prelude::*, px,
 };
 use jaal_engine::{DownloadAction, DownloadState, NativeView, Placement, ViewOptions};
 use std::rc::Rc;
@@ -61,6 +63,7 @@ actions!(
 
 const CONTEXT: &str = "LibraryPeek";
 
+#[cfg(any(target_os = "windows", feature = "mock"))]
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("down", SelectNext, Some(CONTEXT)),

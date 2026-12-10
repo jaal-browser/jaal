@@ -336,16 +336,7 @@ impl ThreadView {
         if lines.is_empty() {
             text
         } else {
-            format!(
-                "{text}
-
-Tabs:
-{}",
-                lines.join(
-                    "
-"
-                )
-            )
+            format!("{text}\n\nTabs:\n{}", lines.join("\n"))
         }
     }
 

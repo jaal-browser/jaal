@@ -30,8 +30,10 @@ impl Shell {
         let here = |source| source == self.layout.active_space;
         let cleanup = &self.cleanup;
         match &cleanup.panel {
-            Some(Panel::Loading(Working::Tabs)) => return Some(Line::Working),
-            _ if cleanup.sweeping => return Some(Line::Working),
+            Some(Panel::Loading(Working::Tabs(source))) if here(*source) => {
+                return Some(Line::Working);
+            }
+            _ if cleanup.sweeping.is_some_and(here) => return Some(Line::Working),
             Some(Panel::Preview {
                 source,
                 moves,
@@ -43,8 +45,12 @@ impl Shell {
                 let summary = apply::summary(&self.layout, *source, picked, false);
                 return Some(Line::Asking(summary));
             }
-            None | Some(Panel::Details) => {}
+            None
+            | Some(Panel::Details | Panel::Loading(Working::Tabs(_)) | Panel::Preview { .. }) => {}
             Some(_) => return None,
+        }
+        if let Some(note) = &cleanup.status {
+            return Some(Line::Note(note.clone()));
         }
         if cleanup.receipt
             && let Some(undo) = &cleanup.undo
@@ -53,7 +59,7 @@ impl Shell {
             let summary = apply::summary(&self.layout, undo.source, undo.moves.iter(), true);
             return Some(Line::Done(summary));
         }
-        cleanup.status.clone().map(Line::Note)
+        None
     }
 
     /// The line's words, for the mock's tests.
@@ -68,6 +74,14 @@ impl Shell {
     #[cfg(all(test, feature = "mock-test"))]
     pub(crate) fn active_today(&self) -> Vec<Tab> {
         self.today_tabs(self.layout.active_space)
+    }
+
+    #[cfg(all(test, feature = "mock-test"))]
+    pub(crate) fn show_space(&mut self, index: usize, cx: &mut Context<Self>) {
+        while self.layout.spaces.len() <= index {
+            self.layout.add_space();
+        }
+        self.set_active_space(self.layout.spaces[index].id, false, cx);
     }
 
     /// What Today's heading shows in place of "Today", Clean up and Clear.
@@ -93,13 +107,15 @@ impl Shell {
                         .into_any_element(),
                 ];
                 // Rule moves already made stay undoable while the model works.
-                if self.cleanup.receipt && !self.cleanup.sweeping {
+                if self.cleanup.receipt && self.cleanup.sweeping.is_none() {
                     line.push(self.render_cleanup_undo(cx));
                 }
                 line
             }
             Line::Asking(summary) => vec![
                 div()
+                    .min_w_0()
+                    .truncate()
                     .text_color(theme.ink_2)
                     .child(summary)
                     .into_any_element(),
@@ -208,7 +224,7 @@ impl Shell {
         .into_any_element()
     }
 
-    fn toggle_cleanup_details(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_cleanup_details(&mut self, cx: &mut Context<Self>) {
         if matches!(self.cleanup.panel, Some(Panel::Details)) {
             self.cleanup.panel = None;
             self.expire_receipt(RECEIPT, cx);
@@ -236,13 +252,13 @@ impl Shell {
         if motion::reduced() {
             return;
         }
-        self.cleanup.sweeping = true;
+        self.cleanup.sweeping = self.cleanup.undo.as_ref().map(|undo| undo.source);
         let run = self.cleanup.receipt_run;
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SWEEP_AT_LEAST).await;
             let _ = this.update(cx, |shell, cx| {
                 if shell.cleanup.receipt_run == run {
-                    shell.cleanup.sweeping = false;
+                    shell.cleanup.sweeping = None;
                     shell.cleanup.flight.clear();
                     cx.notify();
                 }
@@ -251,20 +267,32 @@ impl Shell {
         .detach();
     }
 
-    /// Gives the line back to Today after `stay`. Undo stays in the options.
+    /// Gives the line back to Today after `stay`, or later if its list is open
+    /// or the model is still at work then. Undo stays in the options.
     fn expire_receipt(&mut self, stay: Duration, cx: &mut Context<Self>) {
         self.cleanup.receipt_run += 1;
         let run = self.cleanup.receipt_run;
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(stay).await;
-            let _ = this.update(cx, |shell, cx| {
-                if shell.cleanup.receipt_run == run
-                    && !matches!(shell.cleanup.panel, Some(Panel::Details))
-                {
-                    shell.cleanup.receipt = false;
-                    cx.notify();
+            let mut wait = stay;
+            loop {
+                cx.background_executor().timer(wait).await;
+                wait = RECEIPT;
+                let over = this.update(cx, |shell, cx| {
+                    let newer = shell.cleanup.receipt_run != run;
+                    let in_use = matches!(
+                        shell.cleanup.panel,
+                        Some(Panel::Details | Panel::Loading(Working::Tabs(_)))
+                    );
+                    if !newer && !in_use {
+                        shell.cleanup.receipt = false;
+                        cx.notify();
+                    }
+                    newer || !in_use
+                });
+                if over.unwrap_or(true) {
+                    break;
                 }
-            });
+            }
         })
         .detach();
     }
@@ -273,7 +301,7 @@ impl Shell {
     pub(super) fn clear_receipt(&mut self) {
         self.cleanup.receipt_run += 1;
         self.cleanup.receipt = false;
-        self.cleanup.sweeping = false;
+        self.cleanup.sweeping = None;
         self.cleanup.flight.clear();
     }
 

@@ -295,14 +295,14 @@ impl Shell {
                 "rule",
                 json!({"words": words, "spaces": self.cleanup_spaces(), "target": target}),
             ));
-            self.cleanup.panel = Some(Panel::Loading(Working::Rule));
+            let run = self.start_cleanup_work(Working::Rule);
             cx.spawn(async move |this, cx| {
                 let response = reply.await.ok().and_then(Result::ok);
                 let _ = this.update(cx, |shell, cx| {
                     let interpreted = response
                         .filter(|_| shell.settings.ai.cleanup_on())
                         .and_then(|value| shell.interpret_cleanup_rule(value, words, target));
-                    if !matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
+                    if !shell.cleanup_works_on(run) {
                         return;
                     }
                     if let Some(rule) = interpreted.or(parsed) {

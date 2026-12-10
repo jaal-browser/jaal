@@ -369,7 +369,7 @@ impl Shell {
             self.cleanup.panel = Some(Panel::Confirm(rule, None));
             self.cleanup.status = None;
         } else {
-            self.cleanup.status = Some("Enter a site or words from a tab's title.".to_owned());
+            self.note_cleanup("Enter a site or words from a tab's title.", cx);
         }
         cx.notify();
     }

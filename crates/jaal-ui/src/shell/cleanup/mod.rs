@@ -85,8 +85,8 @@ struct Suggestions {
 
 #[derive(Clone, Copy)]
 enum Working {
-    /// Sorting Today's tabs.
-    Tabs,
+    /// Sorting this space's Today.
+    Tabs(Id),
     /// The model reading a rule's words.
     Rule,
 }
@@ -122,8 +122,11 @@ pub(super) struct Cleanup {
     receipt: bool,
     /// Counts what the line shows, so a timer for older news does nothing.
     receipt_run: u64,
-    /// The broom keeps sweeping a moment after a quick run.
-    sweeping: bool,
+    /// Counts what the model was asked, so a late answer to an older
+    /// question does nothing.
+    run: u64,
+    /// The broom keeps sweeping a moment after a quick run, in this space.
+    sweeping: Option<Id>,
     /// Tabs on their way out of Today.
     flight: Vec<working::Glider>,
     /// The list is opening, and the sidebar scrolls to show it.
@@ -156,7 +159,8 @@ impl Cleanup {
             manual: false,
             receipt: false,
             receipt_run: 0,
-            sweeping: false,
+            run: 0,
+            sweeping: None,
             flight: Vec::new(),
             reveal: Rc::default(),
             recent: Vec::new(),
@@ -266,9 +270,21 @@ fn evening_date() -> Option<(i16, i8, i8)> {
 }
 
 impl Shell {
-    pub(super) fn dismiss_cleanup_panel(&mut self) {
+    pub(crate) fn dismiss_cleanup_panel(&mut self) {
         self.cleanup.panel = None;
     }
+
+    /// Shows that the model is at work, and the number its answer must match.
+    fn start_cleanup_work(&mut self, working: Working) -> u64 {
+        self.cleanup.run += 1;
+        self.cleanup.panel = Some(Panel::Loading(working));
+        self.cleanup.run
+    }
+
+    fn cleanup_works_on(&self, run: u64) -> bool {
+        self.cleanup.run == run && matches!(self.cleanup.panel, Some(Panel::Loading(_)))
+    }
+
     fn cleanup_candidate(&self, tab: Tab) -> Option<Candidate> {
         let row = self.row_for(tab)?;
         let mut url = url::Url::parse(&row.url).ok()?;
@@ -519,14 +535,14 @@ impl Shell {
             let text = self.row_for(candidate.tab).and_then(|row| self.cleanup.digests.get(&row.url));
             json!({"id": id, "title": candidate.title, "origin": candidate.origin, "url": candidate.url, "text": text})
         }).collect();
-        self.cleanup.panel = Some(Panel::Loading(Working::Tabs));
+        let run = self.start_cleanup_work(Working::Tabs(source));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let mut staged = staged_domain_moves;
             let mut provider_failed = false;
             for batch in tabs.chunks(40) {
                 let reply = this.update(cx, |shell, _| {
-                    if !shell.settings.ai.cleanup_on() || !matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
+                    if !shell.settings.ai.cleanup_on() || !shell.cleanup_works_on(run) {
                         return None;
                     }
                     let recent: Vec<_> = shell.cleanup.recent.iter().map(|item| json!({
@@ -546,7 +562,7 @@ impl Shell {
                 };
                 let valid_id = |id| batch.iter().any(|tab| tab["id"].as_u64() == Some(id as u64));
                 let should_continue = this.update(cx, |shell, cx| {
-                    if !shell.settings.ai.cleanup_on() || !matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
+                    if !shell.settings.ai.cleanup_on() || !shell.cleanup_works_on(run) {
                         return false;
                     }
                     moves.extend(shell.validate_cleanup_batch(source, &unmatched, &threads, result, valid_id));
@@ -556,7 +572,7 @@ impl Shell {
                             shell.apply_cleanup_moves(source, std::mem::take(&mut moves), staged, cx);
                             staged = true;
                         }
-                        shell.cleanup.panel = Some(Panel::Loading(Working::Tabs));
+                        shell.cleanup.panel = Some(Panel::Loading(Working::Tabs(source)));
                     }
                     cx.notify();
                     true
@@ -566,7 +582,7 @@ impl Shell {
                 }
             }
             let _ = this.update(cx, |shell, cx| {
-                if !matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
+                if !shell.cleanup_works_on(run) {
                     return;
                 }
                 shell.cleanup.ai_failed = provider_failed && shell.settings.ai.cleanup_on();

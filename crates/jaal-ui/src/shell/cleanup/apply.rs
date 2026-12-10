@@ -257,11 +257,12 @@ impl Shell {
             archived: Vec::new(),
         };
         let mut folders = std::collections::HashMap::new();
-        for item in undo.moves.iter().filter(|item| !item.archive) {
+        for item in undo.moves.iter_mut().filter(|item| !item.archive) {
             let folder = match &item.folder {
                 Some(Folder::Existing(id)) => Some(*id),
                 Some(Folder::New(name)) => {
-                    Some(*folders.entry((item.destination, name)).or_insert_with(|| {
+                    let key = (item.destination, name.clone());
+                    Some(*folders.entry(key).or_insert_with(|| {
                         let id = self.layout.new_id();
                         self.layout.put_node(
                             item.destination,
@@ -280,6 +281,8 @@ impl Shell {
                 }
                 None => None,
             };
+            // A later batch of this run finds the new folder by its id.
+            item.folder = folder.map(Folder::Existing);
             let place = self.place_cleanup_tab(item, folder);
             undo.applied.push((item.candidate.tab, place));
         }

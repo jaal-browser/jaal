@@ -18,7 +18,12 @@ const ICON: f32 = 14.;
 /// Today's heading above the list, which stays in view as the list opens.
 const LINE: f32 = 32.;
 
+/// Where a move goes. Two folders can share a name, as can a folder and a
+/// space.
+type Destination<'a> = (Id, Option<&'a Folder>, Option<&'a str>);
+
 struct Group<'a> {
+    to: Destination<'a>,
     icon: &'static str,
     name: String,
     moves: Vec<&'a Move>,
@@ -158,15 +163,22 @@ impl Shell {
     fn cleanup_groups<'a>(&self, source: Id, moves: &'a [Move], done: bool) -> Vec<Group<'a>> {
         let mut groups: Vec<Group> = Vec::new();
         for item in moves {
-            let (icon, name) = self.cleanup_group_name(source, item, done);
-            match groups.iter_mut().find(|group| group.name == name) {
-                Some(group) => group.moves.push(item),
-                None => groups.push(Group {
-                    icon,
-                    name,
-                    moves: vec![item],
-                }),
+            let to = (
+                item.destination,
+                item.folder.as_ref(),
+                item.archive.then_some(item.reason.as_str()),
+            );
+            if let Some(group) = groups.iter_mut().find(|group| group.to == to) {
+                group.moves.push(item);
+                continue;
             }
+            let (icon, name) = self.cleanup_group_name(source, item, done);
+            groups.push(Group {
+                to,
+                icon,
+                name,
+                moves: vec![item],
+            });
         }
         groups
     }

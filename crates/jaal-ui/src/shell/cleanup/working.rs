@@ -48,6 +48,8 @@ pub(super) struct Glider {
     /// The top of the row it goes to; a tab leaving the space fades in place.
     to: Option<Pixels>,
     folder: Option<Id>,
+    /// Its animation's own number: what the line says may change on the way.
+    key: usize,
 }
 
 impl Shell {
@@ -80,6 +82,7 @@ impl Shell {
         let rows = self.drag.motion.borrow();
         // A new folder goes last in the pinned list, where Today starts now.
         let new_folder = rows.drawn(Mark::TodayTop).map(|bounds| bounds.top());
+        let flight = self.cleanup.receipt_run as usize * 1000;
         for item in moves {
             let tab = item.candidate.tab;
             let Some(from) = rows.drawn(Mark::Row(Dragged::Tab(tab))) else {
@@ -102,6 +105,7 @@ impl Shell {
                     _ => None,
                 },
                 folder,
+                key: flight + self.cleanup.flight.len(),
             });
         }
     }
@@ -115,11 +119,16 @@ impl Shell {
             .any(|glider| glider.folder == Some(folder))
     }
 
-    /// The tabs on their way, over the lists. The parent must be `relative`
-    /// and start where the lists do.
-    pub(in crate::shell) fn render_cleanup_flight(&self) -> Vec<AnyElement> {
+    /// The tabs on their way, over the lists and cut off where the lists are:
+    /// a long Today has rows out of view. The parent must be `relative` and
+    /// as large as the lists.
+    pub(in crate::shell) fn render_cleanup_flight(&self) -> Option<gpui::Div> {
+        if self.cleanup.sweeping != Some(self.layout.active_space) {
+            return None;
+        }
         let origin = self.drag.motion.borrow().scroll.bounds().origin;
-        self.cleanup
+        let gliders = self
+            .cleanup
             .flight
             .iter()
             .enumerate()
@@ -127,7 +136,6 @@ impl Shell {
                 let top = f32::from(glider.from.top() - origin.y);
                 let to = glider.to.map_or(top, |to| f32::from(to - origin.y).max(0.));
                 let length = Duration::from_secs_f32(GLIDE + glide_delay(index));
-                let key = self.cleanup.receipt_run as usize * 1000 + index;
                 div()
                     .absolute()
                     .left(glider.from.left() - origin.x)
@@ -153,7 +161,7 @@ impl Shell {
                             .child(glider.title.clone()),
                     )
                     .with_animation(
-                        ("cleanup-flight", key),
+                        ("cleanup-flight", glider.key),
                         Animation::new(length),
                         move |row, t| {
                             let t = glide(index, t);
@@ -162,8 +170,14 @@ impl Shell {
                         },
                     )
                     .into_any_element()
-            })
-            .collect()
+            });
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .overflow_hidden()
+                .children(gliders),
+        )
     }
 }
 

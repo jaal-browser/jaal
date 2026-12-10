@@ -288,6 +288,41 @@ mod tests {
     }
 
     #[gpui::test]
+    fn clean_ups_result_stays_in_its_space_and_always_leaves_the_line(cx: &mut TestAppContext) {
+        let window = browser(cx);
+        cx.run_until_parked();
+        let with = |cx: &mut TestAppContext,
+                    act: fn(&mut crate::shell::Shell, &mut gpui::Context<crate::shell::Shell>)| {
+            window.update(cx, |shell, _, cx| act(shell, cx)).unwrap();
+            cx.run_until_parked();
+        };
+        let says_after = |cx: &mut TestAppContext, seconds: u64| {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(seconds));
+            cx.run_until_parked();
+            window
+                .update(cx, |shell, _, _| shell.cleanup_says())
+                .unwrap()
+        };
+
+        with(cx, |shell, cx| shell.click_clean_up(cx));
+        with(cx, |shell, cx| shell.show_space(1, cx));
+        assert_eq!(says_after(cx, 0), None, "the run is another space's");
+        with(cx, |shell, cx| shell.show_space(0, cx));
+        assert_eq!(says_after(cx, 2).as_deref(), Some("Moved 3"));
+
+        with(cx, |shell, cx| shell.review_cleanup_rule("hello", None, cx));
+        let hint = says_after(cx, 0);
+        assert!(hint.is_some_and(|words| words.starts_with("Try ")));
+        assert_eq!(says_after(cx, 6).as_deref(), Some("Moved 3"));
+
+        with(cx, |shell, cx| shell.toggle_cleanup_details(cx));
+        assert_eq!(says_after(cx, 40).as_deref(), Some("Moved 3"));
+        with(cx, |shell, _| shell.dismiss_cleanup_panel());
+        assert_eq!(says_after(cx, 31), None);
+    }
+
+    #[gpui::test]
     fn a_history_suggestion_opens_a_tab(cx: &mut TestAppContext) {
         let window = browser(cx);
         cx.run_until_parked();

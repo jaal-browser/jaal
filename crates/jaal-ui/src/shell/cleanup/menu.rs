@@ -234,7 +234,7 @@ impl Shell {
             .items_center()
             .child(
                 self.cleanup_control(clean, "Clean up".into(), cx, |shell, _, cx| {
-                    if !matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
+                    if !matches!(shell.cleanup.panel, Some(Panel::Loading(Working::Rule))) {
                         shell.click_clean_up(cx);
                     }
                 }),
@@ -244,7 +244,7 @@ impl Shell {
                 "Clean up options".into(),
                 cx,
                 |shell, window, cx| {
-                    if matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
+                    if matches!(shell.cleanup.panel, Some(Panel::Loading(Working::Rule))) {
                         return;
                     }
                     shell.cleanup.panel =

@@ -612,7 +612,7 @@ impl Render for SettingsView {
                                 .then(|| self.connected_agents(cx))
                                 .flatten(),
                         )
-                        .when(section != Section::Ai, |section_body| {
+                        .when(section.chrome_advanced(), |section_body| {
                             section_body.child(
                                 div()
                                     .id(SharedString::from(format!("advanced-{section:?}")))

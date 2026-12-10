@@ -81,7 +81,6 @@ impl SettingsView {
             Setting::AiThreads,
             Setting::AiBrowser,
             Setting::AiCleanup,
-            Setting::Rewind,
             Setting::AiOtherApps,
         ]);
         if !features.is_empty() {
@@ -148,11 +147,6 @@ impl SettingsView {
                 "Clean up",
                 "Sorts tabs with the small-jobs model. Off, Clean up uses your rules.",
                 ai.cleanup,
-            ),
-            Setting::Rewind => (
-                "Asking Rewind",
-                "Ask about pages you've seen. Searching Rewind works without it.",
-                ai.rewind_ask,
             ),
             _ => (
                 "Other apps",

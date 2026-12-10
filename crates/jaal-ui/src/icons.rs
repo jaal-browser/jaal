@@ -60,6 +60,9 @@ pub const OPEN: &str = "icons/open.svg";
 pub const RESTORE: &str = "icons/restore.svg";
 pub const PAUSE: &str = "icons/pause.svg";
 pub const NEXT: &str = "icons/next.svg";
+pub const REWIND: &str = "icons/rewind.svg";
+pub const MORE: &str = "icons/more.svg";
+pub const EYE_OFF: &str = "icons/eye-off.svg";
 pub const WINDOW_MINIMIZE: &str = "icons/window-minimize.svg";
 pub const WINDOW_MAXIMIZE: &str = "icons/window-maximize.svg";
 pub const WINDOW_RESTORE: &str = "icons/window-restore.svg";
@@ -142,6 +145,15 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
             r#"<path d="M2.8 6.2h2.4L8.5 3.5v9L5.2 9.8H2.8z"/><path d="m10.6 6.3 3.4 3.4m0-3.4-3.4 3.4"/>"#,
         ),
         PAUSE => outline(r#"<path d="M5.6 3.8v8.4M10.4 3.8v8.4"/>"#),
+        REWIND => {
+            outline(r#"<path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8M2.6 2.8v2.6h2.6M8 5.2V8l2 1.2"/>"#)
+        }
+        MORE => outline(
+            r#"<circle cx="3.8" cy="8" r=".7"/><circle cx="8" cy="8" r=".7"/><circle cx="12.2" cy="8" r=".7"/>"#,
+        ),
+        EYE_OFF => outline(
+            r#"<path d="M6.4 4c.5-.1 1-.2 1.6-.2 4 0 6.2 4.2 6.2 4.2s-.6 1.2-1.8 2.4M9.6 11.9c-.5.2-1 .3-1.6.3C4 12.2 1.8 8 1.8 8s.8-1.5 2.4-2.8M2.6 2.6l10.8 10.8"/>"#,
+        ),
         NEXT => outline(
             r##"<path d="M11.8 3.8v8.4"/><path fill="#000" d="M3.8 4.4c0-.4.4-.6.7-.4l5.4 3.6c.3.2.3.6 0 .8l-5.4 3.6c-.3.2-.7 0-.7-.4z"/>"##,
         ),
@@ -461,6 +473,9 @@ mod tests {
             RESTORE,
             PAUSE,
             NEXT,
+            REWIND,
+            MORE,
+            EYE_OFF,
         ]
         .into_iter()
         .chain([

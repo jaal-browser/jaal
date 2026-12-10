@@ -104,6 +104,7 @@ pub enum Shortcut {
     ToggleFullscreen,
     ReopenClosedTab,
     ShowHistory,
+    ShowRewind,
     Find,
     FindNext,
     FindPrevious,
@@ -124,6 +125,18 @@ pub enum Shortcut {
     LastTab,
 }
 
+impl Shortcut {
+    /// The Library section a Library shortcut opens.
+    pub fn library_section(self) -> crate::library_view::Section {
+        use crate::library_view::Section;
+        match self {
+            Self::ShowRewind => Section::Rewind,
+            Self::ShowDownloads => Section::Downloads,
+            _ => Section::History,
+        }
+    }
+}
+
 pub fn shortcut_for(key: Key) -> Option<Shortcut> {
     if key == ctrl(VK_OEM_COMMA) {
         Some(Shortcut::OpenSettings)
@@ -133,6 +146,8 @@ pub fn shortcut_for(key: Key) -> Option<Shortcut> {
         Some(Shortcut::ReopenClosedTab)
     } else if key == ctrl(VK_H) {
         Some(Shortcut::ShowHistory)
+    } else if key == ctrl_shift(VK_H) {
+        Some(Shortcut::ShowRewind)
     } else if key == ctrl(VK_W) {
         Some(Shortcut::CloseTab)
     } else if key == ctrl(VK_L) {

@@ -1022,7 +1022,9 @@ impl Shell {
                 }
             }
             Shortcut::ReopenClosedTab => self.reopen_closed_tab(cx),
-            Shortcut::ShowHistory => self.open_library(crate::library_view::Section::History, cx),
+            Shortcut::ShowHistory | Shortcut::ShowDownloads | Shortcut::ShowRewind => {
+                self.open_library(shortcut.library_section(), cx)
+            }
             Shortcut::Find => self.open_find_bar(cx),
             Shortcut::ToggleSidebar => self.toggle_sidebar(cx),
             Shortcut::FindNext | Shortcut::FindPrevious => {
@@ -1043,9 +1045,6 @@ impl Shell {
             Shortcut::ReloadHard => self.run_tab_command(TabCommand::ReloadHard),
             Shortcut::Command(command) => self.run_tab_command(command),
             Shortcut::OpenAsk => self.open_command_bar(BarMode::Ask, cx),
-            Shortcut::ShowDownloads => {
-                self.open_library(crate::library_view::Section::Downloads, cx)
-            }
             Shortcut::ClearBrowsingData => self.open_tab(CLEAR_DATA_URL, cx),
             Shortcut::NextTab | Shortcut::PreviousTab => {
                 let order = self.tab_order();

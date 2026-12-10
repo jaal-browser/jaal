@@ -456,6 +456,8 @@ Rewind is the Library's second section. It is opt-in, recorded per profile, and 
 
 Keys: Ctrl+Shift+H opens Rewind. Left and Right step one page visit. Shift steps one stretch. `/` focuses the box. Enter opens the page. Esc returns to now.
 
+Restore can't put back scroll positions yet: that needs the engine's one-shot scroll after load (A7b spec, "Store and engine additions"). The tab in front opens and the rest wait unloaded in the folder.
+
 ### What is recorded
 
 | Layer | What | Default when Rewind is on |
@@ -491,7 +493,7 @@ Never recorded: typed text, private windows, the Agent profile, tabs an agent is
 
 ## 9. With AI off
 
-AI is off until the user connects an account in setup or in Settings › AI. Setup has one optional screen for it, with Skip. Settings › AI has a main switch and one switch each for threads, browser use, AI in Clean up, Rewind's ask, and other apps. Rewind's recording has its own switch in the Library and doesn't need AI.
+AI is off until the user connects an account in setup or in Settings › AI. Setup has one optional screen for it, with Skip. Settings › AI has a main switch and one switch each for threads, browser use, AI in Clean up, and other apps. Rewind's recording has its own switch in the Library and in Settings › Rewind, which also holds page text, captures, skipped sites, asking Rewind, and the disk it uses with Delete everything. Recording doesn't need AI.
 
 | Place | With AI off |
 |---|---|
@@ -547,7 +549,7 @@ Each step ends with a check that passes or fails. "In flight" names work that st
 | A6 | Vault: `sign_in`, the picker, grants, sealing, the log | new, Opus | An agent signs in to a fixture site. A check tries every read path and the password appears in none. A lookalike origin gets `wrong_site`. |
 | A6b | 1Password: fill with the extension, the CLI path, one-time codes | new, Opus | With the extension, the user's fill resumes the thread. With `op`, a 1Password item appears in the picker and fills with its code. Neither value appears in any tool result. |
 | A7a | Rewind recorder, store, limits, and the three-day disk measurement | recorder and checks merged, #101, #126, #130. Three-day measurement pending | A scripted day of 300 visits is recorded. Skipped sites and password pages leave no text and no capture. The measured size is reported. |
-| A7b | Rewind page: timeline, moment view, restore. Spec: [a7b-rewind.md](design/2026-12-08/a7b-rewind.md) | design merged, #120. Build in flight | Scrubbing to Tuesday 3:40 PM shows that page and its tabs. Restore opens them in a new folder and Today is unchanged. Screenshots match the mockup in both themes. |
+| A7b | Rewind page: timeline, moment view, restore. Spec: [a7b-rewind.md](design/2026-12-08/a7b-rewind.md) | design merged, #120. Built in #162 and #160; week view, threads in a moment and scroll restore wait | Scrubbing to Tuesday 3:40 PM shows that page and its tabs. Restore opens them in a new folder and Today is unchanged. Screenshots match the mockup in both themes. |
 | A7c | Rewind ask and recaps | new, Sol | "What was I reading about TLBs?" returns the fixture page with its excerpt, and the thread shows exactly the excerpts sent. |
 | A8 | Remote callers and more providers | later | Chitti on the Mac mini runs a task in the laptop's jaal over Tailscale. |
 | A9 | AI off | done, #115, #117 | `check-ai-off` finds no `jaal-ai` process and no pipe, and each screen in section 9 shows no AI control and no gap. |

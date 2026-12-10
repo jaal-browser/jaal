@@ -527,6 +527,37 @@ impl Shell {
         cx.notify();
     }
 
+    /// Moves the keyboard between the page and the sidebar's own controls.
+    pub(super) fn keyboard_subscriptions(
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> [gpui::Subscription; 2] {
+        [
+            // A click on the page takes the keyboard from the sidebar: what
+            // floats over the sidebar closes, as a menu does on a click
+            // outside it.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.close_site_panel(cx);
+                    this.close_menu(cx);
+                    this.close_inline_peek(cx);
+                    // A drag can't outlive the window's focus, and Ctrl+W from
+                    // the page closes its own tab, not rows picked earlier.
+                    this.finish_drag(false, cx);
+                    this.selection.clear();
+                }
+            }),
+            // A field that took the keyboard (a rename, the space editor's
+            // name, a Clean up rule) closed and left nothing focused: the
+            // page had the keyboard before it opened, and gets it back.
+            cx.on_focus_lost(window, |this, window, cx| {
+                if crate::has_keyboard(window) {
+                    this.refocus_page(cx);
+                }
+            }),
+        ]
+    }
+
     pub(super) fn refocus_page(&mut self, cx: &mut Context<Self>) {
         if self.engine.is_mock() {
             let focus = self.focus_handle.clone();

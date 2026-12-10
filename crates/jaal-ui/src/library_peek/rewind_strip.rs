@@ -123,12 +123,13 @@ impl LibraryPeek {
     /// Rewind's part of Recent: today's strip, or a line that says what
     /// Rewind would do.
     pub(super) fn render_rewind_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let head = self.section_head(
-            icons::REWIND,
-            "Rewind · today",
-            Some(("Go back".into(), Pane::Rewind)),
-            cx,
-        );
+        let off = matches!(self.data.rewind, RewindToday::Off);
+        let (label, more) = if off {
+            ("Rewind", "What it keeps")
+        } else {
+            ("Rewind · today", "Go back")
+        };
+        let head = self.section_head(icons::REWIND, label, Some((more.into(), Pane::Rewind)), cx);
         let body = match &self.data.rewind {
             RewindToday::On {
                 day_start,
@@ -139,10 +140,7 @@ impl LibraryPeek {
                 "Nothing yet today. Rewind keeps what you read from here on.",
                 &self.data.snapshot.theme,
             ),
-            RewindToday::Off => quiet_line(
-                "Rewind is off. Turn it on and jaal keeps a timeline of what you read, on this computer.",
-                &self.data.snapshot.theme,
-            ),
+            RewindToday::Off => self.off_card(cx),
         };
         div()
             .flex()
@@ -245,6 +243,49 @@ impl LibraryPeek {
                 ))
             })
             .children(rows)
+            .into_any_element()
+    }
+}
+
+impl LibraryPeek {
+    /// What Rewind would keep, and the one click that turns it on.
+    fn off_card(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = &self.data.snapshot.theme;
+        let turn_on = div()
+            .id("peek-recent-rewind-on")
+            .text_color(theme.accent_ink)
+            .strong()
+            .cursor_pointer()
+            .child("Turn on")
+            .on_click(cx.listener(|this, _, _, cx| this.ask(PeekAction::TurnOnRewind, cx)));
+        div()
+            .w_full()
+            .flex()
+            .gap(px(space::S2))
+            .p(px(space::S3))
+            .rounded(px(radius::MEDIUM))
+            .bg(theme.fill)
+            .caption()
+            .text_color(theme.ink_2)
+            .child(ui::icon(icons::REWIND, theme.ink_3))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::S1))
+                    .child(
+                        div()
+                            .text_color(theme.ink)
+                            .strong()
+                            .child("Rewind is off."),
+                    )
+                    .child(
+                        "Turn it on and jaal keeps a timeline of your day on this device,                          so you can find anything you saw and bring it back.",
+                    )
+                    .child(turn_on),
+            )
             .into_any_element()
     }
 }

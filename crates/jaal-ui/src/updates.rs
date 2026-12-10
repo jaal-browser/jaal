@@ -1,3 +1,4 @@
+use futures::StreamExt;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -111,7 +112,95 @@ fn package_for_app(package: &VelopackAsset, app_id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b".-_".contains(&byte))
 }
 
-fn check() -> Result<Option<Ready>, velopack::Error> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    Downloading(Option<i16>),
+    Preparing,
+}
+
+impl Stage {
+    fn describe(self, version: &str) -> String {
+        match self {
+            Self::Downloading(None) => format!("Downloading {version}…"),
+            Self::Downloading(Some(percent)) => format!("Downloading {version}… {percent}%"),
+            Self::Preparing => "Preparing update…".into(),
+        }
+    }
+}
+
+/// Velopack reports one number for two kinds of download. With N deltas it sends
+/// `i / N * 70` after delta i finishes, 70 when Update.exe starts patching and 100 when
+/// it is done. A full package counts its bytes from 5 to 100 and is then verified. When
+/// a delta fails, Velopack falls back to the full package and its count starts over,
+/// so any number off the delta sequence means a full download.
+struct Download {
+    deltas: usize,
+    seen: usize,
+}
+
+impl Download {
+    fn new(deltas: usize) -> Self {
+        Self { deltas, seen: 0 }
+    }
+
+    fn step(&mut self, value: i16) -> Stage {
+        if self.deltas > 0 {
+            let (finished, total) = (self.seen, self.deltas);
+            self.seen += 1;
+            let expected = match finished {
+                // Velopack's own float arithmetic, so the truncation matches.
+                _ if finished < total => ((finished as f64 / total as f64) * 70.0) as i16,
+                _ if finished == total => 70,
+                _ => 100,
+            };
+            if value == expected {
+                return match finished {
+                    _ if finished < total => Stage::Downloading(Some(
+                        i16::try_from((finished + 1) * 100 / total).unwrap_or(100),
+                    )),
+                    _ => Stage::Preparing,
+                };
+            }
+            self.deltas = 0;
+        }
+        match value {
+            100.. => Stage::Preparing,
+            ..=0 => Stage::Downloading(None),
+            _ => Stage::Downloading(Some(value)),
+        }
+    }
+}
+
+fn download(
+    manager: &UpdateManager,
+    update: &velopack::UpdateInfo,
+    report: &(dyn Fn(String) + Sync),
+) -> Result<(), velopack::Error> {
+    let version = &update.TargetFullRelease.Version;
+    report(Stage::Downloading(None).describe(version));
+    let mut download = Download::new(if update.BaseRelease.is_some() {
+        update.DeltasToTarget.len()
+    } else {
+        0
+    });
+    let (send, values) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        // Velopack drops the sender when it returns, which ends this loop.
+        scope.spawn(move || {
+            let mut shown = Stage::Downloading(None);
+            for value in values {
+                let stage = download.step(value);
+                if stage != shown {
+                    shown = stage;
+                    report(stage.describe(version));
+                }
+            }
+        });
+        manager.download_updates(update, Some(send))
+    })
+}
+
+fn check(report: &(dyn Fn(String) + Sync)) -> Result<Option<Ready>, velopack::Error> {
     let Some(manager) = manager() else {
         return Ok(None);
     };
@@ -130,7 +219,7 @@ fn check() -> Result<Option<Ready>, velopack::Error> {
             crate::log("update: feed contains a package with an unexpected ID or filename");
             return Ok(None);
         }
-        manager.download_updates(&update, None)?;
+        download(&manager, &update, report)?;
         return Ok(Some(Ready {
             manager,
             package: update.TargetFullRelease,
@@ -152,32 +241,58 @@ pub(crate) fn build_info() -> (String, String) {
     }
 }
 
-fn start_check() -> Result<
-    futures::channel::oneshot::Receiver<Result<Option<Ready>, velopack::Error>>,
-    std::io::Error,
-> {
-    let (send, receive) = futures::channel::oneshot::channel();
+enum Progress {
+    Status(String),
+    Done(Result<Option<Ready>, String>),
+}
+
+fn start_check(
+    manual: bool,
+) -> Result<futures::channel::mpsc::UnboundedReceiver<Progress>, std::io::Error> {
+    let (send, receive) = futures::channel::mpsc::unbounded();
     std::thread::Builder::new()
         .name("jaal-update".into())
         .spawn(move || {
             use windows_sys::Win32::System::Threading::{
                 GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
             };
-            // Windows background mode lowers both CPU and I/O priority.
-            unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
-            let _ = send.send(check());
+            // Windows background mode lowers both CPU and I/O priority. That suits the timed
+            // check, but someone who clicked Check now is waiting on the result.
+            if !manual {
+                unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
+            }
+            let result = check(&|status| {
+                let _ = send.unbounded_send(Progress::Status(status));
+            });
+            let _ = send.unbounded_send(Progress::Done(result.map_err(|error| error.to_string())));
         })?;
     Ok(receive)
 }
 
 impl crate::shell::Shell {
+    /// Returns false when a check is already running or an update is waiting to install.
+    pub(crate) fn begin_update_check(&mut self, cx: &mut gpui::Context<Self>) -> bool {
+        if self.pending_update.is_some() || self.update_checking {
+            return false;
+        }
+        self.update_checking = true;
+        self.show_update_status("Checking for updates…".into(), cx);
+        true
+    }
+
+    fn show_update_status(&mut self, status: String, cx: &mut gpui::Context<Self>) {
+        self.update_status = status;
+        self.refresh_settings(cx);
+        cx.notify();
+    }
+
     fn finish_update_check(
         &mut self,
         result: Result<Option<Ready>, String>,
         cx: &mut gpui::Context<Self>,
     ) {
         self.update_checking = false;
-        self.update_status = match result {
+        let status = match result {
             Ok(Some(ready)) => {
                 let message = format!("Version {} is ready to install.", ready.package.Version);
                 crate::log(&format!("update: ready {}", ready.package.Version));
@@ -193,25 +308,41 @@ impl crate::shell::Shell {
                 "Could not check for updates.".into()
             }
         };
-        self.refresh_settings(cx);
-        cx.notify();
+        self.show_update_status(status, cx);
     }
 }
 
-async fn receive_check() -> Result<Option<Ready>, String> {
-    start_check()
-        .map_err(|error| error.to_string())?
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())
+/// The caller claims the check with `begin_update_check`; this releases it when the check ends.
+async fn run_check(
+    shell: gpui::WeakEntity<crate::shell::Shell>,
+    manual: bool,
+    cx: &mut gpui::AsyncApp,
+) -> bool {
+    let mut result = Err("the update thread stopped without a result".to_string());
+    match start_check(manual) {
+        Ok(mut progress) => {
+            while let Some(event) = progress.next().await {
+                match event {
+                    Progress::Status(status) => {
+                        let _ = shell.update(cx, |shell, cx| shell.show_update_status(status, cx));
+                    }
+                    Progress::Done(done) => {
+                        result = done;
+                        break;
+                    }
+                }
+            }
+        }
+        Err(error) => result = Err(error.to_string()),
+    }
+    let ready = matches!(result, Ok(Some(_)));
+    let _ = shell.update(cx, |shell, cx| shell.finish_update_check(result, cx));
+    ready
 }
 
 pub(crate) fn check_now(cx: &mut gpui::Context<crate::shell::Shell>) {
-    cx.spawn(async move |shell, cx| {
-        let result = receive_check().await;
-        let _ = shell.update(cx, |shell, cx| shell.finish_update_check(result, cx));
-    })
-    .detach();
+    cx.spawn(async move |shell, cx| run_check(shell, true, cx).await)
+        .detach();
 }
 
 pub(crate) fn watch(
@@ -234,22 +365,18 @@ pub(crate) fn watch(
     cx.spawn(async move |cx| {
         for delay in delays {
             clock.timer(delay).await;
-            match shell.update(cx, |shell, _, _| {
-                if shell.pending_update.is_some() || shell.update_checking {
-                    return false;
+            // The window handle, unlike a weak entity, fails once the window closes.
+            let claimed = shell.update(cx, |shell, _, cx| {
+                shell.begin_update_check(cx).then(|| cx.weak_entity())
+            });
+            match claimed {
+                Ok(Some(weak)) => {
+                    if run_check(weak, false, cx).await {
+                        break;
+                    }
                 }
-                shell.update_checking = true;
-                true
-            }) {
-                Ok(true) => {}
-                Ok(false) => continue,
+                Ok(None) => {}
                 Err(_) => break,
-            }
-            let result = receive_check().await;
-            let ready = matches!(result, Ok(Some(_)));
-            let _ = shell.update(cx, |shell, _, cx| shell.finish_update_check(result, cx));
-            if ready {
-                break;
             }
         }
     })
@@ -266,6 +393,65 @@ mod tests {
             check_delays(false, &[]).take(3).collect::<Vec<_>>(),
             [25, 14_400, 14_400].map(Duration::from_secs)
         );
+    }
+
+    fn stages(deltas: usize, values: &[i16]) -> Vec<String> {
+        let mut download = Download::new(deltas);
+        values
+            .iter()
+            .map(|value| download.step(*value).describe("0.1.0-alpha.5"))
+            .collect()
+    }
+
+    #[test]
+    fn full_download_counts_bytes_then_prepares() {
+        assert_eq!(
+            stages(0, &[5, 40, 95, 100]),
+            [
+                "Downloading 0.1.0-alpha.5… 5%",
+                "Downloading 0.1.0-alpha.5… 40%",
+                "Downloading 0.1.0-alpha.5… 95%",
+                "Preparing update…",
+            ]
+        );
+    }
+
+    #[test]
+    fn delta_download_counts_finished_deltas_then_prepares_while_patching() {
+        assert_eq!(
+            stages(3, &[0, 23, 46, 70, 100]),
+            [
+                "Downloading 0.1.0-alpha.5… 33%",
+                "Downloading 0.1.0-alpha.5… 66%",
+                "Downloading 0.1.0-alpha.5… 100%",
+                "Preparing update…",
+                "Preparing update…",
+            ]
+        );
+        assert_eq!(stages(7, &[0, 10])[1], "Downloading 0.1.0-alpha.5… 28%");
+    }
+
+    #[test]
+    fn failed_delta_falls_back_to_counting_the_full_download() {
+        assert_eq!(
+            stages(1, &[0, 70, 5, 70, 100]),
+            [
+                "Downloading 0.1.0-alpha.5… 100%",
+                "Preparing update…",
+                "Downloading 0.1.0-alpha.5… 5%",
+                "Downloading 0.1.0-alpha.5… 70%",
+                "Preparing update…",
+            ]
+        );
+        assert_eq!(
+            stages(2, &[0, 5, 70]),
+            [
+                "Downloading 0.1.0-alpha.5… 50%",
+                "Downloading 0.1.0-alpha.5… 5%",
+                "Downloading 0.1.0-alpha.5… 70%",
+            ]
+        );
+        assert_eq!(stages(1, &[50])[0], "Downloading 0.1.0-alpha.5… 50%");
     }
 
     #[test]

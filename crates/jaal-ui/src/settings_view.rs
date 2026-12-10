@@ -220,7 +220,7 @@ impl SettingsView {
             input.set_text(value.to_owned(), cx);
             input.select_all_text(cx);
         });
-        window.focus(&input.focus_handle(cx));
+        crate::focus_field(&input.focus_handle(cx), window);
         let subscription =
             cx.subscribe_in(
                 &input,

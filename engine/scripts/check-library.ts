@@ -10,10 +10,12 @@
 // The tab is closed through the DevTools port, as a page or an extension
 // closing it would.
 
+import { Database } from "bun:sqlite";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE,
+  closeDevToolsBrowser,
   devToolsFlag,
   devToolsHttp,
   children,
@@ -50,6 +52,9 @@ const browser = Bun.spawn(
 const foreground = watchForeground(browser.pid, "library");
 
 const targets = () => allTargets(profile);
+const deleteUrl = "https://example.com/";
+const keepUrl = "https://example.org/";
+let deletedPage: string | undefined;
 const tasks = (): { title: string; how: string; pages: { url: string }[] }[] => {
   if (!existsSync(libraryFile)) return [];
   try {
@@ -146,10 +151,50 @@ try {
     back === true && waiting === 0 && targets().some((t) => t.type === "page" && t.url.includes("example.com")),
     `reopened: ${back}; still waiting: ${waiting}`,
   );
+
+  // Last, so no subsequent visit adds this page back to History.
+  ps("postclick", sidebar().hwnd, px(10 + 6 + 14), px(height - 21));
+  const reopened = await waitFor("the Library again", 5_000, () =>
+    shared ? sharedRegion(main.hwnd, log, "library") : views().find((v) => v.hwnd !== sidebar().hwnd && v.rect.left >= sidebar().rect.right - 2),
+  );
+  await sleep(1000);
+  ps("postchars", reopened.hwnd, "example.com");
+  await sleep(300);
+  ps("postkey", reopened.hwnd, "down");
+  await sleep(300);
+  ps("postkey", reopened.hwnd, "delete");
+  deletedPage = await waitFor("the delete", 5_000, () => readLog(log).match(/ui: library deleted a history page: (\S+)/)?.[1]).catch(() => undefined);
+  await sleep(500);
+  ps("print", main.hwnd, join(profile, "..", "history-deleted.png"));
+  ps("postkey", reopened.hwnd, "esc");
 } catch (error) {
   record("library", false, String(error instanceof Error ? error.message : error));
 } finally {
-  stopTree(browser.pid);
+  await closeDevToolsBrowser(profile);
+  const exited = await Promise.race([browser.exited.then(() => true), sleep(15_000).then(() => false)]);
+  if (!exited) {
+    record("library: Chrome closes and flushes History", false, "Chrome stayed open");
+    stopTree(browser.pid);
+    await browser.exited;
+  }
 }
 foreground();
+try {
+  // Chrome holds the history database exclusively while its profile is open.
+  const history = new Database(join(profile, "Default", "History"), { readonly: true });
+  try {
+    const url = history.query("SELECT url FROM urls WHERE url = ?");
+    const removed = url.get(deleteUrl) === null;
+    const kept = url.get(keepUrl) !== null;
+    record(
+      "library: Delete on a History page takes it out of Chrome's history",
+      deletedPage === deleteUrl && removed && kept,
+      `deleted: ${deletedPage ?? "none"}, ${deleteUrl} gone: ${removed}, ${keepUrl} kept: ${kept}`,
+    );
+  } finally {
+    history.close();
+  }
+} catch (error) {
+  record("library: Delete on a History page takes it out of Chrome's history", false, String(error));
+}
 process.exit(finish());

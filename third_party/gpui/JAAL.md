@@ -93,5 +93,17 @@ Changes from upstream, each marked `jaal:` in the code:
   `engine/scripts/check-sidebar-wide.ts` drags it wider over titles that
   mix ASCII and emoji.
 
+- Frames on demand on Windows (`platform/windows/vsync.rs`, `platform.rs`,
+  `window.rs`, `events.rs`; `PlatformWindow::schedule_frame`,
+  `Window::wants_frame`, the end of `App::flush_effects`, the
+  `ValidateRect` order in `draw_window`): upstream's VSync thread invalidated
+  every window at every vblank, so an idle sidebar woke Chromium's UI
+  thread 60 or more times a second. A window now asks for a frame when it
+  is dirty, has a next-frame callback, has a frame to present, or had
+  input in the last second, and the VSync thread sleeps until one asks. It
+  still wakes once a second to notice a lost GPU device. The design follows
+  Ardia's `gpui_windows/src/fast/frame_schedule.rs`. Other platforms keep
+  their own frame source and ignore `schedule_frame`.
+
 Everything else is upstream. Keep changes small and marked, so moving to a
 newer gpui means re-applying a short list.

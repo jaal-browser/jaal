@@ -4,7 +4,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import {
-  EXE, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish,
+  EXE, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, escapeBar, finish,
   inBackground, profileDir, ps, readLog, record, sharedOverlayRequested,
   sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground,
   barWindowWidth,
@@ -176,7 +176,7 @@ async function composerAndLibrary(run: Run, theme: string) {
   );
   await rendered(run, "composer-row", "image", today);
   await capture("composer");
-  ps("postkey", bar.hwnd, "esc");
+  await escapeBar(bar.hwnd, run.log);
   await waitFor("the composer to close", 10_000, () => readLog(run.log).includes("ui: command bar closed"));
 
   ps("postclick", side.hwnd, px(30), px(height - 21));

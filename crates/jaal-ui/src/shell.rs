@@ -296,18 +296,17 @@ pub struct Shell {
     rows: Rc<[SharedString]>,
     scroll: UniformListScrollHandle,
     last_logged_scroll: usize,
-    /// This sidebar's GPUI window, for what runs after the command bar
-    /// closes and needs it.
+    /// This sidebar's GPUI window, for work after the command bar closes.
     window_handle: gpui::AnyWindowHandle,
     shared_overlay: bool,
     native_modal: bool,
     command_bar: Option<Hosted<CommandBar>>,
     composer_catalog: Rc<crate::composer::Catalog>,
-    /// The catalog's history pages, for the Library's History.
     history_visits: Rc<Vec<crate::library_view::Visit>>,
     composer_catalog_task: Option<Task<()>>,
     composer_learning: crate::composer::Learning,
     composer_input: Option<Vec<(String, jaal_engine::Key)>>,
+    composer_kept: Option<(BarMode, String, std::time::Instant)>,
     find_bar: Option<(Hosted<FindBar>, Tab)>,
     crash_view: Option<Hosted<CrashView>>,
     /// "Downloads are still running", while Chrome waits for the answer.
@@ -593,6 +592,7 @@ impl Shell {
             composer_catalog_task: None,
             composer_learning: crate::composer::Learning::open(learning_profile),
             composer_input: None,
+            composer_kept: None,
             find_bar: None,
             crash_view: None,
             close_prompt: None,

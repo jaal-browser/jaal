@@ -4,7 +4,7 @@
 // jaal.exe. Then it pairs through the card, runs
 // `jaal status`, and lists the MCP tools and calls `tabs` through `jaal mcp`,
 // the way `claude mcp add jaal -- jaal mcp` runs it.
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { jsonLines, line, type Frame } from "../../ai/jsonl";
 import {
@@ -20,6 +20,7 @@ const sidecar = process.env.JAAL_AI_EXECUTABLE ??
   (existsSync(join(OUT, "jaal-ai.exe")) ? join(OUT, "jaal-ai.exe") : join(REPO, "target", "release", "jaal-ai.exe"));
 const profile = profileDir("engine-agent-cli", "check");
 const log = join(profile, "..", "check-ui.log");
+rmSync(log, { force: true });
 const fixture = Bun.serve({
   hostname: "127.0.0.1", port: 0,
   fetch: () => new Response("<!doctype html><title>Agent CLI fixture</title><main>Agent CLI fixture</main>", {

@@ -140,7 +140,9 @@ impl LibraryPeek {
                         .text_color(theme.ink_3)
                         .hover(|style| style.text_color(theme.ink))
                         .on_click(
-                            cx.listener(move |this, _, window, cx| this.show(pane, window, cx)),
+                            cx.listener(move |this, _, window, cx| {
+                                this.show(pane, true, window, cx)
+                            }),
                         )
                         .child(format!("{label} ›")),
                 )
@@ -208,15 +210,7 @@ impl LibraryPeek {
 
     /// The file on disk, for a preview and for dragging.
     fn file(&self, download: &Download) -> Option<std::path::PathBuf> {
-        (download.state == DownloadState::Complete && download.file_exists)
-            .then(|| {
-                file_drag::file_path(
-                    &download.path,
-                    &download.name,
-                    self.data.downloads_dir.as_deref(),
-                )
-            })
-            .flatten()
+        file_drag::file_path(download, self.data.downloads_dir.as_deref())
     }
 
     /// Download actions at a row's end, by its state.

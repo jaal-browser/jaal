@@ -186,12 +186,15 @@ fn visit_matches(visit: &Visit, query: &str) -> bool {
 
 /// The rows a pane lists, with `query` narrowing them. Recent lists
 /// nothing here: it is sections, and searching from it is [`search`].
+/// `rewind` is the Rewind store's matches for the query, which the Rewind
+/// pane lists under today's stretches.
 pub fn pane_items(
     pane: Pane,
     library: &Library,
     downloads: &[Download],
     history: &[Visit],
     stretches: &[Stretch],
+    rewind: &[String],
     query: &str,
 ) -> Vec<Item> {
     let items: Vec<Item> = match pane {
@@ -222,6 +225,7 @@ pub fn pane_items(
             .rev()
             .filter(|stretch| matches(query, [stretch.title.as_str()]))
             .map(|stretch| Item::Stretch(stretch.key))
+            .chain(rewind.iter().map(|url| Item::Page(url.clone())))
             .collect(),
     };
     items.into_iter().take(PANE_ROWS).collect()
@@ -263,9 +267,11 @@ pub fn search(
             .map(|task| Item::Task(task.id))
             .collect()
     };
+    // Rewind recorded most pages that are also in history; each shows
+    // once, under Rewind, which found it by what was on it.
     let history = history
         .iter()
-        .filter(|visit| visit_matches(visit, query))
+        .filter(|visit| visit_matches(visit, query) && !rewind.contains(&visit.url))
         .take(SEARCH_GROUP + 1)
         .map(|visit| Item::Page(visit.url.clone()))
         .collect();
@@ -292,7 +298,9 @@ pub fn search(
     .collect()
 }
 
-/// Whether a download finished recently enough to wear the new dot.
+/// Whether a finished download is recent enough to wear the new dot.
+/// Engines don't send when a download finished, so this counts from when
+/// it started.
 pub fn is_new(download: &Download, now: i64) -> bool {
     const NEW_FOR: f64 = 10. * 60.;
     download.state == DownloadState::Complete

@@ -26,7 +26,7 @@ use gpui::{
     AnimationExt, App, Context, Entity, FocusHandle, Focusable, KeyBinding, KeyDownEvent, Pixels,
     Point, Subscription, WeakEntity, Window, WindowHandle, actions, div, prelude::*, px,
 };
-use jaal_engine::{DownloadAction, NativeView, Placement, ViewOptions};
+use jaal_engine::{DownloadAction, DownloadState, NativeView, Placement, ViewOptions};
 use std::rc::Rc;
 
 use model::Item;
@@ -154,6 +154,9 @@ pub struct LibraryPeek {
     /// The Rewind store's matches for the query: their pages' addresses.
     rewind_matches: Vec<(String, String)>,
     selected: usize,
+    /// The row at `selected`, worked out once a frame: each row asks
+    /// whether it is the one, and listing a pane filters all of history.
+    selected_item: Option<Item>,
     shared: bool,
     height: i32,
     focus: FocusHandle,
@@ -164,11 +167,13 @@ pub struct LibraryPeek {
 }
 
 impl LibraryPeek {
-    /// Opens the peek in its own child window at `pane`.
+    /// Opens the peek in its own child window at `pane`, bringing it
+    /// forward when `take_focus`.
     pub fn open(
         shell: WeakEntity<Shell>,
         data: PeekData,
         pane: Pane,
+        take_focus: bool,
         options: ViewOptions,
         cx: &mut App,
     ) -> Option<(WindowHandle<LibraryPeek>, NativeView)> {
@@ -184,7 +189,9 @@ impl LibraryPeek {
             .ok()?;
         let view = peek
             .update(cx, |_, window, _| {
-                crate::activate(window);
+                if take_focus {
+                    crate::activate(window);
+                }
                 crate::native_view(window)
             })
             .ok()?;
@@ -247,6 +254,7 @@ impl LibraryPeek {
             query: String::new(),
             rewind_matches: Vec::new(),
             selected: 0,
+            selected_item: None,
             shared,
             height,
             focus: cx.focus_handle(),
@@ -274,7 +282,16 @@ impl LibraryPeek {
     }
 
     /// Shows `pane`, as a click on the rail or the shell's Downloads do.
-    pub fn show(&mut self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) {
+    /// `take_focus` brings the peek's window forward with the keyboard in
+    /// its search field; a download that starts on its own leaves the
+    /// keyboard where the user is typing.
+    pub fn show(
+        &mut self,
+        pane: Pane,
+        take_focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.pane != pane {
             log(&format!("ui: library peek pane {pane:?}"));
         }
@@ -284,8 +301,10 @@ impl LibraryPeek {
             input.set_placeholder(pane.placeholder(), cx);
         });
         self.set_query(self.query.clone(), cx);
-        crate::activate(window);
-        window.focus(&self.input.read(cx).focus_handle(cx));
+        if take_focus {
+            crate::activate(window);
+            window.focus(&self.input.read(cx).focus_handle(cx));
+        }
     }
 
     fn set_query(&mut self, query: String, cx: &mut Context<Self>) {
@@ -325,25 +344,22 @@ impl LibraryPeek {
     fn items(&self) -> Vec<Item> {
         let snapshot = &self.data.snapshot;
         let stretches = self.data.stretches();
-        let searching = !self.query.trim().is_empty();
+        let rewind: Vec<String> = self
+            .rewind_matches
+            .iter()
+            .map(|(url, _)| url.clone())
+            .collect();
         match self.pane {
-            Pane::Recent if searching => {
-                let urls: Vec<String> = self
-                    .rewind_matches
-                    .iter()
-                    .map(|(url, _)| url.clone())
-                    .collect();
-                model::search(
-                    &snapshot.library,
-                    &snapshot.downloads,
-                    &snapshot.history,
-                    &urls,
-                    &self.query,
-                )
-                .into_iter()
-                .flat_map(|(_, items)| items)
-                .collect()
-            }
+            Pane::Recent if !self.query.trim().is_empty() => model::search(
+                &snapshot.library,
+                &snapshot.downloads,
+                &snapshot.history,
+                &rewind,
+                &self.query,
+            )
+            .into_iter()
+            .flat_map(|(_, items)| items)
+            .collect(),
             Pane::Recent => model::recent_items(&snapshot.library, &snapshot.downloads, stretches),
             pane => model::pane_items(
                 pane,
@@ -351,6 +367,7 @@ impl LibraryPeek {
                 &snapshot.downloads,
                 &snapshot.history,
                 stretches,
+                &rewind,
                 &self.query,
             ),
         }
@@ -370,7 +387,7 @@ impl LibraryPeek {
     }
 
     fn is_selected(&self, item: &Item) -> bool {
-        self.items().get(self.selected) == Some(item)
+        self.selected_item.as_ref() == Some(item)
     }
 
     fn open_selected(&mut self, cx: &mut Context<Self>) {
@@ -382,7 +399,19 @@ impl LibraryPeek {
     /// What a click or Enter on a row does.
     fn activate(&self, item: &Item, cx: &mut Context<Self>) {
         let action = match item {
-            Item::Download(id) => PeekAction::Download(*id, DownloadAction::Open),
+            // Chrome opens only a finished file that is still there; a
+            // running one keeps the peek open to watch it.
+            Item::Download(id) => {
+                let done = self.data.snapshot.downloads.iter().any(|download| {
+                    download.id == *id
+                        && download.state == DownloadState::Complete
+                        && download.file_exists
+                });
+                if !done {
+                    return;
+                }
+                PeekAction::Download(*id, DownloadAction::Open)
+            }
             Item::Task(id) => PeekAction::OpenTask(*id),
             Item::Page(url) => PeekAction::OpenPage(url.clone()),
             Item::Stretch(key) => match self.data.stretches().iter().find(|s| s.key == *key) {
@@ -460,7 +489,7 @@ impl LibraryPeek {
                 .icon(pane.icon())
                 .selected(self.pane == pane)
                 .when_some(self.badge(pane), |item, badge| item.badge(badge))
-                .on_click(cx.listener(move |this, _, window, cx| this.show(pane, window, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.show(pane, true, window, cx)))
         };
         div()
             .w(px(RAIL))
@@ -599,6 +628,7 @@ impl Render for LibraryPeek {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme: Theme = self.data.snapshot.theme.clone();
         let focused = self.input.focus_handle(cx).is_focused(window);
+        self.selected_item = self.items().get(self.selected).cloned();
         let body = self.render_body(window, cx);
         let shortcut = ui::keycap("Ctrl Shift L", &theme);
         div()
@@ -646,11 +676,15 @@ impl Render for LibraryPeek {
                     .rounded(px(RADIUS))
                     .overflow_hidden()
                     .when(self.shared, |peek| {
-                        peek.occlude().relative().child(crate::overlay::body(
-                            "library-peek",
-                            RADIUS,
-                            BLUR,
-                        ))
+                        // Drawn in the sidebar's window, a click on the
+                        // sidebar doesn't move the keyboard, so it closes
+                        // the peek here.
+                        peek.occlude()
+                            .relative()
+                            .on_mouse_down_out(
+                                cx.listener(|this, _, _, cx| this.ask(PeekAction::Dismiss, cx)),
+                            )
+                            .child(crate::overlay::body("library-peek", RADIUS, BLUR))
                     })
                     .bg(theme.glass)
                     .border_1()

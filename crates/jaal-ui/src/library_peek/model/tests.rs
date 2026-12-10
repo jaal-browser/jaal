@@ -134,7 +134,7 @@ fn archive_leaves_out_tabs_waiting_in_later() {
 #[test]
 fn a_pane_search_narrows_only_that_pane() {
     let library = library();
-    let items = pane_items(Pane::Archive, &library, &[], &[], &[], "tlb");
+    let items = pane_items(Pane::Archive, &library, &[], &[], &[], &[], "tlb");
     let titles: Vec<String> = items
         .iter()
         .map(|item| task_title(&library, item))
@@ -145,7 +145,7 @@ fn a_pane_search_narrows_only_that_pane() {
         download(2, "grades.csv", 20., DownloadState::Complete),
     ];
     assert_eq!(
-        pane_items(Pane::Downloads, &library, &downloads, &[], &[], "TLB"),
+        pane_items(Pane::Downloads, &library, &downloads, &[], &[], &[], "TLB"),
         [Item::Download(1)]
     );
 }
@@ -191,6 +191,42 @@ fn searching_from_recent_groups_matches_by_where_they_live() {
         1
     );
     assert!(search(&library, &[], &history, &[], "tlb cats").is_empty());
+}
+
+#[test]
+fn a_page_rewind_found_is_not_listed_again_under_history() {
+    let library = Library::default();
+    let history = [Visit {
+        url: "https://docs.rs/tokio".into(),
+        title: "tokio docs".into(),
+        at: NOW,
+    }];
+    let rewind = ["https://docs.rs/tokio".to_string()];
+    assert_eq!(
+        search(&library, &[], &history, &rewind, "tokio"),
+        [(
+            Group::Rewind,
+            vec![Item::Page("https://docs.rs/tokio".into())]
+        )]
+    );
+}
+
+#[test]
+fn searching_the_rewind_pane_lists_what_the_store_found_on_pages() {
+    let library = Library::default();
+    let rewind = ["https://docs.rs/tokio".to_string()];
+    assert_eq!(
+        pane_items(
+            Pane::Rewind,
+            &library,
+            &[],
+            &[],
+            &[],
+            &rewind,
+            "spawn_blocking"
+        ),
+        [Item::Page("https://docs.rs/tokio".into())]
+    );
 }
 
 #[test]

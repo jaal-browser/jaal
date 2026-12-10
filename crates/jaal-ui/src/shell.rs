@@ -516,6 +516,7 @@ impl Shell {
                 if !window.is_window_active() {
                     this.close_site_panel(cx);
                     this.close_menu(cx);
+                    this.close_inline_peek(cx);
                     // A drag can't outlive the window's focus, and Ctrl+W from
                     // the page closes its own tab, not rows picked earlier.
                     this.finish_drag(false, cx);
@@ -1061,9 +1062,7 @@ impl Shell {
             Shortcut::ReloadHard => self.run_tab_command(TabCommand::ReloadHard),
             Shortcut::Command(command) => self.run_tab_command(command),
             Shortcut::OpenAsk => self.open_command_bar(BarMode::Ask, cx),
-            Shortcut::ShowDownloads => {
-                self.open_peek(crate::library_peek::Pane::Downloads, window, cx)
-            }
+            Shortcut::ShowDownloads => self.show_downloads(window, cx),
             Shortcut::ToggleLibraryPeek => self.toggle_peek(window, cx),
             Shortcut::ClearBrowsingData => self.open_tab(CLEAR_DATA_URL, cx),
             Shortcut::NextTab | Shortcut::PreviousTab => {

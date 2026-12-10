@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{AppContext, Context, Window};
-use jaal_engine::{Download, DownloadAction, DownloadState};
+use jaal_engine::{Download, DownloadAction};
 
 use super::Shell;
 use super::window_layout::SidebarReveal;
@@ -54,11 +54,12 @@ impl Shell {
     }
 
     /// A download started in this window: show it in the peek, as Chrome
-    /// opens its bubble, bringing a hidden sidebar out under it.
+    /// opens its bubble, bringing a hidden sidebar out under it. The
+    /// keyboard stays in the page, where the user may be typing.
     pub(super) fn on_download_started(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.refresh_downloads(cx);
         log("ui: download started");
-        self.open_peek(Pane::Downloads, window, cx);
+        self.open_peek(Pane::Downloads, false, window, cx);
         self.slide_sidebar_out(SidebarReveal::Downloads, cx);
     }
 
@@ -90,6 +91,20 @@ impl Shell {
         Some((view.entity.clone(), view.entity.read(cx).height()))
     }
 
+    /// The command bar's Downloads command.
+    pub(super) fn show_downloads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_peek(Pane::Downloads, true, window, cx);
+    }
+
+    /// The sidebar's window lost the keyboard. A peek in its own window
+    /// closes when that window does, which the sidebar's loses as the peek
+    /// takes it; one drawn in the sidebar's window closes here.
+    pub(super) fn close_inline_peek(&mut self, cx: &mut Context<Self>) {
+        if self.inline_peek(cx).is_some() {
+            self.close_peek(false, cx);
+        }
+    }
+
     /// The Library button and Ctrl+Shift+L.
     pub(super) fn toggle_peek(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.peek.view.is_some() {
@@ -99,19 +114,29 @@ impl Shell {
             .closed_at
             .is_none_or(|closed| closed.elapsed() > REOPEN_AFTER)
         {
-            self.open_peek(Pane::Recent, window, cx);
+            self.open_peek(Pane::Recent, true, window, cx);
         }
     }
 
-    pub(super) fn open_peek(&mut self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the peek at `pane`, or shows `pane` in the open one.
+    /// `take_focus` puts the keyboard in its search field.
+    pub(super) fn open_peek(
+        &mut self,
+        pane: Pane,
+        take_focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(peek) = &self.peek.view {
             match peek.child {
                 Some((handle, _)) => cx.defer(move |cx| {
-                    let _ = handle.update(cx, |peek, window, cx| peek.show(pane, window, cx));
+                    let _ = handle.update(cx, |peek, window, cx| {
+                        peek.show(pane, take_focus, window, cx);
+                    });
                 }),
                 None => peek
                     .entity
-                    .update(cx, |peek, cx| peek.show(pane, window, cx)),
+                    .update(cx, |peek, cx| peek.show(pane, take_focus, window, cx)),
             }
             return;
         }
@@ -129,19 +154,23 @@ impl Shell {
         let shell = cx.entity().downgrade();
         let opened = if self.shared_overlay || self.engine.is_mock() {
             let peek = cx.new(|cx| LibraryPeek::new(shell, data, pane, true, height, window, cx));
-            crate::activate(window);
+            if take_focus {
+                crate::activate(window);
+            }
             Some(Hosted::inline(peek))
         } else {
             let options = || library_peek::view_options(self.layout.sidebar_right, height);
-            LibraryPeek::open(shell, data, pane, options(), cx).and_then(|(handle, view)| {
-                self.engine
-                    .attach_view(self.engine_window, view, options())
-                    .map_err(|error| {
-                        log(&format!("ui: could not attach the library peek: {error}"))
-                    })
-                    .ok()?;
-                Hosted::attached(handle, view, cx)
-            })
+            LibraryPeek::open(shell, data, pane, take_focus, options(), cx).and_then(
+                |(handle, view)| {
+                    self.engine
+                        .attach_view(self.engine_window, view, options())
+                        .map_err(|error| {
+                            log(&format!("ui: could not attach the library peek: {error}"))
+                        })
+                        .ok()?;
+                    Hosted::attached(handle, view, cx)
+                },
+            )
         };
         match opened {
             Some(peek) => {
@@ -230,11 +259,7 @@ impl Shell {
     /// A finished download's file on disk.
     fn download_file(&self, id: u32) -> Option<(PathBuf, String)> {
         let download = self.downloads.iter().find(|download| download.id == id)?;
-        if download.state != DownloadState::Complete || !download.file_exists {
-            return None;
-        }
-        let dir = file_drag::downloads_dir();
-        let path = file_drag::file_path(&download.path, &download.name, dir.as_deref())?;
+        let path = file_drag::file_path(download, file_drag::downloads_dir().as_deref())?;
         Some((path, download.name.clone()))
     }
 

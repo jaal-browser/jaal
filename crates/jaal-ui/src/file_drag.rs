@@ -3,18 +3,27 @@
 //! Explorer's Copy does. A page's upload field then takes it as if it came
 //! from a folder.
 
+use jaal_engine::{Download, DownloadState};
 use std::path::{Path, PathBuf};
 
-/// Where a download's file is. Engines before Dec 2026 don't send the
-/// path; Chrome saves to the Downloads folder under the file's name unless
-/// the user picked another folder, so that is the guess, used only when
-/// the file is there.
-pub fn file_path(path: &str, name: &str, downloads_dir: Option<&Path>) -> Option<PathBuf> {
-    if !path.is_empty() {
-        return Some(PathBuf::from(path));
+/// Where a finished download's file is. Engines before Dec 2026 don't
+/// send the path; Chrome saves to the Downloads folder under the file's
+/// name unless the user picked another folder, so that is the guess. A
+/// file there of another size is an older one with the same name, not
+/// this download.
+pub fn file_path(download: &Download, downloads_dir: Option<&Path>) -> Option<PathBuf> {
+    if download.state != DownloadState::Complete || !download.file_exists {
+        return None;
     }
-    let guess = downloads_dir?.join(name);
-    guess.is_file().then_some(guess)
+    if !download.path.is_empty() {
+        return Some(PathBuf::from(&download.path));
+    }
+    let guess = downloads_dir?.join(&download.name);
+    let size = std::fs::metadata(&guess)
+        .ok()
+        .filter(|meta| meta.is_file())?
+        .len();
+    (size as f64 == download.received).then_some(guess)
 }
 
 /// The user's Downloads folder.
@@ -127,22 +136,57 @@ mod windows_shell {
 mod tests {
     use super::*;
 
+    fn finished(name: &str, received: f64, path: &str) -> Download {
+        Download {
+            id: 1,
+            name: name.into(),
+            host: "example.com".into(),
+            state: DownloadState::Complete,
+            paused: false,
+            received,
+            total: received,
+            seconds_left: None,
+            dangerous: false,
+            can_resume: false,
+            file_exists: true,
+            started: 0.,
+            path: path.into(),
+        }
+    }
+
     #[test]
     fn the_engines_path_wins_and_the_downloads_folder_is_the_fallback() {
         let folder = std::env::temp_dir().join(format!("jaal-file-drag-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("temp folder");
         std::fs::write(folder.join("report.pdf"), b"%PDF").expect("temp file");
         assert_eq!(
-            file_path(r"D:\elsewhere\report.pdf", "report.pdf", Some(&folder)),
+            file_path(
+                &finished("report.pdf", 4., r"D:\elsewhere\report.pdf"),
+                Some(&folder)
+            ),
             Some(PathBuf::from(r"D:\elsewhere\report.pdf"))
         );
         assert_eq!(
-            file_path("", "report.pdf", Some(&folder)),
+            file_path(&finished("report.pdf", 4., ""), Some(&folder)),
             Some(folder.join("report.pdf"))
         );
+        // An older file of the same name, saved over by a download kept
+        // somewhere else, is not this download.
+        assert_eq!(
+            file_path(&finished("report.pdf", 9_000., ""), Some(&folder)),
+            None
+        );
         // A guess that isn't there is no file at all.
-        assert_eq!(file_path("", "gone.zip", Some(&folder)), None);
-        assert_eq!(file_path("", "report.pdf", None), None);
+        assert_eq!(
+            file_path(&finished("gone.zip", 4., ""), Some(&folder)),
+            None
+        );
+        assert_eq!(file_path(&finished("report.pdf", 4., ""), None), None);
+        let running = Download {
+            state: DownloadState::InProgress,
+            ..finished("report.pdf", 4., "")
+        };
+        assert_eq!(file_path(&running, Some(&folder)), None);
         let _ = std::fs::remove_dir_all(&folder);
     }
 }

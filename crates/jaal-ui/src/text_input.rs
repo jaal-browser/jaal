@@ -254,12 +254,17 @@ impl TextInput {
         }
     }
 
+    /// With nothing selected, Ctrl+C goes on to the view around the field:
+    /// GPUI runs this action before any key-down listener, so a view that
+    /// copies its own selected row would never see the key otherwise.
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.content[self.selected_range.clone()].to_string(),
-            ));
+        if self.selected_range.is_empty() {
+            cx.propagate();
+            return;
         }
+        cx.write_to_clipboard(ClipboardItem::new_string(
+            self.content[self.selected_range.clone()].to_string(),
+        ));
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {

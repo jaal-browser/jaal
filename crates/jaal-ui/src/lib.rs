@@ -105,11 +105,40 @@ pub(crate) fn log(line: &str) {
 /// with --jaal-background (jaal's checks, while someone uses the machine):
 /// then the engine never activates its windows, and neither does the app.
 /// GPUI's own focus still moves, and posted keys still reach the window.
+/// A view inside a browser window that is already active still takes the
+/// keyboard then, since that activates nothing.
 pub(crate) fn activate(window: &mut gpui::Window) {
     static BACKGROUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*BACKGROUND.get_or_init(|| std::env::args().any(|arg| arg == "--jaal-background")) {
+    if !*BACKGROUND.get_or_init(|| std::env::args().any(|arg| arg == "--jaal-background"))
+        || inside_active_window(window)
+    {
         window.activate_window();
     }
+}
+
+/// Gives a text field GPUI's focus and its window the keyboard. A view in a
+/// browser window is a child window, and Windows leaves the keyboard where
+/// it was when a child is clicked: without this, keys typed into the field
+/// would go to the page.
+pub(crate) fn focus_field(handle: &gpui::FocusHandle, window: &mut gpui::Window) {
+    window.focus(handle);
+    activate(window);
+}
+
+#[cfg(target_os = "windows")]
+fn inside_active_window(window: &gpui::Window) -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor};
+    let hwnd = native_view(window).as_ptr();
+    // SAFETY: plain Win32 queries on the GPUI window's own handle, on its
+    // thread, which is the browser's UI thread.
+    let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
+    !root.is_null() && root != hwnd && root == unsafe { GetActiveWindow() }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn inside_active_window(_: &gpui::Window) -> bool {
+    false
 }
 
 fn shortcut_label(label: &'static str) -> gpui::SharedString {

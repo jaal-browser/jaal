@@ -206,7 +206,7 @@ impl Shell {
             input.set_text(existing, cx);
             input
         });
-        window.focus(&input.focus_handle(cx));
+        crate::focus_field(&input.focus_handle(cx), window);
         self.cleanup.panel = Some(Panel::Edit(input, target));
         self.cleanup.status = None;
         cx.notify();

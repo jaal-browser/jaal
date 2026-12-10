@@ -1,6 +1,23 @@
 use super::*;
 
 impl Shell {
+    /// Logs where its parent is drawn, for the browser checks' clicks. The
+    /// parent must be `relative`.
+    pub(super) fn cleanup_probe(&self, label: gpui::SharedString) -> Option<impl IntoElement> {
+        std::env::var_os("JAAL_UI_CHECK_CLEANUP").map(|_| {
+            gpui::canvas(
+                move |bounds, _, _| {
+                    let center = bounds.center();
+                    let (x, y) = (f32::from(center.x), f32::from(center.y));
+                    log(&format!("ui: cleanup control [{label}] {x} {y}"));
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0()
+        })
+    }
+
     pub(super) fn cleanup_control(
         &self,
         base: Stateful<gpui::Div>,
@@ -10,23 +27,7 @@ impl Shell {
     ) -> Stateful<gpui::Div> {
         let accent = self.theme.accent;
         base.relative()
-            .when(
-                std::env::var_os("JAAL_UI_CHECK_CLEANUP").is_some(),
-                |button| {
-                    button.child(
-                        gpui::canvas(
-                            move |bounds, _, _| {
-                                let x = f32::from(bounds.origin.x + bounds.size.width * 0.5);
-                                let y = f32::from(bounds.origin.y + bounds.size.height * 0.5);
-                                log(&format!("ui: cleanup control [{label}] {x} {y}"));
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .inset_0(),
-                    )
-                },
-            )
+            .children(self.cleanup_probe(label))
             .focusable()
             .tab_stop(true)
             .focus(move |style| style.border_1().border_color(accent))
@@ -102,11 +103,15 @@ impl Shell {
             .items_center()
             .justify_center()
             .rounded(px(ui::BUTTON_RADIUS))
-            .caption()
-            .hover(|row| row.bg(theme.fill_hover));
+            .caption();
         let button = match style {
-            CleanupButtonStyle::Quiet => button.text_color(theme.ink_2),
-            CleanupButtonStyle::Secondary => button.bg(theme.fill).text_color(theme.ink),
+            CleanupButtonStyle::Quiet => button
+                .text_color(theme.ink_2)
+                .hover(|button| button.bg(theme.fill_hover)),
+            CleanupButtonStyle::Secondary => button
+                .bg(theme.fill)
+                .text_color(theme.ink)
+                .hover(|button| button.bg(theme.fill_hover)),
             CleanupButtonStyle::Primary => button
                 .bg(theme.accent)
                 .text_color(theme.on_accent)
@@ -164,38 +169,50 @@ impl Shell {
                     .text_color(theme.ink_3)
                     .child(count.to_string()),
             ),
-            MenuAccessory::Switch(on) => row.child(
-                div()
-                    .w(px(30.))
-                    .h(px(18.))
-                    .flex_none()
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .px(px(2.))
-                    .bg(if on { theme.accent } else { theme.line_strong })
-                    .when(on, |track| track.justify_end())
-                    .child(div().size(px(14.)).rounded_full().bg(if on {
-                        theme.on_accent
-                    } else {
-                        theme.raised
-                    })),
-            ),
+            MenuAccessory::Switch(on) => row.child(self.cleanup_switch(on)),
         };
         self.cleanup_control(row, label.into(), cx, action)
     }
 
-    /// "Clean up" and the chevron beside it. A click cleans up at once.
+    pub(super) fn cleanup_switch(&self, on: bool) -> gpui::Div {
+        let theme = &self.theme;
+        let knob = if on { theme.on_accent } else { theme.raised };
+        div()
+            .w(px(30.))
+            .h(px(18.))
+            .flex_none()
+            .rounded_full()
+            .flex()
+            .items_center()
+            .px(px(2.))
+            .bg(if on { theme.accent } else { theme.line_strong })
+            .when(on, |track| track.justify_end())
+            .child(div().size(px(14.)).rounded_full().bg(knob))
+    }
+
+    pub(crate) fn click_clean_up(&mut self, cx: &mut Context<Self>) {
+        self.cleanup.panel = None;
+        log("ui: cleanup started");
+        self.preview_cleanup(true, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_cleanup_ask_first(&mut self, cx: &mut Context<Self>) {
+        self.cleanup.prefs.show_first = !self.cleanup.prefs.show_first;
+        self.cleanup.save();
+        log("ui: cleanup ask first changed");
+        cx.notify();
+    }
+
+    /// "Clean up" and the chevron beside it. A click cleans up at once, or
+    /// asks first when the user chose that.
     pub(in crate::shell) fn render_cleanup_button(
         &self,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = &self.theme;
-        let working = matches!(self.cleanup.panel, Some(Panel::Loading(_)));
         let open = matches!(self.cleanup.panel, Some(Panel::Menu | Panel::Schedule));
-        let clean = self
-            .today_action("cleanup", icons::BROOM, "Clean up")
-            .when(working, |clean| clean.text_color(theme.ink_2));
+        let clean = self.today_action("cleanup", icons::BROOM, "Clean up");
         let more = div()
             .id("cleanup-more")
             .h(px(22.))
@@ -217,14 +234,9 @@ impl Shell {
             .items_center()
             .child(
                 self.cleanup_control(clean, "Clean up".into(), cx, |shell, _, cx| {
-                    if matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
-                        return;
+                    if !matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
+                        shell.click_clean_up(cx);
                     }
-                    shell.cleanup.panel = None;
-                    shell.cleanup.hint = false;
-                    log("ui: cleanup started");
-                    shell.preview_cleanup(true, cx);
-                    cx.notify();
                 }),
             )
             .child(self.cleanup_control(
@@ -319,18 +331,23 @@ impl Shell {
                 ))
                 .child(self.cleanup_menu_row(
                     "cleanup-show-first",
-                    "Show me first",
+                    "Ask first",
                     icons::EYE,
                     MenuAccessory::Switch(self.cleanup.prefs.show_first),
                     cx,
-                    |shell, _, cx| {
-                        shell.cleanup.prefs.show_first = !shell.cleanup.prefs.show_first;
-                        shell.cleanup.save();
-                        shell.cleanup.panel = None;
-                        log("ui: cleanup preview setting changed");
-                        cx.notify();
-                    },
+                    |shell, _, cx| shell.toggle_cleanup_ask_first(cx),
                 ));
+            // The result leaves the line after a while; Undo stays here.
+            if self.cleanup.undo.is_some() {
+                surface = surface.child(self.cleanup_menu_row(
+                    "cleanup-undo-last",
+                    "Undo last clean up",
+                    icons::UNDO,
+                    MenuAccessory::None,
+                    cx,
+                    |shell, _, cx| shell.undo_cleanup(cx),
+                ));
+            }
         } else {
             for (index, (schedule, label)) in Schedule::OPTIONS.into_iter().enumerate() {
                 let active = self.cleanup.prefs.schedule == schedule;

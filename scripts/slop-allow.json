@@ -8,7 +8,7 @@
     "crates/jaal-ui/src/onboarding/mod.rs": 1135,
     "crates/jaal-ui/src/onboarding/sound.rs": 992,
     "crates/jaal-ui/src/shell.rs": 1456,
-    "crates/jaal-ui/src/shell/sidebar_view.rs": 2011,
+    "crates/jaal-ui/src/shell/sidebar_view.rs": 2006,
     "crates/jaal-ui/src/space_editor.rs": 1076,
     "engine/public/jaal_engine.h": 946,
     "engine/scripts/check-daily.ts": 836,

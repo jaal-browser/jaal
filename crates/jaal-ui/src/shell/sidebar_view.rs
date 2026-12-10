@@ -1361,7 +1361,7 @@ impl Shell {
             .filter(|(renamed, ..)| *renamed == id)
             .map(|(_, input, _)| input.clone());
         // Rows held over a folder's middle go into it.
-        let into = self.drop_target() == Some(Target::Into(id));
+        let into = self.drop_target() == Some(Target::Into(id)) || self.cleanup_filling(id);
         self.row_surface(row, dragged, false)
             .when(into, |row| row.bg(theme.accent_fill))
             .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
@@ -1526,12 +1526,6 @@ impl Shell {
         // Once the lists scroll under the favorites, a hairline marks where
         // they go under.
         let under = !self.layout.favorites.is_empty() && f32::from(scroll.offset().y) < -0.5;
-        let cleanup = self.render_cleanup_panel(cx);
-        let (inline, docked) = if self.cleanup_result_docked() {
-            (None, cleanup)
-        } else {
-            (cleanup, None)
-        };
         let lists = div()
             .id("lists")
             .flex_1()
@@ -1550,7 +1544,8 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .child(self.render_today_header(cx))
-                    .children(inline)
+                    .children(self.render_cleanup_list(cx))
+                    .children(self.render_cleanup_panel(cx))
                     .child(
                         div()
                             .id("new-tab")
@@ -1593,7 +1588,7 @@ impl Shell {
             .flex()
             .flex_col()
             .child(lists)
-            .children(docked)
+            .children(self.render_cleanup_flight())
             .when(under, |wrap| {
                 wrap.child(
                     div()

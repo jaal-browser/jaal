@@ -133,6 +133,13 @@ impl Shell {
         }
     }
 
+    /// Call before a change that moves rows without a drag: they slide from
+    /// where they are drawn now.
+    pub(super) fn hold_rows(&mut self) {
+        self.drag.motion.borrow_mut().hold();
+        self.drag.live_until = Some(Instant::now() + SETTLE_TIME);
+    }
+
     // Rendering ---------------------------------------------------------
 
     /// A list row that slides to its place.

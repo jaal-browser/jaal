@@ -1,7 +1,7 @@
 use super::*;
 
 /// What a rule looks like, when its words named no space jaal knows.
-pub(super) const RULE_HINT: &str = "Try 'Keep GitHub in Dev' with an existing space.";
+pub(super) const RULE_HINT: &str = "Try “Keep GitHub in Dev”";
 
 pub(super) fn valid_folder(layout: &Layout, space: Id, folder: Id) -> bool {
     layout.space(space).is_some_and(|space| {
@@ -287,7 +287,7 @@ impl Shell {
             if let Some(rule) = parsed {
                 self.cleanup.panel = Some(Panel::Confirm(rule, None));
             } else {
-                self.cleanup.status = Some(Status::info(RULE_HINT));
+                self.note_cleanup(RULE_HINT, cx);
             }
         } else {
             let words = words.to_owned();
@@ -309,7 +309,7 @@ impl Shell {
                         shell.cleanup.panel = Some(Panel::Confirm(rule, None));
                     } else {
                         shell.cleanup.panel = None;
-                        shell.cleanup.status = Some(Status::info(RULE_HINT));
+                        shell.note_cleanup(RULE_HINT, cx);
                     }
                     cx.notify();
                 });

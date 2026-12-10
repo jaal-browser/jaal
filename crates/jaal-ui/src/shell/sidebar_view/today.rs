@@ -34,10 +34,11 @@ impl Shell {
             })
             .collect()
     }
-    /// Today's heading, with Clean up and Clear at its right end.
+    /// Today's heading, with Clean up and Clear at its right end. Clean up
+    /// takes the whole line while it works and to say what it did.
     pub(super) fn render_today_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
-        div()
+        let heading = div()
             .id("today")
             .h(px(28.))
             .flex_none()
@@ -46,7 +47,11 @@ impl Shell {
             .items_center()
             .gap(px(space::S2))
             .caption()
-            .text_color(theme.ink_3)
+            .text_color(theme.ink_3);
+        if let Some(line) = self.render_cleanup_line(cx) {
+            return heading.children(line);
+        }
+        heading
             .child("Today")
             .child(div().flex_1().h(px(1.)).bg(theme.line))
             .child(self.render_cleanup_button(cx))

@@ -23,8 +23,9 @@ pub(super) enum Tidy {
     Folder(String, &'static str),
 }
 
-pub(super) const DUPLICATE: &str = "Same page as another tab";
-pub(super) const IDLE: &str = "Not looked at in a while";
+/// Why a page is archived, read after "Archived,".
+pub(super) const DUPLICATE: &str = "a second copy";
+pub(super) const IDLE: &str = "not used lately";
 const SAME_SITE: &str = "From the same site";
 const PUT_AWAY: &str = "Put away from Today";
 

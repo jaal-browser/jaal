@@ -1,197 +1,169 @@
-//! The Clean up card's head: a broom sweeping in its tile while Clean up
-//! works, then a check and what moved.
+//! Clean up at work: the broom sweeping on Today's line, and each tab gliding
+//! from its row to the folder it goes into.
 
-use gpui::{Animation, AnimationExt, Transformation, radians};
+use gpui::{Animation, AnimationExt, Bounds, Pixels, Transformation, radians};
 
 use super::*;
-use crate::motion;
+use crate::{drag::Dragged, motion, shell::drag_view::Mark};
 
-const SWEEP: Duration = Duration::from_millis(1100);
-const TILE: f32 = 32.;
-const BROOM: f32 = 18.;
-/// The broom swings from its handle's top, 70% across and 20% down, as a
-/// hand holds it; GPUI turns an SVG about its center.
-const GRIP: (f32, f32) = (0.7, 0.2);
-/// Dust the bristles lift: left and top in the tile, size, and where in
-/// the sweep each puff starts.
-const DUST: [(f32, f32, f32, f32); 4] = [
-    (8., 24., 3., 0.),
-    (12., 25., 2., 0.16),
-    (20., 24., 3., 0.5),
-    (23., 25., 2., 0.65),
-];
+const SWEEP: Duration = Duration::from_millis(640);
+const BROOM: f32 = crate::theme::size::ICON_SMALL;
+/// The broom swings from its handle's top, as a hand holds it; GPUI turns an
+/// SVG about its center.
+const GRIP: f32 = 0.08;
+const SWING: f32 = 17.;
+const DRIFT: f32 = 0.8;
+/// One tab's way to its folder.
+const GLIDE: f32 = 0.26;
 
-/// The broom's place at `t` through a sweep: across from right to left and
-/// back, leaning into each stroke.
+/// The broom's place at `t` through a sweep: right, left and back, leaning
+/// into each stroke.
 fn sweep(t: f32) -> Transformation {
-    let swing = (1. - (std::f32::consts::TAU * t).cos()) / 2.;
-    let angle = (-12. + 26. * swing).to_radians();
-    let (sin, cos) = angle.sin_cos();
-    let from_grip = (BROOM * (0.5 - GRIP.0), BROOM * (0.5 - GRIP.1));
-    let turned = (
-        cos * from_grip.0 - sin * from_grip.1,
-        sin * from_grip.0 + cos * from_grip.1,
-    );
+    let side = (std::f32::consts::TAU * t).cos();
+    let angle = (SWING * side).to_radians();
+    let from_grip = BROOM * (0.5 - GRIP);
     Transformation::rotate(radians(angle)).with_translation(point(
-        px(3. - 6. * swing + turned.0 - from_grip.0),
-        px(turned.1 - from_grip.1),
+        px(-DRIFT * side - angle.sin() * from_grip),
+        px(angle.cos() * from_grip - from_grip),
     ))
 }
 
-/// A puff's opacity and drift at `phase` of its own cycle: it appears fast
-/// and fades as it rises behind the stroke.
-fn puff(phase: f32) -> (f32, f32, f32) {
-    let opacity = if phase < 0.2 {
-        0.55 * phase / 0.2
-    } else {
-        0.55 * (1. - (phase - 0.2) / 0.8)
-    };
-    (opacity, -4. * phase, -7. * phase)
+/// How far a tab is on its way, from where it starts to 1, `index` places
+/// after the first to leave.
+fn glide(index: usize, t: f32) -> f32 {
+    let delay = glide_delay(index);
+    ((t * (GLIDE + delay) - delay) / GLIDE).clamp(0., 1.)
+}
+
+fn glide_delay(index: usize) -> f32 {
+    index.min(8) as f32 * 0.03
+}
+
+/// A tab that just left Today, drawn on its way.
+pub(super) struct Glider {
+    tab: Tab,
+    title: String,
+    url: String,
+    from: Bounds<Pixels>,
+    /// The top of the row it goes to; a tab leaving the space fades in place.
+    to: Option<Pixels>,
+    folder: Option<Id>,
 }
 
 impl Shell {
-    pub(super) fn cleanup_tile(&self) -> gpui::Div {
-        div()
-            .relative()
-            .size(px(TILE))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(crate::theme::radius::MEDIUM))
-            .overflow_hidden()
-    }
-
-    fn render_sweeping_broom(&self) -> gpui::Div {
-        let theme = &self.theme;
+    pub(super) fn render_sweeping_broom(&self) -> AnyElement {
         let broom = svg()
             .path(icons::BROOM)
-            .absolute()
-            .left(px(7.))
-            .top(px(6.))
             .size(px(BROOM))
-            .text_color(theme.ink_2);
-        let mut tile = self.cleanup_tile().bg(theme.fill).child(
-            div()
-                .absolute()
-                .left(px(6.))
-                .right(px(6.))
-                .bottom(px(5.))
-                .h(px(1.))
-                .bg(theme.line_strong),
-        );
+            .flex_none()
+            .text_color(self.theme.accent_ink);
         if motion::reduced() {
-            return tile.child(broom);
+            return broom.into_any_element();
         }
-        tile = tile.child(broom.with_animation(
-            "cleanup-broom",
-            Animation::new(SWEEP).repeat(),
-            |broom, t| broom.with_transformation(sweep(t)),
-        ));
-        for (index, (left, top, size, start)) in DUST.into_iter().enumerate() {
-            tile = tile.child(
+        broom
+            .with_animation(
+                "cleanup-broom",
+                Animation::new(SWEEP).repeat(),
+                |broom, t| broom.with_transformation(sweep(t)),
+            )
+            .into_any_element()
+    }
+
+    /// Remembers where the tabs are drawn before `moves` takes them out of
+    /// Today, so they can be seen going.
+    pub(super) fn start_cleanup_flight(&mut self, source: Id, moves: &[Move]) {
+        self.hold_rows();
+        self.cleanup.flight.clear();
+        if source != self.layout.active_space || motion::reduced() {
+            return;
+        }
+        let rows = self.drag.motion.borrow();
+        // A new folder goes last in the pinned list, where Today starts now.
+        let new_folder = rows.drawn(Mark::TodayTop).map(|bounds| bounds.top());
+        for item in moves {
+            let tab = item.candidate.tab;
+            let Some(from) = rows.drawn(Mark::Row(Dragged::Tab(tab))) else {
+                continue;
+            };
+            let folder = match item.folder {
+                Some(Folder::Existing(id)) if item.destination == source => Some(id),
+                _ => None,
+            };
+            self.cleanup.flight.push(Glider {
+                tab,
+                title: item.candidate.title.clone(),
+                url: item.candidate.url.clone(),
+                from,
+                to: match (&item.folder, item.destination == source) {
+                    (Some(Folder::Existing(id)), true) => rows
+                        .drawn(Mark::Row(Dragged::Node(*id)))
+                        .map(|bounds| bounds.top()),
+                    (Some(Folder::New(_)), true) => new_folder,
+                    _ => None,
+                },
+                folder,
+            });
+        }
+    }
+
+    /// Whether tabs are on their way into this folder: it opens for them, as
+    /// it does for rows held over it.
+    pub(in crate::shell) fn cleanup_filling(&self, folder: Id) -> bool {
+        self.cleanup
+            .flight
+            .iter()
+            .any(|glider| glider.folder == Some(folder))
+    }
+
+    /// The tabs on their way, over the lists. The parent must be `relative`
+    /// and start where the lists do.
+    pub(in crate::shell) fn render_cleanup_flight(&self) -> Vec<AnyElement> {
+        let origin = self.drag.motion.borrow().scroll.bounds().origin;
+        self.cleanup
+            .flight
+            .iter()
+            .enumerate()
+            .map(|(index, glider)| {
+                let top = f32::from(glider.from.top() - origin.y);
+                let to = glider.to.map_or(top, |to| f32::from(to - origin.y).max(0.));
+                let length = Duration::from_secs_f32(GLIDE + glide_delay(index));
+                let key = self.cleanup.receipt_run as usize * 1000 + index;
                 div()
                     .absolute()
-                    .left(px(left))
-                    .top(px(top))
-                    .size(px(size))
-                    .rounded_full()
-                    .bg(theme.ink_2)
-                    .with_animation(
-                        ("cleanup-dust", index),
-                        Animation::new(SWEEP).repeat(),
-                        move |dot, t| {
-                            let (opacity, x, y) = puff((t + 1. - start) % 1.);
-                            dot.opacity(opacity).left(px(left + x)).top(px(top + y))
-                        },
-                    ),
-            );
-        }
-        tile
-    }
-
-    pub(super) fn render_cleanup_working(&self, working: Working) -> gpui::Div {
-        let (title, detail) = match working {
-            Working::Tabs(count) => (
-                format!(
-                    "Cleaning up {count} {}",
-                    if count == 1 { "tab" } else { "tabs" }
-                ),
-                "Grouping related tabs",
-            ),
-            Working::Rule => ("Reading your rule".to_owned(), "Finding the sites it means"),
-        };
-        self.cleanup_head(self.render_sweeping_broom(), title, Some(detail.to_owned()))
-    }
-
-    /// What Clean up did or why it stopped, with a check once it is done.
-    pub(super) fn render_cleanup_status(
-        &self,
-        status: &Status,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        let theme = &self.theme;
-        let tile = if status.done {
-            let (done, done_fill) = theme.done();
-            self.cleanup_tile().bg(done_fill).child(
-                svg()
-                    .path(icons::CHECK)
-                    .size(px(BROOM))
-                    .text_color(done)
-                    .with_animation("cleanup-done", motion::OPEN.animation(), |check, t| {
-                        let grow = motion::mix(0.6, 1., motion::OPEN.ease(t));
-                        check.with_transformation(Transformation::scale(gpui::size(grow, grow)))
-                    }),
-            )
-        } else {
-            self.cleanup_tile().bg(theme.fill).child(
-                svg()
-                    .path(icons::BROOM)
-                    .size(px(BROOM))
-                    .text_color(theme.ink_2),
-            )
-        };
-        self.cleanup_head(tile, status.title.clone(), status.detail.clone())
-            .child(div().flex_none().child(self.cleanup_icon_button(
-                "cleanup-dismiss",
-                icons::CLOSE,
-                "Dismiss",
-                cx,
-                |shell, _, cx| {
-                    shell.cleanup.status = None;
-                    shell.cleanup.undo = None;
-                    shell.cleanup.hint = false;
-                    shell.cleanup.panel = None;
-                    cx.notify();
-                },
-            )))
-    }
-
-    pub(super) fn cleanup_head(
-        &self,
-        tile: gpui::Div,
-        title: String,
-        detail: Option<String>,
-    ) -> gpui::Div {
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(crate::theme::space::S3))
-            .child(tile)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
+                    .left(glider.from.left() - origin.x)
+                    .w(glider.from.size.width)
+                    .h(glider.from.size.height)
+                    .px(px(9.))
                     .flex()
-                    .flex_col()
-                    .child(div().strong().child(title))
-                    .children(
-                        detail.map(|detail| {
-                            div().caption().text_color(self.theme.ink_2).child(detail)
-                        }),
-                    ),
-            )
+                    .items_center()
+                    .gap(px(9.))
+                    .body()
+                    .text_color(self.theme.ink)
+                    .child(self.page_favicon(
+                        "cleanup-flight",
+                        &glider.url,
+                        self.row_for(glider.tab),
+                        crate::theme::size::ICON,
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(glider.title.clone()),
+                    )
+                    .with_animation(
+                        ("cleanup-flight", key),
+                        Animation::new(length),
+                        move |row, t| {
+                            let t = glide(index, t);
+                            row.top(px(motion::mix(top, to, motion::ease_out(t))))
+                                .opacity(1. - t)
+                        },
+                    )
+                    .into_any_element()
+            })
+            .collect()
     }
 }
 
@@ -201,8 +173,14 @@ mod tests {
 
     #[test]
     fn the_broom_starts_and_ends_a_sweep_in_the_same_place() {
-        let (start, end) = (sweep(0.), sweep(1.));
-        assert_eq!(format!("{start:?}"), format!("{end:?}"));
-        assert!(puff(0.).0 == 0. && puff(0.2).0 > 0.5 && puff(0.999).0 < 0.01);
+        let (start, middle) = (sweep(0.), sweep(0.5));
+        assert_eq!(format!("{start:?}"), format!("{:?}", sweep(1.)));
+        assert_ne!(format!("{start:?}"), format!("{middle:?}"));
+    }
+
+    #[test]
+    fn later_tabs_leave_later_and_all_arrive() {
+        assert!(glide(0, 0.2) > 0. && glide(8, 0.2) == 0.);
+        assert!((0..12).all(|index| glide(index, 0.) == 0. && glide(index, 1.) > 0.999));
     }
 }

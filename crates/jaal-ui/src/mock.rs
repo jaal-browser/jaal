@@ -241,6 +241,53 @@ mod tests {
     }
 
     #[gpui::test]
+    fn clean_up_asks_first_when_told_to_and_undo_brings_every_tab_back(cx: &mut TestAppContext) {
+        let window = browser(cx);
+        cx.run_until_parked();
+        let with = |cx: &mut TestAppContext,
+                    act: fn(&mut crate::shell::Shell, &mut gpui::Context<crate::shell::Shell>)| {
+            window.update(cx, |shell, _, cx| act(shell, cx)).unwrap();
+            cx.run_until_parked();
+        };
+        let line = |cx: &mut TestAppContext| {
+            window
+                .update(cx, |shell, _, _| shell.cleanup_says())
+                .unwrap()
+        };
+        let today = |cx: &mut TestAppContext| {
+            window
+                .update(cx, |shell, _, _| shell.active_today().len())
+                .unwrap()
+        };
+        let all = START_PAGES.len();
+        assert_eq!((line(cx), today(cx)), (None, all));
+
+        with(cx, |shell, cx| shell.click_clean_up(cx));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(2));
+        cx.run_until_parked();
+        assert_eq!(line(cx).as_deref(), Some("Moved 3"));
+        assert_eq!(today(cx), 0);
+        with(cx, |shell, cx| shell.undo_cleanup(cx));
+        assert_eq!((line(cx), today(cx)), (None, all));
+
+        with(cx, |shell, cx| shell.toggle_cleanup_ask_first(cx));
+        with(cx, |shell, cx| shell.click_clean_up(cx));
+        assert_eq!(line(cx).as_deref(), Some("Move 3"));
+        assert_eq!(today(cx), all, "nothing moves before the go");
+        with(cx, |shell, cx| shell.apply_cleanup(cx));
+        assert_eq!(today(cx), 0);
+
+        // The result leaves the line; Undo still works from the options.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(31));
+        cx.run_until_parked();
+        assert_eq!(line(cx), None);
+        with(cx, |shell, cx| shell.undo_cleanup(cx));
+        assert_eq!(today(cx), all);
+    }
+
+    #[gpui::test]
     fn a_history_suggestion_opens_a_tab(cx: &mut TestAppContext) {
         let window = browser(cx);
         cx.run_until_parked();

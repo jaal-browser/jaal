@@ -74,7 +74,6 @@ pub const WINDOW_CLOSE: &str = "icons/window-close.svg";
 pub const THREAD: &str = "icons/thread.svg";
 pub const AT: &str = "icons/at.svg";
 pub const STOP: &str = "icons/stop.svg";
-pub const EYE: &str = "icons/eye.svg";
 
 /// The design's space icons, by the names sidebar::SPACE_ICONS uses.
 pub fn space_icon(name: &str) -> &'static str {
@@ -139,9 +138,6 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
             r#"<circle cx="8" cy="8" r="2.4"/><path d="M10.4 5.6v3.2c0 1 .7 1.7 1.6 1.7s1.5-.9 1.5-2.5a5.5 5.5 0 1 0-2.2 4.4"/>"#,
         ),
         STOP => outline(r#"<rect x="4" y="4" width="8" height="8" rx="1.6"/>"#),
-        EYE => outline(
-            r#"<path d="M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8z"/><circle cx="8" cy="8" r="2"/>"#,
-        ),
         MINUS => outline(r#"<path d="M3.5 8h9"/>"#),
         PRINT => outline(
             r#"<path d="M4.8 6V2.8h6.4V6"/><path d="M4.8 11.2H3.2a.9.9 0 0 1-.9-.9V6.9a.9.9 0 0 1 .9-.9h9.6a.9.9 0 0 1 .9.9v3.4a.9.9 0 0 1-.9.9h-1.6"/><path d="M4.8 9.2h6.4v4H4.8z"/>"#,
@@ -502,7 +498,6 @@ mod tests {
             THREAD,
             AT,
             STOP,
-            EYE,
             REWIND,
             MORE,
             EYE_OFF,

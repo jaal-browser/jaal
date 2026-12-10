@@ -15,7 +15,7 @@ use windows::Win32::System::Com::StructuredStorage::{
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-    CoUninitialize, IPersistFile, STGM_READ,
+    CoUninitialize, IPersistFile, STGM, STGM_READ, STGM_READWRITE,
 };
 use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
@@ -70,12 +70,12 @@ pub fn repair(pinned: &Path, binaries: &Path, launcher: &Path, app_id: &str) -> 
     repaired
 }
 
-fn load(pin: &Path) -> windows::core::Result<(IShellLinkW, IPersistFile)> {
+fn load(pin: &Path, mode: STGM) -> windows::core::Result<(IShellLinkW, IPersistFile)> {
     // SAFETY: plain COM calls on objects this function creates.
     unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         let file: IPersistFile = link.cast()?;
-        file.Load(&HSTRING::from(pin), STGM_READ)?;
+        file.Load(&HSTRING::from(pin), mode)?;
         Ok((link, file))
     }
 }
@@ -110,10 +110,13 @@ fn retarget(
     launcher: &Path,
     app_id: &str,
 ) -> windows::core::Result<bool> {
-    let (link, file) = load(pin)?;
+    let (link, _) = load(pin, STGM_READ)?;
     if !same_path(&target(&link)?, chrome) {
         return Ok(false);
     }
+    // A link loaded read-only also has a read-only property store, and
+    // setting its ID fails with STG_E_ACCESSDENIED.
+    let (link, file) = load(pin, STGM_READWRITE)?;
     // The launcher passes a pin's arguments on, so a profile or web app
     // pin keeps opening what it opened. A web app pin keeps its own icon
     // and ID so it still groups with the app's window.
@@ -193,7 +196,7 @@ mod tests {
 
     /// The pin's target, arguments and AppUserModelID.
     fn read_pin(path: &Path) -> (PathBuf, String, String) {
-        let (link, _) = load(path).expect("the pin loads");
+        let (link, _) = load(path, STGM_READ).expect("the pin loads");
         // SAFETY: GetValue returns a copy this test owns and clears; the
         // string is read only when the variant holds one.
         let id = unsafe {

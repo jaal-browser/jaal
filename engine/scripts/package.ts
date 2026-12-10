@@ -206,6 +206,7 @@ if (import.meta.main) {
     cpSync(ui, uiPath);
     if (os === "windows") {
       if (process.argv.includes("--ai")) cpSync(flag("--ai"), join(appFolder, "jaal-ai.exe"));
+      if (process.argv.includes("--cli")) cpSync(flag("--cli"), join(appFolder, "jaal-cli.exe"));
       cpSync(join(ENGINE, "scripts", "install-app.ps1"), join(appFolder, "install.ps1"));
     } else {
       const symbols = run(["nm", "-gU", uiPath], REPO).out;

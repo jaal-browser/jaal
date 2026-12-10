@@ -61,7 +61,9 @@ The workflow runs on GitHub's `windows-2025` runner by default, which costs noth
 
 ## PR browser checks
 
-Helpers run their PR's Windows browser checks on Depot instead of queueing them on the laptop. Push the branch, then run `bun scripts/pr-checks.ts --pr <n> --checks <the checks the change affects>` from its worktree. It takes about 10 minutes of the 8-core runner ($0.32) and prints PASS, FLAKY or FAIL per check; [Running the browser checks](engine.md#running-the-browser-checks) has the options. A PR that changes the engine can't use it until a new engine is published.
+Helpers run their PR's Windows browser checks on Depot instead of queueing them on the laptop. Push the branch, then run `bun scripts/pr-checks.ts --pr <n> --checks <the checks the change affects>` from its worktree. It prints PASS, FLAKY or FAIL per check; [Running the browser checks](engine.md#running-the-browser-checks) has the options.
+
+Until the Depot plan ends on Dec 11 the script uses `depot-windows-2025-8`: about 8 minutes a run ($0.27), 3 of them building the UI. From Dec 12 it defaults to GitHub's free `windows-2025`, about 15 minutes a run, 11 of them building the UI on 4 cores. Pass `--runner depot-windows-2025-8` for the fast paid path. Measured on runs 48439018839 (Depot, 8.4 min) and 48414368438 (free, 18.0 min, before PR checks skipped the 3-minute SDK install). A PR that changes the engine can't use it until a new engine is published.
 
 ## Blacksmith
 

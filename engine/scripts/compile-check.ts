@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { REPO, ownFiles, patchedFiles, run, series } from "./lib";
 
@@ -55,6 +55,25 @@ const platformOnly: [RegExp, NodeJS.Platform[]][] = [
   [/(?:\/(?:android|chromeos|ios|fuchsia)\/|_(?:android|chromeos|ios|fuchsia)\.[^.]+$)/, []],
 ];
 
+// A patch can drop a source from the build as well as edit it, as Helium's
+// disable-ai.patch does with permissions_ai_ui_selector.cc. True when build
+// files sit above `path` and none of them names it any more.
+function droppedFromBuild(src: string, path: string): boolean {
+  const parts = path.split("/");
+  let buildFiles = 0;
+  for (let depth = parts.length - 1; depth >= 0; depth--) {
+    const dir = join(src, ...parts.slice(0, depth));
+    if (!existsSync(dir)) continue;
+    const name = parts.slice(depth).join("/");
+    for (const file of readdirSync(dir).filter((entry) => entry === "BUILD.gn" || entry.endsWith(".gni"))) {
+      buildFiles++;
+      const text = readFileSync(join(dir, file), "utf8");
+      if (text.includes(`"${name}"`) || text.includes(`"//${path}"`)) return false;
+    }
+  }
+  return buildFiles > 0;
+}
+
 export function patchedChromiumObjects(
   src: string,
   out: string,
@@ -83,7 +102,10 @@ export function patchedChromiumObjects(
       objects.add(output);
     }
   }
-  const missing = [...sources].filter(([input]) => !matched.has(input)).map(([, path]) => path);
+  const unbuilt = [...sources].filter(([input]) => !matched.has(input)).map(([, path]) => path);
+  const dropped = unbuilt.filter((path) => droppedFromBuild(src, path));
+  if (dropped.length) console.log(`Skipping patched sources with no compile target that no build file above them names: ${dropped.join(", ")}`);
+  const missing = unbuilt.filter((path) => !dropped.includes(path));
   if (missing.length) {
     throw new Error(`No Chromium compile target for patched sources: ${missing.join(", ")}`);
   }

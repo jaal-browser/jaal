@@ -44,6 +44,28 @@ test("the compile gate selects upstream objects named by the patch series", () =
   }
 });
 
+test("the compile gate skips a source the series drops from the build, not one a build file still names", () => {
+  const src = mkdtempSync(join(tmpdir(), "jaal-dropped-source-"));
+  try {
+    const out = join(src, "out", "Release");
+    const dropped = "chrome/browser/permissions/prediction_service/permissions_ai_ui_selector.cc";
+    const listed = "chrome/browser/permissions/prediction_service/still_listed.cc";
+    for (const path of [dropped, listed]) {
+      mkdirSync(dirname(join(src, path)), { recursive: true });
+      writeFileSync(join(src, path), "");
+    }
+    writeFileSync(join(src, "chrome/browser/permissions/BUILD.gn"),
+      'source_set("permissions") {\n  sources = [ "prediction_service/still_listed.cc" ]\n}\n');
+    mkdirSync(join(out, "obj"), { recursive: true });
+
+    expect(patchedChromiumObjects(src, out, [dropped], "win32")).toEqual([]);
+    expect(() => patchedChromiumObjects(src, out, [dropped, listed], "win32"))
+      .toThrow(`No Chromium compile target for patched sources: ${listed}`);
+  } finally {
+    rmSync(src, { recursive: true, force: true });
+  }
+});
+
 test("the compile gate splits its objects into command lines cmd.exe accepts", () => {
   const objects = Array.from({ length: 190 }, (_, index) => `obj/chrome/browser/browser/patched_source_number_${index}.obj`);
   const batches = targetBatches(objects, 6000);

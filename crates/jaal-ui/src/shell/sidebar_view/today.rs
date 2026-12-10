@@ -1,4 +1,5 @@
 use super::*;
+use crate::theme::{TypeScale, radius, size, space};
 
 impl Shell {
     /// Today's rows, with the gap where held rows would land.
@@ -33,6 +34,60 @@ impl Shell {
             })
             .collect()
     }
+    /// Today's heading, with Clean up and Clear at its right end.
+    pub(super) fn render_today_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &self.theme;
+        div()
+            .id("today")
+            .h(px(28.))
+            .flex_none()
+            .px(px(9.))
+            .flex()
+            .items_center()
+            .gap(px(space::S2))
+            .caption()
+            .text_color(theme.ink_3)
+            .child("Today")
+            .child(div().flex_1().h(px(1.)).bg(theme.line))
+            .child(self.render_cleanup_button(cx))
+            .child(
+                self.today_action("clear-today", icons::TRASH, "Clear")
+                    .on_click(cx.listener(|this, _, _, cx| this.clear_today(cx))),
+            )
+    }
+
+    /// One of the heading's quiet actions: a small icon and its name.
+    pub(in crate::shell) fn today_action(
+        &self,
+        id: &'static str,
+        icon: &'static str,
+        label: &'static str,
+    ) -> gpui::Stateful<gpui::Div> {
+        let theme = &self.theme;
+        let (hover, ink) = (theme.fill_hover, theme.ink_2);
+        div()
+            .id(id)
+            .group(id)
+            .h(px(22.))
+            .px(px(5.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(space::S1))
+            .rounded(px(radius::SMALL))
+            .text_color(theme.ink_3)
+            .hover(move |style| style.bg(hover).text_color(ink))
+            .child(
+                svg()
+                    .path(icon)
+                    .size(px(size::ICON_SMALL))
+                    .flex_none()
+                    .text_color(theme.ink_3)
+                    .group_hover(id, move |style| style.text_color(ink)),
+            )
+            .child(label)
+    }
+
     /// Empty room under Today takes drops too.
     pub(super) fn render_today_end(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()

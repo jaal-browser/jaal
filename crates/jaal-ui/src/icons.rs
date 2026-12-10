@@ -49,6 +49,7 @@ pub const MOON: &str = "icons/space-moon.svg";
 pub const MINUS: &str = "icons/minus.svg";
 pub const HARMONY: &str = "icons/harmony.svg";
 pub const TRASH: &str = "icons/trash.svg";
+pub const BROOM: &str = "icons/broom.svg";
 pub const LIBRARY: &str = "icons/library.svg";
 pub const PLAY: &str = "icons/play.svg";
 pub const SOUND: &str = "icons/sound.svg";
@@ -158,6 +159,9 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         ),
         TRASH => outline(
             r#"<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v3.5M9 7v3.5"/>"#,
+        ),
+        BROOM => outline(
+            r#"<path d="M8 1.8v4.4M5.2 6.2h5.6c.6 0 1 .4 1 1v1.3H4.2V7.2c0-.6.4-1 1-1zM4.2 8.5h7.6l1.4 5.3a.4.4 0 0 1-.4.5H3.2a.4.4 0 0 1-.4-.5zM6.2 14.2l.5-2.6M9.8 14.2l-.5-2.6"/>"#,
         ),
         LIBRARY => outline(r#"<path d="M3 3v10M6 3v10M9 3.4l3.6 9.3"/>"#),
         UP => outline(r#"<path d="M4.5 9.8 8 6.3l3.5 3.5"/>"#),
@@ -446,6 +450,7 @@ mod tests {
             CRASH,
             HARMONY,
             TRASH,
+            BROOM,
             LIBRARY,
             PLAY,
             SOUND,

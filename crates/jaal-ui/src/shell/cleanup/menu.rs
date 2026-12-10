@@ -137,7 +137,8 @@ impl Shell {
         &self,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        self.cleanup_button("cleanup", "Clean up", cx, |shell, window, cx| {
+        let button = self.today_action("cleanup", icons::BROOM, "Clean up");
+        self.cleanup_control(button, "Clean up".into(), cx, |shell, window, cx| {
             if matches!(shell.cleanup.panel, Some(Panel::Loading)) {
                 return;
             }

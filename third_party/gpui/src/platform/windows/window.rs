@@ -892,6 +892,10 @@ impl PlatformWindow for WindowsWindow {
         self.0.state.borrow_mut().renderer.draw(scene).log_err();
     }
 
+    fn schedule_frame(&self) {
+        FRAME_REQUESTS.request(self.0.hwnd);
+    }
+
     fn enable_overlay_layout(&self) -> bool {
         if self.0.state.borrow().renderer.has_direct_composition() {
             *self.0.overlay_regions.borrow_mut() = Some(OverlayHitRegions::default());

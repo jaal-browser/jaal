@@ -211,7 +211,7 @@ impl Shell {
         let color = self.theme.folder(self.last_folder_color.next());
         div()
             .relative()
-            .size(px(16.))
+            .size(px(crate::theme::size::ICON))
             .flex_none()
             .child(
                 div()
@@ -226,7 +226,11 @@ impl Shell {
                         .absolute()
                         .inset_0()
                         .opacity(t)
-                        .child(crate::space_icon::folder(color, true, 16.)),
+                        .child(crate::space_icon::folder(
+                            color,
+                            true,
+                            crate::theme::size::ICON,
+                        )),
                 )
             })
             .into_any_element()

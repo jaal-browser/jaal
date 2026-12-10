@@ -1,0 +1,91 @@
+# Runs a pull request's Windows browser checks on a runner against a saved
+# engine, so helpers don't queue for the laptop. Nothing is released.
+#
+# Start it with `bun scripts/pr-checks.ts --pr <n> --checks a,b`, which waits
+# for the run and downloads the logs. Depot runners cost money: keep the
+# trigger manual. Dispatch from main; `ref` names the commit to check, so a
+# PR branch older than this workflow still works.
+name: PR checks (Windows)
+run-name: PR checks ${{ inputs.checks }} on ${{ inputs.ref }} ${{ inputs.request }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: PR branch or commit to check
+        type: string
+        required: true
+      checks:
+        description: A suite (release), one check, or a comma list such as sidebar,favicons
+        type: string
+        required: true
+      runner:
+        description: Windows runner
+        type: choice
+        options:
+          - depot-windows-2025-8
+          - depot-windows-2025-32
+          - windows-2025
+        # Free. pr-checks.ts always names the runner, Depot until Dec 11.
+        default: windows-2025
+      # The newest published engine; release assets don't expire. Move both
+      # when a new engine ships.
+      engine_release:
+        description: Published release whose engine to check against
+        type: string
+        default: 0.1.0-alpha.4
+      engine_run:
+        description: Engine (Windows) run ID to use instead of the release
+        type: string
+        required: false
+      engine_artifact:
+        description: Engine archive name
+        type: string
+        default: jaal-engine-156.0.8078.88-50-windows-x64
+      request:
+        description: Tag that lets pr-checks.ts find this run
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+# A second request for the same commit and checks replaces the first.
+concurrency:
+  group: pr-checks-${{ inputs.ref }}-${{ inputs.checks }}
+  cancel-in-progress: true
+
+jobs:
+  verify-inputs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the inputs
+        env:
+          REF: ${{ inputs.ref }}
+          CHECKS: ${{ inputs.checks }}
+          ENGINE_RUN: ${{ inputs.engine_run }}
+          ENGINE_RELEASE: ${{ inputs.engine_release }}
+          ENGINE_ARTIFACT: ${{ inputs.engine_artifact }}
+          REQUEST: ${{ inputs.request }}
+        run: |
+          [[ "$REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::Not a branch or commit."; exit 1; }
+          # A fork's pull ref would run its code on a paid runner.
+          [[ "$REF" != refs/pull/* ]] || { echo "::error::Name a branch of this repository or its commit."; exit 1; }
+          [[ "$CHECKS" =~ ^[a-z0-9-]+(,[a-z0-9-]+)*$ ]] || { echo "::error::Name a suite or comma-separated checks."; exit 1; }
+          [[ "${ENGINE_RUN:-0}" =~ ^[0-9]+$ ]] || { echo "::error::Run IDs are numbers."; exit 1; }
+          [[ -n "$ENGINE_RUN$ENGINE_RELEASE" ]] || { echo "::error::Name engine_run or engine_release."; exit 1; }
+          [[ "${ENGINE_RELEASE:-0.0.0}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$ ]] || { echo "::error::Not a release version."; exit 1; }
+          [[ "$ENGINE_ARTIFACT" =~ ^jaal-engine-[0-9.]+-[A-Za-z0-9_.]+-windows-x64$ ]] || { echo "::error::Not an engine archive name."; exit 1; }
+          [[ "$REQUEST" =~ ^[A-Za-z0-9-]*$ ]] || { echo "::error::The request tag is letters, digits and dashes."; exit 1; }
+
+  checks:
+    needs: verify-inputs
+    uses: ./.github/workflows/windows-app.yml
+    with:
+      ref: ${{ inputs.ref }}
+      runner: ${{ inputs.runner }}
+      engine_run: ${{ inputs.engine_run }}
+      engine_release: ${{ inputs.engine_run == '' && inputs.engine_release || '' }}
+      engine_artifact: ${{ inputs.engine_artifact }}
+      checks: ${{ inputs.checks }}

@@ -40,6 +40,10 @@ pub const APP: &str = "icons/app.svg";
 pub const DOWN: &str = "icons/down.svg";
 pub const STAR: &str = "icons/space-star.svg";
 pub const SPARKLE: &str = "icons/sparkle.svg";
+/// The AI mark from the landing page: a spool with its thread running off.
+pub const SPOOL: &str = "icons/spool.svg";
+/// Three quarters of a ring; turned by the caller while something works.
+pub const SPINNER: &str = "icons/spinner.svg";
 pub const SUN: &str = "icons/space-sun.svg";
 pub const MOON: &str = "icons/space-moon.svg";
 pub const MINUS: &str = "icons/minus.svg";
@@ -144,6 +148,12 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         SPARKLE => outline(
             r#"<path d="M6.5 3.5 7.6 6.4l2.9 1.1-2.9 1.1-1.1 2.9-1.1-2.9-2.9-1.1 2.9-1.1zM11.5 9.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>"#,
         ),
+        SPOOL => Some((
+            "0 0 24 24",
+            "2",
+            r##"<rect fill="#000" fill-opacity=".4" stroke="none" x="6.7" y="6" width="8.6" height="12"/><rect fill="#000" stroke="none" x="4.3" y="2.6" width="13.4" height="4.2" rx="1.7"/><rect fill="#000" stroke="none" x="4.3" y="17.2" width="13.4" height="4.2" rx="1.7"/><path stroke-linecap="butt" d="M6.7 10.6l8.6-2M6.7 14.8l8.6-2"/><path stroke-width="1.9" d="M15.3 13c3.6 0 5.9 1.6 5.9 4.1 0 1.8-1.2 3-2.9 3.3"/>"##,
+        )),
+        SPINNER => outline(r#"<path d="M8 2.5a5.5 5.5 0 1 1-5.5 5.5"/>"#),
         HARMONY => outline(
             r#"<circle cx="8" cy="4.8" r="2"/><circle cx="4.6" cy="10.8" r="2"/><circle cx="11.4" cy="10.8" r="2"/>"#,
         ),
@@ -403,6 +413,8 @@ mod tests {
     #[test]
     fn every_named_icon_loads_as_an_svg() {
         for path in [
+            SPOOL,
+            SPINNER,
             DOCUMENT,
             ARCHIVE,
             CALENDAR,

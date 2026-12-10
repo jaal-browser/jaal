@@ -21,6 +21,7 @@ use crate::motion;
 use crate::sidebar::{self, Id, Node, Place, Saved, Spot};
 use crate::space_editor::{self, Mode, SpaceEditor};
 use crate::text_input::{TextInput, TextInputEvent};
+use crate::theme::size;
 use gpui::{
     AnimationExt, AnyElement, ClipboardItem, Context, Focusable, FontWeight, KeyBinding,
     MouseButton, MouseDownEvent, SharedString, Window, actions, anchored, deferred, div, point,
@@ -53,9 +54,6 @@ pub(super) const ROW: f32 = 34.;
 /// Their titles.
 pub(super) const ROW_TEXT: f32 = 13.5;
 
-/// Favorites are big tiles; sidebar::favorite_columns says how many to a
-/// row.
-const FAVORITE_HEIGHT: f32 = 44.;
 impl Shell {
     // Places and tab order ------------------------------------------------
 
@@ -1315,7 +1313,7 @@ impl Shell {
                     }))
                     .child(self.fold_icon(
                         dragged,
-                        self.page_favicon("pinned", &saved.url, live),
+                        self.page_favicon("pinned", &saved.url, live, size::ICON),
                         tab.is_none(),
                     ))
                     .child(div().flex_1().min_w_0().truncate().child(title))
@@ -1479,7 +1477,7 @@ impl Shell {
             }))
             .child(self.fold_icon(
                 dragged,
-                self.page_favicon("today", &row.url, Some(row)),
+                self.page_favicon("today", &row.url, Some(row), size::ICON),
                 false,
             ))
             .child(div().flex_1().min_w_0().truncate().child(row.title.clone()))

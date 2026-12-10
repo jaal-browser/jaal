@@ -8,8 +8,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { freemem, getPriority, setPriority } from "node:os";
 import { basename, join } from "node:path";
 import {
-  EXE, UI_LIBRARY, barWindowWidth, children, devToolsFlag, finish, inBackground, ps, readDevToolsPortFile, readLog,
-  record, sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground, width,
+  EXE, UI_LIBRARY, barWindowWidth, children, devToolsFlag, escapeBar, finish, inBackground, ps, readDevToolsPortFile,
+  readLog, record, sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor, watchForeground, width,
 } from "./accept";
 import { DevTools, Page, type Target } from "./daily-devtools";
 import { DailyReport, type Sample } from "./daily-report";
@@ -327,7 +327,7 @@ async function activate(browser: Browser, page: Page) {
 type Overlay = "find-bar" | "command-bar";
 
 async function closeOverlay(browser: Browser, hwnd: string, overlay: Overlay) {
-  ps("postkey", hwnd, "esc");
+  await (overlay === "command-bar" ? escapeBar(hwnd, browser.log) : ps("postkey", hwnd, "esc"));
   await waitFor("the overlay to close", 5_000, () =>
     sharedOverlayRequested()
       ? !sharedRegion(browser.main.hwnd, browser.log, overlay)

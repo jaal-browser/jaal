@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, children, devToolsFlag, devToolsHttp, finish, inBackground, profileDir, ps,
+  EXE, children, devToolsFlag, devToolsHttp, escapeBar, finish, inBackground, profileDir, ps,
   readLog, record, sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor,
   watchForeground,
 } from "./accept";
@@ -172,7 +172,7 @@ async function exercise(theme: "light" | "dark") {
     await capture("composer");
 
     let before = current().length;
-    ps("postkey", bar.hwnd, "esc");
+    await escapeBar(bar.hwnd, log);
     await line("ui: command bar closed", before);
     bar = await openComposer();
     ps("postchars", bar.hwnd, "@Fixture");

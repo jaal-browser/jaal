@@ -1,0 +1,148 @@
+// check-browser-tasks.ts: scripted plans for the page patterns in
+// engine/scripts/browser-task-site.ts, run through the real browser tools.
+// Each plan is what a careful agent would do with the tools; a task fails
+// when the tools can't do it. Every call is logged with its time and tokens.
+import { appendFileSync } from "node:fs";
+import { tokens } from "./browser-format";
+
+type Call = (name: string, args: object) => Promise<string>;
+type Sites = { a: string; b: string };
+
+export function refOf(page: string, name: string, role?: string) {
+  const line = page.split("\n").find(line => {
+    const match = /^\s*(e\d+) (\S+) (".*?")/.exec(line);
+    return match && JSON.parse(match[3]) === name && (!role || match[2] === role);
+  });
+  const ref = line?.trim().split(" ", 1)[0];
+  if (!ref) throw new Error(`No ${role ?? "element"} named ${JSON.stringify(name)}`);
+  return ref;
+}
+
+function expectText(text: string, wanted: string, step: string) {
+  if (!text.includes(wanted)) throw new Error(`${step}: expected ${JSON.stringify(wanted)} in ${JSON.stringify(text.slice(0, 300))}`);
+}
+
+const tabOf = (opened: string) => /^tab (\S+)/.exec(opened)?.[1] ?? "";
+
+const tasks: Record<string, (call: Call, sites: Sites) => Promise<void>> = {
+  // Follow a link to another site, then act on that site.
+  async "cross-site"(call, { a }) {
+    const opened = await call("open", { url: a + "/" });
+    const tab = tabOf(opened);
+    const docs = await call("act", { tab, actions: [{ type: "click", ref: refOf(opened, "Partner docs", "link") }] });
+    expectText(docs, "Partner documentation", "after the cross-site click");
+    const pricing = await call("act", { tab, actions: [{ type: "click", ref: refOf(docs, "Pricing", "link") }] });
+    expectText(pricing, "Team plan", "on the second site");
+  },
+  // The act's reply should already hold results that arrive 700 ms later.
+  async "slow-search"(call, { a }) {
+    const opened = await call("open", { url: a + "/search" });
+    const result = await call("act", { tab: tabOf(opened), actions: [
+      { type: "fill", ref: refOf(opened, "Search products"), text: "mug" },
+      { type: "press", ref: refOf(opened, "Search products"), key: "Enter" },
+    ] });
+    expectText(result, "Travel mug", "the act's reply");
+  },
+  async "confirm-dialog"(call, { a }) {
+    const opened = await call("open", { url: a + "/drafts" });
+    const tab = tabOf(opened);
+    const clicked = await call("act", { tab, actions: [{ type: "click", ref: refOf(opened, "Delete draft", "button") }] });
+    expectText(clicked, "Delete this draft?", "the dialog in the act's reply");
+    const accepted = await call("act", { tab, actions: [{ type: "dialog", accept: true }] });
+    expectText(accepted, "Draft deleted", "after accepting");
+  },
+  async "frame-form"(call, { a }) {
+    const opened = await call("open", { url: a + "/embed" });
+    const result = await call("act", { tab: tabOf(opened), actions: [
+      { type: "fill", ref: refOf(opened, "Coupon code"), text: "SAVE5" },
+      { type: "click", ref: refOf(opened, "Apply", "button") },
+    ] });
+    expectText(result, "Coupon SAVE5 applied", "the act's reply");
+  },
+  async combobox(call, { a }) {
+    const opened = await call("open", { url: a + "/combobox" });
+    const tab = tabOf(opened);
+    const open = await call("act", { tab, actions: [{ type: "click", ref: refOf(opened, "Country", "combobox") }] });
+    const picked = await call("act", { tab, actions: [{ type: "click", ref: refOf(open, "Canada", "option") }] });
+    expectText(picked, "Shipping to Canada", "after picking");
+  },
+  async "hover-menu"(call, { a }) {
+    const opened = await call("open", { url: a + "/hover" });
+    const tab = tabOf(opened);
+    const shown = await call("act", { tab, actions: [{ type: "hover", ref: refOf(opened, "Account menu") }] });
+    const billing = await call("act", { tab, actions: [{ type: "click", ref: refOf(shown, "Billing", "link") }] });
+    expectText(billing, "Billing", "after the menu link");
+  },
+  // A link with target=_blank: the new tab should belong to the thread.
+  async "new-tab"(call, { a }) {
+    const opened = await call("open", { url: a + "/popup" });
+    const clicked = await call("act", { tab: tabOf(opened), actions: [{ type: "click", ref: refOf(opened, "Open receipt", "link") }] });
+    const receipt = /tab (\S+)/.exec(clicked.split("\n").find(line => line.includes("opened tab")) ?? "")?.[1];
+    if (!receipt) throw new Error(`The act's reply names no new tab: ${JSON.stringify(clicked.slice(0, 300))}`);
+    expectText(await call("read", { tab: receipt }), "total $31.50", "the new tab");
+  },
+  async "back"(call, { a }) {
+    const opened = await call("open", { url: a + "/" });
+    const tab = tabOf(opened);
+    await call("act", { tab, actions: [{ type: "click", ref: refOf(opened, "Shop search", "link") }] });
+    expectText(await call("act", { tab, actions: [{ type: "back" }] }), "Task fixture", "after going back");
+  },
+  async "long-list"(call, { a }) {
+    const opened = await call("open", { url: a + "/list" });
+    const tab = tabOf(opened);
+    const list = refOf(opened, "Members", "list");
+    for (let step = 0; step < 12; step++) {
+      const found = await call("find", { tab, text: "Member 150" });
+      if (found.includes("Member 150")) return;
+      await call("act", { tab, actions: [{ type: "scroll", ref: list, delta_x: 0, delta_y: 600 }] });
+    }
+    throw new Error("Member 150 never appeared");
+  },
+  async shadow(call, { a }) {
+    const opened = await call("open", { url: a + "/shadow" });
+    const result = await call("act", { tab: tabOf(opened), actions: [{ type: "click", ref: refOf(opened, "Save settings", "button") }] });
+    expectText(result, "Settings saved", "the act's reply");
+  },
+  async big(call, { a }) {
+    const opened = await call("open", { url: a + "/big" });
+    const tab = tabOf(opened);
+    const add = refOf(await call("find", { tab, text: "Add 1200" }), "Add 1200", "button");
+    expectText(await call("act", { tab, actions: [{ type: "click", ref: add }] }), "Cart: product 1200", "the act's reply");
+  },
+};
+
+/** Runs every task and returns one summary line per task. */
+export async function runBrowserTasks(
+  call: (name: string, args: object) => Promise<{ isError?: boolean; text: string }>,
+  sites: Sites,
+  log: string,
+  round: number,
+) {
+  const lines: string[] = [];
+  for (const [name, plan] of Object.entries(tasks)) {
+    let calls = 0;
+    const timed: Call = async (tool, args) => {
+      const start = performance.now();
+      const result = await call(tool, args);
+      const ms = Math.round(performance.now() - start);
+      calls++;
+      appendFileSync(log, JSON.stringify({
+        round, task: name, tool, ms, tokens: tokens(result.text), error: !!result.isError, args,
+        text: result.text.slice(0, 400),
+      }) + "\n");
+      if (result.isError) throw new Error(`${tool} failed: ${result.text.slice(0, 200)}`);
+      return result.text;
+    };
+    const start = performance.now();
+    let error = "";
+    try {
+      await plan(timed, sites);
+    } catch (caught) {
+      error = caught instanceof Error ? caught.message : String(caught);
+    }
+    const ms = Math.round(performance.now() - start);
+    appendFileSync(log, JSON.stringify({ round, task: name, done: !error, ms, calls, error }) + "\n");
+    lines.push(`${round} ${name}: ${error ? "FAIL " + error.slice(0, 160) : "PASS"} (${calls} calls, ${ms} ms)`);
+  }
+  return lines;
+}

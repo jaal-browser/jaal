@@ -1,0 +1,132 @@
+// Two loopback sites for check-browser-tasks.ts. They copy the page patterns
+// that broke agents on real sites: a link to another site, results that load
+// after a slow fetch, a confirm() dialog, a form inside a frame, an ARIA
+// combobox, a hover menu, a link that opens a new tab, a long list and a
+// shadow-DOM control. Port numbers differ, so the two sites are different
+// origins.
+
+const page = (title: string, body: string) => new Response(`<!doctype html>
+<meta charset="utf-8"><title>${title}</title>
+<style>body{font:15px system-ui;margin:24px} .menu{display:none} .host:hover .menu{display:block}</style>
+${body}`, { headers: { "content-type": "text/html; charset=utf-8" } });
+
+const products = ["Blue mug", "Red mug", "Travel mug", "Mug warmer"];
+
+function home(other: number) {
+  return page("Task fixture", `<main><h1>Task fixture</h1>
+    <a href="http://127.0.0.1:${other}/docs">Partner docs</a>
+    <a href="/search">Shop search</a></main>`);
+}
+
+const routes: Record<string, (other: number, url: URL) => Response | Promise<Response>> = {
+  "/": home,
+  "/docs": () => page("Partner documentation", `<main><h1>Partner documentation</h1>
+    <a href="/pricing">Pricing</a></main>`),
+  "/pricing": () => page("Pricing", `<main><h1>Pricing</h1><p>Team plan: $12 a seat.</p></main>`),
+  // The results arrive 700 ms after Enter, as from a real search API.
+  "/search": () => page("Shop search", `<main><h1>Shop search</h1>
+    <form role="search"><input type="search" aria-label="Search products"></form>
+    <ul aria-label="Results"></ul></main>
+    <script>
+      document.querySelector("form").addEventListener("submit", async event => {
+        event.preventDefault();
+        const q = document.querySelector("input").value;
+        const items = await (await fetch("/api/search?q=" + encodeURIComponent(q))).json();
+        document.querySelector("ul").innerHTML = items.map(name => "<li><a href='#'>" + name + "</a></li>").join("");
+      });
+    </script>`),
+  "/api/search": async (_other, url) => {
+    await Bun.sleep(700);
+    const q = (url.searchParams.get("q") ?? "").toLowerCase();
+    return Response.json(products.filter(name => name.toLowerCase().includes(q)));
+  },
+  "/drafts": () => page("Drafts", `<main><h1>Drafts</h1><p id="state">One draft</p>
+    <button>Delete draft</button></main>
+    <script>
+      document.querySelector("button").addEventListener("click", () => {
+        if (confirm("Delete this draft?")) document.querySelector("#state").textContent = "Draft deleted";
+      });
+    </script>`),
+  "/embed": () => page("Checkout", `<main><h1>Checkout</h1>
+    <iframe title="Coupon" src="/coupon" style="width:360px;height:120px"></iframe></main>`),
+  "/coupon": () => page("Coupon", `<label>Coupon code <input></label> <button>Apply</button> <p id="out"></p>
+    <script>
+      document.querySelector("button").addEventListener("click", () => {
+        document.querySelector("#out").textContent = "Coupon " + document.querySelector("input").value + " applied";
+      });
+    </script>`),
+  "/combobox": () => page("Shipping", `<main><h1>Shipping</h1>
+    <label id="l">Country</label>
+    <div role="combobox" aria-labelledby="l" aria-expanded="false" aria-controls="list" tabindex="0">Choose</div>
+    <ul role="listbox" id="list" hidden>
+      <li role="option">India</li><li role="option">Canada</li><li role="option">Japan</li></ul>
+    <p id="picked"></p></main>
+    <script>
+      const box = document.querySelector("[role=combobox]"), list = document.querySelector("#list");
+      box.addEventListener("click", () => { list.hidden = false; box.setAttribute("aria-expanded", "true"); });
+      list.addEventListener("click", event => {
+        box.textContent = event.target.textContent; list.hidden = true;
+        box.setAttribute("aria-expanded", "false");
+        document.querySelector("#picked").textContent = "Shipping to " + event.target.textContent;
+      });
+    </script>`),
+  "/hover": () => page("Account", `<main><h1>Account</h1>
+    <div class="host"><span>Account menu</span>
+      <div class="menu"><a href="/billing">Billing</a></div></div></main>`),
+  "/billing": () => page("Billing", `<main><h1>Billing</h1></main>`),
+  "/popup": () => page("Order", `<main><h1>Order</h1><a href="/receipt" target="_blank">Open receipt</a></main>`),
+  "/receipt": () => page("Receipt", `<main><h1>Receipt</h1><p>Order 4417, total $31.50.</p></main>`),
+  // Only the rows near the viewport exist in the DOM, as in a virtualized list.
+  "/list": () => page("Members", `<main><h1>Members</h1>
+    <div id="view" role="list" aria-label="Members" style="height:300px;overflow:auto">
+      <div id="pad" style="position:relative;height:6000px"></div></div></main>
+    <script>
+      const view = document.querySelector("#view"), pad = document.querySelector("#pad");
+      function draw() {
+        const first = Math.floor(view.scrollTop / 30);
+        pad.innerHTML = Array.from({length: 12}, (_, i) => first + i).filter(i => i < 200).map(i =>
+          '<div role="listitem" style="position:absolute;top:' + i * 30 + 'px">Member ' + (i + 1) + '</div>').join("");
+      }
+      view.addEventListener("scroll", draw); draw();
+    </script>`),
+  "/shadow": () => page("Settings", `<main><h1>Settings</h1><x-toggle></x-toggle><p id="saved"></p></main>
+    <script>
+      customElements.define("x-toggle", class extends HTMLElement {
+        connectedCallback() {
+          const root = this.attachShadow({mode: "open"});
+          root.innerHTML = "<button>Save settings</button>";
+          root.querySelector("button").addEventListener("click", () =>
+            document.querySelector("#saved").textContent = "Settings saved");
+        }
+      });
+    </script>`),
+  // A large page, for the time and token measurements.
+  "/big": () => page("Catalog", `<main><h1>Catalog</h1><ul>${Array.from({ length: 1500 }, (_, i) =>
+    `<li><a href="#p${i}">Product ${i + 1}</a> <button>Add ${i + 1}</button></li>`).join("")}</ul>
+    <p id="cart">Cart empty</p></main>
+    <script>
+      document.querySelectorAll("button").forEach(button => button.addEventListener("click", () =>
+        document.querySelector("#cart").textContent = button.textContent.replace("Add", "Cart: product")));
+    </script>`),
+};
+
+/** Starts both sites. `a` and `b` are base URLs on different ports. */
+export function startTaskSites() {
+  const ports: number[] = [];
+  const serve = (index: number) => Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const url = new URL(request.url);
+      const route = routes[url.pathname];
+      return route ? route(ports[1 - index], url) : new Response("Not found", { status: 404 });
+    },
+  });
+  const servers = [serve(0), serve(1)];
+  ports.push(...servers.map(server => server.port as number));
+  return {
+    a: `http://127.0.0.1:${ports[0]}`,
+    b: `http://127.0.0.1:${ports[1]}`,
+    stop: () => servers.forEach(server => server.stop(true)),
+  };
+}

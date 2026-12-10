@@ -1,0 +1,129 @@
+﻿// Real-page browser tasks through a thread's tools: a link to another site,
+// slow search results, confirm(), a form in a frame, an ARIA combobox, a hover
+// menu, a new tab, going back, a virtualized list, shadow DOM and a large page.
+// The fake provider runs scripted plans (ai/browser-tasks-fixture.ts) five
+// times; the check reports each task and the time and tokens per call.
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Database } from "bun:sqlite";
+import {
+  EXE, barWindowWidth, children, finish, inBackground, profileDir, ps, readLog, record,
+  sharedOverlayRequested, sharedRegion, stopTree, topLevel, waitFor, watchForeground,
+} from "./accept";
+import { startTaskSites } from "./browser-task-site";
+import { REPO } from "./lib";
+
+const ROUNDS = 5;
+const sites = startTaskSites();
+const shared = sharedOverlayRequested();
+const prompt = "Run the browser task fixtures.";
+
+type Row = { round: number; task: string; tool?: string; ms: number; tokens?: number; done?: boolean; error?: string };
+
+function assistantText(store: string): string {
+  if (!existsSync(store)) return "";
+  const db = new Database(store, { readonly: true });
+  try {
+    return db.query<{ text: string }, []>(
+      "SELECT text FROM messages WHERE role='assistant' ORDER BY rowid DESC LIMIT 1",
+    ).get()?.text ?? "";
+  } catch {
+    return "";
+  } finally {
+    db.close();
+  }
+}
+
+const median = (values: number[]) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted.length ? sorted[Math.floor((sorted.length - 1) / 2)] : NaN;
+};
+const percentile = (values: number[], p: number) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * p) - 1)];
+};
+
+function report(rows: Row[]) {
+  const finished = rows.filter(row => row.done !== undefined);
+  const calls = rows.filter(row => row.tool);
+  for (const task of [...new Set(finished.map(row => row.task))]) {
+    const runs = finished.filter(row => row.task === task);
+    const passed = runs.filter(row => row.done).length;
+    const times = runs.map(row => row.ms);
+    const failure = runs.find(row => !row.done)?.error ?? "";
+    record(`browser task ${task}`, passed === runs.length,
+      `${passed}/${runs.length} passed; median ${median(times)} ms (${Math.min(...times)}-${Math.max(...times)})` +
+      (failure ? `; ${failure.slice(0, 200)}` : ""));
+  }
+  for (const tool of [...new Set(calls.map(row => row.tool!))]) {
+    const of = calls.filter(row => row.tool === tool && !row.error);
+    if (!of.length) continue;
+    const ms = of.map(row => row.ms);
+    const tokens = of.map(row => row.tokens ?? 0);
+    console.log(`  ${tool}: ${of.length} calls; ${median(ms)} ms median (${Math.min(...ms)}-${Math.max(...ms)}); ` +
+      `${median(tokens)} tokens median, p90 ${percentile(tokens, 0.9)}`);
+  }
+}
+
+async function main(sidecar: string) {
+  const profile = profileDir("browser-tasks", "check");
+  const artifacts = join(profile, "..");
+  const log = join(artifacts, "browser-tasks.log");
+  const taskLog = join(artifacts, "browser-tasks.jsonl");
+  const store = join(profile, "Default", "jaal-ai", "jaal-ai.sqlite");
+  rmSync(log, { force: true });
+  rmSync(taskLog, { force: true });
+  mkdirSync(join(profile, "jaal-ai"), { recursive: true });
+  writeFileSync(join(profile, "jaal-ai", "settings.json"), JSON.stringify({ browserUse: true }));
+  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
+    env: {
+      ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
+      JAAL_UI_URL: "about:blank", JAAL_UI_LOG: log,
+      JAAL_AI_BROWSER_TASKS: JSON.stringify({ a: sites.a, b: sites.b, log: taskLog, rounds: ROUNDS }),
+    },
+    stdout: "ignore", stderr: "ignore",
+  });
+  const foreground = watchForeground(browser.pid, "browser tasks");
+  try {
+    const scale = Number((await waitFor("browser scale", 30_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
+    const main = await waitFor("browser window", 15_000, () =>
+      topLevel(browser.pid).find((item) => item.owner === "0"));
+    const views = () => children(main.hwnd).filter((item) => item.visible && item.className === "Zed::Window");
+    const sidebar = await waitFor("sidebar", 10_000, () => shared
+      ? sharedRegion(main.hwnd, log, "sidebar") :
+      views().find((item) => item.rect.right - item.rect.left < 300 * scale));
+    ps("postclick", sidebar.hwnd, Math.round(68 * scale), Math.round(156 * scale));
+    const bar = await waitFor("command bar", 8_000, () => shared
+      ? sharedRegion(main.hwnd, log, "command-bar") :
+      views().find((view) => Math.abs(view.rect.right - view.rect.left - barWindowWidth(log, scale)) < 4));
+    ps("postchars", bar.hwnd, prompt);
+    await waitFor("the Ask result", 10_000, () => readLog(log).includes(`ui: suggestions for "${prompt}"`));
+    ps("postkey", bar.hwnd, "down");
+    ps("postkey", bar.hwnd, "enter");
+    await waitFor("the task fixtures to finish", 12 * 60_000, () =>
+      assistantText(store).includes("Browser tasks finished.") || browser.exitCode !== null);
+  } finally {
+    if (browser.exitCode === null) stopTree(browser.pid);
+    await browser.exited;
+    foreground();
+  }
+  const rows = existsSync(taskLog)
+    ? readFileSync(taskLog, "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line) as Row)
+    : [];
+  if (!rows.length) throw new Error("The task fixtures logged nothing");
+  report(rows);
+}
+
+try {
+  const path = process.env.JAAL_AI_EXECUTABLE ?? join(REPO, "target", "release", "jaal-ai.exe");
+  if (!existsSync(path)) {
+    const build = Bun.spawn([process.execPath, "run", "build:ai"], { cwd: REPO, stdout: "inherit", stderr: "inherit" });
+    if (await build.exited !== 0) throw new Error("Could not build jaal-ai.exe");
+  }
+  await main(path);
+} catch (error) {
+  record("browser tasks", false, String(error));
+} finally {
+  sites.stop();
+}
+process.exit(finish());

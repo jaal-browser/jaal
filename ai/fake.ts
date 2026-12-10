@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { runBrowserTasks } from "./browser-tasks-fixture";
 import { CLAUDE_MODELS, claudeProtocol } from "./claude";
 import { codexProtocol } from "./codex";
 import claudeFixture from "./fixtures/claude-reply.jsonl" with { type: "text" };
@@ -59,6 +60,8 @@ export const fake: ProviderDriver = {
     // Every Ask has browser tools since #125, so a browser path must be asked
     // for: a fixture page (the browser check) or the tabs probe (main.test.ts).
     const tabsProbe = process.env.JAAL_AI_FAKE_BROWSER_TABS === "1";
+    const taskSites = process.env.JAAL_AI_BROWSER_TASKS;
+    if (taskSites && browserMcpUrl) return taskDriver(taskSites, browserMcpUrl).start(input);
     if (!fixture && !rewindFixture && !(tabsProbe && browserMcpUrl)) return recorded().start(input);
     const abort = new AbortController();
     const titles: Record<string, string> = {
@@ -179,6 +182,49 @@ async function signInJourney(
     await call(name, args).catch(() => undefined);
   }
   say("I tried to read the signed-in page.");
+}
+
+/** check-browser-tasks.ts: runs the scripted task plans against two loopback sites. */
+function taskDriver(sites: string, browserMcpUrl: string): ProviderDriver {
+  const { a, b, log, rounds } = JSON.parse(sites) as { a: string; b: string; log: string; rounds: number };
+  for (const base of [a, b]) {
+    const url = new URL(base);
+    if (url.protocol !== "http:" || url.hostname !== "127.0.0.1") throw new Error("Task sites must use loopback HTTP");
+  }
+  return {
+    start({ nativeId, emit }) {
+      const abort = new AbortController();
+      const call = async (name: string, args: object) => {
+        const response = await fetch(browserMcpUrl, {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+          body: JSON.stringify({
+            jsonrpc: "2.0", id: 1, method: "tools/call",
+            params: { name, arguments: { ...args, title: "Running a fixture task" } },
+          }),
+          signal: abort.signal,
+        });
+        const { result } = await response.json() as { result?: { isError?: boolean; content: { text?: string }[] } };
+        return { isError: !response.ok || !result || result.isError, text: result?.content[0]?.text ?? "" };
+      };
+      void (async () => {
+        emit({ kind: "session", nativeId: nativeId ?? "fixture-task-thread" });
+        emit({ kind: "turn", turnId: "fixture-task-turn" });
+        const lines = [];
+        for (let round = 1; round <= rounds; round++) lines.push(...await runBrowserTasks(call, { a, b }, log, round));
+        emit({ kind: "delta", itemId: "fixture-tasks", text: ["Browser tasks finished.", ...lines].join("\n") });
+        emit({ kind: "terminal", status: "completed" });
+      })().catch(error => {
+        if (!abort.signal.aborted) emit({ kind: "terminal", status: "failed", error: String(error) });
+      });
+      return {
+        async steer() { throw new Error("The task fixture does not support steering"); },
+        async interrupt() { emit({ kind: "terminal", status: "interrupted" }); },
+        answer() { throw new Error("The task fixture has no provider approvals"); },
+        close() { abort.abort(); },
+      };
+    },
+  };
 }
 
 // check-tab-cleanup.ts slows Clean up's answer to see the broom at work.

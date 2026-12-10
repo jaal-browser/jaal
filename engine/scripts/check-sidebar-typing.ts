@@ -143,10 +143,11 @@ try {
 
   readPage();
   await pageHasKeyboard("a second click on the page gives the page the keyboard");
-  before = current().length;
   ps("postdoubleclick", sidebar.hwnd, px(SPACE_LABEL.x) + offset.x, px(SPACE_LABEL.y) + offset.y);
-  await line("ui: space editor target", before);
-  await sleep(300);
+  // The editor logs nothing as it opens; its name field takes the keyboard.
+  await waitFor("the space editor's name to take the keyboard", 3_000, () => keyboard() === sidebar.hwnd)
+    .catch(() => undefined);
+  ps("print", main.hwnd, join(root, "space-editor-open.png"));
   const nameFocus = type("Reading");
   record("sidebar typing: the space editor gives the sidebar the keyboard",
     nameFocus === sidebar.hwnd, `keys go to ${nameFocus}, sidebar ${sidebar.hwnd}`);

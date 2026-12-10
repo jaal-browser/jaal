@@ -71,6 +71,7 @@ if (is_win) {
   jaal_sources += [
     "glass_accent_win.cc",
     "glass_accent_win.h",
+    "installed_launcher_win.h",
   ]
 }
 

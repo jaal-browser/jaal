@@ -66,12 +66,22 @@ pub(in crate::shell) struct Motion {
     pub scroll: ScrollHandle,
     /// The pressed row follows the pointer before the press becomes a drag.
     pub(super) nudge: Option<(Mark, Point<Pixels>)>,
-    /// Where a dropped row starts its spring, in window DIPs: where the card
-    /// carrying it was, so the row itself lands, as in Zen. Kept a couple of
-    /// frames in case the row is first drawn a frame late.
-    seeds: HashMap<Mark, (Point<Pixels>, u64)>,
-    /// Dropped rows that started from a seed, until the motion goes quiet.
+    /// Where a dropped row starts its spring, in window DIPs, when the frame
+    /// it was set in, and whether the card draws its flight. Kept a couple
+    /// of frames in case the row is first drawn a frame late.
+    seeds: HashMap<Mark, Seed>,
+    /// Dropped rows, until the motion goes quiet.
     seeded: HashSet<Mark>,
+    /// Dropped rows whose flight the card draws, until their springs settle.
+    /// They are laid out, hit and clicked at their places from the drop on,
+    /// so a click right after a drop finds the row where it landed.
+    carried: HashSet<Mark>,
+}
+
+struct Seed {
+    at: Point<Pixels>,
+    frame: u64,
+    carried: bool,
 }
 
 struct Slid {
@@ -112,9 +122,10 @@ impl Motion {
             self.springs.clear();
             self.seeds.clear();
             self.seeded.clear();
+            self.carried.clear();
         }
         let frame = self.frame;
-        self.seeds.retain(|_, (_, set)| *set + 3 > frame);
+        self.seeds.retain(|_, seed| seed.frame + 3 > frame);
         self.marks.clear();
         self.kinds.clear();
     }
@@ -146,10 +157,13 @@ impl Motion {
             f32::from(bounds.origin.y) - sy,
         );
         let (frame, dt) = (self.frame, self.dt);
-        if let Some((seed, _)) = self.seeds.remove(&mark) {
-            let start = point(f32::from(seed.x) - sx, f32::from(seed.y) - sy);
+        if let Some(seed) = self.seeds.remove(&mark) {
+            let start = point(f32::from(seed.at.x) - sx, f32::from(seed.at.y) - sy);
             self.springs.insert(mark, Slid::at(start, frame));
             self.seeded.insert(mark);
+            if seed.carried {
+                self.carried.insert(mark);
+            }
         }
         let slid = self
             .springs
@@ -166,6 +180,7 @@ impl Motion {
         slid.seen = frame;
         if slid.x.settled(natural.x) && slid.y.settled(natural.y) {
             *slid = Slid::at(natural, frame);
+            self.carried.remove(&mark);
         } else {
             window.request_animation_frame();
         }
@@ -173,24 +188,55 @@ impl Motion {
             px(slid.x.position - natural.x),
             px(slid.y.position - natural.y),
         );
-        slid.offset + nudge
+        if self.carried.contains(&mark) {
+            nudge
+        } else {
+            slid.offset + nudge
+        }
     }
 
     /// Starts `mark`'s spring at `at`, a window position, when it is next
     /// drawn.
     pub(super) fn seed(&mut self, mark: Mark, at: Point<Pixels>) {
-        self.seeded.remove(&mark);
-        self.seeds.insert(mark, (at, self.frame));
+        self.set_seed(mark, at, false);
     }
 
-    /// Whether `mark` was drawn from its seed: a dropped row that landed.
-    pub(super) fn landed(&self, mark: Mark) -> bool {
-        self.seeded.contains(&mark)
+    /// The same for the row the card carries: the row stays at its place,
+    /// hidden, while the card flies along its spring (`carried_at`).
+    pub(super) fn carry(&mut self, mark: Mark, at: Point<Pixels>) {
+        self.set_seed(mark, at, true);
+    }
+
+    fn set_seed(&mut self, mark: Mark, at: Point<Pixels>, carried: bool) {
+        self.seeded.remove(&mark);
+        self.carried.remove(&mark);
+        let frame = self.frame;
+        self.seeds.insert(mark, Seed { at, frame, carried });
+    }
+
+    /// A dropped row that shows at its place at once.
+    pub(super) fn land(&mut self, mark: Mark) {
+        self.carried.remove(&mark);
+        self.seeded.insert(mark);
     }
 
     /// Whether `mark` is a dropped row, landed or about to be.
     pub(in crate::shell) fn landing(&self, mark: Mark) -> bool {
         self.seeded.contains(&mark) || self.seeds.contains_key(&mark)
+    }
+
+    /// Whether the card draws `mark` now, so the row itself is hidden: its
+    /// flight hasn't started or hasn't settled.
+    pub(in crate::shell) fn in_card(&self, mark: Mark) -> bool {
+        self.carried.contains(&mark) || self.seeds.get(&mark).is_some_and(|seed| seed.carried)
+    }
+
+    /// Where the card draws `mark` on its flight, once it has started.
+    pub(super) fn carried_at(&self, mark: Mark) -> Option<Point<Pixels>> {
+        self.carried
+            .contains(&mark)
+            .then(|| self.drawn(mark).map(|bounds| bounds.origin))
+            .flatten()
     }
 
     /// Where `mark` was drawn last frame, its spring included.

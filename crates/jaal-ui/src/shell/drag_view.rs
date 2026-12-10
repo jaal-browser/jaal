@@ -355,15 +355,29 @@ impl Shell {
                 .lifted
                 .map(|at| motion::ease_out(at.elapsed().as_secs_f32() / drag::LIFT_SECS))
                 .unwrap_or(0.);
-            layer.push(self.render_card(lift, t, 1.));
+            layer.push(self.render_card(lift, t, 1., self.card_origin(lift, t)));
         }
         if let Some((lift, at, row)) = &self.drag.leaving {
-            // Until its row is drawn from here the card stays, so nothing
-            // blinks between the two.
-            let landed = row.is_some_and(|row| self.drag.motion.borrow().landed(Mark::Row(row)));
-            if !landed {
+            let mark = row.map(Mark::Row);
+            let (landing, in_card, flying) = {
+                let motion = self.drag.motion.borrow();
+                (
+                    mark.is_some_and(|mark| motion.landing(mark)),
+                    mark.is_some_and(|mark| motion.in_card(mark)),
+                    mark.and_then(|mark| motion.carried_at(mark)),
+                )
+            };
+            let settle = 1. - motion::ease_out(at.elapsed().as_secs_f32() / drag::SETTLE_SECS);
+            if let Some(origin) = flying {
+                // The row's flight into its place: the card puts its lift
+                // down on the way, and the row takes over where it lands.
+                layer.push(self.render_card(lift, settle.max(0.), 1., origin));
+            } else if in_card {
+                layer.push(self.render_card(lift, 1., 1., self.card_origin(lift, 1.)));
+            } else if !landing {
+                // No row here to land in: the card fades where it is.
                 let t = motion::ease_out((at.elapsed().as_secs_f32() / LEAVE_SECS).clamp(0., 1.));
-                layer.push(self.render_card(lift, 1. - t, 1. - t));
+                layer.push(self.render_card(lift, 1. - t, 1. - t, self.card_origin(lift, 1.)));
             }
         }
         layer
@@ -389,12 +403,17 @@ impl Shell {
 
     /// The lifted rows: the pressed one on top of the others, with how many
     /// there are. `lift_t` runs 0 to 1 as it rises.
-    fn render_card(&self, lift: &Lift, lift_t: f32, opacity: f32) -> AnyElement {
+    fn render_card(
+        &self,
+        lift: &Lift,
+        lift_t: f32,
+        opacity: f32,
+        origin: Point<Pixels>,
+    ) -> AnyElement {
         let theme = &self.theme;
         let scale = 1. + (drag::LIFT_SCALE - 1.) * lift_t.clamp(0., 1.);
         let width = f32::from(lift.size.width) * scale;
         let height = f32::from(lift.size.height) * scale;
-        let origin = self.card_origin(lift, lift_t);
         let card = &lift.card;
         let count = lift.rows.len();
         let face = div()
@@ -726,15 +745,18 @@ impl Shell {
             }
         };
         // The rows are in their places at once, so a click right after the
-        // drop finds them there. Each is drawn from where the card was and
-        // springs into its place, putting its lifted look down meanwhile.
+        // drop finds them there. The card flies the first along its spring
+        // into its place, putting its lifted look down on the way, and the
+        // others show where they landed.
+        let onto = landed.first().copied();
         for row in &landed {
             self.drag.settling.insert(*row, now);
-            if let Some(card) = card {
-                self.drag.motion.borrow_mut().seed(Mark::Row(*row), card);
+            let mut motion = self.drag.motion.borrow_mut();
+            match card.filter(|_| Some(*row) == onto) {
+                Some(card) => motion.carry(Mark::Row(*row), card),
+                None => motion.land(Mark::Row(*row)),
             }
         }
-        let onto = landed.first().copied();
         if self.layout.active_space != lift.from_space {
             if target.is_none() {
                 self.set_active_space(lift.from_space, false, cx);

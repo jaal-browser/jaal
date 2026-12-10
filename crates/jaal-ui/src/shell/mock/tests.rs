@@ -338,12 +338,12 @@ fn drawn_row(
 }
 
 #[gpui::test]
-fn a_dropped_tab_lands_from_where_the_card_was(cx: &mut TestAppContext) {
+fn a_dropped_tab_flies_in_from_the_card_and_is_clickable_at_once(cx: &mut TestAppContext) {
     if crate::motion::reduced() {
         return;
     }
     let (_mock, window) = browser(cx);
-    let [top, bottom] = window
+    let [top_tab, bottom_tab] = window
         .update(cx, |shell, _, _| {
             shell.today_tabs(shell.layout.active_space)
         })
@@ -351,25 +351,23 @@ fn a_dropped_tab_lands_from_where_the_card_was(cx: &mut TestAppContext) {
     else {
         panic!("expected two Today tabs");
     };
-    let (top, bottom) = (Dragged::Tab(top), Dragged::Tab(bottom));
+    window
+        .update(cx, |shell, _, cx| shell.activate_tab(top_tab, cx))
+        .unwrap();
+    let (top, bottom) = (Dragged::Tab(top_tab), Dragged::Tab(bottom_tab));
     // The rows slide in as the window opens; measure them once they're in.
     drawn_row(window, top, cx);
     std::thread::sleep(std::time::Duration::from_millis(700));
     let place = drawn_row(window, top, cx);
     let press = drawn_row(window, bottom, cx).center();
-    // Up past the top tab's middle, and 40 DIPs right of where it was
-    // pressed: the card is there when the button goes up. The first frame
-    // after the drop has already sprung part of the way, so the row is
-    // somewhere between there and its place, never at its place.
-    let over = gpui::point(press.x + gpui::px(40.), place.center().y - gpui::px(4.));
+    // Up past the top tab's middle and far to the right, past the row's
+    // width: the card is there when the button goes up.
+    let over = gpui::point(press.x + gpui::px(300.), place.center().y - gpui::px(4.));
     let left = Some(gpui::MouseButton::Left);
+    let nudge = press - gpui::point(gpui::px(0.), gpui::px(10.));
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     visual.simulate_mouse_down(press, gpui::MouseButton::Left, Default::default());
-    visual.simulate_mouse_move(
-        press - gpui::point(gpui::px(0.), gpui::px(10.)),
-        left,
-        Default::default(),
-    );
+    visual.simulate_mouse_move(nudge, left, Default::default());
     drawn_row(window, top, cx);
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     visual.simulate_mouse_move(over, left, Default::default());
@@ -381,14 +379,22 @@ fn a_dropped_tab_lands_from_where_the_card_was(cx: &mut TestAppContext) {
             shell.today_tabs(shell.layout.active_space)
         })
         .unwrap();
-    assert_eq!(order.first().copied().map(Dragged::Tab), Some(bottom));
+    assert_eq!(order.first(), Some(&bottom_tab));
 
-    let landing = drawn_row(window, bottom, cx);
-    let from_place = f32::from(landing.origin.x - place.origin.x);
+    // It is drawn on its way in from the card, part of the way already...
+    let flying = drawn_row(window, bottom, cx);
+    let from_place = f32::from(flying.origin.x - place.origin.x);
     assert!(
-        (10. ..=50.).contains(&from_place),
+        (100. ..=310.).contains(&from_place),
         "the dropped row starts {from_place} DIPs right of its place, under the card"
     );
+    // ...but a click on its place right away already finds it there.
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_click(place.center(), Default::default());
+    cx.run_until_parked();
+    let active = window.update(cx, |shell, _, _| shell.active).unwrap();
+    assert_eq!(active, Some(bottom_tab));
+
     std::thread::sleep(std::time::Duration::from_millis(700));
     let landed = drawn_row(window, bottom, cx);
     assert_eq!(landed.origin, place.origin);

@@ -129,14 +129,20 @@ impl Shell {
             Dragged::Node(id) | Dragged::Favorite(id) => ("node-in", id as usize).into(),
         };
         let from = 14. * self.space_shift;
-        let landing = self.drag.motion.borrow().landing(Mark::Row(dragged));
+        let (landing, in_card) = {
+            let motion = self.drag.motion.borrow();
+            let mark = Mark::Row(dragged);
+            (motion.landing(mark), motion.in_card(mark))
+        };
         row.with_animation(key, motion::arrive_row(index), move |row, t| {
             let t = if landing {
                 1.
             } else {
                 motion::row_progress(index, t)
             };
-            row.opacity(t.clamp(0., 1.))
+            // While the card flies it into place, the card is the row.
+            let shown = if in_card { 0. } else { t.clamp(0., 1.) };
+            row.opacity(shown)
                 .relative()
                 .left(px(motion::mix(from, 0., t)))
         })

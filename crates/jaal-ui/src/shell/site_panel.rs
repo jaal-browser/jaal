@@ -70,7 +70,7 @@ impl Shell {
             return;
         }
         self.close_menu(cx);
-        self.close_downloads(cx);
+        self.close_peek(false, cx);
         self.close_command_bar(false, cx);
         self.close_space_editor(cx);
         self.site_panel_open = true;

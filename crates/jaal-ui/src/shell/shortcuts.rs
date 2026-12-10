@@ -115,6 +115,7 @@ pub enum Shortcut {
     GoForward,
     Command(TabCommand),
     ShowDownloads,
+    ToggleLibraryPeek,
     OpenAsk,
     ClearBrowsingData,
     NextTab,
@@ -152,6 +153,8 @@ pub fn shortcut_for(key: Key) -> Option<Shortcut> {
         Some(Shortcut::CloseTab)
     } else if key == ctrl(VK_L) {
         Some(Shortcut::FocusAddress)
+    } else if key == ctrl_shift(VK_L) {
+        Some(Shortcut::ToggleLibraryPeek)
     } else if key == ctrl(VK_K) {
         Some(Shortcut::ToggleCommandBar)
     } else if key == plain(VK_F11) {
@@ -280,6 +283,7 @@ mod tests {
                 Shortcut::Command(TabCommand::TaskManager),
             ),
             (key(VK_J, true, false), Shortcut::OpenAsk),
+            (key(VK_L, true, true), Shortcut::ToggleLibraryPeek),
             (key(VK_DELETE, true, true), Shortcut::ClearBrowsingData),
             (key(VK_TAB, true, false), Shortcut::NextTab),
             (key(VK_NEXT, true, false), Shortcut::NextTab),

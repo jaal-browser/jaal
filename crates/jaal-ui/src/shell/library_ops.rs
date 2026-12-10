@@ -482,7 +482,7 @@ impl Shell {
 
     // The Library's window ---------------------------------------------------
 
-    fn snapshot(&self) -> Snapshot {
+    pub(super) fn snapshot(&self) -> Snapshot {
         Snapshot {
             library: self.library.clone(),
             downloads: self.downloads.clone(),
@@ -502,6 +502,7 @@ impl Shell {
 
     /// Sends the Library's window fresh records.
     pub(super) fn push_library(&mut self, cx: &mut Context<Self>) {
+        self.push_peek(cx);
         let Some(library) = &self.library_view else {
             return;
         };
@@ -539,7 +540,7 @@ impl Shell {
             return;
         }
         self.close_command_bar(false, cx);
-        self.close_downloads(cx);
+        self.close_peek(false, cx);
         self.close_menu(cx);
         self.refresh_downloads(cx);
         // History lists Chrome's history from the composer's catalog; read

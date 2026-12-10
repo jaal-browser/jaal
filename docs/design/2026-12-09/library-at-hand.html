@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library at hand</title>
+<!--
+  Two first screens for reaching the Library for a quick job without
+  opening its page: drag a download into a page, wake a Later tab, pull an
+  archived tab back. Tokens are the reference look in
+  ../reference/thread-approval.html (chrome hue 75, clay accent 42).
+  Sizes are DIPs at 1366 x 768.
+
+  ?opt=a  The sidebar becomes the Library.
+  ?opt=b  A Library peek rises from the foot; the tabs stay beside it.
+  ?state=rest | drag
+-->
+<style>
+:root {
+  --h: 75; --ha: 42;
+  --chrome-top: oklch(0.932 0.014 var(--h)); --chrome-bottom: oklch(0.9 0.02 var(--h));
+  --ink: oklch(0.27 0.012 var(--h)); --ink-2: oklch(0.47 0.018 var(--h)); --ink-3: oklch(0.56 0.02 var(--h));
+  --fill: oklch(0.35 0.04 var(--h) / 0.085); --fill-soft: oklch(0.35 0.04 var(--h) / 0.05);
+  --line: oklch(0.35 0.04 var(--h) / 0.14); --line-strong: oklch(0.35 0.04 var(--h) / 0.26);
+  --accent: oklch(0.58 0.15 var(--ha)); --accent-ink: oklch(0.47 0.14 var(--ha)); --accent-fill: oklch(0.58 0.15 var(--ha) / 0.12);
+  --ok: oklch(0.55 0.13 155);
+  --raised: #fff;
+  --raised-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.12), 0 1px 2.5px oklch(0.3 0.04 var(--h) / 0.16);
+  --card-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.16), 0 2px 10px oklch(0.3 0.04 var(--h) / 0.12);
+  --glass: oklch(0.975 0.008 var(--h) / 0.97);
+  --glass-shadow: 0 0 0 0.5px oklch(0.25 0.03 var(--h) / 0.22), 0 2px 6px oklch(0.25 0.03 var(--h) / 0.06), 0 18px 44px oklch(0.25 0.03 var(--h) / 0.2);
+  --lift-shadow: 0 0 0 0.5px oklch(0.25 0.03 var(--h) / 0.22), 0 6px 12px oklch(0.25 0.03 var(--h) / 0.12), 0 22px 44px oklch(0.25 0.03 var(--h) / 0.22);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .22 0 0 0 0 .14 0 0 0 0 .08 0 0 0 .62 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --sys: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1366px; height: 768px; overflow: hidden; background: var(--chrome-bottom); }
+body { color: var(--ink); font: 13.5px/20px var(--sys); -webkit-font-smoothing: antialiased; }
+p, h1, h2, h3 { margin: 0; }
+.ic { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.fv { width: 16px; height: 16px; flex: none; display: block; border-radius: 3.6px; object-fit: contain; }
+.t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.grow { flex: 1; }
+.num { font-variant-numeric: tabular-nums; }
+.win { position: relative; width: 1366px; height: 768px; overflow: hidden;
+  background: var(--grain),
+    radial-gradient(75% 60% at 100% 100%, oklch(0.87 0.07 calc(var(--ha) - 34) / 0.7), transparent 66%),
+    radial-gradient(70% 55% at 0% 100%, oklch(0.88 0.07 var(--ha) / 0.8), transparent 64%),
+    linear-gradient(180deg, var(--chrome-top), var(--chrome-bottom)); }
+
+/* ---------- Sidebar ---------- */
+.side { position: absolute; inset: 0 auto 0 0; width: 236px; padding: 0 8px; display: flex; flex-direction: column; }
+.top, .foot { display: flex; align-items: center; height: 44px; flex: none; }
+.ib { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 7px; color: var(--ink-2); }
+.ib.off { opacity: .4; }
+.ib.on { background: var(--fill); color: var(--ink); }
+.ib .dot { position: absolute; }
+.wb { width: 28px; height: 28px; display: grid; place-items: center; color: var(--ink-2); }
+.wb svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.url { display: flex; align-items: center; gap: 8px; height: 36px; flex: none; padding: 0 12px; border-radius: 8px; background: var(--fill); color: var(--ink-2); }
+.url b { font-weight: 500; color: var(--ink); }
+.favs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 8px; }
+.tile { height: 40px; border-radius: 10px; display: grid; place-items: center; background: oklch(1 0 0 / .5); box-shadow: inset 0 0 0 .5px var(--line); }
+.divider { display: flex; align-items: center; gap: 10px; height: 28px; flex: none; padding: 0 8px 0 12px; font-size: 12px; color: var(--ink-3); }
+.divider hr { flex: 1; height: 1px; margin: 0; border: 0; background: var(--line); }
+.row { position: relative; display: flex; align-items: center; gap: 10px; height: 36px; flex: none; padding: 0 8px 0 12px; border-radius: 8px; color: var(--ink); }
+.row.on { background: var(--raised); box-shadow: var(--raised-shadow); }
+.row .ic.fold { color: oklch(0.64 0.14 250); }
+.row .n { font-size: 12px; color: var(--ink-3); }
+.gap { height: 36px; flex: none; border-radius: 8px; box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--accent-fill); }
+.list { display: flex; flex-direction: column; gap: 2px; }
+.spaces { display: flex; align-items: center; gap: 4px; }
+.sp { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; }
+.sp i { width: 8px; height: 8px; border-radius: 50%; background: oklch(0.6 0.13 var(--c)); opacity: .5; }
+.sp.on { background: var(--fill); }
+.sp.on i { opacity: 1; width: 10px; height: 10px; border-radius: 3px; }
+
+/* ---------- Library parts shared by both ---------- */
+.search { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--fill); color: var(--ink-3); white-space: nowrap; }
+.search .ic { width: 14px; height: 14px; }
+.key { display: inline-grid; place-items: center; min-width: 20px; height: 18px; padding: 0 5px; border-radius: 5px; background: var(--fill); font-size: 11px; line-height: 14px; color: var(--ink-3); font-weight: 500; }
+.ghd { display: flex; align-items: center; gap: 6px; padding: 14px 6px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-3); }
+.ghd .more { margin-left: auto; font-weight: 400; color: var(--ink-3); display: inline-flex; align-items: center; gap: 2px; }
+.ghd .more .ic { width: 12px; height: 12px; }
+.lr { position: relative; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 6px 0 8px; border-radius: 8px; }
+.lr.hover { background: var(--fill-soft); }
+.lr .w { flex: none; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.lr .when-due { color: var(--accent-ink); }
+.lr .act { flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--raised); box-shadow: var(--raised-shadow); font-size: 12px; font-weight: 500; color: var(--ink); }
+.lr.ghosted { opacity: .35; }
+
+/* File glyphs and tiles */
+.fg { position: relative; flex: none; width: 24px; height: 30px; border-radius: 3px 8px 3px 3px; background: #fff; box-shadow: 0 0 0 .5px oklch(0.3 0.04 var(--h) / .22), 0 1px 2px oklch(0.3 0.04 var(--h) / .12); }
+.fg::after { content: ""; position: absolute; right: 0; top: 0; width: 8px; height: 8px; border-radius: 0 8px 0 3px; background: oklch(0.93 0.01 var(--h)); }
+.fg b { position: absolute; left: 2px; bottom: 3px; padding: 0 2px; border-radius: 2px; font: 700 7px/10px var(--sys); color: #fff; background: var(--c); }
+.fg.pdf { --c: #d4382c; } .fg.zip { --c: #8a6d3b; } .fg.csv { --c: #1f7a46; }
+.shot-img { display: block; width: 100%; height: 100%; background:
+  linear-gradient(#24292f 0 0) 8% 14% / 30% 6% no-repeat,
+  linear-gradient(#d0d7de 0 0) 8% 30% / 70% 4% no-repeat,
+  linear-gradient(#d0d7de 0 0) 8% 40% / 55% 4% no-repeat,
+  linear-gradient(#d0d7de 0 0) 8% 50% / 62% 4% no-repeat,
+  linear-gradient(#1f883d 0 0) 8% 78% / 22% 10% no-repeat,
+  linear-gradient(180deg, #f6f8fa 0 18%, #fff 18%); }
+.files { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ft { position: relative; height: 86px; padding: 6px; border-radius: 9px; background: oklch(1 0 0 / .6); box-shadow: inset 0 0 0 .5px var(--line); display: flex; flex-direction: column; gap: 4px; }
+.ft.new { background: var(--raised); box-shadow: var(--raised-shadow); }
+.ft .art { flex: 1; min-height: 0; display: grid; place-items: center; border-radius: 5px; background: var(--fill-soft); overflow: hidden; }
+.ft .nm { font-size: 11.5px; line-height: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ft .bar { position: absolute; left: 6px; right: 6px; bottom: 3px; height: 3px; border-radius: 2px; background: var(--fill); }
+.ft .bar i { display: block; height: 100%; width: 62%; border-radius: 2px; background: var(--accent); }
+.ft .dot { position: absolute; right: 6px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px #fff; }
+.ft.ghosted { opacity: .35; }
+
+/* ---------- Option A: the sidebar is the Library ---------- */
+.lhead { display: flex; align-items: center; gap: 6px; height: 36px; margin-top: 6px; padding: 0 2px; }
+.lhead h2 { font: 600 14px/20px var(--sys); }
+
+/* ---------- Option B: the peek ---------- */
+.peek { position: absolute; z-index: 10; left: 244px; bottom: 16px; width: 380px; border-radius: 14px; background: var(--glass); box-shadow: var(--glass-shadow); padding: 10px; display: flex; flex-direction: column; }
+.peek.fade { opacity: .0; transform: translateY(8px); }
+.peek .ph { display: flex; align-items: center; gap: 8px; }
+.seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--fill-soft); margin-top: 8px; }
+.seg span { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; border-radius: 6px; color: var(--ink-2); font-size: 12.5px; }
+.seg span .ic { width: 14px; height: 14px; }
+.seg span.on { background: var(--raised); box-shadow: var(--raised-shadow); color: var(--ink); font-weight: 600; }
+.seg span i { font-style: normal; font-weight: 400; font-size: 11px; color: var(--ink-3); }
+.pfoot { display: flex; align-items: center; gap: 8px; margin: 8px -10px -10px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); border-radius: 0 0 14px 14px; }
+.pfoot a { margin-left: auto; color: var(--ink-2); display: inline-flex; align-items: center; gap: 4px; }
+
+/* ---------- Page: a GitHub issue with its own drop box ---------- */
+.page { position: absolute; left: 236px; top: 8px; right: 8px; bottom: 8px; border-radius: 10px; overflow: hidden; background: #fff; box-shadow: var(--card-shadow); font: 14px/21px -apple-system, "Segoe UI", system-ui, sans-serif; color: #1f2328; }
+.g-head { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px; background: #f6f8fa; border-bottom: 1px solid #d1d9e0; }
+.g-head .fv { width: 24px; height: 24px; }
+.g-head b { font-weight: 600; }
+.g-head span.s { color: #59636e; margin: 0 2px; }
+.g-tabs { display: flex; gap: 8px; height: 44px; align-items: flex-end; padding: 0 24px; background: #f6f8fa; border-bottom: 1px solid #d1d9e0; }
+.g-tabs span { padding: 0 8px 10px; }
+.g-tabs span.on { box-shadow: inset 0 -2px 0 #fd8c73; font-weight: 600; }
+.g-body { width: 760px; margin: 0 0 0 auto; padding: 24px 64px 24px 0; }
+.g-body h1 { font-size: 20px; line-height: 28px; font-weight: 600; margin-bottom: 16px; }
+.g-lbl { font-weight: 600; font-size: 14px; margin: 0 0 6px; }
+.g-in { height: 36px; padding: 0 12px; display: flex; align-items: center; border-radius: 6px; box-shadow: inset 0 0 0 1px #d1d9e0; margin-bottom: 16px; }
+.g-box { border-radius: 6px; box-shadow: inset 0 0 0 1px #d1d9e0; overflow: hidden; }
+.g-box .bar { display: flex; gap: 16px; height: 40px; align-items: center; padding: 0 12px; border-bottom: 1px solid #d1d9e0; background: #f6f8fa; font-size: 13px; color: #59636e; }
+.g-box .bar b { color: #1f2328; font-weight: 600; }
+.g-box .ta { height: 180px; padding: 10px 12px; }
+.g-box .ta p { margin: 0 0 8px; }
+.g-box .drop { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-top: 1px dashed #d1d9e0; background: #f6f8fa; font-size: 12px; color: #59636e; }
+.g-box.over { box-shadow: inset 0 0 0 2px #0969da; }
+.g-box.over .ta { background: #ddf4ff80; }
+.g-box.over .drop { border-top: 1px dashed #0969da; color: #0969da; background: #ddf4ff; }
+.g-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.g-btn { height: 32px; padding: 0 16px; border-radius: 6px; display: inline-flex; align-items: center; font-weight: 600; font-size: 14px; background: #f6f8fa; box-shadow: inset 0 0 0 1px #d1d9e0; }
+.g-btn.go { background: #1f883d; color: #fff; box-shadow: none; }
+
+/* The lifted thing under the pointer */
+.lift { position: absolute; z-index: 20; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 12px 0 10px; border-radius: 10px; background: #fff; box-shadow: var(--lift-shadow); transform: rotate(-2deg); color: var(--ink); font: 13.5px/20px var(--sys); white-space: nowrap; }
+.lift.tab { height: 36px; }
+.lift .mt { font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.cursor { position: absolute; z-index: 21; display: flex; align-items: flex-start; }
+.cursor svg { width: 18px; height: 18px; filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .3)); }
+.cursor span { margin: 14px 0 0 -2px; height: 18px; padding: 0 7px; border-radius: 4px; background: #fff; color: #1f2328; font: 12px/18px var(--sys); box-shadow: 0 0 0 1px #8c959f, 0 1px 3px rgb(0 0 0 / .2); }
+</style>
+</head>
+<body>
+<script>
+const q = new URLSearchParams(location.search);
+const OPT = q.get('opt') === 'b' ? 'b' : 'a';
+const DRAG = q.get('state') === 'drag';
+const ICO = new Set(['mail.google.com', 'docs.google.com', 'calendar.google.com']);
+const FAV = (h) => `<img class="fv" src="../2026-12-08/a7b-rewind/fav/${h}.${ICO.has(h) ? 'ico' : 'png'}" alt="">`;
+const P = {
+  side: '<rect x="2" y="3" width="12" height="10" rx="2.2"/><path d="M6.2 3v10"/>',
+  back: '<path d="M9.8 3.5 5.3 8l4.5 4.5"/>', fwd: '<path d="M6.2 3.5 10.7 8l-4.5 4.5"/>',
+  reload: '<path d="M12.6 8.4A4.7 4.7 0 1 1 11.2 4.6M12.4 2.6v2.6H9.8"/>',
+  plus: '<path d="M8 3.2v9.6M3.2 8h9.6"/>',
+  library: '<rect x="2.4" y="3" width="3" height="10" rx=".9"/><rect x="6.4" y="3" width="3" height="10" rx=".9"/><path d="m9.2 4.7 2.2-.6c.4-.1.8.1.9.5l2 7.3c.1.4-.1.8-.5.9l-2.2.6c-.4.1-.8-.1-.9-.5l-2-7.3c-.1-.4.1-.8.5-.9z"/>',
+  download: '<path d="M8 2.8v7.4M4.9 7.3 8 10.4l3.1-3.1M3.2 12.8h9.6"/>',
+  clock: '<circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.3"/>',
+  archive: '<rect x="2.4" y="3" width="11.2" height="3" rx="1"/><path d="M3.4 6v5.6c0 .8.6 1.4 1.4 1.4h6.4c.8 0 1.4-.6 1.4-1.4V6M6.6 8.6h2.8"/>',
+  history: '<path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8M2.6 2.8v2.6h2.6M8 5.2V8l2 1.2"/>',
+  search: '<circle cx="7.2" cy="7.2" r="4.3"/><path d="m10.4 10.4 3 3"/>',
+  expand: '<path d="M9.4 2.8h3.8v3.8M13.2 2.8 9 7M6.6 13.2H2.8V9.4M2.8 13.2 7 9"/>',
+  folder: '<path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5v6.6c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="currentColor" stroke="none"/>',
+  clip: '<path d="m12.2 7.6-4.5 4.5a2.8 2.8 0 0 1-4-4l4.8-4.8a1.9 1.9 0 0 1 2.7 2.7L6.5 10.7a.9.9 0 0 1-1.3-1.3l4.3-4.3"/>',
+  drag: '<circle cx="6" cy="4" r=".7"/><circle cx="10" cy="4" r=".7"/><circle cx="6" cy="8" r=".7"/><circle cx="10" cy="8" r=".7"/><circle cx="6" cy="12" r=".7"/><circle cx="10" cy="12" r=".7"/>',
+};
+const I = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 16 16">${P[n]}</svg>`;
+
+const TOPBAR = `<div class="top"><span class="ib">${I('side')}</span><span class="ib">${I('back')}</span><span class="ib off">${I('fwd')}</span><span class="ib">${I('reload')}</span><span class="grow"></span>
+  <span class="wb"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></span><span class="wb"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.5"/></svg></span><span class="wb"><svg viewBox="0 0 10 10"><path d="m.5.5 9 9M9.5.5l-9 9"/></svg></span></div>`;
+const URLBAR = `<div class="url"><span class="t"><b>github.com</b>/jaal-browser/jaal/issues/new</span></div>`;
+const FAVS = `<div class="favs">${['github.com', 'mail.google.com', 'calendar.google.com', 'docs.google.com', 'youtube.com', 'claude.ai'].map((h) => `<span class="tile">${FAV(h)}</span>`).join('')}</div>`;
+const FOOT = (on) => `<div class="foot"><span class="ib${on ? ' on' : ''}">${I('library')}</span><span class="grow"></span>
+  <div class="spaces"><span class="sp on" style="--c:42"><i></i></span><span class="sp" style="--c:250"><i></i></span><span class="sp" style="--c:155"><i></i></span></div>
+  <span class="grow"></span><span class="ib">${I('plus')}</span></div>`;
+
+const FILES = [
+  ['img', 'favicon-bug.png', true], ['pdf', 'Q3-review.pdf'], ['zip', 'fixtures.zip', false, true],
+];
+const fileTile = ([k, nm, isNew, running], i) => {
+  const art = k === 'img' ? `<span class="shot-img"></span>` : `<span class="fg ${k}"><b>${k.toUpperCase()}</b></span>`;
+  const cls = i === 0 ? (DRAG && OPT === 'a' ? ' ghosted' : ' new') : '';
+  return `<div class="ft${cls}"><div class="art">${art}</div><div class="nm">${nm}</div>${running ? '<div class="bar"><i></i></div>' : ''}${isNew && !(DRAG && OPT === 'a') ? '<i class="dot"></i>' : ''}</div>`;
+};
+const LATER = [
+  ['github.com', 'Fix flaky login test · PR #214', 'Today 5 PM', true],
+  ['docs.google.com', 'Lecture 14 slides', 'Fri'],
+  ['amazon.com', 'GRE prep books', 'Mon'],
+];
+const ARCHIVE = [
+  ['en.wikipedia.org', 'A survey of TLB designs', '2 h'],
+  ['vercel.com', 'Pricing · Vercel', '5 h'],
+  ['github.com', 'ardia/sidebar.rs', 'Yesterday'],
+];
+const lrow = ([h, t, w, due], hover, act, ghost) => `<div class="lr${hover ? ' hover' : ''}${ghost ? ' ghosted' : ''}">${FAV(h)}<span class="t">${t}</span>${hover ? `<span class="act">${act}</span>` : `<span class="w${due ? ' when-due' : ''}">${w}</span>`}</div>`;
+
+const libBody = (compact) => `
+  <div class="ghd">${I('download')}Downloads<span class="more">All ${I('fwd')}</span></div>
+  <div class="files">${FILES.map(fileTile).join('')}</div>
+  <div class="ghd">${I('clock')}Later<span class="more">3 ${I('fwd')}</span></div>
+  ${LATER.map((r, i) => lrow(r, i === 0 && !DRAG, 'Wake now')).join('')}
+  <div class="ghd">${I('archive')}Archive<span class="more">All ${I('fwd')}</span></div>
+  ${ARCHIVE.slice(0, compact ? 2 : 3).map((r, i) => lrow(r, false, 'Restore', DRAG && OPT === 'b' && i === 0)).join('')}`;
+
+function sideA() {
+  return `<aside class="side">${TOPBAR}${URLBAR}
+    <div class="lhead"><span class="ib">${I('back')}</span><h2>Library</h2><span class="grow"></span><span class="ib" title="Open the whole Library">${I('expand')}</span></div>
+    <div class="search">${I('search')}<span class="t">Search the Library</span></div>
+    ${libBody(false)}
+    <span class="grow"></span>${FOOT(true)}</aside>`;
+}
+
+function sideB() {
+  const today = DRAG
+    ? `<div class="row on">${FAV('github.com')}<span class="t">New issue · jaal-browser/jaal</span></div>
+       <div class="gap"></div>
+       <div class="row">${FAV('mail.google.com')}<span class="t">Inbox (3) · Gmail</span></div>`
+    : `<div class="row on">${FAV('github.com')}<span class="t">New issue · jaal-browser/jaal</span></div>
+       <div class="row">${FAV('mail.google.com')}<span class="t">Inbox (3) · Gmail</span></div>`;
+  return `<aside class="side">${TOPBAR}${URLBAR}${FAVS}
+    <div class="row">${I('folder', 'fold')}<span class="t">Thesis</span><span class="n">6</span></div>
+    <div class="row">${I('folder', 'fold')}<span class="t">jaal</span><span class="n">4</span></div>
+    <div class="divider"><span>Today</span><hr></div>
+    <div class="list">${today}
+      <div class="row">${FAV('docs.google.com')}<span class="t">Q3 review notes</span></div>
+      <div class="row">${FAV('developer.mozilla.org')}<span class="t">DataTransfer · MDN</span></div>
+    </div>
+    <span class="grow"></span>${FOOT(true)}</aside>`;
+}
+
+function peek() {
+  return `<div class="peek${DRAG ? ' fade' : ''}">
+    <div class="search">${I('search')}<span class="t">Search the Library</span><span class="key">Ctrl</span><span class="key">J</span></div>
+    ${libBody(true)}
+    <div class="pfoot">${I('drag')}Drag anything out<a>Open Library ${I('expand')}</a></div></div>`;
+}
+
+const page = `<main class="page">
+  <div class="g-head">${FAV('github.com')}<span><span class="s">jaal-browser</span>/<b>jaal</b></span></div>
+  <div class="g-tabs"><span>Code</span><span class="on">Issues</span><span>Pull requests</span><span>Actions</span></div>
+  <div class="g-body">
+    <h1>Create new issue</h1>
+    <div class="g-lbl">Add a title</div>
+    <div class="g-in">Favicon disappears after the tab sleeps</div>
+    <div class="g-lbl">Add a description</div>
+    <div class="g-box${DRAG && OPT === 'a' ? ' over' : ''}">
+      <div class="bar"><b>Write</b><span>Preview</span></div>
+      <div class="ta"><p>Open a pinned tab, let it sleep for ten minutes, then wake it.</p><p>The favicon comes back as the globe. Screenshot:</p></div>
+      <div class="drop">${I('clip')}${DRAG && OPT === 'a' ? 'Drop to attach favicon-bug.png' : 'Paste, drop, or click to add files'}</div>
+    </div>
+    <div class="g-foot"><span class="g-btn">Cancel</span><span class="g-btn go">Create</span></div>
+  </div></main>`;
+
+let lifted = '';
+if (DRAG && OPT === 'a') {
+  lifted = `<div class="lift" style="left:640px;top:372px"><span style="width:40px;height:30px;border-radius:5px;overflow:hidden;box-shadow:0 0 0 .5px var(--line-strong)"><span class="shot-img"></span></span><span><div>favicon-bug.png</div><div class="mt">412 KB</div></span></div>
+    <div class="cursor" style="left:728px;top:394px"><svg viewBox="0 0 16 16"><path d="M3 1.5v11.2l3-2.7 2 4.4 1.8-.8-2-4.3h4z" fill="#fff" stroke="#000" stroke-width=".9"/></svg><span>+ Copy</span></div>`;
+}
+if (DRAG && OPT === 'b') {
+  lifted = `<div class="lift tab" style="left:30px;top:352px">${FAV('en.wikipedia.org')}<span>A survey of TLB designs</span></div>
+    <div class="cursor" style="left:120px;top:362px"><svg viewBox="0 0 16 16"><path d="M3 1.5v11.2l3-2.7 2 4.4 1.8-.8-2-4.3h4z" fill="#fff" stroke="#000" stroke-width=".9"/></svg></div>`;
+}
+
+document.body.innerHTML = `<div class="win">${OPT === 'a' ? sideA() : sideB() + peek()}${page}${lifted}</div>`;
+</script>
+</body>
+</html>

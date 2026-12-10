@@ -23,6 +23,8 @@ import {
   sharedRegion,
   finish,
   inBackground,
+  libraryPeek,
+  openLibraryFromPeek,
   profileDir,
   ps,
   readLog,
@@ -91,16 +93,24 @@ try {
   );
 
   // The Library's button: the foot's first, 6 DIPs in from the sidebar's
-  // padding.
+  // padding. It opens the peek over the sidebar's corner.
   const before = views().length;
   const side = sidebar();
   ps("postclick", side.hwnd, px(10 + 6 + 14), px(height - 21));
+  const peeked = await waitFor("the peek", 5_000, () => readLog(log).includes("ui: library peek opened (Recent)")).catch(() => false);
+  const peek = await waitFor("the peek's panel", 5_000, () => libraryPeek(main.hwnd, log, scale, shared)).catch(() => undefined);
+  record(
+    "library: its button opens the Library peek",
+    peeked === true && peek !== undefined,
+    peek ? `peek panel bottom at ${peek.bottom}` : "no peek",
+  );
+  await openLibraryFromPeek(main.hwnd, log, scale, shared);
   const opened = await waitFor("the library", 5_000, () => readLog(log).includes("ui: library opened")).catch(() => false);
   const library = await waitFor("the Library window beside the sidebar", 5_000, () =>
     shared ? sharedRegion(main.hwnd, log, "library") : views().find((v) => v.hwnd !== side.hwnd && v.rect.left >= side.rect.right - 2),
   ).catch(() => undefined);
   record(
-    "library: its button opens the Library as a window over the page, beside the sidebar",
+    "library: the peek's Open Library opens the Library as a window over the page, beside the sidebar",
     opened === true && library !== undefined && library.rect.left >= side.rect.right - 2 &&
       views().length === before + (shared ? 0 : 1),
     library ? `over the page at ${library.rect.left},${library.rect.top}` : `${views().length} views, ${before} before`,
@@ -153,7 +163,9 @@ try {
   );
 
   // Last, so no subsequent visit adds this page back to History.
+  // The button opens the peek at Recent; its Open Library opens History.
   ps("postclick", sidebar().hwnd, px(10 + 6 + 14), px(height - 21));
+  await openLibraryFromPeek(main.hwnd, log, scale, shared);
   const reopened = await waitFor("the Library again", 5_000, () =>
     shared ? sharedRegion(main.hwnd, log, "library") : views().find((v) => v.hwnd !== sidebar().hwnd && v.rect.left >= sidebar().rect.right - 2),
   );

@@ -540,7 +540,7 @@ impl Shell {
                 if !window.is_window_active() {
                     this.close_site_panel(cx);
                     this.close_menu(cx);
-                    this.close_downloads(cx);
+                    this.close_inline_peek(cx);
                     // A drag can't outlive the window's focus, and Ctrl+W from
                     // the page closes its own tab, not rows picked earlier.
                     this.finish_drag(false, cx);

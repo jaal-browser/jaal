@@ -163,7 +163,9 @@ try {
   );
 
   // Last, so no subsequent visit adds this page back to History.
+  // The button opens the peek at Recent; its Open Library opens History.
   ps("postclick", sidebar().hwnd, px(10 + 6 + 14), px(height - 21));
+  await openLibraryFromPeek(main.hwnd, log, scale, shared);
   const reopened = await waitFor("the Library again", 5_000, () =>
     shared ? sharedRegion(main.hwnd, log, "library") : views().find((v) => v.hwnd !== sidebar().hwnd && v.rect.left >= sidebar().rect.right - 2),
   );

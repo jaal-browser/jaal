@@ -46,12 +46,13 @@ function checkInstall() {
     console.log(`SKIP jaal on the PATH: ${OUT} is not a Velopack install; using ${cli}`);
     return;
   }
-  const where = Bun.spawnSync(["where.exe", "jaal"], {
-    env: { ...process.env, PATH: newTerminalPath() }, stdout: "pipe", stderr: "pipe",
-  });
+  // Windows names it Path; a second PATH key would lose to the inherited one.
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PATH"));
+  const path = newTerminalPath();
+  const where = Bun.spawnSync(["where.exe", "jaal"], { env: { ...inherited, Path: path }, stdout: "pipe", stderr: "pipe" });
   const found = where.stdout.toString().split(/\r?\n/)[0]?.trim() ?? "";
   if (!found || !existsSync(shipped) || !readFileSync(found).equals(readFileSync(shipped))) {
-    throw new Error(`A new terminal resolves jaal to ${found || "nothing"}, not a copy of ${shipped}`);
+    throw new Error(`A new terminal resolves jaal to ${found || "nothing"}, not a copy of ${shipped}. Path: ${path}`);
   }
   cli = found;
   record("jaal on the PATH", true, `a new terminal runs ${found}`);

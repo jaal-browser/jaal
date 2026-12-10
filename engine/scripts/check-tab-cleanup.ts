@@ -45,6 +45,9 @@ const DEFAULT_PAGES = [
 const defaultUrl = ([host, title]: readonly [string, string]) =>
   `http://${host}:${fixture.port}/t/${encodeURIComponent(title)}`;
 
+// Enough for the model's answer, the tabs' way to their folders and the result.
+const SWEEP_FRAMES = 50;
+
 type DefaultRun = {
   log: string;
   layout: () => Layout | undefined;
@@ -52,13 +55,14 @@ type DefaultRun = {
   click: (label: string) => Promise<void>;
   shown: (label: string) => Promise<number[]>;
   image: (name: string) => Promise<void>;
+  clickFrames: (label: string, name: string) => Promise<void>;
 };
 
 /** A click on Clean up with nothing for rules or the model to move: the
  * sites' tabs go into two folders, the copy into the Library, Put back
- * returns one tab and Undo the rest. Then the options, rules and editor, for their
- * screenshots. */
-async function defaultCleanup({ log, layout, before, click, shown, image }: DefaultRun) {
+ * returns one tab and Undo the rest. Then a second run in frames, and the
+ * options, rules and editor, for their screenshots. */
+async function defaultCleanup({ log, layout, before, click, shown, image, clickFrames }: DefaultRun) {
   const folder = (saved: Layout | undefined, title: string) =>
     saved?.spaces[0]?.pinned.find((node) => node.title === title);
   await click("Clean up");
@@ -88,11 +92,16 @@ async function defaultCleanup({ log, layout, before, click, shown, image }: Defa
   });
   await image("put-back");
   await click("Undo");
-  await waitFor("undo puts the other tabs back in Today", 10_000, () => {
+  const undone = () => waitFor("undo puts the other tabs back in Today", 10_000, () => {
     const saved = layout();
     return saved && !folder(saved, "Notes") && !folder(saved, "Docs")
       && saved.tabs.length === before.tabs.length && saved.tabs.every((tab) => tab.kind === "today" && tab.id === 1);
   });
+  await undone();
+  await clickFrames("Clean up", "sweep");
+  await shown("See what moved");
+  await click("Undo");
+  await undone();
   await click("Clean up options");
   await waitFor("cleanup menu opens", 5_000, () => readLog(log).includes("ui: cleanup menu toggled"));
   await image("options");
@@ -216,6 +225,14 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
       logStart = readLog(log).length;
       ps("postclick", sidebar.hwnd, Math.round(x * scale), Math.round(y * scale));
     }
+    /** The animation a click starts, as `<variant>-<name>-0.png` and on. */
+    async function clickFrames(label: string, name: string) {
+      const [x, y] = await shown(label);
+      logStart = readLog(log).length;
+      const times = ps("postclickseries", main.hwnd, sidebar.hwnd, Math.round(x * scale), Math.round(y * scale),
+        join(root, `${variant}-${name}`), SWEEP_FRAMES);
+      console.log(`${variant}-${name} frames at ${times} ms`);
+    }
     async function image(name: string) {
       await sleep(220);
       const path = join(root, `${variant}-${name}.png`);
@@ -223,7 +240,7 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
       console.log(path);
     }
     if (tidy) {
-      await defaultCleanup({ log, layout, before, click, shown, image });
+      await defaultCleanup({ log, layout, before, click, shown, image, clickFrames });
       await closeDevToolsBrowser(profile);
       const exited = await Promise.race([browser.exited.then(() => true), sleep(15_000).then(() => false)]);
       if (!exited) throw new Error("Browser did not shut down");

@@ -356,16 +356,20 @@ impl Shell {
                     shell.cleanup.panel = None;
                     shell.hold_rows();
                     cx.notify();
-                }),
+                })
+                .px(px(space::S3)),
             )
             .when(any, |footer| {
-                footer.child(self.cleanup_button_styled(
-                    "cleanup-apply",
-                    "Clean up",
-                    CleanupButtonStyle::Primary,
-                    cx,
-                    |shell, _, cx| shell.apply_cleanup(cx),
-                ))
+                footer.child(
+                    self.cleanup_button_styled(
+                        "cleanup-apply",
+                        "Clean up",
+                        CleanupButtonStyle::Primary,
+                        cx,
+                        |shell, _, cx| shell.apply_cleanup(cx),
+                    )
+                    .px(px(space::S3)),
+                )
             })
             .into_any_element()
     }

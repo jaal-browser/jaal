@@ -100,7 +100,8 @@ impl Shell {
                         .flex()
                         .flex_none()
                         .items_center()
-                        .gap(px(crate::theme::space::S1))
+                        // Room for the broom to swing beside its words.
+                        .gap(px(crate::theme::space::S2))
                         .text_color(theme.ink_2)
                         .child(self.render_sweeping_broom())
                         .child("Cleaning up")

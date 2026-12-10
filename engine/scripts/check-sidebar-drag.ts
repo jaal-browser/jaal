@@ -29,11 +29,11 @@ type Node = { kind: "item" | "folder"; id: number; url?: string; title: string; 
 type Layout = { favorites: { url: string }[]; spaces: { pinned: Node[] }[] };
 
 // The sidebar in DIPs, 236 wide, with one row of favorites: the lists start
-// 56 DIPs lower than with none (10 above the 44 DIP tiles, 2 below).
+// 64 DIPs lower than with none (10 above the 52 DIP tiles, 2 below).
 const X = 100;
-const LABEL = 157;
-const READING = 186;
-const TODAY_FIRST = 282;
+const LABEL = 165;
+const READING = 194;
+const TODAY_FIRST = 290;
 const ROW = 36;
 
 /// The first entry of a menu opened at `y`: 5 DIPs of padding, 28 DIP rows.
@@ -105,8 +105,9 @@ async function check(theme: "light" | "dark") {
     const dropped = /ui: dropped 1 rows on TodayTab/.test(readLog(log)) && /TabMoved/.test(readLog(log));
     record(name("dragging a Today tab up moves it there"), dropped, dropped ? "the engine moved the tab" : "no drop on a Today tab in the log");
 
-    // Esc while carrying b puts it back.
-    ps("postdraghold", hwnd(), px(X), px(TODAY_FIRST + ROW), px(X), px(TODAY_FIRST + 3 * ROW));
+    // Esc while carrying b puts it back. The hold ends off c's middle, where
+    // resting would arm a folder instead of showing the gap.
+    ps("postdraghold", hwnd(), px(X), px(TODAY_FIRST + ROW), px(X), px(TODAY_FIRST + 3 * ROW - 12));
     await sleep(300);
     screenshot("dragging");
     ps("postkey", hwnd(), "esc");
@@ -137,10 +138,13 @@ async function check(theme: "light" | "dark") {
     record(name("Ctrl+click selects three tabs"), selected === "3", `${selected ?? "no"} rows selected`);
     screenshot("selected");
 
-    ps("postright", hwnd(), px(X), px(TODAY_FIRST + 2 * ROW));
+    // The first selected row, so the menu opens below the pointer even in
+    // the Depot runner's 524 DIP window: from the third, its 159 DIPs pass
+    // the sidebar's bottom edge and it flips up over the rows.
+    ps("postright", hwnd(), px(X), px(TODAY_FIRST));
     await settle();
     screenshot("selection-menu");
-    ps("postclick", hwnd(), px(X), px(firstEntry(TODAY_FIRST + 2 * ROW)));
+    ps("postclick", hwnd(), px(X), px(firstEntry(TODAY_FIRST)));
     await settle();
     ps("postkey", hwnd(), "enter");
     await settle();

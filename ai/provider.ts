@@ -8,7 +8,8 @@ export type ProviderEvent =
   | { kind: "delta"; text: string; itemId: string }
   | { kind: "approval"; requestId: string; title: string; detail: string }
   | { kind: "resolved"; requestId: string }
-  | { kind: "tool"; itemId: string; title: string; status: "running" | "completed" | "failed" }
+  /** One step of a turn: a search, a page read, a command. `url` gives the line its site's icon. */
+  | { kind: "tool"; itemId: string; title: string; url?: string; status: "running" | "completed" | "failed" }
   | { kind: "terminal"; status: Terminal; error?: string; errorKind?: ErrorKind; resetsAt?: number };
 
 export interface ProviderTurn {

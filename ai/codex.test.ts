@@ -82,6 +82,56 @@ test("one SQLite thread keeps the provider ID, reply and close state across runs
   }
 });
 
+test("Codex web steps become one line each, and a turn that ends settles the open one", () => {
+  const events: ProviderEvent[] = [];
+  const protocol = codexProtocol(() => {}, (event) => events.push(event));
+  protocol.session("fixture-thread");
+  const turn = { threadId: "fixture-thread", turnId: "fixture-turn" };
+  const item = (method: string, item: Frame) => protocol.ingest(encoder.encode(line({ method, params: { ...turn, item } })));
+  protocol.ingest(encoder.encode(line({ method: "turn/started", params: { threadId: turn.threadId, turn: { id: turn.turnId } } })));
+  item("item/started", { id: "a", type: "webSearch", query: "", action: null });
+  item("item/completed", { id: "a", type: "webSearch", query: "workers pricing", action: { type: "search", query: "workers pricing" } });
+  item("item/completed", { id: "b", type: "webSearch", action: { type: "openPage", url: "https://www.vercel.com/pricing" } });
+  item("item/completed", { id: "c", type: "commandExecution", command: "rm -rf /", status: "declined" });
+  item("item/completed", { id: "d", type: "reasoning", summary: [] });
+  item("item/started", { id: "e", type: "mcpToolCall", server: "github", tool: "search_issues" });
+  item("item/started", { id: "f", type: "mcpToolCall", server: "jaal", tool: "act" });
+  item("item/started", { id: "g", type: "commandExecution", command: "ls" });
+  protocol.finish({ kind: "terminal", status: "interrupted" });
+  expect(events.filter((event) => event.kind === "tool")).toEqual([
+    { kind: "tool", itemId: "a", title: "Searching the web", status: "running" },
+    { kind: "tool", itemId: "a", title: "Searched for \u201cworkers pricing\u201d", status: "completed" },
+    { kind: "tool", itemId: "b", title: "Read vercel.com", url: "https://www.vercel.com/pricing", status: "completed" },
+    { kind: "tool", itemId: "c", title: "Ran rm -rf /", status: "failed" },
+    { kind: "tool", itemId: "e", title: "github: search_issues", status: "running" },
+    { kind: "tool", itemId: "g", title: "Running ls", status: "running" },
+    { kind: "tool", itemId: "e", title: "github: search_issues", status: "failed" },
+    { kind: "tool", itemId: "g", title: "Ran ls", status: "failed" },
+  ]);
+  expect(events.at(-1)).toEqual({ kind: "terminal", status: "interrupted" });
+});
+
+test("the store keeps each step and the exact text a run sent", () => {
+  const store = new Store(":memory:");
+  try {
+    const pages = [{ title: "Pricing", url: "https://vercel.com/pricing" }];
+    store.begin("local", 2, "run-1", "Compare", "codex", { model: "gpt-6.2-sol", text: "Compare\n\n[pages]", pages });
+    store.record("local", "run-1", { kind: "tool", itemId: "a", title: "Searching the web", status: "running" });
+    store.record("local", "run-1", { kind: "tool", itemId: "a", title: "Searched for \u201cx\u201d", status: "completed" });
+    store.record("local", "run-1", { kind: "tool", itemId: "b", title: "Reading vercel.com", url: "https://vercel.com", status: "running" });
+    store.record("local", "run-1", { kind: "terminal", status: "failed", error: "Lost" });
+    expect(store.db.query("SELECT item_id,title,url,status FROM steps ORDER BY rowid").all()).toEqual([
+      { item_id: "a", title: "Searched for \u201cx\u201d", url: null, status: "completed" },
+      { item_id: "b", title: "Reading vercel.com", url: "https://vercel.com", status: "failed" },
+    ]);
+    expect(JSON.parse(store.db.query<{ sent: string }, []>("SELECT sent FROM runs").get()!.sent))
+      .toEqual({ model: "gpt-6.2-sol", text: "Compare\n\n[pages]", pages });
+    expect(store.db.query("SELECT model FROM threads").get()).toEqual({ model: "gpt-6.2-sol" });
+  } finally {
+    store.db.close();
+  }
+});
+
 test("Ask reuses its warmed Codex process and reconnects after it exits", async () => {
   const server = `
     import { createInterface } from "node:readline";

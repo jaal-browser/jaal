@@ -5,6 +5,8 @@ use std::{
 
 use anyhow::{Context, Result};
 use util::ResultExt;
+
+use super::SafeHwnd;
 use windows::Win32::{
     Foundation::HWND,
     Graphics::Dwm::{DWM_TIMING_INFO, DwmFlush, DwmGetCompositionTimingInfo},
@@ -21,6 +23,43 @@ static QPC_TICKS_PER_SECOND: LazyLock<u64> = LazyLock::new(|| {
 
 const VSYNC_INTERVAL_THRESHOLD: Duration = Duration::from_millis(1);
 const DEFAULT_VSYNC_INTERVAL: Duration = Duration::from_micros(16_666); // ~60Hz
+
+// jaal: frames on demand, after Ardia's `fast/frame_schedule.rs`. Upstream
+// invalidated every window at every vblank, so an idle sidebar still woke
+// the browser's UI thread 60 or more times a second. A window now asks for
+// a frame with `schedule_frame`, and the VSync thread sleeps until one does.
+pub(crate) static FRAME_REQUESTS: FrameRequests = FrameRequests {
+    windows: parking_lot::Mutex::new(Vec::new()),
+    changed: parking_lot::Condvar::new(),
+};
+
+pub(crate) struct FrameRequests {
+    windows: parking_lot::Mutex<Vec<SafeHwnd>>,
+    changed: parking_lot::Condvar,
+}
+
+impl FrameRequests {
+    pub(crate) fn request(&self, hwnd: HWND) {
+        let mut windows = self.windows.lock();
+        if !windows.iter().any(|window| window.as_raw() == hwnd) {
+            windows.push(hwnd.into());
+            self.changed.notify_one();
+        }
+    }
+
+    /// Whether a window asked for a frame within `timeout`.
+    pub(crate) fn wait(&self, timeout: Duration) -> bool {
+        let mut windows = self.windows.lock();
+        if windows.is_empty() {
+            self.changed.wait_for(&mut windows, timeout);
+        }
+        !windows.is_empty()
+    }
+
+    pub(crate) fn take(&self) -> Vec<SafeHwnd> {
+        std::mem::take(&mut *self.windows.lock())
+    }
+}
 
 pub(crate) struct VSyncProvider {
     interval: Duration,

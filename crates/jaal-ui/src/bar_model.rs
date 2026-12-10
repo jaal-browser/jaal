@@ -16,17 +16,15 @@ use jaal_engine::Tab;
 
 pub const MAX_ROWS: usize = 5;
 pub const MAX_CHIPS: usize = 4;
-pub const MAX_TILES: usize = 6;
 pub const MAX_CONTINUE: usize = 3;
+/// The empty bar's Recent rows: running threads first, then open tabs.
+pub const MAX_RECENT: usize = 5;
+pub const MAX_RECENT_THREADS: usize = 3;
 
 // Heights in DIPs, from the design (docs/design/2026-12-07-polish.md).
 pub const TOP_HIT_HEIGHT: i32 = 56;
-/// A model row: `theme::size::CONTROL`, as the shared model menu draws it.
-pub const CHOICE_HEIGHT: i32 = 32;
 pub const ROW_HEIGHT: i32 = 40;
 pub const CHIPS_HEIGHT: i32 = 36;
-/// A 44 DIP tile and its 16 DIP label, with 8 above and 4 below.
-pub const TILES_HEIGHT: i32 = 76;
 pub const SECTION_HEIGHT: i32 = 28;
 /// The Library row and the rule above it.
 pub const LIBRARY_HEIGHT: i32 = ROW_HEIGHT + 9;
@@ -46,17 +44,6 @@ pub struct ActiveTab {
     pub tab: Tab,
     pub url: String,
     pub in_today: bool,
-}
-
-/// A favorite or a pinned item of the active space: a tile when nothing is
-/// typed.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Site {
-    pub place: Place,
-    pub title: String,
-    pub url: String,
-    /// Its open tab, for the favicon.
-    pub tab: Option<Tab>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -112,16 +99,34 @@ pub enum Pick {
     Run(Run),
     /// The Library at a section, with this search typed.
     OpenLibrary(crate::library_view::Section, String),
-    /// `@`: give this tab to the thread as context.
-    Mention(Tab),
-    /// `@`'s last row: every Today tab at once.
-    MentionAll(Vec<Tab>),
-    /// The model chip's list: ask with this model.
-    Model(usize),
-    /// The model list's last row: new threads use this model.
-    MakeDefault(crate::ai::providers::Choice),
-    /// Ask with no provider signed in: Settings › AI, keeping the prompt.
-    ConnectAi,
+    /// An AI thread of this space, by id: its page.
+    OpenThread(String),
+    /// A fresh thread page, its prompt still to be written.
+    NewThread,
+}
+
+/// What a thread is doing, as its row says it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ThreadState {
+    /// The agent's current step, such as "Reading Wikipedia".
+    Working(String),
+    /// An agent tab waits on an approval or a sign-in.
+    NeedsYou,
+    Idle,
+}
+
+/// An existing thread, drawn with its lab's logo, its state and the
+/// favicons of the tabs it works in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThreadRow {
+    pub pick: Pick,
+    pub title: String,
+    pub provider: String,
+    pub state: ThreadState,
+    /// Up to three of its tabs' pages.
+    pub pages: Vec<String>,
+    /// It is the best match for the typed words, drawn as the top hit.
+    pub top: bool,
 }
 
 /// Keep Chrome's navigation matches and add Ask to the same keyboard list.
@@ -177,13 +182,6 @@ pub struct Chip {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Tile {
-    pub pick: Pick,
-    pub lead: Lead,
-    pub title: String,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub enum Block {
     /// The best result, taller, with a line under its title.
     TopHit(Row),
@@ -191,12 +189,8 @@ pub enum Block {
     Row(Row),
     /// Chrome's search suggestions, one line.
     Chips(Vec<Chip>),
-    Tiles(Vec<Tile>),
+    Thread(ThreadRow),
     Section(&'static str),
-    /// A heading made from data, such as a provider's name.
-    Group(String),
-    /// A model in the model chip's list, drawn by `ai::model_menu`.
-    Choice(Row),
     Note(String),
     /// "Search the Library for …" or "Open the Library": always last,
     /// under a rule.
@@ -208,28 +202,23 @@ impl Block {
         match self {
             Block::TopHit(_) => TOP_HIT_HEIGHT,
             Block::Answer(_) => ANSWER_HEIGHT,
-            Block::Row(_) | Block::Note(_) => ROW_HEIGHT,
+            Block::Thread(thread) if thread.top => TOP_HIT_HEIGHT,
+            Block::Row(_) | Block::Thread(_) | Block::Note(_) => ROW_HEIGHT,
             Block::Library(_) => LIBRARY_HEIGHT,
             Block::Chips(_) => CHIPS_HEIGHT,
-            Block::Tiles(_) => TILES_HEIGHT,
-            Block::Section(_) | Block::Group(_) => SECTION_HEIGHT,
-            Block::Choice(_) => CHOICE_HEIGHT,
+            Block::Section(_) => SECTION_HEIGHT,
         }
     }
 
     /// The entries the arrows move between, in reading order.
     fn picks(&self) -> Vec<&Pick> {
         match self {
-            Block::Answer(row)
-            | Block::TopHit(row)
-            | Block::Row(row)
-            | Block::Library(row)
-            | Block::Choice(row) => {
+            Block::Answer(row) | Block::TopHit(row) | Block::Row(row) | Block::Library(row) => {
                 vec![&row.pick]
             }
             Block::Chips(chips) => chips.iter().map(|chip| &chip.pick).collect(),
-            Block::Tiles(tiles) => tiles.iter().map(|tile| &tile.pick).collect(),
-            Block::Section(_) | Block::Group(_) | Block::Note(_) => Vec::new(),
+            Block::Thread(thread) => vec![&thread.pick],
+            Block::Section(_) | Block::Note(_) => Vec::new(),
         }
     }
 }
@@ -244,6 +233,7 @@ impl Results {
         match self.blocks.get(self.block_of(selected)?)? {
             Block::TopHit(row) | Block::Row(row) | Block::Answer(row) => Some(&row.kind),
             Block::Library(_) => Some("Library"),
+            Block::Thread(_) => Some("Thread"),
             Block::Chips(_) => Some("Search"),
             _ => None,
         }
@@ -268,15 +258,18 @@ impl Results {
         None
     }
 
-    pub(crate) fn tile_range(&self) -> std::ops::Range<usize> {
-        let mut offset = 0;
-        for block in &self.blocks {
-            if let Block::Tiles(tiles) = block {
-                return offset..offset + tiles.len();
-            }
-            offset += block.picks().len();
-        }
-        0..0
+    /// The titles listed under a section's heading, for the logs.
+    pub fn section_titles(&self, section: &str) -> Vec<&str> {
+        self.blocks
+            .iter()
+            .skip_while(|block| !matches!(block, Block::Section(name) if *name == section))
+            .skip(1)
+            .map_while(|block| match block {
+                Block::Row(row) => Some(row.title.as_str()),
+                Block::Thread(thread) => Some(thread.title.as_str()),
+                _ => None,
+            })
+            .collect()
     }
 
     pub fn top_hit(&self) -> Option<&Row> {
@@ -290,16 +283,12 @@ impl Results {
         let mut at = 0;
         for block in &self.blocks {
             let fills: Vec<&str> = match block {
-                Block::Answer(row)
-                | Block::TopHit(row)
-                | Block::Row(row)
-                | Block::Library(row)
-                | Block::Choice(row) => {
+                Block::Answer(row) | Block::TopHit(row) | Block::Row(row) | Block::Library(row) => {
                     vec![row.fill.as_str()]
                 }
                 Block::Chips(chips) => chips.iter().map(|chip| chip.fill.as_str()).collect(),
-                Block::Tiles(tiles) => tiles.iter().map(|_| "").collect(),
-                Block::Section(_) | Block::Group(_) | Block::Note(_) => Vec::new(),
+                Block::Thread(thread) => vec![thread.title.as_str()],
+                Block::Section(_) | Block::Note(_) => Vec::new(),
             };
             if index < at + fills.len() {
                 return Some(fills[index - at]).filter(|fill| !fill.is_empty());
@@ -323,35 +312,14 @@ impl Results {
         }
     }
 
-    /// Where Up or Down goes from `selected`. The tiles are one row: Down
-    /// from any tile goes to the first entry under them, and Up from there
-    /// comes back to the first tile.
+    /// Where Up or Down goes from `selected`.
     pub fn step(&self, selected: usize, down: bool) -> usize {
         let count = self.picks().len();
-        let tiles = self.tile_range();
         if count == 0 {
-            return 0;
-        }
-        if down {
-            if tiles.contains(&selected) {
-                return if tiles.end < count {
-                    tiles.end
-                } else {
-                    selected
-                };
-            }
+            0
+        } else if down {
             (selected + 1).min(count - 1)
         } else {
-            if !tiles.is_empty() && selected == tiles.end {
-                return tiles.start;
-            }
-            if tiles.contains(&selected) {
-                return if tiles.start == 0 {
-                    selected
-                } else {
-                    tiles.start - 1
-                };
-            }
             selected.saturating_sub(1)
         }
     }
@@ -365,10 +333,10 @@ pub fn placeholder(commands: bool) -> &'static str {
     }
 }
 
-/// With Ask available, the empty field says all three things Enter does.
-pub fn placeholder_with_ask(commands: bool, ask: bool) -> &'static str {
-    if ask && !commands {
-        "Search, open or ask"
+/// With threads on, the field says it also finds them.
+pub fn placeholder_with_threads(commands: bool, threads: bool) -> &'static str {
+    if threads && !commands {
+        "Search, or go to a tab or thread"
     } else {
         placeholder(commands)
     }
@@ -398,43 +366,34 @@ fn host(url: &str) -> String {
     crate::shell::split_url(url).0
 }
 
-/// The empty bar's last row.
-pub fn open_library_row() -> Row {
-    Row {
-        pick: Pick::OpenLibrary(crate::library_view::Section::History, String::new()),
-        lead: Lead::Glyph(crate::icons::LIBRARY),
-        title: "Open the Library".into(),
-        detail: "History, Later, Saved, Downloads".into(),
-        kind: String::new(),
-        keys: "Ctrl H",
-        fill: String::new(),
-    }
-}
-
-pub fn for_nothing(sites: &[Site], resume: &[Resume]) -> Results {
+/// The empty bar: what you were just doing (threads, then open tabs other
+/// than the one you are on), and what you closed.
+pub fn for_nothing(
+    threads: &[ThreadRow],
+    tabs: &[OpenTab],
+    current: Option<Tab>,
+    resume: &[Resume],
+) -> Results {
+    let mut recent: Vec<Block> = threads
+        .iter()
+        .take(MAX_RECENT_THREADS)
+        .cloned()
+        .map(Block::Thread)
+        .collect();
+    let room = MAX_RECENT.saturating_sub(recent.len());
+    recent.extend(
+        tabs.iter()
+            .filter(|open| Some(open.tab) != current)
+            .take(room)
+            .map(|open| Block::Row(tab_row(open))),
+    );
     let mut blocks = Vec::new();
-    if !sites.is_empty() {
-        blocks.push(Block::Tiles(
-            sites
-                .iter()
-                .take(MAX_TILES)
-                .map(|site| Tile {
-                    pick: Pick::OpenSite(site.place, site.url.clone()),
-                    lead: Lead::Page {
-                        url: site.url.clone(),
-                        tab: site.tab,
-                    },
-                    title: if site.title.is_empty() {
-                        host(&site.url)
-                    } else {
-                        site.title.clone()
-                    },
-                })
-                .collect(),
-        ));
+    if !recent.is_empty() {
+        blocks.push(Block::Section("Recent"));
+        blocks.extend(recent);
     }
     if !resume.is_empty() {
-        blocks.push(Block::Section("Continue"));
+        blocks.push(Block::Section("Closed"));
         blocks.extend(resume.iter().take(MAX_CONTINUE).map(|task| {
             Block::Row(Row {
                 pick: Pick::Reopen(task.task),

@@ -1,15 +1,25 @@
-use std::collections::HashSet;
+//! A thread's page, drawn over the page area like the Library (design 1A).
+//! Its one job is the conversation: what the user asked, the steps the
+//! agent took as quiet lines, the tabs it drives, the reply in Markdown,
+//! and the prompt box, whose Enter is the primary action.
 
-use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, Focusable, Rgba, ScrollHandle, Subscription,
-    WeakEntity, Window, WindowHandle, div, prelude::*, px,
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
 };
 
+use gpui::{
+    AnyElement, App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Rgba, ScrollHandle,
+    SharedString, Subscription, WeakEntity, Window, WindowHandle, div, prelude::*, px,
+};
+
+mod conversation;
 mod mention;
 mod prompt_box;
+mod reply;
 mod rewind;
 mod transcript;
-use jaal_engine::{Engine, NativeView, Placement, ViewOptions};
+use jaal_engine::{Engine, NativeView, Placement, Tab, ViewOptions};
 use serde_json::{Value, json};
 
 pub(crate) use crate::ai::picker::ModelPick;
@@ -18,11 +28,20 @@ use prompt_box::Menu;
 pub(crate) use prompt_box::{Prefill, PromptContext};
 
 use crate::{
-    ai::{Thread, Transcript, providers::Instance},
-    prompt_input::{self, Attachment, PromptEvent, PromptInput},
+    ai::{Queued, Receipt, Thread, Transcript, Turn, providers::Instance},
+    favicons::{Favicons, Ground},
+    icons, markdown,
+    prompt_input::{self, Attachment, PromptEvent, PromptInput, Source},
     shell::Shell,
-    theme::{FONT, PAGE_RADIUS, Theme, TypeScale, size, space},
+    theme::{FONT, PAGE_RADIUS, Theme, TypeScale, radius, size, space},
+    ui::{self, Button},
 };
+
+/// The reading column's width, as in the mockup.
+const COLUMN: f32 = 720.;
+
+/// A reply's text and its parsed blocks.
+type ParsedReply = (String, Rc<Vec<markdown::Block>>);
 
 /// What the shell hands the page on each refresh.
 pub(crate) struct ThreadUpdate {
@@ -31,6 +50,9 @@ pub(crate) struct ThreadUpdate {
     pub can_reply: bool,
     pub context: PromptContext,
     pub title: Option<String>,
+    pub favicons: Favicons,
+    /// Follow-ups waiting for this thread's Claude turn to end.
+    pub queued: Option<Queued>,
 }
 
 /// How a page opens: on a thread that has run, or on a new one.
@@ -40,6 +62,7 @@ pub(crate) struct Opening {
     pub started: bool,
     pub pick: ModelPick,
     pub prefill: Option<Prefill>,
+    pub favicons: Favicons,
 }
 
 pub(crate) struct ThreadView {
@@ -67,6 +90,13 @@ pub(crate) struct ThreadView {
     request_error: Option<String>,
     can_reply: bool,
     expanded_rewind: HashSet<usize>,
+    favicons: Favicons,
+    queued: Option<Queued>,
+    /// The run whose sent text is open.
+    sent_open: Option<String>,
+    /// Each turn's reply, parsed, with the text it was parsed from. A
+    /// running step's spinner redraws the page every frame.
+    replies: std::cell::RefCell<HashMap<usize, ParsedReply>>,
     _prompt_events: Subscription,
 }
 
@@ -119,9 +149,15 @@ impl ThreadView {
             started,
             pick,
             prefill,
+            favicons,
         } = opening;
-        let prompt =
-            cx.new(|cx| PromptInput::new(placeholder(started, false), prompt_colors(&theme), cx));
+        let prompt = cx.new(|cx| {
+            PromptInput::new(
+                placeholder(started, false, &thread.provider),
+                prompt_colors(&theme),
+                cx,
+            )
+        });
         let offered = prefill.as_ref().and_then(|prefill| prefill.offered.clone());
         if let Some(prefill) = prefill.filter(|prefill| !prefill.prompt.is_empty()) {
             prompt.update(cx, |input, cx| input.set_text(&prefill.prompt, cx));
@@ -164,6 +200,10 @@ impl ThreadView {
             request_error: None,
             can_reply: false,
             expanded_rewind: HashSet::new(),
+            favicons,
+            queued: None,
+            sent_open: None,
+            replies: std::cell::RefCell::default(),
         }
     }
 
@@ -174,6 +214,8 @@ impl ThreadView {
             can_reply,
             context,
             title,
+            favicons,
+            queued,
         } = update;
         let signing_in =
             |transcript: &Transcript| transcript.browser.iter().any(|work| work.sign_in.is_some());
@@ -184,7 +226,7 @@ impl ThreadView {
         } else if self.scroll.max_offset().height + self.scroll.offset().y <= px(32.) {
             self.scroll.scroll_to_bottom();
         }
-        self.started |= !transcript.messages.is_empty() || !transcript.status.is_empty();
+        self.started |= !transcript.turns.is_empty() || !transcript.status.is_empty();
         self.transcript = transcript;
         if theme != self.theme {
             self.prompt
@@ -196,10 +238,18 @@ impl ThreadView {
             self.thread.title = title;
         }
         self.context = context;
+        self.favicons = favicons;
+        self.queued = queued;
         self.sync_instances();
         let running = self.running();
+        if !running && self.queued.is_some() {
+            self.settle_queue(cx);
+        }
         self.prompt.update(cx, |input, cx| {
-            input.set_placeholder(placeholder(self.started, running), cx);
+            input.set_placeholder(
+                placeholder(self.started, running, &self.thread.provider),
+                cx,
+            );
         });
         cx.notify();
     }
@@ -223,8 +273,13 @@ impl ThreadView {
         self.transcript.status == "running"
     }
 
+    /// An outside agent's session takes no follow-ups; it talks over MCP.
+    fn outside(&self) -> bool {
+        self.thread.provider == "outside"
+    }
+
     fn can_compose(&self) -> bool {
-        self.can_reply && self.thread.provider != "outside"
+        self.can_reply && !self.outside()
     }
 
     fn page_bg(&self) -> Rgba {
@@ -255,9 +310,14 @@ impl ThreadView {
         }
         let text = input.plain_text().trim().to_owned();
         let attachments: Vec<Attachment> = input.attachments().cloned().collect();
+        // The AI process takes no prompt without words; pages alone wait in
+        // the box for them.
+        if text.is_empty() {
+            return;
+        }
         if self.running() {
             self.prompt.update(cx, |input, cx| input.set_text("", cx));
-            return self.request(json!({ "method": "steer", "text": text }), cx);
+            return self.during_run(text, attachments, cx);
         }
         if self.instances.is_empty() {
             return self.connect_account(cx);
@@ -303,11 +363,12 @@ fn trace(target: String) -> Option<AnyElement> {
     )
 }
 
-fn placeholder(started: bool, running: bool) -> &'static str {
-    match (started, running) {
-        (false, _) => "Ask anything. @ adds tabs, pages and files",
-        (true, true) => "Steer the agent, or ask a follow-up",
-        (true, false) => "Ask a follow-up",
+fn placeholder(started: bool, running: bool, provider: &str) -> &'static str {
+    match (started, running, provider) {
+        (false, _, _) => "Ask anything. @ adds tabs, pages and files",
+        (true, true, "claude") => "Add a follow-up to the queue",
+        (true, true, _) => "Steer the agent, or ask a follow-up",
+        (true, false, _) => "Ask a follow-up",
     }
 }
 

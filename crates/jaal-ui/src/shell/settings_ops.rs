@@ -304,7 +304,14 @@ impl Shell {
                 },
                 SIDES,
             ),
-            SidebarWidth => text(self.sidebar_width().to_string(), "Width in pixels", true),
+            SidebarWidth => text(
+                self.layout
+                    .sidebar_width
+                    .clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
+                    .to_string(),
+                "Width in pixels",
+                true,
+            ),
             Compact => on(self.layout.compact),
             Archive => selection(
                 match self.settings.archive {

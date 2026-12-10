@@ -248,9 +248,7 @@ impl Picker {
             ("right", Column::Labs) => self.column = Column::Models,
             ("right", Column::Models) if efforts > 0 => self.column = Column::Thinking,
             ("up", Column::Labs) if self.lab > 0 => self.show_lab(self.lab - 1),
-            ("down", Column::Labs) if self.lab + 1 < instances.len() => {
-                self.show_lab(self.lab + 1)
-            }
+            ("down", Column::Labs) if self.lab + 1 < instances.len() => self.show_lab(self.lab + 1),
             ("up", Column::Models) => self.row = self.row.saturating_sub(1),
             ("down", Column::Models) => {
                 self.row = (self.row + 1).min(self.row_count(instances).saturating_sub(1));

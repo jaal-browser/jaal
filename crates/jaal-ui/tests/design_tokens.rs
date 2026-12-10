@@ -45,10 +45,9 @@ const DEBT: &[(&str, usize)] = &[
     ("shell/mock_view.rs", 1),
     ("shell/settings_ops.rs", 1),
     ("shell/sidebar_frame.rs", 2),
-    ("shell/sidebar_view.rs", 12),
+    ("shell/sidebar_view.rs", 11),
     ("shell/sidebar_view/favorites.rs", 1),
     ("shell/site_panel.rs", 14),
-    ("shell/thread_ops.rs", 1),
     ("space_editor.rs", 18),
 ];
 

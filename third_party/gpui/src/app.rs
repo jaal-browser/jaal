@@ -1268,6 +1268,12 @@ impl App {
                 }
 
                 if self.pending_effects.is_empty() {
+                    // jaal: every change to a window lands here first.
+                    for window in self.windows.values().filter_map(|window| window.as_deref()) {
+                        if window.wants_frame() {
+                            window.platform_window.schedule_frame();
+                        }
+                    }
                     break;
                 }
             }

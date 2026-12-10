@@ -480,70 +480,97 @@ fn commands_that_need_a_tab_or_tabs_to_clear_leave_the_list_without_one() {
     }
 }
 
-fn site(id: Id, title: &str) -> Site {
-    Site {
-        place: Place::Pinned(id),
-        title: title.into(),
-        url: format!("https://{}.com/", title.to_lowercase()),
-        tab: None,
+fn thread(id: &str, state: ThreadState) -> ThreadRow {
+    ThreadRow {
+        pick: Pick::OpenThread(id.into()),
+        title: format!("Thread {id}"),
+        provider: "codex".into(),
+        state,
+        pages: Vec::new(),
+        top: false,
+    }
+}
+
+fn closed(task: Id) -> Resume {
+    Resume {
+        task,
+        title: format!("T{task}"),
+        url: "https://t.example/".into(),
+        kind: "Closed".into(),
     }
 }
 
 #[test]
-fn with_nothing_typed_the_sites_are_tiles_then_continue() {
-    let sites: Vec<Site> = (1..=8).map(|n| site(n, &format!("Site{n}"))).collect();
-    let resume = vec![Resume {
-        task: 3,
-        title: "Garden notes".into(),
-        url: "https://garden.example/notes".into(),
-        kind: "Closed".into(),
-    }];
-    let results = for_nothing(&sites, &resume);
-    assert_eq!(results.tile_range().len(), MAX_TILES);
-    assert_eq!(results.blocks[1], Block::Section("Continue"));
-    assert_eq!(results.picks().last(), Some(&&Pick::Reopen(3)));
+fn with_nothing_typed_threads_lead_recent_then_tabs_then_closed() {
+    let threads = vec![
+        thread("a", ThreadState::Working("Reading Wikipedia".into())),
+        thread("b", ThreadState::NeedsYou),
+    ];
+    let results = for_nothing(&threads, &tabs(), None, &[closed(3)]);
+    assert_eq!(results.blocks[0], Block::Section("Recent"));
     assert_eq!(
-        results.picks()[0],
-        &Pick::OpenSite(Place::Pinned(1), "https://site1.com/".into())
+        results.picks(),
+        vec![
+            &Pick::OpenThread("a".into()),
+            &Pick::OpenThread("b".into()),
+            &Pick::SwitchTo(tab(1)),
+            &Pick::SwitchTo(tab(2)),
+            &Pick::Reopen(3),
+        ]
     );
-    assert_eq!(results.height(), TILES_HEIGHT + SECTION_HEIGHT + ROW_HEIGHT);
-    // Nothing to show: no blocks at all.
-    assert_eq!(for_nothing(&[], &[]).blocks, vec![]);
+    assert_eq!(
+        results.section_titles("Recent"),
+        vec![
+            "Thread a",
+            "Thread b",
+            "How native apps draw",
+            "Speedometer 3.1"
+        ]
+    );
+    assert_eq!(results.section_titles("Closed"), vec!["T3"]);
+    assert_eq!(results.kind_at(0), Some("Thread"));
+    assert_eq!(results.kind_at(2), Some("Tab"));
+    assert_eq!(results.height(), 2 * SECTION_HEIGHT + 5 * ROW_HEIGHT);
+    // The tab you are on is not somewhere to go.
+    assert_eq!(
+        for_nothing(&[], &tabs(), Some(tab(1)), &[]).picks(),
+        vec![&Pick::SwitchTo(tab(2))]
+    );
+    assert_eq!(for_nothing(&[], &[], None, &[]).blocks, vec![]);
+}
+
+#[test]
+fn recent_holds_five_rows_and_at_most_three_threads() {
+    let threads: Vec<ThreadRow> = ["a", "b", "c", "d"]
+        .iter()
+        .map(|id| thread(id, ThreadState::Idle))
+        .collect();
+    let many_tabs: Vec<OpenTab> = (1..=6)
+        .map(|slot| OpenTab {
+            tab: tab(slot),
+            title: format!("Tab {slot}"),
+            url: format!("https://t{slot}.example/"),
+            pinned: false,
+        })
+        .collect();
+    let results = for_nothing(&threads, &many_tabs, None, &[]);
+    let picks = results.picks();
+    assert_eq!(picks.len(), MAX_RECENT);
+    assert_eq!(picks[2], &Pick::OpenThread("c".into()));
+    assert_eq!(picks[3], &Pick::SwitchTo(tab(1)));
+    assert_eq!(picks[4], &Pick::SwitchTo(tab(2)));
 }
 
 #[test]
 fn an_entry_is_found_in_its_block_for_scrolling() {
-    let sites: Vec<Site> = (1..=3).map(|n| site(n, &format!("S{n}"))).collect();
-    let resume = vec![Resume {
-        task: 9,
-        title: "T".into(),
-        url: "https://t.example/".into(),
-        kind: "Closed".into(),
-    }];
-    let results = for_nothing(&sites, &resume);
-    // Blocks: the tiles, "Continue", the row.
-    assert_eq!(results.block_of(2), Some(0));
-    assert_eq!(results.block_of(3), Some(2));
-    assert_eq!(results.block_of(4), None);
-}
-
-#[test]
-fn the_arrows_cross_the_tiles_as_one_row() {
-    let sites: Vec<Site> = (1..=3).map(|n| site(n, &format!("S{n}"))).collect();
-    let resume: Vec<Resume> = (10..12)
-        .map(|task| Resume {
-            task,
-            title: format!("T{task}"),
-            url: "https://t.example/".into(),
-            kind: "Closed".into(),
-        })
-        .collect();
-    let results = for_nothing(&sites, &resume);
-    // Tiles are 0..3, Continue rows 3 and 4.
-    assert_eq!(results.step(1, true), 3);
-    assert_eq!(results.step(3, false), 0);
-    assert_eq!(results.step(3, true), 4);
-    assert_eq!(results.step(4, true), 4);
+    let results = for_nothing(&[thread("a", ThreadState::Idle)], &[], None, &[closed(9)]);
+    // Blocks: "Recent", the thread, "Closed", the closed row.
+    assert_eq!(results.block_of(0), Some(1));
+    assert_eq!(results.block_of(1), Some(3));
+    assert_eq!(results.block_of(2), None);
+    assert_eq!(results.step(0, true), 1);
+    assert_eq!(results.step(1, true), 1);
+    assert_eq!(results.step(1, false), 0);
     assert_eq!(results.step(0, false), 0);
 }
 

@@ -29,6 +29,52 @@ export function codexExecutable(): string {
   throw new Error("Install Codex and run codex login to use Ask.");
 }
 
+const host = (url: unknown) => {
+  try {
+    return new URL(String(url)).host.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+};
+const clip = (text: string, length = 72) =>
+  text.length > length ? text.slice(0, length - 1).trimEnd() + "…" : text;
+
+/**
+ * One quiet line for a Codex item, in the past tense once it finishes.
+ * Messages, reasoning and Codex's own bookkeeping items are not steps.
+ */
+function codexStep(item: Frame, done: boolean): { title: string; url?: string } | undefined {
+  switch (item.type) {
+    case "webSearch": {
+      const action = item.action ?? {};
+      const url = typeof action.url === "string" ? action.url : undefined;
+      if (action.type === "openPage" && url) return { title: `${done ? "Read" : "Reading"} ${host(url)}`, url };
+      if (action.type === "findInPage" && url) {
+        return { title: clip(`Looked for “${action.pattern ?? ""}” on ${host(url)}`), url };
+      }
+      const query = action.query ?? item.query;
+      return { title: query ? clip(`Searched for “${query}”`) : done ? "Searched the web" : "Searching the web" };
+    }
+    case "commandExecution":
+      return { title: clip(`${done ? "Ran" : "Running"} ${String(item.command ?? "a command")}`) };
+    case "fileChange": {
+      const count = Array.isArray(item.changes) ? item.changes.length : 0;
+      return { title: `${done ? "Changed" : "Changing"} ${count === 1 ? "a file" : `${count || ""} files`.trim()}` };
+    }
+    case "mcpToolCall":
+      // jaal's own browser tools already show in the thread's browser lane.
+      return item.server === "jaal" ? undefined : { title: clip(`${item.server}: ${item.tool}`) };
+    case "dynamicToolCall":
+      return { title: clip(String(item.tool)) };
+    default:
+      return undefined;
+  }
+}
+
+const STEP_STATUS: Record<string, "completed" | "failed"> = {
+  completed: "completed", failed: "failed", declined: "failed", interrupted: "failed",
+};
+
 export function codexProtocol(
   write: (frame: Frame) => void,
   emit: (event: ProviderEvent) => void,
@@ -40,9 +86,17 @@ export function codexProtocol(
   let turnId: string | undefined;
   const approvals = new Map<string, string | number>();
   const pending = new Map<number, (frame: Frame) => void>();
+  // Steps still running, so every way a turn ends settles them (T3's rule).
+  const steps = new Map<string, Frame>();
   const finish = (event: Extract<ProviderEvent, { kind: "terminal" }>) => {
     if (terminal) return;
     terminal = true;
+    for (const [itemId, item] of steps) {
+      // Settled as done, so the title reads as done: "Searched the web".
+      const step = codexStep(item, true);
+      if (step) emit({ kind: "tool", itemId, ...step, status: event.status === "completed" ? "completed" : "failed" });
+    }
+    steps.clear();
     emit(event);
     for (const resolve of pending.values()) resolve({ error: { message: "Codex turn ended" } });
     pending.clear();
@@ -95,6 +149,16 @@ export function codexProtocol(
     } else if (method === "item/agentMessage/delta" && params.turnId === turnId &&
                typeof params.delta === "string" && typeof params.itemId === "string") {
       emit({ kind: "delta", text: params.delta, itemId: params.itemId });
+    } else if ((method === "item/started" || method === "item/completed") && params.turnId === turnId &&
+               typeof params.item?.id === "string") {
+      const done = method === "item/completed";
+      const step = codexStep(params.item, done);
+      if (!step) return;
+      // Web searches carry no status; a finished item without one succeeded.
+      const status = !done ? "running" : STEP_STATUS[params.item.status] === "failed" ? "failed" : "completed";
+      if (done) steps.delete(params.item.id);
+      else steps.set(params.item.id, params.item);
+      emit({ kind: "tool", itemId: params.item.id, ...step, status });
     } else if (method === "serverRequest/resolved") {
       const requestId = JSON.stringify(params.requestId);
       if (approvals.delete(requestId)) emit({ kind: "resolved", requestId });

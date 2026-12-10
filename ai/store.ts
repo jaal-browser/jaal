@@ -3,6 +3,9 @@ import type { ProviderEvent } from "./provider";
 
 type Thread = { id: string; provider: string; native_id: string | null };
 
+/** What left the device for one run: the exact text, and the pages it carried. */
+export type Sent = { model: string; text: string; pages: { title: string; url: string }[] };
+
 export class Store {
   readonly db: Database;
 
@@ -29,16 +32,32 @@ export class Store {
         run_id TEXT NOT NULL REFERENCES runs(id), id TEXT NOT NULL,
         title TEXT NOT NULL, detail TEXT NOT NULL, PRIMARY KEY(run_id, id)
       );
+      CREATE TABLE IF NOT EXISTS steps (
+        run_id TEXT NOT NULL REFERENCES runs(id), item_id TEXT NOT NULL,
+        title TEXT NOT NULL, url TEXT, status TEXT NOT NULL, PRIMARY KEY(run_id, item_id)
+      );
+      -- The UI's thread list finds each thread's latest run on every write.
+      CREATE INDEX IF NOT EXISTS runs_thread ON runs(thread_id);
     `);
-    const columns = this.db.query<{ name: string }, []>("PRAGMA table_info(threads)").all();
-    if (!columns.some((column) => column.name === "renamed")) {
-      this.db.exec("ALTER TABLE threads ADD COLUMN renamed INTEGER NOT NULL DEFAULT 0");
-    }
+    // Columns added after the first release; CREATE TABLE IF NOT EXISTS
+    // leaves an older database's tables as they were.
+    this.column("threads", "model", "TEXT");
+    this.column("threads", "updated", "INTEGER NOT NULL DEFAULT 0");
+    this.column("threads", "renamed", "INTEGER NOT NULL DEFAULT 0");
+    this.column("runs", "sent", "TEXT");
+    this.column("runs", "started", "INTEGER NOT NULL DEFAULT 0");
     this.disconnect();
   }
 
+  private column(table: string, name: string, type: string) {
+    const columns = this.db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all();
+    if (!columns.some((column) => column.name === name)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+  }
+
   /** `created` is true when this run started the thread, so it still needs a real title. */
-  begin(id: string, space: number, runId: string, prompt: string, provider: string): Thread & { created: boolean } {
+  begin(
+    id: string, space: number, runId: string, prompt: string, provider: string, sent?: Sent,
+  ): Thread & { created: boolean } {
     return this.db.transaction(() => {
       // A placeholder until the small-jobs model names the thread.
       const line = prompt.trim().split(/\r?\n/, 1)[0] ?? "";
@@ -46,8 +65,10 @@ export class Store {
       const { changes } = this.db.run(
         "INSERT OR IGNORE INTO threads (id,space,title,provider) VALUES (?,?,?,?)", [id, space, title, provider],
       );
+      this.db.run("UPDATE threads SET model=coalesce(?,model), updated=? WHERE id=?", [sent?.model ?? null, Date.now(), id]);
       const thread = this.db.query<Thread, [string]>("SELECT id,provider,native_id FROM threads WHERE id=?").get(id)!;
-      this.db.run("INSERT INTO runs (id,thread_id,status) VALUES (?,?,'running')", [runId, id]);
+      this.db.run("INSERT INTO runs (id,thread_id,status,sent,started) VALUES (?,?,'running',?,?)",
+        [runId, id, sent ? JSON.stringify(sent) : null, Date.now()]);
       this.db.run("INSERT INTO messages (run_id,item_id,role,text) VALUES (?,?,'user',?)", [runId, runId, prompt]);
       return { ...thread, created: changes > 0 };
     })();
@@ -88,6 +109,7 @@ export class Store {
     this.db.transaction(() => {
       this.db.exec(`
         UPDATE runs SET status='failed', error='jaal AI closed during this reply.' WHERE status='running';
+        UPDATE steps SET status='failed' WHERE status='running';
         DELETE FROM approvals;
       `);
     })();
@@ -108,12 +130,19 @@ export class Store {
       case "approval":
         this.db.run("INSERT OR REPLACE INTO approvals VALUES (?,?,?,?)", [runId, event.requestId, event.title, event.detail]);
         break;
+      case "tool":
+        this.db.run(`INSERT INTO steps (run_id,item_id,title,url,status) VALUES (?,?,?,?,?)
+          ON CONFLICT(run_id,item_id) DO UPDATE SET title=excluded.title,url=excluded.url,status=excluded.status`,
+          [runId, event.itemId, event.title, event.url ?? null, event.status]);
+        break;
       case "resolved":
         this.db.run("DELETE FROM approvals WHERE run_id=? AND id=?", [runId, event.requestId]);
         break;
       case "terminal":
         this.db.transaction(() => {
           this.db.run("UPDATE runs SET status=?,error=? WHERE id=? AND status='running'", [event.status, event.error ?? null, runId]);
+          this.db.run("UPDATE steps SET status='failed' WHERE run_id=? AND status='running'", [runId]);
+          this.db.run("UPDATE threads SET updated=? WHERE id=?", [Date.now(), threadId]);
           this.db.run("DELETE FROM approvals WHERE run_id=?", [runId]);
         })();
         break;

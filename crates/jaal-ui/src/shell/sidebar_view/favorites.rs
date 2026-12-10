@@ -1,6 +1,5 @@
 //! The favorites: a grid of tiles fixed above the lists.
 
-use super::FAVORITE_HEIGHT;
 use crate::drag::{self, Dragged, Target};
 use crate::icons;
 use crate::menu::{Action, Entry};
@@ -8,6 +7,7 @@ use crate::motion;
 use crate::shell::Shell;
 use crate::shell::drag_view::{Mark, lifted_shadow};
 use crate::sidebar::{self, Id, Place, Saved};
+use crate::theme::{radius, size};
 use gpui::{AnimationExt, AnyElement, Context, div, prelude::*, px};
 use std::collections::HashSet;
 
@@ -37,10 +37,11 @@ impl Shell {
         entries
     }
 
-    /// The favorites, fixed above the scrolling lists: equal tiles, as many
-    /// to a row as fit the sidebar. Each row of tiles is its own flex row
-    /// whose cells share its width, so a fraction of a pixel never wraps a
-    /// tile onto the next row, as flex-wrap with computed widths did.
+    /// The favorites, fixed above the scrolling lists: equal tiles spread
+    /// evenly over as few rows as fit the sidebar. Each row of tiles is its
+    /// own flex row whose cells share its width, so a fraction of a pixel
+    /// never wraps a tile onto the next row, as flex-wrap with computed
+    /// widths did.
     pub(in crate::shell) fn render_favorites(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let ids: Vec<Id> = self.layout.favorites.iter().map(|saved| saved.id).collect();
         let lifted: HashSet<Id> = self
@@ -55,15 +56,18 @@ impl Shell {
         if tiles.is_empty() {
             return None;
         }
-        let columns = sidebar::favorite_columns(self.sidebar_width() as f32 - 20.);
+        // The resting count, not the tiles drawn: a drop gap or a lifted
+        // tile mid-drag would change the columns and resize every tile
+        // under the pointer. The gap wraps onto a new row instead.
+        let columns = sidebar::favorite_columns(self.sidebar_width() as f32 - 20., ids.len());
         let mut cells = tiles.into_iter().map(|tile| match tile {
             Some(id) => self.render_favorite(id, cx),
             None => self.slide(
                 Mark::TileGap,
                 div()
                     .w_full()
-                    .h(px(FAVORITE_HEIGHT))
-                    .rounded(px(11.))
+                    .h(px(size::FAVORITE))
+                    .rounded(px(radius::LARGE))
                     .bg(self.theme.accent_fill)
                     .into_any_element(),
             ),
@@ -109,18 +113,18 @@ impl Shell {
         };
         let place = Place::Favorite(id);
         let tab = self.tab_for(place);
-        let active = self.library_view.is_none() && tab.is_some() && tab == self.active;
+        let active = self.page_in_front() && tab.is_some() && tab == self.active;
         let live = tab.and_then(|tab| self.row_for(tab));
         let url = saved.url.clone();
         let row = Dragged::Favorite(id);
         let tile = div()
             .id(("favorite", id as usize))
             .w_full()
-            .h(px(FAVORITE_HEIGHT))
+            .h(px(size::FAVORITE))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(11.))
+            .rounded(px(radius::LARGE))
             .when(active, |tile| {
                 tile.bg(theme.raised).shadow(theme.raised_shadow.clone())
             })
@@ -138,7 +142,7 @@ impl Shell {
                     this.open_place(place, &url, cx)
                 }
             }))
-            .child(self.page_favicon("favorite", &saved.url, live));
+            .child(self.page_favicon("favorite", &saved.url, live, size::FAVORITE_ICON));
         let tile = self
             .interactive(tile, row, self.favorite_menu(saved), cx)
             .with_animation(("favorite-in", id as usize), motion::pop_in(), |tile, t| {

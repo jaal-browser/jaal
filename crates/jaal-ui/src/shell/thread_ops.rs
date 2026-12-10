@@ -1,15 +1,17 @@
+mod address;
 mod agent_rows;
 mod prompt;
+mod row;
 use std::time::Duration;
 
-use gpui::{AnyElement, AppContext, Context, div, prelude::*, px, svg};
+use gpui::{AnyElement, AppContext, Context, div, prelude::*, px};
 use jaal_engine::Tab;
 use serde_json::{Value, json};
 
 use super::{Shell, tab_element_id};
 use crate::{
     ai::{self, Thread},
-    icons, log,
+    log,
     overlay::Hosted,
     prompt_input::{Attachment, Source},
     sidebar::Place,
@@ -24,17 +26,6 @@ impl Shell {
             crate::favicons::Ground::of(theme),
             crate::theme::size::ICON,
         )
-    }
-
-    /// Ctrl+Enter with no provider: Settings › AI, and the prompt after.
-    pub(crate) fn ask_after_connecting(
-        &mut self,
-        prompt: String,
-        context: crate::command_bar::ask::AskContext,
-        cx: &mut Context<Self>,
-    ) {
-        self.ai.pending_ask = Some((prompt, context));
-        self.open_settings(crate::settings::Section::Ai, String::new(), cx);
     }
 
     /// The providers a new thread may use, for the composer's model chip.
@@ -69,7 +60,8 @@ impl Shell {
             space: self.layout.active_space,
             title: prompt::placeholder_title(&prompt),
             provider: pick.choice.provider.clone(),
-            closed: false,
+            model: pick.choice.model.clone(),
+            ..Thread::default()
         };
         let attachments = context
             .tabs
@@ -147,6 +139,7 @@ impl Shell {
         self.close_find_bar(false, cx);
         self.hide_thread(false, cx);
         self.start_thread_clock(cx);
+        self.ai.unseen.remove(&thread.id);
         self.selected_thread = Some(thread.clone());
         // The thread's card asks instead of the picker over the page.
         self.sync_vault_picker(cx);
@@ -160,6 +153,7 @@ impl Shell {
             },
             prefill,
             theme: self.theme.clone(),
+            favicons: self.favicons.clone(),
             thread,
         };
         if self.shared_overlay || self.engine.is_mock() {
@@ -304,11 +298,93 @@ impl Shell {
     }
 
     pub(super) fn refresh_threads(&mut self, cx: &mut Context<Self>) {
+        let running: Vec<String> = self
+            .ai
+            .threads
+            .iter()
+            .filter(|thread| thread.activity.running())
+            .map(|thread| thread.id.clone())
+            .collect();
         if self.ai.refresh() {
+            // A reply that finished out of sight gets a check on its row
+            // until the thread is opened.
+            let shown = self.selected_thread.as_ref().map(|thread| &thread.id);
+            let mut finished = Vec::new();
+            for thread in &self.ai.threads {
+                if running.contains(&thread.id) && thread.activity.status == "completed" {
+                    finished.push(thread.id.clone());
+                    if shown != Some(&thread.id) {
+                        self.ai.unseen.insert(thread.id.clone());
+                    }
+                }
+            }
+            // A stopped or failed turn leaves its queue for the thread page
+            // to put back in the box; a finished one sends it.
+            for id in finished {
+                if let Some(queued) = self.ai.queued.remove(&id) {
+                    self.send_queued(&id, queued, cx);
+                }
+            }
             self.push_library(cx);
             self.update_thread(cx);
             cx.notify();
         }
+    }
+
+    pub(crate) fn take_queued(&mut self, id: &str) -> Option<crate::ai::Queued> {
+        self.ai.queued.remove(id)
+    }
+
+    /// Holds a follow-up until the thread's Claude turn ends.
+    pub(crate) fn queue_follow_up(
+        &mut self,
+        id: &str,
+        text: String,
+        attachments: Vec<Attachment>,
+        pick: ModelPick,
+        cx: &mut Context<Self>,
+    ) {
+        let queued = self.ai.queued.entry(id.to_owned()).or_default();
+        queued.texts.push(text);
+        for attachment in attachments {
+            if !queued
+                .attachments
+                .iter()
+                .any(|known| known.url == attachment.url)
+            {
+                queued.attachments.push(attachment);
+            }
+        }
+        queued.pick = Some(pick);
+        self.update_thread(cx);
+    }
+
+    /// A finished Claude turn's queue, sent as its next turn.
+    fn send_queued(&mut self, id: &str, queued: crate::ai::Queued, cx: &mut Context<Self>) {
+        let Some(thread) = self
+            .ai
+            .threads
+            .iter()
+            .chain(self.selected_thread.as_ref())
+            .find(|thread| thread.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        let pick = queued.pick.unwrap_or_else(|| self.thread_pick(&thread));
+        let effort = self
+            .providers
+            .as_ref()
+            .and_then(|list| pick.effort(&list.instances));
+        let text = queued.texts.join("\n\n");
+        self.send_prompt(
+            thread,
+            text,
+            queued.attachments,
+            (pick.choice, effort),
+            false,
+            cx,
+        );
     }
 
     pub(super) fn update_thread(&self, cx: &mut Context<Self>) {
@@ -316,23 +392,21 @@ impl Shell {
             let mut transcript = self.ai.transcript(&thread.id);
             transcript.browser = self.browser_thread_tabs(&thread.id);
             transcript.browser_step = self.browser_thread_step(&thread.id);
-            let theme = self.theme.clone();
             let error = self.thread_error.clone();
             let can_reply = self.settings.ai.threads_on();
             if !can_reply {
                 log("ui: AI thread is read-only");
             }
             if !transcript.status.is_empty() {
-                let bytes: usize = transcript
-                    .messages
-                    .iter()
-                    .filter(|(role, _)| role == "assistant")
-                    .map(|(_, text)| text.len())
-                    .sum();
+                let bytes: usize = transcript.turns.iter().map(|turn| turn.reply.len()).sum();
+                let steps: usize = transcript.turns.iter().map(|turn| turn.steps.len()).sum();
                 log(&format!(
                     "ui: AI thread rendered {} ({bytes} reply bytes)",
                     transcript.status
                 ));
+                if steps > 0 {
+                    log(&format!("ui: AI thread steps {steps}"));
+                }
             }
             let title = self
                 .ai
@@ -342,10 +416,12 @@ impl Shell {
                 .map(|known| known.title.clone());
             let update = ThreadUpdate {
                 transcript,
-                theme,
+                theme: self.theme.clone(),
                 can_reply,
                 context: self.prompt_context(),
                 title,
+                favicons: self.favicons.clone(),
+                queued: self.ai.queued.get(&thread.id).cloned(),
             };
             let entity = view.entity.clone();
             cx.defer(move |cx| {
@@ -412,6 +488,8 @@ impl Shell {
         None
     }
 
+    /// Today's thread rows, newest first, each with the tabs it owns
+    /// under it.
     pub(super) fn thread_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         if !self.settings.ai.threads_on() {
             return Vec::new();
@@ -426,7 +504,6 @@ impl Shell {
                     .selected_thread
                     .as_ref()
                     .is_some_and(|thread| thread.id == id);
-                let step = self.browser_thread_step(&thread.id);
                 let children: Vec<_> = self
                     .owned_thread_tabs(thread)
                     .into_iter()
@@ -439,48 +516,7 @@ impl Shell {
                 div()
                     .flex()
                     .flex_col()
-                    .child(
-                        div()
-                            .id(gpui::SharedString::from(format!("ai-thread-row-{id}")))
-                            .relative()
-                            .h(px(36.))
-                            .flex_none()
-                            .px(px(9.))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .rounded(px(10.))
-                            .text_size(px(12.5))
-                            .text_color(self.theme.ink)
-                            .when(selected, |row| row.bg(self.theme.fill))
-                            .children(crate::thread_browser_view::fixture_target("thread"))
-                            .children(crate::overlay::trace_ai_off_target("sidebar thread"))
-                            .hover(|row| row.bg(self.theme.fill_hover))
-                            .child(
-                                svg()
-                                    .path(icons::FILE)
-                                    .size(px(15.))
-                                    .text_color(self.theme.accent_ink),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(thread.title.clone()),
-                            )
-                            .children(step.map(|step| {
-                                div()
-                                    .max_w(px(108.))
-                                    .truncate()
-                                    .caption()
-                                    .text_color(self.theme.ink_3)
-                                    .child(step)
-                            }))
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)),
-                            ),
-                    )
+                    .child(self.thread_row(thread, selected, cx))
                     .child(div().pl(px(12.)).children(children))
                     .children(self.agent_tab_rows(&thread.id, cx))
                     .when(count > 0, |group| {

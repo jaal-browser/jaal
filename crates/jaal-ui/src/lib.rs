@@ -49,6 +49,7 @@ mod import_hook;
 pub mod library;
 pub mod library_view;
 pub mod look;
+mod markdown;
 mod menu;
 #[cfg(feature = "mock")]
 pub mod mock;
@@ -350,6 +351,7 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
         .with_assets(icons::Icons)
         .run_embedded(move |cx| {
             bind_keys(cx);
+            taskbar::label_every_window();
             if !first_run {
                 if let Some(_shell) = start_browser(engine, config, receiver, browser_window, cx) {
                     #[cfg(windows)]

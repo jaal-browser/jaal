@@ -611,8 +611,8 @@ impl Shell {
                         return None;
                     }
                     shell.clear_outside_session(&session.thread);
-                    let text = transcript.messages.into_iter().filter(|(role, _)| role == "assistant")
-                        .map(|(_, text)| text).collect::<Vec<_>>().join("\n");
+                    let text = transcript.turns.into_iter().map(|turn| turn.reply)
+                        .filter(|reply| !reply.is_empty()).collect::<Vec<_>>().join("\n");
                     Some(json!({"session":session.thread, "status":transcript.status, "text":text, "error":transcript.error}))
                 });
                 match result {

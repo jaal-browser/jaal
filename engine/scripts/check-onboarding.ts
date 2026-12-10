@@ -44,6 +44,7 @@ import {
   waitFor,
   watchForeground,
   barWindowWidth,
+  escapeBar,
 } from "./accept";
 
 const profile = profileDir("engine-onboarding", "check");
@@ -355,7 +356,7 @@ try {
       ).catch(() => undefined);
       record(`onboarding: the browser suggests the imported ${kind}`, !!suggestion, suggestion ?? `missing ${url}`);
       ps("print", main.hwnd, join(shots, `A10-${kind}.png`));
-      ps("postkey", bar.hwnd, "esc");
+      await escapeBar(bar.hwnd, log);
       await waitFor("the command bar to close", 5_000, () => shared
         ? !commandBar()
         : !children(main.hwnd).some((child) => child.hwnd === bar.hwnd && child.visible));

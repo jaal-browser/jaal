@@ -48,7 +48,7 @@ impl Shell {
             space: self.layout.active_space,
             title: "New thread".into(),
             provider: pick.choice.provider.clone(),
-            closed: false,
+            ..Thread::default()
         };
         let offered = self
             .active
@@ -95,13 +95,18 @@ impl Shell {
         }
     }
 
-    /// A thread that has run follows up on its own provider.
+    /// A thread that has run follows up on its own provider, with the model
+    /// it last ran on.
     pub(super) fn thread_pick(&self, thread: &Thread) -> ModelPick {
         let effort = &self.settings.ai.effort;
         ModelPick {
             choice: Choice {
                 provider: thread.provider.clone(),
-                model: self.settings.ai.model(&thread.provider).into(),
+                model: if thread.model.is_empty() {
+                    self.settings.ai.model(&thread.provider).into()
+                } else {
+                    thread.model.clone()
+                },
             },
             effort: (!effort.is_empty()).then(|| effort.clone()),
         }
@@ -200,6 +205,7 @@ impl Shell {
             .filter(|selected| selected.id == thread.id)
         {
             selected.provider.clone_from(&choice.provider);
+            selected.model.clone_from(&choice.model);
             if first {
                 selected.title = placeholder_title(&prompt);
             }

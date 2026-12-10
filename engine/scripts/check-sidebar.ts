@@ -24,13 +24,14 @@ const fixture = Bun.serve({
   fetch(request) {
     const title = new URL(request.url).pathname.slice(1);
     return new Response(
-      `<!doctype html><title>${title}</title><a style="display:block;padding:50px" target="_blank" href="/linked">Open linked tab</a>`,
+      `<!doctype html><title>${title}</title><a style="display:block;padding:50px" target="_blank" href="/linked">Open linked tab</a>` +
+        `<a style="display:block;padding:50px" href="/linked-2">Second link</a>`,
       { headers: { "Content-Type": "text/html" } },
     );
   },
 });
 const URLS = ["example.com", "example.org", "wikipedia.org"].map((path) => new URL(path, fixture.url).href);
-const [first, second, linked] = ["first", "second", "linked"].map((path) => new URL(path, fixture.url).href);
+const [first, second, linked, linked2] = ["first", "second", "linked", "linked-2"].map((path) => new URL(path, fixture.url).href);
 
 type Place = { kind: "favorite" | "pinned" | "today"; id: number };
 type Node = { kind: "item" | "folder"; id: number; url?: string; title: string; children?: Node[] };
@@ -195,17 +196,39 @@ async function checkNewTabs(side: Awaited<ReturnType<typeof sidebarOf>>, dir: st
     await waitFor("the second Today row selects the first new tab", 8_000, () => activeUrl(uiLog) === first);
     record("sidebar: Ctrl+T twice puts both tabs first, newest first, and Ctrl+Tab follows that order", true, nativeTabs(uiLog).join(", "));
 
+    // A link opened in a new tab goes right under the tab it came from.
     const openLink = await pageFor(first);
     await openLink.click(50, 50);
     await openLink.detach();
-    await waitFor("the linked tab to become active and first", 12_000, () =>
-      nativeTabs(uiLog)[0] === linked && activeUrl(uiLog) === linked,
+    await waitFor("the linked tab to become active, right under its opener", 12_000, () =>
+      JSON.stringify(nativeTabs(uiLog).slice(0, 3)) === JSON.stringify([second, first, linked]) && activeUrl(uiLog) === linked,
     );
     side.click(100, TODAY_FIRST_UNPINNED + ROW);
-    await waitFor("the second Today row selects the previous first row", 8_000, () => activeUrl(uiLog) === second);
+    await waitFor("the second Today row selects the opener", 8_000, () => activeUrl(uiLog) === first);
+    side.click(100, TODAY_FIRST_UNPINNED + 2 * ROW);
+    await waitFor("the third Today row selects the linked page", 8_000, () => activeUrl(uiLog) === linked);
+    record("sidebar: a target=_blank link opens right under its opener in Today and the native strip", true, nativeTabs(uiLog).join(", "));
+
+    // Two links middle-clicked from the top tab open behind it, in order.
     side.click(100, TODAY_FIRST_UNPINNED);
-    await waitFor("the first Today row selects the linked page", 8_000, () => activeUrl(uiLog) === linked);
-    record("sidebar: a target=_blank link goes to the top of Today and the native strip", true, linked);
+    await waitFor("the first Today row selects the second new tab", 8_000, () => activeUrl(uiLog) === second);
+    const opener = await pageFor(second);
+    for (const y of [50, 170]) {
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await opener.send("Input.dispatchMouseEvent", { type, x: 50, y, button: "middle", buttons: type === "mousePressed" ? 4 : 0, clickCount: 1 });
+      }
+      await sleep(400);
+    }
+    await opener.detach();
+    const under = [second, linked, linked2, first, linked];
+    await waitFor("both links under their opener, in the order they were opened", 12_000, () =>
+      JSON.stringify(nativeTabs(uiLog).slice(0, 5)) === JSON.stringify(under),
+    );
+    side.click(100, TODAY_FIRST_UNPINNED + 2 * ROW);
+    await waitFor("the third Today row selects the second link", 8_000, () => activeUrl(uiLog) === linked2);
+    side.click(100, TODAY_FIRST_UNPINNED + 3 * ROW);
+    await waitFor("the fourth Today row selects the first new tab", 8_000, () => activeUrl(uiLog) === first);
+    record("sidebar: links middle-clicked from a tab keep their order under it", true, nativeTabs(uiLog).join(", "));
   } finally {
     cdp.close();
   }

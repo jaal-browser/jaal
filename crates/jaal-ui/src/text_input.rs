@@ -1,6 +1,9 @@
-//! A one-line text field. GPUI 0.2.2 ships no text input, so this is its
+//! A text field. GPUI 0.2.2 ships no text input, so this is its
 //! `examples/input.rs`, trimmed, plus events for Enter, Escape and every
-//! edit.
+//! edit. One line unless made with `multiline` (wrapped.rs).
+
+mod utf16;
+mod wrapped;
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
@@ -29,10 +32,14 @@ actions!(
         Copy,
         Submit,
         Cancel,
+        Newline,
+        LineUp,
+        LineDown,
     ]
 );
 
 const CONTEXT: &str = "TextInput";
+const MULTILINE: &str = "TextInput && multiline";
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -50,6 +57,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("end", End, Some(CONTEXT)),
         KeyBinding::new("enter", Submit, Some(CONTEXT)),
         KeyBinding::new("escape", Cancel, Some(CONTEXT)),
+        KeyBinding::new("shift-enter", Newline, Some(MULTILINE)),
+        KeyBinding::new("up", LineUp, Some(MULTILINE)),
+        KeyBinding::new("down", LineDown, Some(MULTILINE)),
     ]);
 }
 
@@ -79,6 +89,15 @@ pub struct TextInput {
     /// The command bar asks Chrome for no inline completion after one, as
     /// Chrome's own field does.
     last_edit_deleted: bool,
+    /// Rows a multi-line field grows to before it scrolls; 1 for one line.
+    max_lines: usize,
+    rows: Vec<wrapped::Row>,
+    line_height: Pixels,
+    scroll_y: Pixels,
+    /// Whether Delete with nothing after the caret goes to whatever holds
+    /// the field. Only a field whose holder wants the key opts in, so a
+    /// stray Delete in a rename field can't remove the row being renamed.
+    passes_delete_at_end: bool,
 }
 
 impl EventEmitter<TextInputEvent> for TextInput {}
@@ -106,7 +125,19 @@ impl TextInput {
             scroll_x: px(0.),
             is_selecting: false,
             last_edit_deleted: false,
+            max_lines: 1,
+            rows: Vec::new(),
+            line_height: px(20.),
+            scroll_y: px(0.),
+            passes_delete_at_end: false,
         }
+    }
+
+    /// Lets Delete with nothing after the caret reach the field's holder,
+    /// as the Library's search does for its list.
+    pub fn passing_delete_at_end(mut self) -> Self {
+        self.passes_delete_at_end = true;
+        self
     }
 
     pub fn text(&self) -> &str {
@@ -215,6 +246,12 @@ impl TextInput {
     }
 
     fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
+        if self.passes_delete_at_end
+            && self.selected_range.is_empty()
+            && self.cursor_offset() >= self.content.len()
+        {
+            return cx.propagate();
+        }
         if self.selected_range.is_empty() {
             self.select_to(self.next_boundary(self.cursor_offset()), cx)
         }
@@ -250,7 +287,12 @@ impl TextInput {
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.replace_text_in_range(None, &text.replace('\n', " "), window, cx);
+            let text = if self.is_multiline() {
+                text.replace("\r\n", "\n")
+            } else {
+                text.replace('\n', " ")
+            };
+            self.replace_text_in_range(None, &text, window, cx);
         }
     }
 
@@ -288,6 +330,13 @@ impl TextInput {
         if self.content.is_empty() {
             return 0;
         }
+        if self.is_multiline() {
+            let Some(bounds) = self.last_bounds else {
+                return 0;
+            };
+            let at = position - bounds.origin + point(px(0.), self.scroll_y);
+            return wrapped::index_at(&self.rows, at, self.line_height);
+        }
         let (Some(bounds), Some(line)) = (self.last_bounds.as_ref(), self.last_layout.as_ref())
         else {
             return 0;
@@ -312,40 +361,6 @@ impl TextInput {
             self.selected_range = self.selected_range.end..self.selected_range.start;
         }
         cx.notify()
-    }
-
-    fn offset_from_utf16(&self, offset: usize) -> usize {
-        let mut utf8_offset = 0;
-        let mut utf16_count = 0;
-        for ch in self.content.chars() {
-            if utf16_count >= offset {
-                break;
-            }
-            utf16_count += ch.len_utf16();
-            utf8_offset += ch.len_utf8();
-        }
-        utf8_offset
-    }
-
-    fn offset_to_utf16(&self, offset: usize) -> usize {
-        let mut utf16_offset = 0;
-        let mut utf8_count = 0;
-        for ch in self.content.chars() {
-            if utf8_count >= offset {
-                break;
-            }
-            utf8_count += ch.len_utf8();
-            utf16_offset += ch.len_utf16();
-        }
-        utf16_offset
-    }
-
-    fn range_to_utf16(&self, range: &Range<usize>) -> Range<usize> {
-        self.offset_to_utf16(range.start)..self.offset_to_utf16(range.end)
-    }
-
-    fn range_from_utf16(&self, range_utf16: &Range<usize>) -> Range<usize> {
-        self.offset_from_utf16(range_utf16.start)..self.offset_from_utf16(range_utf16.end)
     }
 
     fn previous_boundary(&self, offset: usize) -> usize {
@@ -456,8 +471,14 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let last_layout = self.last_layout.as_ref()?;
         let range = self.range_from_utf16(&range_utf16);
+        if self.is_multiline() {
+            // The IME's candidate window opens under the composed text.
+            let at = wrapped::position(&self.rows, range.start, self.line_height);
+            let origin = bounds.origin + at - point(px(0.), self.scroll_y);
+            return Some(Bounds::new(origin, size(px(1.), self.line_height)));
+        }
+        let last_layout = self.last_layout.as_ref()?;
         let origin_x = bounds.left() - self.scroll_x;
         Some(Bounds::from_corners(
             point(
@@ -477,6 +498,11 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
+        if self.is_multiline() {
+            self.last_bounds?.localize(&point)?;
+            let index = self.index_for_mouse_position(point);
+            return Some(self.offset_to_utf16(index));
+        }
         let line_point = self.last_bounds?.localize(&point)?;
         let last_layout = self.last_layout.as_ref()?;
         let utf8_index = last_layout.index_for_x(line_point.x + self.scroll_x)?;
@@ -674,11 +700,16 @@ impl Element for TextElement {
 
 impl Render for TextInput {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let multiline = self.is_multiline();
         div()
             .flex()
             .w_full()
             .overflow_hidden()
-            .key_context(CONTEXT)
+            .key_context(if multiline {
+                "TextInput multiline"
+            } else {
+                CONTEXT
+            })
             .track_focus(&self.focus_handle(cx))
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(Self::backspace))
@@ -695,11 +726,23 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::submit))
             .on_action(cx.listener(Self::cancel))
+            .when(multiline, |field| {
+                field
+                    .on_action(cx.listener(Self::newline))
+                    .on_action(cx.listener(Self::line_up))
+                    .on_action(cx.listener(Self::line_down))
+            })
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .child(TextElement { input: cx.entity() })
+            .map(|field| {
+                if multiline {
+                    field.child(wrapped::WrappedText { input: cx.entity() })
+                } else {
+                    field.child(TextElement { input: cx.entity() })
+                }
+            })
     }
 }
 
@@ -729,25 +772,4 @@ fn marked_selection(start: usize, new_text: &str, selection_utf16: &Range<usize>
 }
 
 #[cfg(test)]
-mod marked_selection_tests {
-    use super::marked_selection;
-
-    #[test]
-    fn an_ime_selection_counts_from_the_composed_text() {
-        // Replacing "abc" with "n", caret after the "n": byte 1, inside the
-        // one-byte field. The old code made this 1..4.
-        assert_eq!(marked_selection(0, "n", &(1..1)), 1..1);
-        // Composing after "go to ": the caret follows the composed text.
-        assert_eq!(marked_selection(6, "ni", &(2..2)), 8..8);
-    }
-
-    #[test]
-    fn an_ime_selection_converts_utf16_units_to_bytes() {
-        // "にほん" is three UTF-16 units and nine bytes. A caret after "に"
-        // is unit 1, byte 3; selecting "ほん" is units 1..3, bytes 3..9.
-        assert_eq!(marked_selection(0, "にほん", &(1..1)), 3..3);
-        assert_eq!(marked_selection(4, "にほん", &(1..3)), 7..13);
-        // An emoji is two UTF-16 units and four bytes.
-        assert_eq!(marked_selection(0, "😀a", &(2..3)), 4..5);
-    }
-}
+mod marked_selection_tests;

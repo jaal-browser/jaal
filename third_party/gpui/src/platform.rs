@@ -512,6 +512,10 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn set_overlay_regions(&self, _regions: &[crate::OverlayRegion], _scale: f32) {}
 
     fn disable_overlay_layout(&self) {}
+
+    // jaal: asks for a frame at the next vblank. Platforms whose frame source
+    // runs at every vblank anyway ignore it; Windows draws only on request.
+    fn schedule_frame(&self) {}
     fn completed_frame(&self) {}
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
 

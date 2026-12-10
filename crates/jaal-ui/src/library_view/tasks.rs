@@ -1,8 +1,11 @@
-//! The Library's task rows, in Archive, Later, Saved and a search across
+//! The Library's task rows, in Archive, Later and a search across
 //! them: a row a tab that left the sidebar, its actions at the row's end,
 //! and its pages beneath it when expanded.
 
-use gpui::{AnyElement, Context, ParentElement, SharedString, Styled, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, Focusable, ParentElement, SharedString, Styled, Window, div, prelude::*,
+    px,
+};
 
 use super::{HOST_FROM, LaterFor, LibraryView, Section, time_range};
 use crate::icons;
@@ -13,6 +16,40 @@ use crate::theme::{TypeScale, radius, size as sizes, space};
 use crate::ui::{self, Button, EmptyState, IconButton, ListRow};
 
 impl LibraryView {
+    /// Delete forgets the selected task, or in History deletes the picked
+    /// page from Chrome's history, and the next one down takes its place.
+    pub(super) fn remove_selected(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.in_history() {
+            let picked = self.picked_page.as_ref();
+            if let Some(url) = self
+                .pages()
+                .iter()
+                .find(|visit| Some(&visit.url) == picked)
+                .map(|visit| visit.url.clone())
+            {
+                self.delete_page(url, cx);
+            }
+            return;
+        }
+        // Forgetting a task has no Undo, so a Delete typed into the search
+        // never reaches it; only a focused list forgets.
+        if self.query.focus_handle(cx).is_focused(window) {
+            return;
+        }
+        let Some(id) = self.selected else {
+            return;
+        };
+        let ids: Vec<Id> = self.visible().iter().map(|task| task.id).collect();
+        let at = ids.iter().position(|each| *each == id);
+        self.selected = at.and_then(|at| {
+            ids.get(at + 1)
+                .or_else(|| ids.get(at.checked_sub(1)?))
+                .copied()
+        });
+        self.call(cx, move |shell, cx| shell.forget_task(id, cx));
+        cx.notify();
+    }
+
     pub(super) fn render_list(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.data.theme.clone();
         let show_host = width >= HOST_FROM;
@@ -88,7 +125,7 @@ impl LibraryView {
                     thread.title.clone(),
                     theme,
                 )
-                .leading(ui::icon(icons::SPARKLE, theme.ink_3))
+                .leading(ui::icon(icons::THREAD, theme.ink_3))
                 .when_some(
                     crate::overlay::trace_ai_off_target("library thread"),
                     |row, trace| row.trailing(trace),
@@ -109,7 +146,7 @@ impl LibraryView {
                 icons::SEARCH,
                 "No matches",
                 format!(
-                    "Nothing in Archive, Later or Saved matches “{}”.",
+                    "Nothing in Archive or Later matches “{}”.",
                     self.query_text.trim()
                 ),
                 theme,
@@ -120,12 +157,6 @@ impl LibraryView {
                 icons::CLOCK,
                 "Nothing waiting",
                 "Snooze a tab from its menu, or a page from History. It comes back at the time you pick.",
-                theme,
-            ),
-            Section::Saved => EmptyState::new(
-                icons::BOOKMARK,
-                "Nothing saved yet",
-                "Save a page from History, or a task from Archive, to keep it here.",
                 theme,
             ),
             _ => EmptyState::new(
@@ -153,9 +184,6 @@ impl LibraryView {
         let row = ListRow::new(("task", id as usize), task.title.clone(), theme)
             .leading(self.page_favicon(url))
             .when(show_host && !detail.is_empty(), |row| row.detail(detail))
-            .when(task.saved && self.section != Section::Saved, |row| {
-                row.trailing(ui::icon(icons::BOOKMARK, theme.ink_3))
-            })
             .when_some(meta, |row, meta| row.meta(meta))
             .selected(selected)
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -179,11 +207,6 @@ impl LibraryView {
         } else {
             (icons::RESTORE, "Restore")
         };
-        let save_label = if task.saved {
-            "Remove from Saved"
-        } else {
-            "Save"
-        };
         row.action(
             IconButton::new(("task-pages", key), pages_icon, pages_label, theme)
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_expanded(id, cx))),
@@ -196,15 +219,8 @@ impl LibraryView {
             ),
         )
         .when(task.later.is_none(), |row| {
-            row.action(self.later_button(LaterFor::Task(id), key, cx))
+            row.action(self.later_button(LaterFor::Task(id), cx))
         })
-        .action(
-            IconButton::new(("task-save", key), icons::BOOKMARK, save_label, theme).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.call(cx, move |shell, cx| shell.toggle_task_saved(id, cx));
-                }),
-            ),
-        )
         .action(
             IconButton::new(
                 ("task-forget", key),

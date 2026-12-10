@@ -73,6 +73,54 @@ async function composer(window: Awaited<ReturnType<typeof start>>, theme: string
   return bar;
 }
 
+// Ctrl+T lists the open thread under Recent, finds it by its words, and
+// "new thread" offers a fresh thread page as the top hit.
+async function threadsInComposer(window: Awaited<ReturnType<typeof start>>) {
+  const mark = readLog(log).length;
+  const since = () => readLog(log).slice(mark);
+  window.clickSidebar(68, 156);
+  let bar = await openedBar(window);
+  const recent = await waitFor("Recent in the empty composer", 6_000, () =>
+    since().match(/ui: bar empty: recent \[([^\]]*)\]/));
+  await sleep(350);
+  ps("print", window.main.hwnd, join(artifacts, "composer-recent-dark.png"));
+  record("The empty composer lists the open thread under Recent",
+    recent[1].includes("In two short paragraphs"), `recent [${recent[1]}]`);
+
+  ps("postchars", bar.hwnd, "tabs pile");
+  const found = await waitFor("the thread row for typed words", 6_000, () =>
+    since().match(/ui: bar threads "tabs pile" \[([^\]]*)\]/));
+  await sleep(350);
+  ps("print", window.main.hwnd, join(artifacts, "composer-thread-match-dark.png"));
+  record("Typing words from a thread's title lists that thread", found[1].includes("In two short paragraphs"), `threads [${found[1]}]`);
+  let from = readLog(log).length;
+  ps("postkey", bar.hwnd, "enter");
+  await waitFor("the matched thread opening", 6_000, () =>
+    readLog(log).slice(from).includes("ui: bar picked OpenThread(") &&
+    readLog(log).slice(from).includes("ui: AI thread page opened"));
+  record("Enter on the matched thread opens its page", true, artifacts);
+
+  from = readLog(log).length;
+  window.clickSidebar(68, 156);
+  bar = await openedBar(window);
+  await waitFor("the composer to open again", 6_000, () => readLog(log).slice(from).includes("ui: command bar opened"));
+  ps("postchars", bar.hwnd, "new thread");
+  await waitFor("New thread as the top hit", 6_000, () =>
+    /ui: composer local {2}"New thread"/.test(readLog(log).slice(from)));
+  await sleep(500);
+  ps("print", window.main.hwnd, join(artifacts, "composer-new-thread-dark.png"));
+  ps("postkey", bar.hwnd, "enter");
+  await waitFor("New thread opening an unstarted thread page", 6_000, () => {
+    const lines = readLog(log).slice(from);
+    return lines.includes("ui: bar picked NewThread") && lines.includes("ui: new thread page, not started") &&
+      lines.includes("ui: AI thread page opened");
+  });
+  await sleep(350);
+  ps("print", window.main.hwnd, join(artifacts, "new-thread-page-dark.png"));
+  record("Typing new thread and pressing Enter opens a thread page that waits for its prompt",
+    !readLog(log).slice(from).includes("ui: new thread started"), artifacts);
+}
+
 async function openAsk() {
   const target = await waitFor("loaded page for Ctrl+J", 10_000, () =>
     pages(profile).find((target) => target.url === page));
@@ -113,8 +161,12 @@ try {
   }
   const first = await start("light");
   const empty = await composer(first, "light");
-  await waitFor("Ask first on an empty composer", 6_000, () =>
-    readLog(log).includes('ui: bar first row "Ask about this page", This tab: true'));
+  const opened = readLog(log);
+  record("Ctrl+T opens on places to go, not on Ask",
+    opened.includes("ui: bar empty: recent [") && !opened.includes('ui: bar first row "Ask about this page"'), log);
+  ps("postkey", empty.hwnd, "esc");
+  await waitFor("the first Esc clearing the words", 6_000, () => readLog(log).includes("ui: bar cleared"));
+  record("The first Esc clears the words and leaves the composer open", !readLog(log).includes("ui: command bar closed"), log);
   ps("postkey", empty.hwnd, "esc");
   await waitFor("regular composer closed", 6_000, () => readLog(log).includes("ui: command bar closed"));
   const mark = readLog(log).length;
@@ -146,6 +198,7 @@ try {
   const second = await start("dark");
   const darkBar = await composer(second, "dark");
   ps("postkey", darkBar.hwnd, "esc");
+  ps("postkey", darkBar.hwnd, "esc");
   await waitFor("composer closed", 6_000, () => readLog(log).includes("ui: command bar closed"));
   second.clickSidebar(68, 192);
   await waitFor("persisted thread rendered after restart", 8_000, () =>
@@ -155,6 +208,7 @@ try {
   await sleep(350);
   ps("print", second.main.hwnd, join(artifacts, "thread-dark.png"));
   record("Today still opens the same reply after restart", true, artifacts);
+  await threadsInComposer(second);
   await close(second.main.hwnd);
 } catch (error) {
   record("AI thread", false, String(error));

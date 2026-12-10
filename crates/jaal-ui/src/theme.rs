@@ -17,9 +17,21 @@ pub const SIDEBAR_WIDTH: i32 = 236;
 /// How wide the user may drag the sidebar. The narrowest is the design's
 /// width, which the sidebar's menus and boxes are drawn for.
 pub const SIDEBAR_MIN_WIDTH: i32 = SIDEBAR_WIDTH;
+/// The widest the sidebar gets in any window, as Zen stops its sidebar at
+/// a fixed width (`zen.view.sidebar-expanded.max-width`, 500 px).
 pub const SIDEBAR_MAX_WIDTH: i32 = 480;
+/// The narrowest the page gets beside a wide sidebar: a phone's width, which
+/// every responsive site has a layout for.
+pub const PAGE_MIN_WIDTH: i32 = 400;
 pub const PAGE_FRAME: i32 = 8;
 pub const PAGE_RADIUS: f32 = 10.;
+
+/// The widest the sidebar may be in a window whose client area is
+/// `client_width` DIPs wide: `SIDEBAR_MAX_WIDTH`, or less in a narrow window
+/// so the page keeps `PAGE_MIN_WIDTH`, but never under the design's width.
+pub fn sidebar_max_width(client_width: i32) -> i32 {
+    (client_width - PAGE_MIN_WIDTH - PAGE_FRAME).clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
+}
 
 /// Compact controls in sidebar panels; their type is the TypeScale's.
 pub mod sidebar_panel {
@@ -37,6 +49,12 @@ pub mod sidebar_panel {
 pub const FONT: &str = "Segoe UI Variable Text";
 #[cfg(target_os = "macos")]
 pub const FONT: &str = ".AppleSystemUIFont";
+
+/// Code in a reply. Cascadia ships with Windows 11; Menlo with macOS.
+#[cfg(not(target_os = "macos"))]
+pub const MONO: &str = "Cascadia Mono";
+#[cfg(target_os = "macos")]
+pub const MONO: &str = "Menlo";
 
 /// Type sizes, each named for its job. A view that needs another size adds
 /// one here with its first use.
@@ -91,8 +109,15 @@ pub mod size {
     pub const CHIP: f32 = 20.;
     /// Icons and favicons in rows, buttons and menus.
     pub const ICON: f32 = 16.;
+    /// Icons beside caption text, such as Today's Clean up and Clear.
+    pub const ICON_SMALL: f32 = 12.;
     /// The icon above an empty state's title.
     pub const ICON_LARGE: f32 = 24.;
+    /// A favorite's tile, a step taller than a row so a site reads at a
+    /// glance.
+    pub const FAVORITE: f32 = 52.;
+    /// A favorite's icon, larger than a row's so the tile doesn't look empty.
+    pub const FAVORITE_ICON: f32 = 20.;
 }
 
 /// Type styles as methods, so a size always comes with its line height:
@@ -235,6 +260,9 @@ pub struct Theme {
     /// sidebar, the active tab.
     pub raised: Rgba,
     pub raised_shadow: Vec<BoxShadow>,
+    /// A row carried in a drag: raised, but solid, so the rows it passes
+    /// over don't show through it.
+    pub lifted: Rgba,
     /// Level 3: the command bar's glass, its hairline edge and the shadow
     /// under it; menus use the same shadow.
     ///
@@ -337,6 +365,7 @@ impl Theme {
                     shadow(white(0.06), 0., 0., 0.5),
                     shadow(black(0.3), 1., 3., 0.),
                 ],
+                lifted: oklch(0.32, 0.012, h, 1.),
                 glass: oklch(0.25, 0.012, h, 0.76),
                 menu: oklch(0.27, 0.012, h, 0.98),
                 glass_edge: white(0.14),
@@ -378,6 +407,7 @@ impl Theme {
                     shadow(oklch(0.3, 0.03, h, 0.08), 0., 0., 0.5),
                     shadow(oklch(0.3, 0.03, h, 0.12), 1., 3., 0.),
                 ],
+                lifted: white(1.),
                 glass: oklch(0.985, 0.006, h, 0.74),
                 menu: oklch(0.985, 0.006, h, 0.98),
                 glass_edge: oklch(0.25, 0.03, h, 0.2),
@@ -464,5 +494,15 @@ mod tests {
             }),
             0x33ff_0080
         );
+    }
+
+    #[test]
+    fn the_sidebar_stops_at_480_dips_and_sooner_in_a_narrow_window() {
+        assert_eq!(sidebar_max_width(1920), SIDEBAR_MAX_WIDTH);
+        assert_eq!(sidebar_max_width(888), SIDEBAR_MAX_WIDTH);
+        assert_eq!(sidebar_max_width(764), 356);
+        assert_eq!(sidebar_max_width(764) + PAGE_MIN_WIDTH + PAGE_FRAME, 764);
+        assert_eq!(sidebar_max_width(600), SIDEBAR_MIN_WIDTH);
+        assert_eq!(sidebar_max_width(0), SIDEBAR_MIN_WIDTH);
     }
 }

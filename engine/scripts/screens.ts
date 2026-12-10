@@ -88,7 +88,7 @@ const MORE_SITES = [
 const LAST_SITE = "https://vercel.com/";
 
 // A Library a person might have after a few days: tasks over today,
-// yesterday and earlier in the week, some with several pages, one saved,
+// yesterday and earlier in the week, some with several pages, and
 // two waiting in Later.
 function fixture(now: number) {
   const hour = 3600;
@@ -104,12 +104,11 @@ function fixture(now: number) {
     opened: now - closedAgo - minutes * 60,
     closed: now - closedAgo,
     how: "closed",
-    saved: false,
     ...extra,
   });
   const tasks = [
     task("Kolam patterns and their geometry", [[SITES[1][0], SITES[1][1]]], 6 * day, 25),
-    task("Rust GPUI layout docs", [[SITES[4][0], SITES[4][1]], ["https://docs.rs/gpui/latest/gpui/struct.Div.html", "Div in gpui - Rust"]], 5 * day + 3 * hour, 40, { saved: true }),
+    task("Rust GPUI layout docs", [[SITES[4][0], SITES[4][1]], ["https://docs.rs/gpui/latest/gpui/struct.Div.html", "Div in gpui - Rust"]], 5 * day + 3 * hour, 40),
     task("Flights to Hyderabad in January", [["https://www.google.com/travel/flights", "Google Flights"]], 2 * day, 12),
     task("Design system tokens in OKLCH", [[SITES[2][0], SITES[2][1]], ["https://oklch.com/", "OKLCH Color Picker & Converter"], ["https://evilmartians.com/chronicles/oklch-in-css-why-quit-rgb-hsl", "OKLCH in CSS: why we moved from RGB and HSL"]], day + 5 * hour, 55),
     task("zed-industries/zed", [[SITES[0][0], SITES[0][1]]], day + 2 * hour, 18),
@@ -172,7 +171,7 @@ const DOWNLOADS = ["kolam-patterns.pdf", "flight-itinerary.ics", "chromium-src.t
 // The Library's sections, in their row's order. The Library logs which fit
 // on its row and which are in More ("ui: library row"), and where each item
 // is ("ui: library section"), so a narrow window shoots them all too.
-const LIBRARY_SECTIONS = ["History", "Archive", "Rewind", "Later", "Saved", "Downloads"];
+const LIBRARY_SECTIONS = ["History", "Archive", "Rewind", "Later", "Downloads"];
 const lastMatch = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].at(-1);
 
 async function shoot({ theme, width, height }: Shot) {

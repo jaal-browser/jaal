@@ -316,7 +316,11 @@ impl Shell {
             .iter()
             .map(|(place, saved)| {
                 Entry::new(
-                    Source::Saved,
+                    if matches!(place, Place::Favorite(_)) {
+                        Source::Favorite
+                    } else {
+                        Source::Pinned
+                    },
                     saved.title.clone(),
                     saved.url.clone(),
                     bar_model::Pick::OpenSite(*place, saved.url.clone()),
@@ -330,8 +334,6 @@ impl Shell {
                     Entry::new(
                         if task.later.is_some() {
                             Source::Later
-                        } else if task.saved {
-                            Source::Saved
                         } else {
                             Source::Journal
                         },
@@ -638,9 +640,6 @@ pub(crate) fn library_label(task: &crate::library::Task, now: i64, offset: i64) 
         };
         return format!("Later \u{b7} {when}");
     }
-    if task.saved {
-        return "Saved".into();
-    }
     let verb = if task.how == How::Archived {
         "Archived"
     } else {
@@ -663,11 +662,11 @@ mod tests {
     const NOW: i64 = 1_719_878_400 + 15 * 3600;
     const HOUR: i64 = 3600;
 
-    fn task(closed: i64, how: &str, later: Option<(i64, &str)>, saved: bool) -> Task {
+    fn task(closed: i64, how: &str, later: Option<(i64, &str)>) -> Task {
         serde_json::from_value(json!({
             "id": 1, "title": "Notes", "named": "longest", "space": 1,
             "pages": [{ "url": "https://notes.example/", "title": "Notes" }],
-            "opened": closed - 60, "closed": closed, "how": how, "saved": saved,
+            "opened": closed - 60, "closed": closed, "how": how,
             "later": later.map(|(wake, label)| json!({ "wake": wake, "label": label, "count": 1 })),
         }))
         .unwrap()
@@ -677,45 +676,34 @@ mod tests {
     fn library_rows_say_when_they_closed_or_come_back() {
         let label = |task: &Task| library_label(task, NOW, 0);
         assert_eq!(
-            label(&task(NOW - 2 * HOUR, "closed", None, false)),
+            label(&task(NOW - 2 * HOUR, "closed", None)),
             "Closed 1:00 PM"
         );
         assert_eq!(
-            label(&task(NOW - 24 * HOUR, "closed", None, false)),
+            label(&task(NOW - 24 * HOUR, "closed", None)),
             "Closed yesterday"
         );
         assert_eq!(
-            label(&task(NOW - 30 * 24 * HOUR, "archived", None, false)),
+            label(&task(NOW - 30 * 24 * HOUR, "archived", None)),
             "Archived Jun 2"
         );
-        assert_eq!(label(&task(NOW, "closed", None, true)), "Saved");
         let evening = NOW + 3 * HOUR;
         assert_eq!(
-            label(&task(
-                NOW,
-                "snoozed",
-                Some((evening, "This evening")),
-                false
-            )),
+            label(&task(NOW, "snoozed", Some((evening, "This evening")))),
             "Later \u{b7} 6:00 PM"
         );
         let tomorrow = NOW + 18 * HOUR;
         assert_eq!(
-            label(&task(NOW, "snoozed", Some((tomorrow, "Tomorrow")), false)),
+            label(&task(NOW, "snoozed", Some((tomorrow, "Tomorrow")))),
             "Later \u{b7} tomorrow"
         );
         let saturday = NOW + 4 * 24 * HOUR;
         assert_eq!(
-            label(&task(
-                NOW,
-                "snoozed",
-                Some((saturday, "This weekend")),
-                false
-            )),
+            label(&task(NOW, "snoozed", Some((saturday, "This weekend")))),
             "Later \u{b7} this weekend"
         );
         assert_eq!(
-            label(&task(NOW, "snoozed", Some((NEVER, "Indefinitely")), false)),
+            label(&task(NOW, "snoozed", Some((NEVER, "Indefinitely")))),
             "Later \u{b7} someday"
         );
     }

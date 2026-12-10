@@ -6,8 +6,9 @@
 // Downloads (where the downloads opened it) and at Recent, a frame strip of
 // the peek opening, then the Library open. With --sections it also saves
 // each pane of the peek and each Library section, and History and Archive
-// again with their first row selected. With --composer it saves the composer instead of the Library:
-// empty, typed, giving tabs with `@`, and its model list.
+// again with their first row selected. With --composer it saves the
+// composer instead of the Library: empty, typed, and "new th" offering a
+// new thread.
 //
 // The profile under target/profiles/screens has a Library of realistic tasks
 // and three downloads (two finished, one still running). The tabs it opens
@@ -53,7 +54,7 @@ const SECTIONS = process.argv.includes("--sections");
 const COMPOSER = process.argv.includes("--composer");
 
 // Settings → AI's list of providers, as two signed-in accounts would leave
-// it, so the composer's model chip and list have something to show.
+// it, so the composer offers threads.
 const PROVIDERS = {
   version: 1,
   checkedAt: 0,
@@ -90,7 +91,7 @@ const MORE_SITES = [
 const LAST_SITE = "https://vercel.com/";
 
 // A Library a person might have after a few days: tasks over today,
-// yesterday and earlier in the week, some with several pages, one saved,
+// yesterday and earlier in the week, some with several pages, and
 // two waiting in Later.
 function fixture(now: number) {
   const hour = 3600;
@@ -106,12 +107,11 @@ function fixture(now: number) {
     opened: now - closedAgo - minutes * 60,
     closed: now - closedAgo,
     how: "closed",
-    saved: false,
     ...extra,
   });
   const tasks = [
     task("Kolam patterns and their geometry", [[SITES[1][0], SITES[1][1]]], 6 * day, 25),
-    task("Rust GPUI layout docs", [[SITES[4][0], SITES[4][1]], ["https://docs.rs/gpui/latest/gpui/struct.Div.html", "Div in gpui - Rust"]], 5 * day + 3 * hour, 40, { saved: true }),
+    task("Rust GPUI layout docs", [[SITES[4][0], SITES[4][1]], ["https://docs.rs/gpui/latest/gpui/struct.Div.html", "Div in gpui - Rust"]], 5 * day + 3 * hour, 40),
     task("Flights to Hyderabad in January", [["https://www.google.com/travel/flights", "Google Flights"]], 2 * day, 12),
     task("Design system tokens in OKLCH", [[SITES[2][0], SITES[2][1]], ["https://oklch.com/", "OKLCH Color Picker & Converter"], ["https://evilmartians.com/chronicles/oklch-in-css-why-quit-rgb-hsl", "OKLCH in CSS: why we moved from RGB and HSL"]], day + 5 * hour, 55),
     task("zed-industries/zed", [[SITES[0][0], SITES[0][1]]], day + 2 * hour, 18),
@@ -174,7 +174,7 @@ const DOWNLOADS = ["kolam-patterns.pdf", "flight-itinerary.ics", "chromium-src.t
 // The Library's sections, in their row's order. The Library logs which fit
 // on its row and which are in More ("ui: library row"), and where each item
 // is ("ui: library section"), so a narrow window shoots them all too.
-const LIBRARY_SECTIONS = ["History", "Archive", "Rewind", "Later", "Saved", "Downloads"];
+const LIBRARY_SECTIONS = ["History", "Archive", "Rewind", "Later", "Downloads"];
 const lastMatch = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].at(-1);
 
 async function shoot({ theme, width, height }: Shot) {
@@ -322,8 +322,8 @@ async function shoot({ theme, width, height }: Shot) {
   }
 }
 
-/// The composer over the page: empty, typed, `@` with two tabs given, and
-/// the model list.
+/// The composer over the page: empty, typed, and "new th" offering a new
+/// thread.
 async function composer(
   main: string,
   side: string,
@@ -371,22 +371,9 @@ async function composer(
 
   bar = await open();
   from = lines();
-  ps("postchars", bar.hwnd, "Compare these two @");
-  // The tab list comes from the bar alone, without Chrome.
-  await sleep(300);
-  await shot("mention");
-  from = lines();
-  ps("postkey", bar.hwnd, "enter");
-  ps("postkey", bar.hwnd, "enter");
-  await waitFor("two tabs given", 15_000, () => (since(from).match(/ui: bar mentioned/g) ?? []).length >= 2);
-  await shot("mention-chips");
-  // The model chip ends the field's row: its chevron is 24 DIPs in from
-  // the bar's right edge (the row's padding and half the chevron's slot).
-  from = lines();
-  const { width, margin } = bar.fit;
-  ps("postclick", bar.hwnd, px(margin + width - 12 - 12), px(margin + 1 + 26));
-  await waitFor("the model list", 15_000, () => since(from).includes("ui: bar model list true"));
-  await shot("models");
+  ps("postchars", bar.hwnd, "new th");
+  await waitFor("New thread on top", 8_000, () => /ui: composer local {2}"New thread"/.test(since(from)));
+  await shot("new-thread");
   await close(bar);
 }
 

@@ -2,26 +2,24 @@
 //! column of text: the field's icon, every row's icon and the chips line up
 //! on the same left edge, and each row says on its right what it is.
 
-pub(super) mod chips;
+mod threads;
 
 use gpui::{AnimationExt, AnyElement, Context, Window, div, prelude::*, px, svg};
 use jaal_engine::Tab;
 
 use super::{
-    AcceptCompletion, AskDraft, BAR_RADIUS, BLUR, BarMode, CONTEXT, ChooseModel, CommandBar,
-    Disposition, FOOTER_HEIGHT, INPUT_HEIGHT, LIST_PADDING, OpenInBackground, OpenInNewTab,
-    SearchLibrary, SelectNext, SelectPrevious, TILE_GAP, TILE_ROW_PADDING, bar_height,
-    glass_shadow,
+    AcceptCompletion, AskDraft, BAR_RADIUS, BLUR, BarMode, CONTEXT, CommandBar, Disposition,
+    FOOTER_HEIGHT, INPUT_HEIGHT, LIST_PADDING, OpenInBackground, OpenInNewTab, SearchLibrary,
+    SelectNext, SelectPrevious, bar_height, glass_shadow,
 };
-use crate::bar_model::{self, Block, Chip, Lead, Pick, Row, Tile};
+use crate::bar_model::{self, Block, Chip, Lead, Pick, Row};
 use crate::theme::{self, TypeScale, radius, size, space};
-use crate::{icons, motion, text_input, ui};
+use crate::{icons, motion, ui};
 
 /// The field's icon and every row's icon share this left edge.
 const ROW_PADDING: f32 = space::S2;
 /// Where row text starts, from the list's edge: icon slot and gap.
 const TEXT_LEFT: f32 = ROW_PADDING + size::ICON + space::S3;
-const TILE_HEIGHT: f32 = 44.;
 
 impl CommandBar {
     fn page_icon(
@@ -73,40 +71,51 @@ impl CommandBar {
     }
 
     /// The row's right end: what it is, and its own shortcut if it has
-    /// one. The footer says what Enter does.
-    fn trailing(&self, row: &Row, selected: bool) -> AnyElement {
+    /// one. The selected row says instead what Enter does on it.
+    pub(super) fn trailing(
+        &self,
+        pick: &Pick,
+        kind: &str,
+        keys: &'static str,
+        selected: bool,
+    ) -> AnyElement {
         let theme = &self.theme;
-        div()
+        let end = div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(space::S2))
             .caption()
-            .text_color(if selected { theme.ink_2 } else { theme.ink_3 })
-            .when(!row.kind.is_empty() && !self.fit.compact(), |end| {
-                end.child(row.kind.clone())
-            })
-            .when(!row.keys.is_empty(), |end| {
-                end.child(ui::keycap(row.keys, theme))
-            })
-            .into_any_element()
+            .text_color(if selected { theme.ink_2 } else { theme.ink_3 });
+        if selected {
+            return end
+                .when(!self.fit.compact(), |end| {
+                    end.child(self.enter_word(pick, kind))
+                })
+                .child(ui::keycap("\u{21b5}", theme))
+                .into_any_element();
+        }
+        end.when(!kind.is_empty() && !self.fit.compact(), |end| {
+            end.child(kind.to_owned())
+        })
+        .when(!keys.is_empty(), |end| end.child(ui::keycap(keys, theme)))
+        .into_any_element()
     }
 
-    /// An Ask row names the model on the chip, as the footer does.
-    fn detail(&self, row: &Row) -> String {
-        if matches!(row.pick, Pick::Ask(_)) && !row.detail.is_empty() && !self.no_provider() {
-            format!(
-                "Ask {} in a new thread",
-                self.model_name(&self.current_model())
-            )
+    /// What Enter does on a row. With AI off, a new tab's bar only opens
+    /// things.
+    fn enter_word(&self, pick: &Pick, kind: &str) -> String {
+        if !self.context.ai_available && self.context.mode == BarMode::NewTab && !self.commands_mode
+        {
+            "Open".to_owned()
         } else {
-            row.detail.clone()
+            action_word(pick, kind, self.context.mode)
         }
     }
 
     fn render_row(&self, row: &Row, top: bool, selected: bool) -> gpui::Div {
         let theme = &self.theme;
-        let detail_text = self.detail(row);
+        let detail_text = row.detail.clone();
         let text = if top {
             div()
                 .flex_1()
@@ -158,12 +167,13 @@ impl CommandBar {
             .rounded(px(radius::MEDIUM))
             .body()
             .when(selected, |row| row.bg(theme.selected))
-            .when(!selected, |row| {
-                row.hover(|style| style.bg(theme.fill_hover))
+            .child(if row.pick == Pick::NewThread {
+                self.new_thread_badge()
+            } else {
+                self.lead(&row.lead)
             })
-            .child(self.lead(&row.lead))
             .child(text)
-            .child(self.trailing(row, selected))
+            .child(self.trailing(&row.pick, &row.kind, row.keys, selected))
     }
 
     fn render_chip(&self, chip: &Chip, selected: bool) -> gpui::Div {
@@ -186,49 +196,7 @@ impl CommandBar {
             } else {
                 gpui::transparent_black().into()
             })
-            .hover(|style| style.bg(theme.fill_press))
             .child(chip.text.clone())
-    }
-
-    fn render_tile(&self, tile: &Tile, selected: bool) -> gpui::Div {
-        let theme = &self.theme;
-        let (url, tab) = match &tile.lead {
-            Lead::Page { url, tab } => (url.as_str(), *tab),
-            Lead::Glyph(_) => ("", None),
-        };
-        div()
-            .w(px(self.fit.tile_width()))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(space::S1))
-            .child(
-                div()
-                    .w_full()
-                    .h(px(TILE_HEIGHT))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(radius::MEDIUM + 2.))
-                    .bg(if selected { theme.selected } else { theme.tile })
-                    .border_1()
-                    .border_color(if selected {
-                        theme.accent
-                    } else {
-                        theme.tile_edge
-                    })
-                    .hover(|style| style.bg(theme.tile_hover))
-                    .child(self.page_icon("composer-tile", url, tab, size::ICON + 2.)),
-            )
-            .child(
-                div()
-                    .max_w_full()
-                    .truncate()
-                    .caption()
-                    .text_color(if selected { theme.ink } else { theme.ink_2 })
-                    .child(tile.title.clone()),
-            )
     }
 
     fn input_lead(&self) -> AnyElement {
@@ -275,23 +243,16 @@ impl CommandBar {
             div()
                 .size(px(size::ICON))
                 .flex_none()
-                .child(ui::icon(
-                    if self.mention.is_some() {
-                        icons::PLUS
-                    } else {
-                        icons::SEARCH
-                    },
-                    theme.ink_3,
-                ))
+                .child(ui::icon(icons::SEARCH, theme.ink_3))
                 .into_any_element()
         }
     }
 
-    /// Under the list: what Enter does on the selected row, and that
-    /// Ctrl+Enter asks the model on the chip.
+    /// Under the list: the keys that do something other than Enter, which
+    /// the selected row names.
     fn footer(&self) -> gpui::Div {
         let theme = &self.theme;
-        let hint = |keys: &'static str, word: String| {
+        let hint = |keys: &'static str, word: &'static str| {
             div()
                 .flex()
                 .items_center()
@@ -306,74 +267,52 @@ impl CommandBar {
             .selected
             .and_then(|index| self.results.kind_at(index))
             .unwrap_or_default();
-        let ask_word = if self.no_provider() {
-            "Ask".to_owned()
+        let opens_page = matches!(
+            picked,
+            Some(Pick::Go(_) | Pick::Search(_) | Pick::OpenSite(..) | Pick::SwitchTo(_))
+        );
+        let hints: Vec<(&'static str, &'static str)> = if self.commands_mode {
+            Vec::new()
+        } else if self.typed.is_empty() && !self.original_address_selected {
+            vec![(">", "Commands"), ("Ctrl H", "Library")]
+        } else if !self.completion.is_empty() {
+            vec![("Tab", "Complete")]
+        } else if opens_page && self.context.mode != BarMode::NewTab {
+            vec![("Alt \u{21b5}", "Open in a new tab")]
         } else {
-            format!("Ask {}", self.model_name(&self.current_model()))
-        };
-        // With AI off a new tab's bar only opens things.
-        let simple = !self.context.ai_available
-            && self.context.mode == BarMode::NewTab
-            && !self.commands_mode;
-        let enter = if simple {
-            Some("Open".to_owned())
-        } else {
-            picked.as_ref().map(|pick| match pick {
-                Pick::Ask(_) => ask_word.clone(),
-                _ => action_word(pick, kind, self.context.mode),
-            })
-        };
-        let can_ask = self.context.ai_available
-            && !self.commands_mode
-            && !self.choosing_model
-            && !self.needs_provider
-            && !matches!(picked, Some(Pick::Ask(_)));
-        let left = if simple {
-            None
-        } else if self.mention.is_some() && !self.choosing_model {
-            Some(("Esc", "Done adding tabs"))
-        } else if self.typed.is_empty() && !self.commands_mode && !self.choosing_model {
-            Some((">", "Commands"))
-        } else {
-            None
+            Vec::new()
         };
         if std::env::var_os("JAAL_UI_CHECK_AI_OFF").is_some() {
-            self.log_controls(left, enter.as_deref(), can_ask.then_some(ask_word.as_str()));
+            let enter = picked.as_ref().map(|pick| self.enter_word(pick, kind));
+            self.log_controls(&hints, enter.as_deref());
         }
-        let left = left.map(|(keys, word)| hint(keys, word.into()));
         div()
             .h(px(FOOTER_HEIGHT as f32))
             .flex_none()
             .px(px(LIST_PADDING as f32 + ROW_PADDING))
             .flex()
             .items_center()
-            .gap(px(space::S3))
+            .gap(px(space::S4))
             .caption()
             .text_color(theme.ink_3)
-            .children(left.filter(|_| !self.fit.compact()))
-            .child(div().flex_1())
-            .when_some(enter.filter(|word| !word.is_empty()), |footer, word| {
-                footer.child(hint("\u{21b5}", word))
-            })
-            .when(can_ask, |footer| {
-                footer
-                    .child("\u{b7}")
-                    .child(hint("Ctrl \u{21b5}", ask_word.clone()))
-            })
+            .children(
+                hints
+                    .into_iter()
+                    .filter(|_| !self.fit.compact())
+                    .map(|(keys, word)| hint(keys, word)),
+            )
     }
 }
 
 impl CommandBar {
-    /// The footer's hints and the list's kinds, for the AI-off check.
-    fn log_controls(&self, left: Option<(&str, &str)>, enter: Option<&str>, ask: Option<&str>) {
-        let hints: Vec<(&str, &str)> = left
+    /// What Enter does, the footer's hints and the list's kinds, for the
+    /// AI-off check.
+    fn log_controls(&self, footer: &[(&str, &str)], enter: Option<&str>) {
+        let hints: Vec<(&str, &str)> = enter
+            .filter(|word| !word.is_empty())
+            .map(|word| ("\u{21b5}", word))
             .into_iter()
-            .chain(
-                enter
-                    .filter(|word| !word.is_empty())
-                    .map(|word| ("\u{21b5}", word)),
-            )
-            .chain(ask.map(|word| ("Ctrl \u{21b5}", word)))
+            .chain(footer.iter().copied())
             .collect();
         let kinds: Vec<_> = (0..self.results.picks().len())
             .filter_map(|index| self.results.kind_at(index))
@@ -404,10 +343,9 @@ fn action_word(pick: &Pick, kind: &str, mode: BarMode) -> String {
         Pick::Reopen(_) => "Reopen",
         Pick::Run(_) => "Run",
         Pick::Mention(_) | Pick::MentionAll(_) => "Add",
-        Pick::Model(_) => "Use for this thread",
-        Pick::MakeDefault(_) => "Make default",
-        Pick::ConnectAi => "Open Settings",
         Pick::OpenLibrary(..) => "Open the Library",
+        Pick::OpenThread(_) => "Go to thread",
+        Pick::NewThread => "Start",
     }
     .into()
 }
@@ -416,13 +354,6 @@ impl CommandBar {
     #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
     fn render_list(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = &self.theme;
-        // The model list's headers and models come drawn, in block order.
-        let mut menu = if self.choosing_model {
-            self.model_menu_rows(cx)
-        } else {
-            Vec::new()
-        }
-        .into_iter();
         let mut index = 0;
         let mut next = || {
             index += 1;
@@ -431,9 +362,11 @@ impl CommandBar {
         let clickable = |element: gpui::Div, at: usize, cx: &mut Context<Self>| {
             element
                 .id(("pick", at))
-                .on_hover(cx.listener(|this, over, _, _| {
-                    this.manual_selection |= *over;
-                }))
+                .on_mouse_move(
+                    cx.listener(move |this, event: &gpui::MouseMoveEvent, _, cx| {
+                        this.point_at(at, event.position, cx);
+                    }),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.selected = Some(at);
                     this.accept(Disposition::Current, cx);
@@ -455,9 +388,6 @@ impl CommandBar {
                         .gap(px(space::S3))
                         .rounded(px(radius::MEDIUM))
                         .when(selected, |card| card.bg(theme.selected))
-                        .when(!selected, |card| {
-                            card.hover(|style| style.bg(theme.fill_hover))
-                        })
                         .child(self.lead(&row.lead))
                         .child(
                             div()
@@ -475,7 +405,7 @@ impl CommandBar {
                                         .child(row.detail.clone()),
                                 ),
                         )
-                        .child(self.trailing(row, selected));
+                        .child(self.trailing(&row.pick, &row.kind, row.keys, selected));
                     list.push(clickable(card, at, cx));
                 }
                 Block::TopHit(row) | Block::Row(row) => {
@@ -515,36 +445,12 @@ impl CommandBar {
                     }
                     list.push(line.into_any_element());
                 }
-                Block::Tiles(tiles) => {
-                    let mut row = div()
-                        .h(px(bar_model::TILES_HEIGHT as f32))
-                        .flex_none()
-                        .pt(px(space::S2))
-                        .px(px(TILE_ROW_PADDING as f32))
-                        .flex()
-                        .gap(px(TILE_GAP as f32));
-                    for tile in tiles {
-                        let at = next();
-                        let element = self.render_tile(tile, self.selected == Some(at));
-                        row = row.child(clickable(element, at, cx));
-                    }
-                    list.push(row.into_any_element());
-                }
-                Block::Group(_) if self.choosing_model => list.extend(menu.next()),
-                Block::Choice(_) => {
+                Block::Thread(thread) => {
                     let at = next();
-                    list.push(
-                        div()
-                            .id(("pick", at))
-                            .flex_none()
-                            .rounded(px(radius::MEDIUM))
-                            // The arrows' place; the menu checks the pick.
-                            .when(self.selected == Some(at), |row| row.bg(theme.fill_hover))
-                            .children(menu.next())
-                            .into_any_element(),
-                    );
+                    let element = self.render_thread(thread, self.selected == Some(at));
+                    list.push(clickable(element, at, cx));
                 }
-                Block::Section(_) | Block::Group(_) => list.push(
+                Block::Section(title) => list.push(
                     div()
                         .h(px(bar_model::SECTION_HEIGHT as f32))
                         .flex_none()
@@ -555,11 +461,7 @@ impl CommandBar {
                         .caption()
                         .strong()
                         .text_color(theme.ink_3)
-                        .child(match block {
-                            Block::Group(title) => title.clone(),
-                            Block::Section(title) => (*title).to_owned(),
-                            _ => String::new(),
-                        })
+                        .child(*title)
                         .into_any_element(),
                 ),
                 Block::Note(text) => list.push(
@@ -585,16 +487,6 @@ impl Render for CommandBar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme.clone();
         let list = self.render_list(cx);
-        let ask_route = self.on_ask_route() && self.context.ai_available;
-        let context_chips = if ask_route {
-            self.context_chips(cx)
-        } else {
-            Vec::new()
-        };
-        // The model is always in view where Ask is: Ctrl+Enter uses it.
-        let model_chip = (self.context.ai_available && !self.commands_mode)
-            .then(|| self.model_chip(cx))
-            .flatten();
         let footer = self.footer();
         let height = bar_height(self.list_height()) as f32;
         let margin = self.fit.margin as f32;
@@ -640,15 +532,7 @@ impl Render for CommandBar {
                     .on_action(
                         cx.listener(|this, _: &SearchLibrary, _, cx| this.search_library(cx)),
                     )
-                    .on_action(cx.listener(|this, _: &ChooseModel, _, cx| this.choose_model(cx)))
                     .on_action(cx.listener(|this, _: &AcceptCompletion, _, cx| this.on_tab(cx)))
-                    // The field lets these through only while it is empty.
-                    .on_action(cx.listener(|this, _: &text_input::Left, _, cx| {
-                        this.move_along_tiles(false, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &text_input::Right, _, cx| {
-                        this.move_along_tiles(true, cx)
-                    }))
                     .on_action(
                         cx.listener(|this, _: &crate::shell::ToggleCommandBar, _, cx| {
                             this.close(true, cx)
@@ -662,6 +546,10 @@ impl Render for CommandBar {
                     }))
                     .on_action(cx.listener(|this, _: &crate::shell::FocusAddress, _, cx| {
                         this.hand_to_shell(crate::shell::Shortcut::FocusAddress, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &crate::shell::ShowHistory, _, cx| {
+                        let history = crate::library_view::Section::History;
+                        this.open_library(history, String::new(), cx)
                     }))
                     .on_action(cx.listener(|this, _: &crate::shell::OpenSettings, _, cx| {
                         this.hand_to_shell(crate::shell::Shortcut::OpenSettings, cx)
@@ -707,9 +595,7 @@ impl Render for CommandBar {
                                     .title()
                                     .regular()
                                     .child(self.input.clone()),
-                            )
-                            .children(context_chips)
-                            .children(model_chip),
+                            ),
                     )
                     .when(!list.is_empty(), |bar| {
                         bar.child(div().h(px(1.)).flex_none().bg(theme.line)).child(

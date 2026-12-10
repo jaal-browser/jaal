@@ -1560,22 +1560,13 @@ fn downloads_are_listed_with_unknowns_as_none_and_actions_reach_the_engine() {
     assert_eq!(downloads[0].name, "report.pdf");
     assert_eq!(downloads[0].state, DownloadState::InProgress);
     assert_eq!(downloads[0].seconds_left, Some(12));
-    assert_eq!(
-        (downloads[0].received, &*downloads[0].path),
-        (1048576.0, r"D:\report.pdf")
-    );
-    assert_eq!((downloads[1].seconds_left, &*downloads[1].path), (None, ""));
+    assert_eq!(downloads[0].received, 1048576.0);
+    assert_eq!(downloads[0].path, r"D:\report.pdf");
+    assert_eq!(downloads[1].seconds_left, None);
+    assert_eq!(downloads[1].path, "");
     assert!(downloads[1].dangerous);
-    RECORD.with_borrow(|r| {
-        assert_eq!(
-            r.download_act,
-            Some((
-                window.0,
-                3,
-                sys::jaal_download_action::JAAL_DOWNLOAD_DISCARD
-            ))
-        )
-    });
+    let discard = sys::jaal_download_action::JAAL_DOWNLOAD_DISCARD;
+    RECORD.with_borrow(|r| assert_eq!(r.download_act, Some((window.0, 3, discard))));
 }
 
 #[test]

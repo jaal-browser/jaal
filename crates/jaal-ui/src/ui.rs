@@ -458,7 +458,7 @@ pub fn chip(label: impl Into<SharedString>, theme: &Theme) -> Div {
 }
 
 /// A choice in a row of sections, such as the Library's History, Later and
-/// Saved. The selected one takes the neutral selection, not the accent,
+/// Downloads. The selected one takes the neutral selection, not the accent,
 /// and keeps its weight so the row doesn't shift.
 #[derive(IntoElement)]
 pub struct NavItem {

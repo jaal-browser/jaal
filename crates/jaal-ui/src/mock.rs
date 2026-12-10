@@ -204,6 +204,42 @@ mod tests {
         assert_eq!(active.as_deref(), Some("https://example.org/"));
     }
 
+    /// The Library's trash button and Delete key both call this. The
+    /// Library itself needs a real window, so check-library.ts drives them.
+    /// The Rust book is in the mock's history but not open in a tab, so
+    /// only its history entry can match "programming".
+    #[gpui::test]
+    fn deleting_a_history_page_takes_it_out_of_the_address_bar(cx: &mut TestAppContext) {
+        let window = browser(cx);
+        cx.run_until_parked();
+        let open_typed = |text: &str, cx: &mut TestAppContext| {
+            cx.simulate_keystrokes(window.into(), "secondary-t");
+            cx.simulate_keystrokes(window.into(), text);
+            cx.simulate_keystrokes(window.into(), "enter");
+            cx.run_until_parked();
+            window
+                .update(cx, |shell, _, _| {
+                    shell.active_row().map(|tab| tab.url.clone())
+                })
+                .unwrap()
+        };
+        let deleted = window
+            .update(cx, |shell, _, cx| {
+                shell.delete_history_page("https://doc.rust-lang.org/book/", cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert!(deleted);
+        assert_eq!(
+            open_typed("e x a m p l e . o", cx).as_deref(),
+            Some("https://example.org/")
+        );
+        assert_eq!(
+            open_typed("p r o g r a m m i n g", cx).as_deref(),
+            Some("https://duckduckgo.com/?q=programming")
+        );
+    }
+
     #[gpui::test]
     fn a_history_suggestion_opens_a_tab(cx: &mut TestAppContext) {
         let window = browser(cx);

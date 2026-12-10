@@ -8,6 +8,7 @@ import {
   EXE,
   devToolsFlag,
   children,
+  escapeBar,
   sharedOverlayRequested,
   sharedRegion,
   finish,
@@ -94,7 +95,7 @@ try {
     `screenshot: ${shot}`,
   );
 
-  ps("postkey", bar.hwnd, "esc");
+  await escapeBar(bar.hwnd, log);
   const closed = await waitFor("the bar to close", 5_000, () =>
     shared ? !sharedRegion(main.hwnd, log, "command-bar")
       : !children(main.hwnd).some((c) => c.hwnd === bar.hwnd && c.visible),

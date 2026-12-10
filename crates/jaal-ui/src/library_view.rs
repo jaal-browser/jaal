@@ -1,5 +1,5 @@
 //! The Library covers the page area beside the sidebar: History, Archive,
-//! Rewind, Later, Saved and Downloads. Each is one list across the width; a
+//! Rewind, Later and Downloads. Each is one list across the width; a
 //! row's actions show at its right end on hover or when it is selected.
 //!
 //! It is a GPUI window of its own that the engine keeps over the page, as
@@ -14,9 +14,9 @@ use std::rc::Rc;
 
 use gpui::{
     AnimationExt, AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding,
-    Pixels, ScrollHandle, Subscription, WeakEntity, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, canvas, div, point, prelude::*,
-    px, size,
+    MouseButton, Pixels, ScrollHandle, Subscription, WeakEntity, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions,
+    canvas, div, point, prelude::*, px, size,
 };
 use jaal_engine::{Download, Engine, NativeView};
 
@@ -91,17 +91,15 @@ pub enum Section {
     /// will do.
     Rewind,
     Later,
-    Saved,
     Downloads,
 }
 
 impl Section {
-    const ALL: [Section; 6] = [
+    const ALL: [Section; 5] = [
         Self::History,
         Self::Archive,
         Self::Rewind,
         Self::Later,
-        Self::Saved,
         Self::Downloads,
     ];
 
@@ -111,7 +109,6 @@ impl Section {
             Self::Archive => "Archive",
             Self::Rewind => "Rewind",
             Self::Later => "Later",
-            Self::Saved => "Saved",
             Self::Downloads => "Downloads",
         }
     }
@@ -122,7 +119,6 @@ impl Section {
             Self::Archive => "library-archive",
             Self::Rewind => "library-rewind",
             Self::Later => "library-later",
-            Self::Saved => "library-saved",
             Self::Downloads => "library-downloads",
         }
     }
@@ -255,6 +251,7 @@ impl LibraryView {
                 theme.accent.into(),
                 cx,
             )
+            .passing_delete_at_end()
         });
         window.focus(&query.focus_handle(cx));
         let subscriptions = vec![cx.subscribe_in(
@@ -263,10 +260,7 @@ impl LibraryView {
             |this: &mut Self, _, event, _, cx| match event {
                 TextInputEvent::Changed(text) => {
                     this.query_text = text.clone();
-                    this.selected = None;
-                    this.picked_page = None;
-                    this.later_for = None;
-                    cx.notify();
+                    this.clear_selection(cx);
                 }
                 TextInputEvent::Submit(_) => this.open_selected(cx),
                 TextInputEvent::Cancel => this.close(cx),
@@ -305,12 +299,9 @@ impl LibraryView {
 
     pub fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.section = section;
-        self.selected = None;
-        self.picked_page = None;
-        self.later_for = None;
         self.sections_menu = false;
         self.renaming = None;
-        cx.notify();
+        self.clear_selection(cx);
     }
 
     pub(super) fn focus_search(&self, window: &mut Window, cx: &App) {
@@ -322,7 +313,13 @@ impl LibraryView {
         self.query
             .update(cx, |input, cx| input.set_text(query.clone(), cx));
         self.query_text = query;
+        self.clear_selection(cx);
+    }
+
+    fn clear_selection(&mut self, cx: &mut Context<Self>) {
         self.selected = None;
+        self.picked_page = None;
+        self.later_for = None;
         cx.notify();
     }
 
@@ -381,12 +378,6 @@ impl LibraryView {
         match self.section {
             Section::Archive => library.archived(),
             Section::Later => library.waiting(),
-            Section::Saved => library
-                .tasks
-                .iter()
-                .rev()
-                .filter(|task| task.saved)
-                .collect(),
             Section::History | Section::Rewind | Section::Downloads => Vec::new(),
         }
     }
@@ -450,27 +441,6 @@ impl LibraryView {
         if let Some(id) = self.current().map(|task| task.id) {
             self.call(cx, move |shell, cx| shell.open_task(id, cx));
         }
-    }
-
-    /// Delete forgets the selected task, and the next one down takes its
-    /// place. History has no way yet to delete a page from Chrome's
-    /// history, so Delete does nothing there.
-    fn remove_selected(&mut self, cx: &mut Context<Self>) {
-        if self.in_history() {
-            return;
-        }
-        let Some(id) = self.selected else {
-            return;
-        };
-        let ids: Vec<Id> = self.visible().iter().map(|task| task.id).collect();
-        let at = ids.iter().position(|each| *each == id);
-        self.selected = at.and_then(|at| {
-            ids.get(at + 1)
-                .or_else(|| ids.get(at.checked_sub(1)?))
-                .copied()
-        });
-        self.call(cx, move |shell, cx| shell.forget_task(id, cx));
-        cx.notify();
     }
 
     fn space_name(&self, id: Id) -> String {
@@ -578,6 +548,10 @@ impl LibraryView {
             .when_some(search_width, |search, width| {
                 search.w(px(width)).flex_shrink().min_w(px(160.))
             })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.clear_selection(cx)),
+            )
             .child(ui::search_field(&self.query, focused, &self.data.theme));
         div()
             .flex_none()
@@ -730,7 +704,11 @@ impl Render for LibraryView {
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_selection(1, cx)))
             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.move_selection(-1, cx)))
             .on_action(cx.listener(|this, _: &OpenSelected, _, cx| this.open_selected(cx)))
-            .on_action(cx.listener(|this, _: &RemoveSelected, _, cx| this.remove_selected(cx)))
+            .on_action(
+                cx.listener(|this, _: &RemoveSelected, window, cx| {
+                    this.remove_selected(window, cx)
+                }),
+            )
             .on_action(
                 cx.listener(|this, _: &ExpandSelected, _, cx| this.expand_selected(true, cx)),
             )

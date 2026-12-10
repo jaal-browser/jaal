@@ -13,6 +13,7 @@ mod library_ops;
 mod media_view;
 #[cfg(feature = "mock")]
 mod mock_view;
+mod openers;
 #[cfg(windows)]
 mod outside_agents;
 mod peek_ops;
@@ -296,18 +297,17 @@ pub struct Shell {
     rows: Rc<[SharedString]>,
     scroll: UniformListScrollHandle,
     last_logged_scroll: usize,
-    /// This sidebar's GPUI window, for what runs after the command bar
-    /// closes and needs it.
+    /// This sidebar's GPUI window, for work after the command bar closes.
     window_handle: gpui::AnyWindowHandle,
     shared_overlay: bool,
     native_modal: bool,
     command_bar: Option<Hosted<CommandBar>>,
     composer_catalog: Rc<crate::composer::Catalog>,
-    /// The catalog's history pages, for the Library's History.
     history_visits: Rc<Vec<crate::library_view::Visit>>,
     composer_catalog_task: Option<Task<()>>,
     composer_learning: crate::composer::Learning,
     composer_input: Option<Vec<(String, jaal_engine::Key)>>,
+    composer_kept: Option<(BarMode, String, std::time::Instant)>,
     find_bar: Option<(Hosted<FindBar>, Tab)>,
     crash_view: Option<Hosted<CrashView>>,
     /// "Downloads are still running", while Chrome waits for the answer.
@@ -337,6 +337,7 @@ pub struct Shell {
     strip: Vec<Tab>,
     /// New Today tabs awaiting their move in Chromium, oldest first.
     new_today: Vec<Tab>,
+    openers: openers::Openers,
     tab_strip_sync_scheduled: bool,
     /// The list passed at launch already has an explicit order.
     launch_tabs: usize,
@@ -592,6 +593,7 @@ impl Shell {
             composer_catalog_task: None,
             composer_learning: crate::composer::Learning::open(learning_profile),
             composer_input: None,
+            composer_kept: None,
             find_bar: None,
             crash_view: None,
             close_prompt: None,
@@ -612,6 +614,7 @@ impl Shell {
             layout_path: layout_path.filter(|_| !private_window),
             strip: Vec::new(),
             new_today: Vec::new(),
+            openers: openers::Openers::default(),
             tab_strip_sync_scheduled: false,
             launch_tabs: config.urls.len(),
             startup_pages: config.startup_pages,
@@ -897,17 +900,6 @@ impl Shell {
         }
     }
 
-    pub fn open_tab(&mut self, url: &str, cx: &mut Context<Self>) {
-        if crate::settings::is_settings_url(url) {
-            self.open_settings(crate::settings::Section::General, String::new(), cx);
-            return;
-        }
-        self.close_settings(false, cx);
-        if let Err(error) = self.engine.open_tab(self.engine_window, url, true) {
-            log(&format!("ui: could not open {url}: {error}"));
-        }
-    }
-
     fn render_extension_button(
         &self,
         row: &ExtensionRow,
@@ -1184,16 +1176,6 @@ impl Shell {
                 log(&format!("ui: could not build a search URL: {error}"));
                 None
             }
-        }
-    }
-
-    fn open_typed_url(&self, url: &str, foreground: bool) {
-        if matches!(
-            self.engine
-                .open_typed_tab(self.engine_window, url, foreground),
-            Err(jaal_engine::Error::Unsupported | jaal_engine::Error::NotInMock)
-        ) {
-            let _ = self.engine.open_tab(self.engine_window, url, foreground);
         }
     }
 

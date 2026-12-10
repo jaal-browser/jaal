@@ -1,0 +1,135 @@
+# Ships a new jaal UI, launcher and jaal-ai on the engine an earlier build
+# made: no Chromium checkout or build. It refuses unless the engine's inputs
+# at HEAD match the commit that built it and its ABI matches the header.
+# docs/depot.md › UI-only releases has the rules.
+#
+# Start it with `bun engine/scripts/depot.ts --ui-only`, which checks the
+# engine first. Keep the trigger manual.
+name: Release (Windows, UI only)
+run-name: UI-only release on ${{ inputs.engine_release || inputs.engine_run }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      checked_sha:
+        description: Commit verified by engine/scripts/depot.ts
+        type: string
+        required: true
+      runner:
+        description: Windows runner
+        type: choice
+        options:
+          - windows-2025
+          - depot-windows-2025-8
+        default: windows-2025
+      engine_run:
+        description: Engine (Windows) run ID whose engine artifact to ship
+        type: string
+        required: false
+      engine_release:
+        description: Published release whose engine assets to ship
+        type: string
+        required: false
+      engine_artifact:
+        description: Engine archive name, such as jaal-engine-156.0.8078.88-46-windows-x64
+        type: string
+        required: true
+      delta_from_run:
+        description: Windows run ID whose update feed seeds the delta
+        type: string
+        required: false
+      delta_from_release:
+        description: Published release whose full package seeds the delta
+        type: string
+        required: false
+      daily_check:
+        description: Also run the 30-minute daily-use check
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release-windows
+  cancel-in-progress: false
+
+jobs:
+  verify-dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the verified commit and inputs
+        env:
+          CHECKED_SHA: ${{ inputs.checked_sha }}
+          ENGINE_RUN: ${{ inputs.engine_run }}
+          ENGINE_RELEASE: ${{ inputs.engine_release }}
+          DELTA_FROM_RUN: ${{ inputs.delta_from_run }}
+          DELTA_FROM_RELEASE: ${{ inputs.delta_from_release }}
+          ENGINE_ARTIFACT: ${{ inputs.engine_artifact }}
+        run: |
+          if [[ "$CHECKED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::The dispatched commit differs from the one depot.ts checked."
+            exit 1
+          fi
+          if [[ -z "$ENGINE_RUN$ENGINE_RELEASE" || ( -n "$ENGINE_RUN" && -n "$ENGINE_RELEASE" ) ]]; then
+            echo "::error::Name either engine_run or engine_release."
+            exit 1
+          fi
+          if [[ -n "$DELTA_FROM_RUN" && -n "$DELTA_FROM_RELEASE" ]]; then
+            echo "::error::Name one delta source."
+            exit 1
+          fi
+          for id in "${ENGINE_RUN:-0}" "${DELTA_FROM_RUN:-0}"; do
+            [[ "$id" =~ ^[0-9]+$ ]] || { echo "::error::Run IDs are numbers."; exit 1; }
+          done
+          for tag in "${ENGINE_RELEASE:-0.0.0}" "${DELTA_FROM_RELEASE:-0.0.0}"; do
+            [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$ ]] || { echo "::error::Not a release version."; exit 1; }
+          done
+          [[ "$ENGINE_ARTIFACT" =~ ^jaal-engine-[0-9.]+-[A-Za-z0-9_.]+-windows-x64$ ]] || { echo "::error::Not an engine archive name."; exit 1; }
+
+  build:
+    needs: verify-dispatch
+    uses: ./.github/workflows/windows-app.yml
+    with:
+      runner: ${{ inputs.runner }}
+      engine_run: ${{ inputs.engine_run }}
+      engine_release: ${{ inputs.engine_release }}
+      engine_artifact: ${{ inputs.engine_artifact }}
+      delta_from_run: ${{ inputs.delta_from_run }}
+      delta_from_release: ${{ inputs.delta_from_release }}
+      checks: release
+      daily_check: ${{ inputs.daily_check }}
+      release: true
+
+  draft-release:
+    name: Create draft Windows release
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: jaal-updates-windows-x64
+          path: updates
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.app }}
+          path: zip
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-engine
+          path: release-engine
+
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          APP: ${{ needs.build.outputs.app }}
+        run: bash engine/scripts/draft-release.sh

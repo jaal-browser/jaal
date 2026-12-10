@@ -8,6 +8,10 @@
 //! when the dragged row's middle reaches the middle of the row beside the
 //! gap, and then that row slides into the gap's old place, as in Arc.
 
+mod fold;
+
+pub use fold::{FOLD_HOLD_SECS, FOLD_SLOP, fold_row};
+
 use crate::sidebar::{Id, Node, Spot};
 use jaal_engine::Tab;
 use std::collections::HashSet;

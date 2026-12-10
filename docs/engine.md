@@ -93,7 +93,16 @@ For a local install, build `cargo build -p jaal-ui --release` and run `bun engin
 
 ## Running the browser checks
 
-Build `jaal_ui.dll` with `bun run ui`, then mirror the engine so checks have their own UI DLL. The mirror links the saved engine built from this worktree's engine sources, or else the newest saved engine whose ABI covers this worktree's header, which is right for UI-only work.
+A PR's browser checks run on a Depot Windows runner, not on the laptop. From the PR's worktree, after pushing:
+
+```sh
+bun scripts/pr-checks.ts --pr 159 --checks sidebar,favicons
+bun scripts/pr-checks.ts --pr 159 --checks release --runner windows-2025
+```
+
+It dispatches [pr-checks-windows.yml](../.github/workflows/pr-checks-windows.yml) on the PR's head commit, waits, downloads the logs and screenshots to `target/pr-checks/<pr>/<run ID>/` and prints PASS, FLAKY or FAIL per check. It exits 0 only when every check passed. `--checks` takes a suite, one check or a comma list. The runner builds the UI on the engine of the release the workflow names (0.1.0-alpha.4 now; move `engine_release` and `engine_artifact` when a new engine ships), installs it with Velopack and runs `checks.ts --runner-desktop`. `--engine-run <id> --engine-artifact <name>` or `--engine-release <tag> --engine-artifact <name>` picks another engine. A PR whose engine inputs differ from that engine's commit fails at "Check the engine against this commit" with a "UI-only release refused" message; it needs a new engine build. Asking again for the same commit and checks cancels the earlier run. The default runner is `depot-windows-2025-8` (paid, $0.032 a minute) until the Depot plan ends on Dec 11 and the free, twice as slow `windows-2025` from then; [PR browser checks](depot.md#pr-browser-checks) has the timings. If the script stops, `--pr <n> --run <run ID>` waits for the same run again. Each run's job summary repeats the table.
+
+Run checks locally only for quick iteration while editing. Build `jaal_ui.dll` with `bun run ui`, then mirror the engine so checks have their own UI DLL. The mirror links the saved engine built from this worktree's engine sources, or else the newest saved engine whose ABI covers this worktree's header, which is right for UI-only work.
 
 ```powershell
 bun engine/scripts/mirror-engine.ts
@@ -104,7 +113,9 @@ bun engine/scripts/checks.ts --only address-bar,sidebar --jobs 1
 
 The mirror hardlinks a saved engine and copies the UI DLL. Never point checks at `out/Release`: the build rewrites `chrome.exe`, `resources.pak` and the V8 snapshot in place, so a running check would mix two builds. If replacing the DLL by hand, verify it is a separate file with `fsutil hardlink list`.
 
-The suite runs on inactive Windows desktops with fresh profiles and separate ports. It holds a slot in the heavy-job queue it shares with Rust and Chromium builds; a `check-*.ts` run on its own queues the same way. A failed attempt retries alone. Both `FAIL` and `FLAKY` return a nonzero exit. Logs under `target/profiles/check-runs/` point to each check's artifacts. Run `bun engine/scripts/check-daily.ts` separately for the live-site soak. It needs network access and at least 3 GiB of available RAM, and writes under `target/daily/`.
+The Depot runner's browser window has a 764x524 client, so rows that fit on a laptop can fall below the fold there. Set `$env:JAAL_CHECK_WINDOW_SIZE = "780,532"` to open check windows at that size.
+
+The suite runs on inactive Windows desktops with fresh profiles and separate ports. `--suite release` runs the short list a UI-only release uses. `--jobs auto` takes the machine's limit: on the laptop a quarter of the cores and at most three, since other worktrees share the slots; on a CI runner (`--runner-desktop`) half the cores, at most eight, and 1 GiB of memory per check. On a runner every check shares the runner's desktop, because Chromium's network service can fail to start on an inactive one. Checks still run side by side there because a browser check only posts input to its own windows and captures them with `print`. `accept.ts` refuses the win-input commands that act on the whole screen, such as `click`, `key`, `pixel` and `shot`, in any `check-*.ts`. It holds a slot in the heavy-job queue it shares with Rust and Chromium builds; a `check-*.ts` run on its own queues the same way. A failed attempt retries alone. Both `FAIL` and `FLAKY` return a nonzero exit. Logs under `target/profiles/check-runs/` point to each check's artifacts. Run `bun engine/scripts/check-daily.ts` separately for the live-site soak. It needs network access and at least 3 GiB of available RAM, and writes under `target/daily/`.
 
 The following acceptance checks drive the foreground. Run one at a time with the desktop free. If a screen saver blocks input, use `engine/scripts/win-input.ps1 wake` before a run.
 

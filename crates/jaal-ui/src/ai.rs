@@ -257,6 +257,9 @@ pub(crate) struct Ai {
     /// Follow-ups typed while Claude works, by thread. They live here, not
     /// on the thread page, so they still send if the page closes.
     pub queued: std::collections::HashMap<String, Queued>,
+    /// The thread page New thread opened, by id, with what its first ask
+    /// takes; it starts when its prompt is sent.
+    pub unstarted: Option<(String, crate::command_bar::ask::AskContext)>,
 }
 
 /// Follow-ups waiting for a Claude turn to end. Claude takes no steering, so
@@ -309,6 +312,7 @@ impl Ai {
             pending_ask: None,
             unseen: std::collections::HashSet::new(),
             queued: std::collections::HashMap::new(),
+            unstarted: None,
         };
         this.refresh();
         if !private

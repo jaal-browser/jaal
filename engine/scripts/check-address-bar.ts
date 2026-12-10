@@ -2,6 +2,8 @@
 // ranked list), in the real browser.
 //
 // A local site has three pages. The browser opens on "Garden notes", then:
+//   - Ctrl+K and "notes" in one burst: the session's first query lists the
+//     garden page from history.
 //   - Ctrl+L lifts the tab's address into the centered bar, selected; typing
 //     its address and Enter loads it again, and then typing the other
 //     page's address and Enter loads that in the same tab.
@@ -45,6 +47,7 @@ import {
   watchForeground,
   barWindowWidth,
   barFit,
+  escapeBar,
 } from "./accept";
 import { CTRL, FOCUS, keyPress, pages as pagesOf, send, type Target } from "./devtools";
 
@@ -95,23 +98,32 @@ const targets = () => pagesOf(profile);
 const ctrlKey = (url: string, code: number) =>
   send(targets().find((t) => t.url.startsWith(url)), [FOCUS, ...keyPress(code, CTRL)]);
 
+const VK_K = 0x4b;
 const VK_L = 0x4c;
 const VK_T = 0x54;
 
-// WM_SYSKEYDOWN's context bit says Alt was down when Enter was pressed.
-// Posting to the bar leaves the developer's keyboard and foreground alone.
-function altEnter(hwnd: string) {
+function postMessages(hwnd: string, what: string, messages: [number, number, number][]) {
   const user32 = dlopen("user32.dll", {
     PostMessageW: { args: ["u64", "u32", "u64", "i64"], returns: "i32" },
   });
   try {
-    for (const [message, bits] of [[0x104, 0x201c0001], [0x105, 0xe01c0001]]) {
-      if (!user32.symbols.PostMessageW(BigInt(hwnd), message, 13n, BigInt(bits))) throw Error("could not post Alt+Enter");
+    for (const [message, wParam, lParam] of messages) {
+      if (!user32.symbols.PostMessageW(BigInt(hwnd), message, BigInt(wParam), BigInt(lParam))) throw Error(`could not post ${what}`);
     }
   } finally {
     user32.close();
   }
 }
+
+// WM_SYSKEYDOWN's context bit says Alt was down when Enter was pressed.
+// Posting to the bar leaves the developer's keyboard and foreground alone.
+const altEnter = (hwnd: string) =>
+  postMessages(hwnd, "Alt+Enter", [[0x104, 13, 0x201c0001], [0x105, 13, 0xe01c0001]]);
+
+// postchars spaces its WM_CHARs 15 ms apart; these all queue at once, as a
+// paste or a fast typist's text does.
+const postBurst = (hwnd: string, text: string) =>
+  postMessages(hwnd, text, Array.from({ length: text.length }, (_, index) => [0x102, text.charCodeAt(index), 1]));
 
 let mark = 0;
 /// What the UI logged since the last `since()`.
@@ -157,6 +169,30 @@ try {
         ? fresh()
         : undefined,
     );
+
+  // The session's first query, arriving in one burst so Chrome is asked
+  // only once. "notes" is inside the visited page's address and title, not
+  // at its start, so only Chrome's history index finds it, and that index
+  // must be loaded before the first query rather than by it.
+  since();
+  await ctrlKey(GARDEN, VK_K);
+  const first = await openBar("the bar for the session's first query");
+  postBurst(first.hwnd, "notes");
+  const firstAnswer = await waitFor("Chrome's suggestions for notes", 15_000, () =>
+    fresh().match(/ui: suggestions for "notes": (.*)/)?.[1],
+  ).catch(() => undefined);
+  // A query for a prefix would start the index load and hide the bug.
+  const firstAsked = readLog(log).match(/ui: asked Chrome for "([^"]*)"/)?.[1];
+  record(
+    "address bar: the session's first query lists a visited page from history",
+    firstAsked === "notes" && firstAnswer?.split(", ").includes(`history ${GARDEN}`) === true,
+    firstAsked === "notes"
+      ? firstAnswer ?? "Chrome never answered"
+      : `the burst reached Chrome in pieces: it was asked "${firstAsked}" first`,
+  );
+  await escapeBar(first.hwnd, log);
+  await closed(first.hwnd);
+  await sleep(500);
 
   // Ctrl+L: this tab's address, selected, in the centered bar.
   since();
@@ -272,8 +308,8 @@ try {
   record("address bar: Enter on a command runs it (Pin this tab)", pinned === true, pinned ? "pinned" : "not run");
   await closed(commandBar.hwnd);
 
-  // The other tab closes; the empty bar shows the pinned page as a tile and
-  // the closed one under Continue.
+  // The other tab closes; the empty bar leaves out the tab you are on and
+  // shows the closed one under Closed.
   const other = targets().find((t) => t.url === OTHER);
   if (other) devToolsHttp(profile, `/json/close/${other.id}`);
   await waitFor("the other tab to close", 5_000, () => targets().length === 1).catch(() => undefined);
@@ -281,15 +317,15 @@ try {
   since();
   await ctrlKey(GARDEN, VK_T);
   const empty = await openBar("the empty bar");
-  const lists = await waitFor("the empty bar's list", 5_000, () => fresh().match(/ui: bar empty: tiles \[([^\]]*)\], continue \[([^\]]*)\]/)).catch(
+  const lists = await waitFor("the empty bar's list", 5_000, () => fresh().match(/ui: bar empty: recent \[([^\]]*)\], closed \[([^\]]*)\]/)).catch(
     () => null,
   );
   await sleep(500);
   ps("print", main.hwnd, shots.empty);
   record(
-    "address bar: with nothing typed, the space's sites are tiles and the closed tab is under Continue",
-    lists !== null && lists[1].includes("Garden notes") && lists[2].includes("Other page"),
-    `tiles [${lists?.[1]}], continue [${lists?.[2]}]; ${shots.empty}`,
+    "address bar: with nothing typed, the closed tab is under Closed and the current tab is not listed",
+    lists !== null && !lists[1].includes("Garden notes") && lists[2].includes("Other page"),
+    `recent [${lists?.[1]}], closed [${lists?.[2]}]; ${shots.empty}`,
   );
   ps("postkey", empty.hwnd, "esc");
   const escaped = await closed(empty.hwnd);
@@ -320,7 +356,7 @@ try {
     ),
   )).catch(() => undefined);
   record("address bar: a page first opened in a new tab completes inline", !!inline, inline ?? "no completion shown");
-  ps("postkey", repeat.hwnd, "esc");
+  await escapeBar(repeat.hwnd, log);
   await closed(repeat.hwnd);
 
   // `>`, "toggle sid", Enter: the sidebar hides.
@@ -335,7 +371,7 @@ try {
 
   for (const [shortcut, key, input, expected] of [
     ["Ctrl+L", VK_L, `${HOST}/new-address`, `http://${HOST}/new-address`],
-    ["Ctrl+K", 0x4b, `${HOST}/gar`, GARDEN],
+    ["Ctrl+K", VK_K, `${HOST}/gar`, GARDEN],
   ] as const) {
     const before = targets();
     const active = shortcut === "Ctrl+L" ? GARDEN : `http://${HOST}/new-address`;
@@ -363,7 +399,7 @@ try {
   const shot = join(profile, "..", "address-bar-answer.png");
   ps("print", main.hwnd, shot);
   record("address bar: Chromium's calculator answer appears in a card", servedAnswer && answer === true, shot);
-  ps("postkey", calculator.hwnd, "esc");
+  await escapeBar(calculator.hwnd, log);
   await closed(calculator.hwnd);
 
   const compose = async (text: string, page = GARDEN) => {
@@ -379,7 +415,7 @@ try {
     fresh().includes('ui: composer local Search "lofi" Search YouTube'),
   ).catch(() => false);
   record("composer: yt lofi puts YouTube search first", youtube === true, "Search YouTube · lofi");
-  ps("postkey", siteSearch.hwnd, "esc");
+  await escapeBar(siteSearch.hwnd, log);
   await closed(siteSearch.hwnd);
 
   const bang = await compose("lofi !yt");
@@ -387,7 +423,7 @@ try {
     fresh().includes('ui: composer local Search "lofi" Search YouTube'),
   ).catch(() => false);
   record("composer: a trailing !yt resolves to YouTube search", bangSearch === true, "lofi !yt");
-  ps("postkey", bang.hwnd, "esc");
+  await escapeBar(bang.hwnd, log);
   await closed(bang.hwnd);
 
   const question = await compose("what is a tab group");
@@ -395,7 +431,7 @@ try {
     fresh().includes('ui: composer local Ask "what is a tab group"'),
   ).catch(() => false);
   record("composer: a question offers Ask", ask === true, "what is a tab group");
-  ps("postkey", question.hwnd, "esc");
+  await escapeBar(question.hwnd, log);
   await closed(question.hwnd);
 
   const fixtures = ["example.com/garden-notes", "example.com/other-page", "unrelated.example/"].map((address) =>

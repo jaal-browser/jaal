@@ -119,8 +119,22 @@ export function finish(): number {
   return failed ? 1 : 0;
 }
 
+// win-input commands that act on the whole screen, the pointer or the
+// focused window rather than on one window. A browser check runs on an
+// inactive desktop on the laptop, where they fail, and on a CI runner beside
+// other checks on one shared desktop, where they would read or steer another
+// check's browser. checks.ts runs checks in parallel there because of this.
+const screenCommands = new Set(["front", "click", "move", "wheel", "hwheel", "key", "type", "shot", "pixel", "row", "span", "foreground", "wake"]);
+
+export function refuseScreenCommand(script: string, command: string) {
+  if (screenCommands.has(command)) {
+    throw new Error(`${script} used win-input ${command}, which acts on the whole screen. A browser check posts input to its own windows and captures them with print.`);
+  }
+}
+
 /// Runs one win-input.ps1 command and returns what it printed.
 export function ps(...args: (string | number)[]): string {
+  if (isBrowserCheck) refuseScreenCommand(entry, String(args[0]));
   if (isBrowserCheck && checkArtifacts) return workerInput(checkArtifacts, args.map(String));
   const r = Bun.spawnSync(
     ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", helper, ...args.map(String)],
@@ -261,12 +275,16 @@ export const SKIP_SETUP = "--jaal-skip-setup";
 /// --jaal-background), and Chrome keeps drawing pages that other windows
 /// cover, which it otherwise treats as hidden. Chrome reads only the last
 /// --disable-features, so other features a check turns off go in `disabled`.
+/// JAAL_CHECK_WINDOW_SIZE=780,532 opens the window at the Depot runner's
+/// size (a 764x524 client), which hides rows a laptop window shows.
 export function inBackground(...disabled: string[]): string[] {
+  const size = process.env.JAAL_CHECK_WINDOW_SIZE;
   return [
     "--jaal-background",
     SKIP_SETUP,
     "--mute-audio",
     `--disable-features=${["CalculateNativeWinOcclusion", ...disabled].join(",")}`,
+    ...(size ? [`--window-size=${size}`] : []),
   ];
 }
 
@@ -405,6 +423,19 @@ export function pixel(x: number, y: number): [number, number, number] {
 
 export function readLog(path: string): string {
   return existsSync(path) ? readFileSync(path, "utf8") : "";
+}
+
+/// Esc in the command bar clears what was typed before it closes the bar,
+/// so a second Esc follows once the log says the first one only cleared.
+export async function escapeBar(hwnd: string, log: string) {
+  const mark = readLog(log).length;
+  ps("postkey", hwnd, "esc");
+  const answer = await waitFor("the bar to clear or close", 3_000, () => {
+    const lines = readLog(log).slice(mark);
+    if (lines.includes("ui: bar cleared")) return "cleared";
+    return lines.includes("ui: command bar closed") ? "closed" : undefined;
+  }).catch(() => "timeout");
+  if (answer === "cleared") ps("postkey", hwnd, "esc");
 }
 
 /// The last command bar the log saw open: its width and its shadow's margin

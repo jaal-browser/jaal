@@ -2,6 +2,7 @@
 //! `examples/input.rs`, trimmed, plus events for Enter, Escape and every
 //! edit. One line unless made with `multiline` (wrapped.rs).
 
+mod utf16;
 mod wrapped;
 
 use gpui::{
@@ -93,6 +94,10 @@ pub struct TextInput {
     rows: Vec<wrapped::Row>,
     line_height: Pixels,
     scroll_y: Pixels,
+    /// Whether Delete with nothing after the caret goes to whatever holds
+    /// the field. Only a field whose holder wants the key opts in, so a
+    /// stray Delete in a rename field can't remove the row being renamed.
+    passes_delete_at_end: bool,
 }
 
 impl EventEmitter<TextInputEvent> for TextInput {}
@@ -124,7 +129,15 @@ impl TextInput {
             rows: Vec::new(),
             line_height: px(20.),
             scroll_y: px(0.),
+            passes_delete_at_end: false,
         }
+    }
+
+    /// Lets Delete with nothing after the caret reach the field's holder,
+    /// as the Library's search does for its list.
+    pub fn passing_delete_at_end(mut self) -> Self {
+        self.passes_delete_at_end = true;
+        self
     }
 
     pub fn text(&self) -> &str {
@@ -233,6 +246,12 @@ impl TextInput {
     }
 
     fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
+        if self.passes_delete_at_end
+            && self.selected_range.is_empty()
+            && self.cursor_offset() >= self.content.len()
+        {
+            return cx.propagate();
+        }
         if self.selected_range.is_empty() {
             self.select_to(self.next_boundary(self.cursor_offset()), cx)
         }
@@ -342,40 +361,6 @@ impl TextInput {
             self.selected_range = self.selected_range.end..self.selected_range.start;
         }
         cx.notify()
-    }
-
-    fn offset_from_utf16(&self, offset: usize) -> usize {
-        let mut utf8_offset = 0;
-        let mut utf16_count = 0;
-        for ch in self.content.chars() {
-            if utf16_count >= offset {
-                break;
-            }
-            utf16_count += ch.len_utf16();
-            utf8_offset += ch.len_utf8();
-        }
-        utf8_offset
-    }
-
-    fn offset_to_utf16(&self, offset: usize) -> usize {
-        let mut utf16_offset = 0;
-        let mut utf8_count = 0;
-        for ch in self.content.chars() {
-            if utf8_count >= offset {
-                break;
-            }
-            utf8_count += ch.len_utf8();
-            utf16_offset += ch.len_utf16();
-        }
-        utf16_offset
-    }
-
-    fn range_to_utf16(&self, range: &Range<usize>) -> Range<usize> {
-        self.offset_to_utf16(range.start)..self.offset_to_utf16(range.end)
-    }
-
-    fn range_from_utf16(&self, range_utf16: &Range<usize>) -> Range<usize> {
-        self.offset_from_utf16(range_utf16.start)..self.offset_from_utf16(range_utf16.end)
     }
 
     fn previous_boundary(&self, offset: usize) -> usize {

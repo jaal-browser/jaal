@@ -21,11 +21,17 @@ export function requireSandboxAccess(directory: string) {
       Where-Object { $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band $rights) -eq $rights } |
       ForEach-Object { $_.IdentityReference.Value }
   `;
+  // Started from PowerShell 7 (the CI shell), Windows PowerShell inherits a
+  // PSModulePath listing PowerShell 7's modules and fails to load Get-Acl.
+  // Without the variable it uses its own default module path.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"));
   const acl = Bun.spawnSync(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", query], {
-    env: { ...process.env, JAAL_SANDBOX_EXE: join(directory, "chrome.exe") },
+    env: { ...env, JAAL_SANDBOX_EXE: join(directory, "chrome.exe") },
     stdout: "pipe", stderr: "pipe",
   });
-  if (acl.exitCode !== 0) throw new Error(`Could not read Chromium sandbox permissions in ${directory}.`);
+  if (acl.exitCode !== 0) {
+    throw new Error(`Could not read Chromium sandbox permissions in ${directory}. ${acl.stderr.toString().trim()}`);
+  }
   const grants = new Set(acl.stdout.toString().trim().split(/\s+/));
   // Local Chromium builds and their saved mirrors can inherit this group grant.
   if (grants.has("S-1-15-2-2") || (grants.has(chromeFiles) && grants.has(lpacFiles))) return;

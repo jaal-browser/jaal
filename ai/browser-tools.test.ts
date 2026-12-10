@@ -206,7 +206,9 @@ test("every documented sign-in status reaches the agent and nothing else does", 
 
 test("without a browser fixture the fake replays the recorded reply even with browser tools on", async () => {
   const previous = process.env.JAAL_AI_BROWSER_FIXTURE_URL;
+  const previousPace = process.env.JAAL_AI_FAKE_FRAME_MS;
   delete process.env.JAAL_AI_BROWSER_FIXTURE_URL;
+  process.env.JAAL_AI_FAKE_FRAME_MS = "0";
   let calls = 0;
   const server = serveBrowserTools(async () => {
     calls++;
@@ -235,5 +237,7 @@ test("without a browser fixture the fake replays the recorded reply even with br
   } finally {
     await server.close();
     if (previous !== undefined) process.env.JAAL_AI_BROWSER_FIXTURE_URL = previous;
+    if (previousPace === undefined) delete process.env.JAAL_AI_FAKE_FRAME_MS;
+    else process.env.JAAL_AI_FAKE_FRAME_MS = previousPace;
   }
-}, 30_000);
+});

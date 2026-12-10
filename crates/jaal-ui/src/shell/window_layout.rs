@@ -211,7 +211,21 @@ impl Shell {
         } else {
             SIDEBAR_MIN_WIDTH
         };
-        self.layout.sidebar_width.clamp(minimum, SIDEBAR_MAX_WIDTH)
+        self.layout
+            .sidebar_width
+            .clamp(minimum, self.sidebar_max_width())
+    }
+
+    /// The saved width stays as the user dragged it; a narrow window only
+    /// draws the sidebar narrower until the window grows again. A compact
+    /// sidebar floats over the page and takes none of its width.
+    fn sidebar_max_width(&self) -> i32 {
+        match (self.layout_mode, self.info) {
+            (Some(LayoutMode::SidebarAndPage) | None, Some(info)) => {
+                theme::sidebar_max_width(info.client_width)
+            }
+            _ => SIDEBAR_MAX_WIDTH,
+        }
     }
 
     pub(super) fn resize_sidebar_to(&mut self, x: f32, cx: &mut Context<Self>) {
@@ -228,8 +242,10 @@ impl Shell {
         } else {
             (start_width as f32 + x - start_x).round() as i32
         };
-        let width = width.clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
-        if width != self.layout.sidebar_width {
+        let width = width.clamp(SIDEBAR_MIN_WIDTH, self.sidebar_max_width());
+        // Against the drawn width: pulling at a window-capped sidebar must
+        // not replace the saved, wider width with the cap.
+        if width != self.sidebar_width() {
             self.layout.sidebar_width = width;
             self.apply_layout(cx);
         }

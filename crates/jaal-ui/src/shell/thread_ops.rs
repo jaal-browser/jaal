@@ -1,19 +1,20 @@
+mod address;
 mod agent_rows;
+mod row;
 use std::time::Duration;
 
-use gpui::{AnyElement, AppContext, Context, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, AppContext, Context, div, prelude::*, px};
 use jaal_engine::{Error, Tab};
 use serde_json::{Value, json};
 
 use super::{Shell, tab_element_id};
 use crate::{
     ai::{self, Thread, providers::Choice},
-    icons, log,
+    log,
     overlay::Hosted,
     sidebar::Place,
-    theme::{TypeScale, space},
+    theme::TypeScale,
     thread_view::{ThreadContext, ThreadView},
-    ui,
 };
 
 impl Shell {
@@ -55,17 +56,81 @@ impl Shell {
             log("ui: Ask ignored because AI threads are off");
             return;
         }
-        // The composer's chip, or the space's model, or the default.
+        // The thread's own pick, or the space's model, or the default.
         let choice = context.model.unwrap_or_else(|| self.ai_choice());
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,
-            title: prompt.trim().chars().take(88).collect(),
+            title: first_title(&prompt),
             provider: choice.provider.clone(),
             model: choice.model.clone(),
             ..Thread::default()
         };
-        self.show_thread(thread.clone(), cx);
+        self.show_thread(thread.clone(), None, cx);
+        self.start_run(thread, prompt, context.tabs, choice, cx);
+    }
+
+    /// New thread and Ctrl+Enter in the composer: a thread page that has
+    /// not started, with `prompt` waiting in its box. Sending it there
+    /// starts the thread.
+    pub(crate) fn open_new_thread(
+        &mut self,
+        prompt: String,
+        context: crate::command_bar::ask::AskContext,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.settings.ai.threads_on() {
+            log("ui: New thread ignored because AI threads are off");
+            return;
+        }
+        let thread = Thread {
+            id: ai::id(),
+            space: self.layout.active_space,
+            title: "New thread".into(),
+            provider: self.ai_choice().provider,
+            ..Thread::default()
+        };
+        self.ai.unstarted = Some((thread.id.clone(), context));
+        self.show_thread(thread, Some(prompt), cx);
+    }
+
+    /// The first prompt sent from a thread page opened by New thread.
+    pub(crate) fn start_thread(
+        &mut self,
+        thread: &Thread,
+        prompt: String,
+        tabs: Vec<Tab>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut context = match self.ai.unstarted.take() {
+            Some((id, context)) if id == thread.id => context,
+            other => {
+                self.ai.unstarted = other;
+                crate::command_bar::ask::AskContext {
+                    tabs: Vec::new(),
+                    model: None,
+                }
+            }
+        };
+        for tab in tabs {
+            if !context.tabs.contains(&tab) {
+                context.tabs.push(tab);
+            }
+        }
+        if self.providers.is_some() && self.signed_in_providers().next().is_none() {
+            // Nothing to run it on yet: Settings › AI, and the prompt after.
+            self.hide_thread(false, cx);
+            return self.ask_after_connecting(prompt, context, cx);
+        }
+        let choice = context.model.unwrap_or_else(|| self.ai_choice());
+        let thread = Thread {
+            title: first_title(&prompt),
+            provider: choice.provider.clone(),
+            model: choice.model.clone(),
+            ..thread.clone()
+        };
+        log("ui: new thread started");
+        self.selected_thread = Some(thread.clone());
         self.start_run(thread, prompt, context.tabs, choice, cx);
     }
 
@@ -219,7 +284,7 @@ impl Shell {
                     cx,
                 );
             }
-            self.show_thread(thread, cx);
+            self.show_thread(thread, None, cx);
         }
     }
 
@@ -253,7 +318,9 @@ impl Shell {
         self.hide_thread(true, cx);
     }
 
-    fn show_thread(&mut self, thread: Thread, cx: &mut Context<Self>) {
+    /// Opens `thread`'s page. A `draft` is the prompt of a thread that has
+    /// not started.
+    fn show_thread(&mut self, thread: Thread, draft: Option<String>, cx: &mut Context<Self>) {
         self.close_settings(false, cx);
         self.close_library(false, cx);
         self.close_find_bar(false, cx);
@@ -271,6 +338,9 @@ impl Shell {
                 }
                 let context = this.thread_context();
                 let page = cx.new(|cx| ThreadView::new(shell, thread, context, window, cx));
+                if let Some(draft) = draft {
+                    page.update(cx, |page, cx| page.unstarted(draft, cx));
+                }
                 crate::activate(window);
                 this.thread_view = Some(Hosted::inline(page));
                 this.update_thread(cx);
@@ -289,7 +359,12 @@ impl Shell {
             )
             .and_then(|(window, view)| Hosted::attached(window, view, cx));
             if let Some((window, _)) = self.thread_view.as_ref().and_then(|view| view.child) {
-                let _ = window.update(cx, |_, window, _| crate::activate(window));
+                let _ = window.update(cx, |page, window, cx| {
+                    if let Some(draft) = draft {
+                        page.unstarted(draft, cx);
+                    }
+                    crate::activate(window);
+                });
                 log("ui: AI thread page opened");
             }
             self.update_thread(cx);
@@ -636,153 +711,9 @@ impl Shell {
             })
             .collect()
     }
-
-    /// A thread's own row. It says where its run stands at the right: a
-    /// spinner while it works, with the step under the title; an amber
-    /// "Needs you" when it waits; a check when it finished out of sight;
-    /// nothing once seen.
-    fn thread_row(&self, thread: &Thread, selected: bool, cx: &mut Context<Self>) -> AnyElement {
-        use super::sidebar_view::ROW;
-        let theme = &self.theme;
-        let hover = theme.fill_hover;
-        let id = thread.id.clone();
-        let activity = &thread.activity;
-        let waiting = activity.waiting > 0
-            || self
-                .browser_thread_tabs(&id)
-                .iter()
-                .any(|work| !work.approvals.is_empty() || work.sign_in.is_some());
-        let status: Option<AnyElement> = if waiting {
-            Some(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::S1))
-                    .caption()
-                    .text_color(theme.ink_2)
-                    .child(
-                        div()
-                            .size(px(space::S2))
-                            .rounded_full()
-                            .bg(theme.folder(crate::sidebar::FolderColor::Amber)),
-                    )
-                    .child("Needs you")
-                    .into_any_element(),
-            )
-        } else if activity.running() {
-            Some(ui::spinner(
-                SharedString::from(format!("ai-thread-spin-{id}")),
-                theme.ink_3,
-            ))
-        } else if self.ai.unseen.contains(&id) {
-            Some(ui::icon(icons::CHECK, theme.ink_3).into_any_element())
-        } else {
-            None
-        };
-        // The browser's step names the page work; otherwise the provider's.
-        let caption = self
-            .browser_thread_step(&id)
-            .or_else(|| activity.step.clone())
-            .filter(|_| activity.running() && !waiting);
-        div()
-            .id(SharedString::from(format!("ai-thread-row-{id}")))
-            .relative()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .rounded(px(10.))
-            .body()
-            .text_color(theme.ink)
-            .when(selected, |row| {
-                row.bg(theme.raised).shadow(theme.raised_shadow.clone())
-            })
-            .when(!selected, |row| row.hover(move |style| style.bg(hover)))
-            .children(crate::thread_browser_view::fixture_target("thread"))
-            .children(crate::overlay::trace_ai_off_target("sidebar thread"))
-            .child(
-                div()
-                    .h(px(ROW))
-                    .px(px(9.))
-                    .flex()
-                    .items_center()
-                    .gap(px(9.))
-                    .child(ui::icon(icons::THREAD, theme.accent_ink))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(thread.title.clone()),
-                    )
-                    .children(status),
-            )
-            .children(caption.map(|step| {
-                // Under the title, where the title's text starts.
-                div()
-                    .mt(px(-space::S2))
-                    .pb(px(space::S2))
-                    .pl(px(9. + 16. + 9.))
-                    .pr(px(9.))
-                    .caption()
-                    .text_color(theme.ink_3)
-                    .truncate()
-                    .child(step)
-            }))
-            .on_click(cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)))
-            .into_any_element()
-    }
 }
 
-impl Shell {
-    /// A tab's row reads as current only while its page is in front, not
-    /// under the Library or a thread.
-    pub(super) fn page_in_front(&self) -> bool {
-        self.library_view.is_none() && self.selected_thread.is_none()
-    }
-
-    /// The address field's host and path. A thread's page reads as jaal's
-    /// own address, as the Library's does.
-    pub(super) fn shown_address(&self) -> (String, String) {
-        match &self.selected_thread {
-            Some(thread) => ("jaal".into(), format!("/thread/{}", slug(&thread.title))),
-            None => self
-                .active_row()
-                .map(|row| super::split_url(&row.url))
-                .unwrap_or_default(),
-        }
-    }
-}
-
-/// "Book a study room!" as "book-a-study-room", for the address field.
-fn slug(title: &str) -> String {
-    let words: Vec<String> = title
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_lowercase)
-        .collect();
-    let mut slug = String::new();
-    for word in words {
-        if slug.len() + 1 + word.len() > 48 {
-            break;
-        }
-        if !slug.is_empty() {
-            slug.push('-');
-        }
-        slug.push_str(&word);
-    }
-    slug
-}
-
-#[cfg(test)]
-mod tests {
-    use super::slug;
-
-    #[test]
-    fn a_thread_reads_as_a_jaal_address() {
-        assert_eq!(slug("Book a study room!"), "book-a-study-room");
-        assert_eq!(
-            slug("Compare Vercel and Cloudflare pricing for a small app, please"),
-            "compare-vercel-and-cloudflare-pricing-for-a"
-        );
-    }
+/// A thread's name until its agent writes one: its first words.
+fn first_title(prompt: &str) -> String {
+    prompt.trim().chars().take(88).collect()
 }

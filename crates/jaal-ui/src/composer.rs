@@ -3,6 +3,7 @@ mod bangs;
 mod intent;
 mod learning;
 pub(crate) mod mention;
+mod threads;
 
 pub(crate) use bangs::builtin_icon;
 pub(crate) use intent::{
@@ -10,4 +11,10 @@ pub(crate) use intent::{
     suffix,
 };
 pub(crate) use learning::Learning;
-pub(crate) use mention::{MAX_TABS, mention_query, mention_rows, without_mention};
+pub(crate) use mention::MAX_TABS;
+#[expect(
+    unused_imports,
+    reason = "the thread page's prompt box takes `@` over from the composer"
+)]
+pub(crate) use mention::{mention_query, mention_rows, without_mention};
+pub(crate) use threads::add_threads;

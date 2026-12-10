@@ -114,7 +114,7 @@ const ingest = jsonLines((request) => {
     if (method === "cleanup") {
       if (active.size) throw new Error("Wait for the current reply to finish");
       const task = request.task;
-      if (task !== "moves" && task !== "rule") throw new Error("Invalid cleanup task");
+      if (task !== "moves" && task !== "rule" && task !== "recap") throw new Error("Invalid cleanup task");
       if (JSON.stringify(request.input ?? null).length > 64_000) throw new Error("Cleanup input is too long");
       if (model !== undefined && (typeof model !== "string" || !/^[a-zA-Z0-9-_.:/]{0,100}$/.test(model))) {
         throw new Error("Invalid model ID");

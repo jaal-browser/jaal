@@ -16,7 +16,7 @@ use std::{
 
 use gpui::{
     AnyElement, App, ClickEvent, ClipboardItem, Context, Entity, Focusable, ScrollHandle,
-    SharedString, Subscription, WeakEntity, Window, WindowHandle, div, prelude::*, px,
+    SharedString, Subscription, WeakEntity, Window, WindowHandle, actions, div, prelude::*, px,
 };
 use jaal_engine::{Engine, NativeView, Placement, Tab, ViewOptions};
 use serde_json::{Value, json};
@@ -55,6 +55,21 @@ pub(crate) struct ThreadContext {
     pub queued: Option<crate::ai::Queued>,
 }
 
+actions!(thread_page, [SendPrompt]);
+
+const CONTEXT: &str = "ThreadPage";
+
+/// Ctrl+Enter sends too, so Ctrl+Enter twice from the composer starts a
+/// thread with the typed words.
+#[cfg(any(target_os = "windows", feature = "mock"))]
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([gpui::KeyBinding::new(
+        "secondary-enter",
+        SendPrompt,
+        Some(CONTEXT),
+    )]);
+}
+
 pub(crate) struct ThreadView {
     shell: WeakEntity<Shell>,
     thread: Thread,
@@ -76,6 +91,8 @@ pub(crate) struct ThreadView {
     mention_index: usize,
     /// The run whose sent text is open.
     sent_open: Option<String>,
+    /// Opened by New thread: the first send starts the thread.
+    unstarted: bool,
     expanded_rewind: HashSet<usize>,
     _prompt_events: Subscription,
 }
@@ -157,6 +174,7 @@ impl ThreadView {
             mention: None,
             mention_index: 0,
             sent_open: None,
+            unstarted: false,
             expanded_rewind: HashSet::new(),
             _prompt_events,
         }
@@ -194,6 +212,18 @@ impl ThreadView {
         if !self.running() && self.context.queued.is_some() {
             self.settle_queue(cx);
         }
+        cx.notify();
+    }
+
+    /// A thread New thread opened: `draft` waits in the prompt, and the
+    /// first send starts the thread.
+    pub fn unstarted(&mut self, draft: String, cx: &mut Context<Self>) {
+        self.unstarted = true;
+        self.prompt.update(cx, |input, cx| {
+            input.set_placeholder("Ask anything", cx);
+            input.set_text(draft, cx);
+        });
+        crate::log("ui: new thread page, not started");
         cx.notify();
     }
 
@@ -255,6 +285,16 @@ impl ThreadView {
             return;
         }
         self.prompt.update(cx, |input, cx| input.set_text("", cx));
+        if self.unstarted {
+            self.unstarted = false;
+            self.thread.title = text.chars().take(88).collect();
+            let (thread, tabs) = (self.thread.clone(), std::mem::take(&mut self.mentions));
+            let _ = self
+                .shell
+                .update(cx, |shell, cx| shell.start_thread(&thread, text, tabs, cx));
+            cx.notify();
+            return;
+        }
         if self.running() {
             // Codex takes the words into the turn it is running; Claude
             // can't, so they wait for its turn to end.
@@ -458,7 +498,7 @@ impl ThreadView {
                 window.request_animation_frame();
             }
         }
-        let opening = count == 0 && self.request_error.is_none();
+        let opening = count == 0 && self.request_error.is_none() && !self.unstarted;
         let error = self
             .request_error
             .clone()
@@ -592,6 +632,11 @@ impl Render for ThreadView {
         let theme = self.theme.clone();
         let lanes = self.lanes(window, cx);
         div()
+            .key_context(CONTEXT)
+            .on_action(cx.listener(|this, _: &SendPrompt, _, cx| {
+                let text = this.prompt.read(cx).text().to_owned();
+                this.submit(text, cx);
+            }))
             .size_full()
             .relative()
             .occlude()

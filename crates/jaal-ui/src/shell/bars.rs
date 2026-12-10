@@ -3,10 +3,36 @@ use jaal_engine::Tab;
 use std::rc::Rc;
 
 use super::{LayoutMode, Shell, Shortcut};
-use crate::bar_model::{self, ActiveTab, CommandState, OpenTab, Resume, Run, Site};
+use crate::bar_model::{
+    self, ActiveTab, CommandState, OpenTab, Resume, Run, ThreadRow, ThreadState,
+};
 use crate::command_bar::{BarContext, BarMode, CommandBar, fit::Fit};
 use crate::composer::{Entry, Source};
 use crate::{find_bar::FindBar, log, overlay::Hosted, sidebar::Place};
+
+/// How long words typed into a closed bar wait for it to open again.
+const KEEP_TYPED: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Readies the window's bar: Chrome's composer catalog, and its address-bar
+/// providers. The first suggestion query builds the providers, and with them
+/// the history index that matches words inside visited addresses and titles.
+/// That index loads from the history database in the background, so the
+/// first query of a session finished without those matches and nothing asked
+/// again. Building it as the window opens, with nothing typed and so nothing
+/// sent to the search engine, starts that load when Chrome's own omnibox
+/// does. A private window has no history to load and skips it.
+pub(super) fn prepare(
+    engine: jaal_engine::Engine,
+    window: jaal_engine::Window,
+) -> Result<(), jaal_engine::Error> {
+    let composer = engine.refresh_composer(window);
+    if !matches!(composer, Err(jaal_engine::Error::Denied))
+        && engine.suggest(window, "", 0, true).is_ok()
+    {
+        let _ = engine.stop_suggesting(window);
+    }
+    composer
+}
 
 impl Shell {
     fn ask_available(&self) -> bool {
@@ -57,6 +83,11 @@ impl Shell {
         if ask_tab.is_some() {
             context.ask_tab = ask_tab;
         }
+        context.restore = self
+            .composer_kept
+            .take()
+            .filter(|(kept, _, at)| *kept == mode && at.elapsed() < KEEP_TYPED)
+            .map(|(_, text, _)| text);
         let fit = self.bar_fit();
         let owned_popup = self.shared_overlay
             && self
@@ -210,18 +241,17 @@ impl Shell {
             .filter(|row| !(loads_here && Some(row.tab) == self.active))
             .cloned()
             .collect();
+        let mut recent: Vec<OpenTab> = (self.tab_order().into_iter())
+            .filter_map(|tab| close_targets.iter().find(|open| open.tab == tab).cloned())
+            .collect();
+        let last_seen = |open: &OpenTab| self.tracks.get(&open.tab).map(|track| track.last_seen);
+        recent.sort_by_key(|open| std::cmp::Reverse(last_seen(open)));
         let space = self.layout.active();
-        let site = |place: Place, saved: &crate::sidebar::Saved| Site {
-            place,
-            title: saved.title.clone(),
-            url: saved.url.clone(),
-            tab: self.tab_for(place),
-        };
-        let mut sites: Vec<Site> = self
+        let mut sites: Vec<(Place, &crate::sidebar::Saved)> = self
             .layout
             .favorites
             .iter()
-            .map(|saved| site(Place::Favorite(saved.id), saved))
+            .map(|saved| (Place::Favorite(saved.id), saved))
             .collect();
         fn pinned_items<'a>(
             nodes: &'a [crate::sidebar::Node],
@@ -239,7 +269,7 @@ impl Shell {
         sites.extend(
             pinned
                 .into_iter()
-                .map(|saved| site(Place::Pinned(saved.id), saved)),
+                .map(|saved| (Place::Pinned(saved.id), saved)),
         );
 
         let now = crate::library::now();
@@ -288,12 +318,16 @@ impl Shell {
         });
         let library = sites
             .iter()
-            .map(|site| {
+            .map(|(place, saved)| {
                 Entry::new(
-                    Source::Saved,
-                    site.title.clone(),
-                    site.url.clone(),
-                    bar_model::Pick::OpenSite(site.place, site.url.clone()),
+                    if matches!(place, Place::Favorite(_)) {
+                        Source::Favorite
+                    } else {
+                        Source::Pinned
+                    },
+                    saved.title.clone(),
+                    saved.url.clone(),
+                    bar_model::Pick::OpenSite(*place, saved.url.clone()),
                     1,
                     0,
                 )
@@ -304,8 +338,6 @@ impl Shell {
                     Entry::new(
                         if task.later.is_some() {
                             Source::Later
-                        } else if task.saved {
-                            Source::Saved
                         } else {
                             Source::Journal
                         },
@@ -342,12 +374,13 @@ impl Shell {
             ai_available: self.ask_available(),
             mode,
             tabs,
+            recent,
             close_targets,
             catalog: self.composer_catalog.clone(),
             learning: self.composer_learning.clone(),
             library,
             favicons: self.favicons.clone(),
-            sites,
+            threads: self.composer_threads(),
             resume,
             commands,
             ask_tab: self
@@ -355,10 +388,59 @@ impl Shell {
                 .filter(|row| crate::ai::is_web_page(&row.url))
                 .map(|row| row.tab),
             this_tab: active,
-            providers: self.signed_in_providers().cloned().collect(),
-            providers_known: self.providers.is_some(),
-            default_model: self.ai_choice(),
+            restore: None,
         }
+    }
+
+    /// The space's open threads for the composer, running ones first, then
+    /// newest first: what each is doing and the pages it works in.
+    fn composer_threads(&self) -> Vec<ThreadRow> {
+        if !self.settings.ai.threads_on() {
+            return Vec::new();
+        }
+        let mut rows: Vec<ThreadRow> = (self.ai.threads.iter())
+            .filter(|thread| !thread.closed && thread.space == self.layout.active_space)
+            .map(|thread| {
+                let agent: Vec<(Tab, &super::thread_browser::AgentTab)> =
+                    (self.thread_browser.tabs)
+                        .iter()
+                        .filter(|(_, owned)| owned.thread == thread.id)
+                        .map(|(tab, owned)| (*tab, owned))
+                        .collect();
+                let waiting = agent
+                    .iter()
+                    .any(|(_, owned)| owned.sign_in.is_some() || !owned.approvals.is_empty());
+                let state = match self.browser_thread_step(&thread.id) {
+                    _ if waiting => ThreadState::NeedsYou,
+                    Some(step) => ThreadState::Working(step),
+                    None => ThreadState::Idle,
+                };
+                // An outside agent's tab has no sidebar row; its own record
+                // keeps the page.
+                let agent_pages = agent.iter().filter_map(|(tab, owned)| {
+                    let row = self.row_for(*tab).map(|row| row.url.clone());
+                    row.or_else(|| owned.page.as_ref().map(|(url, _)| url.clone()))
+                });
+                let owned_pages = (self.owned_thread_tabs(thread).into_iter())
+                    .filter_map(|tab| self.row_for(tab).map(|row| row.url.clone()));
+                let mut pages: Vec<String> = Vec::new();
+                for url in agent_pages.chain(owned_pages) {
+                    if crate::ai::is_web_page(&url) && !pages.contains(&url) && pages.len() < 3 {
+                        pages.push(url);
+                    }
+                }
+                ThreadRow {
+                    pick: bar_model::Pick::OpenThread(thread.id.clone()),
+                    title: thread.title.clone(),
+                    provider: thread.provider.clone(),
+                    state,
+                    pages,
+                    top: false,
+                }
+            })
+            .collect();
+        rows.sort_by_key(|row| matches!(row.state, ThreadState::Idle));
+        rows
     }
 
     /// The bar's Library row and Ctrl+Shift+Enter: the Library at
@@ -426,6 +508,14 @@ impl Shell {
         self.later_in_window(cx, move |this, window, cx| {
             this.run_shortcut(shortcut, window, cx)
         });
+    }
+
+    /// The bar closed without a pick. Words typed into Ctrl+T or Ctrl+K
+    /// come back if it opens again soon; Ctrl+L starts from the address.
+    pub(crate) fn keep_composer_text(&mut self, mode: BarMode, typed: Option<String>) {
+        self.composer_kept = typed
+            .filter(|_| matches!(mode, BarMode::NewTab | BarMode::Navigate))
+            .map(|text| (mode, text, std::time::Instant::now()));
     }
 
     pub fn close_command_bar(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
@@ -554,9 +644,6 @@ pub(crate) fn library_label(task: &crate::library::Task, now: i64, offset: i64) 
         };
         return format!("Later \u{b7} {when}");
     }
-    if task.saved {
-        return "Saved".into();
-    }
     let verb = if task.how == How::Archived {
         "Archived"
     } else {
@@ -579,11 +666,11 @@ mod tests {
     const NOW: i64 = 1_719_878_400 + 15 * 3600;
     const HOUR: i64 = 3600;
 
-    fn task(closed: i64, how: &str, later: Option<(i64, &str)>, saved: bool) -> Task {
+    fn task(closed: i64, how: &str, later: Option<(i64, &str)>) -> Task {
         serde_json::from_value(json!({
             "id": 1, "title": "Notes", "named": "longest", "space": 1,
             "pages": [{ "url": "https://notes.example/", "title": "Notes" }],
-            "opened": closed - 60, "closed": closed, "how": how, "saved": saved,
+            "opened": closed - 60, "closed": closed, "how": how,
             "later": later.map(|(wake, label)| json!({ "wake": wake, "label": label, "count": 1 })),
         }))
         .unwrap()
@@ -593,45 +680,34 @@ mod tests {
     fn library_rows_say_when_they_closed_or_come_back() {
         let label = |task: &Task| library_label(task, NOW, 0);
         assert_eq!(
-            label(&task(NOW - 2 * HOUR, "closed", None, false)),
+            label(&task(NOW - 2 * HOUR, "closed", None)),
             "Closed 1:00 PM"
         );
         assert_eq!(
-            label(&task(NOW - 24 * HOUR, "closed", None, false)),
+            label(&task(NOW - 24 * HOUR, "closed", None)),
             "Closed yesterday"
         );
         assert_eq!(
-            label(&task(NOW - 30 * 24 * HOUR, "archived", None, false)),
+            label(&task(NOW - 30 * 24 * HOUR, "archived", None)),
             "Archived Jun 2"
         );
-        assert_eq!(label(&task(NOW, "closed", None, true)), "Saved");
         let evening = NOW + 3 * HOUR;
         assert_eq!(
-            label(&task(
-                NOW,
-                "snoozed",
-                Some((evening, "This evening")),
-                false
-            )),
+            label(&task(NOW, "snoozed", Some((evening, "This evening")))),
             "Later \u{b7} 6:00 PM"
         );
         let tomorrow = NOW + 18 * HOUR;
         assert_eq!(
-            label(&task(NOW, "snoozed", Some((tomorrow, "Tomorrow")), false)),
+            label(&task(NOW, "snoozed", Some((tomorrow, "Tomorrow")))),
             "Later \u{b7} tomorrow"
         );
         let saturday = NOW + 4 * 24 * HOUR;
         assert_eq!(
-            label(&task(
-                NOW,
-                "snoozed",
-                Some((saturday, "This weekend")),
-                false
-            )),
+            label(&task(NOW, "snoozed", Some((saturday, "This weekend")))),
             "Later \u{b7} this weekend"
         );
         assert_eq!(
-            label(&task(NOW, "snoozed", Some((NEVER, "Indefinitely")), false)),
+            label(&task(NOW, "snoozed", Some((NEVER, "Indefinitely")))),
             "Later \u{b7} someday"
         );
     }

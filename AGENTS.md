@@ -8,7 +8,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Before packaging or starting a cloud build, read the [Depot runbook](docs/depot.md).
 - Before changing Helium's patches or the built-in uBlock Origin, read the [Helium plan](docs/engine-helium.md).
 - Before any AI, agent, MCP or browser-use work, read the [AI plan](docs/ai.md).
-- Before any UI work (a screen, row, menu, animation or mockup), load [jaal-design](.agents/skills/jaal-design/SKILL.md). Build from its tokens and `ui.rs` components, and finish its before-merge checklist.
+- Before writing code that draws anything in `crates/jaal-ui` (a page, card, row, menu or animation) or a mockup, load [jaal-design](.agents/skills/jaal-design/SKILL.md). Mock it up to the landing page's quality bar, build from the mockup, and finish the fidelity check.
 
 ## Map
 
@@ -20,6 +20,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 | `crates/jaal-ui-hello`, `crates/jaal-shared` | M1 test UI, address parsing and benchmark helpers |
 | `third_party/gpui` | Vendored GPUI. Read the [patch notes](third_party/gpui/JAAL.md) before editing |
 | [Browser design](docs/design/jaal.html) | CSS color tokens and design reference |
+| `docs/design/reference` | The quality bar (the landing page's browser drawing) and a jaal page drawn to it |
 | `docs/brand/icon` | Icon assets. Regenerate with `bun run icons` |
 | `bakeoff/pages` | Local benchmark fixtures. Regenerate with `bun run pages` |
 | `target/acceptance/m2/screens` | Optional M2 screenshot export from `--save-screens` |
@@ -35,7 +36,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 - Save an engine build for other helpers with `bun engine/scripts/save-engine.ts target/engine-abi<N>`.
 - Run `bun run check:changed` for the affected crates and script tests. Use the [verify-jaal skill](.agents/skills/verify-jaal/SKILL.md) to drive the visible feature.
 - Use `cargo run -p jaal-ui --features mock --bin jaal-mock` for UI work without Chromium. On Windows, append `-- --jaal-background` to open behind other windows.
-- For live checks, build the UI with `bun run ui` and follow [Running the browser checks](docs/engine.md#running-the-browser-checks). For visual changes, inspect screenshots from the real browser; `bun engine/scripts/screens.ts --sections` takes the Library and sidebar in light and dark at three widths.
+- Run a PR's browser checks on Depot with `bun scripts/pr-checks.ts --pr <n> --checks a,b` after pushing, never on the laptop. It prints a result per check and saves logs and screenshots under `target/pr-checks/`. For quick local iteration, build the UI with `bun run ui` and follow [Running the browser checks](docs/engine.md#running-the-browser-checks). For visual changes, inspect screenshots from the real browser; `bun engine/scripts/screens.ts --sections` takes the Library and sidebar in light and dark at three widths.
 - Use `inBackground()` from `engine/scripts/accept.ts` in every `check-*.ts` browser launch. Leave the developer's foreground alone. Keep foreground acceptance runs and benchmarks separate from the browser suite.
 - Test the behavior callers see. Never edit or delete a test to make it pass. Report skipped checks.
 - For performance comparisons, use `benchmark-checklist`. Run five times on the same idle machine and report the median and spread.
@@ -56,7 +57,7 @@ jaal is an Arc-style browser on Chromium. Chromium owns the process, windows and
 | A test fails when the behavior it names breaks | Review |
 | Comments say why, never what | Review |
 
-CI runs on Linux, so it never lints Windows-only Rust. Run `bun run check` on Windows before merging a change to Windows code. CI prints the PR's net lines per area. A PR that grows the code says why in its description.
+CI runs on Linux, so it never lints Windows-only Rust. Run `bun run check` on Windows before merging a change to Windows code. CI prints the PR's net lines per area. A PR that changes no Rust input (`scripts/ci-scope.ts` lists them) runs only `bun run check:js` in CI; pushes to main run everything. When Rust starts reading a file outside `crates/`, add it there; `ci-scope.test.ts` fails until you do. A PR that grows the code says why in its description.
 
 ## Working with me
 
@@ -70,6 +71,6 @@ CI runs on Linux, so it never lints Windows-only Rust. Run `bun run check` on Wi
 - Keep test profiles and caches under `target/profiles/`. Leave the developer's profiles alone.
 - Keep `~/Documents`, `~/Desktop` and `~/Downloads` on the Mac mini untouched. A permission prompt can hang the run.
 - Quit each app you launch on the Mac mini. Never leave a dialog waiting for input. Stop only processes you started, by the PID you captured.
-- Depot costs money. Start a build only with my go and keep both workflows manual.
-- Dispatch Windows Depot builds through `bun engine/scripts/depot.ts`. See the [Depot runbook](docs/depot.md).
-- Open a PR for every change. Before merging a non-trivial one, run a fresh-context review with the `code-review` skill at high effort and fix what it confirms. Merge it yourself with `gh pr merge --merge` once CI, `bun run check` and the relevant browser checks pass; I review after. Depot builds and publishing a release still need my go.
+- Depot costs money. Start an engine build or release only with my go and keep every Depot workflow manual. PR checks through `scripts/pr-checks.ts` are approved.
+- Dispatch Windows Depot builds and releases through `bun engine/scripts/depot.ts`, and PR browser checks through `bun scripts/pr-checks.ts`. See the [Depot runbook](docs/depot.md).
+- Open a PR for every change. Before merging a non-trivial one, run a fresh-context review with the `code-review` skill at high effort and fix what it confirms. Merge it yourself with `gh pr merge --merge` once CI, `bun run check` and the relevant browser checks pass; I review after. Depot engine builds and publishing a release still need my go.

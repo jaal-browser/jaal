@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, children, devToolsFlag, devToolsHttp, finish, inBackground, profileDir, ps,
+  EXE, children, devToolsFlag, devToolsHttp, escapeBar, finish, inBackground, profileDir, ps,
   readLog, record, sharedOverlayRequested, sharedRegion, sleep, stopTree, topLevel, waitFor,
   watchForeground,
 } from "./accept";
@@ -172,7 +172,7 @@ async function exercise(theme: "light" | "dark") {
     await capture("composer");
 
     let before = current().length;
-    ps("postkey", bar.hwnd, "esc");
+    await escapeBar(bar.hwnd, log);
     await line("ui: command bar closed", before);
     bar = await openComposer();
     ps("postchars", bar.hwnd, "@Fixture");
@@ -237,9 +237,20 @@ async function exercise(theme: "light" | "dark") {
     await page.key(",", 0xbc, 2);
     await line("ui: settings opened");
     const settings = await view("settings", extra);
+    // A short window, like the Depot runner's, draws the accounts below the
+    // "AI is off" card and the fold, so scroll each target into view first.
     const clickSetting = async (target: string) => {
-      const [x0, y0, x1, y1] = (await line(`ui: settings target ${target} `)).split(" ").slice(-4).map(Number);
-      click(settings.hwnd, (x0 + x1) / 2, (y0 + y1) / 2);
+      const prefix = `ui: settings target ${target} `;
+      const [left, top, right, bottom] = ps("client", settings.hwnd).trim().split(/\s+/).map(Number);
+      let found = await line(prefix);
+      for (let turn = 0; ; turn++) {
+        const [x0, y0, x1, y1] = found.split(" ").slice(-4).map(Number);
+        if (y0 >= 0 && y1 <= bottom - top) return click(settings.hwnd, (x0 + x1) / 2, (y0 + y1) / 2);
+        if (turn === 20) throw new Error(`${target} never scrolled into view`);
+        const after = current().length;
+        ps("postwheel", settings.hwnd, Math.floor((right - left) * 0.6), Math.floor((bottom - top) / 2), 1, y0 < 0 ? "up" : "down");
+        found = await line(prefix, after);
+      }
     };
     const clickSection = async (name: string) => {
       await clickSetting(`section-${name}`);

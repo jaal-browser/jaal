@@ -1,14 +1,14 @@
 // Run the native Windows browser checks. Each child owns its browser process
 // tree and profile. The runner keeps the output of both attempts on failure.
 import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync } from "node:fs";
-import { availableParallelism, freemem } from "node:os";
+import { availableParallelism, freemem, totalmem } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { checkEngineFiles, sleep } from "./accept";
 import { REPO } from "./lib";
 import { holdHeavy } from "./slot";
 
-const usage = "bun engine/scripts/checks.ts [--only address-bar,sidebar] [--jobs N] [--timeout SECONDS] [--runner-desktop]";
+const usage = "bun engine/scripts/checks.ts [--only address-bar,sidebar | --suite release] [--jobs N|auto] [--timeout SECONDS] [--runner-desktop]";
 const scripts = readdirSync(import.meta.dir)
   // The nightly soak runs separately and exceeds the suite's timeout.
   .filter((file) => file !== "check-daily.ts")
@@ -17,6 +17,22 @@ const scripts = readdirSync(import.meta.dir)
 const gib = 1024 ** 3;
 const reservedMemory = 2 * gib;
 const memoryPerCheck = gib;
+// A UI-only release runs these instead of the whole suite: the installed
+// app's launch, the address bar, sidebar, AI on and off, Settings, the
+// Library and restore. A full engine build runs everything.
+export const suites: Record<string, string[]> = {
+  release: ["shell-launch", "address-bar", "sidebar", "ai-thread", "ai-off", "settings", "library", "restore"],
+};
+
+// How many checks run at once. The laptop shares its cores and its check
+// slots with other worktrees and the developer, so it keeps to a quarter of
+// its cores and three slots. A CI runner is the suite's own machine: half its
+// cores, and as many checks as fit in its memory at memoryPerCheck each.
+export function machineJobs(runner: boolean, cores = availableParallelism(), memory = totalmem()): number {
+  if (!runner) return Math.min(3, Math.max(1, Math.floor(cores / 4)));
+  const fit = Math.floor((memory - reservedMemory) / memoryPerCheck);
+  return Math.max(1, Math.min(8, Math.floor(cores / 2), fit));
+}
 
 function positiveInteger(value: string, flag: string): number {
   const number = Number(value);
@@ -30,6 +46,7 @@ async function main() {
   const { values } = parseArgs({
     options: {
       only: { type: "string" },
+      suite: { type: "string" },
       jobs: { type: "string", default: "3" },
       timeout: { type: "string", default: "180" },
       "runner-desktop": { type: "boolean" },
@@ -39,23 +56,30 @@ async function main() {
   if (values.help) {
     console.log(usage);
     console.log(`Checks: ${scripts.join(", ")}`);
+    for (const [name, list] of Object.entries(suites)) console.log(`Suite ${name}: ${list.join(", ")}`);
     return;
   }
 
-  const names = values.only === undefined ? scripts : [...new Set(values.only.split(",").map((name) => name.trim()))];
+  if (values.only !== undefined && values.suite !== undefined) throw new Error("pass --only or --suite, not both");
+  const suite = values.suite === undefined ? undefined : suites[values.suite];
+  if (values.suite !== undefined && !suite) throw new Error(`unknown suite ${JSON.stringify(values.suite)}. Suites: ${Object.keys(suites).join(", ")}`);
+  const names = suite ?? (values.only === undefined ? scripts : [...new Set(values.only.split(",").map((name) => name.trim()))]);
   for (const name of names) {
     if (!scripts.includes(name)) throw new Error(`unknown check ${JSON.stringify(name)}. Run with --help to list the checks.`);
   }
-  const jobs = Math.min(names.length, positiveInteger(values.jobs, "--jobs"), 3, Math.max(1, Math.floor(availableParallelism() / 4)));
+  const runner = Boolean(values["runner-desktop"]);
+  const capacity = machineJobs(runner);
+  const asked = values.jobs === "auto" ? capacity : positiveInteger(values.jobs, "--jobs");
+  const jobs = Math.min(names.length, asked, capacity);
   const timeout = positiveInteger(values.timeout, "--timeout") * 1000;
-  if (values["runner-desktop"] && process.env.GITHUB_ACTIONS !== "true") {
+  if (runner && process.env.GITHUB_ACTIONS !== "true") {
     throw new Error("--runner-desktop requires a GitHub Actions runner");
   }
   if (process.platform !== "win32") throw new Error("the native browser checks run on Windows");
   checkEngineFiles();
 
   // One ticket for the whole suite; its checks share it.
-  await holdHeavy(`browser checks: ${values.only ?? "all"}`);
+  await holdHeavy(`browser checks: ${values.suite ?? values.only ?? "all"}`);
   const root = join(REPO, "target", "profiles", "check-runs");
   mkdirSync(root, { recursive: true });
   const logs = mkdtempSync(join(root, "run-"));
@@ -93,7 +117,7 @@ async function main() {
       const child = Bun.spawn([
         "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
         join(import.meta.dir, "check-desktop.ps1"), process.execPath, join(import.meta.dir, `check-${name}.ts`),
-        ...(values["runner-desktop"] ? ["-UseRunnerDesktop"] : []),
+        ...(runner ? ["-UseRunnerDesktop", "-Slots", String(jobs)] : []),
       ], { env: { ...process.env }, stdout: fd, stderr: fd });
       active.add(child);
       const timer = setTimeout(() => {
@@ -120,7 +144,7 @@ async function main() {
     return { status, seconds };
   }
 
-  console.log(`Running ${names.length} checks with up to ${jobs} jobs. Logs: ${logs}`);
+  console.log(`Running ${names.length} checks with up to ${jobs} jobs (${availableParallelism()} cores, ${(totalmem() / gib).toFixed(0)} GiB). Logs: ${logs}`);
   const started = performance.now();
   const results = new Map<string, Awaited<ReturnType<typeof run>>>();
   const retries = new Map<string, Awaited<ReturnType<typeof run>>>();
@@ -154,10 +178,12 @@ async function main() {
   if (flakes || failures) process.exitCode = 1;
 }
 
-try {
-  await main();
-} catch (error) {
-  console.error(error instanceof Error ? error.message : error);
-  console.error(usage);
-  process.exitCode = 1;
+if (import.meta.main) {
+  try {
+    await main();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    console.error(usage);
+    process.exitCode = 1;
+  }
 }

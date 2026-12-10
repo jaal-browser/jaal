@@ -23,11 +23,21 @@ const fixture = Bun.serve({
   ),
 });
 
-async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "many") {
+// Windows caps a window near its screen's height. The Depot runner opens
+// every window at 780x532, its work area less Chrome's 10 px margins, so a
+// 900 px window never fit there. The tall case asks for what the screen
+// holds; the 900 px layout is covered only on screens that can show it.
+function tallHeight(): number {
+  const work = Number(ps("workheight"));
+  if (!Number.isFinite(work) || work < 400) throw new Error(`Unexpected work area height: ${work}`);
+  return Math.min(900, work);
+}
+
+async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "many"): Promise<number | undefined> {
   const narrow = size === "narrow";
   const short = size === "short";
   const tabCount = size === "many" ? 40 : 20;
-  const windowHeight = short ? 532 : size === "many" ? 900 : undefined;
+  const windowHeight = short ? 532 : size === "many" ? tallHeight() : undefined;
   const variant = size ?? theme;
   const profile = join(root, variant);
   const log = join(root, `${variant}.log`);
@@ -61,7 +71,8 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
   };
   const browser = Bun.spawn([
     EXE, `--user-data-dir=${profile}`, devToolsFlag(profile),
-    ...(windowHeight ? [`--window-size=780,${windowHeight}`] : []), ...inBackground(),
+    // Chrome reads the last --window-size, so this one wins over inBackground()'s.
+    ...inBackground(), ...(windowHeight ? [`--window-size=780,${windowHeight}`] : []),
   ], {
     env: {
       ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
@@ -179,6 +190,7 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
     await closeDevToolsBrowser(profile);
     const exited = await Promise.race([browser.exited.then(() => true), sleep(15_000).then(() => false)]);
     if (!exited) throw new Error("Browser did not shut down");
+    return windowHeight;
   } finally {
     cdp?.close();
     if (browser.exitCode === null) stopTree(browser.pid);
@@ -201,8 +213,8 @@ try {
   record("tab cleanup (200 px)", true, "menu, preview, receipt and actions fit the narrow sidebar");
   await exercise("light", "short");
   record("tab cleanup (short window)", true, "Undo and Apply moves remain reachable at 532 px");
-  await exercise("light", "many");
-  record("tab cleanup (40 moves)", true, "Undo restores the exact order at 900 px");
+  const tall = await exercise("light", "many");
+  record("tab cleanup (40 moves)", true, `Undo restores the exact order at ${tall} px`);
 } catch (error) {
   record("tab cleanup", false, String(error));
 } finally {

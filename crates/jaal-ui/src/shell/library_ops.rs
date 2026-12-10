@@ -228,6 +228,7 @@ impl Shell {
         while matches!(self.recent_closes.last(), Some(RecentClose::Chrome)) {
             match self.engine.restore_closed_tab(self.engine_window) {
                 Ok(()) => {
+                    self.openers.expect_restored_tab();
                     self.recent_closes.pop();
                     return;
                 }
@@ -247,7 +248,7 @@ impl Shell {
             return;
         }
         match self.engine.restore_closed_tab(self.engine_window) {
-            Ok(()) => {}
+            Ok(()) => self.openers.expect_restored_tab(),
             Err(jaal_engine::Error::Cancelled) => log("ui: no closed tab to reopen"),
             Err(error) => log(&format!("ui: could not reopen a closed tab: {error}")),
         }
@@ -397,12 +398,25 @@ impl Shell {
         self.reopen(space, Some(url.to_string()), Reopen::Library, cx);
     }
 
-    /// Saves a page from History, or takes it back out of Saved.
-    pub fn toggle_page_saved(&mut self, url: &str, title: &str, cx: &mut Context<Self>) {
-        let page = history_page(url, title);
-        let space = self.layout.active_space;
-        self.library.toggle_kept(space, page, library::now());
-        self.save_library(cx);
+    /// Deletes every visit to a page from Chrome's history. The row leaves
+    /// History now; the composer catalog the engine sends after agrees.
+    /// Returns whether the engine deleted it.
+    pub fn delete_history_page(&mut self, url: &str, cx: &mut Context<Self>) -> bool {
+        if let Err(error) = self.engine.delete_history_url(self.engine_window, url) {
+            log(&format!("ui: delete history page: {error:?}"));
+            self.show_toast("Couldn't remove that page from history".into(), None, cx);
+            return false;
+        }
+        log(&format!("ui: library deleted a history page: {url}"));
+        self.history_visits = std::rc::Rc::new(
+            self.history_visits
+                .iter()
+                .filter(|visit| visit.url != url)
+                .cloned()
+                .collect(),
+        );
+        self.push_library(cx);
+        true
     }
 
     /// Puts a page from History in Later.
@@ -423,13 +437,6 @@ impl Shell {
 
     pub fn snooze_task(&mut self, id: Id, wake: i64, label: &str, cx: &mut Context<Self>) {
         self.library.snooze(id, wake, label);
-        self.save_library(cx);
-    }
-
-    pub fn toggle_task_saved(&mut self, id: Id, cx: &mut Context<Self>) {
-        if let Some(task) = self.library.task_mut(id) {
-            task.saved = !task.saved;
-        }
         self.save_library(cx);
     }
 

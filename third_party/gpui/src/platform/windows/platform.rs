@@ -259,7 +259,12 @@ impl WindowsPlatform {
             .spawn(move || {
                 let vsync_provider = VSyncProvider::new();
                 loop {
-                    vsync_provider.wait_for_vsync();
+                    // Idle, the thread still wakes once a second to notice a
+                    // lost GPU device.
+                    let wanted = FRAME_REQUESTS.wait(std::time::Duration::from_secs(1));
+                    if wanted {
+                        vsync_provider.wait_for_vsync();
+                    }
                     if check_device_lost(&directx_device.device) {
                         handle_gpu_device_lost(
                             &mut directx_device,
@@ -272,7 +277,16 @@ impl WindowsPlatform {
                     let Some(all_windows) = all_windows.upgrade() else {
                         break;
                     };
-                    for hwnd in all_windows.read().iter() {
+                    if !wanted {
+                        continue;
+                    }
+                    let open = all_windows.read();
+                    // A window may close between its request and this frame.
+                    for hwnd in FRAME_REQUESTS
+                        .take()
+                        .iter()
+                        .filter(|hwnd| open.iter().any(|w| w.as_raw() == hwnd.as_raw()))
+                    {
                         unsafe {
                             let _ = RedrawWindow(Some(hwnd.as_raw()), None, None, RDW_INVALIDATE);
                         }

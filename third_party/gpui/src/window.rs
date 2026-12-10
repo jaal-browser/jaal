@@ -1969,6 +1969,17 @@ impl Window {
         self.platform_window.completed_frame();
     }
 
+    // jaal: what the frame callback below would act on at the next vblank.
+    // Platforms that draw only on request (Windows) get a frame while this
+    // holds; see `PlatformWindow::schedule_frame`.
+    pub(crate) fn wants_frame(&self) -> bool {
+        self.invalidator.is_dirty()
+            || self.needs_present.get()
+            || !self.next_frame_callbacks.borrow().is_empty()
+            || (self.active.get()
+                && self.last_input_timestamp.get().elapsed() < Duration::from_secs(1))
+    }
+
     /// Produces a new frame and assigns it to `rendered_frame`. To actually show
     /// the contents of the new [`Scene`], use [`Self::present`].
     #[profiling::function]

@@ -1,0 +1,275 @@
+# Builds jaal's UI, launcher and jaal-ai on an engine an earlier build made,
+# installs them with Velopack and runs browser checks on the result. The
+# UI-only release and the PR checks call it; only the release uploads the
+# packages. docs/depot.md › UI-only releases has the engine rules.
+name: Windows app on a saved engine
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch or commit to build; empty builds the caller's commit
+        type: string
+        default: ''
+      runner:
+        type: string
+        required: true
+      engine_run:
+        type: string
+        default: ''
+      engine_release:
+        type: string
+        default: ''
+      engine_artifact:
+        type: string
+        required: true
+      delta_from_run:
+        type: string
+        default: ''
+      delta_from_release:
+        type: string
+        default: ''
+      checks:
+        description: A suite name, one check, or a comma list of checks
+        type: string
+        required: true
+      daily_check:
+        type: boolean
+        default: false
+      release:
+        description: Upload the installer, app, engine and UI library for a draft release
+        type: boolean
+        default: false
+    outputs:
+      version:
+        value: ${{ jobs.build.outputs.version }}
+      app:
+        value: ${{ jobs.build.outputs.app }}
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 150
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      app: ${{ steps.package.outputs.app }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      ENGINE_ARTIFACT: ${{ inputs.engine_artifact }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # The whole history: the engine check diffs HEAD against the commit
+      # that built the engine.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install Velopack CLI
+        run: |
+          dotnet tool install vpk --version 1.2.161 --tool-path "$env:RUNNER_TEMP\vpk"
+          "$env:RUNNER_TEMP\vpk" >> $env:GITHUB_PATH
+
+      - name: Fetch the engine from its run
+        if: inputs.engine_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.engine_artifact }}
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.engine_run }}
+          path: ${{ runner.temp }}\engine-release
+
+      - name: Fetch the engine symbols from its run
+        if: inputs.release && inputs.engine_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.engine_artifact }}-symbols
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.engine_run }}
+          path: ${{ runner.temp }}\engine-symbols
+
+      - name: Fetch the engine from its release
+        if: inputs.engine_release != ''
+        env:
+          TAG: ${{ inputs.engine_release }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --dir "$env:RUNNER_TEMP\engine-release" `
+            --pattern "$env:ENGINE_ARTIFACT.tar.gz" --pattern "$env:ENGINE_ARTIFACT.tar.gz.sha256" --pattern "$env:ENGINE_ARTIFACT.manifest.json"
+          if ($LASTEXITCODE -ne 0 -or $env:RELEASE -ne 'true') { exit $LASTEXITCODE }
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --dir "$env:RUNNER_TEMP\engine-symbols" `
+            --pattern "$env:ENGINE_ARTIFACT-symbols.tar.gz*"
+
+      # Before the Rust build, so a mismatched engine costs a minute, not ten.
+      - name: Check the engine against this commit
+        run: bun engine/scripts/ui-release.ts "$env:RUNNER_TEMP\engine-release" "$env:RUNNER_TEMP\engine"
+
+      # The SDK the engine build uses, installed when the image lacks it.
+      - name: Install Windows SDK 10.0.28000
+        run: ./engine/scripts/ci-windows-sdk.ps1
+
+      # Depot's Windows image ships rustup with no default toolchain.
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Build the UI library and launcher
+        env:
+          JAAL_UPDATE_URL: ${{ vars.JAAL_UPDATE_URL }}
+        run: cargo build --locked -p jaal-ui -p jaal-launcher --release
+
+      - name: Package
+        id: package
+        run: |
+          bun run build:ai
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun engine/scripts/package.ts --engine-dir "$env:RUNNER_TEMP\engine\$env:ENGINE_ARTIFACT" --os windows --arch x64 --dest "$env:RUNNER_TEMP\dist" --ui target\release\jaal_ui.dll --ai target\release\jaal-ai.exe
+          $jaal = (Get-Content VERSION -Raw).Trim()
+          "version=$jaal" >> $env:GITHUB_OUTPUT
+          "app=jaal-$jaal-windows-x64" >> $env:GITHUB_OUTPUT
+
+      - name: Fetch a previous update feed for deltas
+        if: inputs.delta_from_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: jaal-updates-windows-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.delta_from_run }}
+          path: ${{ runner.temp }}\updates
+
+      # Velopack finds the previous full package through the feed file.
+      - name: Fetch a previous release's package for deltas
+        if: inputs.delta_from_release != ''
+        env:
+          TAG: ${{ inputs.delta_from_release }}
+        run: gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --dir "$env:RUNNER_TEMP\updates" --pattern "*-full.nupkg" --pattern "releases.*.json"
+
+      - name: Pack the Windows installer and update feed
+        run: |
+          bun engine/scripts/pack-update.ts --engine "$env:RUNNER_TEMP\engine\$env:ENGINE_ARTIFACT" --ui target\release\jaal_ui.dll --launcher target\release\jaal-launcher.exe --ai target\release\jaal-ai.exe --dest "$env:RUNNER_TEMP\updates"
+
+      - name: Upload the Windows installer and update feed
+        if: inputs.release
+        uses: actions/upload-artifact@v4
+        with:
+          name: jaal-updates-windows-x64
+          path: ${{ runner.temp }}\updates
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Upload the app
+        if: inputs.release
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.app }}
+          path: |
+            ${{ runner.temp }}\dist\${{ steps.package.outputs.app }}.zip
+            ${{ runner.temp }}\dist\${{ steps.package.outputs.app }}.zip.sha256
+          compression-level: 0
+          if-no-files-found: error
+
+      # The draft release carries the engine and its symbols, which never
+      # expire there, so a later UI-only release can name this one.
+      - name: Upload the engine for the release
+        if: inputs.release
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-engine
+          path: |
+            ${{ runner.temp }}\engine-release
+            ${{ runner.temp }}\engine-symbols
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Upload the UI library
+        if: inputs.release
+        uses: actions/upload-artifact@v4
+        with:
+          name: jaal-ui-${{ github.run_number }}-windows-x64-ui-only
+          path: target\release\jaal_ui.dll
+          if-no-files-found: error
+
+      - name: Verify the fallback ZIP installs
+        env:
+          APP: ${{ steps.package.outputs.app }}
+        run: |
+          $zipInstall = "$env:RUNNER_TEMP\zip-install"
+          & "$env:RUNNER_TEMP\dist\$env:APP\install.ps1" -Destination $zipInstall -NoShortcuts -RegistryRoot 'HKCU:\Software\JaalBuildVerify'
+
+      - name: Install the Windows release for verification
+        id: install
+        env:
+          VERSION: ${{ steps.package.outputs.version }}
+        run: ./engine/scripts/ci-install-release.ps1
+
+      - name: Enable animation effects for the sidebar check
+        run: ./engine/scripts/ci-animation-effects.ps1
+
+      # On an inactive desktop Chromium's network service can die during
+      # startup, so the checks share the runner's desktop. They only post
+      # input to their own windows, so they run side by side. The whole suite
+      # runs on full engine builds; check-import needs the Chromium checkout.
+      # The table checks.ts prints is kept for the summary and pr-checks.ts.
+      - name: Check the optimized browser
+        id: checks
+        timeout-minutes: 60
+        env:
+          CHECKS: ${{ inputs.checks }}
+        run: |
+          $flag = if ($env:CHECKS.Contains(',') -or (Test-Path "engine/scripts/check-$env:CHECKS.ts")) { '--only' } else { '--suite' }
+          New-Item -ItemType Directory -Force target/profiles/check-runs | Out-Null
+          bun engine/scripts/checks.ts $flag $env:CHECKS --jobs auto --runner-desktop | Tee-Object -FilePath target/profiles/check-runs/checks.txt
+          exit $LASTEXITCODE
+
+      - name: Summarize the browser checks
+        if: always() && steps.checks.outcome != 'skipped'
+        env:
+          REF: ${{ inputs.ref || github.sha }}
+          CHECKS: ${{ inputs.checks }}
+          RUNNER: ${{ inputs.runner }}
+        run: |
+          $table = 'target/profiles/check-runs/checks.txt'
+          $lines = @("### Browser checks: $env:CHECKS", "", "``$env:REF`` on $env:ENGINE_ARTIFACT, $env:RUNNER", "")
+          $rows = if (Test-Path $table) { Select-String -Path $table -Pattern '^(\S+)\s+(PASS|FLAKY|FAIL)\s' } else { @() }
+          if ($rows) {
+            $lines += '| Check | Result |', '| --- | --- |'
+            $lines += $rows | ForEach-Object { "| $($_.Matches[0].Groups[1].Value) | $($_.Matches[0].Groups[2].Value) |" }
+            $lines += '', ((Select-String -Path $table -Pattern '^\d+ passed, ').Line)
+          } else {
+            $lines += 'checks.ts printed no results; read the step log.'
+          }
+          $lines += '', 'Logs and screenshots: the `windows-browser-checks` artifact.'
+          $lines -join "`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Run the daily-use check
+        if: inputs.daily_check && !cancelled() && steps.install.outcome == 'success'
+        # check-daily includes a 30-minute soak after its smoke checks.
+        timeout-minutes: 45
+        run: bun engine/scripts/check-daily.ts
+
+      - name: Upload browser check evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-browser-checks
+          path: |
+            target/profiles/check-runs
+            target/profiles/browser-service/run-*/*.log
+            target/profiles/ai-browser-*/run-*/*.log
+            target/profiles/ai-browser-*/run-*/*.png
+            target/profiles/engine-*/run-*/*.log
+            target/profiles/engine-*/run-*/*.png
+            target/profiles/engine-*/run-*/shots/*.png
+            target/profiles/engine-*/run-*/*/*.png
+            target/profiles/jaal-setup.log
+            target/daily
+          if-no-files-found: ignore

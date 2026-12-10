@@ -281,6 +281,12 @@ impl Shell {
                     CleanupButtonStyle::Primary,
                     cx,
                     move |shell, _, cx| {
+                        // A chip click and Next can land before the next frame, so read the
+                        // pick from the panel rather than from this render.
+                        let picked = match &shell.cleanup.panel {
+                            Some(Panel::Edit(_, _, picked)) => *picked,
+                            _ => None,
+                        };
                         let words = input.read(cx).text().to_owned();
                         shell.next_cleanup_rule(&words, target, picked, cx);
                     },

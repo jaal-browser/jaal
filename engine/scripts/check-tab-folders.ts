@@ -2,15 +2,15 @@
 // another tab's middle makes a folder holding both, in light and dark. The
 // fourth Today tab is carried onto the third, held there past the hold time,
 // and let go: a new folder at the end of the pinned list holds the third tab
-// and then the fourth, and Today keeps the other two. Screenshots show the
-// armed row and the new folder.
+// and then the fourth, and Today keeps the other two. The drag is filmed, and
+// screenshots show the armed row and the new folder.
 //
 // The profile is the sidebar-drag check's: one favorite and a closed folder,
 // so the rows sit where that check measured them. Drags are posted to the
 // sidebar's window: the pointer, the keyboard and the foreground stay the
 // developer's.
 
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { EXE, children, finish, inBackground, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground } from "./accept";
 
@@ -34,6 +34,11 @@ type Layout = { spaces: { pinned: Node[] }[] };
 const X = 100;
 const TODAY_FIRST = 282;
 const ROW = 36;
+// The film: enough frames for the rest, the arm and the landing, and how
+// long the pointer rests on c before it lets go: the 250 ms hold, the
+// 250 ms armed look, and some.
+const FRAMES = 40;
+const HOLD_MS = 800;
 
 function seed(profile: string) {
   const layout = {
@@ -83,12 +88,14 @@ async function check(theme: "light" | "dark") {
     await waitFor("the four tabs", 30_000, () => (readLog(log).match(/TabInserted/g) ?? []).length >= 4);
     await sleep(3000);
 
-    // d onto c's middle, held well past the hold time, then let go.
-    ps("postdraghold", hwnd(), px(X), px(TODAY_FIRST + 3 * ROW), px(X), px(TODAY_FIRST + 2 * ROW));
-    await waitFor("the held row to arm", 3_000, () => /ui: drag folds onto Tab/.test(readLog(log)));
-    await sleep(400);
-    screenshot("armed");
-    ps("postrelease", hwnd(), px(X), px(TODAY_FIRST + 2 * ROW));
+    // d onto c's middle, held well past the hold time, then let go, filmed
+    // from the press to the folder's rows settling: fold-<theme>-<n>.png.
+    // The last frame before the release is the armed row.
+    const frames = ps("postdragseries", hwnd(), `${px(X)},${px(TODAY_FIRST + 3 * ROW)}`, `${px(X)},${px(TODAY_FIRST + 2 * ROW)}`, join(root, `fold-${theme}`), FRAMES, HOLD_MS);
+    console.log(`fold frames (${theme}): ${frames} ms`);
+    const armed = frames.split(" ").indexOf("up") - 1;
+    if (armed >= 0) copyFileSync(join(root, `fold-${theme}-${armed}.png`), join(root, `armed-${theme}.png`));
+    record(name("resting on a tab's middle arms it"), /ui: drag folds onto Tab/.test(readLog(log)), `frames at ${frames} ms`);
     await waitFor("the drop", 3_000, () => /ui: dropped 1 rows into a new folder/.test(readLog(log)));
     await sleep(900);
     screenshot("dropped");

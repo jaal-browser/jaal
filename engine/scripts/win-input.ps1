@@ -521,6 +521,45 @@ public static class JaalMonitor {
       Start-Sleep -Milliseconds ([int]$D)
     }
   }
+  "postdragseries" {
+    # A drag filmed: press at B ("x,y" in client pixels), move in 12 steps
+    # to C ("x,y") with the button held, one step per frame, and take E
+    # pictures of window A as fast as it can, as D-0.png, D-1.png... The
+    # button goes up F ms after the last step; F of -1 keeps it held.
+    # Prints each frame's time in ms and "up" where the button went up.
+    $h = [IntPtr][long]$A
+    $from = $B.Split(",") | ForEach-Object { [int]$_ }
+    $to = $C.Split(",") | ForEach-Object { [int]$_ }
+    $at = { param($x, $y) [IntPtr](([int]$y -shl 16) -bor ([int]$x -band 0xFFFF)) }
+    [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]0, (& $at $from[0] $from[1]))
+    [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr]1, (& $at $from[0] $from[1]))
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $times = @()
+    $still = $null
+    for ($i = 0; $i -lt [int]$E; $i++) {
+      if ($i -ge 1 -and $i -le 12) {
+        $x = $from[0] + ($to[0] - $from[0]) * $i / 12
+        $y = $from[1] + ($to[1] - $from[1]) * $i / 12
+        [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]1, (& $at $x $y))  # WM_MOUSEMOVE, MK_LBUTTON
+        if ($i -eq 12) { $still = $clock.ElapsedMilliseconds }
+      }
+      if ($null -ne $still -and [int]$F -ge 0 -and $clock.ElapsedMilliseconds - $still -ge [int]$F) {
+        [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, (& $at $to[0] $to[1]))  # WM_LBUTTONUP
+        $times += "up"
+        $still = $null
+      }
+      $r = New-Object JaalWin+RECT
+      [void][JaalWin]::GetWindowRect($h, [ref]$r)
+      $bmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, $r.Right - $r.Left)), ([Math]::Max(1, $r.Bottom - $r.Top))
+      $g = [System.Drawing.Graphics]::FromImage($bmp)
+      $dc = $g.GetHdc()
+      [void][JaalWin]::PrintWindow($h, $dc, 2)
+      $g.ReleaseHdc($dc); $g.Dispose()
+      $times += $clock.ElapsedMilliseconds
+      $bmp.Save("$D-$i.png"); $bmp.Dispose()
+    }
+    $times -join " "
+  }
   "postclickseries" {
     # Posts a click to window B at (C, D) in its client pixels, then takes
     # F pictures of window A as fast as it can, as E-0.png, E-1.png...: an

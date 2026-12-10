@@ -312,3 +312,77 @@ fn reopening_the_composer_soon_brings_back_its_words_selected(cx: &mut TestAppCo
     let url = active_url(window, cx);
     assert!(url.contains("quagga") && !url.contains("okapi"), "{url}");
 }
+
+/// Where `row` was drawn in a fresh frame, its spring included.
+fn drawn_row(
+    window: gpui::WindowHandle<Shell>,
+    row: Dragged,
+    cx: &mut TestAppContext,
+) -> gpui::Bounds<gpui::Pixels> {
+    window.update(cx, |_, window, _| window.refresh()).unwrap();
+    cx.run_until_parked();
+    window
+        .update(cx, |shell, _, _| {
+            shell
+                .drag
+                .motion
+                .borrow()
+                .drawn(crate::shell::drag_view::Mark::Row(row))
+        })
+        .unwrap()
+        .expect("the row is drawn")
+}
+
+#[gpui::test]
+fn a_dropped_tab_lands_from_where_the_card_was(cx: &mut TestAppContext) {
+    if crate::motion::reduced() {
+        return;
+    }
+    let (_mock, window) = browser(cx);
+    let [top, bottom] = window
+        .update(cx, |shell, _, _| {
+            shell.today_tabs(shell.layout.active_space)
+        })
+        .unwrap()[..]
+    else {
+        panic!("expected two Today tabs");
+    };
+    let (top, bottom) = (Dragged::Tab(top), Dragged::Tab(bottom));
+    let place = drawn_row(window, top, cx);
+    let press = drawn_row(window, bottom, cx).center();
+    // Up past the top tab's middle, and 40 DIPs right of where it was
+    // pressed: the card is there when the button goes up. The first frame
+    // after the drop has already sprung part of the way, so the row is
+    // somewhere between there and its place, never at its place.
+    let over = gpui::point(press.x + gpui::px(40.), place.center().y - gpui::px(4.));
+    let left = Some(gpui::MouseButton::Left);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_mouse_down(press, gpui::MouseButton::Left, Default::default());
+    visual.simulate_mouse_move(
+        press - gpui::point(gpui::px(0.), gpui::px(10.)),
+        left,
+        Default::default(),
+    );
+    drawn_row(window, top, cx);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_mouse_move(over, left, Default::default());
+    drawn_row(window, top, cx);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_mouse_up(over, gpui::MouseButton::Left, Default::default());
+    let order = window
+        .update(cx, |shell, _, _| {
+            shell.today_tabs(shell.layout.active_space)
+        })
+        .unwrap();
+    assert_eq!(order.first().copied().map(Dragged::Tab), Some(bottom));
+
+    let landing = drawn_row(window, bottom, cx);
+    let from_place = f32::from(landing.origin.x - place.origin.x);
+    assert!(
+        (10. ..=50.).contains(&from_place),
+        "the dropped row starts {from_place} DIPs right of its place, under the card"
+    );
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    let landed = drawn_row(window, bottom, cx);
+    assert_eq!(landed.origin, place.origin);
+}

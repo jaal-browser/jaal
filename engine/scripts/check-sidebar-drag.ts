@@ -100,7 +100,9 @@ async function check(theme: "light" | "dark") {
 
     // d, the fourth Today tab, dragged up past b's middle: a, d, b, c. Exactly
     // on the middle is the tie where the gap could go either way.
-    ps("postdrag", hwnd(), px(X), px(TODAY_FIRST + 3 * ROW), px(X), px(TODAY_FIRST + ROW - 6));
+    // Filmed from the press to the row settling: reorder-<theme>-<n>.png.
+    const frames = ps("postdragseries", hwnd(), `${px(X)},${px(TODAY_FIRST + 3 * ROW)}`, `${px(X)},${px(TODAY_FIRST + ROW - 6)}`, join(root, `reorder-${theme}`), 30, 120);
+    console.log(`reorder frames (${theme}): ${frames} ms`);
     await settle();
     const dropped = /ui: dropped 1 rows on TodayTab/.test(readLog(log)) && /TabMoved/.test(readLog(log));
     record(name("dragging a Today tab up moves it there"), dropped, dropped ? "the engine moved the tab" : "no drop on a Today tab in the log");

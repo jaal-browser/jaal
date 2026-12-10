@@ -7,7 +7,7 @@ use gpui::{
     LayoutId, Pixels, Point, ScrollHandle, Window, point, px,
 };
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -66,6 +66,12 @@ pub(in crate::shell) struct Motion {
     pub scroll: ScrollHandle,
     /// The pressed row follows the pointer before the press becomes a drag.
     pub(super) nudge: Option<(Mark, Point<Pixels>)>,
+    /// Where a dropped row starts its spring, in window DIPs: where the card
+    /// carrying it was, so the row itself lands, as in Zen. Kept a couple of
+    /// frames in case the row is first drawn a frame late.
+    seeds: HashMap<Mark, (Point<Pixels>, u64)>,
+    /// Dropped rows that started from a seed, until the motion goes quiet.
+    seeded: HashSet<Mark>,
 }
 
 struct Slid {
@@ -101,10 +107,14 @@ impl Motion {
             .min(0.02);
         self.last = Some(now);
         self.frame += 1;
-        self.live = live;
-        if !live {
+        self.live = live && !crate::motion::reduced();
+        if !self.live {
             self.springs.clear();
+            self.seeds.clear();
+            self.seeded.clear();
         }
+        let frame = self.frame;
+        self.seeds.retain(|_, (_, set)| *set + 3 > frame);
         self.marks.clear();
         self.kinds.clear();
     }
@@ -136,6 +146,11 @@ impl Motion {
             f32::from(bounds.origin.y) - sy,
         );
         let (frame, dt) = (self.frame, self.dt);
+        if let Some((seed, _)) = self.seeds.remove(&mark) {
+            let start = point(f32::from(seed.x) - sx, f32::from(seed.y) - sy);
+            self.springs.insert(mark, Slid::at(start, frame));
+            self.seeded.insert(mark);
+        }
         let slid = self
             .springs
             .entry(mark)
@@ -161,8 +176,24 @@ impl Motion {
         slid.offset + nudge
     }
 
+    /// Starts `mark`'s spring at `at`, a window position, when it is next
+    /// drawn.
+    pub(super) fn seed(&mut self, mark: Mark, at: Point<Pixels>) {
+        self.seeds.insert(mark, (at, self.frame));
+    }
+
+    /// Whether `mark` was drawn from its seed: a dropped row that landed.
+    pub(super) fn landed(&self, mark: Mark) -> bool {
+        self.seeded.contains(&mark)
+    }
+
+    /// Whether `mark` is a dropped row, landed or about to be.
+    pub(in crate::shell) fn landing(&self, mark: Mark) -> bool {
+        self.seeded.contains(&mark) || self.seeds.contains_key(&mark)
+    }
+
     /// Where `mark` was drawn last frame, its spring included.
-    pub(super) fn drawn(&self, mark: Mark) -> Option<Bounds<Pixels>> {
+    pub(in crate::shell) fn drawn(&self, mark: Mark) -> Option<Bounds<Pixels>> {
         let (_, bounds) = self.marks.iter().find(|(other, _)| *other == mark)?;
         let offset = self
             .springs

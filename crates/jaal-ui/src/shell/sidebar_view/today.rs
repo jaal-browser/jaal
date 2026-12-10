@@ -116,15 +116,23 @@ impl Shell {
     /// A row that slides in and fades up the first time it shows: a new
     /// tab, a folder's rows as it opens, a space's lists as it becomes the
     /// active one (from the side the space's button is on).
+    /// A dropped row isn't new: it lands from where it was carried, so it
+    /// shows at once.
     pub(super) fn arrive(
         &self,
         row: gpui::Stateful<gpui::Div>,
         key: impl Into<gpui::ElementId>,
         index: usize,
+        dragged: Dragged,
     ) -> AnyElement {
         let from = 14. * self.space_shift;
+        let landing = self.drag.motion.borrow().landing(Mark::Row(dragged));
         row.with_animation(key, motion::arrive_row(index), move |row, t| {
-            let t = motion::row_progress(index, t);
+            let t = if landing {
+                1.
+            } else {
+                motion::row_progress(index, t)
+            };
             row.opacity(t.clamp(0., 1.))
                 .relative()
                 .left(px(motion::mix(from, 0., t)))

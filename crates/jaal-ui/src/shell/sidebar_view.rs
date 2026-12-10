@@ -1329,7 +1329,7 @@ impl Shell {
         let row = self.interactive(element, dragged, self.node_menu(node), cx);
         self.slide(
             Mark::Row(dragged),
-            self.arrive(row, ("node-in", id as usize), index),
+            self.arrive(row, ("node-in", id as usize), index, dragged),
         )
     }
 
@@ -1499,7 +1499,12 @@ impl Shell {
                 cx,
             ));
         let element = self.interactive(element, dragged, self.tab_menu(tab), cx);
-        let element = self.arrive(element, ("today-in", super::tab_element_id(tab)), index);
+        let element = self.arrive(
+            element,
+            ("today-in", super::tab_element_id(tab)),
+            index,
+            dragged,
+        );
         match slot {
             Some(_) => self.slide(Mark::Row(dragged), element),
             None => element,

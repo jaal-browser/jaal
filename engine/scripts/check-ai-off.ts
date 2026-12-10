@@ -200,7 +200,7 @@ async function exercise(theme: "light" | "dark") {
     assert(!current().slice(before).includes("ui: command bar opened"));
 
     before = current().length;
-    await cleanup("Clean up");
+    await cleanup("Clean up options");
     await line("ui: cleanup menu toggled", before);
     await line("ui: cleanup control [Add a rule] ", before);
     await capture("cleanup-menu");
@@ -210,11 +210,10 @@ async function exercise(theme: "light" | "dark") {
     await capture("cleanup-rule");
     ps("postchars", sidebar.hwnd, "Fixture");
     await cleanup("Dev", before);
+    await cleanup("Next", edit);
     await cleanup("Save rule", edit);
     const reopen = current().length;
-    await cleanup("Clean up");
     await cleanup("Clean up", reopen);
-    await cleanup("Clean up now", reopen);
     await line("ui: cleanup applied 1 moves", reopen);
     await capture("cleanup-result");
 

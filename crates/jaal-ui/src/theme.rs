@@ -241,6 +241,9 @@ pub struct Theme {
     pub on_accent: Rgba,
     /// Words for a destructive action, such as "Delete space".
     pub danger: Rgba,
+    /// Finished: Clean up's check once it has moved the tabs, on its fill.
+    pub done: Rgba,
+    pub done_fill: Rgba,
     /// Elevation, lowest first. Level 1: the one raised thing in the
     /// sidebar, the active tab.
     pub raised: Rgba,
@@ -342,6 +345,8 @@ impl Theme {
                 accent_fill: oklch(0.74, 0.13, ha, 0.2),
                 on_accent: oklch(0.2, 0.04, ha, 1.),
                 danger: oklch(0.72, 0.16, 27., 1.),
+                done: oklch(0.76, 0.13, 155., 1.),
+                done_fill: oklch(0.76, 0.13, 155., 0.16),
                 raised: white(0.12),
                 raised_shadow: vec![
                     shadow(white(0.06), 0., 0., 0.5),
@@ -383,6 +388,8 @@ impl Theme {
                 accent_fill: oklch(0.57, 0.15, ha, 0.14),
                 on_accent: white(1.),
                 danger: oklch(0.56, 0.19, 27., 1.),
+                done: oklch(0.55, 0.13, 155., 1.),
+                done_fill: oklch(0.55, 0.13, 155., 0.13),
                 raised: white(1.),
                 raised_shadow: vec![
                     shadow(oklch(0.3, 0.03, h, 0.08), 0., 0., 0.5),

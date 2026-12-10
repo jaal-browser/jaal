@@ -1452,21 +1452,12 @@ impl Shell {
             .px(px(9.))
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(4.))
             .text_size(px(11.))
             .text_color(theme.ink_3)
             .child("Today")
             .child(div().flex_1().h(px(1.)).bg(theme.line))
-            .child(self.render_cleanup_button(cx))
-            .child(
-                div()
-                    .id("clear-today")
-                    .px(px(4.))
-                    .rounded(px(4.))
-                    .hover(|style| style.text_color(theme.ink_2))
-                    .on_click(cx.listener(|this, _, _, cx| this.clear_today(cx)))
-                    .child("Clear"),
-            )
+            .child(self.render_today_actions(cx))
     }
 
     /// A tab's row. `slot` is the tab shown below it, past any gap, when

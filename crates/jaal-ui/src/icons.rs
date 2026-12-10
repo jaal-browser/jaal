@@ -40,6 +40,11 @@ pub const APP: &str = "icons/app.svg";
 pub const DOWN: &str = "icons/down.svg";
 pub const STAR: &str = "icons/space-star.svg";
 pub const SPARKLE: &str = "icons/sparkle.svg";
+/// Clean up's mark: a broom held at a slant, bristles down and left.
+pub const BROOM: &str = "icons/broom.svg";
+pub const LIST: &str = "icons/list.svg";
+pub const EYE: &str = "icons/eye.svg";
+pub const ARROW: &str = "icons/arrow.svg";
 /// The AI mark from the landing page: a spool with its thread running off.
 pub const SPOOL: &str = "icons/spool.svg";
 /// Three quarters of a ring; turned by the caller while something works.
@@ -147,6 +152,14 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         SPARKLE => outline(
             r#"<path d="M6.5 3.5 7.6 6.4l2.9 1.1-2.9 1.1-1.1 2.9-1.1-2.9-2.9-1.1 2.9-1.1zM11.5 9.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>"#,
         ),
+        BROOM => outline(
+            r#"<path d="M13.5 2.5 9 7"/><path d="M7.6 6l2.4 2.4-2.6 5-4.8-4.8z"/><path d="M9.3 9.7 6.3 6.7M7.8 8.2 5 11"/>"#,
+        ),
+        LIST => outline(r#"<path d="M6 4.5h7M6 8h7M6 11.5h7M3 4.5h.01M3 8h.01M3 11.5h.01"/>"#),
+        EYE => outline(
+            r#"<path d="M1.8 8s2.3-4.5 6.2-4.5S14.2 8 14.2 8s-2.3 4.5-6.2 4.5S1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.9"/>"#,
+        ),
+        ARROW => outline(r#"<path d="M3 8h10M9 4l4 4-4 4"/>"#),
         SPOOL => Some((
             "0 0 24 24",
             "2",
@@ -437,6 +450,10 @@ mod tests {
             CHEVRON_DOWN,
             CHECK,
             SPARKLE,
+            BROOM,
+            LIST,
+            EYE,
+            ARROW,
             SUN,
             MOON,
             MINUS,

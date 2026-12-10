@@ -42,8 +42,10 @@ const startPage = `http://127.0.0.1:${fixture.port}/video`;
 
 // This check needs the same native occlusion updates as a regular browser
 // window. Keep the background launch and the isolated check desktop.
-const background = inBackground().filter((arg) => arg !== "--disable-features=CalculateNativeWinOcclusion");
-const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...background], {
+const browser = Bun.spawn([
+  EXE, `--user-data-dir=${profile}`, devToolsFlag(profile),
+  ...inBackground().filter((arg) => arg !== "--disable-features=CalculateNativeWinOcclusion"),
+], {
   env: { ...process.env, JAAL_UI_URL: startPage, JAAL_UI_THEME: "light", JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",

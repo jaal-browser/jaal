@@ -47,10 +47,11 @@ try {
   const win = await waitFor("the installed browser window", 30_000, () =>
     topLevel(browser.pid).find((window) => window.owner === "0" && window.className.startsWith("Chrome_WidgetWin")));
   const props = await readProperties(win.hwnd);
-  assert.deepEqual(props, ["velopack.jaal-browser", `"${launcher}"`, title]);
-  record("Windows taskbar relaunch targets the root launcher", true, launcher);
+  assert.deepEqual(props.slice(0, 3), ["velopack.jaal-browser", `"${launcher}"`, title]);
+  assert.equal(props[3], `${launcher},0`);
+  record("Windows taskbar relaunch properties name the root launcher for command and icon", true, launcher);
 } catch (error) {
-  record("Windows taskbar relaunch targets the root launcher", false, String(error));
+  record("Windows taskbar relaunch properties name the root launcher for command and icon", false, String(error));
 } finally {
   if (browser.exitCode === null) stopTree(browser.pid);
   await browser.exited;

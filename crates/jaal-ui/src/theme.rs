@@ -91,6 +91,11 @@ pub mod size {
     pub const ICON: f32 = 16.;
     /// The icon above an empty state's title.
     pub const ICON_LARGE: f32 = 24.;
+    /// A favorite's tile, a step taller than a row so a site reads at a
+    /// glance.
+    pub const FAVORITE: f32 = 52.;
+    /// A favorite's icon, larger than a row's so the tile doesn't look empty.
+    pub const FAVORITE_ICON: f32 = 20.;
 }
 
 /// Type styles as methods, so a size always comes with its line height:

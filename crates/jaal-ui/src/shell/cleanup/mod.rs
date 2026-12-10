@@ -97,7 +97,10 @@ enum Panel {
     Confirm(Rule, Option<usize>),
     Loading(Working),
     Details,
-    Preview { source: Id, moves: Vec<Move> },
+    Preview {
+        source: Id,
+        moves: Vec<Move>,
+    },
 }
 
 /// The card's line: what Clean up did or why it couldn't.

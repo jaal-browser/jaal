@@ -149,9 +149,12 @@ impl Shell {
                             .text_color(theme.ink_3),
                     ),
             ),
-            MenuAccessory::Count(count) => {
-                row.child(div().flex_none().text_color(theme.ink_3).child(count.to_string()))
-            }
+            MenuAccessory::Count(count) => row.child(
+                div()
+                    .flex_none()
+                    .text_color(theme.ink_3)
+                    .child(count.to_string()),
+            ),
             MenuAccessory::Switch(on) => row.child(
                 div()
                     .w(px(30.))
@@ -175,7 +178,10 @@ impl Shell {
 
     /// Today's actions as the landing page draws them: "Clean up" with a
     /// broom, its chevron for rules and Auto clean, and "Clear".
-    pub(in crate::shell) fn render_today_actions(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(in crate::shell) fn render_today_actions(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = &self.theme;
         div()
             .flex()
@@ -193,7 +199,12 @@ impl Shell {
                     .rounded(px(crate::theme::radius::SMALL))
                     .hover(|style| style.bg(theme.fill_hover).text_color(theme.ink_2))
                     .on_click(cx.listener(|this, _, _, cx| this.clear_today(cx)))
-                    .child(svg().path(icons::TRASH).size(px(12.)).text_color(theme.ink_3))
+                    .child(
+                        svg()
+                            .path(icons::TRASH)
+                            .size(px(12.))
+                            .text_color(theme.ink_3),
+                    )
                     .child("Clear"),
             )
     }
@@ -213,7 +224,13 @@ impl Shell {
             .rounded(px(crate::theme::radius::SMALL))
             .text_color(if working { theme.ink_2 } else { theme.ink_3 })
             .hover(|button| button.bg(theme.fill_hover).text_color(theme.ink_2))
-            .child(svg().path(icons::BROOM).size(px(12.)).flex_none().text_color(theme.ink_3))
+            .child(
+                svg()
+                    .path(icons::BROOM)
+                    .size(px(12.))
+                    .flex_none()
+                    .text_color(theme.ink_3),
+            )
             .child("Clean up");
         let more = div()
             .id("cleanup-more")
@@ -225,34 +242,47 @@ impl Shell {
             .rounded(px(crate::theme::radius::SMALL))
             .when(open, |more| more.bg(theme.fill_hover))
             .hover(|more| more.bg(theme.fill_hover))
-            .child(svg().path(icons::CHEVRON_DOWN).size(px(10.)).text_color(theme.ink_3));
+            .child(
+                svg()
+                    .path(icons::CHEVRON_DOWN)
+                    .size(px(10.))
+                    .text_color(theme.ink_3),
+            );
         div()
             .flex()
             .items_center()
-            .child(self.cleanup_control(clean, "Clean up".into(), cx, |shell, _, cx| {
-                if matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
-                    return;
-                }
-                shell.cleanup.panel = None;
-                shell.cleanup.hint = false;
-                log("ui: cleanup started");
-                shell.preview_cleanup(true, cx);
-                cx.notify();
-            }))
-            .child(self.cleanup_control(more, "Clean up options".into(), cx, |shell, window, cx| {
-                if matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
-                    return;
-                }
-                shell.cleanup.panel = if matches!(shell.cleanup.panel, Some(Panel::Menu | Panel::Schedule)) {
-                    None
-                } else {
-                    window.focus(&shell.cleanup.menu_focus);
-                    Some(Panel::Menu)
-                };
-                shell.cleanup.status = None;
-                log("ui: cleanup menu toggled");
-                cx.notify();
-            }))
+            .child(
+                self.cleanup_control(clean, "Clean up".into(), cx, |shell, _, cx| {
+                    if matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
+                        return;
+                    }
+                    shell.cleanup.panel = None;
+                    shell.cleanup.hint = false;
+                    log("ui: cleanup started");
+                    shell.preview_cleanup(true, cx);
+                    cx.notify();
+                }),
+            )
+            .child(self.cleanup_control(
+                more,
+                "Clean up options".into(),
+                cx,
+                |shell, window, cx| {
+                    if matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
+                        return;
+                    }
+                    shell.cleanup.panel =
+                        if matches!(shell.cleanup.panel, Some(Panel::Menu | Panel::Schedule)) {
+                            None
+                        } else {
+                            window.focus(&shell.cleanup.menu_focus);
+                            Some(Panel::Menu)
+                        };
+                    shell.cleanup.status = None;
+                    log("ui: cleanup menu toggled");
+                    cx.notify();
+                },
+            ))
     }
 
     fn cleanup_menu_surface(&self, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
@@ -304,7 +334,13 @@ impl Shell {
                         cx.notify();
                     },
                 ))
-                .child(div().h(px(1.)).mx(px(8.)).my(px(ui::GAP)).bg(self.theme.line))
+                .child(
+                    div()
+                        .h(px(1.))
+                        .mx(px(8.))
+                        .my(px(ui::GAP))
+                        .bg(self.theme.line),
+                )
                 .child(self.cleanup_menu_row(
                     "cleanup-auto",
                     "Auto clean",

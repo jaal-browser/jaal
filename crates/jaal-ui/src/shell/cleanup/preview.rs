@@ -50,27 +50,34 @@ impl Shell {
             }
             Some(Panel::Loading(working)) => body.child(self.render_cleanup_working(*working)),
             Some(Panel::Preview { source, moves }) => body
-                .child(self.cleanup_head(
-                    self.cleanup_tile().bg(self.theme.fill).child(
-                        svg()
-                            .path(icons::BROOM)
-                            .size(px(18.))
-                            .text_color(self.theme.ink_2),
+                .child(
+                    self.cleanup_head(
+                        self.cleanup_tile().bg(self.theme.fill).child(
+                            svg()
+                                .path(icons::BROOM)
+                                .size(px(18.))
+                                .text_color(self.theme.ink_2),
+                        ),
+                        "Check these moves".into(),
+                        Some(apply::summary(&self.layout, *source, moves).0),
                     ),
-                    "Check these moves".into(),
-                    Some(apply::summary(&self.layout, *source, moves).0),
-                ))
+                )
                 .child(self.render_cleanup_moves(*source, moves, cx))
                 .child(self.render_cleanup_preview_actions(!moves.is_empty(), cx)),
             Some(Panel::Details) => {
-                let body = body.children(status.map(|status| self.render_cleanup_status(&status, cx)));
-                let body = body.children(self.cleanup.undo.as_ref().map(|undo| {
-                    self.render_cleanup_moves(undo.source, &undo.moves, cx)
-                }));
+                let body =
+                    body.children(status.map(|status| self.render_cleanup_status(&status, cx)));
+                let body = body.children(
+                    self.cleanup
+                        .undo
+                        .as_ref()
+                        .map(|undo| self.render_cleanup_moves(undo.source, &undo.moves, cx)),
+                );
                 self.render_cleanup_receipt(body, cx)
             }
             Some(Panel::Menu | Panel::Schedule) | None => {
-                let body = body.children(status.map(|status| self.render_cleanup_status(&status, cx)));
+                let body =
+                    body.children(status.map(|status| self.render_cleanup_status(&status, cx)));
                 let body = self.render_cleanup_learning(body, cx);
                 self.render_cleanup_receipt(body, cx)
             }
@@ -154,7 +161,11 @@ impl Shell {
                     .child(
                         self.cleanup_button(
                             "cleanup-details",
-                            if details { "Hide moves" } else { "See what moved" },
+                            if details {
+                                "Hide moves"
+                            } else {
+                                "See what moved"
+                            },
                             cx,
                             |shell, _, cx| shell.toggle_cleanup_details(cx),
                         )
@@ -211,16 +222,18 @@ impl Shell {
         let Some((rule, examples)) = &self.cleanup.learned else {
             return body;
         };
-        body = body.child(self.cleanup_head(
-            self.cleanup_tile().bg(self.theme.fill).child(
-                svg()
-                    .path(icons::BROOM)
-                    .size(px(18.))
-                    .text_color(self.theme.ink_2),
+        body = body.child(
+            self.cleanup_head(
+                self.cleanup_tile().bg(self.theme.fill).child(
+                    svg()
+                        .path(icons::BROOM)
+                        .size(px(18.))
+                        .text_color(self.theme.ink_2),
+                ),
+                "Remember this?".into(),
+                Some(rule.words.clone()),
             ),
-            "Remember this?".into(),
-            Some(rule.words.clone()),
-        ));
+        );
         for example in examples {
             body = body.child(
                 div()
@@ -267,13 +280,22 @@ impl Shell {
             .items_center()
             .gap(px(space::S2))
             .caption()
-            .child(svg().path(icon).size(px(14.)).flex_none().text_color(self.theme.ink_3))
+            .child(
+                svg()
+                    .path(icon)
+                    .size(px(14.))
+                    .flex_none()
+                    .text_color(self.theme.ink_3),
+            )
             .child(div().min_w_0().flex_1().truncate().strong().child(name))
             .child(
                 div()
                     .flex_none()
                     .text_color(self.theme.ink_3)
-                    .child(format!("{count} {}", if count == 1 { "tab" } else { "tabs" })),
+                    .child(format!(
+                        "{count} {}",
+                        if count == 1 { "tab" } else { "tabs" }
+                    )),
             )
     }
 

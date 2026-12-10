@@ -71,18 +71,15 @@ impl Shell {
             .top(px(6.))
             .size(px(BROOM))
             .text_color(theme.ink_2);
-        let mut tile = self
-            .cleanup_tile()
-            .bg(theme.fill)
-            .child(
-                div()
-                    .absolute()
-                    .left(px(6.))
-                    .right(px(6.))
-                    .bottom(px(5.))
-                    .h(px(1.))
-                    .bg(theme.line_strong),
-            );
+        let mut tile = self.cleanup_tile().bg(theme.fill).child(
+            div()
+                .absolute()
+                .left(px(6.))
+                .right(px(6.))
+                .bottom(px(5.))
+                .h(px(1.))
+                .bg(theme.line_strong),
+        );
         if motion::reduced() {
             return tile.child(broom);
         }
@@ -105,9 +102,7 @@ impl Shell {
                         Animation::new(SWEEP).repeat(),
                         move |dot, t| {
                             let (opacity, x, y) = puff((t + 1. - start) % 1.);
-                            dot.opacity(opacity)
-                                .left(px(left + x))
-                                .top(px(top + y))
+                            dot.opacity(opacity).left(px(left + x)).top(px(top + y))
                         },
                     ),
             );
@@ -142,14 +137,10 @@ impl Shell {
                     .path(icons::CHECK)
                     .size(px(BROOM))
                     .text_color(theme.done)
-                    .with_animation(
-                        "cleanup-done",
-                        motion::OPEN.animation(),
-                        |check, t| {
-                            let grow = motion::mix(0.6, 1., motion::OPEN.ease(t));
-                            check.with_transformation(Transformation::scale(gpui::size(grow, grow)))
-                        },
-                    ),
+                    .with_animation("cleanup-done", motion::OPEN.animation(), |check, t| {
+                        let grow = motion::mix(0.6, 1., motion::OPEN.ease(t));
+                        check.with_transformation(Transformation::scale(gpui::size(grow, grow)))
+                    }),
             )
         } else {
             self.cleanup_tile().bg(theme.fill).child(
@@ -160,16 +151,19 @@ impl Shell {
             )
         };
         self.cleanup_head(tile, status.title.clone(), status.detail.clone())
-            .child(
-                self.cleanup_icon_button("cleanup-dismiss", icons::CLOSE, "Dismiss", cx, |shell, _, cx| {
+            .child(div().flex_none().child(self.cleanup_icon_button(
+                "cleanup-dismiss",
+                icons::CLOSE,
+                "Dismiss",
+                cx,
+                |shell, _, cx| {
                     shell.cleanup.status = None;
                     shell.cleanup.undo = None;
                     shell.cleanup.hint = false;
                     shell.cleanup.panel = None;
                     cx.notify();
-                })
-                .self_start(),
-            )
+                },
+            )))
     }
 
     pub(super) fn cleanup_head(

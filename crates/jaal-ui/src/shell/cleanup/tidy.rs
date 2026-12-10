@@ -148,12 +148,24 @@ mod tests {
     #[test]
     fn copies_and_idle_tabs_go_to_the_library_and_sites_share_folders() {
         let mut tabs = vec![
-            tab("https://github.com/a/b/pull/1", "Fix login · Pull Request #1 · a/b"),
+            tab(
+                "https://github.com/a/b/pull/1",
+                "Fix login · Pull Request #1 · a/b",
+            ),
             tab("https://docs.github.com/actions", "Actions · a/b"),
-            tab("https://developer.mozilla.org/flatMap", "flatMap() - JavaScript | MDN"),
-            tab("https://github.com/a/b/pull/1", "Fix login · Pull Request #1 · a/b"),
+            tab(
+                "https://developer.mozilla.org/flatMap",
+                "flatMap() - JavaScript | MDN",
+            ),
+            tab(
+                "https://github.com/a/b/pull/1",
+                "Fix login · Pull Request #1 · a/b",
+            ),
             tab("https://www.rust-lang.org/learn", "Learn Rust"),
-            tab("https://developer.mozilla.org/anchor", "Anchor positioning - CSS | MDN"),
+            tab(
+                "https://developer.mozilla.org/anchor",
+                "Anchor positioning - CSS | MDN",
+            ),
             tab("https://vercel.com/deployments", "Deployments"),
         ];
         tabs[3].keep = true;
@@ -200,7 +212,10 @@ mod tests {
         assert_eq!(site("docs.github.com"), "github.com");
         assert_eq!(site("news.bbc.co.uk"), "bbc.co.uk");
         assert_eq!(site("127.0.0.1"), "127.0.0.1");
-        assert_eq!(folder_name(["Issues", "Pulls"].into_iter(), "github.com"), "Github");
+        assert_eq!(
+            folder_name(["Issues", "Pulls"].into_iter(), "github.com"),
+            "Github"
+        );
         assert_eq!(
             folder_name(["One · Notes", "Two · notes"].into_iter(), "127.0.0.1"),
             "Notes"

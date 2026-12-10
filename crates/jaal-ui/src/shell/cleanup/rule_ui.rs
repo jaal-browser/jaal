@@ -101,13 +101,11 @@ impl Shell {
                     .flex_none()
                     .text_color(self.theme.ink_3),
             )
-            .child(div().min_w_0().truncate().child(
-                if rule.ask_first {
-                    format!("{} · Ask first", self.rule_destination(rule))
-                } else {
-                    self.rule_destination(rule)
-                },
-            ))
+            .child(div().min_w_0().truncate().child(if rule.ask_first {
+                format!("{} · Ask first", self.rule_destination(rule))
+            } else {
+                self.rule_destination(rule)
+            }))
     }
 
     pub(super) fn render_cleanup_rule_list(
@@ -200,9 +198,15 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         div().flex().child(
-            self.cleanup_button_styled("cleanup-add-rule", "Add a rule", style, cx, |shell, window, cx| {
-                shell.open_cleanup_rule(None, window, cx);
-            })
+            self.cleanup_button_styled(
+                "cleanup-add-rule",
+                "Add a rule",
+                style,
+                cx,
+                |shell, window, cx| {
+                    shell.open_cleanup_rule(None, window, cx);
+                },
+            )
             .flex_1(),
         )
     }
@@ -217,7 +221,11 @@ impl Shell {
     ) -> gpui::Div {
         body = body
             .child(self.cleanup_panel_title(
-                if target.is_some() { "What goes here" } else { "New rule" },
+                if target.is_some() {
+                    "What goes here"
+                } else {
+                    "New rule"
+                },
                 None,
                 cx,
             ))
@@ -233,17 +241,25 @@ impl Shell {
                     .border_color(self.theme.accent)
                     .child(div().flex_1().min_w_0().child(input.clone())),
             )
-            .child(div().caption().text_color(self.theme.ink_3).child(
-                if target.is_some() {
-                    "Describe the tabs that belong here."
-                } else {
-                    "A site, or words from a tab's title."
-                },
-            ))
+            .child(
+                div()
+                    .caption()
+                    .text_color(self.theme.ink_3)
+                    .child(if target.is_some() {
+                        "Describe the tabs that belong here."
+                    } else {
+                        "A site, or words from a tab's title."
+                    }),
+            )
             .children(self.cleanup_panel_note());
         if target.is_none() {
             body = body
-                .child(div().caption().text_color(self.theme.ink_2).child("Move to"))
+                .child(
+                    div()
+                        .caption()
+                        .text_color(self.theme.ink_2)
+                        .child("Move to"),
+                )
                 .child(self.render_cleanup_space_chips(picked, cx));
         }
         let input = input.clone();
@@ -252,11 +268,13 @@ impl Shell {
                 .flex()
                 .justify_end()
                 .gap(px(ui::GAP * 1.5))
-                .child(self.cleanup_button("cleanup-rule-cancel", "Cancel", cx, |shell, _, cx| {
-                    shell.cleanup.panel = None;
-                    shell.cleanup.status = None;
-                    cx.notify();
-                }))
+                .child(
+                    self.cleanup_button("cleanup-rule-cancel", "Cancel", cx, |shell, _, cx| {
+                        shell.cleanup.panel = None;
+                        shell.cleanup.status = None;
+                        cx.notify();
+                    }),
+                )
                 .child(self.cleanup_button_styled(
                     "cleanup-review-rule",
                     "Next",
@@ -304,15 +322,24 @@ impl Shell {
                     svg()
                         .path(icons::space_icon(&space.icon))
                         .size(px(14.))
-                        .text_color(if on { self.theme.accent_ink } else { self.theme.ink_2 }),
+                        .text_color(if on {
+                            self.theme.accent_ink
+                        } else {
+                            self.theme.ink_2
+                        }),
                 )
                 .child(space.name.clone());
-            chips = chips.child(self.cleanup_control(chip, space.name.clone().into(), cx, move |shell, _, cx| {
-                if let Some(Panel::Edit(_, _, picked)) = &mut shell.cleanup.panel {
-                    *picked = (*picked != Some(id)).then_some(id);
-                }
-                cx.notify();
-            }));
+            chips = chips.child(self.cleanup_control(
+                chip,
+                space.name.clone().into(),
+                cx,
+                move |shell, _, cx| {
+                    if let Some(Panel::Edit(_, _, picked)) = &mut shell.cleanup.panel {
+                        *picked = (*picked != Some(id)).then_some(id);
+                    }
+                    cx.notify();
+                },
+            ));
         }
         chips
     }

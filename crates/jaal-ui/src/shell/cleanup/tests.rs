@@ -126,7 +126,12 @@ fn moved(slot: u32, destination: Id, folder: Option<&str>, archive: bool) -> Mov
             url: format!("https://example.org/{slot}"),
         },
         destination,
-        reason: if archive { tidy::DUPLICATE } else { "From the same site" }.into(),
+        reason: if archive {
+            tidy::DUPLICATE
+        } else {
+            "From the same site"
+        }
+        .into(),
         ask_first: false,
         folder: folder.map(|name| Folder::New(name.into())),
         archive,

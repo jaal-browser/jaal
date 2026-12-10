@@ -21,12 +21,10 @@ pub(super) fn summary(layout: &Layout, source: Id, moves: &[Move]) -> (String, O
         let spaces: std::collections::BTreeSet<_> =
             away.iter().map(|item| item.destination).collect();
         let tabs = count(away.len(), "tab", "tabs");
-        lines.push(
-            match spaces.first().and_then(|id| layout.space(*id)) {
-                Some(space) if spaces.len() == 1 => format!("Moved {tabs} to {}", space.name),
-                _ => format!("Moved {tabs} to {} spaces", spaces.len()),
-            },
-        );
+        lines.push(match spaces.first().and_then(|id| layout.space(*id)) {
+            Some(space) if spaces.len() == 1 => format!("Moved {tabs} to {}", space.name),
+            _ => format!("Moved {tabs} to {} spaces", spaces.len()),
+        });
     }
     if !filed.is_empty() {
         let mut folders = Vec::new();
@@ -40,7 +38,10 @@ pub(super) fn summary(layout: &Layout, source: Id, moves: &[Move]) -> (String, O
         } else {
             format!("into {} folders", folders.len())
         };
-        lines.push(format!("Moved {} {into}", count(filed.len(), "tab", "tabs")));
+        lines.push(format!(
+            "Moved {} {into}",
+            count(filed.len(), "tab", "tabs")
+        ));
     }
     if archived > 0 {
         let copies = moves
@@ -147,9 +148,11 @@ impl Shell {
             .map(|(index, action)| {
                 let (folder, reason, archive) = match action {
                     tidy::Tidy::Archive(reason) => (None, reason, true),
-                    tidy::Tidy::Folder(name, reason) => {
-                        (Some(folder_named(&self.layout, source, &name)), reason, false)
-                    }
+                    tidy::Tidy::Folder(name, reason) => (
+                        Some(folder_named(&self.layout, source, &name)),
+                        reason,
+                        false,
+                    ),
                 };
                 Move {
                     candidate: tabs[index].0.clone(),

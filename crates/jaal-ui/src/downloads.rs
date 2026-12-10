@@ -1,7 +1,5 @@
 use jaal_engine::{Download, DownloadState};
 
-pub const SHOWN: usize = 5;
-
 /// A size as Chrome's download bubble writes it: "18 KB", "1.2 MB",
 /// "240 MB".
 pub fn size(bytes: f64) -> String {

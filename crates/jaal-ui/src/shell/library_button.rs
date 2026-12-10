@@ -51,7 +51,7 @@ impl Shell {
     /// While something downloads it takes the accent, with a bar under it.
     pub(super) fn render_library_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
-        let open = self.library_view.is_some();
+        let open = self.library_view.is_some() || self.peek_open();
         let running = downloads::any_running(&self.downloads);
         let (received, total) = self
             .downloads
@@ -73,11 +73,11 @@ impl Shell {
             .rounded(px(8.))
             .when(open, |button| button.bg(theme.fill))
             .hover(|style| style.bg(theme.fill_hover))
-            .on_click(cx.listener(|this, _, _, cx| {
+            .on_click(cx.listener(|this, _, window, cx| {
                 if this.library_view.is_some() {
                     this.close_library(true, cx);
                 } else {
-                    this.open_library(Section::History, cx);
+                    this.toggle_peek(window, cx);
                 }
             }))
             .child(

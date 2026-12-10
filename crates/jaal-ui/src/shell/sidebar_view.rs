@@ -1996,9 +1996,6 @@ impl Shell {
         if let Some(menu) = &self.menu {
             return Some(self.render_menu(menu, window, cx));
         }
-        if self.downloads_open {
-            return Some(self.render_downloads(window, cx));
-        }
         let editor = self.space_editor.clone()?;
         // Over the page's edge, above the space switcher, as the design has
         // it; with the sidebar on the right, the same from the right.

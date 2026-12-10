@@ -80,7 +80,7 @@ impl Shell {
         self.hide_thread(false, cx);
         self.close_command_bar(false, cx);
         self.close_find_bar(false, cx);
-        self.close_downloads(cx);
+        self.close_peek(false, cx);
         self.close_menu(cx);
         self.close_site_panel(cx);
         self.settings_status = None;

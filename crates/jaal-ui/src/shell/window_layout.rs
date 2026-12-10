@@ -335,7 +335,7 @@ impl Shell {
             cx.background_executor().timer(HIDE_AFTER).await;
             let _ = this.update(cx, |this, cx| {
                 let in_use = this.sidebar_hovered
-                    || this.downloads_open
+                    || this.peek_open()
                     || this.site_panel_open
                     || this.menu.is_some()
                     || this.space_editor.is_some()

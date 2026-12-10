@@ -388,6 +388,34 @@ export function sharedRegion(hwnd: string, logPath: string, name: string) {
   };
 }
 
+/// The Library peek (crates/jaal-ui/src/library_peek.rs): 600 DIPs wide,
+/// in its own window with 24 DIPs of shadow room on each side, or a region
+/// of the shared overlay. Its panel's edges are in that window's client
+/// pixels.
+export function libraryPeek(main: string, logPath: string, scale: number, shared: boolean) {
+  if (shared) {
+    const region = sharedRegion(main, logPath, "library-peek");
+    return region && { hwnd: region.hwnd, left: region.x, top: region.y, bottom: region.y + region.rect.bottom - region.rect.top };
+  }
+  const width = Math.round((600 + 2 * 24) * scale);
+  const view = children(main).find(
+    (child) => child.visible && child.className === "Zed::Window" && Math.abs(child.rect.right - child.rect.left - width) <= 2,
+  );
+  return view && {
+    hwnd: view.hwnd,
+    left: Math.round(24 * scale),
+    top: Math.round(24 * scale),
+    bottom: view.rect.bottom - view.rect.top - Math.round(24 * scale),
+  };
+}
+
+/// The Library button opens the peek; "Open Library", the last item of its
+/// rail, grows it into the full Library.
+export async function openLibraryFromPeek(main: string, logPath: string, scale: number, shared: boolean) {
+  const peek = await waitFor("the Library peek", 5_000, () => libraryPeek(main, logPath, scale, shared));
+  ps("postclick", peek.hwnd, peek.left + Math.round(48 * scale), peek.bottom - Math.round(24 * scale));
+}
+
 export type TopLevelWindow = { hwnd: string; className: string; owner: string; taskbar: boolean; rect: Rect };
 
 /// The visible windows `hwnd` owns, in any process.

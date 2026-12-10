@@ -197,7 +197,7 @@ impl Shell {
                     self.close_command_bar(false, cx);
                     self.close_menu(cx);
                     self.close_site_panel(cx);
-                    self.close_downloads(cx);
+                    self.close_peek(false, cx);
                     self.close_space_editor(cx);
                 }
                 cx.notify();

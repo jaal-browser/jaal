@@ -1281,7 +1281,6 @@ impl Shell {
         node: &Node,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = self.theme.clone();
         let id = node.id();
         let dragged = Dragged::Node(id);
         let row = div()

@@ -132,11 +132,12 @@ impl Shell {
     ) -> gpui::Div {
         let theme = &self.theme;
         let tile = if status.done {
-            self.cleanup_tile().bg(theme.done_fill).child(
+            let (done, done_fill) = theme.done();
+            self.cleanup_tile().bg(done_fill).child(
                 svg()
                     .path(icons::CHECK)
                     .size(px(BROOM))
-                    .text_color(theme.done)
+                    .text_color(done)
                     .with_animation("cleanup-done", motion::OPEN.animation(), |check, t| {
                         let grow = motion::mix(0.6, 1., motion::OPEN.ease(t));
                         check.with_transformation(Transformation::scale(gpui::size(grow, grow)))

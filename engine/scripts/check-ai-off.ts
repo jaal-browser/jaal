@@ -215,7 +215,9 @@ async function exercise(theme: "light" | "dark") {
     await capture("cleanup-rule-next");
     await cleanup("Save rule", edit);
     const reopen = current().length;
-    await cleanup("Clean up", reopen);
+    // Controls log their place as they paint, and the sidebar may not paint again
+    // after Save rule. Clean up has not moved since the editor opened.
+    await cleanup("Clean up", edit);
     await line("ui: cleanup applied 1 moves", reopen);
     await capture("cleanup-result");
 

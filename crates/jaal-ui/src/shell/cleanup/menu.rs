@@ -37,9 +37,11 @@ impl Shell {
                     // acts alone.
                     cx.stop_propagation();
                     // GPUI focuses a control on mouse down, which would draw the
-                    // keyboard ring after every click. Keys keep their place.
+                    // keyboard ring after every click and keep the keyboard
+                    // from the page. Dropping focus hands it back unless the
+                    // action focuses a field. Keys keep their place.
                     if !event.is_keyboard() {
-                        window.focus(&shell.focus_handle);
+                        window.blur();
                     }
                     action(shell, window, cx);
                 }),

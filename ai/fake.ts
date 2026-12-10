@@ -181,6 +181,9 @@ async function signInJourney(
   say("I tried to read the signed-in page.");
 }
 
+// check-tab-cleanup.ts slows Clean up's answer to see the broom at work.
+const cleanupDelay = Number(process.env.JAAL_AI_FAKE_CLEANUP_DELAY_MS) || 85;
+
 const cleanupFixture: ProviderDriver = {
   start(input) {
     const timer = setTimeout(() => {
@@ -203,7 +206,7 @@ const cleanupFixture: ProviderDriver = {
         : { moves, related: [] });
       input.emit({ kind: "delta", itemId: "cleanup", text: JSON.stringify(result) });
       input.emit({ kind: "terminal", status: "completed" });
-    }, 85);
+    }, cleanupDelay);
     return {
       async steer() {},
       async interrupt() { clearTimeout(timer); },

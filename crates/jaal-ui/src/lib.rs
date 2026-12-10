@@ -143,7 +143,8 @@ fn root_window(window: &gpui::Window) -> (*mut c_void, *mut c_void) {
     (hwnd, unsafe { GetAncestor(hwnd, GA_ROOT) })
 }
 
-#[cfg(target_os = "windows")]
+// Unit tests draw into GPUI's test windows, which have no HWND to ask.
+#[cfg(all(target_os = "windows", not(test)))]
 fn is_child_window(window: &gpui::Window) -> bool {
     let (hwnd, root) = root_window(window);
     !root.is_null() && root != hwnd
@@ -158,7 +159,7 @@ fn inside_active_window(window: &gpui::Window) -> bool {
 }
 
 /// Whether keys typed now go to this window.
-#[cfg(target_os = "windows")]
+#[cfg(all(target_os = "windows", not(test)))]
 pub(crate) fn has_keyboard(window: &gpui::Window) -> bool {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
     // SAFETY: reads the keyboard focus of this thread, GPUI's and the
@@ -166,7 +167,7 @@ pub(crate) fn has_keyboard(window: &gpui::Window) -> bool {
     native_view(window).as_ptr() == unsafe { GetFocus() }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(any(not(target_os = "windows"), test))]
 fn is_child_window(_: &gpui::Window) -> bool {
     false
 }
@@ -176,7 +177,7 @@ fn inside_active_window(_: &gpui::Window) -> bool {
     false
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(any(not(target_os = "windows"), test))]
 pub(crate) fn has_keyboard(_: &gpui::Window) -> bool {
     false
 }

@@ -91,11 +91,6 @@ impl Shell {
         Some((view.entity.clone(), view.entity.read(cx).height()))
     }
 
-    /// The command bar's Downloads command.
-    pub(super) fn show_downloads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_peek(Pane::Downloads, true, window, cx);
-    }
-
     /// The sidebar's window lost the keyboard. A peek in its own window
     /// closes when that window does, which the sidebar's loses as the peek
     /// takes it; one drawn in the sidebar's window closes here.

@@ -40,6 +40,11 @@ pub const APP: &str = "icons/app.svg";
 pub const DOWN: &str = "icons/down.svg";
 pub const STAR: &str = "icons/space-star.svg";
 pub const SPARKLE: &str = "icons/sparkle.svg";
+/// Clean up's mark: a broom held at a slant, bristles down and left.
+pub const BROOM: &str = "icons/broom.svg";
+pub const LIST: &str = "icons/list.svg";
+pub const EYE: &str = "icons/eye.svg";
+pub const ARROW: &str = "icons/arrow.svg";
 /// The AI mark from the landing page: a spool with its thread running off.
 pub const SPOOL: &str = "icons/spool.svg";
 /// Three quarters of a ring; turned by the caller while something works.
@@ -49,7 +54,6 @@ pub const MOON: &str = "icons/space-moon.svg";
 pub const MINUS: &str = "icons/minus.svg";
 pub const HARMONY: &str = "icons/harmony.svg";
 pub const TRASH: &str = "icons/trash.svg";
-pub const BROOM: &str = "icons/broom.svg";
 pub const LIBRARY: &str = "icons/library.svg";
 pub const PLAY: &str = "icons/play.svg";
 pub const SOUND: &str = "icons/sound.svg";
@@ -61,6 +65,8 @@ pub const RESTORE: &str = "icons/restore.svg";
 pub const PAUSE: &str = "icons/pause.svg";
 pub const NEXT: &str = "icons/next.svg";
 pub const REWIND: &str = "icons/rewind.svg";
+pub const MORE: &str = "icons/more.svg";
+pub const EYE_OFF: &str = "icons/eye-off.svg";
 pub const RECENT: &str = "icons/recent.svg";
 pub const EXPAND: &str = "icons/expand.svg";
 pub const GRIP: &str = "icons/grip.svg";
@@ -149,6 +155,12 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         REWIND => {
             outline(r#"<path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8M2.6 2.8v2.6h2.6M8 5.2V8l2 1.2"/>"#)
         }
+        MORE => outline(
+            r#"<circle cx="3.8" cy="8" r=".7"/><circle cx="8" cy="8" r=".7"/><circle cx="12.2" cy="8" r=".7"/>"#,
+        ),
+        EYE_OFF => outline(
+            r#"<path d="M6.4 4c.5-.1 1-.2 1.6-.2 4 0 6.2 4.2 6.2 4.2s-.6 1.2-1.8 2.4M9.6 11.9c-.5.2-1 .3-1.6.3C4 12.2 1.8 8 1.8 8s.8-1.5 2.4-2.8M2.6 2.6l10.8 10.8"/>"#,
+        ),
         RECENT => outline(r#"<path d="M3 4.5h10M3 8h10M3 11.5h6"/>"#),
         EXPAND => outline(r#"<path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/>"#),
         GRIP => outline(
@@ -160,6 +172,14 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         SPARKLE => outline(
             r#"<path d="M6.5 3.5 7.6 6.4l2.9 1.1-2.9 1.1-1.1 2.9-1.1-2.9-2.9-1.1 2.9-1.1zM11.5 9.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>"#,
         ),
+        BROOM => outline(
+            r#"<path d="M13.5 2.5 9 7"/><path d="M7.6 6l2.4 2.4-2.6 5-4.8-4.8z"/><path d="M9.3 9.7 6.3 6.7M7.8 8.2 5 11"/>"#,
+        ),
+        LIST => outline(r#"<path d="M6 4.5h7M6 8h7M6 11.5h7M3 4.5h.01M3 8h.01M3 11.5h.01"/>"#),
+        EYE => outline(
+            r#"<path d="M1.8 8s2.3-4.5 6.2-4.5S14.2 8 14.2 8s-2.3 4.5-6.2 4.5S1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.9"/>"#,
+        ),
+        ARROW => outline(r#"<path d="M3 8h10M9 4l4 4-4 4"/>"#),
         SPOOL => Some((
             "0 0 24 24",
             "2",
@@ -171,9 +191,6 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         ),
         TRASH => outline(
             r#"<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v3.5M9 7v3.5"/>"#,
-        ),
-        BROOM => outline(
-            r#"<path d="M8 1.8v4.4M5.2 6.2h5.6c.6 0 1 .4 1 1v1.3H4.2V7.2c0-.6.4-1 1-1zM4.2 8.5h7.6l1.4 5.3a.4.4 0 0 1-.4.5H3.2a.4.4 0 0 1-.4-.5zM6.2 14.2l.5-2.6M9.8 14.2l-.5-2.6"/>"#,
         ),
         LIBRARY => outline(r#"<path d="M3 3v10M6 3v10M9 3.4l3.6 9.3"/>"#),
         UP => outline(r#"<path d="M4.5 9.8 8 6.3l3.5 3.5"/>"#),
@@ -453,6 +470,10 @@ mod tests {
             CHEVRON_DOWN,
             CHECK,
             SPARKLE,
+            BROOM,
+            LIST,
+            EYE,
+            ARROW,
             SUN,
             MOON,
             MINUS,
@@ -462,7 +483,6 @@ mod tests {
             CRASH,
             HARMONY,
             TRASH,
-            BROOM,
             LIBRARY,
             PLAY,
             SOUND,
@@ -474,6 +494,8 @@ mod tests {
             PAUSE,
             NEXT,
             REWIND,
+            MORE,
+            EYE_OFF,
             RECENT,
             EXPAND,
             GRIP,

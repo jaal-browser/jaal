@@ -66,10 +66,10 @@ function report(rows: Row[]) {
 }
 
 async function main(sidecar: string) {
-  const profile = profileDir("browser-tasks", "check");
+  const profile = profileDir("ai-browser-tasks", "check");
   const artifacts = join(profile, "..");
   const log = join(artifacts, "browser-tasks.log");
-  const taskLog = join(artifacts, "browser-tasks.jsonl");
+  const taskLog = join(artifacts, "browser-tasks-calls.log");
   const store = join(profile, "Default", "jaal-ai", "jaal-ai.sqlite");
   rmSync(log, { force: true });
   rmSync(taskLog, { force: true });
@@ -103,6 +103,7 @@ async function main(sidecar: string) {
     await waitFor("the task fixtures to finish", 12 * 60_000, () =>
       assistantText(store).includes("Browser tasks finished.") || browser.exitCode !== null);
   } finally {
+    if (browser.exitCode !== null) console.log(`the browser exited by itself with code ${browser.exitCode}`);
     if (browser.exitCode === null) stopTree(browser.pid);
     await browser.exited;
     foreground();
@@ -110,6 +111,10 @@ async function main(sidecar: string) {
   const rows = existsSync(taskLog)
     ? readFileSync(taskLog, "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line) as Row)
     : [];
+  if (rows.some(row => row.done === false) || !rows.length) {
+    console.log("UI log, browser and thread lines:");
+    for (const line of readLog(log).split("\n").filter(line => /browser|thread|lease|ai:/i.test(line)).slice(-60)) console.log("  " + line);
+  }
   if (!rows.length) throw new Error("The task fixtures logged nothing");
   report(rows);
 }

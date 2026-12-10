@@ -209,8 +209,10 @@ async function exercise(theme: "light" | "dark") {
     await line("ui: cleanup control [Dev] ", before);
     await capture("cleanup-rule");
     ps("postchars", sidebar.hwnd, "Fixture");
+    await capture("cleanup-rule-typed");
     await cleanup("Dev", before);
     await cleanup("Next", edit);
+    await capture("cleanup-rule-next");
     await cleanup("Save rule", edit);
     const reopen = current().length;
     await cleanup("Clean up", reopen);

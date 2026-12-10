@@ -114,6 +114,9 @@ pub(crate) struct Ai {
     pub threads: Vec<Thread>,
     /// An Ask sent with no provider; it goes once Settings closes with one.
     pub pending_ask: Option<(String, crate::command_bar::ask::AskContext)>,
+    /// The thread page New thread opened, by id, with what its first ask
+    /// takes; it starts when its prompt is sent.
+    pub unstarted: Option<(String, crate::command_bar::ask::AskContext)>,
 }
 
 pub(crate) fn id() -> String {
@@ -143,6 +146,7 @@ impl Ai {
             revision: -1,
             threads: Vec::new(),
             pending_ask: None,
+            unstarted: None,
         };
         this.refresh();
         if !private

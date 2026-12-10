@@ -1,5 +1,5 @@
 //! The Library covers the page area beside the sidebar: History, Archive,
-//! Rewind, Later, Saved and Downloads. Each is one list across the width; a
+//! Rewind, Later and Downloads. Each is one list across the width; a
 //! row's actions show at its right end on hover or when it is selected.
 //!
 //! It is a GPUI window of its own that the engine keeps over the page, as
@@ -91,17 +91,15 @@ pub enum Section {
     /// will do.
     Rewind,
     Later,
-    Saved,
     Downloads,
 }
 
 impl Section {
-    const ALL: [Section; 6] = [
+    const ALL: [Section; 5] = [
         Self::History,
         Self::Archive,
         Self::Rewind,
         Self::Later,
-        Self::Saved,
         Self::Downloads,
     ];
 
@@ -111,7 +109,6 @@ impl Section {
             Self::Archive => "Archive",
             Self::Rewind => "Rewind",
             Self::Later => "Later",
-            Self::Saved => "Saved",
             Self::Downloads => "Downloads",
         }
     }
@@ -122,7 +119,6 @@ impl Section {
             Self::Archive => "library-archive",
             Self::Rewind => "library-rewind",
             Self::Later => "library-later",
-            Self::Saved => "library-saved",
             Self::Downloads => "library-downloads",
         }
     }
@@ -382,12 +378,6 @@ impl LibraryView {
         match self.section {
             Section::Archive => library.archived(),
             Section::Later => library.waiting(),
-            Section::Saved => library
-                .tasks
-                .iter()
-                .rev()
-                .filter(|task| task.saved)
-                .collect(),
             Section::History | Section::Rewind | Section::Downloads => Vec::new(),
         }
     }

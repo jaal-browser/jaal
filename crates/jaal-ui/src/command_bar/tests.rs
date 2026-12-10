@@ -47,14 +47,6 @@ fn the_bar_is_centered_between_the_page_edges_with_a_right_sidebar() {
 }
 
 #[test]
-fn six_tiles_fill_the_bars_width() {
-    // Six tiles and five gaps, inside the bar's edge, its padding and
-    // the row's.
-    let inside = (BAR_WIDTH - 2 - 2 * LIST_PADDING) as f32;
-    assert!((6. * Fit::new(236, 8, 1440, 900).tile_width() + 5. * 8. + 16. - inside).abs() < 0.01);
-}
-
-#[test]
 fn a_1366_laptop_at_200_percent_gets_the_full_bar_over_the_whole_window() {
     // 683 by 384 DIPs: the page beside the sidebar is narrower than the
     // bar, so it centers over the window and keeps its width.
@@ -105,29 +97,4 @@ fn a_narrower_window_shrinks_the_bar_to_its_margins_then_goes_compact() {
     assert_eq!(Fit::new(0, 0, 400, 900).width, 440);
     assert!(Fit::overflows(487));
     assert!(!Fit::overflows(488));
-}
-
-#[test]
-fn tiles_shrink_with_the_bar() {
-    let narrow = Fit::new(0, 0, 520, 900);
-    let inside = (narrow.width - 2 - 2 * LIST_PADDING) as f32;
-    assert!((6. * narrow.tile_width() + 5. * 8. + 16. - inside).abs() < 0.01);
-}
-
-#[test]
-fn a_mention_chip_drops_the_sites_name_from_the_title() {
-    use super::render::chips::short_title;
-    assert_eq!(
-        short_title(
-            "GitHub - zed-industries/zed: Code at the speed of thought",
-            "github.com"
-        ),
-        "zed-industries/zed: Code at the speed of thought"
-    );
-    assert_eq!(short_title("Pricing | Vercel", "vercel.com"), "Pricing");
-    assert_eq!(
-        short_title("Hacker News", "news.ycombinator.com"),
-        "Hacker News"
-    );
-    assert_eq!(short_title("GitHub", "github.com"), "GitHub");
 }

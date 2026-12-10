@@ -72,6 +72,7 @@ impl Shell {
     pub(super) fn on_tab_removed(&mut self, tab: Tab, window_closing: bool, keep_pin: bool) {
         self.strip.retain(|other| *other != tab);
         self.new_today.retain(|other| *other != tab);
+        self.forget_opener(tab);
         let place = self.places.remove(&tab);
         self.last_active.retain(|_, other| *other != tab);
         // The window's tabs leave one by one as it closes, and the session
@@ -806,9 +807,7 @@ impl Shell {
         let pinned = matches!(self.places.get(&tab), Some(Place::Pinned(_)));
         if pinned
             && self.strip.len() == 1
-            && let Err(error) = self
-                .engine
-                .open_tab(self.engine_window, "about:blank", false)
+            && let Err(error) = self.open_own_tab("about:blank", false)
         {
             log(&format!("ui: could not keep the window open: {error}"));
             return;
@@ -1156,7 +1155,7 @@ impl Shell {
         let settle = self.settle_lift(row);
         let (raised, raised_shadow, fill_hover) =
             (theme.raised, theme.raised_shadow.clone(), theme.fill_hover);
-        element
+        let element = element
             .when(active, |row| row.bg(raised).shadow(raised_shadow))
             .when(selected, |row| row.bg(theme.accent_fill))
             .when(!active && !selected, |row| {
@@ -1167,7 +1166,8 @@ impl Shell {
                 surface.a *= t;
                 row.bg(surface)
             })
-            .when_some(settle, |row, t| row.shadow(lifted_shadow(theme, t)))
+            .when_some(settle, |row, t| row.shadow(lifted_shadow(theme, t)));
+        self.fold_surface(element, row)
     }
 
     fn render_space_label(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1279,7 +1279,6 @@ impl Shell {
         node: &Node,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = self.theme.clone();
         let id = node.id();
         let dragged = Dragged::Node(id);
         let row = div()
@@ -1306,18 +1305,17 @@ impl Shell {
                     .unwrap_or_else(|| saved.title.clone().into());
                 let url = saved.url.clone();
                 self.row_surface(row, dragged, active)
-                    .when(tab.is_none(), |row| row.text_color(theme.ink_2))
+                    .when(tab.is_none(), |row| self.asleep_ink(row, dragged))
                     .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
                         if !this.click_row(dragged, event.modifiers(), cx) {
                             this.open_place(place, &url, cx)
                         }
                     }))
-                    .child(
-                        div()
-                            .flex_none()
-                            .when(tab.is_none(), |icon| icon.opacity(0.45))
-                            .child(self.page_favicon("pinned", &saved.url, live, size::ICON)),
-                    )
+                    .child(self.fold_icon(
+                        dragged,
+                        self.page_favicon("pinned", &saved.url, live, size::ICON),
+                        tab.is_none(),
+                    ))
                     .child(div().flex_1().min_w_0().truncate().child(title))
                     .child(self.close_button(
                         ("close-node", id as usize),
@@ -1443,23 +1441,6 @@ impl Shell {
             )
     }
 
-    fn render_today_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = &self.theme;
-        div()
-            .id("today")
-            .h(px(28.))
-            .flex_none()
-            .px(px(9.))
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .text_size(px(11.))
-            .text_color(theme.ink_3)
-            .child("Today")
-            .child(div().flex_1().h(px(1.)).bg(theme.line))
-            .child(self.render_today_actions(cx))
-    }
-
     /// A tab's row. `slot` is the tab shown below it, past any gap, when
     /// the row is a place in Today; a thread's tabs have none.
     pub(super) fn render_today_tab(
@@ -1494,7 +1475,11 @@ impl Shell {
                     this.activate_tab(tab, cx)
                 }
             }))
-            .child(self.page_favicon("today", &row.url, Some(row), size::ICON))
+            .child(self.fold_icon(
+                dragged,
+                self.page_favicon("today", &row.url, Some(row), size::ICON),
+                false,
+            ))
             .child(div().flex_1().min_w_0().truncate().child(row.title.clone()))
             // Back from Later: an accent mark until it is looked at.
             .when(self.woke.contains(&tab), |row| {
@@ -1532,7 +1517,7 @@ impl Shell {
         if self.focus_rename
             && let Some((_, input, _)) = &self.renaming
         {
-            window.focus(&input.focus_handle(cx));
+            crate::focus_field(&input.focus_handle(cx), window);
             self.focus_rename = false;
         }
         let theme = self.theme.clone();

@@ -183,62 +183,17 @@ impl Shell {
         self.cleanup_control(row, label.into(), cx, action)
     }
 
-    /// Today's actions as the landing page draws them: "Clean up" with a
-    /// broom, its chevron for rules and Auto clean, and "Clear".
-    pub(in crate::shell) fn render_today_actions(
+    /// "Clean up" and the chevron beside it. A click cleans up at once.
+    pub(in crate::shell) fn render_cleanup_button(
         &self,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = &self.theme;
-        div()
-            .flex()
-            .items_center()
-            .gap(px(ui::GAP))
-            .child(self.render_cleanup_button(cx))
-            .child(
-                div()
-                    .id("clear-today")
-                    .h(px(22.))
-                    .px(px(5.))
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .rounded(px(crate::theme::radius::SMALL))
-                    .hover(|style| style.bg(theme.fill_hover).text_color(theme.ink_2))
-                    .on_click(cx.listener(|this, _, _, cx| this.clear_today(cx)))
-                    .child(
-                        svg()
-                            .path(icons::TRASH)
-                            .size(px(12.))
-                            .text_color(theme.ink_3),
-                    )
-                    .child("Clear"),
-            )
-    }
-
-    /// "Clean up" and the chevron beside it. A click cleans up at once.
-    fn render_cleanup_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = &self.theme;
         let working = matches!(self.cleanup.panel, Some(Panel::Loading(_)));
         let open = matches!(self.cleanup.panel, Some(Panel::Menu | Panel::Schedule));
-        let clean = div()
-            .id("cleanup")
-            .h(px(22.))
-            .px(px(5.))
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .rounded(px(crate::theme::radius::SMALL))
-            .text_color(if working { theme.ink_2 } else { theme.ink_3 })
-            .hover(|button| button.bg(theme.fill_hover).text_color(theme.ink_2))
-            .child(
-                svg()
-                    .path(icons::BROOM)
-                    .size(px(12.))
-                    .flex_none()
-                    .text_color(theme.ink_3),
-            )
-            .child("Clean up");
+        let clean = self
+            .today_action("cleanup", icons::BROOM, "Clean up")
+            .when(working, |clean| clean.text_color(theme.ink_2));
         let more = div()
             .id("cleanup-more")
             .h(px(22.))

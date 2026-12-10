@@ -342,7 +342,7 @@ impl Shell {
                 move |shell, window, cx| {
                     if let Some(Panel::Edit(input, _, picked)) = &mut shell.cleanup.panel {
                         *picked = (*picked != Some(id)).then_some(id);
-                        window.focus(&input.focus_handle(cx));
+                        crate::focus_field(&input.focus_handle(cx), window);
                     }
                     cx.notify();
                 },

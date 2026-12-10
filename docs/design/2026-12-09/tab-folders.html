@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tab folders</title>
+<!--
+  Sidebar states for dragging a tab onto a tab (a folder), tabs opened from
+  links, and Today's Clean up and Clear. Rows are drawn at the built sizes in
+  shell/sidebar_view.rs (36 tall, radius 10, 9 padding, 9 gap). Tokens are the
+  reference look's (thread-approval.html), light and dark.
+  Query: ?theme=dark
+-->
+<style>
+:root {
+  --h: 75; --ha: 42;
+  --chrome-top: oklch(0.932 0.014 var(--h)); --chrome-bottom: oklch(0.9 0.02 var(--h));
+  --ink: oklch(0.27 0.012 var(--h)); --ink-2: oklch(0.47 0.018 var(--h)); --ink-3: oklch(0.56 0.02 var(--h));
+  --fill: oklch(0.35 0.04 var(--h) / .085); --fill-hover: oklch(0.35 0.04 var(--h) / .05);
+  --line: oklch(0.35 0.04 var(--h) / .14); --line-strong: oklch(0.35 0.04 var(--h) / .26);
+  --accent: oklch(0.58 0.15 var(--ha)); --accent-ink: oklch(0.47 0.14 var(--ha)); --accent-fill: oklch(0.58 0.15 var(--ha) / .12);
+  --raised: #fff;
+  --raised-shadow: 0 0 0 .5px oklch(0.3 0.04 var(--h) / .12), 0 1px 2.5px oklch(0.3 0.04 var(--h) / .16);
+  --lift-shadow: 0 8px 20px oklch(0.2 0.03 var(--h) / .25), var(--raised-shadow);
+  --folder-blue: oklch(0.64 0.14 250); --folder-green: oklch(0.68 0.13 155);
+  --page-bg: #fff;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .22 0 0 0 0 .14 0 0 0 0 .08 0 0 0 .62 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --sys: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+[data-theme="dark"] {
+  --chrome-top: oklch(0.255 0.016 var(--h)); --chrome-bottom: oklch(0.215 0.018 var(--h));
+  --ink: oklch(0.95 0.006 var(--h)); --ink-2: oklch(0.8 0.012 var(--h)); --ink-3: oklch(0.62 0.016 var(--h));
+  --fill: oklch(1 0 0 / .075); --fill-hover: oklch(1 0 0 / .05);
+  --line: oklch(1 0 0 / .085); --line-strong: oklch(1 0 0 / .22);
+  --accent: oklch(0.74 0.13 var(--ha)); --accent-ink: oklch(0.82 0.11 var(--ha)); --accent-fill: oklch(0.74 0.13 var(--ha) / .2);
+  --raised: oklch(1 0 0 / .12);
+  --raised-shadow: 0 0 0 .5px oklch(1 0 0 / .06), 0 1px 1.5px oklch(0 0 0 / .3);
+  --lift-shadow: 0 8px 20px oklch(0 0 0 / .45), var(--raised-shadow);
+  --folder-blue: oklch(0.72 0.12 245); --folder-green: oklch(0.76 0.12 160);
+  --page-bg: oklch(0.17 0.006 var(--h));
+  --grain: none;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1366px; height: 768px; overflow: hidden; }
+body { color: var(--ink); font: 13.5px/20px var(--sys); -webkit-font-smoothing: antialiased;
+  background: var(--grain), radial-gradient(70% 55% at 0% 100%, oklch(0.88 0.07 var(--ha) / .55), transparent 64%), linear-gradient(180deg, var(--chrome-top), var(--chrome-bottom)); }
+[data-theme="dark"] body, body[data-theme="dark"] { background: linear-gradient(180deg, var(--chrome-top), var(--chrome-bottom)); }
+.ic { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.strip { display: flex; gap: 30px; padding: 22px 24px 0; }
+.panel { width: 236px; flex: none; }
+.cap { height: 56px; font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.cap b { display: block; color: var(--ink); font-weight: 600; font-size: 12.5px; }
+.side { position: relative; width: 236px; height: 640px; padding: 0 8px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }
+
+.url { display: flex; align-items: center; height: 36px; margin-top: 8px; padding: 0 12px; border-radius: 8px; background: var(--fill); color: var(--ink-2); font-size: 12.5px; }
+.label { display: flex; align-items: center; gap: 8px; height: 24px; margin-top: 14px; padding: 0 9px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.list { display: flex; flex-direction: column; gap: 2px; }
+.row { position: relative; display: flex; align-items: center; gap: 9px; height: 36px; flex: none; padding: 0 9px; border-radius: 10px; color: var(--ink); }
+.row.on { background: var(--raised); box-shadow: var(--raised-shadow); }
+.row.folder { font-weight: 500; }
+.row .n { font-size: 11.5px; color: var(--ink-3); }
+.row.in1 { margin-left: 16px; }
+.gap { height: 36px; flex: none; border-radius: 10px; background: var(--accent-fill); }
+.gap.quiet { background: transparent; }
+.fv { width: 16px; height: 16px; flex: none; border-radius: 4px; display: grid; place-items: center; font: 700 9.5px/1 var(--sys); color: #fff; }
+.today { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px; font-size: 11px; color: var(--ink-3); }
+.today hr { flex: 1; height: 1px; margin: 0; border: 0; background: var(--line); }
+.act { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 5px; border-radius: 6px; font-size: 11.5px; color: var(--ink-3); }
+.act .ic { width: 12px; height: 12px; stroke-width: 1.5; }
+.act.hover { background: var(--fill-hover); color: var(--ink-2); }
+.newtab { color: var(--ink-2); }
+.newtab .ic { color: var(--ink-3); }
+
+/* The row a held tab would make a folder with. */
+.row.fold { background: var(--accent-fill); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent-ink); }
+.card { position: absolute; left: 14px; width: 220px; background: var(--raised); box-shadow: var(--lift-shadow); }
+[data-theme="dark"] .card { background: oklch(0.32 0.012 var(--h)); }
+.rename { flex: 1; height: 24px; margin: 0 -4px; padding: 0 4px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--page-bg); display: flex; align-items: center; }
+.rename span { background: oklch(0.58 0.15 var(--ha) / .28); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="plus" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></symbol>
+    <symbol id="close" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7m0-7-7 7"/></symbol>
+    <symbol id="broom" viewBox="0 0 16 16"><path d="M8 1.8v4.4M5.2 6.2h5.6c.6 0 1 .4 1 1v1.3H4.2V7.2c0-.6.4-1 1-1zM4.2 8.5h7.6l1.4 5.3a.4.4 0 0 1-.4.5H3.2a.4.4 0 0 1-.4-.5zM6.2 14.2l.5-2.6M9.8 14.2l-.5-2.6"/></symbol>
+    <symbol id="trash" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v3.5M9 7v3.5"/></symbol>
+  </defs>
+</svg>
+<div class="strip" id="strip"></div>
+<script>
+const q = new URLSearchParams(location.search);
+document.body.dataset.theme = q.get('theme') === 'dark' ? 'dark' : 'light';
+const ic = (id, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 16 16"><use href="#${id}"/></svg>`;
+const folderSvg = (color, open) => open
+  ? `<svg width="16" height="16" viewBox="0 0 16 16" style="flex:none"><path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5V7H1.5z" fill="${color}" fill-opacity=".75"/><path d="M1.5 4v8.1c0 .8.7 1.5 1.5 1.5h9.8c.7 0 1.2-.4 1.4-1l1.4-4.3c.2-.6-.3-1.3-1-1.3H4.4c-.6 0-1.2.4-1.4 1L1.5 12" fill="${color}"/><path d="M3 13.6h9.8c.7 0 1.2-.4 1.4-1l1.4-4.3c.2-.6-.3-1.3-1-1.3H4.4c-.6 0-1.2.4-1.4 1z" fill="#fff" fill-opacity=".26"/></svg>`
+  : `<svg width="16" height="16" viewBox="0 0 16 16" style="flex:none"><path d="M1.5 4c0-.9.7-1.5 1.5-1.5h3.1c.4 0 .8.2 1.1.5l.9 1h4.9c.8 0 1.5.7 1.5 1.5v6.6c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="${color}"/><path d="M1.5 6.4c0-.5.4-.9.9-.9h11.2c.5 0 .9.4.9.9v5.7c0 .8-.7 1.5-1.5 1.5H3c-.8 0-1.5-.7-1.5-1.5z" fill="#fff" fill-opacity=".26"/></svg>`;
+const fv = (bg, ch) => `<span class="fv" style="background:${bg}">${ch}</span>`;
+const pages = {
+  gh: [fv('#24292f', 'G'), 'jaal-browser/jaal · Pull requests'],
+  mdn: [fv('#1b1b1b', 'M'), 'Array.prototype.sort() · MDN'],
+  yt: [fv('#e62117', '▶'), 'Lo-fi beats to study to'],
+  hn: [fv('#ff6600', 'Y'), 'Hacker News'],
+  wiki: [fv('#636466', 'W'), 'Spring (device) · Wikipedia'],
+  rs: [fv('#a72145', 'R'), 'std::collections · Rust'],
+  rs2: [fv('#a72145', 'R'), 'HashMap in std::collections'],
+  rs3: [fv('#a72145', 'R'), 'BTreeMap in std::collections'],
+};
+const row = (key, cls = '', extra = '') => `<div class="row ${cls}">${pages[key][0]}<span class="t">${pages[key][1]}</span>${extra}</div>`;
+const folderRow = (name, color, open, n, cls = '', title = null) =>
+  `<div class="row folder ${cls}">${folderSvg(color, open)}${title ?? `<span class="t">${name}</span>`}${n == null ? '' : `<span class="n">${n}</span>`}</div>`;
+const today = (hover) => `<div class="today"><span>Today</span><hr><span class="act${hover ? ' hover' : ''}">${ic('broom')}Clean up</span><span class="act">${ic('trash')}Clear</span></div>`;
+const newtab = `<div class="row newtab">${ic('plus')}<span class="t">New tab</span></div>`;
+const head = (url) => `<div class="url">${url}</div><div class="label">Personal</div>`;
+const pinned = (inner) => `<div class="list">${folderRow('Reading', 'var(--folder-blue)', false, 12)}${row('wiki')}${inner ?? ''}</div>`;
+const card = (key, y, dx = 0) => `<div class="row card" style="top:${y}px;left:${14 + dx}px">${pages[key][0]}<span class="t">${pages[key][1]}</span></div>`;
+
+const panels = [
+  ['Rest', 'Today’s actions carry a broom and a trash can.', () =>
+    head('github.com/jaal-browser/jaal') + pinned() + today(true) + `<div class="list">${newtab}${row('gh', 'on', ic('close', 'ic x'))}${row('mdn')}${row('yt')}${row('hn')}</div>`],
+  ['Reorder', 'Lo-fi held by its edge: the gap opens where it lands.', () =>
+    head('github.com/jaal-browser/jaal') + pinned() + today() + `<div class="list">${newtab}${row('gh', 'on')}<div class="gap"></div>${row('mdn')}${row('hn')}</div>` + card('yt', 256)],
+  ['Hold to make a folder', 'Lo-fi rests on MDN’s middle for 250 ms: MDN rings, its icon turns into the new folder, and the card steps in one indent.', () =>
+    head('github.com/jaal-browser/jaal') + pinned() + today() + `<div class="list">${newtab}${row('gh', 'on')}<div class="row fold">${folderSvg('var(--folder-green)', true)}<span class="t">${pages.mdn[1]}</span></div><div class="gap quiet"></div>${row('hn')}</div>` + card('yt', 272, 16)],
+  ['Dropped', 'A new folder at the end of the pinned list holds both, its name selected.', () =>
+    head('github.com/jaal-browser/jaal') + pinned(
+      folderRow('', 'var(--folder-green)', true, null, '', `<span class="rename"><span>New folder</span></span>`) +
+      row('mdn', 'in1') + row('yt', 'in1')) +
+    today() + `<div class="list">${newtab}${row('gh', 'on')}${row('hn')}</div>`],
+  ['Links from a tab', 'Two links opened from Rust docs land under it, in order.', () =>
+    head('doc.rust-lang.org/std/collections') + pinned() + today() + `<div class="list">${newtab}${row('gh')}${row('rs', 'on')}${row('rs2')}${row('rs3')}${row('mdn')}${row('hn')}</div>`],
+];
+document.getElementById('strip').innerHTML = panels.map(([title, what, body]) =>
+  `<section class="panel"><div class="cap"><b>${title}</b>${what}</div><div class="side">${body()}</div></section>`).join('');
+</script>
+</body>
+</html>

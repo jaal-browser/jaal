@@ -489,7 +489,7 @@ impl LibraryView {
             input.select_all_text(cx);
             input
         });
-        window.focus(&input.focus_handle(cx));
+        crate::focus_field(&input.focus_handle(cx), window);
         self._subscriptions.push(cx.subscribe_in(
             &input,
             window,

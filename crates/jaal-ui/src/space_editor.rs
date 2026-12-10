@@ -141,7 +141,7 @@ impl SpaceEditor {
             input.select_all_text(cx);
             input
         });
-        window.focus(&name.focus_handle(cx));
+        crate::focus_field(&name.focus_handle(cx), window);
         let subscriptions = vec![cx.subscribe_in(
             &name,
             window,

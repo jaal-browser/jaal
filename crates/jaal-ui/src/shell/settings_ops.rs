@@ -729,10 +729,7 @@ impl Shell {
                 update.restart(self.engine);
                 return;
             }
-            if !self.update_checking {
-                self.update_checking = true;
-                self.update_status = "Checking for updates…".into();
-                self.refresh_settings(cx);
+            if self.begin_update_check(cx) {
                 crate::updates::check_now(cx);
             }
         }

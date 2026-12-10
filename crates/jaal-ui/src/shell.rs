@@ -14,6 +14,7 @@ mod library_ops;
 mod media_view;
 #[cfg(feature = "mock")]
 mod mock_view;
+mod openers;
 #[cfg(windows)]
 mod outside_agents;
 mod rewind_recorder;
@@ -336,6 +337,7 @@ pub struct Shell {
     strip: Vec<Tab>,
     /// New Today tabs awaiting their move in Chromium, oldest first.
     new_today: Vec<Tab>,
+    openers: openers::Openers,
     tab_strip_sync_scheduled: bool,
     /// The list passed at launch already has an explicit order.
     launch_tabs: usize,
@@ -508,21 +510,8 @@ impl Shell {
         });
 
         let config_dark = config.dark;
-        let subscriptions = vec![
-            // A click on the page takes the keyboard from the sidebar: what
-            // floats over the sidebar closes, as a menu does on a click
-            // outside it.
-            cx.observe_window_activation(window, |this, window, cx| {
-                if !window.is_window_active() {
-                    this.close_site_panel(cx);
-                    this.close_menu(cx);
-                    this.close_downloads(cx);
-                    // A drag can't outlive the window's focus, and Ctrl+W from
-                    // the page closes its own tab, not rows picked earlier.
-                    this.finish_drag(false, cx);
-                    this.selection.clear();
-                }
-            }),
+        let mut subscriptions = Vec::from(Self::keyboard_subscriptions(window, cx));
+        subscriptions.extend([
             cx.observe_window_appearance(window, move |this, window, cx| {
                 if config_dark.is_none() {
                     this.dark = matches!(
@@ -536,7 +525,7 @@ impl Shell {
                     cx.notify();
                 }
             }),
-        ];
+        ]);
 
         #[cfg(feature = "mock")]
         let subscriptions = if engine.is_mock() {
@@ -613,6 +602,7 @@ impl Shell {
             layout_path: layout_path.filter(|_| !private_window),
             strip: Vec::new(),
             new_today: Vec::new(),
+            openers: openers::Openers::default(),
             tab_strip_sync_scheduled: false,
             launch_tabs: config.urls.len(),
             startup_pages: config.startup_pages,
@@ -899,17 +889,6 @@ impl Shell {
         }
     }
 
-    pub fn open_tab(&mut self, url: &str, cx: &mut Context<Self>) {
-        if crate::settings::is_settings_url(url) {
-            self.open_settings(crate::settings::Section::General, String::new(), cx);
-            return;
-        }
-        self.close_settings(false, cx);
-        if let Err(error) = self.engine.open_tab(self.engine_window, url, true) {
-            log(&format!("ui: could not open {url}: {error}"));
-        }
-    }
-
     fn render_extension_button(
         &self,
         row: &ExtensionRow,
@@ -1187,16 +1166,6 @@ impl Shell {
                 log(&format!("ui: could not build a search URL: {error}"));
                 None
             }
-        }
-    }
-
-    fn open_typed_url(&self, url: &str, foreground: bool) {
-        if matches!(
-            self.engine
-                .open_typed_tab(self.engine_window, url, foreground),
-            Err(jaal_engine::Error::Unsupported | jaal_engine::Error::NotInMock)
-        ) {
-            let _ = self.engine.open_tab(self.engine_window, url, foreground);
         }
     }
 

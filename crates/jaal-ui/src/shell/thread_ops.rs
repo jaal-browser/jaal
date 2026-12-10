@@ -54,18 +54,83 @@ impl Shell {
             log("ui: Ask ignored because AI threads are off");
             return;
         }
-        // The composer's chip, or the space's model, or the default.
+        // The thread's own pick, or the space's model, or the default.
         let choice = context.model.unwrap_or_else(|| self.ai_choice());
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,
-            title: prompt.trim().chars().take(88).collect(),
+            title: first_title(&prompt),
             provider: choice.provider.clone(),
             closed: false,
         };
+        self.show_thread(thread.clone(), None, cx);
+        self.send_first_ask(thread, prompt, context.tabs, choice, cx);
+    }
+
+    /// New thread and Ctrl+Enter in the composer: a thread page that has
+    /// not started, with `prompt` waiting in its box. Sending it there
+    /// starts the thread.
+    pub(crate) fn open_new_thread(
+        &mut self,
+        prompt: String,
+        context: crate::command_bar::ask::AskContext,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.settings.ai.threads_on() {
+            log("ui: New thread ignored because AI threads are off");
+            return;
+        }
+        let thread = Thread {
+            id: ai::id(),
+            space: self.layout.active_space,
+            title: "New thread".into(),
+            provider: self.ai_choice().provider,
+            closed: false,
+        };
+        self.ai.unstarted = Some((thread.id.clone(), context));
+        self.show_thread(thread, Some(prompt), cx);
+    }
+
+    /// The first prompt sent from a thread page opened by New thread.
+    pub(crate) fn start_thread(&mut self, thread: &Thread, prompt: String, cx: &mut Context<Self>) {
+        let context = match self.ai.unstarted.take() {
+            Some((id, context)) if id == thread.id => context,
+            other => {
+                self.ai.unstarted = other;
+                crate::command_bar::ask::AskContext {
+                    tabs: Vec::new(),
+                    model: None,
+                }
+            }
+        };
+        if self.providers.is_some() && self.signed_in_providers().next().is_none() {
+            // Nothing to run it on yet: Settings › AI, and the prompt after.
+            self.hide_thread(false, cx);
+            return self.ask_after_connecting(prompt, context, cx);
+        }
+        let choice = context.model.unwrap_or_else(|| self.ai_choice());
+        let thread = Thread {
+            title: first_title(&prompt),
+            provider: choice.provider.clone(),
+            ..thread.clone()
+        };
+        log("ui: new thread started");
+        self.selected_thread = Some(thread.clone());
+        self.send_first_ask(thread, prompt, context.tabs, choice, cx);
+    }
+
+    /// The first `ask` of a thread, with the readable text of each web page
+    /// it was given.
+    fn send_first_ask(
+        &mut self,
+        thread: Thread,
+        prompt: String,
+        tabs: Vec<Tab>,
+        choice: ai::providers::Choice,
+        cx: &mut Context<Self>,
+    ) {
         // Only web pages: a tab on a jaal page or a file has nothing to give.
-        let pages: Vec<(Tab, ai::PageAttachment)> = context
-            .tabs
+        let pages: Vec<(Tab, ai::PageAttachment)> = tabs
             .into_iter()
             .filter_map(|tab| {
                 let row = self.row_for(tab)?;
@@ -81,7 +146,6 @@ impl Shell {
             })
             .take(crate::composer::MAX_TABS)
             .collect();
-        self.show_thread(thread.clone(), cx);
         let run = ai::id();
         let engine = self.engine;
         let request =
@@ -174,7 +238,7 @@ impl Shell {
                     cx,
                 );
             }
-            self.show_thread(thread, cx);
+            self.show_thread(thread, None, cx);
         }
     }
 
@@ -208,7 +272,9 @@ impl Shell {
         self.hide_thread(true, cx);
     }
 
-    fn show_thread(&mut self, thread: Thread, cx: &mut Context<Self>) {
+    /// Opens `thread`'s page. A `draft` is the prompt of a thread that has
+    /// not started.
+    fn show_thread(&mut self, thread: Thread, draft: Option<String>, cx: &mut Context<Self>) {
         self.close_settings(false, cx);
         self.close_library(false, cx);
         self.close_find_bar(false, cx);
@@ -225,6 +291,9 @@ impl Shell {
                 }
                 let theme = this.theme.clone();
                 let page = cx.new(|cx| ThreadView::new(shell, thread, theme, window, cx));
+                if let Some(draft) = draft {
+                    page.update(cx, |page, cx| page.unstarted(draft, cx));
+                }
                 crate::activate(window);
                 this.thread_view = Some(Hosted::inline(page));
                 this.update_thread(cx);
@@ -243,7 +312,12 @@ impl Shell {
             )
             .and_then(|(window, view)| Hosted::attached(window, view, cx));
             if let Some((window, _)) = self.thread_view.as_ref().and_then(|view| view.child) {
-                let _ = window.update(cx, |_, window, _| crate::activate(window));
+                let _ = window.update(cx, |page, window, cx| {
+                    if let Some(draft) = draft {
+                        page.unstarted(draft, cx);
+                    }
+                    crate::activate(window);
+                });
                 log("ui: AI thread page opened");
             }
             self.update_thread(cx);
@@ -555,4 +629,9 @@ impl Shell {
             })
             .collect()
     }
+}
+
+/// A thread's name until its agent writes one: its first words.
+fn first_title(prompt: &str) -> String {
+    prompt.trim().chars().take(88).collect()
 }

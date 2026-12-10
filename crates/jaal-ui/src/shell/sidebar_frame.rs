@@ -3,19 +3,11 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, ScrollWheelEvent, Window, canvas, div, linear_color_stop,
     linear_gradient, prelude::*, px, uniform_list,
 };
-use jaal_engine::TabCommand;
 use jaal_shared::bench::{frames_enabled, mark};
 
 use super::sidebar_view::{NextSidebarControl, PreviousSidebarControl, SIDEBAR_CONTEXT};
 use super::window_layout::SidebarReveal;
-use super::{
-    ClearBrowsingData, CloseTab, DevTools, DevToolsConsole, DevToolsInspect, EDGE, Find, FindNext,
-    FindPrevious, FocusAddress, GoBack, GoForward, LayoutMode, NewTab, NextTab, OpenAsk,
-    PreviousTab, Print, ROW_HEIGHT, Reload, ReloadHard, ReopenClosedTab, SelectLastTab, SelectTab1,
-    SelectTab2, SelectTab3, SelectTab4, SelectTab5, SelectTab6, SelectTab7, SelectTab8, Shell,
-    Shortcut, ShowHistory, TaskManager, ToggleCommandBar, ToggleFullscreen, ToggleSidebar,
-    ViewSource, ZoomIn, ZoomOut, ZoomReset, bounds_to_rect,
-};
+use super::{EDGE, LayoutMode, ROW_HEIGHT, Shell, bounds_to_rect};
 use crate::{close_prompt, find_bar, log, overlay, theme};
 
 impl Shell {
@@ -132,125 +124,11 @@ impl Shell {
                     window.focus_prev();
                 }
             }))
-            .on_action(cx.listener(|this, _: &NewTab, window, cx| {
-                this.run_shortcut(Shortcut::NewTab, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &super::OpenSettings, window, cx| {
-                this.run_shortcut(Shortcut::OpenSettings, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
-                this.run_shortcut(Shortcut::CloseTab, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &FocusAddress, window, cx| {
-                this.run_shortcut(Shortcut::FocusAddress, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ToggleCommandBar, window, cx| {
-                this.run_shortcut(Shortcut::ToggleCommandBar, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ReopenClosedTab, window, cx| {
-                this.run_shortcut(Shortcut::ReopenClosedTab, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ShowHistory, window, cx| {
-                this.run_shortcut(Shortcut::ShowHistory, window, cx)
-            }))
-            .on_action(
-                cx.listener(|this, _: &crate::library_view::ShowRewind, window, cx| {
-                    this.run_shortcut(Shortcut::ShowRewind, window, cx)
-                }),
-            )
-            .on_action(cx.listener(|this, _: &Find, window, cx| {
-                this.run_shortcut(Shortcut::Find, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &FindNext, window, cx| {
-                this.run_shortcut(Shortcut::FindNext, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &FindPrevious, window, cx| {
-                this.run_shortcut(Shortcut::FindPrevious, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ToggleFullscreen, window, cx| {
-                this.run_shortcut(Shortcut::ToggleFullscreen, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| {
-                this.run_shortcut(Shortcut::ToggleSidebar, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &Reload, window, cx| {
-                this.run_shortcut(Shortcut::Reload, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ReloadHard, window, cx| {
-                this.run_shortcut(Shortcut::ReloadHard, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &GoBack, window, cx| {
-                this.run_shortcut(Shortcut::GoBack, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &GoForward, window, cx| {
-                this.run_shortcut(Shortcut::GoForward, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ZoomIn, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::ZoomIn), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ZoomOut, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::ZoomOut), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ZoomReset, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::ZoomReset), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &Print, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::Print), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &DevTools, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::DevTools), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &DevToolsConsole, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::DevToolsConsole), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &DevToolsInspect, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::DevToolsInspect), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ViewSource, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::ViewSource), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &TaskManager, window, cx| {
-                this.run_shortcut(Shortcut::Command(TabCommand::TaskManager), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &OpenAsk, window, cx| {
-                this.run_shortcut(Shortcut::OpenAsk, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ClearBrowsingData, window, cx| {
-                this.run_shortcut(Shortcut::ClearBrowsingData, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &NextTab, window, cx| {
-                this.run_shortcut(Shortcut::NextTab, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
-                this.run_shortcut(Shortcut::PreviousTab, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab1, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(1), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab2, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(2), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab3, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(3), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab4, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(4), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab5, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(5), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab6, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(6), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab7, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(7), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectTab8, window, cx| {
-                this.run_shortcut(Shortcut::SelectTab(8), window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectLastTab, window, cx| {
-                this.run_shortcut(Shortcut::LastTab, window, cx)
-            }))
+            .map(|sidebar| {
+                super::on_shortcuts(sidebar, cx, |this: &mut Self, shortcut, window, cx| {
+                    this.run_shortcut(shortcut, window, cx);
+                })
+            })
             .child(self.render_top_row(cx))
             .child({
                 // Chrome's prompts ("Save password?", a site asking for

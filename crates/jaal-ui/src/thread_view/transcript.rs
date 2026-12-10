@@ -145,6 +145,7 @@ impl ThreadView {
             .justify_end()
             .child(
                 div()
+                    .min_w_0()
                     .max_w(px(COLUMN * 0.75))
                     .px(px(space::S4))
                     .py(px(space::S3))

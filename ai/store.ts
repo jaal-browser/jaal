@@ -35,6 +35,8 @@ export class Store {
         run_id TEXT NOT NULL REFERENCES runs(id), item_id TEXT NOT NULL,
         title TEXT NOT NULL, url TEXT, status TEXT NOT NULL, PRIMARY KEY(run_id, item_id)
       );
+      -- The UI's thread list finds each thread's latest run on every write.
+      CREATE INDEX IF NOT EXISTS runs_thread ON runs(thread_id);
     `);
     // Columns added after the first release; CREATE TABLE IF NOT EXISTS
     // leaves an older database's tables as they were.

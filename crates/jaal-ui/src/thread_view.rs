@@ -70,6 +70,9 @@ pub fn bind_keys(cx: &mut App) {
     )]);
 }
 
+/// A reply's text and its parsed blocks.
+type ParsedReply = (String, Rc<Vec<markdown::Block>>);
+
 pub(crate) struct ThreadView {
     shell: WeakEntity<Shell>,
     thread: Thread,
@@ -94,6 +97,9 @@ pub(crate) struct ThreadView {
     /// Opened by New thread: the first send starts the thread.
     unstarted: bool,
     expanded_rewind: HashSet<usize>,
+    /// Each turn's reply, parsed, with the text it was parsed from. A
+    /// running step's spinner redraws the page every frame.
+    replies: std::cell::RefCell<std::collections::HashMap<usize, ParsedReply>>,
     _prompt_events: Subscription,
 }
 
@@ -176,6 +182,7 @@ impl ThreadView {
             sent_open: None,
             unstarted: false,
             expanded_rewind: HashSet::new(),
+            replies: std::cell::RefCell::default(),
             _prompt_events,
         }
     }
@@ -280,8 +287,10 @@ impl ThreadView {
             }
             self.mention = None;
         }
-        let text = mention::without_mention(&text).trim().to_owned();
-        if text.is_empty() && self.mentions.is_empty() {
+        let text = mention::typed_prompt(&text);
+        // The AI process takes no prompt without words; tabs alone wait in
+        // the box for them.
+        if text.is_empty() {
             return;
         }
         self.prompt.update(cx, |input, cx| input.set_text("", cx));
@@ -306,12 +315,38 @@ impl ThreadView {
                 });
                 cx.notify();
             } else {
+                // A steer carries words only, so `@` tabs go by name and
+                // address for the agent to open.
+                let tabs = std::mem::take(&mut self.mentions);
+                let text = self.with_tab_addresses(text, &tabs);
                 self.request(json!({ "method": "steer", "text": text }), cx);
             }
             return;
         }
         let tabs = std::mem::take(&mut self.mentions);
         self.follow_up(text, tabs, cx);
+    }
+
+    fn with_tab_addresses(&self, text: String, tabs: &[Tab]) -> String {
+        let lines: Vec<String> = tabs
+            .iter()
+            .filter_map(|tab| self.context.tabs.iter().find(|open| open.tab == *tab))
+            .map(|open| format!("- {} ({})", open.title, open.url))
+            .collect();
+        if lines.is_empty() {
+            text
+        } else {
+            format!(
+                "{text}
+
+Tabs:
+{}",
+                lines.join(
+                    "
+"
+                )
+            )
+        }
     }
 
     /// A Claude turn ended with follow-ups still queued: the shell sends

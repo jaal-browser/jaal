@@ -96,6 +96,7 @@ test("Codex web steps become one line each, and a turn that ends settles the ope
   item("item/completed", { id: "d", type: "reasoning", summary: [] });
   item("item/started", { id: "e", type: "mcpToolCall", server: "github", tool: "search_issues" });
   item("item/started", { id: "f", type: "mcpToolCall", server: "jaal", tool: "act" });
+  item("item/started", { id: "g", type: "commandExecution", command: "ls" });
   protocol.finish({ kind: "terminal", status: "interrupted" });
   expect(events.filter((event) => event.kind === "tool")).toEqual([
     { kind: "tool", itemId: "a", title: "Searching the web", status: "running" },
@@ -103,7 +104,9 @@ test("Codex web steps become one line each, and a turn that ends settles the ope
     { kind: "tool", itemId: "b", title: "Read vercel.com", url: "https://www.vercel.com/pricing", status: "completed" },
     { kind: "tool", itemId: "c", title: "Ran rm -rf /", status: "failed" },
     { kind: "tool", itemId: "e", title: "github: search_issues", status: "running" },
+    { kind: "tool", itemId: "g", title: "Running ls", status: "running" },
     { kind: "tool", itemId: "e", title: "github: search_issues", status: "failed" },
+    { kind: "tool", itemId: "g", title: "Ran ls", status: "failed" },
   ]);
   expect(events.at(-1)).toEqual({ kind: "terminal", status: "interrupted" });
 });

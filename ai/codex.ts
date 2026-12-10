@@ -53,7 +53,7 @@ function codexStep(item: Frame, done: boolean): { title: string; url?: string } 
         return { title: clip(`Looked for “${action.pattern ?? ""}” on ${host(url)}`), url };
       }
       const query = action.query ?? item.query;
-      return { title: query ? clip(`Searched for “${query}”`) : "Searching the web" };
+      return { title: query ? clip(`Searched for “${query}”`) : done ? "Searched the web" : "Searching the web" };
     }
     case "commandExecution":
       return { title: clip(`${done ? "Ran" : "Running"} ${String(item.command ?? "a command")}`) };
@@ -87,12 +87,14 @@ export function codexProtocol(
   const approvals = new Map<string, string | number>();
   const pending = new Map<number, (frame: Frame) => void>();
   // Steps still running, so every way a turn ends settles them (T3's rule).
-  const steps = new Map<string, { title: string; url?: string }>();
+  const steps = new Map<string, Frame>();
   const finish = (event: Extract<ProviderEvent, { kind: "terminal" }>) => {
     if (terminal) return;
     terminal = true;
-    for (const [itemId, step] of steps) {
-      emit({ kind: "tool", itemId, ...step, status: event.status === "completed" ? "completed" : "failed" });
+    for (const [itemId, item] of steps) {
+      // Settled as done, so the title reads as done: "Searched the web".
+      const step = codexStep(item, true);
+      if (step) emit({ kind: "tool", itemId, ...step, status: event.status === "completed" ? "completed" : "failed" });
     }
     steps.clear();
     emit(event);
@@ -155,7 +157,7 @@ export function codexProtocol(
       // Web searches carry no status; a finished item without one succeeded.
       const status = !done ? "running" : STEP_STATUS[params.item.status] === "failed" ? "failed" : "completed";
       if (done) steps.delete(params.item.id);
-      else steps.set(params.item.id, step);
+      else steps.set(params.item.id, params.item);
       emit({ kind: "tool", itemId: params.item.id, ...step, status });
     } else if (method === "serverRequest/resolved") {
       const requestId = JSON.stringify(params.requestId);

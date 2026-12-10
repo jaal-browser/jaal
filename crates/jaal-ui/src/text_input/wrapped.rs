@@ -5,7 +5,8 @@
 use gpui::{
     App, AvailableSpace, Bounds, ContentMask, Context, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, GlobalElementId, LayoutId, PaintQuad, Pixels, Point, SharedString, Size,
-    Style, TextAlign, TextRun, Window, WrappedLine, fill, point, prelude::*, px, relative, size,
+    Style, TextAlign, TextRun, TextStyle, Window, WrappedLine, fill, point, prelude::*, px,
+    relative, size,
 };
 
 use super::{LineDown, LineUp, Newline, TextInput};
@@ -145,9 +146,16 @@ impl IntoElement for WrappedText {
 }
 
 impl WrappedText {
-    fn shaped(&self, width: Pixels, window: &Window, cx: &App) -> (Vec<Row>, Pixels) {
+    /// The rows at `width` in `style`. The caller reads the style: layout
+    /// measures after the element's text style is popped.
+    fn shaped(
+        &self,
+        width: Pixels,
+        (style, line_height): (&TextStyle, Pixels),
+        window: &Window,
+        cx: &App,
+    ) -> Vec<Row> {
         let input = self.input.read(cx);
-        let style = window.text_style();
         let (text, color) = if input.content.is_empty() {
             (input.placeholder.clone(), input.placeholder_color)
         } else {
@@ -161,12 +169,8 @@ impl WrappedText {
             underline: None,
             strikethrough: None,
         };
-        let line_height = window.line_height();
         let font_size = style.font_size.to_pixels(window.rem_size());
-        (
-            shape(text, run, font_size, line_height, width, window),
-            line_height,
-        )
+        shape(text, run, font_size, line_height, width, window)
     }
 }
 
@@ -194,12 +198,16 @@ impl Element for WrappedText {
         let this = WrappedText {
             input: self.input.clone(),
         };
+        // GPUI runs the measure at the root's layout, after this element's
+        // text style is popped, so the style is read here.
+        let text_style = window.text_style();
+        let line_height = window.line_height();
         let layout = window.request_measured_layout(style, move |known, available, window, cx| {
             let width = known.width.unwrap_or(match available.width {
                 AvailableSpace::Definite(width) => width,
                 _ => px(10_000.),
             });
-            let (rows, line_height) = this.shaped(width, window, cx);
+            let rows = this.shaped(width, (&text_style, line_height), window, cx);
             let lines = this.input.read(cx).max_lines.max(1);
             let full = height(&rows, line_height);
             Size {
@@ -219,17 +227,21 @@ impl Element for WrappedText {
         window: &mut Window,
         cx: &mut App,
     ) -> Prepaint {
-        let (rows, line_height) = self.shaped(bounds.size.width, window, cx);
+        let line_height = window.line_height();
+        let rows = self.shaped(
+            bounds.size.width,
+            (&window.text_style(), line_height),
+            window,
+            cx,
+        );
         let input = self.input.read(cx);
         let range = input.selected_range.clone();
         let caret = position(&rows, input.cursor_offset(), line_height);
         // Keep the caret's row in view, as the one-line field keeps its x.
         let scroll_y = input
             .scroll_y
-            .clamp(
-                (caret.y + line_height - bounds.size.height).max(px(0.)),
-                caret.y,
-            )
+            .max((caret.y + line_height - bounds.size.height).max(px(0.)))
+            .min(caret.y)
             .min((height(&rows, line_height) - bounds.size.height).max(px(0.)));
         let origin = bounds.origin - point(px(0.), scroll_y);
         let (cursor, selection) = if range.is_empty() || input.content.is_empty() {

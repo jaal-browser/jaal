@@ -23,6 +23,15 @@ pub(crate) fn without_mention(text: &str) -> String {
     }
 }
 
+/// What Enter sends when the `@` list found no tab: a bare `@` drops, and
+/// an `@word` is the user's own ("what did @jack say") and stays.
+pub(crate) fn typed_prompt(text: &str) -> String {
+    match mention_query(text) {
+        Some("") => without_mention(text),
+        _ => text.trim().to_owned(),
+    }
+}
+
 /// How well `query` finds `text`: at the start, at a word, anywhere, or as
 /// letters in order. None when it doesn't.
 fn score(text: &str, query: &str) -> Option<u32> {
@@ -183,6 +192,17 @@ mod tests {
         assert_eq!(mention_query("mail me@example.com"), None);
         assert_eq!(mention_query("compare @git and"), None);
         assert_eq!(without_mention("compare these @git"), "compare these");
+    }
+
+    #[test]
+    fn an_at_word_no_tab_matched_is_sent_as_typed() {
+        assert_eq!(typed_prompt("what did @jack say"), "what did @jack say");
+        assert_eq!(
+            typed_prompt("summarize posts by @jack"),
+            "summarize posts by @jack"
+        );
+        assert_eq!(typed_prompt("compare these @"), "compare these");
+        assert_eq!(typed_prompt("  plain words "), "plain words");
     }
 
     #[test]

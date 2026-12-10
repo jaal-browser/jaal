@@ -300,7 +300,7 @@ impl ThreadView {
                                     .justify_between()
                                     .caption()
                                     .text_color(theme.ink_3)
-                                    .child("Exactly what left this device")
+                                    .child("The prompt and pages this run sent")
                                     .child(
                                         Button::ghost(
                                             SharedString::from(format!("copy-sent-{}", turn.run)),
@@ -333,6 +333,18 @@ impl ThreadView {
                 })
                 .into_any_element(),
         )
+    }
+
+    fn reply_blocks(&self, index: usize, reply: &str) -> Rc<Vec<markdown::Block>> {
+        let mut replies = self.replies.borrow_mut();
+        match replies.get(&index) {
+            Some((text, blocks)) if text == reply => blocks.clone(),
+            _ => {
+                let blocks = Rc::new(markdown::parse(reply));
+                replies.insert(index, (reply.to_owned(), blocks.clone()));
+                blocks
+            }
+        }
     }
 
     pub(super) fn turn(
@@ -411,7 +423,7 @@ impl ThreadView {
         if !turn.reply.is_empty() {
             column = column.child(reply::render(
                 &format!("{id}-reply"),
-                &markdown::parse(&turn.reply),
+                &self.reply_blocks(index, &turn.reply),
                 theme,
                 &on_link,
             ));

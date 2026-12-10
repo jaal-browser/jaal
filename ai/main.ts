@@ -217,7 +217,11 @@ const ingest = jsonLines((request) => {
       current.browserCalls.set(callId, { resolve, reject });
       send({ kind: "browser-request", id: callId, threadId, runId, call });
       void promise.then((value) => {
-        steps.learn(call, value);
+        // Step names are cosmetic; a result the engine already acted on
+        // must still reach the agent, so an odd result only loses a name.
+        try {
+          steps.learn(call, value);
+        } catch {}
         return normalizeBrowserToolResult(call, value);
       }).then(
         (value) => send({ kind: "outside-result", id: callId, threadId, runId, value }),

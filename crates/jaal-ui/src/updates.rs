@@ -128,34 +128,45 @@ impl Stage {
     }
 }
 
-/// Velopack reports one number for two kinds of download. Delta packages count from 0
-/// to 70 as each one finishes, 70 means Update.exe has started patching, and 100 means
-/// it is done. A full package counts its bytes from 5 to 100 and is then verified. A
-/// delta that fails falls back to the full package, which starts counting again.
+/// Velopack reports one number for two kinds of download. With N deltas it sends
+/// `i / N * 70` after delta i finishes, 70 when Update.exe starts patching and 100 when
+/// it is done. A full package counts its bytes from 5 to 100 and is then verified. When
+/// a delta fails, Velopack falls back to the full package and its count starts over,
+/// so any number off the delta sequence means a full download.
 struct Download {
-    delta: bool,
-    last: Option<i16>,
+    deltas: usize,
+    seen: usize,
 }
 
 impl Download {
-    fn new(delta: bool) -> Self {
-        Self { delta, last: None }
+    fn new(deltas: usize) -> Self {
+        Self { deltas, seen: 0 }
     }
 
     fn step(&mut self, value: i16) -> Stage {
-        let restarted = match self.last {
-            None => value != 0,
-            Some(last) => value < last,
-        };
-        if restarted {
-            self.delta = false;
+        if self.deltas > 0 {
+            let (finished, total) = (self.seen, self.deltas);
+            self.seen += 1;
+            let expected = match finished {
+                // Velopack's own float arithmetic, so the truncation matches.
+                _ if finished < total => ((finished as f64 / total as f64) * 70.0) as i16,
+                _ if finished == total => 70,
+                _ => 100,
+            };
+            if value == expected {
+                return match finished {
+                    _ if finished < total => Stage::Downloading(Some(
+                        i16::try_from((finished + 1) * 100 / total).unwrap_or(100),
+                    )),
+                    _ => Stage::Preparing,
+                };
+            }
+            self.deltas = 0;
         }
-        self.last = Some(value);
-        let done = if self.delta { 70 } else { 100 };
         match value {
-            _ if value >= done => Stage::Preparing,
+            100.. => Stage::Preparing,
             ..=0 => Stage::Downloading(None),
-            _ => Stage::Downloading(Some(value * 100 / done)),
+            _ => Stage::Downloading(Some(value)),
         }
     }
 }
@@ -167,8 +178,11 @@ fn download(
 ) -> Result<(), velopack::Error> {
     let version = &update.TargetFullRelease.Version;
     report(Stage::Downloading(None).describe(version));
-    let mut download =
-        Download::new(update.BaseRelease.is_some() && !update.DeltasToTarget.is_empty());
+    let mut download = Download::new(if update.BaseRelease.is_some() {
+        update.DeltasToTarget.len()
+    } else {
+        0
+    });
     let (send, values) = std::sync::mpsc::channel();
     std::thread::scope(|scope| {
         // Velopack drops the sender when it returns, which ends this loop.
@@ -298,7 +312,7 @@ impl crate::shell::Shell {
     }
 }
 
-/// Runs one check that `begin_update_check` started and returns whether an update is ready.
+/// The caller claims the check with `begin_update_check`; this releases it when the check ends.
 async fn run_check(
     shell: gpui::WeakEntity<crate::shell::Shell>,
     manual: bool,
@@ -338,12 +352,7 @@ pub(crate) fn watch(
     restart: Restart,
     cx: &mut gpui::App,
 ) {
-    let Ok(weak) = shell.update(cx, |shell, _, cx| {
-        shell.update_restart = restart;
-        cx.weak_entity()
-    }) else {
-        return;
-    };
+    let _ = shell.update(cx, |shell, _, _| shell.update_restart = restart);
     let mut delays = check_delays(first_run, args).peekable();
     if delays.peek().is_none() {
         return;
@@ -356,13 +365,18 @@ pub(crate) fn watch(
     cx.spawn(async move |cx| {
         for delay in delays {
             clock.timer(delay).await;
-            match weak.update(cx, |shell, cx| shell.begin_update_check(cx)) {
-                Ok(true) => {}
-                Ok(false) => continue,
+            // The window handle, unlike a weak entity, fails once the window closes.
+            let claimed = shell.update(cx, |shell, _, cx| {
+                shell.begin_update_check(cx).then(|| cx.weak_entity())
+            });
+            match claimed {
+                Ok(Some(weak)) => {
+                    if run_check(weak, false, cx).await {
+                        break;
+                    }
+                }
+                Ok(None) => {}
                 Err(_) => break,
-            }
-            if run_check(weak.clone(), false, cx).await {
-                break;
             }
         }
     })
@@ -381,8 +395,8 @@ mod tests {
         );
     }
 
-    fn stages(delta: bool, values: &[i16]) -> Vec<String> {
-        let mut download = Download::new(delta);
+    fn stages(deltas: usize, values: &[i16]) -> Vec<String> {
+        let mut download = Download::new(deltas);
         values
             .iter()
             .map(|value| download.step(*value).describe("0.1.0-alpha.5"))
@@ -392,7 +406,7 @@ mod tests {
     #[test]
     fn full_download_counts_bytes_then_prepares() {
         assert_eq!(
-            stages(false, &[5, 40, 95, 100]),
+            stages(0, &[5, 40, 95, 100]),
             [
                 "Downloading 0.1.0-alpha.5… 5%",
                 "Downloading 0.1.0-alpha.5… 40%",
@@ -403,37 +417,41 @@ mod tests {
     }
 
     #[test]
-    fn delta_download_prepares_while_update_exe_patches() {
+    fn delta_download_counts_finished_deltas_then_prepares_while_patching() {
         assert_eq!(
-            stages(true, &[0, 35, 70, 100]),
+            stages(3, &[0, 23, 46, 70, 100]),
             [
-                "Downloading 0.1.0-alpha.5…",
-                "Downloading 0.1.0-alpha.5… 50%",
+                "Downloading 0.1.0-alpha.5… 33%",
+                "Downloading 0.1.0-alpha.5… 66%",
+                "Downloading 0.1.0-alpha.5… 100%",
                 "Preparing update…",
                 "Preparing update…",
             ]
         );
+        assert_eq!(stages(7, &[0, 10])[1], "Downloading 0.1.0-alpha.5… 28%");
     }
 
     #[test]
     fn failed_delta_falls_back_to_counting_the_full_download() {
         assert_eq!(
-            stages(true, &[0, 70, 5, 50, 100]),
+            stages(1, &[0, 70, 5, 70, 100]),
             [
-                "Downloading 0.1.0-alpha.5…",
+                "Downloading 0.1.0-alpha.5… 100%",
                 "Preparing update…",
                 "Downloading 0.1.0-alpha.5… 5%",
-                "Downloading 0.1.0-alpha.5… 50%",
+                "Downloading 0.1.0-alpha.5… 70%",
                 "Preparing update…",
             ]
         );
         assert_eq!(
-            stages(true, &[5, 70]),
+            stages(2, &[0, 5, 70]),
             [
+                "Downloading 0.1.0-alpha.5… 50%",
                 "Downloading 0.1.0-alpha.5… 5%",
-                "Downloading 0.1.0-alpha.5… 70%"
+                "Downloading 0.1.0-alpha.5… 70%",
             ]
         );
+        assert_eq!(stages(1, &[50])[0], "Downloading 0.1.0-alpha.5… 50%");
     }
 
     #[test]

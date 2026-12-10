@@ -1517,7 +1517,7 @@ impl Shell {
         if self.focus_rename
             && let Some((_, input, _)) = &self.renaming
         {
-            window.focus(&input.focus_handle(cx));
+            crate::focus_field(&input.focus_handle(cx), window);
             self.focus_rename = false;
         }
         let theme = self.theme.clone();

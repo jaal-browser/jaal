@@ -363,6 +363,7 @@ Tabs are `t1`, `t2` within a session. Actions read like `click e5`, `fill e2 "te
 
 - **CLI first.** Local coding agents get the CLI plus a short `SKILL.md`. `jaal mcp` serves hosts without a shell. Its tools are the eleven in section 4.
 - **`jaal skills install`** writes the skill and a turn-end hook that calls `jaal done`, as Codex's own browser plugin does.
+- **On the PATH.** The Windows release ships the command as `current\jaal-cli.exe`, because Velopack's launcher stub already owns `jaal.exe` in the install root. The launcher's install and update hooks copy it to `%LOCALAPPDATA%\jaal\bin\jaal.exe`, next to the profile and outside the Velopack root, and add that folder to the user's PATH; uninstall removes both. The copy keeps one path, so a running `jaal mcp` survives an update and keeps its pairing. When the old copy is running, the new one waits as `jaal.exe.new` until the next start. A new terminal then runs `jaal status`, Claude Code adds jaal with `claude mcp add --scope user jaal -- jaal mcp`, and Codex with `codex mcp add jaal -- jaal mcp`. `check-agent-cli` covers it on an installed release. The ZIP install leaves PATH alone, and `engine-windows.yml` packs the command only once the next engine batch adds `--cli` there.
 
 ### Transport and pairing
 

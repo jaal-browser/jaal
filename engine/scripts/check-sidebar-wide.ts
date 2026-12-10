@@ -5,7 +5,7 @@
 // over them crashed alpha.3 and alpha.4: GPUI measured each title again
 // under the wider width with its font runs still cut to the narrower one,
 // and DirectWrite sliced the title mid-character. Then a narrow window holds
-// the sidebar under its saved width so the page keeps 600 DIPs, and a wide
+// the sidebar under its saved width so the page keeps 400 DIPs, and a wide
 // one gives the saved width back.
 //
 // Needs a built engine and the UI library in out/Release. It never moves the
@@ -60,9 +60,10 @@ try {
   const scale = Number((await waitFor("the window's size", 30_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
   const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
   const px = (v: number) => Math.round(v * scale);
-  // Wide enough for the widest sidebar beside a 600 DIP page, whatever
-  // size the runner opened the window at.
-  ps("place", main.hwnd, 40, 40, px(1300), px(860));
+  // As wide as the screen allows. Depot's runners have an 800x600 screen,
+  // too narrow for 480 DIPs beside a 400 DIP page, so the expected widths
+  // follow the client width the window really got.
+  ps("place", main.hwnd, 0, 0, px(1300), px(860));
   await waitFor("the titles", 30_000, () => (readLog(log).match(/a😀a😀/g) ?? []).length >= titles.length);
   await sleep(1500);
   const find = () => sharedOverlayRequested()
@@ -74,43 +75,53 @@ try {
     const found = find();
     return found ? Math.round((found.rect.right - found.rect.left) / scale) : 0;
   };
+  const clientWidth = () => {
+    const client = rectOf(ps("client", main.hwnd));
+    return Math.round((client.right - client.left) / scale);
+  };
+  // theme::sidebar_max_width: 480 DIPs, less so the page keeps 400 beside
+  // its 8 DIP frame, never under the design's 236.
+  const cap = (client: number) => Math.min(480, Math.max(236, client - 408));
+  const wide = clientWidth();
+  const widest = cap(wide);
 
   // Wider in steps, each drag starting at the edge where the last ended:
   // every step measures each title under a wider width than before.
   let edge = 233;
   for (const step of [30, 30, 60, 60, 80]) {
-    ps("postdrag", find()!.hwnd, px(edge), px(400), px(edge + step), px(400));
-    await waitFor("the new width", 5_000, () => !alive() || width() >= Math.min(edge + step, 480) - 4).catch(() => false);
+    ps("postdrag", find()!.hwnd, px(edge), px(300), px(edge + step), px(300));
+    await waitFor("the new width", 5_000, () => !alive() || width() >= Math.min(edge + step, widest) - 4).catch(() => false);
     if (!alive()) break;
     edge = width() - 3;
   }
+  // The titles are only measured again if the sidebar really grew.
   record(
     "sidebar wide: dragging the sidebar wider over emoji titles keeps the browser running",
-    alive(),
-    alive() ? `sidebar ${width()} DIPs` : `the browser exited with code ${browser.exitCode}`,
+    alive() && width() >= 296,
+    alive() ? `sidebar ${width()} DIPs in a ${wide} DIP window` : `the browser exited with code ${browser.exitCode}`,
   );
-  await waitFor("the saved width", 5_000, () => saved() === 480).catch(() => false);
+  await waitFor("the saved width", 5_000, () => saved() === widest).catch(() => false);
   record(
-    "sidebar wide: the drag stops at 480 DIPs in a wide window",
-    alive() && width() === 480 && saved() === 480,
-    `sidebar ${width()} DIPs, saved ${saved()}`,
+    "sidebar wide: the drag stops where the page keeps 400 DIPs, at most 480",
+    alive() && width() === widest && saved() === widest,
+    `sidebar ${width()} DIPs, saved ${saved()}, expected ${widest} in a ${wide} DIP window`,
   );
   ps("print", main.hwnd, join(profile, "..", "wide.png"));
 
   if (alive()) {
-    // A 900 DIP client leaves 900 - 600 - 8 DIPs for the sidebar.
+    // A 700 DIP client leaves 700 - 400 - 8 DIPs for the sidebar.
     const outer = rectOf(ps("rect", main.hwnd));
     const client = rectOf(ps("client", main.hwnd));
-    ps("place", main.hwnd, 40, 40, px(900) + (outer.right - outer.left) - (client.right - client.left), px(860));
-    const narrow = await waitFor("the narrow sidebar", 5_000, () => width() === 292).catch(() => false);
+    ps("place", main.hwnd, 0, 0, px(700) + (outer.right - outer.left) - (client.right - client.left), px(560));
+    const narrow = await waitFor("the narrow sidebar", 5_000, () => width() === cap(700)).catch(() => false);
     record(
-      "sidebar wide: a narrow window holds the sidebar to what leaves the page 600 DIPs",
-      narrow === true && saved() === 480,
-      `sidebar ${width()} DIPs in a 900 DIP window, saved ${saved()}`,
+      "sidebar wide: a narrow window holds the sidebar to what leaves the page 400 DIPs",
+      widest > cap(700) && narrow === true && saved() === widest,
+      `sidebar ${width()} DIPs in a ${clientWidth()} DIP window, saved ${saved()}`,
     );
     ps("print", main.hwnd, join(profile, "..", "narrow.png"));
-    ps("place", main.hwnd, 40, 40, px(1300), px(860));
-    const back = await waitFor("the saved width again", 5_000, () => width() === 480).catch(() => false);
+    ps("place", main.hwnd, 0, 0, px(1300), px(860));
+    const back = await waitFor("the saved width again", 5_000, () => width() === widest).catch(() => false);
     record("sidebar wide: a wide window gives the saved width back", back === true, `sidebar ${width()} DIPs`);
   }
 } catch (error) {

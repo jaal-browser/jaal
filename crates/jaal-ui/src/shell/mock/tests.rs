@@ -159,7 +159,7 @@ fn unloaded_pin_stays_until_its_close_button_is_used(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_narrow_window_holds_the_sidebar_back_so_the_page_keeps_600_dips(cx: &mut TestAppContext) {
+fn a_narrow_window_holds_the_sidebar_back_so_the_page_keeps_400_dips(cx: &mut TestAppContext) {
     let (_mock, window) = browser(cx);
     let resize = |width: f32, cx: &mut TestAppContext| {
         VisualTestContext::from_window(window.into(), cx)
@@ -182,7 +182,7 @@ fn a_narrow_window_holds_the_sidebar_back_so_the_page_keeps_600_dips(cx: &mut Te
         })
         .unwrap();
     assert_eq!(width(cx), (480, 480));
-    resize(900., cx);
+    resize(700., cx);
     assert_eq!(width(cx), (292, 480));
     window
         .update(cx, |shell, _, cx| {

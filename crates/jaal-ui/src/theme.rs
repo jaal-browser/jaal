@@ -20,9 +20,9 @@ pub const SIDEBAR_MIN_WIDTH: i32 = SIDEBAR_WIDTH;
 /// The widest the sidebar gets in any window, as Zen stops its sidebar at
 /// a fixed width (`zen.view.sidebar-expanded.max-width`, 500 px).
 pub const SIDEBAR_MAX_WIDTH: i32 = 480;
-/// The narrowest the page gets beside a wide sidebar. Many sites switch to
-/// their phone layout below 600 DIPs.
-pub const PAGE_MIN_WIDTH: i32 = 600;
+/// The narrowest the page gets beside a wide sidebar: a phone's width, which
+/// every responsive site has a layout for.
+pub const PAGE_MIN_WIDTH: i32 = 400;
 pub const PAGE_FRAME: i32 = 8;
 pub const PAGE_RADIUS: f32 = 10.;
 
@@ -474,10 +474,10 @@ mod tests {
     #[test]
     fn the_sidebar_stops_at_480_dips_and_sooner_in_a_narrow_window() {
         assert_eq!(sidebar_max_width(1920), SIDEBAR_MAX_WIDTH);
-        assert_eq!(sidebar_max_width(1088), SIDEBAR_MAX_WIDTH);
-        assert_eq!(sidebar_max_width(1000), 392);
-        assert_eq!(sidebar_max_width(1000) + PAGE_MIN_WIDTH + PAGE_FRAME, 1000);
-        assert_eq!(sidebar_max_width(700), SIDEBAR_MIN_WIDTH);
+        assert_eq!(sidebar_max_width(888), SIDEBAR_MAX_WIDTH);
+        assert_eq!(sidebar_max_width(764), 356);
+        assert_eq!(sidebar_max_width(764) + PAGE_MIN_WIDTH + PAGE_FRAME, 764);
+        assert_eq!(sidebar_max_width(600), SIDEBAR_MIN_WIDTH);
         assert_eq!(sidebar_max_width(0), SIDEBAR_MIN_WIDTH);
     }
 }

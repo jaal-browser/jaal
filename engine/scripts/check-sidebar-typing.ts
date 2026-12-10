@@ -94,14 +94,18 @@ try {
     ps("postclick", main.hwnd, Math.round((right - left) * 0.7), Math.round((bottom - top) / 2));
   };
 
+  const pageHasKeyboard = async (name: string) => {
+    const focused = await waitFor("the page to have the keyboard", 5_000, () => {
+      const focused = keyboard();
+      return focused !== "0" && focused !== sidebar.hwnd && focused;
+    }).catch(() => keyboard());
+    record(`sidebar typing: ${name}`, focused !== "0" && focused !== sidebar.hwnd,
+      `focus ${focused}, sidebar ${sidebar.hwnd}`);
+  };
+
   ps("activatebehind", main.hwnd);
   readPage();
-  const onPage = await waitFor("the page to take the keyboard", 5_000, () => {
-    const focused = keyboard();
-    return focused !== "0" && focused !== sidebar.hwnd && focused;
-  }).catch(() => keyboard());
-  record("sidebar typing: a click on the page gives the page the keyboard",
-    onPage !== "0" && onPage !== sidebar.hwnd, `focus ${onPage}, sidebar ${sidebar.hwnd}`);
+  await pageHasKeyboard("a click on the page gives the page the keyboard");
 
   let before = current().length;
   await cleanup("Clean up");
@@ -115,6 +119,7 @@ try {
     ruleFocus === sidebar.hwnd, `keys go to ${ruleFocus}, sidebar ${sidebar.hwnd}`);
   await cleanup("Dev", before);
   await cleanup("Save rule", edit);
+  if (ruleFocus === sidebar.hwnd) await pageHasKeyboard("saving the rule gives the page the keyboard back");
   const reopen = current().length;
   await cleanup("Clean up");
   await cleanup("Clean up", reopen);
@@ -125,7 +130,7 @@ try {
   ps("print", main.hwnd, join(root, "cleanup.png"));
 
   readPage();
-  await sleep(500);
+  await pageHasKeyboard("a second click on the page gives the page the keyboard");
   before = current().length;
   ps("postdoubleclick", sidebar.hwnd, px(SPACE_LABEL.x) + offset.x, px(SPACE_LABEL.y) + offset.y);
   await line("ui: space editor target", before);

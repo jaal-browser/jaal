@@ -116,28 +116,66 @@ pub(crate) fn activate(window: &mut gpui::Window) {
     }
 }
 
-/// Gives a text field GPUI's focus and its window the keyboard. A view in a
-/// browser window is a child window, and Windows leaves the keyboard where
-/// it was when a child is clicked: without this, keys typed into the field
-/// would go to the page.
+/// Gives a text field GPUI's focus and its window the keyboard.
 pub(crate) fn focus_field(handle: &gpui::FocusHandle, window: &mut gpui::Window) {
     window.focus(handle);
-    activate(window);
+    take_keyboard(window);
+}
+
+/// Gives a view inside a browser window the keyboard. The view is a child
+/// window, and Windows leaves the keyboard where it was when a child is
+/// clicked: without this, keys typed into its fields go to the page. A
+/// top-level window (the mock) already has it, and activating one again
+/// would press Alt for GPUI's foreground workaround.
+pub(crate) fn take_keyboard(window: &mut gpui::Window) {
+    if is_child_window(window) {
+        activate(window);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn root_window(window: &gpui::Window) -> (*mut c_void, *mut c_void) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor};
+    let hwnd = native_view(window).as_ptr();
+    // SAFETY: a Win32 query on the GPUI window's own handle, on its thread.
+    (hwnd, unsafe { GetAncestor(hwnd, GA_ROOT) })
+}
+
+#[cfg(target_os = "windows")]
+fn is_child_window(window: &gpui::Window) -> bool {
+    let (hwnd, root) = root_window(window);
+    !root.is_null() && root != hwnd
 }
 
 #[cfg(target_os = "windows")]
 fn inside_active_window(window: &gpui::Window) -> bool {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor};
-    let hwnd = native_view(window).as_ptr();
-    // SAFETY: plain Win32 queries on the GPUI window's own handle, on its
-    // thread, which is the browser's UI thread.
-    let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
-    !root.is_null() && root != hwnd && root == unsafe { GetActiveWindow() }
+    // SAFETY: GPUI runs on the browser's UI thread, whose active window this
+    // reads.
+    is_child_window(window) && root_window(window).1 == unsafe { GetActiveWindow() }
+}
+
+/// Whether keys typed now go to this window.
+#[cfg(target_os = "windows")]
+pub(crate) fn has_keyboard(window: &gpui::Window) -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+    // SAFETY: reads the keyboard focus of this thread, GPUI's and the
+    // browser's UI thread.
+    native_view(window).as_ptr() == unsafe { GetFocus() }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_child_window(_: &gpui::Window) -> bool {
+    false
 }
 
 #[cfg(not(target_os = "windows"))]
 fn inside_active_window(_: &gpui::Window) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn has_keyboard(_: &gpui::Window) -> bool {
     false
 }
 

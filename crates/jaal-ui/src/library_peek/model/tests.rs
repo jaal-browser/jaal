@@ -297,3 +297,21 @@ fn only_a_file_finished_in_the_last_ten_minutes_is_new() {
     assert!(!is_new(&running, NOW));
     assert!(!is_new(&unknown, NOW));
 }
+
+#[test]
+fn downloads_split_into_today_and_earlier_only_when_both_are_there() {
+    let today = NOW - 3600;
+    let list = [
+        download(1, "new.pdf", (NOW - 60) as f64, DownloadState::Complete),
+        download(2, "old.pdf", (today - 60) as f64, DownloadState::Complete),
+    ];
+    let items = [Item::Download(1), Item::Download(2)];
+    assert_eq!(earlier_from(&items, &list, today), Some(1));
+    assert_eq!(earlier_from(&items[..1], &list, today), None);
+    assert_eq!(earlier_from(&items[1..], &list, today), None);
+    let unknown = [
+        download(1, "new.pdf", 0., DownloadState::Complete),
+        download(2, "old.pdf", (today - 60) as f64, DownloadState::Complete),
+    ];
+    assert_eq!(earlier_from(&items, &unknown, today), None);
+}

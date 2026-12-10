@@ -453,11 +453,23 @@ impl LibraryPeek {
 
     pub(super) fn render_list(&mut self, pane: Pane, cx: &mut Context<Self>) -> AnyElement {
         let snapshot = self.data.snapshot.clone();
-        let rows: Vec<AnyElement> = self
-            .items()
-            .iter()
-            .filter_map(|item| self.row(item, cx))
-            .collect();
+        let items = self.items();
+        let today_start = end_of_today() + 1 - 24 * 60 * 60;
+        let earlier = (pane == Pane::Downloads && self.query.trim().is_empty())
+            .then(|| model::earlier_from(&items, &snapshot.downloads, today_start))
+            .flatten();
+        let header =
+            |label: &'static str| ui::section_header(label, &snapshot.theme).into_any_element();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (index, item) in items.iter().enumerate() {
+            if earlier.is_some() && index == 0 {
+                rows.push(header("Today"));
+            }
+            if earlier == Some(index) {
+                rows.push(header("Earlier"));
+            }
+            rows.extend(self.row(item, cx));
+        }
         let explainer = match pane {
             Pane::Archive => {
                 "Tabs you close, and the ones jaal tidies away, wait here for 90 days."

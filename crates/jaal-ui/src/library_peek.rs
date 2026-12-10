@@ -579,6 +579,7 @@ impl LibraryPeek {
             Pane::Recent => vec![drag.into_any_element()],
             Pane::Downloads => vec![
                 drag.into_any_element(),
+                hint("Enter", "Open").into_any_element(),
                 hint("Ctrl C", "Copy the file").into_any_element(),
             ],
             Pane::Rewind => vec![hint("Ctrl Enter", "The full timeline").into_any_element()],

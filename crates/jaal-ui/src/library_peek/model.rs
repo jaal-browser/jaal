@@ -298,6 +298,27 @@ pub fn search(
     .collect()
 }
 
+/// Where the Downloads pane's "Earlier" starts, in its rows: the first
+/// download that started before `today_start`. `None` when the list is all
+/// one day, or when a start is unknown, as from engines before Dec 2026.
+pub fn earlier_from(items: &[Item], downloads: &[Download], today_start: i64) -> Option<usize> {
+    let started = |item: &Item| match item {
+        Item::Download(id) => downloads
+            .iter()
+            .find(|download| download.id == *id)
+            .map(|download| download.started),
+        _ => None,
+    };
+    let starts: Vec<f64> = items.iter().map(started).collect::<Option<_>>()?;
+    if starts.iter().any(|started| *started <= 0.) {
+        return None;
+    }
+    let first = starts
+        .iter()
+        .position(|started| *started < today_start as f64)?;
+    (first > 0).then_some(first)
+}
+
 /// Whether a finished download is recent enough to wear the new dot.
 /// Engines don't send when a download finished, so this counts from when
 /// it started.

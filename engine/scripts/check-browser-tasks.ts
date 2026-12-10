@@ -1,4 +1,4 @@
-﻿// Real-page browser tasks through a thread's tools: a link to another site,
+// Real-page browser tasks through a thread's tools: a link to another site,
 // slow search results, confirm(), a form in a frame, an ARIA combobox, a hover
 // menu, a new tab, going back, a virtualized list, shadow DOM and a large page.
 // The fake provider runs scripted plans (ai/browser-tasks-fixture.ts) five
@@ -75,13 +75,15 @@ async function main(sidecar: string) {
   rmSync(taskLog, { force: true });
   mkdirSync(join(profile, "jaal-ai"), { recursive: true });
   writeFileSync(join(profile, "jaal-ai", "settings.json"), JSON.stringify({ browserUse: true }));
-  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
+  // Chromium's own log, uploaded with the artifacts: the engine's last words
+  // when it goes down mid-task.
+  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, "--enable-logging=stderr", ...inBackground()], {
     env: {
       ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
       JAAL_UI_URL: "about:blank", JAAL_UI_LOG: log,
       JAAL_AI_BROWSER_TASKS: JSON.stringify({ a: sites.a, b: sites.b, log: taskLog, rounds: ROUNDS }),
     },
-    stdout: "ignore", stderr: "ignore",
+    stdout: "ignore", stderr: Bun.file(join(artifacts, "browser-stderr.log")),
   });
   const foreground = watchForeground(browser.pid, "browser tasks");
   try {

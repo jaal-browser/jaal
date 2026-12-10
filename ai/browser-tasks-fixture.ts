@@ -111,15 +111,21 @@ const tasks: Record<string, (call: Call, sites: Sites) => Promise<void>> = {
   },
 };
 
-/** Runs every task and returns one summary line per task. */
+// Leaving the lease's site crashes the engine until the engine batch ships,
+// so that task runs after every other one has its rounds.
+export const taskOrder = [...Object.keys(tasks).filter(name => name !== "cross-site"), "cross-site"];
+
+/** Runs the named tasks and returns one summary line per task. */
 export async function runBrowserTasks(
   call: (name: string, args: object) => Promise<{ isError?: boolean; text: string }>,
   sites: Sites,
   log: string,
   round: number,
+  names: string[],
 ) {
   const lines: string[] = [];
-  for (const [name, plan] of Object.entries(tasks)) {
+  for (const name of names) {
+    const plan = tasks[name];
     let calls = 0;
     const timed: Call = async (tool, args) => {
       const start = performance.now();

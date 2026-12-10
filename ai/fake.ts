@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { runBrowserTasks } from "./browser-tasks-fixture";
+import { runBrowserTasks, taskOrder } from "./browser-tasks-fixture";
 import { CLAUDE_MODELS, claudeProtocol } from "./claude";
 import { codexProtocol } from "./codex";
 import claudeFixture from "./fixtures/claude-reply.jsonl" with { type: "text" };
@@ -211,7 +211,9 @@ function taskDriver(sites: string, browserMcpUrl: string): ProviderDriver {
         emit({ kind: "session", nativeId: nativeId ?? "fixture-task-thread" });
         emit({ kind: "turn", turnId: "fixture-task-turn" });
         const lines = [];
-        for (let round = 1; round <= rounds; round++) lines.push(...await runBrowserTasks(call, { a, b }, log, round));
+        for (const name of taskOrder) {
+          for (let round = 1; round <= rounds; round++) lines.push(...await runBrowserTasks(call, { a, b }, log, round, [name]));
+        }
         emit({ kind: "delta", itemId: "fixture-tasks", text: ["Browser tasks finished.", ...lines].join("\n") });
         emit({ kind: "terminal", status: "completed" });
       })().catch(error => {

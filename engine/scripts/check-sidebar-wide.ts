@@ -1,10 +1,10 @@
 // `bun engine/scripts/check-sidebar-wide.ts`: the sidebar dragged wide.
 //
 // The tabs' titles mix ASCII with emoji, so a title cut anywhere but at its
-// end has a four-byte character near the cut. Dragging the sidebar wider
-// over them crashed alpha.3 and alpha.4: GPUI measured each title again
-// under the wider width with its font runs still cut to the narrower one,
-// and DirectWrite sliced the title mid-character. Then a narrow window holds
+// end has a four-byte character near the cut. alpha.3 and alpha.4 crashed
+// on them, at startup or when the sidebar was dragged wider: GPUI measured
+// a title again under a new width with its font runs still cut to the last
+// one, and DirectWrite sliced the title mid-character. Then a narrow window holds
 // the sidebar under its saved width so the page keeps 400 DIPs, and a wide
 // one gives the saved width back.
 //
@@ -58,7 +58,9 @@ const saved = () => {
 
 try {
   const scale = Number((await waitFor("the window's size", 30_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
-  const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
+  // alpha.4 already died here, laying out the titles at the first width.
+  const main = await waitFor("the browser window", 10_000, () => !alive() || topLevel(browser.pid).find((w) => w.owner === "0"));
+  if (main === true) throw new Error(`the browser exited with code ${browser.exitCode} before its window showed`);
   const px = (v: number) => Math.round(v * scale);
   // As wide as the screen allows. Depot's runners have an 800x600 screen,
   // too narrow for 480 DIPs beside a 400 DIP page, so the expected widths

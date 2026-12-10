@@ -331,8 +331,10 @@ impl Shell {
         task: Option<Id>,
         cx: &mut Context<Self>,
     ) {
-        if let Some(task) = task {
-            self.library.forget(task);
+        if let Some(task) = task
+            && self.library.forget(task).is_some()
+        {
+            self.save_library(cx);
         }
         self.reopen(space, Some(url.to_owned()), Reopen::Cleanup, cx);
     }

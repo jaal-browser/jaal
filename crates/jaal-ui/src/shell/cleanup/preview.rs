@@ -4,6 +4,8 @@ use crate::theme::space;
 /// A row in the list of what moved: a 14 px favicon and the title.
 const MOVE_ROW: f32 = 24.;
 const MOVE_HEADING: f32 = 24.;
+/// Why the tabs under a heading moved, one line per distinct reason.
+const MOVE_REASON: f32 = 16.;
 
 impl Shell {
     pub(in crate::shell) fn cleanup_result_docked(&self) -> bool {
@@ -48,7 +50,11 @@ impl Shell {
             Some(Panel::Confirm(rule, index)) => {
                 self.render_cleanup_rule_confirm(body, rule, *index, cx)
             }
-            Some(Panel::Loading(working)) => body.child(self.render_cleanup_working(*working)),
+            // Rule moves already made stay undoable while the model works.
+            Some(Panel::Loading(working)) => {
+                let body = body.child(self.render_cleanup_working(*working));
+                self.render_cleanup_receipt(body, cx)
+            }
             Some(Panel::Preview { source, moves }) => body
                 .child(
                     self.cleanup_head(
@@ -150,6 +156,8 @@ impl Shell {
             return body;
         }
         let details = matches!(self.cleanup.panel, Some(Panel::Details));
+        // Opening the list while the model works would end the run.
+        let working = matches!(self.cleanup.panel, Some(Panel::Loading(_)));
         let footer = div()
             .flex()
             .flex_none()
@@ -158,19 +166,21 @@ impl Shell {
             .gap(px(ui::GAP * 1.5))
             .when(receipt, |footer| {
                 footer
-                    .child(
-                        self.cleanup_button(
-                            "cleanup-details",
-                            if details {
-                                "Hide moves"
-                            } else {
-                                "See what moved"
-                            },
-                            cx,
-                            |shell, _, cx| shell.toggle_cleanup_details(cx),
+                    .when(!working, |footer| {
+                        footer.child(
+                            self.cleanup_button(
+                                "cleanup-details",
+                                if details {
+                                    "Hide moves"
+                                } else {
+                                    "See what moved"
+                                },
+                                cx,
+                                |shell, _, cx| shell.toggle_cleanup_details(cx),
+                            )
+                            .flex_none(),
                         )
-                        .flex_none(),
-                    )
+                    })
                     .child(
                         self.cleanup_button_styled(
                             "cleanup-undo",
@@ -417,6 +427,24 @@ impl Shell {
             };
             rows = rows.child(self.cleanup_group_heading(icon, name, entries.len()));
             y += MOVE_HEADING;
+            let mut reasons: Vec<&str> = Vec::new();
+            for item in &entries {
+                if !reasons.contains(&item.reason.as_str()) {
+                    reasons.push(&item.reason);
+                }
+            }
+            for reason in reasons {
+                rows = rows.child(
+                    div()
+                        .h(px(MOVE_REASON))
+                        .pl(px(22.))
+                        .caption()
+                        .text_color(self.theme.ink_3)
+                        .truncate()
+                        .child(reason.to_owned()),
+                );
+                y += MOVE_REASON;
+            }
             for item in entries {
                 y += MOVE_ROW;
                 below += usize::from(y > fold);

@@ -1,6 +1,6 @@
 //! The cleanup a click makes when the rules and the model leave Today as it
 //! was. A click always changes Today when it has two or more pages: copies
-//! and pages no one looked at for 12 hours go to the Library, pages from one
+//! and pages no one looked at for the auto-archive delay go to the Library, pages from one
 //! site share a folder, and when that changes nothing the pages go into one
 //! folder named for the day.
 
@@ -24,24 +24,31 @@ pub(super) enum Tidy {
 }
 
 pub(super) const DUPLICATE: &str = "Same page as another tab";
-pub(super) const IDLE: &str = "Not opened in 12 hours";
+pub(super) const IDLE: &str = "Not looked at in a while";
 const SAME_SITE: &str = "From the same site";
 const PUT_AWAY: &str = "Put away from Today";
 
 /// What happens to each tab, by its index in `tabs`. Tabs left out stay.
 pub(super) fn plan(tabs: &[TidyTab], day: &str) -> Vec<(usize, Tidy)> {
     let mut actions: Vec<(usize, Tidy)> = Vec::new();
+    // The copy that stays: one in front or playing, else one looked at
+    // within the auto-archive delay, else the first. A page whose copies are all idle
+    // goes entirely, as each copy would alone.
+    let rank = |tab: &TidyTab| u8::from(tab.keep) * 2 + u8::from(!tab.idle);
     let mut keeper: HashMap<&str, usize> = HashMap::new();
     for (index, tab) in tabs.iter().enumerate() {
-        let first = *keeper.entry(tab.page).or_insert(index);
-        if tab.keep && !tabs[first].keep {
+        let best = *keeper.entry(tab.page).or_insert(index);
+        if rank(tab) > rank(&tabs[best]) {
             keeper.insert(tab.page, index);
         }
     }
     for (index, tab) in tabs.iter().enumerate() {
+        if tab.keep {
+            continue;
+        }
         if keeper.get(tab.page) != Some(&index) {
             actions.push((index, Tidy::Archive(DUPLICATE)));
-        } else if tab.idle && !tab.keep {
+        } else if tab.idle {
             actions.push((index, Tidy::Archive(IDLE)));
         }
     }
@@ -78,13 +85,26 @@ fn site(host: &str) -> &str {
     if host.parse::<std::net::IpAddr>().is_ok() || !host.contains('.') {
         return host;
     }
+    // Second levels under a country code ("co.uk"), and hosts that give
+    // each customer a subdomain ("alice.github.io").
+    const COUNTRY_SECOND: [&str; 9] = ["co", "com", "ac", "gov", "org", "net", "edu", "ne", "or"];
+    const SHARED: [&str; 6] = [
+        "github.io",
+        "vercel.app",
+        "netlify.app",
+        "pages.dev",
+        "web.app",
+        "herokuapp.com",
+    ];
     let labels: Vec<&str> = host.split('.').collect();
     let count = labels.len();
-    let keep = if count >= 3 && labels[count - 1].len() == 2 && labels[count - 2].len() <= 3 {
-        3
-    } else {
-        2
-    };
+    let shared = SHARED.iter().any(|suffix| {
+        host.strip_suffix(suffix)
+            .is_some_and(|prefix| prefix.ends_with('.'))
+    });
+    let country =
+        count >= 3 && labels[count - 1].len() == 2 && COUNTRY_SECOND.contains(&labels[count - 2]);
+    let keep = if shared || country { 3 } else { 2 };
     let skip: usize = labels[..count.saturating_sub(keep)]
         .iter()
         .map(|label| label.len() + 1)
@@ -184,6 +204,28 @@ mod tests {
     }
 
     #[test]
+    fn a_page_keeps_one_open_copy_and_never_loses_a_kept_tab() {
+        let mut tabs = vec![
+            tab("https://example.org/a", "A"),
+            tab("https://example.org/a", "A"),
+            tab("https://example.org/b", "B"),
+            tab("https://example.org/b", "B"),
+        ];
+        tabs[0].idle = true;
+        tabs[2].keep = true;
+        tabs[3].keep = true;
+        assert_eq!(
+            plan(&tabs, "Dec 9"),
+            vec![
+                (0, Tidy::Archive(DUPLICATE)),
+                (1, Tidy::Folder("Example".into(), SAME_SITE)),
+                (2, Tidy::Folder("Example".into(), SAME_SITE)),
+                (3, Tidy::Folder("Example".into(), SAME_SITE)),
+            ]
+        );
+    }
+
+    #[test]
     fn unrelated_tabs_go_into_a_folder_for_the_day() {
         let tabs = [
             tab("https://github.com/a", "a"),
@@ -212,6 +254,8 @@ mod tests {
         assert_eq!(site("docs.github.com"), "github.com");
         assert_eq!(site("news.bbc.co.uk"), "bbc.co.uk");
         assert_eq!(site("127.0.0.1"), "127.0.0.1");
+        assert_eq!(site("docs.x.ai"), "x.ai");
+        assert_eq!(site("alice.github.io"), "alice.github.io");
         assert_eq!(
             folder_name(["Issues", "Pulls"].into_iter(), "github.com"),
             "Github"

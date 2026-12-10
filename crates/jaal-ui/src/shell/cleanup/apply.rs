@@ -125,8 +125,11 @@ impl Shell {
                 let row = self.row_for(tab)?;
                 let mut page = url::Url::parse(&row.url).ok()?;
                 page.set_fragment(None);
-                let idle = self.tracks.get(&tab).is_some_and(|track| {
-                    now - track.last_seen >= crate::library::ARCHIVE_AFTER_SECS
+                // The user's own auto-archive delay; Never archives nothing.
+                let idle = self.settings.archive.seconds().is_some_and(|seconds| {
+                    self.tracks
+                        .get(&tab)
+                        .is_some_and(|track| now - track.last_seen >= seconds)
                 });
                 let keep = Some(tab) == self.active || row.audible;
                 Some((candidate, page.into(), idle, keep))
@@ -196,6 +199,7 @@ impl Shell {
                     title: "Today is tidy".into(),
                     detail: Some(
                         match pages {
+                            _ if self.cleanup.ai_failed => "The model didn't answer",
                             0 => "No pages to sort",
                             1 => "One tab, nothing to sort",
                             _ => "Nothing needed moving",
@@ -322,7 +326,7 @@ impl Shell {
             detail: detail.or_else(|| {
                 self.cleanup
                     .ai_failed
-                    .then(|| "The model didn't answer, so jaal sorted by site".to_owned())
+                    .then(|| "The model didn't answer".to_owned())
             }),
             done: true,
         });
@@ -346,7 +350,7 @@ impl Shell {
             self.save_layout();
             self.cleanup.panel = None;
             self.cleanup.hint = false;
-            self.cleanup.status = Some(Status::info("Put back where they were"));
+            self.cleanup.status = Some(Status::info("Tabs are back in Today"));
             self.trace_cleanup_order("after undo", undo.source);
             log("ui: cleanup undone");
         }

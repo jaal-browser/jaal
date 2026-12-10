@@ -373,11 +373,13 @@ impl Shell {
         let height = f32::from(lift.size.height) * scale;
         // It rises off the row a little to the right and up, as the
         // design's `.row.drag` does, so the row's place shows under it.
+        // Over a row it arms, it steps in an indent and down as far, off the
+        // row's middle, so the row's ring and folder icon show above it.
         let t = lift_t.clamp(0., 1.);
         let step = drag::INDENT * self.fold_step(lift.fold.as_ref());
         let held = point(
             lift.pointer.x - lift.grab.x * scale + px(drag::LIFT_SHIFT.0 * t + step),
-            lift.pointer.y - lift.grab.y * scale + px(drag::LIFT_SHIFT.1 * t),
+            lift.pointer.y - lift.grab.y * scale + px(drag::LIFT_SHIFT.1 * t + step),
         );
         let origin = match onto {
             Some((place, k)) => held + (place - held) * k,
@@ -400,7 +402,7 @@ impl Shell {
             .when(!card.tile, |face| {
                 face.px(px(9.)).gap(px(9.)).rounded(px(10.))
             })
-            .bg(theme.raised)
+            .bg(theme.lifted)
             .shadow(lifted_shadow(theme, lift_t))
             .font_family(crate::theme::FONT)
             .text_size(px(super::sidebar_view::ROW_TEXT))
@@ -452,7 +454,7 @@ impl Shell {
                 .w(px(width - inset * 2.))
                 .h(px(height))
                 .rounded(px(10.))
-                .bg(theme.raised)
+                .bg(theme.lifted)
                 .opacity(1. - 0.3 * depth as f32)
                 .shadow(theme.raised_shadow.clone())
                 .into_any_element()

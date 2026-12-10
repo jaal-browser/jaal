@@ -235,6 +235,9 @@ pub struct Theme {
     /// sidebar, the active tab.
     pub raised: Rgba,
     pub raised_shadow: Vec<BoxShadow>,
+    /// A row carried in a drag: raised, but solid, so the rows it passes
+    /// over don't show through it.
+    pub lifted: Rgba,
     /// Level 3: the command bar's glass, its hairline edge and the shadow
     /// under it; menus use the same shadow.
     ///
@@ -337,6 +340,7 @@ impl Theme {
                     shadow(white(0.06), 0., 0., 0.5),
                     shadow(black(0.3), 1., 3., 0.),
                 ],
+                lifted: oklch(0.32, 0.012, h, 1.),
                 glass: oklch(0.25, 0.012, h, 0.76),
                 menu: oklch(0.27, 0.012, h, 0.98),
                 glass_edge: white(0.14),
@@ -378,6 +382,7 @@ impl Theme {
                     shadow(oklch(0.3, 0.03, h, 0.08), 0., 0., 0.5),
                     shadow(oklch(0.3, 0.03, h, 0.12), 1., 3., 0.),
                 ],
+                lifted: white(1.),
                 glass: oklch(0.985, 0.006, h, 0.74),
                 menu: oklch(0.985, 0.006, h, 0.98),
                 glass_edge: oklch(0.25, 0.03, h, 0.2),

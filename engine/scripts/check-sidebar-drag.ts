@@ -137,10 +137,13 @@ async function check(theme: "light" | "dark") {
     record(name("Ctrl+click selects three tabs"), selected === "3", `${selected ?? "no"} rows selected`);
     screenshot("selected");
 
-    ps("postright", hwnd(), px(X), px(TODAY_FIRST + 2 * ROW));
+    // The first selected row, so the menu opens below the pointer even in
+    // the Depot runner's 524 DIP window: from the third, its 159 DIPs pass
+    // the sidebar's bottom edge and it flips up over the rows.
+    ps("postright", hwnd(), px(X), px(TODAY_FIRST));
     await settle();
     screenshot("selection-menu");
-    ps("postclick", hwnd(), px(X), px(firstEntry(TODAY_FIRST + 2 * ROW)));
+    ps("postclick", hwnd(), px(X), px(firstEntry(TODAY_FIRST)));
     await settle();
     ps("postkey", hwnd(), "enter");
     await settle();

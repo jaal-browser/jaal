@@ -523,13 +523,7 @@ impl LibraryPeek {
     fn badge(&self, pane: Pane) -> Option<gpui::Div> {
         let theme = &self.data.snapshot.theme;
         let snapshot = &self.data.snapshot;
-        let quiet = |text: String| {
-            div()
-                .ml_auto()
-                .caption()
-                .text_color(theme.ink_3)
-                .child(text)
-        };
+        let quiet = |text: String| panes::rail_badge(text, theme.ink_3);
         match pane {
             Pane::Archive => {
                 let count = model::archive(&snapshot.library).len();
@@ -547,13 +541,7 @@ impl LibraryPeek {
                     })
                     .count();
                 if due > 0 {
-                    Some(
-                        div()
-                            .ml_auto()
-                            .caption()
-                            .text_color(theme.accent_ink)
-                            .child(format!("{due} today")),
-                    )
+                    Some(panes::rail_badge(format!("{due} today"), theme.accent_ink))
                 } else {
                     (!waiting.is_empty()).then(|| quiet(waiting.len().to_string()))
                 }

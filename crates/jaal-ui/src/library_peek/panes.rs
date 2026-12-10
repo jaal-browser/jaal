@@ -58,12 +58,22 @@ pub fn downloads_badge(list: &[Download], theme: &Theme) -> Option<Div> {
             (received + download.received, total + download.total)
         });
     (total > 0.).then(|| {
-        div()
-            .ml_auto()
-            .caption()
-            .text_color(theme.accent_ink)
-            .child(format!("{}%", (received / total * 100.).floor() as u32))
+        let percent = (received / total * 100.).floor() as u32;
+        rail_badge(format!("{percent}%"), theme.accent_ink)
     })
+}
+
+/// A rail item's badge, at the item's right end. It grows into the free
+/// space rather than taking an auto margin: Taffy 0.9 drops a row's gaps
+/// when any child has one, which pulls the label onto its icon.
+pub(super) fn rail_badge(text: String, color: impl Into<gpui::Hsla>) -> Div {
+    div()
+        .flex_1()
+        .flex()
+        .justify_end()
+        .caption()
+        .text_color(color)
+        .child(text)
 }
 
 /// A small text button at a row's end, such as "Wake now".

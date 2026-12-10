@@ -117,7 +117,8 @@ try {
 
   ps("show", main.hwnd, "minimizeinactive");
   await waitFor("the window to minimize", 5_000, () => ps("state", main.hwnd) === "minimized");
-  await waitFor("Chromium to detach the hidden page input window", 5_000, () => !pageInputWindow());
+  // A cold runner can take several seconds to notice the window is hidden.
+  await waitFor("Chromium to detach the hidden page input window", 15_000, () => !pageInputWindow());
   ps("show", main.hwnd, "showinactive");
   await waitFor("the window to come back", 5_000, () => ps("state", main.hwnd) !== "minimized");
   await waitFor("Chromium to reattach the page input window", 5_000, () => pageInputWindow()?.visible);

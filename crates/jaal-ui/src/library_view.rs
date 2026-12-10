@@ -352,8 +352,8 @@ impl LibraryView {
         cx.notify();
     }
 
-    /// A browser shortcut pressed here. Find searches the Library; the
-    /// shortcuts that act on the covered page do nothing.
+    /// The Library covers the page, so a shortcut that acts on the page
+    /// would change one the user can't see.
     fn run_shortcut(
         &mut self,
         shortcut: crate::shell::Shortcut,

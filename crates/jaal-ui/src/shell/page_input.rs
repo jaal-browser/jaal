@@ -97,10 +97,8 @@ unsafe extern "system" fn on_show(
     }
     // SAFETY: as above, a read of the window tree.
     let root = unsafe { GetAncestor(window, GA_ROOT) } as isize;
-    SHELLS.with_borrow(|shells| {
-        for shell in shells {
-            let _ = shell.unbounded_send(root);
-        }
+    SHELLS.with_borrow_mut(|shells| {
+        shells.retain(|shell| shell.unbounded_send(root).is_ok());
     });
 }
 

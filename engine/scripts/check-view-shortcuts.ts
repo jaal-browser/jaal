@@ -86,13 +86,18 @@ try {
 
   for (const view of views) {
     const newTab = await press(view, "ctrl", "t");
+    // A bar acts on the covered tab, so it takes the view's place.
     const composer = await logged("ui: command bar opened (NewTab)", newTab.before);
-    record(`view shortcuts: Ctrl+T in ${view.name} opens the composer`, composer, composer ? "opened" : "nothing opened");
+    const composerReplaced = await logged(view.closed, newTab.before);
+    record(`view shortcuts: Ctrl+T in ${view.name} opens the composer in its place`, composer && composerReplaced,
+      `${composer ? "opened" : "nothing opened"}, view ${composerReplaced ? "closed" : "still open"}`);
     if (composer) await closeBar(newTab.viewHwnd);
 
     const focusAddress = await press(view, "ctrl", "l");
     const address = await logged("ui: command bar opened (ThisTab)", focusAddress.before);
-    record(`view shortcuts: Ctrl+L in ${view.name} opens the address bar`, address, address ? "opened" : "nothing opened");
+    const addressReplaced = await logged(view.closed, focusAddress.before);
+    record(`view shortcuts: Ctrl+L in ${view.name} opens the address bar in its place`, address && addressReplaced,
+      `${address ? "opened" : "nothing opened"}, view ${addressReplaced ? "closed" : "still open"}`);
     if (address) await closeBar(focusAddress.viewHwnd);
 
     const restore = await press(view, "ctrl+shift", "t");

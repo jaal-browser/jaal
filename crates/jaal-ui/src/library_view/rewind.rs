@@ -15,8 +15,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, AppContext, Bounds, Context, Entity, FocusHandle, KeyBinding, Pixels, RenderImage,
-    Subscription, actions,
+    App, AppContext, Bounds, Context, Entity, FocusHandle, KeyBinding, NoAction, Pixels,
+    RenderImage, Subscription, actions,
 };
 
 use super::{LibraryView, Section, Snapshot};
@@ -34,6 +34,7 @@ mod timeline;
 use day::{DAY_MS, DayModel, midnight};
 
 const CONTEXT: &str = "Rewind";
+const RESTORE_CONTEXT: &str = "RewindRestore";
 /// Decoded captures kept in memory, about 26 MB at 640 by 430.
 const CAPTURES_KEPT: usize = 24;
 /// Visits on each side of a resting playhead decoded ahead of a key press.
@@ -72,6 +73,11 @@ pub(super) fn bind_keys(cx: &mut App) {
         KeyBinding::new("end", LastVisit, Some(CONTEXT)),
         KeyBinding::new("shift-enter", RestoreMoment, Some(CONTEXT)),
         KeyBinding::new("/", FocusRewindSearch, Some(CONTEXT)),
+        // The Restore name box sits inside the page's context, and its
+        // input binds neither key, so they would reach the page instead
+        // of the name.
+        KeyBinding::new("/", NoAction, Some(RESTORE_CONTEXT)),
+        KeyBinding::new("shift-enter", NoAction, Some(RESTORE_CONTEXT)),
     ]);
 }
 
@@ -90,7 +96,7 @@ pub struct RewindData {
     /// Each space's accent hue, which tints its stretches.
     pub hues: Vec<(Id, f32)>,
     /// A delete waiting out its Undo: hidden already.
-    pub deleting: Option<(i64, i64)>,
+    pub deleting: Vec<(i64, i64)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,15 +234,14 @@ pub fn megabytes(bytes: u64) -> String {
 fn read_day(
     profile: &Path,
     start: i64,
-    hide: Option<(i64, i64)>,
+    hide: &[(i64, i64)],
 ) -> rusqlite::Result<(DayModel, Option<u64>)> {
     let size = ["rewind.sqlite", "rewind.sqlite-wal"]
         .iter()
         .filter_map(|name| std::fs::metadata(profile.join("jaal-rewind").join(name)).ok())
         .map(|file| file.len())
         .sum::<u64>();
-    let hidden =
-        |visit: &DayVisit| hide.is_some_and(|(from, to)| (from..to).contains(&visit.start));
+    let hidden = |visit: &DayVisit| hidden(hide, visit.start);
     let Some(store) = Store::open_read(profile)? else {
         let empty = Day {
             visits: Vec::new(),
@@ -258,10 +263,14 @@ fn read_day(
         .collect();
     let mut earlier = store.visits(&missing)?;
     earlier.retain(|visit| !hidden(visit));
-    Ok((
-        DayModel::new(start, day, earlier),
-        (size > 0).then_some(size),
-    ))
+    let mut model = DayModel::new(start, day, earlier);
+    model.first = store.first_visit()?;
+    Ok((model, (size > 0).then_some(size)))
+}
+
+/// Whether a time falls in a delete still waiting out its Undo.
+fn hidden(deleting: &[(i64, i64)], at: i64) -> bool {
+    deleting.iter().any(|(from, to)| (*from..*to).contains(&at))
 }
 
 fn read_capture(profile: &Path, visit: i64) -> Option<Arc<RenderImage>> {
@@ -337,6 +346,9 @@ impl LibraryView {
             self.enter_rewind(cx);
         }
         if renamed {
+            // A failed request leaves its stretches unnamed and asks the
+            // shell to take them again.
+            self.request_names(cx);
             cx.notify();
         }
     }
@@ -355,8 +367,8 @@ impl LibraryView {
             self.day_read(start, at, DayModel::new(start, empty, Vec::new()), None, cx);
             return;
         };
-        let hide = self.data.rewind.deleting;
-        let read = cx.background_spawn(async move { read_day(&profile, start, hide) });
+        let hide = self.data.rewind.deleting.clone();
+        let read = cx.background_spawn(async move { read_day(&profile, start, &hide) });
         cx.spawn(async move |this, cx| {
             let read = read.await;
             let _ = this.update(cx, |view, cx| {
@@ -499,7 +511,8 @@ impl LibraryView {
             return;
         };
         let start = midnight(day.start + step * DAY_MS + DAY_MS / 2, self.rewind.offset);
-        if start <= self.rewind.today() {
+        let before_first = day.first.is_none_or(|first| start + DAY_MS <= first);
+        if start <= self.rewind.today() && !(step < 0 && before_first) {
             self.load_day(start, None, cx);
         }
     }
@@ -542,7 +555,7 @@ impl LibraryView {
         };
         let search = self.rewind.search;
         let policy = self.data.rewind.policy.clone();
-        let hide = self.data.rewind.deleting;
+        let hide = self.data.rewind.deleting.clone();
         let words = query.clone();
         let read = cx.background_spawn(async move {
             Store::open_read(&profile)
@@ -555,7 +568,7 @@ impl LibraryView {
                 })
                 .unwrap_or_default()
                 .into_iter()
-                .filter(|hit| !hide.is_some_and(|(from, to)| (from..to).contains(&hit.time)))
+                .filter(|hit| !hidden(&hide, hit.time))
                 .map(|hit| {
                     let (excerpt, marks) = marked(&hit.excerpt);
                     Hit {

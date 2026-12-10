@@ -267,7 +267,11 @@ impl LibraryView {
             .gap(px(space::S2))
             .child(line(
                 icons::LOCK,
-                "Kept on this computer, never sent anywhere",
+                if self.data.rewind.ai {
+                    "Kept on this computer. Your AI sees page titles, to name stretches"
+                } else {
+                    "Kept on this computer, never sent anywhere"
+                },
             ))
             .child(line(
                 icons::EYE_OFF,

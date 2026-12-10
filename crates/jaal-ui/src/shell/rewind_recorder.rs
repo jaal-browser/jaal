@@ -68,6 +68,9 @@ pub(super) struct Recorder {
 
 impl Shell {
     pub(super) fn rewind_event(&mut self, event: &Event, cx: &mut Context<Self>) {
+        if self.rewind.policy.is_none() {
+            self.run_leftover_rewind_deletes(cx);
+        }
         let policy = &self.settings.rewind;
         if self.rewind.policy.as_deref() != Some(policy) {
             let pause_changed = self

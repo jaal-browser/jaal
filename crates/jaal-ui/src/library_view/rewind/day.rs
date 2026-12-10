@@ -40,6 +40,8 @@ pub(in crate::library_view) struct DayModel {
     pub checkpoints: Vec<(i64, Vec<i64>)>,
     pub pauses: Vec<(i64, Option<i64>)>,
     pub stretches: Vec<Stretch>,
+    /// The earliest visit kept, on any day.
+    pub first: Option<i64>,
 }
 
 impl DayModel {
@@ -62,6 +64,7 @@ impl DayModel {
                 .map(|(_, at, visits)| (at, visits))
                 .collect(),
             pauses: day.pauses,
+            first: None,
         }
     }
 

@@ -270,7 +270,13 @@ impl LibraryView {
                 TextInputEvent::Cancel => this.close(cx),
             },
         )];
-        let view = crate::native_view(window);
+        // GPUI's test windows have no platform handle, and the mock engine
+        // never attaches a view.
+        let view = if engine.is_mock() {
+            jaal_engine::NativeView::from_raw(std::ptr::null_mut())
+        } else {
+            crate::native_view(window)
+        };
         let rewind = rewind::Rewind::new(cx);
         let mut library = LibraryView {
             shell,

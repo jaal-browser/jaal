@@ -15,10 +15,8 @@ use crate::text_input::TextInput;
 use crate::theme::{Theme, TypeScale, radius, size, space};
 
 mod icon_button;
-mod switch;
 
 pub use icon_button::IconButton;
-pub use switch::Switch;
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 

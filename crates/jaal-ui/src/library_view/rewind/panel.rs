@@ -10,7 +10,7 @@ use gpui::{
 
 use super::super::LibraryView;
 use super::day::{DayModel, duration};
-use super::{Hit, Popover, clock, now};
+use super::{Hit, Popover, RESTORE_CONTEXT, clock, now};
 use crate::icons;
 use crate::library;
 use crate::theme::{TypeScale, radius, size as sizes, space};
@@ -303,6 +303,7 @@ impl LibraryView {
                     .child(
                         ui::menu(theme)
                             .id("rewind-restore-confirm")
+                            .key_context(RESTORE_CONTEXT)
                             .mt(px(space::S2))
                             .w(px(RESTORE_WIDTH))
                             .p(px(space::S4))

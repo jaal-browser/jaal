@@ -27,8 +27,27 @@ pub(in crate::shell) struct RewindPage {
     /// visit.
     names: Rc<HashMap<i64, (String, String)>>,
     asked: HashSet<i64>,
-    /// A delete waiting out its toast, so Undo can still keep it.
-    deleting: Option<(i64, i64, Instant)>,
+    /// Deletes waiting out their toasts. Undo keeps the latest.
+    deleting: Vec<(i64, i64, Instant)>,
+}
+
+/// Stretches named per request: their names and lines fit the sidecar's
+/// 1,200-byte reply.
+const NAMED_AT_ONCE: usize = 6;
+
+/// Deletes not yet run, saved so a quit before the toast goes still runs
+/// them on the next start.
+fn pending_file(profile: &Path) -> PathBuf {
+    profile.join("jaal-rewind").join("pending-deletes.json")
+}
+
+fn run_delete(profile: &Path, start: i64, end: i64) -> Result<usize, String> {
+    if !profile.join("jaal-rewind").join("rewind.sqlite").is_file() {
+        return Ok(0);
+    }
+    Store::open(profile)
+        .and_then(|store| Ok(store.delete(Delete::TimeRange { start, end })?))
+        .map_err(|error| error.to_string())
 }
 
 fn now_ms() -> i64 {
@@ -116,7 +135,9 @@ impl Shell {
                 .rewind
                 .page
                 .deleting
-                .map(|(start, end, _)| (start, end)),
+                .iter()
+                .map(|(start, end, _)| (*start, *end))
+                .collect(),
         }
     }
 
@@ -155,7 +176,7 @@ impl Shell {
             Setting::RewindStorage => {
                 let size = self
                     .rewind_profile()
-                    .filter(|_| self.rewind.page.deleting.is_none())
+                    .filter(|_| self.rewind.page.deleting.is_empty())
                     .and_then(|profile| store_size(&profile));
                 Control::Button {
                     label: "Delete everything",
@@ -198,7 +219,8 @@ impl Shell {
     /// that offers Undo goes.
     pub fn delete_rewind(&mut self, start: i64, end: i64, what: String, cx: &mut Context<Self>) {
         let at = Instant::now();
-        self.rewind.page.deleting = Some((start, end, at));
+        self.rewind.page.deleting.push((start, end, at));
+        self.save_pending_deletes();
         log(&format!("ui: rewind deleting {what}"));
         self.show_toast(
             format!("Deleted {what}"),
@@ -215,31 +237,22 @@ impl Shell {
     }
 
     pub(in crate::shell) fn keep_rewind(&mut self, cx: &mut Context<Self>) {
-        self.rewind.page.deleting = None;
+        self.rewind.page.deleting.pop();
+        self.save_pending_deletes();
         self.push_library(cx);
         self.refresh_settings(cx);
     }
 
     fn finish_rewind_delete(&mut self, at: Instant, cx: &mut Context<Self>) {
-        let Some((start, end, _)) = self
-            .rewind
-            .page
-            .deleting
-            .take_if(|(_, _, when)| *when == at)
-        else {
+        let deleting = &mut self.rewind.page.deleting;
+        let Some(index) = deleting.iter().position(|(_, _, when)| *when == at) else {
             return;
         };
+        let (start, end, _) = deleting.remove(index);
         let Some(profile) = self.rewind_profile() else {
             return;
         };
-        let delete = cx.background_spawn(async move {
-            if !profile.join("jaal-rewind").join("rewind.sqlite").is_file() {
-                return Ok(0);
-            }
-            Store::open(&profile)
-                .and_then(|store| Ok(store.delete(Delete::TimeRange { start, end })?))
-                .map_err(|error| error.to_string())
-        });
+        let delete = cx.background_spawn(async move { run_delete(&profile, start, end) });
         cx.spawn(async move |this, cx| {
             let deleted = delete.await;
             let _ = this.update(cx, |shell, cx| {
@@ -247,9 +260,65 @@ impl Shell {
                     Ok(count) => log(&format!("ui: rewind deleted {count} visits")),
                     Err(error) => log(&format!("ui: could not delete from Rewind: {error}")),
                 }
+                // The store reuses a deleted visit's ID, and names are kept
+                // by their stretch's first visit.
+                shell.rewind.page.names = Rc::default();
+                shell.rewind.page.asked.clear();
+                shell.save_pending_deletes();
                 shell.push_library(cx);
                 shell.refresh_settings(cx);
             });
+        })
+        .detach();
+    }
+
+    fn save_pending_deletes(&self) {
+        let Some(profile) = self.rewind_profile() else {
+            return;
+        };
+        let file = pending_file(&profile);
+        let ranges: Vec<(i64, i64)> = self
+            .rewind
+            .page
+            .deleting
+            .iter()
+            .map(|(start, end, _)| (*start, *end))
+            .collect();
+        let saved = if ranges.is_empty() {
+            std::fs::remove_file(&file).or_else(|error| match error.kind() {
+                std::io::ErrorKind::NotFound => Ok(()),
+                _ => Err(error),
+            })
+        } else {
+            std::fs::create_dir_all(profile.join("jaal-rewind"))
+                .and_then(|()| std::fs::write(&file, json!(ranges).to_string()))
+        };
+        if let Err(error) = saved {
+            log(&format!(
+                "ui: could not save Rewind's pending deletes: {error}"
+            ));
+        }
+    }
+
+    /// Runs the deletes a quit left before their toasts went.
+    pub(in crate::shell) fn run_leftover_rewind_deletes(&self, cx: &mut Context<Self>) {
+        let Some(profile) = self.rewind_profile() else {
+            return;
+        };
+        cx.background_spawn(async move {
+            let file = pending_file(&profile);
+            let Ok(text) = std::fs::read_to_string(&file) else {
+                return;
+            };
+            let ranges: Vec<(i64, i64)> = serde_json::from_str(&text).unwrap_or_default();
+            for (start, end) in ranges {
+                if let Err(error) = run_delete(&profile, start, end) {
+                    log(&format!("ui: could not delete from Rewind: {error}"));
+                    return;
+                }
+            }
+            let _ = std::fs::remove_file(&file);
+            log("ui: rewind ran the deletes left from last time");
         })
         .detach();
     }
@@ -376,11 +445,15 @@ impl Shell {
                     .as_i64()
                     .is_some_and(|id| self.rewind.page.asked.insert(id))
             })
-            .take(20)
+            .take(NAMED_AT_ONCE)
             .collect();
         if stretches.is_empty() {
             return;
         }
+        let sent: Vec<i64> = stretches
+            .iter()
+            .filter_map(|stretch| stretch["id"].as_i64())
+            .collect();
         let reply = self
             .ai
             .send(self.cleanup_request("recap", json!({ "stretches": stretches })));
@@ -388,6 +461,11 @@ impl Shell {
             let reply = reply.await.ok().and_then(Result::ok);
             let _ = this.update(cx, |shell, cx| {
                 let Some(named) = reply.as_ref().and_then(|reply| reply["names"].as_array()) else {
+                    // Asked again on the next read: the sidecar may have
+                    // been busy with a thread's reply.
+                    for id in &sent {
+                        shell.rewind.page.asked.remove(id);
+                    }
                     log("ui: rewind kept its own stretch names");
                     return;
                 };

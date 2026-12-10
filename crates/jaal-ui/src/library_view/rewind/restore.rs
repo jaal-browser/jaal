@@ -126,11 +126,10 @@ impl LibraryView {
                 return;
             };
             let name = self.stretch_name(stretch).0;
-            (
-                stretch.start,
-                stretch.end + 1,
-                format!("{name} from Rewind"),
-            )
+            // Ends after the stretch's last visit started, not when it
+            // ended: a visit starting before that belongs to the next.
+            let last = day.visits[stretch.visits.end - 1].start;
+            (stretch.start, last + 1, format!("{name} from Rewind"))
         } else {
             let label = spoken_day(day.start / 1_000 + 1, self.rewind.offset);
             (

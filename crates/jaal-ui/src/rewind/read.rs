@@ -210,6 +210,13 @@ impl Store {
         })
     }
 
+    /// When the earliest visit kept started, which ends the days to go
+    /// back through.
+    pub fn first_visit(&self) -> rusqlite::Result<Option<i64>> {
+        self.0
+            .query_row("SELECT min(started_at) FROM visits", [], |row| row.get(0))
+    }
+
     /// Visits by ID, such as the ones a day's first checkpoint lists from
     /// the day before.
     pub fn visits(&self, ids: &[i64]) -> rusqlite::Result<Vec<DayVisit>> {

@@ -412,7 +412,11 @@ impl Shell {
             Setting::RewindRecord
             | Setting::RewindText
             | Setting::RewindCaptures
-            | Setting::RewindSkipped => self.change_rewind_setting(id, value, settings),
+            | Setting::RewindSkipped => {
+                let result = self.change_rewind_setting(id, value, settings);
+                self.push_library(cx);
+                result
+            }
             Setting::SidebarSide => {
                 self.set_sidebar_right(value == "right", cx);
                 Ok(())

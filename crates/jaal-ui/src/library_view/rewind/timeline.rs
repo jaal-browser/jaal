@@ -103,12 +103,7 @@ impl LibraryView {
                 }
             ),
         };
-        let first = self
-            .data
-            .rewind
-            .policy
-            .enabled_at
-            .is_some_and(|since| since >= day.start);
+        let first = day.first.is_none_or(|first| first >= day.start);
         let arrow = |id: &'static str, icon, label: &'static str, enabled: bool, step: i64| {
             div().when(!enabled, |arrow| arrow.opacity(0.35)).child(
                 IconButton::new(id, icon, label, theme).when(enabled, |button| {

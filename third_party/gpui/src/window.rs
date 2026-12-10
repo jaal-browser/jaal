@@ -756,6 +756,10 @@ impl Frame {
         self.deferred_draws.clear();
         self.tab_stops.clear();
         self.focus = None;
+        // jaal: upstream never clears these, so a selector drawn once stays
+        // in every later frame and a test can't see an element go away.
+        #[cfg(any(test, feature = "test-support"))]
+        self.debug_bounds.clear();
 
         #[cfg(any(feature = "inspector", debug_assertions))]
         {

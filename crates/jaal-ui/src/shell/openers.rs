@@ -11,7 +11,7 @@
 //! Chrome puts a reopened closed tab back at its old index, so the app
 //! counts the reopens it asks for. A link from another app, or a tab an
 //! extension opens, goes to the end, so when the active tab's run ends the
-//! strip, such a tab lands under it too.
+//! strip, such a tab lands under it too, unless the active tab is blank.
 
 use super::Shell;
 use crate::log;
@@ -87,6 +87,14 @@ impl Shell {
             return None;
         }
         let active = self.active?;
+        // A blank tab has no links, and the launch tab is blank and last,
+        // where every tab from outside the app lands.
+        if self
+            .row_for(active)
+            .is_none_or(|row| row.url.is_empty() || row.url == "about:blank")
+        {
+            return None;
+        }
         let at = self.strip.iter().position(|other| *other == active)?;
         let earlier = self.strip[at + 1..]
             .iter()

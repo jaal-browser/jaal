@@ -26,7 +26,8 @@ test("every repo file Rust code reads outside crates/ counts as a Rust input", (
     for (const [, literal] of readFileSync(join(REPO, file), "utf8").matchAll(/"((?:\.\.\/)+[^"]+)"/g)) {
       // include_str! resolves against the file, Path joins against the crate.
       for (const from of [dirname(file), crate]) {
-        const path = relative(REPO, join(REPO, from, literal));
+        // Git and rustInput name paths with "/", which Windows' relative() doesn't.
+        const path = relative(REPO, join(REPO, from, literal)).replaceAll("\\", "/");
         if (!path.startsWith("crates/") && !path.startsWith("target/") && existsSync(join(REPO, path))) outside.push(path);
       }
     }

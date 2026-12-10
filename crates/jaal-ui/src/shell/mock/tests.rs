@@ -348,6 +348,9 @@ fn a_dropped_tab_lands_from_where_the_card_was(cx: &mut TestAppContext) {
         panic!("expected two Today tabs");
     };
     let (top, bottom) = (Dragged::Tab(top), Dragged::Tab(bottom));
+    // The rows slide in as the window opens; measure them once they're in.
+    drawn_row(window, top, cx);
+    std::thread::sleep(std::time::Duration::from_millis(700));
     let place = drawn_row(window, top, cx);
     let press = drawn_row(window, bottom, cx).center();
     // Up past the top tab's middle, and 40 DIPs right of where it was

@@ -57,6 +57,10 @@
 #   win-input.ps1 postclick <hwnd> <x> <y> left click at client coordinates,
 #                                          posted to the window: no pointer move,
 #                                          no foreground change
+#   win-input.ps1 keyboardfocus <hwnd>     -> the window with keyboard focus in
+#                                          that window's thread, or 0
+#   win-input.ps1 activatebehind <hwnd>    makes the window its thread's active
+#                                          window without the foreground
 param([string]$Command, [string]$A, [string]$B, [string]$C, [string]$D, [string]$E, [string]$F)
 $ErrorActionPreference = "Stop"
 if (-not ('JaalWin' -as [type])) {
@@ -169,6 +173,40 @@ public static class JaalWin {
     inputs[0].Type = 1; inputs[0].Key.Scan = unit; inputs[0].Key.Flags = 0x0004;
     inputs[1].Type = 1; inputs[1].Key.Scan = unit; inputs[1].Key.Flags = 0x0004 | 0x0002;
     SendInput(2, inputs, Marshal.SizeOf(typeof(INPUT)));
+  }
+  [StructLayout(LayoutKind.Sequential)] public struct GUITHREADINFO {
+    public int Size, Flags;
+    public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+    public RECT CaretRect;
+  }
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
+  [DllImport("user32.dll")] static extern IntPtr SetActiveWindow(IntPtr h);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  // The window a key typed now goes to: its thread's keyboard focus.
+  public static IntPtr KeyboardFocus(IntPtr h) {
+    uint pid;
+    GUITHREADINFO info = new GUITHREADINFO();
+    info.Size = Marshal.SizeOf(info);
+    if (!GetGUIThreadInfo(GetWindowThreadProcessId(h, out pid), ref info)) return IntPtr.Zero;
+    return info.Focus;
+  }
+  // Makes the window its thread's active window, as when the person last
+  // used it, without the foreground: only the foreground thread's
+  // activation brings a window to the front.
+  public static bool ActivateBehind(IntPtr h) {
+    uint pid;
+    uint thread = GetWindowThreadProcessId(h, out pid);
+    uint self = GetCurrentThreadId();
+    if (!AttachThreadInput(self, thread, true)) return false;
+    try {
+      SetActiveWindow(h);
+    } finally {
+      AttachThreadInput(self, thread, false);
+    }
+    GUITHREADINFO info = new GUITHREADINFO();
+    info.Size = Marshal.SizeOf(info);
+    return GetGUIThreadInfo(thread, ref info) && info.Active == h;
   }
 }
 "@
@@ -612,6 +650,10 @@ public static class JaalMonitor {
       [void][JaalWin]::PostMessageW($h, 0x0102, [IntPtr][int]$unit, [IntPtr]1)  # WM_CHAR
       Start-Sleep -Milliseconds 15
     }
+  }
+  "keyboardfocus" { [long][JaalWin]::KeyboardFocus([IntPtr][long]$A) }
+  "activatebehind" {
+    if (-not [JaalWin]::ActivateBehind([IntPtr][long]$A)) { throw "window $A did not become its thread's active window" }
   }
   "postkey" {
     # A key without modifiers, by name (enter, esc, f3...).

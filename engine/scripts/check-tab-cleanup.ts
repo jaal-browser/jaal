@@ -37,10 +37,10 @@ function tallHeight(): number {
 }
 
 // One space and no matching rules: only the default cleanup can act. Two
-// sites (the fixture answers on 127.0.0.1 and localhost) and one copy.
+// sites, both mapped to the fixture by --host-resolver-rules, and one copy.
 const DEFAULT_PAGES = [
-  ["127.0.0.1", "Plan · Notes"], ["127.0.0.1", "Ideas · Notes"],
-  ["localhost", "Guide · Docs"], ["localhost", "Setup · Docs"], ["127.0.0.1", "Plan · Notes"],
+  ["notes.test", "Plan · Notes"], ["notes.test", "Ideas · Notes"],
+  ["docs.test", "Guide · Docs"], ["docs.test", "Setup · Docs"], ["notes.test", "Plan · Notes"],
 ] as const;
 const defaultUrl = ([host, title]: readonly [string, string]) =>
   `http://${host}:${fixture.port}/t/${encodeURIComponent(title)}`;
@@ -145,6 +145,7 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
     EXE, `--user-data-dir=${profile}`, devToolsFlag(profile),
     // Chrome reads the last --window-size, so this one wins over inBackground()'s.
     ...inBackground(), ...(windowHeight ? [`--window-size=780,${windowHeight}`] : []),
+    ...tidy ? ["--host-resolver-rules=MAP notes.test 127.0.0.1, MAP docs.test 127.0.0.1", "--no-proxy-server"] : [],
   ], {
     env: {
       ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,

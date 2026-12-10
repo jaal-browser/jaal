@@ -200,7 +200,7 @@ async function exercise(theme: "light" | "dark") {
     assert(!current().slice(before).includes("ui: command bar opened"));
 
     before = current().length;
-    await cleanup("Clean up");
+    await cleanup("Clean up options");
     await line("ui: cleanup menu toggled", before);
     await line("ui: cleanup control [Add a rule] ", before);
     await capture("cleanup-menu");
@@ -209,12 +209,15 @@ async function exercise(theme: "light" | "dark") {
     await line("ui: cleanup control [Dev] ", before);
     await capture("cleanup-rule");
     ps("postchars", sidebar.hwnd, "Fixture");
+    await capture("cleanup-rule-typed");
     await cleanup("Dev", before);
+    await cleanup("Next", edit);
+    await capture("cleanup-rule-next");
     await cleanup("Save rule", edit);
     const reopen = current().length;
-    await cleanup("Clean up");
-    await cleanup("Clean up", reopen);
-    await cleanup("Clean up now", reopen);
+    // Controls log their place as they paint, and the sidebar may not paint again
+    // after Save rule. Clean up has not moved since the editor opened.
+    await cleanup("Clean up", edit);
     await line("ui: cleanup applied 1 moves", reopen);
     await capture("cleanup-result");
 

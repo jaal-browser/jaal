@@ -15,6 +15,7 @@ struct Install {
     launcher: PathBuf,
     binaries: PathBuf,
     app_id: String,
+    command: crate::command::JaalCommand,
 }
 
 impl Install {
@@ -23,24 +24,37 @@ impl Install {
         let root = locator.get_root_dir();
         let id = locator.get_manifest_id();
         let title = locator.get_manifest_title();
-        let (name, profile) = if id == "jaal-browser" {
+        let (name, profile, bin, environment) = if id == "jaal-browser" {
             // Velopack removes its entire root on uninstall. The ZIP and
-            // Velopack installs share the profile outside that root.
+            // Velopack installs share the profile outside that root. The
+            // `jaal` command lives there too, out of reach of Velopack's
+            // update.
             let local = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is missing")?;
+            let jaal = PathBuf::from(local).join("jaal");
             (
                 "jaal".to_owned(),
-                PathBuf::from(local).join("jaal").join("User Data"),
+                jaal.join("User Data"),
+                jaal.join("bin"),
+                "Environment".to_owned(),
             )
         } else if id.starts_with("jaal-update-test-") {
-            (id, root.with_extension("profile"))
+            let environment = format!(r"Software\{id}\Environment");
+            let profile = root.with_extension("profile");
+            (id, profile, root.with_extension("bin"), environment)
         } else {
             return Err(format!("unexpected jaal package ID {id}").into());
         };
+        let binaries = locator.get_current_bin_dir();
         Ok(Self {
             name,
             profile,
             launcher: root.join(format!("{title}.exe")),
-            binaries: locator.get_current_bin_dir(),
+            command: crate::command::JaalCommand {
+                shipped: binaries.join(crate::command::SHIPPED),
+                bin,
+                environment,
+            },
+            binaries,
             app_id: locator.get_app_user_model_id(),
         })
     }
@@ -162,6 +176,14 @@ impl Install {
         remove(&class)
     }
 
+    /// The browser works without the command, so a failure here is logged
+    /// and the install goes on.
+    fn add_command(&self) {
+        if let Err(error) = self.command.install() {
+            eprintln!("jaal command: {error}");
+        }
+    }
+
     fn start_browser(&self) -> io::Result<()> {
         let mut profile = OsString::from("--user-data-dir=");
         profile.push(&self.profile);
@@ -203,17 +225,27 @@ pub fn launch() -> Result<(), Box<dyn std::error::Error>> {
         .on_after_install_fast_callback(|_| {
             install.repair_pins();
             hook(install.register());
+            install.add_command();
         })
         .on_after_update_fast_callback(|_| {
             install.repair_pins();
             hook(install.register());
+            install.add_command();
         })
-        .on_before_uninstall_fast_callback(|_| hook(install.unregister()))
+        .on_before_uninstall_fast_callback(|_| {
+            if let Err(error) = install.command.uninstall() {
+                eprintln!("jaal command: {error}");
+            }
+            hook(install.unregister());
+        })
         .run();
 
     install.start_browser()?;
     // The install and update hooks above repair pins too. A start catches
     // any they missed, once the browser is on its way.
     install.repair_pins();
+    if let Err(error) = install.command.finish_pending() {
+        eprintln!("jaal command: {error}");
+    }
     Ok(())
 }

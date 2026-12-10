@@ -34,6 +34,7 @@ The developer's decisions, with dates. Sections 1 to 11 fill in the rest.
 6. **Everything can be turned off**, and jaal still works and looks finished without AI (2026-12-07).
 7. **Tab cleanup just does it**, then shows a toast with Undo (2026-12-06).
 8. **Outside agents get one standing permission per agent**, set on a pairing card. A task card appears only for a request outside that permission. The AI lead decided this on 2026-12-07. It matches decision 7: routine work starts without a prompt and can be stopped.
+9. **A click on Clean up always cleans up** a Today of two or more pages (2026-12-09). Only an automatic run, or a Today of 0 or 1 pages, may say there was nothing to do.
 
 ## 1. Threads, spaces and profiles
 
@@ -362,6 +363,7 @@ Tabs are `t1`, `t2` within a session. Actions read like `click e5`, `fill e2 "te
 
 - **CLI first.** Local coding agents get the CLI plus a short `SKILL.md`. `jaal mcp` serves hosts without a shell. Its tools are the eleven in section 4.
 - **`jaal skills install`** writes the skill and a turn-end hook that calls `jaal done`, as Codex's own browser plugin does.
+- **On the PATH.** The Windows release ships the command as `current\jaal-cli.exe`, because Velopack's launcher stub already owns `jaal.exe` in the install root. The launcher's install and update hooks copy it to `%LOCALAPPDATA%\jaal\bin\jaal.exe`, next to the profile and outside the Velopack root, and add that folder to the user's PATH; uninstall removes both. The copy keeps one path, so a running `jaal mcp` survives an update and keeps its pairing. When the old copy is running, the new one waits as `jaal.exe.new` until the next start. A new terminal then runs `jaal status`, Claude Code adds jaal with `claude mcp add --scope user jaal -- jaal mcp`, and Codex with `codex mcp add jaal -- jaal mcp`. `check-agent-cli` covers it on an installed release. The ZIP install leaves PATH alone, and `engine-windows.yml` packs the command only once the next engine batch adds `--cli` there.
 
 ### Transport and pairing
 
@@ -414,8 +416,9 @@ jaal never stores the 1Password account password, never automates the extension'
 
 ## 7. Tab cleanup and grouping
 
-- A **Clean up** button sits next to Clear in Today. Its menu has Clean up now, Add a rule, Rules, and Auto clean (off, when Today passes 15 tabs, or every evening).
-- **It just does it.** Domain rules move tabs at once. The model's moves follow when they arrive. A toast says "Moved 12 · Undo · See what moved". One Undo restores spaces, folders, threads and order. "Show me first" is a setting, and any rule can be set to Ask first.
+- A **Clean up** button with a broom sits next to Clear in Today. A click cleans up. The chevron beside it opens Add a rule, Rules, Auto clean (off, when Today passes 15 tabs, or every evening) and Show me first.
+- **It just does it.** Domain rules move tabs at once. The model's moves follow when they arrive, while a broom sweeps in the card. The card then says "Moved 12 tabs to Dev · Undo · See what moved". One Undo restores spaces, folders, threads and order, and reopens archived tabs. "Show me first" is a setting, and any rule can be set to Ask first.
+- **The default cleanup.** When a click's rules and model move nothing, Clean up still acts on Today's pages, in this order: a copy of another open page and a page not opened within the user's auto-archive delay go to the Library's Archive (none when auto-archive is Never) (never the tab in front or one playing sound); two or more pages from one site go into a folder named for the site, reusing a folder of that name; if none of that applies, the pages go into one folder named for the day ("Dec 9"). The model is asked to group related tabs into a new folder in their own space when no other space fits, so with AI on the default runs only when the model finds nothing.
 
 ### Page context for every tab
 
@@ -456,6 +459,8 @@ Rewind is the Library's second section. It is opt-in, recorded per profile, and 
 
 Keys: Ctrl+Shift+H opens Rewind. Left and Right step one page visit. Shift steps one stretch. `/` focuses the box. Enter opens the page. Esc returns to now.
 
+Restore can't put back scroll positions yet: that needs the engine's one-shot scroll after load (A7b spec, "Store and engine additions"). The tab in front opens and the rest wait unloaded in the folder.
+
 ### What is recorded
 
 | Layer | What | Default when Rewind is on |
@@ -491,7 +496,7 @@ Never recorded: typed text, private windows, the Agent profile, tabs an agent is
 
 ## 9. With AI off
 
-AI is off until the user connects an account in setup or in Settings › AI. Setup has one optional screen for it, with Skip. Settings › AI has a main switch and one switch each for threads, browser use, AI in Clean up, Rewind's ask, and other apps. Rewind's recording has its own switch in the Library and doesn't need AI.
+AI is off until the user connects an account in setup or in Settings › AI. Setup has one optional screen for it, with Skip. Settings › AI has a main switch and one switch each for threads, browser use, AI in Clean up, and other apps. Rewind's recording has its own switch in the Library and in Settings › Rewind, which also holds page text, captures, skipped sites, asking Rewind, and the disk it uses with Delete everything. Recording doesn't need AI.
 
 | Place | With AI off |
 |---|---|
@@ -547,7 +552,7 @@ Each step ends with a check that passes or fails. "In flight" names work that st
 | A6 | Vault: `sign_in`, the picker, grants, sealing, the log | new, Opus | An agent signs in to a fixture site. A check tries every read path and the password appears in none. A lookalike origin gets `wrong_site`. |
 | A6b | 1Password: fill with the extension, the CLI path, one-time codes | new, Opus | With the extension, the user's fill resumes the thread. With `op`, a 1Password item appears in the picker and fills with its code. Neither value appears in any tool result. |
 | A7a | Rewind recorder, store, limits, and the three-day disk measurement | recorder and checks merged, #101, #126, #130. Three-day measurement pending | A scripted day of 300 visits is recorded. Skipped sites and password pages leave no text and no capture. The measured size is reported. |
-| A7b | Rewind page: timeline, moment view, restore. Spec: [a7b-rewind.md](design/2026-12-08/a7b-rewind.md) | design merged, #120. Build in flight | Scrubbing to Tuesday 3:40 PM shows that page and its tabs. Restore opens them in a new folder and Today is unchanged. Screenshots match the mockup in both themes. |
+| A7b | Rewind page: timeline, moment view, restore. Spec: [a7b-rewind.md](design/2026-12-08/a7b-rewind.md) | design merged, #120. Built in #162 and #160; week view, threads in a moment and scroll restore wait | Scrubbing to Tuesday 3:40 PM shows that page and its tabs. Restore opens them in a new folder and Today is unchanged. Screenshots match the mockup in both themes. |
 | A7c | Rewind ask and recaps | new, Sol | "What was I reading about TLBs?" returns the fixture page with its excerpt, and the thread shows exactly the excerpts sent. |
 | A8 | Remote callers and more providers | later | Chitti on the Mac mini runs a task in the laptop's jaal over Tailscale. |
 | A9 | AI off | done, #115, #117 | `check-ai-off` finds no `jaal-ai` process and no pipe, and each screen in section 9 shows no AI control and no gap. |

@@ -37,6 +37,9 @@ const pids = () => psCommand(
 ).split(/\s+/).filter(Boolean).map(Number);
 const capabilities = ["HKCU", "Software", "Clients", "StartMenuInternet", appId, "Capabilities"].join("\\");
 const registeredApps = "HKCU\\Software\\RegisteredApplications";
+// A test install puts its bin folder on this stand-in Path, never the real one.
+const environment = `HKCU\\Software\\${appId}\\Environment`;
+const bin = join(work, "install.bin");
 const testKeys = [
   `HKCU\\Software\\Clients\\StartMenuInternet\\${appId}`,
   `HKCU\\Software\\Classes\\${appId}HTML`,
@@ -68,6 +71,8 @@ function assertRegistration() {
   const handler = run(["reg", "query", `HKCU\\Software\\Classes\\${appId}HTML\\shell\\open\\command`, "/ve"], REPO).out;
   assert.ok(handler.includes(`"${launcher}" -- "%1"`), handler);
   for (const shortcut of shortcutPaths) assert.ok(existsSync(shortcut), `missing ${shortcut}`);
+  assert.ok(existsSync(join(bin, "jaal.exe")), "missing the jaal command in bin");
+  assert.ok(query(environment, "Path").out.includes(bin), "bin is not on the test install's Path");
 }
 
 async function waitForMemory() {
@@ -80,7 +85,7 @@ async function waitForMemory() {
 const release = resolve(process.env.JAAL_CARGO_RELEASE_DIR ?? join(REPO, "target", "release"));
 const pack = (version: string) => packWindowsUpdate({
   engine: OUT, ui: join(OUT, "jaal_ui.dll"), launcher: join(release, "jaal-launcher.exe"),
-  dest: feed, test: { appId, version },
+  cli: join(release, "jaal.exe"), dest: feed, test: { appId, version },
 });
 
 console.log(`Update acceptance evidence: ${evidence}`);
@@ -169,6 +174,8 @@ try {
     assert.ok(!run(["reg", "query", key], REPO, { allowFail: true }).ok, `${key} remains after uninstall`);
   }
   assert.ok(shortcutPaths.every((path) => !existsSync(path)), "shortcut remains after uninstall");
+  assert.ok(!query(environment, "Path").out.includes(bin), "bin stays on the Path after uninstall");
+  assert.ok(!existsSync(bin), "the jaal command stays after uninstall");
   assert.equal(readFileSync(marker, "utf8"), "acceptance profile\n");
   attemptedInstall = false;
   console.log("PASS Uninstall removes the test app, registration, and shortcuts and keeps the profile");
@@ -181,6 +188,7 @@ try {
     for (const key of testKeys) run(["reg", "delete", key, "/f"], REPO, { allowFail: true });
     for (const shortcut of shortcutPaths) rmSync(shortcut, { force: true });
   }
+  run(["reg", "delete", `HKCU\\Software\\${appId}`, "/f"], REPO, { allowFail: true });
   rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
   if (process.env.LOCALAPPDATA) {
     const updaterLog = join(process.env.LOCALAPPDATA, "velopack", `velopack_${appId}.log`);

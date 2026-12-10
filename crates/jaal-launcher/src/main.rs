@@ -1,6 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(windows)]
+mod command;
+#[cfg(windows)]
 mod pins;
 #[cfg(windows)]
 mod windows;

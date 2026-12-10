@@ -17,7 +17,7 @@ jaal-shared = { path = "../jaal-shared" }
 gpui = { version = "=0.2.2", default-features = false, features = ["runtime_shaders", "font-kit"] }
 # GPUI's own image types: a favicon from the engine becomes an image::Frame
 # inside a gpui::RenderImage. Use the same version as GPUI.
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
 raw-window-handle = "0.6"
 futures = "0.3"
 unicode-segmentation = "1.10"

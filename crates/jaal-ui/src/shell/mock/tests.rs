@@ -319,7 +319,9 @@ fn drawn_row(
     row: Dragged,
     cx: &mut TestAppContext,
 ) -> gpui::Bounds<gpui::Pixels> {
-    window.update(cx, |_, window, _| window.refresh()).unwrap();
+    window
+        .update(cx, |_, window, _| window.refresh())
+        .expect("the window is open");
     cx.run_until_parked();
     window
         .update(cx, |shell, _, _| {
@@ -329,7 +331,7 @@ fn drawn_row(
                 .borrow()
                 .drawn(crate::shell::drag_view::Mark::Row(row))
         })
-        .unwrap()
+        .expect("the window is open")
         .expect("the row is drawn")
 }
 

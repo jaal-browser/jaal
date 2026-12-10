@@ -179,6 +179,7 @@ impl Motion {
     /// Starts `mark`'s spring at `at`, a window position, when it is next
     /// drawn.
     pub(super) fn seed(&mut self, mark: Mark, at: Point<Pixels>) {
+        self.seeded.remove(&mark);
         self.seeds.insert(mark, (at, self.frame));
     }
 

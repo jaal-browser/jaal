@@ -68,11 +68,14 @@ pub(super) struct DragView {
     /// Dropped rows put their lifted look down over a moment.
     settling: HashMap<Dragged, Instant>,
     /// The card after a drop, fading in place unless the row it became
-    /// is drawn from where it was: rows that went to another space or into a
-    /// closed folder have no row here.
+    /// is drawn from where it was: a row that went to another space or into
+    /// a closed folder isn't drawn here.
     leaving: Option<(Lift, Instant, Option<Dragged>)>,
     /// A row that was armed for a folder, until its look fades.
     unfolded: Option<(Dragged, Instant)>,
+    /// Where the card goes while the rows rest on that row, measured before
+    /// a frame forgets where rows were.
+    fold_place: Option<Point<Pixels>>,
     live_until: Option<Instant>,
     /// How far the lists were scrolled and where the favorites were, as
     /// last logged.
@@ -250,6 +253,7 @@ impl Shell {
         }
         let live =
             self.drag.lift.is_some() || self.drag.live_until.is_some_and(|until| now < until);
+        self.drag.fold_place = self.fold_place();
         self.drag.motion.borrow_mut().begin_frame(live);
         if !self.selection.is_empty() {
             let order = self.row_order();
@@ -377,7 +381,7 @@ impl Shell {
             lift.pointer.y - lift.grab.y * scale + px(drag::LIFT_SHIFT.1 * t),
         );
         let step = self.fold_step(lift.fold.as_ref());
-        match self.fold_preview(lift.fold.as_ref()) {
+        match self.drag.fold_place {
             Some(place) if step != 0. => held + (place - held) * step,
             _ => held,
         }

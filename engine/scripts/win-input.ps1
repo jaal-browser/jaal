@@ -11,6 +11,7 @@
 #   win-input.ps1 place <hwnd> <x> <y> <w> <h>   moves and resizes the window
 #   win-input.ps1 show <hwnd> <minimize|maximize|restore>
 #   win-input.ps1 postclickseries <hwnd> <clickhwnd> <x> <y> <prefix> <n>   click, then n frames of hwnd
+#   win-input.ps1 postdragseries <hwnd> <x1,y1> <x2,y2> <prefix> <n> <hold-ms>   drag, filmed in n frames; up hold-ms after the moves (-1 keeps it down)
 #   win-input.ps1 state <hwnd>             -> minimized, maximized or normal
 #   win-input.ps1 foreground               -> the foreground window's handle
 #   win-input.ps1 workheight               -> the primary display's work area
@@ -557,6 +558,11 @@ public static class JaalMonitor {
       $g.ReleaseHdc($dc); $g.Dispose()
       $times += $clock.ElapsedMilliseconds
       $bmp.Save("$D-$i.png"); $bmp.Dispose()
+    }
+    if ($null -ne $still -and [int]$F -ge 0) {
+      # The frames ran out first: the button still goes up.
+      [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, (& $at $to[0] $to[1]))
+      $times += "up"
     }
     $times -join " "
   }

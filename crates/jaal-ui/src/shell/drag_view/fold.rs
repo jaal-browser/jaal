@@ -160,9 +160,11 @@ impl Shell {
 
     /// Where the card goes while the rows rest on an armed row: into the
     /// place under it, one indent in, where they will land, so the row's
-    /// ring, folder icon and title stay in sight.
-    pub(super) fn fold_preview(&self, fold: Option<&Fold>) -> Option<Point<Pixels>> {
-        let row = match fold.and_then(Fold::armed_row) {
+    /// ring, folder icon and title stay in sight. It reads where rows were
+    /// drawn, which only holds from prepaint until the next frame starts.
+    pub(super) fn fold_place(&self) -> Option<Point<Pixels>> {
+        let armed = self.folding();
+        let row = match armed {
             Some(row) => row,
             None => self.drag.unfolded?.0,
         };

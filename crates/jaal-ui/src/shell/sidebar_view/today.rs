@@ -121,10 +121,13 @@ impl Shell {
     pub(super) fn arrive(
         &self,
         row: gpui::Stateful<gpui::Div>,
-        key: impl Into<gpui::ElementId>,
         index: usize,
         dragged: Dragged,
     ) -> AnyElement {
+        let key: gpui::ElementId = match dragged {
+            Dragged::Tab(tab) => ("today-in", super::super::tab_element_id(tab)).into(),
+            Dragged::Node(id) | Dragged::Favorite(id) => ("node-in", id as usize).into(),
+        };
         let from = 14. * self.space_shift;
         let landing = self.drag.motion.borrow().landing(Mark::Row(dragged));
         row.with_animation(key, motion::arrive_row(index), move |row, t| {

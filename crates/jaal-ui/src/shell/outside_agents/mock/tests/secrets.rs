@@ -16,6 +16,16 @@ fn set(name: &str, host: Option<&str>) -> Request {
 
 /// A run driving `page`, with `actions` as its next call.
 fn act(shell: &mut Shell, page: &str, actions: Value, cx: &mut Context<Shell>) -> Tab {
+    act_leased(shell, None, page, actions, cx)
+}
+
+fn act_leased(
+    shell: &mut Shell,
+    lease: Option<jaal_engine::BrowserLease>,
+    page: &str,
+    actions: Value,
+    cx: &mut Context<Shell>,
+) -> Tab {
     drop(send(shell, "first", tabs(), cx));
     let (run, thread) = {
         let groups = shell.outside_groups();
@@ -26,6 +36,7 @@ fn act(shell: &mut Shell, page: &str, actions: Value, cx: &mut Context<Shell>) -
     };
     let tab = shell.tabs()[0].tab;
     let mut held = AgentTab::new(run.clone(), thread.clone());
+    held.lease = lease;
     held.page = Some((page.into(), String::new()));
     held.queue.push_back(json!({
         "id":"call", "runId":run, "threadId":thread,
@@ -133,6 +144,36 @@ fn a_handle_seals_the_tab_and_its_value_goes_no_further(cx: &mut TestAppContext)
             seals.page(tab, "https://example.com/#top", true);
             seals.page(tab, "https://example.com/home", false);
             assert!(!seals.is_sealed(tab));
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn a_handle_fills_between_the_actions_around_it(cx: &mut TestAppContext) {
+    let browser = paired(cx);
+    let window = browser.window;
+    let tab = window
+        .update(cx, |shell, _, cx| {
+            drop(send(shell, "first", set("KEY", None), cx));
+            let tab = shell.tabs()[0].tab;
+            let lease = jaal_engine::BrowserLease { tab, epoch: 1 };
+            let mut actions = fill("KEY");
+            let second = fill("KEY")[0].clone();
+            actions.as_array_mut().unwrap().push(second);
+            act_leased(shell, Some(lease), "https://example.com/", actions, cx)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    window
+        .update(cx, |shell, _, _| {
+            assert_eq!(shell.engine.vault_sealed(tab), Ok(true));
+            let requests = shell.ai.requests.as_ref().unwrap().borrow();
+            let answer = requests
+                .iter()
+                .find(|request| request["kind"] == "browser-result")
+                .expect("the batch was answered");
+            assert_eq!(answer["value"]["diffs"].as_array().map(Vec::len), Some(2));
+            assert_eq!(answer["value"]["stopped"], Value::Null);
         })
         .unwrap();
 }

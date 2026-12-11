@@ -2,11 +2,11 @@
 //! table, and checks exactly what crosses the C boundary.
 
 mod browser_service;
+mod site_data;
+mod vault;
 use super::*;
 use std::cell::RefCell;
 use std::sync::Mutex;
-
-mod site_data;
 
 // The fake engine's memory of the last calls. Tests run on many threads, so
 // each test serialises on LOCK and resets the record first.

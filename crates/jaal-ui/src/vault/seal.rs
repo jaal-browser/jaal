@@ -55,8 +55,11 @@ pub(crate) struct Seals {
 }
 
 impl Seals {
+    /// The engine's own seal, which it also ends.
     pub fn seal(&mut self, tab: Tab) {
-        self.tabs.entry(tab).or_default().sealed = true;
+        let seal = self.tabs.entry(tab).or_default();
+        seal.sealed = true;
+        seal.own = None;
     }
 
     /// Seals a tab whose `fields` are about to take a secret, until it
@@ -64,8 +67,11 @@ impl Seals {
     #[cfg_attr(not(windows), expect(dead_code, reason = "a Windows-only pipe"))]
     pub fn seal_until_left(&mut self, tab: Tab, url: &str, fields: Vec<String>) {
         let seal = self.tabs.entry(tab).or_default();
-        seal.sealed = true;
         seal.secret_refs.extend(fields);
+        if seal.sealed && seal.own.is_none() {
+            return;
+        }
+        seal.sealed = true;
         seal.own = Some(Own {
             url: url.to_owned(),
             loading: false,

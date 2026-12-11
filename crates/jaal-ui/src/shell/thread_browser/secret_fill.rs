@@ -129,11 +129,7 @@ pub(super) async fn run(
     for step in steps {
         last = match step {
             Step::Act(actions) => act(engine, lease, actions).await?,
-            Step::Fill { reference, value } => {
-                let text = value.reveal();
-                let fill = json!({"type":"fill", "ref":reference, "text":text});
-                act(engine, lease, vec![fill]).await?
-            }
+            Step::Fill { reference, value } => fill(engine, lease, &reference, &value).await?,
         };
         if let Some(Value::Array(step)) = last.get_mut("diffs").map(Value::take) {
             diffs.extend(step);
@@ -144,6 +140,31 @@ pub(super) async fn run(
     }
     last["diffs"] = diffs.into();
     Ok(last)
+}
+
+async fn fill(
+    engine: jaal_engine::Engine,
+    lease: BrowserLease,
+    reference: &str,
+    value: &SecretText,
+) -> Result<Value, Error> {
+    let (send, receive) = futures::channel::oneshot::channel();
+    let sent = engine.vault_fill_value(lease, reference, value.reveal(), move |result| {
+        let _ = send.send(result);
+    });
+    if sent == Err(Error::Unsupported) {
+        // An engine before ABI 1.30. Its `act` refuses a password field with
+        // "Use sign_in".
+        let fill = json!({"type":"fill", "ref":reference, "text":value.reveal()});
+        return act(engine, lease, vec![fill]).await;
+    }
+    sent?;
+    let status = receive.await.unwrap_or(Err(Error::Cancelled))?;
+    Ok(match status.as_str() {
+        // The seal hides what changed, so there is no diff to report.
+        "filled" => json!({"diffs":[{"upsert":[], "removed":[]}]}),
+        stopped => json!({"diffs":[], "stopped":stopped}),
+    })
 }
 
 async fn act(

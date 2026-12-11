@@ -26,6 +26,42 @@ pub(crate) struct Model {
     pub default: bool,
     #[serde(default)]
     pub small: bool,
+    /// The reasoning efforts the model takes, lowest first, by the
+    /// provider's own names ("low", "xhigh").
+    #[serde(default)]
+    pub efforts: Vec<String>,
+    #[serde(default, rename = "defaultEffort")]
+    pub default_effort: Option<String>,
+    /// Listed under "Show older models".
+    #[serde(default)]
+    pub legacy: bool,
+    #[serde(default)]
+    pub new: bool,
+}
+
+impl Model {
+    /// The effort a run sends: the picked one while the model takes it,
+    /// else the model's own default.
+    pub fn effort(&self, picked: Option<&str>) -> Option<String> {
+        picked
+            .filter(|effort| self.efforts.iter().any(|item| item == effort))
+            .map(str::to_owned)
+            .or_else(|| self.default_effort.clone())
+    }
+}
+
+/// An effort's name as the picker shows it.
+pub(crate) fn effort_label(effort: &str) -> String {
+    match effort {
+        "xhigh" => "Extra high".into(),
+        "minimal" => "Minimal".into(),
+        other => {
+            let mut chars = other.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(chars).collect()
+            })
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -39,6 +75,24 @@ pub(crate) struct Instance {
     pub detail: Option<String>,
     #[serde(default)]
     pub models: Vec<Model>,
+    /// The agent's own `/` commands and skills (`ai/provider.ts`).
+    #[serde(default)]
+    pub commands: Vec<AgentCommand>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum CommandKind {
+    Command,
+    Skill,
+}
+
+/// One `/` entry the agent reads when its name is typed.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub(crate) struct AgentCommand {
+    pub name: String,
+    pub description: String,
+    pub kind: CommandKind,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -69,7 +123,7 @@ impl ProviderList {
         })
     }
 
-    fn parse(bytes: &[u8]) -> Option<Self> {
+    pub(crate) fn parse(bytes: &[u8]) -> Option<Self> {
         serde_json::from_slice::<Self>(bytes)
             .ok()
             .filter(|list| list.version == 1)
@@ -236,6 +290,29 @@ mod tests {
                 {"id":"haiku","name":"Haiku","small":true}]}]}"#,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_run_sends_the_picked_effort_or_the_models_default() {
+        let list = ProviderList::parse(
+            br#"{"version":1,"checkedAt":1,"instances":[{"id":"claude","name":"Claude","status":"signedIn","models":[
+              {"id":"opus","name":"Opus 5.5","efforts":["low","medium","high","xhigh","max"],"defaultEffort":"medium"},
+              {"id":"claude-opus-5","name":"Opus 5","legacy":true}]}]}"#,
+        )
+        .unwrap();
+        let opus = &list.instances[0].models[0];
+        assert_eq!(opus.effort(Some("max")).as_deref(), Some("max"));
+        assert_eq!(opus.effort(None).as_deref(), Some("medium"));
+        assert_eq!(
+            opus.effort(Some("ultra")).as_deref(),
+            Some("medium"),
+            "an effort the model doesn't take falls back to its default"
+        );
+        let old = &list.instances[0].models[1];
+        assert!(old.legacy);
+        assert_eq!(old.effort(Some("high")), None);
+        assert_eq!(effort_label("xhigh"), "Extra high");
+        assert_eq!(effort_label("medium"), "Medium");
     }
 
     #[test]

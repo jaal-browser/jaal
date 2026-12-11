@@ -16,6 +16,15 @@ impl Shell {
         window.on_window_should_close(cx, move |_, _| engine.close_window(handle).is_err());
         window.focus(&self.focus_handle);
         self.mock_window_changed(window, cx);
+        // Made-up threads (ai/demo.rs), and one of them open when named.
+        #[cfg(feature = "mock")]
+        if let Ok(open) = std::env::var("JAAL_MOCK_AI") {
+            self.ai = crate::ai::Ai::demo(self.layout.active_space);
+            self.providers = Some(crate::ai::demo::providers());
+            if open != "1" {
+                self.reopen_thread(&open, cx);
+            }
+        }
     }
 
     pub(super) fn mock_window_changed(
@@ -85,7 +94,7 @@ impl Shell {
             .left(px(left))
             .right(px(right))
             .top(frame)
-            .bottom(frame)
+            .bottom(frame + px(self.agent_bar_room() as f32))
             .flex()
             .flex_col()
             .items_center()

@@ -93,7 +93,8 @@ pub enum Request {
     /// Keeps a value the caller may fill without seeing.
     SecretSet {
         name: String,
-        /// The one host `fetch` may send it to. Without it, page fields only.
+        /// The one host whose pages it fills and `fetch` sends it to. Without
+        /// it, the secret is never used.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         host: Option<String>,
         value: SecretText,

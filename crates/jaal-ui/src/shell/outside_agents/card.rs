@@ -1,18 +1,44 @@
 use super::*;
-use crate::theme::TypeScale;
+use crate::theme::{MONO, Theme, TypeScale};
 use gpui::{AnyElement, SharedString, div, prelude::*, px};
+
+/// The tallest a script's box grows before it scrolls.
+const CODE_HEIGHT: f32 = 240.;
 
 fn operation(request: &Request) -> String {
     let short = |text: &str| text.chars().take(140).collect();
     match request {
         Request::Exec { task, .. } => short(task),
         Request::Tool { name, .. } => format!("Run {name} in the Agent profile"),
-        Request::Repl { code, .. } => short(code),
         Request::SessionSteer { .. } => "Steer the outside session".into(),
         Request::SessionQueue { text, .. } => short(text),
         Request::SecretSet { name, .. } => short(&format!("Keep a secret named {name}")),
         _ => "Allow an outside request".into(),
     }
+}
+
+/// What the request will do. A script shows whole, so the user reads every
+/// line before approving it.
+fn request_detail(request: &Request, theme: &Theme) -> AnyElement {
+    let Request::Repl { code, .. } = request else {
+        return div()
+            .text_color(theme.ink_2)
+            .child(operation(request))
+            .into_any_element();
+    };
+    div()
+        .id("outside-repl-code")
+        .max_h(px(CODE_HEIGHT))
+        .overflow_y_scroll()
+        .p(px(6.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(theme.line)
+        .bg(theme.fill)
+        .font_family(MONO)
+        .text_color(theme.ink)
+        .child(code.replace('\t', "    "))
+        .into_any_element()
 }
 
 impl Shell {
@@ -34,11 +60,7 @@ impl Shell {
                     .text_color(theme.ink)
                     .caption()
                     .child(format!("Approve task for {}?", label(&client.executable)))
-                    .child(
-                        div()
-                            .text_color(theme.ink_2)
-                            .child(operation(&task.request)),
-                    )
+                    .child(request_detail(&task.request, theme))
                     .children(
                         [("Approve once", true), ("Refuse task", false)]
                             .into_iter()

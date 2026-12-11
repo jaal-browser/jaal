@@ -1,6 +1,6 @@
 // Drive the ABI through the release UI's loopback fixture hook. The browser
 // opens on a fresh profile with no remote debugging switch.
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -16,6 +16,14 @@ type Batch = { diffs: { upsert: Node[]; removed: string[] }[]; stopped?: string 
 const profile = profileDir("browser-service", "check");
 const log = join(dirname(profile), "check-ui.log");
 rmSync(log, { force: true });
+// What an approved agent download saves, without Chrome asking where.
+const downloads = join(dirname(profile), "check-downloads");
+rmSync(downloads, { recursive: true, force: true });
+mkdirSync(downloads, { recursive: true });
+mkdirSync(join(profile, "Default"), { recursive: true });
+writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify({
+  download: { default_directory: downloads, prompt_for_download: false, directory_upgrade: true },
+}));
 let nativeClicks = 0;
 let agentDown = false;
 let takeoverReady = false;
@@ -30,7 +38,7 @@ let step = "";
 let ordinaryWorkerRead = false;
 let workerRegistrationAt: number | undefined;
 let workerReadMs: number | undefined;
-const agents = new AgentGuards((prefix) => lines(prefix));
+const agents = new AgentGuards((prefix) => lines(prefix), downloads);
 const fixture = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,

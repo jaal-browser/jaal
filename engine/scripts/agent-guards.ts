@@ -1,15 +1,22 @@
 // The agent-guard steps of check-browser-service.ts: what a leased tab may
-// write, with several tabs of one site leased at once. The pages live on
+// write, with several tabs of one site leased at once, and what it may save
+// to the user's disk. The pages live on
 // http://localhost, away from the rest of the check on 127.0.0.1, so the
 // two share no service worker. crates/jaal-ui/src/agent_guard_check.rs runs
 // each command.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { record, waitFor } from "./accept";
 
 type Answer = { ok?: unknown; error?: string };
 type Approval = {
-  id: string; path: string; method: string; url: string; worker?: string;
+  id: string; kind: string; path: string; method: string; url: string; worker?: string;
   fields: { name: string; value: string }[];
+  file?: { name: string; size?: number; type: string; host: string };
+  outcome?: string; reason?: string;
 };
+
+const REPORT = "a report the agent asked for\n";
 
 const WORKER = `
   addEventListener("activate", event => event.waitUntil(clients.claim()));
@@ -23,6 +30,10 @@ const page = (tab: string) => `<!doctype html><title>Agent page ${tab}</title>
   <button id="later">Save later</button>
   <button id="worker">Save in worker</button>
   <button onclick="this.textContent = 'Marked'">Mark</button>
+  <a href="/agents/file/report.txt?token=secret">Get report</a>
+  <a href="/agents/file/second.txt">Get second</a>
+  <a href="/agents/file/setup.exe">Get setup</a>
+  <a href="/agents/file/tab.txt" target="_blank">Get in a tab</a>
   <script>
     const done = (name, ok) => fetch("/agents/result?" + new URLSearchParams({name, ok}));
     const write = name => fetch("/agents/write/" + name, {method: "POST", body: new URLSearchParams({note: name})})
@@ -35,7 +46,8 @@ const page = (tab: string) => `<!doctype html><title>Agent page ${tab}</title>
     void (async () => {
       for (;;) {
         const next = await (await fetch("/agents/next?tab=${tab}")).text();
-        if (next) await viaWorker(next);
+        if (next.startsWith("/")) location.href = next;
+        else if (next) await viaWorker(next);
       }
     })();
   </script>`;
@@ -61,9 +73,11 @@ export class AgentGuards {
   private readonly writes = new Map<string, number>();
   private readonly results = new Map<string, boolean>();
   private readonly queued = new Map<string, string>();
+  private readonly fetched = new Set<string>();
 
   /// `lines` gives the log lines that start with a prefix, without it.
-  constructor(private readonly lines: (prefix: string) => string[]) {}
+  /// The browser saves downloads in `folder`.
+  constructor(private readonly lines: (prefix: string) => string[], private readonly folder: string) {}
 
   /// The fixture's answer for a path of this check, or nothing.
   respond(request: Request): Promise<Response> | Response | undefined {
@@ -73,6 +87,14 @@ export class AgentGuards {
       const name = url.pathname.slice("/agents/write/".length);
       this.writes.set(name, (this.writes.get(name) ?? 0) + 1);
       return new Response(null, { status: 204 });
+    }
+    if (url.pathname.startsWith("/agents/file/")) {
+      const name = url.pathname.slice("/agents/file/".length);
+      this.fetched.add(name);
+      return new Response(REPORT, { headers: {
+        "content-type": name.endsWith(".exe") ? "application/x-msdownload" : "text/plain",
+        "content-disposition": `attachment; filename="${name}"`,
+      } });
     }
     switch (url.pathname) {
       case "/commands": return html(COMMANDS);
@@ -90,6 +112,11 @@ export class AgentGuards {
 
   async run(port: number) {
     const site = `http://localhost:${port}`;
+    await this.writesOfOneSite(site);
+    await this.downloads(site);
+  }
+
+  private async writesOfOneSite(site: string) {
     for (const tab of ["a", "b"]) {
       await this.command({ do: "open", tab, url: `${site}/agents/page?tab=${tab}` });
     }
@@ -135,6 +162,66 @@ export class AgentGuards {
       this.results.get("free") === true && this.writes.get("free") === 1, String(this.writes.get("free")));
   }
 
+  private async downloads(site: string) {
+    await this.command({ do: "open", tab: "files", url: `${site}/agents/page?tab=files` });
+    await this.untilReadable("files");
+
+    const report = await this.startDownload("files", "Get report", "report.txt");
+    await Bun.sleep(1_000);
+    record("agent downloads: one waits for the user with nothing on disk",
+      report.kind === "download" && report.file?.name === "report.txt" && report.file.host === "localhost" &&
+      report.file.size === REPORT.length && report.file.type === "text/plain" &&
+      !JSON.stringify(report).includes("secret") && this.saved().length === 0,
+      JSON.stringify({ report, saved: this.saved() }));
+    await this.command({ do: "resolve", tab: "files", id: report.id, approve: true });
+    const path = join(this.folder, "report.txt");
+    await waitFor("the approved download on disk", 15_000, () => existsSync(path));
+    record("agent downloads: an approved one is saved whole",
+      readFileSync(path, "utf8") === REPORT, this.saved().join(", "));
+
+    const second = await this.startDownload("files", "Get second", "second.txt");
+    await this.command({ do: "resolve", tab: "files", id: second.id, approve: false });
+    await this.command({ do: "click", tab: "files", name: "Get setup" });
+    const setup = await this.approval("files", "setup.exe", "file");
+    await Bun.sleep(1_000);
+    record("agent downloads: a denied one leaves nothing behind",
+      this.fetched.has("second.txt") && this.saved().join() === "report.txt", this.saved().join(", "));
+    const answer = await this.command({ do: "resolve", tab: "files", id: setup.id, approve: true });
+    record("agent downloads: a program is refused and can't be approved",
+      setup.outcome === "refused" && setup.reason === "program" && answer.error === "Gone" &&
+      !this.saved().includes("setup.exe"), JSON.stringify(setup));
+
+    const tab = await this.startDownload("files", "Get in a tab", "tab.txt");
+    record("agent downloads: one in a tab the page opened asks through the page's lease",
+      !this.saved().includes("tab.txt"), JSON.stringify(tab));
+    await this.command({ do: "resolve", tab: "files", id: tab.id, approve: true });
+    await waitFor("the download from the opened tab", 15_000, () => this.saved().includes("tab.txt"));
+
+    await this.command({ do: "open", tab: "direct", url: `${site}/agents/file/direct.txt` });
+    const direct = await this.approval("direct", "direct.txt", "file");
+    await this.command({ do: "resolve", tab: "direct", id: direct.id, approve: true });
+    await waitFor("the download an agent opened as a page", 15_000, () => this.saved().includes("direct.txt"));
+    await waitFor("its lease to end", 15_000, () => this.lines("agent ended direct").length > 0);
+    record("agent downloads: one opened as a page asks first, then its lease ends", true, JSON.stringify(direct));
+
+    await this.command({ do: "end", tab: "files" });
+    this.queued.set("files", "/agents/file/later.txt");
+    await waitFor("the page's own download after the lease", 15_000, () => this.fetched.has("later.txt"));
+    await Bun.sleep(1_500);
+    record("agent downloads: one the page starts after the lease is dropped, since nobody can be asked",
+      !this.saved().some((name) => name.startsWith("later")), this.saved().join(", "));
+  }
+
+  private async startDownload(tab: string, link: string, file: string): Promise<Approval> {
+    await this.command({ do: "click", tab, name: link });
+    return this.approval(tab, file, "file");
+  }
+
+  /// Files in the download folder, unfinished ones too.
+  private saved(): string[] {
+    return readdirSync(this.folder).sort();
+  }
+
   /// Runs one command and gives the engine's answer.
   private async command(command: { do: string; tab: string } & Record<string, unknown>): Promise<Answer> {
     const number = this.commands.push(command);
@@ -155,14 +242,14 @@ export class AgentGuards {
     }
   }
 
-  private approvals(tab: string, name: string): Approval[] {
+  private approvals(tab: string, name: string, kind = "write"): Approval[] {
     return this.lines(`agent approval ${tab} `)
       .map((text) => JSON.parse(text) as Approval)
-      .filter((approval) => approval.path === `/agents/write/${name}`);
+      .filter((approval) => approval.path === `/agents/${kind}/${name}`);
   }
 
-  private approval(tab: string, name: string): Promise<Approval> {
-    return waitFor(`the approval for ${name} in tab ${tab}`, 20_000, () => this.approvals(tab, name)[0]);
+  private approval(tab: string, name: string, kind = "write"): Promise<Approval> {
+    return waitFor(`the approval for ${name} in tab ${tab}`, 20_000, () => this.approvals(tab, name, kind)[0]);
   }
 
   /// Both long polls give up after a few seconds, before the server's idle limit.

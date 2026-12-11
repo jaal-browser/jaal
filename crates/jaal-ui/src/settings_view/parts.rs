@@ -188,6 +188,9 @@ impl SettingsView {
             .rounded(px(radius::MEDIUM))
             .bg(theme.surface)
             .shadow(theme.raised_shadow.clone())
+            // GPUI draws the shadow's half-pixel ring too faint to see on a
+            // dark page, so the tile takes a hairline there instead.
+            .when(theme.dark, |tile| tile.border_1().border_color(theme.line))
             .child(child)
     }
 

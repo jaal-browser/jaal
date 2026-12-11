@@ -41,7 +41,6 @@ pub mod sidebar_panel {
     pub const BUTTON_HEIGHT: f32 = 28.;
     pub const ROW_HEIGHT: f32 = 36.;
     pub const PREVIEW_HEIGHT: f32 = 224.;
-    pub const LIST_FADE_HEIGHT: f32 = 16.;
 }
 
 /// What the design's `system-ui` resolves to on Windows 11.
@@ -459,20 +458,6 @@ impl Theme {
                 card_outline: oklch(0.3, 0.03, h, 0.14),
             }
         }
-    }
-
-    /// Finished, as Clean up's check once it has moved the tabs: the mark's
-    /// color and the fill under it. Green stays put whatever the space's hue.
-    pub fn done(&self) -> (Rgba, Rgba) {
-        let (lightness, fill) = if self.dark {
-            (0.76, 0.16)
-        } else {
-            (0.55, 0.13)
-        };
-        (
-            oklch(lightness, 0.13, 155., 1.),
-            oklch(lightness, 0.13, 155., fill),
-        )
     }
 
     /// The theme `space` asks for.

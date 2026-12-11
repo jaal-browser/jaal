@@ -267,7 +267,6 @@ pub(crate) enum Setting {
     Theme,
     Transparency,
     SidebarSide,
-    SidebarWidth,
     Compact,
     Archive,
     NewTabs,
@@ -361,12 +360,6 @@ pub(crate) const ROWS: &[Row] = {
             section: Page::Appearance,
             label: "Sidebar side",
             keywords: "position left right",
-        },
-        Row {
-            id: SidebarWidth,
-            section: Page::Appearance,
-            label: "Sidebar width",
-            keywords: "size resize narrow wide",
         },
         Row {
             id: Compact,

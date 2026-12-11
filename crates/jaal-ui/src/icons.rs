@@ -40,8 +40,10 @@ pub const APP: &str = "icons/app.svg";
 pub const DOWN: &str = "icons/down.svg";
 pub const STAR: &str = "icons/space-star.svg";
 pub const SPARKLE: &str = "icons/sparkle.svg";
-/// Clean up's mark: a broom held at a slant, bristles down and left.
+/// Clean up's mark: a short broom, as on the landing page. Lucide's
+/// "brush-cleaning" (ISC).
 pub const BROOM: &str = "icons/broom.svg";
+pub const UNDO: &str = "icons/undo.svg";
 pub const LIST: &str = "icons/list.svg";
 pub const EYE: &str = "icons/eye.svg";
 pub const ARROW: &str = "icons/arrow.svg";
@@ -201,9 +203,12 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         SPARKLE => outline(
             r#"<path d="M6.5 3.5 7.6 6.4l2.9 1.1-2.9 1.1-1.1 2.9-1.1-2.9-2.9-1.1 2.9-1.1zM11.5 9.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>"#,
         ),
-        BROOM => outline(
-            r#"<path d="M13.5 2.5 9 7"/><path d="M7.6 6l2.4 2.4-2.6 5-4.8-4.8z"/><path d="M9.3 9.7 6.3 6.7M7.8 8.2 5 11"/>"#,
-        ),
+        BROOM => Some((
+            "0 0 24 24",
+            "2.1",
+            r#"<path d="m16 22-1-4M19 13.99a1 1 0 0 0 1-1V12a2 2 0 0 0-2-2h-3a1 1 0 0 1-1-1V4a2 2 0 0 0-4 0v5a1 1 0 0 1-1 1H6a2 2 0 0 0-2 2v.99a1 1 0 0 0 1 1M5 14h14l1.973 6.767A1 1 0 0 1 20 22H4a1 1 0 0 1-.973-1.233zM8 22l1-4"/>"#,
+        )),
+        UNDO => outline(r#"<path d="M5.5 3.5 2.5 6.5l3 3M2.5 6.5h7a3.5 3.5 0 0 1 0 7H7"/>"#),
         LIST => outline(r#"<path d="M6 4.5h7M6 8h7M6 11.5h7M3 4.5h.01M3 8h.01M3 11.5h.01"/>"#),
         EYE => outline(
             r#"<path d="M1.8 8s2.3-4.5 6.2-4.5S14.2 8 14.2 8s-2.3 4.5-6.2 4.5S1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.9"/>"#,
@@ -508,6 +513,7 @@ mod tests {
         CHECK,
         SPARKLE,
         BROOM,
+        UNDO,
         LIST,
         EYE,
         ARROW,

@@ -32,9 +32,10 @@ The developer's decisions, with dates. Sections 1 to 11 fill in the rest.
 4. **AI is the top priority and is built now** (2026-12-07). This replaces "timing waits".
 5. **Starting a thread** (2026-12-07): no new-tab page, a default model, type and press Ctrl+Enter, `@` adds several tabs and they indent under the thread.
 6. **Everything can be turned off**, and jaal still works and looks finished without AI (2026-12-07).
-7. **Tab cleanup just does it**, then shows a toast with Undo (2026-12-06).
+7. **Tab cleanup just does it** and offers Undo (2026-12-06). **Ask first** is the switch for people who want to see the moves before they happen (2026-12-10).
 8. **Outside agents get one standing permission per agent**, set on a pairing card. A task card appears only for a request outside that permission. The AI lead decided this on 2026-12-07. It matches decision 7: routine work starts without a prompt and can be stopped.
 9. **A click on Clean up always cleans up** a Today of two or more pages (2026-12-09). Only an automatic run, or a Today of 0 or 1 pages, may say there was nothing to do.
+10. **Clean up lives on Today's line** (2026-12-10). No card: the line shows the work, says what it did, and opens into the list of moves. The mark is the landing page's short broom, which sweeps while it works. Mockup: `docs/design/2026-12-10/cleanup-redesign/line.html`.
 
 ## 1. Threads, spaces and profiles
 
@@ -418,8 +419,9 @@ jaal never stores the 1Password account password, never automates the extension'
 
 ## 7. Tab cleanup and grouping
 
-- A **Clean up** button with a broom sits next to Clear in Today. A click cleans up. The chevron beside it opens Add a rule, Rules, Auto clean (off, when Today passes 15 tabs, or every evening) and Show me first.
-- **It just does it.** Domain rules move tabs at once. The model's moves follow when they arrive, while a broom sweeps in the card. The card then says "Moved 12 tabs to Dev · Undo · See what moved". One Undo restores spaces, folders, threads and order, and reopens archived tabs. "Show me first" is a setting, and any rule can be set to Ask first.
+- A **Clean up** button with a broom sits next to Clear in Today. A click cleans up. The chevron beside it opens Add a rule, Rules, Auto clean (off, when Today passes 15 tabs, or every evening), Ask first and Undo last clean up.
+- **It just does it.** Domain rules move tabs at once. The model's moves follow when they arrive. Meanwhile the broom sweeps on Today's line and the tabs glide to their folders. The line then says "Moved 12 to Dev" beside Undo for 30 seconds (10 minutes after an automatic run). A click on it opens the list of moves, each with Put back. One Undo restores spaces, folders, threads and order, and reopens archived tabs.
+- **Ask first.** With the switch on, the same list opens before anything moves, each tab with a tick. Clean up moves the ticked ones. The switch is in the options and under the list of moves, and any rule can ask on its own.
 - **The default cleanup.** When a click's rules and model move nothing, Clean up still acts on Today's pages, in this order: a copy of another open page and a page not opened within the user's auto-archive delay go to the Library's Archive (none when auto-archive is Never) (never the tab in front or one playing sound); two or more pages from one site go into a folder named for the site, reusing a folder of that name; if none of that applies, the pages go into one folder named for the day ("Dec 9"). The model is asked to group related tabs into a new folder in their own space when no other space fits, so with AI on the default runs only when the model finds nothing.
 
 ### Page context for every tab
@@ -545,7 +547,7 @@ Each step ends with a check that passes or fails. "In flight" names work that st
 | A1c | Settings › AI and the Claude Code provider | done, #103 | Settings lists both instances with status and account. A thread on Claude streams a reply. The space editor's model overrides the default. |
 | A1d | Ask latency | latency improvements merged, #100. Timing target pending | Ctrl+Enter to first token is within 2 s warm and 5 s cold, median of five runs, spread reported. |
 | A1e | Core v2: the event table, runtime requests, per-thread MCP config, tool limits, skills | new, Sol | A replayed Codex and a replayed Claude run both render steps and an approval. A thread's agent has no shell tool. A skill with `sites:` is listed only on its site. |
-| A2 | Tab cleanup with digests, rules and space instructions | done, #97, #131 | Clean up on 40 fixture tabs moves them, the toast's Undo restores the sidebar, a rule made from words matches the tabs it showed, and no tab under a thread moved. |
+| A2 | Tab cleanup with digests, rules and space instructions | done, #97, #131 | Clean up on 40 fixture tabs moves them, Undo restores the sidebar, a rule made from words matches the tabs it showed, and no tab under a thread moved. |
 | A4 | Browser use from threads: tools, approval held in the engine, receipts | done, #102 | A thread fills a fixture form, the submit waits for approval, Deny sends nothing, and the receipt says confirmed. |
 | A4b | Page format, net diffs, settle, `read`, `find`, budgets | done, #116 | The budget test passes. On F1 to F4 the scripted token totals meet section 4's targets, including half of Playwright MCP's. |
 | A4c | Live view: agent bar, overlay, sidebar status, Take over and Give back. Spec: [a4c-live-view.md](design/2026-12-08/a4c-live-view.md) | design merged, #118. Build in flight | In a real-browser screenshot the bar, cursor and highlight match the mockup in both themes, and the bar covers no page pixel. A click in the page pauses the agent within one action, and Give back resumes it with a diff. |

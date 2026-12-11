@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clean up, round 2: one line</title>
+<style>
+.sheet {
+  --h: 75; --ha: 42;
+  --chrome-top: oklch(0.932 0.014 var(--h));
+  --chrome-bottom: oklch(0.9 0.02 var(--h));
+  --ink: oklch(0.27 0.012 var(--h));
+  --ink-2: oklch(0.47 0.018 var(--h));
+  --ink-3: oklch(0.56 0.02 var(--h));
+  --fill: oklch(0.35 0.04 var(--h) / 0.085);
+  --fill-soft: oklch(0.35 0.04 var(--h) / 0.05);
+  --line: oklch(0.35 0.04 var(--h) / 0.14);
+  --line-strong: oklch(0.35 0.04 var(--h) / 0.26);
+  --accent: oklch(0.58 0.15 var(--ha));
+  --accent-ink: oklch(0.47 0.14 var(--ha));
+  --accent-fill: oklch(0.58 0.15 var(--ha) / 0.12);
+  --on-accent: #fff;
+  --raised: #fff;
+  --menu: oklch(0.985 0.004 var(--h));
+  --raised-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.12), 0 1px 2.5px oklch(0.3 0.04 var(--h) / 0.16);
+  --pop-shadow: 0 0 0 0.5px oklch(0.25 0.03 var(--h) / 0.2), 0 2px 6px oklch(0.25 0.03 var(--h) / 0.06), 0 14px 36px oklch(0.25 0.03 var(--h) / 0.14);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .22 0 0 0 0 .14 0 0 0 0 .08 0 0 0 .62 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --chrome: var(--grain),
+    radial-gradient(90% 60% at 100% 100%, oklch(0.87 0.07 calc(var(--ha) - 34) / 0.5), transparent 66%),
+    radial-gradient(90% 60% at 0% 100%, oklch(0.88 0.07 var(--ha) / 0.6), transparent 64%),
+    linear-gradient(180deg, var(--chrome-top), var(--chrome-bottom));
+  --sys: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font: 13.5px/20px var(--sys);
+  -webkit-font-smoothing: antialiased;
+}
+.sheet.dark {
+  --chrome-top: oklch(0.255 0.012 var(--h));
+  --chrome-bottom: oklch(0.225 0.014 var(--h));
+  --ink: oklch(0.94 0.008 var(--h));
+  --ink-2: oklch(0.78 0.012 var(--h));
+  --ink-3: oklch(0.64 0.014 var(--h));
+  --fill: oklch(0.9 0.02 var(--h) / 0.08);
+  --fill-soft: oklch(0.9 0.02 var(--h) / 0.05);
+  --line: oklch(0.9 0.02 var(--h) / 0.1);
+  --line-strong: oklch(0.9 0.02 var(--h) / 0.2);
+  --accent: oklch(0.68 0.14 var(--ha));
+  --accent-ink: oklch(0.76 0.12 var(--ha));
+  --accent-fill: oklch(0.68 0.14 var(--ha) / 0.18);
+  --on-accent: oklch(0.2 0.03 var(--ha));
+  --raised: oklch(0.34 0.012 var(--h));
+  --menu: oklch(0.285 0.012 var(--h));
+  --raised-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.4), 0 1px 2.5px oklch(0 0 0 / 0.4);
+  --pop-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 2px 6px oklch(0 0 0 / 0.2), 0 14px 36px oklch(0 0 0 / 0.35);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .18 -.06'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --chrome: var(--grain), linear-gradient(180deg, var(--chrome-top), var(--chrome-bottom));
+}
+* { box-sizing: border-box; }
+p, h2 { margin: 0; }
+.ic { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.fv { width: 16px; height: 16px; flex: none; display: block; border-radius: 3.6px; }
+.t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+
+.sheet { color: var(--foreground, var(--ink)); }
+h2 { font: 600 15px/20px var(--sys); margin: 0 0 4px; color: var(--foreground, #222); }
+.lead { margin: 0 0 12px; font-size: 13px; line-height: 19px; color: var(--muted-foreground, #666); }
+.sect { margin-top: 32px; }
+.live { display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 28px; align-items: start; }
+.ctl { margin-bottom: 18px; }
+.ctl > b { display: block; font-weight: 600; margin-bottom: 6px; color: var(--foreground, #222); }
+.ctl p { margin: 6px 0 0; font-size: 12.5px; line-height: 18px; color: var(--muted-foreground, #666); }
+.seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 9px; background: var(--muted, #eee); }
+.seg button { font: 500 13px/20px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: var(--muted-foreground, #666); cursor: pointer; }
+.seg button[aria-pressed=true] { background: var(--background, #fff); color: var(--foreground, #222); box-shadow: 0 1px 2px rgb(0 0 0 / .14); }
+.seg .ic { width: 14px; height: 14px; }
+.cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.cap { margin: 0; padding: 0 2px 5px; font-size: 12.5px; color: var(--muted-foreground, #666); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- The sidebar ---------- */
+.side { position: relative; height: 452px; padding: 4px 8px 0; border-radius: 12px; overflow: hidden; background: var(--chrome); box-shadow: 0 0 0 0.5px var(--line); color: var(--ink); font: 13.5px/20px var(--sys); user-select: none; }
+.side :where(button) { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+.side button:focus-visible, .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.space { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 12px; font-weight: 600; }
+.space .sw { width: 10px; height: 10px; border-radius: 3px; background: oklch(0.62 0.13 var(--ha)); margin: 0 3px; }
+.list { display: flex; flex-direction: column; gap: 2px; }
+.row { position: relative; display: flex; align-items: center; gap: 10px; height: 36px; flex: none; padding: 0 8px 0 12px; border-radius: 8px; overflow: hidden; }
+.row.on { background: var(--raised); box-shadow: var(--raised-shadow); overflow: visible; }
+.row .n { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.row .snd { width: 14px; height: 14px; color: var(--ink-3); }
+.fold svg.fi { width: 16px; height: 16px; flex: none; fill: currentColor; stroke: none; color: var(--ink-2); }
+@keyframes got { from { background: var(--accent-fill) } to { background: transparent } }
+.row.got { animation: got .9s ease-out; }
+.row.got .n { color: var(--accent-ink); font-weight: 600; }
+
+/* The line */
+.line { display: flex; align-items: center; gap: 4px; height: 28px; margin: 6px 0 2px; padding: 0 2px 0 12px; font-size: 12px; color: var(--ink-3); }
+.hr { flex: 1; min-width: 8px; height: 1px; margin: 0 6px; background: var(--line); position: relative; overflow: hidden; }
+@keyframes run { from { transform: translateX(-100%) } to { transform: translateX(260%) } }
+.hr.run::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 40%; background: linear-gradient(90deg, transparent, var(--accent), transparent); animation: run 1100ms cubic-bezier(.4,0,.2,1) infinite; }
+.side .act { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 6px; border-radius: 6px; white-space: nowrap; font-size: 12px; }
+.act .ic { width: 12px; height: 12px; }
+.side .act[data-a]:hover, .side .act.held { background: var(--fill); color: var(--ink); }
+.act.busy { color: var(--ink-2); }
+.act.busy .ic { color: var(--accent-ink); }
+/* The broom swings from the top of its handle, as a hand holds it. */
+@keyframes sweep { 0%, 100% { transform: translateX(-.8px) rotate(17deg) } 50% { transform: translateX(.8px) rotate(-17deg) } }
+.act.busy .ic { transform-origin: 50% 8%; animation: sweep 640ms cubic-bezier(.45,0,.55,1) infinite; overflow: visible; }
+.big.busy .ic { transform-origin: 50% 8%; animation: sweep 640ms cubic-bezier(.45,0,.55,1) infinite; color: var(--accent-ink); overflow: visible; }
+.act.sum { color: var(--ink-2); gap: 4px; margin-left: -6px; font-weight: 500; }
+.act.sum .ic { width: 10px; height: 10px; transition: transform .2s; }
+.act.sum.open .ic { transform: rotate(180deg); }
+.side .act.undo { color: var(--accent-ink); font-weight: 600; }
+.side .more { width: 18px; height: 22px; margin-left: -6px; border-radius: 6px; display: inline-grid; place-items: center; }
+.more .ic { width: 10px; height: 10px; }
+.side .more:hover, .side .more.held { background: var(--fill); color: var(--ink); }
+
+/* What opens under the line */
+.what { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .22s cubic-bezier(.2,.9,.3,1), opacity .15s; }
+.what.open { grid-template-rows: 1fr; opacity: 1; }
+.what > div { min-height: 0; overflow: hidden; }
+.box { margin: 2px 0 8px; padding: 4px; border-radius: 10px; background: var(--fill-soft); }
+.to { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; font-size: 12px; color: var(--ink-3); }
+.to svg { width: 12px; height: 12px; flex: none; }
+.to svg.fi { fill: currentColor; }
+.to:not(:first-child) { margin-top: 4px; }
+.mv { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 4px 0 8px; border-radius: 6px; font-size: 12.5px; text-align: left; }
+.mv .fv { width: 14px; height: 14px; }
+.mv:hover, .mv.held { background: var(--fill); }
+.side .back { display: none; height: 20px; padding: 0 6px; border-radius: 5px; font-size: 12px; color: var(--ink-2); }
+.mv:hover .back, .mv.held .back { display: inline-block; }
+.side .back:hover { background: var(--fill); color: var(--ink); }
+.ck { width: 14px; height: 14px; flex: none; margin-right: 4px; border-radius: 4px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
+.ck .ic { width: 10px; height: 10px; stroke-width: 2.2; }
+.mv.off .ck { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.mv.off .ck .ic { display: none; }
+.mv.off .t, .mv.off .fv { opacity: .5; }
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; margin-top: 4px; padding: 4px 4px 0 8px; height: 32px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-2); }
+.foot.go { justify-content: flex-end; height: 38px; padding: 6px 2px 2px; }
+.sw1 { width: 26px; height: 16px; border-radius: 8px; background: var(--line-strong); position: relative; transition: background .2s; }
+.sw1::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform .2s; }
+.sw1.on { background: var(--accent); } .sw1.on::after { transform: translateX(10px); }
+.side .btn { height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); }
+.side .btn:hover { background: var(--fill); }
+.side .btn.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: inset 0 .5px 0 rgb(255 255 255 / .35), 0 1px 2px oklch(0.4 0.12 var(--ha) / .4); }
+
+.menu { position: absolute; right: 8px; width: 188px; padding: 4px; border-radius: 10px; background: var(--menu); box-shadow: var(--pop-shadow); z-index: 4; }
+.menu .mi { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 30px; padding: 0 8px; border-radius: 6px; font-size: 12.5px; }
+.menu .mi:hover { background: var(--fill); }
+.menu hr { height: 1px; border: 0; margin: 4px 8px; background: var(--line); }
+
+.icons { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; }
+.icons .side { height: auto; padding: 0 12px 8px; }
+.big { display: grid; place-items: center; height: 84px; }
+.big .ic { width: 40px; height: 40px; stroke-width: 1.2; }
+.big .ic.l { stroke-width: 1.8; }
+.icons .line { padding: 0; margin: 0; }
+.icons p { margin: 8px 2px 0; font-size: 12.5px; line-height: 18px; color: var(--muted-foreground, #666); }
+.icons p b { color: var(--foreground, #222); font-weight: 600; }
+@media (max-width: 620px) { .live, .cols, .icons { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .hr.run::after, .act.busy .ic, .big.busy .ic { animation: none } .what { transition: none } .row.got { animation: none } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+    <symbol id="i-gather" viewBox="0 0 16 16"><path d="M2.5 8h11M5.4 2.4 8 5l2.6-2.6M5.4 13.6 8 11l2.6 2.6"/></symbol>
+    <symbol id="i-clear" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3.2c0-.4.3-.7.7-.7h1.6c.4 0 .7.3.7.7v1.3M4.5 4.5l.6 8c0 .6.5 1 1 1h3.8c.5 0 1-.4 1-1l.6-8"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.8 4.6c0-.9.7-1.6 1.6-1.6h2.7c.4 0 .8.2 1.1.5l.9 1h4.5c.9 0 1.6.7 1.6 1.6v5.8c0 .9-.7 1.6-1.6 1.6H3.4c-.9 0-1.6-.7-1.6-1.6z"/></symbol>
+    <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.8" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.2" cy="8" r=".6"/></symbol>
+    <symbol id="i-snd" viewBox="0 0 16 16"><path d="M2.5 6.2v3.6h2.4L8 12.5v-9L4.9 6.2zM10.6 5.6a3.4 3.4 0 0 1 0 4.8M12.4 3.9a5.8 5.8 0 0 1 0 8.2"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 16 16"><path d="M5.5 3.5 2.5 6.5l3 3M2.5 6.5h7a4 4 0 0 1 0 8H7"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+    <symbol id="i-down" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></symbol>
+    <symbol id="i-right" viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></symbol>
+    <symbol id="i-enter" viewBox="0 0 16 16"><path d="M12.5 3.5v4.2c0 .9-.7 1.6-1.6 1.6H3.5M6.5 6.3l-3 3 3 3"/></symbol>
+    <symbol id="fv-yt" viewBox="0 0 16 16"><rect x="0" y="2.5" width="16" height="11" rx="3.2" fill="#ff0033"/><path d="M6.4 5.4v5.2L10.9 8z" fill="#fff"/></symbol>
+    <symbol id="fv-fl" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.6" fill="#1a73e8"/><path d="M3.4 9.4 12.6 4.8c.6-.3 1.1.3.7.8L9.4 9.7l-.2 2.6-1.4-1.9-2.4 1z" fill="#fff"/></symbol>
+  
+<symbol id="i-short" viewBox="0 0 24 24"><path stroke-width="2.1" d="m16 22-1-4M19 13.99a1 1 0 0 0 1-1V12a2 2 0 0 0-2-2h-3a1 1 0 0 1-1-1V4a2 2 0 0 0-4 0v5a1 1 0 0 1-1 1H6a2 2 0 0 0-2 2v.99a1 1 0 0 0 1 1M5 14h14l1.973 6.767A1 1 0 0 1 20 22H4a1 1 0 0 1-.973-1.233zM8 22l1-4"/></symbol>
+<symbol id="i-check" viewBox="0 0 16 16"><path d="m3.6 8.4 2.8 2.8 6-6.4"/></symbol>
+<symbol id="i-box" viewBox="0 0 16 16"><path d="M2.5 3h11v3h-11zM3.5 6v6.2c0 .5.4.8.8.8h7.4c.4 0 .8-.3.8-.8V6M6.5 8.8h3"/></symbol>
+</defs></svg>
+
+<div class="sheet light" id="root">
+  <h2>Try it: click Clean up</h2>
+  <p class="lead">The line does everything. It runs while it works, then says what it did. Click the result to open it.</p>
+  <div class="live">
+    <div id="live"></div>
+    <div>
+      <div class="ctl"><b>When you click Clean up</b><div class="seg" data-k="ask"><button data-v="0">Just do it</button><button data-v="1">Ask first</button></div>
+        <p id="modehint"></p></div>
+      <div class="ctl"><b>Look</b><div class="seg" data-k="dark"><button data-v="0">Light</button><button data-v="1">Dark</button></div></div>
+      <div class="ctl"><div class="seg"><button id="reset">Start over</button></div></div>
+    </div>
+  </div>
+
+  <div class="sect"><h2>Both ways use the same line and the same list</h2>
+    <p class="lead">Just do it lists the moves after, each with Put back. Ask first lists them before, each with a tick.</p>
+    <div id="frames"></div></div>
+
+  <div class="sect"><h2>The broom, sweeping</h2>
+    <p class="lead">It swings from the top of its handle while tabs move, and stops when the line says what it did.</p>
+    <div class="icons" id="icons"></div></div>
+</div>
+
+<script>
+const FAV = { rust: "../../reference/fav/rust-lang.org.png", mdn: "../../reference/fav/developer.mozilla.org.png", gh: "../../reference/fav/github.com.png", vc: "../../reference/fav/vercel.com.png" };
+const TABS = [
+  { id: 1, f: "rust", t: "Vec in std::vec – Rust", on: true },
+  { id: 2, f: "gh", t: "Rebuild Clean up · #179", to: "jaal" },
+  { id: 3, f: "mdn", t: "Array.prototype.sort()", to: "Docs" },
+  { id: 4, f: "gh", t: "Issues · jaal", to: "jaal" },
+  { id: 5, s: "fv-yt", t: "Lo-fi beats to study to", snd: true },
+  { id: 6, f: "mdn", t: "Array.prototype.sort()", to: "Archive" },
+  { id: 7, s: "fv-fl", t: "SFO to BOS · Google Flights" },
+];
+const FOLDERS = { Docs: 3, jaal: 5 };
+const MOVES = TABS.filter(t => t.to);
+const ic = (id, c = "ic") => `<svg class="${c}" aria-hidden="true"><use href="#${id}"/></svg>`;
+const fav = t => t.f ? `<img class="fv" src="${FAV[t.f]}" alt="">` : ic(t.s, "fv");
+const fresh = () => ({ phase: "rest", gone: [], got: null, skip: [], open: false, menu: false, hold: null });
+
+function label(ids, after) {
+  const arc = ids.filter(id => MOVES.find(m => m.id === id).to === "Archive").length, mv = ids.length - arc;
+  const parts = [];
+  if (mv) parts.push(after ? `Moved ${mv}` : `Move ${mv}`);
+  if (arc) parts.push(after ? `archived ${arc}` : `archive ${arc}`);
+  const s = parts.join(", ") || "Nothing ticked";
+  return s[0].toUpperCase() + s.slice(1);
+}
+function groups(s, ask) {
+  return ["jaal", "Docs", "Archive"].map(g => {
+    const rows = MOVES.filter(m => m.to === g && (ask || s.gone.includes(m.id)));
+    if (!rows.length) return "";
+    const head = g === "Archive" ? `${ic("i-box")}Archived, a second copy` : `${ic("i-folder", "fi")}${g}`;
+    return `<div class="to">${ask && g === "Archive" ? `${ic("i-box")}Archive, a second copy` : head}</div>` + rows.map(m => ask
+      ? `<button class="mv ${s.skip.includes(m.id) ? "off" : ""}" data-a="tick" data-id="${m.id}" role="checkbox" aria-checked="${!s.skip.includes(m.id)}">${fav(m)}<span class="t">${m.t}</span><span class="ck">${ic("i-check")}</span></button>`
+      : `<div class="mv ${s.hold === m.id ? "held" : ""}">${fav(m)}<span class="t">${m.t}</span><button class="back" data-a="back" data-id="${m.id}">Put back</button></div>`).join("");
+  }).join("");
+}
+function view(s, o) {
+  const ask = s.phase === "ask", done = s.phase === "done";
+  let left = `<span>Today</span>`, right = "";
+  if (s.phase === "rest") right = `<button class="act" data-a="clean">${ic(o.icon)}Clean up</button><button class="more ${s.menu ? "held" : ""}" data-a="menu" aria-label="Clean up options">${ic("i-down")}</button><button class="act">${ic("i-clear")}Clear</button>`;
+  if (s.phase === "work") right = `<span class="act busy">${ic(o.icon)}${o.ask ? "Looking" : "Cleaning up"}</span>`;
+  if (ask) left = `<span class="act sum">${label(MOVES.map(m => m.id).filter(i => !s.skip.includes(i)), false)}</span>`;
+  if (done) left = `<button class="act sum ${s.open ? "open held" : ""}" data-a="open" aria-expanded="${s.open}">${label(s.gone, true)}${ic("i-down")}</button>`, right = `<button class="act undo" data-a="undo">Undo</button>`;
+  const body = ask
+    ? `<div class="box">${groups(s, true)}<div class="foot go"><button class="btn" data-a="cancel">Cancel</button><button class="btn primary" data-a="go">Clean up</button></div></div>`
+    : done ? `<div class="box">${groups(s, false)}<button class="foot" data-a="ask" role="switch" aria-checked="${o.ask}"><span>Ask first next time</span><span class="sw1 ${o.ask ? "on" : ""}"></span></button></div>` : "";
+  const folders = Object.entries(FOLDERS).map(([k, n]) => {
+    const add = MOVES.filter(m => m.to === k && s.gone.includes(m.id)).length;
+    return `<div class="row ${s.got === k ? "got" : ""}" data-folder="${k}"><span class="fold" style="display:contents">${ic("i-folder", "fi")}</span><span class="t">${k}</span><span class="n">${n + add}</span></div>`;
+  }).join("");
+  const tabs = TABS.filter(t => !s.gone.includes(t.id)).map(t => `<div class="row ${t.on ? "on" : ""}" data-tab="${t.id}">${fav(t)}<span class="t">${t.t}</span>${t.snd ? ic("i-snd", "ic snd") : ""}</div>`).join("");
+  const menu = s.menu ? `<div class="menu" style="top:146px"><button class="mi" data-a="ask" role="switch" aria-checked="${o.ask}">Ask first<span class="sw1 ${o.ask ? "on" : ""}"></span></button><hr><button class="mi">Add a rule</button><button class="mi">Rules</button><button class="mi">Auto clean<span style="color:var(--ink-3)">Off</span></button></div>` : "";
+  return `<div class="space"><span class="sw"></span>Personal</div><div class="list">${folders}</div>
+    <div class="line">${left}<span class="hr ${s.phase === "work" ? "run" : ""}"></span>${right}</div>
+    <div class="what ${(ask || (done && s.open)) ? "open" : ""}"><div>${body}</div></div><div class="list">${tabs}</div>${menu}`;
+}
+
+/* ---------- live ---------- */
+const opt = { ask: false, icon: "i-short", dark: matchMedia("(prefers-color-scheme: dark)").matches };
+let s = fresh(), run = 0;
+const live = document.getElementById("live");
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+live.innerHTML = `<div class="side"></div>`;
+const side = live.firstChild;
+
+function draw() {
+  const at = new Map([...side.querySelectorAll("[data-tab]")].map(e => [e.dataset.tab, e.getBoundingClientRect().top]));
+  const wasOpen = side.querySelector(".what.open");
+  live.className = "sheet " + (opt.dark ? "dark" : "light");
+  side.innerHTML = view(s, opt);
+  const what = side.querySelector(".what.open");
+  if (what && !wasOpen && !still) what.firstElementChild.animate([{ height: 0, opacity: 0 }, { height: what.firstElementChild.offsetHeight + "px", opacity: 1 }], { duration: 220, easing: "cubic-bezier(.2,.9,.3,1)" });
+  if (!still) for (const e of side.querySelectorAll("[data-tab]")) {
+    const old = at.get(e.dataset.tab), now = e.getBoundingClientRect().top;
+    if (old === undefined && at.size) e.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" });
+    else if (old !== undefined && Math.abs(old - now) > .5) e.animate([{ transform: `translateY(${old - now}px)` }, { transform: "none" }], { duration: 250, easing: "cubic-bezier(.2,.9,.3,1.04)" });
+  }
+  document.querySelectorAll(".seg[data-k]").forEach(g => g.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(g.dataset.k === "icon" ? opt.icon === b.dataset.v : opt[g.dataset.k] === (b.dataset.v === "1")))));
+  document.getElementById("modehint").textContent = opt.ask ? "Nothing moves until you say so. Untick a tab to leave it in Today." : "Tabs move right away. Undo takes it all back, or put back one tab from the list.";
+}
+async function apply(ids, mine) {
+  for (const id of ids) {
+    const m = MOVES.find(x => x.id === id), e = side.querySelector(`[data-tab="${id}"]`);
+    if (e && !still) {
+      const up = m.to === "Archive" ? 0 : side.querySelector(`[data-folder="${m.to}"]`).getBoundingClientRect().top - e.getBoundingClientRect().top;
+      e.style.zIndex = 2;
+      await e.animate([{ transform: "none", opacity: 1 }, { transform: `translateY(${up}px) scale(.94)`, opacity: 0 }], { duration: up ? 260 : 160, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" }).finished;
+    }
+    if (mine !== run) return false;
+    s.gone.push(id); s.got = m.to; draw();
+    await wait(90);
+    if (mine !== run) return false;
+  }
+  return true;
+}
+async function clean() {
+  const mine = ++run;
+  s = { ...fresh(), phase: "work" }; draw();
+  await wait(opt.ask ? 1300 : 500);
+  if (mine !== run) return;
+  if (opt.ask) { s.phase = "ask"; draw(); return; }
+  if (!await apply([2, 4], mine)) return;
+  await wait(700);
+  if (mine !== run || !await apply([3, 6], mine)) return;
+  s.phase = "done"; draw(); await wait(500); if (mine === run) { s.got = null; draw(); }
+}
+async function go() {
+  const ids = MOVES.map(m => m.id).filter(i => !s.skip.includes(i)), mine = ++run;
+  if (!ids.length) { s = fresh(); return draw(); }
+  s = { ...fresh(), phase: "work" }; draw();
+  if (!await apply(ids, mine)) return;
+  s.phase = "done"; draw(); await wait(500); if (mine === run) { s.got = null; draw(); }
+}
+const acts = {
+  clean, go,
+  open() { s.open = !s.open; draw(); },
+  undo() { run++; s = fresh(); draw(); },
+  cancel() { run++; s = fresh(); draw(); },
+  back(id) { s.gone = s.gone.filter(g => g !== id); if (!s.gone.length) s = fresh(); draw(); },
+  tick(id) { s.skip = s.skip.includes(id) ? s.skip.filter(g => g !== id) : [...s.skip, id]; draw(); },
+  menu() { s.menu = !s.menu; draw(); },
+  ask() { opt.ask = !opt.ask; draw(); },
+};
+side.addEventListener("click", e => {
+  const b = e.target.closest("[data-a]");
+  if (b) acts[b.dataset.a](Number(b.dataset.id));
+  else if (s.menu && !e.target.closest(".menu")) { s.menu = false; draw(); }
+});
+document.querySelectorAll(".seg[data-k] button").forEach(b => b.onclick = () => {
+  const k = b.parentElement.dataset.k;
+  opt[k] = k === "icon" ? b.dataset.v : b.dataset.v === "1";
+  if (k === "ask") { run++; s = fresh(); }
+  draw();
+});
+document.getElementById("reset").onclick = () => { run++; s = fresh(); draw(); };
+draw();
+
+/* ---------- stills ---------- */
+const all = MOVES.map(m => m.id);
+const shots = [
+  ["Just do it: done", { ...fresh(), phase: "done", gone: all }, {}],
+  ["Just do it: opened", { ...fresh(), phase: "done", gone: all, open: true, hold: 4 }, {}],
+  ["Ask first: before anything moves", { ...fresh(), phase: "ask", skip: [3] }, { ask: true }],
+];
+document.getElementById("frames").innerHTML = ["light", "dark"].map(th => `<div class="cols">${shots.map(([c, st, o]) => `<div>${th === "light" ? `<p class="cap">${c}</p>` : ""}<div class="sheet ${th}" inert><div class="side">${view(st, { icon: "i-short", ask: false, ...o })}</div></div></div>`).join("")}</div>`).join("");
+document.getElementById("icons").innerHTML = [["At rest", false, "light"], ["Cleaning up, light", true, "light"], ["Cleaning up, dark", true, "dark"]].map(([c, busy, th]) => `<div><p class="cap">${c}</p><div class="sheet ${th}" inert><div class="side"><div class="big ${busy ? "busy" : ""}">${ic("i-short", "ic l")}</div><div class="line"><span>Today</span><span class="hr ${busy ? "run" : ""}"></span>${busy ? `<span class="act busy">${ic("i-short")}Cleaning up</span>` : `<span class="act">${ic("i-short")}Clean up</span><span class="act">${ic("i-clear")}Clear</span>`}</div></div></div></div>`).join("");
+</script>
+</body>
+</html>

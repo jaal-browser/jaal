@@ -74,7 +74,10 @@ impl Shell {
         {
             return;
         }
+        // A bar acts on the tab Settings or the Library covers, so it takes
+        // their place instead of opening over them.
         self.close_settings(false, cx);
+        self.close_library(false, cx);
         self.close_command_bar(false, cx);
         self.composer_input = (matches!(mode, BarMode::NewTab | BarMode::Ask)).then(Vec::new);
         let _ = self.engine.refresh_composer(self.engine_window);

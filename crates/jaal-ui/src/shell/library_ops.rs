@@ -175,7 +175,7 @@ impl Shell {
         self.woke.remove(&to);
         // Looking at a tab ends a look at the Library.
         if self.library_view.is_some() {
-            self.pending_library_close = true;
+            self.close_view_on_tab_activation = true;
         }
     }
 
@@ -224,7 +224,7 @@ impl Shell {
         cx.notify();
     }
 
-    pub(super) fn reopen_closed_tab(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn reopen_closed_tab(&mut self, cx: &mut Context<Self>) -> bool {
         // The engine closes UI-requested pins without adding them to
         // Chromium's restore history. Keep them in the shortcut's order
         // with closes that Chrome did record.
@@ -233,28 +233,33 @@ impl Shell {
                 Ok(()) => {
                     self.openers.expect_restored_tab();
                     self.recent_closes.pop();
-                    return;
+                    return true;
                 }
                 Err(jaal_engine::Error::Cancelled) => {
                     self.recent_closes.pop();
                 }
                 Err(error) => {
                     log(&format!("ui: could not reopen a closed tab: {error}"));
-                    return;
+                    return false;
                 }
             }
         }
         if let Some(RecentClose::Pin { space, url }) = self.recent_closes.last().cloned() {
-            if self.reopen(space, Some(url), Reopen::UndoClose, cx) {
+            let reopened = self.reopen(space, Some(url), Reopen::UndoClose, cx);
+            if reopened {
                 self.recent_closes.pop();
             }
-            return;
+            return reopened;
         }
         match self.engine.restore_closed_tab(self.engine_window) {
-            Ok(()) => self.openers.expect_restored_tab(),
+            Ok(()) => {
+                self.openers.expect_restored_tab();
+                return true;
+            }
             Err(jaal_engine::Error::Cancelled) => log("ui: no closed tab to reopen"),
             Err(error) => log(&format!("ui: could not reopen a closed tab: {error}")),
         }
+        false
     }
 
     /// The Journal keeps what a Today or pinned tab showed when it closed.
@@ -593,7 +598,7 @@ impl Shell {
     /// Closes the Library. `refocus_page` hands the keyboard back to the
     /// page.
     pub fn close_library(&mut self, refocus_page: bool, cx: &mut Context<Self>) {
-        self.pending_library_close = false;
+        self.close_view_on_tab_activation = false;
         let Some(library) = self.library_view.take() else {
             return;
         };

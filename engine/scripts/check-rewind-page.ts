@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE, children, closeDevToolsBrowser, devToolsFlag, devToolsHttp, finish, inBackground,
-  profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground,
+  openLibraryFromPeek, profileDir, ps, readLog, record, sleep, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
 import { pages, send, type Target } from "./devtools";
 
@@ -93,7 +93,9 @@ async function run(theme: "light" | "dark") {
     const px = (value: number) => Math.round(value * scale);
     const views = () => children(main.hwnd).filter((view) => view.visible && view.className === "Zed::Window");
     const sidebar = views().sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
+    // The Library button opens the peek; its Open Library opens the Library.
     ps("postclick", sidebar.hwnd, px(10 + 6 + 14), px(height - 21));
+    await openLibraryFromPeek(main.hwnd, log, scale, false);
     await waitFor("the Library", 10_000, () => readLog(log).includes("ui: library opened"));
     const library = await waitFor("the Library window", 5_000, () =>
       views().find((view) => view.hwnd !== sidebar.hwnd && view.rect.left >= sidebar.rect.right - 2));

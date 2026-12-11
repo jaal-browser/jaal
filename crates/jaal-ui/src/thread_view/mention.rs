@@ -224,7 +224,7 @@ impl ThreadView {
                     .flex_none()
                     .max_w(relative(0.45))
                     .truncate()
-                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .strong()
                     .child(title),
             )
             .child(

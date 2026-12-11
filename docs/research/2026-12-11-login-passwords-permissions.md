@@ -157,7 +157,7 @@ Not adopted: Aside's agent sign-ups and password rotation, and Codex's server-si
 1. **Chrome's store** stays the vault (no change).
 2. **1Password, now:** keep the two paths docs/ai.md lists. "Fill with 1Password" pauses the agent and lets the user pick in 1Password's own menu, with the tab sealed. The `op` CLI path runs in the browser process. Never copy Aside's stored unlock password.
 3. **1Password, later:** the partner API is real code in 8.12.48, behind 1Password's flags. If 1Password enables jaal, the engine calls `api.agenticMode.v1.enable` and `api.agenticAutofill.v1.createAccessRequest`/`fillCredential` on the extension's service worker. That needs an engine hook (below). The `appLink` opens the 1Password app, as Codex does.
-4. **The desktop link:** on the Mac, jaal must be signed with a team id, and the setup flow tells the user to approve jaal once in 1Password's settings. On Windows, jaal must find 1Password's native host manifest (engine, below).
+4. **The desktop link:** on the Mac, jaal must be signed with a team id, and the setup flow tells the user to approve jaal once in 1Password's settings. On Windows nothing is needed in the engine: Chromium 156 already falls back to `SOFTWARE\Google\Chrome\NativeMessagingHosts` when a host isn't under Chromium's key (`chrome/browser/extensions/api/messaging/launch_context_win.cc:60-83`, `GetManifestPathWithFlags`), and on the Mac jaal takes Helium's `scan-chrome-native-messaging-hosts`. Whether 1Password's Windows host accepts jaal's signature is not checked.
 5. **Snapshot hygiene for any password manager's menu:** jaal's snapshot doesn't read cross-origin frames, so 1Password's inline menu iframe (a `chrome-extension://` frame) stays one `frame` line. Keep it that way: the model has no reason to read another manager's item list.
 
 ### Permissions and takeover
@@ -182,7 +182,6 @@ Make the engine's rule independent of who filled the field:
 | Mask secret fields on every snapshot (1) | engine, `browser_service.cc` | about 5 lines | none |
 | Mask by `autocomplete` and `type` from the isolated-world read (2) | engine, `browser_service.cc` and the `kReadControls` script | 30 to 60 lines | none |
 | Request-origin check on vault submissions | engine, `vault.cc` with the request guard | about 50 lines | none |
-| Windows native messaging lookup for 1Password and other managers | Chromium patch to `chrome/browser/extensions/api/messaging/native_process_launcher_win.cc`: also look under `Software\Google\Chrome\NativeMessagingHosts` | about 15 lines | none |
 | 1Password partner API hook (dormant until 1Password enables jaal) | engine: an internal DevTools client on the extension's service worker that runs only the five `api.*` methods, maps the tab with `extensions::ExtensionTabUtil::GetTabId` and returns status JSON | 150 to 250 lines | one new call, for example `vault_onepassword(tab, epoch, method, json, reply)` |
 | Takeover reasons, method choices in the picker, Codex-style confirmation guidance, seal after takeover (3), Mac signing and the 1Password approval step in setup | UI/Rust and docs | | none |
 | TOTP seeds (A6b) | engine | already planned | already planned |

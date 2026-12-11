@@ -146,10 +146,11 @@ impl Shell {
             };
             // While the card flies it into place, the card is the row.
             let shown = if in_card { 0. } else { t.clamp(0., 1.) };
-            // A new folder's rows open their own room, clipped meanwhile.
-            let row = match opened {
-                Some(open) => row.h(px(ROW * open)).overflow_hidden(),
-                None => row,
+            // A new folder's rows open their own room, clipped meanwhile,
+            // and come in with it, so a half-open row's title stays faint.
+            let (row, shown) = match opened {
+                Some(open) => (row.h(px(ROW * open)).overflow_hidden(), shown * open * open),
+                None => (row, shown),
             };
             row.opacity(shown)
                 .relative()

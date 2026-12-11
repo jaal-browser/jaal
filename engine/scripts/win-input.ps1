@@ -496,6 +496,20 @@ public static class JaalMonitor {
   "toplevel" { [JaalWin]::TopLevel([uint32]$A, [IntPtr]::Zero) }
   "owned" { [JaalWin]::TopLevel(0, [IntPtr][long]$A) }
   "enabled" { if ([JaalWin]::IsWindowEnabled([IntPtr][long]$A)) { 1 } else { 0 } }
+  "topshot" {
+    Add-Type -Namespace Sweep -Name Pos -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);' -ErrorAction SilentlyContinue
+    $h = [IntPtr][long]$A
+    [void][Sweep.Pos]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x13)
+    Start-Sleep -Milliseconds 1200
+    $r = New-Object JaalWin+RECT
+    [void][JaalWin]::GetWindowRect($h, [ref]$r)
+    $bmp = New-Object System.Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
+    $g.Dispose()
+    $bmp.Save($B, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+    [void][Sweep.Pos]::SetWindowPos($h, [IntPtr](-2), 0, 0, 0, 0, 0x13)
+  }
   "print" {
     $h = [IntPtr][long]$A
     $r = New-Object JaalWin+RECT

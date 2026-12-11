@@ -84,6 +84,9 @@ async function threadsInComposer(window: Awaited<ReturnType<typeof start>>) {
     since().match(/ui: bar empty: recent \[([^\]]*)\]/));
   await sleep(350);
   ps("print", window.main.hwnd, join(artifacts, "composer-recent-dark.png"));
+  ps("topshot", window.main.hwnd, join(artifacts, "composer-recent-dark-screen.png"));
+  ps("print", window.main.hwnd, join(artifacts, "composer-recent-dark-after.png"));
+  console.log("children composer-recent-dark: " + JSON.stringify(children(window.main.hwnd)));
   record("The empty composer lists the open thread under Recent",
     recent[1].includes("In two short paragraphs"), `recent [${recent[1]}]`);
 
@@ -109,6 +112,9 @@ async function threadsInComposer(window: Awaited<ReturnType<typeof start>>) {
     /ui: composer local {2}"New thread"/.test(readLog(log).slice(from)));
   await sleep(500);
   ps("print", window.main.hwnd, join(artifacts, "composer-new-thread-dark.png"));
+  ps("topshot", window.main.hwnd, join(artifacts, "composer-new-thread-dark-screen.png"));
+  ps("print", window.main.hwnd, join(artifacts, "composer-new-thread-dark-after.png"));
+  console.log("children composer-new-thread-dark: " + JSON.stringify(children(window.main.hwnd)));
   ps("postkey", bar.hwnd, "enter");
   await waitFor("New thread opening an unstarted thread page", 6_000, () => {
     const lines = readLog(log).slice(from);
@@ -207,6 +213,9 @@ try {
   if (answer()?.text !== reply.text) throw new Error("The restarted thread lost its reply");
   await sleep(350);
   ps("print", second.main.hwnd, join(artifacts, "thread-dark.png"));
+  ps("topshot", second.main.hwnd, join(artifacts, "thread-dark-screen.png"));
+  ps("print", second.main.hwnd, join(artifacts, "thread-dark-after.png"));
+  console.log("children thread-dark: " + JSON.stringify(children(second.main.hwnd)));
   record("Today still opens the same reply after restart", true, artifacts);
   await threadsInComposer(second);
   await close(second.main.hwnd);

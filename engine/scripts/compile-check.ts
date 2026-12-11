@@ -55,10 +55,26 @@ const platformOnly: [RegExp, NodeJS.Platform[]][] = [
   [/(?:\/(?:android|chromeos|ios|fuchsia)\/|_(?:android|chromeos|ios|fuchsia)\.[^.]+$)/, []],
 ];
 
+// A reused output folder keeps the .ninja files of targets a patch has dropped,
+// and Ninja rejects an object named only there. toolchain.ninja lists the live
+// ones.
+function liveNinjaFiles(out: string): string[] {
+  const toolchain = readFileSync(join(out, "toolchain.ninja"), "utf8");
+  return [...toolchain.matchAll(/^subninja (obj\/\S+\.ninja)\r?$/gm)].map((match) => join(out, match[1]));
+}
+
+// The build files GN read, relative to src. A target nothing depends on any
+// more leaves its BUILD.gn unread, as Helium's disable-rlz.patch does to //rlz.
+function loadedBuildFiles(src: string, out: string): Set<string> {
+  const prefix = `${relative(out, src).replaceAll("\\", "/")}/`;
+  const inputs = readFileSync(join(out, "build.ninja.d"), "utf8").split(/\s+/);
+  return new Set(inputs.filter((path) => path.startsWith(prefix)).map((path) => path.slice(prefix.length)));
+}
+
 // A patch can drop a source from the build as well as edit it, as Helium's
 // disable-ai.patch does with permissions_ai_ui_selector.cc. True when build
-// files sit above `path` and none of them names it any more.
-function droppedFromBuild(src: string, path: string): boolean {
+// files sit above `path` and none that GN read names it any more.
+function droppedFromBuild(src: string, path: string, loaded: Set<string>): boolean {
   const parts = path.split("/");
   let buildFiles = 0;
   for (let depth = parts.length - 1; depth >= 0; depth--) {
@@ -67,6 +83,7 @@ function droppedFromBuild(src: string, path: string): boolean {
     const name = parts.slice(depth).join("/");
     for (const file of readdirSync(dir).filter((entry) => entry === "BUILD.gn" || entry.endsWith(".gni"))) {
       buildFiles++;
+      if (!loaded.has([...parts.slice(0, depth), file].join("/"))) continue;
       const text = readFileSync(join(dir, file), "utf8");
       if (text.includes(`"${name}"`) || text.includes(`"//${path}"`)) return false;
     }
@@ -93,7 +110,7 @@ export function patchedChromiumObjects(
   const objects = new Set<string>();
   // The default toolchain's obj tree lists one build edge per compiled source
   // and output. GN labels do not reliably match the source's directory.
-  for (const path of new Bun.Glob("**/*.ninja").scanSync({ cwd: join(out, "obj"), absolute: true })) {
+  for (const path of liveNinjaFiles(out)) {
     const ninja = readFileSync(path, "utf8");
     const edges = ninja.matchAll(compileEdge);
     for (const [, output, input] of edges) {
@@ -103,8 +120,9 @@ export function patchedChromiumObjects(
     }
   }
   const unbuilt = [...sources].filter(([input]) => !matched.has(input)).map(([, path]) => path);
-  const dropped = unbuilt.filter((path) => droppedFromBuild(src, path));
-  if (dropped.length) console.log(`Skipping patched sources with no compile target that no build file above them names: ${dropped.join(", ")}`);
+  const loaded = loadedBuildFiles(src, out);
+  const dropped = unbuilt.filter((path) => droppedFromBuild(src, path, loaded));
+  if (dropped.length) console.log(`Skipping patched sources that the build no longer compiles: ${dropped.join(", ")}`);
   const missing = unbuilt.filter((path) => !dropped.includes(path));
   if (missing.length) {
     throw new Error(`No Chromium compile target for patched sources: ${missing.join(", ")}`);

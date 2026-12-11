@@ -4,6 +4,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { patchedChromiumObjects, targetBatches } from "./compile-check";
 
+// The two files GN writes beside build.ninja: the targets it generated and the
+// build files it read.
+function writeGnOutput(out: string, ninjaFiles: string[], buildFiles: string[]) {
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "toolchain.ninja"), ninjaFiles.map((file) => `subninja ${file}\n`).join(""));
+  writeFileSync(join(out, "build.ninja.d"), `build.ninja.stamp: ${buildFiles.map((file) => `../../${file}`).join(" ")}`);
+}
+
 test("the compile gate selects upstream objects named by the patch series", () => {
   const src = mkdtempSync(join(tmpdir(), "jaal-patched-object-"));
   try {
@@ -23,6 +31,7 @@ test("the compile gate selects upstream objects named by the patch series", () =
       `build ${workerObject}: cxx ../../${worker} || obj/dependency.stamp`,
       "build obj/content/browser/browser/other.obj: cxx ../../content/browser/other.cc",
     ].join("\n"));
+    writeGnOutput(out, ["obj/content/browser/browser.ninja"], []);
 
     expect(patchedChromiumObjects(src, out, [worker, worker, mac, header], "win32"))
       .toEqual([workerObject]);
@@ -56,11 +65,32 @@ test("the compile gate skips a source the series drops from the build, not one a
     }
     writeFileSync(join(src, "chrome/browser/permissions/BUILD.gn"),
       'source_set("permissions") {\n  sources = [ "prediction_service/still_listed.cc" ]\n}\n');
-    mkdirSync(join(out, "obj"), { recursive: true });
+    writeGnOutput(out, [], ["chrome/browser/permissions/BUILD.gn"]);
 
     expect(patchedChromiumObjects(src, out, [dropped], "win32")).toEqual([]);
     expect(() => patchedChromiumObjects(src, out, [dropped, listed], "win32"))
       .toThrow(`No Chromium compile target for patched sources: ${listed}`);
+  } finally {
+    rmSync(src, { recursive: true, force: true });
+  }
+});
+
+test("the compile gate ignores a dropped target's files left in a reused output folder", () => {
+  const src = mkdtempSync(join(tmpdir(), "jaal-stale-target-"));
+  try {
+    const out = join(src, "out", "Release");
+    const source = "rlz/lib/lib_values.cc";
+    mkdirSync(join(src, "rlz", "lib"), { recursive: true });
+    writeFileSync(join(src, source), "");
+    writeFileSync(join(src, "rlz", "BUILD.gn"), 'source_set("rlz_utils") {\n  sources = [ "lib/lib_values.cc" ]\n}\n');
+    const object = "obj/rlz/rlz_utils/lib_values.obj";
+    mkdirSync(join(out, "obj", "rlz"), { recursive: true });
+    writeFileSync(join(out, "obj", "rlz", "rlz_utils.ninja"), `build ${object}: cxx ../../${source}\n`);
+
+    writeGnOutput(out, ["obj/rlz/rlz_utils.ninja"], ["rlz/BUILD.gn"]);
+    expect(patchedChromiumObjects(src, out, [source], "win32")).toEqual([object]);
+    writeGnOutput(out, [], []);
+    expect(patchedChromiumObjects(src, out, [source], "win32")).toEqual([]);
   } finally {
     rmSync(src, { recursive: true, force: true });
   }

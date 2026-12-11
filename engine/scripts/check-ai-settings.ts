@@ -269,11 +269,12 @@ try {
   // short window, over its own button. A click outside it closes it.
   const closing = current().length;
   await click("section-Ai", before);
-  // A frame runs from one select-DefaultModel line to the next, with the
-  // picker's deferred lines after the button's.
+  await marker("ui: settings section Ai", closing);
+  // The picker's lines follow the button's in each frame, and an idle page
+  // draws no more frames, so the latest one is read.
   await waitFor("the picker to close", 8_000, () => {
     const frames = current().slice(closing).split("ui: settings target select-DefaultModel ");
-    return frames.length > 2 && !frames[frames.length - 2]!.includes("ui: settings target picker-model-");
+    return frames.length > 1 && !frames[frames.length - 1]!.includes("ui: settings target picker-model-");
   });
   await reveal("ai-last-pick-true");
   before = current().length;

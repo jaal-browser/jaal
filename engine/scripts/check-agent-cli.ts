@@ -10,10 +10,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:f
 import { dirname, join } from "node:path";
 import { jsonLines, line, type Frame } from "../../ai/jsonl";
 import {
-  EXE, OUT, children, finish, inBackground, profileDir, ps, readLog, record, stopTree, topLevel,
+  EXE, OUT, children, finish, fixtureCert, inBackground, profileDir, ps, readLog, record, stopTree, topLevel,
   waitFor, watchForeground,
 } from "./accept";
-import { fixtureCert, REPO, run } from "./lib";
+import { REPO, run } from "./lib";
 
 const shipped = join(OUT, "jaal-cli.exe");
 const installed = existsSync(join(dirname(OUT), "Update.exe"));

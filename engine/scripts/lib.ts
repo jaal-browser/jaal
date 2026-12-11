@@ -1,3 +1,4 @@
+import { createHash, X509Certificate } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -182,3 +183,26 @@ export const WINDOWS_APP_FILES = [
   "vulkan-1.dll",
 ];
 export const WINDOWS_APP_FOLDERS = ["locales", "MEIPreload", "PrivacySandboxAttestationsPreloaded"];
+
+/** A one-day certificate for loopback HTTPS fixtures, with the SPKI hash
+ * Chromium's --ignore-certificate-errors-spki-list takes. */
+export function fixtureCert(dir: string, name: string, hosts: string[]) {
+  const git = Bun.spawnSync(["git", "--exec-path"], { stdout: "pipe" });
+  const openssl = [
+    Bun.which("openssl"),
+    resolve(git.stdout.toString().trim(), "..", "..", "..", "usr", "bin", "openssl.exe"),
+  ].find((path) => path && existsSync(path));
+  if (!openssl) throw new Error("OpenSSL is needed for a loopback HTTPS fixture");
+  const certPath = join(dir, `${name}-cert.pem`);
+  const keyPath = join(dir, `${name}-key.pem`);
+  const made = Bun.spawnSync([
+    openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+    "-subj", `/CN=jaal ${name}`,
+    "-addext", `subjectAltName=${hosts.map((host) => `DNS:${host}`).join(",")}`,
+    "-keyout", keyPath, "-out", certPath,
+  ], { stdout: "ignore", stderr: "pipe" });
+  if (made.exitCode !== 0) throw new Error(made.stderr.toString());
+  const cert = readFileSync(certPath);
+  const spki = new X509Certificate(cert).publicKey.export({ type: "spki", format: "der" });
+  return { cert, key: readFileSync(keyPath), fingerprint: createHash("sha256").update(spki).digest("base64") };
+}

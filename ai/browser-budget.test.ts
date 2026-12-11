@@ -215,7 +215,8 @@ test("a dialog the click opens stops the batch and shows its message as page tex
         return { diffs: [{}] };
       }
       open = true;
-      return { diffs: [], stopped: "dialog", dialog: { type: "confirm", message: "Delete this draft?" } };
+      return { diffs: [], stopped: "dialog",
+        dialog: { type: "confirm", message: "Delete this draft?", origin: "https://drafts.example" } };
     }
     return open ? { nodes: [], dialog: { type: "confirm", message: "Delete this draft?" } }
       : { nodes: [{ ref: "e1", role: "button", name: "Delete draft" }] };
@@ -223,7 +224,7 @@ test("a dialog the click opens stops the batch and shows its message as page tex
   await call("snapshot", { title, tab });
   const clicked = (await call("act", { title, tab, actions: [{ type: "click", ref: "e1" }] })).content[0]?.text ?? "";
   expect(clicked).toContain("stopped: dialog");
-  const marked = /<page (\w+)>\ndialog confirm "Delete this draft\?"\n<\/page \1>/.test(clicked);
+  const marked = /<page (\w+)>\ndialog confirm "Delete this draft\?" \(drafts\.example\)\n<\/page \1>/.test(clicked);
   expect(marked).toBe(true);
   expect((await call("snapshot", { title, tab })).content[0]?.text).toContain('dialog confirm "Delete this draft?"');
   const answered = (await call("act", { title, tab, actions: [{ type: "dialog", accept: true }] })).content[0]?.text;

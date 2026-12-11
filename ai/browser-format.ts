@@ -269,16 +269,17 @@ export function changes(before: Tree, after: Tree) {
   return (count + a.size) / Math.max(1, before.nodes.length, after.nodes.length);
 }
 
-export type Dialog = { type: string; message: string };
+export type Dialog = { type: string; message: string; origin: string };
 
 /// The JavaScript dialog a browser reply reports as open.
 export function dialogOf(value: unknown): Dialog | undefined {
   const dialog = value && typeof value === "object" && "dialog" in value ? value.dialog : undefined;
   if (!dialog || typeof dialog !== "object") return undefined;
-  const { type, message } = dialog as Record<string, unknown>;
+  const { type, message, origin } = dialog as Record<string, unknown>;
   return {
     type: typeof type === "string" && /^[a-z]{1,16}$/.test(type) ? type : "dialog",
     message: typeof message === "string" ? clip(clean(message), 200) : "",
+    origin: typeof origin === "string" && URL.canParse(origin) ? new URL(origin).host : "",
   };
 }
 
@@ -286,7 +287,7 @@ export function dialogOf(value: unknown): Dialog | undefined {
 /// inside the page markers like any other.
 export function dialogResult(header: string, dialog: Dialog) {
   const id = nonce();
-  return [header, `<page ${id}>`, `dialog ${dialog.type} ${JSON.stringify(dialog.message)}`, `</page ${id}>`,
+  return [header, `<page ${id}>`, `dialog ${dialog.type} ${JSON.stringify(dialog.message)}${dialog.origin ? ` (${dialog.origin})` : ""}`, `</page ${id}>`,
     "Answer it with act {type: \"dialog\", accept}."].filter(Boolean).join("\n");
 }
 

@@ -374,7 +374,9 @@ export function browserToolHandler(
       outcomes.push(...segment.slice(0, result.diffs.length).map(action => action.type === "dialog"
         ? `ok dialog ${action.accept ? "accepted" : "dismissed"}` : `ok ${action.type} ${action.ref}`));
       const approved = "approval" in result && result.approval === "approved";
-      if (stop) outcomes.push(`stopped: ${stop}`);
+      // Engines before the dialog support time out while a dialog blocks the page.
+      if (stop) outcomes.push(stop === "timed_out" ? "stopped: timed_out. The page may be showing a dialog. Ask the user to close it."
+        : `stopped: ${stop}`);
       if (approved) outcomes.push("approval: approved");
       // A4 already waits for navigation before reporting its last action.
       // Sample the AX tree through the same guarded tab queue to detect late changes.

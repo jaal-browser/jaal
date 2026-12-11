@@ -240,22 +240,6 @@ impl ThreadView {
                 )
                 .into_any_element()
         });
-        let settings = div()
-            .id("slash-settings")
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(space::S1))
-            .cursor_pointer()
-            .text_color(theme.ink_2)
-            .hover(|link| link.text_color(theme.ink))
-            .child(crate::ui::icon(icons::SETTINGS, theme.ink_3).size(px(size::ICON - 4.)))
-            .child("Skills and MCP servers in Settings › AI")
-            .on_click(cx.listener(|this, _, _, cx| {
-                let _ = this.shell.update(cx, |shell, cx| {
-                    shell.open_settings(crate::settings::Section::Ai, String::new(), cx);
-                });
-            }));
         div()
             .flex()
             .flex_col()
@@ -290,9 +274,29 @@ impl ThreadView {
                             .child(crate::ui::keycap("Enter", theme))
                             .child("run"),
                     )
-                    .child(settings),
+                    .child(self.slash_settings_link(cx)),
             )
             .into_any_element()
+    }
+
+    fn slash_settings_link(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &self.theme;
+        div()
+            .id("slash-settings")
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(space::S1))
+            .cursor_pointer()
+            .text_color(theme.ink_2)
+            .hover(|link| link.text_color(theme.ink))
+            .child(crate::ui::icon(icons::SETTINGS, theme.ink_3).size(px(size::ICON - 4.)))
+            .child("Skills and MCP servers in Settings › AI")
+            .on_click(cx.listener(|this, _, _, cx| {
+                let _ = this.shell.update(cx, |shell, cx| {
+                    shell.open_settings(crate::settings::Section::Ai, String::new(), cx);
+                });
+            }))
     }
 }
 

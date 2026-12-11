@@ -79,6 +79,8 @@ pub(crate) enum Answer {
 }
 
 pub(crate) type Choose = Rc<dyn Fn(Answer, &mut Window, &mut App)>;
+/// Opens the rest of a long form.
+pub(crate) type More = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// Everything a thread waits on the user for: sign-ins, held requests, the
 /// agent's own requests, then tabs to hand back. `current` stays first.
@@ -154,7 +156,7 @@ pub(crate) struct Around {
     pub narrow: bool,
     /// Every field of a held request shows, not just the first few.
     pub all_facts: bool,
-    pub on_more: Rc<dyn Fn(&mut Window, &mut App)>,
+    pub on_more: More,
     /// Who asks and in which session, over the title on a floating card.
     pub from: Option<AnyElement>,
     /// The log name of the Sign in button, which a browser check clicks.
@@ -293,13 +295,7 @@ impl Waiting {
         }
     }
 
-    fn body(
-        &self,
-        all: bool,
-        on_more: Rc<dyn Fn(&mut Window, &mut App)>,
-        theme: &Theme,
-        choose: &Choose,
-    ) -> Option<AnyElement> {
+    fn body(&self, all: bool, on_more: More, theme: &Theme, choose: &Choose) -> Option<AnyElement> {
         match &self.ask {
             Ask::Held { request, .. } => {
                 let rows = facts(request);
@@ -313,13 +309,7 @@ impl Waiting {
         }
     }
 
-    fn facts(
-        &self,
-        rows: Vec<Fact>,
-        all: bool,
-        on_more: Rc<dyn Fn(&mut Window, &mut App)>,
-        theme: &Theme,
-    ) -> AnyElement {
+    fn facts(&self, rows: Vec<Fact>, all: bool, on_more: More, theme: &Theme) -> AnyElement {
         let hidden = if all {
             0
         } else {

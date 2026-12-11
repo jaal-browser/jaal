@@ -98,7 +98,12 @@ fn site_color(icon: &RenderImage) -> Option<(gpui::Rgba, gpui::Rgba)> {
     let pixels = icon.as_bytes(0)?;
     let (mut sum, mut weight) = ([0.; 3], 0.);
     let (mut solid, mut vivid) = (0_u32, 0_u32);
-    for pixel in pixels.chunks_exact(4).filter(|pixel| pixel[3] > 127) {
+    for pixel in pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|pixel| pixel[3] > 127)
+    {
         solid += 1;
         let rgb = [pixel[2], pixel[1], pixel[0]].map(|channel| f32::from(channel) / 255.);
         let most = rgb.iter().copied().fold(0., f32::max);

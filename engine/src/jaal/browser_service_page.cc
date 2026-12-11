@@ -16,6 +16,7 @@
 #include "content/public/browser/web_contents.h"
 #include "base/strings/string_util.h"
 #include "base/task/single_thread_task_runner.h"
+#include "jaal/browser_request_guard.h"
 #include "jaal/browser_service_protocol.h"
 #include "url/gurl.h"
 #include "url/origin.h"
@@ -279,6 +280,37 @@ void BrowserService::OnMutations(uint64_t document, base::Value count) {
                 base::BindOnce(&BrowserService::ReadTree, base::Unretained(this)));
 }
 
+void BrowserService::Rescope(const GURL& url) {
+  // The rest of the batch named refs on the old page.
+  if (!actions_.empty()) {
+    FinishBatch("site_changed");
+  }
+  while (!approvals_.empty()) {
+    ResolveApproval(epoch_, approvals_.begin()->first, false);
+  }
+  leaving_ = false;
+  origin_ = url::Origin::Create(url);
+  // A guard holds writes to one site, so the new site gets its own. Until it
+  // is ready, CheckLease refuses actions and reads wait (GuardStarting).
+  request_guard_.reset();
+  request_guard_ =
+      std::make_unique<BrowserRequestGuard>(*this, *web_contents(), origin_);
+  request_guard_->Start();
+  if (request_guard_->Failed()) {
+    // Another lease guards that site. The shell keeps the tab and leases it
+    // again, taking the site from that lease when it is idle.
+    EndLease(JAAL_ERR_DENIED);
+  }
+}
+
+bool BrowserService::GuardStarting(uint64_t epoch) const {
+  return epoch_ && epoch == epoch_ && host_ && !paused_ &&
+         approvals_.empty() && request_guard_ && !request_guard_->Ready() &&
+         !request_guard_->Failed() &&
+         web_contents()->GetPrimaryMainFrame()->GetLastCommittedOrigin() ==
+             origin_;
+}
+
 bool BrowserService::AwaitingRequests() const {
   if (actions_.empty() || action_started_.is_null() ||
       base::TimeTicks::Now() - action_started_ >= kRequestBudget) {
@@ -328,6 +360,51 @@ void BrowserService::EnableDomains() {
                      base::Unretained(service)));
            },
            base::Unretained(this)));
+}
+
+jaal_status BrowserService::Screenshot(uint64_t epoch, Reply reply) {
+  if (jaal_status status = CheckLease(epoch); status != JAAL_OK) {
+    return status;
+  }
+  if (reply_ || navigation_ || dialog_) {
+    return JAAL_ERR_DENIED;
+  }
+  Begin(std::move(reply));
+  capturing_ = true;
+  Send(kScreenshot,
+       base::DictValue()
+           .Set("format", "png")
+           .Set("captureBeyondViewport", false),
+       base::BindOnce(
+           [](BrowserService* service, uint64_t document,
+              base::DictValue result) {
+             if (service->document_ != document || service->navigation_) {
+               service->Finish(JAAL_ERR_CANCELLED);
+               return;
+             }
+             const auto* data = result.FindString("data");
+             if (!data || data->empty() || data->size() > 4 * 1024 * 1024) {
+               service->Finish(JAAL_ERR_INTERNAL);
+               return;
+             }
+             service->Finish(JAAL_OK, base::DictValue().Set("png", *data));
+           },
+           base::Unretained(this), document_));
+  return JAAL_OK;
+}
+
+bool BrowserService::MayAttachToURL(const GURL& url, bool is_webui) {
+  return AgentMayAttachToURL(url, is_webui);
+}
+
+bool BrowserService::IsTrusted() {
+  return false;
+}
+bool BrowserService::MayReadLocalFiles() {
+  return false;
+}
+bool BrowserService::MayWriteLocalFiles() {
+  return false;
 }
 
 }  // namespace jaal

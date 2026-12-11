@@ -48,6 +48,8 @@ class BrowserRequestGuard : public content::DevToolsAgentHostClient,
 
   void Start();
   bool Ready() const;
+  // Another lease already guards this site, so this guard never gets ready.
+  bool Failed() const { return failed_; }
   void DenyHeldRequests();
 
  private:

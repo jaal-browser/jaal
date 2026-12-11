@@ -65,6 +65,8 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
                               bool approve);
   // JAAL_OK while `epoch` is the live lease.
   jaal_status CheckLease(uint64_t epoch) const;
+  // The navigation throttle stopped a frame from loading a non-web URL.
+  void NoteBlockedNavigation(std::string_view scheme) { blocked_scheme_ = scheme; }
 
  private:
   friend class content::WebContentsUserData<BrowserService>;
@@ -172,6 +174,11 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   // reports before a page's first read.
   void SendAside(std::string_view method, base::DictValue params);
   void ForgetOldRequests();
+  // A thread's lease follows its page to another site: same epoch, new
+  // origin and request guard.
+  void Rescope(const GURL& url);
+  // The lease is fine except that its new request guard is still attaching.
+  bool GuardStarting(uint64_t epoch) const;
   void ReadMutations();
   void OnMutations(uint64_t document, base::Value count);
   void StartQuietWait();
@@ -215,6 +222,7 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   base::TimeTicks last_input_;
   // A dialog during a screenshot cancels it; a snapshot reports the dialog.
   bool capturing_ = false;
+  std::string blocked_scheme_;
   // The action's DOM has stopped changing (ReadMutations), so its tree can
   // be read. The page's mutation count and when it last moved.
   bool quiet_ = false;

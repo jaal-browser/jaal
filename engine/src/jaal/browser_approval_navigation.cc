@@ -20,6 +20,7 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "crypto/hash.h"
+#include "jaal/browser_request_guard.h"
 #include "jaal/browser_service.h"
 #include "net/base/net_errors.h"
 #include "net/http/http_request_headers.h"
@@ -27,6 +28,7 @@
 #include "services/network/public/cpp/resource_request_body.h"
 #include "url/gurl.h"
 #include "url/origin.h"
+#include "url/url_constants.h"
 
 namespace jaal {
 namespace {
@@ -148,7 +150,22 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
     auto* contents = navigation.GetWebContents();
     auto* service = BrowserService::FromWebContents(contents);
     const std::string_view method = navigation.IsPost() ? "POST" : "GET";
-    if (!service || !service->RequiresApproval() || method == "GET") {
+    if (!service || !service->RequiresApproval()) {
+      return PROCEED;
+    }
+    // Codex's scheme rule: a leased tab's frames load only the web. Frames
+    // may also hold data:, blob: and srcdoc documents.
+    const GURL& url = navigation.GetURL();
+    const bool web =
+        url.SchemeIsHTTPOrHTTPS() || url.IsAboutBlank() ||
+        (!navigation.IsInMainFrame() &&
+         (url.SchemeIs(url::kDataScheme) || url.SchemeIsBlob() ||
+          url.IsAboutSrcdoc()));
+    if (!web || (url.SchemeIsHTTPOrHTTPS() && !AgentMayAttachToURL(url, false))) {
+      service->NoteBlockedNavigation(url.scheme());
+      return {CANCEL, net::ERR_BLOCKED_BY_CLIENT};
+    }
+    if (method == "GET") {
       return PROCEED;
     }
     auto body = ReadBody(navigation);

@@ -699,9 +699,11 @@ typedef struct jaal_engine_api {
   // one opens. Each action settles once its DOM holds still for 100 ms
   // (600 ms budget) and the requests it started finish (2 s budget); the
   // reply says `settle: "dom"`. Link nodes carry their `url`. When a
-  // thread's batch leads to another site, the batch stops with
-  // `stopped: "left_site"` and the lease ends; lease the tab again to act on
-  // the new site.
+  // thread's batch leads to another site, the lease follows the page: the
+  // batch stops with `stopped: "site_changed"`, old refs fail, and reads wait
+  // until the new site's request guard is ready. A frame that tries to load
+  // a non-web URL is cancelled and the reply names its scheme in
+  // `navigation_blocked`.
   // Each completed action adds {upsert: [node], removed: [ref]} to `diffs`.
   // A stopped batch includes `stopped` with an error, such as `stale_ref`,
   // alongside the completed diffs. A raw CDP {method: ...} request is denied.

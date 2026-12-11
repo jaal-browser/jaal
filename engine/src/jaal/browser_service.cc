@@ -246,7 +246,9 @@ jaal_status BrowserService::CheckLease(uint64_t epoch) const {
 }
 
 jaal_status BrowserService::Snapshot(uint64_t epoch, Reply reply) {
-  if (jaal_status status = CheckLease(epoch); status != JAAL_OK) {
+  // After a site change the first read waits for the new guard (ReadTree).
+  if (jaal_status status = CheckLease(epoch);
+      status != JAAL_OK && !GuardStarting(epoch)) {
     return status;
   }
   if (reply_) {
@@ -254,37 +256,6 @@ jaal_status BrowserService::Snapshot(uint64_t epoch, Reply reply) {
   }
   Begin(std::move(reply));
   ObservePage();
-  return JAAL_OK;
-}
-
-jaal_status BrowserService::Screenshot(uint64_t epoch, Reply reply) {
-  if (jaal_status status = CheckLease(epoch); status != JAAL_OK) {
-    return status;
-  }
-  if (reply_ || navigation_ || dialog_) {
-    return JAAL_ERR_DENIED;
-  }
-  Begin(std::move(reply));
-  capturing_ = true;
-  Send(kScreenshot,
-       base::DictValue()
-           .Set("format", "png")
-           .Set("captureBeyondViewport", false),
-       base::BindOnce(
-           [](BrowserService* service, uint64_t document,
-              base::DictValue result) {
-             if (service->document_ != document || service->navigation_) {
-               service->Finish(JAAL_ERR_CANCELLED);
-               return;
-             }
-             const auto* data = result.FindString("data");
-             if (!data || data->empty() || data->size() > 4 * 1024 * 1024) {
-               service->Finish(JAAL_ERR_INTERNAL);
-               return;
-             }
-             service->Finish(JAAL_OK, base::DictValue().Set("png", *data));
-           },
-           base::Unretained(this), document_));
   return JAAL_OK;
 }
 
@@ -407,6 +378,9 @@ void BrowserService::FinishBatch(std::string_view stopped) {
   if (dialog_) {
     result.Set("dialog", dialog_->Clone());
   }
+  if (!blocked_scheme_.empty()) {
+    result.Set("navigation_blocked", std::exchange(blocked_scheme_, {}));
+  }
   // Each finished action's diff was read once its DOM went quiet, so the
   // caller needn't sample the page again.
   result.Set("settle", "dom");
@@ -415,20 +389,6 @@ void BrowserService::FinishBatch(std::string_view stopped) {
 
 bool BrowserService::Allows(const GURL& url) const {
   return LeasableUrl(url) && url::Origin::Create(url) == origin_;
-}
-
-bool BrowserService::MayAttachToURL(const GURL& url, bool is_webui) {
-  return AgentMayAttachToURL(url, is_webui);
-}
-
-bool BrowserService::IsTrusted() {
-  return false;
-}
-bool BrowserService::MayReadLocalFiles() {
-  return false;
-}
-bool BrowserService::MayWriteLocalFiles() {
-  return false;
 }
 
 void BrowserService::ReleaseSession() {
@@ -553,7 +513,10 @@ void BrowserService::PrimaryPageChanged(content::Page& page) {
       return;
     }
     initial_url_ = GURL();
-    if (!Allows(current)) {
+    if (!Allows(current) && approval_event_ && !paused_ &&
+        LeasableUrl(current)) {
+      Rescope(current);
+    } else if (!Allows(current)) {
       EndLease(JAAL_ERR_DENIED);
     } else if (paused_) {
       for (auto& field : changed_fields_) {
@@ -646,7 +609,8 @@ void BrowserService::ReadTree() {
   if (StopForDialog()) {
     return;
   }
-  if (navigation_ || web_contents()->IsLoading() || AwaitingRequests()) {
+  if (navigation_ || web_contents()->IsLoading() || AwaitingRequests() ||
+      GuardStarting(epoch_)) {
     ObservePage();
     return;
   }

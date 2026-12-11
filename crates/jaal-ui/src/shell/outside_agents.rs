@@ -1,6 +1,7 @@
 mod card;
 mod fetch;
 mod groups;
+mod memory;
 #[cfg(all(test, feature = "mock-test"))]
 mod mock;
 mod secrets;
@@ -415,6 +416,18 @@ impl Shell {
             Request::SecretSet { .. } | Request::SecretList {} | Request::SecretClear { .. } => {
                 return match self.accept_outside_request(&caller.pairing, request_id, &request) {
                     Ok(()) => self.outside_secret_request(caller, request, reply),
+                    Err(error) => reply.error(error),
+                };
+            }
+            Request::MemorySearch { .. }
+            | Request::MemoryRead { .. }
+            | Request::HistorySearch { .. }
+            | Request::HistoryRead { .. } => {
+                return match self.accept_outside_request(&caller.pairing, request_id, &request) {
+                    Ok(()) => match memory::answer(&request) {
+                        Ok(value) => reply.ok(value),
+                        Err(error) => reply.error(error),
+                    },
                     Err(error) => reply.error(error),
                 };
             }

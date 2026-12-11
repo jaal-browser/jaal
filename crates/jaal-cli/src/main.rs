@@ -7,8 +7,7 @@ use std::{
 };
 
 use jaal_cli::{
-    CallError, Request, TaskEnd, call, callers::Origin, console, secrets, serve_mcp, tools,
-    wait_for_task,
+    CallError, Request, TaskEnd, call, callers::Origin, console, mcp, secrets, tools, wait_for_task,
 };
 use serde_json::{Value, json};
 
@@ -33,7 +32,7 @@ Usage:
   jaal secret set NAME [--host HOST]    (the value comes from standard input)
   jaal secret list | clear [NAME]
   jaal guide
-  jaal mcp
+  jaal mcp [--memory | --fixed]
   jaal skills install --target claude-code|codex
   jaal --help
 ";
@@ -65,7 +64,7 @@ enum Command {
         name: String,
         host: Option<String>,
     },
-    Mcp,
+    Mcp(mcp::Mode),
     Install(&'static str),
 }
 
@@ -73,7 +72,9 @@ fn parse(args: &[&str]) -> Result<Command, String> {
     let request = match args {
         [] | ["--help" | "-h" | "help"] => return Ok(Command::Help),
         ["guide"] => return Ok(Command::Guide),
-        ["mcp"] => return Ok(Command::Mcp),
+        ["mcp"] => return Ok(Command::Mcp(mcp::Mode::Default)),
+        ["mcp", "--memory"] => return Ok(Command::Mcp(mcp::Mode::Memory)),
+        ["mcp", "--fixed"] => return Ok(Command::Mcp(mcp::Mode::Fixed)),
         ["exec", rest @ ..] => return parse_exec(rest, None),
         ["session", "resume", session, rest @ ..] => return parse_exec(rest, Some(session)),
         ["skills", "install", "--target", "claude-code"] => return Ok(Command::Install(".claude")),
@@ -448,12 +449,13 @@ fn run(command: Command) -> Result<u8, String> {
                 call(request, request_id()?, &origin()).map_err(|error| error.to_string())?;
             println!("{value}");
         }
-        Command::Mcp => {
-            serve_mcp(
+        Command::Mcp(mode) => {
+            mcp::serve(
                 io::stdin().lock(),
                 io::stdout().lock(),
                 mcp_origin(),
-                |request, origin| call(request, None, origin).map_err(|error| error.to_string()),
+                mode,
+                |request, origin| call(request, None, origin),
             )
             .map_err(|error| error.to_string())?;
         }
@@ -525,6 +527,12 @@ mod tests {
         assert!(parse(&["status", "extra"]).is_err());
         assert!(parse(&["act", "t1", "{}"]).is_err());
         assert!(parse(&["run", "code"]).is_err());
+        assert_eq!(parse(&["mcp"]), Ok(Command::Mcp(mcp::Mode::Default)));
+        assert_eq!(
+            parse(&["mcp", "--fixed"]),
+            Ok(Command::Mcp(mcp::Mode::Fixed))
+        );
+        assert!(parse(&["mcp", "--computer-use"]).is_err());
     }
 
     #[test]

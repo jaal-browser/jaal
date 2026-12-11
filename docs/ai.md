@@ -385,6 +385,8 @@ jaal skills install --target claude-code|codex
 | `jaal mcp --memory` | `memory_search`, `memory_read`, `history_search`, `history_read`, read-only, under the same grant |
 | `jaal mcp --fixed` | The fixed tools of section 4, for hosts whose models write code badly. This was the default before 2026-12-11 |
 
+The history tools answer that the user hasn't allowed them, until the pairing card or Settings has a switch for the grant. `profile_id` takes `agent` only, until per-session sub-profiles exist.
+
 Aside's `--computer-use` mode is not copied. It always starts a full-access session.
 
 ### Secrets for outside agents

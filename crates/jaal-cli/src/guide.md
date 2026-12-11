@@ -104,6 +104,13 @@ seeing it.
   clear NAME` drops one, and `jaal secret clear` drops all.
 - If a password field answers "Use sign_in", run `jaal sign_in TAB`.
 
+## MCP
+
+`jaal mcp` gives a host without a shell `repl`, `exec`, `browser_profiles`
+and `memory_search`. `jaal mcp --memory` has read-only memory and history
+tools, and history stays off until the user allows it. `jaal mcp --fixed`
+has one tool per browser action, for models that write code badly.
+
 ## Rules
 
 - When jaal holds an action for the user's approval, or asks the user to

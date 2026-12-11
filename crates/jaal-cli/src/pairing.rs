@@ -100,6 +100,10 @@ fn read_only(request: &Request) -> bool {
         | Request::SessionInspect { .. }
         | Request::SessionStop { .. }
         | Request::SessionArchive { .. }
+        | Request::MemorySearch { .. }
+        | Request::MemoryRead { .. }
+        | Request::HistorySearch { .. }
+        | Request::HistoryRead { .. }
         | Request::SecretList {}
         | Request::SecretClear { .. } => true,
         Request::Tool { name, arguments } => {

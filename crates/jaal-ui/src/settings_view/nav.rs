@@ -31,9 +31,8 @@ impl SettingsView {
                     nav = nav.child(
                         self.nav_item(page.label().into(), None, current, true)
                             .when(needs_you, |item| {
-                                item.child(
+                                item.child(div().flex_1()).child(
                                     div()
-                                        .ml_auto()
                                         .size(px(7.))
                                         .rounded(px(3.5))
                                         .bg(self.data.theme.accent),

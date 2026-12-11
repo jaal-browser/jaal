@@ -216,7 +216,7 @@ impl SettingsView {
     }
 
     /// A setting's name, at the body weight the rest of Settings uses.
-    fn plain_name(&self, text: impl Into<SharedString>) -> AnyElement {
+    pub(super) fn plain_name(&self, text: impl Into<SharedString>) -> AnyElement {
         div()
             .body()
             .truncate()

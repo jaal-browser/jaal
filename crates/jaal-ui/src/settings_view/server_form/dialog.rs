@@ -31,10 +31,9 @@ impl SettingsView {
                     .note()
                     .medium()
                     .text_color(theme.ink_2)
-                    .child(label)
+                    .child(div().flex_1().child(label))
                     .children(hint.map(|hint| {
                         div()
-                            .ml_auto()
                             .caption()
                             .regular()
                             .text_color(theme.ink_3)

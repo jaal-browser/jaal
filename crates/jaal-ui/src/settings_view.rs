@@ -688,7 +688,8 @@ impl Render for SettingsView {
                         div()
                             .w_full()
                             .px(px(space::S6))
-                            .py(px(space::S5))
+                            .pt(px(26.))
+                            .pb(px(space::S5))
                             .flex()
                             .flex_col()
                             .gap(px(space::S4))
@@ -748,6 +749,7 @@ impl Render for SettingsView {
                             )
                             .child(
                                 div()
+                                    .pt(px(space::S1))
                                     .flex()
                                     .gap(px(space::S6))
                                     .when(narrow, |layout| layout.flex_col())

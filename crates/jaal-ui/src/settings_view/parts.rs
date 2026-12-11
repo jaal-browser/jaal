@@ -108,8 +108,8 @@ impl SettingsView {
             .caption()
             .strong()
             .text_color(self.data.theme.ink_3)
-            .child(label)
-            .children(note.map(|note| div().ml_auto().regular().child(note)))
+            .child(div().flex_1().child(label))
+            .children(note.map(|note| div().flex_none().regular().child(note)))
     }
 
     /// Rows in one rounded box, a hairline between them.

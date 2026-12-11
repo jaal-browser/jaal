@@ -150,7 +150,7 @@ impl SettingsView {
         self.page_row(
             Some(self.icon_lead(icon)),
             self.label_lines(
-                self.name(page.label()),
+                self.plain_name(page.label()),
                 Vec::new(),
                 self.caption_line(detail),
             ),
@@ -237,7 +237,7 @@ impl SettingsView {
             .page_row(
                 Some(self.icon_lead(icons::AGENT)),
                 self.label_lines(
-                    self.name("Connected agents"),
+                    self.plain_name("Connected agents"),
                     Vec::new(),
                     self.caption_line(self.agents_summary()),
                 ),

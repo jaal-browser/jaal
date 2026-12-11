@@ -95,6 +95,7 @@ test("Ask reuses its warmed Codex process and reconnects after it exits", async 
       if (method === "initialize") result({});
       else if (method === "account/read") result({ account: { type: "chatgpt" } });
       else if (method === "config/read") result({ config: { mcp_servers: { fixture: {} } } });
+      else if (method === "skills/list") result({ data: [] });
       else if (method === "thread/start") {
         if (params.config.mcp_servers.fixture.enabled !== false) throw new Error("MCP enabled");
         const id = "thread-" + ++ids;

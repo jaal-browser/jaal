@@ -18,12 +18,19 @@
     "v2/TurnStartedNotification.json": "17fa58962a57b749d0c53b5893a2c9ebea75231988942a22e2a2b2410f02c0ee",
     "v2/TurnCompletedNotification.json": "56c5cf90dc63dfc1daf528651c4a10454f142ca20140b70daf093b539832136b",
     "v2/AgentMessageDeltaNotification.json": "0a4da13aefe3b5e912226e0a07fb969127ec0fb4c99d0bb3ca3ec0e8e20f1905",
+    "v2/ItemStartedNotification.json": "23b9c830644299d71957511138d1a98eeda8fde2f37f909cb282718873c48bce",
+    "v2/ItemCompletedNotification.json": "03ab66be79f017d571038814432b8805c5a9fc2eccc3f8ee6622d9e1b1f05688",
+    "v2/AccountRateLimitsUpdatedNotification.json": "265cf79d490b77afcb0b1088928d172390bdf4adbe013c689d9c8d14a7f3392a",
+    "McpServerElicitationRequestParams.json": "eb424886aa3ca80bcfdd4bdde00aa324f5bf32439f6cca0f96e2635d7e8fd532",
+    "McpServerElicitationRequestResponse.json": "628ee89b301b9ad59a83172bdeebb36dcd2b021f63b99bf26a33b77255b90e70",
     "v2/ServerRequestResolvedNotification.json": "9bab6c9eda658824742162c9eaa3edbfa3b70fcc5348f20f5a190d7a794b3d53",
     "CommandExecutionRequestApprovalParams.json": "bd78bb1f38f7b1d156fac2a3e36cea309b88f507dd67aebeef309c7230cf40c9",
     "CommandExecutionRequestApprovalResponse.json": "d1546d530d210f005b87c0d57e4840da712257fd11747c356c830833b19c0010",
     "FileChangeRequestApprovalParams.json": "1683d378ee81b2d4d2aeab348d4aa8236a8070c6ee44a1548a8d206ee947411d",
     "FileChangeRequestApprovalResponse.json": "f522e127a6160afd094932f6b0a58b736a171ebfb767d58b3d70c0bd7ff7ab97",
     "v2/ConfigReadParams.json": "30c0c8cf7aeba951a065e57291c07ff4c757089f918cb07ee7dcdf89a11cd6ff",
-    "v2/ConfigReadResponse.json": "5fb0d74c351f20308ffbaec19f14bf0231b58e7561f42232ab0509562566df85"
+    "v2/ConfigReadResponse.json": "5fb0d74c351f20308ffbaec19f14bf0231b58e7561f42232ab0509562566df85",
+    "v2/SkillsListParams.json": "6545e3092aa7c67aab3dd2e5c602cf1a532e024530568bb3aeab96903dfb0178",
+    "v2/SkillsListResponse.json": "b2c623b4620cd298b184eab9332afa3cd37db59ec60349d2d4c59c52ffa1ec85"
   }
 }

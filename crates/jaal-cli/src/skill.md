@@ -6,8 +6,9 @@ description: Work in jaal from a local coding agent using the jaal CLI.
 # Use jaal
 
 Run `jaal guide` first. It covers every command and what exit codes mean.
-Start with `jaal status`. If jaal asks
-you to pair, wait for the user to approve in the browser.
+Then run
+`jaal status`. If jaal asks you to pair, wait for the user to approve in the
+browser.
 
 Run `jaal tabs` and `jaal snapshot TAB` to get element refs. Pass them to
 `jaal act TAB ACTIONS_JSON` in an array of actions, such as

@@ -9,7 +9,7 @@ use crate::{
         providers::{Instance, Status},
     },
     settings::Setting,
-    theme::{TypeScale, radius, size, space},
+    theme::{TypeScale, space},
 };
 
 /// Where to get a provider that isn't installed.
@@ -82,6 +82,7 @@ impl SettingsView {
             enabled,
             ..
         } = row;
+        let models = instance.map_or(0, |instance| instance.models.len());
         let (provider, instance, status, enabled) = (*provider, *instance, *status, *enabled);
         if let Some(message) = &row.busy {
             message.clone().into()
@@ -93,15 +94,18 @@ impl SettingsView {
                     .account
                     .as_ref()
                     .map_or("Off".into(), |account| format!("Off · {account}").into()),
-                (Some(Status::SignedIn), Some(instance)) => instance
-                    .account
-                    .clone()
-                    .unwrap_or_else(|| "Signed in".into())
-                    .into(),
+                (Some(Status::SignedIn), Some(instance)) => {
+                    let account = instance.account.as_deref().unwrap_or("Signed in");
+                    match models {
+                        0 => account.to_owned().into(),
+                        1 => format!("{account} · 1 model").into(),
+                        count => format!("{account} · {count} models").into(),
+                    }
+                }
                 (Some(Status::SignedOut), _) => if provider == "claude" {
-                    "Signed out · Uses your Claude plan through Claude Code"
+                    "Signed out · uses your Claude plan through Claude Code"
                 } else {
-                    "Signed out · Uses your ChatGPT plan through Codex"
+                    "Signed out · uses your ChatGPT plan through Codex"
                 }
                 .into(),
                 (Some(Status::Missing), Some(instance)) => instance
@@ -133,21 +137,25 @@ impl SettingsView {
             is_default,
             ..
         } = *row;
-        let mut controls = Vec::new();
         if row.busy.is_some() {
-        } else if row.confirming {
-            controls.push(self.button(
+            return Vec::new();
+        }
+        let mut controls = Vec::new();
+        if row.confirming {
+            controls.push(self.row_button(
                 format!("ai-cancel-{provider}"),
                 "Cancel",
+                None,
                 Kind::Ghost,
                 cx.listener(move |this, _, _, cx| {
                     this.confirm = None;
                     cx.notify();
                 }),
             ));
-            controls.push(self.button(
+            controls.push(self.row_button(
                 format!("ai-signout-{provider}"),
                 "Sign out",
+                None,
                 Kind::Danger,
                 cx.listener(move |this, _, _, cx| {
                     this.confirm = None;
@@ -158,16 +166,18 @@ impl SettingsView {
             match status {
                 Some(Status::SignedIn) => {
                     if enabled && !is_default {
-                        controls.push(self.button(
+                        controls.push(self.row_button(
                             format!("ai-default-{provider}"),
                             "Make default",
-                            Kind::Secondary,
+                            None,
+                            Kind::Raised,
                             cx.listener(move |this, _, _, cx| this.set(id, "default".into(), cx)),
                         ));
                     }
-                    controls.push(self.button(
+                    controls.push(self.row_button(
                         format!("ai-confirm-{provider}"),
                         "Sign out",
+                        None,
                         Kind::Ghost,
                         cx.listener(move |this, _, _, cx| {
                             this.confirm = Some(id);
@@ -176,19 +186,21 @@ impl SettingsView {
                     ));
                 }
                 Some(Status::SignedOut | Status::Installed | Status::Error) => {
-                    controls.push(self.button(
+                    controls.push(self.row_button(
                         format!("ai-signin-{provider}"),
                         "Sign in",
+                        None,
                         Kind::Primary,
                         cx.listener(move |this, _, _, cx| this.set(id, "sign-in".into(), cx)),
                     ));
                 }
                 Some(Status::Missing) => {
                     let url = install_url(provider);
-                    controls.push(self.button(
+                    controls.push(self.row_button(
                         format!("ai-install-{provider}"),
                         "Get it",
-                        Kind::Secondary,
+                        None,
+                        Kind::Raised,
                         cx.listener(move |this, _, _, cx| {
                             this.call(cx, move |shell, cx| shell.open_settings_link(url, cx))
                         }),
@@ -198,11 +210,13 @@ impl SettingsView {
             }
             controls.push(
                 self.switch(id, enabled, status.is_some(), cx)
-                    .children(trace(format!("ai-enable-{provider}-{enabled}")))
-                    .into_any_element(),
+                    .children(trace(format!("ai-enable-{provider}-{enabled}"))),
             );
         }
         controls
+            .into_iter()
+            .map(IntoElement::into_any_element)
+            .collect()
     }
 
     pub(super) fn provider_row(&self, id: Setting, cx: &mut Context<Self>) -> AnyElement {
@@ -213,6 +227,7 @@ impl SettingsView {
         // While AI is off the accounts stay usable, but a bright switch would
         // read as AI running, so the whole row is muted.
         let ai_on = self.data.ai.settings.enabled;
+        let (busy, confirming) = (row.busy.is_some(), row.confirming);
         let ProviderState {
             provider,
             name,
@@ -221,18 +236,11 @@ impl SettingsView {
             is_default,
             ..
         } = row;
-        let danger = matches!(status, Some(Status::Error)) && row.busy.is_none() && !row.confirming;
-        let tile = div()
-            .size(px(size::CONTROL))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(radius::MEDIUM))
-            .bg(theme.fill)
-            .when(!enabled || !ai_on, |tile| tile.opacity(0.5))
-            .child(logo(provider, theme.dark, 18.))
-            .into_any_element();
+        let danger = matches!(status, Some(Status::Error)) && !busy && !confirming;
+        let muted = !enabled || !ai_on;
+        let tile = self
+            .lead(logo(provider, theme.dark, 17.))
+            .when(muted, |tile| tile.opacity(0.5));
         let state = match status {
             Some(Status::SignedIn) => "signedIn",
             Some(Status::SignedOut) => "signedOut",
@@ -241,30 +249,17 @@ impl SettingsView {
             Some(Status::Error) => "error",
             None => "unknown",
         };
+        let ready = status == Some(Status::SignedIn) && enabled && !busy && !confirming;
         let label = div()
             .flex()
             .items_center()
             .gap(px(space::S2))
             .child(
                 div()
-                    .body()
-                    .when(!enabled || !ai_on, |label| label.text_color(theme.ink_3))
-                    .child(name),
+                    .when(muted, |name| name.text_color(theme.ink_3))
+                    .child(self.name(name)),
             )
-            .when(is_default, |label| {
-                label.child(
-                    div()
-                        .h(px(size::CHIP))
-                        .px(px(6.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(radius::SMALL))
-                        .bg(theme.selected)
-                        .caption()
-                        .text_color(theme.ink_2)
-                        .child("Default"),
-                )
-            })
+            .when(is_default, |label| label.child(self.tag("Default")))
             .children(trace(format!(
                 "ai-provider-{provider}-{state}-{}",
                 if is_default { "default" } else { "other" }
@@ -293,6 +288,10 @@ impl SettingsView {
                     .into_any_element(),
             ]
         };
-        self.ai_row(id, Some(tile), label, detail, controls)
+        let word = ready.then(|| {
+            self.status(true, "Ready")
+                .when(!ai_on, |word| word.opacity(0.5))
+        });
+        self.ai_row(id, Some(tile), label, detail, word, controls)
     }
 }

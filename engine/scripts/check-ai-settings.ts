@@ -231,7 +231,11 @@ try {
   await scroll("down", 15);
   await traced("ai-link-Tools", empty);
   await traced("ai-link-Skills", empty);
-  for (const list of ["AiAgents", "AiSites"]) await traced(`ai-empty-${list}`, empty);
+  await traced("ai-empty-AiSites", empty);
+  const agents = current().length;
+  await click("ai-link-Agents", empty);
+  await traced("ai-empty-AiAgents", agents);
+  await click("ai-link-Agents", agents);
   await scroll("up", 15);
   record("ai settings: Tools and Skills link to their pages; Connected agents and Never for agents show finished empty lists", true, "");
 

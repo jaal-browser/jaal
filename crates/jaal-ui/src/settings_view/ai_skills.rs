@@ -2,10 +2,7 @@
 //! only on theirs, with the listing's token budget, then the skills Claude
 //! Code and Codex have that jaal lacks. Names and the cube match the
 //! composer's `/` drawer.
-use gpui::{
-    AnyElement, Context, Corner, Div, Focusable, SharedString, Window, anchored, deferred, div,
-    prelude::*, px, svg,
-};
+use gpui::{AnyElement, Context, Div, Focusable, SharedString, Window, div, prelude::*, px, svg};
 
 use super::{
     SettingsView,
@@ -39,6 +36,13 @@ pub(super) fn site_host(text: &str) -> Option<String> {
     valid.then(|| host.to_string())
 }
 
+/// A skill's folder from jaal-ai down, which is the part that differs.
+fn short_path(path: &str) -> String {
+    path.find("jaal-ai")
+        .map_or(path, |start| &path[start..])
+        .to_owned()
+}
+
 impl SettingsView {
     pub(super) fn skills_page(&self, cx: &mut Context<Self>) -> Div {
         let ai = &self.data.ai;
@@ -64,7 +68,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .child(self.page_head(
-                AiPage::Skills,
+                Some(AiPage::Skills),
                 "Instructions a thread loads when it needs them. Threads see each skill's name and one line; the rest loads on use.",
                 vec![self.add_skill_button(cx)],
                 cx,
@@ -80,14 +84,6 @@ impl SettingsView {
             .child(self.found_skills(cx))
     }
 
-    fn note_row(&self, text: &'static str) -> AnyElement {
-        div()
-            .px(px(space::S4))
-            .py(px(space::S3))
-            .child(self.caption_line(text))
-            .into_any_element()
-    }
-
     /// "Listed to threads: 410 of 600 tokens" and a thin bar.
     fn budget(&self) -> Option<AnyElement> {
         let theme = &self.data.theme;
@@ -100,7 +96,7 @@ impl SettingsView {
             div()
                 .flex()
                 .items_center()
-                .gap(px(space::S2))
+                .gap(px(10.))
                 .text_color(theme.ink_3)
                 .child(format!(
                     "Listed to threads: {} of {} tokens",
@@ -127,40 +123,25 @@ impl SettingsView {
 
     fn add_skill_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let open = self.pages.add_menu;
-        let button = self
-            .row_button(
-                "ai-add-skill",
-                "Add skill",
-                Some(icons::PLUS),
-                Kind::Secondary,
-                cx.listener(move |this, _, _, cx| {
-                    this.pages.add_menu = !open;
-                    cx.notify();
-                }),
-            )
-            .child(
-                svg()
-                    .path(icons::CHEVRON_DOWN)
-                    .size(px(12.))
-                    .text_color(self.data.theme.ink_3),
-            );
-        div()
-            .flex()
-            .flex_col()
-            .items_end()
-            .child(button)
-            .when(open, |anchor| {
-                anchor.child(
-                    deferred(
-                        anchored()
-                            .anchor(Corner::TopRight)
-                            .snap_to_window_with_margin(px(space::S2))
-                            .child(self.add_skill_menu(cx)),
-                    )
-                    .with_priority(1),
-                )
-            })
-            .into_any_element()
+        let theme = &self.data.theme;
+        let button = Self::large(self.row_button(
+            "ai-add-skill",
+            "Add skill",
+            Some(icons::PLUS),
+            if open { Kind::Secondary } else { Kind::Raised },
+            cx.listener(move |this, _, _, cx| {
+                this.pages.add_menu = !open;
+                cx.notify();
+            }),
+        ))
+        .child(
+            svg()
+                .path(icons::CHEVRON_DOWN)
+                .size(px(size::ICON_SMALL))
+                .text_color(theme.ink_3),
+        );
+        let menu = open.then(|| self.add_skill_menu(cx));
+        self.dropdown(button, menu)
     }
 
     fn add_skill_menu(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -177,7 +158,7 @@ impl SettingsView {
                     .gap(px(10.))
                     .rounded(px(radius::MEDIUM))
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme.fill_hover))
+                    .hover(|style| style.bg(theme.fill))
                     .child(
                         svg()
                             .path(icon)
@@ -193,19 +174,11 @@ impl SettingsView {
                     )
                     .children(trace(id.into()))
             };
-        div()
+        crate::ui::menu(theme)
             .id("ai-add-skill-menu")
             .occlude()
             .mt(px(space::S1))
             .w(px(280.))
-            .p(px(space::S1))
-            .flex()
-            .flex_col()
-            .rounded(px(radius::LARGE))
-            .bg(theme.menu)
-            .border_1()
-            .border_color(theme.glass_edge)
-            .shadow(theme.glass_shadow.clone())
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.pages.add_menu = false;
                 cx.notify();
@@ -326,25 +299,18 @@ impl SettingsView {
             .find(|skill| skill.name == name)
     }
 
-    fn field_box(&self, cx: &mut Context<Self>) -> Option<Div> {
+    /// The one line being typed into, which a click elsewhere closes.
+    fn field_box(&self, width: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let field = self.pages.field.as_ref()?;
-        let theme = &self.data.theme;
         Some(
-            div()
-                .h(px(30.))
-                .px(px(10.))
-                .flex()
-                .items_center()
-                .rounded(px(radius::MEDIUM - 1.))
-                .bg(theme.surface)
-                .border_1()
-                .border_color(theme.accent)
-                .body()
-                .child(div().flex_1().min_w_0().child(field.input.clone()))
+            self.input_box("ai-skill-field".into(), &field.input, true, None)
+                .h(px(28.))
+                .w(px(width))
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                     this.pages.field = None;
                     cx.notify();
-                })),
+                }))
+                .into_any_element(),
         )
     }
 
@@ -357,11 +323,11 @@ impl SettingsView {
                 .gap(px(space::S2))
                 .child(
                     div()
-                        .caption()
+                        .note()
                         .text_color(self.data.theme.ink_2)
                         .child("New skill"),
                 )
-                .children(self.field_box(cx).map(|field| field.w(px(280.))))
+                .children(self.field_box(280., cx))
                 .child(self.caption_line("Enter creates it and opens SKILL.md"))
                 .into_any_element()
         })
@@ -371,19 +337,9 @@ impl SettingsView {
         let theme = &self.data.theme;
         let open = self.pages.open.as_deref() == Some(skill.name.as_str());
         let lead = match skill.sites.first() {
-            Some(site) => self.lead(self.site_icon(&format!("https://{site}/"))),
-            None => self.lead(
-                svg()
-                    .path(icons::CUBE)
-                    .size(px(size::ICON))
-                    .text_color(theme.ink_2)
-                    .into_any_element(),
-            ),
+            Some(site) => self.lead(self.site_icon(&format!("https://{site}/"), size::ICON)),
+            None => self.icon_lead(icons::CUBE),
         };
-        let name = div()
-            .body()
-            .child(format!("/{}", skill.name))
-            .into_any_element();
         let tags = skill
             .sites
             .iter()
@@ -405,33 +361,35 @@ impl SettingsView {
                 )
                 .into_any_element(),
         };
-        let row = div()
-            .id(SharedString::from(format!("ai-skill-{}", skill.name)))
-            .min_h(px(52.))
-            .px(px(space::S4))
-            .py(px(space::S2))
-            .flex()
-            .items_center()
-            .gap(px(space::S3))
-            .cursor_pointer()
-            .when(open, |row| row.bg(theme.fill))
-            .hover(|style| style.bg(theme.fill))
-            .child(lead.when(!on, |lead| lead.opacity(0.5)))
-            .child(
-                self.label_lines(name, tags, self.caption_line(skill.description.clone()))
-                    .when(!on, |label| label.opacity(0.5)),
+        let row = self
+            .page_row(
+                Some(lead.when(!on, |lead| lead.opacity(0.5))),
+                self.label_lines(
+                    self.skill_name(&skill.name),
+                    tags,
+                    self.caption_line(skill.description.clone()),
+                )
+                .when(!on, |label| label.opacity(0.5)),
+                None,
+                vec![right],
             )
-            .child(right)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.pages.open = (this.pages.open.as_deref() != Some(open_name.as_str()))
-                    .then(|| open_name.clone());
-                this.pages.confirm = None;
-                this.pages.field = None;
-                cx.notify();
-            }));
+            .id(SharedString::from(format!("ai-skill-{}", skill.name)))
+            .cursor_pointer()
+            .when(open, |row| row.bg(theme.fill_hover))
+            .hover(|style| style.bg(theme.fill_hover))
+            .children(trace(format!("ai-skill-{}", skill.name)))
+            .on_click(cx.listener(move |this, _, _, cx| this.open_row(&open_name, cx)));
         div()
             .child(row)
             .when(open, |block| block.child(self.skill_more(skill, cx)))
+            .into_any_element()
+    }
+
+    fn skill_name(&self, name: &str) -> AnyElement {
+        div()
+            .code_name()
+            .truncate()
+            .child(format!("/{name}"))
             .into_any_element()
     }
 
@@ -461,31 +419,39 @@ impl SettingsView {
                     .pr(px(2.))
                     .flex()
                     .items_center()
-                    .gap(px(6.))
-                    .rounded(px(7.))
+                    .gap(px(7.))
+                    .rounded(px(radius::MEDIUM - 1.))
                     .bg(theme.surface)
                     .border_1()
                     .border_color(theme.line)
-                    .caption()
-                    .child(self.site_icon(&format!("https://{site}/")))
+                    .text_color(theme.ink)
+                    .child(self.site_icon(&format!("https://{site}/"), size::ICON))
                     .child(site.clone())
-                    .child(self.row_button(
-                        format!("ai-skill-site-x-{}-{site}", skill.name),
-                        "",
-                        Some(icons::CLOSE),
-                        Kind::Ghost,
-                        cx.listener(move |this, _, _, cx| {
-                            let (name, sites) = (name.clone(), others.clone());
-                            this.call(cx, move |shell, cx| shell.set_skill_sites(&name, sites, cx));
-                        }),
-                    ))
+                    .child(
+                        self.row_button(
+                            format!("ai-skill-site-x-{}-{site}", skill.name),
+                            "",
+                            Some(icons::CLOSE),
+                            Kind::Ghost,
+                            cx.listener(move |this, _, _, cx| {
+                                let (name, sites) = (name.clone(), others.clone());
+                                this.call(cx, move |shell, cx| {
+                                    shell.set_skill_sites(&name, sites, cx)
+                                });
+                            }),
+                        )
+                        .size(px(size::CHIP)),
+                    )
                     .into_any_element()
             })
             .collect::<Vec<_>>();
         let owner = format!("site:{}", skill.name);
-        let add_site = if adding {
-            self.field_box_plain(cx)
+        let field = if adding {
+            self.field_box(180., cx)
         } else {
+            None
+        };
+        let add_site = field.unwrap_or_else(|| {
             self.row_button(
                 format!("ai-skill-add-site-{}", skill.name),
                 "Add site",
@@ -495,8 +461,13 @@ impl SettingsView {
                     this.start_field(owner.clone(), "github.com", window, cx);
                 }),
             )
+            .h(px(26.))
+            .bg(theme.surface)
+            .border_1()
+            .border_color(theme.line)
+            .text_color(theme.ink_3)
             .into_any_element()
-        };
+        });
         let sites = div()
             .flex()
             .flex_wrap()
@@ -506,43 +477,17 @@ impl SettingsView {
             .child(add_site);
         let files = match skill.files {
             0 | 1 => "SKILL.md".to_string(),
+            2 => "SKILL.md and 1 file".to_string(),
             count => format!("SKILL.md and {} files", count - 1),
         };
         let facts = vec![
-            ("Sites", sites.into_any_element()),
+            ("Sites".into(), sites.into_any_element()),
             (
-                "Folder",
-                self.caption_line(format!("{} · {files}", skill.path)),
+                "Folder".into(),
+                self.code_line(short_path(&skill.path), Some(files.into()), false),
             ),
         ];
-        div().child(self.row_more(facts, self.skill_actions(skill, cx)))
-    }
-
-    fn field_box_plain(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = &self.data.theme;
-        self.pages
-            .field
-            .as_ref()
-            .map(|field| {
-                div()
-                    .w(px(180.))
-                    .h(px(26.))
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(7.))
-                    .bg(theme.surface)
-                    .border_1()
-                    .border_color(theme.accent)
-                    .caption()
-                    .child(div().flex_1().min_w_0().child(field.input.clone()))
-                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                        this.pages.field = None;
-                        cx.notify();
-                    }))
-                    .into_any_element()
-            })
-            .unwrap_or_else(|| div().into_any_element())
+        self.row_more(facts, self.skill_actions(skill, cx))
     }
 
     fn skill_actions(&self, skill: &Skill, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -625,57 +570,41 @@ impl SettingsView {
     }
 
     fn found_skill_row(&self, skill: &FoundSkill, cx: &mut Context<Self>) -> AnyElement {
-        let theme = &self.data.theme;
         let from = match skill.from.as_str() {
             "claude" => "Claude Code",
             "codex" => "Codex",
             _ => "~/.agents",
         };
         let path = skill.path.clone();
-        div()
-            .min_h(px(52.))
-            .px(px(space::S4))
-            .py(px(space::S2))
-            .flex()
-            .items_center()
-            .gap(px(space::S3))
-            .child(
-                self.lead(
-                    svg()
-                        .path(icons::CUBE)
-                        .size(px(size::ICON))
-                        .text_color(theme.ink_2)
-                        .into_any_element(),
-                ),
-            )
-            .child(
-                self.label_lines(
-                    div()
-                        .body()
-                        .child(format!("/{}", skill.name))
-                        .into_any_element(),
-                    Vec::new(),
-                    self.caption_line(skill.description.clone()),
-                ),
-            )
-            .child(div().w(px(112.)).flex_none().child(self.caption_line(from)))
-            .child(self.row_button(
+        let copy = self
+            .row_button(
                 format!("ai-found-skill-{}", skill.name),
                 "Copy in",
                 None,
-                Kind::Secondary,
+                Kind::Raised,
                 cx.listener(move |this, _, _, cx| {
                     let path = std::path::PathBuf::from(&path);
                     this.call(cx, move |shell, cx| shell.copy_skill(&path, cx));
                 }),
-            ))
-            .into_any_element()
+            )
+            .w(px(72.));
+        self.page_row(
+            Some(self.icon_lead(icons::CUBE)),
+            self.label_lines(
+                self.skill_name(&skill.name),
+                Vec::new(),
+                self.caption_line(skill.description.clone()),
+            ),
+            Some(self.found_from(&skill.from, from.into())),
+            vec![copy.into_any_element()],
+        )
+        .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::site_host;
+    use super::{short_path, site_host};
 
     #[test]
     fn sites_are_bare_hosts() {
@@ -686,5 +615,12 @@ mod tests {
         assert_eq!(site_host(" linear.app ").as_deref(), Some("linear.app"));
         assert_eq!(site_host("not a host"), None);
         assert_eq!(site_host("localhost"), None);
+    }
+
+    #[test]
+    fn a_skills_folder_starts_at_jaal_ai() {
+        let path = r"C:\Users\kai\jaal\jaal-ai\skills\research";
+        assert_eq!(short_path(path), r"jaal-ai\skills\research");
+        assert_eq!(short_path("/elsewhere/research"), "/elsewhere/research");
     }
 }

@@ -49,13 +49,28 @@ pub const FONT: &str = "Segoe UI Variable Text";
 #[cfg(target_os = "macos")]
 pub const FONT: &str = ".AppleSystemUIFont";
 
+/// Addresses, commands, header names and skills' `/names`.
+#[cfg(not(target_os = "macos"))]
+const FONT_CODE: &str = "Cascadia Mono";
+#[cfg(target_os = "macos")]
+const FONT_CODE: &str = "Menlo";
+
 /// Type sizes, each named for its job. A view that needs another size adds
 /// one here with its first use.
 pub mod text {
     use gpui::FontWeight;
 
+    /// A tag beside a name, such as "Built in" or "github.com".
+    pub const TAG: f32 = 11.;
+    /// Code set in a caption line, such as a server's address.
+    pub const CODE: f32 = 11.5;
     /// Meta under or beside a title, section headers, counts, shortcuts.
     pub const CAPTION: f32 = 12.;
+    /// The line about a page under its title, an open row's facts and the
+    /// small buttons on a row.
+    pub const NOTE: f32 = 12.5;
+    /// Code that names a row or fills a field: a skill's `/name`, a header.
+    pub const CODE_NAME: f32 = 13.;
     /// Rows, buttons, fields and menus: the sidebar's row size.
     pub const BODY: f32 = 13.5;
     /// The title of a panel, a dialog or an empty state.
@@ -65,6 +80,8 @@ pub mod text {
 
     /// Headings, the selected tab and a primary button.
     pub const STRONG: FontWeight = FontWeight::SEMIBOLD;
+    /// One emphasized word in a line: a row's name, a raised button.
+    pub const MEDIUM: FontWeight = FontWeight::MEDIUM;
 }
 
 /// Every gap, padding and margin, in DIPs: a 4 px grid.
@@ -120,6 +137,24 @@ pub trait TypeScale: Styled + Sized {
     fn body(self) -> Self {
         self.text_size(px(text::BODY)).line_height(px(20.))
     }
+    fn tag(self) -> Self {
+        self.text_size(px(text::TAG))
+            .line_height(px(16.))
+            .font_weight(text::MEDIUM)
+    }
+    fn note(self) -> Self {
+        self.text_size(px(text::NOTE)).line_height(px(18.))
+    }
+    fn code(self) -> Self {
+        self.font_family(FONT_CODE)
+            .text_size(px(text::CODE))
+            .line_height(px(16.))
+    }
+    fn code_name(self) -> Self {
+        self.font_family(FONT_CODE)
+            .text_size(px(text::CODE_NAME))
+            .line_height(px(18.))
+    }
     fn title(self) -> Self {
         self.text_size(px(text::TITLE))
             .line_height(px(22.))
@@ -132,6 +167,9 @@ pub trait TypeScale: Styled + Sized {
     }
     fn strong(self) -> Self {
         self.font_weight(text::STRONG)
+    }
+    fn medium(self) -> Self {
+        self.font_weight(text::MEDIUM)
     }
     fn regular(self) -> Self {
         self.font_weight(FontWeight::NORMAL)
@@ -240,6 +278,8 @@ pub struct Theme {
     pub accent_fill: Rgba,
     /// Text on an accent background, as on a primary button.
     pub on_accent: Rgba,
+    /// A switch's knob, white on either track in both themes.
+    pub knob: Rgba,
     /// Words for a destructive action, such as "Delete space".
     pub danger: Rgba,
     /// Something that is done or ready: a server's Ready dot.
@@ -270,6 +310,8 @@ pub struct Theme {
     /// page is its own window, and that shadow would reach past the room
     /// the window can spare around it, where it ends in a hard edge.
     pub pop_shadow: Vec<BoxShadow>,
+    /// What dims the page behind a dialog.
+    pub scrim: Rgba,
     /// The page card's shadow and hairline, drawn by the engine.
     pub card_shadow: Rgba,
     pub card_outline: Rgba,
@@ -376,6 +418,7 @@ impl Theme {
                 accent_ink: oklch(0.82, 0.11, ha, 1.),
                 accent_fill: oklch(0.74, 0.13, ha, 0.2),
                 on_accent: oklch(0.2, 0.04, ha, 1.),
+                knob: white(1.),
                 danger: oklch(0.72, 0.16, 27., 1.),
                 ok: oklch(0.74, 0.13, 155., 1.),
                 raised: white(0.12),
@@ -389,6 +432,7 @@ impl Theme {
                 glass_edge: white(0.14),
                 glass_shadow: vec![shadow(black(0.5), 18., 44., 0.)],
                 pop_shadow: vec![shadow(black(0.45), 4., 12., 0.)],
+                scrim: black(0.35),
                 card_shadow: black(0.35),
                 card_outline: white(0.09),
             }
@@ -419,6 +463,7 @@ impl Theme {
                 accent_ink: oklch(0.47, 0.14, ha, 1.),
                 accent_fill: oklch(0.57, 0.15, ha, 0.14),
                 on_accent: white(1.),
+                knob: white(1.),
                 danger: oklch(0.56, 0.19, 27., 1.),
                 ok: oklch(0.55, 0.13, 155., 1.),
                 raised: white(1.),
@@ -438,6 +483,7 @@ impl Theme {
                     shadow(oklch(0.25, 0.03, h, 0.08), 2., 6., 0.),
                     shadow(oklch(0.25, 0.03, h, 0.2), 4., 12., 0.),
                 ],
+                scrim: oklch(0.3, 0.02, h, 0.18),
                 card_shadow: oklch(0.3, 0.03, h, 0.08),
                 card_outline: oklch(0.3, 0.03, h, 0.14),
             }
@@ -447,6 +493,20 @@ impl Theme {
     /// The theme `space` asks for.
     pub fn of_space(space: &crate::sidebar::Space, system_dark: bool) -> Self {
         Self::from_look(&space.look, system_dark)
+    }
+
+    /// The halo around a focused field or a dot that needs you.
+    pub fn halo(&self) -> Vec<BoxShadow> {
+        vec![shadow(self.accent_fill, 0., 0., 3.)]
+    }
+
+    /// Under a small primary button on a row, so it lifts off the surface.
+    pub fn accent_shadow(&self) -> Vec<BoxShadow> {
+        let color = Rgba {
+            a: 0.3,
+            ..self.accent_ink
+        };
+        vec![shadow(color, 1., 2., 0.)]
     }
 
     /// The command bar's fill. Light glass reads well over any page; dark

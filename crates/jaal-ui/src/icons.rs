@@ -44,6 +44,11 @@ pub const SPARKLE: &str = "icons/sparkle.svg";
 pub const PLUG: &str = "icons/plug.svg";
 /// A skill, as the composer's `/` drawer draws one.
 pub const CUBE: &str = "icons/cube.svg";
+/// Another app's agent, such as Claude Code, connected to jaal.
+pub const AGENT: &str = "icons/agent.svg";
+/// A promise about secrets.
+pub const SHIELD: &str = "icons/shield.svg";
+pub const CLIPBOARD: &str = "icons/clipboard.svg";
 /// Clean up's mark: a short broom, as on the landing page. Lucide's
 /// "brush-cleaning" (ISC).
 pub const BROOM: &str = "icons/broom.svg";
@@ -179,6 +184,15 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
             outline(r#"<path d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2.2a3.5 3.5 0 0 1-7 0zM8 11.2v2.3"/>"#)
         }
         CUBE => outline(r#"<path d="M8 2.2 13 5v6L8 13.8 3 11V5zM3 5l5 2.8L13 5M8 7.8v6"/>"#),
+        AGENT => outline(
+            r#"<rect x="3" y="4.6" width="10" height="8" rx="2.2"/><path d="M8 2.4v2.2M6 8.2v.6M10 8.2v.6"/>"#,
+        ),
+        SHIELD => outline(
+            r#"<path d="M8 2.5 3.6 4.2v3.5c0 2.9 1.8 4.8 4.4 5.8 2.6-1 4.4-2.9 4.4-5.8V4.2z"/>"#,
+        ),
+        CLIPBOARD => outline(
+            r#"<rect x="3.5" y="3.5" width="9" height="10" rx="1.6"/><path d="M6 3.5V3c0-.6.4-1 1-1h2c.6 0 1 .4 1 1v.5M6 7.5h4M6 10h2.5"/>"#,
+        ),
         SPARKLE => outline(
             r#"<path d="M6.5 3.5 7.6 6.4l2.9 1.1-2.9 1.1-1.1 2.9-1.1-2.9-2.9-1.1 2.9-1.1zM11.5 9.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>"#,
         ),
@@ -484,6 +498,11 @@ mod tests {
             CHECK,
             SPARKLE,
             BROOM,
+            PLUG,
+            CUBE,
+            AGENT,
+            SHIELD,
+            CLIPBOARD,
             UNDO,
             LIST,
             EYE,

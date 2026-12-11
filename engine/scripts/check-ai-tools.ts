@@ -1,11 +1,12 @@
 // Settings › AI › Tools and Skills with seeded servers and skills: a local
-// MCP server that lists three tools, one that answers 401, and a command
-// that can't start; three skills, one on github.com and one turned off; and
-// a fixture home whose Claude Code config names a server and a skill. Turns
-// a server off and off in a space, copies the found server in, adds one in
-// the dialog, turns a skill off and copies the found skill in, reading each
-// result back from the files. Saves light and dark captures of both pages,
-// an open row and the Add dialog.
+// MCP server that lists six tools, one that answers 401, and a command that
+// can't start; three skills, one on github.com and one turned off; and a
+// fixture home whose Claude Code and Codex configs each name a server, and
+// Claude Code a skill. Turns a server off and off in a space, narrows the
+// found servers to one agent, copies one in, adds one in the dialog, turns a
+// skill off and copies the found skill in, reading each result back from the
+// files. Saves light and dark captures of the AI overview, both pages, an
+// open row on each, the filled Add server dialog and the Add skill menu.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -28,7 +29,7 @@ for (const dir of [screenshots, skills, join(home, ".claude", "skills", "clear-o
 }
 rmSync(log, { force: true });
 
-// A streamable-HTTP MCP server with three tools, and one that wants a sign-in.
+// A streamable-HTTP MCP server with six tools, and one that wants a sign-in.
 const mcp = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -42,7 +43,7 @@ const mcp = Bun.serve({
     const result = frame.method === "initialize"
       ? { protocolVersion: "2025-03-26", serverInfo: { name: "tooling", version: "1" }, capabilities: { tools: {} } }
       : frame.method === "tools/list"
-        ? { tools: ["create_issue", "search_code", "list_commits"].map((name) => ({ name, inputSchema: { type: "object" } })) }
+        ? { tools: ["create_issue", "search_code", "get_pull_request", "list_commits", "get_file", "list_issues"].map((name) => ({ name, inputSchema: { type: "object" } })) }
         : {};
     return Response.json({ jsonrpc: "2.0", id: frame.id, result });
   },
@@ -56,7 +57,7 @@ const skill = (dir: string, name: string, header: string) => {
 };
 writeFileSync(appSettings, JSON.stringify({
   mcpServers: {
-    tooling: { type: "http", url: `${base}/mcp` },
+    tooling: { type: "http", url: `${base}/mcp`, headers: { Authorization: "Bearer check" } },
     locked: { type: "http", url: `${base}/locked` },
     gone: { command: "jaal-check-no-such-server" },
   },
@@ -67,6 +68,7 @@ skill(skills, "summarize-pdf", "description: Summarize a PDF tab with page numbe
 skill(skills, "file-github-issue", "description: Files a bug with steps, labels and a screenshot\nsites: [github.com]");
 skill(join(home, ".claude", "skills"), "clear-output", "description: Make answers easy to take in");
 writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: { stripe: { type: "http", url: "https://mcp.stripe.com" } } }));
+writeFileSync(join(home, ".codex", "config.toml"), '[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y", "@upstash/context7-mcp"]\n');
 
 type Target = { url: string; type: string; webSocketDebuggerUrl: string };
 const tabs = (): Target[] => {
@@ -130,6 +132,10 @@ try {
   const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((window) => window.owner === "0"));
   await waitFor("the sidebar", 10_000, () => shared ? sharedRegion(main.hwnd, log, "sidebar")
     : children(main.hwnd).find((window) => window.visible && window.className === "Zed::Window"));
+  // The mockups' window, so the captures sit beside them. A smaller screen
+  // clamps it, and every step below scrolls to what it needs.
+  const scale = Number((await waitFor("browser scale", 8_000, () => current().match(/scale: ([\d.]+)/)))[1]);
+  ps("place", main.hwnd, 40, 40, Math.round(1366 * scale), Math.round(768 * scale));
   const baseline = children(main.hwnd).map((window) => window.hwnd);
   const view = () => shared ? sharedRegion(main.hwnd, log, "settings")
     : children(main.hwnd).find((window) => window.visible && window.className === "Zed::Window" && !baseline.includes(window.hwnd));
@@ -164,6 +170,16 @@ try {
     }
     throw new Error(`${target} never scrolled into view`);
   };
+  /** Each server row's left and right edges, as last drawn. */
+  const rowEdges = (after = 0) => ["tooling", "locked", "gone"].map((name) => {
+    const line = current().slice(after).split(/\r?\n/).findLast((entry) => entry.startsWith(`ui: settings target ai-server-state-${name}-`));
+    const [x0, , x1] = (line ?? "").split(" ").slice(-4).map(Number);
+    return `${name} ${x0}-${x1}`;
+  }).join(", ");
+  const type = async (target: string, text: string, after: number) => {
+    await click(target, after);
+    ps("postchars", (await bounds()).settings.hwnd, text);
+  };
   const capture = async (name: string) => {
     await sleep(300);
     ps("print", main.hwnd, join(screenshots, `${name}.png`));
@@ -183,24 +199,40 @@ try {
     await traced(`layout-Appearance-${theme}`, before);
   };
   const shoot = async (theme: string) => {
+    let before = current().length;
+    await click("section-Ai");
+    await traced(`layout-Ai-${theme}`, before);
+    await marker("ui: AI tools checked");
+    await capture(`${theme}-overview`);
     await openPage("Tools", theme);
     const checked = current().lastIndexOf("ui: AI tools checked");
     await traced("ai-server-state-tooling-Ready", checked);
     await capture(`${theme}-tools`);
-    let before = current().length;
-    await click("ai-server-tooling", checked);
+    before = current().length;
+    await click("ai-server-state-tooling-Ready", checked);
     await marker("ui: settings target ai-space-tooling-", before);
     await capture(`${theme}-tools-open`);
     before = current().length;
     await click("ai-add-server");
     await traced("ai-server-dialog", before);
+    await type("ai-form-name", "linear", before);
+    await click("ai-form-add-value", before);
+    await type("ai-form-key-0", "Authorization", before);
+    await type("ai-form-value-0", "Bearer 0123456789ab", before);
+    await type("ai-form-address", "https://mcp.linear.app/mcp", before);
     await capture(`${theme}-tools-add`);
-    before = current().length;
-    await click("ai-form-cancel");
+    await click("ai-form-cancel", before);
     await sleep(300);
     await openPage("Skills", theme);
     await traced("ai-skill-on-research-true");
     await capture(`${theme}-skills`);
+    before = current().length;
+    await click("ai-add-skill");
+    await traced("ai-skill-from-folder", before);
+    await capture(`${theme}-skills-add`);
+    await click("ai-add-skill", before);
+    await sleep(300);
+    await reveal("ai-skill-file-github-issue");
     before = current().length;
     await click("ai-skill-file-github-issue");
     await traced("ai-skill-add-site-file-github-issue", before);
@@ -218,13 +250,16 @@ try {
   await traced("ai-found-add-claude:user:stripe", checked);
   record("ai tools: the check reads each server: ready, needs a sign-in, can't start", true, "from the seeded servers");
 
-  let before = current().length;
+  const wide = rowEdges(checked);
+  const toggled = current().length;
   await click("ai-server-on-gone-true", checked);
-  await traced("ai-server-state-gone-Off", before);
+  await traced("ai-server-state-gone-Off", toggled);
   record("ai tools: turning a server off is saved", ai().mcpServersOff?.includes("gone") === true, JSON.stringify(ai().mcpServersOff));
+  const after = rowEdges(toggled);
+  record("ai tools: rows keep the page's width when a server turns off", after === wide, `${wide}; then ${after}`);
 
-  before = current().length;
-  await click("ai-server-tooling", before);
+  let before = current().length;
+  await click("ai-server-state-tooling-Ready", toggled);
   const space = await marker("ui: settings target ai-space-tooling-", before);
   const spaceTarget = space.split(" ")[3]!.replace(/-true$/, "");
   await click(`${spaceTarget}-true`, before);
@@ -232,6 +267,21 @@ try {
   const spacesOff = ai().mcpSpacesOff?.tooling ?? [];
   record("ai tools: turning a server off in a space is saved", spacesOff.length === 1 && /:\d+$/.test(spacesOff[0]), JSON.stringify(spacesOff));
   await click(`${spaceTarget}-false`, before);
+
+  await reveal("ai-found-filter");
+  before = current().length;
+  await click("ai-found-filter");
+  await click("ai-found-only-codex", before);
+  await traced("ai-found-filter", before);
+  await sleep(300);
+  before = current().length;
+  await click("ai-found-filter");
+  await traced("ai-found-only-everyone", before);
+  const narrowed = current().slice(before);
+  record("ai tools: the agent filter lists only that agent's servers",
+    /ai-found-add-codex\S*context7/.test(narrowed) && !narrowed.includes("ai-found-add-claude:user:stripe"), "Codex");
+  await click("ai-found-only-everyone", before);
+  await traced("ai-found-add-claude:user:stripe", before);
 
   before = current().length;
   await reveal("ai-found-add-claude:user:stripe");

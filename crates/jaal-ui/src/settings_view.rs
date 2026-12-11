@@ -5,6 +5,7 @@ mod ai_skills;
 mod ai_tools;
 mod controls;
 mod nav;
+mod parts;
 mod server_form;
 mod vault_page;
 
@@ -582,13 +583,14 @@ impl Render for SettingsView {
                 Some(
                     div()
                         .pb(px(space::S6))
-                        .child(div().pb(px(space::S2)).title().child(section.label()))
-                        .children(rows)
-                        .children(
-                            (section == Section::Ai && self.data.ai.settings.enabled)
-                                .then(|| self.connected_agents(cx))
-                                .flatten(),
+                        // The AI switch's row is that section's own heading.
+                        .when(
+                            !ai_rows.iter().any(|row| row.id == Setting::AiEnabled),
+                            |body| {
+                                body.child(div().pb(px(space::S2)).title().child(section.label()))
+                            },
                         )
+                        .children(rows)
                         .when(section.chrome_advanced(), |section_body| {
                             section_body.child(
                                 div()
@@ -684,8 +686,6 @@ impl Render for SettingsView {
                     .track_scroll(&self.scroll)
                     .child(
                         div()
-                            .mx_auto()
-                            .max_w(px(850.))
                             .w_full()
                             .px(px(space::S6))
                             .py(px(space::S5))
@@ -756,6 +756,7 @@ impl Render for SettingsView {
                                         div()
                                             .flex_1()
                                             .min_w_0()
+                                            .max_w(px(680.))
                                             .children(vault_page)
                                             .children(ai_page)
                                             .children(sections)

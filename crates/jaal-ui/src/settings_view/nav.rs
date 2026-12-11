@@ -4,7 +4,7 @@ use gpui::{Context, Div, SharedString, div, prelude::*, px, svg};
 use super::{SettingsView, ai_pages::AiPage, trace};
 use crate::{
     settings::Section,
-    theme::{TypeScale, radius, size, space},
+    theme::{TypeScale, radius, size},
 };
 
 impl SettingsView {
@@ -65,21 +65,21 @@ impl SettingsView {
             .when(self.keyboard, |button| {
                 button.focus(|style| style.border_1().border_color(theme.accent))
             })
-            .px(px(space::S2))
+            .px(px(10.))
             // A page under AI lines its label up with the section labels.
-            .when(sub, |item| item.pl(px(space::S2 + size::ICON + space::S2)))
-            .h(px(if sub {
-                size::CONTROL - 4.
-            } else {
-                size::CONTROL
-            }))
+            .when(sub, |item| item.pl(px(10. + size::ICON + 10.)))
+            .h(px(if sub { 30. } else { 34. }))
             .flex()
-            .gap(px(space::S2))
+            .gap(px(10.))
             .items_center()
             .rounded(px(radius::MEDIUM))
             .cursor_pointer()
             .body()
-            .text_color(if current { theme.ink } else { theme.ink_2 })
+            .text_color(if sub && !current {
+                theme.ink_2
+            } else {
+                theme.ink
+            })
             .when(current, |button| button.bg(theme.selected))
             .when(!current, |button| {
                 button.hover(|style| style.bg(theme.fill_hover))
@@ -88,7 +88,7 @@ impl SettingsView {
                 svg()
                     .path(icon)
                     .size(px(size::ICON))
-                    .text_color(if current { theme.ink_2 } else { theme.ink_3 })
+                    .text_color(theme.ink_2)
             }))
             .child(label)
     }

@@ -655,10 +655,11 @@ impl Shell {
             return;
         }
         let approved = decision == Decision::Approve;
-        let resolution = self.engine.browser_approval_resolve(lease, id, approved);
-        if resolution == Err(Error::Invalid) {
-            // An upload takes files, not a yes. Cancel it, or it stays held.
-            let _ = self.engine.browser_approval_resolve(lease, id, false);
+        let mut resolution = self.engine.browser_approval_resolve(lease, id, approved);
+        // An upload takes files, not a yes. Cancel it, or it stays held.
+        let needs_file = approved && resolution == Err(Error::Invalid);
+        if needs_file {
+            resolution = self.engine.browser_approval_resolve(lease, id, false);
         }
         let request = owned.approvals.remove(index);
         let opened_download = owned.opening && request["kind"] == "download";
@@ -667,6 +668,8 @@ impl Shell {
             let method = request["method"].as_str().unwrap_or("");
             let outcome = if resolution.is_err() {
                 "failed"
+            } else if needs_file {
+                "cancelled (no file chosen)"
             } else if approved {
                 "approved, outcome uncertain"
             } else {
@@ -676,9 +679,9 @@ impl Shell {
         }
         if opened_download {
             let outcome = if approved && resolution.is_ok() {
-                "The user approved it, so it's going to their Downloads folder."
+                Ok("The user approved it, so it's going to their Downloads folder.")
             } else {
-                "The user denied it."
+                Err("The user denied it.")
             };
             self.opened_a_download(tab, outcome);
         } else if owned.approvals.is_empty()
@@ -688,6 +691,8 @@ impl Shell {
             let mut result = owned.result.take().unwrap_or_default();
             let outcome = if let Err(error) = resolution {
                 Err(error.to_string())
+            } else if needs_file {
+                Err("No file was chosen, so the upload was cancelled".into())
             } else if approved {
                 if !result.is_object() {
                     result = json!({});

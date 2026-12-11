@@ -45,12 +45,13 @@ function clip(text: string, limit: number) {
 }
 
 /// Where a link leads: the path on the page's own site, else host and path.
+/// A query can hold a sign-in token or an email, so only "?…" shows for it.
 function target(href: string, base?: string) {
   try {
     const url = new URL(href);
     if (url.protocol !== "http:" && url.protocol !== "https:") return url.protocol;
     const local = base !== undefined && URL.canParse(base) && new URL(base).origin === url.origin;
-    return clip(clean((local ? "" : url.host) + url.pathname + url.search), 60);
+    return clip(clean((local ? "" : url.host) + url.pathname + (url.search && "?…")), 60);
   } catch {
     return undefined;
   }

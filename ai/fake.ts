@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { runTaskRounds } from "./browser-tasks-fixture";
+import { engineAbiMinor, runTaskRounds } from "./browser-tasks-fixture";
 import { CLAUDE_MODELS, claudeProtocol } from "./claude";
 import { codexProtocol } from "./codex";
 import claudeFixture from "./fixtures/claude-reply.jsonl" with { type: "text" };
@@ -190,8 +190,8 @@ async function signInJourney(
 
 /** check-browser-tasks.ts: runs the scripted task plans against two loopback sites. */
 function taskDriver(sites: string, browserMcpUrl: string): ProviderDriver {
-  const { a, b, log, rounds, budget } =
-    JSON.parse(sites) as { a: string; b: string; log: string; rounds: number; budget: number };
+  const { a, b, log, uiLog, rounds, budget } = JSON.parse(sites) as
+    { a: string; b: string; log: string; uiLog: string; rounds: number; budget: number };
   for (const base of [a, b]) {
     const url = new URL(base);
     if (url.protocol !== "http:" || url.hostname !== "127.0.0.1") throw new Error("Task sites must use loopback HTTP");
@@ -215,7 +215,7 @@ function taskDriver(sites: string, browserMcpUrl: string): ProviderDriver {
       void (async () => {
         emit({ kind: "session", nativeId: nativeId ?? "fixture-task-thread" });
         emit({ kind: "turn", turnId: "fixture-task-turn" });
-        const lines = await runTaskRounds(call, { a, b }, log, rounds, budget);
+        const lines = await runTaskRounds(call, { a, b }, log, rounds, budget, engineAbiMinor(await Bun.file(uiLog).text()));
         emit({ kind: "delta", itemId: "fixture-tasks", text: ["Browser tasks finished.", ...lines].join("\n") });
         emit({ kind: "terminal", status: "completed" });
       })().catch(error => {

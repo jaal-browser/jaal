@@ -71,6 +71,17 @@ fn a_new_tab_is_the_agents_only_while_its_act_runs() {
 }
 
 #[test]
+fn a_new_tab_goes_to_the_agent_whose_page_opened_it() {
+    let mut tab = leased();
+    tab.active = Some(json!({"call": {"method": "act"}}));
+    assert!(tab.opened_with(1));
+    // Another agent's page opened it.
+    assert!(!tab.opened_with(2));
+    tab.active = None;
+    assert!(!tab.opened_with(1));
+}
+
+#[test]
 fn a_tab_mid_call_keeps_its_site_from_other_tabs() {
     let mut tab = AgentTab::new("run".into(), "thread".into());
     assert!(!tab.holds_site());
@@ -82,7 +93,7 @@ fn a_tab_mid_call_keeps_its_site_from_other_tabs() {
 }
 
 #[test]
-fn tabs_of_one_site_keep_their_leases_from_abi_1_31() {
+fn only_engines_before_abi_1_31_hand_a_sites_lease_over() {
     assert!(leases::one_lease_per_site(30));
     assert!(!leases::one_lease_per_site(31));
 }

@@ -24,33 +24,32 @@ impl AgentTab {
                 .as_ref()
                 .is_some_and(|frame| frame["call"]["method"] == "act")
     }
+
+    /// Whether a tab the engine says this lease's page opened is the agent's.
+    pub(super) fn opened_with(&self, lease: u64) -> bool {
+        self.acting() && self.lease.is_some_and(|own| own.epoch == lease)
+    }
 }
 
 impl Shell {
-    /// The thread tab that opened a new tab. The engine doesn't say who
-    /// opened it, and Chrome's index for it doesn't help: agent tabs move to
-    /// the top of the strip. So it is the agent tab mid-`act`, when exactly
-    /// one is. Tabs jaal opens itself never get here (`openers.ours`).
-    fn agent_opener(&self) -> Option<Tab> {
-        let mut acting = self
-            .thread_browser
-            .tabs
-            .iter()
-            .filter(|(_, owned)| owned.acting());
-        let (tab, _) = acting.next()?;
-        acting.next().is_none().then_some(*tab)
-    }
-
     /// Puts a tab an agent's click opened under the agent's thread, so the
-    /// agent can use it. The next reply to that run names it.
+    /// agent can use it. The next reply to that run names it. `lease` is the
+    /// one the engine says opened the tab. Without it (engines before ABI
+    /// 1.30, or a page the user drives) the tab is the user's: a wrong guess
+    /// would hand an agent a page they opened.
     pub(in crate::shell) fn adopt_agent_popup(
         &mut self,
         tab: Tab,
         index: usize,
+        lease: Option<u64>,
         cx: &mut Context<Self>,
     ) -> Option<Place> {
-        let opener = self.agent_opener()?;
-        let owned = self.thread_browser.tabs.get(&opener)?;
+        let lease = lease?;
+        let owned = self
+            .thread_browser
+            .tabs
+            .values()
+            .find(|owned| owned.opened_with(lease))?;
         // The page the user asked about keeps its own place in the sidebar.
         let run = self.thread_browser.runs.get(&owned.run)?;
         let place = thread_place(&owned.thread, run.space)?;

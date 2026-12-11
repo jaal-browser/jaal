@@ -221,38 +221,51 @@ impl Shell {
     /// refuses programs and files it can't ask about before holding them, and
     /// the batch that led there says so in its own reply.
     pub(super) fn approval_over(&mut self, tab: Tab, approval: &Value, cx: &mut Context<Self>) {
-        if approval["outcome"] == "timed_out" {
-            return self.approval_timed_out(tab, &approval["id"], cx);
+        match approval["outcome"].as_str() {
+            Some("timed_out") => return self.approval_timed_out(tab, &approval["id"], cx),
+            Some("refused") => {}
+            other => {
+                crate::log(&format!("ui: a browser request ended as {other:?}"));
+                return;
+            }
         }
         if let Some(owned) = self.thread_browser.tabs.get(&tab)
             && let Some(run) = self.thread_browser.runs.get_mut(&owned.run)
         {
             run.effects.push(refused_line(approval));
             if owned.opening && approval["kind"] == "download" {
-                self.opened_a_download(tab, "jaal refused it.");
+                self.opened_a_download(tab, Err("jaal refused it."));
             }
         }
     }
 
     /// The address an agent opened is a download, so no page comes. Its lease
-    /// ends next, which would tell the agent only that the tab closed.
-    pub(super) fn opened_a_download(&mut self, tab: Tab, what_happened: &str) {
-        let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
+    /// ends next, which would tell the agent only that the tab closed, so the
+    /// call that opened it hears what happened to the file first.
+    pub(super) fn opened_a_download(&mut self, tab: Tab, what_happened: Result<&str, &str>) {
+        let Some(frame) = self
+            .thread_browser
+            .tabs
+            .get_mut(&tab)
+            .and_then(|owned| owned.queue.pop_front())
+        else {
             return;
         };
-        let waiting = std::mem::take(&mut owned.queue);
-        for frame in waiting {
-            let answer = format!("The address is a download, not a page. {what_happened}");
-            self.browser_reply(&frame, Err(answer));
-        }
+        let answer = |what: &str| format!("The address is a download, not a page. {what}");
+        let reply = what_happened
+            .map(|saved| json!({"download": answer(saved)}))
+            .map_err(answer);
+        self.browser_reply(&frame, reply);
     }
 
     fn approval_timed_out(&mut self, tab: Tab, id: &Value, cx: &mut Context<Self>) {
         let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
             return;
         };
+        let mut opened_download = false;
         if let Some(index) = owned.approvals.iter().position(|item| item["id"] == *id) {
             let request = owned.approvals.remove(index);
+            opened_download = owned.opening && request["kind"] == "download";
             if let Some(run) = self.thread_browser.runs.get_mut(&owned.run) {
                 let url = request["url"].as_str().unwrap_or("");
                 let method = request["method"].as_str().unwrap_or("");
@@ -268,6 +281,9 @@ impl Shell {
                 &frame,
                 Err("The browser request was denied after the approval timed out".into()),
             );
+        }
+        if opened_download {
+            self.opened_a_download(tab, Err("The user didn't answer in time."));
         }
         self.pump_browser_tab(tab, cx);
     }

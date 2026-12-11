@@ -17,7 +17,7 @@ const RING: f32 = 1.5;
 /// The radius of a sidebar row.
 const ROW_RADIUS: f32 = 10.;
 /// The room between two rows of a list.
-const LIST_GAP: f32 = 2.;
+pub(super) const LIST_GAP: f32 = 2.;
 
 /// Rows resting on `row`'s middle, since when and from where.
 pub(in crate::shell) struct Fold {
@@ -265,35 +265,25 @@ impl Shell {
 
     /// The drop on an armed row: a new folder where it was, or at the end of
     /// the pinned list for a Today tab, holding it and then the carried rows.
-    /// The folder and its rows open their room as they land, so the list
-    /// below slides down instead of being drawn over. Its name is ready to
-    /// type over, as after New folder. Returns the carried rows' new rows.
+    /// Its name is ready to type over, as after New folder. Returns the
+    /// carried rows' new rows.
     pub(super) fn drop_fold(
         &mut self,
         with: Dragged,
         rows: &[Dragged],
         cx: &mut Context<Self>,
-    ) -> Vec<Dragged> {
+    ) -> Vec<Option<Dragged>> {
         let spot = match with {
             Dragged::Node(id) => Spot::Before(id),
             _ => Spot::End,
         };
         let (id, folder) = self.new_folder();
         self.layout.put_node(self.layout.active_space, folder, spot);
-        let first = self.drop_on(Target::Into(id), with, cx);
-        let landed: Vec<Dragged> = rows
+        self.drop_on(Target::Into(id), with, cx);
+        let landed = rows
             .iter()
-            .filter_map(|row| self.drop_on(Target::Into(id), *row, cx))
+            .map(|row| self.drop_on(Target::Into(id), *row, cx))
             .collect();
-        let mut motion = self.drag.motion.borrow_mut();
-        // A pinned page held on keeps its row, which only steps in.
-        let new_rows = std::iter::once(Dragged::Node(id))
-            .chain(first.filter(|_| !matches!(with, Dragged::Node(_))))
-            .chain(landed.iter().copied());
-        for row in new_rows {
-            motion.open(Mark::Row(row));
-        }
-        drop(motion);
         log(&format!(
             "ui: dropped {} rows into a new folder with {with:?}",
             rows.len()

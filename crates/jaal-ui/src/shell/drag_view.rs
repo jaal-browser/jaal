@@ -7,8 +7,8 @@
 //! land, and every row slides to its place on a spring. A row learns where
 //! the layout put it as it is prepainted (`Slide`), in the same frame, and is
 //! drawn where its spring is, so a change of order never jumps. On a drop the
-//! card goes and the row itself springs from where the card was into its
-//! place, as Zen lands a dropped tab.
+//! card flies the row it shows into its place, as Zen lands a dropped tab,
+//! and fades over it. The row is there to click from the start.
 
 mod card;
 mod fold;
@@ -67,10 +67,8 @@ pub(super) struct DragView {
     lift: Option<Lift>,
     /// Dropped rows put their lifted look down over a moment.
     settling: HashMap<Dragged, Instant>,
-    /// The card after a drop, fading in place unless the row it became
-    /// is drawn from where it was: a row that went to another space or into
-    /// a closed folder isn't drawn here.
-    leaving: Option<(Lift, Instant, Option<Dragged>)>,
+    /// The card after a drop, until it is gone.
+    leaving: Option<card::Leaving>,
     /// A row that was armed for a folder, until its look fades.
     unfolded: Option<(Dragged, Instant)>,
     /// Where the card goes while the rows rest on that row, measured before
@@ -84,7 +82,6 @@ pub(super) struct DragView {
 
 /// How long rows keep sliding after a drop.
 const SETTLE_TIME: Duration = Duration::from_millis(600);
-const LEAVE_SECS: f32 = 0.16;
 /// How long the gap takes to fade in where it appears.
 const GAP_FADE_SECS: f32 = 0.15;
 
@@ -180,11 +177,7 @@ impl Shell {
         if let Some(t) = folded.and_then(|row| self.fold_shown(row)) {
             fill.a *= 1. - t.clamp(0., 1.);
         }
-        if let Some(lift) = &self.drag.lift {
-            fill.a *= motion::ease_out(
-                (lift.gap_since.elapsed().as_secs_f32() / GAP_FADE_SECS).clamp(0., 1.),
-            );
-        }
+        fill.a *= self.gap_shown();
         self.slide(
             Mark::Gap,
             div()
@@ -195,6 +188,15 @@ impl Shell {
                 .bg(fill)
                 .into_any_element(),
         )
+    }
+
+    /// How far the gap has faded in where it last appeared, 0 to 1.
+    pub(super) fn gap_shown(&self) -> f32 {
+        let Some(lift) = &self.drag.lift else {
+            return 1.;
+        };
+        let t = lift.gap_since.elapsed().as_secs_f32() / GAP_FADE_SECS;
+        motion::ease_out(t.clamp(0., 1.))
     }
 
     /// Records where its parent is drawn. The parent must be `relative`.
@@ -231,18 +233,7 @@ impl Shell {
         self.drag
             .settling
             .retain(|_, at| at.elapsed().as_secs_f32() < drag::SETTLE_SECS);
-        // The card stays while it flies its row in, however long that takes.
-        let flying = |row: Option<Dragged>| {
-            row.is_some_and(|row| self.drag.motion.borrow().in_card(Mark::Row(row)))
-        };
-        if self
-            .drag
-            .leaving
-            .as_ref()
-            .is_some_and(|(_, at, row)| at.elapsed().as_secs_f32() >= LEAVE_SECS && !flying(*row))
-        {
-            self.drag.leaving = None;
-        }
+        self.fly_card();
         if !self.drag.settling.is_empty()
             || self.drag.leaving.is_some()
             || self.drag.motion.borrow().opening()
@@ -372,27 +363,10 @@ impl Shell {
                 .lifted
                 .map(|at| motion::ease_out(at.elapsed().as_secs_f32() / drag::LIFT_SECS))
                 .unwrap_or(0.);
-            layer.push(self.render_card(lift, t, 1., self.card_origin(lift, t)));
+            layer.push(self.render_card(lift, t, 1., self.card_bounds(lift, t)));
         }
-        if let Some((lift, at, row)) = &self.drag.leaving {
-            let mark = row.map(Mark::Row);
-            let (landing, flying) = {
-                let motion = self.drag.motion.borrow();
-                (
-                    mark.is_some_and(|mark| motion.landing(mark)),
-                    mark.and_then(|mark| motion.carried_at(mark)),
-                )
-            };
-            let settle = 1. - motion::ease_out(at.elapsed().as_secs_f32() / drag::SETTLE_SECS);
-            if let Some(origin) = flying {
-                // The row's flight into its place: the card puts its lift
-                // down on the way, and the row takes over where it lands.
-                layer.push(self.render_card(lift, settle.max(0.), 1., origin));
-            } else if !landing {
-                // No row here to land in: the card fades where it is.
-                let t = motion::ease_out((at.elapsed().as_secs_f32() / LEAVE_SECS).clamp(0., 1.));
-                layer.push(self.render_card(lift, 1. - t, 1. - t, self.card_origin(lift, 1.)));
-            }
+        if let Some(leaving) = &self.drag.leaving {
+            layer.push(self.render_leaving(leaving));
         }
         layer
     }
@@ -420,7 +394,7 @@ impl Shell {
         if !self.focus_handle.is_focused(window) {
             window.focus(&self.focus_handle);
         }
-        let drawn = self.drag.motion.borrow().drawn(Mark::Row(row));
+        let drawn = self.drag.motion.borrow().pressed(Mark::Row(row));
         let bounds = drawn.unwrap_or(Bounds::new(
             event.position,
             gpui::size(px(180.), px(super::sidebar_view::ROW)),
@@ -487,7 +461,13 @@ impl Shell {
         lift.lifted = Some(Instant::now());
         lift.gap_since = Instant::now();
         lift.target = drag::home(lift.rows[0], &today, &pinned, &favorites, &dragged);
-        self.drag.motion.borrow_mut().nudge = None;
+        // Rows still landing from the last drop land on their own.
+        self.drag.leaving = None;
+        {
+            let mut motion = self.drag.motion.borrow_mut();
+            motion.nudge = None;
+            motion.interrupt();
+        }
         if !self.selection.contains(lift.pressed) {
             self.selection.clear();
         }
@@ -593,11 +573,11 @@ impl Shell {
         };
         self.drag.motion.borrow_mut().nudge = None;
         cx.notify();
-        if lift.lifted.is_none() {
+        let Some(lifted) = lift.lifted else {
             return;
-        }
-        let now = Instant::now();
-        self.drag.live_until = Some(now + SETTLE_TIME);
+        };
+        let risen = motion::ease_out(lifted.elapsed().as_secs_f32() / drag::LIFT_SECS);
+        self.drag.live_until = Some(Instant::now() + SETTLE_TIME);
         let target = if drop {
             lift.quick.or(lift.target)
         } else {
@@ -608,12 +588,9 @@ impl Shell {
             .as_ref()
             .filter(|_| drop)
             .and_then(Fold::armed_row);
-        let card = lift
-            .lifted
-            .map(|at| motion::ease_out(at.elapsed().as_secs_f32() / drag::LIFT_SECS))
-            .map(|t| self.card_origin(&lift, t));
+        let card = self.card_bounds(&lift, risen);
         self.settle_fold(lift.fold.as_ref(), fold.is_some());
-        let landed: Vec<Dragged> = match (fold, target) {
+        let landed: Vec<Option<Dragged>> = match (fold, target) {
             (Some(with), _) => {
                 let landed = self.drop_fold(with, &lift.rows, cx);
                 self.save_layout();
@@ -627,29 +604,26 @@ impl Shell {
                 let landed = lift
                     .rows
                     .iter()
-                    .filter_map(|row| self.drop_on(target, *row, cx))
+                    .map(|row| self.drop_on(target, *row, cx))
                     .collect();
                 self.save_layout();
                 landed
             }
             (None, None) => {
                 log("ui: drag cancelled");
-                lift.rows.clone()
+                lift.rows.iter().copied().map(Some).collect()
             }
         };
-        // The rows are in their places at once, so a click right after the
-        // drop finds them there. The card flies the first along its spring
-        // into its place, putting its lifted look down on the way, and the
-        // others show where they landed.
-        let onto = landed.first().copied();
-        for row in &landed {
-            self.drag.settling.insert(*row, now);
-            let mut motion = self.drag.motion.borrow_mut();
-            match card.filter(|_| Some(*row) == onto) {
-                Some(card) => motion.carry(Mark::Row(*row), card),
-                None => motion.land(Mark::Row(*row)),
-            }
-        }
+        // The card lands as the row it shows, the pressed one.
+        let pressed = lift.rows.iter().position(|row| *row == lift.pressed);
+        let onto = pressed
+            .and_then(|at| landed[at])
+            .or_else(|| landed.iter().flatten().next().copied());
+        let landed: Vec<Dragged> = landed.into_iter().flatten().collect();
+        // A gap holds room for one row, and a new folder has none.
+        let here = target.is_some() || self.layout.active_space == lift.from_space;
+        let opens = fold.is_some() || (landed.len() > 1 && here && in_lists(target));
+        self.land_rows(&landed, onto, card.origin, opens);
         if self.layout.active_space != lift.from_space {
             if target.is_none() {
                 self.set_active_space(lift.from_space, false, cx);
@@ -673,8 +647,41 @@ impl Shell {
                     .collect(),
             );
         }
-        self.drag.leaving = Some((lift, now, onto));
+        if !motion::reduced() {
+            self.drag.leaving = Some(card::Leaving::new(lift, card, onto));
+        }
     }
+
+    /// Dropped rows are in their places at once, so a click right after the
+    /// drop finds them there. The card flies `onto` in from `card`, and the
+    /// others show where they landed, opening their room when it `opens`.
+    fn land_rows(
+        &mut self,
+        landed: &[Dragged],
+        onto: Option<Dragged>,
+        card: Point<Pixels>,
+        opens: bool,
+    ) {
+        let now = Instant::now();
+        let mut motion = self.drag.motion.borrow_mut();
+        if opens {
+            motion.open();
+        }
+        for row in landed {
+            self.drag.settling.insert(*row, now);
+            if Some(*row) == onto {
+                motion.carry(Mark::Row(*row), card);
+            } else if !matches!(row, Dragged::Favorite(_)) {
+                motion.land(Mark::Row(*row));
+            }
+        }
+    }
+}
+
+/// Whether a drop on `target` puts the rows in the lists shown, as a
+/// cancelled drag does.
+fn in_lists(target: Option<Target>) -> bool {
+    !target.is_some_and(|target| target.is_favorites() || matches!(target, Target::Space(_)))
 }
 
 /// The list the gap is in for `target`; none when there is no gap, over a

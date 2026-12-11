@@ -161,10 +161,16 @@ impl Shell {
             };
             // While the card flies it into place, the card is the row.
             let shown = if in_card { 0. } else { t.clamp(0., 1.) };
-            // A new folder's rows open their own room, clipped meanwhile,
+            // Rows that open their room are clipped to what they have of it,
             // and come in with it, so a half-open row's title stays faint.
+            // The margin keeps the layout as it will be.
             let (row, shown) = match opened {
-                Some(open) => (row.h(px(ROW * open)).overflow_hidden(), shown * open * open),
+                Some(open) => (
+                    row.h(px(ROW * open))
+                        .mb(px(ROW * (1. - open)))
+                        .overflow_hidden(),
+                    shown * open * open,
+                ),
                 None => (row, shown),
             };
             row.opacity(shown)

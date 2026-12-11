@@ -1,10 +1,12 @@
 //! Where each sidebar row was laid out and where its spring draws it.
 
+use super::super::sidebar_view::ROW;
+use super::fold::LIST_GAP;
 use crate::drag::{Dragged, Slot, SlotKind, Spring, Tile};
 use crate::sidebar::Id;
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
-    LayoutId, Pixels, Point, ScrollHandle, Window, point, px,
+    LayoutId, Pixels, Point, ScrollHandle, Window, point, px, size,
 };
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -43,6 +45,17 @@ impl Mark {
                 | Mark::TodayEnd
         )
     }
+
+    /// The room `mark` takes where it was laid out at `bounds`: a list row's
+    /// whole height, though an opening row is drawn shorter.
+    fn room(self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+        match self {
+            Mark::Row(Dragged::Tab(_) | Dragged::Node(_)) => {
+                Bounds::new(bounds.origin, size(bounds.size.width, px(ROW)))
+            }
+            _ => bounds,
+        }
+    }
 }
 
 /// Where each row sits, frame to frame, and where it is drawn.
@@ -76,13 +89,47 @@ pub(in crate::shell) struct Motion {
     /// They are laid out, hit and clicked at their places from the drop on,
     /// so a click right after a drop finds the row where it landed.
     carried: HashSet<Mark>,
-    /// Where each of those is drawn on its flight, in window DIPs, as last
-    /// prepainted: the card reads it while the frame's marks are empty.
-    flights: HashMap<Mark, Point<Pixels>>,
-    /// Rows that open their own room as they land, a new folder's, and
-    /// since when: they grow from nothing on the row spring, so the rows
-    /// below are pushed down rather than drawn over.
-    opening: HashMap<Mark, Instant>,
+    /// Where each of those is on its flight and the room it lands in, in
+    /// window DIPs, as last prepainted: the card reads it while the frame's
+    /// marks are empty. Kept after it lands, for the card to fade there.
+    flights: HashMap<Mark, Bounds<Pixels>>,
+    /// A drop that adds more rows than the gap held room for.
+    opening: Option<Opening>,
+}
+
+/// Rows opening their room in the lists after a drop. The layout has every
+/// row in its place from the drop on. The rows that were there before are
+/// drawn going from where they were to those places, all on one curve, and
+/// the new ones grow from nothing between them, so no row is ever drawn over
+/// another.
+struct Opening {
+    since: Instant,
+    /// How much of its room a new row has this frame, 0 to 1.
+    t: f32,
+    /// Where each row was drawn at the drop, in the lists' coordinates.
+    from: HashMap<Mark, Point<f32>>,
+    /// Going down the lists in a frame: how far off its place the last row
+    /// from before the drop is drawn, and the room of the new rows since.
+    above: f32,
+    room: f32,
+}
+
+impl Opening {
+    /// Where to draw `mark`, whose place is `natural`.
+    fn at(&mut self, mark: Mark, natural: Point<f32>) -> Point<f32> {
+        if let Some(from) = self.from.get(&mark) {
+            let at = point(
+                crate::motion::mix(from.x, natural.x, self.t),
+                crate::motion::mix(from.y, natural.y, self.t),
+            );
+            self.above = at.y - natural.y;
+            self.room = 0.;
+            return at;
+        }
+        let closed = (self.room + LIST_GAP) * (1. - self.t);
+        self.room += ROW + LIST_GAP;
+        point(natural.x, natural.y + self.above - closed)
+    }
 }
 
 struct Seed {
@@ -130,11 +177,21 @@ impl Motion {
             self.seeded.clear();
             self.carried.clear();
             self.flights.clear();
-            self.opening.clear();
+            self.opening = None;
         }
-        let open = crate::motion::duration(crate::motion::REORDER.duration);
-        self.opening.retain(|_, since| since.elapsed() < open);
+        let length = crate::motion::duration(crate::motion::REORDER.duration);
+        self.opening
+            .take_if(|opening| opening.since.elapsed() >= length);
+        if let Some(opening) = &mut self.opening {
+            let t = opening.since.elapsed().as_secs_f32() / length.as_secs_f32();
+            opening.t = crate::motion::REORDER.ease(t.min(1.)).clamp(0., 1.);
+            (opening.above, opening.room) = (0., 0.);
+        }
         let frame = self.frame;
+        // A row that went away mid-flight has nowhere to land.
+        let springs = &self.springs;
+        self.carried
+            .retain(|mark| springs.get(mark).is_some_and(|slid| slid.seen + 1 >= frame));
         self.seeds.retain(|_, seed| seed.frame + 3 > frame);
         self.marks.clear();
         self.kinds.clear();
@@ -187,21 +244,28 @@ impl Motion {
             let start = point(f32::from(seed.at.x) - sx, f32::from(seed.at.y) - sy);
             self.springs.insert(mark, Slid::at(start, frame));
             self.seeded.insert(mark);
-            self.carried.insert(mark);
+            // Out of the lists' view there is nothing to see it fly to, and
+            // the card isn't clipped to the lists.
+            if !mark.scrolls() || self.scroll.bounds().intersects(&mark.room(bounds)) {
+                self.carried.insert(mark);
+            }
         }
-        // While rows open their room, the others follow the layout as it
-        // grows: a spring lagging behind it would draw them over the
-        // opening rows.
-        let follow = !self.opening.is_empty() && !self.carried.contains(&mark);
+        let opened = self
+            .opening
+            .as_mut()
+            .filter(|_| mark.scrolls())
+            .map(|opening| opening.at(mark, natural))
+            .filter(|_| !self.carried.contains(&mark));
         let slid = self
             .springs
             .entry(mark)
             .or_insert_with(|| Slid::at(natural, frame));
-        if follow {
-            *slid = Slid::at(natural, frame);
-        }
         let gap = matches!(mark, Mark::Gap | Mark::TileGap);
-        if slid.seen + 1 < frame || (gap && (slid.y.position - natural.y).abs() > GAP_SLIDE_LIMIT) {
+        if let Some(at) = opened {
+            *slid = Slid::at(at, frame);
+        } else if slid.seen + 1 < frame
+            || (gap && (slid.y.position - natural.y).abs() > GAP_SLIDE_LIMIT)
+        {
             // Not drawn last frame: it arrives where it is.
             *slid = Slid::at(natural, frame);
         } else {
@@ -213,7 +277,7 @@ impl Motion {
             *slid = Slid::at(natural, frame);
             if self.carried.remove(&mark) {
                 // The row shows from the next frame on, so ask for one.
-                self.flights.remove(&mark);
+                self.flights.insert(mark, mark.room(bounds));
                 window.request_animation_frame();
             }
         } else {
@@ -224,7 +288,9 @@ impl Motion {
             px(slid.y.position - natural.y),
         );
         if self.carried.contains(&mark) {
-            self.flights.insert(mark, bounds.origin + slid.offset);
+            let place = mark.room(bounds);
+            self.flights
+                .insert(mark, Bounds::new(place.origin + slid.offset, place.size));
             nudge
         } else {
             slid.offset + nudge
@@ -233,7 +299,7 @@ impl Motion {
 
     /// The row the card carries, which the card dropped at `at`, a window
     /// position: the row stays at its place, hidden, while the card flies
-    /// along its spring from there (`carried_at`).
+    /// along its spring from there (`flight`).
     pub(super) fn carry(&mut self, mark: Mark, at: Point<Pixels>) {
         self.seeded.remove(&mark);
         self.carried.remove(&mark);
@@ -249,23 +315,47 @@ impl Motion {
         self.seeded.insert(mark);
     }
 
-    /// A dropped row that opens its room as it lands (`opened`).
-    pub(super) fn open(&mut self, mark: Mark) {
-        self.land(mark);
-        self.opening.insert(mark, Instant::now());
+    /// The rows this drop adds to the lists open their room as they land.
+    /// Called before the next frame, while the marks are still the rows as
+    /// they were.
+    pub(super) fn open(&mut self) {
+        let scroll = self.scroll.offset();
+        let from = self
+            .marks
+            .iter()
+            .filter(|(mark, _)| mark.scrolls())
+            .filter_map(|(mark, _)| {
+                let at = self.drawn(*mark)?.origin - scroll;
+                Some((*mark, at.map(f32::from)))
+            })
+            .collect();
+        self.opening = Some(Opening {
+            since: Instant::now(),
+            t: 0.,
+            from,
+            above: 0.,
+            room: 0.,
+        });
     }
 
-    /// How much of its height an opening row has, 0 to 1, while it opens.
+    /// How much of its height a row that opens its room has, 0 to 1.
     pub(in crate::shell) fn opened(&self, mark: Mark) -> Option<f32> {
-        let since = self.opening.get(&mark)?;
-        let length = crate::motion::duration(crate::motion::REORDER.duration);
-        let t = since.elapsed().as_secs_f32() / length.as_secs_f32();
-        (t < 1.).then(|| crate::motion::REORDER.ease(t).clamp(0., 1.))
+        let opening = self.opening.as_ref()?;
+        (!opening.from.contains_key(&mark)).then_some(opening.t)
     }
 
     /// Whether rows are opening, so frames must keep coming.
     pub(super) fn opening(&self) -> bool {
-        !self.opening.is_empty()
+        self.opening.is_some()
+    }
+
+    /// A new drag takes over from a landing: the rows go on from where they
+    /// are drawn, on their own springs.
+    pub(super) fn interrupt(&mut self) {
+        self.seeds.clear();
+        self.carried.clear();
+        self.flights.clear();
+        self.opening = None;
     }
 
     /// Whether `mark` is a dropped row, landed or about to be.
@@ -279,12 +369,22 @@ impl Motion {
         self.carried.contains(&mark) || self.seeds.contains_key(&mark)
     }
 
-    /// Where the card draws `mark` on its flight. The first frame after the
-    /// drop is drawn before the flight starts, so until then it is where the
-    /// card was dropped.
-    pub(super) fn carried_at(&self, mark: Mark) -> Option<Point<Pixels>> {
-        let dropped = self.seeds.get(&mark).map(|seed| seed.at);
-        self.flights.get(&mark).copied().or(dropped)
+    /// Where the card draws `mark` on its flight, and the size of the room
+    /// it lands in. None until the flight starts, in the first frame after
+    /// the drop.
+    pub(super) fn flight(&self, mark: Mark) -> Option<Bounds<Pixels>> {
+        self.flights.get(&mark).copied()
+    }
+
+    /// The row a press on `mark` picks up: where it was drawn last frame,
+    /// or its place while the card still flies it in.
+    pub(super) fn pressed(&self, mark: Mark) -> Option<Bounds<Pixels>> {
+        let drawn = if self.carried.contains(&mark) {
+            self.marks.iter().find(|(other, _)| *other == mark)?.1
+        } else {
+            self.drawn(mark)?
+        };
+        Some(mark.room(drawn))
     }
 
     /// Where `mark` was drawn last frame, its spring included.
@@ -293,6 +393,8 @@ impl Motion {
         let offset = self
             .springs
             .get(&mark)
+            // Today's heading is only measured during a drag.
+            .filter(|slid| slid.seen == self.frame)
             .map(|slid| slid.offset)
             .unwrap_or_default();
         Some(Bounds::new(bounds.origin + offset, bounds.size))

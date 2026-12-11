@@ -1,15 +1,16 @@
 //! The lifted card: what it shows, the pressed row's title and icon, and
 //! where and how it is drawn.
 
-use super::{Lift, Shell, lifted_shadow};
+use super::{Lift, Mark, Shell, lifted_shadow};
 use crate::drag::{self, Dragged};
 use crate::sidebar::{Node, Place};
 use crate::theme::TypeScale;
 use gpui::{
-    AnyElement, Pixels, Point, RenderImage, SharedString, anchored, deferred, div, point,
-    prelude::*, px,
+    AnyElement, Bounds, Pixels, Point, RenderImage, SharedString, Size, anchored, deferred, div,
+    point, prelude::*, px, size,
 };
 use std::sync::Arc;
+use std::time::Instant;
 
 /// What the lifted card shows.
 #[derive(Clone)]
@@ -70,12 +71,91 @@ impl Shell {
     }
 }
 
+/// How long the card takes to fade once its row has landed.
+const LEAVE_SECS: f32 = 0.16;
+
+/// The card after a drop. It flies the row it shows into its place and
+/// fades there over the row. With no row here to land in, after a drop into
+/// another space or a closed folder, it fades where it was let go.
+pub(super) struct Leaving {
+    lift: Lift,
+    since: Instant,
+    row: Option<Mark>,
+    /// Where it was let go and its size there.
+    dropped: Size<Pixels>,
+    at: Point<Pixels>,
+    /// The size of its row, once the flight has started.
+    into: Option<Size<Pixels>>,
+    fading: Option<Instant>,
+}
+
+impl Leaving {
+    pub(super) fn new(lift: Lift, card: Bounds<Pixels>, row: Option<Dragged>) -> Leaving {
+        Leaving {
+            lift,
+            since: Instant::now(),
+            row: row.map(Mark::Row),
+            dropped: card.size,
+            at: card.origin,
+            into: None,
+            fading: None,
+        }
+    }
+}
+
 impl Shell {
-    /// Where the card's top left is: under the pointer where it was picked
+    /// Once a frame, before the rows forget where they were: the card goes
+    /// where its row's spring is, and once that has settled it fades.
+    pub(super) fn fly_card(&mut self) {
+        let Some(leaving) = &mut self.drag.leaving else {
+            return;
+        };
+        let motion = self.drag.motion.borrow();
+        if let Some(flight) = leaving.row.and_then(|row| motion.flight(row)) {
+            leaving.at = flight.origin;
+            leaving.into = Some(flight.size);
+            // A tab that becomes a favorite lands as a tile.
+            leaving.lift.card.tile = matches!(leaving.row, Some(Mark::Row(Dragged::Favorite(_))));
+        }
+        if leaving.fading.is_none() && !leaving.row.is_some_and(|row| motion.in_card(row)) {
+            leaving.fading = Some(Instant::now());
+        }
+        drop(motion);
+        if leaving
+            .fading
+            .is_some_and(|at| at.elapsed().as_secs_f32() >= LEAVE_SECS)
+        {
+            self.drag.leaving = None;
+        }
+    }
+
+    /// The card after a drop, putting its lifted look down and taking its
+    /// row's size on the way.
+    pub(super) fn render_leaving(&self, leaving: &Leaving) -> AnyElement {
+        let eased = |at: Instant, secs: f32| {
+            crate::motion::ease_out((at.elapsed().as_secs_f32() / secs).clamp(0., 1.))
+        };
+        let t = eased(leaving.since, drag::SETTLE_SECS);
+        let opacity = leaving.fading.map_or(1., |at| 1. - eased(at, LEAVE_SECS));
+        let into = leaving.into.unwrap_or(leaving.dropped);
+        let mix = |from: Pixels, to: Pixels| from + (to - from) * t;
+        let size = size(
+            mix(leaving.dropped.width, into.width),
+            mix(leaving.dropped.height, into.height),
+        );
+        self.render_card(
+            &leaving.lift,
+            1. - t,
+            opacity,
+            Bounds::new(leaving.at, size),
+        )
+    }
+
+    /// Where the card is, and its size: under the pointer where it was picked
     /// up, risen a little to the right and up as the design's `.row.drag`
     /// does, so the row's place shows under it. `lift_t` runs 0 to 1 as it
     /// rises.
-    pub(super) fn card_origin(&self, lift: &Lift, lift_t: f32) -> Point<Pixels> {
+    pub(super) fn card_bounds(&self, lift: &Lift, lift_t: f32) -> Bounds<Pixels> {
         let t = lift_t.clamp(0., 1.);
         let scale = 1. + (drag::LIFT_SCALE - 1.) * t;
         let held = point(
@@ -83,10 +163,17 @@ impl Shell {
             lift.pointer.y - lift.grab.y * scale + px(drag::LIFT_SHIFT.1 * t),
         );
         let step = self.fold_step(lift.fold.as_ref());
-        match self.drag.fold_place {
+        let origin = match self.drag.fold_place {
             Some(place) if step != 0. => held + (place - held) * step,
             _ => held,
-        }
+        };
+        // Stepped in under an armed row it is one indent narrower, as the
+        // folder's rows will be, so it stays inside the sidebar.
+        let size = size(
+            lift.size.width * scale - px(drag::INDENT * step),
+            lift.size.height * scale,
+        );
+        Bounds::new(origin, size)
     }
 
     /// The lifted rows: the pressed one on top of the others, with how many
@@ -96,15 +183,10 @@ impl Shell {
         lift: &Lift,
         lift_t: f32,
         opacity: f32,
-        origin: Point<Pixels>,
+        at: Bounds<Pixels>,
     ) -> AnyElement {
         let theme = &self.theme;
-        let scale = 1. + (drag::LIFT_SCALE - 1.) * lift_t.clamp(0., 1.);
-        // Stepped in under an armed row it is one indent narrower, as the
-        // folder's rows will be, so it stays inside the sidebar.
-        let step = drag::INDENT * self.fold_step(lift.fold.as_ref());
-        let width = f32::from(lift.size.width) * scale - step;
-        let height = f32::from(lift.size.height) * scale;
+        let (width, height) = (f32::from(at.size.width), f32::from(at.size.height));
         let card = &lift.card;
         let count = lift.rows.len();
         let face = div()
@@ -180,7 +262,7 @@ impl Shell {
                 .into_any_element()
         });
         deferred(
-            anchored().position(origin).snap_to_window().child(
+            anchored().position(at.origin).snap_to_window().child(
                 div()
                     .debug_selector(|| "drag-card".into())
                     .relative()

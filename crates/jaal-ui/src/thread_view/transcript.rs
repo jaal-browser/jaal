@@ -172,11 +172,14 @@ impl ThreadView {
                 )
             })
             .children(probe)
-            .when_some(link, |line, url| {
-                line.cursor_pointer()
-                    .hover(move |line| line.text_color(hover))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_url(&url, cx)))
-            })
+            .when_some(
+                link.filter(|url| crate::ai::is_web_page(url)),
+                |line, url| {
+                    line.cursor_pointer()
+                        .hover(move |line| line.text_color(hover))
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_url(&url, cx)))
+                },
+            )
             .into_any_element()
     }
 

@@ -101,8 +101,8 @@ impl Shell {
     }
 
     /// A thread that has run follows up on its own provider, with the model
-    /// it last ran on.
-    pub(super) fn thread_pick(&self, thread: &Thread) -> ModelPick {
+    /// and effort it last ran on.
+    pub(in crate::shell) fn thread_pick(&self, thread: &Thread) -> ModelPick {
         // A space's own model runs at the model's default reasoning, as its
         // first turn did.
         let space_model = self.settings.space_models.contains_key(&thread.space);
@@ -110,13 +110,17 @@ impl Shell {
         ModelPick {
             choice: Choice {
                 provider: thread.provider.clone(),
-                model: if thread.model.is_empty() {
+                // "default" is how older versions saved Claude's default.
+                model: if thread.model.is_empty() || thread.model == "default" {
                     self.settings.ai.model(&thread.provider).into()
                 } else {
                     thread.model.clone()
                 },
             },
-            effort: (!space_model && !effort.is_empty()).then(|| effort.clone()),
+            effort: thread
+                .effort
+                .clone()
+                .or_else(|| (!space_model && !effort.is_empty()).then(|| effort.clone())),
             fast: false,
         }
     }

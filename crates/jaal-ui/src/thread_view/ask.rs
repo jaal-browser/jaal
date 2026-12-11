@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use gpui::AnimationExt;
 
 use super::*;
-use crate::ask::{self, Answer, Around, Ask, Choose, Waiting};
+use crate::ask::{self, Answer, Around, Choose, Waiting};
 
 /// Ctrl+Enter right after a question appears was meant for the prompt.
 const SETTLE: Duration = Duration::from_millis(600);
@@ -78,7 +78,7 @@ impl ThreadView {
         let Some(waiting) = self.waiting().into_iter().next() else {
             return false;
         };
-        let decides = matches!(waiting.ask, Ask::Held { .. } | Ask::Tool { .. });
+        let decides = waiting.takes_words();
         if !self.prompt.read(cx).is_empty() {
             if decides {
                 self.answer(&waiting.id, Answer::Deny, cx);

@@ -175,7 +175,7 @@ impl Waiting {
 
     /// Whether the user can answer in words instead.
     pub fn takes_words(&self) -> bool {
-        !matches!(self.ask, Ask::SignIn(_))
+        matches!(self.ask, Ask::Held { .. } | Ask::Tool { .. })
     }
 
     pub fn render(&self, around: Around, theme: &Theme, choose: &Choose) -> Div {

@@ -1,7 +1,12 @@
 //! The shell's side of an agent's question: the picture of the tab it asks
 //! about, and what the user's answer does.
 
-use std::{cell::RefCell, collections::HashMap, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use gpui::{Context, RenderImage};
 use jaal_engine::{BrowserLease, Tab};
@@ -20,6 +25,9 @@ use crate::{
 const REGION: (f32, f32) = (630., 370.);
 const SHARP: f32 = 2.;
 const SHOWN_WIDTH: f32 = 252.;
+
+/// An Approve this soon after another answer is that click's double.
+const DOUBLE_CLICK: Duration = Duration::from_millis(600);
 
 /// A picture per held request, None while it is being taken or when the
 /// page has none to give.
@@ -128,6 +136,18 @@ impl Shell {
         answer: Answer,
         cx: &mut Context<Self>,
     ) {
+        // The next question takes the answered one's place, with its
+        // buttons under the pointer.
+        if matches!(answer, Answer::Approve | Answer::Deny | Answer::TakeOver) {
+            let again = self
+                .ai
+                .answered
+                .is_some_and(|answered| answered.elapsed() < DOUBLE_CLICK);
+            if again && answer == Answer::Approve {
+                return;
+            }
+            self.ai.answered = Some(Instant::now());
+        }
         if let Ask::Tool { .. } = waiting.ask {
             let accept = answer == Answer::Approve;
             let answer = json!({

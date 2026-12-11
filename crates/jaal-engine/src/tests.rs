@@ -9,8 +9,7 @@ use super::*;
 use std::cell::RefCell;
 use std::sync::Mutex;
 
-// The fake engine's memory of the last calls. Tests run on many threads, so
-// each test serialises on LOCK and resets the record first.
+// The fake engine's last calls. Tests run in parallel: each locks LOCK, then resets the record.
 static LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Default)]

@@ -654,7 +654,7 @@ void BrowserService::ReadTree() {
     EnableDomains();
     return;
   }
-  if (!actions_.empty() && !quiet_) {
+  if (!actions_.empty() && (!quiet_ || quiet_document_ != document_)) {
     ReadMutations();
     return;
   }

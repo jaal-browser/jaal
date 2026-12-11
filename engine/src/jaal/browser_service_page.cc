@@ -223,12 +223,20 @@ void BrowserService::StartQuietWait() {
   quiet_ = false;
   mutations_.reset();
   mutations_moved_ = base::TimeTicks::Now();
+  quiet_started_ = base::TimeTicks();
 }
 
 void BrowserService::ReadMutations() {
+  if (quiet_ && quiet_document_ != document_) {
+    StartQuietWait();
+  }
+  if (quiet_started_.is_null()) {
+    quiet_started_ = base::TimeTicks::Now();
+  }
   auto* frame = web_contents()->GetPrimaryMainFrame();
   if (!frame->IsRenderFrameLive()) {
     quiet_ = true;
+    quiet_document_ = document_;
     ReadTree();
     return;
   }
@@ -257,9 +265,13 @@ void BrowserService::OnMutations(uint64_t document, base::Value count) {
     mutations_ = read;
     mutations_moved_ = now;
   }
-  const auto since = action_started_.is_null() ? now : action_started_;
-  if ((read && now - mutations_moved_ >= kQuiet) || now - since >= kQuietBudget) {
+  if (quiet_started_.is_null()) {
+    quiet_started_ = now;
+  }
+  if ((read && now - mutations_moved_ >= kQuiet) ||
+      now - quiet_started_ >= kQuietBudget) {
     quiet_ = true;
+    quiet_document_ = document_;
     ReadTree();
     return;
   }

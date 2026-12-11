@@ -218,8 +218,13 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   // The action's DOM has stopped changing (ReadMutations), so its tree can
   // be read. The page's mutation count and when it last moved.
   bool quiet_ = false;
+  // quiet_ holds for this document only; a navigation starts the wait over.
+  uint64_t quiet_document_ = 0;
   std::optional<double> mutations_;
   base::TimeTicks mutations_moved_;
+  // The quiet budget runs from the first read, after any navigation and
+  // request waits, so a slow load can't use it up.
+  base::TimeTicks quiet_started_;
   // The backend node to hit-test again once the pointer move is done.
   std::optional<int> recheck_;
   // By DevTools request ID. Kept in the browser process so the settle never

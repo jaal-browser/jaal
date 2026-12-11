@@ -153,8 +153,7 @@ Engine::~Engine() = default;
 
 void Engine::OnBrowserStarting() {
   keep_alive_ = std::make_unique<ScopedKeepAlive>(
-      // jaal's stand-in for Chrome's Mac AppController, which is what holds
-      // this origin in Chrome.
+      // jaal's stand-in for Chrome's Mac AppController, which holds this origin.
       KeepAliveOrigin::APP_CONTROLLER, KeepAliveRestartOption::DISABLED);
   closing_all_browsers_subscription_ = chrome::AddClosingAllBrowsersCallback(
       base::BindRepeating(&Engine::OnClosingAllBrowsers,
@@ -2731,6 +2730,7 @@ constexpr jaal_engine_api kApi = {
     .browser_lease_resume = &ApiBrowserLeaseResume,
     .adblock_get = &ApiAdblockGet,
     .adblock_set = &ApiAdblockSet,
+    .vault_fill_value = &ApiVaultFillValue,
 };
 
 // ABI 1.0 ends before the first call added in 1.1.

@@ -66,7 +66,8 @@ void BrowserService::NextAction() {
   if (action.type == "fill") {
     Send(kDescribeNode, BackendNode(node.backend_id),
          base::BindOnce(
-             [](BrowserService* service, int backend_id, base::DictValue result) {
+             [](BrowserService* service, int backend_id, bool secret,
+                base::DictValue result) {
                if (!service->CheckAction()) {
                  return;
                }
@@ -79,7 +80,7 @@ void BrowserService::NextAction() {
                  for (size_t index = 0; index + 1 < attributes->size(); index += 2) {
                    const auto& name = (*attributes)[index];
                    const auto& value = (*attributes)[index + 1];
-                   if (name.is_string() && name.GetString() == "type" &&
+                   if (!secret && name.is_string() && name.GetString() == "type" &&
                        value.is_string() &&
                        base::EqualsCaseInsensitiveASCII(value.GetString(), "password")) {
                      service->FinishBatch("Use sign_in");
@@ -89,10 +90,38 @@ void BrowserService::NextAction() {
                }
                service->ScrollToNode(backend_id);
              },
-             base::Unretained(this), node.backend_id));
+             base::Unretained(this), node.backend_id, action.secret));
   } else {
     ScrollToNode(node.backend_id);
   }
+}
+
+jaal_status BrowserService::FillSecret(uint64_t epoch,
+                                       std::string ref,
+                                       std::string value,
+                                       Reply reply) {
+  if (jaal_status status = CheckLease(epoch); status != JAAL_OK) {
+    return status;
+  }
+  if (reply_) {
+    return JAAL_ERR_DENIED;
+  }
+  if (ref.empty() || value.empty() || value.size() > 4096) {
+    return JAAL_ERR_INVALID;
+  }
+  if (secret_refs_document_ != document_) {
+    secret_refs_.clear();
+    secret_refs_document_ = document_;
+  }
+  secret_refs_.insert(ref);
+  actions_.clear();
+  actions_.push_back(Action{.type = "fill",
+                            .ref = std::move(ref),
+                            .argument = std::move(value),
+                            .secret = true});
+  Begin(std::move(reply));
+  NextAction();
+  return JAAL_OK;
 }
 
 void BrowserService::ScrollToNode(int backend_id) {

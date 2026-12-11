@@ -46,6 +46,8 @@ class VaultTab : public content::WebContentsUserData<VaultTab>,
   jaal_status ListAccounts(std::string& json);
   jaal_status Fill(std::string_view account_id, bool submit, Reply reply);
   jaal_status Clear();
+  // Seals the tab for a value the caller fills itself (vault_fill_value).
+  void SealForValue() { Seal(true); }
   bool sealed() const { return sealed_; }
 
  private:
@@ -118,6 +120,9 @@ jaal_status ApiVaultFill(jaal_handle tab, uint64_t epoch,
                          const char* account_id, uint8_t submit,
                          jaal_browser_reply reply, void* user_data);
 jaal_status ApiVaultClear(jaal_handle tab, uint64_t epoch);
+jaal_status ApiVaultFillValue(jaal_handle tab, uint64_t epoch, const char* ref,
+                              const char* value, jaal_browser_reply reply,
+                              void* user_data);
 jaal_status ApiVaultSealState(jaal_handle tab, uint8_t* out_sealed);
 jaal_status ApiVaultAuthenticate(jaal_handle window, const char* reason,
                                  jaal_browser_reply reply, void* user_data);

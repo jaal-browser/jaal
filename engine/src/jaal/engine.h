@@ -316,6 +316,9 @@ class Engine : public TabStripModelObserver,
   jaal_status VaultFill(jaal_handle tab, uint64_t epoch, const char* account_id,
                         bool submit, jaal_browser_reply reply, void* user_data);
   jaal_status VaultClear(jaal_handle tab, uint64_t epoch);
+  jaal_status VaultFillValue(jaal_handle tab, uint64_t epoch, const char* ref,
+                             const char* value, jaal_browser_reply reply,
+                             void* user_data);
   jaal_status VaultSealState(jaal_handle tab, uint8_t* out_sealed);
   jaal_status VaultAuthenticate(jaal_handle window, const char* reason,
                                 jaal_browser_reply reply, void* user_data);

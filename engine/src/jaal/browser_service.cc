@@ -691,7 +691,7 @@ BrowserService::Tree BrowserService::MakeTree(
     // whoever filled it: the vault, the user during a takeover or another
     // password manager. Codex redacts the same way.
     const auto label = Text(json, "name");
-    if (IsSecretField(json) ||
+    if (IsSecretField(json) || FilledSecret(ref) ||
         (IsTextFieldRole(Text(json, "role")) && json.Find("value") &&
          secret_names_.contains(label))) {
       json.Remove("value");

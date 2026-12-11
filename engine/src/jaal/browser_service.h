@@ -57,6 +57,12 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   jaal_status Snapshot(uint64_t epoch, Reply reply);
   jaal_status Screenshot(uint64_t epoch, Reply reply);
   jaal_status Act(uint64_t epoch, std::string_view request, Reply reply);
+  // Types `value` into the text field `ref` names, password fields too, as
+  // one fill action. Snapshots mask the field until the page changes.
+  jaal_status FillSecret(uint64_t epoch,
+                         std::string ref,
+                         std::string value,
+                         Reply reply);
   // The service stays attached to WebContents after a lease ends.
   bool HasLease() const { return epoch_ != 0; }
   bool RequiresApproval() const;
@@ -101,6 +107,8 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
     // click: the pointer has moved onto the target and the hit test ran
     // again, since the move can reveal an overlay.
     bool moved = false;
+    // fill: a value the vault's caller supplied, allowed in password fields.
+    bool secret = false;
   };
   struct Command {
     std::string_view method;
@@ -200,6 +208,9 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void ReadSecretNames();
   // A text field's value also sits in its StaticText children.
   static void HideSecretText(Tree& tree);
+  bool FilledSecret(std::string_view ref) const {
+    return secret_refs_document_ == document_ && secret_refs_.contains(ref);
+  }
   void OnSecretNames(uint64_t document, base::Value names);
   void OnMutations(uint64_t document, base::Value count);
   void StartQuietWait();
@@ -280,6 +291,9 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   // Names of the page's inputs whose type or autocomplete marks a secret,
   // read before each tree read; the tree has no autocomplete.
   std::set<std::string, std::less<>> secret_names_;
+  // Fields FillSecret typed into, on secret_refs_document_.
+  std::set<std::string, std::less<>> secret_refs_;
+  uint64_t secret_refs_document_ = 0;
   std::optional<uint64_t> secrets_document_;
   base::ListValue paused_navigations_;
   base::ListValue paused_submits_;

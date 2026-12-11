@@ -26,9 +26,9 @@ use crate::log;
 use crate::motion;
 use crate::sidebar::{Id, Node, Place};
 use gpui::{
-    AnyElement, Bounds, BoxShadow, Context, DispatchPhase, FontWeight, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Size, Window, anchored, canvas,
-    deferred, div, point, prelude::*, px,
+    AnyElement, Bounds, BoxShadow, Context, DispatchPhase, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Size, Window, canvas, div, point,
+    prelude::*, px,
 };
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -221,11 +221,15 @@ impl Shell {
         self.drag
             .settling
             .retain(|_, at| at.elapsed().as_secs_f32() < drag::SETTLE_SECS);
+        // The card stays while it flies its row in, however long that takes.
+        let flying = |row: Option<Dragged>| {
+            row.is_some_and(|row| self.drag.motion.borrow().in_card(Mark::Row(row)))
+        };
         if self
             .drag
             .leaving
             .as_ref()
-            .is_some_and(|(_, at, _)| at.elapsed().as_secs_f32() >= LEAVE_SECS)
+            .is_some_and(|(_, at, row)| at.elapsed().as_secs_f32() >= LEAVE_SECS && !flying(*row))
         {
             self.drag.leaving = None;
         }
@@ -381,126 +385,6 @@ impl Shell {
             }
         }
         layer
-    }
-
-    /// Where the card's top left is: under the pointer where it was picked
-    /// up, risen a little to the right and up as the design's `.row.drag`
-    /// does, so the row's place shows under it. `lift_t` runs 0 to 1 as it
-    /// rises.
-    fn card_origin(&self, lift: &Lift, lift_t: f32) -> Point<Pixels> {
-        let t = lift_t.clamp(0., 1.);
-        let scale = 1. + (drag::LIFT_SCALE - 1.) * t;
-        let held = point(
-            lift.pointer.x - lift.grab.x * scale + px(drag::LIFT_SHIFT.0 * t),
-            lift.pointer.y - lift.grab.y * scale + px(drag::LIFT_SHIFT.1 * t),
-        );
-        let step = self.fold_step(lift.fold.as_ref());
-        match self.drag.fold_place {
-            Some(place) if step != 0. => held + (place - held) * step,
-            _ => held,
-        }
-    }
-
-    /// The lifted rows: the pressed one on top of the others, with how many
-    /// there are. `lift_t` runs 0 to 1 as it rises.
-    fn render_card(
-        &self,
-        lift: &Lift,
-        lift_t: f32,
-        opacity: f32,
-        origin: Point<Pixels>,
-    ) -> AnyElement {
-        let theme = &self.theme;
-        let scale = 1. + (drag::LIFT_SCALE - 1.) * lift_t.clamp(0., 1.);
-        let width = f32::from(lift.size.width) * scale;
-        let height = f32::from(lift.size.height) * scale;
-        let card = &lift.card;
-        let count = lift.rows.len();
-        let face = div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .w(px(width))
-            .h(px(height))
-            .flex()
-            .items_center()
-            .when(card.tile, |face| {
-                face.justify_center()
-                    .rounded(px(crate::theme::radius::LARGE))
-            })
-            .when(!card.tile, |face| {
-                face.px(px(9.)).gap(px(9.)).rounded(px(10.))
-            })
-            .bg(theme.lifted)
-            .shadow(lifted_shadow(theme, lift_t))
-            .font_family(crate::theme::FONT)
-            .text_size(px(super::sidebar_view::ROW_TEXT))
-            .text_color(theme.ink)
-            .child(match card.folder {
-                Some(color) => {
-                    crate::space_icon::folder(theme.folder(color), false, 16.).into_any_element()
-                }
-                None => self.favicons.render_page(
-                    "drag",
-                    &card.url,
-                    card.image.as_ref(),
-                    crate::favicons::Ground::of(theme),
-                    if card.tile {
-                        crate::theme::size::FAVORITE_ICON
-                    } else {
-                        crate::theme::size::ICON
-                    },
-                ),
-            })
-            .when(!card.tile, |face| {
-                face.child(div().flex_1().truncate().child(card.title.clone()))
-            })
-            .when(count > 1, |face| {
-                face.child(
-                    div()
-                        .flex_none()
-                        .min_w(px(18.))
-                        .h(px(18.))
-                        .px(px(5.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .bg(theme.accent)
-                        .text_color(theme.on_accent)
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(count.to_string()),
-                )
-            });
-        // Behind it, the edges of the others, as a stack.
-        let behind = (1..count.min(3)).rev().map(|depth| {
-            let inset = 5. * depth as f32;
-            div()
-                .absolute()
-                .top(px(3. * depth as f32))
-                .left(px(inset))
-                .w(px(width - inset * 2.))
-                .h(px(height))
-                .rounded(px(10.))
-                .bg(theme.lifted)
-                .opacity(1. - 0.3 * depth as f32)
-                .shadow(theme.raised_shadow.clone())
-                .into_any_element()
-        });
-        deferred(
-            anchored().position(origin).snap_to_window().child(
-                div()
-                    .relative()
-                    .w(px(width))
-                    .h(px(height))
-                    .opacity(opacity)
-                    .children(behind)
-                    .child(face),
-            ),
-        )
-        .with_priority(2)
-        .into_any_element()
     }
 
     // Pointer -----------------------------------------------------------

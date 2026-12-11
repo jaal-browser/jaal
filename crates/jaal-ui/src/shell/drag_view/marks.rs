@@ -76,6 +76,9 @@ pub(in crate::shell) struct Motion {
     /// They are laid out, hit and clicked at their places from the drop on,
     /// so a click right after a drop finds the row where it landed.
     carried: HashSet<Mark>,
+    /// Where each of those is drawn on its flight, in window DIPs, as last
+    /// prepainted: the card reads it while the frame's marks are empty.
+    flights: HashMap<Mark, Point<Pixels>>,
 }
 
 struct Seed {
@@ -123,6 +126,7 @@ impl Motion {
             self.seeds.clear();
             self.seeded.clear();
             self.carried.clear();
+            self.flights.clear();
         }
         let frame = self.frame;
         self.seeds.retain(|_, seed| seed.frame + 3 > frame);
@@ -180,7 +184,11 @@ impl Motion {
         slid.seen = frame;
         if slid.x.settled(natural.x) && slid.y.settled(natural.y) {
             *slid = Slid::at(natural, frame);
-            self.carried.remove(&mark);
+            if self.carried.remove(&mark) {
+                // The row shows from the next frame on, so ask for one.
+                self.flights.remove(&mark);
+                window.request_animation_frame();
+            }
         } else {
             window.request_animation_frame();
         }
@@ -189,6 +197,7 @@ impl Motion {
             px(slid.y.position - natural.y),
         );
         if self.carried.contains(&mark) {
+            self.flights.insert(mark, bounds.origin + slid.offset);
             nudge
         } else {
             slid.offset + nudge
@@ -210,6 +219,7 @@ impl Motion {
     fn set_seed(&mut self, mark: Mark, at: Point<Pixels>, carried: bool) {
         self.seeded.remove(&mark);
         self.carried.remove(&mark);
+        self.flights.remove(&mark);
         let frame = self.frame;
         self.seeds.insert(mark, Seed { at, frame, carried });
     }
@@ -217,6 +227,7 @@ impl Motion {
     /// A dropped row that shows at its place at once.
     pub(super) fn land(&mut self, mark: Mark) {
         self.carried.remove(&mark);
+        self.flights.remove(&mark);
         self.seeded.insert(mark);
     }
 
@@ -233,10 +244,7 @@ impl Motion {
 
     /// Where the card draws `mark` on its flight, once it has started.
     pub(super) fn carried_at(&self, mark: Mark) -> Option<Point<Pixels>> {
-        self.carried
-            .contains(&mark)
-            .then(|| self.drawn(mark).map(|bounds| bounds.origin))
-            .flatten()
+        self.flights.get(&mark).copied()
     }
 
     /// Where `mark` was drawn last frame, its spring included.

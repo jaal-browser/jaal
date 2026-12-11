@@ -12,7 +12,7 @@
   --menu: oklch(0.22 0.01 var(--h)); --surface-2: oklch(0.2 0.008 var(--h)); --sel: oklch(1 0 0 / 0.08);
   --menu-shadow: 0 0 0 0.5px oklch(1 0 0 / 0.16), 0 18px 48px oklch(0 0 0 / 0.55);
   --box-shadow: 0 0 0 1px oklch(1 0 0 / 0.1), 0 12px 30px oklch(0 0 0 / 0.35);
-  --seal: oklch(0.82 0.03 250); --seal-fill: oklch(0.7 0.04 250 / 0.18);
+  --seal: oklch(0.72 0.05 250); --seal-fill: oklch(0.7 0.05 250 / 0.2);
   --ask-ring: 0 0 0 1px oklch(0.72 0.13 var(--ha) / .5), 0 0 0 5px oklch(0.72 0.13 var(--ha) / .1), 0 14px 36px oklch(0 0 0 / .4);
   --s-bg: #0f0f10; --s-ink: #ededed; --s-ink-2: #a3a3a3; --s-ink-3: #7c7c7c; --s-line: #2b2b2d; --s-sunk: #18181a; --s-btn: #ededed; --s-on: #111;
 }
@@ -233,3 +233,7 @@
 .vb.narrow { width: auto; padding: 26px 24px 0; grid-template-columns: 1fr; } .vb.narrow nav { display: none; }
 .xx { width: 10px !important; height: 10px !important; color: var(--ink-3); } .spc .fv { width: 14px; height: 14px; }
 .stp .fv { margin-right: 0; } .stp .lg { width: 14px; height: 14px; } .txt .n > .ic { width: 16px; height: 16px; color: var(--ink-2); } .logo .lg, .logo img { width: 17px; height: 17px; }
+:root[data-theme="dark"] .btn.primary { color: oklch(0.2 0.04 var(--ha)); }
+:root[data-theme="dark"] .btn.primary .key { background: rgb(0 0 0 / .14); }
+:root[data-theme="dark"] .bar .chip.seal { color: oklch(0.2 0.02 250); }
+.osw.pm { box-shadow: 0 0 0 1px var(--s-line), 0 24px 60px rgb(0 0 0 / .3); }

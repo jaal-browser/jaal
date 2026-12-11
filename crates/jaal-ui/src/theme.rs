@@ -293,6 +293,22 @@ pub struct Theme {
     pub card_outline: Rgba,
 }
 
+/// The ink that reads on a color content brings with it, such as a site's
+/// own button: near black on a light one, else white.
+pub fn ink_on(ground: Rgba) -> Rgba {
+    let (lightness, _, _) = to_oklch(ground.r, ground.g, ground.b);
+    if lightness > 0.72 {
+        oklch(0.2, 0., 0., 1.)
+    } else {
+        oklch(1., 0., 0., 1.)
+    }
+}
+
+/// The white edge that keeps the agent's pointer visible on any page.
+pub fn pointer_edge() -> Rgba {
+    oklch(1., 0., 0., 1.)
+}
+
 impl Theme {
     /// A folder's color, the design's `--f-*` tokens.
     pub fn folder(&self, color: crate::sidebar::FolderColor) -> Rgba {

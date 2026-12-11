@@ -121,13 +121,8 @@ fn site_color(icon: &RenderImage) -> Option<(gpui::Rgba, gpui::Rgba)> {
         return None;
     }
     let [r, g, b] = sum.map(|total| total / weight);
-    let (lightness, _, _) = crate::theme::to_oklch(r, g, b);
-    let ink = if lightness > 0.72 {
-        crate::theme::oklch(0.2, 0., 0., 1.)
-    } else {
-        crate::theme::oklch(1., 0., 0., 1.)
-    };
-    Some((gpui::Rgba { r, g, b, a: 1. }, ink))
+    let ground = gpui::Rgba { r, g, b, a: 1. };
+    Some((ground, crate::theme::ink_on(ground)))
 }
 
 pub(super) fn picture(
@@ -137,7 +132,7 @@ pub(super) fn picture(
     theme: &Theme,
 ) -> AnyElement {
     let pointer = picture.at.map(|(x, y)| {
-        let white = crate::theme::oklch(1., 0., 0., 1.);
+        let edge = crate::theme::pointer_edge();
         div()
             .absolute()
             // The arrow's tip is 3 px into its 16 px drawing.
@@ -151,7 +146,7 @@ pub(super) fn picture(
                     .size(px(size::ICON + 2.))
                     .flex_none()
                     .child(
-                        ui::icon(icons::POINTER, white)
+                        ui::icon(icons::POINTER, edge)
                             .absolute()
                             .size(px(size::ICON + 4.))
                             .left(px(-1.5))
@@ -262,6 +257,7 @@ pub(super) fn accounts(pending: &PendingSignIn, theme: &Theme, choose: &Choose) 
 fn avatar(name: &str, theme: &Theme) -> Div {
     let letter = name.chars().next().unwrap_or('?').to_uppercase();
     let pick = name.bytes().map(usize::from).sum::<usize>() % FolderColor::ALL.len();
+    let ground = theme.folder(FolderColor::ALL[pick]);
     div()
         .size(px(size::ICON + space::S3))
         .flex_none()
@@ -269,8 +265,8 @@ fn avatar(name: &str, theme: &Theme) -> Div {
         .items_center()
         .justify_center()
         .rounded_full()
-        .bg(theme.folder(FolderColor::ALL[pick]))
-        .text_color(crate::theme::oklch(1., 0., 0., 1.))
+        .bg(ground)
+        .text_color(crate::theme::ink_on(ground))
         .caption()
         .strong()
         .child(letter.to_string())

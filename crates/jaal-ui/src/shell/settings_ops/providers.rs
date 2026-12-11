@@ -7,7 +7,7 @@ use crate::{ai::providers, log, shell::Shell};
 impl Shell {
     /// Asks jaal-ai for each provider's status and models. Settings shows
     /// the cached list until the answer arrives.
-    pub(super) fn check_providers(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::shell) fn check_providers(&mut self, cx: &mut Context<Self>) {
         if !self.settings.ai.enabled || self.provider_checking {
             return;
         }
@@ -30,6 +30,7 @@ impl Shell {
                     Err(error) => this.settings_status = Some(error),
                 }
                 this.refresh_settings(cx);
+                this.update_thread(cx);
             });
         })
         .detach();

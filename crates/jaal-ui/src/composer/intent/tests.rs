@@ -44,6 +44,7 @@ impl Fixture {
             space_name: "Home".into(),
             today: 4,
             other_spaces: vec![(6, "Work".into()), (7, "École".into()), (8, "研究".into())],
+            threads: true,
             tab: Some(ActiveTab {
                 tab: tab(1),
                 url: tabs[0].url.clone(),

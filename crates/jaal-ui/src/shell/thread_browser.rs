@@ -1,3 +1,4 @@
+mod answers;
 mod dispatch;
 mod leases;
 #[cfg(windows)]
@@ -113,6 +114,13 @@ impl Shell {
         self.thread_browser.tabs.contains_key(&tab)
     }
 
+    pub(super) fn browser_run_going(&self, thread: &str) -> bool {
+        self.thread_browser
+            .runs
+            .values()
+            .any(|run| run.thread == thread)
+    }
+
     pub(super) fn browser_thread_step(&self, thread: &str) -> Option<String> {
         self.thread_browser
             .runs
@@ -129,6 +137,16 @@ impl Shell {
         self.prepare_browser_for_window(request, None, cx)
     }
 
+    /// "Can browse the web" turned off mid-turn: the thread's runs refuse
+    /// further browser calls.
+    pub(super) fn stop_browsing(&mut self, thread: &str) {
+        for run in self.thread_browser.runs.values_mut() {
+            if run.thread == thread {
+                run.browser = false;
+            }
+        }
+    }
+
     pub(super) fn prepare_browser_for_window(
         &mut self,
         request: &mut Value,
@@ -140,7 +158,10 @@ impl Shell {
         }
         request["browserTools"] = json!(false);
         request["rewindTools"] = json!(false);
-        let browser = self.settings.ai.browser_use;
+        let browser = self.settings.ai.browser_use
+            && !request["threadId"]
+                .as_str()
+                .is_some_and(|thread| self.ai.browse_off.contains(thread));
         let rewind = outside_window.is_none() && self.rewind_ask_on();
         if !(browser || rewind) || !self.ai.available() {
             return None;
@@ -618,93 +639,6 @@ impl Shell {
             }
             _ => return,
         }
-        self.update_thread(cx);
-        cx.notify();
-    }
-
-    pub(crate) fn decide_browser_request(
-        &mut self,
-        thread: &str,
-        tab: Tab,
-        id: &str,
-        decision: crate::thread_browser_view::Decision,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(owned) = self
-            .thread_browser
-            .tabs
-            .get_mut(&tab)
-            .filter(|owned| owned.thread == thread)
-        else {
-            return;
-        };
-        let Some(lease) = owned.lease else {
-            return;
-        };
-        let Some(index) = owned.approvals.iter().position(|item| item["id"] == id) else {
-            return;
-        };
-        use crate::thread_browser_view::Decision;
-        if decision == Decision::TakeOver {
-            if self.engine.browser_lease_pause(lease).is_err() {
-                return;
-            }
-            owned.paused = true;
-            self.activate_tab(tab, cx);
-            cx.notify();
-            return;
-        }
-        let approved = decision == Decision::Approve;
-        let mut resolution = self.engine.browser_approval_resolve(lease, id, approved);
-        // An upload takes files, not a yes. Cancel it, or it stays held.
-        let needs_file = approved && resolution == Err(Error::Invalid);
-        if needs_file {
-            resolution = self.engine.browser_approval_resolve(lease, id, false);
-        }
-        let request = owned.approvals.remove(index);
-        let opened_download = owned.opening && request["kind"] == "download";
-        if let Some(run) = self.thread_browser.runs.get_mut(&owned.run) {
-            let url = request["url"].as_str().unwrap_or("");
-            let method = request["method"].as_str().unwrap_or("");
-            let outcome = if resolution.is_err() {
-                "failed"
-            } else if needs_file {
-                "cancelled (no file chosen)"
-            } else if approved {
-                "approved, outcome uncertain"
-            } else {
-                "denied"
-            };
-            run.effects.push(format!("{method} {url} · {outcome}"));
-        }
-        if opened_download {
-            let outcome = if approved && resolution.is_ok() {
-                Ok("The user approved it, so it's going to their Downloads folder.")
-            } else {
-                Err("The user denied it.")
-            };
-            self.opened_a_download(tab, outcome);
-        } else if owned.approvals.is_empty()
-            && owned.result.is_some()
-            && let Some(frame) = owned.active.take()
-        {
-            let mut result = owned.result.take().unwrap_or_default();
-            let outcome = if let Err(error) = resolution {
-                Err(error.to_string())
-            } else if needs_file {
-                Err("No file was chosen, so the upload was cancelled".into())
-            } else if approved {
-                if !result.is_object() {
-                    result = json!({});
-                }
-                result["approval"] = json!("approved");
-                Ok(result)
-            } else {
-                Err("The user denied the browser request".into())
-            };
-            self.browser_reply(&frame, outcome);
-        }
-        self.pump_browser_tab(tab, cx);
         self.update_thread(cx);
         cx.notify();
     }

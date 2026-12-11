@@ -170,6 +170,38 @@ test("Clean up's small jobs run on Claude Code with no tools at all", async () =
   }
 });
 
+test("Claude Code gets the chosen effort, none for an effort it doesn't know, and a title job's instructions", async () => {
+  process.env.JAAL_CLAUDE_EXECUTABLE = "C:\\Claude\\claude.exe";
+  const options = async (input: { effort?: string; smallJob?: boolean; instructions?: string }) => {
+    const { query, state } = scripted();
+    const turn = claudeDriver(async () => query).start({ cwd: ".", prompt: "Hi", nativeId: null, model: "opus", ...input, emit() {} });
+    await settle();
+    turn.close();
+    return state.options!;
+  };
+  try {
+    expect((await options({ effort: "xhigh" })).effort).toBe("xhigh");
+    expect("effort" in await options({ effort: "minimal" })).toBeFalse();
+    expect("effort" in await options({})).toBeFalse();
+    expect((await options({ smallJob: true, instructions: "Name this thread." })).systemPrompt).toBe("Name this thread.");
+    expect(String((await options({ smallJob: true })).systemPrompt)).toStartWith("You sort browser tabs");
+  } finally {
+    delete process.env.JAAL_CLAUDE_EXECUTABLE;
+  }
+});
+
+test("Claude's model list follows T3 Code's manifest: aliases for current models, full IDs for older ones", () => {
+  const current = CLAUDE_MODELS.filter((model) => !model.legacy);
+  expect(current.map(({ id, name }) => `${id} ${name}`)).toEqual(["opus Opus 5.5", "sonnet Sonnet 5.5", "haiku Haiku 5.5", "fable Fable 5.2"]);
+  expect(CLAUDE_MODELS.filter((model) => model.default).map((model) => model.id)).toEqual(["opus"]);
+  expect(CLAUDE_MODELS.find((model) => model.id === "claude-opus-4-6")).toEqual({
+    id: "claude-opus-4-6", name: "Opus 4.6", legacy: true, efforts: ["low", "medium", "high", "max"], defaultEffort: "high",
+  });
+  for (const model of CLAUDE_MODELS) {
+    if (model.efforts) expect(model.efforts).toContain(model.defaultEffort!);
+  }
+});
+
 test("trap: Stop waits for Claude's turn-started signal before interrupting", async () => {
   process.env.JAAL_CLAUDE_EXECUTABLE = "C:\\Claude\\claude.exe";
   try {

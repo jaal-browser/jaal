@@ -100,8 +100,9 @@ impl RenderOnce for IconButton {
     }
 }
 
+/// A tooltip's colors, for any element's `.tooltip`.
 #[derive(Clone)]
-struct TipColors {
+pub(crate) struct TipColors {
     ink: Rgba,
     fill: Rgba,
     edge: Rgba,
@@ -109,7 +110,7 @@ struct TipColors {
 }
 
 impl TipColors {
-    fn of(theme: &Theme) -> Self {
+    pub(crate) fn of(theme: &Theme) -> Self {
         Self {
             ink: theme.ink,
             fill: theme.menu,
@@ -118,7 +119,7 @@ impl TipColors {
         }
     }
 
-    fn view(&self, label: SharedString, cx: &mut App) -> AnyView {
+    pub(crate) fn view(&self, label: SharedString, cx: &mut App) -> AnyView {
         let colors = self.clone();
         cx.new(|_| Tooltip { label, colors }).into()
     }

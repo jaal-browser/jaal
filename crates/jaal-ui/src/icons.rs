@@ -66,6 +66,18 @@ pub const OPEN: &str = "icons/open.svg";
 pub const RESTORE: &str = "icons/restore.svg";
 pub const PAUSE: &str = "icons/pause.svg";
 pub const NEXT: &str = "icons/next.svg";
+pub const AT: &str = "icons/at.svg";
+pub const STOP: &str = "icons/stop.svg";
+pub const SEND: &str = "icons/send.svg";
+/// Send into the turn that is running (Codex takes it at once).
+pub const STEER: &str = "icons/steer.svg";
+/// Send after the turn that is running (Claude waits).
+pub const QUEUE: &str = "icons/queue.svg";
+pub const EDIT: &str = "icons/edit.svg";
+pub const SKILL: &str = "icons/skill.svg";
+/// Codex's fast tier.
+pub const BOLT: &str = "icons/bolt.svg";
+pub const SETTINGS: &str = "icons/settings.svg";
 pub const REWIND: &str = "icons/rewind.svg";
 pub const MORE: &str = "icons/more.svg";
 pub const EYE_OFF: &str = "icons/eye-off.svg";
@@ -76,6 +88,7 @@ pub const WINDOW_MINIMIZE: &str = "icons/window-minimize.svg";
 pub const WINDOW_MAXIMIZE: &str = "icons/window-maximize.svg";
 pub const WINDOW_RESTORE: &str = "icons/window-restore.svg";
 pub const WINDOW_CLOSE: &str = "icons/window-close.svg";
+pub const THREAD: &str = "icons/thread.svg";
 
 /// The design's space icons, by the names sidebar::SPACE_ICONS uses.
 pub fn space_icon(name: &str) -> &'static str {
@@ -133,6 +146,13 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
             outline(r#"<path d="M12.5 8a4.5 4.5 0 1 1-1.4-3.25"/><path d="M12.7 2.8v2.7H10"/>"#)
         }
         PLUS => outline(r#"<path d="M8 3.5v9M3.5 8h9"/>"#),
+        THREAD => outline(
+            r#"<path d="M3 4.2c0-.9.7-1.6 1.6-1.6h6.8c.9 0 1.6.7 1.6 1.6v5c0 .9-.7 1.6-1.6 1.6H7.2L4.4 13v-2.2h0c-.8 0-1.4-.7-1.4-1.6z"/><path d="M5.8 6.2h4.4M5.8 8.2h2.6"/>"#,
+        ),
+        HAND => outline(
+            r#"<path d="M5 8.2V4.4a1 1 0 0 1 2 0v3M7 7.2V3.2a1 1 0 0 1 2 0v4M9 7.4V4a1 1 0 0 1 2 0v4.4M11 8V5.8a1 1 0 0 1 2 0v3.6c0 2.6-1.6 4.4-4.2 4.4-2 0-3-.9-3.9-2.5L3.2 8.5a1 1 0 0 1 1.7-1z"/>"#,
+        ),
+        POINTER => outline(r##"<path fill="#000" d="M3 2.5 13.2 7.2 8.6 8.7 6.7 13.4z"/>"##),
         MINUS => outline(r#"<path d="M3.5 8h9"/>"#),
         PRINT => outline(
             r#"<path d="M4.8 6V2.8h6.4V6"/><path d="M4.8 11.2H3.2a.9.9 0 0 1-.9-.9V6.9a.9.9 0 0 1 .9-.9h9.6a.9.9 0 0 1 .9.9v3.4a.9.9 0 0 1-.9.9h-1.6"/><path d="M4.8 9.2h6.4v4H4.8z"/>"#,
@@ -152,6 +172,19 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         ),
         MUTE => outline(
             r#"<path d="M2.8 6.2h2.4L8.5 3.5v9L5.2 9.8H2.8z"/><path d="m10.6 6.3 3.4 3.4m0-3.4-3.4 3.4"/>"#,
+        ),
+        AT => outline(
+            r#"<circle cx="8" cy="8" r="2.4"/><path d="M10.4 5.6v3.2c0 1 .7 1.7 1.6 1.7 1 0 1.5-1 1.5-2.5a5.5 5.5 0 1 0-2.4 4.5"/>"#,
+        ),
+        STOP => outline(r##"<rect x="4.5" y="4.5" width="7" height="7" rx="1.4" fill="#000"/>"##),
+        SEND => outline(r#"<path d="M8 12.5v-9M4 7.5l4-4 4 4"/>"#),
+        STEER => outline(r#"<path d="M4 3.4v4.2a2.2 2.2 0 0 0 2.2 2.2h6.4M9.6 6.8l3 3-3 3"/>"#),
+        QUEUE => outline(r#"<path d="M2.8 4.4h7M2.8 8h7M2.8 11.6h4.4M12 9.6v4.4M9.8 11.8h4.4"/>"#),
+        EDIT => outline(r#"<path d="M10.2 3.2a1.4 1.4 0 0 1 2 2L6 11.4l-2.8.8.8-2.8z"/>"#),
+        BOLT => outline(r#"<path d="M8.8 2.4 4 9h3.6l-.6 4.6L12 7H8.4z"/>"#),
+        SKILL => outline(r#"<path d="M8 2.2 13 5v6L8 13.8 3 11V5zM3 5l5 2.8L13 5M8 7.8v6"/>"#),
+        SETTINGS => outline(
+            r#"<circle cx="8" cy="8" r="2"/><path d="M8 2.4v1.4M8 12.2v1.4M13.6 8h-1.4M3.8 8H2.4M12 4l-1 1M5 11l-1 1M12 12l-1-1M5 5 4 4"/>"#,
         ),
         PAUSE => outline(r#"<path d="M5.6 3.8v8.4M10.4 3.8v8.4"/>"#),
         REWIND => {
@@ -394,6 +427,10 @@ pub struct Icons;
 /// The kolam from scripts/make-icons.ts: the rose curve r = 34·cos 2θ
 /// round four dots. GPUI draws an SVG in one color, so the line and the
 /// dots are two images laid over each other.
+/// Take over a tab from an agent.
+pub const HAND: &str = "icons/hand.svg";
+/// An agent's pointer on a page.
+pub const POINTER: &str = "icons/pointer.svg";
 pub const KOLAM_LINE: &str = "setup/kolam-line.svg";
 pub const KOLAM_DOTS: &str = "setup/kolam-dots.svg";
 
@@ -444,91 +481,106 @@ impl AssetSource for Icons {
 mod tests {
     use super::*;
 
+    /// Every icon the UI names, in one place for the test below.
+    const NAMED: &[&str] = &[
+        SPOOL,
+        SPINNER,
+        DOCUMENT,
+        ARCHIVE,
+        CALENDAR,
+        IMAGE,
+        VIDEO,
+        AUDIO,
+        APP,
+        BACK,
+        FORWARD,
+        RELOAD,
+        PLUS,
+        AT,
+        STOP,
+        SEND,
+        STEER,
+        QUEUE,
+        EDIT,
+        SKILL,
+        BOLT,
+        SETTINGS,
+        CLOSE,
+        SEARCH,
+        SITE,
+        SPACE,
+        LINK,
+        WINDOW_MINIMIZE,
+        WINDOW_MAXIMIZE,
+        WINDOW_RESTORE,
+        WINDOW_CLOSE,
+        FOLDER,
+        SPACES,
+        CHEVRON,
+        CHEVRON_DOWN,
+        CHECK,
+        SPARKLE,
+        BROOM,
+        UNDO,
+        LIST,
+        EYE,
+        ARROW,
+        SUN,
+        MOON,
+        MINUS,
+        PRINT,
+        CODE,
+        ACTIVITY,
+        CRASH,
+        HARMONY,
+        TRASH,
+        LIBRARY,
+        PLAY,
+        SOUND,
+        MUTE,
+        CLOCK,
+        BOOKMARK,
+        OPEN,
+        RESTORE,
+        PAUSE,
+        NEXT,
+        THREAD,
+        REWIND,
+        MORE,
+        EYE_OFF,
+        RECENT,
+        EXPAND,
+        GRIP,
+    ];
+
     #[test]
     fn every_named_icon_loads_as_an_svg() {
-        for path in [
-            SPOOL,
-            SPINNER,
-            DOCUMENT,
-            ARCHIVE,
-            CALENDAR,
-            IMAGE,
-            VIDEO,
-            AUDIO,
-            APP,
-            BACK,
-            FORWARD,
-            RELOAD,
-            PLUS,
-            CLOSE,
-            SEARCH,
-            SITE,
-            SPACE,
-            LINK,
-            WINDOW_MINIMIZE,
-            WINDOW_MAXIMIZE,
-            WINDOW_RESTORE,
-            WINDOW_CLOSE,
-            FOLDER,
-            SPACES,
-            CHEVRON,
-            CHEVRON_DOWN,
-            CHECK,
-            SPARKLE,
-            BROOM,
-            UNDO,
-            LIST,
-            EYE,
-            ARROW,
-            SUN,
-            MOON,
-            MINUS,
-            PRINT,
-            CODE,
-            ACTIVITY,
-            CRASH,
-            HARMONY,
-            TRASH,
-            LIBRARY,
-            PLAY,
-            SOUND,
-            MUTE,
-            CLOCK,
-            BOOKMARK,
-            OPEN,
-            RESTORE,
-            PAUSE,
-            NEXT,
-            REWIND,
-            MORE,
-            EYE_OFF,
-            RECENT,
-            EXPAND,
-            GRIP,
-        ]
-        .into_iter()
-        .chain([
-            "setup/tabs.svg",
-            "setup/planet.svg",
-            "setup/bookmark.svg",
-            "setup/clock.svg",
-            "setup/puzzle.svg",
-            "setup/key.svg",
-            "setup/lock.svg",
-            "setup/cookie.svg",
-            "setup/check.svg",
-            "setup/chevron.svg",
-            "setup/inbox.svg",
-            "setup/minimize.svg",
-            "setup/close.svg",
-            KOLAM_LINE,
-            KOLAM_DOTS,
-        ])
-        .chain(
-            crate::sidebar::SPACE_ICONS
-                .iter()
-                .map(|name| space_icon(name)),
-        ) {
+        for path in NAMED
+            .iter()
+            .copied()
+            .chain([
+                "setup/tabs.svg",
+                "setup/planet.svg",
+                "setup/bookmark.svg",
+                "setup/clock.svg",
+                "setup/puzzle.svg",
+                "setup/key.svg",
+                "setup/lock.svg",
+                "setup/cookie.svg",
+                "setup/check.svg",
+                "setup/chevron.svg",
+                "setup/inbox.svg",
+                "setup/minimize.svg",
+                "setup/close.svg",
+                KOLAM_LINE,
+                KOLAM_DOTS,
+            ])
+            .chain(
+                crate::sidebar::SPACE_ICONS
+                    .iter()
+                    .map(|name| space_icon(name)),
+            )
+        {
             let bytes = Icons
                 .load(path)
                 .unwrap()

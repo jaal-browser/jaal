@@ -5,7 +5,16 @@ import { CLAUDE_MODELS, claudeProtocol } from "./claude";
 import { codexProtocol } from "./codex";
 import claudeFixture from "./fixtures/claude-reply.jsonl" with { type: "text" };
 import fixture from "./fixtures/codex-sidebar.jsonl" with { type: "text" };
-import type { Driver, Drivers, Model, ProviderDriver } from "./provider";
+import steps from "./fixtures/codex-steps.jsonl" with { type: "text" };
+import type { Command, Driver, Drivers, Model, ProviderDriver } from "./provider";
+import { TITLE_INSTRUCTIONS } from "./title";
+
+/** What the `/` menu lists from a signed-in fake account. */
+const FAKE_COMMANDS: Command[] = [
+  { name: "compact", description: "Summarize the thread so far to save context", kind: "command" },
+  { name: "research", description: "Read several sources and write it up with citations", kind: "skill" },
+  { name: "compare-prices", description: "Check a product across stores you use", kind: "skill" },
+];
 
 export function replay(traffic: string, delay = 180): ProviderDriver {
   return {
@@ -28,7 +37,8 @@ export function replay(traffic: string, delay = 180): ProviderDriver {
         const frame = JSON.parse(row);
         protocol.ingest(encoder.encode(row + "\n"));
         if (frame.id !== undefined && frame.method?.endsWith("/requestApproval")) resume = next;
-        else timer = setTimeout(next, delay);
+        // A step stays on screen long enough to see it running.
+        else timer = setTimeout(next, frame.method === "item/started" ? delay * 8 : delay);
       };
       timer = setTimeout(() => {
         protocol.session(nativeId ?? "fixture-thread");
@@ -266,6 +276,13 @@ const cleanupFixture: ProviderDriver = {
   },
 };
 
+/**
+ * `codex-steps.jsonl` is written by hand in the pinned protocol's shapes:
+ * four web steps, then a Markdown reply with a table, a list and code.
+ * Screenshots and thread-page checks set JAAL_AI_FAKE=steps.
+ */
+const fakeCodex = () => process.env.JAAL_AI_FAKE === "steps" ? replay(steps, 85) : fake;
+
 /** Replays recorded Claude Agent SDK messages through the real decoder. */
 export function replayClaude(traffic: string, delay = 85): ProviderDriver {
   return {
@@ -298,11 +315,44 @@ export function replayClaude(traffic: string, delay = 85): ProviderDriver {
 
 // As the real providers listed them on 2026-12-07.
 const FAKE_CODEX_MODELS: Model[] = [
-  { id: "gpt-6.2-sol", name: "GPT-6.2-Sol", default: true },
-  { id: "gpt-6.2-astra", name: "GPT-6.2-Astra" },
-  { id: "gpt-6.1-terra", name: "GPT-6.1 Terra" },
-  { id: "gpt-6-luna", name: "GPT-6-Luna", small: true },
+  { id: "gpt-6.2-sol", name: "GPT-6.2-Sol", default: true, efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium" },
+  { id: "gpt-6.2-astra", name: "GPT-6.2-Astra", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium" },
+  { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+  { id: "gpt-6-luna", name: "GPT-6-Luna", small: true, efforts: ["low", "medium"], defaultEffort: "low" },
 ];
+
+const titleFixture: ProviderDriver = {
+  start({ emit }) {
+    const timer = setTimeout(() => {
+      emit({ kind: "delta", itemId: "title", text: "Fixture thread title." });
+      emit({ kind: "terminal", status: "completed" });
+    }, 85);
+    return {
+      async steer() {},
+      async interrupt() { clearTimeout(timer); },
+      answer() {},
+      close() { clearTimeout(timer); },
+    };
+  },
+};
+
+/**
+ * Logs every start to <root>/fake-starts.jsonl, so a browser check can prove
+ * the chosen model and effort reached the provider request, and answers
+ * title jobs with a fixed title.
+ */
+function logged(root: string, run: ProviderDriver): ProviderDriver {
+  return {
+    start(input) {
+      mkdirSync(root, { recursive: true });
+      appendFileSync(join(root, "fake-starts.jsonl"), JSON.stringify({
+        model: input.model ?? null, effort: input.effort ?? null, smallJob: input.smallJob === true,
+        prompt: Array.from(input.prompt).slice(0, 80).join(""),
+      }) + "\n");
+      return (input.smallJob && input.instructions === TITLE_INSTRUCTIONS ? titleFixture : run).start(input);
+    },
+  };
+}
 
 /**
  * Providers for checks and screenshots: Codex signed in, Claude signed out
@@ -325,13 +375,16 @@ export function fakeDrivers(root: string): Drivers {
     name,
     run,
     async probe() {
-      return read()[id] ? { status: "signedIn", account, models } : { status: "signedOut", models };
+      return read()[id] ? { status: "signedIn", account, models, commands: FAKE_COMMANDS } : { status: "signedOut", models };
     },
     async signIn() { set(id, true); },
     async signOut() { set(id, false); },
   });
   return {
-    codex: driver("codex", "Codex", "kai@example.com · Plus", FAKE_CODEX_MODELS, fake),
-    claude: driver("claude", "Claude Code", "kai@example.com · Max", CLAUDE_MODELS, replayClaude(claudeFixture)),
+    codex: driver("codex", "Codex", "kai@example.com · Plus", FAKE_CODEX_MODELS, logged(root, fakeCodex())),
+    // slow-claude: a reply that takes half a minute, so a check can queue a
+    // follow-up while it runs.
+    claude: driver("claude", "Claude Code", "kai@example.com · Max", CLAUDE_MODELS,
+      logged(root, replayClaude(claudeFixture, process.env.JAAL_AI_FAKE === "slow-claude" ? 1500 : 85))),
   };
 }

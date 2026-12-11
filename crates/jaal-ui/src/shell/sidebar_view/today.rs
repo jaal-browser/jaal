@@ -131,16 +131,49 @@ impl Shell {
     /// A row that slides in and fades up the first time it shows: a new
     /// tab, a folder's rows as it opens, a space's lists as it becomes the
     /// active one (from the side the space's button is on).
+    /// A dropped row isn't new: it lands from where it was carried, so it
+    /// shows at once.
     pub(super) fn arrive(
         &self,
         row: gpui::Stateful<gpui::Div>,
-        key: impl Into<gpui::ElementId>,
         index: usize,
+        dragged: Dragged,
     ) -> AnyElement {
+        let key: gpui::ElementId = match dragged {
+            Dragged::Tab(tab) => ("today-in", super::super::tab_element_id(tab)).into(),
+            Dragged::Node(id) | Dragged::Favorite(id) => ("node-in", id as usize).into(),
+        };
         let from = 14. * self.space_shift;
+        let (landing, in_card, opened) = {
+            let motion = self.drag.motion.borrow();
+            let mark = Mark::Row(dragged);
+            (
+                motion.landing(mark),
+                motion.in_card(mark),
+                motion.opened(mark),
+            )
+        };
         row.with_animation(key, motion::arrive_row(index), move |row, t| {
-            let t = motion::row_progress(index, t);
-            row.opacity(t.clamp(0., 1.))
+            let t = if landing {
+                1.
+            } else {
+                motion::row_progress(index, t)
+            };
+            // While the card flies it into place, the card is the row.
+            let shown = if in_card { 0. } else { t.clamp(0., 1.) };
+            // Rows that open their room are clipped to what they have of it,
+            // and come in with it, so a half-open row's title stays faint.
+            // The margin keeps the layout as it will be.
+            let (row, shown) = match opened {
+                Some(open) => (
+                    row.h(px(ROW * open))
+                        .mb(px(ROW * (1. - open)))
+                        .overflow_hidden(),
+                    shown * open * open,
+                ),
+                None => (row, shown),
+            };
+            row.opacity(shown)
                 .relative()
                 .left(px(motion::mix(from, 0., t)))
         })

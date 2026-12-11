@@ -206,13 +206,13 @@ try {
     await reveal("select-DefaultModel");
     const before = current().length;
     await click("select-DefaultModel");
-    await traced("option-DefaultModel-codex-gpt-6-luna", before);
+    await traced("picker-model-codex-gpt-6-luna", before);
     await capture(`${theme}-model-menu`);
     const closing = current().length;
     await click("select-DefaultModel");
     await sleep(200);
-    if (current().slice(closing).includes("ui: settings target option-DefaultModel-")) {
-      throw new Error("the model menu did not close");
+    if (current().slice(closing).includes("ui: settings target picker-model-")) {
+      throw new Error("the model picker did not close");
     }
   };
 
@@ -253,10 +253,19 @@ try {
   await reveal("select-DefaultModel");
   before = current().length;
   await click("select-DefaultModel");
-  await click("option-DefaultModel-claude-haiku", before);
+  await click("picker-model-claude-haiku", before);
   await marker("ui: settings changed DefaultModel", before);
-  record("ai settings: the model menu saves the provider's model", ai().models?.claude === "haiku",
+  record("ai settings: the model picker saves the provider's model", ai().models?.claude === "haiku",
     `settings.json models: ${JSON.stringify(ai().models)}`);
+  record("ai settings: a thread's model pick becomes the default unless turned off", ai().useLastPick === true,
+    `settings.json useLastPick is ${ai().useLastPick}`);
+  await reveal("ai-last-pick-true");
+  before = current().length;
+  await click("ai-last-pick-true");
+  await marker("ui: settings changed AiLastPick", before);
+  await traced("ai-last-pick-false", before);
+  record("ai settings: Use the last model and reasoning I picked is saved", ai().useLastPick === false,
+    `settings.json useLastPick is ${ai().useLastPick}`);
 
   await reveal("ai-feature-AiCleanup-true");
   before = current().length;

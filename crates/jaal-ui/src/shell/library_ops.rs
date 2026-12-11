@@ -499,7 +499,7 @@ impl Shell {
                 .collect(),
             theme: self.theme.clone(),
             favicons: self.favicons.clone(),
-            threads: self.ai.threads.clone(),
+            threads: self.ai.library_threads(self.settings.ai.threads_on()),
             history: self.history_visits.clone(),
             rewind: self.rewind_data(),
         }

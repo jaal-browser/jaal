@@ -20,6 +20,8 @@
 //! - `JAAL_UI_VAULT_DEMO` (mock only): `picker`, `card`, `access` or
 //!   `activity` shows that vault surface with sample data
 //!   (shell/vault_ops.rs).
+//! - `JAAL_UI_THREAD_DEMO` (mock only): `run` or `collapsed` puts threads
+//!   and their agents' tabs in the sidebar (shell/thread_ops/demo.rs).
 //! - Setup (onboarding/), which a fresh profile shows before the browser
 //!   window unless `--jaal-skip-setup` is passed: `JAAL_UI_FAKE_IMPORT=1`
 //!   lists the design's fake browsers (`JAAL_UI_FAKE_IMPORT_MS`, how long
@@ -34,6 +36,7 @@
 #[cfg(target_os = "windows")]
 mod agent_guard_check;
 mod ai;
+mod ask;
 mod bar_model;
 #[cfg(target_os = "windows")]
 mod browser_service_check;
@@ -53,12 +56,14 @@ pub mod library;
 mod library_peek;
 pub mod library_view;
 pub mod look;
+mod markdown;
 mod menu;
 #[cfg(feature = "mock")]
 pub mod mock;
 pub mod motion;
 pub mod onboarding;
 mod overlay;
+mod prompt_input;
 pub mod rewind;
 mod search_bangs;
 mod settings;
@@ -469,9 +474,9 @@ pub unsafe extern "C" fn jaal_ui_main(get_api: sys::jaal_engine_get_api_fn) {
 #[cfg(any(target_os = "windows", feature = "mock"))]
 fn bind_keys(cx: &mut gpui::App) {
     text_input::bind_keys(cx);
+    prompt_input::bind_keys(cx);
     shell::bind_keys(cx);
     command_bar::bind_keys(cx);
-    thread_view::bind_keys(cx);
     library_view::bind_keys(cx);
     library_peek::bind_keys(cx);
     space_editor::bind_keys(cx);

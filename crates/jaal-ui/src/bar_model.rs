@@ -68,6 +68,7 @@ pub enum Run {
     OpenDownload(u32),
     SetUpAgain,
     ImportFromBrowser,
+    NewThread,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -98,10 +99,6 @@ pub enum Pick {
     Run(Run),
     /// The Library at a section, with this search typed.
     OpenLibrary(crate::library_view::Section, String),
-    /// `@`: give this tab to the thread as context.
-    Mention(Tab),
-    /// `@`'s last row: every Today tab at once.
-    MentionAll(Vec<Tab>),
     /// An AI thread of this space, by id: its page.
     OpenThread(String),
     /// A fresh thread page, its prompt still to be written.

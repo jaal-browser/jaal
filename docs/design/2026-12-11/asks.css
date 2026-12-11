@@ -1,0 +1,125 @@
+/* How jaal asks, on the thread page. Over thread.css, in the blue a new
+   space starts with. */
+:root { --h: 248; --ha: 254; --chrome-top: oklch(0.905 0.022 248); --chrome-bottom: oklch(0.885 0.026 244); --accent: oklch(0.56 0.16 254); --accent-ink: oklch(0.46 0.15 254); --glow-a: oklch(0.9 0.03 232 / 0.6); --glow-b: oklch(0.87 0.04 262 / 0.6); --green: oklch(0.56 0.13 155);
+  --box-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.16), 0 1px 3px oklch(0.25 0.03 var(--h) / 0.06), 0 14px 36px oklch(0.25 0.03 var(--h) / 0.1); }
+:root[data-theme="dark"] { --chrome-top: oklch(0.33 0.022 248); --chrome-bottom: oklch(0.3 0.024 244); --accent: oklch(0.72 0.13 254); --accent-ink: oklch(0.8 0.1 254); --on-accent: oklch(0.18 0.04 254); --glow-a: oklch(0.36 0.04 232 / 0.6); --glow-b: oklch(0.36 0.04 262 / 0.6); --green: oklch(0.74 0.13 155);
+  --surface: oklch(0.178 0.006 248); --lift: oklch(0.222 0.009 248);
+  --box-shadow: inset 0 0.5px 0 oklch(1 0 0 / 0.14), 0 0 0 0.5px oklch(1 0 0 / 0.1), 0 14px 36px oklch(0 0 0 / 0.4); }
+:root { --lift: #fff; }
+.box { background: var(--lift); border-radius: 18px; }
+.col { padding-top: 30px; }
+.you p { box-shadow: none; background: var(--fill-soft); border-radius: 18px 18px 5px 18px; }
+.reply-wrap { padding-bottom: 14px; }
+
+/* The trail: what the agent did, each line led by the site it did it on. */
+.trail { margin-top: 18px; display: flex; flex-direction: column; }
+.tl { position: relative; display: flex; align-items: center; gap: 12px; height: 32px; color: var(--ink-2); }
+.tl .nd { position: relative; z-index: 1; width: 20px; height: 20px; flex: none; display: grid; place-items: center; background: var(--surface); }
+.tl:not(:last-child)::before { content: ""; position: absolute; left: 9.5px; top: 27px; height: 10px; width: 1px; background: var(--line-strong); }
+.tl .r { margin-left: auto; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.tl b { font-weight: 500; color: var(--ink); }
+.tl .ok { display: inline-flex; align-items: center; gap: 5px; color: var(--green); }
+.tl .ok .ic { width: 12px; height: 12px; stroke-width: 2; }
+.tl.now { color: var(--ink); font-weight: 600; }
+.tl.now span.s { font-weight: 400; color: var(--ink-3); margin-left: -4px; }
+.pulse { width: 18px; height: 18px; border-radius: 50%; background: var(--accent-fill); display: grid; place-items: center; }
+.pulse::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+
+/* Olin Library, the landing page's site, at any scale. */
+.olin { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border-radius: 3.6px; background: #1f5c4a; color: #fff; }
+.olin svg { width: 72%; height: 72%; fill: currentColor; }
+.shot { position: relative; overflow: hidden; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+.site { position: absolute; left: 0; top: 0; width: 760px; transform-origin: 0 0; padding: 0 34px; background: #fff; color: #1d1d1b; font: 14px/20px var(--sys); }
+.site header { display: flex; align-items: center; gap: 26px; height: 56px; margin: 0 -34px; padding: 0 34px; border-bottom: 1px solid #ecebe7; color: #77756f; }
+.site header b { color: #1d1d1b; font-size: 15px; }
+.site h2 { font: 600 26px/34px var(--sys-display); margin: 22px 0 14px; }
+.site .sum { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.site .f { border: 1px solid #e2e0da; border-radius: 9px; padding: 9px 13px; }
+.site .f small { display: block; color: #85837c; font-size: 12px; line-height: 16px; }
+.site .f.yes { border-color: #1f5c4a; background: #f1f7f4; }
+.site .room { display: flex; align-items: center; gap: 12px; margin-top: 10px; border: 1px solid #e2e0da; border-radius: 9px; padding: 11px 14px; }
+.site .room i { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid #a9a69d; }
+.site .room.yes { border-color: #1f5c4a; background: #f1f7f4; }
+.site .room.yes i { border: 5px solid #1f5c4a; }
+.site .room span { margin-left: auto; color: #85837c; }
+.site .go { position: relative; margin-top: 14px; height: 44px; border-radius: 9px; background: #1f5c4a; color: #fff; font-weight: 600; display: grid; place-items: center; }
+.held::after { content: ""; position: absolute; inset: -6px; border-radius: 14px; border: 3px solid var(--accent); box-shadow: 0 0 0 7px oklch(0.58 0.16 254 / 0.16); }
+.cur { position: absolute; z-index: 4; display: flex; align-items: flex-start; }
+.cur svg { width: 18px; height: 18px; fill: var(--accent); stroke: #fff; stroke-width: 1.2; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.25)); }
+.cur span { margin: 13px 0 0 -2px; height: 19px; padding: 0 7px; border-radius: 10px 10px 10px 3px; background: var(--accent); color: var(--on-accent); font: 600 11px/19px var(--sys); }
+
+/* The ask. The same parts in the conversation (A) and in the box (B). */
+.ask h3 { font: 600 17px/26px var(--sys-display); letter-spacing: -0.004em; display: flex; align-items: center; flex-wrap: wrap; gap: 0 7px; }
+.ask .why { margin-top: 2px; color: var(--ink-3); font-size: 13px; }
+.sbtn { display: inline-block; padding: 0 9px; height: 24px; border-radius: 6px; font: 600 13.5px/24px var(--sys); background: #1f5c4a; color: #fff; }
+.sbtn.gh { background: #1f883d; } .sbtn.am { background: #ffd814; color: #111; border-radius: 12px; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 7px 18px; margin-top: 14px; }
+.facts dt { color: var(--ink-3); } .facts dd { margin: 0; color: var(--ink); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: flex; align-items: center; gap: 7px; }
+.facts dd span { color: var(--ink-3); }
+.bt { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 17px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.bt .ic { width: 15px; height: 15px; }
+.bt.p { background: var(--accent); color: var(--on-accent); box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.3), 0 1px 3px oklch(0.4 0.12 var(--ha) / 0.4); padding: 0 16px; }
+.bt.f { background: var(--fill); color: var(--ink); }
+.bt kbd { font: 600 11px/18px var(--sys); padding: 0 6px; border-radius: 6px; background: rgb(255 255 255 / 0.2); margin-right: -5px; }
+:root[data-theme="dark"] .bt.p kbd { background: rgb(0 0 0 / 0.14); }
+.bar { display: flex; align-items: center; gap: 4px; }
+.scope { display: inline-flex; padding: 2px; border-radius: 15px; background: var(--fill); }
+.scope span { height: 26px; padding: 0 12px; border-radius: 13px; font-size: 12.5px; line-height: 26px; color: var(--ink-2); }
+.scope .on { background: var(--raised); box-shadow: var(--raised-shadow); color: var(--ink); font-weight: 600; }
+:root[data-theme="dark"] .scope .on { background: oklch(1 0 0 / 0.14); }
+.acct { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 12px; border-radius: 12px; }
+.acct.on { background: var(--accent-fill); }
+.acct .av { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; font-size: 12.5px; color: #fff; background: oklch(0.6 0.11 var(--c)); }
+.acct div { line-height: 17px; } .acct b { font-weight: 600; } .acct small { display: block; font-size: 12px; color: var(--ink-3); }
+.acct .ic { margin-left: auto; color: var(--accent-ink); stroke-width: 2.2; }
+.flds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.fld { height: 40px; border-radius: 11px; background: var(--fill-soft); padding: 0 13px; display: flex; align-items: center; color: var(--ink); }
+.fld .ic { margin-left: auto; color: var(--ink-3); }
+.lock { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); } .lock .ic { width: 13px; height: 13px; }
+
+/* A. In the conversation. */
+.cardA { margin: 10px 0 0 32px; border-radius: 18px; background: var(--lift); box-shadow: var(--box-shadow); overflow: hidden; }
+.cardA .in { display: grid; grid-template-columns: 1fr 252px; gap: 20px; padding: 18px 18px 16px 20px; }
+.cardA .in.one { grid-template-columns: 1fr; }
+.cardA .bar { padding: 10px 12px 12px; }
+
+/* B. The box asks. */
+.box.asks { border-radius: 22px; }
+.asks .ask { padding: 18px 20px 4px; }
+.asks .two { display: grid; grid-template-columns: 1fr 236px; gap: 22px; }
+.asks .say { margin: 14px 20px 0; padding: 11px 0 5px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink-3); }
+.asks .bar { padding: 6px 10px 10px 12px; }
+.more-asks { align-self: flex-end; font-size: 12px; color: var(--ink-3); padding: 0 14px 8px; text-align: right; }
+
+/* Watching it work. */
+.live { margin: 8px 0 0 32px; }
+.live .shot { height: 300px; border-radius: 16px; }
+.live .cap { display: flex; align-items: center; gap: 4px; height: 40px; color: var(--ink-3); font-size: 12.5px; }
+.live .cap .bt { height: 30px; padding: 0 12px; font-size: 12.5px; }
+
+/* Tabs an outside agent drives: one group per thread, named by that thread. */
+.grp { margin: 2px 0 4px; border-radius: 10px; background: oklch(1 0 0 / 0.34); padding: 2px 0 4px; }
+:root[data-theme="dark"] .grp { background: oklch(1 0 0 / 0.05); }
+.grp.shut { padding: 2px 0; }
+.gh { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px 0 12px; }
+.gh .logo, .gh .fv { width: 18px; height: 18px; flex: none; }
+.gh div { min-width: 0; flex: 1; line-height: 16px; }
+.gh b { display: block; line-height: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gh small { display: block; font-size: 11.5px; line-height: 15px; color: var(--ink-3); white-space: nowrap; }
+.gh .ic { width: 13px; height: 13px; color: var(--ink-3); }
+.grp.shut .gh > .ic { transform: rotate(-90deg); }
+.grp .row { height: 34px; margin: 0 4px 0 22px; padding-left: 10px; }
+.grp .row.on { background: var(--raised); }
+.page .full { position: absolute; inset: 0 0 44px; overflow: hidden; background: #fff; }
+.full .site { left: 0; right: 0; width: auto; padding: 0 150px; }
+.full .site header { margin: 0 -150px; padding: 0 40px; }
+.strip { position: absolute; left: 0; right: 0; bottom: 0; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 16px; border-top: 1px solid var(--line); background: var(--surface); color: var(--ink-2); }
+.strip .logo, .strip .fv { width: 16px; height: 16px; } .strip b { font-weight: 600; color: var(--ink); }
+.strip .bt { height: 30px; padding: 0 12px; font-size: 12.5px; }
+.over { position: absolute; left: 50%; bottom: 58px; width: 600px; transform: translateX(-50%); z-index: 5; }
+.over .box { box-shadow: 0 0 0 0.5px oklch(0.3 0.04 var(--h) / 0.2), 0 2px 6px oklch(0.25 0.03 var(--h) / 0.1), 0 24px 60px oklch(0.25 0.03 var(--h) / 0.26); }
+.from { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-3); margin-bottom: 8px; }
+.from .logo { width: 15px; height: 15px; } .from b { color: var(--ink-2); font-weight: 600; }
+.site .login { width: 360px; margin: 70px auto 0; } .site .login h2 { text-align: center; }
+.site .login .f { height: 44px; margin-bottom: 10px; color: #85837c; line-height: 24px; }
+.site .login .go { margin-top: 4px; }

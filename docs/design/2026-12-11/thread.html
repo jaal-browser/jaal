@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Thread page, Dec 11</title>
+<link rel="stylesheet" href="thread.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="spool" viewBox="0 0 24 24">
+      <rect class="tm-b" x="6.7" y="6" width="8.6" height="12"/>
+      <rect class="tm-a" x="4.3" y="2.6" width="13.4" height="4.2" rx="1.7"/>
+      <rect class="tm-a" x="4.3" y="17.2" width="13.4" height="4.2" rx="1.7"/>
+      <path class="tm-l" stroke-width="2" stroke-linecap="butt" d="M6.7 10.6l8.6-2M6.7 14.8l8.6-2"/>
+      <path class="tm-l" stroke-width="1.9" stroke-linecap="round" d="M15.3 13c3.6 0 5.9 1.6 5.9 4.1 0 1.8-1.2 3-2.9 3.3"/>
+    </symbol>
+    <symbol id="down" viewBox="0 0 16 16"><path d="M4 6.4 8 10.4l4-4"/></symbol>
+    <symbol id="plus" viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></symbol>
+    <symbol id="up" viewBox="0 0 16 16"><path d="M8 12.8V3.4M4.4 7 8 3.4 11.6 7"/></symbol>
+    <symbol id="steer" viewBox="0 0 16 16"><path d="M4 3.4v4.2a2.2 2.2 0 0 0 2.2 2.2h6.4M9.6 6.8l3 3-3 3"/></symbol>
+    <symbol id="queue" viewBox="0 0 16 16"><path d="M2.8 4.4h7M2.8 8h7M2.8 11.6h4.4M12 9.6v4.4M9.8 11.8h4.4"/></symbol>
+    <symbol id="x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+    <symbol id="check" viewBox="0 0 16 16"><path d="m3.6 8.4 2.8 2.8 6-6.4"/></symbol>
+    <symbol id="file" viewBox="0 0 16 16"><path d="M9.2 2.4H5a1.4 1.4 0 0 0-1.4 1.4v8.4A1.4 1.4 0 0 0 5 13.6h6a1.4 1.4 0 0 0 1.4-1.4V5.6z"/><path d="M9.2 2.4v3.2h3.2"/></symbol>
+    <symbol id="tabs" viewBox="0 0 16 16"><rect x="2.4" y="4.4" width="11.2" height="8.6" rx="1.8"/><path d="M4.6 4.4V3.6a1.2 1.2 0 0 1 1.2-1.2h4.4a1.2 1.2 0 0 1 1.2 1.2v.8"/></symbol>
+    <symbol id="lib" viewBox="0 0 16 16"><rect x="2.4" y="3" width="3" height="10" rx=".9"/><rect x="6.4" y="3" width="3" height="10" rx=".9"/><path d="m9.2 4.7 2.2-.6c.4-.1.8.1.9.5l2 7.3c.1.4-.1.8-.5.9l-2.2.6c-.4.1-.8-.1-.9-.5l-2-7.3c-.1-.4.1-.8.5-.9z"/></symbol>
+    <symbol id="globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M2.4 8h11.2M8 2.4c1.6 1.6 2.4 3.4 2.4 5.6s-.8 4-2.4 5.6c-1.6-1.6-2.4-3.4-2.4-5.6s.8-4 2.4-5.6z"/></symbol>
+    <symbol id="search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.4"/><path d="m10.3 10.3 3.2 3.2"/></symbol>
+    <symbol id="code" viewBox="0 0 16 16"><path d="m5.6 4.6-3.2 3.4 3.2 3.4M10.4 4.6l3.2 3.4-3.2 3.4"/></symbol>
+    <symbol id="eye" viewBox="0 0 16 16"><path d="M1.8 8s2.3-4.4 6.2-4.4S14.2 8 14.2 8s-2.3 4.4-6.2 4.4S1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.9"/></symbol>
+    <symbol id="star" viewBox="0 0 16 16"><path d="m8 2.6 1.7 3.4 3.7.5-2.7 2.6.7 3.7L8 11l-3.4 1.8.7-3.7-2.7-2.6 3.7-.5z"/></symbol>
+    <symbol id="cube" viewBox="0 0 16 16"><path d="M8 2.2 13 5v6L8 13.8 3 11V5zM3 5l5 2.8L13 5M8 7.8v6"/></symbol>
+    <symbol id="pen" viewBox="0 0 16 16"><path d="M10.2 3.2a1.4 1.4 0 0 1 2 2L6 11.4l-2.8.8.8-2.8z"/></symbol>
+    <symbol id="bolt" viewBox="0 0 16 16"><path d="M8.8 2.4 4 9h3.6l-.6 4.6L12 7H8.4z"/></symbol>
+    <symbol id="gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M8 2.4v1.4M8 12.2v1.4M13.6 8h-1.4M3.8 8H2.4M12 4l-1 1M5 11l-1 1M12 12l-1-1M5 5 4 4"/></symbol>
+    <symbol id="clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.3"/></symbol>
+  </defs>
+</svg>
+
+<div class="win">
+  <aside class="side">
+    <div class="top">
+      <span class="ib"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2.2"/><path d="M6.2 3v10"/></svg></span>
+      <span class="ib"><svg class="ic" viewBox="0 0 16 16"><path d="M9.8 3.5 5.3 8l4.5 4.5"/></svg></span>
+      <span class="ib off"><svg class="ic" viewBox="0 0 16 16"><path d="M6.2 3.5 10.7 8l-4.5 4.5"/></svg></span>
+      <span class="ib"><svg class="ic" viewBox="0 0 16 16"><path d="M12.6 8.4A4.7 4.7 0 1 1 11.2 4.6M12.4 2.6v2.6H9.8"/></svg></span>
+      <span class="grow"></span>
+      <span class="wb"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></span>
+      <span class="wb"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.5"/></svg></span>
+      <span class="wb"><svg viewBox="0 0 10 10"><path d="m.5.5 9 9M9.5.5l-9 9"/></svg></span>
+    </div>
+    <div class="url" data-state="new"><span class="t"><b>jaal</b>/thread/new</span></div>
+    <div class="url" data-state="run typing mention slash picker queued"><span class="t"><b>jaal</b>/thread/index-fund-growth</span></div>
+    <div class="space"><span class="sw"></span><span>Personal</span></div>
+    <div class="row newtab"><svg class="ic"><use href="#plus"/></svg><span class="t">New tab</span></div>
+    <div class="divider"><span>Today</span><hr></div>
+    <div class="list">
+      <div class="row on thread" data-state="new"><svg class="spool tm" viewBox="0 0 24 24"><use href="#spool"/></svg><span class="t">New thread</span></div>
+      <div class="row on thread" data-state="run typing mention slash picker queued"><img class="logo lab-codex" alt=""><span class="t">Index fund growth</span><span class="spin"></span><svg class="ic chev-s"><use href="#down"/></svg></div>
+      <div class="kids" data-state="run typing mention slash picker queued">
+        <div class="row here"><span class="fvw"><img class="fv" src="../2026-12-08/composer/fav/en.wikipedia.org.png" alt=""><i></i></span><span class="t">Compound interest</span><span class="who">Sol</span></div>
+        <div class="row"><img class="fv" src="../2026-12-08/composer/fav/nytimes.com.png" alt=""><span class="t">How Much to Save for Retirement</span></div>
+        <div class="row"><img class="fv" src="../2026-12-08/composer/fav/reddit.com.png" alt=""><span class="t">r/Bogleheads · 30 years in</span></div>
+      </div>
+      <div class="row thread"><img class="logo" src="../2026-12-08/composer/logo/claude.svg" alt=""><span class="t">File the favicon bug</span><span class="need"><i></i></span></div>
+      <div class="row"><img class="fv" src="../2026-12-08/composer/fav/rust-lang.org.png" alt=""><span class="t">Understanding Ownership</span></div>
+      <div class="row"><img class="fv" src="../2026-12-08/composer/fav/github.com.png" alt=""><span class="t">Fix flaky login test · PR #214</span></div>
+      <div class="row"><img class="fv" src="../2026-12-08/composer/fav/vercel.com.png" alt=""><span class="t">Redeploy studi</span></div>
+      <div class="row"><img class="fv" src="../2026-12-08/composer/fav/youtube.com.png" alt=""><span class="t">Lo-fi beats to study to</span></div>
+    </div>
+    <span class="grow"></span>
+    <div class="foot">
+      <span class="ib"><svg class="ic"><use href="#lib"/></svg></span>
+      <span class="grow"></span>
+      <div class="spaces"><span class="sp on" style="--c:42"><i></i></span><span class="sp" style="--c:250"><i></i></span><span class="sp" style="--c:155"><i></i></span></div>
+      <span class="grow"></span>
+      <span class="ib"><svg class="ic"><use href="#plus"/></svg></span>
+    </div>
+  </aside>
+
+  <main class="page">
+    <span class="close"><svg class="ic"><use href="#x"/></svg></span>
+
+    <!-- ===== New thread: no path over it, the question leads ===== -->
+    <div data-state="new">
+      <div class="hero">
+        <h1>What should we work on?</h1>
+        <p class="sub">The agent works in its own tabs under this thread and asks before it sends or buys anything.</p>
+        <div class="dock">
+          <div class="box">
+            <div class="text tall"><span class="caret"></span><span class="ph">Ask anything. @ tabs and pages, / commands</span></div>
+            <div class="foot-row">
+              <span class="tb sq" title="Add files, tabs or Library pages"><svg class="ic"><use href="#plus"/></svg></span>
+              <span class="offer"><svg class="ic plus"><use href="#plus"/></svg><img class="fv" src="../2026-12-08/composer/fav/rust-lang.org.png" alt="">Understanding Ownership</span>
+              <span class="grow"></span>
+              <span class="tb"><img class="logo lab-codex" alt=""><b>GPT-6.2 Sol</b><span class="lvl">High</span><svg class="ic sm"><use href="#down"/></svg></span>
+              <span class="send"><svg class="ic"><use href="#up"/></svg></span>
+            </div>
+          </div>
+          <div class="under"><span><span class="kbd">Enter</span> sends · <span class="kbd">Shift</span> <span class="kbd">Enter</span> new line</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== A running thread: the conversation starts at the top ===== -->
+    <div data-state="run typing mention slash picker queued">
+      <div class="doc">
+        <div class="col">
+          <div class="you"><p>How much would $10k grow in an index fund over 30 years? Use <span class="chip"><img class="fv" src="../2026-12-08/composer/fav/en.wikipedia.org.png" alt="">Compound interest</span> and show a chart.</p></div>
+          <div class="ran"><img class="logo lab-codex" alt="">GPT-6.2 Sol · High · 9:41 PM</div>
+          <div class="work">
+            <div class="wsum"><svg class="ic"><use href="#down"/></svg>Working for 41s · read 2 pages, searched once</div>
+            <div class="steps">
+              <div class="st"><svg class="ic k"><use href="#eye"/></svg>Read <img class="fv" src="../2026-12-08/composer/fav/en.wikipedia.org.png" alt="">Compound interest<span class="r">2,140 words</span></div>
+              <div class="st"><svg class="ic k"><use href="#search"/></svg>Searched “S&amp;P 500 average annual return since 1957”<span class="r">8 results</span></div>
+              <div class="st"><svg class="ic k"><use href="#eye"/></svg>Read <img class="fv" src="../2026-12-08/composer/fav/nytimes.com.png" alt="">How Much to Save for Retirement<span class="r">1,480 words</span></div>
+              <div class="st"><svg class="ic k"><use href="#code"/></svg>Drew <code>growth.html</code><span class="r">0.4s</span></div>
+              <div class="st live"><span class="spin"></span><span>Reading r/Bogleheads · 30 years in</span><img class="fv" src="../2026-12-08/composer/fav/reddit.com.png" alt=""></div>
+            </div>
+          </div>
+          <div class="md">
+            <p>Assuming yearly compounding, the balance after <i>t</i> years is <i>A = P(1 + r)<sup>t</sup></i>. With <i>P</i> = $10,000 and the long-run S&amp;P 500 return of about 10% a year before inflation <span class="cite"><img class="fv" src="../2026-12-08/composer/fav/en.wikipedia.org.png" alt="">Wikipedia</span>, or 7% after it:</p>
+            <table>
+              <tr><th>Yearly return</th><th class="n">10 years</th><th class="n">20 years</th><th class="n">30 years</th></tr>
+              <tr><td>4% (bonds)</td><td class="n">$14,802</td><td class="n">$21,911</td><td class="n">$32,434</td></tr>
+              <tr><td>7% (after inflation)</td><td class="n">$19,672</td><td class="n">$38,697</td><td class="n">$76,123</td></tr>
+              <tr><td>10% (nominal)</td><td class="n">$25,937</td><td class="n">$67,275</td><td class="n">$174,494</td></tr>
+            </table>
+            <p>The gap is the point: at 10%, the last decade adds more than the first two together.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="reply-wrap">
+        <div class="dock">
+          <!-- Queued follow-ups (a Claude thread queues; Codex steers) -->
+          <div class="queue" data-state="queued">
+            <span class="qhead">Sends when Opus finishes · 1 queued</span>
+            <div class="qb"><span>Also add a 5% row for a balanced fund</span><span class="acts"><span class="qa now"><svg class="ic"><use href="#up"/></svg>Send now</span><span class="qa icon"><svg class="ic"><use href="#pen"/></svg></span><span class="qa icon"><svg class="ic"><use href="#x"/></svg></span></span></div>
+          </div>
+
+          <!-- @: a drawer on the box's top edge, one flat list -->
+          <div class="drawer" data-state="mention">
+            <div class="mi sel"><img class="fv" src="../2026-12-08/composer/fav/nytimes.com.png" alt=""><b>How Much to Save for Retirement</b><span class="path">nytimes.com/2026/11/retirement</span><span class="src">Tab</span></div>
+            <div class="mi"><img class="fv" src="../2026-12-08/composer/fav/news.ycombinator.com.png" alt=""><b>Ask HN: Index funds in 2026?</b><span class="path">news.ycombinator.com</span><span class="src">Tab</span></div>
+            <div class="mi"><img class="fv" src="../2026-12-08/composer/fav/en.wikipedia.org.png" alt=""><b>Index fund</b><span class="path">en.wikipedia.org/wiki/Index_fund</span><span class="src">Later</span></div>
+            <div class="mi"><svg class="ic"><use href="#clock"/></svg><b>NY State 529 plan</b><span class="path">nysaves.org</span><span class="src">Archive</span></div>
+            <div class="mi"><svg class="ic"><use href="#file"/></svg><b>A file…</b><span class="path"></span><span class="kbd">Ctrl U</span></div>
+            <div class="mi"><svg class="ic"><use href="#tabs"/></svg><b>All of Today</b><span class="path"></span><span class="src">7 tabs</span></div>
+            <div class="mfoot"><span><span class="kbd">↑</span> <span class="kbd">↓</span> move</span><span><span class="kbd">Enter</span> add</span><span><span class="kbd">Esc</span> close</span></div>
+          </div>
+
+          <!-- /: commands, then the agent's own, then skills -->
+          <div class="drawer" data-state="slash">
+            <div class="mi sel"><svg class="ic"><use href="#bolt"/></svg><code>/model</code><span class="desc">Switch the model or its effort for this thread</span></div>
+            <div class="mi"><svg class="ic"><use href="#globe"/></svg><code>/web</code><span class="desc">Turn browsing off for this thread</span></div>
+            <div class="mi"><svg class="ic"><use href="#tabs"/></svg><code>/today</code><span class="desc">Give it every tab in Today</span></div>
+            <div class="mi"><svg class="ic"><use href="#plus"/></svg><code>/new</code><span class="desc">Start a new thread with this prompt</span></div>
+            <div class="mi"><svg class="ic"><use href="#code"/></svg><code>/compact</code><span class="desc">Summarize the thread so far to save context</span><span class="badge">Codex</span></div>
+            <div class="mi"><svg class="ic"><use href="#cube"/></svg><code>/research</code><span class="desc">Read several sources and write it up with citations</span><span class="badge a">Skill</span></div>
+            <div class="mi"><svg class="ic"><use href="#cube"/></svg><code>/compare-prices</code><span class="desc">Check a product across stores you use</span><span class="badge a">Skill</span></div>
+            <div class="mfoot"><span><span class="kbd">Enter</span> run</span><span><span class="kbd">Tab</span> fill in</span><a><svg class="ic"><use href="#gear"/></svg>Skills and MCP servers in Settings › AI</a></div>
+          </div>
+
+          <!-- Picker: one panel, labs · models · effort -->
+          <div class="drawer pick" data-state="picker">
+            <div class="rail">
+              <span class="rb"><svg class="ic"><use href="#star"/></svg></span>
+              <span class="rsep"></span>
+              <span class="rb on"><img class="logo lab-codex" alt=""><i class="pill"></i></span>
+              <span class="rb"><img class="logo" src="../2026-12-08/composer/logo/claude.svg" alt=""></span>
+            </div>
+            <div class="models">
+              <div class="msearch"><svg class="ic"><use href="#search"/></svg><span class="caret"></span>Search models</div>
+              <div class="mhead">ChatGPT <span style="margin-left:auto;font-weight:400">kai@ · Plus</span></div>
+              <div class="mrow sel"><img class="logo lab-codex" alt=""><b>GPT-6.2 Sol</b><span class="side-r"><svg class="ic star on"><use href="#star"/></svg><svg class="ic check"><use href="#check"/></svg></span></div>
+              <div class="mrow"><img class="logo lab-codex" alt=""><b>GPT-6.2</b><span class="side-r"></span></div>
+              <div class="mrow"><img class="logo lab-codex" alt=""><b>GPT-6 Luna</b><span class="side-r"><span class="badge">Fast</span></span></div>
+              <div class="mrow"><img class="logo lab-codex" alt=""><b>GPT-6.3 Terra</b><span class="side-r"><span class="badge a">New</span></span></div>
+              <div class="more">Show older models</div>
+            </div>
+            <div class="think">
+              <h4>Effort <span>GPT-6.2 Sol</span></h4>
+              <div class="scale">
+                <div class="lv"><span>Low</span><i></i></div>
+                <div class="lv"><span>Medium<span class="tag">Default</span></span><i></i></div>
+                <div class="lv sel"><span>High</span><svg class="ic check"><use href="#check"/></svg></div>
+                <div class="lv"><span>Extra high</span><i></i></div>
+              </div>
+            </div>
+            <div class="pfoot">
+              <span class="seg"><span class="on">Standard</span><span><svg class="ic"><use href="#bolt"/></svg>Fast</span></span>
+              <span class="hint"><span class="kbd">←</span><span class="kbd">→</span> columns</span>
+              <span class="tog">Can browse the web<span class="switch"></span></span>
+            </div>
+          </div>
+
+          <div class="box" data-state="run">
+            <div class="text"><span class="ph">Steer the agent, or ask a follow-up</span></div>
+            <div class="foot-row">
+              <span class="tb sq"><svg class="ic"><use href="#plus"/></svg></span>
+              <span class="grow"></span>
+              <span class="tb"><img class="logo lab-codex" alt=""><b>GPT-6.2 Sol</b><span class="lvl">High</span><svg class="ic sm"><use href="#down"/></svg></span>
+              <span class="send stop" title="Stop"><i></i></span>
+            </div>
+          </div>
+
+          <div class="box" data-state="typing">
+            <div class="files"><span class="file"><span class="fi"><svg class="ic"><use href="#file"/></svg></span>budget-2026.csv<small>4 KB</small><span class="x"><svg class="ic"><use href="#x"/></svg></span></span></div>
+            <div class="text">Use my <span class="chip"><img class="fv" src="../2026-12-08/composer/fav/nytimes.com.png" alt="">How Much to Save for Retirement</span> numbers and the budget file, and assume I add $200 a month<span class="caret"></span></div>
+            <div class="foot-row">
+              <span class="tb sq"><svg class="ic"><use href="#plus"/></svg></span>
+              <span class="grow"></span>
+              <span class="tb"><img class="logo lab-codex" alt=""><b>GPT-6.2 Sol</b><span class="lvl">High</span><svg class="ic sm"><use href="#down"/></svg></span>
+              <span class="send ready"><svg class="ic"><use href="#steer"/></svg><span class="tip">Steer this turn <span>· Ctrl Enter queues instead</span></span></span>
+            </div>
+          </div>
+
+          <div class="box open" data-state="mention">
+            <div class="text">Also compare it with <span class="chip"><img class="fv" src="../2026-12-08/composer/fav/en.wikipedia.org.png" alt="">Compound interest</span> and @ret<span class="caret"></span></div>
+            <div class="foot-row">
+              <span class="tb sq"><svg class="ic"><use href="#plus"/></svg></span>
+              <span class="grow"></span>
+              <span class="tb"><img class="logo lab-codex" alt=""><b>GPT-6.2 Sol</b><span class="lvl">High</span><svg class="ic sm"><use href="#down"/></svg></span>
+              <span class="send ready"><svg class="ic"><use href="#steer"/></svg></span>
+            </div>
+          </div>
+
+          <div class="box open" data-state="slash">
+            <div class="text">/<span class="caret"></span></div>
+            <div class="foot-row">
+              <span class="tb sq"><svg class="ic"><use href="#plus"/></svg></span>
+              <span class="grow"></span>
+              <span class="tb"><img class="logo lab-codex" alt=""><b>GPT-6.2 Sol</b><span class="lvl">High</span><svg class="ic sm"><use href="#down"/></svg></span>
+              <span class="send"><svg class="ic"><use href="#up"/></svg></span>
+            </div>
+          </div>
+
+          <div class="box open" data-state="picker">
+            <div class="text"><span class="ph">Steer the agent, or ask a follow-up</span></div>
+            <div class="foot-row">
+              <span class="tb sq"><svg class="ic"><use href="#plus"/></svg></span>
+              <span class="grow"></span>
+              <span class="tb open"><img class="logo lab-codex" alt=""><b>GPT-6.2 Sol</b><span class="lvl">High</span><svg class="ic sm"><use href="#down"/></svg></span>
+              <span class="send stop"><i></i></span>
+            </div>
+          </div>
+
+          <div class="box" data-state="queued">
+            <div class="text">Then plot all four on one chart<span class="caret"></span></div>
+            <div class="foot-row">
+              <span class="tb sq"><svg class="ic"><use href="#plus"/></svg></span>
+              <span class="grow"></span>
+              <span class="tb"><img class="logo" src="../2026-12-08/composer/logo/claude.svg" alt=""><b>Opus 5.5</b><span class="lvl">High</span><svg class="ic sm"><use href="#down"/></svg></span>
+              <span class="send ready"><svg class="ic"><use href="#queue"/></svg><span class="tip">Queue for after this turn</span></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+const params = new URLSearchParams(location.search);
+const state = params.get("state") || "new";
+const theme = params.get("theme") || "light";
+document.documentElement.dataset.theme = theme;
+// The queued state is a Claude thread: Claude queues where Codex steers.
+const claude = state === "queued";
+for (const img of document.querySelectorAll("img.lab-codex")) {
+  img.src = claude ? "../2026-12-08/composer/logo/claude.svg" : `../2026-12-08/composer/logo/codex-${theme}.svg`;
+}
+if (claude) {
+  for (const b of document.querySelectorAll(".tb b")) b.textContent = "Opus 5.5";
+  document.querySelector(".ran").lastChild.textContent = "Opus 5.5 · Max · 9:41 PM";
+  for (const w of document.querySelectorAll(".kids .who")) w.textContent = "Opus";
+}
+for (const el of document.querySelectorAll("[data-state]")) {
+  if (el.dataset.state.split(" ").includes(state)) el.removeAttribute("data-state");
+}
+</script>
+</body>
+</html>

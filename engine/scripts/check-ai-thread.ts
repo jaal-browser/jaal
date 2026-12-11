@@ -10,6 +10,8 @@ import {
 import { CTRL, FOCUS, keyPress, pages, send } from "./devtools";
 import { REPO } from "./lib";
 
+// The fake provider's small-jobs model names every new thread this.
+const title = "Fixture thread title";
 const prompt = "In two short paragraphs, explain why browser tabs pile up and suggest one habit for a calmer sidebar. Give the answer directly, without tools or headings.";
 const recorded = (await Bun.file(join(REPO, "ai", "fixtures", "codex-sidebar.jsonl")).text())
   .trim().split("\n").map((line) => JSON.parse(line))
@@ -85,14 +87,14 @@ async function threadsInComposer(window: Awaited<ReturnType<typeof start>>) {
   await sleep(350);
   ps("print", window.main.hwnd, join(artifacts, "composer-recent-dark.png"));
   record("The empty composer lists the open thread under Recent",
-    recent[1].includes("In two short paragraphs"), `recent [${recent[1]}]`);
+    recent[1].includes(title), `recent [${recent[1]}]`);
 
-  ps("postchars", bar.hwnd, "tabs pile");
+  ps("postchars", bar.hwnd, "fixture thread");
   const found = await waitFor("the thread row for typed words", 6_000, () =>
-    since().match(/ui: bar threads "tabs pile" \[([^\]]*)\]/));
+    since().match(/ui: bar threads "fixture thread" \[([^\]]*)\]/));
   await sleep(350);
   ps("print", window.main.hwnd, join(artifacts, "composer-thread-match-dark.png"));
-  record("Typing words from a thread's title lists that thread", found[1].includes("In two short paragraphs"), `threads [${found[1]}]`);
+  record("Typing words from a thread's title lists that thread", found[1].includes(title), `threads [${found[1]}]`);
   let from = readLog(log).length;
   ps("postkey", bar.hwnd, "enter");
   await waitFor("the matched thread opening", 6_000, () =>

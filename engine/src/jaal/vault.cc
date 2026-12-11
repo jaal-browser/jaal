@@ -22,6 +22,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/autofill/core/common/form_field_data.h"
+#include "components/back_forward_cache/back_forward_cache_disable.h"
 #include "components/device_reauth/device_authenticator.h"
 #include "components/keyed_service/core/service_access_type.h"
 #include "components/password_manager/content/browser/content_password_manager_driver.h"
@@ -36,6 +37,7 @@
 #include "components/password_manager/core/browser/password_store/password_store_consumer.h"
 #include "components/password_manager/core/browser/password_store/password_store_interface.h"
 #include "components/password_manager/core/browser/password_store/stored_credential.h"
+#include "content/public/browser/back_forward_cache.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "crypto/sha2.h"
@@ -462,6 +464,15 @@ void VaultTab::Seal(bool sealed) {
     return;
   }
   sealed_ = sealed;
+  if (sealed) {
+    // Back would restore the filled page from the back/forward cache, and
+    // PrimaryPageChanged unseals on the way back. Without the cache, Back
+    // loads the form again, empty.
+    content::BackForwardCache::DisableForRenderFrameHost(
+        web_contents()->GetPrimaryMainFrame(),
+        back_forward_cache::DisabledReason(
+            back_forward_cache::DisabledReasonId::kUnknown, "jaal vault fill"));
+  }
   if (seal_event_) {
     seal_event_.Run(sealed);
   }

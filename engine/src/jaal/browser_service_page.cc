@@ -24,6 +24,7 @@
 #include "base/task/single_thread_task_runner.h"
 #include "jaal/browser_request_guard.h"
 #include "jaal/browser_service_protocol.h"
+#include "jaal/vault.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 
@@ -429,6 +430,10 @@ void BrowserService::EnableDomains() {
 jaal_status BrowserService::Screenshot(uint64_t epoch, Reply reply) {
   if (jaal_status status = CheckLease(epoch); status != JAAL_OK) {
     return status;
+  }
+  // The vault's fill is on the page; the UI refuses too (vault/seal.rs).
+  if (VaultTab::IsSealed(web_contents())) {
+    return JAAL_ERR_DENIED;
   }
   if (reply_ || navigation_ || dialog_) {
     return JAAL_ERR_DENIED;

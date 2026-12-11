@@ -909,8 +909,7 @@ fn events_reach_the_handler_with_their_strings_copied() {
         kind: sys::jaal_event_kind(77),
         ..Default::default()
     };
-    // SAFETY: the events and their strings are valid for each call, as the
-    // engine guarantees.
+    // SAFETY: the engine keeps the events and their strings valid for each call.
     unsafe {
         sink(user_data, &state);
         sink(user_data, &removed);
@@ -942,6 +941,7 @@ fn events_reach_the_handler_with_their_strings_copied() {
                 muted: false,
                 zoom_percent: 100,
                 crash: Crash::None,
+                opener_lease: None,
             }),
             Event::TabRemoved {
                 tab: Tab(sys::jaal_handle {

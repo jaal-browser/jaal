@@ -104,6 +104,7 @@ template("jaal_source_set") {
       "//components/password_manager/content/browser",
       "//components/device_reauth",
       "//components/autofill/core/common",
+      "//components/back_forward_cache",
       "//chrome/browser/device_reauth",
       "//chrome/browser/prefs:util",
       "//chrome/browser/profiles:profile",

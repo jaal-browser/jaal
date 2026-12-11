@@ -61,8 +61,10 @@ constexpr std::u16string_view kReadSecretNames = uR"JS((() => {
         .test(control.getAttribute('autocomplete') || '')) continue;
     // innerText leaves out hidden text, as the accessible name does.
     const labels = Array.from(control.labels ?? [], (item) => item.innerText);
+    // The sources Chrome builds an input's accessible name from; with none,
+    // the tree names the field "", which then counts as secret.
     const found = [labels.join(' '), ...labels, control.ariaLabel, control.placeholder,
-        control.title, control.name, control.id, (control.getAttribute('aria-labelledby') || '')
+        control.title, (control.getAttribute('aria-labelledby') || '')
           .split(/\s+/).map((id) => document.getElementById(id)?.textContent || '').join(' ')]
       .map(text).filter(Boolean);
     for (const name of found.length ? found : ['']) names.add(name);

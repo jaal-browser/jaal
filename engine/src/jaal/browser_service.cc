@@ -359,6 +359,7 @@ void BrowserService::Finish(jaal_status status, base::DictValue result) {
   settle_.Stop();
   protocol_reply_.Reset();
   secrets_document_.reset();
+  blocked_scheme_.clear();
   actions_.clear();
   commands_.clear();
   action_index_ = 0;
@@ -535,7 +536,10 @@ void BrowserService::PrimaryPageChanged(content::Page& page) {
         LeasableUrl(current) && !frame->IsErrorDocument() &&
         !frame->GetLastCommittedOrigin().opaque()) {
       Rescope(frame->GetLastCommittedOrigin());
-    } else if (!Allows(current)) {
+    } else if (!Allows(current) || frame->IsErrorDocument() ||
+               frame->GetLastCommittedOrigin().opaque()) {
+      // CheckLease compares the committed origin, which an error page or a
+      // sandboxed document never matches.
       EndLease(JAAL_ERR_DENIED);
     } else if (paused_) {
       for (auto& field : changed_fields_) {
@@ -679,15 +683,16 @@ BrowserService::Tree BrowserService::MakeTree(
       if (!sensitive_edit_labels_.contains(name) &&
           (!name.empty() || sensitive_edit_labels_.empty())) {
         json.Set("value", value->Clone());
+      } else {
+        json.Set("secret", true);
       }
     }
     // A password, one-time code or card field loses its value in every read,
     // whoever filled it: the vault, the user during a takeover or another
     // password manager. Codex redacts the same way.
     const auto label = Text(json, "name");
-    const auto role = Text(json, "role");
     if (IsSecretField(json) ||
-        ((role == "textbox" || role == "searchbox") && json.Find("value") &&
+        (IsTextFieldRole(Text(json, "role")) && json.Find("value") &&
          secret_names_.contains(label))) {
       json.Remove("value");
       json.Set("secret", true);

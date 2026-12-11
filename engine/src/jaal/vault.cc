@@ -506,15 +506,20 @@ std::vector<std::string> NameWords(std::string_view name) {
   std::string word;
   char previous = 0;
   const auto end_word = [&] {
-    while (word.size() > 1 && base::IsAsciiDigit(word.back()) &&
-           base::IsAsciiAlpha(word[word.size() - 2])) {
-      word.pop_back();
+    const size_t letters = word.find_last_not_of("0123456789");
+    if (letters != std::string::npos && base::IsAsciiAlpha(word[letters])) {
+      word.resize(letters + 1);
     }
     words.push_back(std::move(word));
     word.clear();
   };
-  for (const char c : name) {
-    if (!word.empty() && base::IsAsciiUpper(c) && base::IsAsciiLower(previous)) {
+  for (size_t i = 0; i < name.size(); ++i) {
+    const char c = name[i];
+    const char next = i + 1 < name.size() ? name[i + 1] : 0;
+    // "otpCode", and "OTPCode" before the "C" that starts a lowercase run.
+    if (!word.empty() && base::IsAsciiUpper(c) &&
+        (base::IsAsciiLower(previous) ||
+         (base::IsAsciiUpper(previous) && base::IsAsciiLower(next)))) {
       end_word();
     }
     previous = c;
@@ -553,9 +558,14 @@ bool LooksLikeCardNumber(std::string_view value) {
 
 }  // namespace
 
+bool IsTextFieldRole(std::string_view role) {
+  return role == "textbox" || role == "searchbox" || role == "spinbutton" ||
+         role == "combobox";
+}
+
 bool IsSecretField(const base::DictValue& node) {
   const std::string* role = node.FindString("role");
-  if (!role || (*role != "textbox" && *role != "searchbox")) {
+  if (!role || !IsTextFieldRole(*role)) {
     return false;
   }
   const std::string* value = node.FindString("value");
@@ -576,8 +586,10 @@ bool IsSecretField(const base::DictValue& node) {
       return true;
     }
   }
-  if (has({"one", "time", "code"}) || has({"one", "time", "password"}) ||
-      has({"one", "time", "passcode"}) || has({"verification", "code"}) ||
+  // "One-time login code" yes, "One-time donation" no.
+  if ((has({"one", "time"}) &&
+       (has({"code"}) || has({"password"}) || has({"passcode"}))) ||
+      has({"verification", "code"}) ||
       has({"security", "code"}) || has({"card", "number"})) {
     return true;
   }

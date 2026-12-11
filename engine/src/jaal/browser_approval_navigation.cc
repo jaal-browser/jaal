@@ -20,6 +20,7 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "crypto/hash.h"
+#include "extensions/common/constants.h"
 #include "jaal/browser_request_guard.h"
 #include "jaal/browser_service.h"
 #include "net/base/net_errors.h"
@@ -153,13 +154,17 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
     if (!service || !service->RequiresApproval()) {
       return PROCEED;
     }
-    // Codex's scheme rule: a leased tab's page loads only the web. Frames are
-    // left alone: Chrome already keeps file: and chrome: out of web pages,
-    // and the PDF viewer is a chrome-extension: frame.
+    // Codex's scheme rule: a leased tab's frames load only the web. Frames
+    // may also hold data:, blob: and srcdoc documents, and the PDF viewer.
     const GURL& url = navigation.GetURL();
-    const bool web = url.SchemeIsHTTPOrHTTPS() || url.IsAboutBlank();
-    if (navigation.IsInMainFrame() &&
-        (!web || (url.SchemeIsHTTPOrHTTPS() && !AgentMayAttachToURL(url, false)))) {
+    const bool web =
+        url.SchemeIsHTTPOrHTTPS() || url.IsAboutBlank() ||
+        (!navigation.IsInMainFrame() &&
+         (url.SchemeIs(url::kDataScheme) || url.SchemeIsBlob() ||
+          url.IsAboutSrcdoc() ||
+          (url.SchemeIs(extensions::kExtensionScheme) &&
+           url.host() == extension_misc::kPdfExtensionId)));
+    if (!web || (url.SchemeIsHTTPOrHTTPS() && !AgentMayAttachToURL(url, false))) {
       service->NoteBlockedNavigation(url.scheme());
       return {CANCEL, net::ERR_BLOCKED_BY_CLIENT};
     }

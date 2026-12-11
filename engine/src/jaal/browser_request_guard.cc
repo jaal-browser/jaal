@@ -91,7 +91,9 @@ void BrowserRequestGuard::Start() {
     return;
   }
   content::SetFailClosedFetchDetach(this, true);
-  failed_ = !Attach(page_.get());
+  if (!Attach(page_.get())) {
+    Fail();
+  }
   observing_ = true;
   content::DevToolsAgentHost::AddObserver(this);
 }
@@ -212,7 +214,9 @@ void BrowserRequestGuard::DispatchProtocolMessage(
   }
   if (reply_id == target->second.enable_id) {
     target->second.ready = parsed->FindDict("result") != nullptr;
-    failed_ |= !target->second.ready;
+    if (!target->second.ready) {
+      Fail();
+    }
   }
   const auto* method = parsed->FindString("method");
   auto* params = parsed->FindDict("params");

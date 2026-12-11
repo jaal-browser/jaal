@@ -105,6 +105,9 @@ jaal_status VaultAuthenticate(Profile* profile,
 // value that passes the card check. Every snapshot masks these; the UI masks
 // the vault's fields again while sealed (crates/jaal-ui/src/vault/seal.rs).
 bool IsSecretField(const base::DictValue& node);
+// The roles a one-time code or password can take: an <input> is a textbox,
+// a searchbox, a spinbutton (type=number) or a combobox (list=).
+bool IsTextFieldRole(std::string_view role);
 
 // The call table's vault entries (engine_vault.cc).
 jaal_status ApiVaultListAccounts(jaal_handle tab, uint64_t epoch, char* json,

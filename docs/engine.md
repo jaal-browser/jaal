@@ -26,6 +26,8 @@ ABI 1.29 adds `adblock_get` and `adblock_set`, the switch for the built-in uBloc
 
 ABI 1.30 marks a tab a leased page opened with the opener's lease epoch in `JAAL_EVENT_TAB_INSERTED`, and appends `vault_fill_value(tab, epoch, ref, value, reply)`. It types a value the app holds, such as a code from a message, into one text field, password fields included, without submitting. It seals the tab once typing starts, masks that field until the page goes, and replies `{status}`: `filled`, `stale_ref`, `unsupported_target`, `wrong_site` (also any plain `http://` site but localhost), `locked` or `failed`.
 
+ABI 1.30 also adds sub-profiles ([sub_profile.cc](../engine/src/jaal/sub_profile.cc)). `sub_profile_open(window, out_window)` opens an unfocused window whose tabs have cookies and storage of their own, apart from the user's and from every other sub-profile's. Leases and vault fills work there, with the regular profile's saved passwords and vault lock. `sub_profile_close(window)` closes every window of that sub-profile without asking its pages. Its data goes when its last window closes, however that happens. The app keeps the window handle to badge its tabs, and runs any idle timeout itself.
+
 ## The vault
 
 ABI 1.24 adds agent sign-in ([docs/ai.md section 6](ai.md#6-the-vault)). The engine fills secrets into the page itself. No call, reply or event carries a password, a one-time code, a passkey or a cookie, and GPUI never holds one. GPUI owns the policy: grants, per-login rules, the picker, the approval card and the log. The engine owns the secrets and refuses a fill that its own checks don't allow, whatever GPUI asked.

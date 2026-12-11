@@ -267,6 +267,8 @@ class Engine : public TabStripModelObserver,
                                jaal_handle* out_window);
   void OpenAgentWindow(
       base::OnceCallback<void(jaal_status, jaal_handle)> reply);
+  jaal_status SubProfileOpen(jaal_handle window, jaal_handle* out_window);
+  jaal_status SubProfileClose(jaal_handle window);
   jaal_status TabMedia(jaal_handle tab, jaal_media_action action);
   jaal_status TabCommand(jaal_handle tab, jaal_tab_command command);
   jaal_status WindowConfirmClose(jaal_handle window, uint8_t close);

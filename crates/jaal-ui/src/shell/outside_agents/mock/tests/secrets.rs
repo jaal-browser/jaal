@@ -154,7 +154,7 @@ fn a_handle_fills_between_the_actions_around_it(cx: &mut TestAppContext) {
     let window = browser.window;
     let tab = window
         .update(cx, |shell, _, cx| {
-            drop(send(shell, "first", set("KEY", None), cx));
+            drop(send(shell, "first", set("KEY", Some("example.com")), cx));
             let tab = shell.tabs()[0].tab;
             let lease = jaal_engine::BrowserLease { tab, epoch: 1 };
             let mut actions = fill("KEY");

@@ -45,19 +45,24 @@ const DEFAULT_PAGES = [
 const defaultUrl = ([host, title]: readonly [string, string]) =>
   `http://${host}:${fixture.port}/t/${encodeURIComponent(title)}`;
 
+// Enough for the model's answer, the tabs' way to their folders and the result.
+const SWEEP_FRAMES = 50;
+
 type DefaultRun = {
   log: string;
   layout: () => Layout | undefined;
   before: Layout;
   click: (label: string) => Promise<void>;
+  shown: (label: string) => Promise<number[]>;
   image: (name: string) => Promise<void>;
+  clickFrames: (label: string, name: string) => Promise<void>;
 };
 
 /** A click on Clean up with nothing for rules or the model to move: the
- * sites' tabs go into two folders, the copy into the Library, and Undo puts
- * every tab back in Today. Then the options, rules and editor, for their
- * screenshots. */
-async function defaultCleanup({ log, layout, before, click, image }: DefaultRun) {
+ * sites' tabs go into two folders, the copy into the Library, Put back
+ * returns one tab and Undo the rest. Then a second run in frames, and the
+ * options, rules and editor, for their screenshots. */
+async function defaultCleanup({ log, layout, before, click, shown, image, clickFrames }: DefaultRun) {
   const folder = (saved: Layout | undefined, title: string) =>
     saved?.spaces[0]?.pinned.find((node) => node.title === title);
   await click("Clean up");
@@ -73,16 +78,30 @@ async function defaultCleanup({ log, layout, before, click, image }: DefaultRun)
       && saved.tabs.length === 4 && saved.tabs.every((tab) => tab.kind === "pinned") ? saved : undefined;
   });
   if (tidied.spaces[0]?.pinned[0]?.id !== 4) throw new Error("Clean up moved the protected pin");
+  await image("settling");
+  await shown("See what moved");
   await image("result");
   await click("See what moved");
-  await waitFor("details open", 5_000, () => readLog(log).includes("ui: cleanup details 5 moves with reasons"));
+  await waitFor("details open", 5_000, () => readLog(log).includes("ui: cleanup details 5 moves"));
   await image("details");
+  await click("Put back Guide · Docs");
+  await waitFor("one tab back in Today and the rest filed", 10_000, () => {
+    const saved = layout();
+    return saved && folder(saved, "Docs")?.children?.length === 1 && folder(saved, "Notes")?.children?.length === 2
+      && saved.tabs.filter((tab) => tab.kind === "today").length === 1;
+  });
+  await image("put-back");
   await click("Undo");
-  await waitFor("undo puts all five tabs back in Today", 10_000, () => {
+  const undone = () => waitFor("undo puts the other tabs back in Today", 10_000, () => {
     const saved = layout();
     return saved && !folder(saved, "Notes") && !folder(saved, "Docs")
       && saved.tabs.length === before.tabs.length && saved.tabs.every((tab) => tab.kind === "today" && tab.id === 1);
   });
+  await undone();
+  await clickFrames("Clean up", "sweep");
+  await shown("See what moved");
+  await click("Undo");
+  await undone();
   await click("Clean up options");
   await waitFor("cleanup menu opens", 5_000, () => readLog(log).includes("ui: cleanup menu toggled"));
   await image("options");
@@ -195,15 +214,24 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
       return line?.slice(line.indexOf(marker) + marker.length);
     };
     let logStart = 0;
+    const shown = (label: string) => waitFor(`control ${label}`, 5_000, () => {
+      const control = readLog(log).slice(logStart).split(/\r?\n/).findLast(
+        (line) => line.includes(`ui: cleanup control [${label}] `),
+      );
+      return control?.split(" ").slice(-2).map(Number);
+    });
     async function click(label: string) {
-      const [x, y] = await waitFor(`control ${label}`, 5_000, () => {
-        const control = readLog(log).slice(logStart).split(/\r?\n/).findLast(
-          (line) => line.includes(`ui: cleanup control [${label}] `),
-        );
-        return control?.split(" ").slice(-2).map(Number);
-      });
+      const [x, y] = await shown(label);
       logStart = readLog(log).length;
       ps("postclick", sidebar.hwnd, Math.round(x * scale), Math.round(y * scale));
+    }
+    /** The animation a click starts, as `<variant>-<name>-0.png` and on. */
+    async function clickFrames(label: string, name: string) {
+      const [x, y] = await shown(label);
+      logStart = readLog(log).length;
+      const times = ps("postclickseries", main.hwnd, sidebar.hwnd, Math.round(x * scale), Math.round(y * scale),
+        join(root, `${variant}-${name}`), SWEEP_FRAMES);
+      console.log(`${variant}-${name} frames at ${times} ms`);
     }
     async function image(name: string) {
       await sleep(220);
@@ -212,7 +240,7 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
       console.log(path);
     }
     if (tidy) {
-      await defaultCleanup({ log, layout, before, click, image });
+      await defaultCleanup({ log, layout, before, click, shown, image, clickFrames });
       await closeDevToolsBrowser(profile);
       const exited = await Promise.race([browser.exited.then(() => true), sleep(15_000).then(() => false)]);
       if (!exited) throw new Error("Browser did not shut down");
@@ -230,7 +258,7 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
     if (readLog(log).includes("ui: cleanup preview")) throw new Error("Default cleanup requested approval");
     await image("first-use");
     await click("See what moved");
-    await waitFor(`${tabCount} moves with reasons`, 5_000, () => readLog(log).includes(`ui: cleanup details ${tabCount} moves with reasons`));
+    await waitFor(`${tabCount} moves listed`, 5_000, () => readLog(log).includes(`ui: cleanup details ${tabCount} moves`));
     await waitFor("expanded details control rendered", 5_000, () =>
       readLog(log).slice(logStart).includes("ui: cleanup control [Hide moves] "));
     await image("details");
@@ -255,13 +283,13 @@ async function exercise(theme: "light" | "dark", size?: "narrow" | "short" | "ma
     }
 
     await click("Clean up options");
-    await click("Show me first");
-    await waitFor("preview setting enabled", 5_000, () => readLog(log).includes("ui: cleanup preview setting changed"));
+    await click("Ask first");
+    await waitFor("Ask first enabled", 5_000, () => readLog(log).includes("ui: cleanup ask first changed"));
     await click("Clean up");
-    await waitFor(`preview has ${tabCount} proposed moves`, 20_000, () => readLog(log).includes(`ui: cleanup preview ${tabCount} moves with reasons`));
+    await waitFor(`preview has ${tabCount} proposed moves`, 20_000, () => readLog(log).includes(`ui: cleanup preview ${tabCount} moves`));
     if (JSON.stringify(layout()) !== JSON.stringify(before)) throw new Error("Preview changed the sidebar");
     await image("preview");
-    await click("Apply moves");
+    await click("Clean up");
     await waitFor("preview applied", 5_000, moved);
     await waitFor("preview moves reached Dev", 5_000, moved);
     await click("Undo");
@@ -287,17 +315,17 @@ try {
   }
   for (const theme of ["light", "dark"] as const) {
     await exercise(theme);
-    record(`tab cleanup (${theme})`, true, "20 moves with reasons, exact undo and preview before apply");
+    record(`tab cleanup (${theme})`, true, "20 moves, exact undo, and Ask first waits for a go");
   }
   for (const theme of ["light", "dark"] as const) {
     await exercise(theme, "default");
     record(`tab cleanup default (${theme})`, true,
-      "one space, no matching rule: Clean up made 2 folders, archived the copy, and Undo put all 5 back");
+      "one space, no matching rule: Clean up made 2 folders and archived the copy, Put back returned one tab and Undo the rest");
   }
   await exercise("dark", "narrow");
-  record("tab cleanup (200 px)", true, "menu, preview, receipt and actions fit the narrow sidebar");
+  record("tab cleanup (200 px)", true, "the menu, the line and its list fit the narrow sidebar");
   await exercise("light", "short");
-  record("tab cleanup (short window)", true, "Undo and Apply moves remain reachable at 532 px");
+  record("tab cleanup (short window)", true, "Undo and Clean up stay reachable at 532 px");
   const tall = await exercise("light", "many");
   record("tab cleanup (40 moves)", true, `Undo restores the exact order at ${tall} px`);
 } catch (error) {

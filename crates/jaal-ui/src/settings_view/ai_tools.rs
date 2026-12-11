@@ -174,6 +174,8 @@ impl SettingsView {
             .children(trace(format!("ai-server-state-{name}-{state}")))
             .on_click(cx.listener(move |this, _, _, cx| this.open_row(&owned, cx)));
         div()
+            .flex()
+            .flex_col()
             .child(row)
             .when(open, |block| {
                 block.child(self.server_more(name, config, status, cx))

@@ -113,6 +113,10 @@ impl SettingsView {
     }
 
     /// Rows in one rounded box, a hairline between them.
+    ///
+    /// What wraps a row is a flex column, never a plain div: taffy's block
+    /// layout writes its children's sizes even while it is only being
+    /// measured, so a later measure left rows as narrow as their words.
     pub(super) fn boxed(&self, id: &'static str, rows: Vec<AnyElement>) -> Stateful<Div> {
         let theme = &self.data.theme;
         div()
@@ -125,6 +129,8 @@ impl SettingsView {
             .flex_col()
             .children(rows.into_iter().enumerate().map(|(index, row)| {
                 div()
+                    .flex()
+                    .flex_col()
                     .when(index > 0, |row| row.border_t_1().border_color(theme.line))
                     .child(row)
             }))

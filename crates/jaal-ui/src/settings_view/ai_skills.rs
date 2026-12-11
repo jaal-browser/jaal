@@ -380,6 +380,8 @@ impl SettingsView {
             .children(trace(format!("ai-skill-{}", skill.name)))
             .on_click(cx.listener(move |this, _, _, cx| this.open_row(&open_name, cx)));
         div()
+            .flex()
+            .flex_col()
             .child(row)
             .when(open, |block| block.child(self.skill_more(skill, cx)))
             .into_any_element()

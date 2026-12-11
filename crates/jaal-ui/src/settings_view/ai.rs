@@ -131,6 +131,8 @@ impl SettingsView {
         rows: Vec<AnyElement>,
     ) -> AnyElement {
         div()
+            .flex()
+            .flex_col()
             .child(self.group_head(label, note))
             .child(self.boxed(id, rows))
             .into_any_element()

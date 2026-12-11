@@ -132,10 +132,9 @@ try {
   const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((window) => window.owner === "0"));
   await waitFor("the sidebar", 10_000, () => shared ? sharedRegion(main.hwnd, log, "sidebar")
     : children(main.hwnd).find((window) => window.visible && window.className === "Zed::Window"));
-  // The mockups' window, so the captures sit beside them. A smaller screen
-  // clamps it, and every step below scrolls to what it needs.
+  // The mockups' window, so the captures sit beside them.
   const scale = Number((await waitFor("browser scale", 8_000, () => current().match(/scale: ([\d.]+)/)))[1]);
-  ps("place", main.hwnd, 40, 40, Math.round(1366 * scale), Math.round(768 * scale));
+  ps("place", main.hwnd, 40, 40, Math.round(1366 * scale), Math.round(768 * scale), "any");
   const baseline = children(main.hwnd).map((window) => window.hwnd);
   const view = () => shared ? sharedRegion(main.hwnd, log, "settings")
     : children(main.hwnd).find((window) => window.visible && window.className === "Zed::Window" && !baseline.includes(window.hwnd));
@@ -176,8 +175,13 @@ try {
     const [x0, , x1] = (line ?? "").split(" ").slice(-4).map(Number);
     return `${name} ${x0}-${x1}`;
   }).join(", ");
+  // Characters go to the field the last frame drew as focused, so each wait
+  // is for the frame after the click.
   const type = async (target: string, text: string, after: number) => {
+    const clicked = current().length;
     await click(target, after);
+    await traced(target, clicked);
+    await sleep(200);
     ps("postchars", (await bounds()).settings.hwnd, text);
   };
   const capture = async (name: string) => {
@@ -293,18 +297,15 @@ try {
   await reveal("ai-add-server", "up");
   before = current().length;
   await click("ai-add-server");
-  await traced("ai-form-name", before);
-  const { settings } = await bounds();
-  ps("postchars", settings.hwnd, "notes");
-  await click("ai-form-address", before);
-  ps("postchars", settings.hwnd, `${base}/mcp`);
-  ps("postkey", settings.hwnd, "enter");
+  await type("ai-form-name", "notes", before);
+  await type("ai-form-address", `${base}/mcp`, before);
+  ps("postkey", (await bounds()).settings.hwnd, "enter");
   await marker("ui: AI server notes saved", before, 10_000);
   record("ai tools: the Add dialog saves a server", ai().mcpServers?.notes?.url === `${base}/mcp`, JSON.stringify(ai().mcpServers?.notes));
 
   await openPage("Skills", "light");
   await traced("ai-skill-on-summarize-pdf-false");
-  await traced("ai-skills-budget-");
+  await marker("ui: settings target ai-skills-budget-");
   before = current().length;
   await click("ai-skill-on-research-true");
   await traced("ai-skill-on-research-false", before);
@@ -331,6 +332,8 @@ try {
   await closeDevToolsBrowser(profile);
 } catch (error) {
   record("ai tools", false, String(error instanceof Error ? error.message : error));
+  const window = topLevel(browser.pid).find((entry) => entry.owner === "0");
+  if (window) ps("print", window.hwnd, join(screenshots, "failed.png"));
 } finally {
   if (browser.exitCode === null) stopTree(browser.pid);
   await browser.exited;

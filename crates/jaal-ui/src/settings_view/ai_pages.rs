@@ -251,6 +251,8 @@ impl SettingsView {
             .children(trace("ai-link-Agents".into()))
             .on_click(cx.listener(|this, _, _, cx| this.open_row(AGENTS_ROW, cx)));
         div()
+            .flex()
+            .flex_col()
             .child(row)
             .when(open, |block| block.child(self.agents_more(cx)))
             .into_any_element()

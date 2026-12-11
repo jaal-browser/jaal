@@ -144,6 +144,18 @@ impl Shell {
     }
 
     pub(in crate::shell) fn thread_status(&self, thread: &str) -> Status {
+        // The provider's own state counts too: a reply streams, or a
+        // permission waits, with no browser tab at all.
+        let activity = self
+            .ai
+            .threads
+            .iter()
+            .find(|known| known.id == thread)
+            .map(|known| &known.activity);
+        if activity.is_some_and(|activity| activity.waiting > 0) {
+            return Status::NeedsYou;
+        }
+        let replying = activity.is_some_and(crate::ai::Activity::running);
         let mut tabs = self
             .thread_browser
             .tabs
@@ -153,7 +165,7 @@ impl Shell {
         // An agent's tabs last as long as its run, so a thread with any is
         // at work.
         if tabs.peek().is_none() {
-            return if self.browser_run_going(thread) {
+            return if replying || self.browser_run_going(thread) {
                 Status::Working
             } else {
                 Status::Idle
@@ -413,19 +425,22 @@ impl Shell {
 
     /// The thread's model as its lab names it for short: "Sol" for
     /// GPT-6.2-Sol. Without the provider list, the lab's name. A thread
-    /// keeps no model of its own, so this is the one its space or Settings
-    /// picks for the thread's provider.
+    /// that has run names its own model; before that, its space's or
+    /// Settings' pick for the provider.
     fn model_short_name(&self, thread: &Thread) -> String {
         let provider = thread.provider.as_str();
-        let chosen = self
-            .settings
-            .space_models
-            .get(&thread.space)
-            .filter(|space| space.provider == provider)
-            .map_or_else(
-                || self.settings.ai.model(provider),
-                |space| space.model.as_str(),
-            );
+        let chosen = if thread.model.is_empty() {
+            self.settings
+                .space_models
+                .get(&thread.space)
+                .filter(|space| space.provider == provider)
+                .map_or_else(
+                    || self.settings.ai.model(provider),
+                    |space| space.model.as_str(),
+                )
+        } else {
+            thread.model.as_str()
+        };
         self.providers
             .as_ref()
             .and_then(|list| list.instance(provider))

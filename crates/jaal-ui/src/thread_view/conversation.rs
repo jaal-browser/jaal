@@ -44,7 +44,11 @@ impl ThreadView {
     /// them when it finished; otherwise they go back in the box with their
     /// pages, for the user to send or drop.
     pub(super) fn settle_queue(&mut self, cx: &mut Context<Self>) {
-        if self.queued.as_ref().is_some_and(|queued| queued.now) {
+        // The shell sends a finished turn's queue, and one "Send now"
+        // stopped; only a stopped or failed turn's comes back to the box.
+        if self.queued.as_ref().is_some_and(|queued| queued.now)
+            || self.transcript.status == "completed"
+        {
             return;
         }
         let id = self.thread.id.clone();
@@ -52,7 +56,7 @@ impl ThreadView {
             return;
         };
         self.queued = None;
-        if !self.can_compose() || self.transcript.status == "completed" {
+        if !self.can_compose() {
             return;
         }
         let typed = self.prompt.read(cx).plain_text().trim().to_owned();
@@ -374,9 +378,23 @@ impl ThreadView {
         else {
             return;
         };
+        // Whatever is being typed stays, after the queued words, with its
+        // chips.
+        let (typed, chips): (String, Vec<Attachment>) = {
+            let input = self.prompt.read(cx);
+            (
+                input.plain_text().trim().to_owned(),
+                input.attachments().cloned().collect(),
+            )
+        };
+        let text = if typed.is_empty() {
+            text
+        } else {
+            format!("{text}\n\n{typed}")
+        };
         self.prompt.update(cx, |input, cx| {
             input.set_text(&text, cx);
-            for attachment in attachments {
+            for attachment in chips.into_iter().chain(attachments) {
                 input.insert_chip(attachment, cx);
             }
         });

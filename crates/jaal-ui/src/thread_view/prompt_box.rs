@@ -581,9 +581,12 @@ impl ThreadView {
             size::ICON - 1.,
         ))
         .child(div().strong().text_color(theme.ink).child(name))
-        .when(self.pick.fast, |chip| {
-            chip.child(crate::ui::icon(icons::BOLT, theme.accent_ink).size(px(size::ICON - 4.)))
-        })
+        .when(
+            self.pick.fast && self.pick.choice.provider == "codex",
+            |chip| {
+                chip.child(crate::ui::icon(icons::BOLT, theme.accent_ink).size(px(size::ICON - 4.)))
+            },
+        )
         .when_some(level.filter(|_| efforts > 0), |chip, level| {
             chip.child(crate::ai::picker::bars(
                 level,

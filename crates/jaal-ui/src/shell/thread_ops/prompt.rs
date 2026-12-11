@@ -137,6 +137,7 @@ impl Shell {
             self.ai.browse_off.remove(thread);
         } else {
             self.ai.browse_off.insert(thread.to_owned());
+            self.stop_browsing(thread);
         }
         log(&format!("ui: thread browsing {on}"));
         self.update_thread(cx);

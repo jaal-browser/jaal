@@ -141,6 +141,16 @@ impl Shell {
         self.prepare_browser_for_window(request, None, cx)
     }
 
+    /// "Can browse the web" turned off mid-turn: the thread's runs refuse
+    /// further browser calls.
+    pub(super) fn stop_browsing(&mut self, thread: &str) {
+        for run in self.thread_browser.runs.values_mut() {
+            if run.thread == thread {
+                run.browser = false;
+            }
+        }
+    }
+
     pub(super) fn prepare_browser_for_window(
         &mut self,
         request: &mut Value,

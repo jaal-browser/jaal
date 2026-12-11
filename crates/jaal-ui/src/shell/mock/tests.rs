@@ -60,6 +60,25 @@ fn a_thread_row_shows_whether_its_agent_works_or_waits(cx: &mut TestAppContext) 
                 .push(serde_json::json!({ "id": "approval" }));
             assert_eq!(shell.thread_status("thread"), Status::NeedsYou);
             assert_eq!(shell.thread_status("another thread"), Status::Idle);
+            // A reply streaming, or a permission waiting, with no tab.
+            shell.ai.threads.push(crate::ai::Thread {
+                id: "tabless".into(),
+                activity: crate::ai::Activity {
+                    status: "running".into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+            assert_eq!(shell.thread_status("tabless"), Status::Working);
+            if let Some(thread) = shell
+                .ai
+                .threads
+                .iter_mut()
+                .find(|thread| thread.id == "tabless")
+            {
+                thread.activity.waiting = 1;
+            }
+            assert_eq!(shell.thread_status("tabless"), Status::NeedsYou);
         })
         .unwrap();
 }

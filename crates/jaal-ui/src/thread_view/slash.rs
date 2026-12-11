@@ -126,6 +126,7 @@ impl ThreadView {
             return;
         };
         crate::log(&format!("ui: thread slash {}", item.name()));
+        let tabs = self.chip_tabs(cx);
         let text = match &item {
             Item::Agent { command, .. } => format!("/{} ", command.name),
             _ => String::new(),
@@ -138,7 +139,6 @@ impl ThreadView {
             Item::Web { on } => self.set_browsing(on, cx),
             Item::Today => self.add_today(cx),
             Item::New => {
-                let tabs = self.chip_tabs(cx);
                 let _ = self.shell.update(cx, |shell, cx| {
                     shell.open_new_thread_with(String::new(), tabs, cx);
                 });

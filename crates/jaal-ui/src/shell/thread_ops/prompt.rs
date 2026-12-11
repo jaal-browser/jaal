@@ -119,6 +119,16 @@ impl Shell {
         }
     }
 
+    /// A prompt that waits for Settings › AI to connect an account; it
+    /// starts its thread when Settings closes with one.
+    pub(crate) fn wait_for_account(
+        &mut self,
+        prompt: String,
+        context: crate::command_bar::ask::AskContext,
+    ) {
+        self.ai.pending_ask = Some((prompt, context));
+    }
+
     /// With "Use the last model and reasoning I picked" on, a pick in a
     /// thread becomes the default for the next one.
     pub(crate) fn remember_model_pick(&mut self, pick: &ModelPick, _cx: &mut Context<Self>) {

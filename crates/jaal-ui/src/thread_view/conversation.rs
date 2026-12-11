@@ -115,9 +115,9 @@ impl ThreadView {
             tabs,
             model: Some(self.pick.choice.clone()),
         };
-        let _ = self.shell.update(cx, |shell, _| {
-            shell.ai.pending_ask = Some((text, context));
-        });
+        let _ = self
+            .shell
+            .update(cx, |shell, _| shell.wait_for_account(text, context));
     }
 
     pub(super) fn open_url(&self, url: &str, cx: &mut App) {

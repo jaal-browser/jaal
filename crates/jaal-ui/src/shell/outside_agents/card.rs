@@ -11,9 +11,10 @@ impl Shell {
             let theme = &self.theme;
             let client = self.outside_agents.connected.get(&task.credential)?;
             let operation = match &task.request {
-                Request::Exec { task } => task.chars().take(140).collect(),
+                Request::Exec { task, .. } => task.chars().take(140).collect(),
                 Request::Tool { name, .. } => format!("Run {name} in the Agent profile"),
                 Request::SessionSteer { .. } => "Steer the outside session".into(),
+                Request::SessionQueue { text, .. } => text.chars().take(140).collect(),
                 _ => "Allow an outside request".into(),
             };
             return Some(

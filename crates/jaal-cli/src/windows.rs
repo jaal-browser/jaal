@@ -47,7 +47,7 @@ use windows_sys::Win32::{
     },
 };
 
-use crate::{Envelope, REPLY_LIMIT, REQUEST_LIMIT, Reply, read_request, write_frame};
+use crate::{Envelope, NO_ANSWER, REPLY_LIMIT, REQUEST_LIMIT, Reply, read_request, write_frame};
 
 pub struct Incoming {
     pub executable: String,
@@ -406,7 +406,7 @@ fn exchange(
     let response = response
         .recv_timeout(Duration::from_secs(120))
         .unwrap_or_else(|_| Reply::Error {
-            message: "jaal is waiting for the user".into(),
+            message: NO_ANSWER.into(),
         });
     write_frame(&mut pipe, &response, REPLY_LIMIT)
 }

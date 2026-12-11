@@ -6,8 +6,9 @@
 //! times.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, Entity, IntoElement, ParentElement, RenderOnce,
-    Rgba, SharedString, Styled, Svg, Window, div, prelude::*, px, relative, svg,
+    AnyElement, App, ClickEvent, Div, ElementId, Entity, HitboxBehavior, IntoElement,
+    ParentElement, RenderOnce, Rgba, SharedString, Styled, Svg, Window, canvas, div, prelude::*,
+    px, relative, svg,
 };
 
 use crate::icons;
@@ -99,8 +100,8 @@ pub(crate) fn excerpt_row(
 /// meta such as a time. The icon slot is always 16 px, so titles line up
 /// whether or not a row has an icon yet.
 ///
-/// A row's [`IconButton`]s show at its right end, over the meta, while the
-/// pointer is on the row or the row is selected.
+/// A row's [`IconButton`]s take the meta's place while the pointer is on
+/// the row or the row is selected.
 #[derive(IntoElement)]
 pub struct ListRow {
     id: ElementId,
@@ -115,11 +116,8 @@ pub struct ListRow {
     quiet: Rgba,
     hover: Rgba,
     selected_fill: Rgba,
-    ground: Rgba,
     on_click: Option<OnClick>,
 }
-
-const ROW_GROUP: &str = "jaal-row";
 
 impl ListRow {
     pub fn new(id: impl Into<ElementId>, title: impl Into<SharedString>, theme: &Theme) -> Self {
@@ -136,7 +134,6 @@ impl ListRow {
             quiet: theme.ink_3,
             hover: theme.fill_hover,
             selected_fill: theme.selected,
-            ground: theme.surface,
             on_click: None,
         }
     }
@@ -187,17 +184,16 @@ impl ListRow {
 }
 
 impl RenderOnce for ListRow {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let hover = self.hover;
-        let has_actions = !self.actions.is_empty();
-        let fill = if self.selected {
-            self.selected_fill
-        } else {
-            hover
-        };
+        // GPUI applies hover styles after layout, so a hover style can't
+        // make room for the actions; the row keeps its own hover state and
+        // lays the actions out beside the title, which then ends in an
+        // ellipsis before them.
+        let hovered = window.use_keyed_state(self.id.clone(), cx, |_, _| false);
+        let shown = !self.actions.is_empty() && (self.selected || *hovered.read(cx));
         div()
             .id(self.id)
-            .group(ROW_GROUP)
             .relative()
             .h(px(size::ROW))
             .flex_none()
@@ -213,6 +209,7 @@ impl RenderOnce for ListRow {
                     .debug_selector(|| "selected-row".into())
             })
             .when(!self.selected, |row| row.hover(|style| style.bg(hover)))
+            .child(watch_hover(hovered))
             .child(
                 div()
                     .size(px(size::ICON))
@@ -243,51 +240,53 @@ impl RenderOnce for ListRow {
                     })),
             )
             .children(self.trailing)
-            .children(self.meta.map(|meta| {
-                div()
-                    .flex_none()
-                    .caption()
-                    .text_color(self.quiet)
-                    .child(meta)
-                    .when(has_actions && self.selected, |meta| meta.invisible())
-                    .when(has_actions, |meta| {
-                        meta.group_hover(ROW_GROUP, |style| style.invisible())
-                    })
-            }))
-            .when(has_actions, |row| {
-                row.child(row_actions(self.actions, self.ground, fill, self.selected))
+            .when(!shown, |row| {
+                row.children(self.meta.map(|meta| {
+                    div()
+                        .flex_none()
+                        .caption()
+                        .text_color(self.quiet)
+                        .child(meta)
+                }))
+            })
+            .when(shown, |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .mr(px(space::S1 - space::S2))
+                        .flex()
+                        .items_center()
+                        .gap(px(space::S1 / 2.))
+                        .children(self.actions),
+                )
             })
             .when_some(self.on_click, |row, handler| row.on_click(handler))
     }
 }
 
-/// The actions sit on the row's own color, so they cover the title and
-/// meta beneath them instead of mixing with the text.
-fn row_actions(actions: Vec<AnyElement>, ground: Rgba, fill: Rgba, shown: bool) -> Div {
-    div()
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .right_0()
-        .rounded_r(px(radius::MEDIUM))
-        .bg(ground)
-        .when(!shown, |actions| {
-            actions
-                .invisible()
-                .group_hover(ROW_GROUP, |style| style.visible())
-        })
-        .child(
-            div()
-                .h_full()
-                .pl(px(space::S2))
-                .pr(px(space::S1))
-                .flex()
-                .items_center()
-                .gap(px(space::S1 / 2.))
-                .rounded_r(px(radius::MEDIUM))
-                .bg(fill)
-                .children(actions),
-        )
+/// Keeps `hovered` true while the pointer is on the parent, which must be
+/// `relative`. It looks again each time the parent is drawn, as a hover
+/// style does. `on_hover` hears only pointer moves, and calls a pressed row
+/// not hovered: the row's actions would go from under a press that slips,
+/// and stay away from a row that scrolls under a still pointer.
+fn watch_hover(hovered: Entity<bool>) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, cx| {
+            let now = hitbox.is_hovered(window);
+            if now != *hovered.read(cx) {
+                // GPUI drops a notify made while it draws.
+                cx.defer(move |cx| {
+                    hovered.update(cx, |hovered, cx| {
+                        *hovered = now;
+                        cx.notify();
+                    });
+                });
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

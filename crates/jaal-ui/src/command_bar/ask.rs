@@ -5,8 +5,10 @@ use super::*;
 pub(crate) struct AskContext {
     /// The page Ctrl+J was pressed on, when the bar opened for Ask.
     pub tabs: Vec<jaal_engine::Tab>,
-    /// A model picked for this thread; None runs on the default.
-    pub model: Option<crate::ai::providers::Choice>,
+    /// What the thread page's prompt box already held.
+    pub pages: Vec<crate::prompt_input::Attachment>,
+    /// The model picked for this thread; None runs on the default.
+    pub pick: Option<crate::thread_view::ModelPick>,
 }
 
 impl CommandBar {
@@ -19,7 +21,8 @@ impl CommandBar {
                 .flatten()
                 .into_iter()
                 .collect(),
-            model: None,
+            pages: Vec::new(),
+            pick: None,
         }
     }
 }

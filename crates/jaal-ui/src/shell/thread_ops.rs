@@ -50,15 +50,8 @@ impl Shell {
             log("ui: Ask ignored because AI threads are off");
             return;
         }
-        // The composer's chip, or the space's model, or the default.
-        let pick = context.model.map_or_else(
-            || self.new_thread_pick(),
-            |choice| ModelPick {
-                choice,
-                effort: None,
-                fast: false,
-            },
-        );
+        // The thread page's pick, or the space's model, or the default.
+        let pick = context.pick.unwrap_or_else(|| self.new_thread_pick());
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,
@@ -79,6 +72,7 @@ impl Shell {
                 title: row.title.to_string(),
                 icon: None,
             })
+            .chain(context.pages)
             .collect();
         self.show_thread(thread.clone(), None, cx);
         self.send_prompt(thread, prompt, attachments, pick, true, cx);

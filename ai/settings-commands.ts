@@ -6,7 +6,7 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkTools, signIn, signOut } from "./mcp-check";
 import { foundInAgents, importServer, NAME, oauthKey, readAiFile, RESERVED } from "./mcp";
-import { secretStore } from "./secrets";
+import { type SecretStore, secretStore } from "./secrets";
 import { addSkill, newSkill, readSkills, removeSkill, setSites, skillsDir, skillsReport } from "./skills";
 
 export const SETTINGS_COMMANDS = [
@@ -42,6 +42,25 @@ function server(userData: string, name: string | undefined) {
   return { name, config };
 }
 
+/** Moves a renamed server's secrets, drops the ones it no longer uses, then saves new values. */
+export function changeSecrets(
+  secrets: SecretStore,
+  input: { move?: Record<string, string>; delete?: string[]; set?: Record<string, string> } | null,
+) {
+  const { move = {}, delete: remove = [], set = {} } = input ?? {};
+  const allowed = (key: unknown) =>
+    typeof key === "string" && /^mcp\/[a-z][a-z0-9_-]{0,39}\/(?:[A-Za-z_][A-Za-z0-9_]*|oauth)$/.test(key);
+  const keys = [...Object.entries(move).flat(), ...remove, ...Object.keys(set)];
+  if (!keys.every(allowed) || !Object.values(set).every((value) => typeof value === "string")) throw new Error("Invalid secret");
+  for (const [from, to] of Object.entries(move)) {
+    const value = secrets.get(from);
+    if (value !== undefined) secrets.set(to, value);
+    secrets.delete(from);
+  }
+  for (const key of remove) secrets.delete(key);
+  for (const [key, value] of Object.entries(set)) secrets.set(key, value);
+}
+
 /** Runs one command and returns the JSON line to print. */
 export async function settingsCommand(command: string, userData: string, args: string[]): Promise<string> {
   try {
@@ -51,16 +70,9 @@ export async function settingsCommand(command: string, userData: string, args: s
         return cache(userData, "tools.json", await checkTools(readAiFile(userData), secrets));
       case "skills":
         return cache(userData, "skills.json", skillsReport(userData, readAiFile(userData).disabledSkills));
-      case "secret": {
-        const input = await stdin() as { set?: Record<string, string>; delete?: string[] } | null;
-        const allowed = (key: string) => /^mcp\/[a-z][a-z0-9_-]{0,39}\/(?:[A-Za-z_][A-Za-z0-9_]*|oauth)$/.test(key);
-        for (const [key, value] of Object.entries(input?.set ?? {})) {
-          if (!allowed(key) || typeof value !== "string") throw new Error("Invalid secret");
-          secrets.set(key, value);
-        }
-        for (const key of input?.delete ?? []) if (allowed(key)) secrets.delete(key);
+      case "secret":
+        changeSecrets(secrets, await stdin());
         return JSON.stringify({ ok: true });
-      }
       case "mcp-sign-in": {
         const { name, config } = server(userData, args[0]);
         await signIn(secrets, name, config, openUrl);

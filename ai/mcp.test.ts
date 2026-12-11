@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { checkServer, resolveServer } from "./mcp-check";
 import { fill, foundInAgents, importServer, parseAiFile, serversFor, spaceKey, toClaude, toCodex } from "./mcp";
 import { chunked, memoryStore, split } from "./secrets";
+import { changeSecrets } from "./settings-commands";
 import { withExtra } from "./codex";
 
 const file = parseAiFile(JSON.stringify({
@@ -130,4 +131,17 @@ test("a server that answers 401 needs a sign-in, unless it was sent a header", a
 
 test("a server that isn't listening is unreachable", async () => {
   expect(await checkServer(memoryStore(), "gone", { type: "http", url: "http://127.0.0.1:9/mcp" })).toMatchObject({ state: "unreachable" });
+});
+
+test("a renamed server's secrets move, dropped ones go, and a bad key changes nothing", () => {
+  const secrets = memoryStore({ "mcp/old/TOKEN": "kept", "mcp/old/oauth": "{}", "mcp/old/GONE": "x" });
+  changeSecrets(secrets, {
+    move: { "mcp/old/TOKEN": "mcp/new/TOKEN", "mcp/old/MISSING": "mcp/new/MISSING" },
+    delete: ["mcp/old/oauth", "mcp/old/GONE"],
+    set: { "mcp/new/TEAM": "jaal" },
+  });
+  expect(["old/TOKEN", "new/TOKEN", "new/MISSING", "old/oauth", "old/GONE", "new/TEAM"].map((key) => secrets.get(`mcp/${key}`)))
+    .toEqual([undefined, "kept", undefined, undefined, undefined, "jaal"]);
+  expect(() => changeSecrets(secrets, { delete: ["mcp/new/TOKEN"], set: { "passwords/all": "x" } })).toThrow("Invalid secret");
+  expect(secrets.get("mcp/new/TOKEN")).toBe("kept");
 });

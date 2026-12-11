@@ -1,14 +1,14 @@
 //! Settings › AI › Tools and Skills: checking servers and skills through
 //! jaal-ai, signing in to a server, and saving what the user changes. The
 //! browser is settings.json's only writer; jaal-ai keeps the secrets.
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
 use crate::{
     ai::tools::{
-        self, ServerConfig, ServerEdit, ServerState, SkillsReport, SpaceChoice, ToolsReport,
+        self, SecretChanges, ServerConfig, ServerEdit, ServerState, SkillsReport, SpaceChoice,
+        ToolsReport,
     },
     log,
     shell::Shell,
@@ -231,22 +231,29 @@ impl Shell {
         let Ok(value) = serde_json::to_value(&config) else {
             return;
         };
-        let keys: BTreeMap<String, String> = secrets
+        let mut changes = previous
+            .as_deref()
+            .and_then(|old| Some((old, self.server_config(old)?)))
+            .map(|(old, before)| {
+                SecretChanges::between((old, &before), Some((name.as_str(), &config)))
+            })
+            .unwrap_or_default();
+        changes.set = secrets
             .into_iter()
             .map(|(variable, secret)| (tools::secret_key(&name, &variable), secret))
             .collect();
         let renamed = previous.filter(|old| *old != name);
-        let stale = renamed
-            .as_deref()
-            .map(|old| self.server_secret_keys(old))
-            .unwrap_or_default();
         let saved_name = name.clone();
         self.save_ai(
             |ai| {
                 if let Some(old) = &renamed {
                     ai.mcp_servers.remove(old);
-                    ai.mcp_servers_off.retain(|item| item != old);
-                    ai.mcp_spaces_off.remove(old);
+                    for item in ai.mcp_servers_off.iter_mut().filter(|item| *item == old) {
+                        item.clone_from(&saved_name);
+                    }
+                    if let Some(spaces) = ai.mcp_spaces_off.remove(old) {
+                        ai.mcp_spaces_off.insert(saved_name.clone(), spaces);
+                    }
                 }
                 ai.mcp_servers.insert(saved_name, value);
             },
@@ -259,30 +266,20 @@ impl Shell {
         self.run_tool_job(
             &name,
             "Checking…",
-            move |profile| tools::store_secrets(profile, &keys, &stale),
+            move |profile| tools::store_secrets(profile, &changes),
             cx,
         );
     }
 
-    /// Its `${NAME}` secrets and its sign-in, which go when the server goes.
-    fn server_secret_keys(&self, name: &str) -> Vec<String> {
-        let config = self
-            .settings
-            .ai
-            .mcp_servers
-            .get(name)
-            .and_then(ServerConfig::parse);
-        config
-            .map(|config| config.variables())
-            .unwrap_or_default()
-            .iter()
-            .map(|variable| tools::secret_key(name, variable))
-            .chain(std::iter::once(tools::secret_key(name, "oauth")))
-            .collect()
+    fn server_config(&self, name: &str) -> Option<ServerConfig> {
+        ServerConfig::parse(self.settings.ai.mcp_servers.get(name)?)
     }
 
     pub(crate) fn remove_server(&mut self, name: &str, cx: &mut Context<Self>) {
-        let keys = self.server_secret_keys(name);
+        let changes = self
+            .server_config(name)
+            .map(|config| SecretChanges::between((name, &config), None))
+            .unwrap_or_default();
         self.save_ai(
             |ai| {
                 ai.mcp_servers.remove(name);
@@ -298,7 +295,7 @@ impl Shell {
         self.run_tool_job(
             name,
             "Removing…",
-            move |profile| tools::store_secrets(profile, &BTreeMap::new(), &keys),
+            move |profile| tools::store_secrets(profile, &changes),
             cx,
         );
     }

@@ -289,6 +289,9 @@ impl SettingsView {
             .collect();
         let taken = previous.as_deref() != Some(name.as_str())
             && self.data.ai.settings.mcp_servers.contains_key(&name);
+        let blank = rows.iter().any(|(key, value, secret, saved)| {
+            !key.is_empty() && value.is_empty() && !(*secret && saved.is_some())
+        });
         let error = if !valid_name(&name) {
             Some("Use lowercase letters, digits, - and _, starting with a letter.")
         } else if taken {
@@ -297,6 +300,8 @@ impl SettingsView {
             Some("Enter an http:// or https:// URL.")
         } else if command && split_command(&address).is_empty() {
             Some("Enter the command that starts the server.")
+        } else if blank {
+            Some("Enter each value, or remove its row.")
         } else {
             None
         };

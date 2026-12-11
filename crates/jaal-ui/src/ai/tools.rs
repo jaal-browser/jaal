@@ -202,6 +202,47 @@ pub(crate) fn valid_name(name: &str) -> bool {
         && !matches!(name, "jaal" | "jaal-skills")
 }
 
+/// What saving or removing a server does to Credential Manager.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct SecretChanges {
+    /// A renamed server's keys, old to new.
+    pub moved: BTreeMap<String, String>,
+    pub deleted: Vec<String>,
+    pub set: BTreeMap<String, String>,
+}
+
+impl SecretChanges {
+    /// Follows a server from its old name and config to its new ones, or to
+    /// nothing. A sign-in stays only while the URL does, so its token never
+    /// reaches another host.
+    pub fn between(old: (&str, &ServerConfig), new: Option<(&str, &ServerConfig)>) -> Self {
+        let mut changes = Self::default();
+        let (old_name, old_config) = old;
+        for variable in old_config
+            .variables()
+            .into_iter()
+            .chain(["oauth".to_string()])
+        {
+            let kept = new.filter(|(_, config)| {
+                if variable == "oauth" {
+                    config.url == old_config.url
+                } else {
+                    config.variables().contains(&variable)
+                }
+            });
+            let key = secret_key(old_name, &variable);
+            match kept {
+                Some((name, _)) if name != old_name => {
+                    changes.moved.insert(key, secret_key(name, &variable));
+                }
+                Some(_) => {}
+                None => changes.deleted.push(key),
+            }
+        }
+        changes
+    }
+}
+
 /// The secret key jaal-ai reads a server's `${NAME}` from.
 pub(crate) fn secret_key(server: &str, name: &str) -> String {
     format!("mcp/{server}/{name}")
@@ -244,19 +285,15 @@ pub(crate) fn check_skills(profile: &Path) -> Result<SkillsReport, String> {
         .map_err(|_| "jaal AI gave an unreadable skills list.".into())
 }
 
-/// Saves and deletes secrets in Credential Manager.
-pub(crate) fn store_secrets(
-    profile: &Path,
-    set: &BTreeMap<String, String>,
-    delete: &[String],
-) -> Result<(), String> {
-    if set.is_empty() && delete.is_empty() {
+/// Moves, deletes and saves secrets in Credential Manager.
+pub(crate) fn store_secrets(profile: &Path, changes: &SecretChanges) -> Result<(), String> {
+    if *changes == SecretChanges::default() {
         return Ok(());
     }
     command(
         profile,
         &["secret"],
-        Some(&json!({ "set": set, "delete": delete })),
+        Some(&json!({ "move": changes.moved, "delete": changes.deleted, "set": changes.set })),
     )
     .map(|_| ())
 }
@@ -299,6 +336,50 @@ pub(crate) fn remove_skill(profile: &Path, name: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn server(url: &str, headers: &[(&str, &str)]) -> ServerConfig {
+        ServerConfig {
+            url: Some(url.into()),
+            headers: headers
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.to_string()))
+                .collect(),
+            ..ServerConfig::default()
+        }
+    }
+
+    #[test]
+    fn a_renamed_server_keeps_its_secrets_and_sign_in() {
+        let config = server("https://a.example/mcp", &[("Authorization", "${TOKEN}")]);
+        let changes = SecretChanges::between(("old", &config), Some(("new", &config)));
+        assert_eq!(
+            changes.moved,
+            BTreeMap::from([
+                ("mcp/old/TOKEN".into(), "mcp/new/TOKEN".into()),
+                ("mcp/old/oauth".into(), "mcp/new/oauth".into()),
+            ])
+        );
+        assert!(changes.deleted.is_empty());
+    }
+
+    #[test]
+    fn a_new_url_drops_the_sign_in_and_a_removed_header_its_secret() {
+        let old = server(
+            "https://a.example/mcp",
+            &[("Authorization", "${TOKEN}"), ("X-Team", "${TEAM}")],
+        );
+        let new = server("https://b.example/mcp", &[("X-Team", "${TEAM}")]);
+        let changes = SecretChanges::between(("docs", &old), Some(("docs", &new)));
+        assert!(changes.moved.is_empty());
+        assert_eq!(changes.deleted, ["mcp/docs/TOKEN", "mcp/docs/oauth"]);
+    }
+
+    #[test]
+    fn a_removed_server_takes_every_secret_with_it() {
+        let config = server("https://a.example/mcp", &[("Authorization", "${TOKEN}")]);
+        let changes = SecretChanges::between(("docs", &config), None);
+        assert_eq!(changes.deleted, ["mcp/docs/TOKEN", "mcp/docs/oauth"]);
+    }
 
     #[test]
     fn reports_read_what_jaal_ai_prints() {

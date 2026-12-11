@@ -375,6 +375,7 @@ void BrowserService::RunCommands() {
     EmitAction(JAAL_BROWSER_ACTION_DISPATCHED, false);
     action_started_ = base::TimeTicks::Now();
     ForgetOldRequests();
+    StartQuietWait();
   }
   last_input_ = base::TimeTicks::Now();
   Send(command.method, std::move(command.params),

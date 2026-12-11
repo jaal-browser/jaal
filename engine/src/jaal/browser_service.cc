@@ -383,6 +383,7 @@ void BrowserService::Finish(jaal_status status, base::DictValue result) {
   action_dispatched_ = false;
   action_started_ = base::TimeTicks();
   capturing_ = false;
+  quiet_ = false;
   recheck_.reset();
   diffs_ = base::ListValue();
   if (reply_) {
@@ -406,6 +407,9 @@ void BrowserService::FinishBatch(std::string_view stopped) {
   if (dialog_) {
     result.Set("dialog", dialog_->Clone());
   }
+  // Each finished action's diff was read once its DOM went quiet, so the
+  // caller needn't sample the page again.
+  result.Set("settle", "dom");
   Finish(JAAL_OK, std::move(result));
 }
 
@@ -648,6 +652,10 @@ void BrowserService::ReadTree() {
   }
   if (!ax_enabled_) {
     EnableDomains();
+    return;
+  }
+  if (!actions_.empty() && !quiet_) {
+    ReadMutations();
     return;
   }
   Send(kReadAX, {},

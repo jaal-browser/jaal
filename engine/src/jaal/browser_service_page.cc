@@ -8,6 +8,10 @@
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "base/task/bind_post_task.h"
+#include "chrome/common/chrome_isolated_world_ids.h"
+#include "content/public/browser/render_frame_host.h"
+#include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "content/public/browser/visibility.h"
 #include "content/public/browser/web_contents.h"
 #include "base/strings/string_util.h"
@@ -32,6 +36,26 @@ constexpr auto kSettleTypes =
 // The longest an action waits for its requests, as docs/ai.md decides.
 constexpr auto kRequestBudget = base::Seconds(2);
 constexpr size_t kMaxRequests = 512;
+// DOM quiet, as BrowserOS and chrome-devtools-mcp settle: the page counts as
+// settled once its mutation count holds this long, polled this often, within
+// a budget from the action's input. Requests and navigations wait apart.
+constexpr auto kQuiet = base::Milliseconds(100);
+constexpr auto kQuietPoll = base::Milliseconds(50);
+constexpr auto kQuietBudget = base::Milliseconds(600);
+
+// Counts DOM mutations from an observer in Chrome's internal isolated world,
+// where the page can't see or replace it. Accessibility events would do, but
+// Blink throttles them to one batch per 250 ms.
+constexpr std::u16string_view kCountMutations = uR"JS((() => {
+  const key = Symbol.for("jaal.mutations");
+  let state = globalThis[key];
+  if (!state) {
+    state = globalThis[key] = {count: 0};
+    new MutationObserver(records => { state.count += records.length; }).observe(
+        document, {subtree: true, childList: true, attributes: true, characterData: true});
+  }
+  return state.count;
+})())JS";
 constexpr size_t kMaxDialogMessage = 500;
 // The protocol queue matches replies to command_id_, so answers sent aside
 // use an ID it never reaches and their replies are dropped.
@@ -146,6 +170,7 @@ void BrowserService::HandleDialog() {
   action_rect_ = {};
   EmitAction(JAAL_BROWSER_ACTION_DISPATCHED, false);
   action_started_ = base::TimeTicks::Now();
+  StartQuietWait();
   Send(kHandleDialog, std::move(params),
        base::BindOnce(
            [](BrowserService* service, base::DictValue result) {
@@ -192,6 +217,54 @@ void BrowserService::SendAside(std::string_view method, base::DictValue params) 
     auto host = host_;
     host->DispatchProtocolMessage(this, base::as_byte_span(bytes));
   }
+}
+
+void BrowserService::StartQuietWait() {
+  quiet_ = false;
+  mutations_.reset();
+  mutations_moved_ = base::TimeTicks::Now();
+}
+
+void BrowserService::ReadMutations() {
+  auto* frame = web_contents()->GetPrimaryMainFrame();
+  if (!frame->IsRenderFrameLive()) {
+    quiet_ = true;
+    ReadTree();
+    return;
+  }
+  // weak_factory_ drops the answer once the batch finishes (Finish); a
+  // renderer that goes away answers with no value.
+  frame->ExecuteJavaScriptInIsolatedWorld(
+      std::u16string(kCountMutations),
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+          base::BindPostTaskToCurrentDefault(
+              base::BindOnce(&BrowserService::OnMutations,
+                             weak_factory_.GetWeakPtr(), document_)),
+          base::Value()),
+      ISOLATED_WORLD_ID_CHROME_INTERNAL);
+}
+
+void BrowserService::OnMutations(uint64_t document, base::Value count) {
+  if (actions_.empty()) {
+    return;
+  }
+  const auto now = base::TimeTicks::Now();
+  const std::optional<double> read = count.GetIfDouble();
+  if (document != document_ || !read) {
+    // A new document or no answer: the next read starts over.
+    StartQuietWait();
+  } else if (read != mutations_) {
+    mutations_ = read;
+    mutations_moved_ = now;
+  }
+  const auto since = action_started_.is_null() ? now : action_started_;
+  if ((read && now - mutations_moved_ >= kQuiet) || now - since >= kQuietBudget) {
+    quiet_ = true;
+    ReadTree();
+    return;
+  }
+  settle_.Start(FROM_HERE, kQuietPoll,
+                base::BindOnce(&BrowserService::ReadTree, base::Unretained(this)));
 }
 
 bool BrowserService::AwaitingRequests() const {

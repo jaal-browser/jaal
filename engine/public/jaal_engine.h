@@ -696,8 +696,9 @@ typedef struct jaal_engine_api {
   // fill (text), press (key), select (label), scroll (delta_x, delta_y), and
   // dialog (accept, text; no ref) to answer the open JavaScript dialog. A
   // batch stops with `stopped: "dialog"` and a `dialog` {type, message} when
-  // one opens. Each action settles once the requests it started finish, up
-  // to 2 s. Link nodes carry their `url`. When a thread's batch leads to
+  // one opens. Each action settles once its DOM holds still for 100 ms
+  // (600 ms budget) and the requests it started finish (2 s budget); the
+  // reply says `settle: "dom"`. Link nodes carry their `url`. When a thread's batch leads to
   // another site, the batch stops with `stopped: "left_site"` and the lease
   // ends; lease the tab again to act on the new site.
   // Each completed action adds {upsert: [node], removed: [ref]} to `diffs`.

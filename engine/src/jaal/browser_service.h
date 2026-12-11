@@ -172,6 +172,9 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   // reports before a page's first read.
   void SendAside(std::string_view method, base::DictValue params);
   void ForgetOldRequests();
+  void ReadMutations();
+  void OnMutations(uint64_t document, base::Value count);
+  void StartQuietWait();
   bool AwaitingRequests() const;
 
   uint64_t epoch_ = 0;
@@ -212,6 +215,11 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   base::TimeTicks last_input_;
   // A dialog during a screenshot cancels it; a snapshot reports the dialog.
   bool capturing_ = false;
+  // The action's DOM has stopped changing (ReadMutations), so its tree can
+  // be read. The page's mutation count and when it last moved.
+  bool quiet_ = false;
+  std::optional<double> mutations_;
+  base::TimeTicks mutations_moved_;
   // The backend node to hit-test again once the pointer move is done.
   std::optional<int> recheck_;
   // By DevTools request ID. Kept in the browser process so the settle never

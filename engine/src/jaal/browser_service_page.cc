@@ -81,7 +81,7 @@ void BrowserService::OnPageEvent(const std::string& method,
       Text(params, "type") == "beforeunload") {
     // Leaving a page the agent is on is the agent's own choice, as in Codex
     // (allowBeforeUnload) and Playwright when nobody listens.
-    AnswerDialogAside(true);
+    SendAside(kHandleDialog, base::DictValue().Set("accept", true));
   } else if (method == "Page.javascriptDialogOpening") {
     std::string message(Text(params, "message"));
     std::string clipped;
@@ -117,7 +117,9 @@ bool BrowserService::StopForDialog() {
       pending_release_ = command.params.Clone();
     }
   }
-  if (actions_.empty()) {
+  if (capturing_) {
+    Finish(JAAL_ERR_CANCELLED);
+  } else if (actions_.empty()) {
     Finish(JAAL_OK, base::DictValue()
                         .Set("nodes", base::ListValue())
                         .Set("dialog", dialog_->Clone()));
@@ -148,6 +150,8 @@ void BrowserService::HandleDialog() {
        base::BindOnce(
            [](BrowserService* service, base::DictValue result) {
              if (result.Find("error")) {
+               // Chrome has no dialog to answer, so none is open.
+               service->dialog_.reset();
                service->FinishBatch("dialog_failed");
                return;
              }
@@ -172,17 +176,17 @@ void BrowserService::DismissHiddenDialog() {
       web_contents()->GetVisibility() == content::Visibility::VISIBLE) {
     return;
   }
-  AnswerDialogAside(false);
+  SendAside(kHandleDialog, base::DictValue().Set("accept", false));
 }
 
-void BrowserService::AnswerDialogAside(bool accept) {
+void BrowserService::SendAside(std::string_view method, base::DictValue params) {
   if (!host_) {
     return;
   }
   const auto message = base::DictValue()
                            .Set("id", kAsideCommandId)
-                           .Set("method", kHandleDialog)
-                           .Set("params", base::DictValue().Set("accept", accept));
+                           .Set("method", method)
+                           .Set("params", std::move(params));
   std::string bytes;
   if (base::JSONWriter::Write(message, &bytes)) {
     auto host = host_;
@@ -197,7 +201,15 @@ bool BrowserService::AwaitingRequests() const {
   }
   return std::ranges::any_of(requests_, [this](const auto& request) {
     return request.second >= action_started_ &&
-           request.second - action_started_ <= kRequestWindow;
+           request.second - last_input_ <= kRequestWindow;
+  });
+}
+
+void BrowserService::ForgetOldRequests() {
+  // Long polls and requests that outlived a pause never report finishing.
+  const auto oldest = base::TimeTicks::Now() - kRequestBudget;
+  std::erase_if(requests_, [oldest](const auto& request) {
+    return request.second < oldest;
   });
 }
 

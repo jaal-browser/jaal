@@ -13,6 +13,7 @@
 #include "content/public/browser/host_zoom_map.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
+#include "jaal/agent_overlay.h"
 #include "jaal/browser_request_guard.h"
 #include "jaal/browser_service_protocol.h"
 #include "third_party/blink/public/common/page/page_zoom.h"
@@ -34,6 +35,11 @@ void BrowserService::NextAction() {
     return;
   }
   action_document_ = tree_document_;
+  // Each action gets the whole timeout. With up to 2 s of request waits per
+  // action, a long batch would otherwise time out and end the lease.
+  if (timeout_.IsRunning()) {
+    timeout_.Reset();
+  }
   const auto& action = actions_[action_index_];
   // An open dialog blocks the page and any tab checks, so answering it
   // skips CheckAction; HandleDialog checks the lease itself.
@@ -368,7 +374,9 @@ void BrowserService::RunCommands() {
   if (!action_dispatched_) {
     EmitAction(JAAL_BROWSER_ACTION_DISPATCHED, false);
     action_started_ = base::TimeTicks::Now();
+    ForgetOldRequests();
   }
+  last_input_ = base::TimeTicks::Now();
   Send(command.method, std::move(command.params),
        base::BindOnce(
            [](BrowserService* service, base::DictValue result) {
@@ -379,6 +387,26 @@ void BrowserService::RunCommands() {
              service->RunCommands();
            },
            base::Unretained(this)));
+}
+
+void BrowserService::EmitAction(jaal_browser_action_phase phase, bool ok) {
+  const auto& type = actions_[action_index_].type;
+  const auto kind = type == "click" ? JAAL_BROWSER_ACTION_CLICK :
+      type == "fill" ? JAAL_BROWSER_ACTION_FILL :
+      type == "select" ? JAAL_BROWSER_ACTION_SELECT :
+      type == "press" || type == "dialog" ? JAAL_BROWSER_ACTION_PRESS :
+      // A hover is pointer input with no click, which the live view draws
+      // like a scroll: the target's box with no press.
+      JAAL_BROWSER_ACTION_SCROLL;
+  const auto rect = kind == JAAL_BROWSER_ACTION_PRESS ? jaal_rect{} : action_rect_;
+  lease_event_.Run({.kind = JAAL_EVENT_BROWSER_ACTION, .lease_epoch = epoch_,
+                    .action_kind = kind, .action_phase = phase,
+                    .action_rect = rect, .action_ok = static_cast<uint8_t>(ok)});
+  action_dispatched_ = phase == JAAL_BROWSER_ACTION_DISPATCHED;
+  if (action_dispatched_ && overlay_ && rect.width > 0 && rect.height > 0) {
+    overlay_->Target(rect, kind == JAAL_BROWSER_ACTION_CLICK, false);
+    UpdateOverlay();
+  }
 }
 
 }  // namespace jaal

@@ -167,9 +167,11 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   bool StopForDialog();
   void HandleDialog();
   void DismissHiddenDialog();
-  // Answers the open dialog outside the one-command protocol queue, whose
-  // pending input reply the dialog is blocking.
-  void AnswerDialogAside(bool accept);
+  // Sends a command outside the one-command protocol queue: answering a
+  // dialog that blocks the queue's pending input reply, or turning on dialog
+  // reports before a page's first read.
+  void SendAside(std::string_view method, base::DictValue params);
+  void ForgetOldRequests();
   bool AwaitingRequests() const;
 
   uint64_t epoch_ = 0;
@@ -204,17 +206,22 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   base::ListValue diffs_;
   jaal_rect action_rect_{};
   bool action_dispatched_ = false;
-  // When the current action's first input went out. Requests that start
-  // soon after it hold the settle (AwaitingRequests).
+  // Requests that start between the action's first input and just after its
+  // last hold the settle (AwaitingRequests).
   base::TimeTicks action_started_;
+  base::TimeTicks last_input_;
+  // A dialog during a screenshot cancels it; a snapshot reports the dialog.
+  bool capturing_ = false;
   // The backend node to hit-test again once the pointer move is done.
   std::optional<int> recheck_;
-  // In-flight requests by DevTools request ID, with when each started.
+  // By DevTools request ID. Kept in the browser process so the settle never
+  // has to read the page.
   std::map<std::string, base::TimeTicks, std::less<>> requests_;
   // A main-frame navigation to another site is under way. A thread's lease
   // ends when it commits, and the running batch stops with "left_site".
   bool leaving_ = false;
-  // The open JavaScript dialog: {type, message, origin}.
+  // {type, message, origin}. While it's open the page can't take input, so
+  // every action but the answer stops.
   std::optional<base::DictValue> dialog_;
   // A click's mouse release a dialog cut off. It goes out once the dialog
   // is answered, so the page doesn't treat the next click as a drag.

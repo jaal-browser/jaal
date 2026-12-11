@@ -12,6 +12,7 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "jaal/browser_request_guard.h"
+#include "jaal/browser_service_protocol.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "ui/gfx/geometry/rect.h"
@@ -132,6 +133,7 @@ jaal_status BrowserService::Resume(uint64_t epoch, uint64_t new_epoch) {
       return JAAL_ERR_DENIED;
     }
     host_ = std::move(host);
+    SendAside(browser_service_protocol::kEnablePage, {});
     capturer_ = web_contents()->IncrementCapturerCount(
         web_contents()->GetViewBounds().size(), /*stay_hidden=*/true,
         /*stay_awake=*/true, /*is_activity=*/false);

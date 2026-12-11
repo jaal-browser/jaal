@@ -105,6 +105,9 @@ jaal_status BrowserService::Start(uint64_t epoch,
     initial_url_ = GURL();
     return JAAL_ERR_DENIED;
   }
+  // A page that alerts while it loads blocks the renderer before the first
+  // read could turn this on.
+  SendAside(kEnablePage, {});
   epoch_ = epoch;
   lease_event_ = std::move(event);
   approval_event_ = std::move(approval_event);
@@ -262,6 +265,7 @@ jaal_status BrowserService::Screenshot(uint64_t epoch, Reply reply) {
     return JAAL_ERR_DENIED;
   }
   Begin(std::move(reply));
+  capturing_ = true;
   Send(kScreenshot,
        base::DictValue()
            .Set("format", "png")
@@ -378,6 +382,7 @@ void BrowserService::Finish(jaal_status status, base::DictValue result) {
   action_index_ = 0;
   action_dispatched_ = false;
   action_started_ = base::TimeTicks();
+  capturing_ = false;
   recheck_.reset();
   diffs_ = base::ListValue();
   if (reply_) {
@@ -428,6 +433,11 @@ void BrowserService::ReleaseSession() {
   }
   capturer_.RunAndReset();
   ax_enabled_ = false;
+  // Detached, the service hears neither the dialog closing nor the
+  // requests finishing.
+  dialog_.reset();
+  pending_release_.reset();
+  requests_.clear();
 }
 
 void BrowserService::EndLease(jaal_status status) {
@@ -435,7 +445,8 @@ void BrowserService::EndLease(jaal_status status) {
     return;
   }
   const uint64_t epoch = epoch_;
-  if (leaving_ && !actions_.empty()) {
+  // DENIED: PrimaryPageChanged saw the page commit on another site.
+  if (leaving_ && status == JAAL_ERR_DENIED && !actions_.empty()) {
     FinishBatch("left_site");
   }
   leaving_ = false;
@@ -776,26 +787,6 @@ void BrowserService::OnTree(uint64_t document, base::DictValue result) {
   EmitAction(JAAL_BROWSER_ACTION_SETTLED, true);
   ++action_index_;
   NextAction();
-}
-
-void BrowserService::EmitAction(jaal_browser_action_phase phase, bool ok) {
-  const auto& type = actions_[action_index_].type;
-  const auto kind = type == "click" ? JAAL_BROWSER_ACTION_CLICK :
-      type == "fill" ? JAAL_BROWSER_ACTION_FILL :
-      type == "select" ? JAAL_BROWSER_ACTION_SELECT :
-      type == "press" || type == "dialog" ? JAAL_BROWSER_ACTION_PRESS :
-      // A hover is pointer input with no click, which the live view draws
-      // like a scroll: the target's box with no press.
-      JAAL_BROWSER_ACTION_SCROLL;
-  const auto rect = kind == JAAL_BROWSER_ACTION_PRESS ? jaal_rect{} : action_rect_;
-  lease_event_.Run({.kind = JAAL_EVENT_BROWSER_ACTION, .lease_epoch = epoch_,
-                    .action_kind = kind, .action_phase = phase,
-                    .action_rect = rect, .action_ok = static_cast<uint8_t>(ok)});
-  action_dispatched_ = phase == JAAL_BROWSER_ACTION_DISPATCHED;
-  if (action_dispatched_ && overlay_ && rect.width > 0 && rect.height > 0) {
-    overlay_->Target(rect, kind == JAAL_BROWSER_ACTION_CLICK, false);
-    UpdateOverlay();
-  }
 }
 
 }  // namespace jaal

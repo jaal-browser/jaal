@@ -111,9 +111,10 @@ typedef enum jaal_event_kind {
   // 1.21. The leased tab has a request awaiting user approval. `url`
   // contains a JSON summary. `tab` and `lease_epoch` identify the lease.
   // From 1.31 `kind` says what waits: "request" for a write, "download" for a
-  // file the agent's page would save, with `file` {name, size?, type, host}.
+  // file the agent's page would save, with `file` {name, size?, type, host},
+  // and "upload" for files it asks for, with `upload` {multiple, accept}.
   // An `outcome` means nothing waits: "timed_out" for the ID of an earlier
-  // event, or "refused" for a file that was never held, with `reason`
+  // event, or "refused" for files that were never held, with `reason`
   // "program" or "unavailable".
   JAAL_EVENT_BROWSER_APPROVAL = 27,
   // 1.24. `active` is 1

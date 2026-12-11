@@ -42,6 +42,7 @@ impl Engine {
         let before_adblock = std::mem::offset_of!(sys::jaal_engine_api, adblock_get);
         let before_sub_profiles = std::mem::offset_of!(sys::jaal_engine_api, sub_profile_open);
         let before_fill_value = std::mem::offset_of!(sys::jaal_engine_api, vault_fill_value);
+        let before_uploads = std::mem::offset_of!(sys::jaal_engine_api, browser_upload_supply);
         if major != ABI_MAJOR || table_size < before_imports {
             return Err(Error::Unsupported);
         }
@@ -52,7 +53,9 @@ impl Engine {
             // Preserve the complete older prefix and leave new calls absent. Engine
             // handles share the resulting table for the lifetime of the process.
             let mut old = Box::<sys::jaal_engine_api>::default();
-            let prefix = if table_size >= before_sub_profiles {
+            let prefix = if table_size >= before_uploads {
+                before_uploads
+            } else if table_size >= before_sub_profiles {
                 before_sub_profiles
             } else if table_size >= before_fill_value {
                 before_fill_value

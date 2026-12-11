@@ -48,6 +48,10 @@ jaal_status ApiBrowserLeaseStart(jaal_handle tab, uint64_t* out_epoch);
 jaal_status ApiBrowserLeaseStartGuarded(jaal_handle tab, uint64_t* out_epoch);
 jaal_status ApiBrowserApprovalResolve(jaal_handle tab, uint64_t epoch,
                                       const char* request_id, uint8_t approve);
+jaal_status ApiBrowserUploadSupply(jaal_handle tab, uint64_t epoch,
+                                   const char* request_id,
+                                   const char* paths_json,
+                                   jaal_browser_reply reply, void* user_data);
 jaal_status ApiBrowserOpenLeased(jaal_handle window, const char* url,
                                  jaal_handle* out_tab, uint64_t* out_epoch);
 jaal_status ApiBrowserLeaseEnd(jaal_handle tab, uint64_t epoch);
@@ -309,6 +313,10 @@ class Engine : public TabStripModelObserver,
                                 jaal_browser_reply reply, void* user_data);
   jaal_status BrowserApprovalResolve(jaal_handle tab, uint64_t epoch,
                                       const char* request_id, bool approve);
+  jaal_status BrowserUploadSupply(jaal_handle tab, uint64_t epoch,
+                                  const char* request_id,
+                                  const char* paths_json,
+                                  jaal_browser_reply reply, void* user_data);
   jaal_status BrowserOpenLeased(jaal_handle window, const char* url,
                                 jaal_handle* out_tab, uint64_t* out_epoch);
   jaal_status VaultListAccounts(jaal_handle tab, uint64_t epoch, char* json,

@@ -2697,11 +2697,11 @@ constexpr jaal_engine_api kApi = {
     .vault_fill_value = &ApiVaultFillValue,
     .sub_profile_open = &ApiSubProfileOpen,
     .sub_profile_close = &ApiSubProfileClose,
+    .browser_upload_supply = &ApiBrowserUploadSupply,
 };
 
 // ABI 1.0 ends before the first call added in 1.1.
-constexpr uint32_t kFirstApiSize =
-    offsetof(jaal_engine_api, set_shortcut_filter);
+constexpr uint32_t kFirstApiSize = offsetof(jaal_engine_api, set_shortcut_filter);
 
 }  // namespace
 

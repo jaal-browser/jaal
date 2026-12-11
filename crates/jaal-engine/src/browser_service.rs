@@ -5,6 +5,7 @@ pub(crate) const ABI_MINOR: u32 = 16;
 pub(crate) const GUARDED_ABI_MINOR: u32 = 21;
 pub(crate) const LIVE_VIEW_ABI_MINOR: u32 = 27;
 pub(crate) const OPENER_ABI_MINOR: u32 = 30;
+const UPLOAD_ABI_MINOR: u32 = 31;
 
 /// Colors are ARGB. The engine copies the UTF-8 label before returning.
 #[derive(Debug, Clone, Copy)]
@@ -50,6 +51,14 @@ pub struct BrowserAction {
 pub struct BrowserLease {
     pub tab: Tab,
     pub epoch: u64,
+}
+
+/// What became of the files given to a held upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UploadOutcome {
+    Supplied,
+    /// One isn't there or is a folder. The upload is still held.
+    MissingFile,
 }
 
 type Reply = Box<dyn FnOnce(Result<Value, Error>)>;
@@ -128,6 +137,48 @@ impl Engine {
                 u8::from(approve),
             )
         })
+    }
+
+    /// Give a held upload the files the user chose for it, as absolute paths.
+    /// An agent must never name one. Cancel an upload instead with
+    /// [`Engine::browser_approval_resolve`] and `false`.
+    pub fn browser_upload_supply(
+        &self,
+        lease: BrowserLease,
+        request_id: &str,
+        files: &[String],
+        reply: impl FnOnce(Result<UploadOutcome, Error>) + 'static,
+    ) -> Result<(), Error> {
+        let api = self.browser_api()?;
+        if api.abi_minor < UPLOAD_ABI_MINOR {
+            return Err(Error::Unsupported);
+        }
+        let supply = api.browser_upload_supply.ok_or(Error::Unsupported)?;
+        let request_id = CString::new(request_id).map_err(|_| Error::Invalid)?;
+        let files = CString::new(Value::from(files).to_string()).map_err(|_| Error::Invalid)?;
+        send(
+            move |result| {
+                reply(result.and_then(|value| match value["status"].as_str() {
+                    Some("supplied") => Ok(UploadOutcome::Supplied),
+                    Some("missing_file") => Ok(UploadOutcome::MissingFile),
+                    _ => Err(Error::Internal),
+                }));
+            },
+            |user_data| {
+                // SAFETY: both strings live through the call, and `send` keeps
+                // the reply until the engine answers.
+                unsafe {
+                    supply(
+                        lease.tab.raw(),
+                        lease.epoch,
+                        request_id.as_ptr(),
+                        files.as_ptr(),
+                        Some(on_reply),
+                        user_data,
+                    )
+                }
+            },
+        )
     }
 
     /// Release an active or paused lease.

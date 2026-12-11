@@ -202,6 +202,30 @@ jaal_status Engine::BrowserScreenshot(jaal_handle tab,
                  : JAAL_ERR_GONE;
 }
 
+jaal_status Engine::BrowserUploadSupply(jaal_handle tab,
+                                        uint64_t epoch,
+                                        const char* request_id,
+                                        const char* paths_json,
+                                        jaal_browser_reply reply,
+                                        void* user_data) {
+  if (!request_id || !paths_json || !reply) {
+    return JAAL_ERR_INVALID;
+  }
+  auto* service = BrowserServiceForTab(tab);
+  return service ? service->SupplyFiles(epoch, request_id, paths_json,
+                                        BrowserReply(reply, user_data))
+                 : JAAL_ERR_GONE;
+}
+
+jaal_status ApiBrowserUploadSupply(jaal_handle tab, uint64_t epoch,
+                                   const char* request_id,
+                                   const char* paths_json,
+                                   jaal_browser_reply reply, void* user_data) {
+  ScopedApiCall call;
+  return Engine::Get().BrowserUploadSupply(tab, epoch, request_id, paths_json,
+                                           reply, user_data);
+}
+
 jaal_status ApiBrowserLeaseStart(jaal_handle tab, uint64_t* out_epoch) {
   ScopedApiCall call;
   return Engine::Get().BrowserLeaseStart(tab, out_epoch);

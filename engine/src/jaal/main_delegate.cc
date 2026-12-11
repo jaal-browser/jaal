@@ -199,6 +199,8 @@ std::optional<int> JaalMainDelegate::BasicStartupComplete() {
     g_jaal_should_record_closed_window = &ShouldRecordClosedWindow;
     g_jaal_navigation_throttle = &RegisterBrowserApprovalNavigation;
     content::g_jaal_hold_download = &HoldAgentDownload;
+    g_jaal_run_file_chooser = &RunAgentFileChooser;
+    g_jaal_refuse_file_picker = &RefuseAgentFilePicker;
     g_jaal_autoplay_flags = &AutoplayFlagsForNavigation;
     g_jaal_add_component_extensions = &AddBundledExtension;
   }

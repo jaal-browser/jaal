@@ -13,8 +13,10 @@
 #include <vector>
 
 #include "base/containers/span.h"
+#include "base/files/file_path.h"
 #include "base/functional/callback.h"
 #include "base/functional/callback_helpers.h"
+#include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
@@ -30,6 +32,7 @@
 namespace jaal {
 
 class BrowserRequestGuard;
+class FileRequest;
 class JaalAgentOverlay;
 
 // A single lease and its in-process page session. WebContents owns the
@@ -69,6 +72,12 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   // browser_service_approvals.cc: everything that waits for the user's answer.
   // False when nobody can be asked; `decision` is dropped without running.
   bool HoldApproval(base::DictValue request, ApprovalDecision decision);
+  // Asks for files instead, which SupplyFiles gives to the page.
+  bool HoldUpload(base::DictValue request, scoped_refptr<FileRequest> files);
+  // Gives a held upload the files the user chose for it. `paths` is a JSON
+  // array of absolute paths.
+  jaal_status SupplyFiles(uint64_t epoch, std::string_view id,
+                          std::string_view paths, Reply reply);
   // Tells the app about something the agent started that was never held.
   void ReportRefused(base::DictValue request, std::string_view reason);
   jaal_status ResolveApproval(uint64_t epoch, std::string_view id,
@@ -131,6 +140,8 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   };
   struct PendingApproval {
     ApprovalDecision decision;
+    // For an upload, which takes files instead of an approval.
+    scoped_refptr<FileRequest> files;
     base::OneShotTimer timeout;
   };
   using ProtocolReply = base::OnceCallback<void(base::DictValue)>;
@@ -176,6 +187,13 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   // Ends a lease on such a tab unless it still waits for the user.
   void EndUnopened();
   base::DictValue Describe(base::DictValue request);
+  bool Hold(base::DictValue request, ApprovalDecision decision,
+            scoped_refptr<FileRequest> files);
+  // Removes a held request. The caller answers it.
+  std::unique_ptr<PendingApproval> Take(std::string_view id);
+  void OnFilesChecked(uint64_t epoch, std::string id,
+                      std::vector<base::FilePath> files, Reply reply,
+                      bool found);
   void EmitAction(jaal_browser_action_phase phase, bool ok);
   void ReadChanges(bool baseline, Reply reply = {});
   void OnChanges(uint64_t epoch, uint64_t document, Reply reply,

@@ -1041,10 +1041,20 @@ pub struct jaal_engine_api {
     >,
     pub sub_profile_close:
         ::core::option::Option<unsafe extern "C" fn(window: jaal_handle) -> jaal_status>,
+    pub browser_upload_supply: ::core::option::Option<
+        unsafe extern "C" fn(
+            tab: jaal_handle,
+            epoch: u64,
+            request_id: *const ::core::ffi::c_char,
+            paths_json: *const ::core::ffi::c_char,
+            reply: jaal_browser_reply,
+            user_data: *mut ::core::ffi::c_void,
+        ) -> jaal_status,
+    >,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of jaal_engine_api"][::core::mem::size_of::<jaal_engine_api>() - 712usize];
+    ["Size of jaal_engine_api"][::core::mem::size_of::<jaal_engine_api>() - 720usize];
     ["Alignment of jaal_engine_api"][::core::mem::align_of::<jaal_engine_api>() - 8usize];
     ["Offset of field: jaal_engine_api::struct_size"]
         [::core::mem::offset_of!(jaal_engine_api, struct_size) - 0usize];
@@ -1226,6 +1236,8 @@ const _: () = {
         [::core::mem::offset_of!(jaal_engine_api, sub_profile_open) - 696usize];
     ["Offset of field: jaal_engine_api::sub_profile_close"]
         [::core::mem::offset_of!(jaal_engine_api, sub_profile_close) - 704usize];
+    ["Offset of field: jaal_engine_api::browser_upload_supply"]
+        [::core::mem::offset_of!(jaal_engine_api, browser_upload_supply) - 712usize];
 };
 pub type jaal_engine_get_api_fn = ::core::option::Option<
     unsafe extern "C" fn(abi_major: u32, struct_size: u32) -> *const jaal_engine_api,

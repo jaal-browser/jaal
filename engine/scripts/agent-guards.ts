@@ -1,10 +1,10 @@
 // The agent-guard steps of check-browser-service.ts: what a leased tab may
-// write, with several tabs of one site leased at once, and what it may save
-// to the user's disk. The pages live on
+// write, with several tabs of one site leased at once, what it may save to
+// the user's disk and how it gets files from there. The pages live on
 // http://localhost, away from the rest of the check on 127.0.0.1, so the
 // two share no service worker. crates/jaal-ui/src/agent_guard_check.rs runs
 // each command.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { record, waitFor } from "./accept";
 
@@ -12,6 +12,7 @@ type Answer = { ok?: unknown; error?: string };
 type Approval = {
   id: string; kind: string; path: string; method: string; url: string; worker?: string;
   fields: { name: string; value: string }[];
+  upload?: { multiple: boolean; accept: string[] };
   file?: { name: string; size?: number; type: string; host: string };
   outcome?: string; reason?: string;
 };
@@ -30,6 +31,10 @@ const page = (tab: string) => `<!doctype html><title>Agent page ${tab}</title>
   <button id="later">Save later</button>
   <button id="worker">Save in worker</button>
   <button onclick="this.textContent = 'Marked'">Mark</button>
+  <button id="attach">Attach a file</button>
+  <button id="attach-folder">Attach a folder</button>
+  <input id="file" type="file" accept=".txt,text/plain" hidden>
+  <input id="folder" type="file" webkitdirectory hidden>
   <a href="/agents/file/report.txt?token=secret">Get report</a>
   <a href="/agents/file/second.txt">Get second</a>
   <a href="/agents/file/setup.exe">Get setup</a>
@@ -43,6 +48,13 @@ const page = (tab: string) => `<!doctype html><title>Agent page ${tab}</title>
     const viaWorker = async name => (await navigator.serviceWorker.ready).active.postMessage(name);
     document.querySelector("#later").onclick = () => setTimeout(write, 1500, "late");
     document.querySelector("#worker").onclick = () => viaWorker("shared");
+    for (const [button, input] of [["#attach", "#file"], ["#attach-folder", "#folder"]]) {
+      const chooser = document.querySelector(input);
+      document.querySelector(button).onclick = () => chooser.click();
+      chooser.oncancel = () => fetch("/agents/attached?text=cancelled");
+      chooser.onchange = async () => fetch("/agents/attached?" + new URLSearchParams({
+        text: chooser.files[0].name + ": " + await chooser.files[0].text()}));
+    }
     void (async () => {
       for (;;) {
         const next = await (await fetch("/agents/next?tab=${tab}")).text();
@@ -74,10 +86,16 @@ export class AgentGuards {
   private readonly results = new Map<string, boolean>();
   private readonly queued = new Map<string, string>();
   private readonly fetched = new Set<string>();
+  private readonly attached: string[] = [];
 
   /// `lines` gives the log lines that start with a prefix, without it.
-  /// The browser saves downloads in `folder`.
-  constructor(private readonly lines: (prefix: string) => string[], private readonly folder: string) {}
+  /// The browser saves downloads in `folder`. `dialogs` counts the native
+  /// dialogs it has open.
+  constructor(
+    private readonly lines: (prefix: string) => string[],
+    private readonly folder: string,
+    private readonly dialogs: () => number,
+  ) {}
 
   /// The fixture's answer for a path of this check, or nothing.
   respond(request: Request): Promise<Response> | Response | undefined {
@@ -106,6 +124,9 @@ export class AgentGuards {
       case "/agents/result":
         this.results.set(query("name"), query("ok") === "true");
         return new Response(null, { status: 204 });
+      case "/agents/attached":
+        this.attached.push(query("text"));
+        return new Response(null, { status: 204 });
       default: return undefined;
     }
   }
@@ -114,6 +135,7 @@ export class AgentGuards {
     const site = `http://localhost:${port}`;
     await this.writesOfOneSite(site);
     await this.downloads(site);
+    await this.uploads(site);
   }
 
   private async writesOfOneSite(site: string) {
@@ -210,6 +232,55 @@ export class AgentGuards {
     await Bun.sleep(1_500);
     record("agent downloads: one the page starts after the lease is dropped, since nobody can be asked",
       !this.saved().some((name) => name.startsWith("later")), this.saved().join(", "));
+  }
+
+  private async uploads(site: string) {
+    await this.command({ do: "open", tab: "form", url: `${site}/agents/page?tab=form` });
+    await this.untilReadable("form");
+    // The stand-in for what the user picks on the card.
+    const chosen = join(this.folder, "..", "check-cv.txt");
+    writeFileSync(chosen, "the user's file");
+
+    const first = await this.askForFile("Attach a file", 0);
+    await Bun.sleep(1_000);
+    const open = this.dialogs();
+    record("agent uploads: the file request reaches the user and no file dialog opens",
+      first.kind === "upload" && first.upload?.multiple === false &&
+      first.upload.accept.join() === ".txt,text/plain" && open === 0 && this.attached.length === 0,
+      JSON.stringify({ first, open }));
+    const id = first.id;
+    const approved = await this.command({ do: "resolve", tab: "form", id, approve: true });
+    const relative = await this.command({ do: "supply", tab: "form", id, files: ["check-cv.txt"] });
+    const two = await this.command({ do: "supply", tab: "form", id, files: [chosen, chosen] });
+    const missing = await this.command({ do: "supply", tab: "form", id, files: [chosen + ".gone"] });
+    record("agent uploads: a bare yes, a relative path, a second file and a missing one all leave it held",
+      [approved, relative, two].every((answer) => answer.error === "Invalid") && missing.ok === "MissingFile" &&
+      this.attached.length === 0, JSON.stringify({ approved, relative, two, missing }));
+    const supplied = await this.command({ do: "supply", tab: "form", id, files: [chosen] });
+    await waitFor("the page to read the supplied file", 15_000, () => this.attached.length === 1);
+    record("agent uploads: the page gets the file the user chose",
+      supplied.ok === "Supplied" && this.attached[0] === "check-cv.txt: the user's file", this.attached[0] ?? "");
+
+    const second = await this.askForFile("Attach a file", 1);
+    await this.command({ do: "resolve", tab: "form", id: second.id, approve: false });
+    await waitFor("the cancelled file request", 15_000, () => this.attached.length === 2);
+    record("agent uploads: a cancelled one gives the page nothing",
+      this.attached[1] === "cancelled", this.attached[1] ?? "");
+    const folder = await this.askForFile("Attach a folder", 2);
+    await Bun.sleep(1_000);
+    record("agent uploads: a whole folder is refused without a dialog",
+      folder.outcome === "refused" && folder.reason === "unavailable" && this.dialogs() === 0,
+      JSON.stringify(folder));
+    await this.command({ do: "end", tab: "form" });
+  }
+
+  /// Clicks a button that opens a file chooser and waits for the upload
+  /// event after the `before` ones already seen.
+  private async askForFile(name: string, before: number): Promise<Approval> {
+    await this.command({ do: "click", tab: "form", name });
+    return waitFor(`the upload request from ${name}`, 20_000, () =>
+      this.lines("agent approval form ").map((text) => JSON.parse(text) as Approval)
+        .filter((approval) => approval.kind === "upload")[before]);
   }
 
   private async startDownload(tab: string, link: string, file: string): Promise<Approval> {

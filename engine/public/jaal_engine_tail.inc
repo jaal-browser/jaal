@@ -91,3 +91,15 @@
   // asking its pages and deletes its data, as closing its last window does.
   jaal_status (*sub_profile_open)(jaal_handle window, jaal_handle* out_window);
   jaal_status (*sub_profile_close)(jaal_handle window);
+
+  // 1.31. Gives the page the files the user chose for the held upload
+  // `request_id`, from a JAAL_EVENT_BROWSER_APPROVAL of kind "upload".
+  // `paths_json` is a JSON array of absolute UTF-8 paths: one, or up to 100
+  // when the event's `upload.multiple` is true. Never pass a path an agent
+  // named. Replies {"status": "supplied" or "missing_file"}; the request stays
+  // held after "missing_file". browser_approval_resolve with 0 cancels an
+  // upload, and answers JAAL_ERR_INVALID to 1.
+  jaal_status (*browser_upload_supply)(jaal_handle tab, uint64_t epoch,
+                                       const char* request_id,
+                                       const char* paths_json,
+                                       jaal_browser_reply reply, void* user_data);

@@ -2,10 +2,15 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
+#include "base/files/file.h"
+#include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/task/single_thread_task_runner.h"
+#include "base/task/thread_pool.h"
 #include "base/uuid.h"
 #include "jaal/agent_files.h"
 #include "jaal/agent_overlay.h"
@@ -45,6 +50,21 @@ base::DictValue BrowserService::Describe(base::DictValue request) {
 
 bool BrowserService::HoldApproval(base::DictValue request,
                                   ApprovalDecision decision) {
+  return Hold(std::move(request), std::move(decision), nullptr);
+}
+
+bool BrowserService::HoldUpload(base::DictValue request,
+                                scoped_refptr<FileRequest> files) {
+  auto cancel =
+      base::BindOnce([](scoped_refptr<FileRequest> files, bool) {
+        files->Cancel();
+      }, files);
+  return Hold(std::move(request), std::move(cancel), std::move(files));
+}
+
+bool BrowserService::Hold(base::DictValue request,
+                          ApprovalDecision decision,
+                          scoped_refptr<FileRequest> files) {
   if (!epoch_ || !approval_event_ || approvals_.size() >= 32 ||
       !request_guard_ || !request_guard_->Ready()) {
     return false;
@@ -60,6 +80,7 @@ bool BrowserService::HoldApproval(base::DictValue request,
   }
   auto approval = std::make_unique<PendingApproval>();
   approval->decision = std::move(decision);
+  approval->files = std::move(files);
   approval->timeout.Start(
       FROM_HERE, base::Minutes(10),
       base::BindOnce(
@@ -111,11 +132,11 @@ jaal_status BrowserService::ResolveApproval(uint64_t epoch,
   if (found == approvals_.end()) {
     return JAAL_ERR_GONE;
   }
-  auto decision = std::move(found->second->decision);
-  approvals_.erase(found);
-  if (overlay_ && approvals_.empty()) {
-    overlay_->Target(action_rect_, false, false);
+  // Only SupplyFiles can say yes to an upload.
+  if (approve && found->second->files) {
+    return JAAL_ERR_INVALID;
   }
+  auto decision = std::move(Take(id)->decision);
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE,
       base::BindOnce(
@@ -129,6 +150,89 @@ jaal_status BrowserService::ResolveApproval(uint64_t epoch,
           },
           approval_weak_factory_.GetWeakPtr(), epoch, approve, std::move(decision)));
   return JAAL_OK;
+}
+
+std::unique_ptr<BrowserService::PendingApproval> BrowserService::Take(
+    std::string_view id) {
+  const auto found = approvals_.find(id);
+  auto approval = std::move(found->second);
+  approvals_.erase(found);
+  if (overlay_ && approvals_.empty()) {
+    overlay_->Target(action_rect_, false, false);
+  }
+  return approval;
+}
+
+jaal_status BrowserService::SupplyFiles(uint64_t epoch,
+                                        std::string_view id,
+                                        std::string_view paths,
+                                        Reply reply) {
+  if (!epoch_ || epoch != epoch_) {
+    return JAAL_ERR_GONE;
+  }
+  const auto held = approvals_.find(id);
+  if (held == approvals_.end()) {
+    return JAAL_ERR_GONE;
+  }
+  constexpr size_t kMaxFiles = 100;
+  const auto json = base::JSONReader::Read(paths, base::JSON_PARSE_RFC);
+  const auto* list = json ? json->GetIfList() : nullptr;
+  if (!held->second->files || !list || list->empty() ||
+      list->size() > (held->second->files->multiple() ? kMaxFiles : 1)) {
+    return JAAL_ERR_INVALID;
+  }
+  std::vector<base::FilePath> files;
+  for (const auto& item : *list) {
+    const auto* path = item.GetIfString();
+    files.push_back(path ? base::FilePath::FromUTF8Unsafe(*path)
+                         : base::FilePath());
+    if (!files.back().IsAbsolute() || files.back().ReferencesParent()) {
+      return JAAL_ERR_INVALID;
+    }
+  }
+  auto check = base::BindOnce(
+      [](const std::vector<base::FilePath>& files) {
+        return std::ranges::all_of(files, [](const base::FilePath& file) {
+          base::File::Info info;
+          return base::GetFileInfo(file, &info) && !info.is_directory;
+        });
+      },
+      files);
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+      std::move(check),
+      base::BindOnce(
+          [](base::WeakPtr<BrowserService> service, uint64_t epoch,
+             std::string id, std::vector<base::FilePath> files, Reply reply,
+             bool found) {
+            if (service) {
+              service->OnFilesChecked(epoch, std::move(id), std::move(files),
+                                      std::move(reply), found);
+            } else {
+              std::move(reply).Run(JAAL_ERR_GONE, {});
+            }
+          },
+          approval_weak_factory_.GetWeakPtr(), epoch, std::string(id),
+          std::move(files), std::move(reply)));
+  return JAAL_OK;
+}
+
+void BrowserService::OnFilesChecked(uint64_t epoch,
+                                    std::string id,
+                                    std::vector<base::FilePath> files,
+                                    Reply reply,
+                                    bool found) {
+  // The lease or the request can end while the disk answers.
+  if (!epoch_ || epoch != epoch_ || !approvals_.contains(id)) {
+    std::move(reply).Run(JAAL_ERR_GONE, {});
+    return;
+  }
+  if (!found) {
+    std::move(reply).Run(JAAL_OK, R"({"status":"missing_file"})");
+    return;
+  }
+  Take(id)->files->Supply(files);
+  std::move(reply).Run(JAAL_OK, R"({"status":"supplied"})");
 }
 
 bool BrowserService::AgentDrives(base::TimeDelta grace) const {

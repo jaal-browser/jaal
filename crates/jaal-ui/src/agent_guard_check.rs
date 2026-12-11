@@ -107,6 +107,18 @@ impl AgentGuardCheck {
                     .browser_approval_resolve(lease, text("id")?, approve)?;
                 return Ok(Some(json!("resolved")));
             }
+            Some("supply") => {
+                let files = command["files"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|file| file.as_str().map(str::to_owned))
+                    .collect::<Vec<_>>();
+                self.engine
+                    .browser_upload_supply(lease, text("id")?, &files, move |result| {
+                        answer(number, &result.map(|outcome| json!(format!("{outcome:?}"))));
+                    })?;
+            }
             Some("end") => {
                 self.engine.browser_lease_end(lease)?;
                 return Ok(Some(json!("ended")));

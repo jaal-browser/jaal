@@ -19,6 +19,7 @@
 #include "components/download/public/common/download_interrupt_reasons.h"
 #include "components/prefs/pref_service.h"
 #include "components/safe_browsing/content/common/file_type_policies.h"
+#include "content/public/browser/file_select_listener.h"
 #include "content/public/browser/global_routing_id.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_handle.h"
@@ -28,6 +29,7 @@
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "net/base/filename_util.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
+#include "third_party/blink/public/mojom/choosers/file_chooser.mojom.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/text/bytes_formatting.h"
 #include "url/gurl.h"
@@ -176,9 +178,84 @@ base::DictValue DescribeDownload(const download::DownloadCreateInfo& info,
       .Set("file", std::move(file));
 }
 
+Owner OwnerOfFrame(content::RenderFrameHost& frame) {
+  auto* contents = content::WebContents::FromRenderFrameHost(&frame);
+  // The user's own click on a page ends the agent's turn at once, so a file
+  // dialog they open has no grace time.
+  return contents ? OwnerOf(*contents->GetOutermostWebContents(),
+                            base::TimeDelta())
+                  : Owner{};
+}
+
+base::DictValue DescribeUpload(content::RenderFrameHost& frame,
+                               const blink::mojom::FileChooserParams& params) {
+  constexpr size_t kMaxTypes = 16;
+  constexpr size_t kMaxTypeSize = 100;
+  base::ListValue accept;
+  std::string accepts;
+  for (const auto& type : params.accept_types) {
+    std::string clipped;
+    base::TruncateUTF8ToByteSize(base::UTF16ToUTF8(type), kMaxTypeSize,
+                                 &clipped);
+    if (!clipped.empty() && accept.size() < kMaxTypes) {
+      accepts += (accepts.empty() ? "" : ", ") + clipped;
+      accept.Append(std::move(clipped));
+    }
+  }
+  const bool multiple =
+      params.mode == blink::mojom::FileChooserParams::Mode::kOpenMultiple;
+  auto fields = base::ListValue().Append(
+      Field("Files", multiple ? "One or more" : "One"));
+  if (!accepts.empty()) {
+    fields.Append(Field("Accepts", accepts));
+  }
+  const GURL& url = frame.GetLastCommittedURL();
+  return base::DictValue()
+      .Set("kind", "upload")
+      .Set("method", "Upload")
+      .Set("path", url.SchemeIsHTTPOrHTTPS() ? url.path() : std::string_view())
+      .Set("url", ShownUrl(url))
+      .Set("origin", frame.GetLastCommittedOrigin().Serialize())
+      .Set("fields", std::move(fields))
+      .Set("bodyHash", "")
+      .Set("upload", base::DictValue()
+                         .Set("multiple", multiple)
+                         .Set("accept", std::move(accept)));
+}
+
 }  // namespace
 
 WEB_CONTENTS_USER_DATA_KEY_IMPL(AgentPopup);
+
+FileRequest::FileRequest(scoped_refptr<content::FileSelectListener> listener,
+                         bool multiple)
+    : listener_(std::move(listener)), multiple_(multiple) {}
+
+FileRequest::~FileRequest() {
+  Cancel();
+}
+
+void FileRequest::Supply(const std::vector<base::FilePath>& files) {
+  auto listener = std::move(listener_);
+  if (!listener) {
+    return;
+  }
+  std::vector<blink::mojom::FileChooserFileInfoPtr> chosen;
+  for (const auto& file : files) {
+    chosen.push_back(blink::mojom::FileChooserFileInfo::NewNativeFile(
+        blink::mojom::NativeFileInfo::New(file, std::u16string(),
+                                          std::vector<std::u16string>())));
+  }
+  using Mode = blink::mojom::FileChooserParams::Mode;
+  listener->FileSelected(std::move(chosen), base::FilePath(),
+                         multiple_ ? Mode::kOpenMultiple : Mode::kOpen);
+}
+
+void FileRequest::Cancel() {
+  if (auto listener = std::move(listener_)) {
+    listener->FileSelectionCanceled();
+  }
+}
 
 AgentPopup::AgentPopup(content::WebContents* contents,
                        base::WeakPtr<BrowserService> opener,
@@ -292,6 +369,43 @@ void HoldAgentDownload(const download::DownloadCreateInfo& info,
                                                       false))) {
     service->ReportRefused(std::move(refused), "unavailable");
   }
+}
+
+bool RunAgentFileChooser(content::RenderFrameHost* frame,
+                         scoped_refptr<content::FileSelectListener>& listener,
+                         const blink::mojom::FileChooserParams& params) {
+  const Owner owner = OwnerOfFrame(*frame);
+  if (!owner.agent) {
+    return false;
+  }
+  using Mode = blink::mojom::FileChooserParams::Mode;
+  auto files = base::MakeRefCounted<FileRequest>(
+      std::move(listener), params.mode == Mode::kOpenMultiple);
+  auto* service = owner.service.get();
+  if (!service) {
+    files->Cancel();
+    return true;
+  }
+  auto request = DescribeUpload(*frame, params);
+  auto refused = request.Clone();
+  // A whole folder is more than the user can judge on a card.
+  const bool askable =
+      params.mode == Mode::kOpen || params.mode == Mode::kOpenMultiple;
+  if (!askable || !service->HoldUpload(std::move(request), files)) {
+    files->Cancel();
+    service->ReportRefused(std::move(refused), "unavailable");
+  }
+  return true;
+}
+
+bool RefuseAgentFilePicker(content::RenderFrameHost* frame) {
+  const Owner owner = OwnerOfFrame(*frame);
+  if (owner.agent && owner.service) {
+    owner.service->ReportRefused(
+        DescribeUpload(*frame, blink::mojom::FileChooserParams()),
+        "unavailable");
+  }
+  return owner.agent;
 }
 
 }  // namespace jaal

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  EXE, finish, inBackground, profileDir, ps, readLog, record, stopTree,
+  EXE, finish, inBackground, owned, profileDir, ps, readLog, record, stopTree,
   topLevel, waitFor, watchForeground,
 } from "./accept";
 import { AgentGuards } from "./agent-guards";
@@ -38,7 +38,10 @@ let step = "";
 let ordinaryWorkerRead = false;
 let workerRegistrationAt: number | undefined;
 let workerReadMs: number | undefined;
-const agents = new AgentGuards((prefix) => lines(prefix), downloads);
+let window = "";
+// Chrome runs its file dialog in a process of its own, owned by our window.
+const openDialogs = () => owned(window).filter((dialog) => dialog.className === "#32770").length;
+const agents = new AgentGuards((prefix) => lines(prefix), downloads, openDialogs);
 const fixture = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -296,6 +299,7 @@ try {
       steps.get("auto-fetch") === false, JSON.stringify({ firstForm, firstFetch }));
 
     const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
+    window = main.hwnd;
     const [left, top, right, bottom] = ps("client", main.hwnd).split(/\s+/).map(Number);
     takeoverReady = true;
     const epoch = await waitFor("lease ready for takeover", 10_000, () => line("armed "));

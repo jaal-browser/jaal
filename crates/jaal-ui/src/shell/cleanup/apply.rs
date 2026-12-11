@@ -1,63 +1,40 @@
 use super::*;
 
-fn count(count: usize, one: &str, many: &str) -> String {
-    format!("{count} {}", if count == 1 { one } else { many })
-}
-
-/// The result card's title and the line under it: "Moved 4 tabs into 2
-/// folders", "Archived 1 duplicate".
-pub(super) fn summary(layout: &Layout, source: Id, moves: &[Move]) -> (String, Option<String>) {
-    let away: Vec<&Move> = moves
-        .iter()
-        .filter(|item| !item.archive && item.destination != source)
-        .collect();
-    let filed: Vec<&Move> = moves
-        .iter()
-        .filter(|item| !item.archive && item.destination == source)
-        .collect();
-    let archived = moves.iter().filter(|item| item.archive).count();
-    let mut lines = Vec::new();
-    if !away.is_empty() {
-        let spaces: std::collections::BTreeSet<_> =
-            away.iter().map(|item| item.destination).collect();
-        let tabs = count(away.len(), "tab", "tabs");
-        lines.push(match spaces.first().and_then(|id| layout.space(*id)) {
-            Some(space) if spaces.len() == 1 => format!("Moved {tabs} to {}", space.name),
-            _ => format!("Moved {tabs} to {} spaces", spaces.len()),
-        });
-    }
-    if !filed.is_empty() {
-        let mut folders = Vec::new();
-        for item in &filed {
-            if !folders.contains(&&item.folder) {
-                folders.push(&item.folder);
-            }
-        }
-        let into = if folders.len() == 1 {
-            "into a folder".to_owned()
-        } else {
-            format!("into {} folders", folders.len())
-        };
-        lines.push(format!(
-            "Moved {} {into}",
-            count(filed.len(), "tab", "tabs")
-        ));
-    }
-    if archived > 0 {
-        let copies = moves
+/// Today's line: "Moved 3, archived 1", or "Move 3, archive 1" for moves
+/// that wait for a go. Tabs that all leave for one space name it.
+pub(super) fn summary<'a>(
+    layout: &Layout,
+    source: Id,
+    moves: impl Iterator<Item = &'a Move>,
+    done: bool,
+) -> String {
+    let (archived, moved): (Vec<&Move>, Vec<&Move>) = moves.partition(|item| item.archive);
+    let mut parts = Vec::new();
+    if let Some(first) = moved.first() {
+        let verb = if done { "Moved" } else { "Move" };
+        let together = moved
             .iter()
-            .filter(|item| item.archive && item.reason == tidy::DUPLICATE)
-            .count();
-        lines.push(if copies == archived {
-            format!("Archived {}", count(copies, "duplicate", "duplicates"))
-        } else {
-            format!("Archived {}", count(archived, "tab", "tabs"))
+            .all(|item| item.destination == first.destination);
+        parts.push(match layout.space(first.destination) {
+            Some(space) if together && space.id != source => {
+                format!("{verb} {} to {}", moved.len(), space.name)
+            }
+            _ => format!("{verb} {}", moved.len()),
         });
     }
-    let mut lines = lines.into_iter();
-    let title = lines.next().unwrap_or_default();
-    let rest: Vec<String> = lines.collect();
-    (title, (!rest.is_empty()).then(|| rest.join(" · ")))
+    if !archived.is_empty() {
+        let verb = match (parts.is_empty(), done) {
+            (true, true) => "Archived",
+            (true, false) => "Archive",
+            (false, true) => "archived",
+            (false, false) => "archive",
+        };
+        parts.push(format!("{verb} {}", archived.len()));
+    }
+    if parts.is_empty() {
+        return "Nothing ticked".to_owned();
+    }
+    parts.join(", ")
 }
 
 pub(super) fn undo_moves(
@@ -174,59 +151,60 @@ impl Shell {
         source: Id,
         mut moves: Vec<Move>,
         staged: bool,
-        manual: bool,
         cx: &mut Context<Self>,
     ) {
         moves.retain(|item| self.cleanup_move_is_current(source, item));
         if !self.cleanup.prefs.explained {
-            self.cleanup.hint = true;
             self.cleanup.prefs.explained = true;
             self.cleanup.save();
         }
-        if moves.is_empty() && !staged && manual {
+        if moves.is_empty() && !staged && self.cleanup.manual {
             moves = self.default_cleanup_moves(source);
             log(&format!("ui: cleanup default {} moves", moves.len()));
         }
         if moves.is_empty() {
             self.cleanup.panel = None;
-            if self.cleanup.status.is_none() && !staged {
+            if staged {
+                // The rules' moves stand, however long the model took.
+                self.show_receipt(cx);
+            } else if self.cleanup.status.is_none() {
                 let pages = self
                     .today_tabs(source)
                     .into_iter()
                     .filter(|tab| self.cleanup_candidate(*tab).is_some())
                     .count();
-                self.cleanup.status = Some(Status {
-                    title: "Today is tidy".into(),
-                    detail: Some(
-                        match pages {
-                            _ if self.cleanup.ai_failed => "The model didn't answer",
-                            0 => "No pages to sort",
-                            1 => "One tab, nothing to sort",
-                            _ => "Nothing needed moving",
-                        }
-                        .into(),
-                    ),
-                    done: true,
-                });
+                let note = match pages {
+                    _ if self.cleanup.ai_failed => "The model didn't answer",
+                    0 => "No pages to sort",
+                    1 => "One tab, nothing to sort",
+                    _ => "Today is tidy",
+                };
+                self.note_cleanup(note, cx);
                 log("ui: cleanup found nothing");
             }
         } else if self.cleanup.prefs.show_first || moves.iter().any(|item| item.ask_first) {
-            log(&format!(
-                "ui: cleanup preview {} moves with reasons",
-                moves.len()
-            ));
-            self.cleanup
-                .preview_scroll
-                .set_offset(point(px(0.), px(0.)));
-            self.cleanup.panel = Some(Panel::Preview { source, moves });
+            log(&format!("ui: cleanup preview {} moves", moves.len()));
+            self.open_cleanup_list();
+            self.hold_rows();
+            self.cleanup.panel = Some(Panel::Preview {
+                source,
+                moves,
+                skip: HashSet::new(),
+            });
         } else {
             self.apply_cleanup_moves(source, moves, staged, cx);
         }
         cx.notify();
     }
 
-    pub(super) fn apply_cleanup(&mut self, cx: &mut Context<Self>) {
-        if let Some(Panel::Preview { source, moves }) = self.cleanup.panel.take() {
+    pub(crate) fn apply_cleanup(&mut self, cx: &mut Context<Self>) {
+        if let Some(Panel::Preview {
+            source,
+            mut moves,
+            skip,
+        }) = self.cleanup.panel.take()
+        {
+            moves.retain(|item| !skip.contains(&item.candidate.tab));
             self.apply_cleanup_moves(source, moves, false, cx);
         }
         cx.notify();
@@ -266,9 +244,10 @@ impl Shell {
             .iter()
             .all(|item| self.cleanup_move_is_current(source, item))
         {
-            self.cleanup.status = Some(Status::info("Today changed. Run Clean up again."));
+            self.note_cleanup("Today changed, try again", cx);
             return;
         }
+        self.start_cleanup_flight(source, &moves);
         let mut undo = Undo {
             source,
             moves,
@@ -278,11 +257,12 @@ impl Shell {
             archived: Vec::new(),
         };
         let mut folders = std::collections::HashMap::new();
-        for item in undo.moves.iter().filter(|item| !item.archive) {
+        for item in undo.moves.iter_mut().filter(|item| !item.archive) {
             let folder = match &item.folder {
                 Some(Folder::Existing(id)) => Some(*id),
                 Some(Folder::New(name)) => {
-                    Some(*folders.entry((item.destination, name)).or_insert_with(|| {
+                    let key = (item.destination, name.clone());
+                    Some(*folders.entry(key).or_insert_with(|| {
                         let id = self.layout.new_id();
                         self.layout.put_node(
                             item.destination,
@@ -301,6 +281,8 @@ impl Shell {
                 }
                 None => None,
             };
+            // A later batch of this run finds the new folder by its id.
+            item.folder = folder.map(Folder::Existing);
             let place = self.place_cleanup_tab(item, folder);
             undo.applied.push((item.candidate.tab, place));
         }
@@ -309,7 +291,7 @@ impl Shell {
             let tab = item.candidate.tab;
             if let Some(url) = self.row_for(tab).map(|row| row.url.clone()) {
                 let task = self.archive_cleanup_tab(tab, cx);
-                undo.archived.push((url, task));
+                undo.archived.push(Archived { tab, url, task });
             }
         }
         if staged && let Some(mut first) = self.cleanup.undo.take() {
@@ -320,40 +302,75 @@ impl Shell {
             first.next_id.end = undo.next_id.end;
             undo = first;
         }
-        let (title, detail) = summary(&self.layout, source, &undo.moves);
-        self.cleanup.status = Some(Status {
-            title,
-            detail: detail.or_else(|| {
-                self.cleanup
-                    .ai_failed
-                    .then(|| "The model didn't answer".to_owned())
-            }),
-            done: true,
-        });
         log(&format!(
             "ui: cleanup applied {} moves, archived {}",
             undo.moves.len(),
             undo.archived.len()
         ));
         self.cleanup.undo = Some(undo);
+        self.show_receipt(cx);
         self.save_layout();
     }
 
-    pub(super) fn undo_cleanup(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn undo_cleanup(&mut self, cx: &mut Context<Self>) {
         if let Some(undo) = self.cleanup.undo.take()
             && cleanup_space(&self.layout, undo.source)
         {
-            undo_moves(&mut self.layout, &mut self.places, &undo);
-            for (url, task) in &undo.archived {
-                self.restore_cleanup_tab(undo.source, url, *task, cx);
-            }
-            self.save_layout();
+            self.take_back(&undo, cx);
             self.cleanup.panel = None;
-            self.cleanup.hint = false;
-            self.cleanup.status = Some(Status::info("Tabs are back in Today"));
+            self.clear_receipt();
             self.trace_cleanup_order("after undo", undo.source);
             log("ui: cleanup undone");
         }
         cx.notify();
+    }
+
+    /// Undoes one tab's move and leaves the others.
+    pub(super) fn put_cleanup_tab_back(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        let Some(undo) = &mut self.cleanup.undo else {
+            return;
+        };
+        let one = undo.split_off(tab, self.layout.next_id);
+        if undo.moves.is_empty() {
+            self.cleanup.undo = None;
+            self.cleanup.panel = None;
+            self.clear_receipt();
+        }
+        self.take_back(&one, cx);
+        log("ui: cleanup put one tab back");
+        cx.notify();
+    }
+
+    fn take_back(&mut self, undo: &Undo, cx: &mut Context<Self>) {
+        self.hold_rows();
+        undo_moves(&mut self.layout, &mut self.places, undo);
+        for page in &undo.archived {
+            self.restore_cleanup_tab(undo.source, &page.url, page.task, cx);
+        }
+        self.save_layout();
+    }
+}
+
+impl Undo {
+    /// Takes one tab's part out. New folders stay listed in both parts,
+    /// since either may be the one that leaves them empty.
+    pub(super) fn split_off(&mut self, tab: Tab, next_id: Id) -> Undo {
+        Undo {
+            source: self.source,
+            moves: self
+                .moves
+                .extract_if(.., |item| item.candidate.tab == tab)
+                .collect(),
+            applied: self
+                .applied
+                .extract_if(.., |(moved, _)| *moved == tab)
+                .collect(),
+            archived: self
+                .archived
+                .extract_if(.., |page| page.tab == tab)
+                .collect(),
+            folders: self.folders.clone(),
+            next_id: next_id..next_id,
+        }
     }
 }

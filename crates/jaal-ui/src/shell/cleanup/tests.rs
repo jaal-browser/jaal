@@ -139,46 +139,83 @@ fn moved(slot: u32, destination: Id, folder: Option<&str>, archive: bool) -> Mov
 }
 
 #[test]
-fn the_card_says_what_moved_and_where() {
+fn the_line_says_what_moved_and_where() {
     let mut layout = Layout::default();
     let source = layout.active_space;
     let dev = layout.add_space();
     layout.space_mut(dev).unwrap().name = "Dev".into();
-    assert_eq!(
-        summary(
-            &layout,
-            source,
-            &[
-                moved(1, source, Some("Notes"), false),
-                moved(2, source, Some("Docs"), false),
-                moved(3, source, Some("Docs"), false),
-                moved(4, source, None, true),
-            ]
-        ),
-        (
-            "Moved 3 tabs into 2 folders".to_owned(),
-            Some("Archived 1 duplicate".to_owned())
-        )
+    let said = |moves: &[Move], done| summary(&layout, source, moves.iter(), done);
+    let here = [
+        moved(1, source, Some("Notes"), false),
+        moved(2, source, Some("Docs"), false),
+        moved(3, source, None, true),
+    ];
+    assert_eq!(said(&here, true), "Moved 2, archived 1");
+    assert_eq!(said(&here, false), "Move 2, archive 1");
+    assert_eq!(said(&here[2..], true), "Archived 1");
+    let away = [
+        moved(1, dev, None, false),
+        moved(2, dev, Some("Notes"), false),
+    ];
+    assert_eq!(said(&away, true), "Moved 2 to Dev");
+    let both = [
+        moved(1, dev, None, false),
+        moved(3, source, Some("Dec 9"), false),
+    ];
+    assert_eq!(said(&both, true), "Moved 2");
+    assert_eq!(said(&[], false), "Nothing ticked");
+}
+
+#[test]
+fn putting_one_tab_back_leaves_the_others_and_their_folder() {
+    let mut layout = Layout::default();
+    let source = layout.active_space;
+    let first_id = layout.next_id;
+    let folder = layout.new_id();
+    let items = [layout.new_id(), layout.new_id()];
+    let page = |id| {
+        Node::Item(crate::sidebar::Saved {
+            id,
+            title: "Page".into(),
+            url: "https://example.org".into(),
+        })
+    };
+    layout.put_node(
+        source,
+        Node::Folder {
+            id: folder,
+            title: "Docs".into(),
+            open: true,
+            color: FolderColor::default(),
+            children: items.map(page).into(),
+        },
+        Spot::End,
     );
-    assert_eq!(
-        summary(
-            &layout,
-            source,
-            &[
-                moved(1, dev, None, false),
-                moved(2, dev, Some("Notes"), false),
-                moved(3, source, Some("Dec 9"), false),
-            ]
-        ),
-        (
-            "Moved 2 tabs to Dev".to_owned(),
-            Some("Moved 1 tab into a folder".to_owned())
-        )
-    );
-    let mut idle = moved(5, source, None, true);
-    idle.reason = tidy::IDLE.into();
-    assert_eq!(
-        summary(&layout, source, &[moved(4, source, None, true), idle]),
-        ("Archived 2 tabs".to_owned(), None)
-    );
+    let applied = [
+        (tab(1), Place::Pinned(items[0])),
+        (tab(2), Place::Pinned(items[1])),
+    ];
+    let mut places = std::collections::HashMap::from(applied);
+    let mut undo = Undo {
+        source,
+        moves: vec![
+            moved(1, source, Some("Docs"), false),
+            moved(2, source, Some("Docs"), false),
+        ],
+        applied: applied.into(),
+        folders: vec![folder],
+        next_id: first_id..layout.next_id,
+        archived: Vec::new(),
+    };
+    let one = undo.split_off(tab(1), layout.next_id);
+    undo_moves(&mut layout, &mut places, &one);
+    assert_eq!(places[&tab(1)], Place::Today(source));
+    assert_eq!(places[&tab(2)], Place::Pinned(items[1]));
+    assert!(valid_folder(&layout, source, folder));
+    assert_eq!(undo.moves.len(), 1);
+
+    let last = undo.split_off(tab(2), layout.next_id);
+    undo_moves(&mut layout, &mut places, &last);
+    assert_eq!(places[&tab(2)], Place::Today(source));
+    assert!(!valid_folder(&layout, source, folder));
 }

@@ -5,9 +5,9 @@
 // thread's tabs is on that site. The same list feeds the composer's `/`
 // drawer, where a skill shows as `/name` with a Skill badge.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { tokens } from "./browser-format";
+import { agentsHome } from "./mcp";
 
 const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const LISTING_TOKENS = 600;
@@ -119,7 +119,7 @@ export interface FoundSkill {
   path: string;
 }
 
-export function foundSkills(home = homedir(), have: string[] = []): FoundSkill[] {
+export function foundSkills(home = agentsHome(), have: string[] = []): FoundSkill[] {
   const roots: [FoundSkill["from"], string][] = [
     ["claude", join(home, ".claude", "skills")],
     ["agents", join(home, ".agents", "skills")],

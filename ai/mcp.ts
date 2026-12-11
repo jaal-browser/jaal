@@ -23,6 +23,9 @@ export interface AiFile {
   disabledSkills: string[];
 }
 
+/** The user's home, where Claude Code and Codex keep their configs. Checks point it at a fixture. */
+export const agentsHome = () => process.env.JAAL_AI_HOME ?? homedir();
+
 export const NAME = /^[a-z][a-z0-9_-]{0,39}$/;
 /** Names jaal's own run-local servers take in every session. */
 export const RESERVED = ["jaal", "jaal-skills"];
@@ -211,7 +214,7 @@ function found(from: FoundServer["from"], scope: string, name: string, config: M
 }
 
 /** Servers in the user's agents' own configs, user scope and every project. */
-export function foundInAgents(home = homedir()): FoundServer[] {
+export function foundInAgents(home = agentsHome()): FoundServer[] {
   return [...claudeServers(home), ...codexServers(home)];
 }
 

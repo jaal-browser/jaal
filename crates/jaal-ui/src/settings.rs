@@ -303,6 +303,7 @@ pub(crate) enum Setting {
     RewindStorage,
     AiOtherApps,
     AiTools,
+    AiSkills,
     AiAgents,
     AiSites,
     AiData,
@@ -538,7 +539,13 @@ pub(crate) const ROWS: &[Row] = {
             id: AiTools,
             section: Page::Ai,
             label: "Tools",
-            keywords: "mcp servers tools ai",
+            keywords: "mcp servers tools ai sign in linear github",
+        },
+        Row {
+            id: AiSkills,
+            section: Page::Ai,
+            label: "Skills",
+            keywords: "skills skill.md slash commands instructions",
         },
         Row {
             id: AiAgents,

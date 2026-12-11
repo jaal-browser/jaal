@@ -40,6 +40,10 @@ pub const APP: &str = "icons/app.svg";
 pub const DOWN: &str = "icons/down.svg";
 pub const STAR: &str = "icons/space-star.svg";
 pub const SPARKLE: &str = "icons/sparkle.svg";
+/// An MCP server: a plug. Settings › AI › Tools.
+pub const PLUG: &str = "icons/plug.svg";
+/// A skill, as the composer's `/` drawer draws one.
+pub const CUBE: &str = "icons/cube.svg";
 /// Clean up's mark: a broom held at a slant, bristles down and left.
 pub const BROOM: &str = "icons/broom.svg";
 pub const LIST: &str = "icons/list.svg";
@@ -169,6 +173,10 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         NEXT => outline(
             r##"<path d="M11.8 3.8v8.4"/><path fill="#000" d="M3.8 4.4c0-.4.4-.6.7-.4l5.4 3.6c.3.2.3.6 0 .8l-5.4 3.6c-.3.2-.7 0-.7-.4z"/>"##,
         ),
+        PLUG => {
+            outline(r#"<path d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2.2a3.5 3.5 0 0 1-7 0zM8 11.2v2.3"/>"#)
+        }
+        CUBE => outline(r#"<path d="M8 2.2 13 5v6L8 13.8 3 11V5zM3 5l5 2.8L13 5M8 7.8v6"/>"#),
         SPARKLE => outline(
             r#"<path d="M6.5 3.5 7.6 6.4l2.9 1.1-2.9 1.1-1.1 2.9-1.1-2.9-2.9-1.1 2.9-1.1zM11.5 9.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>"#,
         ),

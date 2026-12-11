@@ -1,6 +1,7 @@
 //! Profile-local AI threads. Chromium owns the pages underneath this UI.
 pub(crate) mod model_menu;
 pub(crate) mod providers;
+pub(crate) mod tools;
 #[cfg(windows)]
 mod windows;
 

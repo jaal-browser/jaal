@@ -89,9 +89,10 @@ impl SettingsView {
                 out.push(self.feature_row(id, cx));
             }
         }
-        if shows(Setting::AiTools) {
-            out.push(self.group("Tools", None));
-            out.push(self.tools_list());
+        let links = pick(&[Setting::AiTools, Setting::AiSkills]);
+        if !links.is_empty() {
+            out.push(self.group("What threads can use", None));
+            out.push(self.ai_links(&links, cx));
         }
         if shows(Setting::AiAgents) {
             out.push(self.group("Connected agents", None));
@@ -203,32 +204,6 @@ impl SettingsView {
             .border_color(theme.line)
             .child(div().body().truncate().child(name))
             .child(self.caption_text(detail))
-            .into_any_element()
-    }
-
-    /// The user's MCP servers from jaal-ai's settings file.
-    fn tools_list(&self) -> AnyElement {
-        let servers = &self.data.ai.settings.mcp_servers;
-        if servers.is_empty() {
-            return self.empty_list(
-                Setting::AiTools,
-                "No tools yet",
-                "MCP servers you add show here. Every thread can use them, and you can \
-                 turn one off for a space.",
-            );
-        }
-        div()
-            .id("setting-AiTools")
-            .flex()
-            .flex_col()
-            .children(servers.iter().map(|(name, server)| {
-                let detail = server["url"]
-                    .as_str()
-                    .or_else(|| server["command"].as_str())
-                    .unwrap_or("MCP server")
-                    .to_string();
-                self.list_row(format!("mcp-{name}"), name.clone(), detail)
-            }))
             .into_any_element()
     }
 

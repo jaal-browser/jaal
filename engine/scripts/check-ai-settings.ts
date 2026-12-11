@@ -229,9 +229,11 @@ try {
   record("ai settings: Codex shows signed in and default, Claude signed out", true, "from the recorded providers");
   const empty = current().length;
   await scroll("down", 15);
-  for (const list of ["AiTools", "AiAgents", "AiSites"]) await traced(`ai-empty-${list}`, empty);
+  await traced("ai-link-Tools", empty);
+  await traced("ai-link-Skills", empty);
+  for (const list of ["AiAgents", "AiSites"]) await traced(`ai-empty-${list}`, empty);
   await scroll("up", 15);
-  record("ai settings: Tools, Connected agents and Never for agents show finished empty lists", true, "");
+  record("ai settings: Tools and Skills link to their pages; Connected agents and Never for agents show finished empty lists", true, "");
 
   await shoot("light");
   await setTheme("dark");

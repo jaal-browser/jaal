@@ -1,10 +1,14 @@
 //! An outside client's `exec` and `jaal session` requests.
 
 use futures::future::{Either, select};
-use jaal_cli::{EXEC_WAIT, sessions::Session};
+use jaal_cli::{
+    EXEC_WAIT,
+    sessions::{Session, Sessions},
+};
 use serde_json::Value;
 
 use super::*;
+use crate::shell::thread_browser::Outside;
 
 const TEXT: usize = 64_000;
 /// How often a run nobody waits on is checked for its end.
@@ -13,14 +17,14 @@ const IDLE_POLL: Duration = Duration::from_secs(2);
 const STOP_WAIT: Duration = Duration::from_secs(10);
 
 /// Who gets an `exec`'s reply, and when jaal answers `running` instead.
-type Waiter = (SyncSender<Reply>, Instant);
+type Waiter = (Answer, Instant);
 
 fn valid(text: &str) -> bool {
     !text.trim().is_empty() && text.len() <= TEXT
 }
 
-fn not_running(client: &Connected, thread: &str) -> &'static str {
-    match client.sessions.find(thread) {
+fn not_running(sessions: &Sessions, thread: &str) -> &'static str {
+    match sessions.find(thread) {
         Some(_) => "This session has already ended",
         None => "Unknown outside session",
     }
@@ -29,92 +33,90 @@ fn not_running(client: &Connected, thread: &str) -> &'static str {
 impl Shell {
     pub(super) fn read_outside_sessions(
         &mut self,
-        key: &str,
+        caller: &Caller,
         request: Request,
-        reply: SyncSender<Reply>,
+        reply: Answer,
         cx: &mut Context<Self>,
     ) {
-        self.settle_outside_task(key, cx);
-        let Some(client) = self.outside_agents.connected.get(key) else {
+        self.settle_outside_task(caller, cx);
+        let Some(sessions) = self.outside_agents.callers.sessions(caller) else {
             return;
         };
         let value = match request {
-            Request::SessionList {} => client
-                .sessions
+            Request::SessionList {} => sessions
                 .list()
                 .map(|session| {
-                    let status = self.outside_result(key, session, &session.run)["status"].take();
+                    let status =
+                        self.outside_result(caller, session, &session.run)["status"].take();
                     json!({"id":session.thread, "status":status})
                 })
                 .collect(),
             Request::SessionInspect { session, run } => {
-                let Some(session) = client.sessions.find(&session) else {
-                    return fail(reply, "Unknown outside session");
+                let Some(session) = sessions.find(&session) else {
+                    return reply.error("Unknown outside session");
                 };
                 let run = run.as_ref().unwrap_or(&session.run);
                 if !session.has_run(run) {
-                    return fail(reply, "Unknown run in this session");
+                    return reply.error("Unknown run in this session");
                 }
-                let mut value = self.outside_result(key, session, run);
+                let mut value = self.outside_result(caller, session, run);
                 value["queued"] = session.queue.len().into();
                 value
             }
-            _ => return fail(reply, "Unknown outside request"),
+            _ => return reply.error("Unknown outside request"),
         };
-        let _ = reply.try_send(Reply::Ok { value });
+        reply.ok(value);
     }
 
     pub(super) fn outside_session_request(
         &mut self,
-        key: &str,
+        caller: &Caller,
         request: Request,
-        (reply, arrived): (SyncSender<Reply>, Instant),
+        (reply, arrived): (Answer, Instant),
         cx: &mut Context<Self>,
     ) {
-        self.settle_outside_task(key, cx);
-        let Some(client) = self.outside_agents.connected.get(key) else {
+        self.settle_outside_task(caller, cx);
+        let Some(sessions) = self.outside_agents.callers.sessions(caller) else {
             return;
         };
         match request {
             Request::SessionStop { session } => {
-                let Some(active) = client.sessions.active_on(&session) else {
-                    return fail(reply, not_running(client, &session));
+                let Some(active) = sessions.active_on(&session) else {
+                    return reply.error(not_running(sessions, &session));
                 };
                 let active = active.clone();
                 self.stop_outside_thread(&session, cx);
-                self.answer_stopped(key.to_owned(), active, reply, cx);
+                self.answer_stopped(caller.clone(), active, reply, cx);
             }
             Request::SessionArchive { session } => {
-                let Some(found) = client.sessions.find(&session) else {
-                    return fail(reply, "Unknown outside session");
+                let Some(found) = sessions.find(&session) else {
+                    return reply.error("Unknown outside session");
                 };
                 if self.user_went_on(found) {
-                    return fail(reply, "The user went on with this thread, so it stays open");
+                    return reply.error("The user went on with this thread, so it stays open");
                 }
                 self.archive_thread(&session, cx);
-                if let Some(client) = self.outside_agents.connected.get_mut(key) {
-                    client.sessions.forget(&session);
+                if let Some(sessions) = self.outside_agents.callers.sessions_mut(caller) {
+                    sessions.forget(&session);
                 }
-                let _ = reply.try_send(Reply::Ok {
-                    value: json!({"status":"archived"}),
-                });
+                reply.ok(json!({"status":"archived"}));
             }
             Request::SessionSteer { session, text } => {
-                self.steer_outside_agent(key, &session, text, reply, cx);
+                self.steer_outside_agent(caller, &session, text, reply, cx);
             }
             Request::SessionQueue { session, text } => {
                 if !valid(&text) {
-                    return fail(reply, "Provide a message of up to 64 KB");
+                    return reply.error("Provide a message of up to 64 KB");
                 }
-                let Some(client) = self.outside_agents.connected.get_mut(key) else {
+                let Some(sessions) = self.outside_agents.callers.sessions_mut(caller) else {
                     return;
                 };
-                match client.sessions.queue(&session, text) {
+                match sessions.queue(&session, text) {
                     Ok(queued) => {
                         let value = json!({"session":session, "status":"queued", "queued":queued});
-                        let _ = reply.try_send(Reply::Ok { value });
+                        reply.ok(value);
                     }
-                    Err(error) => fail(reply, error),
+                    Err(error) => reply.error(error),
                 }
             }
             Request::Exec {
@@ -124,9 +126,9 @@ impl Shell {
             } => {
                 let wait = wait_secs.map_or(EXEC_WAIT, Duration::from_secs);
                 let waiter = Some((reply, arrived + wait.min(EXEC_WAIT)));
-                self.start_outside_task(key, session, task, waiter, cx);
+                self.start_outside_task(caller, session, task, waiter, cx);
             }
-            _ => fail(reply, "Unknown outside request"),
+            _ => reply.error("Unknown outside request"),
         }
     }
 
@@ -134,21 +136,19 @@ impl Shell {
     /// new message in the thread until then.
     fn answer_stopped(
         &self,
-        key: String,
+        caller: Caller,
         session: Session,
-        reply: SyncSender<Reply>,
+        reply: Answer,
         cx: &mut Context<Self>,
     ) {
         let deadline = Instant::now() + STOP_WAIT;
         cx.spawn(async move |this, cx| {
             loop {
-                let ended = this.read_with(cx, |shell, _| shell.run_ended(&key, &session));
+                let ended = this.read_with(cx, |shell, _| shell.run_ended(&caller, &session));
                 let ended = ended.unwrap_or(true);
                 if ended || Instant::now() >= deadline {
                     let status = if ended { "stopped" } else { "stopping" };
-                    let _ = reply.try_send(Reply::Ok {
-                        value: json!({"status":status}),
-                    });
+                    reply.ok(json!({"status":status}));
                     return;
                 }
                 cx.background_executor()
@@ -160,27 +160,27 @@ impl Shell {
     }
 
     /// Whether jaal-ai stored the run's end or never took the run.
-    fn run_ended(&self, key: &str, session: &Session) -> bool {
+    fn run_ended(&self, caller: &Caller, session: &Session) -> bool {
         if let Some(result) = self.ai.run_result(&session.thread, &session.run) {
             return result.status != "running";
         }
-        let client = self.outside_agents.connected.get(key);
-        client
-            .and_then(|client| client.sessions.find(&session.thread))
+        let sessions = self.outside_agents.callers.sessions(caller);
+        sessions
+            .and_then(|sessions| sessions.find(&session.thread))
             .is_none_or(|found| found.error.is_some())
     }
 
     /// What `exec` and `session inspect` print for one of a session's runs.
-    fn outside_result(&self, key: &str, session: &Session, run: &str) -> Value {
+    fn outside_result(&self, caller: &Caller, session: &Session, run: &str) -> Value {
         let mut value = json!({
             "session":session.thread, "run":run, "status":"running", "text":"", "error":null,
         });
         if let Some(result) = self.ai.run_result(&session.thread, run) {
             let active = self
                 .outside_agents
-                .connected
-                .get(key)
-                .is_some_and(|client| client.sessions.is_active_run(run));
+                .callers
+                .sessions(caller)
+                .is_some_and(|sessions| sessions.is_active_run(run));
             value["status"] = if result.status == "running" && !active {
                 "stopping".into()
             } else {
@@ -207,17 +207,17 @@ impl Shell {
 
     fn steer_outside_agent(
         &self,
-        key: &str,
+        caller: &Caller,
         session: &str,
         text: String,
-        reply: SyncSender<Reply>,
+        reply: Answer,
         cx: &mut Context<Self>,
     ) {
-        let Some(client) = self.outside_agents.connected.get(key) else {
+        let Some(sessions) = self.outside_agents.callers.sessions(caller) else {
             return;
         };
-        let Some(active) = client.sessions.active_on(session) else {
-            return fail(reply, not_running(client, session));
+        let Some(active) = sessions.active_on(session) else {
+            return reply.error(not_running(sessions, session));
         };
         let method = if active.delegated {
             "steer"
@@ -229,12 +229,10 @@ impl Shell {
         }));
         cx.spawn(async move |_, _| match job.await {
             Ok(Ok(_)) => {
-                let _ = reply.try_send(Reply::Ok {
-                    value: json!({"status":"recorded"}),
-                });
+                reply.ok(json!({"status":"recorded"}));
             }
-            Ok(Err(error)) => fail(reply, error),
-            Err(_) => fail(reply, "Browser session ended"),
+            Ok(Err(error)) => reply.error(error),
+            Err(_) => reply.error("Browser session ended"),
         })
         .detach();
     }
@@ -243,28 +241,32 @@ impl Shell {
     /// client's earlier `exec` sessions. A queued message has no waiter.
     fn start_outside_task(
         &mut self,
-        key: &str,
+        caller: &Caller,
         resume: Option<String>,
         task: String,
         waiter: Option<Waiter>,
         cx: &mut Context<Self>,
     ) {
-        let allowed = self.check_outside_task(key, resume.as_deref(), &task);
+        let allowed = self.check_outside_task(caller, resume.as_deref(), &task);
         let reopen = resume.is_some();
         let session = Session::new(resume.unwrap_or_else(ai::id), ai::id(), true);
         let (window, space) = match allowed {
             Ok(place) => place,
-            Err(error) => return self.refuse_outside_run(key, &session, waiter, error),
+            Err(error) => return self.refuse_outside_run(caller, &session, waiter, error),
         };
-        if let Some(client) = self.outside_agents.connected.get_mut(key) {
-            client.sessions.begin(session.clone());
+        if let Some(sessions) = self.outside_agents.callers.sessions_mut(caller) {
+            sessions.begin(session.clone());
         }
         let choice = self.outside_choice(&session.thread, space);
         let mut request =
             ai::ask_request(&session.thread, space, &session.run, &task, &choice, None);
-        let Some(events) = self.prepare_browser_for_window(&mut request, Some(window), cx) else {
+        let outside = Outside {
+            window,
+            pairing: caller.pairing.clone(),
+        };
+        let Some(events) = self.prepare_browser_for_window(&mut request, Some(outside), cx) else {
             let error = "A4 browser tools are unavailable in this build";
-            return self.refuse_outside_run(key, &session, waiter, error);
+            return self.refuse_outside_run(caller, &session, waiter, error);
         };
         if reopen {
             drop(self.ai.send(json!({
@@ -273,21 +275,24 @@ impl Shell {
         }
         let accepted = self.ai.send_with_browser_events(request, events);
         self.start_thread_clock(cx);
-        self.follow_outside_task(key.to_owned(), session, accepted, waiter, cx);
+        self.follow_outside_task(caller.clone(), session, accepted, waiter, cx);
     }
 
     fn check_outside_task(
         &self,
-        key: &str,
+        caller: &Caller,
         resume: Option<&str>,
         task: &str,
     ) -> Result<(Window, u64), &'static str> {
         if !valid(task) {
             return Err("Provide a task of up to 64 KB");
         }
-        let client = self.outside_agents.connected.get(key);
-        let sessions = &client.ok_or("Pairing is no longer active")?.sessions;
+        let callers = &self.outside_agents.callers;
+        let sessions = callers
+            .sessions(caller)
+            .ok_or("Pairing is no longer active")?;
         sessions.can_delegate(resume)?;
+        callers.has_room(&caller.pairing)?;
         if resume
             .and_then(|thread| sessions.find(thread))
             .is_some_and(|earlier| self.user_went_on(earlier))
@@ -302,13 +307,12 @@ impl Shell {
     /// `session inspect` when nobody waits any more.
     fn refuse_outside_run(
         &mut self,
-        key: &str,
+        caller: &Caller,
         session: &Session,
         waiter: Option<Waiter>,
         error: &str,
     ) {
-        if let Some(client) = self.outside_agents.connected.get_mut(key) {
-            let sessions = &mut client.sessions;
+        if let Some(sessions) = self.outside_agents.callers.sessions_mut(caller) {
             let began = sessions
                 .find(&session.thread)
                 .is_some_and(|found| found.has_run(&session.run));
@@ -317,7 +321,7 @@ impl Shell {
             }
         }
         if let Some((reply, _)) = waiter {
-            fail(reply, error);
+            reply.error(error);
         }
     }
 
@@ -326,7 +330,7 @@ impl Shell {
     /// follow it.
     fn follow_outside_task(
         &self,
-        key: String,
+        caller: Caller,
         session: Session,
         accepted: oneshot::Receiver<Result<Value, String>>,
         mut waiter: Option<Waiter>,
@@ -342,10 +346,10 @@ impl Shell {
                         Either::Left((accepted, _)) => accepted,
                         Either::Right(((), accepted)) => {
                             let running = this.read_with(cx, |shell, _| {
-                                shell.outside_result(&key, &session, &session.run)
+                                shell.outside_result(&caller, &session, &session.run)
                             });
                             if let (Some((reply, _)), Ok(value)) = (waiter.take(), running) {
-                                let _ = reply.try_send(Reply::Ok { value });
+                                reply.ok(value);
                             }
                             accepted.await
                         }
@@ -356,17 +360,17 @@ impl Shell {
             let accepted = accepted.unwrap_or_else(|_| Err("Browser service stopped".into()));
             if let Err(error) = accepted {
                 let _ = this.update(cx, |shell, _| {
-                    shell.refuse_outside_run(&key, &session, waiter, &error);
+                    shell.refuse_outside_run(&caller, &session, waiter, &error);
                 });
                 return;
             }
             loop {
                 let Ok(value) = this.update(cx, |shell, cx| {
-                    shell.settle_outside_task(&key, cx);
-                    shell.outside_result(&key, &session, &session.run)
+                    shell.settle_outside_task(&caller, cx);
+                    shell.outside_result(&caller, &session, &session.run)
                 }) else {
                     if let Some((reply, _)) = waiter {
-                        fail(reply, "Browser session ended");
+                        reply.error("Browser session ended");
                     }
                     return;
                 };
@@ -374,7 +378,7 @@ impl Shell {
                 if let Some((reply, _)) =
                     waiter.take_if(|(_, deadline)| ended || Instant::now() >= *deadline)
                 {
-                    let _ = reply.try_send(Reply::Ok { value });
+                    reply.ok(value);
                 }
                 if ended {
                     return;
@@ -406,13 +410,12 @@ impl Shell {
     /// Ends the client's `exec` session once its run has, and starts the next
     /// queued message. Every request does this first, so a client told that
     /// its task ended can start another at once.
-    pub(super) fn settle_outside_task(&mut self, key: &str, cx: &mut Context<Self>) {
+    pub(super) fn settle_outside_task(&mut self, caller: &Caller, cx: &mut Context<Self>) {
         self.refresh_threads(cx);
-        let Some(client) = self.outside_agents.connected.get_mut(key) else {
+        let Some(sessions) = self.outside_agents.callers.sessions_mut(caller) else {
             return;
         };
-        let Some(active) = client
-            .sessions
+        let Some(active) = sessions
             .active()
             .filter(|session| session.delegated)
             .cloned()
@@ -427,14 +430,14 @@ impl Shell {
             return;
         };
         let completed = result.status == "completed";
-        let mut queue = client.sessions.finish(&active.run, completed).into_iter();
+        let mut queue = sessions.finish(&active.run, completed).into_iter();
         let Some(next) = queue.next() else {
             return;
         };
-        self.start_outside_task(key, Some(active.thread.clone()), next, None, cx);
-        if let Some(client) = self.outside_agents.connected.get_mut(key) {
+        self.start_outside_task(caller, Some(active.thread.clone()), next, None, cx);
+        if let Some(sessions) = self.outside_agents.callers.sessions_mut(caller) {
             for text in queue {
-                let _ = client.sessions.queue(&active.thread, text);
+                let _ = sessions.queue(&active.thread, text);
             }
         }
     }

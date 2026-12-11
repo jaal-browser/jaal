@@ -4,6 +4,7 @@
 mod browser_live_view;
 mod browser_service;
 mod site_data;
+mod vault;
 use super::*;
 use std::cell::RefCell;
 use std::sync::Mutex;

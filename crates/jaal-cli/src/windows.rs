@@ -575,6 +575,8 @@ mod tests {
                 id: "fixture".into(),
                 credential: None,
                 client: None,
+                conversation: None,
+                session_title: None,
                 request: Request::Status {},
             },
             REQUEST_LIMIT,

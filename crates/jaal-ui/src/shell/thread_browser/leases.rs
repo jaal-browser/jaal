@@ -197,7 +197,7 @@ impl Shell {
             .filter(|owned| open && !owned.opening)
             .and_then(|owned| {
                 let run = self.thread_browser.runs.get_mut(&owned.run)?;
-                run.outside_window.is_none().then_some((owned, run))
+                run.outside.is_none().then_some((owned, run))
             });
         let Some((owned, run)) = kept else {
             self.clear_browser_tab(tab);

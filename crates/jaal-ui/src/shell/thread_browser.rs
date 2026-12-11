@@ -7,8 +7,8 @@ mod over_tabs;
 mod popups;
 #[path = "rewind_tools.rs"]
 mod rewind_tools;
-#[cfg(test)]
-mod tests;
+#[cfg(windows)]
+mod secret_fill;
 
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
@@ -64,7 +64,15 @@ pub(super) struct Run {
     pages: Vec<String>,
     pub(super) effects: Vec<String>,
     step: Option<String>,
-    outside_window: Option<jaal_engine::Window>,
+    outside: Option<Outside>,
+}
+
+/// Where an outside agent's run works, and for which pairing.
+#[derive(Clone)]
+#[cfg_attr(not(windows), expect(dead_code, reason = "a Windows-only pipe"))]
+pub(super) struct Outside {
+    pub(super) window: jaal_engine::Window,
+    pub(super) pairing: String,
 }
 
 pub(super) struct AgentTab {
@@ -74,7 +82,7 @@ pub(super) struct AgentTab {
     pub(super) lease: Option<BrowserLease>,
     pub(super) paused: bool,
     opening: bool,
-    queue: VecDeque<Value>,
+    pub(super) queue: VecDeque<Value>,
     pub(super) active: Option<Value>,
     /// A `sign_in` waiting for the user's approval.
     pub(super) sign_in: Option<super::vault_ops::PendingSignIn>,
@@ -150,7 +158,7 @@ impl Shell {
     pub(super) fn prepare_browser_for_window(
         &mut self,
         request: &mut Value,
-        outside_window: Option<jaal_engine::Window>,
+        outside: Option<Outside>,
         cx: &mut Context<Self>,
     ) -> Option<mpsc::UnboundedSender<Value>> {
         if request["method"] != "ask" {
@@ -162,13 +170,14 @@ impl Shell {
             && !request["threadId"]
                 .as_str()
                 .is_some_and(|thread| self.ai.browse_off.contains(thread));
-        let rewind = outside_window.is_none() && self.rewind_ask_on();
+        let rewind = outside.is_none() && self.rewind_ask_on();
         if !(browser || rewind) || !self.ai.available() {
             return None;
         }
         let run = request["runId"].as_str()?.to_owned();
         let thread = request["threadId"].as_str()?.to_owned();
         let space = request["space"].as_u64()?;
+        let from_outside = outside.is_some();
         self.thread_browser.runs.insert(
             run.clone(),
             Run {
@@ -179,11 +188,11 @@ impl Shell {
                 pages: Vec::new(),
                 effects: Vec::new(),
                 step: None,
-                outside_window,
+                outside,
             },
         );
         if browser
-            && outside_window.is_none()
+            && !from_outside
             && let Some(row) = self.active_row()
             && request["page"]["url"] == row.url
         {
@@ -333,6 +342,10 @@ impl Shell {
         let Some(frame) = self.next_browser_call(tab) else {
             return self.pump_waiting_tabs(cx);
         };
+        #[cfg(windows)]
+        let Ok(secret_steps) = self.secret_steps_or_refuse(tab, &frame) else {
+            return self.pump_browser_tab(tab, cx);
+        };
         let method = frame["call"]["method"].as_str().unwrap_or("").to_owned();
         let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
             return;
@@ -397,6 +410,10 @@ impl Shell {
                         lease
                     }
                 };
+                #[cfg(windows)]
+                if let Some(steps) = secret_steps {
+                    return secret_fill::run(engine, lease, steps).await;
+                }
                 dispatch_tab_call(engine, lease, &method, &actions, open_tab).await
             }
             .await;
@@ -447,7 +464,7 @@ impl Shell {
         // outside agent loses the tab when BrowserLeaseEnded arrives.
         if stopped == "left_site"
             && let Some(run) = self.thread_browser.runs.get(&owned.run)
-            && run.outside_window.is_none()
+            && run.outside.is_none()
         {
             owned.lease = None;
         }
@@ -514,6 +531,8 @@ impl Shell {
             Ok(value) => response["value"] = value,
             Err(error) => response["error"] = json!(error),
         }
+        #[cfg(windows)]
+        self.hide_secrets_in_reply(frame, &mut response);
         drop(self.ai.send(response));
     }
 
@@ -537,12 +556,10 @@ impl Shell {
             && self.settings.ai.enabled
             && (!work.pages.is_empty() || !work.effects.is_empty())
         {
-            let text = work
-                .pages
-                .into_iter()
-                .chain(work.effects)
-                .collect::<Vec<_>>()
-                .join("\n");
+            let lines: Vec<_> = work.pages.into_iter().chain(work.effects).collect();
+            let text = lines.join("\n");
+            #[cfg(windows)]
+            let text = self.hide_secrets_in_receipt(work.outside.as_ref(), text);
             let clip = text.floor_char_boundary(40_000.min(text.len()));
             drop(self.ai.send(json!({
                 "method": "browser-receipt", "runId": run, "threadId": work.thread, "text": &text[..clip],
@@ -715,3 +732,6 @@ async fn dispatch_tab_call(
     }
     receive.await.unwrap_or(Err(Error::Cancelled))
 }
+
+#[cfg(test)]
+mod tests;

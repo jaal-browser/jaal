@@ -73,7 +73,7 @@ pub(crate) enum Policy {
 }
 
 impl Policy {
-    pub const ALL: [Self; 3] = [Self::Ask, Self::AlwaysAllow, Self::Never];
+    pub const ALL: [Self; 4] = [Self::Default, Self::Ask, Self::AlwaysAllow, Self::Never];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -286,11 +286,6 @@ impl Grants {
 
     pub fn access(&self) -> Access {
         self.access.unwrap_or(self.default)
-    }
-
-    pub fn set_access(&mut self, access: Access) {
-        self.access = Some(access);
-        self.save();
     }
 
     /// What the user set for `account`.

@@ -82,10 +82,12 @@ the whole conversation.
 A password or key the user gives your tooling can reach a page without you
 seeing it.
 
-- `jaal secret set NAME` reads the value from standard input, such as
-  `op read op://work/site/password | jaal secret set SITE_PASSWORD`. Never
-  put a value in an argument. jaal keeps it in memory for 30 minutes, for
-  your pairing only.
+- `jaal secret set NAME --host SITE` reads the value from standard input,
+  such as `op read op://work/site/password | jaal secret set SITE_PASSWORD
+  --host login.example.com`. Never put a value in an argument. jaal keeps it
+  in memory for 30 minutes, for your pairing only.
+- A secret fills only on an https page whose host is exactly its `--host`.
+  One set without `--host` never fills.
 - In a `fill` action, give `{"secret":"NAME"}` as the text:
   `[{"type":"fill","ref":"e5","text":{"secret":"SITE_PASSWORD"}}]`. In
   repl, give `tab.fill({e5: secret("SITE_PASSWORD")})`. Anything else that

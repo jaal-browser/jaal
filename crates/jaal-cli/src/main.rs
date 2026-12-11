@@ -318,16 +318,55 @@ fn origin() -> Origin {
     Origin::from_env(|key| env::var(key).ok())
 }
 
-/// An MCP host that gives no conversation ID gets one per `jaal mcp`.
-fn mcp_origin() -> Origin {
-    let mut origin = origin();
+/// An MCP host that gives no conversation ID gets one per `jaal mcp`, and
+/// whether jaal made it up.
+fn mcp_origin(mut origin: Origin) -> (Origin, bool) {
+    let generated = origin.conversation.is_none();
     origin.conversation.get_or_insert_with(|| {
         let started = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default();
         format!("mcp-{}-{}", std::process::id(), started.as_nanos())
     });
-    origin
+    (origin, generated)
+}
+
+fn run_mcp(mode: mcp::Mode) -> Result<(), String> {
+    let (origin, generated) = mcp_origin(origin());
+    let mut last = None;
+    let served = mcp::serve(
+        io::stdin().lock(),
+        io::stdout().lock(),
+        origin,
+        mode,
+        |request, origin| {
+            last = Some(origin.clone());
+            call(request, None, origin)
+        },
+    );
+    end_mcp(last.filter(|_| generated), |request, origin| {
+        call(request, None, origin)
+    });
+    served.map_err(|error| error.to_string())
+}
+
+/// Stops the sessions of a conversation jaal named itself, once its host
+/// has gone. Nothing can name it again, and each session would hold one of
+/// the pairing's places until it idled out.
+fn end_mcp(
+    origin: Option<Origin>,
+    mut call: impl FnMut(Request, &Origin) -> Result<Value, CallError>,
+) {
+    let Some(origin) = origin else { return };
+    let Ok(Value::Array(sessions)) = call(Request::SessionList {}, &origin) else {
+        return;
+    };
+    for session in sessions {
+        if let Some(session) = session["id"].as_str().map(str::to_owned) {
+            // One that already ended answers an error, which changes nothing.
+            let _ = call(Request::SessionStop { session }, &origin);
+        }
+    }
 }
 
 /// A call that stops waiting after `limit`. jaal answers within `exec`'s own
@@ -449,16 +488,7 @@ fn run(command: Command) -> Result<u8, String> {
                 call(request, request_id()?, &origin()).map_err(|error| error.to_string())?;
             println!("{value}");
         }
-        Command::Mcp(mode) => {
-            mcp::serve(
-                io::stdin().lock(),
-                io::stdout().lock(),
-                mcp_origin(),
-                mode,
-                |request, origin| call(request, None, origin),
-            )
-            .map_err(|error| error.to_string())?;
-        }
+        Command::Mcp(mode) => run_mcp(mode)?,
         Command::Install(target) => {
             let home = env::home_dir().ok_or("Could not find the home directory")?;
             let override_dir = (target == ".codex")
@@ -496,6 +526,39 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_mcp_conversation_jaal_named_ends_with_its_host() {
+        let (named, generated) = mcp_origin(Origin::default());
+        assert!(generated);
+        let id = named.conversation.clone().unwrap();
+        assert!(id.starts_with("mcp-"), "{id}");
+        let given = Origin {
+            conversation: Some("host-7".into()),
+            ..Origin::default()
+        };
+        assert_eq!(mcp_origin(given.clone()), (given, false));
+
+        let mut sent = Vec::new();
+        end_mcp(Some(named.clone()), |request, origin| {
+            assert_eq!(origin, &named);
+            let answer = match request {
+                Request::SessionList {} => Ok(json!([{"id":"t1"}, {"id":"t2"}])),
+                Request::SessionStop { ref session } if session == "t1" => {
+                    Err(CallError::Refused("Not running".into()))
+                }
+                _ => Ok(json!({"status":"stopped"})),
+            };
+            sent.push(request);
+            answer
+        });
+        let stop = |session: &str| Request::SessionStop {
+            session: session.into(),
+        };
+        assert_eq!(sent, [Request::SessionList {}, stop("t1"), stop("t2")]);
+
+        end_mcp(None, |request, _| panic!("{request:?} was sent"));
+    }
 
     #[test]
     fn parses_session_commands_and_rejects_extra_arguments() {

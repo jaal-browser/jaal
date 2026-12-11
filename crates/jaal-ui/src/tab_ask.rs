@@ -101,14 +101,17 @@ impl TabAsk {
         placement: Placement,
         cx: &mut App,
     ) -> Option<(WindowHandle<Self>, NativeView)> {
-        let options = ViewOptions {
-            placement,
-            visible: true,
-            backdrop_blur: 0.,
-            backdrop_inset: MARGIN,
-            backdrop_corner_radius: ask::RADIUS,
-        };
-        open_popup(self, engine, browser, options, cx)
+        open_popup(self, engine, browser, view_options(placement), cx)
+    }
+}
+
+pub(crate) fn view_options(placement: Placement) -> ViewOptions {
+    ViewOptions {
+        placement,
+        visible: true,
+        backdrop_blur: 0.,
+        backdrop_inset: MARGIN,
+        backdrop_corner_radius: ask::RADIUS,
     }
 }
 

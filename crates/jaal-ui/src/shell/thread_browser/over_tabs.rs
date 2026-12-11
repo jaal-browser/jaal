@@ -47,6 +47,9 @@ pub(in crate::shell) struct Asker {
     pub provider: String,
     /// The thread's title.
     pub session: String,
+    /// Another app's agent. It names itself, so its name never shows
+    /// without saying that it comes from outside.
+    pub outside: bool,
 }
 
 impl Shell {
@@ -237,7 +240,11 @@ impl Shell {
             waiting,
             who: asker.who,
             provider: asker.provider,
-            session: asker.session,
+            session: match (asker.outside, asker.session) {
+                (false, session) => session,
+                (true, session) if session.is_empty() => "Outside agent".into(),
+                (true, session) => format!("Outside agent \u{b7} {session}"),
+            },
             theme: self.theme.clone(),
             shared,
         };
@@ -256,6 +263,32 @@ impl Shell {
             log("ui: agent question opened over its tab");
         }
         cx.notify();
+    }
+
+    /// Moves the browser window's bar and card with its page.
+    pub(in crate::shell) fn place_over_tab(&mut self, cx: &mut Context<Self>) {
+        let window = self.engine_window;
+        let Some(over) = self.thread_browser.over.open.get(&window) else {
+            return;
+        };
+        if let Some((_, view)) = over.bar.child {
+            let options = agent_bar::view_options(false, self.page_sides(window));
+            let _ = self.engine.update_view(window, view, options);
+        }
+        let Some(card) = &over.card else {
+            return;
+        };
+        let waiting = &card.view.entity.read(cx).waiting;
+        let placement = self.card_placement(window, waiting, card.ask.1);
+        if let Some((_, view)) = card.view.child {
+            let options = tab_ask::view_options(placement);
+            let _ = self.engine.update_view(window, view, options);
+        }
+        if let Some(over) = self.thread_browser.over.open.get_mut(&window)
+            && let Some(card) = &mut over.card
+        {
+            card.placement = placement;
+        }
     }
 
     fn page_sides(&self, window: Window) -> (i32, i32) {
@@ -347,6 +380,7 @@ impl Shell {
                 who: "Agent".into(),
                 provider: String::new(),
                 session: String::new(),
+                outside: false,
             };
         };
         if thread.provider != "outside" {
@@ -354,6 +388,7 @@ impl Shell {
                 who: self.model_short_name(thread),
                 provider: thread.provider.clone(),
                 session: thread.title.clone(),
+                outside: false,
             };
         }
         // A session with no title of its own is named after its agent.
@@ -365,6 +400,7 @@ impl Shell {
             provider: brand(&who).into(),
             who,
             session,
+            outside: true,
         }
     }
 

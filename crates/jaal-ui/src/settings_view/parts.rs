@@ -2,8 +2,8 @@
 //! (docs/design/2026-12-11/ai-tools.html): the page head, groups, boxed
 //! rows, switches, small buttons and the part that opens under a row.
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, Entity, SharedString, Stateful, Window, deferred, div,
-    prelude::*, px, relative, svg,
+    AnyElement, ClickEvent, Context, Corner, Div, Entity, SharedString, Stateful, Window, anchored,
+    deferred, div, prelude::*, px, relative, svg,
 };
 
 use super::{SettingsView, ai_pages::AiPage, controls::Kind, trace};
@@ -429,14 +429,23 @@ impl SettingsView {
         button: impl IntoElement,
         menu: Option<AnyElement>,
     ) -> AnyElement {
-        // Placed in the button's own box: an `anchored()` without a position
-        // pins its top-right corner to its own origin, a menu's width left.
+        // `anchored()` pins the menu's top-right corner to its own layout
+        // origin, so it sits in a zero-width box at the button's bottom-right
+        // corner. It still moves the menu back inside the window.
         div()
             .relative()
             .flex()
             .child(button)
             .children(menu.map(|menu| {
-                deferred(div().absolute().top(relative(1.)).right_0().child(menu)).with_priority(1)
+                div().absolute().top(relative(1.)).right_0().w_0().child(
+                    deferred(
+                        anchored()
+                            .anchor(Corner::TopRight)
+                            .snap_to_window_with_margin(px(space::S2))
+                            .child(menu),
+                    )
+                    .with_priority(1),
+                )
             }))
             .into_any_element()
     }

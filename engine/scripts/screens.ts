@@ -1,4 +1,4 @@
-// `bun engine/scripts/screens.ts [--out DIR] [--sections] [--composer]`:
+// `bun engine/scripts/screens.ts [--out DIR] [--sections] [--composer] [--thread]`:
 // screenshots for a design review, from the real browser. For each theme
 // (light, dark) and width (laptop 1366, wide 1920, plus a narrow light window
 // under 760 DIPs, where the Library's search moves under its sections) it
@@ -9,6 +9,8 @@
 // again with their first row selected. With --composer it saves the
 // composer instead of the Library: empty, typed, and "new th" offering a
 // new thread.
+// With --thread it asks the recorded provider (ai/fixtures/codex-steps.jsonl)
+// and saves the thread page while it works and when it is done.
 //
 // The profile under target/profiles/screens has a Library of realistic tasks
 // and three downloads (two finished, one still running). The tabs it opens
@@ -42,6 +44,7 @@ import {
   topLevel,
   waitFor,
   barFit,
+  barWindowWidth,
 } from "./accept";
 import { REPO } from "./lib";
 
@@ -52,6 +55,11 @@ const arg = (name: string) => {
 const OUT = resolve(arg("--out") ?? join(REPO, "target", "screens"));
 const SECTIONS = process.argv.includes("--sections");
 const COMPOSER = process.argv.includes("--composer");
+const THREAD = process.argv.includes("--thread");
+// The thread's question. The composer lists Ask second for it, after the
+// search, as check-ai-thread.ts relies on.
+const QUESTION = "Compare Vercel and Cloudflare pricing for a small app";
+const SIDECAR = process.env.JAAL_AI_EXECUTABLE ?? join(REPO, "target", "screens-ai", "jaal-ai.exe");
 
 // Settings → AI's list of providers, as two signed-in accounts would leave
 // it, so the composer offers threads.
@@ -207,6 +215,7 @@ async function shoot({ theme, width, height }: Shot) {
       JAAL_UI_URL: [...SITES.map(([url]) => url), ...MORE_SITES].join("|"),
       JAAL_UI_LOG: log,
       JAAL_UI_THEME: theme,
+      ...(THREAD ? { JAAL_AI_PROVIDER: "fake", JAAL_AI_FAKE: "steps", JAAL_AI_EXECUTABLE: SIDECAR } : {}),
     },
     stdout: "ignore",
     stderr: "ignore",
@@ -250,6 +259,11 @@ async function shoot({ theme, width, height }: Shot) {
     ps("print", main.hwnd, join(OUT, `${name}-sidebar.png`));
     if (COMPOSER) {
       await composer(main.hwnd, sidebar().hwnd, views, log, px, name);
+      console.log(`${name}: saved`);
+      return;
+    }
+    if (THREAD) {
+      await thread(main.hwnd, sidebar().hwnd, views, log, px, name);
       console.log(`${name}: saved`);
       return;
     }
@@ -377,6 +391,42 @@ async function composer(
   await close(bar);
 }
 
+/// A thread on the recorded provider: its page while a step runs, and
+/// when the reply is in.
+async function thread(
+  main: string,
+  side: string,
+  views: () => ReturnType<typeof children>,
+  log: string,
+  px: (v: number) => number,
+  name: string,
+) {
+  const from = readLog(log).split("\n").length - 1;
+  const since = () => readLog(log).split("\n").slice(from).join("\n");
+  ps("postclick", side, px(68), px(156));
+  await waitFor("the composer", 5_000, () => since().includes("ui: command bar opened"));
+  const bar = await waitFor("the composer's window", 5_000, () =>
+    views().find((v) => Math.abs(v.rect.right - v.rect.left - px(barWindowWidth(log, 1))) < 4));
+  ps("postchars", bar.hwnd, QUESTION);
+  // A question ranks Ask first and stays local; anything else waits for
+  // Chrome's rows, with Ask second.
+  const askFirst = `ui: composer local Ask "${QUESTION}"`;
+  await waitFor("results for the question", 15_000, () =>
+    since().includes(askFirst) || since().includes(`ui: suggestions for "${QUESTION}"`));
+  if (!since().includes(askFirst)) {
+    ps("postkey", bar.hwnd, "down");
+    await sleep(300);
+  }
+  ps("postkey", bar.hwnd, "enter");
+  await waitFor("the thread page", 8_000, () => since().includes("ui: AI thread page opened"));
+  await waitFor("a step running", 20_000, () => /ui: AI thread steps [2-9]/.test(since()));
+  await sleep(300);
+  ps("print", main, join(OUT, `${name}-thread-running.png`));
+  await waitFor("the reply", 30_000, () => /ui: AI thread rendered completed \([1-9]\d* reply bytes\)/.test(since()));
+  await sleep(800);
+  ps("print", main, join(OUT, `${name}-thread-done.png`));
+}
+
 /// The DevTools socket of the page at `url`, if one is open.
 function target(profile: string, url: string): string | undefined {
   try {
@@ -453,6 +503,10 @@ for ($i = 0; $i -lt ${count}; $i++) { Remove-Item "${prefix}-$i.png" }
   Bun.spawnSync(["powershell", "-NoProfile", "-Command", script]);
 }
 
+if (THREAD && !process.env.JAAL_AI_EXECUTABLE) {
+  const build = Bun.spawnSync([process.execPath, "run", "build:ai", SIDECAR], { cwd: REPO, stdout: "inherit", stderr: "inherit" });
+  if (build.exitCode !== 0) throw new Error("Could not build jaal-ai.exe");
+}
 const only = arg("--only");
 for (const shot of SHOTS.filter((s) => !only || `${s.theme}-${s.width}` === only)) await shoot(shot);
 files.closeAllConnections();

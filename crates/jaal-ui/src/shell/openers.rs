@@ -78,13 +78,21 @@ impl Shell {
     /// The place of the tab a new tab at `index` of the strip, not yet in it,
     /// was opened from, when it was opened from a Today tab or a thread's
     /// tab. Pinned tabs and favorites send their links to the top of Today.
-    pub(super) fn opener_place(&mut self, tab: Tab, index: usize) -> Option<Place> {
+    pub(super) fn opener_place(
+        &mut self,
+        tab: Tab,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<Place> {
         if self.openers.ours.remove(&tab) {
             return None;
         }
         if self.openers.reopens > 0 {
             self.openers.reopens -= 1;
             return None;
+        }
+        if let Some(place) = self.adopt_agent_popup(tab, index, cx) {
+            return Some(place);
         }
         let active = self.active?;
         // A blank tab has no links, and the launch tab is blank and last,

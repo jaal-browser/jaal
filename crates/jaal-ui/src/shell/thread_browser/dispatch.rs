@@ -54,8 +54,8 @@ impl Shell {
                 Err(error) => self.browser_reply(&frame, Err(error)),
             },
             Some(
-                "snapshot" | "act" | "screenshot" | "read" | "find" | "sign_in" | "list_accounts"
-                | "request_takeover",
+                "snapshot" | "act" | "navigate" | "screenshot" | "read" | "find" | "sign_in"
+                | "list_accounts" | "request_takeover",
             ) => {
                 let tab_id = call["tab"].as_str();
                 if let Some((&tab, owned)) = self

@@ -229,7 +229,7 @@ Nine fixed tools, plus `run` and `task`. Built-in threads and outside agents get
 | `tabs` | lists the thread's tabs, and titles and addresses in its space | 60 | 25 per tab, 1,200 |
 | `open` | opens a tab under the thread, or navigates one; returns a snapshot | 60 | 1,500, 4,000 |
 | `snapshot` | the page as lines with refs; `mode`, `within`, `max_bytes` | 150 | 1,500, 4,000 |
-| `act` | a batch of up to 20 actions: click, fill, press, select, scroll, wait | 220 | 500, 1,500 |
+| `act` | a batch of up to 20 actions: click, hover, fill, press, select, scroll, wait, back, forward, and a dialog answer | 220 | 500, 1,500 |
 | `read` | the main content as Markdown, paged with `from` | 80 | 2,000, 4,000 |
 | `find` | text search; up to 10 matches with refs and context | 60 | 300, 600 |
 | `screenshot` | one image, at most 1,024 px on the long edge, only when asked | 60 | one image |

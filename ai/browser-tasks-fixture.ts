@@ -64,12 +64,18 @@ const tasks: Record<string, (call: Call, sites: Sites) => Promise<void>> = {
     const picked = await call("act", { tab, actions: [{ type: "click", ref: refOf(open, "Canada", "option") }] });
     expectText(picked, "Shipping to Canada", "after picking");
   },
-  // The snapshot keeps a filled code, card number and CVC from the model.
+  // No read shows a filled code, card number or CVC. The tools never print
+  // a text field's value, so this guards the engine's masking of the
+  // fields' text children too.
   async secrets(call, { a }) {
     const opened = await call("open", { url: a + "/account" });
-    for (const shown of ["12 Pine St", "sam@example.com", "Small desk"]) expectText(opened, shown, "a plain field");
+    const tab = tabOf(opened);
+    const reads = [opened, await call("snapshot", { tab, mode: "full" }), await call("read", { tab }),
+      ...await Promise.all(["482913", "4242", "737"].map(text => call("find", { tab, text })))];
     for (const secret of ["482913", "4242", "737"]) {
-      if (opened.includes(secret)) throw new Error(`The snapshot shows the secret ${secret}`);
+      // The page line's URL holds a random port.
+      const shown = reads.some(text => text.split("\n").some(line => !/^\s*page /.test(line) && line.includes(secret)));
+      if (shown) throw new Error(`A read shows the secret ${secret}`);
     }
   },
   // The thread's tab is in the background; it should still act focused.

@@ -176,7 +176,7 @@ export async function checkServer(secrets: SecretStore, name: string, config: Mc
         : { ...base, state: "needsSignIn", detail: signedIn ? "The sign-in expired. Sign in again." : "Sign in so threads can use it." };
     }
     // Windows starts a command through cmd.exe, which exits when there is no such command.
-    const exited = !isHttp(config) && /connection closed/i.test(message);
+    const exited = !isHttp(config) && /connection closed|executable not found/i.test(message);
     if (exited || message === "timeout" || /ECONNREFUSED|ENOTFOUND|fetch failed|Unable to connect|ENOENT/i.test(message)) {
       return { ...base, state: "unreachable", detail: isHttp(config) ? "Couldn't reach it." : `Couldn't start ${config.command}.` };
     }

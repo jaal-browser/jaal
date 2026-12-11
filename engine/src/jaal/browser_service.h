@@ -167,6 +167,9 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   bool StopForDialog();
   void HandleDialog();
   void DismissHiddenDialog();
+  // Answers the open dialog outside the one-command protocol queue, whose
+  // pending input reply the dialog is blocking.
+  void AnswerDialogAside(bool accept);
   bool AwaitingRequests() const;
 
   uint64_t epoch_ = 0;
@@ -211,8 +214,11 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   // A main-frame navigation to another site is under way. A thread's lease
   // ends when it commits, and the running batch stops with "left_site".
   bool leaving_ = false;
-  // The open JavaScript dialog: {type, message}.
+  // The open JavaScript dialog: {type, message, origin}.
   std::optional<base::DictValue> dialog_;
+  // A click's mouse release a dialog cut off. It goes out once the dialog
+  // is answered, so the page doesn't treat the next click as a drag.
+  std::optional<base::DictValue> pending_release_;
   std::unique_ptr<JaalAgentOverlay> overlay_;
   bool overlay_enabled_ = false;
   base::RepeatingTimer edits_timer_;

@@ -28,6 +28,9 @@ constexpr auto kRequestWindow = base::Milliseconds(500);
 constexpr auto kRequestBudget = base::Seconds(2);
 constexpr size_t kMaxRequests = 512;
 constexpr size_t kMaxDialogMessage = 500;
+// The protocol queue matches replies to command_id_, so answers sent aside
+// use an ID it never reaches and their replies are dropped.
+constexpr int kAsideCommandId = 2'000'000'000;
 
 // Page.enable and Network.enable send many events this service never reads
 // (dataReceived, lifecycle). Parse only these.
@@ -69,7 +72,12 @@ bool BrowserService::RoutePageEvent(std::string_view message) {
 
 void BrowserService::OnPageEvent(const std::string& method,
                                  const base::DictValue& params) {
-  if (method == "Page.javascriptDialogOpening") {
+  if (method == "Page.javascriptDialogOpening" &&
+      Text(params, "type") == "beforeunload") {
+    // Leaving a page the agent is on is the agent's own choice, as in Codex
+    // (allowBeforeUnload) and Playwright when nobody listens.
+    AnswerDialogAside(true);
+  } else if (method == "Page.javascriptDialogOpening") {
     std::string message(Text(params, "message"));
     std::string clipped;
     base::TruncateUTF8ToByteSize(message, kMaxDialogMessage, &clipped);
@@ -97,6 +105,11 @@ void BrowserService::OnPageEvent(const std::string& method,
 bool BrowserService::StopForDialog() {
   if (!dialog_ || !reply_) {
     return false;
+  }
+  for (const auto& command : commands_) {
+    if (command.method == kMouse && Text(command.params, "type") == "mouseReleased") {
+      pending_release_ = command.params.Clone();
+    }
   }
   if (actions_.empty()) {
     Finish(JAAL_OK, base::DictValue()
@@ -133,6 +146,13 @@ void BrowserService::HandleDialog() {
                return;
              }
              service->dialog_.reset();
+             if (auto release = std::exchange(service->pending_release_, std::nullopt)) {
+               service->Send(kMouse, std::move(*release),
+                             base::BindOnce([](BrowserService* service,
+                                               base::DictValue) { service->ObservePage(); },
+                                            base::Unretained(service)));
+               return;
+             }
              service->ObservePage();
            },
            base::Unretained(this)));
@@ -146,10 +166,17 @@ void BrowserService::DismissHiddenDialog() {
       web_contents()->GetVisibility() == content::Visibility::VISIBLE) {
     return;
   }
+  AnswerDialogAside(false);
+}
+
+void BrowserService::AnswerDialogAside(bool accept) {
+  if (!host_) {
+    return;
+  }
   const auto message = base::DictValue()
-                           .Set("id", ++command_id_)
+                           .Set("id", kAsideCommandId)
                            .Set("method", kHandleDialog)
-                           .Set("params", base::DictValue().Set("accept", false));
+                           .Set("params", base::DictValue().Set("accept", accept));
   std::string bytes;
   if (base::JSONWriter::Write(message, &bytes)) {
     auto host = host_;

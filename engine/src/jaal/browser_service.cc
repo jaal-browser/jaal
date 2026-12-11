@@ -457,6 +457,7 @@ void BrowserService::EndLease(jaal_status status) {
   paused_navigations_.clear();
   paused_submits_.clear();
   dialog_.reset();
+  pending_release_.reset();
   requests_.clear();
   auto event = std::move(lease_event_);
   approval_event_.Reset();
@@ -528,6 +529,7 @@ void BrowserService::PrimaryPageChanged(content::Page& page) {
     InvalidateRefs();
     reading_edits_ = false;
     dialog_.reset();
+    pending_release_.reset();
     if (overlay_) {
       overlay_->Target({}, false, false);
     }

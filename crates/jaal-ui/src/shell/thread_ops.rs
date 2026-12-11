@@ -1,18 +1,25 @@
-mod agent_rows;
+mod address;
+pub(super) mod agent_rows;
+pub(super) mod asks;
+#[cfg(feature = "mock")]
+mod demo;
+mod outside_rows;
+mod prompt;
 use std::time::Duration;
 
-use gpui::{AnyElement, AppContext, Context, div, prelude::*, px, svg};
-use jaal_engine::{Error, Tab};
+use gpui::{AnyElement, AppContext, Context, div, prelude::*, px};
+use jaal_engine::Tab;
 use serde_json::{Value, json};
 
 use super::{Shell, tab_element_id};
 use crate::{
     ai::{self, Thread},
-    icons, log,
+    log,
     overlay::Hosted,
+    prompt_input::{Attachment, Source},
     sidebar::Place,
     theme::TypeScale,
-    thread_view::ThreadView,
+    thread_view::{ModelPick, Opening, Prefill, ThreadUpdate, ThreadView},
 };
 
 impl Shell {
@@ -22,17 +29,6 @@ impl Shell {
             crate::favicons::Ground::of(theme),
             crate::theme::size::ICON,
         )
-    }
-
-    /// Ctrl+Enter with no provider: Settings › AI, and the prompt after.
-    pub(crate) fn ask_after_connecting(
-        &mut self,
-        prompt: String,
-        context: crate::command_bar::ask::AskContext,
-        cx: &mut Context<Self>,
-    ) {
-        self.ai.pending_ask = Some((prompt, context));
-        self.open_settings(crate::settings::Section::Ai, String::new(), cx);
     }
 
     /// The providers a new thread may use, for the composer's model chip.
@@ -54,173 +50,32 @@ impl Shell {
             log("ui: Ask ignored because AI threads are off");
             return;
         }
-        // The thread's own pick, or the space's model, or the default.
-        let choice = context.model.unwrap_or_else(|| self.ai_choice());
+        // The thread page's pick, or the space's model, or the default.
+        let pick = context.pick.unwrap_or_else(|| self.new_thread_pick());
         let thread = Thread {
             id: ai::id(),
             space: self.layout.active_space,
-            title: first_title(&prompt),
-            provider: choice.provider.clone(),
-            closed: false,
+            title: prompt::placeholder_title(&prompt),
+            provider: pick.choice.provider.clone(),
+            model: pick.choice.model.clone(),
+            ..Thread::default()
         };
-        self.show_thread(thread.clone(), None, cx);
-        self.send_first_ask(thread, prompt, context.tabs, choice, cx);
-    }
-
-    /// New thread and Ctrl+Enter in the composer: a thread page that has
-    /// not started, with `prompt` waiting in its box. Sending it there
-    /// starts the thread.
-    pub(crate) fn open_new_thread(
-        &mut self,
-        prompt: String,
-        context: crate::command_bar::ask::AskContext,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.settings.ai.threads_on() {
-            log("ui: New thread ignored because AI threads are off");
-            return;
-        }
-        let thread = Thread {
-            id: ai::id(),
-            space: self.layout.active_space,
-            title: "New thread".into(),
-            provider: self.ai_choice().provider,
-            closed: false,
-        };
-        self.ai.unstarted = Some((thread.id.clone(), context));
-        self.show_thread(thread, Some(prompt), cx);
-    }
-
-    /// The first prompt sent from a thread page opened by New thread.
-    pub(crate) fn start_thread(&mut self, thread: &Thread, prompt: String, cx: &mut Context<Self>) {
-        let context = match self.ai.unstarted.take() {
-            Some((id, context)) if id == thread.id => context,
-            other => {
-                self.ai.unstarted = other;
-                crate::command_bar::ask::AskContext {
-                    tabs: Vec::new(),
-                    model: None,
-                }
-            }
-        };
-        if self.providers.is_some() && self.signed_in_providers().next().is_none() {
-            // Nothing to run it on yet: Settings › AI, and the prompt after.
-            self.hide_thread(false, cx);
-            return self.ask_after_connecting(prompt, context, cx);
-        }
-        let choice = context.model.unwrap_or_else(|| self.ai_choice());
-        let thread = Thread {
-            title: first_title(&prompt),
-            provider: choice.provider.clone(),
-            ..thread.clone()
-        };
-        log("ui: new thread started");
-        self.selected_thread = Some(thread.clone());
-        self.send_first_ask(thread, prompt, context.tabs, choice, cx);
-    }
-
-    /// The first `ask` of a thread, with the readable text of each web page
-    /// it was given.
-    fn send_first_ask(
-        &mut self,
-        thread: Thread,
-        prompt: String,
-        tabs: Vec<Tab>,
-        choice: ai::providers::Choice,
-        cx: &mut Context<Self>,
-    ) {
-        // Only web pages: a tab on a jaal page or a file has nothing to give.
-        let pages: Vec<(Tab, ai::PageAttachment)> = tabs
+        let attachments = context
+            .tabs
             .into_iter()
-            .filter_map(|tab| {
-                let row = self.row_for(tab)?;
-                ai::is_web_page(&row.url).then(|| {
-                    (
-                        tab,
-                        ai::PageAttachment {
-                            url: row.url.clone(),
-                            title: row.title.to_string(),
-                        },
-                    )
-                })
-            })
+            .filter_map(|tab| self.row_for(tab))
+            .filter(|row| ai::is_web_page(&row.url))
             .take(crate::composer::MAX_TABS)
+            .map(|row| Attachment {
+                source: Source::Tab(row.tab),
+                url: row.url.clone(),
+                title: row.title.to_string(),
+                icon: None,
+            })
+            .chain(context.pages)
             .collect();
-        let run = ai::id();
-        let engine = self.engine;
-        let request =
-            move || ai::ask_request(&thread.id, thread.space, &run, &prompt, &choice, None);
-        if pages.is_empty() {
-            self.send_ai(request(), cx);
-            return;
-        }
-        cx.spawn(async move |this, cx| {
-            let mut attached = Vec::with_capacity(pages.len());
-            for (tab, page) in pages {
-                let mut lease = engine.browser_lease_start(tab);
-                // A3 refuses to start a lease while the page is loading. Give
-                // this document a moment to finish before using metadata alone.
-                for _ in 0..20 {
-                    if !matches!(lease, Err(Error::Cancelled)) {
-                        break;
-                    }
-                    cx.background_executor()
-                        .timer(Duration::from_millis(250))
-                        .await;
-                    let same_page = this.update(cx, |shell, _| {
-                        shell.row_for(tab).is_some_and(|row| row.url == page.url)
-                    });
-                    if !matches!(same_page, Ok(true)) {
-                        break;
-                    }
-                    lease = engine.browser_lease_start(tab);
-                }
-                // A denied lease can mean this is a private window.
-                if !matches!(lease, Ok(_) | Err(Error::Unsupported | Error::Cancelled)) {
-                    continue;
-                }
-                let snapshot = if let Ok(lease) = lease {
-                    let (send, receive) = futures::channel::oneshot::channel();
-                    let _ = engine.browser_snapshot(lease, move |snapshot| {
-                        let _ = send.send(snapshot.ok());
-                    });
-                    let snapshot = receive.await.ok().flatten();
-                    // Leave the engine callback before closing its DevTools session.
-                    let _ = engine.browser_lease_end(lease);
-                    snapshot
-                } else {
-                    None
-                };
-                // The snapshot may complete after navigation in the same tab.
-                let current = this
-                    .update(cx, |shell, _| {
-                        shell.row_for(tab).is_some_and(|row| row.url == page.url)
-                    })
-                    .unwrap_or(false);
-                attached.push((page, snapshot.filter(|_| current)));
-            }
-            let _ = this.update(cx, |shell, cx| {
-                let mut request = request();
-                if attached.is_empty() {
-                    log("ui: Ask could not attach the selected tab");
-                } else {
-                    ai::attach_pages(&mut request, &attached);
-                    let bytes: usize = request["pages"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|page| page["text"].as_str())
-                        .map(str::len)
-                        .sum();
-                    log(&format!(
-                        "ui: Ask attached {} tabs, {bytes} page text bytes",
-                        attached.len()
-                    ));
-                }
-                shell.send_ai(request, cx);
-            });
-        })
-        .detach();
+        self.show_thread(thread.clone(), None, cx);
+        self.send_prompt(thread, prompt, attachments, pick, true, cx);
     }
 
     pub fn reopen_thread(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -232,6 +87,18 @@ impl Shell {
             .cloned()
         {
             self.set_active_space(thread.space, false, cx);
+            if thread.provider == "outside" {
+                // The tab with a question first.
+                let tabs = self.thread_browser.tabs.iter();
+                let tab = tabs
+                    .filter(|(_, owned)| owned.thread == id)
+                    .max_by_key(|(_, owned)| owned.sign_in.is_some() || !owned.approvals.is_empty())
+                    .map(|(tab, _)| *tab);
+                if let Some(tab) = tab {
+                    self.activate_tab(tab, cx);
+                }
+                return;
+            }
             if thread.closed && self.settings.ai.threads_on() {
                 self.send_ai(
                     json!({ "method": "shelve", "threadId": id, "closed": false }),
@@ -289,28 +156,40 @@ impl Shell {
         );
     }
 
-    /// Opens `thread`'s page. A `draft` is the prompt of a thread that has
-    /// not started.
-    fn show_thread(&mut self, thread: Thread, draft: Option<String>, cx: &mut Context<Self>) {
+    fn show_thread(&mut self, thread: Thread, prefill: Option<Prefill>, cx: &mut Context<Self>) {
         self.close_settings(false, cx);
         self.close_library(false, cx);
         self.close_find_bar(false, cx);
         self.hide_thread(false, cx);
         self.start_thread_clock(cx);
         self.selected_thread = Some(thread.clone());
+        // Settings may never have opened, or an account signed in since.
+        if self.signed_in_providers().next().is_none() {
+            self.check_providers(cx);
+        }
         // The thread's card asks instead of the picker over the page.
-        self.sync_vault_picker(cx);
+        self.sync_over_tabs(cx);
         let shell = cx.entity().downgrade();
+        let opening = Opening {
+            started: prefill.is_none(),
+            pick: if prefill.is_some() {
+                self.new_thread_pick()
+            } else {
+                self.thread_pick(&thread)
+            },
+            prefill,
+            theme: self.theme.clone(),
+            favicons: self.favicons.clone(),
+            thread,
+        };
         if self.shared_overlay || self.engine.is_mock() {
             self.later_in_window(cx, move |this, window, cx| {
-                if this.selected_thread.as_ref().map(|selected| &selected.id) != Some(&thread.id) {
+                if this.selected_thread.as_ref().map(|selected| &selected.id)
+                    != Some(&opening.thread.id)
+                {
                     return;
                 }
-                let theme = this.theme.clone();
-                let page = cx.new(|cx| ThreadView::new(shell, thread, theme, window, cx));
-                if let Some(draft) = draft {
-                    page.update(cx, |page, cx| page.unstarted(draft, cx));
-                }
+                let page = cx.new(|cx| ThreadView::new(shell, opening, window, cx));
                 crate::activate(window);
                 this.thread_view = Some(Hosted::inline(page));
                 this.update_thread(cx);
@@ -322,19 +201,13 @@ impl Shell {
                 shell,
                 self.engine,
                 self.engine_window,
-                thread,
-                self.theme.clone(),
+                opening,
                 self.page_placement,
                 cx,
             )
             .and_then(|(window, view)| Hosted::attached(window, view, cx));
             if let Some((window, _)) = self.thread_view.as_ref().and_then(|view| view.child) {
-                let _ = window.update(cx, |page, window, cx| {
-                    if let Some(draft) = draft {
-                        page.unstarted(draft, cx);
-                    }
-                    crate::activate(window);
-                });
+                let _ = window.update(cx, |_, window, _| crate::activate(window));
                 log("ui: AI thread page opened");
             }
             self.update_thread(cx);
@@ -350,7 +223,7 @@ impl Shell {
         if let Some(view) = self.thread_view.take() {
             view.close(self.engine, self.engine_window, cx);
         }
-        self.sync_vault_picker(cx);
+        self.sync_over_tabs(cx);
         if refocus_page {
             self.refocus_page(cx);
         }
@@ -454,40 +327,171 @@ impl Shell {
     }
 
     pub(super) fn refresh_threads(&mut self, cx: &mut Context<Self>) {
+        let running: Vec<String> = self
+            .ai
+            .threads
+            .iter()
+            .filter(|thread| thread.activity.running())
+            .map(|thread| thread.id.clone())
+            .collect();
         if self.ai.refresh() {
+            let finished: Vec<String> = self
+                .ai
+                .threads
+                .iter()
+                .filter(|thread| running.contains(&thread.id) && !thread.activity.running())
+                .filter(|thread| {
+                    thread.activity.status == "completed"
+                        || self
+                            .ai
+                            .queued
+                            .get(&thread.id)
+                            .is_some_and(|queued| queued.now)
+                })
+                .map(|thread| thread.id.clone())
+                .collect();
+            // A stopped or failed turn leaves its queue for the thread page
+            // to put back in the box; a finished one sends it, as does one
+            // stopped by "Send now".
+            for id in finished {
+                if let Some(queued) = self.ai.queued.remove(&id) {
+                    self.send_queued(&id, queued, cx);
+                }
+            }
             self.push_library(cx);
             self.update_thread(cx);
             cx.notify();
         }
     }
 
+    pub(crate) fn take_queued(&mut self, id: &str) -> Option<crate::ai::Queued> {
+        self.ai.queued.remove(id)
+    }
+
+    /// "Send now" on a queued follow-up: Claude takes nothing mid-turn, so
+    /// the turn stops and the queue goes as soon as it has.
+    pub(crate) fn send_queued_now(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(queued) = self.ai.queued.get_mut(id) else {
+            return;
+        };
+        queued.now = true;
+        log("ui: queued follow-up sent now");
+        self.send_ai(json!({ "method": "interrupt", "threadId": id }), cx);
+    }
+
+    pub(crate) fn remove_queued(&mut self, id: &str, index: usize, cx: &mut Context<Self>) {
+        self.take_queued_text(id, index, cx);
+    }
+
+    /// One queued follow-up out of the queue, for the box. The last one
+    /// takes the queue's pages with it.
+    pub(crate) fn take_queued_text(
+        &mut self,
+        id: &str,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<(String, Vec<Attachment>)> {
+        let queued = self.ai.queued.get_mut(id)?;
+        if index >= queued.texts.len() {
+            return None;
+        }
+        let text = queued.texts.remove(index);
+        let attachments = if queued.texts.is_empty() {
+            self.ai.queued.remove(id).map(|queued| queued.attachments)
+        } else {
+            None
+        };
+        self.update_thread(cx);
+        Some((text, attachments.unwrap_or_default()))
+    }
+
+    /// Holds a follow-up until the thread's Claude turn ends.
+    pub(crate) fn queue_follow_up(
+        &mut self,
+        id: &str,
+        text: String,
+        attachments: Vec<Attachment>,
+        pick: ModelPick,
+        cx: &mut Context<Self>,
+    ) {
+        let queued = self.ai.queued.entry(id.to_owned()).or_default();
+        queued.texts.push(text);
+        log("ui: follow-up queued");
+        for attachment in attachments {
+            if !queued
+                .attachments
+                .iter()
+                .any(|known| known.url == attachment.url)
+            {
+                queued.attachments.push(attachment);
+            }
+        }
+        queued.pick = Some(pick);
+        self.update_thread(cx);
+    }
+
+    /// A finished Claude turn's queue, sent as its next turn.
+    fn send_queued(&mut self, id: &str, queued: crate::ai::Queued, cx: &mut Context<Self>) {
+        let Some(thread) = self
+            .ai
+            .threads
+            .iter()
+            .chain(self.selected_thread.as_ref())
+            .find(|thread| thread.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        let pick = queued.pick.unwrap_or_else(|| self.thread_pick(&thread));
+        let text = queued.texts.join("\n\n");
+        self.send_prompt(thread, text, queued.attachments, pick, false, cx);
+    }
+
     pub(super) fn update_thread(&self, cx: &mut Context<Self>) {
+        // What the thread says changed for its tabs too.
+        let shell = cx.entity();
+        cx.defer(move |cx| shell.update(cx, Self::sync_over_tabs));
         if let (Some(view), Some(thread)) = (&self.thread_view, &self.selected_thread) {
+            self.take_ask_pictures(&thread.id, cx);
             let mut transcript = self.ai.transcript(&thread.id);
             transcript.browser = self.browser_thread_tabs(&thread.id);
             transcript.browser_step = self.browser_thread_step(&thread.id);
-            let theme = self.theme.clone();
             let error = self.thread_error.clone();
             let can_reply = self.settings.ai.threads_on();
             if !can_reply {
                 log("ui: AI thread is read-only");
             }
             if !transcript.status.is_empty() {
-                let bytes: usize = transcript
-                    .messages
-                    .iter()
-                    .filter(|(role, _)| role == "assistant")
-                    .map(|(_, text)| text.len())
-                    .sum();
+                let bytes: usize = transcript.turns.iter().map(|turn| turn.reply.len()).sum();
+                let steps: usize = transcript.turns.iter().map(|turn| turn.steps.len()).sum();
                 log(&format!(
                     "ui: AI thread rendered {} ({bytes} reply bytes)",
                     transcript.status
                 ));
+                if steps > 0 {
+                    log(&format!("ui: AI thread steps {steps}"));
+                }
             }
+            let title = self
+                .ai
+                .threads
+                .iter()
+                .find(|known| known.id == thread.id)
+                .map(|known| known.title.clone());
+            let update = ThreadUpdate {
+                transcript,
+                theme: self.theme.clone(),
+                can_reply,
+                context: self.prompt_context(),
+                title,
+                favicons: self.favicons.clone(),
+                queued: self.ai.queued.get(&thread.id).cloned(),
+                who: self.model_short_name(thread),
+            };
             let entity = view.entity.clone();
             cx.defer(move |cx| {
                 entity.update(cx, |view, cx| {
-                    view.update(transcript, theme, can_reply, cx);
+                    view.update(update, cx);
                     if let Some(error) = error {
                         view.error(error, cx);
                     }
@@ -549,22 +553,29 @@ impl Shell {
         None
     }
 
+    /// Today's thread rows, newest first, each with the tabs it owns
+    /// under it.
     pub(super) fn thread_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         if !self.settings.ai.threads_on() {
             return Vec::new();
         }
+        self.keep_ticking(cx);
         self.ai
             .threads
             .iter()
             .filter(|thread| !thread.closed && thread.space == self.layout.active_space)
+            // An outside session is its tabs; one that ended has none.
+            .filter(|thread| {
+                thread.provider != "outside"
+                    || self.browser_run_going(&thread.id)
+                    || self
+                        .thread_browser
+                        .tabs
+                        .values()
+                        .any(|tab| tab.thread == thread.id)
+            })
             .map(|thread| {
-                let id = thread.id.clone();
-                let selected = self
-                    .selected_thread
-                    .as_ref()
-                    .is_some_and(|thread| thread.id == id);
-                let step = self.browser_thread_step(&thread.id);
-                let children: Vec<_> = self
+                let owned: Vec<_> = self
                     .owned_thread_tabs(thread)
                     .into_iter()
                     .filter(|tab| !self.is_agent_tab(*tab))
@@ -576,50 +587,7 @@ impl Shell {
                 div()
                     .flex()
                     .flex_col()
-                    .child(
-                        div()
-                            .id(gpui::SharedString::from(format!("ai-thread-row-{id}")))
-                            .relative()
-                            .h(px(36.))
-                            .flex_none()
-                            .px(px(9.))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .rounded(px(10.))
-                            .text_size(px(12.5))
-                            .text_color(self.theme.ink)
-                            .when(selected, |row| row.bg(self.theme.fill))
-                            .children(crate::thread_browser_view::fixture_target("thread"))
-                            .children(crate::overlay::trace_ai_off_target("sidebar thread"))
-                            .hover(|row| row.bg(self.theme.fill_hover))
-                            .child(
-                                svg()
-                                    .path(icons::FILE)
-                                    .size(px(15.))
-                                    .text_color(self.theme.accent_ink),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(thread.title.clone()),
-                            )
-                            .children(step.map(|step| {
-                                div()
-                                    .max_w(px(108.))
-                                    .truncate()
-                                    .caption()
-                                    .text_color(self.theme.ink_3)
-                                    .child(step)
-                            }))
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.reopen_thread(&id, cx)),
-                            ),
-                    )
-                    .child(div().pl(px(12.)).children(children))
-                    .children(self.agent_tab_rows(&thread.id, cx))
+                    .child(self.thread_group(thread, owned, cx))
                     .when(count > 0, |group| {
                         let thread_id = thread.id.clone();
                         let label = if count == 1 {
@@ -649,9 +617,4 @@ impl Shell {
             })
             .collect()
     }
-}
-
-/// A thread's name until its agent writes one: its first words.
-fn first_title(prompt: &str) -> String {
-    prompt.trim().chars().take(88).collect()
 }

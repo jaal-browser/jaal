@@ -119,6 +119,9 @@ async function launch(theme: "light" | "dark", sidecar: string, profile: string,
   }
 }
 
+/** The card and the room its shadow takes (vault_view.rs). */
+const PICKER_WIDTH = 604;
+
 /**
  * The agent asks: the picker over its page and the card in its thread, and
  * nothing reaches the site. Approving needs Windows Hello, which needs a
@@ -135,7 +138,7 @@ async function ask(theme: "light" | "dark", sidecar: string, profile: string): P
     await run.target("vault-picker-sign-in");
     const picker = await waitFor("account picker", 8_000, () =>
       [...run.views(), ...topLevel(run.browser.pid)].find((item) =>
-        Math.abs(item.rect.right - item.rect.left - 384 * run.scale) < 6));
+        Math.abs(item.rect.right - item.rect.left - PICKER_WIDTH * run.scale) < 6));
     ps("print", picker.hwnd, join(run.artifacts, `vault-picker-${theme}.png`));
     ps("print", run.main.hwnd, join(run.artifacts, `vault-page-${theme}.png`));
     run.click(run.sidebar.hwnd, ...await run.target("thread"));

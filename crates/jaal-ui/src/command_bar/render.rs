@@ -342,7 +342,6 @@ fn action_word(pick: &Pick, kind: &str, mode: BarMode) -> String {
         Pick::Go(_) | Pick::OpenSite(..) => "Open",
         Pick::Reopen(_) => "Reopen",
         Pick::Run(_) => "Run",
-        Pick::Mention(_) | Pick::MentionAll(_) => "Add",
         Pick::OpenLibrary(..) => "Open the Library",
         Pick::OpenThread(_) => "Go to thread",
         Pick::NewThread => "Start",

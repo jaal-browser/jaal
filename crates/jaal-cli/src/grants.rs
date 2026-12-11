@@ -185,7 +185,9 @@ mod tests {
             pairing.authorize(
                 now,
                 &Request::Exec {
-                    task: "fixture".into()
+                    task: "fixture".into(),
+                    session: None,
+                    wait_secs: None,
                 }
             ),
             Authorization::TaskApprovalRequired

@@ -1,4 +1,5 @@
 mod card;
+mod sessions;
 mod window;
 
 use std::{
@@ -14,9 +15,10 @@ use futures::{
 };
 use gpui::Context;
 use jaal_cli::{
-    Reply, Request,
+    DUPLICATE_ID, Reply, Request,
     grants::{GrantRecord, GrantStore, timestamp, token_hash},
     pairing::{Access, Authorization, Pairing, agent_name},
+    sessions::{Session, Sessions},
     windows::{Incoming, PipeListener, fixture_suffix},
 };
 use jaal_engine::{Event, Window};
@@ -60,16 +62,9 @@ struct Connected {
     executable: String,
     access: Access,
     grant: Pairing,
-    session: Option<Session>,
+    sessions: Sessions,
     /// The name the agent gave on its last request, if any.
     agent: Option<String>,
-}
-
-#[derive(Clone)]
-struct Session {
-    thread: String,
-    run: String,
-    delegated: bool,
 }
 
 fn label(path: &str) -> String {
@@ -115,7 +110,7 @@ impl Shell {
                     executable: record.executable.clone(),
                     access: record.access,
                     grant,
-                    session: None,
+                    sessions: Sessions::default(),
                     agent: None,
                 },
             );
@@ -187,37 +182,14 @@ impl Shell {
             client.grant.authorize(now, &envelope.request)
         });
         match access {
-            Authorization::PairingRequired => {
-                if self
-                    .outside_agents
-                    .pending
-                    .as_ref()
-                    .is_some_and(|pending| pending.expires > now)
-                {
-                    fail(reply, "A pairing request is already open in jaal");
-                } else {
-                    self.outside_agents.pending = Some(Pending {
-                        executable,
-                        expires: now + PAIRING_TIMEOUT,
-                        reply,
-                    });
-                    cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(PAIRING_TIMEOUT).await;
-                        let _ = this.update(cx, |shell, cx| {
-                            if shell
-                                .outside_agents
-                                .pending
-                                .as_ref()
-                                .is_some_and(|pending| pending.expires <= Instant::now())
-                            {
-                                shell.decide_outside_pairing(None, cx);
-                            }
-                        });
-                    })
-                    .detach();
-                    cx.notify();
-                }
+            // `jaal exec` polls with inspect. Revoked during a task, it must
+            // not open a new pairing card.
+            Authorization::PairingRequired
+                if matches!(envelope.request, Request::SessionInspect { .. }) =>
+            {
+                fail(reply, "Pairing is no longer active");
             }
+            Authorization::PairingRequired => self.ask_to_pair(executable, reply, cx),
             Authorization::TaskApprovalRequired => {
                 if self
                     .outside_agents
@@ -260,6 +232,44 @@ impl Shell {
                     self.dispatch_outside_request(&key, envelope.id, envelope.request, reply, cx);
                 }
             }
+        }
+    }
+
+    fn ask_to_pair(
+        &mut self,
+        executable: String,
+        reply: SyncSender<Reply>,
+        cx: &mut Context<Self>,
+    ) {
+        let now = Instant::now();
+        if self
+            .outside_agents
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.expires > now)
+        {
+            fail(reply, "A pairing request is already open in jaal");
+        } else {
+            self.outside_agents.pending = Some(Pending {
+                executable,
+                expires: now + PAIRING_TIMEOUT,
+                reply,
+            });
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(PAIRING_TIMEOUT).await;
+                let _ = this.update(cx, |shell, cx| {
+                    if shell
+                        .outside_agents
+                        .pending
+                        .as_ref()
+                        .is_some_and(|pending| pending.expires <= Instant::now())
+                    {
+                        shell.decide_outside_pairing(None, cx);
+                    }
+                });
+            })
+            .detach();
+            cx.notify();
         }
     }
 
@@ -339,7 +349,7 @@ impl Shell {
                 executable: pending.executable,
                 access,
                 grant,
-                session: None,
+                sessions: Sessions::default(),
                 agent: None,
             },
         );
@@ -348,10 +358,15 @@ impl Shell {
     }
 
     fn decide_outside_task(&mut self, approve: bool, cx: &mut Context<Self>) {
-        let Some(task) = self.outside_agents.pending_task.take() else {
+        let Some(mut task) = self.outside_agents.pending_task.take() else {
             return;
         };
         cx.notify();
+        // The card used up part of the time the pipe holds a reply, so the
+        // CLI follows the task with `session inspect` instead.
+        if let Request::Exec { wait_secs, .. } = &mut task.request {
+            *wait_secs = Some(0);
+        }
         if approve
             && task.expires > Instant::now()
             && self
@@ -374,6 +389,23 @@ impl Shell {
         reply: SyncSender<Reply>,
         cx: &mut Context<Self>,
     ) {
+        let arrived = Instant::now();
+        match request {
+            // `jaal exec` polls every two seconds, too often to write the
+            // pairing file.
+            Request::SessionList {} | Request::SessionInspect { .. } => {
+                return self.read_outside_sessions(key, request, reply, cx);
+            }
+            Request::Status {} | Request::Tool { .. } | Request::Exec { .. } => {}
+            // These start nothing, so they must not reopen an Agent window
+            // the user closed.
+            _ => {
+                return match self.accept_outside_request(key, request_id, &request) {
+                    Ok(()) => self.outside_session_request(key, request, (reply, arrived), cx),
+                    Err(error) => fail(reply, error),
+                };
+            }
+        }
         let key = key.to_owned();
         let generation = self.outside_agents.access_generation;
         self.ensure_outside_window(reply, cx, move |shell, reply, cx| {
@@ -381,8 +413,32 @@ impl Shell {
                 fail(reply, "Outside request cancelled in jaal");
                 return;
             }
-            shell.dispatch_in_outside_window(&key, request_id, request, reply, cx);
+            shell.dispatch_in_outside_window(&key, request_id, request, (reply, arrived), cx);
         });
+    }
+
+    /// Checks that the pairing still stands, records its use and takes the
+    /// request ID, so a retry can't act twice.
+    fn accept_outside_request(
+        &mut self,
+        key: &str,
+        request_id: String,
+        request: &Request,
+    ) -> Result<(), String> {
+        let client = self.outside_agents.connected.get_mut(key);
+        let client = client
+            .filter(|client| client.grant.is_active(Instant::now()))
+            .filter(|_| self.settings.ai.threads_on() && self.settings.ai.other_apps)
+            .ok_or("Pairing is no longer active")?;
+        let store = self.outside_agents.store.as_mut();
+        store
+            .ok_or("Pairing storage is unavailable")?
+            .touch(key, timestamp())
+            .map_err(|error| format!("Could not update pairing: {error}"))?;
+        if !client.grant.reserve_request(request_id, request) {
+            return Err(DUPLICATE_ID.into());
+        }
+        Ok(())
     }
 
     fn dispatch_in_outside_window(
@@ -390,35 +446,15 @@ impl Shell {
         key: &str,
         request_id: String,
         request: Request,
-        reply: SyncSender<Reply>,
+        (reply, arrived): (SyncSender<Reply>, Instant),
         cx: &mut Context<Self>,
     ) {
-        if !self.settings.ai.threads_on()
-            || !self.settings.ai.other_apps
-            || !self
-                .outside_agents
-                .connected
-                .get(key)
-                .is_some_and(|client| client.grant.is_active(Instant::now()))
-        {
-            fail(reply, "Pairing is no longer active");
-            return;
+        if let Err(error) = self.accept_outside_request(key, request_id, &request) {
+            return fail(reply, error);
         }
-        let Some(store) = &mut self.outside_agents.store else {
-            fail(reply, "Pairing storage is unavailable");
+        let Some(client) = self.outside_agents.connected.get(key) else {
             return;
         };
-        if let Err(error) = store.touch(key, timestamp()) {
-            fail(reply, format!("Could not update pairing: {error}"));
-            return;
-        }
-        let Some(client) = self.outside_agents.connected.get_mut(key) else {
-            return;
-        };
-        if !client.grant.reserve_request(request_id, &request) {
-            fail(reply, "jaal already received this request ID");
-            return;
-        }
         let Some(window) = self.outside_agents.window else {
             fail(reply, "The Agent window is closed");
             return;
@@ -428,57 +464,18 @@ impl Shell {
             return;
         };
         match request {
-            Request::Status {} | Request::SessionList {} => {
-                let session = client.session.as_ref().map(|session| {
+            Request::Status {} => {
+                let session = client.sessions.active().map(|session| {
                     let transcript = self.ai.transcript(&session.thread);
                     json!({"id":session.thread, "status":transcript.status})
                 });
-                let value = if matches!(request, Request::Status {}) {
-                    json!({"profile":"Agent", "space":"Agents", "session":session})
-                } else {
-                    json!(session.into_iter().collect::<Vec<_>>())
-                };
+                let value = json!({"profile":"Agent", "space":"Agents", "session":session});
                 let _ = reply.try_send(Reply::Ok { value });
             }
             Request::Tool { name, arguments } => {
                 self.run_outside_tool(key, (window, space), (name, arguments), reply, cx);
             }
-            Request::SessionStop { session } => {
-                if client
-                    .session
-                    .as_ref()
-                    .is_some_and(|active| active.thread == session)
-                    && let Some(active) = client.session.take()
-                {
-                    self.refuse_outside_task_for(key, cx);
-                    self.stop_outside_browser(&active.run, active.delegated, cx);
-                    let _ = reply.try_send(Reply::Ok {
-                        value: json!({"status":"stopped"}),
-                    });
-                } else {
-                    fail(reply, "Unknown outside session");
-                }
-            }
-            Request::SessionSteer { session, text } => {
-                self.steer_outside_agent(key, &session, text, reply, cx);
-            }
-            Request::Exec { task } => {
-                if client.session.is_some() {
-                    fail(reply, "Stop the current session before delegating a task");
-                    return;
-                }
-                if task.trim().is_empty() || task.len() > 64_000 {
-                    fail(reply, "Provide a task of up to 64 KB");
-                    return;
-                }
-                let session = Session {
-                    thread: ai::id(),
-                    run: ai::id(),
-                    delegated: true,
-                };
-                client.session = Some(session.clone());
-                self.run_outside_task(window, space, session, task, reply, cx);
-            }
+            request => self.outside_session_request(key, request, (reply, arrived), cx),
         }
     }
 
@@ -490,6 +487,7 @@ impl Shell {
         reply: SyncSender<Reply>,
         cx: &mut Context<Self>,
     ) {
+        self.settle_outside_task(key, cx);
         let Some(client) = self.outside_agents.connected.get_mut(key) else {
             return;
         };
@@ -497,7 +495,7 @@ impl Shell {
             fail(reply, "A4 browser tools are unavailable in this build");
             return;
         }
-        let session = match &client.session {
+        let session = match client.sessions.active() {
             Some(session) if !session.delegated => session.clone(),
             Some(_) => {
                 fail(
@@ -507,15 +505,11 @@ impl Shell {
                 return;
             }
             None => {
-                let session = Session {
-                    thread: ai::id(),
-                    run: ai::id(),
-                    delegated: false,
-                };
+                let session = Session::new(ai::id(), ai::id(), false);
                 // Every client reaches jaal through the jaal command, so its
                 // executable never names the agent.
                 let title = format!("{} session", client.agent.as_deref().unwrap_or("jaal CLI"));
-                client.session = Some(session.clone());
+                client.sessions.begin(session.clone());
                 self.begin_outside_browser(
                     window,
                     space,
@@ -539,109 +533,10 @@ impl Shell {
         .detach();
     }
 
-    fn steer_outside_agent(
-        &self,
-        key: &str,
-        session: &str,
-        text: String,
-        reply: SyncSender<Reply>,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(active) = self
-            .outside_agents
-            .connected
-            .get(key)
-            .and_then(|client| client.session.as_ref())
-            .filter(|active| active.thread == session)
-        {
-            let method = if active.delegated {
-                "steer"
-            } else {
-                "outside-steer"
-            };
-            let job = self.ai.send(json!({
-                "method":method, "threadId":active.thread, "runId":active.run, "text":text,
-            }));
-            cx.spawn(async move |_, _| match job.await {
-                Ok(Ok(_)) => {
-                    let _ = reply.try_send(Reply::Ok {
-                        value: json!({"status":"recorded"}),
-                    });
-                }
-                Ok(Err(error)) => fail(reply, error),
-                Err(_) => fail(reply, "Browser session ended"),
-            })
-            .detach();
-        } else {
-            fail(reply, "Unknown outside session");
-        }
-    }
-
-    fn run_outside_task(
-        &mut self,
-        window: Window,
-        space: u64,
-        session: Session,
-        task: String,
-        reply: SyncSender<Reply>,
-        cx: &mut Context<Self>,
-    ) {
-        let mut request = json!({
-            "method":"ask", "threadId":session.thread, "runId":session.run, "space":space, "text":task,
-        });
-        let Some(events) = self.prepare_browser_for_window(&mut request, Some(window), cx) else {
-            self.clear_outside_session(&session.thread);
-            fail(reply, "A4 browser tools are unavailable in this build");
-            return;
-        };
-        let accepted = self.ai.send_with_browser_events(request, events);
-        self.start_thread_clock(cx);
-        cx.spawn(async move |this, cx| {
-            if let Err(error) = accepted.await.unwrap_or_else(|_| Err("Browser service stopped".into())) {
-                let _ = this.update(cx, |shell, _| shell.clear_outside_session(&session.thread));
-                fail(reply, error);
-                return;
-            }
-            let deadline = Instant::now() + Duration::from_secs(110);
-            loop {
-                let result = this.update(cx, |shell, cx| {
-                    shell.refresh_threads(cx);
-                    let transcript = shell.ai.transcript(&session.thread);
-                    if transcript.status.is_empty() || transcript.status == "running" {
-                        return None;
-                    }
-                    shell.clear_outside_session(&session.thread);
-                    let text = transcript.turns.into_iter().map(|turn| turn.reply)
-                        .filter(|reply| !reply.is_empty()).collect::<Vec<_>>().join("\n");
-                    Some(json!({"session":session.thread, "status":transcript.status, "text":text, "error":transcript.error}))
-                });
-                match result {
-                    Ok(Some(value)) => {
-                        let _ = reply.try_send(Reply::Ok { value });
-                        return;
-                    }
-                    Err(_) => {
-                        fail(reply, "Browser session ended");
-                        return;
-                    }
-                    Ok(None) if Instant::now() >= deadline => {
-                        let _ = reply.try_send(Reply::Ok { value: json!({"session":session.thread, "status":"running"}) });
-                        return;
-                    }
-                    Ok(None) => cx.background_executor().timer(Duration::from_millis(350)).await,
-                }
-            }
-        }).detach();
-    }
-
     pub(super) fn clear_outside_session(&mut self, thread: &str) {
         for client in self.outside_agents.connected.values_mut() {
-            if client
-                .session
-                .as_ref()
-                .is_some_and(|session| session.thread == thread)
-            {
-                client.session = None;
+            if client.sessions.active_on(thread).is_some() {
+                client.sessions.end();
             }
         }
     }
@@ -720,7 +615,7 @@ impl Shell {
             };
             client.grant.revoke();
             self.refuse_outside_task_for(&key, cx);
-            if let Some(session) = client.session.take() {
+            if let Some(session) = client.sessions.end() {
                 self.stop_outside_browser(&session.run, session.delegated, cx);
             }
             self.refresh_settings(cx);
@@ -736,7 +631,7 @@ impl Shell {
             .outside_agents
             .connected
             .values_mut()
-            .filter_map(|client| client.session.take())
+            .filter_map(|client| client.sessions.end())
             .collect();
         for session in sessions {
             self.stop_outside_browser(&session.run, session.delegated, cx);
@@ -760,15 +655,8 @@ impl Shell {
                 .connected
                 .iter_mut()
                 .find_map(|(key, client)| {
-                    if client
-                        .session
-                        .as_ref()
-                        .is_some_and(|session| session.thread == thread)
-                    {
-                        client.session.take().map(|session| (key.clone(), session))
-                    } else {
-                        None
-                    }
+                    client.sessions.active_on(thread)?;
+                    client.sessions.end().map(|session| (key.clone(), session))
                 })
         else {
             return false;

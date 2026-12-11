@@ -128,8 +128,7 @@ p, h1, h2, h3 { margin: 0; }
 /* ---------- Prompt box (T3 Code's composer, in jaal's materials) ---------- */
 .dock { width: 720px; }
 .box { position: relative; border-radius: 16px; background: var(--surface); box-shadow: var(--box-shadow); }
-.box.focus { box-shadow: 0 0 0 1px oklch(0.58 0.15 var(--ha) / 0.5), 0 0 0 4px oklch(0.58 0.15 var(--ha) / 0.1), 0 12px 30px oklch(0.25 0.03 var(--h) / 0.08); }
-:root[data-theme="dark"] .box.focus { box-shadow: 0 0 0 1px oklch(0.76 0.13 var(--ha) / 0.55), 0 0 0 4px oklch(0.76 0.13 var(--ha) / 0.12), 0 12px 30px oklch(0 0 0 / 0.35); }
+.lvl { color: var(--ink-3); font-weight: 400; }
 .box.open { border-top-left-radius: 0; border-top-right-radius: 0; }
 .files { display: flex; gap: 6px; padding: 10px 12px 0; }
 .file { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 9px; border-radius: 10px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; }
@@ -155,11 +154,6 @@ p, h1, h2, h3 { margin: 0; }
 .offer { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px 0 7px; margin-left: 2px; border-radius: 13px; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); font-size: 12px; }
 .offer .fv { width: 14px; height: 14px; }
 .offer .plus { width: 11px; height: 11px; color: var(--ink-3); }
-/* How hard it thinks, as bars: the trigger and the picker read alike. */
-.bars { display: inline-flex; gap: 2px; align-items: flex-end; height: 12px; }
-.bars i { width: 3px; border-radius: 1px; background: var(--line-strong); }
-.bars i:nth-child(1) { height: 4px; } .bars i:nth-child(2) { height: 7px; } .bars i:nth-child(3) { height: 10px; } .bars i:nth-child(4) { height: 12px; }
-.bars i.on { background: var(--ink-2); }
 .send { position: relative; width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 50%; margin-left: 4px; background: var(--fill); color: var(--ink-3); }
 .send .ic { width: 16px; height: 16px; stroke-width: 1.9; }
 .send.ready { background: var(--accent); color: var(--on-accent); box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.3), 0 1px 3px oklch(0.4 0.12 var(--ha) / 0.45); }
@@ -223,9 +217,8 @@ p, h1, h2, h3 { margin: 0; }
 .think h4 { margin: 0; display: flex; padding: 0 6px; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
 .think h4 span { margin-left: auto; font-weight: 400; }
 .scale { margin-top: 10px; display: flex; flex-direction: column; gap: 3px; }
-.lv { display: grid; grid-template-columns: 26px 1fr 14px; align-items: center; gap: 10px; height: 34px; padding: 0 8px; border-radius: 8px; color: var(--ink-2); }
+.lv { display: grid; grid-template-columns: 1fr 14px; align-items: center; gap: 10px; height: 34px; padding: 0 8px; border-radius: 8px; color: var(--ink-2); }
 .lv.sel { background: var(--raised); box-shadow: var(--raised-shadow); color: var(--ink); font-weight: 600; }
-.lv .bars i.on { background: var(--accent); }
 .lv .tag { font-size: 11px; color: var(--ink-3); font-weight: 400; margin-left: 6px; }
 .pfoot { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px; border-top: 1px solid var(--line); background: var(--menu); }
 .seg { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--fill); }

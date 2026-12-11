@@ -102,11 +102,29 @@ impl Shell {
     }
 
     pub fn shelve_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.close_thread(id, cx);
+        self.hide_thread(true, cx);
+    }
+
+    /// Closes a thread for an outside agent, leaving any other thread the
+    /// user has open on screen.
+    #[cfg(windows)]
+    pub(super) fn archive_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.close_thread(id, cx);
+        if self
+            .selected_thread
+            .as_ref()
+            .is_some_and(|thread| thread.id == id)
+        {
+            self.hide_thread(true, cx);
+        }
+    }
+
+    fn close_thread(&mut self, id: &str, cx: &mut Context<Self>) {
         #[cfg(windows)]
         self.stop_outside_thread(id, cx);
         self.end_thread_grants(id);
         if !self.settings.ai.threads_on() {
-            self.hide_thread(true, cx);
             return;
         }
         if let Some(thread) = self.ai.threads.iter().find(|thread| thread.id == id)
@@ -128,7 +146,6 @@ impl Shell {
             json!({ "method": "shelve", "threadId": id, "closed": true }),
             cx,
         );
-        self.hide_thread(true, cx);
     }
 
     fn show_thread(&mut self, thread: Thread, prefill: Option<Prefill>, cx: &mut Context<Self>) {

@@ -114,6 +114,15 @@ pub(crate) struct Transcript {
     pub error: Option<String>,
 }
 
+/// One run's outcome, without the rest of its thread.
+#[cfg(windows)]
+pub(crate) struct RunResult {
+    pub status: String,
+    pub error: Option<String>,
+    /// The agent's replies in this run.
+    pub text: String,
+}
+
 /// One run: what the user asked, the steps the agent took, and its reply.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Turn {
@@ -452,6 +461,19 @@ impl Ai {
         false
     }
 
+    /// The thread's last run, from whoever started it.
+    #[cfg(windows)]
+    pub fn latest_run(&self, thread: &str) -> Result<Option<String>, String> {
+        let Some(db) = &self.db else { return Ok(None) };
+        read_latest_run(db, thread).map_err(|error| error.to_string())
+    }
+
+    /// None while jaal-ai hasn't stored the run, or when a read failed.
+    #[cfg(windows)]
+    pub fn run_result(&self, thread: &str, run: &str) -> Option<RunResult> {
+        read_run(self.db.as_ref()?, thread, run).ok()
+    }
+
     pub fn transcript(&self, id: &str) -> Transcript {
         #[cfg(feature = "mock")]
         if self.demo {
@@ -548,10 +570,60 @@ impl Ai {
     }
 }
 
+#[cfg(windows)]
+fn read_latest_run(db: &rusqlite::Connection, thread: &str) -> rusqlite::Result<Option<String>> {
+    db.prepare("SELECT id FROM runs WHERE thread_id=? ORDER BY rowid DESC LIMIT 1")?
+        .query_map([thread], |row| row.get(0))?
+        .next()
+        .transpose()
+}
+
+#[cfg(windows)]
+fn read_run(db: &rusqlite::Connection, thread: &str, run: &str) -> rusqlite::Result<RunResult> {
+    let mut replies =
+        db.prepare("SELECT text FROM messages WHERE run_id=? AND role='assistant' ORDER BY rowid")?;
+    let replies = replies
+        .query_map([run], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    db.query_row(
+        "SELECT status,error FROM runs WHERE id=? AND thread_id=?",
+        [run, thread],
+        |row| {
+            Ok(RunResult {
+                status: row.get(0)?,
+                error: row.get(1)?,
+                text: replies.join("\n"),
+            })
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_run_result_leaves_out_the_users_later_replies() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE runs (id TEXT PRIMARY KEY, thread_id TEXT, status TEXT, error TEXT);
+             CREATE TABLE messages (run_id TEXT, item_id TEXT, role TEXT, text TEXT);
+             INSERT INTO runs VALUES ('z-mine','t','completed',NULL),('a-users','t','running',NULL);
+             INSERT INTO messages VALUES ('z-mine','1','user','Find the price'),
+               ('z-mine','2','assistant','It is'),('z-mine','3','assistant','$12'),
+               ('a-users','4','assistant','Your bank balance');",
+        )
+        .unwrap();
+        let mine = read_run(&db, "t", "z-mine").unwrap();
+        assert_eq!(mine.text, "It is\n$12");
+        assert_eq!(mine.status, "completed");
+        let latest = read_latest_run(&db, "t").unwrap();
+        assert_eq!(latest.as_deref(), Some("a-users"), "in order of start");
+        assert_eq!(read_latest_run(&db, "another thread").unwrap(), None);
+        assert!(read_run(&db, "another thread", "z-mine").is_err());
+    }
 
     #[test]
     fn stored_rows_fold_into_turns_with_steps_steers_and_what_was_sent() {

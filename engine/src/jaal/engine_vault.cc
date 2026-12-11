@@ -17,11 +17,13 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_thread.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "jaal/browser_service.h"
 #include "jaal/browser_window.h"
 #include "jaal/engine.h"
 #include "jaal/vault.h"
+#include "services/network/public/cpp/is_potentially_trustworthy.h"
 #include "ui/base/idle/idle.h"
 
 namespace jaal {
@@ -177,8 +179,14 @@ jaal_status Engine::VaultFillValue(jaal_handle tab, uint64_t epoch,
     std::move(done).Run("locked");
     return JAAL_OK;
   }
+  // As vault_fill: never a secret over plain HTTP, except to this machine.
+  if (!network::IsOriginPotentiallyTrustworthy(
+          vault->web_contents()->GetPrimaryMainFrame()->GetLastCommittedOrigin())) {
+    std::move(done).Run("wrong_site");
+    return JAAL_OK;
+  }
   auto* service = BrowserService::FromWebContents(vault->web_contents());
-  status = service->FillSecret(
+  return service->FillSecret(
       epoch, ref, value,
       base::BindOnce(
           [](VaultTab::Reply done, jaal_status status, std::string json) {
@@ -200,10 +208,6 @@ jaal_status Engine::VaultFillValue(jaal_handle tab, uint64_t epoch,
             }
           },
           std::move(done)));
-  if (status == JAAL_OK) {
-    vault->SealForValue();
-  }
-  return status;
 }
 
 jaal_status Engine::VaultClear(jaal_handle tab, uint64_t epoch) {

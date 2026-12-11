@@ -16,6 +16,7 @@
 #include "base/task/single_thread_task_runner.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/web_contents.h"
+#include "extensions/common/constants.h"
 #include "jaal/browser_approval_navigation.h"
 #include "jaal/browser_service.h"
 #include "jaal/fetch_detach_policy.h"
@@ -163,6 +164,12 @@ bool AgentMayAttachToURL(const GURL& url, bool is_webui) {
     return false;
   }
   if (url.is_empty() || url.IsAboutBlank() || url.SchemeIs(url::kDataScheme)) {
+    return true;
+  }
+  // The PDF viewer's frame, which the navigation throttle lets in: refusing
+  // it would detach the session of the page that embeds the file.
+  if (url.SchemeIs(extensions::kExtensionScheme) &&
+      url.host() == extension_misc::kPdfExtensionId) {
     return true;
   }
   // A blob: URL belongs to the origin that made it.

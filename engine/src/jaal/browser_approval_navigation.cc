@@ -166,7 +166,9 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
            url.host() == extension_misc::kPdfExtensionId)));
     if (!web || (url.SchemeIsHTTPOrHTTPS() && !AgentMayAttachToURL(url, false))) {
       service->NoteBlockedNavigation(url.scheme());
-      return {CANCEL, net::ERR_BLOCKED_BY_CLIENT};
+      // Any other error code commits an error page over the page in use, and
+      // ends its lease: a mailto: link would cost the agent its page.
+      return {CANCEL_AND_IGNORE, net::ERR_ABORTED};
     }
     if (method == "GET") {
       return PROCEED;
@@ -183,7 +185,8 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
                         std::move(*request),
                         base::BindOnce(&BrowserApprovalNavigation::Decide,
                                        weak_factory_.GetWeakPtr()))) {
-      return {BLOCK_REQUEST, net::ERR_BLOCKED_BY_CLIENT};
+      service->NoteBlockedNavigation("form");
+      return {CANCEL_AND_IGNORE, net::ERR_ABORTED};
     }
     return DEFER;
   }
@@ -193,7 +196,7 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
       Resume();
       return;
     }
-    CancelDeferredNavigation({BLOCK_REQUEST, net::ERR_BLOCKED_BY_CLIENT});
+    CancelDeferredNavigation({CANCEL_AND_IGNORE, net::ERR_ABORTED});
   }
 
   base::WeakPtrFactory<BrowserApprovalNavigation> weak_factory_{this};

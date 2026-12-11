@@ -339,7 +339,9 @@ void BrowserService::HideSecretText(Tree& tree) {
     for (const auto& child : *children) {
       const auto* child_ref = child.GetIfString();
       const auto found = child_ref ? tree.nodes.find(*child_ref) : tree.nodes.end();
-      if (found != tree.nodes.end()) {
+      // A <select> named "2FA method" keeps its choices; they're the page's.
+      if (found != tree.nodes.end() &&
+          Text(found->second.json, "role") != "option") {
         found->second.json.Remove("name");
         found->second.json.Remove("value");
         secret.push_back(found->first);

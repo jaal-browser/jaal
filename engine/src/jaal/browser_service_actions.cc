@@ -122,11 +122,6 @@ jaal_status BrowserService::FillSecret(uint64_t epoch,
   if (ref.empty() || value.empty() || value.size() > 4096) {
     return JAAL_ERR_INVALID;
   }
-  if (secret_refs_document_ != document_) {
-    secret_refs_.clear();
-    secret_refs_document_ = document_;
-  }
-  secret_refs_.insert(ref);
   actions_.clear();
   actions_.push_back(Action{.type = "fill",
                             .ref = std::move(ref),
@@ -138,7 +133,8 @@ jaal_status BrowserService::FillSecret(uint64_t epoch,
 }
 
 void BrowserService::FinishBatch(std::string_view stopped) {
-  if (action_dispatched_) {
+  const bool dispatched = action_dispatched_;
+  if (dispatched) {
     EmitAction(JAAL_BROWSER_ACTION_SETTLED, false);
   }
   auto result = base::DictValue().Set("diffs", std::move(diffs_));
@@ -153,7 +149,7 @@ void BrowserService::FinishBatch(std::string_view stopped) {
   }
   // A secret that went in counts as filled even when the form then submits
   // itself and leaves, as one-time code forms do.
-  if (!actions_.empty() && actions_.front().secret && action_dispatched_ &&
+  if (!actions_.empty() && actions_.front().secret && dispatched &&
       commands_.empty() && stopped != "input_failed") {
     result.Set("typed", true);
   }
@@ -437,6 +433,15 @@ void BrowserService::RunCommands() {
     if (focused && focused != web_contents()->GetPrimaryMainFrame()) {
       FinishBatch("focus_left_document");
       return;
+    }
+  }
+  if (command.method == kInsertText && actions_[action_index_].secret) {
+    // From here the page holds the value: mask its field and seal the tab,
+    // as vault_fill does. A fill that stopped earlier leaves both alone.
+    secret_nodes_.insert(
+        tree_.nodes.at(actions_[action_index_].ref).backend_id);
+    if (auto* vault = VaultTab::FromWebContents(web_contents())) {
+      vault->SealForValue();
     }
   }
   if (!action_dispatched_) {

@@ -208,9 +208,6 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void ReadSecretNames();
   // A text field's value also sits in its StaticText children.
   static void HideSecretText(Tree& tree);
-  bool FilledSecret(std::string_view ref) const {
-    return secret_refs_document_ == document_ && secret_refs_.contains(ref);
-  }
   void OnSecretNames(uint64_t document, base::Value names);
   void OnMutations(uint64_t document, base::Value count);
   void StartQuietWait();
@@ -291,9 +288,9 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   // Names of the page's inputs whose type or autocomplete marks a secret,
   // read before each tree read; the tree has no autocomplete.
   std::set<std::string, std::less<>> secret_names_;
-  // Fields FillSecret typed into, on secret_refs_document_.
-  std::set<std::string, std::less<>> secret_refs_;
-  uint64_t secret_refs_document_ = 0;
+  // DOM nodes FillSecret typed into. Refs change with each lease and pause,
+  // so these hold until the page itself goes.
+  std::set<int> secret_nodes_;
   std::optional<uint64_t> secrets_document_;
   base::ListValue paused_navigations_;
   base::ListValue paused_submits_;

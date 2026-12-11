@@ -496,6 +496,7 @@ void BrowserService::DidRedirectNavigation(
 }
 
 void BrowserService::PrimaryPageChanged(content::Page& page) {
+  secret_nodes_.clear();
   if (epoch_) {
     InvalidateRefs();
     reading_edits_ = false;
@@ -516,10 +517,12 @@ void BrowserService::PrimaryPageChanged(content::Page& page) {
         LeasableUrl(current) && !frame->IsErrorDocument() &&
         !frame->GetLastCommittedOrigin().opaque()) {
       Rescope(frame->GetLastCommittedOrigin());
-    } else if (!Allows(current) || frame->IsErrorDocument() ||
-               frame->GetLastCommittedOrigin().opaque()) {
+    } else if (!Allows(current) ||
+               (!paused_ && (frame->IsErrorDocument() ||
+                             frame->GetLastCommittedOrigin().opaque()))) {
       // CheckLease compares the committed origin, which an error page or a
-      // sandboxed document never matches.
+      // sandboxed document never matches. The user can still reload one
+      // during a takeover.
       EndLease(JAAL_ERR_DENIED);
     } else if (paused_) {
       for (auto& field : changed_fields_) {
@@ -671,7 +674,7 @@ BrowserService::Tree BrowserService::MakeTree(
     // whoever filled it: the vault, the user during a takeover or another
     // password manager. Codex redacts the same way.
     const auto label = Text(json, "name");
-    if (IsSecretField(json) || FilledSecret(ref) ||
+    if (IsSecretField(json) || secret_nodes_.contains(backend) ||
         (IsTextFieldRole(Text(json, "role")) && json.Find("value") &&
          secret_names_.contains(label))) {
       json.Remove("value");

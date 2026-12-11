@@ -70,6 +70,13 @@
 #                                          brings it to the front
 #   win-input.ps1 inputdesktop             -> 1 when this runs on the desktop
 #                                          that takes the person's input
+#   win-input.ps1 sendchord <hwnd> <ctrl|ctrl+shift> <key>
+#                                          a Ctrl or Ctrl+Shift chord sent to the
+#                                          window, with no key really pressed
+#   win-input.ps1 childat <hwnd> <x> <y>   -> "hwnd class" of the direct child a real
+#                                          click at that client pixel reaches: the
+#                                          topmost visible one there that doesn't
+#                                          answer WM_NCHITTEST with HTTRANSPARENT
 param([string]$Command, [string]$A, [string]$B, [string]$C, [string]$D, [string]$E, [string]$F)
 $ErrorActionPreference = "Stop"
 if (-not ('JaalWin' -as [type])) {
@@ -161,6 +168,40 @@ public static class JaalWin {
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [StructLayout(LayoutKind.Sequential)]
+  private struct MSG { public IntPtr Window; public uint Id; public IntPtr W, L; public uint Time; public POINT Position; public uint Private; }
+  [DllImport("user32.dll")] static extern bool PeekMessageW(out MSG msg, IntPtr h, uint low, uint high, uint remove);
+  [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] state);
+  [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] state);
+  // A posted key leaves the modifier state alone, and GPUI reads Ctrl and
+  // Shift from GetKeyState. Sharing the window thread's input state for the
+  // length of the chord holds them down for it alone: no real key is pressed
+  // and no window is activated.
+  public static void SendChord(IntPtr h, bool ctrl, bool shift, int vk) {
+    uint pid;
+    uint thread = GetWindowThreadProcessId(h, out pid);
+    uint self = GetCurrentThreadId();
+    // AttachThreadInput requires both threads to have a message queue.
+    MSG message;
+    PeekMessageW(out message, IntPtr.Zero, 0, 0, 0);
+    if (!AttachThreadInput(self, thread, true)) throw new Exception("could not share the window's input state");
+    try {
+      byte[] before = new byte[256];
+      if (!GetKeyboardState(before)) throw new Exception("could not read the window's keyboard state");
+      byte[] held = (byte[])before.Clone();
+      if (ctrl) { held[0x11] = 0x80; held[0xA2] = 0x80; }
+      if (shift) { held[0x10] = 0x80; held[0xA0] = 0x80; }
+      if (!SetKeyboardState(held)) throw new Exception("could not set the window's keyboard state");
+      try {
+        SendMessageW(h, 0x0100, (IntPtr)vk, (IntPtr)1);
+        SendMessageW(h, 0x0101, (IntPtr)vk, unchecked((IntPtr)0xC0000001L));
+      } finally {
+        SetKeyboardState(before);
+      }
+    } finally {
+      AttachThreadInput(self, thread, false);
+    }
+  }
   [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr d);
   // A screen saver runs on its own desktop, where a WM_CLOSE ends it. While it
   // runs, SendInput and screen copies from the default desktop fail.
@@ -245,7 +286,7 @@ public static class JaalWin {
 $keys = @{
   esc = 0x1B; enter = 0x0D; tab = 0x09; space = 0x20; backspace = 0x08; delete = 0x2E
   up = 0x26; down = 0x28; left = 0x25; right = 0x27; home = 0x24; end = 0x23
-  ctrl = 0x11; shift = 0x10; alt = 0x12; win = 0x5B
+  ctrl = 0x11; shift = 0x10; alt = 0x12; win = 0x5B; comma = 0xBC
 }
 function VirtualKey([string]$name) {
   if ($keys.ContainsKey($name)) { return $keys[$name] }
@@ -704,6 +745,10 @@ public static class JaalMonitor {
   "inputdesktop" { if ([JaalWin]::OnInputDesktop()) { 1 } else { 0 } }
   "activatebehind" {
     if (-not [JaalWin]::ActivateBehind([IntPtr][long]$A)) { throw "window $A did not become its thread's active window" }
+  }
+  "sendchord" {
+    $mods = $B.ToLower().Split("+")
+    [JaalWin]::SendChord([IntPtr][long]$A, $mods -contains "ctrl", $mods -contains "shift", (VirtualKey $C.ToLower()))
   }
   "postkey" {
     # A key without modifiers, by name (enter, esc, f3...).

@@ -109,6 +109,22 @@ impl Motion {
         self.kinds.clear();
     }
 
+    /// Starts a spring where each row was last laid out.
+    pub(super) fn hold(&mut self) {
+        let (scroll, frame) = (self.scroll.offset(), self.frame);
+        for (mark, bounds) in &self.marks {
+            let by = if mark.scrolls() {
+                scroll
+            } else {
+                Point::default()
+            };
+            let at = (bounds.origin - by).map(f32::from);
+            self.springs
+                .entry(*mark)
+                .or_insert_with(|| Slid::at(at, frame));
+        }
+    }
+
     /// Records where the layout put `mark` and returns how far from there it
     /// is drawn.
     pub(super) fn place(
@@ -162,7 +178,7 @@ impl Motion {
     }
 
     /// Where `mark` was drawn last frame, its spring included.
-    pub(super) fn drawn(&self, mark: Mark) -> Option<Bounds<Pixels>> {
+    pub(in crate::shell) fn drawn(&self, mark: Mark) -> Option<Bounds<Pixels>> {
         let (_, bounds) = self.marks.iter().find(|(other, _)| *other == mark)?;
         let offset = self
             .springs

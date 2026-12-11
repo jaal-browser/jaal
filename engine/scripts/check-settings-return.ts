@@ -6,7 +6,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXE, children, devToolsFlag, finish, inBackground, profileDir, ps, readLog,
-  record, stopTree, topLevel, waitFor, watchForeground,
+  record, sleep, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
 import { CTRL, FOCUS, evaluate, keyPress, pages, send } from "./devtools";
 
@@ -42,14 +42,15 @@ const startPage = `http://127.0.0.1:${fixture.port}/video`;
 
 // This check needs the same native occlusion updates as a regular browser
 // window. Keep the background launch and the isolated check desktop.
-const browser = Bun.spawn([
-  EXE, `--user-data-dir=${profile}`, devToolsFlag(profile),
-  ...inBackground().filter((arg) => arg !== "--disable-features=CalculateNativeWinOcclusion"),
-], {
+const occlusionOff = "--disable-features=CalculateNativeWinOcclusion";
+const browser = Bun.spawn(
+  [EXE, `--user-data-dir=${profile}`, devToolsFlag(profile), ...inBackground().filter((arg) => arg !== occlusionOff)],
+  {
   env: { ...process.env, JAAL_UI_URL: startPage, JAAL_UI_THEME: "light", JAAL_UI_LOG: log },
   stdout: "ignore",
   stderr: "ignore",
-});
+  },
+);
 const watch = watchForeground(browser.pid, "settings-return");
 
 const videoTab = () => pages(profile).find((target) => target.url === startPage);
@@ -64,19 +65,26 @@ try {
   const pageInputWindow = () => children(main.hwnd)
     .find((window) => window.className === "Chrome_RenderWidgetHostHWND");
   await waitFor("the page input window", 10_000, () => pageInputWindow()?.visible);
-  const [playing] = await send<{ result: { value?: boolean } }>(videoTab(), [{
+  // jaal can block autoplay, so the check starts the video as a click would.
+  // A cold runner can take longer than one DevTools answer to play it, so it
+  // asks again instead of waiting inside the page.
+  await send(videoTab(), [{
     method: "Runtime.evaluate",
-    params: {
-      expression: `new Promise(resolve => {
-        const ready = () => !v.paused && v.currentTime > 0;
-        if (ready()) resolve(true);
-        else v.addEventListener("timeupdate", () => { if (ready()) resolve(true); });
-      })`,
-      awaitPromise: true,
-      returnByValue: true,
-    },
+    params: { expression: "v.play().then(() => true, () => false)", awaitPromise: true, userGesture: true, returnByValue: true },
   }]);
-  if (!playing.result.value) throw new Error("The video fixture did not start playing");
+  const playing = async () => {
+    const [answer] = await send<{ result: { value?: boolean } }>(videoTab(), [evaluate("!v.paused && v.currentTime > 0")]);
+    return answer.result.value === true;
+  };
+  const playDeadline = Date.now() + 30_000;
+  while (!await playing()) {
+    if (Date.now() > playDeadline) {
+      const [state] = await send<{ result: { value?: string } }>(videoTab(), [evaluate(
+        "`page ${document.visibilityState}, video paused ${v.paused}, ready ${v.readyState}, at ${v.currentTime}s`")]);
+      throw new Error(`The video fixture did not start playing in 30 s: ${state.result.value}`);
+    }
+    await sleep(250);
+  }
   await waitFor("the sidebar", 10_000, () => children(main.hwnd).find((window) => window.visible && window.className === "Zed::Window"));
   const baseline = children(main.hwnd).map((window) => window.hwnd);
   const current = () => readLog(log);
@@ -112,7 +120,8 @@ try {
 
   ps("show", main.hwnd, "minimizeinactive");
   await waitFor("the window to minimize", 5_000, () => ps("state", main.hwnd) === "minimized");
-  await waitFor("Chromium to detach the hidden page input window", 5_000, () => !pageInputWindow());
+  // A cold runner can take several seconds to notice the window is hidden.
+  await waitFor("Chromium to detach the hidden page input window", 15_000, () => !pageInputWindow());
   ps("show", main.hwnd, "showinactive");
   await waitFor("the window to come back", 5_000, () => ps("state", main.hwnd) !== "minimized");
   await waitFor("Chromium to reattach the page input window", 5_000, () => pageInputWindow()?.visible);

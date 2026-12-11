@@ -1,12 +1,13 @@
 // Drive the ABI through the release UI's loopback fixture hook. The browser
 // opens on a fresh profile with no remote debugging switch.
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  EXE, finish, inBackground, profileDir, ps, readLog, record, stopTree,
+  EXE, finish, inBackground, owned, profileDir, ps, readLog, record, stopTree,
   topLevel, waitFor, watchForeground,
 } from "./accept";
+import { AgentGuards } from "./agent-guards";
 
 type Node = { ref: string; role: string; name: string; value?: string };
 type Snapshot = { nodes: Node[] };
@@ -15,9 +16,21 @@ type Batch = { diffs: { upsert: Node[]; removed: string[] }[]; stopped?: string 
 const profile = profileDir("browser-service", "check");
 const log = join(dirname(profile), "check-ui.log");
 rmSync(log, { force: true });
+// What an approved agent download saves, without Chrome asking where.
+const downloads = join(dirname(profile), "check-downloads");
+rmSync(downloads, { recursive: true, force: true });
+mkdirSync(downloads, { recursive: true });
+mkdirSync(join(profile, "Default"), { recursive: true });
+writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify({
+  download: { default_directory: downloads, prompt_for_download: false, directory_upgrade: true },
+}));
 let nativeClicks = 0;
+let agentDown = false;
+let takeoverReady = false;
 const received = new Map<string, string[]>();
 const steps = new Map<string, boolean>();
+// The cookies each `/jar?who=` visit sent.
+const jars = new Map<string, string>();
 const writes = new Set(["/plain", "/mutated", "/fetch", "/worker-write", "/deny",
   "/worker-deny", "/beacon", "/end-held", "/takeover-held", "/auto-form-write", "/auto-fetch-write",
   "/worker-before-write", "/worker-after-write"]);
@@ -25,16 +38,29 @@ let step = "";
 let ordinaryWorkerRead = false;
 let workerRegistrationAt: number | undefined;
 let workerReadMs: number | undefined;
+let window = "";
+// Chrome runs its file dialog in a process of its own, owned by our window.
+const openDialogs = () => owned(window).filter((dialog) => dialog.className === "#32770").length;
+const agents = new AgentGuards((prefix) => lines(prefix), downloads, openDialogs);
 const fixture = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
+    const agentAnswer = agents.respond(request);
+    if (agentAnswer) return agentAnswer;
     const path = new URL(request.url).pathname;
     if (writes.has(path) && request.method === "POST") {
       const bodies = received.get(path) ?? [];
       bodies.push(await request.text());
       received.set(path, bodies);
       return new Response(null, { status: 204 });
+    }
+    if (path === "/jar") {
+      const who = new URL(request.url).searchParams.get("who") ?? "";
+      jars.set(who, request.headers.get("cookie") ?? "");
+      return new Response(`<!doctype html><title>Jar ${who}</title>`, {
+        headers: { "content-type": "text/html", "set-cookie": `jar-${who}=1; Path=/; Max-Age=3600` },
+      });
     }
     if (path === "/approval-next") {
       if (step === "register-worker") workerRegistrationAt ??= performance.now();
@@ -131,6 +157,14 @@ const fixture = Bun.serve({
         }, 100);
       </script>
     `, { headers: { "content-type": "text/html" } });
+    if (path === "/takeover-ready") {
+      return new Response(null, { status: takeoverReady ? 200 : 204 });
+    }
+    if (path === "/agent-down") {
+      agentDown = true;
+      await Bun.sleep(4_000);
+      return new Response(null, { status: 204 });
+    }
     if (path === "/native-click") {
       nativeClicks++;
       return new Response(null, { status: 204 });
@@ -141,20 +175,47 @@ const fixture = Bun.serve({
       <h1>Stable fixture heading</h1>
       <button onclick="this.textContent = 'Marked ready'">Mark ready</button>
       <p><label>Note <input value="old note"></label></p>
-      ${path === "/next" ? `<script>
-        document.addEventListener('pointerdown', event => {
-          if (event.isTrusted) fetch('/native-click', {method: 'POST'});
-        });
-      </script>` : ""}`, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+      ${path === "/next" ? `
+        <p><label>Verification code <input autocomplete="one-time-code" value="old-code"></label></p>
+        <button id="takeover" style="position:fixed;left:35%;top:35%;width:55%;height:55%">
+          Takeover target
+        </button>
+        <script>
+          const ready = setInterval(async () => {
+            if ((await fetch('/takeover-ready')).status === 200) {
+              clearInterval(ready);
+              document.title = 'Start takeover batch';
+            }
+          }, 100);
+          let first = true;
+          document.querySelector('#takeover').addEventListener('pointerdown', event => {
+            if (!event.isTrusted) return;
+            if (first) {
+              first = false;
+              // Keep the first CDP action in flight until native input has been posted.
+              const request = new XMLHttpRequest();
+              request.open('GET', '/agent-down', false);
+              request.send();
+              return;
+            }
+            document.querySelector('input').value = 'person note';
+            document.querySelector('input[autocomplete]').value = 'new-code';
+            fetch('/native-click', {method: 'POST'});
+          });
+        </script>` : ""}`, { headers: { "Content-Type": "text/html; charset=utf-8" } });
   },
 });
 
-function line(prefix: string): string | undefined {
-  const lines = readLog(log).split(/\r?\n/).slice(0, -1);
-  const error = lines.find((line) => line.startsWith("browser-service: error "));
+function lines(prefix: string): string[] {
+  const all = readLog(log).split(/\r?\n/).slice(0, -1);
+  const error = all.find((line) => line.startsWith("browser-service: error "));
   if (error) throw new Error(error);
-  return lines.find((line) => line.startsWith(`browser-service: ${prefix}`))
-    ?.slice(`browser-service: ${prefix}`.length);
+  return all.filter((line) => line.startsWith(`browser-service: ${prefix}`))
+    .map((line) => line.slice(`browser-service: ${prefix}`.length));
+}
+
+function line(prefix: string): string | undefined {
+  return lines(prefix)[0];
 }
 
 async function json<T>(prefix: string): Promise<T> {
@@ -220,6 +281,16 @@ try {
       stale.diffs.length === 0 && after.nodes.some((node) => node.ref === newButton.ref && node.name === "Mark ready"),
       JSON.stringify({ old: button?.ref, next: newButton?.ref, stale }));
 
+    await waitFor("the sub-profile visits", 30_000, () => line("sub-profile done "));
+    record("sub-profile: its tabs share cookies and can be leased",
+      jars.get("first") === "" && jars.get("again") === "jar-first=1" &&
+      line("sub-profile leased ") === "true", JSON.stringify(Object.fromEntries(jars)));
+    record("sub-profile: the user's windows and the next sub-profile see none of its cookies",
+      jars.get("user") === "" && jars.get("after") === "", JSON.stringify(Object.fromEntries(jars)));
+    record("sub-profile: closing one refuses a regular window",
+      line("sub-profile close of a regular window ") === "Err(Denied)",
+      line("sub-profile close of a regular window ") ?? "missing reply");
+
     const firstForm = await json("initial auto-form");
     const firstFetch = await json("initial auto-fetch");
     await waitFor("the first page fetch failed", 15_000, () => steps.has("auto-fetch"));
@@ -227,16 +298,35 @@ try {
       !received.has("/auto-form-write") && !received.has("/auto-fetch-write") &&
       steps.get("auto-fetch") === false, JSON.stringify({ firstForm, firstFetch }));
 
-    const epoch = await waitFor("lease ready for takeover", 10_000, () => line("armed "));
     const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
+    window = main.hwnd;
     const [left, top, right, bottom] = ps("client", main.hwnd).split(/\s+/).map(Number);
+    takeoverReady = true;
+    const epoch = await waitFor("lease ready for takeover", 10_000, () => line("armed "));
+    await waitFor("the agent input to reach the highlighted button", 10_000, () =>
+      agentDown && line("live target "));
     ps("postclick", main.hwnd, Math.floor((right - left) * 0.65), Math.floor((bottom - top) * 0.65));
     const ended = await waitFor("the lease ending after the click", 10_000, () => line("ended "));
     await waitFor("trusted pointer input on the fixture", 10_000, () => nativeClicks > 0);
-    record("browser service: posted click pauses the matching lease",
-      line("paused ") === epoch && ended === epoch && line("paused snapshot ") === "Err(Denied)" &&
-      line("paused screenshot ") === "Err(Denied)",
-      `fixture received trusted pointer input and lease ${epoch} paused and ended`);
+    const interrupted = await json<Batch>("interrupted batch");
+    const changes = await json<{ fields: { label: string; before?: string; after?: string; sensitive: boolean }[] }>("changes");
+    const resumed = line("resumed ");
+    const resumedSnapshot = await json<Snapshot>("resumed snapshot");
+    record("browser service: a native click through the highlight pauses before the next action",
+      line("paused ") === epoch && line("paused snapshot ") === "Err(Denied)" &&
+      line("paused screenshot ") === "Err(Denied)" && interrupted.stopped === "taken_over" &&
+      interrupted.diffs.length <= 1 && resumedSnapshot.nodes.some((node) => node.name === "Mark ready"),
+      JSON.stringify(interrupted));
+    record("browser service: give back reports the edit and redacts the code",
+      changes.fields.some((field) => field.label === "Note" && field.before === "old note" &&
+        field.after === "person note" && !field.sensitive) &&
+      changes.fields.some((field) => field.label === "Verification code" && field.sensitive &&
+        field.before === undefined && field.after === undefined), JSON.stringify(changes));
+    record("browser service: give back can read under a fresh epoch",
+      !!resumed && resumed !== epoch && ended === resumed && line("stale lease ") === "Err(Gone)" &&
+      resumedSnapshot.nodes.some((node) => node.name === "Note" && node.value === "person note") &&
+      !JSON.stringify(resumedSnapshot).includes("new-code"),
+      `paused epoch ${epoch}, resumed epoch ${resumed}`);
     await waitFor("guarded fixture lease", 10_000, () => line("approval armed "));
     step = "register-worker";
     const workerRead = await waitFor("a page GET during worker registration", 10_000, () => workerReadMs);
@@ -254,7 +344,11 @@ try {
       } else {
         await waitFor(`the ${path} request`, 15_000, () => received.has("/" + path));
       }
-      const approval = path === "beacon" ? undefined : await json<{ fields: { name: string; value: string }[] }>(
+      const approval = path === "beacon" ? undefined : await json<{
+        method: string; origin: string; path: string;
+        submitter_rect: { x: number; y: number; width: number; height: number };
+        fields: { name: string; label: string; value: string; sensitive: boolean }[];
+      }>(
         `approval /${path}`,
       );
       const bodies = received.get("/" + path) ?? [];
@@ -264,7 +358,10 @@ try {
       if (path === "plain" || path === "mutated") {
         const expected = path === "plain" ? "before" : "changed";
         record(`browser approval: ${path} displays the submitted field`,
-          approval?.fields.some((field) => field.name === "note" && field.value === expected) === true &&
+          approval?.method === "POST" && approval.origin === `http://127.0.0.1:${fixture.port}` &&
+          approval.path === "/" + path && typeof approval.submitter_rect.width === "number" &&
+          approval.fields.some((field) => field.name === "note" && field.label === "note" &&
+            field.value === expected && !field.sensitive) &&
           new URLSearchParams(bodies[0]).get("note") === expected, JSON.stringify(approval));
       }
     }
@@ -287,6 +384,7 @@ try {
     record("browser approval: unleased worker can write after lease end",
       steps.get("worker-after-write") === true && received.get("/worker-after-write")?.length === 1,
       JSON.stringify(received.get("/worker-after-write")));
+    await agents.run(fixture.port ?? 0);
   } catch (error) {
     record("browser service: fixture completed", false, String(error));
   } finally {

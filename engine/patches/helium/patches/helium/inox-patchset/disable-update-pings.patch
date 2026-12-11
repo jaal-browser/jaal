@@ -1,0 +1,13 @@
+diff --git a/chrome/updater/configurator.cc b/chrome/updater/configurator.cc
+index 5548dc4da8f99205653147b791e6c41b05549bab..ba12aff5a801e8e1977afac97dd43dae860186b6 100644
+--- a/chrome/updater/configurator.cc
++++ b/chrome/updater/configurator.cc
+@@ -137,7 +137,7 @@ base::TimeDelta Configurator::UpdateDelay() const {
+ 
+ std::vector<GURL> Configurator::UpdateUrl() const {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+-  return external_constants_->UpdateURL();
++  return std::vector<GURL>();
+ }
+ 
+ std::vector<GURL> Configurator::PingUrl() const {

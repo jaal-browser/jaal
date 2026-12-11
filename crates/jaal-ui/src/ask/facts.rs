@@ -12,6 +12,43 @@ pub(super) struct Fact {
     pub hidden: bool,
 }
 
+/// What the browser holds until the user decides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    /// Something the page would send.
+    Write,
+    /// A file the page would save.
+    Download,
+    /// Files the page asks for, which only the user can pick.
+    Upload { multiple: bool },
+}
+
+pub(super) fn kind(request: &Value) -> Kind {
+    match request["kind"].as_str() {
+        Some("download") => Kind::Download,
+        Some("upload") => Kind::Upload {
+            multiple: request["upload"]["multiple"] == true,
+        },
+        _ => Kind::Write,
+    }
+}
+
+/// A download's name and the site it comes from. The middle of a long name
+/// goes, so its type stays in sight.
+pub(super) fn file(request: &Value) -> (String, String) {
+    let file = &request["file"];
+    let name: Vec<char> = file["name"].as_str().unwrap_or("a file").chars().collect();
+    let name = if name.len() <= NAME {
+        name.into_iter().collect()
+    } else {
+        let start: String = name[..NAME - 13].iter().collect();
+        let end: String = name[name.len() - 12..].iter().collect();
+        format!("{start}\u{2026}{end}")
+    };
+    let from = file["host"].as_str().filter(|host| !host.is_empty());
+    (name, from.map_or_else(|| host(request), str::to_owned))
+}
+
 const NAME: usize = 40;
 const PATH: usize = 56;
 
@@ -44,6 +81,7 @@ pub(super) fn button(request: &Value) -> Option<String> {
 }
 
 pub(super) fn facts(request: &Value) -> Vec<Fact> {
+    let kind = kind(request);
     let mut facts: Vec<(bool, Fact)> = request["fields"]
         .as_array()
         .into_iter()
@@ -51,6 +89,10 @@ pub(super) fn facts(request: &Value) -> Vec<Fact> {
         .filter_map(|field| {
             let name = field["label"].as_str().or_else(|| field["name"].as_str())?;
             let value = field["value"].as_str()?;
+            // The question itself names a file and where it comes from.
+            if kind != Kind::Write && !matches!(name, "Size" | "Type" | "Accepts") {
+                return None;
+            }
             let hidden = field["sensitive"] == true || value == "[redacted]";
             let machine = value.is_empty() || machine_name(name);
             let value = match value {
@@ -159,6 +201,28 @@ mod tests {
         let home = json!({ "url": "http://127.0.0.1:8080/" });
         assert_eq!(host(&home), "127.0.0.1:8080");
         assert_eq!(path(&home), None);
+    }
+
+    #[test]
+    fn a_file_shows_its_size_and_type_and_keeps_its_ending() {
+        let request = json!({
+            "kind": "download",
+            "url": "https://files.example.com/x",
+            "file": { "name": format!("{}.pdf", "statement-".repeat(12)), "host": "bank.example" },
+            "fields": [
+                { "name": "File", "value": "statement.pdf" },
+                { "name": "Size", "value": "1.2 MB" },
+                { "name": "Type", "value": "application/pdf" },
+                { "name": "From", "value": "bank.example" },
+            ],
+        });
+        assert_eq!(kind(&request), Kind::Download);
+        let (name, from) = file(&request);
+        assert!(name.starts_with("statement-") && name.ends_with(".pdf"));
+        assert_eq!(name.chars().count(), NAME);
+        assert_eq!(from, "bank.example");
+        let names: Vec<String> = facts(&request).into_iter().map(|fact| fact.name).collect();
+        assert_eq!(names, ["Size", "Type"]);
     }
 
     #[test]

@@ -151,6 +151,9 @@ impl Shell {
                 };
                 self.choose_sign_in(thread, tab, choice, cx);
             }
+            (Ask::Held { request, .. }, Answer::Approve) if request["kind"] == "upload" => {
+                self.choose_upload(thread, tab, &waiting.id, cx);
+            }
             (_, answer) => {
                 let decision = match answer {
                     Answer::Approve => Decision::Approve,

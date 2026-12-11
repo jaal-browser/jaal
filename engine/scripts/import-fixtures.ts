@@ -1,8 +1,8 @@
 import { dlopen, FFIType, ptr, toArrayBuffer } from "bun:ffi";
-import { createHash, randomUUID, X509Certificate } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { chromiumSrc } from "./lib";
+import { dirname, join } from "node:path";
+import { chromiumSrc, fixtureCert } from "./lib";
 
 // Firefox and Zen passwords --------------------------------------------------
 //
@@ -220,25 +220,7 @@ export function writeStoreExtensions(profile: string) {
 }
 
 export function mockImportStore(root: string) {
-  const git = Bun.spawnSync(["git", "--exec-path"], { stdout: "pipe" });
-  const openssl = [
-    Bun.which("openssl"),
-    resolve(git.stdout.toString().trim(), "..", "..", "..", "usr", "bin", "openssl.exe"),
-  ].find((path) => path && existsSync(path));
-  if (!openssl) throw new Error("OpenSSL is needed for the loopback Web Store fixture");
-  const certPath = join(root, "mock-store-cert.pem");
-  const keyPath = join(root, "mock-store-key.pem");
-  const certResult = Bun.spawnSync([
-    openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-    "-subj", "/CN=jaal import fixture",
-    "-addext", `subjectAltName=DNS:${apiHost},DNS:${update.hostname}`,
-    "-keyout", keyPath, "-out", certPath,
-  ], { stdout: "ignore", stderr: "pipe" });
-  if (certResult.exitCode !== 0) throw new Error(certResult.stderr.toString());
-  const cert = readFileSync(certPath);
-  const key = readFileSync(keyPath);
-  const spki = new X509Certificate(cert).publicKey.export({ type: "spki", format: "der" });
-  const fingerprint = createHash("sha256").update(spki).digest("base64");
+  const { cert, key, fingerprint } = fixtureCert(root, "import-fixture", [apiHost, update.hostname]);
   const crx = readFileSync(join(chromiumSrc(), "chrome", "test", "data", "extensions",
     "signin_screen_manual_test_extension", "extension_signed_by_webstore.crx"));
   // A 1x1 RGBA PNG whose every chunk checksum is right: Chrome's decoder

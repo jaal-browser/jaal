@@ -131,6 +131,51 @@ test("scoped reads, find, and snapshots respect budgets without returning editab
   expect(await output("find", { text: "secret" })).toBe("No matches.");
 });
 
+test("a wait in a batch holds until late results show, then reports one net change", async () => {
+  const box = { ref: "e1", role: "searchbox", name: "Search" };
+  let pressed = 0;
+  let samples = 0;
+  const sent: string[][] = [];
+  const call = browserToolHandler(async request => {
+    if (request.method === "act") {
+      sent.push(request.actions.map(action => action.type));
+      pressed = samples;
+      return { diffs: request.actions.map(() => ({})) };
+    }
+    samples++;
+    // Results arrive on the fifth sample after Enter, as from a slow search API.
+    const results = pressed && samples - pressed >= 5 ? [{ ref: "e9", role: "link", name: "Travel mug" }] : [];
+    return { nodes: [box, ...results] };
+  });
+  await call("snapshot", { title, tab });
+  const result = await call("act", { title, tab, actions: [
+    { type: "fill", ref: "e1", text: "mug" }, { type: "press", ref: "e1", key: "Enter" },
+    { type: "wait", text: "travel mug" },
+  ] });
+  const text = result.content[0]?.text ?? "";
+  expect(sent).toEqual([["fill", "press"]]);
+  expect(text).toContain('ok wait "travel mug"');
+  expect(text).toContain('+ e9 link "Travel mug"');
+  expect(text).toContain("settled: true");
+});
+
+test("a wait for text that never shows stops the batch", async () => {
+  const sent: string[][] = [];
+  const call = browserToolHandler(async request => {
+    if (request.method === "act") {
+      sent.push(request.actions.map(action => action.type));
+      return { diffs: request.actions.map(() => ({})) };
+    }
+    return { nodes: [{ ref: "e1", role: "button", name: "Load" }] };
+  });
+  await call("snapshot", { title, tab });
+  const result = await call("act", { title, tab, actions: [
+    { type: "wait", text: "Never shown" }, { type: "click", ref: "e1" },
+  ] });
+  expect(result.content[0]?.text).toContain("stopped: wait_timed_out");
+  expect(sent).toEqual([]);
+}, 10_000);
+
 test("acts return only the settled change across the batch", async () => {
   const button = { ref: "e1", role: "button", name: "Run" };
   const status = { ref: "e2", role: "heading", name: "Starting" };

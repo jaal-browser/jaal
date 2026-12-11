@@ -1,8 +1,12 @@
 mod dispatch;
+mod leases;
 #[cfg(windows)]
 mod outside;
+mod popups;
 #[path = "rewind_tools.rs"]
 mod rewind_tools;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
@@ -79,6 +83,8 @@ pub(super) struct AgentTab {
     /// The page's address and title. An outside agent's tab lives in the
     /// Agent window, which has no sidebar rows to read them from.
     pub(super) page: Option<(String, String)>,
+    /// False for a tab a page opened until a reply to its run names it.
+    announced: bool,
 }
 
 impl AgentTab {
@@ -97,6 +103,7 @@ impl AgentTab {
             approvals: Vec::new(),
             result: None,
             page: None,
+            announced: true,
         }
     }
 
@@ -251,10 +258,7 @@ impl Shell {
                 Err(BLOCKED.into())
             };
         }
-        let lease = self
-            .engine
-            .browser_lease_start_guarded(tab)
-            .map_err(|_| BLOCKED)?;
+        let lease = self.lease_agent_tab(tab).map_err(|_| BLOCKED)?;
         Ok(self.add_browser_tab(run, thread, space, lease, false))
     }
 
@@ -267,6 +271,7 @@ impl Shell {
         call: &Value,
     ) -> Result<Tab, String> {
         let url = call["url"].as_str().ok_or("Missing browser URL")?;
+        self.release_idle_leases(url, None);
         let lease = self
             .engine
             .browser_open_leased(outside.unwrap_or(self.engine_window), url)
@@ -317,10 +322,22 @@ impl Shell {
             return;
         };
         let method = frame["call"]["method"].as_str().unwrap_or("").to_owned();
+        if self
+            .thread_browser
+            .tabs
+            .get(&tab)
+            .is_some_and(|owned| owned.lease.is_none())
+        {
+            self.release_for_tab(tab);
+        }
         let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
             return;
         };
-        let actions = frame["call"]["actions"].clone();
+        let actions = if method == "navigate" {
+            frame["call"]["direction"].clone()
+        } else {
+            frame["call"]["actions"].clone()
+        };
         let engine = self.engine;
         let lease = owned.lease;
         let identity = owned.id.clone();
@@ -439,8 +456,10 @@ impl Shell {
                 .and_then(|frame| frame["call"]["hint"].as_str().map(str::to_owned));
             return self.begin_sign_in(tab, hint, result, cx);
         }
+        let run = owned.run.clone();
         if let Some(frame) = owned.active.take() {
-            let result = result.map(|raw| {
+            let result = result.map(|mut raw| {
+                self.announce_opened(&run, &mut raw);
                 if method == "list_accounts" {
                     super::vault_ops::accounts_for_agent(raw)
                 } else {
@@ -574,7 +593,7 @@ impl Shell {
                                 let url = request["url"].as_str().unwrap_or("");
                                 let method = request["method"].as_str().unwrap_or("");
                                 run.effects
-                                    .push(format!("{method} {url} · denied (timed out)"));
+                                    .push(format!("{method} {url} Â· denied (timed out)"));
                             }
                         }
                         if owned.approvals.is_empty()
@@ -666,7 +685,7 @@ impl Shell {
             } else {
                 "denied"
             };
-            run.effects.push(format!("{method} {url} · {outcome}"));
+            run.effects.push(format!("{method} {url} Â· {outcome}"));
         }
         if owned.approvals.is_empty()
             && owned.result.is_some()
@@ -745,35 +764,21 @@ async fn dispatch_tab_call(
         })?,
         "snapshot" | "read" | "find" => engine.browser_snapshot(lease, reply)?,
         "act" => engine.browser_act(lease, actions, reply)?,
+        // History moves go through the tab like the back button. The lease
+        // stays on a same-origin page; the next snapshot waits for the load.
+        "navigate" => {
+            let action = match actions.as_str() {
+                Some("back") => jaal_engine::NavAction::Back,
+                Some("forward") => jaal_engine::NavAction::Forward,
+                _ => return Err(Error::Invalid),
+            };
+            engine.navigate(lease.tab, action)?;
+            return Ok(json!({"navigated": true}));
+        }
         "screenshot" => engine.browser_screenshot(lease, move |png| {
             reply(png.map(Value::String));
         })?,
         _ => return Err(Error::Invalid),
     }
     receive.await.unwrap_or(Err(Error::Cancelled))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn same_tab_calls_wait_for_input_and_approval() {
-        let mut tab = AgentTab::new("run".into(), "thread".into());
-        let first = json!({"id": "1", "call": {"method": "act"}});
-        let second = json!({"id": "2", "call": {"method": "snapshot"}});
-        tab.queue.extend([first.clone(), second.clone()]);
-        tab.active = tab.next_call();
-        assert_eq!(tab.active.as_ref(), Some(&first));
-        assert_eq!(tab.next_call(), None);
-        tab.active = None;
-        tab.paused = true;
-        assert_eq!(tab.next_call(), None);
-        tab.approvals.push(json!({"id": "held"}));
-        tab.paused = false;
-        assert_eq!(tab.next_call(), None);
-        tab.approvals.clear();
-        assert_eq!(tab.next_call(), Some(second));
-        assert_eq!(tab.next_call(), None);
-    }
 }

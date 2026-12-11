@@ -86,6 +86,9 @@ impl Shell {
             self.openers.reopens -= 1;
             return None;
         }
+        if let Some(place) = self.adopt_agent_popup(tab, index) {
+            return Some(place);
+        }
         let active = self.active?;
         // A blank tab has no links, and the launch tab is blank and last,
         // where every tab from outside the app lands.

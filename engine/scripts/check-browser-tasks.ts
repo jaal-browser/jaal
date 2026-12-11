@@ -81,7 +81,7 @@ async function main(sidecar: string) {
     env: {
       ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
       JAAL_UI_URL: "about:blank", JAAL_UI_LOG: log,
-      JAAL_AI_BROWSER_TASKS: JSON.stringify({ a: sites.a, b: sites.b, log: taskLog, rounds: ROUNDS }),
+      JAAL_AI_BROWSER_TASKS: JSON.stringify({ a: sites.a, b: sites.b, log: taskLog, rounds: ROUNDS, budget: 90_000 }),
     },
     stdout: "ignore", stderr: Bun.file(join(artifacts, "browser-stderr.log")),
   });
@@ -102,8 +102,11 @@ async function main(sidecar: string) {
     await waitFor("the Ask result", 10_000, () => readLog(log).includes(`ui: suggestions for "${prompt}"`));
     ps("postkey", bar.hwnd, "down");
     ps("postkey", bar.hwnd, "enter");
-    await waitFor("the task fixtures to finish", 12 * 60_000, () =>
-      assistantText(store).includes("Browser tasks finished.") || browser.exitCode !== null);
+    // Tasks still running at the deadline fail, but the rounds that finished
+    // are still reported below.
+    await waitFor("the task fixtures to finish", 140_000, () =>
+      assistantText(store).includes("Browser tasks finished.") || browser.exitCode !== null)
+      .catch(error => record("browser tasks finished in time", false, String(error)));
   } finally {
     if (browser.exitCode !== null) console.log(`the browser exited by itself with code ${browser.exitCode}`);
     if (browser.exitCode === null) stopTree(browser.pid);

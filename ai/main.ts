@@ -118,7 +118,7 @@ const ingest = jsonLines((request) => {
       if (model !== undefined && (typeof model !== "string" || !/^[a-zA-Z0-9-_.:/]{0,100}$/.test(model))) {
         throw new Error("Invalid model ID");
       }
-      // Clean up runs on the small-jobs provider Settings › AI picked.
+      // Clean up runs on the small-jobs provider Settings â€º AI picked.
       const driver = instance(providers, typeof request.provider === "string" ? request.provider : "codex");
       return suggest(driver.run, cwd, task, request.input, model || undefined);
     }
@@ -201,6 +201,10 @@ const ingest = jsonLines((request) => {
       scheduleIdle();
     } else if (method === "outside-call" && current?.outside && current.runId === runId) {
       const call = parseBrowserTool(request.name, request.arguments);
+      // Outside calls reach the engine as they are; only threads split out waits and history moves.
+      if (call.method === "act" && call.actions.some(action => !action.ref)) {
+        throw new Error("Unsupported browser action");
+      }
       if (current.browserCalls.size >= 32) throw new Error("Too many pending browser calls");
       const callId = request.callId;
       if (typeof callId !== "string" || current.browserCalls.has(callId)) {

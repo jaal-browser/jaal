@@ -14,7 +14,8 @@ export type BrowserRequest = { title: string } & (
   | { method: "screenshot" | "list_accounts" | "request_takeover"; tab: string }
   | { method: "sign_in"; tab: string; hint?: string }
   | { method: "find"; tab: string; text: string }
-  | { method: "act"; tab: string; actions: Action[] });
+  | { method: "act"; tab: string; actions: Action[] }
+  | { method: "navigate"; tab: string; direction: "back" | "forward" });
 
 const string = { type: "string" };
 const number = { type: "number" };
@@ -42,8 +43,34 @@ const actionArguments = {
   scroll: { delta_x: number, delta_y: number },
 };
 
+const historyAction = (type: string) => ({
+  type: "object", properties: { type: { const: type } }, required: ["type"], additionalProperties: false,
+});
+
+const waitAction = {
+  type: "object",
+  properties: { type: { const: "wait" }, text: { type: "string", description: "Holds until this text shows, up to 5 s" } },
+  required: ["type", "text"], additionalProperties: false,
+};
+
+function withWait(tool: (typeof outsideBrowserTools)[number]) {
+  if (tool.name !== "act") return tool;
+  const actions = tool.inputSchema.properties.actions;
+  if (!actions) return tool;
+  return {
+    ...tool,
+    inputSchema: {
+      ...tool.inputSchema,
+      properties: {
+        ...tool.inputSchema.properties,
+        actions: { ...actions, items: { oneOf: [...actions.items.oneOf, waitAction, historyAction("back"), historyAction("forward")] } },
+      },
+    },
+  };
+}
+
 export const browserTools = [
-  ...outsideBrowserTools.filter(({ name }) => name !== "sign_in" && name !== "request_takeover"),
+  ...outsideBrowserTools.filter(({ name }) => name !== "sign_in" && name !== "request_takeover").map(withWait),
   { name: "list_accounts", description: "Saved logins here.", inputSchema: object({ title, ...tab }) },
   {
     name: "sign_in",
@@ -148,6 +175,17 @@ export function parseBrowserTool(name: unknown, input: unknown): BrowserRequest 
   const parsed = args.actions.map((input): Action => {
     const action = record(input);
     const { type, ref } = action;
+    if (type === "back" || type === "forward") {
+      exact(action, ["type"]);
+      return { type, ref: "" };
+    }
+    if (type === "wait") {
+      exact(action, ["type", "text"]);
+      if (typeof action.text !== "string" || !action.text.trim() || action.text.length > 200) {
+        throw new Error("Wait for nonempty text of up to 200 characters");
+      }
+      return { type, ref: "", text: action.text };
+    }
     if (typeof type !== "string" || !Object.hasOwn(actionArguments, type) ||
         typeof ref !== "string" || !refPattern.test(ref)) {
       throw new Error("Expected a supported action and an element ref");
@@ -219,7 +257,114 @@ export function browserToolHandler(
   const samples = new Map<string, NonNullable<ReturnType<typeof tree>>>();
   const pending = new Map<string, Promise<unknown>>();
 
+  type Page = NonNullable<ReturnType<typeof tree>>;
+
+  /// Samples the tab through its guarded queue until `done` accepts a sample
+  /// or `limit` passes. Without `done`, waits for two samples within 1%.
+  async function sampleTab(call: { tab: string; title: string }, previous: Page | undefined,
+      limit: number, done?: (page: Page) => boolean, seen?: (value: unknown) => void) {
+    const start = performance.now();
+    let after: Page | undefined;
+    let settled = false;
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<undefined>(resolve => {
+      timer = setTimeout(() => { timedOut = true; resolve(undefined); }, limit);
+    });
+    try {
+      while (!timedOut) {
+        const next = await Promise.race([deadline,
+          dispatch({ method: "snapshot", tab: call.tab, title: call.title }).then(value => {
+            seen?.(value);
+            return tree(value);
+          }, () => undefined),
+        ]);
+        if (!next) break;
+        settled = done ? done(next) : !!previous && changes(previous, next) <= 0.01;
+        previous = after = next;
+        if (settled) break;
+        await Bun.sleep(Math.min(100, Math.max(0, limit - (performance.now() - start))));
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    return { after, settled };
+  }
+
+  /// Runs an act batch. A `wait` action splits it: the actions before it run,
+  /// then the tab is sampled until the text shows. The reply is one net diff.
+  async function act(call: Extract<BrowserRequest, { method: "act" }>): Promise<BrowserToolResult> {
+    const before = pages.get(call.tab);
+    const start = performance.now();
+    const outcomes: string[] = [];
+    let after = samples.get(call.tab);
+    let settled = false;
+    // Tabs the page opened, which the browser put under this thread.
+    const opened = new Set<string>();
+    const seen = (value: unknown) => {
+      const ids = value && typeof value === "object" && "opened" in value ? value.opened : undefined;
+      for (const id of Array.isArray(ids) ? ids : []) if (typeof id === "string") opened.add(id);
+    };
+    const segments: Action[][] = [[]];
+    for (const action of call.actions) {
+      if (["wait", "back", "forward"].includes(action.type)) segments.push([action], []);
+      else segments[segments.length - 1].push(action);
+    }
+    for (const segment of segments.filter(segment => segment.length)) {
+      if (segment[0].type === "wait") {
+        const text = String(segment[0].text);
+        const found = (page: Page) => find(page, text) !== "No matches.";
+        ({ after, settled } = await sampleTab(call, after, 5000, found, seen));
+        outcomes.push(settled ? `ok wait ${JSON.stringify(text)}` : "stopped: wait_timed_out");
+        if (!settled) break;
+        continue;
+      }
+      if (segment[0].type === "back" || segment[0].type === "forward") {
+        const moved = await dispatch({ method: "navigate", tab: call.tab, title: call.title, direction: segment[0].type })
+          .then(() => true, () => false);
+        outcomes.push(moved ? `ok ${segment[0].type}` : `stopped: ${segment[0].type}_unavailable`);
+        if (!moved) break;
+        ({ after, settled } = await sampleTab(call, undefined, 5000, undefined, seen));
+        continue;
+      }
+      const result = await dispatch({ ...call, actions: segment });
+      seen(result);
+      if (!result || typeof result !== "object" || !("diffs" in result) || !Array.isArray(result.diffs)) {
+        const text = JSON.stringify(result) ?? "null";
+        return textResult(tokens(text) <= 500 ? text : "[? truncated]");
+      }
+      const stop = "stopped" in result ? String(result.stopped) : "";
+      if (stop === "Use sign_in") return { ...textResult("Use sign_in"), isError: true };
+      if (["page_blocked", "navigation_outside_grant", "unsupported_target"].includes(stop)) {
+        return textResult(`Browser action blocked (${stop}). Do not try another route.`);
+      }
+      outcomes.push(...segment.slice(0, result.diffs.length).map(action => `ok ${action.type} ${action.ref}`));
+      const approved = "approval" in result && result.approval === "approved";
+      if (stop) outcomes.push(`stopped: ${stop}`);
+      if (approved) outcomes.push("approval: approved");
+      // A4 already waits for navigation before reporting its last action.
+      // Sample the AX tree through the same guarded tab queue to detect late changes.
+      const previous = !stop && after ? applyEngineDiffs(after, result.diffs) : undefined;
+      if (!stop || stop === "stale_ref" || approved) {
+        ({ after, settled } = await sampleTab(call, previous, 5000, undefined, seen));
+      } else {
+        after = undefined;
+      }
+      if (stop) break;
+    }
+    if (after) {
+      pages.set(call.tab, after);
+      samples.set(call.tab, after);
+    } else {
+      pages.delete(call.tab);
+      samples.delete(call.tab);
+    }
+    outcomes.push(...Array.from(opened, id => `opened tab ${id}`));
+    return textResult(actResult(before, after, outcomes, Math.round(performance.now() - start), settled));
+  }
+
   async function present(call: BrowserRequest): Promise<BrowserToolResult> {
+    if (call.method === "act") return act(call);
     let result = await dispatch(call);
     if (call.method === "sign_in" || call.method === "list_accounts") result = vaultResult(call.method, result);
     if (call.method === "screenshot" && typeof result === "string") {
@@ -243,57 +388,6 @@ export function browserToolHandler(
     if (call.method === "request_takeover") {
       pages.delete(call.tab);
       samples.delete(call.tab);
-    }
-    if (call.method === "act" && result && typeof result === "object") {
-      const stop = "stopped" in result ? String(result.stopped) : "";
-      if (stop === "Use sign_in") return { ...textResult("Use sign_in"), isError: true };
-      if (["page_blocked", "navigation_outside_grant", "unsupported_target"].includes(stop)) {
-        return textResult(`Browser action blocked (${stop}). Do not try another route.`);
-      }
-      if ("diffs" in result && Array.isArray(result.diffs)) {
-        const before = pages.get(call.tab);
-        const outcomes = call.actions.slice(0, result.diffs.length).map(action =>
-          `ok ${action.type} ${action.ref}`);
-        const approved = "approval" in result && result.approval === "approved";
-        if (stop) outcomes.push(`stopped: ${stop}`);
-        if (approved) outcomes.push("approval: approved");
-        // A4 already waits for navigation before reporting its last action.
-        // Sample the AX tree through the same guarded tab queue to detect late changes.
-        const start = performance.now();
-        let after: ReturnType<typeof tree>;
-        const sample = samples.get(call.tab);
-        let previous = !stop && sample ? applyEngineDiffs(sample, result.diffs) : undefined;
-        let settled = false;
-        if (!stop || stop === "stale_ref" || approved) {
-          let timedOut = false;
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          const deadline = new Promise<undefined>(resolve => {
-            timer = setTimeout(() => { timedOut = true; resolve(undefined); }, 5000);
-          });
-          try {
-            while (!timedOut) {
-              const next = await Promise.race([deadline,
-                dispatch({ method: "snapshot", tab: call.tab, title: call.title }).then(tree, () => undefined),
-              ]);
-              if (!next) break;
-              settled = !!previous && changes(previous, next) <= 0.01;
-              previous = after = next;
-              if (settled) break;
-              await Bun.sleep(Math.min(100, Math.max(0, 5000 - (performance.now() - start))));
-            }
-          } finally {
-            clearTimeout(timer);
-          }
-        }
-        if (after) {
-          pages.set(call.tab, after);
-          samples.set(call.tab, after);
-        } else {
-          pages.delete(call.tab);
-          samples.delete(call.tab);
-        }
-        return textResult(actResult(before, after, outcomes, Math.round(performance.now() - start), settled));
-      }
     }
     const text = JSON.stringify(result) ?? "null";
     const budget = call.method === "sign_in" ? 40 : call.method === "request_takeover" ? 60 : 500;

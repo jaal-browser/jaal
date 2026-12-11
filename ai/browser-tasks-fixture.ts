@@ -111,12 +111,29 @@ const tasks: Record<string, (call: Call, sites: Sites) => Promise<void>> = {
   },
 };
 
-// Leaving the lease's site crashes the engine until the engine batch ships,
-// so that task runs after every other one has its rounds.
-export const taskOrder = [...Object.keys(tasks).filter(name => name !== "cross-site"), "cross-site"];
+// Until #185 ships, leaving the lease's site crashes the engine, so that task
+// runs once every other task has had all its rounds. The check runner stops a
+// check at 180 s, so no new round starts after `budget` ms.
+export async function runTaskRounds(
+  call: (name: string, args: object) => Promise<{ isError?: boolean; text: string }>,
+  sites: Sites,
+  log: string,
+  rounds: number,
+  budget: number,
+) {
+  const started = performance.now();
+  const lines: string[] = [];
+  const others = Object.keys(tasks).filter(name => name !== "cross-site");
+  for (const names of [others, ["cross-site"]]) {
+    for (let round = 1; round <= rounds && performance.now() - started < budget; round++) {
+      lines.push(...await runBrowserTasks(call, sites, log, round, names));
+    }
+  }
+  return lines;
+}
 
 /** Runs the named tasks and returns one summary line per task. */
-export async function runBrowserTasks(
+async function runBrowserTasks(
   call: (name: string, args: object) => Promise<{ isError?: boolean; text: string }>,
   sites: Sites,
   log: string,

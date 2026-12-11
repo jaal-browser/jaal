@@ -110,7 +110,7 @@ impl Shell {
                 crate::activate(window);
                 this.settings_view = Some(Hosted::inline(view));
                 log(&format!("ui: settings opened ({section:?})"));
-                this.sync_vault_picker(cx);
+                this.sync_over_tabs(cx);
                 cx.notify();
             });
         } else if let Ok(handle) = cx.open_window(child_window_options(900, 640), |window, cx| {
@@ -129,7 +129,7 @@ impl Shell {
             if let Ok(Ok(view)) = attached {
                 self.settings_view = Hosted::attached(handle, view, cx);
                 log(&format!("ui: settings opened ({section:?})"));
-                self.sync_vault_picker(cx);
+                self.sync_over_tabs(cx);
             } else {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
                 log("ui: could not attach settings");
@@ -144,7 +144,7 @@ impl Shell {
             self.close_view_on_tab_activation = false;
             view.close(self.engine, self.engine_window, cx);
             log("ui: settings closed");
-            self.sync_vault_picker(cx);
+            self.sync_over_tabs(cx);
             // Only the user's own close answers a waiting Ask. A close caused by
             // a tab, the Library or a "Get it" link opening leaves it waiting.
             if refocus && let Some((prompt, context)) = self.ai.pending_ask.take() {
@@ -336,10 +336,9 @@ impl Shell {
             Keywords => button("Manage", "Add your own site search shortcuts"),
             Autoplay => pref_switch("block_autoplay"),
             AdBlocking => status("Coming"),
-            AiEnabled | Codex | Claude | DefaultModel | SmallModel | AiThreads | AiBrowser
-            | AiCleanup | AiOtherApps | AiTools | AiSkills | AiAgents | AiSites | AiData => {
-                Control::Ai
-            }
+            AiEnabled | Codex | Claude | DefaultModel | AiLastPick | SmallModel | AiThreads
+            | AiBrowser | AiCleanup | AiOtherApps | AiTools | AiSkills | AiAgents | AiSites
+            | AiData => Control::Ai,
             Rewind | RewindRecord | RewindText | RewindCaptures | RewindSkipped | RewindStorage => {
                 self.rewind_control(id)
             }
@@ -382,13 +381,7 @@ impl Shell {
                 self.save_settings(settings)
             }
             Setting::Archive => {
-                settings.archive = match value {
-                    "24" => Archive::OneDay,
-                    "72" => Archive::ThreeDays,
-                    "168" => Archive::OneWeek,
-                    "never" => Archive::Never,
-                    _ => Archive::TwelveHours,
-                };
+                settings.archive = archive_after(value);
                 self.save_settings(settings)
             }
             Setting::NewTabs => {
@@ -401,6 +394,7 @@ impl Shell {
             | Setting::AiCleanup
             | Setting::Rewind
             | Setting::AiOtherApps
+            | Setting::AiLastPick
             | Setting::DefaultModel
             | Setting::SmallModel
             | Setting::Codex
@@ -485,6 +479,7 @@ impl Shell {
             | Setting::AiBrowser
             | Setting::AiCleanup
             | Setting::Rewind
+            | Setting::AiLastPick
             | Setting::AiOtherApps => {
                 let on = value == "true";
                 match id {
@@ -492,6 +487,7 @@ impl Shell {
                     Setting::AiBrowser => settings.ai.browser_use = on,
                     Setting::AiCleanup => settings.ai.cleanup = on,
                     Setting::Rewind => settings.ai.rewind_ask = on,
+                    Setting::AiLastPick => settings.ai.use_last_pick = on,
                     _ => settings.ai.other_apps = on,
                 }
                 let result = self.save_settings(settings);
@@ -509,13 +505,19 @@ impl Shell {
                 result
             }
             Setting::DefaultModel | Setting::SmallModel => {
-                // "provider\tmodel" from the model menu.
-                let (provider, model) = value.split_once('\t').unwrap_or((value, ""));
+                // "provider\tmodel", then the reasoning from the default
+                // model's picker.
+                let mut parts = value.splitn(3, '\t');
+                let provider = parts.next().unwrap_or_default();
+                let model = parts.next().unwrap_or_default();
                 if !self.offers_model(provider, model) {
                     Err("That model isn't offered by a signed-in provider.".into())
                 } else if id == Setting::DefaultModel {
                     settings.ai.provider = provider.into();
                     settings.ai.models.insert(provider.into(), model.into());
+                    if let Some(effort) = parts.next() {
+                        settings.ai.effort = effort.into();
+                    }
                     self.save_settings(settings)
                 } else {
                     settings.ai.small_provider = provider.into();
@@ -751,4 +753,15 @@ fn chromium_version() -> &'static str {
                 .map(|value| value.trim_matches('"'))
         })
         .unwrap_or("Unknown")
+}
+
+/// The Archive setting's choice, in hours or "never".
+fn archive_after(value: &str) -> Archive {
+    match value {
+        "24" => Archive::OneDay,
+        "72" => Archive::ThreeDays,
+        "168" => Archive::OneWeek,
+        "never" => Archive::Never,
+        _ => Archive::TwelveHours,
+    }
 }

@@ -78,6 +78,8 @@ pub(super) struct DragView {
     /// How far the lists were scrolled and where the favorites were, as
     /// last logged.
     logged: Option<(i32, Option<i32>)>,
+    /// Threads with their tabs folded under their row.
+    pub thread_groups: super::thread_ops::agent_rows::ThreadGroups,
 }
 
 /// How long rows keep sliding after a drop.

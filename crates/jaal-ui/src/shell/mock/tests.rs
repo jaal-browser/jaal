@@ -1,5 +1,6 @@
 mod drag;
 mod list_row;
+mod peek;
 mod rewind;
 
 use super::super::*;
@@ -27,7 +28,8 @@ fn ask_reads_the_browser_use_switch_for_each_request(cx: &mut TestAppContext) {
                 );
                 let context = crate::command_bar::ask::AskContext {
                     tabs: Vec::new(),
-                    model: None,
+                    pages: Vec::new(),
+                    pick: None,
                 };
                 shell.ask("What is on this page?".into(), context, cx);
                 let requests = shell.ai.requests.as_ref().unwrap().borrow();
@@ -37,6 +39,234 @@ fn ask_reads_the_browser_use_switch_for_each_request(cx: &mut TestAppContext) {
             }
         })
         .unwrap();
+}
+
+#[gpui::test]
+fn a_double_click_on_approve_leaves_the_next_question_open(cx: &mut TestAppContext) {
+    use crate::ask::{Answer, Ask, Waiting};
+    let (_mock, window) = browser(cx);
+    let question = |id: &str| Waiting {
+        id: id.into(),
+        tab: None,
+        icon: None,
+        picture: None,
+        ask: Ask::Tool {
+            title: String::new(),
+            detail: String::new(),
+        },
+    };
+    window
+        .update(cx, |shell, _, cx| {
+            shell.ai.requests = Some(Default::default());
+            shell.answer_ask("thread", &question("first"), Answer::Approve, cx);
+            shell.answer_ask("thread", &question("second"), Answer::Approve, cx);
+            let requests = shell.ai.requests.as_ref().unwrap().borrow();
+            let answered: Vec<_> = requests
+                .iter()
+                .filter(|request| request["method"] == "answer")
+                .map(|request| request["requestId"].clone())
+                .collect();
+            assert_eq!(answered, ["first"]);
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn a_followed_up_thread_keeps_its_effort(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    window
+        .update(cx, |shell, _, _| {
+            shell.settings.ai.effort = "low".into();
+            let mut thread = crate::ai::Thread {
+                provider: "claude".into(),
+                model: "opus".into(),
+                effort: Some("high".into()),
+                ..Default::default()
+            };
+            assert_eq!(shell.thread_pick(&thread).effort.as_deref(), Some("high"));
+            thread.effort = None;
+            assert_eq!(shell.thread_pick(&thread).effort.as_deref(), Some("low"));
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn a_thread_row_shows_whether_its_agent_works_or_waits(cx: &mut TestAppContext) {
+    use super::super::thread_browser::AgentTab;
+    use super::super::thread_ops::agent_rows::Status;
+    let (_mock, window) = browser(cx);
+    window
+        .update(cx, |shell, _, _| {
+            let tab = shell.tabs()[0].tab;
+            assert_eq!(shell.thread_status("thread"), Status::Idle);
+            shell
+                .thread_browser
+                .tabs
+                .insert(tab, AgentTab::new("run".into(), "thread".into()));
+            assert_eq!(shell.thread_status("thread"), Status::Working);
+            shell
+                .thread_browser
+                .tabs
+                .get_mut(&tab)
+                .unwrap()
+                .approvals
+                .push(serde_json::json!({ "id": "approval" }));
+            assert_eq!(shell.thread_status("thread"), Status::NeedsYou);
+            assert_eq!(shell.thread_status("another thread"), Status::Idle);
+            // A reply streaming, or a permission waiting, with no tab.
+            shell.ai.threads.push(crate::ai::Thread {
+                id: "tabless".into(),
+                activity: crate::ai::Activity {
+                    status: "running".into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+            assert_eq!(shell.thread_status("tabless"), Status::Working);
+            if let Some(thread) = shell
+                .ai
+                .threads
+                .iter_mut()
+                .find(|thread| thread.id == "tabless")
+            {
+                thread.activity.waiting = 1;
+            }
+            assert_eq!(shell.thread_status("tabless"), Status::NeedsYou);
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn folding_back_mid_fold_turns_from_where_the_group_is(cx: &mut TestAppContext) {
+    // With reduced motion a fold is over at once and there is no middle.
+    if crate::motion::reduced() {
+        return;
+    }
+    let (_mock, window) = browser(cx);
+    window
+        .update(cx, |shell, _, cx| {
+            shell.toggle_thread_tabs("thread", cx);
+            assert!(shell.thread_tabs_collapsed("thread"));
+            assert!(shell.fold_open("thread").is_some_and(|open| open > 0.9));
+            shell.toggle_thread_tabs("thread", cx);
+            assert!(!shell.thread_tabs_collapsed("thread"));
+            assert!(
+                shell.fold_open("thread").is_some_and(|open| open > 0.9),
+                "unfolding right after folding starts nearly open, not folded",
+            );
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn a_new_thread_sends_the_model_and_reasoning_picked_with_the_keyboard(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    window
+        .update(cx, |shell, _, cx| {
+            shell.ai.requests = Some(Default::default());
+            shell.providers = crate::ai::providers::ProviderList::parse(
+                br#"{"version":1,"checkedAt":1,"instances":[
+                  {"id":"codex","name":"ChatGPT","status":"signedIn","models":[
+                    {"id":"gpt-6.2-sol","name":"GPT-6.2-Sol","default":true,"efforts":["low","medium","high"],"defaultEffort":"medium"},
+                    {"id":"gpt-6-luna","name":"GPT-6-Luna","small":true}]},
+                  {"id":"claude","name":"Claude","status":"signedIn","models":[
+                    {"id":"opus","name":"Opus 5.5","default":true,"efforts":["low","medium","high","xhigh","max"],"defaultEffort":"medium"},
+                    {"id":"haiku","name":"Haiku 5.5","small":true}]}]}"#,
+            );
+            shell.open_new_thread("Plan a trip to Lisbon".into(), cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    // The picker opens on ChatGPT. Left to the labs, down to Claude, right
+    // to its models, Enter on Opus, then three steps from Medium to Max.
+    for keys in [
+        "secondary-shift-m",
+        "left",
+        "down",
+        "right",
+        "enter",
+        "down",
+        "down",
+        "down",
+        "enter",
+    ] {
+        cx.simulate_keystrokes(window.into(), keys);
+        cx.run_until_parked();
+    }
+    window
+        .update(cx, |shell, _, _| {
+            let requests = shell.ai.requests.as_ref().unwrap().borrow();
+            assert!(
+                requests.iter().all(|request| request["method"] != "ask"),
+                "nothing sends before Enter"
+            );
+        })
+        .unwrap();
+    cx.simulate_keystrokes(window.into(), "enter");
+    cx.run_until_parked();
+    window
+        .update(cx, |shell, _, _| {
+            let requests = shell.ai.requests.as_ref().unwrap().borrow();
+            let ask = requests
+                .iter()
+                .find(|request| request["method"] == "ask")
+                .expect("an ask");
+            assert_eq!(ask["text"], "Plan a trip to Lisbon");
+            assert_eq!(ask["provider"], "claude");
+            assert_eq!(ask["model"], "opus");
+            assert_eq!(ask["effort"], "max");
+            assert_eq!(ask["title"]["provider"], "claude");
+            assert!(
+                ask["pages"].is_null(),
+                "the offered page goes only when taken"
+            );
+            // "Use the last model and reasoning I picked" is on by default.
+            assert_eq!(shell.settings.ai.provider, "claude");
+            assert_eq!(shell.settings.ai.effort, "max");
+            assert_eq!(
+                shell
+                    .selected_thread
+                    .as_ref()
+                    .map(|thread| thread.title.as_str()),
+                Some("Plan a trip to Lisbon")
+            );
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn accounts_found_after_a_new_thread_opens_set_its_model(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    window
+        .update(cx, |shell, _, cx| {
+            shell.ai.requests = Some(Default::default());
+            shell.providers = None;
+            shell.open_new_thread("Plan a trip to Lisbon".into(), cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    window
+        .update(cx, |shell, _, cx| {
+            assert_eq!(shell.settings.ai.provider, "codex");
+            shell.providers = crate::ai::providers::ProviderList::parse(
+                br#"{"version":1,"checkedAt":1,"instances":[
+                  {"id":"codex","name":"ChatGPT","status":"signedOut","models":[]},
+                  {"id":"claude","name":"Claude","status":"signedIn","models":[
+                    {"id":"opus","name":"Opus 5.5","default":true}]}]}"#,
+            );
+            shell.update_thread(cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window.into(), "enter");
+    cx.run_until_parked();
+    let requests = ai_requests(window, cx);
+    let ask = requests
+        .iter()
+        .find(|request| request["method"] == "ask")
+        .expect("an ask");
+    assert_eq!(ask["provider"], "claude");
+    assert_eq!(ask["model"], "opus");
 }
 
 fn browser(cx: &mut TestAppContext) -> (MockEngine, gpui::WindowHandle<Shell>) {

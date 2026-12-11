@@ -49,11 +49,11 @@ pub const FONT: &str = "Segoe UI Variable Text";
 #[cfg(target_os = "macos")]
 pub const FONT: &str = ".AppleSystemUIFont";
 
-/// Addresses, commands, header names and skills' `/names`.
+/// Code in a reply. Cascadia ships with Windows 11; Menlo with macOS.
 #[cfg(not(target_os = "macos"))]
-const FONT_CODE: &str = "Cascadia Mono";
+pub const MONO: &str = "Cascadia Mono";
 #[cfg(target_os = "macos")]
-const FONT_CODE: &str = "Menlo";
+pub const MONO: &str = "Menlo";
 
 /// Type sizes, each named for its job. A view that needs another size adds
 /// one here with its first use.
@@ -71,12 +71,16 @@ pub mod text {
     pub const NOTE: f32 = 12.5;
     /// Code that names a row or fills a field: a skill's `/name`, a header.
     pub const CODE_NAME: f32 = 13.;
+    /// A count pill or a model's short name at a sidebar row's end.
+    pub const BADGE: f32 = 11.;
     /// Rows, buttons, fields and menus: the sidebar's row size.
     pub const BODY: f32 = 13.5;
     /// The title of a panel, a dialog or an empty state.
     pub const TITLE: f32 = 16.;
     /// A page's one heading, such as "Library".
     pub const DISPLAY: f32 = 22.;
+    /// A thread's title, and the question over a new thread's box.
+    pub const HEADING: f32 = 30.;
 
     /// Headings, the selected tab and a primary button.
     pub const STRONG: FontWeight = FontWeight::SEMIBOLD;
@@ -134,6 +138,11 @@ pub trait TypeScale: Styled + Sized {
     fn caption(self) -> Self {
         self.text_size(px(text::CAPTION)).line_height(px(16.))
     }
+    fn badge_text(self) -> Self {
+        self.text_size(px(text::BADGE))
+            .line_height(px(14.))
+            .font_weight(text::STRONG)
+    }
     fn body(self) -> Self {
         self.text_size(px(text::BODY)).line_height(px(20.))
     }
@@ -146,12 +155,12 @@ pub trait TypeScale: Styled + Sized {
         self.text_size(px(text::NOTE)).line_height(px(18.))
     }
     fn code(self) -> Self {
-        self.font_family(FONT_CODE)
+        self.font_family(MONO)
             .text_size(px(text::CODE))
             .line_height(px(16.))
     }
     fn code_name(self) -> Self {
-        self.font_family(FONT_CODE)
+        self.font_family(MONO)
             .text_size(px(text::CODE_NAME))
             .line_height(px(18.))
     }
@@ -163,6 +172,11 @@ pub trait TypeScale: Styled + Sized {
     fn display(self) -> Self {
         self.text_size(px(text::DISPLAY))
             .line_height(px(28.))
+            .font_weight(text::STRONG)
+    }
+    fn heading(self) -> Self {
+        self.text_size(px(text::HEADING))
+            .line_height(px(38.))
             .font_weight(text::STRONG)
     }
     fn strong(self) -> Self {
@@ -311,6 +325,22 @@ pub struct Theme {
     /// The page card's shadow and hairline, drawn by the engine.
     pub card_shadow: Rgba,
     pub card_outline: Rgba,
+}
+
+/// The ink that reads on a color content brings with it, such as a site's
+/// own button: near black on a light one, else white.
+pub fn ink_on(ground: Rgba) -> Rgba {
+    let (lightness, _, _) = to_oklch(ground.r, ground.g, ground.b);
+    if lightness > 0.72 {
+        oklch(0.2, 0., 0., 1.)
+    } else {
+        oklch(1., 0., 0., 1.)
+    }
+}
+
+/// The white edge that keeps the agent's pointer visible on any page.
+pub fn pointer_edge() -> Rgba {
+    oklch(1., 0., 0., 1.)
 }
 
 impl Theme {

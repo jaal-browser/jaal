@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { codexProtocol, createCodex } from "./codex";
+import { codexModels, codexProtocol, createCodex } from "./codex";
 import { replay } from "./fake";
 import fixture from "./fixtures/codex-reply.jsonl" with { type: "text" };
 import { line, type Frame } from "./jsonl";
@@ -77,6 +77,56 @@ test("one SQLite thread keeps the provider ID, reply and close state across runs
     expect(store.db.query("SELECT text FROM messages ORDER BY rowid").all()).toEqual([
       { text: "What changed?" }, { text: "One answer" }, { text: "Continue" },
     ]);
+  } finally {
+    store.db.close();
+  }
+});
+
+test("Codex web steps become one line each, and a turn that ends settles the open one", () => {
+  const events: ProviderEvent[] = [];
+  const protocol = codexProtocol(() => {}, (event) => events.push(event));
+  protocol.session("fixture-thread");
+  const turn = { threadId: "fixture-thread", turnId: "fixture-turn" };
+  const item = (method: string, item: Frame) => protocol.ingest(encoder.encode(line({ method, params: { ...turn, item } })));
+  protocol.ingest(encoder.encode(line({ method: "turn/started", params: { threadId: turn.threadId, turn: { id: turn.turnId } } })));
+  item("item/started", { id: "a", type: "webSearch", query: "", action: null });
+  item("item/completed", { id: "a", type: "webSearch", query: "workers pricing", action: { type: "search", query: "workers pricing" } });
+  item("item/completed", { id: "b", type: "webSearch", action: { type: "openPage", url: "https://www.vercel.com/pricing" } });
+  item("item/completed", { id: "c", type: "commandExecution", command: "rm -rf /", status: "declined" });
+  item("item/completed", { id: "d", type: "reasoning", summary: [] });
+  item("item/started", { id: "e", type: "mcpToolCall", server: "github", tool: "search_issues" });
+  item("item/started", { id: "f", type: "mcpToolCall", server: "jaal", tool: "act" });
+  item("item/started", { id: "g", type: "commandExecution", command: "ls" });
+  protocol.finish({ kind: "terminal", status: "interrupted" });
+  expect(events.filter((event) => event.kind === "tool")).toEqual([
+    { kind: "tool", itemId: "a", title: "Searching the web", status: "running" },
+    { kind: "tool", itemId: "a", title: "Searched for \u201cworkers pricing\u201d", status: "completed" },
+    { kind: "tool", itemId: "b", title: "Read vercel.com", url: "https://www.vercel.com/pricing", status: "completed" },
+    { kind: "tool", itemId: "c", title: "Ran rm -rf /", status: "failed" },
+    { kind: "tool", itemId: "e", title: "github: search_issues", status: "running" },
+    { kind: "tool", itemId: "g", title: "Running ls", status: "running" },
+    { kind: "tool", itemId: "e", title: "github: search_issues", status: "failed" },
+    { kind: "tool", itemId: "g", title: "Ran ls", status: "failed" },
+  ]);
+  expect(events.at(-1)).toEqual({ kind: "terminal", status: "interrupted" });
+});
+
+test("the store keeps each step and the exact text a run sent", () => {
+  const store = new Store(":memory:");
+  try {
+    const pages = [{ title: "Pricing", url: "https://vercel.com/pricing" }];
+    store.begin("local", 2, "run-1", "Compare", "codex", { model: "gpt-6.2-sol", text: "Compare\n\n[pages]", pages });
+    store.record("local", "run-1", { kind: "tool", itemId: "a", title: "Searching the web", status: "running" });
+    store.record("local", "run-1", { kind: "tool", itemId: "a", title: "Searched for \u201cx\u201d", status: "completed" });
+    store.record("local", "run-1", { kind: "tool", itemId: "b", title: "Reading vercel.com", url: "https://vercel.com", status: "running" });
+    store.record("local", "run-1", { kind: "terminal", status: "failed", error: "Lost" });
+    expect(store.db.query("SELECT item_id,title,url,status FROM steps ORDER BY rowid").all()).toEqual([
+      { item_id: "a", title: "Searched for \u201cx\u201d", url: null, status: "completed" },
+      { item_id: "b", title: "Reading vercel.com", url: "https://vercel.com", status: "failed" },
+    ]);
+    expect(JSON.parse(store.db.query<{ sent: string }, []>("SELECT sent FROM runs").get()!.sent))
+      .toEqual({ model: "gpt-6.2-sol", text: "Compare\n\n[pages]", pages });
+    expect(store.db.query("SELECT model FROM threads").get()).toEqual({ model: "gpt-6.2-sol" });
   } finally {
     store.db.close();
   }
@@ -199,4 +249,78 @@ test("each turn gets the servers that are on for it, not the thread's first ones
   } finally {
     codex.close();
   }
+});
+
+test("turn/start carries the chosen effort, low when none was sent, the fast tier when picked, and title jobs get their own instructions", async () => {
+  const server = `
+    import { createInterface } from "node:readline";
+    const send = (frame) => console.log(JSON.stringify(frame));
+    const instructions = new Map();
+    let ids = 0;
+    for await (const row of createInterface({ input: process.stdin })) {
+      const { id, method, params } = JSON.parse(row);
+      const result = (result) => send({ id, result });
+      if (method === "initialize") result({});
+      else if (method === "account/read") result({ account: { type: "chatgpt" } });
+      else if (method === "config/read") result({ config: {} });
+      else if (method === "model/list") result({ data: [{ model: "gpt-6-mini", hidden: false, isDefault: false,
+        supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "medium" }] }] });
+      else if (method === "thread/start") {
+        const id = "thread-" + ++ids;
+        instructions.set(id, params.developerInstructions);
+        result({ thread: { id } });
+      } else if (method === "turn/start") {
+        const { threadId, effort, serviceTier } = params;
+        const turn = { id: "turn-" + threadId, status: "completed" };
+        result({ turn });
+        send({ method: "turn/started", params: { threadId, turn } });
+        send({ method: "item/agentMessage/delta", params: { threadId, turnId: turn.id, itemId: "reply",
+          delta: JSON.stringify({ effort: effort ?? null, tier: serviceTier ?? null, instructions: instructions.get(threadId) }) } });
+        send({ method: "turn/completed", params: { threadId, turn } });
+      } else if (method !== "initialized") throw new Error("Unexpected request " + method);
+    }
+  `;
+  const codex = createCodex((_args, cwd, env) => Bun.spawn([process.execPath, "-e", server], {
+    cwd, env, stdin: "pipe", stdout: "pipe", stderr: "ignore",
+  }));
+  const ask = (input: { effort?: string; fast?: boolean; smallJob?: boolean; instructions?: string }) =>
+    new Promise<{ effort: string | null; tier: string | null; instructions: string }>((resolve, reject) => {
+      let text = "";
+      const turn = codex.driver.start({
+        cwd: ".", prompt: "A question", nativeId: null, ...input, emit(event) {
+          if (event.kind === "delta") text += event.text;
+          if (event.kind === "terminal") {
+            turn.close();
+            if (event.status === "completed") resolve(JSON.parse(text));
+            else reject(new Error(event.error ?? event.status));
+          }
+        },
+      });
+    });
+  try {
+    expect((await ask({ effort: "high" })).effort).toBe("high");
+    expect((await ask({})).effort).toBe("low");
+    expect((await ask({})).tier).toBeNull();
+    expect((await ask({ fast: true })).tier).toBe("fast");
+    expect(await ask({ smallJob: true, instructions: "Name this thread." }))
+      .toEqual({ effort: "low", tier: null, instructions: "Name this thread." });
+  } finally {
+    codex.close();
+  }
+});
+
+test("Codex models list their efforts lowest first, without none, and their default", () => {
+  expect(codexModels([
+    { id: "gpt-6.2-sol", model: "gpt-6.2-sol", displayName: "GPT-6.2-Sol", description: "Frontier model", hidden: false,
+      isDefault: true, defaultReasoningEffort: "medium", supportedReasoningEfforts: [
+        { reasoningEffort: "none", description: "Off" }, { reasoningEffort: "low", description: "Fast" },
+        { reasoningEffort: "medium", description: "Balanced" }, { reasoningEffort: "xhigh", description: "Deep" },
+      ] },
+    { id: "gpt-6-luna", model: "gpt-6-luna", displayName: "GPT-6-Luna", description: "", hidden: false,
+      isDefault: false, defaultReasoningEffort: "none", supportedReasoningEfforts: [] },
+    { id: "hidden", model: "hidden", displayName: "Hidden", hidden: true },
+  ])).toEqual([
+    { id: "gpt-6.2-sol", name: "GPT-6.2-Sol", default: true, efforts: ["low", "medium", "xhigh"], defaultEffort: "medium" },
+    { id: "gpt-6-luna", name: "GPT-6-Luna", small: true },
+  ]);
 });

@@ -47,9 +47,7 @@ const DEBT: &[(&str, usize)] = &[
     ("shell/sidebar_view.rs", 11),
     ("shell/sidebar_view/favorites.rs", 1),
     ("shell/site_panel.rs", 14),
-    ("shell/thread_ops.rs", 1),
     ("space_editor.rs", 18),
-    ("thread_view.rs", 6),
 ];
 
 /// What counts as a raw value: a call that makes a color, or sets a size

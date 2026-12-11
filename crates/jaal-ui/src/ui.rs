@@ -16,8 +16,12 @@ use crate::text_input::TextInput;
 use crate::theme::{Theme, TypeScale, radius, size, space};
 
 mod icon_button;
+mod marks;
+mod switch;
 
-pub use icon_button::IconButton;
+pub(crate) use icon_button::{IconButton, TipColors};
+pub(crate) use marks::{needs_you, spinner};
+pub(crate) use switch::switch_track;
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -204,7 +208,10 @@ impl RenderOnce for ListRow {
             .rounded(px(radius::MEDIUM))
             .body()
             .text_color(self.ink)
-            .when(self.selected, |row| row.bg(self.selected_fill))
+            .when(self.selected, |row| {
+                row.bg(self.selected_fill)
+                    .debug_selector(|| "selected-row".into())
+            })
             .when(!self.selected, |row| row.hover(|style| style.bg(hover)))
             .child(watch_hover(hovered))
             .child(

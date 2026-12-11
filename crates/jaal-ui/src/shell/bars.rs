@@ -216,25 +216,29 @@ impl Shell {
         Fit::new(self.page_left(), self.page_right(), width, height)
     }
 
-    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
-    fn bar_context(&self, mode: BarMode) -> BarContext {
-        let place_of = |tab: Tab| self.places.get(&tab).copied();
-        let is_today = |tab: Tab| matches!(place_of(tab), Some(Place::Today(_)));
-        // Loading into this tab, the tab itself is no place to switch to.
-        let loads_here = matches!(mode, BarMode::ThisTab | BarMode::Navigate);
-        let close_targets: Vec<_> = self
-            .tabs
+    /// The window's open tabs, for switching to and for `@`.
+    pub(super) fn open_tabs(&self) -> Vec<OpenTab> {
+        self.tabs
             .iter()
             .map(|row| OpenTab {
                 tab: row.tab,
                 title: row.title.to_string(),
                 url: row.url.clone(),
                 pinned: matches!(
-                    place_of(row.tab),
+                    self.places.get(&row.tab),
                     Some(Place::Pinned(_) | Place::Favorite(_))
                 ),
             })
-            .collect();
+            .collect()
+    }
+
+    #[expect(clippy::too_many_lines, reason = "predates the slop gates")]
+    fn bar_context(&self, mode: BarMode) -> BarContext {
+        let place_of = |tab: Tab| self.places.get(&tab).copied();
+        let is_today = |tab: Tab| matches!(place_of(tab), Some(Place::Today(_)));
+        // Loading into this tab, the tab itself is no place to switch to.
+        let loads_here = matches!(mode, BarMode::ThisTab | BarMode::Navigate);
+        let close_targets = self.open_tabs();
         let tabs = close_targets
             .iter()
             .filter(|row| !(loads_here && Some(row.tab) == self.active))
@@ -303,6 +307,7 @@ impl Shell {
             in_today: is_today(row.tab),
         });
         let commands = bar_model::commands(&CommandState {
+            threads: self.settings.ai.threads_on(),
             sidebar_hidden: self.layout.compact,
             space_name: space.name.clone(),
             today: self.today_tabs(space.id).len(),
@@ -478,6 +483,7 @@ impl Shell {
                 Run::Shortcut(shortcut) => this.run_shortcut(shortcut, window, cx),
                 Run::Menu(action) => this.run_menu_action(action, window, cx),
                 Run::ClearToday => this.clear_today(cx),
+                Run::NewThread => this.open_new_thread(String::new(), cx),
                 Run::OpenPage(url) => this.open_tab(url, cx),
                 Run::SwitchSpace(id) => this.set_active_space(id, true, cx),
                 Run::SetDarkMode => {

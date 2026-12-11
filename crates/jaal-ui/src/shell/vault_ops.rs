@@ -3,26 +3,23 @@
 //! what happened and keeps the tab sealed.
 
 use futures::channel::oneshot;
-use gpui::{AppContext, Context};
+use gpui::Context;
 use jaal_engine::{BrowserLease, Error, Event, FieldBox, Tab, VaultAccount, VaultAccounts};
 use serde_json::{Value, json};
 
 #[cfg(feature = "mock")]
 mod demo;
 
-use super::{Hosted, Shell};
+use super::Shell;
 use crate::log;
 use crate::settings_vault::{ActivityRow, GrantRow, LoginRow, VaultSettings};
 use crate::vault::{self, Entry, Kind, Plan, Policy, Request, Scope, Status, status};
-use crate::vault_view::{self, VaultPicker};
 
 /// A `sign_in` waiting for the user. The picker over the page and the card
 /// in the thread both draw it.
 #[derive(Clone)]
 pub(crate) struct PendingSignIn {
     pub agent: String,
-    /// The site's favicon, when the profile has one.
-    pub icon: Option<std::sync::Arc<gpui::RenderImage>>,
     pub origin: String,
     /// The logins the user may pick, allowed ones first.
     pub accounts: Vec<VaultAccount>,
@@ -208,11 +205,9 @@ impl Shell {
                     .collect();
                 let entry = self.vault_entry(Kind::Asked, &agent, &found.origin, &thread);
                 self.thread_browser.vault.record(entry);
-                let icon = self.favicons.image(&format!("{}/", found.origin));
                 if let Some(owned) = self.thread_browser.tabs.get_mut(&tab) {
                     owned.sign_in = Some(PendingSignIn {
                         agent,
-                        icon,
                         origin: found.origin,
                         accounts,
                         field: found.field,
@@ -222,7 +217,7 @@ impl Shell {
                     });
                 }
                 log("ui: vault: asking the user to approve a sign-in");
-                self.sync_vault_picker(cx);
+                self.sync_over_tabs(cx);
                 self.update_thread(cx);
                 cx.notify();
             }
@@ -312,7 +307,7 @@ impl Shell {
                 .detach();
             }
         }
-        self.sync_vault_picker(cx);
+        self.sync_over_tabs(cx);
         self.update_thread(cx);
         cx.notify();
     }
@@ -338,7 +333,7 @@ impl Shell {
         pending.confirming = false;
         if !confirmed {
             // Hello was cancelled or failed: the request stays open.
-            self.sync_vault_picker(cx);
+            self.sync_over_tabs(cx);
             self.update_thread(cx);
             cx.notify();
             return;
@@ -368,7 +363,7 @@ impl Shell {
         entry.account = Some(account.username.clone());
         entry.scope = Some(pending.scope);
         self.thread_browser.vault.record(entry);
-        self.sync_vault_picker(cx);
+        self.sync_over_tabs(cx);
         self.fill_sign_in(tab, account, pending.origin, cx);
     }
 
@@ -521,7 +516,7 @@ impl Shell {
         if let Some(frame) = owned.active.take() {
             self.browser_reply(&frame, Ok(result));
         }
-        self.sync_vault_picker(cx);
+        self.sync_over_tabs(cx);
         self.pump_browser_tab(tab, cx);
         self.update_thread(cx);
         cx.notify();
@@ -554,19 +549,7 @@ impl Shell {
             }
             _ => {}
         }
-        let waiting = self.thread_browser.picker.is_some()
-            || self
-                .thread_browser
-                .tabs
-                .values()
-                .any(|owned| owned.sign_in.is_some());
-        if waiting && matches!(event, Event::TabState(_) | Event::TabRemoved { .. }) {
-            // The shell sets the active tab after this runs.
-            cx.spawn(async move |this, cx| {
-                let _ = this.update(cx, |shell, cx| shell.sync_vault_picker(cx));
-            })
-            .detach();
-        }
+        self.over_tab_event(event, cx);
     }
 
     /// A thread was closed: its grants end with it.
@@ -588,78 +571,6 @@ impl Shell {
                 thread: (!grant.thread.is_empty()).then_some(grant.thread),
             });
         }
-    }
-
-    /// Shows the picker over the active tab while that tab's sign-in waits,
-    /// and closes it otherwise.
-    pub(super) fn sync_vault_picker(&mut self, cx: &mut Context<Self>) {
-        let page_shown = self.selected_thread.is_none() && self.settings_view.is_none();
-        let wanted = self.active.filter(|_| page_shown).and_then(|tab| {
-            let owned = self.thread_browser.tabs.get(&tab)?;
-            Some((tab, owned.thread.clone(), owned.sign_in.clone()?))
-        });
-        let Some((tab, thread, pending)) = wanted else {
-            if let Some((picker, _)) = self.thread_browser.picker.take() {
-                picker.close(self.engine, self.engine_window, cx);
-                cx.notify();
-            }
-            return;
-        };
-        if let Some((picker, shown)) = &self.thread_browser.picker
-            && *shown == tab
-        {
-            let theme = self.theme.clone();
-            let same_size = picker.entity.read(cx).pending.accounts.len() == pending.accounts.len();
-            if same_size {
-                picker
-                    .entity
-                    .update(cx, |picker, cx| picker.update(pending, theme, cx));
-                return;
-            }
-        }
-        if let Some((picker, _)) = self.thread_browser.picker.take() {
-            picker.close(self.engine, self.engine_window, cx);
-        }
-        let shell = cx.entity().downgrade();
-        if self.shared_overlay || self.engine.is_mock() {
-            let theme = self.theme.clone();
-            let picker = cx.new(|_| VaultPicker {
-                shell,
-                thread,
-                tab,
-                pending,
-                theme,
-                shared: true,
-            });
-            self.thread_browser.picker = Some((Hosted::inline(picker), tab));
-        } else {
-            let client = self
-                .info
-                .map_or((1280, 800), |info| (info.client_width, info.client_height));
-            let placement = vault_view::placement(
-                pending.field,
-                pending.accounts.len(),
-                self.page_left(),
-                client,
-            );
-            let picker = VaultPicker::open(
-                shell,
-                self.engine,
-                self.engine_window,
-                thread,
-                tab,
-                pending,
-                self.theme.clone(),
-                placement,
-                cx,
-            )
-            .and_then(|(picker, view)| Hosted::attached(picker, view, cx));
-            match picker {
-                Some(picker) => self.thread_browser.picker = Some((picker, tab)),
-                None => log("ui: could not open the vault picker"),
-            }
-        }
-        cx.notify();
     }
 }
 

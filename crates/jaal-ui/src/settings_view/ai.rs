@@ -6,6 +6,9 @@ use std::rc::Rc;
 use gpui::{AnyElement, Context, Div, SharedString, div, prelude::*, px, svg};
 
 mod accounts;
+mod models;
+
+pub(super) use models::ModelMenu;
 
 use super::{SettingsView, trace};
 use crate::{
@@ -87,9 +90,20 @@ impl SettingsView {
         if !on {
             return out;
         }
-        let models = pick(&[Setting::DefaultModel, Setting::SmallModel]);
+        let models = pick(&[
+            Setting::DefaultModel,
+            Setting::AiLastPick,
+            Setting::SmallModel,
+        ]);
         if !models.is_empty() {
-            let rows = models.iter().map(|id| self.model_row(*id, cx)).collect();
+            let rows = models
+                .iter()
+                .map(|id| match id {
+                    Setting::DefaultModel => self.default_model_row(cx),
+                    Setting::AiLastPick => self.last_pick_row(cx),
+                    _ => self.small_model_row(cx),
+                })
+                .collect();
             out.push(self.group("Models", None, "ai-models", rows));
         }
         let links = pick(&[Setting::AiTools, Setting::AiSkills, Setting::AiAgents]);
@@ -284,32 +298,17 @@ impl SettingsView {
         )
     }
 
-    fn model_row(&self, id: Setting, cx: &mut Context<Self>) -> AnyElement {
+    fn small_model_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.data.theme;
         let ai = &self.data.ai;
-        let small = id == Setting::SmallModel;
-        let choice = if small {
-            providers::small_choice(&ai.settings, ai.providers.as_ref())
-        } else {
-            self.current_choice()
-        };
+        let id = Setting::SmallModel;
+        let choice = providers::small_choice(&ai.settings, ai.providers.as_ref());
         let usable: Vec<&Instance> = ai
             .providers
             .as_ref()
             .map(|list| list.usable(&ai.settings).collect())
             .unwrap_or_default();
-        let (label, detail) = if small {
-            (
-                "Model for small jobs",
-                "Titles, Clean up and Rewind's search.",
-            )
-        } else {
-            (
-                "Default model",
-                "New threads start on it. A space can pick its own.",
-            )
-        };
-        let open = self.model_menu == Some(id);
+        let open = matches!(self.model_menu, Some(ModelMenu::Small));
         let picker = if usable.is_empty() {
             self.caption_line("Sign in to an account first")
         } else {
@@ -344,7 +343,7 @@ impl SettingsView {
                 )
                 .children(trace(format!("select-{id:?}")))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.model_menu = (!open).then_some(id);
+                    this.model_menu = (!open).then_some(ModelMenu::Small);
                     this.confirm = None;
                     cx.notify();
                 }));
@@ -354,8 +353,8 @@ impl SettingsView {
         self.ai_row(
             id,
             None,
-            self.plain_name(label),
-            self.caption_line(detail),
+            self.plain_name("Model for small jobs"),
+            self.caption_line("Titles, Clean up and Rewind's search."),
             None,
             vec![picker],
         )

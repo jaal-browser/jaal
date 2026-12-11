@@ -183,10 +183,14 @@ if (!compileOnly && windows) {
 const batches = compileOnly
   ? targetBatches([...jaalObjects(src, out, headerCount), ...patchedChromiumObjects(src, out)], 6000)
   : [["chrome"]];
+// A Depot run spends half an hour reaching the compile check, so there it
+// reports every error at once. The laptop stops at the first.
+const stopAtFirst = compileOnly && local;
 let code = 0;
 for (const targets of batches) {
-  code = await runLogged(["autoninja", "-C", out, "-j", jobs, "-k", compileOnly ? "1" : "0", ...targets]);
-  if (code !== 0) break;
+  const exit = await runLogged(["autoninja", "-C", out, "-j", jobs, "-k", stopAtFirst ? "1" : "0", ...targets]);
+  if (exit !== 0) code = exit;
+  if (exit !== 0 && stopAtFirst) break;
 }
 if (code === 0 && abi) {
   // Tie the compiled ABI to this DLL, even if the source tree changes later.

@@ -44,6 +44,10 @@ on:
         description: Previous Windows build run ID to use as the base for delta packages
         type: string
         required: false
+      daily_check:
+        description: Also run the 30-minute daily-use check on this runner
+        type: boolean
+        default: false
       vmp_sign:
         description: Sign the Windows engine for Widevine with a Castlabs 3PL account
         type: boolean
@@ -436,8 +440,9 @@ jobs:
         run: bun engine/scripts/checks.ts --jobs 1 --runner-desktop
 
       - name: Run the daily-use check
-        if: '!cancelled() && steps.install.outcome == ''success'''
-        # check-daily includes a 30-minute soak after its smoke checks.
+        if: inputs.daily_check && !cancelled() && steps.install.outcome == 'success'
+        # check-daily includes a 30-minute soak after its smoke checks. The first
+        # UI-only release on a new engine runs it on a free runner instead.
         timeout-minutes: 45
         run: bun engine/scripts/check-daily.ts
 

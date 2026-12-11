@@ -2,8 +2,8 @@
 // that broke agents on real sites: a link to another site, results that load
 // after a slow fetch, a confirm() dialog, a form inside a frame, an ARIA
 // combobox, a hover menu, a link that opens a new tab, a long list, a
-// shadow-DOM control, a third-party frame added after load and a link that
-// goes through another site's redirect. Port numbers differ, so the two sites are different
+// shadow-DOM control, a third-party frame added after load, a link that
+// goes through another site's redirect and a form with filled secrets. Port numbers differ, so the two sites are different
 // origins.
 
 const page = (title: string, body: string) => new Response(`<!doctype html>
@@ -43,6 +43,15 @@ const routes: Record<string, (other: number, url: URL) => Response | Promise<Res
     const q = (url.searchParams.get("q") ?? "").toLowerCase();
     return Response.json(products.filter(name => name.toLowerCase().includes(q)));
   },
+  // Filled fields: three secrets and three look-alikes that stay readable
+  // ("Shipping" holds "pin", "Footprint" holds "otp").
+  "/account": () => page("Account", `<main><h1>Account</h1>
+    <label>Shipping address <input value="12 Pine St"></label>
+    <label>Email <input type="email" value="sam@example.com"></label>
+    <label>Footprint <input value="Small desk"></label>
+    <label>Enter code <input autocomplete="one-time-code" value="482913"></label>
+    <label>Card <input value="4242 4242 4242 4242"></label>
+    <label>CVC <input value="737"></label></main>`),
   "/drafts": () => page("Drafts", `<main><h1>Drafts</h1><p id="state">One draft</p>
     <button>Delete draft</button></main>
     <script>

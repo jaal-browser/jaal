@@ -64,6 +64,14 @@ const tasks: Record<string, (call: Call, sites: Sites) => Promise<void>> = {
     const picked = await call("act", { tab, actions: [{ type: "click", ref: refOf(open, "Canada", "option") }] });
     expectText(picked, "Shipping to Canada", "after picking");
   },
+  // The snapshot keeps a filled code, card number and CVC from the model.
+  async secrets(call, { a }) {
+    const opened = await call("open", { url: a + "/account" });
+    for (const shown of ["12 Pine St", "sam@example.com", "Small desk"]) expectText(opened, shown, "a plain field");
+    for (const secret of ["482913", "4242", "737"]) {
+      if (opened.includes(secret)) throw new Error(`The snapshot shows the secret ${secret}`);
+    }
+  },
   async "hover-menu"(call, { a }) {
     const opened = await call("open", { url: a + "/hover" });
     const tab = tabOf(opened);

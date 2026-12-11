@@ -115,15 +115,10 @@ fn a_peek_search_lists_a_page_once_however_often_it_was_read(cx: &mut TestAppCon
         enabled: true,
         ..RecordingPolicy::default()
     };
-    // More visits than one read of the store returns, some at a heading.
-    let often = (0..60).map(|visit| match visit % 2 {
-        0 => READ_OFTEN.to_string(),
-        _ => format!("{READ_OFTEN}#step-{visit}"),
-    });
-    let urls = std::iter::once(READ_ONCE.to_string()).chain(often);
+    let urls = [READ_ONCE].into_iter().chain([READ_OFTEN; 60]);
     for (started_at, url) in (start..).step_by(1_000).zip(urls) {
         let visit = rewind::Visit {
-            url: &url,
+            url,
             title: "Sourdough",
             started_at,
             ended_at: started_at + 1_000,

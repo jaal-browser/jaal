@@ -47,10 +47,10 @@ const BOTTOM: i32 = 48;
 /// Room around the panel for its shadow. The window covers it.
 const MARGIN: i32 = 24;
 const BLUR: f32 = 28.;
-/// Visits a search reads from Rewind at a time, and at most. Each visit to a
-/// page is a match of its own, so finding a few pages can take many.
-const REWIND_VISITS: u32 = 50;
-const MAX_REWIND_VISITS: u32 = 200;
+/// Visits a search reads from Rewind, the most the store returns at once.
+/// Each visit to a page is a match of its own, so finding a few pages can
+/// take many.
+const REWIND_VISITS: u32 = 200;
 /// How far a press on a file moves before it is a drag.
 const DRAG_SLOP: f32 = 5.;
 
@@ -340,32 +340,14 @@ impl LibraryPeek {
         if self.query.trim().is_empty() || !matches!(self.pane, Pane::Recent | Pane::Rewind) {
             return Vec::new();
         }
-        let mut pages = Vec::new();
-        for offset in (0..MAX_REWIND_VISITS).step_by(REWIND_VISITS as usize) {
-            let range = (0, i64::MAX);
-            let found = match store.ranked(
-                Some(&self.query),
-                range,
-                None,
-                REWIND_VISITS,
-                offset,
-                policy,
-            ) {
-                Ok(found) => found,
-                Err(error) => {
-                    log(&format!("ui: library peek: rewind search: {error}"));
-                    break;
-                }
-            };
-            let last = found.len() < REWIND_VISITS as usize;
-            for visit in found {
-                model::add_page(&mut pages, visit.url, visit.title);
-            }
-            if last || pages.len() == model::SEARCH_GROUP {
-                break;
+        let range = (0, i64::MAX);
+        match store.ranked(Some(&self.query), range, None, REWIND_VISITS, 0, policy) {
+            Ok(found) => model::pages(found.into_iter().map(|visit| (visit.url, visit.title))),
+            Err(error) => {
+                log(&format!("ui: library peek: rewind search: {error}"));
+                Vec::new()
             }
         }
-        pages
     }
 
     /// The rows the arrows move through, top to bottom.

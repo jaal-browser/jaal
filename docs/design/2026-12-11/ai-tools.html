@@ -213,6 +213,7 @@ ul, ol { list-style: none; }
 .selbox { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 7px; background: var(--fill); font-size: 12px; color: var(--ink-2); font-weight: 400; }
 .selbox .ic { width: 11px; height: 11px; color: var(--ink-3); }
 .skill-g { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; background: var(--fill); color: var(--ink-2); flex: none; }
+.sk { font: 13px/18px var(--mono); color: var(--ink); }
 .taught { color: var(--accent-ink); background: var(--accent-fill); }
 
 /* ---------- Dialog and menus ---------- */
@@ -253,47 +254,80 @@ ul, ol { list-style: none; }
 .mi .mt small { font-size: 12px; line-height: 16px; color: var(--ink-3); }
 .msep { height: 1px; margin: 4px 8px; background: var(--line); }
 
-/* ---------- Thread page ---------- */
-.ptop { position: absolute; left: 0; right: 0; top: 0; height: 42px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 20px; color: var(--ink-2); font-size: 12.5px; z-index: 2; }
-.crumb { display: flex; align-items: center; gap: 6px; }
-.crumb .ic { width: 12px; height: 12px; color: var(--ink-3); }
-.crumb b { font-weight: 500; color: var(--ink); }
-.pbtn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 7px; color: var(--ink-2); font-size: 12.5px; }
-.pbtn .ic { width: 14px; height: 14px; }
-.pbtn .ic.sm { width: 11px; height: 11px; color: var(--ink-3); }
-.pbtn.open { background: var(--fill); color: var(--ink); }
-.pbtn .need { width: 14px; height: 14px; }
-.pbtn .need i { width: 6px; height: 6px; box-shadow: none; }
-.doc { position: absolute; left: 0; right: 0; top: 42px; bottom: 0; overflow: hidden; }
-.col { width: 720px; margin: 0 auto; padding-top: 24px; }
-.col h1 { font: 600 30px/38px var(--sys-display); letter-spacing: -0.012em; }
-.meta { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--ink-2); font-size: 12.5px; }
-.mark { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; background: var(--accent); color: #fff; }
-.mark .tm { width: 15px; height: 15px; }
-.meta b { font-weight: 600; color: var(--ink); }
-.meta .sep { width: 3px; height: 3px; border-radius: 50%; background: var(--ink-3); opacity: .7; }
-.meta .fv { width: 14px; height: 14px; }
-.work { position: relative; margin-top: 22px; }
-.work::before { content: ""; position: absolute; left: 9.5px; top: 14px; bottom: 14px; width: 1px; background: var(--line-strong); }
-.step { position: relative; display: flex; align-items: center; gap: 12px; height: 30px; padding-right: 4px; color: var(--ink-2); }
-.node { position: relative; width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--page); }
-.node::before { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: oklch(0.95 0.008 var(--h)); box-shadow: inset 0 0 0 1px var(--line); }
-:root[data-theme="dark"] .node::before { background: oklch(0.27 0.01 var(--h)); }
-.node .ic { position: relative; width: 10px; height: 10px; stroke-width: 2; color: var(--ink-2); }
-.node .fv { position: relative; width: 12px; height: 12px; border-radius: 2.5px; }
-.node .tm { position: relative; width: 11px; height: 11px; color: var(--accent-ink); }
-.step .what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.step .what b { font-weight: 500; color: var(--ink); }
-.step .what q { quotes: "\201C" "\201D"; color: var(--ink); }
-.step .res { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
-.step .res .fv { width: 12px; height: 12px; }
-.step .chev { width: 12px; height: 12px; }
-.say { margin: 14px 0 0 32px; font-size: 14.5px; line-height: 23px; max-width: 640px; }
-.now { position: relative; display: flex; align-items: center; gap: 12px; height: 30px; margin-top: 10px; font-weight: 600; color: var(--accent-ink); }
-.now .node::before { background: var(--page); box-shadow: inset 0 0 0 1.5px var(--accent); }
-.now .node::after { content: ""; position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-fill); }
-.now small { font-weight: 400; color: var(--ink-3); font-size: 12px; }
-.ask { margin: 8px 0 0 32px; border-radius: 14px; background: var(--page); box-shadow: 0 0 0 1px oklch(0.58 0.15 var(--ha) / .42), 0 0 0 5px oklch(0.58 0.15 var(--ha) / .07), 0 10px 30px oklch(0.3 0.06 var(--ha) / .1); overflow: hidden; }
+/* ---------- Thread page: the layout of thread.html on ui/thread-rail
+   (no header, a quiet close, T3 Code's composer). Tools live in its + drawer. */
+.tp { --menu: oklch(0.99 0.003 var(--h)); --menu-shadow: 0 0 0 0.5px oklch(0.25 0.03 var(--h) / 0.22), 0 4px 12px oklch(0.25 0.03 var(--h) / 0.08), 0 18px 48px oklch(0.25 0.03 var(--h) / 0.2);
+  --box-shadow: 0 0 0 1px oklch(0.3 0.04 var(--h) / 0.1), 0 2px 6px oklch(0.25 0.03 var(--h) / 0.05), 0 12px 30px oklch(0.25 0.03 var(--h) / 0.08); --sel: oklch(0.35 0.04 var(--h) / 0.08); --surface-2: oklch(0.975 0.005 var(--h)); }
+:root[data-theme="dark"] .tp { --menu: oklch(0.22 0.01 var(--h)); --menu-shadow: 0 0 0 0.5px oklch(1 0 0 / 0.16), 0 18px 48px oklch(0 0 0 / 0.55); --box-shadow: 0 0 0 1px oklch(1 0 0 / 0.1), 0 12px 30px oklch(0 0 0 / 0.35); --sel: oklch(1 0 0 / 0.08); --surface-2: oklch(0.2 0.008 var(--h)); }
+.tp .close { position: absolute; right: 12px; top: 10px; z-index: 6; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--ink-3); }
+.tp .doc { position: absolute; inset: 0; overflow: hidden; }
+.tp .col { width: 720px; margin: 0 auto; padding-top: 28px; }
+.tp .logo16 { width: 16px; height: 16px; flex: none; display: block; }
+.you { display: flex; justify-content: flex-end; }
+.you p { max-width: 540px; padding: 9px 14px; border-radius: 16px 16px 4px 16px; background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; line-height: 21px; }
+.cmd { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; margin: 0 1px; border-radius: 6px; background: var(--accent-fill); color: var(--accent-ink); font: 12.5px var(--mono); vertical-align: 1px; }
+.ran { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; font-size: 11.5px; color: var(--ink-3); align-items: center; }
+.ran img { width: 12px; height: 12px; }
+.work2 { margin-top: 14px; }
+.wsum { display: flex; align-items: center; gap: 8px; height: 28px; color: var(--ink-3); font-size: 12.5px; }
+.wsum .ic { width: 12px; height: 12px; }
+.steps { margin: 2px 0 0 6px; padding-left: 16px; border-left: 1.5px solid var(--line); display: flex; flex-direction: column; }
+.stp { display: flex; align-items: center; gap: 9px; height: 28px; color: var(--ink-2); font-size: 13px; white-space: nowrap; }
+.stp .k { width: 14px; height: 14px; color: var(--ink-3); }
+.stp .fv { width: 14px; height: 14px; }
+.stp b { font-weight: 500; color: var(--ink); }
+.stp code { font: 12.5px var(--mono); color: var(--ink); }
+.stp .rr { margin-left: auto; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.stp.live { color: var(--accent-ink); font-weight: 600; }
+.stp.live .dotn { width: 8px; height: 8px; margin: 0 3px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-fill); }
+.badge { flex: none; height: 18px; padding: 0 6px; border-radius: 5px; font-size: 11px; font-weight: 600; line-height: 18px; background: var(--fill); color: var(--ink-2); }
+.badge.a { background: var(--accent-fill); color: var(--accent-ink); }
+.md { margin-top: 14px; font-size: 14.5px; line-height: 24px; color: var(--ink); }
+.md b { font-weight: 600; }
+.cite { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 6px; background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--line); font-size: 11.5px; color: var(--ink-2); vertical-align: 1px; }
+.cite .fv { width: 12px; height: 12px; }
+.reply-wrap2 { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; padding: 40px 0 8px; background: linear-gradient(180deg, transparent, var(--page) 34px); z-index: 4; }
+.dock { width: 720px; }
+.cbox { position: relative; border-radius: 16px; background: var(--page); box-shadow: var(--box-shadow); }
+.cbox.open { border-top-left-radius: 0; border-top-right-radius: 0; }
+.ctext { padding: 14px 18px 4px; font-size: 15px; line-height: 24px; min-height: 52px; color: var(--ink-3); }
+.foot-row { display: flex; align-items: center; gap: 4px; height: 48px; padding: 0 8px 0 10px; }
+.tb { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; min-width: 30px; padding: 0 9px; border-radius: 9px; color: var(--ink-2); font-size: 12.5px; white-space: nowrap; }
+.tb.sq { padding: 0; width: 30px; border-radius: 50%; }
+.tb.open { background: var(--fill); color: var(--ink); }
+.tb .ic.sm { width: 11px; height: 11px; color: var(--ink-3); }
+.tb img { width: 15px; height: 15px; }
+.tb b { font-weight: 600; color: var(--ink); }
+.tb .pip { position: absolute; right: 3px; top: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px var(--page); }
+.bars { display: inline-flex; gap: 2px; align-items: flex-end; height: 12px; }
+.bars i { width: 3px; border-radius: 1px; background: var(--line-strong); }
+.bars i:nth-child(1) { height: 4px; } .bars i:nth-child(2) { height: 7px; } .bars i:nth-child(3) { height: 10px; } .bars i:nth-child(4) { height: 12px; }
+.bars i.on { background: var(--ink-2); }
+.csend { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 50%; margin-left: 4px; background: var(--fill); color: var(--ink-3); }
+.csend .ic { width: 16px; height: 16px; stroke-width: 1.9; }
+.csend.stop { background: var(--ink); color: var(--page); }
+.csend.stop i { width: 10px; height: 10px; border-radius: 2.5px; background: currentColor; }
+.drawer { position: relative; border-radius: 14px 14px 0 0; background: var(--menu); box-shadow: var(--menu-shadow); padding: 6px; margin-bottom: -1px; z-index: 2; }
+.drawer::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: 0; height: 1px; background: var(--line); }
+.dmi { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border-radius: 9px; color: var(--ink); font-size: 13.5px; }
+.dmi.sel { background: var(--sel); }
+.dmi.dim > .ic, .dmi.dim > .fv, .dmi.dim > b, .dmi.dim > .path { opacity: .5; }
+.dmi .ic { color: var(--ink-2); }
+.dmi .fv { width: 16px; height: 16px; }
+.dmi .tm { width: 16px; height: 16px; color: var(--accent-ink); }
+.dmi b { font-weight: 500; flex: none; }
+.dmi .path { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-3); font-size: 12.5px; }
+.dmi .src { flex: none; font-size: 11.5px; color: var(--ink-3); }
+.dmi .st { font-size: 11.5px; }
+.kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: var(--raised); box-shadow: var(--raised-shadow); font-size: 11px; font-weight: 600; color: var(--ink-2); }
+.mhead { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; margin-top: 2px; font-size: 11.5px; color: var(--ink-3); font-weight: 600; }
+.mhead span { margin-left: auto; font-weight: 400; }
+.mfoot { display: flex; align-items: center; gap: 12px; height: 30px; padding: 0 10px; margin-top: 2px; font-size: 11.5px; color: var(--ink-3); }
+.mfoot .kbd { height: 18px; min-width: 18px; font-size: 10.5px; }
+.mfoot a { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); }
+.mfoot a .ic { width: 12px; height: 12px; }
+.mfoot code { font: 11.5px var(--mono); color: var(--ink-2); }
+.ask { margin: 10px 0 0 22px; border-radius: 14px; background: var(--page); box-shadow: 0 0 0 1px oklch(0.58 0.15 var(--ha) / .42), 0 0 0 5px oklch(0.58 0.15 var(--ha) / .07), 0 10px 30px oklch(0.3 0.06 var(--ha) / .1); overflow: hidden; }
 .ask-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 18px 14px; }
 .ask-fv { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--page); box-shadow: var(--raised-shadow); }
 .ask-fv .fv { width: 20px; height: 20px; border-radius: 4px; }
@@ -305,26 +339,6 @@ ul, ol { list-style: none; }
 .ask-foot .note .ic { width: 14px; height: 14px; color: var(--ink-3); }
 .ask .btn { font-weight: 600; font-size: 13.5px; }
 .ask .btn.ghost { font-weight: 500; }
-.reply-wrap { position: absolute; left: 0; right: 0; bottom: 0; height: 96px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 14px; background: linear-gradient(180deg, transparent, var(--page) 34%); }
-.reply { display: flex; align-items: center; gap: 10px; width: 720px; height: 48px; padding: 0 8px 0 16px; border-radius: 14px; background: var(--page); box-shadow: var(--pop-shadow); }
-.reply .ph { flex: 1; color: var(--ink-3); font-size: 14px; }
-.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 8px; color: var(--ink-2); font-size: 12.5px; }
-.chip .tm { width: 14px; height: 14px; color: var(--accent-ink); }
-.chip .ic.sm { width: 11px; height: 11px; color: var(--ink-3); }
-.send { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: var(--fill); color: var(--ink-3); }
-.send .ic { width: 15px; height: 15px; }
-.pop { position: absolute; z-index: 30; right: 12px; top: 40px; width: 340px; padding: 6px; border-radius: 12px; background: var(--glass); box-shadow: var(--glass-shadow); }
-.pop-h { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px 6px; }
-.pop-h b { font-weight: 600; }
-.pop-h small { font-size: 12px; color: var(--ink-3); margin-left: auto; }
-.pr { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px 4px 10px; border-radius: 8px; }
-.pr .txt .n { font-size: 13px; }
-.pr.dim .txt, .pr.dim .fv { opacity: .5; }
-.pgh { padding: 10px 10px 2px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
-.pop-f { display: flex; align-items: center; gap: 6px; margin-top: 4px; padding: 8px 10px 4px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-2); }
-.pop-f .ic { width: 12px; height: 12px; color: var(--ink-3); }
-.mini { width: 16px; height: 16px; display: grid; place-items: center; flex: none; color: var(--accent-ink); }
-.mini .tm { width: 16px; height: 16px; }
 </style>
 </head>
 <body>
@@ -468,7 +482,7 @@ const overview = () => settings('AI', `
       <div class="txt"><div class="n">Tools</div><div class="d">jaal's browser and 4 MCP servers · Linear needs you to sign in</div></div>
       <span class="faces"><span>${spool()}</span><span>${fv('github.com.png')}</span><span>${fv('linear.app.png', 'fv plate')}</span><span>${fv('notion.so.png')}</span></span>
       <span class="st need"><i></i></span>${ic('i-chev', 'ic chev')}</div>
-    <div class="r"><span class="lead">${ic('i-book')}</span>
+    <div class="r"><span class="lead">${SKILL_IC}</span>
       <div class="txt"><div class="n">Skills</div><div class="d">6 skills · 3 load only on their sites</div></div>
       ${ic('i-chev', 'ic chev')}</div>
     <div class="r"><span class="lead">${ic('i-agent')}</span>
@@ -556,10 +570,12 @@ const addDialog = () => `
   </div>`;
 
 /* ---------- Skills ---------- */
+// The cube and the /name match the / drawer on the thread page (ui/thread-rail).
+const SKILL_IC = '<svg class="ic" viewBox="0 0 16 16"><path d="M8 2.2 13 5v6L8 13.8 3 11V5zM3 5l5 2.8L13 5M8 7.8v6"/></svg>';
 const SKILLS_ALL = [
-  ['write-like-me', 'Drafts emails, posts and replies in your voice', '', true],
-  ['research-brief', 'Reads several sources and writes a one-page brief with links', '', true],
-  ['summarize-pdf', 'Summarizes a PDF tab with page numbers for each claim', '', false],
+  ['research', 'Read several sources and write it up with citations', '', true],
+  ['compare-prices', 'Check a product across stores you use', '', true],
+  ['summarize-pdf', 'Summarize a PDF tab with page numbers for each claim', '', false],
 ];
 const SKILLS_SITE = [
   ['file-github-issue', 'Files a bug with steps, labels and a screenshot', ['github.com.png'], ['github.com'], true, false, true],
@@ -574,13 +590,13 @@ const skillMore = `
       <dt>Folder</dt>
       <dd style="color:var(--ink-2)"><code class="c">jaal-ai\\skills\\file-github-issue</code> · SKILL.md and 2 files</dd>
       <dt>Last used</dt>
-      <dd style="color:var(--ink-2)">Today in “File the favicon bug”</dd>
+      <dd style="color:var(--ink-2)">Today in “Favicons after sleep”</dd>
     </dl>
     <div class="rowacts"><span class="btn sm ghost">${ic('i-folder')}Show in folder</span><span class="btn sm ghost">${ic('i-pencil')}Edit</span><span class="btn sm ghost danger">${ic('i-trash')}Remove</span></div>
   </div>`;
 const skillRow = ([n, d, favs, hosts, on, taught, open]) => `
-    <div class="r${on === false ? ' dim' : ''}${open ? ' sel' : ''}"><span class="lead">${favs && favs.length ? fv(favs[0], favs[0].startsWith('github') || favs[0].startsWith('notion') ? 'fv plate' : 'fv') : ic('i-book')}</span>
-      <div class="txt"><div class="n"><b>${n}</b>${taught ? '<span class="tag taught">Taught by you</span>' : ''}${hosts ? hosts.map(h => `<span class="tag">${h}</span>`).join('') : ''}</div><div class="d">${d}</div></div>
+    <div class="r${on === false ? ' dim' : ''}${open ? ' sel' : ''}"><span class="lead">${favs && favs.length ? fv(favs[0], favs[0].startsWith('github') || favs[0].startsWith('notion') ? 'fv plate' : 'fv') : SKILL_IC}</span>
+      <div class="txt"><div class="n"><code class="sk">/${n}</code>${taught ? '<span class="tag taught">Taught by you</span>' : ''}${hosts ? hosts.map(h => `<span class="tag">${h}</span>`).join('') : ''}</div><div class="d">${d}</div></div>
       <div class="rc">${sw(on)}</div></div>${open ? skillMore : ''}`;
 const skills = (menu) => settings('Skills', `
   <div class="ch"><div><div class="crumbs">AI ${ic('i-chev')}</div><h2>Skills</h2><p>Instructions a thread loads when it needs them. Threads see each skill's name and one line; the rest loads on use.</p></div>
@@ -591,7 +607,7 @@ const skills = (menu) => settings('Skills', `
   <div class="box">${SKILLS_SITE.map(s => skillRow([s[0], s[1], s[2], s[3], s[4], s[5], !menu && s[6]])).join('')}</div>
   <div class="gh">Found in your agents</div>
   <div class="box">
-    <div class="r"><span class="lead">${ic('i-book')}</span><div class="txt"><div class="n"><b>clear-output</b></div><div class="d">Make answers easy to take in, with plain words and inline diagrams</div></div><span class="from">${claudeSmall()}Claude Code</span><span class="btn sm raised" style="width:72px">Copy in</span></div>
+    <div class="r"><span class="lead">${SKILL_IC}</span><div class="txt"><div class="n"><code class="sk">/clear-output</code></div><div class="d">Make answers easy to take in, with plain words and inline diagrams</div></div><span class="from">${claudeSmall()}Claude Code</span><span class="btn sm raised" style="width:72px">Copy in</span></div>
   </div>`,
   menu ? `<div class="menu" style="right:234px;top:214px">
     <div class="mi on">${ic('i-folder')}<div class="mt"><span>From a folder…</span><small>A folder with a SKILL.md</small></div></div>
@@ -602,55 +618,77 @@ const skills = (menu) => settings('Skills', `
   </div>` : '');
 
 /* ---------- Thread ---------- */
-const thread = (state) => `
-${sidebar(state)}
-<main class="page">
-  <div class="ptop">
-    <span class="crumb"><span>Personal</span>${ic('i-chev')}<span>Threads</span>${ic('i-chev')}<b>File the favicon bug</b></span>
-    <span class="grow"></span>
-    <span class="pbtn${state === 'tools' ? ' open' : ''}"><span class="faces"><span>${spool()}</span><span>${fv('github.com.png', 'fv plate')}</span><span>${fv('linear.app.png', 'fv plate')}</span></span>Tools${state === 'signin' ? '<span class="need"><i></i></span>' : ''}${ic('i-down', 'ic sm')}</span>
-    <span class="pbtn"><svg class="ic" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.3"/></svg>2 min</span>
-    <span class="pbtn">${ic('i-dots')}</span>
-  </div>
+const P = {
+  cube: '<path d="M8 2.2 13 5v6L8 13.8 3 11V5zM3 5l5 2.8L13 5M8 7.8v6"/>',
+  eye: '<path d="M1.8 8s2.3-4.4 6.2-4.4S14.2 8 14.2 8s-2.3 4.4-6.2 4.4S1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.9"/>',
+  file: '<path d="M9.2 2.4H5a1.4 1.4 0 0 0-1.4 1.4v8.4A1.4 1.4 0 0 0 5 13.6h6a1.4 1.4 0 0 0 1.4-1.4V5.6z"/><path d="M9.2 2.4v3.2h3.2"/>',
+  tabs: '<rect x="2.4" y="4.4" width="11.2" height="8.6" rx="1.8"/><path d="M4.6 4.4V3.6a1.2 1.2 0 0 1 1.2-1.2h4.4a1.2 1.2 0 0 1 1.2 1.2v.8"/>',
+  gear: '<circle cx="8" cy="8" r="2"/><path d="M8 2.4v1.4M8 12.2v1.4M13.6 8h-1.4M3.8 8H2.4M12 4l-1 1M5 11l-1 1M12 12l-1-1M5 5 4 4"/>',
+};
+const pi = (k, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 16 16">${P[k]}</svg>`;
+const codexLogo = `<img class="logo16" src="ai-tools/logo/codex-${dark ? 'dark' : 'light'}.svg" alt="">`;
+const threadSidebar = (signin) => sidebar(signin ? 'signin' : 'run')
+  .replace(/<div class="url">[\s\S]*?<\/div>/, '<div class="url"><span class="t"><b style="font-weight:500;color:var(--ink)">jaal</b>/thread/favicons-after-sleep</span></div>')
+  .replace('<span class="t">File the favicon bug</span>', '<span class="t">Favicons after sleep</span>');
+const thread = (state) => {
+  const drawer = state === 'tools';
+  const signin = state === 'signin';
+  return `
+${threadSidebar(signin)}
+<main class="page tp">
+  <span class="close">${ic('i-x')}</span>
   <div class="doc"><div class="col">
-    <h1>File the favicon bug</h1>
-    <div class="meta"><span class="mark">${spool()}</span><b>Sol</b><span class="sep"></span><span>with github, linear and 1 skill</span><span class="sep"></span><span>9:41 PM</span></div>
-    <div class="work">
-      <ol>
-        <li class="step"><span class="node">${spool()}</span><span class="what">Loaded the skill <b>file-github-issue</b></span><span class="res">github.com</span>${ic('i-chev', 'ic chev')}</li>
-        <li class="step"><span class="node">${fv('github.com.png', 'fv plate')}</span><span class="what"><b>github</b> · Searched issues for <q>favicon sleep</q></span><span class="res">No match</span>${ic('i-chev', 'ic chev')}</li>
-        <li class="step"><span class="node">${ic('i-check')}</span><span class="what">Opened the new-issue form and filled in 3 fields</span><span class="res">${fv('github.com.png', 'fv plate')}Sol's tab</span>${ic('i-chev', 'ic chev')}</li>
-        ${state === 'signin' ? '' : `<li class="step"><span class="node">${fv('linear.app.png', 'fv plate')}</span><span class="what"><b>linear</b> · Created <q>Favicons blank after sleep</q></span><span class="res">JAAL-212</span>${ic('i-chev', 'ic chev')}</li>`}
-      </ol>
-      ${state === 'signin' ? `<div class="now"><span class="node"></span><span>Waiting for you</span><small>Sol wants to add the bug to Linear</small></div>` : ''}
+    <div class="you"><p>Why do favicons go blank after the laptop sleeps? <span class="cmd">/research</span> it, then add a bug to Linear.</p></div>
+    <div class="ran">${codexLogo.replace('logo16', '')}GPT-6.2 Sol · High · 9:41 PM</div>
+    <div class="work2">
+      <div class="wsum">${ic('i-down')}${signin ? 'Working for 38s · 1 skill, 2 tools' : 'Worked for 52s · 1 skill, 2 tools'}</div>
+      <div class="steps">
+        <div class="stp">${pi('cube', 'ic k')}Used <code>/research</code><span class="badge a">Skill</span><span class="rr">3 sources</span></div>
+        <div class="stp">${pi('eye', 'ic k')}Read ${fv('en.wikipedia.org.png')}Favicon<span class="rr">1,240 words</span></div>
+        <div class="stp">${fv('github.com.png', 'fv plate')}<b>github</b> searched issues for “favicon sleep”<span class="rr">2 open</span></div>
+        <div class="stp">${fv('news.ycombinator.com.png')}Read <b>Chromium drops favicons on resume</b><span class="rr">640 words</span></div>
+        ${signin
+          ? `<div class="stp live"><span class="dotn"></span>linear needs you to sign in</div>`
+          : `<div class="stp">${fv('linear.app.png', 'fv plate')}<b>linear</b> created “Favicons blank after sleep”<span class="rr">JAAL-212</span></div>`}
+      </div>
     </div>
-    ${state === 'signin' ? `
+    ${signin ? `
     <section class="ask">
       <div class="ask-head"><span class="ask-fv">${fv('linear.app.png', 'fv plate')}</span>
-        <div><h2>Sign in to Linear?</h2><p>Sol wants to use <b>linear</b> to create an issue in JAAL. jaal opens Linear's own sign-in; Sol never sees your password.</p></div></div>
+        <div><h2>Sign in to Linear?</h2><p>Sol wants to use <b>linear</b> to add the bug to JAAL. jaal opens Linear's own sign-in; Sol never sees your password.</p></div></div>
       <div class="ask-foot">
         <span class="note">${ic('i-shield')}Signing in keeps linear for every thread. Skip, and Sol goes on without it.</span>
         <span class="btn ghost">Skip</span>
         <span class="btn primary">Sign in to Linear<span class="key">Enter</span></span>
       </div>
-    </section>` : `<p class="say">Filed it as <b>#231</b> on GitHub and linked <b>JAAL-212</b> in Linear. Both say it happens after sleep on Windows, with your screenshot attached.</p>`}
-  </div>
-  <div class="reply-wrap"><div class="reply"><span class="ph">Ask a follow-up</span><span class="chip">${spool()}Sol${ic('i-down', 'ic sm')}</span><span class="send"><svg class="ic" viewBox="0 0 16 16"><path d="M8 12.8V3.4M4.4 7 8 3.4 11.6 7"/></svg></span></div></div>
-  </div>
-  ${state === 'tools' ? `
-  <div class="pop" style="right:104px">
-    <div class="pop-h"><b>This thread's tools</b><small>Chosen when it started</small></div>
-    <div class="pr"><span class="mini">${spool()}</span><div class="txt"><div class="n">jaal browser</div><div class="d">2 tabs · asks before sending or buying</div></div></div>
-    <div class="pr">${fv('github.com.png', 'fv plate')}<div class="txt"><div class="n">github</div><div class="d">Used 3 times</div></div><span class="st ok"><i></i>Ready</span></div>
-    <div class="pr">${fv('linear.app.png', 'fv plate')}<div class="txt"><div class="n">linear</div><div class="d">Used once</div></div><span class="st ok"><i></i>Ready</span></div>
-    <div class="pr">${ic('i-term')}<div class="txt"><div class="n">context7</div><div class="d">Not used yet</div></div><span class="st ok"><i></i>Ready</span></div>
-    <div class="pr dim">${fv('notion.so.png', 'fv plate')}<div class="txt"><div class="n">notion</div><div class="d">Off in this space</div></div></div>
-    <div class="pgh">Skills</div>
-    <div class="pr">${ic('i-book')}<div class="txt"><div class="n">file-github-issue</div><div class="d">Loaded · on github.com</div></div></div>
-    <div class="pr">${ic('i-book')}<div class="txt"><div class="n">write-like-me, research-brief</div><div class="d">Listed, not loaded</div></div></div>
-    <div class="pop-f">${ic('i-gear')}<span>Change tools in Settings</span><span class="grow"></span>${ic('i-chev')}</div>
-  </div>` : ''}
+    </section>` : `
+    <div class="md"><p>It's a known Chromium issue: the favicon cache is dropped on resume and only refilled on reload <span class="cite">${fv('github.com.png', 'fv plate')}#4182</span>. I added it to Linear as <b>JAAL-212</b>, with the two GitHub issues linked.</p></div>`}
+  </div></div>
+  <div class="reply-wrap2"><div class="dock">
+    ${drawer ? `
+    <div class="drawer">
+      <div class="dmi">${pi('file')}<b>A file…</b><span class="path"></span><span class="kbd">Ctrl U</span></div>
+      <div class="dmi">${pi('tabs')}<b>Tabs and Library pages</b><span class="path"></span><span class="kbd">@</span></div>
+      <div class="mhead">Tools in this thread<span>Chosen when it started</span></div>
+      <div class="dmi">${spool()}<b>jaal browser</b><span class="path">Tabs and pages · asks before sending or buying</span><span class="src">Built in</span></div>
+      <div class="dmi">${fv('github.com.png', 'fv plate')}<b>github</b><span class="path">Used 2 times</span><span class="st ok"><i></i>Ready</span></div>
+      <div class="dmi sel">${fv('linear.app.png', 'fv plate')}<b>linear</b><span class="path">Used once · created JAAL-212</span><span class="st ok"><i></i>Ready</span></div>
+      <div class="dmi">${ic('i-term')}<b>context7</b><span class="path">Not used yet</span><span class="st ok"><i></i>Ready</span></div>
+      <div class="dmi dim">${fv('notion.so.png', 'fv plate')}<b>notion</b><span class="path">Off in this space</span></div>
+      <div class="mfoot"><span>Skills: type <code>/</code></span><a>${pi('gear')}Skills and MCP servers in Settings › AI</a></div>
+    </div>` : ''}
+    <div class="cbox${drawer ? ' open' : ''}">
+      <div class="ctext">Ask a follow-up</div>
+      <div class="foot-row">
+        <span class="tb sq${drawer ? ' open' : ''}">${ic('i-plus')}${signin ? '<span class="pip"></span>' : ''}</span>
+        <span class="grow"></span>
+        <span class="tb">${codexLogo.replace('logo16', '')}<b>GPT-6.2 Sol</b><span class="bars"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span>${ic('i-down', 'ic sm')}</span>
+        ${signin ? '<span class="csend stop"><i></i></span>' : `<span class="csend"><svg class="ic" viewBox="0 0 16 16"><path d="M8 12.8V3.4M4.4 7 8 3.4 11.6 7"/></svg></span>`}
+      </div>
+    </div>
+  </div></div>
 </main>`;
+};
 
 const views = {
   overview: () => overview(),

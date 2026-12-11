@@ -313,3 +313,24 @@ test("an engine that settles on DOM quiet needs no sampling after an act", async
   expect(methods).toEqual(["snapshot", "act"]);
   expect(text).toContain("settled: true");
 });
+
+test("a click whose lease followed it to another site shows the new page", async () => {
+  let moved = false;
+  const call = browserToolHandler(async request => {
+    if (request.method === "act") {
+      moved = true;
+      return { diffs: [], stopped: "site_changed", settle: "dom", navigation_blocked: "file" };
+    }
+    return moved
+      ? { url: "https://docs.example.org/", nodes: [{ ref: "e9", role: "RootWebArea", name: "Docs", children: [] }] }
+      : { url: "https://shop.example/", nodes: [
+        { ref: "e1", role: "RootWebArea", name: "Shop", children: ["e2"] },
+        { ref: "e2", role: "link", name: "Docs", url: "https://docs.example.org/" },
+      ] };
+  });
+  await call("snapshot", { title, tab });
+  const text = (await call("act", { title, tab, actions: [{ type: "click", ref: "e2" }] })).content[0]?.text ?? "";
+  expect(text).toContain("stopped: site_changed");
+  expect(text).toContain("navigation blocked: file: URLs");
+  expect(text).toContain('page "Docs" "https://docs.example.org/"');
+});

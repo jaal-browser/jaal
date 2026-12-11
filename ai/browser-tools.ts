@@ -383,6 +383,9 @@ export function browserToolHandler(
       if (stop) outcomes.push(stop === "timed_out" ? "stopped: timed_out. The page may be showing a dialog. Ask the user to close it."
         : `stopped: ${stop}`);
       if (approved) outcomes.push("approval: approved");
+      if ("navigation_blocked" in result && typeof result.navigation_blocked === "string") {
+        outcomes.push(`navigation blocked: ${result.navigation_blocked.slice(0, 20)}: URLs`);
+      }
       // A4 already waits for navigation before reporting its last action.
       // Sample the AX tree through the same guarded tab queue to detect late changes.
       const previous = !stop && after ? applyEngineDiffs(after, result.diffs) : undefined;
@@ -393,9 +396,10 @@ export function browserToolHandler(
         const url = "url" in result && typeof result.url === "string" ? result.url : after.url;
         after = { ...after, ...previous, url };
         settled = true;
-      // left_site: the click led to another site and the browser leases the
-      // tab again there, so the reply shows the new page.
-      } else if (!stop || stop === "stale_ref" || stop === "left_site" || approved) {
+      // site_changed: the click led to another site and the lease followed
+      // it (left_site: older engines, where the browser leases the tab
+      // again). Either way the reply shows the new page.
+      } else if (!stop || ["stale_ref", "site_changed", "left_site"].includes(stop) || approved) {
         ({ after, settled } = await sampleTab(call, previous, 5000, undefined, seen));
       } else {
         after = undefined;

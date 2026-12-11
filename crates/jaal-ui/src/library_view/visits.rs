@@ -21,8 +21,11 @@ pub(crate) fn shown_title(url: &str, title: &str) -> Option<String> {
     })
 }
 
+/// A title that is an address and nothing else. A search for an address is
+/// titled `https://example.com - Google Search`, which is a real title.
 fn looks_like_address(title: &str) -> bool {
-    title.starts_with("http://") || title.starts_with("https://")
+    (title.starts_with("http://") || title.starts_with("https://"))
+        && !title.contains(char::is_whitespace)
 }
 
 /// A page whose query names the next address, as `?url=https://…` or
@@ -101,6 +104,13 @@ mod tests {
                 "example - Google Search"
             ),
             Some("example - Google Search".to_string())
+        );
+        assert_eq!(
+            shown_title(
+                "https://www.google.com/search?q=https%3A%2F%2Fexample.com%2Ffoo",
+                "https://example.com/foo - Google Search"
+            ),
+            Some("https://example.com/foo - Google Search".to_string())
         );
     }
 

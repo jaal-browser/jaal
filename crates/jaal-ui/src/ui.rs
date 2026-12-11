@@ -6,8 +6,9 @@
 //! times.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, Entity, IntoElement, ParentElement, RenderOnce,
-    Rgba, SharedString, Styled, Svg, Window, div, prelude::*, px, relative, svg,
+    AnyElement, App, ClickEvent, Div, ElementId, Entity, HitboxBehavior, IntoElement,
+    ParentElement, RenderOnce, Rgba, SharedString, Styled, Svg, Window, canvas, div, prelude::*,
+    px, relative, svg,
 };
 
 use crate::icons;
@@ -193,14 +194,6 @@ impl RenderOnce for ListRow {
         let shown = !self.actions.is_empty() && (self.selected || *hovered.read(cx));
         div()
             .id(self.id)
-            .on_hover(move |now, _, cx| {
-                hovered.update(cx, |hovered, cx| {
-                    if *hovered != *now {
-                        *hovered = *now;
-                        cx.notify();
-                    }
-                });
-            })
             .relative()
             .h(px(size::ROW))
             .flex_none()
@@ -213,6 +206,7 @@ impl RenderOnce for ListRow {
             .text_color(self.ink)
             .when(self.selected, |row| row.bg(self.selected_fill))
             .when(!self.selected, |row| row.hover(|style| style.bg(hover)))
+            .child(watch_hover(hovered))
             .child(
                 div()
                     .size(px(size::ICON))
@@ -265,6 +259,31 @@ impl RenderOnce for ListRow {
             })
             .when_some(self.on_click, |row, handler| row.on_click(handler))
     }
+}
+
+/// Keeps `hovered` true while the pointer is on the parent, which must be
+/// `relative`. It looks again each time the parent is drawn, as a hover
+/// style does. `on_hover` hears only pointer moves, and calls a pressed row
+/// not hovered: the row's actions would go from under a press that slips,
+/// and stay away from a row that scrolls under a still pointer.
+fn watch_hover(hovered: Entity<bool>) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, cx| {
+            let now = hitbox.is_hovered(window);
+            if now != *hovered.read(cx) {
+                // GPUI drops a notify made while it draws.
+                cx.defer(move |cx| {
+                    hovered.update(cx, |hovered, cx| {
+                        *hovered = now;
+                        cx.notify();
+                    });
+                });
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -36,6 +36,7 @@ import {
   topLevel,
   waitFor,
   watchForeground,
+  type ChildWindow,
 } from "./accept";
 import { targets as allTargets } from "./devtools";
 
@@ -200,11 +201,17 @@ try {
   ps("postkey", reopened.hwnd, "esc");
   await sleep(500);
 
-  // A page is listed when a search for it picks a row that Delete removes.
+  // A page is listed when a search for it finds a row that can be deleted.
   for (const url of [hopUrl, fixtureUrl("/verify"), fixtureUrl("/long")]) devToolsHttp(profile, `/json/new?${url}`, "PUT");
   await sleep(4000);
   const deleted = () => [...readLog(log).matchAll(/ui: library deleted a history page: (\S+)/g)].map((match) => match[1]);
-  const deleteFirstMatch = async (words: string, beforeDelete?: (library: { hwnd: string }) => Promise<void>) => {
+  type Pane = Pick<ChildWindow, "hwnd" | "rect"> & { x?: number; y?: number };
+  const pickAndDelete = async (library: Pane) => {
+    ps("postkey", library.hwnd, "down");
+    await sleep(300);
+    ps("postkey", library.hwnd, "delete");
+  };
+  const deleteFirstMatch = async (words: string, deleteRow = pickAndDelete) => {
     ps("postclick", sidebar().hwnd, px(10 + 6 + 14), px(height - 21));
     await openLibraryFromPeek(main.hwnd, log, scale, shared);
     const library = await waitFor("the Library", 5_000, () =>
@@ -214,10 +221,7 @@ try {
     const count = deleted().length;
     ps("postchars", library.hwnd, words);
     await sleep(500);
-    await beforeDelete?.(library);
-    ps("postkey", library.hwnd, "down");
-    await sleep(300);
-    ps("postkey", library.hwnd, "delete");
+    await deleteRow(library);
     const gone = await waitFor("a delete", 3_000, () => deleted().length > count && deleted().at(-1)).catch(() => undefined);
     ps("postkey", library.hwnd, "esc");
     await sleep(500);
@@ -225,14 +229,18 @@ try {
   };
   const hop = await deleteFirstMatch("sgsync");
   const check = await deleteFirstMatch("Verifying");
-  // The first row, under the day's header, with the pointer on it.
+  // The first row, under the day's header. The pointer on it brings out its
+  // buttons, and the last one removes it.
   const titled = await deleteFirstMatch("Designing a calm", async (library) => {
-    ps("postmove", library.hwnd, px(160), px(151));
+    const { x: left = 0, y: top = 0 } = library;
+    const y = top + px(151);
+    ps("postmove", library.hwnd, left + px(160), y);
     await sleep(800);
     ps("print", main.hwnd, join(profile, "..", "history-hover.png"));
+    ps("postclick", library.hwnd, left + library.rect.right - library.rect.left - px(26), y);
   });
   record(
-    "library: History leaves out a script hop and a bot check, and lists a titled page",
+    "library: History leaves out a script hop and a bot check, and a hovered row's button removes a titled page",
     hop === undefined && check === undefined && titled === fixtureUrl("/long"),
     `hop: ${hop ?? "not listed"}; "Verifying…": ${check ?? "not listed"}; titled page: ${titled ?? "not listed"}`,
   );

@@ -20,7 +20,7 @@ const ITEM_SHARE = 1 / 4;
 
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
 
-function clip(text: string, budget: number): string {
+export function clip(text: string, budget: number): string {
   if (bytes(text) <= budget) return text;
   // A cut through a character decodes to U+FFFD, which is dropped.
   const head = Buffer.from(text, "utf8").subarray(0, budget).toString("utf8").replace(/�$/, "");

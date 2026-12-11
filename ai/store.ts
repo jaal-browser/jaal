@@ -112,8 +112,7 @@ export class Store {
    * it. A run that never started its turn may not be in the session.
    */
   continuation(id: string, provider: string): Continuation {
-    const runs = this.db.query<RunRow, [string]>(
-      "SELECT id,provider,native_id,native_turn,error,sent FROM runs WHERE thread_id=? ORDER BY rowid").all(id);
+    const runs = this.runs(id);
     const nativeId = runs.findLast((run) => run.provider === provider && run.native_id)?.native_id ?? null;
     const known = nativeId === null ? -1
       : runs.findLastIndex((run) => run.native_id === nativeId && run.native_turn !== null);
@@ -122,6 +121,16 @@ export class Store {
     // session saw the question, or the user asks it again.
     const switched = missed.some((run) => run.provider !== provider);
     return { nativeId, missed: switched ? missed.flatMap((run) => this.history(run)) : [] };
+  }
+
+  /** Everything said in a thread so far, for a provider that keeps no session. */
+  conversation(id: string): HistoryItem[] {
+    return this.runs(id).flatMap((run) => this.history(run));
+  }
+
+  private runs(id: string): RunRow[] {
+    return this.db.query<RunRow, [string]>(
+      "SELECT id,provider,native_id,native_turn,error,sent FROM runs WHERE thread_id=? ORDER BY rowid").all(id);
   }
 
   private history(run: RunRow): HistoryItem[] {

@@ -78,8 +78,12 @@ export function recapInput(input: unknown): unknown {
   return { stretches };
 }
 
+/** Under the browser's own 36 seconds, with room for a local model to load. */
+const TIMEOUT = 32_000;
+
 function decode(task: CleanupTask, answer: string) {
-  const value = JSON.parse(answer.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
+  // A smaller model puts a sentence or a code fence around its JSON.
+  const value = JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1));
   if (task === "rule") return value;
   if (task === "recap") {
     const names = Array.isArray(value?.names) ? value.names.filter((item: unknown) =>
@@ -109,10 +113,10 @@ export async function suggest(
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await new Promise((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error("Cleanup suggestion timed out")), 25_000);
+      timer = setTimeout(() => reject(new Error("Cleanup suggestion timed out")), TIMEOUT);
       let answer = "";
       turn = driver.start({
-        cwd, model, nativeId: null, smallJob: true,
+        cwd, model, nativeId: null, smallJob: true, json: true,
         prompt,
         emit(event) {
           if (event.kind === "approval") reject(new Error("Cleanup suggestions cannot use tools"));

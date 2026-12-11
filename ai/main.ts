@@ -13,7 +13,7 @@ import { generateTitle } from "./title";
 
 type Page = { url: string; title: string; text: string };
 
-const MODEL_ID = /^[a-zA-Z0-9_.:\/-]{0,100}$/;
+const MODEL_ID = /^[a-zA-Z0-9_.:@\/-]{0,200}$/;
 
 function isPage(page: unknown): page is Page {
   if (!page || typeof page !== "object") return false;
@@ -183,6 +183,7 @@ const ingest = jsonLines((request) => {
         : text;
       const { nativeId, missed } = store.continuation(threadId, providerId);
       const prompt = withHistory(asked, missed);
+      const history = driver.stateless ? store.conversation(threadId) : undefined;
       // The exact text the provider gets, for "Sent to <model>" under the reply.
       const sent = { provider: providerId, model: model ?? "", text: prompt, pages: pages.map(({ title, url }) => ({ title, url })) };
       const { created } = store.begin(threadId, space, runId, text, providerId, sent);
@@ -222,7 +223,7 @@ const ingest = jsonLines((request) => {
           });
         }
         run.turn = driver.run.start({
-          cwd, prompt, nativeId, model, effort, fast, browserMcpUrl: run.browser?.url, emit,
+          cwd, prompt: history ? asked : prompt, history, nativeId, model, effort, fast, browserMcpUrl: run.browser?.url, emit,
         });
         if (active.get(threadId) !== run) run.turn.close();
       } catch (error) {

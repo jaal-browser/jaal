@@ -9,15 +9,18 @@ import type { Sent } from "./store";
 
 type Row = { provider: string; native_id: string | null; status: string; sent: string };
 
-test("one thread moves from Codex to Claude and back through the sidecar", async () => {
+type Ask = (text: string, provider?: string) => Promise<Row & { text: string }>;
+
+/** Runs the real sidecar on a new profile, with one thread to ask in. */
+async function withThread(mode: string, env: Record<string, string>, use: (ask: Ask) => Promise<void>) {
   const profile = mkdtempSync(join(tmpdir(), "jaal-"));
   const name = `jaal-ai-v1-${crypto.randomUUID().slice(0, 8)}`;
   const pipe = process.platform === "win32" ? `\\\\.\\pipe\\${name}` : join(profile, name);
   const server = createServer();
   const connection = new Promise<Socket>((resolve) => server.once("connection", resolve));
   await new Promise<void>((resolve) => server.listen(pipe, resolve));
-  const child = Bun.spawn([process.execPath, "run", join(import.meta.dir, "main.ts"), pipe, profile, "fake"], {
-    stdout: "ignore", stderr: "inherit", env: { ...process.env, JAAL_AI_FAKE_FRAME_MS: "0" },
+  const child = Bun.spawn([process.execPath, "run", join(import.meta.dir, "main.ts"), pipe, profile, mode], {
+    stdout: "ignore", stderr: "inherit", env: { ...process.env, ...env },
   });
   const exited = child.exited.then((code) => { throw new Error("Sidecar exited: " + code); });
   exited.catch(() => {});
@@ -34,7 +37,7 @@ test("one thread moves from Codex to Claude and back through the sidecar", async
     await Promise.race([ready.promise, exited]);
     db = new Database(join(profile, "jaal-ai", "jaal-ai.sqlite"), { readonly: true });
     const threadId = crypto.randomUUID();
-    const ask = async (text: string, provider?: string): Promise<Row & { text: string }> => {
+    const ask: Ask = async (text, provider) => {
       const [id, runId] = [crypto.randomUUID(), crypto.randomUUID()];
       const reply = new Promise<Frame>((resolve) => replies.set(id, resolve));
       socket!.write(line({ version: 1, method: "ask", id, threadId, runId, space: 1, text, provider }));
@@ -44,6 +47,19 @@ test("one thread moves from Codex to Claude and back through the sidecar", async
       const row = read();
       return { ...row, text: (JSON.parse(row.sent) as Sent).text };
     };
+    await use(ask);
+  } finally {
+    db?.close();
+    socket?.destroy();
+    server.close();
+    child.kill();
+    await child.exited;
+    rmSync(profile, { recursive: true, force: true });
+  }
+}
+
+test("one thread moves from Codex to Claude and back through the sidecar", () =>
+  withThread("fake", { JAAL_AI_FAKE_FRAME_MS: "0" }, async (ask) => {
     const first = await ask("How do index funds work?", "codex");
     expect(first).toMatchObject({ provider: "codex", native_id: "fixture-thread", status: "completed", text: "How do index funds work?" });
 
@@ -59,12 +75,27 @@ test("one thread moves from Codex to Claude and back through the sidecar", async
     expect(back.native_id).toBe("fixture-thread");
     expect(back.text).toContain("And bonds?");
     expect(back.text).not.toContain("How do index funds work?");
+  }), 20_000);
+
+test("a local model gets the whole thread with every run", async () => {
+  const chats: Frame[] = [];
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/api/ps") return Response.json({ models: [] });
+    if (pathname === "/api/show") return Response.json({ capabilities: ["completion"], model_info: {} });
+    if (pathname === "/api/tags") return Response.json({ models: [{ model: "qwen4:8b" }] });
+    chats.push(await request.json() as Frame);
+    return new Response(`${JSON.stringify({ message: { content: `Reply ${chats.length}` }, done: true })}\n`);
+  } });
+  try {
+    await withThread("", { OLLAMA_HOST: server.url.origin }, async (ask) => {
+      expect(await ask("How do index funds work?", "ollama")).toMatchObject({ provider: "ollama", native_id: null, status: "completed" });
+      expect(await ask("And bonds?")).toMatchObject({ provider: "ollama", status: "completed", text: "And bonds?" });
+    });
+    expect(chats[1]!.messages.slice(1)).toEqual([
+      { role: "user", content: "How do index funds work?" }, { role: "assistant", content: "Reply 1" }, { role: "user", content: "And bonds?" },
+    ]);
   } finally {
-    db?.close();
-    socket?.destroy();
-    server.close();
-    child.kill();
-    await child.exited;
-    rmSync(profile, { recursive: true, force: true });
+    await server.stop(true);
   }
 }, 20_000);

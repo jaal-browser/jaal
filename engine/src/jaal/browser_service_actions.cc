@@ -150,7 +150,8 @@ void BrowserService::FinishBatch(std::string_view stopped) {
   // A secret that went in counts as filled even when the form then submits
   // itself and leaves, as one-time code forms do.
   if (!actions_.empty() && actions_.front().secret && dispatched &&
-      commands_.empty() && stopped != "input_failed") {
+      commands_.empty() && stopped != "input_failed" &&
+      stopped != "focus_left_document") {
     result.Set("typed", true);
   }
   // Each finished action's diff was read once its DOM went quiet, so the
@@ -327,7 +328,12 @@ void BrowserService::PrepareInput(int backend_id, double x, double y) {
     commands_.push_back({kFocus, BackendNode(backend_id)});
     if (action.type == "fill") {
       QueueKey("a", /*select_all=*/true);
-      QueueKey("Backspace");
+      // Typing replaces the selection. In an empty combobox, Backspace often
+      // removes the last chip already chosen.
+      if (action.argument.empty() ||
+          Text(tree_.nodes.at(action.ref).json, "role") != "combobox") {
+        QueueKey("Backspace");
+      }
       if (!action.argument.empty()) {
         commands_.push_back(
             {kInsertText, base::DictValue().Set("text", action.argument)});

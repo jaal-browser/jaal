@@ -322,6 +322,21 @@ void BrowserService::DidFinishNavigation(
                       .action_kind = JAAL_BROWSER_ACTION_NAVIGATE,
                       .action_phase = JAAL_BROWSER_ACTION_SETTLED,
                       .action_ok = static_cast<uint8_t>(ok)});
+    if (!navigation->HasCommitted() && !navigation_ && initial_url_.is_valid()) {
+      // A download, a 204 or a blocked redirect leaves the tab on about:blank,
+      // where the lease can do nothing and whoever opened it would wait for a
+      // page. Ending it destroys the guard, so not inside this callback.
+      base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE,
+          base::BindOnce(
+              [](base::WeakPtr<BrowserService> service, uint64_t epoch) {
+                if (service && service->epoch_ == epoch &&
+                    !service->navigation_ && service->initial_url_.is_valid()) {
+                  service->EndLease(JAAL_ERR_DENIED);
+                }
+              },
+              approval_weak_factory_.GetWeakPtr(), epoch_));
+    }
   }
 }
 

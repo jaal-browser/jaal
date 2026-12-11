@@ -66,9 +66,9 @@ pub(in crate::shell) struct Motion {
     pub scroll: ScrollHandle,
     /// The pressed row follows the pointer before the press becomes a drag.
     pub(super) nudge: Option<(Mark, Point<Pixels>)>,
-    /// Where a dropped row starts its spring, in window DIPs, when the frame
-    /// it was set in, and whether the card draws its flight. Kept a couple
-    /// of frames in case the row is first drawn a frame late.
+    /// Where the card that carries a dropped row is, in window DIPs, and the
+    /// frame it was set in: the row's spring starts there. Kept a couple of
+    /// frames in case the row is first drawn a frame late.
     seeds: HashMap<Mark, Seed>,
     /// Dropped rows, until the motion goes quiet.
     seeded: HashSet<Mark>,
@@ -88,7 +88,6 @@ pub(in crate::shell) struct Motion {
 struct Seed {
     at: Point<Pixels>,
     frame: u64,
-    carried: bool,
 }
 
 struct Slid {
@@ -172,9 +171,7 @@ impl Motion {
             let start = point(f32::from(seed.at.x) - sx, f32::from(seed.at.y) - sy);
             self.springs.insert(mark, Slid::at(start, frame));
             self.seeded.insert(mark);
-            if seed.carried {
-                self.carried.insert(mark);
-            }
+            self.carried.insert(mark);
         }
         // While rows open their room, the others follow the layout as it
         // grows: a spring lagging behind it would draw them over the
@@ -218,24 +215,15 @@ impl Motion {
         }
     }
 
-    /// Starts `mark`'s spring at `at`, a window position, when it is next
-    /// drawn.
-    pub(super) fn seed(&mut self, mark: Mark, at: Point<Pixels>) {
-        self.set_seed(mark, at, false);
-    }
-
-    /// The same for the row the card carries: the row stays at its place,
-    /// hidden, while the card flies along its spring (`carried_at`).
+    /// The row the card carries, which the card dropped at `at`, a window
+    /// position: the row stays at its place, hidden, while the card flies
+    /// along its spring from there (`carried_at`).
     pub(super) fn carry(&mut self, mark: Mark, at: Point<Pixels>) {
-        self.set_seed(mark, at, true);
-    }
-
-    fn set_seed(&mut self, mark: Mark, at: Point<Pixels>, carried: bool) {
         self.seeded.remove(&mark);
         self.carried.remove(&mark);
         self.flights.remove(&mark);
         let frame = self.frame;
-        self.seeds.insert(mark, Seed { at, frame, carried });
+        self.seeds.insert(mark, Seed { at, frame });
     }
 
     /// A dropped row that shows at its place at once.
@@ -272,7 +260,7 @@ impl Motion {
     /// Whether the card draws `mark` now, so the row itself is hidden: its
     /// flight hasn't started or hasn't settled.
     pub(in crate::shell) fn in_card(&self, mark: Mark) -> bool {
-        self.carried.contains(&mark) || self.seeds.get(&mark).is_some_and(|seed| seed.carried)
+        self.carried.contains(&mark) || self.seeds.contains_key(&mark)
     }
 
     /// Where the card draws `mark` on its flight, once it has started.

@@ -425,7 +425,7 @@ fn drawn_rows(
                 .filter(|row| !motion.in_card(Mark::Row(*row)))
                 .filter_map(|row| Some((row, motion.drawn(Mark::Row(row))?)))
                 .collect();
-            drawn.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+            drawn.sort_by(|a, b| f32::from(a.1.top()).total_cmp(&f32::from(b.1.top())));
             drawn
         })
         .expect("the window is open")

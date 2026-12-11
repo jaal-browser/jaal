@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn the_card_opens_under_the_field_when_it_fits() {
-        let placed = field_placement(field(100.), TALL, 300, (1280, 800));
+        let placed = field_placement(field(100.), TALL, 300, (1400, 800));
         assert_eq!(card_top(&placed), PAGE_FRAME + 136 + GAP);
         assert_eq!(placed.left, Some(300 + 400 - MARGIN));
     }

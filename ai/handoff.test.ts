@@ -33,6 +33,11 @@ test("a thread that stays on one provider resumes its session without a handoff"
   expect(store.continuation("thread", "codex")).toEqual({ nativeId: "c1", missed: [] });
 }));
 
+test("a first run that failed before its session starts over with only the new message", () => withStore((store, run) => {
+  run("1", "codex", { started: false, error: "Run codex login" });
+  expect(store.continuation("thread", "codex")).toEqual({ nativeId: null, missed: [] });
+}));
+
 test("a switch starts a fresh session with the whole conversation, and the thread moves", () => withStore((store, run) => {
   run("1", "codex", { session: "c1" });
   expect(store.continuation("thread", "claude")).toEqual({
@@ -124,6 +129,13 @@ test("one huge message is cut, so the rest of the conversation still fits", () =
   const picked = selectHistory([say("user", "Summarize"), say("assistant", "字".repeat(100_000)), say("user", "Shorter")]);
   expect(picked.map((item) => item.role)).toEqual(["user", "assistant", "user"]);
   expect(picked[1]!.text).toEndWith("字… [cut]");
+});
+
+test("a question keeps its place when its pages have very long addresses", () => {
+  const pages = Array.from({ length: 8 }, (_, index) => ({ title: "Report", url: `https://sso.example/${index}?token=${"a".repeat(9_000)}` }));
+  const picked = selectHistory([{ role: "user", text: "Compare these", pages }, say("assistant", "Done")]);
+  expect(picked.map((item) => item.text)).toEqual(["Compare these", "Done"]);
+  expect(picked[0]!.pages).toHaveLength(8);
 });
 
 test("the new message stands apart from the handoff, and a command stays first", () => {

@@ -567,6 +567,9 @@ impl ThreadView {
         if self.instances.is_empty() {
             return chip.child("Connect ChatGPT or Claude");
         }
+        if self.needs_account() {
+            return chip.child("Choose a model");
+        }
         let (name, _) = self.pick.label(&self.instances);
         // How hard it thinks, as the picker draws it: lit up to the level.
         let model = self.pick.model(&self.instances);

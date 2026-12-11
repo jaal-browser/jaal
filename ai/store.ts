@@ -118,8 +118,9 @@ export class Store {
     const known = nativeId === null ? -1
       : runs.findLastIndex((run) => run.native_id === nativeId && run.native_turn !== null);
     const missed = runs.slice(known + 1);
-    // With no other provider in between, the session saw those runs itself.
-    const switched = nativeId === null || missed.some((run) => run.provider !== provider);
+    // A failed run on the same provider leaves nothing to hand over: its
+    // session saw the question, or the user asks it again.
+    const switched = missed.some((run) => run.provider !== provider);
     return { nativeId, missed: switched ? missed.flatMap((run) => this.history(run)) : [] };
   }
 

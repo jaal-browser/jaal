@@ -136,8 +136,10 @@ export function codexProtocol(
   };
   /** Codex's error names the limit but not its end, so the reset is read from the account. */
   const limited = async () => {
+    // The turn is over: Stop and steer must not reach for it meanwhile.
+    turnId = undefined;
     const read = request("account/rateLimits/read", {}).catch(() => undefined);
-    const answer = await Promise.race([read, Bun.sleep(3_000)]);
+    const answer = await Promise.race([read, Bun.sleep(1_000)]);
     finish(usageLimit("ChatGPT", limitReset(answer?.rateLimitsByLimitId?.codex ?? answer?.rateLimits)));
   };
   const ingestFrame = (frame: Frame) => {

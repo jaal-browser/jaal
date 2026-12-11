@@ -252,9 +252,12 @@ const ingest = jsonLines((request) => {
       let title: string;
       if (request.name === "repl") {
         if (!sandbox) throw new Error("This build has no script sandbox");
-        ({ title } = parseRepl(request.arguments));
+        // Like every outside step, the script gets a name jaal wrote: the
+        // agent's own title is free text the user never wrote.
+        const script = { ...(request.arguments && typeof request.arguments === "object" ? request.arguments : {}), title: "Ran a script" };
+        ({ title } = parseRepl(script));
         current.repl ??= replSession(async (call) => ask(call), sandbox);
-        answer = current.repl.run(request.arguments);
+        answer = current.repl.run(script);
       } else {
         const args = request.arguments && typeof request.arguments === "object" ? request.arguments : {};
         const parsed = parseBrowserTool(request.name, { ...args, title: "Outside step" }, true);

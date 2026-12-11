@@ -633,6 +633,21 @@ impl State {
         Ok("signed_in")
     }
 
+    /// A fake fill of the app's own value, which the mock doesn't take: the
+    /// same site and lock checks as the engine's, then a seal.
+    pub(super) fn vault_fill_value(&mut self, tab: Tab) -> Result<&'static str, Error> {
+        if self.vault_locked {
+            return Ok("locked");
+        }
+        if !self.origin_of(tab)?.starts_with("https://") {
+            return Ok("wrong_site");
+        }
+        if self.sealed.insert(tab) {
+            self.emit(Event::VaultSeal { tab, sealed: true });
+        }
+        Ok("filled")
+    }
+
     pub(super) fn vault_clear(&mut self, tab: Tab) -> Result<(), Error> {
         self.tab(tab).map(|_| ())
     }

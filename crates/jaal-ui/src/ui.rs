@@ -208,7 +208,10 @@ impl RenderOnce for ListRow {
             .rounded(px(radius::MEDIUM))
             .body()
             .text_color(self.ink)
-            .when(self.selected, |row| row.bg(self.selected_fill))
+            .when(self.selected, |row| {
+                row.bg(self.selected_fill)
+                    .debug_selector(|| "selected-row".into())
+            })
             .when(!self.selected, |row| row.hover(|style| style.bg(hover)))
             .child(watch_hover(hovered))
             .child(

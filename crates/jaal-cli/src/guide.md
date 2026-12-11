@@ -23,12 +23,20 @@ its own vault, and shows up as a thread in the user's sidebar.
   after the timeout, or jaal stopped answering. After a 2, inspect the
   session before you send the task again.
 - `--session ID` continues an earlier session with a new message.
+- `--title "TITLE"` names this conversation in the user's sidebar. Set it
+  once, to what the user asked you for. `JAAL_SESSION_TITLE` does the same
+  for every command.
 
 ## Sessions
 
 Every exec or browser session is a thread, and one runs at a time: stop your
-own tab session before you use exec. Other coding agents on this computer
-share the list, so leave sessions you didn't start alone.
+own tab session before you use exec. The list holds your conversation's
+sessions only. A tab session ends after 10 minutes without a command, unless
+it waits for the user.
+
+jaal tells conversations apart by the ID your agent puts in the environment.
+If yours sets none, put any unique ID in `JAAL_CONVERSATION` and keep it for
+the whole conversation.
 
 - `jaal session list` lists them with their status.
 - `jaal session inspect ID` prints its latest task's status and reply, and
@@ -41,6 +49,25 @@ share the list, so leave sessions you didn't start alone.
   It is dropped if that task fails or is stopped.
 - `jaal session stop ID` stops it. `jaal session archive ID` closes its
   thread into History.
+
+## Secrets
+
+A password or key the user gives your tooling can reach a page without you
+seeing it.
+
+- `jaal secret set NAME --host SITE` reads the value from standard input,
+  such as `op read op://work/site/password | jaal secret set SITE_PASSWORD
+  --host login.example.com`. Never put a value in an argument. jaal keeps it
+  in memory for 30 minutes, for your pairing only.
+- A secret fills only on an https page whose host is exactly its `--host`.
+  One set without `--host` never fills.
+- In a `fill` action, give `{"secret":"NAME"}` as the text:
+  `[{"type":"fill","ref":"e5","text":{"secret":"SITE_PASSWORD"}}]`. Only
+  `fill` takes one.
+- jaal replaces the value with `[secret NAME]` in everything it sends you.
+- `jaal secret list` shows names, hosts and the time left. `jaal secret
+  clear NAME` drops one, and `jaal secret clear` drops all.
+- If a password field answers "Use sign_in", run `jaal sign_in TAB`.
 
 ## Rules
 

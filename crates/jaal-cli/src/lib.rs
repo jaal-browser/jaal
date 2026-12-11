@@ -5,9 +5,16 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
+use callers::{ID_LIMIT, Origin};
+use secrets::SecretText;
+
+pub mod callers;
+pub mod console;
 #[cfg(windows)]
 pub mod grants;
 pub mod pairing;
+pub mod scrub;
+pub mod secrets;
 pub mod sessions;
 #[cfg(windows)]
 pub mod windows;
@@ -54,6 +61,21 @@ pub enum Request {
         /// caps it at [`EXEC_WAIT`].
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wait_secs: Option<u64>,
+    },
+    /// Keeps a value the caller may fill without seeing.
+    SecretSet {
+        name: String,
+        /// The one host whose pages it fills and `fetch` sends it to. Without
+        /// it, the secret is never used.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
+        value: SecretText,
+    },
+    SecretList {},
+    SecretClear {
+        /// Without it, every secret.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
     },
 }
 
@@ -180,23 +202,6 @@ pub fn wait_for_task(
     }
 }
 
-/// The coding agent this command runs under, from the variables each one
-/// sets in its shell, as Aside's CLI reads them. `JAAL_AGENT` names one
-/// directly. The name labels the session's thread and grants nothing.
-pub fn caller_agent(var: impl Fn(&str) -> Option<String>) -> Option<String> {
-    if let Some(name) = var("JAAL_AGENT").filter(|name| !name.trim().is_empty()) {
-        return Some(name);
-    }
-    [
-        ("CLAUDECODE", "Claude Code"),
-        ("CODEX_THREAD_ID", "Codex"),
-        ("CURSOR_AGENT", "Cursor"),
-    ]
-    .into_iter()
-    .find(|(key, _)| var(key).is_some_and(|value| !value.is_empty()))
-    .map(|(_, name)| name.to_owned())
-}
-
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Envelope {
@@ -208,6 +213,12 @@ pub struct Envelope {
     /// `clientInfo.name`. The pipe only sees this executable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client: Option<String>,
+    /// See [`Origin::conversation`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<String>,
+    /// See [`Origin::session_title`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_title: Option<String>,
     pub request: Request,
 }
 
@@ -258,7 +269,12 @@ pub fn write_frame(
 }
 
 pub fn read_request(input: &mut impl BufRead) -> io::Result<Envelope> {
-    let frame: Envelope = read_frame(input, REQUEST_LIMIT)?;
+    let bytes = read_line(input, REQUEST_LIMIT)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "Missing frame"))?;
+    // serde's own message quotes the text it stopped at, which may be a
+    // secret's value.
+    let frame: Envelope = serde_json::from_slice(&bytes)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Invalid jaal request"))?;
     if frame.version != VERSION {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -266,7 +282,18 @@ pub fn read_request(input: &mut impl BufRead) -> io::Result<Envelope> {
         ));
     }
     validate_request_id(&frame.id)?;
+    validate_conversation(frame.conversation.as_deref())?;
     Ok(frame)
+}
+
+fn validate_conversation(id: Option<&str>) -> io::Result<()> {
+    if id.is_some_and(|id| id.len() > ID_LIMIT) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "The conversation ID is too long",
+        ));
+    }
+    Ok(())
 }
 
 fn validate_request_id(id: &str) -> io::Result<()> {
@@ -284,30 +311,16 @@ fn validate_request_id(id: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Sends one request. Without `id`, jaal can't recognise a retry.
 #[cfg(windows)]
-pub fn call(request: Request) -> Result<Value, CallError> {
-    call_with_id(request, uuid::Uuid::new_v4().to_string())
-}
-
-#[cfg(windows)]
-pub fn call_with_id(request: Request, id: String) -> Result<Value, CallError> {
-    let agent = caller_agent(|key| std::env::var(key).ok());
-    send(request, id, agent.as_deref())
-}
-
-/// A call on behalf of an agent that named itself.
-#[cfg(windows)]
-pub fn call_as(request: Request, client: Option<&str>) -> Result<Value, String> {
-    send(request, uuid::Uuid::new_v4().to_string(), client).map_err(|error| error.to_string())
-}
-
-#[cfg(windows)]
-fn send(request: Request, id: String, client: Option<&str>) -> Result<Value, CallError> {
+pub fn call(request: Request, id: Option<String>, origin: &Origin) -> Result<Value, CallError> {
     use std::io::BufReader;
 
     let not_sent = |error: io::Error| CallError::NotSent(error.to_string());
     let no_answer = |error: io::Error| CallError::NoAnswer(error.to_string());
+    let id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     validate_request_id(&id).map_err(not_sent)?;
+    validate_conversation(origin.conversation.as_deref()).map_err(not_sent)?;
     let suffix = windows::fixture_suffix().map_err(not_sent)?;
     let mut pipe = windows::connect(&suffix).map_err(|error| {
         CallError::NotSent(format!(
@@ -320,7 +333,9 @@ fn send(request: Request, id: String, client: Option<&str>) -> Result<Value, Cal
             version: VERSION,
             id,
             credential: windows::credential().map_err(not_sent)?,
-            client: client.map(str::to_owned),
+            client: origin.agent.clone(),
+            conversation: origin.conversation.clone(),
+            session_title: origin.session_title.clone(),
             request,
         },
         REQUEST_LIMIT,
@@ -339,20 +354,10 @@ fn send(request: Request, id: String, client: Option<&str>) -> Result<Value, Cal
 }
 
 #[cfg(not(windows))]
-pub fn call(_: Request) -> Result<Value, CallError> {
+pub fn call(_: Request, _: Option<String>, _: &Origin) -> Result<Value, CallError> {
     Err(CallError::NotSent(
         "The jaal agent pipe is available on Windows".into(),
     ))
-}
-
-#[cfg(not(windows))]
-pub fn call_with_id(request: Request, _: String) -> Result<Value, CallError> {
-    call(request)
-}
-
-#[cfg(not(windows))]
-pub fn call_as(request: Request, _: Option<&str>) -> Result<Value, String> {
-    call(request).map_err(|error| error.to_string())
 }
 
 pub fn tools() -> &'static Value {
@@ -369,13 +374,26 @@ fn known_tool(name: &str) -> bool {
         .is_some_and(|list| list.iter().any(|tool| tool["name"] == name))
 }
 
+/// The fixed tools as MCP lists them: each also takes a `session_title`,
+/// which jaal's own threads don't need.
+fn listed_tools() -> Value {
+    let mut tools = tools().clone();
+    for tool in tools.as_array_mut().into_iter().flatten() {
+        tool["inputSchema"]["properties"]["session_title"] = json!({
+            "type":"string", "description":"What this conversation is about, for the user.",
+        });
+    }
+    tools
+}
+
+/// Serves MCP over stdio. `origin` names the host's conversation; the host
+/// names itself when it connects.
 pub fn serve_mcp(
     mut input: impl BufRead,
     mut output: impl Write,
-    mut call: impl FnMut(Request, Option<&str>) -> Result<Value, String>,
+    mut origin: Origin,
+    mut call: impl FnMut(Request, &Origin) -> Result<Value, String>,
 ) -> io::Result<()> {
-    let tools = tools();
-    let mut client: Option<String> = None;
     while let Some(line) = read_line(&mut input, REQUEST_LIMIT)? {
         let frame = match serde_json::from_slice::<Value>(&line) {
             Ok(frame) => frame,
@@ -396,9 +414,9 @@ pub fn serve_mcp(
             }
             _ if frame.get("id").is_none() => continue,
             Some("initialize") => {
-                client = frame["params"]["clientInfo"]["name"]
-                    .as_str()
-                    .map(str::to_owned);
+                if let Some(name) = frame["params"]["clientInfo"]["name"].as_str() {
+                    origin.agent = Some(callers::host_name(name).to_owned());
+                }
                 rpc_result(
                     id,
                     json!({
@@ -409,9 +427,16 @@ pub fn serve_mcp(
                 )
             }
             Some("ping") => rpc_result(id, json!({})),
-            Some("tools/list") => rpc_result(id, json!({"tools": tools})),
+            Some("tools/list") => rpc_result(id, json!({"tools": listed_tools()})),
             Some("tools/call") => {
                 let params = &frame["params"];
+                let mut arguments = params["arguments"].clone();
+                if let Some(title) = arguments
+                    .as_object_mut()
+                    .and_then(|arguments| arguments.remove("session_title"))
+                {
+                    origin.session_title = title.as_str().map(str::to_owned);
+                }
                 let name = params["name"].as_str().unwrap_or_default();
                 if !known_tool(name) {
                     rpc_error(id, -32602, "Unknown browser tool")
@@ -419,9 +444,9 @@ pub fn serve_mcp(
                     let result = call(
                         Request::Tool {
                             name: name.to_owned(),
-                            arguments: params["arguments"].clone(),
+                            arguments,
                         },
-                        client.as_deref(),
+                        &origin,
                     );
                     let body = match result {
                         Ok(Value::String(data)) if name == "screenshot" => {
@@ -476,36 +501,11 @@ mod tests {
             )
             .is_err()
         );
-    }
-
-    #[test]
-    fn caller_agent_names_the_coding_agent_from_its_shell() {
-        let env = |pairs: &'static [(&'static str, &'static str)]| {
-            move |key: &str| {
-                pairs
-                    .iter()
-                    .find(|(name, _)| *name == key)
-                    .map(|(_, value)| (*value).to_owned())
-            }
-        };
-        assert_eq!(
-            caller_agent(env(&[("CLAUDECODE", "1")])),
-            Some("Claude Code".into())
+        let long = format!(
+            "{{\"version\":1,\"id\":\"a\",\"conversation\":\"{}\",\"request\":{{\"method\":\"status\"}}}}\n",
+            "x".repeat(ID_LIMIT + 1)
         );
-        assert_eq!(
-            caller_agent(env(&[("CODEX_THREAD_ID", "t")])),
-            Some("Codex".into())
-        );
-        assert_eq!(
-            caller_agent(env(&[("CURSOR_AGENT", "1")])),
-            Some("Cursor".into())
-        );
-        assert_eq!(
-            caller_agent(env(&[("JAAL_AGENT", "Muse"), ("CLAUDECODE", "1")])),
-            Some("Muse".into())
-        );
-        assert_eq!(caller_agent(env(&[("CLAUDECODE", "")])), None);
-        assert_eq!(caller_agent(env(&[])), None);
+        assert!(read_request(&mut long.as_bytes()).is_err());
     }
 
     /// A fake jaal that answers each call from a script and a clock that
@@ -660,16 +660,20 @@ mod tests {
 
     #[test]
     fn mcp_exposes_the_shared_schema_and_dispatches_only_fixed_tools() {
-        let input = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"Claude Code","version":"2"}}}
+        let input = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"claude-code","version":"2"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":"schema","method":"tools/list"}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"Runtime.evaluate","arguments":{}}}
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"snapshot","arguments":{"tab":"t1","title":"Read fixture"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"snapshot","arguments":{"tab":"t1","title":"Read fixture","session_title":"Read the docs"}}}
 "#;
         let mut output = Vec::new();
         let mut calls = Vec::new();
-        serve_mcp(&input[..], &mut output, |request, client| {
-            calls.push((request, client.map(str::to_owned)));
+        let origin = Origin {
+            conversation: Some("one".into()),
+            ..Origin::default()
+        };
+        serve_mcp(&input[..], &mut output, origin, |request, origin| {
+            calls.push((request, origin.clone()));
             Err("Pairing required".into())
         })
         .unwrap();
@@ -680,7 +684,11 @@ mod tests {
                     name: "snapshot".into(),
                     arguments: json!({"tab":"t1","title":"Read fixture"}),
                 },
-                Some("Claude Code".into()),
+                Origin {
+                    agent: Some("Claude Code".into()),
+                    conversation: Some("one".into()),
+                    session_title: Some("Read the docs".into()),
+                },
             )]
         );
         let mut output = output.as_slice();
@@ -688,7 +696,11 @@ mod tests {
         assert_eq!(initialized["result"]["serverInfo"]["name"], "jaal");
         let list: Value = read_frame(&mut output, REPLY_LIMIT).unwrap();
         assert_eq!(list["id"], "schema");
-        assert_eq!(&list["result"]["tools"], tools());
+        let listed = list["result"]["tools"].as_array().unwrap();
+        assert_eq!(listed.len(), tools().as_array().unwrap().len());
+        for tool in listed {
+            assert!(tool["inputSchema"]["properties"]["session_title"].is_object());
+        }
         let rejected: Value = read_frame(&mut output, REPLY_LIMIT).unwrap();
         assert_eq!(rejected["error"]["code"], -32602);
         let pairing: Value = read_frame(&mut output, REPLY_LIMIT).unwrap();

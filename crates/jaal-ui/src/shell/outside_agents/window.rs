@@ -1,18 +1,19 @@
 use super::*;
 
+/// Work that waits for the Agent window and can be told it won't open.
 pub(super) trait OutsideWork {
-    fn reply(self) -> SyncSender<Reply>;
+    fn refuse(self, message: String);
 }
 
 impl OutsideWork for Pending {
-    fn reply(self) -> SyncSender<Reply> {
-        self.reply
+    fn refuse(self, message: String) {
+        fail(self.reply, message);
     }
 }
 
-impl OutsideWork for SyncSender<Reply> {
-    fn reply(self) -> SyncSender<Reply> {
-        self
+impl OutsideWork for Answer {
+    fn refuse(self, message: String) {
+        self.error(message);
     }
 }
 
@@ -37,22 +38,19 @@ impl Shell {
                     self.ensure_outside_space(cx);
                     resume(self, work, cx);
                 }
-                Err(error) => fail(work.reply(), error.to_string()),
+                Err(error) => work.refuse(error.to_string()),
             }
             return;
         }
         if self.engine.abi_minor() < 25 || self.outside_agents.opening {
-            fail(
-                work.reply(),
-                "The Agent window is unavailable or still opening",
-            );
+            work.refuse("The Agent window is unavailable or still opening".into());
             return;
         }
         let (send, receive) = oneshot::channel();
         if let Err(error) = self.engine.open_agent_window(move |result| {
             let _ = send.send(result);
         }) {
-            fail(work.reply(), error.to_string());
+            work.refuse(error.to_string());
             return;
         }
         self.outside_agents.opening = true;
@@ -66,7 +64,7 @@ impl Shell {
                         shell.ensure_outside_space(cx);
                         resume(shell, work, cx);
                     }
-                    Err(error) => fail(work.reply(), error.to_string()),
+                    Err(error) => work.refuse(error.to_string()),
                 }
             });
         })

@@ -1,9 +1,10 @@
 // Helpers the engine acceptance scripts share: recording checks, driving the
 // window through win-input.ps1, and starting and stopping the engine.
 
+import { createHash, X509Certificate } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { freemem, tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { ENGINE, REPO, chromiumSrc } from "./lib";
 import { holdHeavy } from "./slot";
 import { requireSandboxAccess } from "./windows-sandbox";
@@ -478,4 +479,27 @@ export function barFit(log: string): { width: number; margin: number } | undefin
 export function barWindowWidth(log: string, scale: number): number {
   const fit = barFit(log);
   return fit ? (fit.width + 2 * fit.margin) * scale : Number.NaN;
+}
+
+/** A one-day certificate for loopback HTTPS fixtures, with the SPKI hash
+ * Chromium's --ignore-certificate-errors-spki-list takes. */
+export function fixtureCert(dir: string, name: string, hosts: string[]) {
+  const git = Bun.spawnSync(["git", "--exec-path"], { stdout: "pipe" });
+  const openssl = [
+    Bun.which("openssl"),
+    resolve(git.stdout.toString().trim(), "..", "..", "..", "usr", "bin", "openssl.exe"),
+  ].find((path) => path && existsSync(path));
+  if (!openssl) throw new Error("OpenSSL is needed for a loopback HTTPS fixture");
+  const certPath = join(dir, `${name}-cert.pem`);
+  const keyPath = join(dir, `${name}-key.pem`);
+  const made = Bun.spawnSync([
+    openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+    "-subj", `/CN=jaal ${name}`,
+    "-addext", `subjectAltName=${hosts.map((host) => `DNS:${host}`).join(",")}`,
+    "-keyout", keyPath, "-out", certPath,
+  ], { stdout: "ignore", stderr: "pipe" });
+  if (made.exitCode !== 0) throw new Error(made.stderr.toString());
+  const cert = readFileSync(certPath);
+  const spki = new X509Certificate(cert).publicKey.export({ type: "spki", format: "der" });
+  return { cert, key: readFileSync(keyPath), fingerprint: createHash("sha256").update(spki).digest("base64") };
 }

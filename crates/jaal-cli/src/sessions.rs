@@ -1,6 +1,6 @@
-//! One client's sessions: at most one running, and the earlier ones it may
-//! still inspect, resume or archive. The UI keeps one of these per paired
-//! client, so a client never finds another's session here.
+//! One caller's sessions: at most one running, and the earlier ones it may
+//! still inspect, resume or archive. [`crate::callers`] keeps one of these
+//! per conversation, so a caller never finds another's session here.
 
 /// Earlier sessions a client can still reach.
 const PAST: usize = 32;

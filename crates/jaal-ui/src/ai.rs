@@ -251,6 +251,11 @@ pub(crate) struct Ai {
     demo: bool,
     #[cfg(all(test, feature = "mock-test"))]
     pub(crate) requests: Option<std::cell::RefCell<Vec<Value>>>,
+    /// The event streams of runs the test backend accepted. jaal-ai keeps
+    /// each open until its run ends, and a run whose stream closes ends.
+    #[cfg(all(test, feature = "mock-test"))]
+    pub(crate) browser_events:
+        std::cell::RefCell<Vec<futures::channel::mpsc::UnboundedSender<Value>>>,
     #[cfg(windows)]
     db: Option<rusqlite::Connection>,
     #[cfg(windows)]
@@ -315,6 +320,8 @@ impl Ai {
             demo: false,
             #[cfg(all(test, feature = "mock-test"))]
             requests: None,
+            #[cfg(all(test, feature = "mock-test"))]
+            browser_events: Default::default(),
             #[cfg(windows)]
             db: None,
             #[cfg(windows)]
@@ -380,6 +387,11 @@ impl Ai {
         #[cfg(windows)]
         if let Some(profile) = &self.profile {
             return windows::send(profile, request, Some(events));
+        }
+        #[cfg(all(test, feature = "mock-test"))]
+        if self.requests.is_some() {
+            self.browser_events.borrow_mut().push(events);
+            return self.send(request);
         }
         drop(events);
         self.send(request)

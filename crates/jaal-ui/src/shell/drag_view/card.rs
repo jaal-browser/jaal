@@ -182,6 +182,7 @@ impl Shell {
         deferred(
             anchored().position(origin).snap_to_window().child(
                 div()
+                    .debug_selector(|| "drag-card".into())
                     .relative()
                     .w(px(width))
                     .h(px(height))

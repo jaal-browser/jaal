@@ -376,11 +376,10 @@ impl Shell {
         }
         if let Some((lift, at, row)) = &self.drag.leaving {
             let mark = row.map(Mark::Row);
-            let (landing, in_card, flying) = {
+            let (landing, flying) = {
                 let motion = self.drag.motion.borrow();
                 (
                     mark.is_some_and(|mark| motion.landing(mark)),
-                    mark.is_some_and(|mark| motion.in_card(mark)),
                     mark.and_then(|mark| motion.carried_at(mark)),
                 )
             };
@@ -389,8 +388,6 @@ impl Shell {
                 // The row's flight into its place: the card puts its lift
                 // down on the way, and the row takes over where it lands.
                 layer.push(self.render_card(lift, settle.max(0.), 1., origin));
-            } else if in_card {
-                layer.push(self.render_card(lift, 1., 1., self.card_origin(lift, 1.)));
             } else if !landing {
                 // No row here to land in: the card fades where it is.
                 let t = motion::ease_out((at.elapsed().as_secs_f32() / LEAVE_SECS).clamp(0., 1.));

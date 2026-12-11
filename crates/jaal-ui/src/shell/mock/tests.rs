@@ -463,12 +463,24 @@ fn a_folder_opens_its_room_as_it_lands_without_rows_overlapping(cx: &mut TestApp
     let rest = gpui::point(press.x, held_on.center().y);
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     visual.simulate_mouse_move(rest, left, Default::default());
-    for _ in 0..8 {
+    for _ in 0..12 {
         std::thread::sleep(std::time::Duration::from_millis(60));
         drawn_rows(window, cx);
     }
     let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let held = visual.debug_bounds("drag-card").expect("the card is drawn");
     visual.simulate_mouse_up(rest, gpui::MouseButton::Left, Default::default());
+    // The first frame after the drop has the card where it was let go, one
+    // indent in under the armed row, not back under the pointer.
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let dropped = visual
+        .debug_bounds("drag-card")
+        .expect("the card is still drawn");
+    let jump = dropped.origin - held.origin;
+    assert!(
+        f32::from(jump.x).abs() < 1. && f32::from(jump.y).abs() < 1.,
+        "the card jumped by {jump:?} as it was dropped"
+    );
 
     let folder = window
         .update(cx, |shell, _, _| {

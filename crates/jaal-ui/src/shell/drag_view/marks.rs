@@ -279,9 +279,12 @@ impl Motion {
         self.carried.contains(&mark) || self.seeds.contains_key(&mark)
     }
 
-    /// Where the card draws `mark` on its flight, once it has started.
+    /// Where the card draws `mark` on its flight. The first frame after the
+    /// drop is drawn before the flight starts, so until then it is where the
+    /// card was dropped.
     pub(super) fn carried_at(&self, mark: Mark) -> Option<Point<Pixels>> {
-        self.flights.get(&mark).copied()
+        let dropped = self.seeds.get(&mark).map(|seed| seed.at);
+        self.flights.get(&mark).copied().or(dropped)
     }
 
     /// Where `mark` was drawn last frame, its spring included.

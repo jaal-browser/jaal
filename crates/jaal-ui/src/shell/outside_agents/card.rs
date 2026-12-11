@@ -37,7 +37,7 @@ fn request_detail(request: &Request, theme: &Theme) -> AnyElement {
         .bg(theme.fill)
         .font_family(MONO)
         .text_color(theme.ink)
-        .child(code.replace('	', "    "))
+        .child(code.replace('\t', "    "))
         .into_any_element()
 }
 

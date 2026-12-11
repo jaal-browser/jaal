@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 
 use gpui::{
-    AnyElement, Context, Div, Entity, SharedString, Subscription, Window, div, prelude::*, px, svg,
+    AnyElement, Context, Div, Entity, Focusable, SharedString, Subscription, Window, div,
+    prelude::*, px, svg,
 };
 
 use super::{SettingsView, controls::Kind, trace};
@@ -13,7 +14,7 @@ use crate::{
     ai::tools::{ServerConfig, ServerEdit, valid_name},
     icons,
     text_input::{TextInput, TextInputEvent},
-    theme::{TypeScale, radius, size, space},
+    theme::{TypeScale, radius, space},
 };
 
 /// One header or variable. A saved secret's input stays empty; typing replaces it.

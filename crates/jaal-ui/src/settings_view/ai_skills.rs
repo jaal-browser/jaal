@@ -3,8 +3,8 @@
 //! Code and Codex have that jaal lacks. Names and the cube match the
 //! composer's `/` drawer.
 use gpui::{
-    AnyElement, Context, Corner, Div, SharedString, Window, anchored, deferred, div, prelude::*,
-    px, svg,
+    AnyElement, Context, Corner, Div, Focusable, SharedString, Window, anchored, deferred, div,
+    prelude::*, px, svg,
 };
 
 use super::{

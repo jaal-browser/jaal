@@ -56,6 +56,8 @@ pub(crate) struct PromptContext {
 pub(crate) struct Prefill {
     pub prompt: String,
     pub offered: Option<Attachment>,
+    /// Pages already in the box, after the prompt.
+    pub pages: Vec<Attachment>,
 }
 
 impl ThreadView {

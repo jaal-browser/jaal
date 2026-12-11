@@ -65,6 +65,19 @@ impl Draft {
         text
     }
 
+    /// Whether anything but chips was typed: a prompt needs words of its
+    /// own, or the model gets only the chips' titles as the question.
+    pub fn has_words(&self) -> bool {
+        let mut at = 0;
+        for chip in &self.chips {
+            if !self.content[at..chip.range.start.max(at)].trim().is_empty() {
+                return true;
+            }
+            at = at.max(chip.range.end);
+        }
+        !self.content[at..].trim().is_empty()
+    }
+
     pub fn set_text(&mut self, text: &str) {
         *self = Self {
             content: text.to_owned(),

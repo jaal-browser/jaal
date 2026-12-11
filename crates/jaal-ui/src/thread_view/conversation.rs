@@ -95,6 +95,31 @@ impl ThreadView {
         cx.notify();
     }
 
+    /// Settings › AI opens over the page, which closes it; the prompt and
+    /// its tabs wait in the shell and start the thread once an account
+    /// connects, as an Ask from the command bar does.
+    pub(super) fn send_after_connecting(
+        &self,
+        text: String,
+        attachments: &[Attachment],
+        cx: &mut Context<Self>,
+    ) {
+        let tabs = attachments
+            .iter()
+            .filter_map(|page| match page.source {
+                Source::Tab(tab) => Some(tab),
+                _ => None,
+            })
+            .collect();
+        let context = crate::command_bar::ask::AskContext {
+            tabs,
+            model: Some(self.pick.choice.clone()),
+        };
+        let _ = self.shell.update(cx, |shell, _| {
+            shell.ai.pending_ask = Some((text, context));
+        });
+    }
+
     pub(super) fn open_url(&self, url: &str, cx: &mut App) {
         let url = url.to_owned();
         let _ = self.shell.update(cx, |shell, cx| shell.open_tab(&url, cx));

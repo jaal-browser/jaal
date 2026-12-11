@@ -121,8 +121,9 @@ impl PromptInput {
         self.draft.chips.iter().map(|chip| &chip.attachment)
     }
 
+    /// Nothing to send: no words, though chips may wait for them.
     pub fn is_empty(&self) -> bool {
-        self.draft.content.trim().is_empty()
+        !self.draft.has_words()
     }
 
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {

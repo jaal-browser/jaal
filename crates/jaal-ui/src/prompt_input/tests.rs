@@ -31,6 +31,17 @@ fn a_picked_mention_replaces_the_at_word_and_sends_its_title() {
 }
 
 #[test]
+fn chips_alone_are_not_words_to_send() {
+    let mut draft = typed("@wik");
+    draft.insert_chip(page("Wikipedia"));
+    assert!(!draft.has_words(), "a chip is not a question");
+    let end = draft.content.len();
+    draft.replace(end..end, "summarize");
+    assert!(draft.has_words());
+    assert!(!typed("   ").has_words());
+}
+
+#[test]
 fn one_backspace_after_a_chip_takes_the_whole_chip() {
     let mut draft = typed("Use @x");
     draft.insert_chip(page("Rust"));

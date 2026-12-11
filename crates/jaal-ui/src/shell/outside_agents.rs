@@ -1,4 +1,5 @@
 mod card;
+mod sessions;
 mod window;
 
 use std::{
@@ -17,6 +18,7 @@ use jaal_cli::{
     Reply, Request,
     grants::{GrantRecord, GrantStore, timestamp, token_hash},
     pairing::{Access, Authorization, Pairing, agent_name},
+    sessions::{Session, Sessions},
     windows::{Incoming, PipeListener, fixture_suffix},
 };
 use jaal_engine::{Event, Window};
@@ -60,16 +62,9 @@ struct Connected {
     executable: String,
     access: Access,
     grant: Pairing,
-    session: Option<Session>,
+    sessions: Sessions,
     /// The name the agent gave on its last request, if any.
     agent: Option<String>,
-}
-
-#[derive(Clone)]
-struct Session {
-    thread: String,
-    run: String,
-    delegated: bool,
 }
 
 fn label(path: &str) -> String {
@@ -115,7 +110,7 @@ impl Shell {
                     executable: record.executable.clone(),
                     access: record.access,
                     grant,
-                    session: None,
+                    sessions: Sessions::default(),
                     agent: None,
                 },
             );
@@ -339,7 +334,7 @@ impl Shell {
                 executable: pending.executable,
                 access,
                 grant,
-                session: None,
+                sessions: Sessions::default(),
                 agent: None,
             },
         );
@@ -348,10 +343,15 @@ impl Shell {
     }
 
     fn decide_outside_task(&mut self, approve: bool, cx: &mut Context<Self>) {
-        let Some(task) = self.outside_agents.pending_task.take() else {
+        let Some(mut task) = self.outside_agents.pending_task.take() else {
             return;
         };
         cx.notify();
+        // The card used up part of the time the pipe holds a reply, so the
+        // CLI follows the task with `session inspect` instead.
+        if let Request::Exec { wait_secs, .. } = &mut task.request {
+            *wait_secs = Some(0);
+        }
         if approve
             && task.expires > Instant::now()
             && self
@@ -428,57 +428,18 @@ impl Shell {
             return;
         };
         match request {
-            Request::Status {} | Request::SessionList {} => {
-                let session = client.session.as_ref().map(|session| {
+            Request::Status {} => {
+                let session = client.sessions.active().map(|session| {
                     let transcript = self.ai.transcript(&session.thread);
                     json!({"id":session.thread, "status":transcript.status})
                 });
-                let value = if matches!(request, Request::Status {}) {
-                    json!({"profile":"Agent", "space":"Agents", "session":session})
-                } else {
-                    json!(session.into_iter().collect::<Vec<_>>())
-                };
+                let value = json!({"profile":"Agent", "space":"Agents", "session":session});
                 let _ = reply.try_send(Reply::Ok { value });
             }
             Request::Tool { name, arguments } => {
                 self.run_outside_tool(key, (window, space), (name, arguments), reply, cx);
             }
-            Request::SessionStop { session } => {
-                if client
-                    .session
-                    .as_ref()
-                    .is_some_and(|active| active.thread == session)
-                    && let Some(active) = client.session.take()
-                {
-                    self.refuse_outside_task_for(key, cx);
-                    self.stop_outside_browser(&active.run, active.delegated, cx);
-                    let _ = reply.try_send(Reply::Ok {
-                        value: json!({"status":"stopped"}),
-                    });
-                } else {
-                    fail(reply, "Unknown outside session");
-                }
-            }
-            Request::SessionSteer { session, text } => {
-                self.steer_outside_agent(key, &session, text, reply, cx);
-            }
-            Request::Exec { task } => {
-                if client.session.is_some() {
-                    fail(reply, "Stop the current session before delegating a task");
-                    return;
-                }
-                if task.trim().is_empty() || task.len() > 64_000 {
-                    fail(reply, "Provide a task of up to 64 KB");
-                    return;
-                }
-                let session = Session {
-                    thread: ai::id(),
-                    run: ai::id(),
-                    delegated: true,
-                };
-                client.session = Some(session.clone());
-                self.run_outside_task(window, space, session, task, reply, cx);
-            }
+            request => self.outside_session_request(key, (window, space), request, reply, cx),
         }
     }
 
@@ -497,7 +458,7 @@ impl Shell {
             fail(reply, "A4 browser tools are unavailable in this build");
             return;
         }
-        let session = match &client.session {
+        let session = match client.sessions.active() {
             Some(session) if !session.delegated => session.clone(),
             Some(_) => {
                 fail(
@@ -511,11 +472,12 @@ impl Shell {
                     thread: ai::id(),
                     run: ai::id(),
                     delegated: false,
+                    queue: Vec::new(),
                 };
                 // Every client reaches jaal through the jaal command, so its
                 // executable never names the agent.
                 let title = format!("{} session", client.agent.as_deref().unwrap_or("jaal CLI"));
-                client.session = Some(session.clone());
+                client.sessions.begin(session.clone());
                 self.begin_outside_browser(
                     window,
                     space,
@@ -539,109 +501,10 @@ impl Shell {
         .detach();
     }
 
-    fn steer_outside_agent(
-        &self,
-        key: &str,
-        session: &str,
-        text: String,
-        reply: SyncSender<Reply>,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(active) = self
-            .outside_agents
-            .connected
-            .get(key)
-            .and_then(|client| client.session.as_ref())
-            .filter(|active| active.thread == session)
-        {
-            let method = if active.delegated {
-                "steer"
-            } else {
-                "outside-steer"
-            };
-            let job = self.ai.send(json!({
-                "method":method, "threadId":active.thread, "runId":active.run, "text":text,
-            }));
-            cx.spawn(async move |_, _| match job.await {
-                Ok(Ok(_)) => {
-                    let _ = reply.try_send(Reply::Ok {
-                        value: json!({"status":"recorded"}),
-                    });
-                }
-                Ok(Err(error)) => fail(reply, error),
-                Err(_) => fail(reply, "Browser session ended"),
-            })
-            .detach();
-        } else {
-            fail(reply, "Unknown outside session");
-        }
-    }
-
-    fn run_outside_task(
-        &mut self,
-        window: Window,
-        space: u64,
-        session: Session,
-        task: String,
-        reply: SyncSender<Reply>,
-        cx: &mut Context<Self>,
-    ) {
-        let mut request = json!({
-            "method":"ask", "threadId":session.thread, "runId":session.run, "space":space, "text":task,
-        });
-        let Some(events) = self.prepare_browser_for_window(&mut request, Some(window), cx) else {
-            self.clear_outside_session(&session.thread);
-            fail(reply, "A4 browser tools are unavailable in this build");
-            return;
-        };
-        let accepted = self.ai.send_with_browser_events(request, events);
-        self.start_thread_clock(cx);
-        cx.spawn(async move |this, cx| {
-            if let Err(error) = accepted.await.unwrap_or_else(|_| Err("Browser service stopped".into())) {
-                let _ = this.update(cx, |shell, _| shell.clear_outside_session(&session.thread));
-                fail(reply, error);
-                return;
-            }
-            let deadline = Instant::now() + Duration::from_secs(110);
-            loop {
-                let result = this.update(cx, |shell, cx| {
-                    shell.refresh_threads(cx);
-                    let transcript = shell.ai.transcript(&session.thread);
-                    if transcript.status.is_empty() || transcript.status == "running" {
-                        return None;
-                    }
-                    shell.clear_outside_session(&session.thread);
-                    let text = transcript.messages.into_iter().filter(|(role, _)| role == "assistant")
-                        .map(|(_, text)| text).collect::<Vec<_>>().join("\n");
-                    Some(json!({"session":session.thread, "status":transcript.status, "text":text, "error":transcript.error}))
-                });
-                match result {
-                    Ok(Some(value)) => {
-                        let _ = reply.try_send(Reply::Ok { value });
-                        return;
-                    }
-                    Err(_) => {
-                        fail(reply, "Browser session ended");
-                        return;
-                    }
-                    Ok(None) if Instant::now() >= deadline => {
-                        let _ = reply.try_send(Reply::Ok { value: json!({"session":session.thread, "status":"running"}) });
-                        return;
-                    }
-                    Ok(None) => cx.background_executor().timer(Duration::from_millis(350)).await,
-                }
-            }
-        }).detach();
-    }
-
     pub(super) fn clear_outside_session(&mut self, thread: &str) {
         for client in self.outside_agents.connected.values_mut() {
-            if client
-                .session
-                .as_ref()
-                .is_some_and(|session| session.thread == thread)
-            {
-                client.session = None;
+            if client.sessions.active_on(thread).is_some() {
+                client.sessions.end();
             }
         }
     }
@@ -720,7 +583,7 @@ impl Shell {
             };
             client.grant.revoke();
             self.refuse_outside_task_for(&key, cx);
-            if let Some(session) = client.session.take() {
+            if let Some(session) = client.sessions.end() {
                 self.stop_outside_browser(&session.run, session.delegated, cx);
             }
             self.refresh_settings(cx);
@@ -736,7 +599,7 @@ impl Shell {
             .outside_agents
             .connected
             .values_mut()
-            .filter_map(|client| client.session.take())
+            .filter_map(|client| client.sessions.end())
             .collect();
         for session in sessions {
             self.stop_outside_browser(&session.run, session.delegated, cx);
@@ -760,15 +623,8 @@ impl Shell {
                 .connected
                 .iter_mut()
                 .find_map(|(key, client)| {
-                    if client
-                        .session
-                        .as_ref()
-                        .is_some_and(|session| session.thread == thread)
-                    {
-                        client.session.take().map(|session| (key.clone(), session))
-                    } else {
-                        None
-                    }
+                    client.sessions.active_on(thread)?;
+                    client.sessions.end().map(|session| (key.clone(), session))
                 })
         else {
             return false;

@@ -2,8 +2,9 @@
 // (JAAL_ENGINE_OUT is <install>\current) it checks that a new terminal finds
 // `jaal` as the install's copy of current\jaal-cli.exe, not Velopack's root
 // jaal.exe. Then it pairs through the card, runs
-// `jaal status`, and lists the MCP tools and calls `tabs` through `jaal mcp`,
-// the way `claude mcp add jaal -- jaal mcp` runs it.
+// `jaal status`, lists the MCP tools and calls `tabs` through `jaal mcp`,
+// the way `claude mcp add jaal -- jaal mcp` runs it, and takes one `jaal exec`
+// task through every `jaal session` command.
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { jsonLines, line, type Frame } from "../../ai/jsonl";
@@ -28,12 +29,6 @@ if (installed && !existsSync(shipped)) {
 const profile = profileDir("engine-agent-cli", "check");
 const log = join(profile, "..", "check-ui.log");
 rmSync(log, { force: true });
-const fixture = Bun.serve({
-  hostname: "127.0.0.1", port: 0,
-  fetch: () => new Response("<!doctype html><title>Agent CLI fixture</title><main>Agent CLI fixture</main>", {
-    headers: { "content-type": "text/html" },
-  }),
-});
 // The fixture suffix gives this browser its own pipe, so the check never
 // reaches a jaal the developer has open.
 const env = { ...process.env, JAAL_A5_FIXTURE: crypto.randomUUID().slice(0, 18) };
@@ -114,6 +109,53 @@ async function mcp() {
   }
 }
 
+/** Runs `jaal` and fails unless it exits with `code`. */
+async function expect(code: number, ...args: string[]) {
+  const result = await command(...args);
+  if (result.code !== code) {
+    throw new Error(`jaal ${args.join(" ")} exited ${result.code}, not ${code}: ${result.stderr || result.stdout}`);
+  }
+  return result;
+}
+
+const json = async (...args: string[]) => JSON.parse((await expect(0, ...args)).stdout);
+
+/** One delegated task, from a timeout through queue, resume and archive. */
+async function sessions() {
+  const [driven] = await json("session", "list");
+  await expect(1, "exec", "While tabs are driven");
+  await expect(0, "session", "stop", driven.id);
+
+  const early = await expect(2, "exec", "Fixture task", "--timeout", "1");
+  if (!early.stderr.includes("still running")) throw new Error(`exec --timeout said ${early.stderr}`);
+  const [{ id, status }] = await json("session", "list");
+  if (id === driven.id || status !== "running") throw new Error(`The timed-out task is ${status}`);
+  record("jaal exec --timeout", true, "exits 2 and leaves the task running");
+
+  if ((await json("session", "queue", id, "Then this")).queued !== 1) throw new Error("The message was not queued");
+  // The queued message's own run replaces the first, so wait for that one.
+  let followed = await json("session", "inspect", id);
+  for (const end = Date.now() + 40_000; followed.queued || followed.status === "running";) {
+    if (Date.now() > end) throw new Error(`The queued message never ran: ${JSON.stringify(followed).slice(0, 300)}`);
+    await Bun.sleep(500);
+    followed = await json("session", "inspect", id);
+  }
+  if (!followed.text) throw new Error("The queued message has no reply");
+
+  const resumed = await json("session", "resume", id, "And this", "--json");
+  if (resumed.session !== id || resumed.status !== "completed" || resumed.text !== followed.text) {
+    throw new Error(`resume returned ${JSON.stringify(resumed).slice(0, 300)}, not this run's reply alone`);
+  }
+  const plain = await expect(0, "exec", "One more", "--session", id);
+  if (plain.stdout.trim() !== followed.text.trim()) throw new Error(`exec printed ${plain.stdout.slice(0, 200)}`);
+  record("jaal session queue and resume", true, "each reply is its own run's");
+
+  await expect(1, "exec", "Not mine", "--session", crypto.randomUUID());
+  await expect(0, "session", "archive", id);
+  await expect(1, "session", "inspect", id);
+  record("jaal session archive", true, "the archived session is out of reach");
+}
+
 async function main() {
   checkInstall();
   if (!existsSync(cli) || !existsSync(sidecar)) throw new Error(`Build jaal-cli and jaal-ai first (${cli}, ${sidecar})`);
@@ -121,7 +163,9 @@ async function main() {
   const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
     env: {
       ...env, JAAL_UI_LOG: log, JAAL_UI_URL: "about:blank", JAAL_AI_PROVIDER: "fake",
-      JAAL_AI_EXECUTABLE: sidecar, JAAL_AI_BROWSER_FIXTURE_URL: fixture.url.href,
+      JAAL_AI_EXECUTABLE: sidecar, // Set, it logs where the card's buttons are. Empty, the fake provider
+      // replays its recorded reply instead of driving a page.
+      JAAL_AI_BROWSER_FIXTURE_URL: "",
     },
     stdout: "ignore", stderr: "ignore",
   });
@@ -158,6 +202,7 @@ async function main() {
     if (value.profile !== "Agent") throw new Error(`jaal status names profile ${value.profile}`);
     record("jaal status", true, status.stdout.trim().slice(0, 120));
     await mcp();
+    await sessions();
   } finally {
     if (browser.exitCode === null) stopTree(browser.pid);
     await browser.exited;
@@ -169,7 +214,5 @@ try {
   await main();
 } catch (error) {
   record("agent CLI", false, String(error));
-} finally {
-  fixture.stop(true);
 }
 process.exit(finish());

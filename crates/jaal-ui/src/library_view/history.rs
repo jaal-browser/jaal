@@ -100,11 +100,7 @@ impl LibraryView {
     fn history_row(&self, visit: &Visit, show_host: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.data.theme;
         let (host, _) = split_url(&visit.url);
-        let title = if visit.title.trim().is_empty() {
-            crate::bar_model::plain_address(&visit.url).to_string()
-        } else {
-            visit.title.clone()
-        };
+        let title = visit.title.clone();
         let later = LaterFor::Page(visit.url.clone());
         let picked = self.picked_page.as_ref() == Some(&visit.url)
             || self.later_for.as_ref() == Some(&later);

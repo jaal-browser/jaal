@@ -72,6 +72,12 @@ const tasks: Record<string, (call: Call, sites: Sites) => Promise<void>> = {
       if (opened.includes(secret)) throw new Error(`The snapshot shows the secret ${secret}`);
     }
   },
+  // The thread's tab is in the background; it should still act focused.
+  async focus(call, { a }) {
+    const opened = await call("open", { url: a + "/focus" });
+    const checked = await call("act", { tab: tabOf(opened), actions: [{ type: "click", ref: refOf(opened, "Check focus", "button") }] });
+    expectText(checked, "Focused: yes", "the act's reply");
+  },
   async "hover-menu"(call, { a }) {
     const opened = await call("open", { url: a + "/hover" });
     const tab = tabOf(opened);

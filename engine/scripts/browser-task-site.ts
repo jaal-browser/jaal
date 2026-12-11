@@ -3,7 +3,8 @@
 // after a slow fetch, a confirm() dialog, a form inside a frame, an ARIA
 // combobox, a hover menu, a link that opens a new tab, a long list, a
 // shadow-DOM control, a third-party frame added after load, a link that
-// goes through another site's redirect and a form with filled secrets. Port numbers differ, so the two sites are different
+// goes through another site's redirect, a form with filled secrets and a
+// focus check. Port numbers differ, so the two sites are different
 // origins.
 
 const page = (title: string, body: string) => new Response(`<!doctype html>
@@ -52,6 +53,14 @@ const routes: Record<string, (other: number, url: URL) => Response | Promise<Res
     <label>Enter code <input autocomplete="one-time-code" value="482913"></label>
     <label>Card <input value="4242 4242 4242 4242"></label>
     <label>CVC <input value="737"></label></main>`),
+  // Menus that close on blur check this; a background tab has no focus
+  // unless the browser emulates it.
+  "/focus": () => page("Focus", `<main><h1>Focus</h1><button>Check focus</button><p id="out"></p></main>
+    <script>
+      document.querySelector("button").addEventListener("click", () => {
+        document.querySelector("#out").textContent = "Focused: " + (document.hasFocus() ? "yes" : "no");
+      });
+    </script>`),
   "/drafts": () => page("Drafts", `<main><h1>Drafts</h1><p id="state">One draft</p>
     <button>Delete draft</button></main>
     <script>

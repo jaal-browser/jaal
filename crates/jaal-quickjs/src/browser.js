@@ -16,7 +16,7 @@
   // number throws, so code can't take it for the value.
   const handles = new WeakMap();
   const refuse = () => {
-    throw new TypeError("A secret works only as the text of a fill. Nothing else can read it");
+    throw new TypeError("A secret works only as the text of a fill or in a fetch header. Nothing else can read it");
   };
   const secret = name => {
     if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name)) {
@@ -95,6 +95,24 @@
     handOff: (active, { reason } = {}) => takeover({ id: id(active) }, reason),
     secret,
   });
+
+  // A header's value may join text and handles: ["Bearer ", secret("KEY")].
+  const header = ([name, value]) => [String(name), (Array.isArray(value) ? value : [value])
+    .map(part => isHandle(part) ? { secret: handles.get(part) } : String(part))];
+  globalThis.fetch = (url, { method = "GET", headers = {}, body, ...rest } = {}) => {
+    const unknown = Object.keys(rest)[0];
+    if (unknown) throw new TypeError(`fetch has no ${unknown} option`);
+    const answer = parse(call("fetch", {
+      url: String(url), verb: String(method).toUpperCase(),
+      headers: Object.entries(headers).map(header),
+      ...(body === undefined || body === null ? {} : { body: String(body) }),
+    }));
+    const { status } = answer;
+    return {
+      status, ok: status >= 200 && status < 300, headers: answer.headers,
+      text: () => answer.body, json: () => parse(answer.body),
+    };
+  };
 
   const show = value => typeof value === "string" ? value : stringify(value) ?? String(value);
   let lines = [];

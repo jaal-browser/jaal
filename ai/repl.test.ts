@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import { browserSandbox } from "./browser-sandbox";
 import type { BrowserRequest } from "./browser-tools";
 import { fixtureTree } from "./browser-budget-fixtures";
-import { replSession } from "./repl";
+import { type FetchRequest, replSession } from "./repl";
 
 const title = "Driving the fixture";
 
-async function session(dispatch: (request: BrowserRequest) => Promise<unknown>) {
+async function session(dispatch: (request: BrowserRequest | FetchRequest) => Promise<unknown>) {
   const sandbox = await browserSandbox(".");
   if (!sandbox) throw new Error("Build jaal-quickjs before running the native sandbox tests");
   const repl = replSession(dispatch, sandbox);
@@ -15,9 +15,10 @@ async function session(dispatch: (request: BrowserRequest) => Promise<unknown>) 
 
 /** One tab the session opened, and everything the scripts asked of it. */
 function fixture() {
-  const asked: BrowserRequest[] = [];
-  const dispatch = async (request: BrowserRequest) => {
+  const asked: (BrowserRequest | FetchRequest)[] = [];
+  const dispatch = async (request: BrowserRequest | FetchRequest) => {
     asked.push(request);
+    if (request.method === "fetch") return { status: 200, headers: {}, body: "x".repeat(200_000) };
     if (request.method === "tabs") return [{ tab: "t1", title: "Shop", url: "https://example.test/shop" }];
     if (request.method === "open") return { ...fixtureTree("shop", 1), tab: "t1" };
     if (request.method === "act") return { diffs: request.actions.map(() => ({})) };
@@ -67,6 +68,21 @@ test("a secret's handle reaches the browser as a name", async () => {
     for (const use of ["secret('KEY')", "`${secret('KEY')}`", "page.find(secret('KEY'))", "openTab(secret('KEY'))"]) {
       await expect(repl.run(use)).rejects.toThrow("A secret works only");
     }
+  } finally {
+    repl.close();
+  }
+});
+
+test("fetch hands the browser a secret's name and gets up to 256 KiB back", async () => {
+  const { asked, dispatch } = fixture();
+  const repl = await session(dispatch);
+  try {
+    const code = `fetch("https://api.example.com/", { headers: { Authorization: ["Bearer ", secret("KEY")] } }).text().length`;
+    expect(await repl.run(code)).toBe("200000");
+    expect(asked).toEqual([{
+      method: "fetch", title, url: "https://api.example.com/", verb: "GET",
+      headers: [["Authorization", ["Bearer ", { secret: "KEY" }]]],
+    }]);
   } finally {
     repl.close();
   }

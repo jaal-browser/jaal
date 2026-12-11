@@ -6,11 +6,14 @@ const LIMIT = 120_000;
 // call it waits on would answer the next script.
 const GRACE = 1_000;
 
+/** A script's `fetch`. The browser process checks it and sends it. */
+export type FetchRequest = { method: "fetch"; title: string; [field: string]: unknown };
+
 /**
  * `jaal repl` for one outside session. Its QuickJS context opens on the first
  * script, and top-level bindings last until `close`.
  */
-export function replSession(dispatch: (request: BrowserRequest) => Promise<unknown>, sandbox: BrowserSandbox) {
+export function replSession(dispatch: (request: BrowserRequest | FetchRequest) => Promise<unknown>, sandbox: BrowserSandbox) {
   const tool = browserToolHandler(dispatch, undefined, undefined, undefined, true);
   const ended = new AbortController();
   let context: Repl | undefined;
@@ -27,6 +30,10 @@ export function replSession(dispatch: (request: BrowserRequest) => Promise<unkno
         context ??= sandbox.open();
         const host = scriptHost(tool, title, 256);
         return await context.run(code, AbortSignal.any([ended.signal, timeout.signal]), async (name, args, signal) => {
+          if (name === "fetch") {
+            const call = args && typeof args === "object" ? args : {};
+            return { text: JSON.stringify(await dispatch({ ...call, method: "fetch", title })) };
+          }
           if (name !== "list_tabs") return host(name, args, signal);
           const tabs = await dispatch({ method: "tabs", title });
           return { text: JSON.stringify(Array.isArray(tabs) ? tabs : []) };

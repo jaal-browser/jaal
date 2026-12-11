@@ -206,6 +206,8 @@ async function secrets() {
   const echoed = await say(0, "repl", `tab("${opened.tab}").snapshot()`);
   if (!echoed.stdout.includes("[secret FIXTURE_KEY]")) throw new Error(`repl hid nothing: ${echoed.stdout.slice(0, 400)}`);
   await say(1, "repl", 'String(secret("FIXTURE_KEY"))');
+  const unbound = await say(1, "repl", 'fetch("https://api.example.com/", { headers: { A: secret("FIXTURE_KEY") } })');
+  if (!unbound.stderr.includes("has no host")) throw new Error(`fetch with an unbound secret said ${unbound.stderr}`);
   await say(0, "secret", "clear", "FIXTURE_KEY");
   const gone = await say(1, "act", opened.tab, fill("Key"));
   if (!gone.stderr.includes("No secret has this name")) throw new Error(`A cleared secret said ${gone.stderr}`);

@@ -4,7 +4,7 @@ import { createConnection } from "node:net";
 import { join } from "node:path";
 import { browserSandbox, type ScriptMemory } from "./browser-sandbox";
 import { type BrowserRequest, normalizeBrowserToolResult, parseBrowserTool, serveBrowserTools } from "./browser-tools";
-import { parse as parseRepl, replSession } from "./repl";
+import { type FetchRequest, parse as parseRepl, replSession } from "./repl";
 import { type Frame, jsonLines, line } from "./jsonl";
 import { drivers, instance, listProviders, type ProviderEvent, type ProviderTurn } from "./provider";
 import { Store } from "./store";
@@ -207,7 +207,7 @@ const ingest = jsonLines((request) => {
       if (typeof callId !== "string" || current.browserCalls.has(callId)) {
         throw new Error("Invalid browser call ID");
       }
-      const ask = (call: BrowserRequest, id: string = crypto.randomUUID()) => {
+      const ask = (call: BrowserRequest | FetchRequest, id: string = crypto.randomUUID()) => {
         if (current.browserCalls.size >= 32) throw new Error("Too many pending browser calls");
         const { promise, resolve, reject } = Promise.withResolvers<unknown>();
         current.browserCalls.set(id, { resolve, reject });

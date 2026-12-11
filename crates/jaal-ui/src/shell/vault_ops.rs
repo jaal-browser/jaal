@@ -3,14 +3,14 @@
 //! what happened and keeps the tab sealed.
 
 use futures::channel::oneshot;
-use gpui::{AppContext, Context};
+use gpui::Context;
 use jaal_engine::{BrowserLease, Error, Event, FieldBox, Tab, VaultAccount, VaultAccounts};
 use serde_json::{Value, json};
 
 #[cfg(feature = "mock")]
 mod demo;
 
-use super::{Hosted, Shell};
+use super::Shell;
 use crate::log;
 use crate::settings_vault::{ActivityRow, GrantRow, LoginRow, VaultSettings};
 use crate::vault::{self, Entry, Kind, Plan, Policy, Request, Scope, Status, status};

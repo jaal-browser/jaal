@@ -457,7 +457,7 @@ impl Shell {
     /// GPT-6.2-Sol. Without the provider list, the lab's name. A thread
     /// that has run names its own model; before that, its space's or
     /// Settings' pick for the provider.
-    pub(super) fn model_short_name(&self, thread: &Thread) -> String {
+    pub(in crate::shell) fn model_short_name(&self, thread: &Thread) -> String {
         let provider = thread.provider.as_str();
         let chosen = if thread.model.is_empty() {
             self.settings

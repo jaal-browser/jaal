@@ -15,7 +15,7 @@ use futures::{
 };
 use gpui::Context;
 use jaal_cli::{
-    Reply, Request,
+    DUPLICATE_ID, Reply, Request,
     grants::{GrantRecord, GrantStore, timestamp, token_hash},
     pairing::{Access, Authorization, Pairing, agent_name},
     sessions::{Session, Sessions},
@@ -436,7 +436,7 @@ impl Shell {
             .touch(key, timestamp())
             .map_err(|error| format!("Could not update pairing: {error}"))?;
         if !client.grant.reserve_request(request_id, request) {
-            return Err("jaal already received this request ID".into());
+            return Err(DUPLICATE_ID.into());
         }
         Ok(())
     }

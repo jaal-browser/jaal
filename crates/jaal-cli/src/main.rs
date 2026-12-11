@@ -125,7 +125,12 @@ fn parse_exec(args: &[&str], resume: Option<&str>) -> Result<Command, String> {
                     .ok_or("--timeout needs a whole number of seconds")?;
                 timeout = Some(Duration::from_secs(seconds));
             }
-            flag if flag.starts_with("--") => return Err(format!("Unknown exec option {flag}")),
+            "--" if task.is_none() => task = args.next().map(|task| (*task).to_owned()),
+            // A task may open with Markdown front matter, so only one word
+            // is an option.
+            flag if flag.starts_with("--") && !flag.contains(char::is_whitespace) => {
+                return Err(format!("Unknown exec option {flag}"));
+            }
             text if task.is_none() => task = Some(text.to_owned()),
             _ => return Err("Give exec one task. Quote it if it has spaces".into()),
         }
@@ -160,7 +165,7 @@ fn print_task(reply: &Value, json: bool) -> TaskEnd {
         (false, TaskEnd::Failed) => {
             let status = reply["status"].as_str().unwrap_or("failed");
             let error = reply["error"].as_str().unwrap_or_default();
-            eprintln!("jaal: the task {status}. {error}");
+            eprintln!("jaal: task {status}. {error}");
         }
     }
     end
@@ -253,9 +258,14 @@ fn run(command: Command) -> Result<u8, String> {
             timeout,
             json,
         } => {
-            let start = Instant::now();
             let mut id = request_id()?;
-            let limit = timeout.map(|timeout| timeout + ANSWER_GRACE);
+            let limit = timeout.map(|timeout| timeout.saturating_add(ANSWER_GRACE));
+            if limit.is_some() {
+                // Pairing takes as long as the user does, and leaving early
+                // would lose the credential. This call waits for it.
+                call(Request::SessionList {}).map_err(|error| error.to_string())?;
+            }
+            let start = Instant::now();
             let result = wait_for_task(
                 |request| call_within(request, id.take(), limit),
                 task,
@@ -399,8 +409,18 @@ mod tests {
                 json: true,
             })
         );
+        for (args, text) in [
+            (&["exec", "---\ntitle: x\n---"][..], "---\ntitle: x\n---"),
+            (&["exec", "--json", "--", "--help"], "--help"),
+        ] {
+            assert!(
+                matches!(parse(args), Ok(Command::Exec { task, .. }) if task == text),
+                "{args:?}"
+            );
+        }
         for args in [
             &["exec"][..],
+            &["exec", "--"],
             &["session", "resume", "s1", "a", "--session", "s2"],
             &["exec", "a", "b"],
             &["exec", "a", "--timeout", "0"],

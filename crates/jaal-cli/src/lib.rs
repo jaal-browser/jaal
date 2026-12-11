@@ -67,6 +67,8 @@ const INSPECT_TRIES: u32 = 5;
 /// What jaal's side of the pipe sends when nothing answered in time.
 #[cfg(any(windows, test))]
 const NO_ANSWER: &str = "jaal is waiting for the user";
+/// What jaal says to a retry. The first call may have started its task.
+pub const DUPLICATE_ID: &str = "jaal already received this request ID";
 
 /// Why a call has no result. A caller that can't tell whether jaal started
 /// its task must not start it again.
@@ -83,7 +85,7 @@ pub enum CallError {
 #[cfg(any(windows, test))]
 impl CallError {
     fn from_jaal(message: String) -> Self {
-        if message == NO_ANSWER {
+        if message == NO_ANSWER || message == DUPLICATE_ID {
             Self::NoAnswer(message)
         } else {
             Self::Refused(message)
@@ -627,6 +629,7 @@ mod tests {
         for lost in [
             CallError::NoAnswer("the pipe broke".into()),
             CallError::from_jaal(NO_ANSWER.into()),
+            CallError::from_jaal(DUPLICATE_ID.into()),
         ] {
             let reply = exec(vec![Err(lost)]).unwrap();
             assert_eq!(TaskEnd::of(&reply).code(), 2, "it may have started");

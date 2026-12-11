@@ -19,6 +19,13 @@ fn valid(text: &str) -> bool {
     !text.trim().is_empty() && text.len() <= TEXT
 }
 
+fn not_running(client: &Connected, thread: &str) -> &'static str {
+    match client.sessions.find(thread) {
+        Some(_) => "This session has already ended",
+        None => "Unknown outside session",
+    }
+}
+
 impl Shell {
     pub(super) fn read_outside_sessions(
         &mut self,
@@ -70,18 +77,18 @@ impl Shell {
         };
         match request {
             Request::SessionStop { session } => {
-                if client.sessions.active_on(&session).is_none() {
-                    return fail(reply, "Unknown outside session");
-                }
-                let run = client.sessions.active().map(|active| active.run.clone());
+                let Some(active) = client.sessions.active_on(&session) else {
+                    return fail(reply, not_running(client, &session));
+                };
+                let active = active.clone();
                 self.stop_outside_thread(&session, cx);
-                self.answer_stopped(session, run.unwrap_or_default(), reply, cx);
+                self.answer_stopped(key.to_owned(), active, reply, cx);
             }
             Request::SessionArchive { session } => {
                 let Some(found) = client.sessions.find(&session) else {
                     return fail(reply, "Unknown outside session");
                 };
-                if found.last_started().is_some() && self.user_went_on(found) {
+                if self.user_went_on(found) {
                     return fail(reply, "The user went on with this thread, so it stays open");
                 }
                 self.archive_thread(&session, cx);
@@ -127,30 +134,40 @@ impl Shell {
     /// new message in the thread until then.
     fn answer_stopped(
         &self,
-        thread: String,
-        run: String,
+        key: String,
+        session: Session,
         reply: SyncSender<Reply>,
         cx: &mut Context<Self>,
     ) {
         let deadline = Instant::now() + STOP_WAIT;
         cx.spawn(async move |this, cx| {
-            while Instant::now() < deadline
-                && this
-                    .read_with(cx, |shell, _| {
-                        let result = shell.ai.run_result(&thread, &run);
-                        result.is_some_and(|result| result.status == "running")
-                    })
-                    .unwrap_or_default()
-            {
+            loop {
+                let ended = this.read_with(cx, |shell, _| shell.run_ended(&key, &session));
+                let ended = ended.unwrap_or(true);
+                if ended || Instant::now() >= deadline {
+                    let status = if ended { "stopped" } else { "stopping" };
+                    let _ = reply.try_send(Reply::Ok {
+                        value: json!({"status":status}),
+                    });
+                    return;
+                }
                 cx.background_executor()
                     .timer(Duration::from_millis(100))
                     .await;
             }
-            let _ = reply.try_send(Reply::Ok {
-                value: json!({"status":"stopped"}),
-            });
         })
         .detach();
+    }
+
+    /// Whether jaal-ai stored the run's end or never took the run.
+    fn run_ended(&self, key: &str, session: &Session) -> bool {
+        if let Some(result) = self.ai.run_result(&session.thread, &session.run) {
+            return result.status != "running";
+        }
+        let client = self.outside_agents.connected.get(key);
+        client
+            .and_then(|client| client.sessions.find(&session.thread))
+            .is_none_or(|found| found.error.is_some())
     }
 
     /// What `exec` and `session inspect` print for one of a session's runs.
@@ -158,35 +175,34 @@ impl Shell {
         let mut value = json!({
             "session":session.thread, "run":run, "status":"running", "text":"", "error":null,
         });
-        if let Some(error) = session.error.as_ref().filter(|_| session.run == run) {
-            value["status"] = "failed".into();
-            value["error"] = error.as_str().into();
-        } else if let Some(result) = self.ai.run_result(&session.thread, run) {
+        if let Some(result) = self.ai.run_result(&session.thread, run) {
             let active = self
                 .outside_agents
                 .connected
                 .get(key)
                 .is_some_and(|client| client.sessions.is_active_run(run));
-            // A stop reaches jaal-ai a moment after the session ends here.
             value["status"] = if result.status == "running" && !active {
-                "interrupted".into()
+                "stopping".into()
             } else {
                 result.status.into()
             };
             value["text"] = result.text.into();
             value["error"] = result.error.into();
+        } else if let Some(error) = session.error.as_ref().filter(|_| session.run == run) {
+            value["status"] = "failed".into();
+            value["error"] = error.as_str().into();
         }
         value
     }
 
-    /// Whether the thread has a run after the client's own, or can't be read.
+    /// Whether the thread's last run isn't the client's, or can't be read.
     /// Such a thread holds the user's own work: a resumed run would carry it
     /// back to the client, and archiving would close it under the user.
     fn user_went_on(&self, session: &Session) -> bool {
-        session
-            .last_started()
-            .and_then(|run| self.ai.run_result(&session.thread, run))
-            .is_none_or(|result| !result.latest)
+        match self.ai.latest_run(&session.thread) {
+            Ok(latest) => latest.is_some_and(|run| !session.has_run(&run)),
+            Err(_) => true,
+        }
     }
 
     fn steer_outside_agent(
@@ -197,13 +213,11 @@ impl Shell {
         reply: SyncSender<Reply>,
         cx: &mut Context<Self>,
     ) {
-        let Some(active) = self
-            .outside_agents
-            .connected
-            .get(key)
-            .and_then(|client| client.sessions.active_on(session))
-        else {
-            return fail(reply, "Unknown outside session");
+        let Some(client) = self.outside_agents.connected.get(key) else {
+            return;
+        };
+        let Some(active) = client.sessions.active_on(session) else {
+            return fail(reply, not_running(client, session));
         };
         let method = if active.delegated {
             "steer"
@@ -295,15 +309,11 @@ impl Shell {
     ) {
         if let Some(client) = self.outside_agents.connected.get_mut(key) {
             let sessions = &mut client.sessions;
-            // A run stopped while it was starting is already an earlier one.
-            let stopped = !sessions.is_active_run(&session.run)
-                && sessions
-                    .find(&session.thread)
-                    .is_some_and(|found| found.has_run(&session.run));
-            if waiter.is_none() || stopped {
+            let began = sessions
+                .find(&session.thread)
+                .is_some_and(|found| found.has_run(&session.run));
+            if waiter.is_none() || began {
                 sessions.lose(&session.thread, &session.run, error);
-            } else {
-                sessions.cancel(&session.run);
             }
         }
         if let Some((reply, _)) = waiter {

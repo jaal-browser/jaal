@@ -19,7 +19,7 @@ pub struct Session {
     pub queue: Vec<String>,
     /// The client's runs before this one in the thread, oldest first.
     earlier: Vec<String>,
-    /// Why this run never started.
+    /// Why jaal-ai didn't take this run.
     pub error: Option<String>,
 }
 
@@ -39,19 +39,11 @@ impl Session {
         self.run == run || self.earlier.iter().any(|earlier| earlier == run)
     }
 
-    /// The client's last run that reached jaal's agent.
-    pub fn last_started(&self) -> Option<&str> {
-        match self.error {
-            Some(_) => self.earlier.last().map(String::as_str),
-            None => Some(&self.run),
-        }
-    }
-
-    fn started(&self) -> Vec<String> {
+    /// Every run, including ones that never started: jaal-ai may have stored
+    /// one before it failed, and it must not pass for the user's own.
+    fn runs(&self) -> Vec<String> {
         let mut runs = self.earlier.clone();
-        if self.error.is_none() {
-            runs.push(self.run.clone());
-        }
+        runs.push(self.run.clone());
         runs
     }
 }
@@ -94,10 +86,9 @@ impl Sessions {
     /// Whether an `exec` may start, in a new thread or in `resume`.
     pub fn can_delegate(&self, resume: Option<&str>) -> Result<(), &'static str> {
         if self.active.is_some() {
-            return Err("Stop the current session before delegating a task");
+            return Err("Another session is running. Wait for it, or stop it if it is yours");
         }
-        let resumable = |past: &Session| past.delegated && past.last_started().is_some();
-        if resume.is_some_and(|thread| !self.find(thread).is_some_and(resumable)) {
+        if resume.is_some_and(|thread| !self.find(thread).is_some_and(|past| past.delegated)) {
             return Err("Unknown exec session");
         }
         Ok(())
@@ -112,26 +103,18 @@ impl Sessions {
         self.past
             .iter()
             .find(|past| past.thread == thread)
-            .map(Session::started)
+            .map(Session::runs)
             .unwrap_or_default()
     }
 
-    /// Forgets a run that never started. An earlier session on the same
-    /// thread stays as it was.
-    pub fn cancel(&mut self, run: &str) {
-        if self.is_active_run(run) {
-            self.active = None;
-        }
-    }
-
-    /// Records a run that never started after its caller was told it would,
-    /// so `session inspect` reports the failure and not the run before it.
+    /// Records a run jaal-ai didn't take, so `session inspect` reports the
+    /// failure and not the run before it.
     /// A session archived meanwhile stays archived.
     pub fn lose(&mut self, thread: &str, run: &str, error: &str) {
         if self.find(thread).is_none() {
             return;
         }
-        self.cancel(run);
+        self.active.take_if(|active| active.run == run);
         let mut lost = Session::new(thread.into(), run.into(), true);
         lost.earlier = self.runs_on(thread);
         lost.earlier.retain(|earlier| earlier != run);
@@ -240,24 +223,6 @@ mod tests {
     }
 
     #[test]
-    fn a_resume_that_never_started_keeps_the_earlier_run() {
-        let mut sessions = Sessions::default();
-        sessions.begin(session("task", "r1", true));
-        sessions.end();
-        sessions.begin(session("task", "r2", true));
-        sessions.cancel("r1");
-        assert!(
-            sessions.is_active_run("r2"),
-            "only its own run is cancelled"
-        );
-        sessions.cancel("r2");
-        assert_eq!(
-            sessions.find("task").map(|found| found.run.as_str()),
-            Some("r1")
-        );
-    }
-
-    #[test]
     fn a_session_knows_every_run_of_its_client() {
         let mut sessions = Sessions::default();
         for run in ["r1", "r2"] {
@@ -267,7 +232,6 @@ mod tests {
         let found = sessions.find("task").unwrap();
         assert!(found.has_run("r1") && found.has_run("r2"));
         assert!(!found.has_run("the user's run"));
-        assert_eq!(found.last_started(), Some("r2"));
     }
 
     #[test]
@@ -281,20 +245,19 @@ mod tests {
         let found = sessions.find("task").unwrap();
         assert_eq!(found.error.as_deref(), Some("jaal AI stopped"));
         assert!(found.has_run("r1") && found.has_run("r2"));
-        assert_eq!(found.last_started(), Some("r1"));
         assert!(sessions.can_delegate(Some("task")).is_ok());
 
         sessions.begin(session("task", "r3", true));
         sessions.end();
         let found = sessions.find("task").unwrap();
         assert_eq!(found.error, None);
-        assert!(!found.has_run("r2"), "it never ran");
+        assert!(found.has_run("r2"), "jaal-ai may have stored it");
 
         sessions.begin(session("new", "r4", true));
         sessions.end();
         sessions.lose("new", "r4", "jaal AI stopped");
-        assert_eq!(sessions.find("new").unwrap().last_started(), None);
-        assert!(sessions.can_delegate(Some("new")).is_err());
+        assert!(sessions.find("new").unwrap().error.is_some());
+        assert!(sessions.can_delegate(Some("new")).is_ok());
 
         sessions.forget("new");
         sessions.lose("new", "r4", "jaal AI stopped");

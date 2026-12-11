@@ -104,8 +104,6 @@ pub(crate) struct RunResult {
     pub error: Option<String>,
     /// The agent's replies in this run.
     pub text: String,
-    /// Whether no later run followed it in the thread.
-    pub latest: bool,
 }
 
 pub(crate) struct Approval {
@@ -271,6 +269,13 @@ impl Ai {
         false
     }
 
+    /// The thread's last run, from whoever started it.
+    #[cfg(windows)]
+    pub fn latest_run(&self, thread: &str) -> Result<Option<String>, String> {
+        let Some(db) = &self.db else { return Ok(None) };
+        read_latest_run(db, thread).map_err(|error| error.to_string())
+    }
+
     /// None while jaal-ai hasn't stored the run, or when a read failed.
     #[cfg(windows)]
     pub fn run_result(&self, thread: &str, run: &str) -> Option<RunResult> {
@@ -323,6 +328,14 @@ impl Ai {
 }
 
 #[cfg(windows)]
+fn read_latest_run(db: &rusqlite::Connection, thread: &str) -> rusqlite::Result<Option<String>> {
+    db.prepare("SELECT id FROM runs WHERE thread_id=? ORDER BY rowid DESC LIMIT 1")?
+        .query_map([thread], |row| row.get(0))?
+        .next()
+        .transpose()
+}
+
+#[cfg(windows)]
 fn read_run(db: &rusqlite::Connection, thread: &str, run: &str) -> rusqlite::Result<RunResult> {
     let mut replies =
         db.prepare("SELECT text FROM messages WHERE run_id=? AND role='assistant' ORDER BY rowid")?;
@@ -330,15 +343,12 @@ fn read_run(db: &rusqlite::Connection, thread: &str, run: &str) -> rusqlite::Res
         .query_map([run], |row| row.get(0))?
         .collect::<rusqlite::Result<Vec<String>>>()?;
     db.query_row(
-        "SELECT status,error,NOT EXISTS(SELECT 1 FROM runs later
-           WHERE later.thread_id=runs.thread_id AND later.rowid>runs.rowid)
-         FROM runs WHERE id=? AND thread_id=?",
+        "SELECT status,error FROM runs WHERE id=? AND thread_id=?",
         [run, thread],
         |row| {
             Ok(RunResult {
                 status: row.get(0)?,
                 error: row.get(1)?,
-                latest: row.get(2)?,
                 text: replies.join("\n"),
             })
         },
@@ -366,8 +376,9 @@ mod tests {
         let mine = read_run(&db, "t", "z-mine").unwrap();
         assert_eq!(mine.text, "It is\n$12");
         assert_eq!(mine.status, "completed");
-        assert!(!mine.latest, "the user went on in this thread");
-        assert!(read_run(&db, "t", "a-users").unwrap().latest);
+        let latest = read_latest_run(&db, "t").unwrap();
+        assert_eq!(latest.as_deref(), Some("a-users"), "in order of start");
+        assert_eq!(read_latest_run(&db, "another thread").unwrap(), None);
         assert!(read_run(&db, "another thread", "z-mine").is_err());
     }
 

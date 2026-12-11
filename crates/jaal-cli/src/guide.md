@@ -17,7 +17,8 @@ its own vault, and shows up as a thread in the user's sidebar.
 
 - `jaal exec "TASK"` prints the answer when the task ends.
 - `--json` prints `{session, run, status, text, error}`.
-- `--timeout SECONDS` stops waiting. The task keeps running in jaal.
+- `--timeout SECONDS` stops waiting. The task keeps running in jaal. The
+  first use waits for the user to pair, whatever the timeout.
 - Exit codes: 0 finished, 1 failed, refused or stopped, 2 still running
   after the timeout, or jaal stopped answering. After a 2, inspect the
   session before you send the task again.
@@ -25,8 +26,9 @@ its own vault, and shows up as a thread in the user's sidebar.
 
 ## Sessions
 
-Every exec or browser session is a thread. You see only your own, and one
-runs at a time: stop a session that drives tabs before you use exec.
+Every exec or browser session is a thread, and one runs at a time: stop your
+own tab session before you use exec. Other coding agents on this computer
+share the list, so leave sessions you didn't start alone.
 
 - `jaal session list` lists them with their status.
 - `jaal session inspect ID` prints its latest task's status and reply, and

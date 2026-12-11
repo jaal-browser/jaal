@@ -494,6 +494,7 @@ impl Render for ThreadView {
             .bg(self.page_bg())
             .rounded(px(PAGE_RADIUS))
             .font_family(FONT)
+            .body()
             .text_color(self.theme.ink)
             .on_action(
                 cx.listener(|this, _: &prompt_input::Up, _, cx| this.move_mention(false, cx)),

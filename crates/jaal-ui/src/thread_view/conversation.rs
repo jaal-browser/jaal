@@ -411,6 +411,8 @@ impl ThreadView {
         div()
             .flex_1()
             .min_h_0()
+            // Clear of the close button, which a narrow column runs under.
+            .pt(px(space::S8 + space::S2))
             .flex()
             .flex_col()
             .child(
@@ -423,7 +425,6 @@ impl ThreadView {
                     .items_center()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    .pt(px(space::S4))
                     .pb(px(space::S8))
                     .gap(px(space::S8))
                     .children(lanes),

@@ -6,7 +6,7 @@ use jaal_engine::mock::MockEngine;
 use serde_json::Value;
 
 use super::super::*;
-use crate::Config;
+use crate::shell::Config;
 
 const TOKEN: &str = "a fixture credential";
 const EXE: &str = r"C:\fixture\jaal.exe";

@@ -27,6 +27,13 @@ actions!(prompt_input, [Newline, Up, Down, SelectUp, SelectDown]);
 
 const CONTEXT: &str = "PromptInput";
 
+#[cfg_attr(
+    not(any(target_os = "windows", feature = "mock")),
+    expect(
+        dead_code,
+        reason = "keys bind only where the browser runs: Windows and the mock"
+    )
+)]
 pub fn bind_keys(cx: &mut App) {
     let context = Some(CONTEXT);
     cx.bind_keys([

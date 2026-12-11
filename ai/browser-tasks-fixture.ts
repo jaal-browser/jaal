@@ -81,6 +81,20 @@ const tasks: Record<string, (call: Call, sites: Sites) => Promise<void>> = {
     if (!receipt) throw new Error(`The act's reply names no new tab: ${JSON.stringify(clicked.slice(0, 300))}`);
     expectText(await call("read", { tab: receipt }), "total $31.50", "the new tab");
   },
+  // A third-party frame loading after the lease starts must not end it.
+  async "third-party-frame"(call, { a }) {
+    const opened = await call("open", { url: a + "/widgets" });
+    const tab = tabOf(opened);
+    await call("act", { tab, actions: [{ type: "click", ref: refOf(opened, "Load widget", "button") }] });
+    const saved = await call("act", { tab, actions: [{ type: "click", ref: refOf(opened, "Save", "button") }] });
+    expectText(saved, "Saved", "after the frame loaded");
+  },
+  // A link through another site's redirect that lands back on this site.
+  async "redirect-back"(call, { a }) {
+    const opened = await call("open", { url: a + "/" });
+    const result = await call("act", { tab: tabOf(opened), actions: [{ type: "click", ref: refOf(opened, "Pricing via partner", "link") }] });
+    expectText(result, "Team plan", "after the redirect");
+  },
   async "back"(call, { a }) {
     const opened = await call("open", { url: a + "/" });
     const tab = tabOf(opened);
@@ -111,8 +125,9 @@ const tasks: Record<string, (call: Call, sites: Sites) => Promise<void>> = {
   },
 };
 
-// Until #185 ships, leaving the lease's site crashes the engine, so that task
-// runs once every other task has had all its rounds. The check runner stops a
+// Until #185 ships, a navigation to another site in the leased tab, even in a
+// frame or a redirect, crashes the engine, so those tasks run once every other
+// task has had all its rounds. The check runner stops a
 // check at 180 s, so no new round starts after `budget` ms.
 export async function runTaskRounds(
   call: (name: string, args: object) => Promise<{ isError?: boolean; text: string }>,
@@ -123,8 +138,9 @@ export async function runTaskRounds(
 ) {
   const started = performance.now();
   const lines: string[] = [];
-  const others = Object.keys(tasks).filter(name => name !== "cross-site");
-  for (const names of [others, ["cross-site"]]) {
+  const crossing = ["third-party-frame", "redirect-back", "cross-site"];
+  const others = Object.keys(tasks).filter(name => !crossing.includes(name));
+  for (const names of [others, crossing]) {
     for (let round = 1; round <= rounds && performance.now() - started < budget; round++) {
       lines.push(...await runBrowserTasks(call, sites, log, round, names));
     }

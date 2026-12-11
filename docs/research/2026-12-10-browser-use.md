@@ -46,13 +46,17 @@ PENDING
 
 Each gap says what breaks, the evidence, the fix, and where the fix goes: agent side (ships on today's engine) or the next engine batch.
 
-### 1. Following a link to another site ends the run (capability)
+### 1. Following a link to another site crashes the browser (capability)
 
-A thread's lease is bound to the origin it started on. When a click lands on another origin, `PrimaryPageChanged` calls `EndLease(JAAL_ERR_DENIED)` (`engine/src/jaal/browser_service.cc`), the shell drops the tab from the thread, and the model is told "This browser action is blocked. Do not try another route." On the Depot runner the first cross-site click took the whole browser down. Search, then open a result, is the most common real task, and every one of them crosses origins.
+A thread's lease is bound to the origin it started on. When a click commits a page on another origin, DevTools force-detaches every session that may not attach to the new URL, in one loop over raw pointers. The service's session comes first, and its `AgentHostClosed` called `EndLease`, which destroyed the request guard and freed the guard's session while the loop still held it. On Depot the browser exited about 200 ms after the first cross-site click, and every later task aborted (run 48651184553). Before that, the shell dropped the tab from the thread and told the model "This browser action is blocked." Search, then open a result, is the most common real task, and every one of them crosses origins.
 
 Every other tool keeps working across sites: Codex asks per origin and keeps the tab, Claude in Chrome and BrowserOS keep their tab group, and Chrome's actor keeps per-task origin sets.
 
-Fix, agent side: when a built-in thread's lease ends because its page moved to another site jaal allows, the shell starts a new lease on the new page and the act reply shows the new page. A new lease brings a new request guard, which fails closed until it is ready, so approvals keep working. Outside agents re-lease only inside their grant.
+Fix (#185 and #183): the lease ends on the next task, outside DevTools' loop. The batch stops with `left_site`, the shell keeps the tab and leases it again on the new site, and the act reply shows the new page. A new lease brings a new request guard, which fails closed until it is ready, so approvals keep working. Outside agents still lose the tab, since their grant names one site.
+
+### 1b. A second tab on the same site can't be leased (capability)
+
+The request guard registers its origin in a set that allows one guard per site (`BeginGuardingServiceWorkers`). While one agent tab holds a site, `open` on another page of that site fails after 5 s with "Browser tab closed or its lease ended". In the first measured run, every task after the first failed this way. Fix (#183, agent side): before leasing, the shell takes the lease from an idle agent tab on the same site; that tab leases again when next used. A per-origin count in the engine patch would let both tabs hold leases at once, later.
 
 ### 2. Settle misses results that arrive late, and costs a full tree per sample (reliability, speed)
 

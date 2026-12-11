@@ -1,6 +1,7 @@
 // Real-page browser tasks through a thread's tools: a link to another site,
 // slow search results, confirm(), a form in a frame, an ARIA combobox, a hover
-// menu, a new tab, going back, a virtualized list, shadow DOM and a large page.
+// menu, a new tab, going back, a virtualized list, shadow DOM, a large page, a
+// third-party frame and a redirect through another site.
 // The fake provider runs scripted plans (ai/browser-tasks-fixture.ts) five
 // times; the check reports each task and the time and tokens per call.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

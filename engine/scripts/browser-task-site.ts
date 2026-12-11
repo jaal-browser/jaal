@@ -1,8 +1,9 @@
 // Two loopback sites for check-browser-tasks.ts. They copy the page patterns
 // that broke agents on real sites: a link to another site, results that load
 // after a slow fetch, a confirm() dialog, a form inside a frame, an ARIA
-// combobox, a hover menu, a link that opens a new tab, a long list and a
-// shadow-DOM control. Port numbers differ, so the two sites are different
+// combobox, a hover menu, a link that opens a new tab, a long list, a
+// shadow-DOM control, a third-party frame added after load and a link that
+// goes through another site's redirect. Port numbers differ, so the two sites are different
 // origins.
 
 const page = (title: string, body: string) => new Response(`<!doctype html>
@@ -12,10 +13,12 @@ ${body}`, { headers: { "content-type": "text/html; charset=utf-8" } });
 
 const products = ["Blue mug", "Red mug", "Travel mug", "Mug warmer"];
 
-function home(other: number) {
+function home(other: number, url: URL) {
+  const bounce = `http://127.0.0.1:${other}/bounce?to=${encodeURIComponent(url.origin + "/pricing")}`;
   return page("Task fixture", `<main><h1>Task fixture</h1>
     <a href="http://127.0.0.1:${other}/docs">Partner docs</a>
-    <a href="/search">Shop search</a></main>`);
+    <a href="/search">Shop search</a>
+    <a href="${bounce}">Pricing via partner</a></main>`);
 }
 
 const routes: Record<string, (other: number, url: URL) => Response | Promise<Response>> = {
@@ -101,6 +104,25 @@ const routes: Record<string, (other: number, url: URL) => Response | Promise<Res
       });
     </script>`),
   // A large page, for the time and token measurements.
+  // Like a tracking link: another site that redirects back.
+  "/bounce": (_other, url) => {
+    const to = url.searchParams.get("to") ?? "";
+    return to.startsWith("http://127.0.0.1:") ? Response.redirect(to, 302) : new Response("Bad target", { status: 400 });
+  },
+  // Like an ad or a payment widget that loads after the page.
+  "/widgets": other => page("Widgets", `<main><h1>Widgets</h1><button id="load">Load widget</button>
+    <button id="save">Save</button><p id="saved"></p></main>
+    <script>
+      document.querySelector("#load").addEventListener("click", () => {
+        const frame = document.createElement("iframe");
+        frame.title = "Partner widget";
+        frame.src = "http://127.0.0.1:${other}/widget";
+        document.querySelector("main").append(frame);
+      });
+      document.querySelector("#save").addEventListener("click", () =>
+        document.querySelector("#saved").textContent = "Saved");
+    </script>`),
+  "/widget": () => page("Widget", `<p>Partner widget</p>`),
   "/big": () => page("Catalog", `<main><h1>Catalog</h1><ul>${Array.from({ length: 1500 }, (_, i) =>
     `<li><a href="#p${i}">Product ${i + 1}</a> <button>Add ${i + 1}</button></li>`).join("")}</ul>
     <p id="cart">Cart empty</p></main>

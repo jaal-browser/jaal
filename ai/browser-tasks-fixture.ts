@@ -164,7 +164,7 @@ const tasks: Record<string, (call: Call, sites: Sites) => Promise<void>> = {
 };
 
 // What waits for the user. check-browser-tasks.ts answers each card by
-// clicking it, so these run once. They need an engine with ABI 1.31.
+// clicking it, so these run once. They need ASKING_ABI.
 const asking: typeof tasks = {
   // Two tabs on one site: the first saves 1.2 s after its click, while the
   // agent works in the second. The check denies that write.
@@ -198,6 +198,15 @@ const asking: typeof tasks = {
   },
 };
 
+/// The engine ABI minors that brought held files and named a new tab's opener.
+export const ASKING_ABI = 31;
+const OPENER_ABI = 30;
+
+/** The engine's ABI minor, from the UI log's first lines. */
+export function engineAbiMinor(uiLog: string) {
+  return Number(/engine ABI 1\.(\d+)/.exec(uiLog)?.[1] ?? 0);
+}
+
 // Until #185 ships, a navigation to another site in the leased tab, even in a
 // frame or a redirect, crashes the engine, so those tasks run once every other
 // task has had all its rounds. The check runner stops a
@@ -208,12 +217,14 @@ export async function runTaskRounds(
   log: string,
   rounds: number,
   budget: number,
+  abi: number,
 ) {
   const started = performance.now();
   const lines: string[] = [];
   const crossing = ["third-party-frame", "redirect-back", "cross-site"];
-  const others = Object.keys(tasks).filter(name => !crossing.includes(name));
-  lines.push(...await runBrowserTasks(call, sites, log, 1, asking));
+  const others = Object.keys(tasks)
+    .filter(name => !crossing.includes(name) && (name !== "new-tab" || abi >= OPENER_ABI));
+  if (abi >= ASKING_ABI) lines.push(...await runBrowserTasks(call, sites, log, 1, asking));
   for (const names of [others, crossing]) {
     for (let round = 1; round <= rounds && performance.now() - started < budget; round++) {
       lines.push(...await runBrowserTasks(call, sites, log, round,

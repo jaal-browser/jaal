@@ -250,7 +250,8 @@ test("links show where they lead, as a path on the page's own site", async () =>
     ],
   }));
   const text = (await call("snapshot", { title, tab })).content[0]?.text ?? "";
-  expect(text).toContain('e2 link "Pricing" → /pricing?plan=team');
+  expect(text).toContain('e2 link "Pricing" → /pricing?…');
+  expect(text).not.toContain("plan=team");
   expect(text).toContain('e3 link "Docs" → docs.example.org/start');
 });
 

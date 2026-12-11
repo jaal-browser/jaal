@@ -405,7 +405,7 @@ export function browserToolHandler(
       if (approved) outcomes.push("approval: approved");
       if ("navigation_blocked" in result && typeof result.navigation_blocked === "string") {
         const blocked = result.navigation_blocked;
-        outcomes.push(BLOCKED[blocked] ?? `navigation blocked: ${blocked.slice(0, 20)}: URLs`);
+        outcomes.push(Object.hasOwn(BLOCKED, blocked) ? BLOCKED[blocked] : `navigation blocked: ${blocked.slice(0, 20)}: URLs`);
       }
       // A4 already waits for navigation before reporting its last action.
       // Sample the AX tree through the same guarded tab queue to detect late changes.

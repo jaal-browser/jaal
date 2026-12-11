@@ -82,6 +82,7 @@ impl Shell {
         &mut self,
         tab: Tab,
         index: usize,
+        lease: Option<u64>,
         cx: &mut Context<Self>,
     ) -> Option<Place> {
         if self.openers.ours.remove(&tab) {
@@ -91,7 +92,7 @@ impl Shell {
             self.openers.reopens -= 1;
             return None;
         }
-        if let Some(place) = self.adopt_agent_popup(tab, index, cx) {
+        if let Some(place) = self.adopt_agent_popup(tab, index, lease, cx) {
             return Some(place);
         }
         let active = self.active?;

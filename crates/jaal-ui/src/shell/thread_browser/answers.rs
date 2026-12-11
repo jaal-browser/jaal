@@ -25,9 +25,9 @@ impl Shell {
         let Some(lease) = owned.lease else {
             return;
         };
-        if !owned.approvals.iter().any(|item| item["id"] == id) {
+        let Some(request) = owned.approvals.iter().find(|item| item["id"] == id) else {
             return;
-        }
+        };
         use crate::thread_browser_view::Decision;
         if decision == Decision::TakeOver {
             if self.engine.browser_lease_pause(lease).is_err() {
@@ -39,23 +39,18 @@ impl Shell {
             return;
         }
         let approved = decision == Decision::Approve;
-        let resolution = self.engine.browser_approval_resolve(lease, id, approved);
-        if resolution == Err(Error::Invalid) {
-            // An upload takes files, not a yes. Cancel it, or it stays held.
-            let _ = self.engine.browser_approval_resolve(lease, id, false);
+        // An upload takes files, not a yes.
+        if approved && request["kind"] == "upload" {
+            self.choose_upload(thread, tab, id, cx);
+            return;
         }
+        let resolution = self.engine.browser_approval_resolve(lease, id, approved);
         self.settle_browser_request(tab, id, approved, resolution, cx);
     }
 
     /// Opens the system's file picker for the upload `id` and gives the page
     /// what the user picks. Closing the picker leaves the question open.
-    pub(crate) fn choose_upload(
-        &mut self,
-        thread: &str,
-        tab: Tab,
-        id: &str,
-        cx: &mut Context<Self>,
-    ) {
+    fn choose_upload(&mut self, thread: &str, tab: Tab, id: &str, cx: &mut Context<Self>) {
         let Some(owned) = self
             .thread_browser
             .tabs
@@ -196,9 +191,9 @@ impl Shell {
         }
         if opened_download {
             let outcome = if approved && resolution.is_ok() {
-                "The user approved it, so it's going to their Downloads folder."
+                Ok("The user approved it, so it's going to their Downloads folder.")
             } else {
-                "The user denied it."
+                Err("The user denied it.")
             };
             self.opened_a_download(tab, outcome);
         } else if owned.approvals.is_empty()

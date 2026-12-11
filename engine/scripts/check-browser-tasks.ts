@@ -13,6 +13,7 @@ import {
   EXE, barWindowWidth, children, finish, inBackground, owned, profileDir, ps, readLog, record,
   sharedOverlayRequested, sharedRegion, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
+import { ASKING_ABI, engineAbiMinor } from "../../ai/browser-tasks-fixture";
 import { startTaskSites } from "./browser-task-site";
 import { REPO } from "./lib";
 
@@ -50,7 +51,8 @@ function cardClicker(log: string, click: (x: number, y: number) => void) {
   return () => {
     const text = readLog(log);
     if (!pending) {
-      const held = /BrowserApproval \{.*url: \S*?:\d+(\/[^\s,]*),/.exec(text.slice(seen));
+      // A line with an outcome is a request that's over, so it has no card.
+      const held = /BrowserApproval \{.*url: \S*?:\d+(\/[^\s,]*),(?!.*outcome:)/.exec(text.slice(seen));
       if (!held) return;
       seen += held.index + held[0].length;
       pending = ANSWERS[held[1]!];
@@ -119,7 +121,7 @@ async function main(sidecar: string) {
       JAAL_UI_URL: "about:blank", JAAL_UI_LOG: log,
       // The cards log where their buttons are.
       JAAL_AI_BROWSER_FIXTURE_URL: sites.a,
-      JAAL_AI_BROWSER_TASKS: JSON.stringify({ a: sites.a, b: sites.b, log: taskLog, rounds: ROUNDS, budget: 90_000 }),
+      JAAL_AI_BROWSER_TASKS: JSON.stringify({ a: sites.a, b: sites.b, log: taskLog, uiLog: log, rounds: ROUNDS, budget: 90_000 }),
     },
     stdout: "ignore", stderr: Bun.file(join(artifacts, "browser-stderr.log")),
   });
@@ -142,7 +144,6 @@ async function main(sidecar: string) {
     ps("postkey", bar.hwnd, "enter");
     let dialogs = 0;
     const answer = cardClicker(log, (x, y) => {
-      dialogs += owned(main.hwnd).filter(window => window.className === "#32770").length;
       const thread = shared ? sharedRegion(main.hwnd, log, "ai-thread") :
         views().find(view => view.hwnd !== sidebar.hwnd && view.rect.right - view.rect.left > 300 * scale);
       if (thread) ps("postclick", thread.hwnd, Math.round(x * scale), Math.round(y * scale));
@@ -150,13 +151,19 @@ async function main(sidecar: string) {
     // Tasks still running at the deadline fail, but the rounds that finished
     // are still reported below.
     await waitFor("the task fixtures to finish", 140_000, () => {
+      dialogs = Math.max(dialogs, owned(main.hwnd).filter(window => window.className === "#32770").length);
       answer();
       return assistantText(store).includes("Browser tasks finished.") || browser.exitCode !== null;
     }).catch(error => record("browser tasks finished in time", false, String(error)));
-    record("browser tasks: a denied late write never leaves", sites.lateWrites() === 0, `${sites.lateWrites()} sent`);
-    const saved = readdirSync(downloads);
-    record("browser tasks: only the approved download is on disk", saved.join() === "report.txt", saved.join(", "));
-    record("browser tasks: no file dialog opens", dialogs === 0, `${dialogs} open while a card waited`);
+    const abi = engineAbiMinor(readLog(log));
+    if (abi >= ASKING_ABI) {
+      record("browser tasks: a denied late write never leaves", sites.lateWrites() === 0, `${sites.lateWrites()} sent`);
+      const saved = readdirSync(downloads);
+      record("browser tasks: only the approved download is on disk", saved.join() === "report.txt", saved.join(", "));
+      record("browser tasks: no file dialog opens", dialogs === 0, `${dialogs} open at once`);
+    } else {
+      console.log(`skipped the late write, downloads and uploads: they need engine ABI 1.${ASKING_ABI}, this one is 1.${abi}`);
+    }
   } finally {
     if (browser.exitCode !== null) console.log(`the browser exited by itself with code ${browser.exitCode}`);
     if (browser.exitCode === null) stopTree(browser.pid);

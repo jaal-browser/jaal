@@ -399,11 +399,14 @@ impl Shell {
                     account.username
                 );
                 let (send, receive) = oneshot::channel();
-                let started =
-                    self.engine
-                        .vault_authenticate(self.engine_window, &reason, move |result| {
-                            let _ = send.send(result);
-                        });
+                // The engine locks each profile's vault apart, so Windows
+                // Hello answers for the window of the profile that fills.
+                let (_, window) = self.vault_home(tab);
+                let started = self
+                    .engine
+                    .vault_authenticate(window, &reason, move |result| {
+                        let _ = send.send(result);
+                    });
                 cx.spawn(async move |this, cx| {
                     let checked = match started {
                         Err(Error::Unsupported) => Hello::Missing,

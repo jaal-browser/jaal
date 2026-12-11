@@ -80,9 +80,14 @@ BrowserRequestGuard::~BrowserRequestGuard() {
   content::SetFailClosedFetchDetach(this, false);
 }
 
+void BrowserRequestGuard::Fail() {
+  failed_ = true;
+  service_->GuardFailed();
+}
+
 void BrowserRequestGuard::Start() {
   if (!content::BeginGuardingServiceWorkers(context_, origin_)) {
-    failed_ = true;
+    Fail();
     return;
   }
   content::SetFailClosedFetchDetach(this, true);
@@ -142,7 +147,7 @@ void BrowserRequestGuard::ObserveWorker(content::DevToolsAgentHost* host) {
 void BrowserRequestGuard::AttachWorker(content::DevToolsAgentHost* host) {
   if (workers_to_attach_.erase(host->GetId()) &&
       (host->GetBrowserContext() != context_ || !Attach(host))) {
-    failed_ = true;
+    Fail();
   }
 }
 
@@ -183,7 +188,7 @@ bool BrowserRequestGuard::MayWriteLocalFiles() {
 
 void BrowserRequestGuard::AgentHostClosed(content::DevToolsAgentHost* host) {
   if (targets_.erase(host)) {
-    failed_ = true;
+    Fail();
   }
 }
 
@@ -197,7 +202,7 @@ void BrowserRequestGuard::DispatchProtocolMessage(
   auto parsed = base::JSONReader::ReadDict(base::as_string_view(message),
                                            base::JSON_PARSE_RFC);
   if (!parsed) {
-    failed_ = true;
+    Fail();
     return;
   }
   const auto reply_id = parsed->FindInt("id");
@@ -324,7 +329,7 @@ void BrowserRequestGuard::Send(content::DevToolsAgentHost* host,
                                    .Set("method", method)
                                    .Set("params", std::move(params)),
                                &json)) {
-    failed_ = true;
+    Fail();
     return;
   }
   host->DispatchProtocolMessage(this, base::as_byte_span(json));

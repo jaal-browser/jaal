@@ -498,20 +498,34 @@ void VaultTab::WebContentsDestroyed() {
 
 namespace {
 
-// A name's lowercase ASCII words, so "pin" doesn't match "Shipping".
+// A name's lowercase ASCII words, so "pin" doesn't match "Shipping". A
+// capital after a lowercase letter starts a word ("otpCode"), and trailing
+// digits go ("Password2").
 std::vector<std::string> NameWords(std::string_view name) {
   std::vector<std::string> words;
   std::string word;
+  char previous = 0;
+  const auto end_word = [&] {
+    while (word.size() > 1 && base::IsAsciiDigit(word.back()) &&
+           base::IsAsciiAlpha(word[word.size() - 2])) {
+      word.pop_back();
+    }
+    words.push_back(std::move(word));
+    word.clear();
+  };
   for (const char c : name) {
+    if (!word.empty() && base::IsAsciiUpper(c) && base::IsAsciiLower(previous)) {
+      end_word();
+    }
+    previous = c;
     if (base::IsAsciiAlpha(c) || base::IsAsciiDigit(c)) {
       word += base::ToLowerASCII(c);
     } else if (!word.empty()) {
-      words.push_back(std::move(word));
-      word.clear();
+      end_word();
     }
   }
   if (!word.empty()) {
-    words.push_back(std::move(word));
+    end_word();
   }
   return words;
 }
@@ -562,7 +576,8 @@ bool IsSecretField(const base::DictValue& node) {
       return true;
     }
   }
-  if (has({"one", "time"}) || has({"verification", "code"}) ||
+  if (has({"one", "time", "code"}) || has({"one", "time", "password"}) ||
+      has({"one", "time", "passcode"}) || has({"verification", "code"}) ||
       has({"security", "code"}) || has({"card", "number"})) {
     return true;
   }

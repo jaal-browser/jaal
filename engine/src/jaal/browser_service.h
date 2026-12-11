@@ -68,7 +68,13 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   // JAAL_OK while `epoch` is the live lease.
   jaal_status CheckLease(uint64_t epoch) const;
   // The navigation throttle stopped a frame from loading a non-web URL.
-  void NoteBlockedNavigation(std::string_view scheme) { blocked_scheme_ = scheme; }
+  void NoteBlockedNavigation(std::string_view scheme) {
+    if (!actions_.empty()) {
+      blocked_scheme_ = scheme;
+    }
+  }
+  // The request guard stopped guarding; the lease ends on the next task.
+  void GuardFailed();
 
  private:
   friend class content::WebContentsUserData<BrowserService>;
@@ -117,6 +123,7 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
                            bool started_from_context_menu,
                            bool renderer_initiated) override;
   void DidRedirectNavigation(content::NavigationHandle* navigation) override;
+  void DidUpdateAudioMutingState(bool muted) override;
   void DidFinishNavigation(content::NavigationHandle* navigation) override;
   void PrimaryPageChanged(content::Page& page) override;
   void DidGetUserInteraction(const blink::WebInputEvent& event) override;
@@ -186,11 +193,13 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void ForgetOldRequests();
   // A thread's lease follows its page to another site: same epoch, new
   // origin and request guard.
-  void Rescope(const GURL& url);
+  void Rescope(const url::Origin& origin);
   // The lease is fine except that its new request guard is still attaching.
   bool GuardStarting(uint64_t epoch) const;
   void ReadMutations();
   void ReadSecretNames();
+  // A text field's value also sits in its StaticText children.
+  static void HideSecretText(Tree& tree);
   void OnSecretNames(uint64_t document, base::Value names);
   void OnMutations(uint64_t document, base::Value count);
   void StartQuietWait();
@@ -204,6 +213,7 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   bool paused_ = false;
   // Start muted the tab, which EndLease undoes.
   bool muted_for_lease_ = false;
+  bool setting_mute_ = false;
   bool ax_enabled_ = false;
   url::Origin origin_;
   LeaseEvent lease_event_;

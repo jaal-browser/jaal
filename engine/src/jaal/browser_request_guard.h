@@ -53,6 +53,8 @@ class BrowserRequestGuard : public content::DevToolsAgentHostClient,
   void DenyHeldRequests();
 
  private:
+  // Marks the guard failed and tells the service, which ends the lease.
+  void Fail();
   struct Target {
     scoped_refptr<content::DevToolsAgentHost> host;
     int enable_id = 0;

@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "base/auto_reset.h"
 #include "base/functional/bind.h"
 #include "base/json/json_writer.h"
 #include "base/task/bind_post_task.h"
@@ -85,6 +86,11 @@ jaal_status BrowserService::Pause(uint64_t epoch) {
     return JAAL_OK;
   }
   paused_ = true;
+  // The user takes over, and may need to hear the page (an audio CAPTCHA).
+  if (std::exchange(muted_for_lease_, false)) {
+    base::AutoReset<bool> setting(&setting_mute_, true);
+    web_contents()->SetAudioMuted(false);
+  }
   UpdateOverlay();
   InvalidateRefs();
   changed_fields_.clear();

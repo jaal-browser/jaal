@@ -26,7 +26,7 @@ const fixture = Bun.serve({
       posts.push(new URLSearchParams(await request.text()));
       return new Response(null, { status: 303, headers: { location: "/home" } });
     }
-    if (path !== "/home") signInLoads += 1;
+    if (path === "/login") signInLoads += 1;
     const page = path === "/home"
       ? `<title>Fixture home</title><h1>Signed in to the fixture</h1>
          <a href="#" onclick="history.back(); return false">Back to sign-in</a>`

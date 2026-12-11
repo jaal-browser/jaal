@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
@@ -58,12 +59,13 @@ constexpr std::u16string_view kReadSecretNames = uR"JS((() => {
   for (const control of Array.from(document.querySelectorAll('input')).slice(0, 512)) {
     if (control.type !== 'password' && !/(?:^|\s)(?:one-time-code|current-password|new-password|cc-number|cc-csc)(?:$|\s)/i
         .test(control.getAttribute('autocomplete') || '')) continue;
-    const labels = Array.from(control.labels ?? [], (item) => item.textContent);
-    for (const name of [labels.join(' '), ...labels, control.ariaLabel, control.placeholder,
+    // innerText leaves out hidden text, as the accessible name does.
+    const labels = Array.from(control.labels ?? [], (item) => item.innerText);
+    const found = [labels.join(' '), ...labels, control.ariaLabel, control.placeholder,
         control.title, control.name, control.id, (control.getAttribute('aria-labelledby') || '')
-          .split(/\s+/).map((id) => document.getElementById(id)?.textContent || '').join(' ')]) {
-      if (text(name)) names.add(text(name));
-    }
+          .split(/\s+/).map((id) => document.getElementById(id)?.textContent || '').join(' ')]
+      .map(text).filter(Boolean);
+    for (const name of found.length ? found : ['']) names.add(name);
   }
   return Array.from(names).slice(0, 256);
 })())JS";
@@ -318,6 +320,54 @@ void BrowserService::OnSecretNames(uint64_t document, base::Value names) {
   ReadTree();
 }
 
+void BrowserService::HideSecretText(Tree& tree) {
+  std::vector<std::string> secret;
+  for (const auto& [ref, node] : tree.nodes) {
+    if (node.json.FindBool("secret").value_or(false)) {
+      secret.push_back(ref);
+    }
+  }
+  while (!secret.empty()) {
+    const std::string ref = std::move(secret.back());
+    secret.pop_back();
+    const auto* children = tree.nodes.at(ref).json.FindList("children");
+    if (!children) {
+      continue;
+    }
+    for (const auto& child : *children) {
+      const auto* child_ref = child.GetIfString();
+      const auto found = child_ref ? tree.nodes.find(*child_ref) : tree.nodes.end();
+      if (found != tree.nodes.end()) {
+        found->second.json.Remove("name");
+        found->second.json.Remove("value");
+        secret.push_back(found->first);
+      }
+    }
+  }
+}
+
+void BrowserService::GuardFailed() {
+  // The guard can fail inside DevTools' detach loop, which must not see the
+  // guard destroyed.
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<BrowserService> service, uint64_t epoch) {
+            if (service && epoch && service->epoch_ == epoch &&
+                service->request_guard_ && service->request_guard_->Failed()) {
+              service->EndLease(JAAL_ERR_DENIED);
+            }
+          },
+          approval_weak_factory_.GetWeakPtr(), epoch_));
+}
+
+void BrowserService::DidUpdateAudioMutingState(bool muted) {
+  // The user muted or unmuted the tab; EndLease leaves it as they set it.
+  if (!setting_mute_) {
+    muted_for_lease_ = false;
+  }
+}
+
 void BrowserService::OnMutations(uint64_t document, base::Value count) {
   if (actions_.empty()) {
     return;
@@ -345,7 +395,7 @@ void BrowserService::OnMutations(uint64_t document, base::Value count) {
                 base::BindOnce(&BrowserService::ReadTree, base::Unretained(this)));
 }
 
-void BrowserService::Rescope(const GURL& url) {
+void BrowserService::Rescope(const url::Origin& origin) {
   // The rest of the batch named refs on the old page.
   if (!actions_.empty()) {
     FinishBatch("site_changed");
@@ -354,7 +404,7 @@ void BrowserService::Rescope(const GURL& url) {
     ResolveApproval(epoch_, approvals_.begin()->first, false);
   }
   leaving_ = false;
-  origin_ = url::Origin::Create(url);
+  origin_ = origin;
   // A guard holds writes to one site, so the new site gets its own. Until it
   // is ready, CheckLease refuses actions and reads wait (GuardStarting).
   request_guard_.reset();

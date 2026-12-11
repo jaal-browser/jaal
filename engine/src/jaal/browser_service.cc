@@ -6,6 +6,7 @@
 #include <optional>
 #include <utility>
 
+#include "base/auto_reset.h"
 #include "base/check.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
@@ -113,8 +114,10 @@ jaal_status BrowserService::Start(uint64_t epoch,
   SendAside(kFocusEmulation, base::DictValue().Set("enabled", true));
   muted_for_lease_ = !web_contents()->IsAudioMuted() &&
                      !web_contents()->IsCurrentlyAudible();
-  web_contents()->SetAudioMuted(web_contents()->IsAudioMuted() ||
-                                muted_for_lease_);
+  if (muted_for_lease_) {
+    base::AutoReset<bool> setting(&setting_mute_, true);
+    web_contents()->SetAudioMuted(true);
+  }
   epoch_ = epoch;
   lease_event_ = std::move(event);
   approval_event_ = std::move(approval_event);
@@ -355,6 +358,7 @@ void BrowserService::Finish(jaal_status status, base::DictValue result) {
   timeout_.Stop();
   settle_.Stop();
   protocol_reply_.Reset();
+  secrets_document_.reset();
   actions_.clear();
   commands_.clear();
   action_index_ = 0;
@@ -433,6 +437,7 @@ void BrowserService::EndLease(jaal_status status) {
   }
   epoch_ = 0;
   if (std::exchange(muted_for_lease_, false)) {
+    base::AutoReset<bool> setting(&setting_mute_, true);
     web_contents()->SetAudioMuted(false);
   }
   overlay_.reset();
@@ -523,9 +528,13 @@ void BrowserService::PrimaryPageChanged(content::Page& page) {
       return;
     }
     initial_url_ = GURL();
+    // An error page or a sandboxed document commits with an opaque origin,
+    // which no guard can hold.
+    auto* frame = web_contents()->GetPrimaryMainFrame();
     if (!Allows(current) && approval_event_ && !paused_ &&
-        LeasableUrl(current)) {
-      Rescope(current);
+        LeasableUrl(current) && !frame->IsErrorDocument() &&
+        !frame->GetLastCommittedOrigin().opaque()) {
+      Rescope(frame->GetLastCommittedOrigin());
     } else if (!Allows(current)) {
       EndLease(JAAL_ERR_DENIED);
     } else if (paused_) {
@@ -676,9 +685,10 @@ BrowserService::Tree BrowserService::MakeTree(
     // whoever filled it: the vault, the user during a takeover or another
     // password manager. Codex redacts the same way.
     const auto label = Text(json, "name");
+    const auto role = Text(json, "role");
     if (IsSecretField(json) ||
-        (json.Find("value") && (secret_names_.contains(label) ||
-                                (label.empty() && !secret_names_.empty())))) {
+        ((role == "textbox" || role == "searchbox") && json.Find("value") &&
+         secret_names_.contains(label))) {
       json.Remove("value");
       json.Set("secret", true);
     }
@@ -724,6 +734,7 @@ BrowserService::Tree BrowserService::MakeTree(
     }
     next.nodes.at(ref->second).json.Set("children", std::move(children));
   }
+  HideSecretText(next);
   return next;
 }
 

@@ -153,15 +153,13 @@ class BrowserApprovalNavigation : public content::NavigationThrottle {
     if (!service || !service->RequiresApproval()) {
       return PROCEED;
     }
-    // Codex's scheme rule: a leased tab's frames load only the web. Frames
-    // may also hold data:, blob: and srcdoc documents.
+    // Codex's scheme rule: a leased tab's page loads only the web. Frames are
+    // left alone: Chrome already keeps file: and chrome: out of web pages,
+    // and the PDF viewer is a chrome-extension: frame.
     const GURL& url = navigation.GetURL();
-    const bool web =
-        url.SchemeIsHTTPOrHTTPS() || url.IsAboutBlank() ||
-        (!navigation.IsInMainFrame() &&
-         (url.SchemeIs(url::kDataScheme) || url.SchemeIsBlob() ||
-          url.IsAboutSrcdoc()));
-    if (!web || (url.SchemeIsHTTPOrHTTPS() && !AgentMayAttachToURL(url, false))) {
+    const bool web = url.SchemeIsHTTPOrHTTPS() || url.IsAboutBlank();
+    if (navigation.IsInMainFrame() &&
+        (!web || (url.SchemeIsHTTPOrHTTPS() && !AgentMayAttachToURL(url, false)))) {
       service->NoteBlockedNavigation(url.scheme());
       return {CANCEL, net::ERR_BLOCKED_BY_CLIENT};
     }

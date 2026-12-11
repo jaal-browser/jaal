@@ -20,8 +20,6 @@ use crate::vault::{self, Entry, Kind, Plan, Policy, Request, Scope, Status, stat
 #[derive(Clone)]
 pub(crate) struct PendingSignIn {
     pub agent: String,
-    /// The site's favicon, when the profile has one.
-    pub icon: Option<std::sync::Arc<gpui::RenderImage>>,
     pub origin: String,
     /// The logins the user may pick, allowed ones first.
     pub accounts: Vec<VaultAccount>,
@@ -207,11 +205,9 @@ impl Shell {
                     .collect();
                 let entry = self.vault_entry(Kind::Asked, &agent, &found.origin, &thread);
                 self.thread_browser.vault.record(entry);
-                let icon = self.favicons.image(&format!("{}/", found.origin));
                 if let Some(owned) = self.thread_browser.tabs.get_mut(&tab) {
                     owned.sign_in = Some(PendingSignIn {
                         agent,
-                        icon,
                         origin: found.origin,
                         accounts,
                         field: found.field,

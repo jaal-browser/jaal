@@ -136,7 +136,6 @@ impl Shell {
                 };
                 agent.sign_in = Some(crate::shell::vault_ops::PendingSignIn {
                     agent: "Sol".into(),
-                    icon: self.favicons.image(site),
                     origin: site.trim_end_matches('/').into(),
                     accounts: vec![
                         account("maya23@olin.edu", "Used here this morning"),

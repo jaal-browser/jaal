@@ -179,7 +179,7 @@ const ingest = jsonLines((request) => {
           JSON.stringify(pages.length === 1 ? pages[0] : pages)
         : text;
       // The exact text the provider gets, for "Sent to <model>" under the reply.
-      const sent = { model: model ?? "", text: prompt, pages: pages.map(({ title, url }) => ({ title, url })) };
+      const sent = { model: model ?? "", effort, text: prompt, pages: pages.map(({ title, url }) => ({ title, url })) };
       const thread = store.begin(threadId, space, runId, text, providerId, sent);
       if (thread.created && isTitleJob(titleJob)) nameThread(threadId, text, titleJob);
       const run: Run = { runId, browserCalls: new Map() };

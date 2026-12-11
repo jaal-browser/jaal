@@ -1,5 +1,6 @@
 mod address;
 pub(super) mod agent_rows;
+pub(super) mod asks;
 #[cfg(feature = "mock")]
 mod demo;
 mod prompt;
@@ -438,6 +439,7 @@ impl Shell {
 
     pub(super) fn update_thread(&self, cx: &mut Context<Self>) {
         if let (Some(view), Some(thread)) = (&self.thread_view, &self.selected_thread) {
+            self.take_ask_pictures(&thread.id, cx);
             let mut transcript = self.ai.transcript(&thread.id);
             transcript.browser = self.browser_thread_tabs(&thread.id);
             transcript.browser_step = self.browser_thread_step(&thread.id);
@@ -471,6 +473,7 @@ impl Shell {
                 title,
                 favicons: self.favicons.clone(),
                 queued: self.ai.queued.get(&thread.id).cloned(),
+                who: self.model_short_name(thread),
             };
             let entity = view.entity.clone();
             cx.defer(move |cx| {

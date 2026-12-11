@@ -12,7 +12,7 @@ use super::*;
 use crate::shell::sidebar_view::ROW;
 use crate::theme::{Theme, radius, size};
 use crate::thread_browser_view::{TabWork, fixture_target};
-use crate::{icons, motion};
+use crate::{icons, motion, ui};
 
 const CHILD_ROW: f32 = 32.;
 const CHILD_GAP: f32 = 2.;
@@ -38,6 +38,8 @@ pub(in crate::shell) struct ThreadGroups {
     /// The tab each thread's agent acted in last. Between two calls the agent
     /// is in no tab, and the mark stays where it was instead of blinking.
     here: RefCell<HashMap<String, Tab>>,
+    /// What each tab looked like when its agent asked for an approval.
+    pub(in crate::shell) pictures: super::asks::Pictures,
     /// A task is redrawing the sidebar for a fold or a spinner.
     ticking: Cell<bool>,
 }
@@ -233,7 +235,7 @@ impl Shell {
             .as_ref()
             .is_some_and(|selected| selected.id == id);
         let status = match self.thread_status(&id) {
-            Status::NeedsYou => Some(needs_you(theme)),
+            Status::NeedsYou => Some(ui::needs_you(theme).into_any_element()),
             Status::Working => Some(spinner(theme)),
             Status::Idle => None,
         };
@@ -377,6 +379,10 @@ impl Shell {
                         .and_then(|row| row.favicon.as_ref().map(|(_, image)| image.clone()))
                         .or_else(|| page.and_then(|(url, _)| self.favicons.image(url))),
                     paused: owned.paused,
+                    picture: owned
+                        .approvals
+                        .first()
+                        .and_then(|request| self.drag.thread_groups.pictures.of(request)),
                     approvals: owned.approvals.clone(),
                     sign_in: owned.sign_in.clone(),
                 })
@@ -427,7 +433,7 @@ impl Shell {
     /// GPT-6.2-Sol. Without the provider list, the lab's name. A thread
     /// that has run names its own model; before that, its space's or
     /// Settings' pick for the provider.
-    fn model_short_name(&self, thread: &Thread) -> String {
+    pub(super) fn model_short_name(&self, thread: &Thread) -> String {
         let provider = thread.provider.as_str();
         let chosen = if thread.model.is_empty() {
             self.settings
@@ -506,7 +512,7 @@ impl Shell {
                     .text_color(theme.ink_3)
                     .child(status)
             }))
-            .when(waits, |row| row.child(needs_you(theme)))
+            .when(waits, |row| row.child(ui::needs_you(theme)))
             .children(who.filter(|_| status.is_none() && !waits).map(|who| {
                 div()
                     .flex_none()
@@ -615,28 +621,6 @@ fn elbow(theme: &Theme) -> impl IntoElement {
         .w(px(RAIL_TO_ROW - 1.))
         .h(px(RAIL_WIDTH))
         .bg(theme.line_strong)
-}
-
-fn needs_you(theme: &Theme) -> AnyElement {
-    div()
-        .size(px(18.))
-        .flex_none()
-        .rounded_full()
-        .bg(theme.accent_fill)
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            div()
-                .size(px(12.))
-                .rounded_full()
-                .bg(theme.raised)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(div().size(px(8.)).rounded_full().bg(theme.accent)),
-        )
-        .into_any_element()
 }
 
 /// A ring with a turning arc, turned by the clock as `keep_ticking` redraws.

@@ -34,6 +34,7 @@
 //!   UI settings used by `engine/scripts/bench.ts`.
 
 mod ai;
+mod ask;
 mod bar_model;
 #[cfg(target_os = "windows")]
 mod browser_service_check;

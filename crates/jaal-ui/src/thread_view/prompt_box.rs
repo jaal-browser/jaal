@@ -372,12 +372,7 @@ impl ThreadView {
         cx.stop_propagation();
     }
 
-    pub(super) fn render_prompt_box(
-        &self,
-        hero: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn render_prompt_box(&self, hero: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.theme;
         // Under a conversation a list opens as a drawer on the box's top
         // edge, the box's width, as T3 Code's does; the picker keeps its

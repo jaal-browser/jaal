@@ -13,6 +13,7 @@ use gpui::{
     SharedString, Subscription, WeakEntity, Window, WindowHandle, div, prelude::*, px,
 };
 
+mod ask;
 mod controls;
 mod conversation;
 mod mention;
@@ -55,6 +56,8 @@ pub(crate) struct ThreadUpdate {
     pub favicons: Favicons,
     /// Follow-ups waiting for this thread's Claude turn to end.
     pub queued: Option<Queued>,
+    /// The agent as the user knows it, such as "Sol".
+    pub who: String,
 }
 
 /// How a page opens: on a thread that has run, or on a new one.
@@ -87,8 +90,9 @@ pub(crate) struct ThreadView {
     offered: Option<Attachment>,
     started: bool,
     scroll: ScrollHandle,
-    /// A sign-in card just arrived; scroll its header into view.
-    reveal_sign_in: bool,
+    /// What the agent waits on the user for, in the prompt box's place.
+    asking: ask::Asking,
+    who: String,
     request_error: Option<String>,
     can_reply: bool,
     expanded_rewind: HashSet<usize>,
@@ -201,7 +205,8 @@ impl ThreadView {
             offered,
             started,
             scroll: ScrollHandle::new(),
-            reveal_sign_in: false,
+            asking: ask::Asking::default(),
+            who: String::new(),
             _prompt_events,
             transcript: Transcript::default(),
             request_error: None,
@@ -223,14 +228,9 @@ impl ThreadView {
             title,
             favicons,
             queued,
+            who,
         } = update;
-        let signing_in =
-            |transcript: &Transcript| transcript.browser.iter().any(|work| work.sign_in.is_some());
-        // A waiting sign-in holds the scroll at its card instead of
-        // following new output to the bottom.
-        if signing_in(&transcript) {
-            self.reveal_sign_in |= !signing_in(&self.transcript);
-        } else if self.scroll.max_offset().height + self.scroll.offset().y <= px(32.) {
+        if self.scroll.max_offset().height + self.scroll.offset().y <= px(32.) {
             self.scroll.scroll_to_bottom();
         }
         self.started |= !transcript.turns.is_empty() || !transcript.status.is_empty();
@@ -247,6 +247,8 @@ impl ThreadView {
         self.context = context;
         self.favicons = favicons;
         self.queued = queued;
+        self.who = who;
+        self.sync_ask();
         self.sync_instances();
         // A page opened before the accounts were known may have picked one
         // that isn't signed in.
@@ -260,12 +262,14 @@ impl ThreadView {
         if !running && self.queued.is_some() {
             self.settle_queue(cx);
         }
-        self.prompt.update(cx, |input, cx| {
-            input.set_placeholder(
-                placeholder(self.started, running, &self.thread.provider),
-                cx,
-            );
-        });
+        let words: SharedString = match self.waiting().first() {
+            Some(ask) if ask.takes_words() => {
+                format!("Or tell {} what to do instead", self.who).into()
+            }
+            _ => placeholder(self.started, running, &self.thread.provider).into(),
+        };
+        self.prompt
+            .update(cx, |input, cx| input.set_placeholder(words, cx));
         cx.notify();
     }
 
@@ -328,6 +332,9 @@ impl ThreadView {
         if let Some(Menu::Slash(slash)) = &self.menu {
             let selected = slash.selected;
             return self.pick_slash(selected, window, cx);
+        }
+        if self.menu.is_none() && self.submit_to_ask(window, cx) {
+            return;
         }
         let input = self.prompt.read(cx);
         if self.menu.is_some() || !self.can_compose() || input.is_empty() {
@@ -435,7 +442,7 @@ impl ThreadView {
             )
     }
 
-    fn render_hero(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_hero(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.theme;
         div()
             .flex_1()
@@ -457,7 +464,7 @@ impl ThreadView {
                     .child("The agent works in its own tabs under this thread and asks before it sends or buys anything."),
             )
             .child(if self.can_compose() {
-                self.render_prompt_box(true, window, cx)
+                self.render_prompt_box(true, cx)
             } else {
                 div().text_color(theme.ink_3).child("AI is off").into_any_element()
             })
@@ -484,7 +491,7 @@ impl ThreadView {
 }
 
 impl Render for ThreadView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = div()
             .size_full()
             .relative()
@@ -505,9 +512,9 @@ impl Render for ThreadView {
             .on_key_down(cx.listener(Self::page_key))
             .child(crate::overlay::body("ai-thread", 0., 0.));
         let page = if self.started {
-            page.child(self.render_conversation(window, cx))
+            page.child(self.render_conversation(cx))
         } else {
-            page.child(self.render_hero(window, cx))
+            page.child(self.render_hero(cx))
         };
         page.child(self.render_close(cx))
     }

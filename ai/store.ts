@@ -4,7 +4,7 @@ import type { ProviderEvent } from "./provider";
 type Thread = { id: string; provider: string; native_id: string | null };
 
 /** What left the device for one run: the exact text, and the pages it carried. */
-export type Sent = { model: string; text: string; pages: { title: string; url: string }[] };
+export type Sent = { model: string; effort?: string; text: string; pages: { title: string; url: string }[] };
 
 export class Store {
   readonly db: Database;

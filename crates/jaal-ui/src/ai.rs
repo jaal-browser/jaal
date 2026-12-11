@@ -154,6 +154,8 @@ pub(crate) struct Step {
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
 pub(crate) struct Sent {
     pub model: String,
+    /// None on runs from before it was kept, and for models without levels.
+    pub effort: Option<String>,
     pub text: String,
     pub pages: Vec<SentPage>,
 }

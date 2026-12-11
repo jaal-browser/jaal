@@ -112,9 +112,9 @@ impl PromptInput {
         cx.notify();
     }
 
-    pub fn set_placeholder(&mut self, placeholder: &'static str, cx: &mut Context<Self>) {
+    pub fn set_placeholder(&mut self, placeholder: SharedString, cx: &mut Context<Self>) {
         if self.placeholder != placeholder {
-            self.placeholder = placeholder.into();
+            self.placeholder = placeholder;
             cx.notify();
         }
     }

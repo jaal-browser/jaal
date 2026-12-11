@@ -6,8 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::*;
 
-/// Lanes are the scroll's direct children, so a new sign-in card can be
-/// scrolled to with its header in view.
+/// One child of the scroll, on the reading column.
 fn lane() -> gpui::Div {
     div()
         .w_full()
@@ -150,60 +149,24 @@ impl ThreadView {
     }
 
     /// The scroll's children, each one lane of the reading column.
-    fn lanes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let theme = self.theme.clone();
+    fn lanes(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = &self.theme;
         let count = self.transcript.turns.len();
         let turns: Vec<AnyElement> = self
             .transcript
             .turns
-            .clone()
             .iter()
             .enumerate()
             .map(|(index, turn)| self.turn(index, turn, index + 1 == count, cx))
             .collect();
-        let approvals: Vec<AnyElement> = if self.can_reply {
-            (0..self.transcript.approvals.len())
-                .map(|index| self.approval(index, cx))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let has_history = !turns.is_empty() || !approvals.is_empty();
-        // The tabs the agent drives, under the latest turn. A4c's live view
-        // replaces these rows here.
-        let work = crate::thread_browser_view::work_rows(
-            &self.transcript.browser,
-            &self.thread.id,
-            &self.shell,
-            &theme,
-        );
-        // GPUI measures "top of item" against the scroll's bounds from the
-        // last frame, which are empty on the thread's first frame; scrolling
-        // then would land at the bottom. Wait a frame for real bounds.
-        if self.reveal_sign_in && !work.is_empty() {
-            if self.scroll.bounds().size.height > px(0.) {
-                self.reveal_sign_in = false;
-                self.scroll.scroll_to_top_of_item(usize::from(has_history));
-            } else {
-                window.request_animation_frame();
-            }
-        }
         let opening = count == 0 && self.request_error.is_none();
         let error = self
             .request_error
             .clone()
             .filter(|_| self.transcript.error.is_none());
         let mut lanes = Vec::new();
-        if has_history {
-            lanes.push(
-                lane()
-                    .children(turns)
-                    .children(approvals)
-                    .into_any_element(),
-            );
-        }
-        if !work.is_empty() {
-            lanes.push(lane().gap(px(space::S3)).children(work).into_any_element());
+        if !turns.is_empty() {
+            lanes.push(lane().children(turns).into_any_element());
         }
         if opening || error.is_some() {
             lanes.push(
@@ -214,6 +177,7 @@ impl ThreadView {
                             "Thinking",
                             None,
                             "running",
+                            false,
                             cx,
                         ))
                     })
@@ -263,7 +227,7 @@ impl ThreadView {
             .into_any_element()
     }
 
-    fn render_footer(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_footer(&self, cx: &mut Context<Self>) -> AnyElement {
         if !self.can_compose() {
             return self.read_only_footer(cx);
         }
@@ -277,7 +241,7 @@ impl ThreadView {
             .items_center()
             .gap(px(space::S2))
             .children(self.render_queue(cx))
-            .child(self.render_prompt_box(false, window, cx))
+            .child(self.render_prompt_box(false, cx))
             .into_any_element()
     }
 
@@ -402,12 +366,8 @@ impl ThreadView {
         cx.notify();
     }
 
-    pub(super) fn render_conversation(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let lanes = self.lanes(window, cx);
+    pub(super) fn render_conversation(&self, cx: &mut Context<Self>) -> AnyElement {
+        let lanes = self.lanes(cx);
         div()
             .flex_1()
             .min_h_0()
@@ -429,7 +389,7 @@ impl ThreadView {
                     .gap(px(space::S8))
                     .children(lanes),
             )
-            .child(self.render_footer(window, cx))
+            .child(self.render_footer(cx))
             .into_any_element()
     }
 }

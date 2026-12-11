@@ -3,7 +3,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EXE, children, devToolsFlag, devToolsHttp, finish, inBackground, profileDir,
+  EXE, children, devToolsFlag, devToolsHttp, finish, inBackground, openLibraryFromPeek, profileDir,
   ps, readLog, record, sharedOverlayRequested, sharedRegion, sleep, stopTree,
   topLevel, waitFor, watchForeground,
 } from "./accept";
@@ -116,7 +116,9 @@ async function check(theme: "light" | "dark") {
     );
     record(`pinned close (${theme}): X removes the pin and adds the page to the Library`, task.title === "Pinned page", task.title);
 
+    // The Library button opens the peek; its Open Library opens the Library.
     click(30, Number(size[1]) - 21);
+    await openLibraryFromPeek(main.hwnd, log, Number(size[2]), shared);
     const library = await waitFor("Library pane", 5_000, () =>
       shared ? sharedRegion(main.hwnd, log, "library") : views().find((view) => view.hwnd !== side.hwnd && view.rect.left >= side.rect.right - 2),
     );

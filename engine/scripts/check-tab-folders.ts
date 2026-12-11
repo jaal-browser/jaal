@@ -2,7 +2,8 @@
 // another tab's middle makes a folder holding both, in light and dark. The
 // fourth Today tab is carried onto the third, held there past the hold time,
 // and let go: a new folder at the end of the pinned list holds the third tab
-// and then the fourth, and Today keeps the other two. The drag is filmed, and
+// and then the fourth, and Today keeps the others. The fifth, below them both,
+// shows how the rows under a new folder move. The drag is filmed, and
 // screenshots show the armed row and the new folder.
 //
 // The profile is the sidebar-drag check's: one favorite and a closed folder,
@@ -23,7 +24,7 @@ const server = Bun.serve({
   },
 });
 const page = (name: string) => new URL(`/${name}`, server.url).href;
-const TODAY = ["a", "b", "c", "d"].map(page);
+const TODAY = ["a", "b", "c", "d", "e"].map(page);
 const root = profileDir("engine-tab-folders", "check");
 
 type Node = { kind: "item" | "folder"; id: number; url?: string; title: string; children?: Node[] };
@@ -85,7 +86,7 @@ async function check(theme: "light" | "dark") {
         .sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0].hwnd;
     const px = (v: number) => Math.round(v * scale);
     const screenshot = (what: string) => ps("print", hwnd(), join(root, `${what}-${theme}.png`));
-    await waitFor("the four tabs", 30_000, () => (readLog(log).match(/TabInserted/g) ?? []).length >= 4);
+    await waitFor("the tabs", 30_000, () => (readLog(log).match(/TabInserted/g) ?? []).length >= TODAY.length);
     await sleep(3000);
 
     // d onto c's middle, held well past the hold time, then let go, filmed

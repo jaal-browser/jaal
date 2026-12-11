@@ -100,9 +100,10 @@ jaal_status VaultAuthenticate(Profile* profile,
                               std::u16string reason,
                               base::OnceCallback<void(bool)> reply);
 
-// A snapshot node that may hold a password or a one-time code: masked
-// bullets in its value, or a name that says so. The UI masks the same fields
-// again (crates/jaal-ui/src/vault/seal.rs).
+// A snapshot node that may hold a password, a one-time code or a card
+// number: masked bullets in its value, a name with one of those words, or a
+// value that passes the card check. Every snapshot masks these; the UI masks
+// the vault's fields again while sealed (crates/jaal-ui/src/vault/seal.rs).
 bool IsSecretField(const base::DictValue& node);
 
 // The call table's vault entries (engine_vault.cc).

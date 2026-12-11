@@ -217,6 +217,8 @@ typedef struct jaal_event {
   // JAAL_EVENT_CLOSE_WITH_DOWNLOADS: how many downloads would be cancelled.
   int32_t download_count;
   // ABI 1.16. The 64-bit field starts after the 1.15 struct and its padding.
+  // ABI 1.30: on JAAL_EVENT_TAB_INSERTED, the lease of the tab whose page
+  // opened this one (a link with a target, window.open), or 0.
   uint64_t lease_epoch;
   // Added in 1.17. JAAL_EVENT_PAGE_FAVICON: PNG bytes borrowed until the
   // callback returns, or null and size 0 when the profile has no icon.

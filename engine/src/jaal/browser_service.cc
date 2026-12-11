@@ -622,6 +622,11 @@ void BrowserService::ReadTree() {
     ReadMutations();
     return;
   }
+  if (secrets_document_ != document_) {
+    ReadSecretNames();
+    return;
+  }
+  secrets_document_.reset();
   Send(kReadAX, {},
        base::BindOnce(&BrowserService::OnTree, base::Unretained(this),
                       document_));
@@ -630,8 +635,6 @@ void BrowserService::ReadTree() {
 BrowserService::Tree BrowserService::MakeTree(
     const base::ListValue& ax_nodes) const {
   Tree next;
-  // While the vault's fill is on the page, secret fields lose their value.
-  const bool sealed = VaultTab::IsSealed(web_contents());
   for (const auto& item : ax_nodes) {
     const auto* ax = item.GetIfDict();
     if (!ax || Text(*ax, "nodeId").empty()) {
@@ -658,7 +661,13 @@ BrowserService::Tree BrowserService::MakeTree(
         json.Set("value", value->Clone());
       }
     }
-    if (sealed && IsSecretField(json)) {
+    // A password, one-time code or card field loses its value in every read,
+    // whoever filled it: the vault, the user during a takeover or another
+    // password manager. Codex redacts the same way.
+    const auto label = Text(json, "name");
+    if (IsSecretField(json) ||
+        (json.Find("value") && (secret_names_.contains(label) ||
+                                (label.empty() && !secret_names_.empty())))) {
       json.Remove("value");
       json.Set("secret", true);
     }

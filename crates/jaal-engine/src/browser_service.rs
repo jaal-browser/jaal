@@ -4,6 +4,7 @@ use serde_json::Value;
 pub(crate) const ABI_MINOR: u32 = 16;
 pub(crate) const GUARDED_ABI_MINOR: u32 = 21;
 pub(crate) const LIVE_VIEW_ABI_MINOR: u32 = 27;
+pub(crate) const OPENER_ABI_MINOR: u32 = 30;
 
 /// Colors are ARGB. The engine copies the UTF-8 label before returning.
 #[derive(Debug, Clone, Copy)]

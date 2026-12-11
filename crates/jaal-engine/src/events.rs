@@ -204,6 +204,11 @@ pub(super) unsafe fn event_from_raw_for_abi(
         } else {
             Crash::None
         },
+        opener_lease: (has_lease_epoch
+            && abi_minor >= browser_service::OPENER_ABI_MINOR
+            && field!(kind) == sys::jaal_event_kind::JAAL_EVENT_TAB_INSERTED
+            && field!(lease_epoch) != 0)
+            .then(|| field!(lease_epoch)),
     };
     match field!(kind) {
         sys::jaal_event_kind::JAAL_EVENT_STARTED => Event::Started,

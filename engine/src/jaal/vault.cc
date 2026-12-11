@@ -1,8 +1,12 @@
 #include "jaal/vault.h"
 
+#include <algorithm>
+#include <initializer_list>
 #include <map>
 #include <memory>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "base/barrier_closure.h"
 #include "base/json/json_writer.h"
@@ -481,6 +485,49 @@ void VaultTab::WebContentsDestroyed() {
   Answer("needs_user");
 }
 
+namespace {
+
+// A name's lowercase ASCII words, so "pin" doesn't match "Shipping".
+std::vector<std::string> NameWords(std::string_view name) {
+  std::vector<std::string> words;
+  std::string word;
+  for (const char c : name) {
+    if (base::IsAsciiAlpha(c) || base::IsAsciiDigit(c)) {
+      word += base::ToLowerASCII(c);
+    } else if (!word.empty()) {
+      words.push_back(std::move(word));
+      word.clear();
+    }
+  }
+  if (!word.empty()) {
+    words.push_back(std::move(word));
+  }
+  return words;
+}
+
+// 13 to 19 digits, spaces or dashes between, passing the Luhn check, as a
+// card number does.
+bool LooksLikeCardNumber(std::string_view value) {
+  int sum = 0;
+  int digits = 0;
+  for (auto it = value.rbegin(); it != value.rend(); ++it) {
+    if (*it == ' ' || *it == '-') {
+      continue;
+    }
+    if (!base::IsAsciiDigit(*it)) {
+      return false;
+    }
+    int digit = *it - '0';
+    if (digits++ % 2 == 1) {
+      digit = digit * 2 > 9 ? digit * 2 - 9 : digit * 2;
+    }
+    sum += digit;
+  }
+  return digits >= 13 && digits <= 19 && sum % 10 == 0;
+}
+
+}  // namespace
+
 bool IsSecretField(const base::DictValue& node) {
   const std::string* role = node.FindString("role");
   if (!role || (*role != "textbox" && *role != "searchbox")) {
@@ -492,14 +539,30 @@ bool IsSecretField(const base::DictValue& node) {
     return true;
   }
   const std::string* name = node.FindString("name");
-  const std::string lower = name ? base::ToLowerASCII(*name) : std::string();
-  for (const char* word : {"password", "passcode", "one-time", "otp",
-                           "verification code", "security code", "pin"}) {
-    if (lower.find(word) != std::string::npos) {
+  const std::vector<std::string> words =
+      NameWords(name ? *name : std::string_view());
+  const auto has = [&words](std::initializer_list<std::string_view> phrase) {
+    return std::ranges::search(words, phrase).begin() != words.end();
+  };
+  for (const std::string_view word :
+       {"password", "passwords", "passcode", "otp", "pin", "2fa", "mfa", "cvc",
+        "cvv", "csc"}) {
+    if (has({word})) {
       return true;
     }
   }
-  return false;
+  if (has({"one", "time"}) || has({"verification", "code"}) ||
+      has({"security", "code"}) || has({"card", "number"})) {
+    return true;
+  }
+  // Usernames, emails and phone numbers stay readable.
+  for (const std::string_view word :
+       {"user", "username", "email", "phone", "mobile", "tel"}) {
+    if (has({word})) {
+      return false;
+    }
+  }
+  return value && LooksLikeCardNumber(*value);
 }
 
 bool VaultLocked(Profile* profile) {

@@ -157,6 +157,28 @@ fn browser_lease_event_requires_the_abi_and_full_field() {
     }
 }
 
+#[test]
+fn tab_inserted_carries_its_opener_lease_from_abi_1_30() {
+    let tab = Tab(sys::jaal_handle {
+        slot: 4,
+        generation: 1,
+    });
+    let event = sys::jaal_event {
+        struct_size: std::mem::size_of::<sys::jaal_event>() as u32,
+        kind: sys::jaal_event_kind::JAAL_EVENT_TAB_INSERTED,
+        tab: tab.raw(),
+        lease_epoch: 71,
+        ..Default::default()
+    };
+    // SAFETY: the raw test event is fully allocated and has no string pointers.
+    let opener = |abi| match unsafe { event_from_raw_for_abi(&event, abi) } {
+        Event::TabInserted(state) => state.opener_lease,
+        other => panic!("expected TabInserted, got {other:?}"),
+    };
+    assert_eq!(opener(30), Some(71));
+    assert_eq!(opener(29), None);
+}
+
 #[cfg(feature = "mock")]
 #[test]
 fn browser_service_requires_chromium() {

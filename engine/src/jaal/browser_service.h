@@ -63,6 +63,8 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   bool HoldApproval(base::DictValue request, ApprovalDecision decision);
   jaal_status ResolveApproval(uint64_t epoch, std::string_view id,
                               bool approve);
+  // The epoch of the lease whose page opened `contents`, or 0, read once.
+  static uint64_t TakeOpener(content::WebContents* contents);
   // JAAL_OK while `epoch` is the live lease.
   jaal_status CheckLease(uint64_t epoch) const;
   // The navigation throttle stopped a frame from loading a non-web URL.
@@ -106,6 +108,14 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
 
   // content::WebContentsObserver:
   void DidStartNavigation(content::NavigationHandle* navigation) override;
+  void DidOpenRequestedURL(content::WebContents* new_contents,
+                           content::RenderFrameHost* source_render_frame_host,
+                           const GURL& url,
+                           const content::Referrer& referrer,
+                           WindowOpenDisposition disposition,
+                           ui::PageTransition transition,
+                           bool started_from_context_menu,
+                           bool renderer_initiated) override;
   void DidRedirectNavigation(content::NavigationHandle* navigation) override;
   void DidFinishNavigation(content::NavigationHandle* navigation) override;
   void PrimaryPageChanged(content::Page& page) override;
@@ -180,6 +190,8 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   // The lease is fine except that its new request guard is still attaching.
   bool GuardStarting(uint64_t epoch) const;
   void ReadMutations();
+  void ReadSecretNames();
+  void OnSecretNames(uint64_t document, base::Value names);
   void OnMutations(uint64_t document, base::Value count);
   void StartQuietWait();
   bool AwaitingRequests() const;
@@ -253,6 +265,10 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   base::ListValue changed_fields_;
   base::ListValue previous_document_edits_;
   std::set<std::string, std::less<>> sensitive_edit_labels_;
+  // Names of the page's inputs whose type or autocomplete marks a secret,
+  // read before each tree read; the tree has no autocomplete.
+  std::set<std::string, std::less<>> secret_names_;
+  std::optional<uint64_t> secrets_document_;
   base::ListValue paused_navigations_;
   base::ListValue paused_submits_;
   uint32_t edit_count_ = 0;

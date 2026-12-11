@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <string>
 #include <utility>
 
@@ -10,7 +11,12 @@
 #include "base/json/json_writer.h"
 #include "base/task/bind_post_task.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
+#include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/render_frame_host.h"
+#include "base/supports_user_data.h"
+#include "content/public/common/referrer.h"
+#include "ui/base/page_transition_types.h"
+#include "ui/base/window_open_disposition.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "content/public/browser/visibility.h"
 #include "content/public/browser/web_contents.h"
@@ -37,6 +43,29 @@ constexpr auto kSettleTypes =
 // The longest an action waits for its requests, as docs/ai.md decides.
 constexpr auto kRequestBudget = base::Seconds(2);
 constexpr size_t kMaxRequests = 512;
+// User data on a tab a leased page opened: the opener's lease epoch.
+const void* const kOpenerKey = &kOpenerKey;
+struct Opener : base::SupportsUserData::Data {
+  explicit Opener(uint64_t epoch) : epoch(epoch) {}
+  uint64_t epoch;
+};
+// The names the tree may give each secret input, as kReadControls in
+// browser_service_edits.cc lists them.
+constexpr std::u16string_view kReadSecretNames = uR"JS((() => {
+  const names = new Set();
+  const text = (value) => (value || '').replace(/\s+/g, ' ').trim();
+  for (const control of Array.from(document.querySelectorAll('input')).slice(0, 512)) {
+    if (control.type !== 'password' && !/(?:^|\s)(?:one-time-code|current-password|new-password|cc-number|cc-csc)(?:$|\s)/i
+        .test(control.getAttribute('autocomplete') || '')) continue;
+    const labels = Array.from(control.labels ?? [], (item) => item.textContent);
+    for (const name of [labels.join(' '), ...labels, control.ariaLabel, control.placeholder,
+        control.title, control.name, control.id, (control.getAttribute('aria-labelledby') || '')
+          .split(/\s+/).map((id) => document.getElementById(id)?.textContent || '').join(' ')]) {
+      if (text(name)) names.add(text(name));
+    }
+  }
+  return Array.from(names).slice(0, 256);
+})())JS";
 // DOM quiet, as BrowserOS and chrome-devtools-mcp settle: the page counts as
 // settled once its mutation count holds this long, polled this often, within
 // a budget from the action's input. Requests and navigations wait apart.
@@ -253,6 +282,41 @@ void BrowserService::ReadMutations() {
       ISOLATED_WORLD_ID_CHROME_INTERNAL);
 }
 
+void BrowserService::ReadSecretNames() {
+  auto* frame = web_contents()->GetPrimaryMainFrame();
+  if (!frame->IsRenderFrameLive()) {
+    OnSecretNames(document_, base::Value());
+    return;
+  }
+  frame->ExecuteJavaScriptInIsolatedWorld(
+      std::u16string(kReadSecretNames),
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+          base::BindPostTaskToCurrentDefault(
+              base::BindOnce(&BrowserService::OnSecretNames,
+                             weak_factory_.GetWeakPtr(), document_)),
+          base::Value()),
+      ISOLATED_WORLD_ID_CHROME_INTERNAL);
+}
+
+// A page that didn't answer keeps the names it gave last, so a busy
+// renderer can't unmask a field it named before.
+void BrowserService::OnSecretNames(uint64_t document, base::Value names) {
+  if (document != document_) {
+    ReadTree();
+    return;
+  }
+  if (const auto* list = names.GetIfList()) {
+    secret_names_.clear();
+    for (const auto& name : *list) {
+      if (const auto* text = name.GetIfString()) {
+        secret_names_.insert(*text);
+      }
+    }
+  }
+  secrets_document_ = document;
+  ReadTree();
+}
+
 void BrowserService::OnMutations(uint64_t document, base::Value count) {
   if (actions_.empty()) {
     return;
@@ -405,6 +469,32 @@ bool BrowserService::MayReadLocalFiles() {
 }
 bool BrowserService::MayWriteLocalFiles() {
   return false;
+}
+
+// Chromium calls this on the source tab for a link with a target and for
+// window.open before the new tab joins a strip, and engine.cc reads the mark
+// on the tab-inserted event. A tab Chrome opens itself, such as on a middle
+// click, is already in a strip here; marking it would surface on a later
+// move between windows.
+void BrowserService::DidOpenRequestedURL(content::WebContents* new_contents,
+                                         content::RenderFrameHost*,
+                                         const GURL&,
+                                         const content::Referrer&,
+                                         WindowOpenDisposition,
+                                         ui::PageTransition,
+                                         bool,
+                                         bool) {
+  if (epoch_ && !paused_ && new_contents &&
+      !tabs::TabInterface::MaybeGetFromContents(new_contents)) {
+    new_contents->SetUserData(kOpenerKey, std::make_unique<Opener>(epoch_));
+  }
+}
+
+uint64_t BrowserService::TakeOpener(content::WebContents* contents) {
+  auto* opener = static_cast<Opener*>(contents->GetUserData(kOpenerKey));
+  const uint64_t epoch = opener ? opener->epoch : 0;
+  contents->RemoveUserData(kOpenerKey);
+  return epoch;
 }
 
 }  // namespace jaal

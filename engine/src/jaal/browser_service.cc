@@ -439,6 +439,10 @@ void BrowserService::EndLease(jaal_status status) {
     FinishBatch("left_site");
   }
   leaving_ = false;
+  // GONE means the tab or its renderer is going away, dialog and all.
+  if (status != JAAL_ERR_GONE) {
+    DismissHiddenDialog();
+  }
   while (!approvals_.empty()) {
     ResolveApproval(epoch, approvals_.begin()->first, false);
   }

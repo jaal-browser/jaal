@@ -166,6 +166,7 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void EnableDomains();
   bool StopForDialog();
   void HandleDialog();
+  void DismissHiddenDialog();
   bool AwaitingRequests() const;
 
   uint64_t epoch_ = 0;

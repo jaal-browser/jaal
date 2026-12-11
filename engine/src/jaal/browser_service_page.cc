@@ -7,9 +7,14 @@
 
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
+#include "content/public/browser/visibility.h"
+#include "content/public/browser/web_contents.h"
 #include "base/strings/string_util.h"
 #include "base/task/single_thread_task_runner.h"
 #include "jaal/browser_service_protocol.h"
+#include "url/gurl.h"
+#include "url/origin.h"
 
 namespace jaal {
 using namespace browser_service_protocol;
@@ -68,9 +73,11 @@ void BrowserService::OnPageEvent(const std::string& method,
     std::string message(Text(params, "message"));
     std::string clipped;
     base::TruncateUTF8ToByteSize(message, kMaxDialogMessage, &clipped);
+    const url::Origin from = url::Origin::Create(GURL(Text(params, "url")));
     dialog_ = base::DictValue()
                   .Set("type", Text(params, "type"))
-                  .Set("message", std::move(clipped));
+                  .Set("message", std::move(clipped))
+                  .Set("origin", from.opaque() ? "" : from.Serialize());
     // The page is blocked until the dialog closes, so a running batch or
     // snapshot would wait for its timeout.
     StopForDialog();
@@ -129,6 +136,25 @@ void BrowserService::HandleDialog() {
              service->ObservePage();
            },
            base::Unretained(this)));
+}
+
+void BrowserService::DismissHiddenDialog() {
+  // A leased tab has a debugger attached, so Chrome shows its dialogs instead
+  // of suppressing them as it does in background tabs. Nobody sees a dialog
+  // on a hidden agent tab, and it would freeze the page after the lease.
+  if (!dialog_ || !host_ ||
+      web_contents()->GetVisibility() == content::Visibility::VISIBLE) {
+    return;
+  }
+  const auto message = base::DictValue()
+                           .Set("id", ++command_id_)
+                           .Set("method", kHandleDialog)
+                           .Set("params", base::DictValue().Set("accept", false));
+  std::string bytes;
+  if (base::JSONWriter::Write(message, &bytes)) {
+    auto host = host_;
+    host->DispatchProtocolMessage(this, base::as_byte_span(bytes));
+  }
 }
 
 bool BrowserService::AwaitingRequests() const {

@@ -6,16 +6,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::*;
 
-/// One child of the scroll, on the reading column.
-fn lane() -> gpui::Div {
-    div()
-        .w_full()
-        .max_w(px(COLUMN + 2. * space::S6))
-        .flex_none()
-        .px(px(space::S6))
-        .flex()
-        .flex_col()
-        .gap(px(space::S8))
+/// One child of the scroll, on the reading column. The row around it settles
+/// the column's width before its height is measured. A `max_w` in the scroll
+/// itself measures the height at the full page width, where lines that wrap
+/// in the column don't yet, and the first prompt shrinks to make up for them.
+fn lane(column: gpui::Div) -> gpui::Div {
+    div().w_full().flex_none().flex().justify_center().child(
+        column
+            .flex_1()
+            .min_w_0()
+            .max_w(px(COLUMN + 2. * space::S6))
+            .px(px(space::S6))
+            .flex()
+            .flex_col()
+            .gap(px(space::S8)),
+    )
 }
 
 impl ThreadView {
@@ -166,23 +171,25 @@ impl ThreadView {
             .filter(|_| self.transcript.error.is_none());
         let mut lanes = Vec::new();
         if !turns.is_empty() {
-            lanes.push(lane().children(turns).into_any_element());
+            lanes.push(lane(div().children(turns)).into_any_element());
         }
         if opening || error.is_some() {
             lanes.push(
-                lane()
-                    .when(opening, |lane| {
-                        lane.child(self.step_line(
-                            "opening".into(),
-                            "Thinking",
-                            None,
-                            "running",
-                            false,
-                            cx,
-                        ))
-                    })
-                    .children(error.map(|error| div().text_color(theme.ink_2).child(error)))
-                    .into_any_element(),
+                lane(
+                    div()
+                        .when(opening, |lane| {
+                            lane.child(self.step_line(
+                                "opening".into(),
+                                "Thinking",
+                                None,
+                                "running",
+                                false,
+                                cx,
+                            ))
+                        })
+                        .children(error.map(|error| div().text_color(theme.ink_2).child(error))),
+                )
+                .into_any_element(),
             );
         }
         lanes

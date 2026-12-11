@@ -8,7 +8,7 @@ import { tokens } from "./browser-format";
 type Call = (name: string, args: object) => Promise<string>;
 type Sites = { a: string; b: string };
 
-export function refOf(page: string, name: string, role?: string) {
+function refOf(page: string, name: string, role?: string) {
   // Snapshot lines, and diff lines that start with + or ~.
   const ref = page.split("\n").map(line => /^[+~]?\s*(e\d+) (\S+) (".*?")/.exec(line))
     .find(match => match && JSON.parse(match[3]) === name && (!role || match[2] === role))?.[1];

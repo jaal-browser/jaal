@@ -265,9 +265,10 @@ try {
     `settings.json models: ${JSON.stringify(ai().models)}`);
   record("ai settings: a thread's model pick becomes the default unless turned off", ai().useLastPick === true,
     `settings.json useLastPick is ${ai().useLastPick}`);
-  // The picker stays open after a pick, over the rows under it.
+  // The picker stays open after a pick, over the rows under it and, in a
+  // short window, over its own button. A click outside it closes it.
   const closing = current().length;
-  await click("select-DefaultModel", before);
+  await click("section-Ai", before);
   // A frame runs from one select-DefaultModel line to the next, with the
   // picker's deferred lines after the button's.
   await waitFor("the picker to close", 8_000, () => {

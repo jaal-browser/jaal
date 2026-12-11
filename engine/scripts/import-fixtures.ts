@@ -2,7 +2,8 @@ import { dlopen, FFIType, ptr, toArrayBuffer } from "bun:ffi";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { chromiumSrc, fixtureCert } from "./lib";
+import { fixtureCert } from "./accept";
+import { chromiumSrc } from "./lib";
 
 // Firefox and Zen passwords --------------------------------------------------
 //

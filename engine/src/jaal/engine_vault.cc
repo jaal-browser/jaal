@@ -6,8 +6,8 @@
 #include <string>
 #include <utility>
 
-#include "base/json/json_reader.h"
 #include "base/functional/bind.h"
+#include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
@@ -187,7 +187,7 @@ jaal_status Engine::VaultFillValue(jaal_handle tab, uint64_t epoch,
                 result ? result->FindString("stopped") : nullptr;
             if (status != JAAL_OK) {
               std::move(done).Run("failed");
-            } else if (!stopped) {
+            } else if (!stopped || result->FindBool("typed").value_or(false)) {
               std::move(done).Run("filled");
             } else if (*stopped == "stale_ref" ||
                        *stopped == "unsupported_target") {

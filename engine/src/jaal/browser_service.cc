@@ -379,26 +379,6 @@ void BrowserService::Finish(jaal_status status, base::DictValue result) {
   }
 }
 
-void BrowserService::FinishBatch(std::string_view stopped) {
-  if (action_dispatched_) {
-    EmitAction(JAAL_BROWSER_ACTION_SETTLED, false);
-  }
-  auto result = base::DictValue().Set("diffs", std::move(diffs_));
-  if (!stopped.empty()) {
-    result.Set("stopped", stopped);
-  }
-  if (dialog_) {
-    result.Set("dialog", dialog_->Clone());
-  }
-  if (!blocked_scheme_.empty()) {
-    result.Set("navigation_blocked", std::exchange(blocked_scheme_, {}));
-  }
-  // Each finished action's diff was read once its DOM went quiet, so the
-  // caller needn't sample the page again.
-  result.Set("settle", "dom");
-  Finish(JAAL_OK, std::move(result));
-}
-
 bool BrowserService::Allows(const GURL& url) const {
   return LeasableUrl(url) && url::Origin::Create(url) == origin_;
 }

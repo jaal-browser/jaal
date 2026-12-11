@@ -16,6 +16,7 @@
 #include "jaal/agent_overlay.h"
 #include "jaal/browser_request_guard.h"
 #include "jaal/browser_service_protocol.h"
+#include "jaal/vault.h"
 #include "third_party/blink/public/common/page/page_zoom.h"
 #include "ui/gfx/geometry/rect.h"
 
@@ -59,7 +60,7 @@ void BrowserService::NextAction() {
   const auto role = Text(node.json, "role");
   if (!node.json.FindBool("actionable").value_or(false) || role == "Iframe" ||
       role == "IframePresentational" ||
-      (action.type == "fill" && role != "textbox" && role != "searchbox")) {
+      (action.type == "fill" && !IsTextFieldRole(role))) {
     FinishBatch("unsupported_target");
     return;
   }
@@ -67,7 +68,7 @@ void BrowserService::NextAction() {
     Send(kDescribeNode, BackendNode(node.backend_id),
          base::BindOnce(
              [](BrowserService* service, int backend_id, bool secret,
-                base::DictValue result) {
+                bool choice, base::DictValue result) {
                if (!service->CheckAction()) {
                  return;
                }
@@ -76,10 +77,17 @@ void BrowserService::NextAction() {
                  service->FinishBatch("stale_ref");
                  return;
                }
+               // A <select> is a combobox too, and its wrapper can carry the
+               // role; only the element that takes text can be filled.
+               const auto tag = Text(*described, "nodeName");
+               bool editable = !choice || tag == "INPUT" || tag == "TEXTAREA";
                if (const auto* attributes = described->FindList("attributes")) {
                  for (size_t index = 0; index + 1 < attributes->size(); index += 2) {
                    const auto& name = (*attributes)[index];
                    const auto& value = (*attributes)[index + 1];
+                   editable |= name.is_string() &&
+                               name.GetString() == "contenteditable" &&
+                               value.is_string() && value.GetString() != "false";
                    if (!secret && name.is_string() && name.GetString() == "type" &&
                        value.is_string() &&
                        base::EqualsCaseInsensitiveASCII(value.GetString(), "password")) {
@@ -88,9 +96,14 @@ void BrowserService::NextAction() {
                    }
                  }
                }
+               if (!editable) {
+                 service->FinishBatch("unsupported_target");
+                 return;
+               }
                service->ScrollToNode(backend_id);
              },
-             base::Unretained(this), node.backend_id, action.secret));
+             base::Unretained(this), node.backend_id, action.secret,
+             role == "combobox" || role == "spinbutton"));
   } else {
     ScrollToNode(node.backend_id);
   }
@@ -122,6 +135,32 @@ jaal_status BrowserService::FillSecret(uint64_t epoch,
   Begin(std::move(reply));
   NextAction();
   return JAAL_OK;
+}
+
+void BrowserService::FinishBatch(std::string_view stopped) {
+  if (action_dispatched_) {
+    EmitAction(JAAL_BROWSER_ACTION_SETTLED, false);
+  }
+  auto result = base::DictValue().Set("diffs", std::move(diffs_));
+  if (!stopped.empty()) {
+    result.Set("stopped", stopped);
+  }
+  if (dialog_) {
+    result.Set("dialog", dialog_->Clone());
+  }
+  if (!blocked_scheme_.empty()) {
+    result.Set("navigation_blocked", std::exchange(blocked_scheme_, {}));
+  }
+  // A secret that went in counts as filled even when the form then submits
+  // itself and leaves, as one-time code forms do.
+  if (!actions_.empty() && actions_.front().secret && action_dispatched_ &&
+      commands_.empty() && stopped != "input_failed") {
+    result.Set("typed", true);
+  }
+  // Each finished action's diff was read once its DOM went quiet, so the
+  // caller needn't sample the page again.
+  result.Set("settle", "dom");
+  Finish(JAAL_OK, std::move(result));
 }
 
 void BrowserService::ScrollToNode(int backend_id) {

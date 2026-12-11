@@ -9,7 +9,7 @@ use crate::rewind::{DocumentPrivacy, RecordingPolicy, Store, Visit};
 use crate::settings::Setting;
 
 /// A profile folder under target/profiles, empty, for one test.
-fn profile(name: &str) -> PathBuf {
+pub(super) fn profile(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/profiles")
         .join(format!("mock-{name}-{}", std::process::id()));

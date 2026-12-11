@@ -3,6 +3,7 @@
 //! off.
 
 use super::model::{self, Item, Pane, Stretch};
+use super::panes::Body;
 use super::{LibraryPeek, PeekAction, RewindToday};
 use crate::icons;
 use crate::library::{self, clock_12};
@@ -182,7 +183,7 @@ impl LibraryPeek {
     }
 
     /// The Rewind pane: today's strip and stretches, or how to turn it on.
-    pub(super) fn render_rewind(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_rewind(&mut self, cx: &mut Context<Self>) -> Body {
         let theme = self.data.snapshot.theme.clone();
         let RewindToday::On {
             day_start,
@@ -191,7 +192,7 @@ impl LibraryPeek {
             ..
         } = self.data.rewind.clone()
         else {
-            return ui::EmptyState::new(
+            let off = ui::EmptyState::new(
                 icons::REWIND,
                 "Rewind is off",
                 "Turn it on and jaal keeps a timeline of what you read, only on this computer, so you can go back to any moment of your day.",
@@ -200,8 +201,8 @@ impl LibraryPeek {
             .action(
                 ui::Button::primary("peek-rewind-on", "Turn on", &theme)
                     .on_click(cx.listener(|this, _, _, cx| this.ask(PeekAction::TurnOnRewind, cx))),
-            )
-            .into_any_element();
+            );
+            return Body::message(off);
         };
         let active: i64 = stretches.iter().map(|stretch| stretch.active_ms).sum();
         let rows: Vec<AnyElement> = stretches
@@ -209,41 +210,43 @@ impl LibraryPeek {
             .rev()
             .filter_map(|stretch| self.stretch_row(stretch.key, cx))
             .collect();
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(space::S2))
-            .child(
-                div()
-                    .flex()
-                    .px(px(space::S1))
-                    .caption()
-                    .child(
-                        div()
-                            .flex_1()
-                            .strong()
-                            .text_color(theme.ink_2)
-                            .child(format!("Today · {}", model::duration(active))),
-                    )
-                    .child(
-                        div()
-                            .text_color(if paused {
-                                theme.ink_3
-                            } else {
-                                theme.accent_ink
-                            })
-                            .child(if paused { "Paused" } else { "Recording" }),
-                    ),
-            )
-            .child(self.strip(day_start, &stretches, cx))
-            .when(rows.is_empty(), |pane| {
-                pane.child(quiet_line(
-                    "Nothing yet today. What you read from here on shows up here.",
-                    &theme,
-                ))
-            })
-            .children(rows)
-            .into_any_element()
+        let mut blocks = vec![
+            div()
+                .flex()
+                .px(px(space::S1))
+                .caption()
+                .child(
+                    div()
+                        .flex_1()
+                        .strong()
+                        .text_color(theme.ink_2)
+                        .child(format!("Today · {}", model::duration(active))),
+                )
+                .child(
+                    div()
+                        .text_color(if paused {
+                            theme.ink_3
+                        } else {
+                            theme.accent_ink
+                        })
+                        .child(if paused { "Paused" } else { "Recording" }),
+                )
+                .into_any_element(),
+            self.strip(day_start, &stretches, cx).into_any_element(),
+        ];
+        if rows.is_empty() {
+            blocks.push(quiet_line(
+                "Nothing yet today. What you read from here on shows up here.",
+                &theme,
+            ));
+        }
+        let selected = (!rows.is_empty()).then(|| blocks.len() + self.selected);
+        blocks.extend(rows);
+        Body {
+            blocks,
+            gap: space::S2,
+            selected,
+        }
     }
 }
 

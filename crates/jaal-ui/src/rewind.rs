@@ -498,6 +498,24 @@ mod tests {
     }
 
     #[test]
+    fn a_page_search_lists_each_page_once_past_the_visits_one_read_returns() {
+        let mut store = Store::new(Connection::open_in_memory().unwrap()).unwrap();
+        let text = "Sourdough needs flour and time.";
+        visit(&mut store, "https://example.test/rolls", 1, text);
+        for now in 2..300 {
+            visit(&mut store, "https://example.test/bread", now, text);
+        }
+        let pages = store
+            .pages("sourdough", 3, &RecordingPolicy::default())
+            .unwrap();
+        let urls: Vec<&str> = pages.iter().map(|(url, _)| url.as_str()).collect();
+        assert_eq!(
+            urls,
+            ["https://example.test/bread", "https://example.test/rolls"]
+        );
+    }
+
+    #[test]
     fn a_day_exposes_tab_identity_checkpoints_and_pause_history() {
         let mut store = Store::new(Connection::open_in_memory().unwrap()).unwrap();
         let first = visit(&mut store, "https://example.test/tlb", 12, "TLBs");

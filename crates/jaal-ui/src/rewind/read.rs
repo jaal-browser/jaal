@@ -103,6 +103,15 @@ const EXCLUDE: &str = "NOT EXISTS (
     WHERE v.site = skip.value OR substr(v.site, -length(skip.value)-1) = '.' || skip.value
 )";
 
+fn skipped_sites(policy: &RecordingPolicy) -> String {
+    let skips = policy
+        .skipped_sites
+        .iter()
+        .map(|site| site.trim_end_matches('.').to_ascii_lowercase())
+        .collect::<Vec<_>>();
+    serde_json::to_string(&skips).unwrap_or_else(|_| "[]".into())
+}
+
 impl Store {
     pub fn open_read(profile: &Path) -> rusqlite::Result<Option<Self>> {
         let path = profile.join("jaal-rewind").join("rewind.sqlite");
@@ -123,12 +132,7 @@ impl Store {
         offset: u32,
         policy: &RecordingPolicy,
     ) -> rusqlite::Result<Vec<Excerpt>> {
-        let skips = policy
-            .skipped_sites
-            .iter()
-            .map(|site| site.trim_end_matches('.').to_ascii_lowercase())
-            .collect::<Vec<_>>();
-        let skips = serde_json::to_string(&skips).unwrap_or_else(|_| "[]".into());
+        let skips = skipped_sites(policy);
         let (filter, order, text, match_query) = match query.map(keywords) {
             Some(query) if query.is_empty() => return Ok(Vec::new()),
             Some(query) => (
@@ -165,6 +169,39 @@ impl Store {
                 ],
                 excerpt,
             )?
+            .collect()
+    }
+
+    /// The pages whose text matches `query`, best first and newest on a
+    /// tie, each once. Grouped here rather than after a read of visits: a
+    /// page read hundreds of times would fill that read and hide the rest.
+    pub fn pages(
+        &self,
+        query: &str,
+        limit: u32,
+        policy: &RecordingPolicy,
+    ) -> rusqlite::Result<Vec<(String, String)>> {
+        let query = keywords(query);
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        let exclude = EXCLUDE.replace("?4", "?1");
+        // FTS5 scores a match only while it reads it, never inside GROUP BY,
+        // so the scores are kept first. Each page's title is one of its
+        // visits' titles, which SQLite picks.
+        let sql = format!(
+            "WITH hits AS MATERIALIZED (
+                 SELECT v.url,v.title,v.started_at,bm25(visit_text) AS score
+                 FROM visit_text JOIN visits v ON v.id=visit_text.rowid
+                 WHERE {exclude} AND visit_text MATCH ?2)
+             SELECT url,title FROM hits
+             GROUP BY url ORDER BY min(score),max(started_at) DESC,url LIMIT ?3"
+        );
+        self.0
+            .prepare(&sql)?
+            .query_map(params![skipped_sites(policy), query, limit], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
             .collect()
     }
 

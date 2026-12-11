@@ -184,6 +184,15 @@ fn visit_matches(visit: &Visit, query: &str) -> bool {
     matches(query, [visit.title.as_str(), visit.url.as_str()])
 }
 
+/// The block that holds row `selected`, when each block holds `rows`.
+pub fn block_of(selected: usize, rows: impl IntoIterator<Item = usize>) -> Option<usize> {
+    let mut end = 0;
+    rows.into_iter().position(|count| {
+        end += count;
+        selected < end
+    })
+}
+
 /// The rows a pane lists, with `query` narrowing them. Recent lists
 /// nothing here: it is sections, and searching from it is [`search`].
 /// `rewind` is the Rewind store's matches for the query, which the Rewind

@@ -59,7 +59,7 @@ impl Shell {
                 space,
                 title: title.into(),
                 provider: provider.into(),
-                closed: false,
+                ..Default::default()
             });
         }
         for tab in [first, second, third] {

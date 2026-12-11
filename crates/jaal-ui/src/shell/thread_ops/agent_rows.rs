@@ -6,13 +6,13 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime};
 
-use gpui::{PathBuilder, Rgba, SharedString, canvas, point};
+use gpui::{PathBuilder, Rgba, SharedString, canvas, point, svg};
 
 use super::*;
-use crate::motion;
 use crate::shell::sidebar_view::ROW;
 use crate::theme::{Theme, radius, size};
 use crate::thread_browser_view::{TabWork, fixture_target};
+use crate::{icons, motion};
 
 const CHILD_ROW: f32 = 32.;
 const CHILD_GAP: f32 = 2.;

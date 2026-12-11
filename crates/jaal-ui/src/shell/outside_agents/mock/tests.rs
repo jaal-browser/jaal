@@ -107,6 +107,8 @@ fn value(answer: Receiver<Reply>) -> Value {
     }
 }
 
+mod secrets;
+
 fn tabs() -> Request {
     Request::Tool {
         name: "tabs".into(),

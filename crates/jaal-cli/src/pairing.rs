@@ -65,7 +65,10 @@ impl Pairing {
     pub fn reserve_request(&mut self, id: String, request: &Request) -> bool {
         matches!(
             request,
-            Request::Status {} | Request::SessionList {} | Request::SessionInspect { .. }
+            Request::Status {}
+                | Request::SessionList {}
+                | Request::SessionInspect { .. }
+                | Request::SecretList {}
         ) || self.requests.insert(id)
     }
 
@@ -96,7 +99,9 @@ fn read_only(request: &Request) -> bool {
         | Request::SessionList {}
         | Request::SessionInspect { .. }
         | Request::SessionStop { .. }
-        | Request::SessionArchive { .. } => true,
+        | Request::SessionArchive { .. }
+        | Request::SecretList {}
+        | Request::SecretClear { .. } => true,
         Request::Tool { name, arguments } => {
             let Some(args) = arguments.as_object() else {
                 return false;
@@ -108,7 +113,10 @@ fn read_only(request: &Request) -> bool {
             }
         }
         // Steering or delegating can cause the built-in agent to act.
-        Request::SessionSteer { .. } | Request::SessionQueue { .. } | Request::Exec { .. } => false,
+        Request::SessionSteer { .. }
+        | Request::SessionQueue { .. }
+        | Request::Exec { .. }
+        | Request::SecretSet { .. } => false,
     }
 }
 

@@ -200,7 +200,7 @@ const ingest = jsonLines((request) => {
       active.set(threadId, { runId, outside: true, browserCalls: new Map() });
       scheduleIdle();
     } else if (method === "outside-call" && current?.outside && current.runId === runId) {
-      const call = parseBrowserTool(request.name, request.arguments);
+      const call = parseBrowserTool(request.name, request.arguments, true);
       if (current.browserCalls.size >= 32) throw new Error("Too many pending browser calls");
       const callId = request.callId;
       if (typeof callId !== "string" || current.browserCalls.has(callId)) {

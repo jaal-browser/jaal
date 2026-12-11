@@ -544,6 +544,10 @@ impl Shell {
                 self.log_ended(ended);
             }
             Event::TabInserted(state) | Event::TabState(state) if !state.url.is_empty() => {
+                self.thread_browser
+                    .vault
+                    .seals
+                    .page(state.tab, &state.url, state.loading);
                 let origin = vault::origin(&state.url);
                 let ended = self
                     .thread_browser

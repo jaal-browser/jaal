@@ -7,7 +7,8 @@ use std::{
 };
 
 use jaal_cli::{
-    CallError, Request, TaskEnd, call, callers::Origin, serve_mcp, tools, wait_for_task,
+    CallError, Request, TaskEnd, call, callers::Origin, console, secrets, serve_mcp, tools,
+    wait_for_task,
 };
 use serde_json::{Value, json};
 
@@ -28,6 +29,8 @@ Usage:
   jaal session resume ID TEXT [--json] [--timeout SECONDS] [--title TITLE]
   jaal session list | inspect ID | stop ID | archive ID
   jaal session steer ID TEXT | queue ID TEXT
+  jaal secret set NAME [--host HOST]    (the value comes from standard input)
+  jaal secret list | clear [NAME]
   jaal guide
   jaal mcp
   jaal skills install --target claude-code|codex
@@ -49,6 +52,10 @@ enum Command {
         title: Option<String>,
         json: bool,
     },
+    SetSecret {
+        name: String,
+        host: Option<String>,
+    },
     Mcp,
     Install(&'static str),
 }
@@ -62,6 +69,7 @@ fn parse(args: &[&str]) -> Result<Command, String> {
         ["session", "resume", session, rest @ ..] => return parse_exec(rest, Some(session)),
         ["skills", "install", "--target", "claude-code"] => return Ok(Command::Install(".claude")),
         ["skills", "install", "--target", "codex"] => return Ok(Command::Install(".codex")),
+        ["secret", rest @ ..] => return parse_secret(rest),
         ["status"] => Request::Status {},
         ["session", "list"] => Request::SessionList {},
         ["session", "steer", session, text] => Request::SessionSteer {
@@ -101,6 +109,32 @@ fn parse(args: &[&str]) -> Result<Command, String> {
         _ => return Err("Invalid command. Run jaal --help".into()),
     };
     Ok(Command::Browser(request))
+}
+
+/// A value given as an argument would stay in the shell's history, so no
+/// message here repeats what was typed.
+fn parse_secret(args: &[&str]) -> Result<Command, String> {
+    let set = |name: &str, host: Option<&str>| {
+        secrets::valid_name(name)?;
+        Ok::<_, &str>(Command::SetSecret {
+            name: name.to_owned(),
+            host: host.map(secrets::valid_host).transpose()?,
+        })
+    };
+    match args {
+        ["set", "--host", host, name] | ["set", name, "--host", host] => set(name, Some(host)),
+        ["set", name] => set(name, None),
+        ["set", ..] => Err("Give secret set a name, and the value on standard input"),
+        ["list"] => Ok(Command::Browser(Request::SecretList {})),
+        ["clear"] => Ok(Command::Browser(Request::SecretClear { name: None })),
+        ["clear", name] => secrets::valid_name(name).map(|()| {
+            Command::Browser(Request::SecretClear {
+                name: Some((*name).to_owned()),
+            })
+        }),
+        _ => Err("Invalid secret command. Run jaal --help"),
+    }
+    .map_err(str::to_owned)
 }
 
 /// `exec`'s arguments, or `session resume`'s after its session ID.
@@ -318,6 +352,13 @@ fn run(command: Command) -> Result<u8, String> {
                 call(request, request_id()?, &origin()).map_err(|error| error.to_string())?;
             println!("{value}");
         }
+        Command::SetSecret { name, host } => {
+            let value = console::read_secret(&name)?;
+            let request = Request::SecretSet { name, host, value };
+            let value =
+                call(request, request_id()?, &origin()).map_err(|error| error.to_string())?;
+            println!("{value}");
+        }
         Command::Mcp => {
             serve_mcp(
                 io::stdin().lock(),
@@ -395,6 +436,32 @@ mod tests {
         assert!(parse(&["status", "extra"]).is_err());
         assert!(parse(&["act", "t1", "{}"]).is_err());
         assert!(parse(&["run", "code"]).is_err());
+    }
+
+    #[test]
+    fn a_secrets_value_is_never_an_argument_or_repeated() {
+        assert_eq!(
+            parse(&["secret", "set", "API_KEY", "--host", "API.example.com"]),
+            Ok(Command::SetSecret {
+                name: "API_KEY".into(),
+                host: Some("api.example.com".into()),
+            })
+        );
+        assert_eq!(
+            parse(&["secret", "clear"]),
+            Ok(Command::Browser(Request::SecretClear { name: None }))
+        );
+        for args in [
+            &["secret", "set", "KEY", "hunter-22"][..],
+            &["secret", "set", "KEY=hunter-22"],
+            &["secret", "set", "KEY", "--host", "hunter-22"],
+            &["secret", "set", "KEY", "--host", "a.example", "hunter-22"],
+            &["secret", "clear", "hunter-22"],
+            &["secret", "hunter-22"],
+        ] {
+            let error = parse(args).unwrap_err();
+            assert!(!error.contains("hunter"), "{args:?} {error}");
+        }
     }
 
     #[test]

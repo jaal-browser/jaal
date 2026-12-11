@@ -6,11 +6,15 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use callers::{ID_LIMIT, Origin};
+use secrets::SecretText;
 
 pub mod callers;
+pub mod console;
 #[cfg(windows)]
 pub mod grants;
 pub mod pairing;
+pub mod scrub;
+pub mod secrets;
 pub mod sessions;
 #[cfg(windows)]
 pub mod windows;
@@ -57,6 +61,20 @@ pub enum Request {
         /// caps it at [`EXEC_WAIT`].
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wait_secs: Option<u64>,
+    },
+    /// Keeps a value the caller may fill without seeing.
+    SecretSet {
+        name: String,
+        /// The one host `fetch` may send it to. Without it, page fields only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
+        value: SecretText,
+    },
+    SecretList {},
+    SecretClear {
+        /// Without it, every secret.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
     },
 }
 
@@ -250,7 +268,12 @@ pub fn write_frame(
 }
 
 pub fn read_request(input: &mut impl BufRead) -> io::Result<Envelope> {
-    let frame: Envelope = read_frame(input, REQUEST_LIMIT)?;
+    let bytes = read_line(input, REQUEST_LIMIT)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "Missing frame"))?;
+    // serde's own message quotes the text it stopped at, which may be a
+    // secret's value.
+    let frame: Envelope = serde_json::from_slice(&bytes)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Invalid jaal request"))?;
     if frame.version != VERSION {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,

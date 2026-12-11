@@ -3,9 +3,10 @@
 // `jaal` as the install's copy of current\jaal-cli.exe, not Velopack's root
 // jaal.exe. Then it pairs through the card, runs
 // `jaal status`, lists the MCP tools and calls `tabs` through `jaal mcp`,
-// the way `claude mcp add jaal -- jaal mcp` runs it, and takes one `jaal exec`
-// task through every `jaal session` command.
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+// the way `claude mcp add jaal -- jaal mcp` runs it, fills a page field with a
+// `jaal secret` the replies never show, and takes one `jaal exec` task through
+// every `jaal session` command.
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { jsonLines, line, type Frame } from "../../ai/jsonl";
 import {
@@ -140,6 +141,86 @@ async function separate() {
   record("sessions per conversation", true, "another conversation can't list, inspect, stop or archive them");
 }
 
+const SECRET = `key-${crypto.randomUUID().slice(0, 8)}/&"x"`;
+const typed: string[] = [];
+// The page tells its server what was typed, and shows it back in plain text
+// and in two encodings. It asks with a GET, because jaal holds an agent's POST
+// for the user.
+const fixture = Bun.serve({
+  hostname: "127.0.0.1", port: 0,
+  fetch(request): Response {
+    const value = request.headers.get("x-typed");
+    if (value !== null) {
+      typed.push(atob(value));
+      return new Response(null, { status: 204 });
+    }
+    return new Response(`<!doctype html><title>Secret fixture</title>
+      <label>Key <input id="key"></label>
+      <label>Password <input type="password"></label>
+      <button id="echo">Nothing typed</button>
+      <script>key.oninput = () => {
+        fetch("/typed", { headers: { "x-typed": btoa(key.value) } });
+        echo.textContent = [key.value, btoa(key.value), encodeURIComponent(key.value)].join(" ");
+      };</script>`, { headers: { "content-type": "text/html; charset=utf-8" } });
+  },
+});
+
+/** A value set on standard input fills a field the agent can't read back. */
+async function secrets() {
+  const replies: string[] = [];
+  const say = async (code: number, ...args: string[]) => {
+    const result = await expect(code, ...args);
+    replies.push(result.stdout, result.stderr);
+    return result;
+  };
+  const set = Bun.spawn([cli, "secret", "set", "FIXTURE_KEY"], {
+    env, stdin: new Blob([`${SECRET}\r\n`]), stdout: "pipe", stderr: "pipe",
+  });
+  if (await set.exited) throw new Error(`jaal secret set failed: ${await new Response(set.stderr).text()}`);
+  const misuse = await say(1, "secret", "set", "FIXTURE_KEY", SECRET);
+  if (!misuse.stderr.includes("standard input")) throw new Error(`A value as an argument got ${misuse.stderr}`);
+  const listed = JSON.parse((await say(0, "secret", "list")).stdout);
+  if (listed.length !== 1 || listed[0].name !== "FIXTURE_KEY") throw new Error(`secret list returned ${JSON.stringify(listed)}`);
+
+  const opened = JSON.parse((await say(0, "open", `http://127.0.0.1:${fixture.port}/`)).stdout);
+  const ref = (name: string) => {
+    const found = opened.nodes.find((node: Frame) => node.role === "textbox" && node.name === name);
+    if (!found) throw new Error(`The fixture has no ${name} field: ${JSON.stringify(opened).slice(0, 400)}`);
+    return found.ref as string;
+  };
+  const fill = (name: string) =>
+    JSON.stringify([{ type: "fill", ref: ref(name), text: { secret: "FIXTURE_KEY" } }]);
+  const acted = await say(0, "act", opened.tab, fill("Key"));
+  await waitFor(`the value on the page after ${acted.stdout.slice(0, 400)}`, 5_000, () => typed.includes(SECRET));
+  const after = await say(0, "snapshot", opened.tab);
+  if (!`${acted.stdout}${after.stdout}`.includes("[secret FIXTURE_KEY]")) {
+    throw new Error(`The page's echo is missing: ${after.stdout.slice(0, 400)}`);
+  }
+  const read = await say(1, "read", opened.tab);
+  if (!read.stderr.includes("sealed")) throw new Error(`read on a filled tab said ${read.stderr}`);
+  await say(1, "screenshot", opened.tab);
+  const password = await say(1, "act", opened.tab, fill("Password"));
+  if (!password.stderr.includes("Use sign_in")) throw new Error(`A password field said ${password.stderr}`);
+  await say(0, "secret", "clear", "FIXTURE_KEY");
+  const gone = await say(1, "act", opened.tab, fill("Key"));
+  if (!gone.stderr.includes("No secret has this name")) throw new Error(`A cleared secret said ${gone.stderr}`);
+
+  const forms = [SECRET, btoa(SECRET), encodeURIComponent(SECRET), JSON.stringify(SECRET).slice(1, -1)];
+  const holds = (text: string) => forms.some((form) => text.includes(form));
+  if (holds(replies.join("\n"))) throw new Error("A reply carried the secret's value");
+  const written = readdirSync(profile, { recursive: true, encoding: "utf8" })
+    .filter((path) => /jaal/i.test(path)).map((path) => join(profile, path));
+  const leaks = [log, ...written].filter((path) => {
+    try {
+      return holds(readFileSync(path, "latin1"));
+    } catch {
+      return false; // A folder.
+    }
+  });
+  if (leaks.length) throw new Error(`The secret's value is in ${leaks.join(", ")}`);
+  record("jaal secret", true, `fills a field; out of ${replies.length / 2} replies, the log and ${written.length} jaal files`);
+}
+
 /** One delegated task, from a timeout through queue, resume and archive. */
 async function sessions() {
   const [driven] = await json("session", "list");
@@ -233,10 +314,12 @@ async function main() {
     record("jaal status", true, status.stdout.trim().slice(0, 120));
     await mcp();
     await separate();
+    await secrets();
     await sessions();
   } finally {
     if (browser.exitCode === null) stopTree(browser.pid);
     await browser.exited;
+    await fixture.stop(true);
     foreground();
   }
 }

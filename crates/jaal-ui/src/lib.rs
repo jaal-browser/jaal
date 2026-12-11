@@ -33,6 +33,7 @@
 //! - `JAAL_BENCH_LOG`, `JAAL_BENCH_FRAMES`, `JAAL_BENCH_SCROLL`: the
 //!   UI settings used by `engine/scripts/bench.ts`.
 
+mod agent_bar;
 #[cfg(target_os = "windows")]
 mod agent_guard_check;
 mod ai;
@@ -77,6 +78,7 @@ pub mod space_icon;
 #[cfg(target_os = "windows")]
 mod sub_profile_check;
 mod swipe;
+mod tab_ask;
 #[cfg(windows)]
 mod taskbar;
 pub mod text_input;
@@ -87,7 +89,6 @@ pub mod ui;
 #[cfg(windows)]
 mod updates;
 mod vault;
-mod vault_view;
 
 #[cfg(target_os = "windows")]
 use jaal_engine::{ABI_MAJOR, sys};

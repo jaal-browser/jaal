@@ -5,7 +5,7 @@ use super::*;
 use crate::sidebar::FolderColor;
 
 const PILL: f32 = 34.;
-const ACCOUNT: f32 = 48.;
+pub(super) const ACCOUNT: f32 = 48.;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Pill {
@@ -88,8 +88,8 @@ pub(super) fn site_button(label: String, icon: Option<&RenderImage>, theme: &The
         .text_color(ink)
         .body()
         .strong()
-        .whitespace_nowrap()
-        .child(label)
+        .max_w(px(260.))
+        .child(div().truncate().child(label))
 }
 
 /// The strongest color in a site's icon, and the ink that reads on it. A

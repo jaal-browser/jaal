@@ -292,30 +292,6 @@ impl Picker {
     }
 }
 
-/// Rising bars for an effort: as many as the model has levels, lit up to
-/// this one.
-pub(crate) fn bars(
-    level: usize,
-    of: usize,
-    lit: gpui::Rgba,
-    unlit: gpui::Rgba,
-) -> impl IntoElement {
-    div()
-        .flex_none()
-        .w(px(size::ICON + 2.))
-        .h(px(size::ICON))
-        .flex()
-        .items_end()
-        .gap(px(1.5))
-        .children((0..of.min(5)).map(|index| {
-            div()
-                .w(px(3.))
-                .h(px(4. + 2.5 * index as f32))
-                .rounded(px(1.))
-                .bg(if index <= level { lit } else { unlit })
-        }))
-}
-
 pub(crate) fn badge(label: &'static str, accent: bool, theme: &Theme) -> impl IntoElement {
     div()
         .flex_none()
@@ -615,12 +591,6 @@ impl<V: 'static> Panel<'_, V> {
                     row.bg(theme.raised).shadow(theme.raised_shadow.clone())
                 })
                 .hover(|row| row.bg(theme.fill_hover))
-                .child(bars(
-                    index,
-                    efforts.len(),
-                    theme.accent_ink,
-                    theme.line_strong,
-                ))
                 .children((self.trace)(format!("picker-effort-{effort}")))
                 .child(
                     div()

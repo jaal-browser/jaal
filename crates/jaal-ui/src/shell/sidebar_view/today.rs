@@ -34,6 +34,16 @@ impl Shell {
             })
             .collect()
     }
+    /// Today's heading and New tab, sliding as the pinned list above grows or
+    /// shrinks. They stay still for a drag, which aims at them.
+    pub(super) fn slide_today_top(&self, top: gpui::Div) -> AnyElement {
+        let top = top.relative();
+        if self.dragging() {
+            return top.child(self.measure(Mark::TodayTop)).into_any_element();
+        }
+        self.slide(Mark::TodayTop, top.into_any_element())
+    }
+
     /// Today's heading, with Clean up and Clear at its right end. Clean up
     /// takes the whole line while it works and to say what it did.
     pub(super) fn render_today_header(&self, cx: &mut Context<Self>) -> impl IntoElement {

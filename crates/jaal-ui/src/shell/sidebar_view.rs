@@ -1538,46 +1538,46 @@ impl Shell {
             .child(self.render_pinned(cx))
             .children(self.render_archived_line(cx))
             .child(
-                div()
-                    .relative()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .child(self.render_today_header(cx))
-                    .children(self.render_cleanup_list(cx))
-                    .children(self.render_cleanup_panel(cx))
-                    .child(
-                        div()
-                            .id("new-tab")
-                            .h(px(ROW))
-                            .flex_none()
-                            .px(px(9.))
-                            .flex()
-                            .items_center()
-                            .gap(px(9.))
-                            .rounded(px(10.))
-                            .text_size(px(ROW_TEXT))
-                            .text_color(theme.ink_2)
-                            .hover(|style| style.bg(theme.fill_hover))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_command_bar(BarMode::NewTab, cx)
-                            }))
-                            .child(
-                                svg()
-                                    .path(icons::PLUS)
-                                    .size(px(16.))
-                                    .text_color(theme.ink_3),
-                            )
-                            .child(div().flex_1().child("New tab"))
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(theme.ink_3)
-                                    .child(crate::shortcut_label("Ctrl+T")),
-                            ),
-                    )
-                    .children(self.sidebar_agent_rows(cx))
-                    .child(self.measure(Mark::TodayTop)),
+                self.slide_today_top(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                        .child(self.render_today_header(cx))
+                        .children(self.render_cleanup_list(cx))
+                        .children(self.render_cleanup_panel(cx))
+                        .child(
+                            div()
+                                .id("new-tab")
+                                .h(px(ROW))
+                                .flex_none()
+                                .px(px(9.))
+                                .flex()
+                                .items_center()
+                                .gap(px(9.))
+                                .rounded(px(10.))
+                                .text_size(px(ROW_TEXT))
+                                .text_color(theme.ink_2)
+                                .hover(|style| style.bg(theme.fill_hover))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_command_bar(BarMode::NewTab, cx)
+                                }))
+                                .child(
+                                    svg()
+                                        .path(icons::PLUS)
+                                        .size(px(16.))
+                                        .text_color(theme.ink_3),
+                                )
+                                .child(div().flex_1().child("New tab"))
+                                .child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(theme.ink_3)
+                                        .child(crate::shortcut_label("Ctrl+T")),
+                                ),
+                        )
+                        .children(self.sidebar_agent_rows(cx)),
+                ),
             )
             .child(div().flex().flex_col().gap(px(2.)).children(today))
             .child(self.render_today_end(cx));

@@ -15,6 +15,8 @@ const SWING: f32 = 17.;
 const DRIFT: f32 = 0.8;
 /// One tab's way to its folder.
 const GLIDE: f32 = 0.26;
+/// The titles go first, all at once, so only icons cross the rows' text.
+const TITLE: f32 = 0.1;
 
 /// The broom's place at `t` through a sweep: right, left and back, leaning
 /// into each stroke.
@@ -33,6 +35,11 @@ fn sweep(t: f32) -> Transformation {
 fn glide(index: usize, t: f32) -> f32 {
     let delay = glide_delay(index);
     ((t * (GLIDE + delay) - delay) / GLIDE).clamp(0., 1.)
+}
+
+/// How much of the title still shows, at the same `t`.
+fn title_left(index: usize, t: f32) -> f32 {
+    (1. - t * (GLIDE + glide_delay(index)) / TITLE).max(0.)
 }
 
 fn glide_delay(index: usize) -> f32 {
@@ -136,6 +143,7 @@ impl Shell {
                 let top = f32::from(glider.from.top() - origin.y);
                 let to = glider.to.map_or(top, |to| f32::from(to - origin.y).max(0.));
                 let length = Duration::from_secs_f32(GLIDE + glide_delay(index));
+                let title: gpui::SharedString = glider.title.clone().into();
                 div()
                     .absolute()
                     .left(glider.from.left() - origin.x)
@@ -153,20 +161,22 @@ impl Shell {
                         self.row_for(glider.tab),
                         crate::theme::size::ICON,
                     ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(glider.title.clone()),
-                    )
                     .with_animation(
                         ("cleanup-flight", glider.key),
                         Animation::new(length),
                         move |row, t| {
-                            let t = glide(index, t);
-                            row.top(px(motion::mix(top, to, motion::ease_out(t))))
-                                .opacity(1. - t)
+                            let way = glide(index, t);
+                            row.top(px(motion::mix(top, to, motion::ease_out(way))))
+                                // The icon reaches its folder before it is gone.
+                                .opacity(1. - way.powi(3))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .opacity(title_left(index, t))
+                                        .child(title.clone()),
+                                )
                         },
                     )
                     .into_any_element()
@@ -190,6 +200,15 @@ mod tests {
         let (start, middle) = (sweep(0.), sweep(0.5));
         assert_eq!(format!("{start:?}"), format!("{:?}", sweep(1.)));
         assert_ne!(format!("{start:?}"), format!("{middle:?}"));
+    }
+
+    #[test]
+    fn every_title_is_gone_at_the_same_moment() {
+        for index in [0, 3, 12] {
+            let length = GLIDE + glide_delay(index);
+            assert!(title_left(index, 0.8 * TITLE / length) > 0.1);
+            assert!(title_left(index, 1.01 * TITLE / length) == 0.);
+        }
     }
 
     #[test]

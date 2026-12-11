@@ -37,7 +37,7 @@ const said = (content: string): Frame[] => [{ message: { role: "assistant", cont
 const called = (name: string, args: object): Frame[] =>
   [{ message: { role: "assistant", content: "", tool_calls: [{ function: { name, arguments: args } }] } }, { message: {}, done: true }];
 
-type OllamaModel = { size?: string; capabilities?: string[]; max?: number; parameters?: string; thinking?: object; cloud?: boolean };
+type OllamaModel = { size?: string; capabilities?: string[]; max?: number; parameters?: string; thinking?: object; cloud?: boolean; broken?: boolean };
 
 function fakeOllama(models: Record<string, OllamaModel>, replies: Reply[] = [], running: Frame[] = []) {
   return serve({
@@ -46,7 +46,7 @@ function fakeOllama(models: Record<string, OllamaModel>, replies: Reply[] = [], 
     "/api/ps": () => Response.json({ models: running }),
     "/api/show": ({ model }) => {
       const found = models[model];
-      return found ? Response.json({
+      return found && !found.broken ? Response.json({
         capabilities: found.capabilities ?? ["completion", "tools"], parameters: found.parameters, thinking: found.thinking,
         model_info: { "general.architecture": "llama", "llama.context_length": found.max ?? 131_072 },
         ...(found.cloud ? { remote_model: model } : {}),
@@ -75,6 +75,17 @@ function start(driver: Driver, input: Partial<Start> = {}) {
   return { turn, done, events };
 }
 
+/** A tool server whose one tool returns a page of `length` characters. */
+function pages(length: number) {
+  const tool = { name: "read_page", description: "Reads a page.", inputSchema: { type: "object", properties: {} } };
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+    const { method } = await request.json() as Frame;
+    return Response.json({ result: method === "tools/list" ? { tools: [tool] } : { content: [{ type: "text", text: "x".repeat(length) }] } });
+  } });
+  servers.push(server);
+  return server.url.href;
+}
+
 const text = (events: ProviderEvent[]) => events.flatMap((event) => event.kind === "delta" ? [event.text] : []).join("");
 const item = (role: HistoryItem["role"], text: string): HistoryItem => ({ role, text });
 
@@ -86,6 +97,7 @@ test("Ollama's models are listed passively, with what each can do", async () => 
     "gemma5:4b": { size: "4.0B", capabilities: ["completion"], parameters: "stop \"x\"\nnum_ctx      32768" },
     "gpt-oss:20b": { size: "20.9B", capabilities: ["completion", "tools", "thinking"], thinking: { values: ["low", "medium", "high"], default: "medium" } },
     "embed:latest": { capabilities: ["embedding"] },
+    "broken:latest": { broken: true },
   });
   const list = await listProviders({ ollama: ollama(server.base) });
   expect(list.instances).toEqual([{ id: "ollama", driver: "ollama", name: "Ollama", local: true, status: "signedIn", models: [
@@ -98,11 +110,13 @@ test("Ollama's models are listed passively, with what each can do", async () => 
   expect(new Set(server.seen.map(({ path }) => path))).toEqual(new Set(["/api/tags", "/api/show"]));
 });
 
-test("a server that isn't running is left out of the list, and a run on it says so", async () => {
+test("a server that isn't running is listed as missing, and a run on it says so", async () => {
   const closed = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
   const base = closed.url.origin;
   await closed.stop(true);
-  expect((await listProviders({ ollama: ollama(base), lmstudio: lmStudio(base) })).instances).toEqual([]);
+  expect((await listProviders({ ollama: ollama(base), lmstudio: lmStudio(base) })).instances).toMatchObject([
+    { id: "ollama", local: true, status: "missing", models: [] }, { id: "lmstudio", local: true, status: "missing", models: [] },
+  ]);
   for (const [driver, name] of [[ollama(base), "Ollama"], [lmStudio(base), "LM Studio"]] as const) {
     expect((await start(driver, { model: "any" }).done).at(-1)).toEqual({
       kind: "terminal", status: "failed", errorKind: "provider", error: `${name} isn't running. Start it and try again.`,
@@ -186,14 +200,16 @@ test("a model that can't use tools isn't offered any, and is told so", async () 
   }
 });
 
-test("a model that repeats one call or never answers comes to an end", async () => {
+test("a repeated call works while its result changes, and a turn that never answers ends", async () => {
   let dispatched = 0;
-  const browser = serveBrowserTools(async () => ({ tabs: [++dispatched] }));
-  const server = fakeOllama({ "qwen4:8b": {} }, Array.from({ length: 100 }, () => called("tabs", { title: "Look" })));
+  const browser = serveBrowserTools(async () => ({ tabs: [Math.min(++dispatched, 10)] }));
+  const server = fakeOllama({ "qwen4:8b": { max: 1_000_000, parameters: "num_ctx 1000000" } }, Array.from({ length: 100 }, () => called("tabs", { title: "Look" })));
   try {
     const events = await start(ollama(server.base), { model: "qwen4:8b", browserMcpUrl: browser.url }).done;
-    expect(dispatched).toBe(2);
-    expect(server.chats()).toHaveLength(64);
+    const chats = server.chats();
+    expect(chats).toHaveLength(64);
+    const results = chats.at(-1)!.messages.filter(({ role }: Frame) => role === "tool").map(({ content }: Frame) => content.startsWith("Error: this call keeps"));
+    expect(results.indexOf(true)).toBe(11);
     expect(text(events)).toContain("I stopped after 64 steps");
     expect(events.at(-1)).toEqual({ kind: "terminal", status: "completed" });
   } finally {
@@ -220,6 +236,29 @@ test("a long thread drops old results and turns, and keeps the question", async 
     expect(last.some(({ content }: Frame) => content.startsWith("[Removed"))).toBeTrue();
   } finally {
     await browser.close();
+  }
+});
+
+test("every result of one reply reaches the model, even when earlier turns must go", async () => {
+  const calls = ["one", "two", "three"].map((page) => called("read_page", { page })[0]!);
+  const server = fakeOllama({ "qwen4:8b": {} }, [[...calls, { message: {}, done: true }], said("Done.")]);
+  const history = ["q", "a", "r", "b"].map((letter, index) => item(index % 2 ? "assistant" : "user", letter.repeat(4_000)));
+  await start(ollama(server.base), { model: "qwen4:8b", history, browserMcpUrl: pages(8_000) }).done;
+  const [before, after] = server.chats();
+  expect(before!.messages).toHaveLength(6);
+  expect(after!.messages.map(({ role }: Frame) => role)).toEqual(["system", "user", "assistant", "user", "assistant", "tool", "tool", "tool"]);
+  expect(after!.messages.slice(-3).map(({ content }: Frame) => content.length)).toEqual([8_000, 8_000, 8_000]);
+});
+
+test("a long browsing turn keeps the question and the newest page", async () => {
+  const server = fakeOllama({ "qwen4:8b": {} }, Array.from({ length: 63 }, (_, index) => called("read_page", { page: `${index} ${"v".repeat(700)}` })));
+  await start(ollama(server.base), { model: "qwen4:8b", prompt: "Fill the form", browserMcpUrl: pages(6_000) }).done;
+  const chats = server.chats();
+  expect(chats).toHaveLength(64);
+  for (const { messages, tools } of chats.slice(1)) {
+    expect(Buffer.byteLength(JSON.stringify({ messages, tools }))).toBeLessThan(16_384 * 3 * 0.75);
+    expect(messages[1]).toEqual({ role: "user", content: "Fill the form" });
+    expect(messages.at(-1).content).toHaveLength(6_000);
   }
 });
 
@@ -277,6 +316,7 @@ test("what the server refuses is said in words that help", async () => {
   expect(await last()).toMatchObject({ status: "failed", error: "The model server stopped in the middle of the reply" });
   expect(await last()).toMatchObject({ status: "failed", error: "runner crashed" });
   expect(await last()).toMatchObject({ status: "failed", error: expect.stringContaining("without an answer") });
+  expect(await last("")).toMatchObject({ error: "Your Ollama models all run on Ollama's servers. Pick one to use it." });
   expect(await last("gone")).toMatchObject({ error: "Ollama no longer has gone. Pick another model." });
 });
 
@@ -352,6 +392,20 @@ test("a tool call that streams in pieces runs once, and thinking stays out of th
       { role: "assistant", content: "Let me look.", tool_calls: [{ id: "c1", type: "function", function: { name: "tabs", arguments: '{"title":"Look"}' } }] },
       { role: "tool", tool_call_id: "c1" },
     ]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a call whose arguments aren't JSON is answered, and doesn't spoil the next request", async () => {
+  const browser = serveBrowserTools(async () => ({ tabs: [] }));
+  const call = (args: string) => [delta({ tool_calls: [{ index: 0, id: "c1", function: { name: "tabs", arguments: args } }] }, "tool_calls")];
+  const server = fakeStudio([call('{"title": "Lo'), call(""), [delta({ content: "Done." }, "stop")]]);
+  try {
+    expect((await start(lmStudio(server.base), { browserMcpUrl: browser.url }).done).at(-1)).toEqual({ kind: "terminal", status: "completed" });
+    const messages = server.chats().at(-1)!.messages;
+    expect(messages.filter((message: Frame) => message.tool_calls).map((message: Frame) => message.tool_calls[0].function.arguments)).toEqual(["{}", "{}"]);
+    expect(messages.filter(({ role }: Frame) => role === "tool").map(({ content }: Frame) => content.startsWith("Error: the arguments"))).toEqual([true, false]);
   } finally {
     await browser.close();
   }

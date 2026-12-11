@@ -69,6 +69,9 @@ pub(crate) struct Instance {
     pub id: String,
     pub name: String,
     pub status: Status,
+    /// A server on this computer, such as Ollama. It has no account.
+    #[serde(default)]
+    pub local: bool,
     #[serde(default)]
     pub account: Option<String>,
     #[serde(default)]
@@ -123,6 +126,16 @@ impl ProviderList {
         })
     }
 
+    /// A chosen local model waits for its server. Falling back would send
+    /// what the user kept on this computer to another company.
+    fn waits_for(&self, settings: &AiSettings, id: &str) -> bool {
+        self.instance(id).is_some_and(|instance| {
+            instance.local
+                && instance.status != Status::SignedIn
+                && settings.is_enabled(&instance.id)
+        })
+    }
+
     pub(crate) fn parse(bytes: &[u8]) -> Option<Self> {
         serde_json::from_slice::<Self>(bytes)
             .ok()
@@ -134,14 +147,18 @@ impl ProviderList {
 /// has one, else the default. Falls back to the first usable provider when
 /// the chosen one is signed out or off, and to the account's default model
 /// when the chosen one is gone. Without a list yet, the saved choice
-/// stands; jaal-ai reports a provider that can't run.
+/// stands; jaal-ai reports a provider that can't run. A local model's
+/// choice stands too, while its server isn't running.
 pub(crate) fn choice(
     settings: &AiSettings,
     list: Option<&ProviderList>,
     space: Option<&ModelRef>,
 ) -> Choice {
     if let Some(space) = space
-        && list.is_none_or(|list| list.usable(settings).any(|item| item.id == space.provider))
+        && list.is_none_or(|list| {
+            list.usable(settings).any(|item| item.id == space.provider)
+                || list.waits_for(settings, &space.provider)
+        })
     {
         return pick(settings, list, &space.provider, &space.model, false);
     }
@@ -172,7 +189,7 @@ fn pick(
     model: &str,
     small: bool,
 ) -> Choice {
-    let Some(list) = list else {
+    let Some(list) = list.filter(|list| !list.waits_for(settings, provider)) else {
         return Choice {
             provider: provider.into(),
             model: model.into(),
@@ -378,6 +395,34 @@ mod tests {
                 model: "haiku".into()
             }
         );
+    }
+
+    #[test]
+    fn a_chosen_local_model_never_falls_back_to_an_account() {
+        let list = ProviderList::parse(
+            br#"{"version":1,"checkedAt":1,"instances":[
+              {"id":"codex","name":"Codex","status":"signedIn","models":[{"id":"sol","name":"Sol","default":true,"small":true}]},
+              {"id":"ollama","name":"Ollama","local":true,"status":"missing","models":[]}]}"#,
+        )
+        .unwrap();
+        let local = Choice {
+            provider: "ollama".into(),
+            model: "qwen4:8b".into(),
+        };
+        let mut settings = AiSettings::default();
+        let space = ModelRef {
+            provider: local.provider.clone(),
+            model: local.model.clone(),
+        };
+        assert_eq!(choice(&settings, Some(&list), Some(&space)), local);
+        settings.small_provider = "ollama".into();
+        settings.small_model = "qwen4:8b".into();
+        assert_eq!(small_choice(&settings, Some(&list)), local);
+        settings.provider = "ollama".into();
+        settings.models.insert("ollama".into(), "qwen4:8b".into());
+        assert_eq!(choice(&settings, Some(&list), None), local);
+        settings.disabled.push("ollama".into());
+        assert_eq!(choice(&settings, Some(&list), None).provider, "codex");
     }
 
     #[test]

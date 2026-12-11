@@ -90,6 +90,17 @@ const toolDefinitions = (tools: ToolDefinition[]) => tools.length
   ? { tools: tools.map(({ name, description, inputSchema }) => ({ type: "function", function: { name, description, parameters: inputSchema } })) }
   : {};
 
+/** A server that reads the arguments refuses the whole request when they aren't a JSON object. */
+function parsed(text: string): object {
+  try {
+    const value: unknown = JSON.parse(text || "{}");
+    if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  } catch {
+    // The tool already told the model its arguments weren't JSON.
+  }
+  return {};
+}
+
 export const openAiChat = (base: string): Chat => async function* ({ model, messages, tools, signal }) {
   const body = await post(`${base}/chat/completions`, {
     model, stream: true, ...toolDefinitions(tools),
@@ -97,7 +108,7 @@ export const openAiChat = (base: string): Chat => async function* ({ model, mess
       ? { role: "tool", content: message.content, tool_call_id: message.callId }
       : message.role === "assistant" && message.calls?.length
         ? { role: "assistant", content: message.content, tool_calls: message.calls.map((call) => ({
-            id: call.id, type: "function", function: { name: call.name, arguments: call.arguments } })) }
+            id: call.id, type: "function", function: { name: call.name, arguments: JSON.stringify(parsed(call.arguments)) } })) }
         : { role: message.role, content: message.content }),
   }, signal);
   yield { kind: "open" };
@@ -125,16 +136,6 @@ export const openAiChat = (base: string): Chat => async function* ({ model, mess
   if (!finished) throw new ServerError(CUT_OFF);
   for (const call of calls) if (call) yield { kind: "call", call };
 };
-
-function parsed(text: string): object {
-  try {
-    const value: unknown = JSON.parse(text || "{}");
-    if (value && typeof value === "object") return value;
-  } catch {
-    // The tool already told the model its arguments weren't JSON.
-  }
-  return {};
-}
 
 export const ollamaChat = (base: string): Chat => async function* ({ model, messages, tools, contextToSet, think, json, signal }) {
   const body = await post(`${base}/api/chat`, {

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::{Shell, tab_element_id};
 use crate::{
-    ai::{self, Thread},
+    ai::{self, Thread, providers::Status},
     log,
     overlay::Hosted,
     prompt_input::{Attachment, Source},
@@ -138,8 +138,14 @@ impl Shell {
         self.hide_thread(false, cx);
         self.start_thread_clock(cx);
         self.selected_thread = Some(thread.clone());
-        // Settings may never have opened, or an account signed in since.
-        if self.signed_in_providers().next().is_none() {
+        // Settings may never have opened, or an account signed in or the
+        // thread's local server started since.
+        let stopped = self
+            .providers
+            .as_ref()
+            .and_then(|list| list.instance(&thread.provider))
+            .is_some_and(|instance| instance.local && instance.status != Status::SignedIn);
+        if stopped || self.signed_in_providers().next().is_none() {
             self.check_providers(cx);
         }
         // The thread's card asks instead of the picker over the page.

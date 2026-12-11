@@ -182,12 +182,15 @@ const ingest = jsonLines((request) => {
           JSON.stringify(pages.length === 1 ? pages[0] : pages)
         : text;
       const { nativeId, missed } = store.continuation(threadId, providerId);
-      const prompt = withHistory(asked, missed);
       const history = driver.stateless ? store.conversation(threadId) : undefined;
+      // A stateless driver sends the same turns as chat messages, and fewer when its model is small.
+      const prompt = withHistory(asked, history ?? missed);
       // The exact text the provider gets, for "Sent to <model>" under the reply.
       const sent = { provider: providerId, model: model ?? "", text: prompt, pages: pages.map(({ title, url }) => ({ title, url })) };
       const { created } = store.begin(threadId, space, runId, text, providerId, sent);
-      if (created && isTitleJob(titleJob)) nameThread(threadId, text, titleJob);
+      // A question asked on this computer isn't sent elsewhere for its title.
+      const namer = driver.local ? { provider: providerId, model: model ?? "" } : titleJob;
+      if (created && isTitleJob(titleJob) && isTitleJob(namer)) nameThread(threadId, text, namer);
       const run: Run = { runId, browserCalls: new Map() };
       active.set(threadId, run);
       scheduleIdle();

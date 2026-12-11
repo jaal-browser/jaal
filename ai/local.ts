@@ -26,8 +26,8 @@ function ollamaBase(host = process.env.OLLAMA_HOST): string {
   }
   // 0.0.0.0 is where a server listens, not where it is.
   if (url.hostname === "0.0.0.0" || url.hostname === "[::]") url.hostname = "127.0.0.1";
-  const standard = /^https?:\/\/[^/]*:\d+/.test(scheme) || /^https?:/.test(text);
-  if (!standard) url.port = "11434";
+  const named = /^https?:/.test(text) || /:\d+$/.test(text.replace(/\[.*\]/, ""));
+  if (!named) url.port = "11434";
   return url.origin;
 }
 
@@ -87,7 +87,6 @@ const billions = (text: unknown) => {
 
 const localDriver = (name: string, run: Driver["run"], probe: Driver["probe"]): Driver => ({
   name, local: true, stateless: true, run,
-  // A server that isn't there is "missing"; the list leaves it out.
   probe: () => probe().catch((error) => {
     if (unreachable(error) || (error instanceof Error && error.name === "TimeoutError")) return NOT_RUNNING;
     throw error;
@@ -96,7 +95,7 @@ const localDriver = (name: string, run: Driver["run"], probe: Driver["probe"]): 
   signOut: async () => { throw new Error(ACTION); },
 });
 
-const PROBE_MS = 3_000;
+const PROBE_MS = 10_000;
 
 function ollamaFacts(show: Frame) {
   const info = (show.model_info ?? {}) as Frame;
@@ -123,8 +122,11 @@ export function ollama(base = ollamaBase()): Driver {
     const { models: tags } = await json(`${base}/api/tags`, signal);
     const models = (await Promise.all((tags as Frame[] ?? []).map(async (tag): Promise<Sized | undefined> => {
       const id = String(tag.model ?? tag.name);
-      // One model Ollama can't describe must not hide the others.
-      const facts = ollamaFacts(await json(`${base}/api/show`, signal, { model: id }).catch(() => ({ capabilities: ["completion"] })));
+      // One model Ollama can't describe must not hide the others. It is left
+      // out: it could be one that answers from Ollama's servers.
+      const show = await json(`${base}/api/show`, signal, { model: id }).catch(() => undefined);
+      if (!show) return undefined;
+      const facts = ollamaFacts(show);
       if (!facts.chat) return undefined;
       const context = facts.cloud ? facts.max : facts.configured ?? Math.min(facts.max ?? CONTEXT, CONTEXT);
       return {
@@ -137,8 +139,11 @@ export function ollama(base = ollamaBase()): Driver {
     return { status: "signedIn", models: ranked(models), ...(models.length ? {} : { detail: "No models yet. Run `ollama pull` with a model's name." }) };
   };
   const ready: LoopOptions["ready"] = async ({ model, effort, smallJob }, signal): Promise<ReadyModel> => {
-    const id = model || pickModel((await probe()).models, "", smallJob);
-    if (!id) throw new ServerError("Ollama has no models yet. Run `ollama pull` with a model's name.");
+    const models = model ? [] : (await probe()).models;
+    const id = model || pickModel(models, "", smallJob);
+    if (!id) throw new ServerError(models.length
+      ? "Your Ollama models all run on Ollama's servers. Pick one to use it."
+      : "Ollama has no models yet. Run `ollama pull` with a model's name.");
     const [show, running] = await Promise.all([json(`${base}/api/show`, signal, { model: id }), loaded(id, signal)]);
     const facts = ollamaFacts(show);
     // Asking for the size it already runs with avoids loading it again.
@@ -153,7 +158,7 @@ export function ollama(base = ollamaBase()): Driver {
 }
 
 export function lmStudio(base = "http://127.0.0.1:1234"): Driver {
-  const list = async (signal: AbortSignal): Promise<Frame[]> => {
+  const list = async (signal?: AbortSignal): Promise<Frame[]> => {
     const { models } = await json(`${base}/api/v1/models`, signal);
     if (!Array.isArray(models)) throw new ServerError("jaal needs LM Studio 0.4 or newer");
     return (models as Frame[]).filter((model) => model.type === "llm");
@@ -181,11 +186,16 @@ export function lmStudio(base = "http://127.0.0.1:1234"): Driver {
   const load = (key: string, context_length: number) => {
     const earlier = loading.get(key);
     if (earlier) return earlier;
-    const started = json(`${base}/api/v1/models/load`, undefined, { model: key, context_length }).then((answer) => {
-      const instance = String(answer.instance_id ?? key);
-      ours.add(instance);
-      return instance;
-    }).finally(() => loading.delete(key));
+    const started = (async () => {
+      // An earlier load can have finished since the caller read the list.
+      const now = (await list()).find((model) => model.key === key);
+      const instance = now && running(now)?.id as string | undefined;
+      if (instance) return instance;
+      const answer = await json(`${base}/api/v1/models/load`, undefined, { model: key, context_length });
+      const loaded = String(answer.instance_id ?? key);
+      ours.add(loaded);
+      return loaded;
+    })().finally(() => loading.delete(key));
     loading.set(key, started);
     return started;
   };

@@ -116,7 +116,7 @@ export interface ProbeResult {
 /** One integration (T3's driver): how to run turns, check sign-in and sign in. */
 export interface Driver {
   name: string;
-  /** Runs on this computer: no account, and listed only while its server runs. */
+  /** Runs on this computer: no account, and "missing" while its server isn't running. */
   local?: true;
   /** Keeps no session, so each run gets the thread's `history`. */
   stateless?: true;
@@ -153,7 +153,7 @@ export async function listProviders(drivers: Drivers, now = Date.now()): Promise
     }));
     return { id, driver: id, name: driver.name, ...(driver.local ? { local: true } : {}), ...probe };
   }));
-  return { version: 1, checkedAt: now, instances: instances.filter((item) => !item.local || item.status !== "missing") };
+  return { version: 1, checkedAt: now, instances };
 }
 
 export function instance(drivers: Drivers, id: unknown): Driver {

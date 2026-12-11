@@ -71,12 +71,13 @@ impl Shell {
     }
 }
 
-/// How long the card takes to fade once its row has landed.
+/// How long a card with no row here to land in takes to fade.
 const LEAVE_SECS: f32 = 0.16;
 
-/// The card after a drop. It flies the row it shows into its place and
-/// fades there over the row. With no row here to land in, after a drop into
-/// another space or a closed folder, it fades where it was let go.
+/// The card after a drop. It flies the row it shows into its place, and the
+/// row shows in the frame the card goes. With no row here to land in, after
+/// a drop into another space or a closed folder, it fades where it was let
+/// go.
 pub(super) struct Leaving {
     lift: Lift,
     since: Instant,
@@ -86,7 +87,6 @@ pub(super) struct Leaving {
     at: Point<Pixels>,
     /// The size of its row, once the flight has started.
     into: Option<Size<Pixels>>,
-    fading: Option<Instant>,
 }
 
 impl Leaving {
@@ -98,14 +98,13 @@ impl Leaving {
             dropped: card.size,
             at: card.origin,
             into: None,
-            fading: None,
         }
     }
 }
 
 impl Shell {
     /// Once a frame, before the rows forget where they were: the card goes
-    /// where its row's spring is, and once that has settled it fades.
+    /// where its row's spring is, and once that has settled it is gone.
     pub(super) fn fly_card(&mut self) {
         let Some(leaving) = &mut self.drag.leaving else {
             return;
@@ -117,14 +116,11 @@ impl Shell {
             // A tab that becomes a favorite lands as a tile.
             leaving.lift.card.tile = matches!(leaving.row, Some(Mark::Row(Dragged::Favorite(_))));
         }
-        if leaving.fading.is_none() && !leaving.row.is_some_and(|row| motion.in_card(row)) {
-            leaving.fading = Some(Instant::now());
-        }
+        let flying = leaving.row.is_some_and(|row| motion.in_card(row));
+        let faded = leaving.since.elapsed().as_secs_f32() >= LEAVE_SECS;
+        let done = !flying && (leaving.into.is_some() || faded);
         drop(motion);
-        if leaving
-            .fading
-            .is_some_and(|at| at.elapsed().as_secs_f32() >= LEAVE_SECS)
-        {
+        if done {
             self.drag.leaving = None;
         }
     }
@@ -136,7 +132,10 @@ impl Shell {
             crate::motion::ease_out((at.elapsed().as_secs_f32() / secs).clamp(0., 1.))
         };
         let t = eased(leaving.since, drag::SETTLE_SECS);
-        let opacity = leaving.fading.map_or(1., |at| 1. - eased(at, LEAVE_SECS));
+        let opacity = match leaving.row {
+            Some(row) if leaving.into.is_some() || self.drag.motion.borrow().in_card(row) => 1.,
+            _ => 1. - eased(leaving.since, LEAVE_SECS),
+        };
         let into = leaving.into.unwrap_or(leaving.dropped);
         let mix = |from: Pixels, to: Pixels| from + (to - from) * t;
         let size = size(

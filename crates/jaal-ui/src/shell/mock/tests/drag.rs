@@ -184,6 +184,33 @@ fn a_dropped_tab_flies_in_from_the_card_and_is_clickable_at_once(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn the_card_is_gone_in_the_frame_its_row_shows(cx: &mut TestAppContext) {
+    if crate::motion::reduced() {
+        return;
+    }
+    let (_mock, window, rows) = today(3, cx);
+    let press = drawn(window, rows[2], cx).center();
+    let to = point(press.x, drawn(window, rows[0], cx).center().y - px(4.));
+    carry(window, press, to, cx);
+    release(window, to, cx);
+    let flying = |cx: &mut TestAppContext| {
+        let in_card = |shell: &Shell| shell.drag.motion.borrow().in_card(Mark::Row(rows[2]));
+        window.update(cx, |shell, _, _| in_card(shell)).unwrap()
+    };
+    let mut frames = 0;
+    while flying(cx) {
+        assert!(card(window, cx).is_some(), "nothing draws the dropped tab");
+        assert!(frames < 120, "the card never lands");
+        sleep(16);
+        draw(window, cx);
+        frames += 1;
+    }
+    // The flight settled in that frame, so the next one draws the row.
+    draw(window, cx);
+    assert!(card(window, cx).is_none(), "the card is drawn over its row");
+}
+
+#[gpui::test]
 fn a_new_folder_opens_its_room_without_rows_jumping_or_overlapping(cx: &mut TestAppContext) {
     if crate::motion::reduced() {
         return;

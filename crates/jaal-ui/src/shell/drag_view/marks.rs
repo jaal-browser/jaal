@@ -91,7 +91,7 @@ pub(in crate::shell) struct Motion {
     carried: HashSet<Mark>,
     /// Where each of those is on its flight and the room it lands in, in
     /// window DIPs, as last prepainted: the card reads it while the frame's
-    /// marks are empty. Kept after it lands, for the card to fade there.
+    /// marks are empty.
     flights: HashMap<Mark, Bounds<Pixels>>,
     /// A drop that adds more rows than the gap held room for.
     opening: Option<Opening>,
@@ -277,7 +277,7 @@ impl Motion {
             *slid = Slid::at(natural, frame);
             if self.carried.remove(&mark) {
                 // The row shows from the next frame on, so ask for one.
-                self.flights.insert(mark, mark.room(bounds));
+                self.flights.remove(&mark);
                 window.request_animation_frame();
             }
         } else {

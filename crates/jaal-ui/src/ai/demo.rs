@@ -32,6 +32,7 @@ pub(crate) fn threads(space: u64) -> Vec<Thread> {
         provider: provider.into(),
         closed: false,
         model: model.into(),
+        effort: None,
         activity,
     };
     vec![

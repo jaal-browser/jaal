@@ -190,7 +190,7 @@ impl Waiting {
 
     /// Whether the user can answer in words instead.
     pub fn takes_words(&self) -> bool {
-        !matches!(self.ask, Ask::SignIn(_))
+        matches!(self.ask, Ask::Held { .. } | Ask::Tool { .. })
     }
 
     /// Over a tab the page shows a form's fields; what a page sends without

@@ -324,6 +324,11 @@ impl ThreadView {
             let selected = slash.selected;
             return self.pick_slash(selected, window, cx);
         }
+        // Words that answer a question tell the agent what to do instead.
+        let instead = self
+            .waiting()
+            .first()
+            .is_some_and(crate::ask::Waiting::takes_words);
         if self.menu.is_none() && self.submit_to_ask(window, cx) {
             return;
         }
@@ -346,11 +351,11 @@ impl ThreadView {
                 return;
             }
             self.prompt.update(cx, |input, cx| input.set_text("", cx));
-            return self.during_run(text, attachments, cx);
+            return self.during_run(text, attachments, instead, cx);
         }
         if self.needs_account() {
             if !self.started {
-                self.send_after_connecting(text, &attachments, cx);
+                self.send_after_connecting(text, attachments, cx);
             }
             return self.connect_account(cx);
         }

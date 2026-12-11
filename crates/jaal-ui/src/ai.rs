@@ -74,6 +74,8 @@ pub(crate) struct Thread {
     pub closed: bool,
     /// The model its last run used, empty for the provider's default.
     pub model: String,
+    /// The effort its last run was sent with, None when none was kept.
+    pub effort: Option<String>,
     pub activity: Activity,
 }
 
@@ -262,6 +264,8 @@ pub(crate) struct Ai {
     /// Follow-ups typed while Claude works, by thread. They live here, not
     /// on the thread page, so they still send if the page closes.
     pub queued: std::collections::HashMap<String, Queued>,
+    /// When the user last answered a question, in a thread or over a tab.
+    pub answered: Option<std::time::Instant>,
 }
 
 /// Follow-ups waiting for a Claude turn to end. Claude takes no steering, so
@@ -318,6 +322,7 @@ impl Ai {
             threads: Vec::new(),
             pending_ask: None,
             queued: std::collections::HashMap::new(),
+            answered: None,
             browse_off: std::collections::HashSet::new(),
         };
         this.refresh();
@@ -435,6 +440,7 @@ impl Ai {
                                 step: row.get(8)?,
                                 waiting: row.get::<_, i64>(9)?.max(0) as usize,
                             },
+                            effort: row.get(10)?,
                         })
                     })?
                     .collect()
@@ -443,14 +449,15 @@ impl Ai {
                 "SELECT t.id,t.space,t.title,t.provider,t.closed,coalesce(t.model,''),r.id,r.status,
                    (SELECT s.title FROM steps s WHERE s.run_id=r.id AND s.status='running'
                     ORDER BY s.rowid DESC LIMIT 1),
-                   (SELECT count(*) FROM approvals a WHERE a.run_id=r.id)
+                   (SELECT count(*) FROM approvals a WHERE a.run_id=r.id),
+                   json_extract(r.sent,'$.effort')
                  FROM threads t LEFT JOIN runs r
                    ON r.rowid=(SELECT max(rowid) FROM runs WHERE thread_id=t.id)
                  ORDER BY t.rowid DESC",
             )
             .or_else(|_| {
                 read(
-                    "SELECT t.id,t.space,t.title,t.provider,t.closed,'',r.id,r.status,NULL,0
+                    "SELECT t.id,t.space,t.title,t.provider,t.closed,'',r.id,r.status,NULL,0,NULL
                      FROM threads t LEFT JOIN runs r
                        ON r.rowid=(SELECT max(rowid) FROM runs WHERE thread_id=t.id)
                      ORDER BY t.rowid DESC",

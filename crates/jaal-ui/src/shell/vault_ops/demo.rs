@@ -138,6 +138,7 @@ impl Shell {
             provider: "codex".into(),
             closed: false,
             model: String::new(),
+            effort: None,
             activity: crate::ai::Activity::default(),
         });
         self.thread_browser.tabs.insert(

@@ -26,7 +26,8 @@ fn ask_reads_the_browser_use_switch_for_each_request(cx: &mut TestAppContext) {
                 );
                 let context = crate::command_bar::ask::AskContext {
                     tabs: Vec::new(),
-                    model: None,
+                    pages: Vec::new(),
+                    pick: None,
                 };
                 shell.ask("What is on this page?".into(), context, cx);
                 let requests = shell.ai.requests.as_ref().unwrap().borrow();
@@ -34,6 +35,55 @@ fn ask_reads_the_browser_use_switch_for_each_request(cx: &mut TestAppContext) {
                 assert_eq!(request["method"], "ask");
                 assert_eq!(request["browserTools"], enabled);
             }
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn a_double_click_on_approve_leaves_the_next_question_open(cx: &mut TestAppContext) {
+    use crate::ask::{Answer, Ask, Waiting};
+    let (_mock, window) = browser(cx);
+    let question = |id: &str| Waiting {
+        id: id.into(),
+        tab: None,
+        icon: None,
+        picture: None,
+        ask: Ask::Tool {
+            title: String::new(),
+            detail: String::new(),
+        },
+    };
+    window
+        .update(cx, |shell, _, cx| {
+            shell.ai.requests = Some(Default::default());
+            shell.answer_ask("thread", &question("first"), Answer::Approve, cx);
+            shell.answer_ask("thread", &question("second"), Answer::Approve, cx);
+            let requests = shell.ai.requests.as_ref().unwrap().borrow();
+            let answered: Vec<_> = requests
+                .iter()
+                .filter(|request| request["method"] == "answer")
+                .map(|request| request["requestId"].clone())
+                .collect();
+            assert_eq!(answered, ["first"]);
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn a_followed_up_thread_keeps_its_effort(cx: &mut TestAppContext) {
+    let (_mock, window) = browser(cx);
+    window
+        .update(cx, |shell, _, _| {
+            shell.settings.ai.effort = "low".into();
+            let mut thread = crate::ai::Thread {
+                provider: "claude".into(),
+                model: "opus".into(),
+                effort: Some("high".into()),
+                ..Default::default()
+            };
+            assert_eq!(shell.thread_pick(&thread).effort.as_deref(), Some("high"));
+            thread.effort = None;
+            assert_eq!(shell.thread_pick(&thread).effort.as_deref(), Some("low"));
         })
         .unwrap();
 }

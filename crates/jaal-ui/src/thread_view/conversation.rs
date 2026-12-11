@@ -25,17 +25,22 @@ fn lane(column: gpui::Div) -> gpui::Div {
 
 impl ThreadView {
     /// While a turn runs, Codex takes the words into it; Claude can't, so
-    /// they wait for its turn to end and go as the next one.
+    /// they wait for its turn to end and go as the next one. Words that say
+    /// what to do `instead` can't wait, so they stop the turn.
     pub(super) fn during_run(
         &mut self,
         text: String,
         attachments: Vec<Attachment>,
+        instead: bool,
         cx: &mut Context<Self>,
     ) {
         if self.thread.provider == "claude" {
             let (id, pick) = (self.thread.id.clone(), self.pick.clone());
             let _ = self.shell.update(cx, |shell, cx| {
                 shell.queue_follow_up(&id, text, attachments, pick, cx);
+                if instead {
+                    shell.send_queued_now(&id, cx);
+                }
             });
             cx.notify();
             return;
@@ -63,20 +68,33 @@ impl ThreadView {
         if !self.can_reply {
             return;
         }
-        let typed = self.prompt.read(cx).plain_text().trim().to_owned();
-        let text = std::iter::once(queued.texts.join("\n\n"))
-            .chain((!typed.is_empty()).then_some(typed))
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        self.prompt.update(cx, |input, cx| {
-            input.set_text(&text, cx);
-            for attachment in queued.attachments {
-                input.insert_chip(attachment, cx);
-            }
-        });
+        self.put_back(queued.texts.join("\n\n"), queued.attachments, cx);
         if let Some(pick) = queued.pick {
             self.pick = pick;
         }
+    }
+
+    /// Queued words back in the box. Whatever is being typed stays, after
+    /// them, with its chips.
+    fn put_back(&mut self, text: String, attachments: Vec<Attachment>, cx: &mut Context<Self>) {
+        let (typed, chips): (String, Vec<Attachment>) = {
+            let input = self.prompt.read(cx);
+            (
+                input.plain_text().trim().to_owned(),
+                input.attachments().cloned().collect(),
+            )
+        };
+        let text = if typed.is_empty() {
+            text
+        } else {
+            format!("{text}\n\n{typed}")
+        };
+        self.prompt.update(cx, |input, cx| {
+            input.set_text(&text, cx);
+            for attachment in chips.into_iter().chain(attachments) {
+                input.insert_chip(attachment, cx);
+            }
+        });
     }
 
     /// Retry: the failed turn's prompt again, with the tabs it had that are
@@ -105,24 +123,18 @@ impl ThreadView {
     }
 
     /// Settings › AI opens over the page, which closes it; the prompt and
-    /// its tabs wait in the shell and start the thread once an account
+    /// its pages wait in the shell and start the thread once an account
     /// connects, as an Ask from the command bar does.
     pub(super) fn send_after_connecting(
         &self,
         text: String,
-        attachments: &[Attachment],
+        pages: Vec<Attachment>,
         cx: &mut Context<Self>,
     ) {
-        let tabs = attachments
-            .iter()
-            .filter_map(|page| match page.source {
-                Source::Tab(tab) => Some(tab),
-                _ => None,
-            })
-            .collect();
         let context = crate::command_bar::ask::AskContext {
-            tabs,
-            model: Some(self.pick.choice.clone()),
+            tabs: Vec::new(),
+            pages,
+            pick: Some(self.pick.clone()),
         };
         let _ = self
             .shell
@@ -336,26 +348,7 @@ impl ThreadView {
         else {
             return;
         };
-        // Whatever is being typed stays, after the queued words, with its
-        // chips.
-        let (typed, chips): (String, Vec<Attachment>) = {
-            let input = self.prompt.read(cx);
-            (
-                input.plain_text().trim().to_owned(),
-                input.attachments().cloned().collect(),
-            )
-        };
-        let text = if typed.is_empty() {
-            text
-        } else {
-            format!("{text}\n\n{typed}")
-        };
-        self.prompt.update(cx, |input, cx| {
-            input.set_text(&text, cx);
-            for attachment in chips.into_iter().chain(attachments) {
-                input.insert_chip(attachment, cx);
-            }
-        });
+        self.put_back(text, attachments, cx);
         window.focus(&self.prompt.focus_handle(cx));
         cx.notify();
     }

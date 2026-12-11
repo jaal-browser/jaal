@@ -8,6 +8,7 @@ use jaal_cli::{
 use serde_json::Value;
 
 use super::*;
+use crate::shell::thread_browser::Outside;
 
 const TEXT: usize = 64_000;
 /// How often a run nobody waits on is checked for its end.
@@ -16,7 +17,7 @@ const IDLE_POLL: Duration = Duration::from_secs(2);
 const STOP_WAIT: Duration = Duration::from_secs(10);
 
 /// Who gets an `exec`'s reply, and when jaal answers `running` instead.
-type Waiter = (SyncSender<Reply>, Instant);
+type Waiter = (Answer, Instant);
 
 fn valid(text: &str) -> bool {
     !text.trim().is_empty() && text.len() <= TEXT
@@ -34,7 +35,7 @@ impl Shell {
         &mut self,
         caller: &Caller,
         request: Request,
-        reply: SyncSender<Reply>,
+        reply: Answer,
         cx: &mut Context<Self>,
     ) {
         self.settle_outside_task(caller, cx);
@@ -52,26 +53,26 @@ impl Shell {
                 .collect(),
             Request::SessionInspect { session, run } => {
                 let Some(session) = sessions.find(&session) else {
-                    return fail(reply, "Unknown outside session");
+                    return reply.error("Unknown outside session");
                 };
                 let run = run.as_ref().unwrap_or(&session.run);
                 if !session.has_run(run) {
-                    return fail(reply, "Unknown run in this session");
+                    return reply.error("Unknown run in this session");
                 }
                 let mut value = self.outside_result(caller, session, run);
                 value["queued"] = session.queue.len().into();
                 value
             }
-            _ => return fail(reply, "Unknown outside request"),
+            _ => return reply.error("Unknown outside request"),
         };
-        let _ = reply.try_send(Reply::Ok { value });
+        reply.ok(value);
     }
 
     pub(super) fn outside_session_request(
         &mut self,
         caller: &Caller,
         request: Request,
-        (reply, arrived): (SyncSender<Reply>, Instant),
+        (reply, arrived): (Answer, Instant),
         cx: &mut Context<Self>,
     ) {
         self.settle_outside_task(caller, cx);
@@ -81,7 +82,7 @@ impl Shell {
         match request {
             Request::SessionStop { session } => {
                 let Some(active) = sessions.active_on(&session) else {
-                    return fail(reply, not_running(sessions, &session));
+                    return reply.error(not_running(sessions, &session));
                 };
                 let active = active.clone();
                 self.stop_outside_thread(&session, cx);
@@ -89,25 +90,23 @@ impl Shell {
             }
             Request::SessionArchive { session } => {
                 let Some(found) = sessions.find(&session) else {
-                    return fail(reply, "Unknown outside session");
+                    return reply.error("Unknown outside session");
                 };
                 if self.user_went_on(found) {
-                    return fail(reply, "The user went on with this thread, so it stays open");
+                    return reply.error("The user went on with this thread, so it stays open");
                 }
                 self.archive_thread(&session, cx);
                 if let Some(sessions) = self.outside_agents.callers.sessions_mut(caller) {
                     sessions.forget(&session);
                 }
-                let _ = reply.try_send(Reply::Ok {
-                    value: json!({"status":"archived"}),
-                });
+                reply.ok(json!({"status":"archived"}));
             }
             Request::SessionSteer { session, text } => {
                 self.steer_outside_agent(caller, &session, text, reply, cx);
             }
             Request::SessionQueue { session, text } => {
                 if !valid(&text) {
-                    return fail(reply, "Provide a message of up to 64 KB");
+                    return reply.error("Provide a message of up to 64 KB");
                 }
                 let Some(sessions) = self.outside_agents.callers.sessions_mut(caller) else {
                     return;
@@ -115,9 +114,9 @@ impl Shell {
                 match sessions.queue(&session, text) {
                     Ok(queued) => {
                         let value = json!({"session":session, "status":"queued", "queued":queued});
-                        let _ = reply.try_send(Reply::Ok { value });
+                        reply.ok(value);
                     }
-                    Err(error) => fail(reply, error),
+                    Err(error) => reply.error(error),
                 }
             }
             Request::Exec {
@@ -129,7 +128,7 @@ impl Shell {
                 let waiter = Some((reply, arrived + wait.min(EXEC_WAIT)));
                 self.start_outside_task(caller, session, task, waiter, cx);
             }
-            _ => fail(reply, "Unknown outside request"),
+            _ => reply.error("Unknown outside request"),
         }
     }
 
@@ -139,7 +138,7 @@ impl Shell {
         &self,
         caller: Caller,
         session: Session,
-        reply: SyncSender<Reply>,
+        reply: Answer,
         cx: &mut Context<Self>,
     ) {
         let deadline = Instant::now() + STOP_WAIT;
@@ -149,9 +148,7 @@ impl Shell {
                 let ended = ended.unwrap_or(true);
                 if ended || Instant::now() >= deadline {
                     let status = if ended { "stopped" } else { "stopping" };
-                    let _ = reply.try_send(Reply::Ok {
-                        value: json!({"status":status}),
-                    });
+                    reply.ok(json!({"status":status}));
                     return;
                 }
                 cx.background_executor()
@@ -213,14 +210,14 @@ impl Shell {
         caller: &Caller,
         session: &str,
         text: String,
-        reply: SyncSender<Reply>,
+        reply: Answer,
         cx: &mut Context<Self>,
     ) {
         let Some(sessions) = self.outside_agents.callers.sessions(caller) else {
             return;
         };
         let Some(active) = sessions.active_on(session) else {
-            return fail(reply, not_running(sessions, session));
+            return reply.error(not_running(sessions, session));
         };
         let method = if active.delegated {
             "steer"
@@ -232,12 +229,10 @@ impl Shell {
         }));
         cx.spawn(async move |_, _| match job.await {
             Ok(Ok(_)) => {
-                let _ = reply.try_send(Reply::Ok {
-                    value: json!({"status":"recorded"}),
-                });
+                reply.ok(json!({"status":"recorded"}));
             }
-            Ok(Err(error)) => fail(reply, error),
-            Err(_) => fail(reply, "Browser session ended"),
+            Ok(Err(error)) => reply.error(error),
+            Err(_) => reply.error("Browser session ended"),
         })
         .detach();
     }
@@ -265,7 +260,11 @@ impl Shell {
         let choice = self.outside_choice(&session.thread, space);
         let mut request =
             ai::ask_request(&session.thread, space, &session.run, &task, &choice, None);
-        let Some(events) = self.prepare_browser_for_window(&mut request, Some(window), cx) else {
+        let outside = Outside {
+            window,
+            pairing: caller.pairing.clone(),
+        };
+        let Some(events) = self.prepare_browser_for_window(&mut request, Some(outside), cx) else {
             let error = "A4 browser tools are unavailable in this build";
             return self.refuse_outside_run(caller, &session, waiter, error);
         };
@@ -322,7 +321,7 @@ impl Shell {
             }
         }
         if let Some((reply, _)) = waiter {
-            fail(reply, error);
+            reply.error(error);
         }
     }
 
@@ -350,7 +349,7 @@ impl Shell {
                                 shell.outside_result(&caller, &session, &session.run)
                             });
                             if let (Some((reply, _)), Ok(value)) = (waiter.take(), running) {
-                                let _ = reply.try_send(Reply::Ok { value });
+                                reply.ok(value);
                             }
                             accepted.await
                         }
@@ -371,7 +370,7 @@ impl Shell {
                     shell.outside_result(&caller, &session, &session.run)
                 }) else {
                     if let Some((reply, _)) = waiter {
-                        fail(reply, "Browser session ended");
+                        reply.error("Browser session ended");
                     }
                     return;
                 };
@@ -379,7 +378,7 @@ impl Shell {
                 if let Some((reply, _)) =
                     waiter.take_if(|(_, deadline)| ended || Instant::now() >= *deadline)
                 {
-                    let _ = reply.try_send(Reply::Ok { value });
+                    reply.ok(value);
                 }
                 if ended {
                     return;

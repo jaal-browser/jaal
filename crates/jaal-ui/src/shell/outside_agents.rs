@@ -2,6 +2,7 @@ mod card;
 mod groups;
 #[cfg(all(test, feature = "mock-test"))]
 mod mock;
+mod secrets;
 mod sessions;
 mod window;
 
@@ -22,6 +23,7 @@ use jaal_cli::{
     callers::{Caller, Callers},
     grants::{GrantRecord, GrantStore, timestamp, token_hash},
     pairing::{Access, Authorization, Pairing, agent_name, session_title},
+    secrets::{Answer, Secrets},
     sessions::Session,
     windows::{Incoming, PipeListener, fixture_suffix},
 };
@@ -44,6 +46,7 @@ pub(super) struct OutsideAgents {
     /// Each conversation's sessions. Most clients are the same `jaal`
     /// command, so a pairing can hold several conversations.
     callers: Callers,
+    secrets: Secrets,
     store: Option<GrantStore>,
     window: Option<Window>,
     opening: bool,
@@ -55,7 +58,7 @@ struct PendingTask {
     id: String,
     request: Request,
     expires: Instant,
-    reply: SyncSender<Reply>,
+    reply: Answer,
 }
 
 struct Pending {
@@ -184,26 +187,31 @@ impl Shell {
         let access = connected.map_or(Authorization::PairingRequired, |client| {
             client.grant.authorize(now, &envelope.request)
         });
-        let agent = agent_name(envelope.client.as_deref());
-        let caller = credential
-            .map(|key| Caller::new(&key, agent.as_deref(), envelope.conversation.as_deref()));
-        if matches!(
-            access,
-            Authorization::Allowed | Authorization::TaskApprovalRequired
-        ) && let Some(caller) = &caller
-        {
-            let title = session_title(envelope.session_title.as_deref());
-            self.outside_agents.callers.heard(caller, agent, title, now);
-        }
-        match access {
+        let paired = credential.filter(|_| access != Authorization::PairingRequired);
+        let Some(pairing) = paired else {
             // `jaal exec` polls with inspect. Revoked during a task, it must
             // not open a new pairing card.
-            Authorization::PairingRequired
-                if matches!(envelope.request, Request::SessionInspect { .. }) =>
-            {
+            if matches!(envelope.request, Request::SessionInspect { .. }) {
                 fail(reply, "Pairing is no longer active");
+            } else {
+                self.ask_to_pair(executable, reply, cx);
             }
-            Authorization::PairingRequired => self.ask_to_pair(executable, reply, cx),
+            return;
+        };
+        let secrets = self.outside_agents.secrets.clone();
+        let reply = Answer::new(reply, secrets.clone(), &pairing);
+        let agent = agent_name(envelope.client.as_deref());
+        let caller = Caller::new(&pairing, agent.as_deref(), envelope.conversation.as_deref());
+        let mut title = json!(session_title(envelope.session_title.as_deref()));
+        secrets.scrub(&pairing, &mut title);
+        let title = title.as_str().map(str::to_owned);
+        self.outside_agents
+            .callers
+            .heard(&caller, agent, title, now);
+        let mut request = envelope.request;
+        secrets::hide_in_request(&secrets, &pairing, &mut request);
+        match access {
+            Authorization::PairingRequired => {}
             Authorization::TaskApprovalRequired => {
                 if self
                     .outside_agents
@@ -211,12 +219,12 @@ impl Shell {
                     .as_ref()
                     .is_some_and(|pending| pending.expires > now)
                 {
-                    fail(reply, "A task approval is already open in jaal");
-                } else if let Some(caller) = caller {
+                    reply.error("A task approval is already open in jaal");
+                } else {
                     self.outside_agents.pending_task = Some(PendingTask {
                         caller,
                         id: envelope.id,
-                        request: envelope.request,
+                        request,
                         expires: now + PAIRING_TIMEOUT,
                         reply,
                     });
@@ -237,17 +245,9 @@ impl Shell {
                     cx.notify();
                 }
             }
-            Authorization::UnknownTool => fail(reply, "Unknown browser tool"),
+            Authorization::UnknownTool => reply.error("Unknown browser tool"),
             Authorization::Allowed => {
-                if let Some(caller) = caller {
-                    self.dispatch_outside_request(
-                        &caller,
-                        envelope.id,
-                        envelope.request,
-                        reply,
-                        cx,
-                    );
-                }
+                self.dispatch_outside_request(&caller, envelope.id, request, reply, cx);
             }
         }
     }
@@ -392,7 +392,7 @@ impl Shell {
         {
             self.dispatch_outside_request(&task.caller, task.id, task.request, task.reply, cx);
         } else {
-            fail(task.reply, "Outside task refused in jaal");
+            task.reply.error("Outside task refused in jaal");
         }
     }
 
@@ -401,7 +401,7 @@ impl Shell {
         caller: &Caller,
         request_id: String,
         request: Request,
-        reply: SyncSender<Reply>,
+        reply: Answer,
         cx: &mut Context<Self>,
     ) {
         let arrived = Instant::now();
@@ -411,13 +411,19 @@ impl Shell {
             Request::SessionList {} | Request::SessionInspect { .. } => {
                 return self.read_outside_sessions(caller, request, reply, cx);
             }
+            Request::SecretSet { .. } | Request::SecretList {} | Request::SecretClear { .. } => {
+                return match self.accept_outside_request(&caller.pairing, request_id, &request) {
+                    Ok(()) => self.outside_secret_request(caller, request, reply),
+                    Err(error) => reply.error(error),
+                };
+            }
             Request::Status {} | Request::Tool { .. } | Request::Exec { .. } => {}
             // These start nothing, so they must not reopen an Agent window
             // the user closed.
             _ => {
                 return match self.accept_outside_request(&caller.pairing, request_id, &request) {
                     Ok(()) => self.outside_session_request(caller, request, (reply, arrived), cx),
-                    Err(error) => fail(reply, error),
+                    Err(error) => reply.error(error),
                 };
             }
         }
@@ -425,7 +431,7 @@ impl Shell {
         let generation = self.outside_agents.access_generation;
         self.ensure_outside_window(reply, cx, move |shell, reply, cx| {
             if shell.outside_agents.access_generation != generation {
-                fail(reply, "Outside request cancelled in jaal");
+                reply.error("Outside request cancelled in jaal");
                 return;
             }
             shell.dispatch_in_outside_window(&caller, request_id, request, (reply, arrived), cx);
@@ -461,24 +467,24 @@ impl Shell {
         caller: &Caller,
         request_id: String,
         request: Request,
-        (reply, arrived): (SyncSender<Reply>, Instant),
+        (reply, arrived): (Answer, Instant),
         cx: &mut Context<Self>,
     ) {
         if let Err(error) = self.accept_outside_request(&caller.pairing, request_id, &request) {
-            return fail(reply, error);
+            return reply.error(error);
         }
         let Some(window) = self.outside_agents.window else {
-            fail(reply, "The Agent window is closed");
+            reply.error("The Agent window is closed");
             return;
         };
         let Some(space) = self.outside_agents.space else {
-            fail(reply, "The Agents space is unavailable");
+            reply.error("The Agents space is unavailable");
             return;
         };
         match request {
             Request::Status {} => {
                 let value = self.outside_status(caller);
-                let _ = reply.try_send(Reply::Ok { value });
+                reply.ok(value);
             }
             Request::Tool { name, arguments } => {
                 self.run_outside_tool(caller, (window, space), (name, arguments), reply, cx);
@@ -492,26 +498,26 @@ impl Shell {
         caller: &Caller,
         (window, space): (Window, u64),
         (name, arguments): (String, serde_json::Value),
-        reply: SyncSender<Reply>,
+        reply: Answer,
         cx: &mut Context<Self>,
     ) {
         self.settle_outside_task(caller, cx);
         if !self.settings.ai.browser_use || !self.ai.available() {
-            fail(reply, "A4 browser tools are unavailable in this build");
+            reply.error("A4 browser tools are unavailable in this build");
             return;
         }
         let session = match self.drive_outside_session(caller, (window, space), cx) {
             Ok(session) => session,
-            Err(error) => return fail(reply, error),
+            Err(error) => return reply.error(error),
         };
+        let picture = name == "screenshot";
         let (send, result) = oneshot::channel();
         self.dispatch_outside_browser(&session.run, name, arguments, send, cx);
         cx.spawn(async move |_, _| match result.await {
-            Ok(Ok(value)) => {
-                let _ = reply.try_send(Reply::Ok { value });
-            }
-            Ok(Err(error)) => fail(reply, error),
-            Err(_) => fail(reply, "Browser session ended"),
+            Ok(Ok(value)) if picture && value.is_string() => reply.image(value),
+            Ok(Ok(value)) => reply.ok(value),
+            Ok(Err(error)) => reply.error(error),
+            Err(_) => reply.error("Browser session ended"),
         })
         .detach();
     }
@@ -539,7 +545,10 @@ impl Shell {
             sessions.begin(session.clone());
         }
         self.begin_outside_browser(
-            window,
+            super::thread_browser::Outside {
+                window,
+                pairing: caller.pairing.clone(),
+            },
             space,
             session.thread.clone(),
             session.run.clone(),
@@ -619,6 +628,7 @@ impl Shell {
 
     pub(super) fn expire_outside_grants(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
+        self.outside_agents.secrets.expire(now);
         let expired: Vec<_> = self
             .outside_agents
             .connected
@@ -654,6 +664,7 @@ impl Shell {
             for session in self.outside_agents.callers.forget_pairing(&key) {
                 self.stop_outside_browser(&session.run, session.delegated, cx);
             }
+            self.outside_agents.secrets.forget(&key);
             self.refresh_settings(cx);
         }
     }
@@ -666,6 +677,7 @@ impl Shell {
         for session in self.outside_agents.callers.end_all() {
             self.stop_outside_browser(&session.run, session.delegated, cx);
         }
+        self.outside_agents.secrets.forget_all();
     }
 
     fn refuse_outside_task_for(

@@ -235,7 +235,7 @@ const ingest = jsonLines((request) => {
     } else if (method === "outside-call" && current?.outside && current.runId === runId) {
       const steps = current.outside;
       const args = request.arguments && typeof request.arguments === "object" ? request.arguments : {};
-      const parsed = parseBrowserTool(request.name, { ...args, title: "Outside step" });
+      const parsed = parseBrowserTool(request.name, { ...args, title: "Outside step" }, true);
       const call = { ...parsed, title: steps.title(parsed) };
       if (current.browserCalls.size >= 32) throw new Error("Too many pending browser calls");
       const callId = request.callId;

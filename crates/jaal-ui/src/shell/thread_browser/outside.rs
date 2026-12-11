@@ -1,6 +1,5 @@
 use super::*;
 use futures::channel::oneshot;
-use jaal_engine::Window;
 
 pub(super) struct OutsideCall {
     pub(super) run: String,
@@ -13,12 +12,12 @@ impl Shell {
             .tabs
             .get(&tab)
             .and_then(|owned| self.thread_browser.runs.get(&owned.run))
-            .is_some_and(|run| run.outside_window.is_some())
+            .is_some_and(|run| run.outside.is_some())
     }
 
     pub(in crate::shell) fn begin_outside_browser(
         &mut self,
-        window: Window,
+        outside: Outside,
         space: u64,
         thread: String,
         run: String,
@@ -35,7 +34,7 @@ impl Shell {
                 pages: Vec::new(),
                 effects: Vec::new(),
                 step: None,
-                outside_window: Some(window),
+                outside: Some(outside),
             },
         );
         let (send, mut events) = mpsc::unbounded();
@@ -89,7 +88,7 @@ impl Shell {
             .thread_browser
             .runs
             .get(run)
-            .filter(|work| work.outside_window.is_some())
+            .filter(|work| work.outside.is_some())
         else {
             let _ = reply.send(Err("Outside browser session ended".into()));
             return;
@@ -131,7 +130,7 @@ impl Shell {
             .thread_browser
             .runs
             .get(run)
-            .filter(|work| work.outside_window.is_some())
+            .filter(|work| work.outside.is_some())
         {
             let thread = work.thread.clone();
             self.end_browser_run(run, cx);

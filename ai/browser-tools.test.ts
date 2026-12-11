@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { browserToolHandler, browserTools, normalizeBrowserToolResult, serveBrowserTools } from "./browser-tools";
+import { browserToolHandler, browserTools, normalizeBrowserToolResult, parseBrowserTool, serveBrowserTools } from "./browser-tools";
 import { fake } from "./fake";
 import type { ProviderEvent, ProviderTurn } from "./provider";
 
@@ -85,6 +85,18 @@ test("the browser fixture fills the note and waits for the takeover state", asyn
     if (previous === undefined) delete process.env.JAAL_AI_BROWSER_FIXTURE_URL;
     else process.env.JAAL_AI_BROWSER_FIXTURE_URL = previous;
   }
+});
+
+test("only an outside agent's fill takes a secret by name", () => {
+  const act = (action: Record<string, unknown>, outside: boolean) => () =>
+    parseBrowserTool("act", { title: "Fill", tab: "a", actions: [action] }, outside);
+  const fill = { type: "fill", ref: "e2", text: { secret: "SITE_KEY" } };
+  expect(act(fill, true)).not.toThrow();
+  expect(act(fill, false)).toThrow("Invalid action argument");
+  for (const text of [{ secret: "a b" }, { secret: "KEY", more: 1 }, { secret: 4 }, ["KEY"], null]) {
+    expect(act({ ...fill, text }, true)).toThrow("Invalid action argument");
+  }
+  expect(act({ type: "select", ref: "e2", label: { secret: "KEY" } }, true)).toThrow("Invalid action argument");
 });
 
 test("password input points the agent to sign-in", async () => {

@@ -50,6 +50,25 @@ the whole conversation.
 - `jaal session stop ID` stops it. `jaal session archive ID` closes its
   thread into History.
 
+## Secrets
+
+A password or key the user gives your tooling can reach a page without you
+seeing it.
+
+- `jaal secret set NAME --host SITE` reads the value from standard input,
+  such as `op read op://work/site/password | jaal secret set SITE_PASSWORD
+  --host login.example.com`. Never put a value in an argument. jaal keeps it
+  in memory for 30 minutes, for your pairing only.
+- A secret fills only on an https page whose host is exactly its `--host`.
+  One set without `--host` never fills.
+- In a `fill` action, give `{"secret":"NAME"}` as the text:
+  `[{"type":"fill","ref":"e5","text":{"secret":"SITE_PASSWORD"}}]`. Only
+  `fill` takes one.
+- jaal replaces the value with `[secret NAME]` in everything it sends you.
+- `jaal secret list` shows names, hosts and the time left. `jaal secret
+  clear NAME` drops one, and `jaal secret clear` drops all.
+- If a password field answers "Use sign_in", run `jaal sign_in TAB`.
+
 ## Rules
 
 - When jaal holds an action for the user's approval, or asks the user to

@@ -483,7 +483,12 @@ impl Waiting {
             }
         }
         let lead = match &self.ask {
-            Ask::SignIn(pending) => Some(parts::scopes(pending.scope, pending.scopes(), theme, choose)),
+            Ask::SignIn(pending) => Some(parts::scopes(
+                pending.scope,
+                pending.scopes(),
+                theme,
+                choose,
+            )),
             Ask::Held { .. } => Some(assurance("Asks again if anything changes", theme)),
             Ask::Tool { .. } | Ask::HandBack { .. } => None,
         };

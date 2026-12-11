@@ -184,7 +184,11 @@ fn use_default_takes_back_a_logins_own_rule(cx: &mut TestAppContext) {
             assert!(Policy::ALL.contains(&Policy::Default), "Settings offers it");
             let rules = shell.thread_browser.vault.rules(&profile);
             assert_eq!(rules.policy("login-gh-2"), Policy::Default);
-            assert_eq!(rules.rule("login-gh-2"), Policy::Ask, "the profile's Ask first");
+            assert_eq!(
+                rules.rule("login-gh-2"),
+                Policy::Ask,
+                "the profile's Ask first"
+            );
         })
         .unwrap();
 }

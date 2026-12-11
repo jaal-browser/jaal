@@ -585,8 +585,8 @@ impl Shell {
                     .get_mut(&lease.tab)
                     .filter(|owned| owned.lease == Some(*lease))
                 {
-                    if approval["outcome"] == "timed_out" {
-                        self.approval_timed_out(lease.tab, &approval["id"], cx);
+                    if approval["outcome"].is_string() {
+                        self.approval_over(lease.tab, &approval, cx);
                     } else {
                         owned.approvals.push(approval);
                     }
@@ -656,7 +656,12 @@ impl Shell {
         }
         let approved = decision == Decision::Approve;
         let resolution = self.engine.browser_approval_resolve(lease, id, approved);
+        if resolution == Err(Error::Invalid) {
+            // An upload takes files, not a yes. Cancel it, or it stays held.
+            let _ = self.engine.browser_approval_resolve(lease, id, false);
+        }
         let request = owned.approvals.remove(index);
+        let opened_download = owned.opening && request["kind"] == "download";
         if let Some(run) = self.thread_browser.runs.get_mut(&owned.run) {
             let url = request["url"].as_str().unwrap_or("");
             let method = request["method"].as_str().unwrap_or("");
@@ -669,7 +674,14 @@ impl Shell {
             };
             run.effects.push(format!("{method} {url} · {outcome}"));
         }
-        if owned.approvals.is_empty()
+        if opened_download {
+            let outcome = if approved && resolution.is_ok() {
+                "The user approved it, so it's going to their Downloads folder."
+            } else {
+                "The user denied it."
+            };
+            self.opened_a_download(tab, outcome);
+        } else if owned.approvals.is_empty()
             && owned.result.is_some()
             && let Some(frame) = owned.active.take()
         {

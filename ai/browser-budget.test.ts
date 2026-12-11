@@ -344,6 +344,19 @@ test("a form jaal can't read says it wasn't sent", async () => {
   expect(text).toContain("form not sent: jaal can't show the user what it sends");
 });
 
+test.each([
+  ["download", "download refused: jaal saves no programs for agents"],
+  ["upload", "no files given: jaal can't ask the user for a folder"],
+])("a refused %s says why", async (blocked, why) => {
+  const call = browserToolHandler(async request => request.method === "act"
+    ? { diffs: [], settle: "dom", navigation_blocked: blocked }
+    : { nodes: [{ ref: "e1", role: "button", name: "Get it" }] });
+  await call("snapshot", { title, tab });
+  const text = (await call("act", { title, tab, actions: [{ type: "click", ref: "e1" }] })).content[0]?.text ?? "";
+  expect(text).toContain(why);
+  expect(text).not.toContain("URLs");
+});
+
 test("a batch that fails after a wait still says which actions ran", async () => {
   const button = { ref: "e1", role: "button", name: "Place order" };
   let acts = 0;

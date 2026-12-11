@@ -80,3 +80,25 @@ fn a_tab_mid_call_keeps_its_site_from_other_tabs() {
     tab = leased();
     assert!(tab.holds_site() && tab.idle());
 }
+
+#[test]
+fn tabs_of_one_site_keep_their_leases_from_abi_1_31() {
+    assert!(leases::one_lease_per_site(30));
+    assert!(!leases::one_lease_per_site(31));
+}
+
+#[test]
+fn a_refused_file_goes_on_the_receipt_with_why() {
+    let program = json!({"method": "Download", "url": "https://example.com/setup.exe",
+        "outcome": "refused", "reason": "program"});
+    assert_eq!(
+        leases::refused_line(&program),
+        "Download https://example.com/setup.exe · refused (a program)"
+    );
+    let folder = json!({"method": "Upload", "url": "https://example.com/form",
+        "outcome": "refused", "reason": "unavailable"});
+    assert_eq!(
+        leases::refused_line(&folder),
+        "Upload https://example.com/form · refused"
+    );
+}

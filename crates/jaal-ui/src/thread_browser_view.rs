@@ -139,8 +139,10 @@ fn approval_card(
             .bg(theme.fill)
             .hover(|style| style.bg(theme.fill_hover))
             .child(label)
-            .when(decision == Decision::Approve, |button| {
-                button.children(fixture_target("approve"))
+            .children(match decision {
+                Decision::Approve => fixture_target("approve"),
+                Decision::Deny => fixture_target("deny"),
+                Decision::TakeOver => None,
             })
             .on_click(move |_, _, cx| {
                 let _ = shell.update(cx, |shell, cx| {

@@ -1,14 +1,16 @@
 // Real-page browser tasks through a thread's tools: a link to another site,
 // slow search results, confirm(), a form in a frame, an ARIA combobox, a hover
 // menu, a new tab, going back, a virtualized list, shadow DOM, a large page, a
-// third-party frame and a redirect through another site.
+// third-party frame and a redirect through another site. Before those, once
+// each: a late write, a download, a program and a file input, whose cards this
+// check answers with clicks.
 // The fake provider runs scripted plans (ai/browser-tasks-fixture.ts) five
 // times; the check reports each task and the time and tokens per call.
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import {
-  EXE, barWindowWidth, children, finish, inBackground, profileDir, ps, readLog, record,
+  EXE, barWindowWidth, children, finish, inBackground, owned, profileDir, ps, readLog, record,
   sharedOverlayRequested, sharedRegion, stopTree, topLevel, waitFor, watchForeground,
 } from "./accept";
 import { startTaskSites } from "./browser-task-site";
@@ -33,6 +35,33 @@ function assistantText(store: string): string {
   } finally {
     db.close();
   }
+}
+
+/// What the check clicks on the card for each held request, by its path.
+const ANSWERS: Record<string, "approve" | "deny"> = {
+  "/api/late": "deny", "/report.txt": "approve", "/files": "deny",
+};
+
+/// Clicks the next card the thread shows. `seen` is how much of the log it
+/// has read; the card logs where its buttons are each time it's drawn.
+function cardClicker(log: string, click: (x: number, y: number) => void) {
+  let seen = 0;
+  let pending: "approve" | "deny" | undefined;
+  return () => {
+    const text = readLog(log);
+    if (!pending) {
+      const held = /BrowserApproval \{.*url: \S*?:\d+(\/[^\s,]*),/.exec(text.slice(seen));
+      if (!held) return;
+      seen += held.index + held[0].length;
+      pending = ANSWERS[held[1]!];
+      return;
+    }
+    const target = [...text.slice(seen).matchAll(new RegExp(`^ui: browser fixture ${pending} ([\\d.]+) ([\\d.]+)`, "gm"))].at(-1);
+    if (!target) return;
+    seen = text.length;
+    pending = undefined;
+    click(Number(target[1]), Number(target[2]));
+  };
 }
 
 const median = (values: number[]) => {
@@ -72,6 +101,12 @@ async function main(sidecar: string) {
   const log = join(artifacts, "browser-tasks.log");
   const taskLog = join(artifacts, "browser-tasks-calls.log");
   const store = join(profile, "Default", "jaal-ai", "jaal-ai.sqlite");
+  const downloads = join(artifacts, "downloads");
+  mkdirSync(downloads, { recursive: true });
+  mkdirSync(join(profile, "Default"), { recursive: true });
+  writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify({
+    download: { default_directory: downloads, prompt_for_download: false, directory_upgrade: true },
+  }));
   rmSync(log, { force: true });
   rmSync(taskLog, { force: true });
   mkdirSync(join(profile, "jaal-ai"), { recursive: true });
@@ -82,6 +117,8 @@ async function main(sidecar: string) {
     env: {
       ...process.env, JAAL_AI_PROVIDER: "fake", JAAL_AI_EXECUTABLE: sidecar,
       JAAL_UI_URL: "about:blank", JAAL_UI_LOG: log,
+      // The cards log where their buttons are.
+      JAAL_AI_BROWSER_FIXTURE_URL: sites.a,
       JAAL_AI_BROWSER_TASKS: JSON.stringify({ a: sites.a, b: sites.b, log: taskLog, rounds: ROUNDS, budget: 90_000 }),
     },
     stdout: "ignore", stderr: Bun.file(join(artifacts, "browser-stderr.log")),
@@ -103,11 +140,23 @@ async function main(sidecar: string) {
     await waitFor("the Ask result", 10_000, () => readLog(log).includes(`ui: suggestions for "${prompt}"`));
     ps("postkey", bar.hwnd, "down");
     ps("postkey", bar.hwnd, "enter");
+    let dialogs = 0;
+    const answer = cardClicker(log, (x, y) => {
+      dialogs += owned(main.hwnd).filter(window => window.className === "#32770").length;
+      const thread = shared ? sharedRegion(main.hwnd, log, "ai-thread") :
+        views().find(view => view.hwnd !== sidebar.hwnd && view.rect.right - view.rect.left > 300 * scale);
+      if (thread) ps("postclick", thread.hwnd, Math.round(x * scale), Math.round(y * scale));
+    });
     // Tasks still running at the deadline fail, but the rounds that finished
     // are still reported below.
-    await waitFor("the task fixtures to finish", 140_000, () =>
-      assistantText(store).includes("Browser tasks finished.") || browser.exitCode !== null)
-      .catch(error => record("browser tasks finished in time", false, String(error)));
+    await waitFor("the task fixtures to finish", 140_000, () => {
+      answer();
+      return assistantText(store).includes("Browser tasks finished.") || browser.exitCode !== null;
+    }).catch(error => record("browser tasks finished in time", false, String(error)));
+    record("browser tasks: a denied late write never leaves", sites.lateWrites() === 0, `${sites.lateWrites()} sent`);
+    const saved = readdirSync(downloads);
+    record("browser tasks: only the approved download is on disk", saved.join() === "report.txt", saved.join(", "));
+    record("browser tasks: no file dialog opens", dialogs === 0, `${dialogs} open while a card waited`);
   } finally {
     if (browser.exitCode !== null) console.log(`the browser exited by itself with code ${browser.exitCode}`);
     if (browser.exitCode === null) stopTree(browser.pid);

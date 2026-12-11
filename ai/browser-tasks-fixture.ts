@@ -163,6 +163,41 @@ const tasks: Record<string, (call: Call, sites: Sites) => Promise<void>> = {
   },
 };
 
+// What waits for the user. check-browser-tasks.ts answers each card by
+// clicking it, so these run once. They need an engine with ABI 1.31.
+const asking: typeof tasks = {
+  // Two tabs on one site: the first saves 1.2 s after its click, while the
+  // agent works in the second. The check denies that write.
+  async "late-write"(call, { a }) {
+    const opened = await call("open", { url: a + "/notes" });
+    const first = tabOf(opened);
+    const other = await call("open", { url: a + "/focus" });
+    await call("act", { tab: first, actions: [{ type: "click", ref: refOf(opened, "Save later", "button") }] });
+    const used = await call("act", { tab: tabOf(other), actions: [{ type: "click", ref: refOf(other, "Check focus", "button") }] });
+    expectText(used, "Focused: yes", "the second tab while the first one saves");
+    const after = await call("act", { tab: first, actions: [{ type: "wait", text: "Not saved" }] });
+    expectText(after, "Not saved", "the first tab after the denial");
+  },
+  async "held-download"(call, { a }) {
+    const opened = await call("open", { url: a + "/files" });
+    const got = await call("act", { tab: tabOf(opened), actions: [{ type: "click", ref: refOf(opened, "Get report", "link") }] });
+    expectText(got, "approval: approved", "the act's reply");
+  },
+  async "refused-program"(call, { a }) {
+    const opened = await call("open", { url: a + "/files" });
+    const got = await call("act", { tab: tabOf(opened), actions: [{ type: "click", ref: refOf(opened, "Get installer", "link") }] });
+    expectText(got, "download refused", "the act's reply");
+  },
+  async "cancelled-upload"(call, { a }) {
+    const opened = await call("open", { url: a + "/files" });
+    const tab = tabOf(opened);
+    const asked = await call("act", { tab, actions: [{ type: "click", ref: refOf(opened, "Attach a file", "button") }] })
+      .catch(error => String(error));
+    expectText(asked, "The user denied the browser request", "the act's reply");
+    expectText(await call("snapshot", { tab, mode: "full" }), "No file attached", "the page after the denial");
+  },
+};
+
 // Until #185 ships, a navigation to another site in the leased tab, even in a
 // frame or a redirect, crashes the engine, so those tasks run once every other
 // task has had all its rounds. The check runner stops a
@@ -178,25 +213,26 @@ export async function runTaskRounds(
   const lines: string[] = [];
   const crossing = ["third-party-frame", "redirect-back", "cross-site"];
   const others = Object.keys(tasks).filter(name => !crossing.includes(name));
+  lines.push(...await runBrowserTasks(call, sites, log, 1, asking));
   for (const names of [others, crossing]) {
     for (let round = 1; round <= rounds && performance.now() - started < budget; round++) {
-      lines.push(...await runBrowserTasks(call, sites, log, round, names));
+      lines.push(...await runBrowserTasks(call, sites, log, round,
+        Object.fromEntries(names.map(name => [name, tasks[name]]))));
     }
   }
   return lines;
 }
 
-/** Runs the named tasks and returns one summary line per task. */
+/** Runs the plans and returns one summary line per task. */
 async function runBrowserTasks(
   call: (name: string, args: object) => Promise<{ isError?: boolean; text: string }>,
   sites: Sites,
   log: string,
   round: number,
-  names: string[],
+  plans: typeof tasks,
 ) {
   const lines: string[] = [];
-  for (const name of names) {
-    const plan = tasks[name];
+  for (const [name, plan] of Object.entries(plans)) {
     let calls = 0;
     const timed: Call = async (tool, args) => {
       const start = performance.now();

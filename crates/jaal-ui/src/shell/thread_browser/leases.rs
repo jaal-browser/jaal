@@ -4,16 +4,32 @@ const SITE_TAKEN_OVER: &str =
     "The user took over another tab on this site. Wait until they give it back.";
 pub(super) const MOVED_ON: &str = "The page moved on before the user answered, so its request was not sent. Read a fresh snapshot.";
 
-/// The engine's request guard holds one lease per site at a time
-/// (`BeginGuardingServiceWorkers`), so a second agent tab on a site another
-/// agent tab holds can't be leased: its open times out after 5 s. The shell
-/// takes the lease from an idle tab on that site first. That tab leases again
-/// the next time the agent uses it (`pump_browser_tab`).
+/// Before ABI 1.31 the engine's request guard held one lease per site at a
+/// time, so a second agent tab on a site another agent tab holds can't be
+/// leased: its open times out after 5 s. The shell takes the lease from an
+/// idle tab on that site first. That tab leases again the next time the agent
+/// uses it (`pump_browser_tab`). A write it sends late in between goes out
+/// without the user's approval, so newer engines never hand a lease over.
+pub(super) fn one_lease_per_site(abi_minor: u32) -> bool {
+    abi_minor < 31
+}
+
 fn site_of(url: &str) -> Option<url::Origin> {
     url::Url::parse(url)
         .ok()
         .map(|url| url.origin())
         .filter(url::Origin::is_tuple)
+}
+
+/// What the run's receipt says about a refused file.
+pub(super) fn refused_line(approval: &Value) -> String {
+    let text = |key: &str| approval[key].as_str().unwrap_or("");
+    let why = if text("reason") == "program" {
+        "refused (a program)"
+    } else {
+        "refused"
+    };
+    format!("{} {} · {why}", text("method"), text("url"))
 }
 
 impl AgentTab {
@@ -84,6 +100,9 @@ impl Shell {
     }
 
     pub(super) fn release_idle_leases(&mut self, url: &str, except: Option<Tab>) {
+        if !one_lease_per_site(self.engine.abi_minor()) {
+            return;
+        }
         let Some(site) = site_of(url) else {
             return;
         };
@@ -127,6 +146,9 @@ impl Shell {
     /// (`pump_waiting_tabs`). A tab the user took over can stay that way for
     /// hours, so then they fail with a reason instead.
     pub(super) fn site_ready(&mut self, tab: Tab) -> bool {
+        if !one_lease_per_site(self.engine.abi_minor()) {
+            return true;
+        }
         self.release_for_tab(tab);
         let Some(site) = self.agent_tab_url(tab).as_deref().and_then(site_of) else {
             return true;
@@ -195,7 +217,37 @@ impl Shell {
         self.pump_browser_tab(tab, cx);
     }
 
-    pub(super) fn approval_timed_out(&mut self, tab: Tab, id: &Value, cx: &mut Context<Self>) {
+    /// An event with an outcome: nothing waits for the user. The engine
+    /// refuses programs and files it can't ask about before holding them, and
+    /// the batch that led there says so in its own reply.
+    pub(super) fn approval_over(&mut self, tab: Tab, approval: &Value, cx: &mut Context<Self>) {
+        if approval["outcome"] == "timed_out" {
+            return self.approval_timed_out(tab, &approval["id"], cx);
+        }
+        if let Some(owned) = self.thread_browser.tabs.get(&tab)
+            && let Some(run) = self.thread_browser.runs.get_mut(&owned.run)
+        {
+            run.effects.push(refused_line(approval));
+            if owned.opening && approval["kind"] == "download" {
+                self.opened_a_download(tab, "jaal refused it.");
+            }
+        }
+    }
+
+    /// The address an agent opened is a download, so no page comes. Its lease
+    /// ends next, which would tell the agent only that the tab closed.
+    pub(super) fn opened_a_download(&mut self, tab: Tab, what_happened: &str) {
+        let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
+            return;
+        };
+        let waiting = std::mem::take(&mut owned.queue);
+        for frame in waiting {
+            let answer = format!("The address is a download, not a page. {what_happened}");
+            self.browser_reply(&frame, Err(answer));
+        }
+    }
+
+    fn approval_timed_out(&mut self, tab: Tab, id: &Value, cx: &mut Context<Self>) {
         let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
             return;
         };

@@ -26,6 +26,12 @@ const tab = { tab: string };
 const title = { type: "string", minLength: 1, maxLength: 40 };
 
 const refPattern = /^e[0-9]{1,20}$/;
+// What the engine stopped besides a URL whose scheme it names.
+const BLOCKED: Record<string, string> = {
+  form: "form not sent: jaal can't show the user what it sends",
+  download: "download refused: jaal saves no programs for agents, and no file it can't ask the user about",
+  upload: "no files given: jaal can't ask the user for a folder or for lasting access to a file",
+};
 const maxActions = 20;
 const snapshotOptions = {
   mode: { enum: ["interactive", "full"] },
@@ -399,8 +405,7 @@ export function browserToolHandler(
       if (approved) outcomes.push("approval: approved");
       if ("navigation_blocked" in result && typeof result.navigation_blocked === "string") {
         const blocked = result.navigation_blocked;
-        outcomes.push(blocked === "form" ? "form not sent: jaal can't show the user what it sends"
-          : `navigation blocked: ${blocked.slice(0, 20)}: URLs`);
+        outcomes.push(BLOCKED[blocked] ?? `navigation blocked: ${blocked.slice(0, 20)}: URLs`);
       }
       // A4 already waits for navigation before reporting its last action.
       // Sample the AX tree through the same guarded tab queue to detect late changes.

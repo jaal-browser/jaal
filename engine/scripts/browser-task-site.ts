@@ -4,13 +4,18 @@
 // combobox, a hover menu, a link that opens a new tab, a long list, a
 // shadow-DOM control, a third-party frame added after load, a link that
 // goes through another site's redirect, a form with filled secrets, a focus
-// check, an autocomplete with a number field and a mailto: link. Port numbers differ, so the two sites are different
+// check, an autocomplete with a number field, a mailto: link, a page that saves
+// late, and one with downloads and a file input. Port numbers differ, so the two sites are different
 // origins.
 
 const page = (title: string, body: string) => new Response(`<!doctype html>
 <meta charset="utf-8"><title>${title}</title>
 <style>body{font:15px system-ui;margin:24px} .menu{display:none} .host:hover .menu{display:block}</style>
 ${body}`, { headers: { "content-type": "text/html; charset=utf-8" } });
+
+const attachment = (name: string, type: string) => new Response("a report the agent asked for", {
+  headers: { "content-type": type, "content-disposition": `attachment; filename="${name}"` },
+});
 
 const products = ["Blue mug", "Red mug", "Travel mug", "Mug warmer"];
 
@@ -61,6 +66,25 @@ const routes: Record<string, (other: number, url: URL) => Response | Promise<Res
         document.querySelector("#out").textContent = "Focused: " + (document.hasFocus() ? "yes" : "no");
       });
     </script>`),
+  "/notes": () => page("Notes", `<main><h1>Notes</h1><button>Save later</button><p id="out"></p></main>
+    <script>
+      document.querySelector("button").addEventListener("click", () => setTimeout(async () => {
+        const saved = await fetch("/api/late", {method: "POST", body: new URLSearchParams({note: "late"})})
+          .then(response => response.ok, () => false);
+        document.querySelector("#out").textContent = saved ? "Saved" : "Not saved";
+      }, 1200));
+    </script>`),
+  "/files": () => page("Files", `<main><h1>Files</h1>
+    <a href="/report.txt?token=secret">Get report</a> <a href="/setup.exe">Get installer</a>
+    <button>Attach a file</button><input type="file" hidden><p id="out">Waiting</p></main>
+    <script>
+      const file = document.querySelector("input"), out = document.querySelector("#out");
+      document.querySelector("button").addEventListener("click", () => file.click());
+      file.addEventListener("cancel", () => { out.textContent = "No file attached"; });
+      file.addEventListener("change", () => { out.textContent = "Attached " + file.files[0].name; });
+    </script>`),
+  "/report.txt": () => attachment("report.txt", "text/plain"),
+  "/setup.exe": () => attachment("setup.exe", "application/x-msdownload"),
   "/drafts": () => page("Drafts", `<main><h1>Drafts</h1><p id="state">One draft</p>
     <button>Delete draft</button></main>
     <script>
@@ -170,11 +194,16 @@ const routes: Record<string, (other: number, url: URL) => Response | Promise<Res
 /** Starts both sites. `a` and `b` are base URLs on different ports. */
 export function startTaskSites() {
   const ports: number[] = [];
+  let lateWrites = 0;
   const serve = (index: number) => Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
       const url = new URL(request.url);
+      if (url.pathname === "/api/late" && request.method === "POST") {
+        lateWrites++;
+        return new Response(null, { status: 204 });
+      }
       const route = routes[url.pathname];
       return route ? route(ports[1 - index], url) : new Response("Not found", { status: 404 });
     },
@@ -184,6 +213,8 @@ export function startTaskSites() {
   return {
     a: `http://127.0.0.1:${ports[0]}`,
     b: `http://127.0.0.1:${ports[1]}`,
+    /** How many late writes got past the user. */
+    lateWrites: () => lateWrites,
     stop: () => servers.forEach(server => server.stop(true)),
   };
 }

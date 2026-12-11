@@ -1,3 +1,4 @@
+mod peek;
 mod rewind;
 
 use super::super::*;

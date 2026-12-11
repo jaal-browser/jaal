@@ -10,7 +10,10 @@ use crate::icons;
 use crate::library::{self, Task};
 use crate::theme::{Theme, TypeScale, radius, size, space};
 use crate::ui;
-use gpui::{AnyElement, Context, Div, MouseButton, SharedString, Window, div, img, prelude::*, px};
+use gpui::{
+    AnyElement, App, ClickEvent, Context, Div, MouseButton, SharedString, Window, div, img,
+    prelude::*, px,
+};
 use jaal_engine::{Download, DownloadAction, DownloadState};
 
 /// A file tile on Recent.
@@ -76,15 +79,18 @@ pub(super) fn rail_badge(text: String, color: impl Into<gpui::Hsla>) -> Div {
         .child(text)
 }
 
-/// A small text button at a row's end, such as "Wake now".
+/// A small text button at a row's end, such as "Wake now". It acts alone:
+/// the row under it doesn't get the click.
 fn pill(
     id: (&'static str, usize),
     label: &'static str,
     strong: bool,
     theme: &Theme,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> gpui::Stateful<Div> {
     div()
         .id(id)
+        .debug_selector(move || format!("{}-{}", id.0, id.1))
         .h(px(size::CHIP + 4.))
         .px(px(space::S2))
         .flex()
@@ -101,10 +107,66 @@ fn pill(
             pill.text_color(theme.ink_2)
                 .hover(|style| style.bg(theme.fill_hover))
         })
+        .on_click(move |event, window, cx| {
+            cx.stop_propagation();
+            on_click(event, window, cx);
+        })
         .child(label)
 }
 
+/// What a pane draws in its scrolling column.
+pub(super) struct Body {
+    pub blocks: Vec<AnyElement>,
+    /// The space between blocks.
+    pub gap: f32,
+    /// The block that holds the selected row.
+    pub selected: Option<usize>,
+}
+
+impl Body {
+    /// A pane that is one message.
+    pub(super) fn message(empty: ui::EmptyState) -> Self {
+        Self {
+            blocks: vec![empty.into_any_element()],
+            gap: 0.,
+            selected: None,
+        }
+    }
+}
+
 impl LibraryPeek {
+    /// The pane beside the rail, in a scrolling column. After a keyboard
+    /// move, the selected row scrolls into view.
+    pub(super) fn render_body(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let searching = !self.query.trim().is_empty();
+        let body = match self.pane {
+            Pane::Recent if searching => self.render_search(cx),
+            Pane::Recent => self.render_recent(cx),
+            Pane::Rewind if !searching => self.render_rewind(cx),
+            pane => self.render_list(pane, cx),
+        };
+        if std::mem::take(&mut self.reveal_selected)
+            && let Some(block) = body.selected
+        {
+            // The first row brings the text above it back too.
+            self.scroll
+                .scroll_to_item(if self.selected == 0 { 0 } else { block });
+        }
+        div()
+            .id("library-peek-pane")
+            .debug_selector(|| "library-peek-pane".into())
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(body.gap))
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .px(px(space::S3))
+            .pb(px(space::S3))
+            .children(body.blocks)
+    }
+
     fn theme(&self) -> &Theme {
         &self.data.snapshot.theme
     }
@@ -178,11 +240,13 @@ impl LibraryPeek {
             .leading(self.favicon(&url))
             .meta(meta)
             .selected(self.is_selected(&item))
-            .action(
-                pill(("peek-task-open", id as usize), label, true, theme).on_click(
-                    cx.listener(move |this, _, _, cx| this.ask(PeekAction::OpenTask(id), cx)),
-                ),
-            )
+            .action(pill(
+                ("peek-task-open", id as usize),
+                label,
+                true,
+                theme,
+                cx.listener(move |this, _, _, cx| this.ask(PeekAction::OpenTask(id), cx)),
+            ))
             .on_click(cx.listener(move |this, _, _, cx| this.activate(&item, cx)))
             .into_any_element()
     }
@@ -232,9 +296,14 @@ impl LibraryPeek {
                    strong: bool,
                    action: PeekAction,
                    cx: &mut Context<Self>| {
-            pill((name, id as usize), label, strong, theme)
-                .on_click(cx.listener(move |this, _, _, cx| this.ask(action.clone(), cx)))
-                .into_any_element()
+            pill(
+                (name, id as usize),
+                label,
+                strong,
+                theme,
+                cx.listener(move |this, _, _, cx| this.ask(action.clone(), cx)),
+            )
+            .into_any_element()
         };
         match download.state {
             _ if download.dangerous => vec![
@@ -391,11 +460,7 @@ impl LibraryPeek {
             .into_any_element()
     }
 
-    pub(super) fn render_recent(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn render_recent(&mut self, cx: &mut Context<Self>) -> Body {
         let snapshot = self.data.snapshot.clone();
         let files: Vec<AnyElement> = model::downloads_by_age(&snapshot.downloads)
             .into_iter()
@@ -416,9 +481,11 @@ impl LibraryPeek {
             .collect();
         let section =
             |head: Div, rows: Vec<AnyElement>| div().flex().flex_col().child(head).children(rows);
-        let mut body = div().flex().flex_col().gap(px(space::S2));
+        let mut blocks: Vec<AnyElement> = Vec::new();
+        let mut counts = Vec::new();
         if !files.is_empty() {
-            body = body.child(
+            counts.push(files.len());
+            blocks.push(
                 div()
                     .flex()
                     .flex_col()
@@ -429,14 +496,16 @@ impl LibraryPeek {
                         Some(("All".into(), Pane::Downloads)),
                         cx,
                     ))
-                    .child(div().flex().gap(px(space::S2)).children(files)),
+                    .child(div().flex().gap(px(space::S2)).children(files))
+                    .into_any_element(),
             );
         }
         if !later.is_empty() {
             let count = snapshot.library.waiting().len().to_string();
             let head =
                 self.section_head(Group::Later.icon(), "Later", Some((count, Pane::Later)), cx);
-            body = body.child(section(head, later));
+            counts.push(later.len());
+            blocks.push(section(head, later).into_any_element());
         }
         if !closed.is_empty() {
             let head = self.section_head(
@@ -445,13 +514,19 @@ impl LibraryPeek {
                 Some(("Archive".into(), Pane::Archive)),
                 cx,
             );
-            body = body.child(section(head, closed));
+            counts.push(closed.len());
+            blocks.push(section(head, closed).into_any_element());
         }
-        body.child(self.render_rewind_section(cx))
-            .into_any_element()
+        counts.push(1);
+        blocks.push(self.render_rewind_section(cx));
+        Body {
+            blocks,
+            gap: space::S2,
+            selected: model::block_of(self.selected, counts),
+        }
     }
 
-    pub(super) fn render_list(&mut self, pane: Pane, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_list(&mut self, pane: Pane, cx: &mut Context<Self>) -> Body {
         let snapshot = self.data.snapshot.clone();
         let items = self.items();
         let today_start = end_of_today() + 1 - 24 * 60 * 60;
@@ -460,16 +535,6 @@ impl LibraryPeek {
             .flatten();
         let header =
             |label: &'static str| ui::section_header(label, &snapshot.theme).into_any_element();
-        let mut rows: Vec<AnyElement> = Vec::new();
-        for (index, item) in items.iter().enumerate() {
-            if earlier.is_some() && index == 0 {
-                rows.push(header("Today"));
-            }
-            if earlier == Some(index) {
-                rows.push(header("Earlier"));
-            }
-            rows.extend(self.row(item, cx));
-        }
         let explainer = match pane {
             Pane::Archive => {
                 "Tabs you close, and the ones jaal tidies away, wait here for 90 days."
@@ -480,7 +545,7 @@ impl LibraryPeek {
             Pane::History => "Every page you opened, newest first.",
             _ => "",
         };
-        if rows.is_empty() {
+        if items.is_empty() {
             let (title, body) = match pane {
                 _ if !self.query.trim().is_empty() => (
                     "Nothing matches",
@@ -494,27 +559,43 @@ impl LibraryPeek {
                 Pane::Archive => ("The archive is empty", explainer),
                 _ => ("Nothing here yet", explainer),
             };
-            return ui::EmptyState::new(pane.icon(), title, body, &snapshot.theme)
-                .into_any_element();
+            return Body::message(ui::EmptyState::new(
+                pane.icon(),
+                title,
+                body,
+                &snapshot.theme,
+            ));
         }
-        div()
-            .flex()
-            .flex_col()
-            .when(
-                !explainer.is_empty() && self.query.trim().is_empty(),
-                |list| {
-                    list.child(
-                        div()
-                            .px(px(space::S1))
-                            .pb(px(space::S2))
-                            .caption()
-                            .text_color(snapshot.theme.ink_3)
-                            .child(explainer),
-                    )
-                },
-            )
-            .children(rows)
-            .into_any_element()
+        let mut blocks: Vec<AnyElement> = Vec::new();
+        if !explainer.is_empty() && self.query.trim().is_empty() {
+            blocks.push(
+                div()
+                    .px(px(space::S1))
+                    .pb(px(space::S2))
+                    .caption()
+                    .text_color(snapshot.theme.ink_3)
+                    .child(explainer)
+                    .into_any_element(),
+            );
+        }
+        let mut selected = None;
+        for (index, item) in items.iter().enumerate() {
+            if earlier.is_some() && index == 0 {
+                blocks.push(header("Today"));
+            }
+            if earlier == Some(index) {
+                blocks.push(header("Earlier"));
+            }
+            if index == self.selected {
+                selected = Some(blocks.len());
+            }
+            blocks.extend(self.row(item, cx));
+        }
+        Body {
+            blocks,
+            gap: 0.,
+            selected,
+        }
     }
 
     /// One row of a list or of search results.
@@ -540,7 +621,7 @@ impl LibraryPeek {
         }
     }
 
-    pub(super) fn render_search(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_search(&mut self, cx: &mut Context<Self>) -> Body {
         let snapshot = self.data.snapshot.clone();
         let urls: Vec<String> = self
             .rewind_matches
@@ -555,19 +636,17 @@ impl LibraryPeek {
             &self.query,
         );
         if groups.is_empty() {
-            return ui::EmptyState::new(
+            return Body::message(ui::EmptyState::new(
                 icons::SEARCH,
                 "Nothing matches",
                 "Ctrl+Enter searches every page in the Library's History.",
                 &snapshot.theme,
-            )
-            .into_any_element();
+            ));
         }
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(space::S2))
-            .children(groups.into_iter().map(|(group, items)| {
+        let selected = model::block_of(self.selected, groups.iter().map(|(_, items)| items.len()));
+        let blocks = groups
+            .into_iter()
+            .map(|(group, items)| {
                 let rows: Vec<AnyElement> =
                     items.iter().filter_map(|item| self.row(item, cx)).collect();
                 div()
@@ -575,8 +654,14 @@ impl LibraryPeek {
                     .flex_col()
                     .child(self.section_head(group.icon(), group.label(), None, cx))
                     .children(rows)
-            }))
-            .into_any_element()
+                    .into_any_element()
+            })
+            .collect();
+        Body {
+            blocks,
+            gap: space::S2,
+            selected,
+        }
     }
 }
 

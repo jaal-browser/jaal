@@ -333,7 +333,9 @@ mod tests {
 
     fn store(now: Instant) -> Secrets {
         let secrets = Secrets::default();
-        secrets.set("pair", "KEY", Some(SITE), text(VALUE), now).unwrap();
+        secrets
+            .set("pair", "KEY", Some(SITE), text(VALUE), now)
+            .unwrap();
         secrets
     }
 
@@ -452,8 +454,14 @@ mod tests {
         assert!(refused.contains("--host"), "{refused}");
         assert!(!refused.contains(VALUE));
 
-        secrets.set("pair", "KEY", Some(SITE), text(VALUE), now).unwrap();
-        for host in ["evil.example", "www.example.com", "example.com.evil.example"] {
+        secrets
+            .set("pair", "KEY", Some(SITE), text(VALUE), now)
+            .unwrap();
+        for host in [
+            "evil.example",
+            "www.example.com",
+            "example.com.evil.example",
+        ] {
             assert_eq!(fill("KEY", host).unwrap_err(), OTHER_HOST, "{host}");
         }
         assert_eq!(fill("KEY", SITE).unwrap().reveal(), VALUE);

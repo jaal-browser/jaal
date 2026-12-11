@@ -242,7 +242,7 @@ impl ThreadView {
         });
         let settings = div()
             .id("slash-settings")
-            .ml_auto()
+            .flex_none()
             .flex()
             .items_center()
             .gap(px(space::S1))
@@ -277,11 +277,19 @@ impl ThreadView {
                     .px(px(space::S2 + 2.))
                     .flex()
                     .items_center()
-                    .gap(px(space::S2))
                     .caption()
                     .text_color(theme.ink_3)
-                    .child(crate::ui::keycap("Enter", theme))
-                    .child("run")
+                    .child(
+                        // Fills the line: an auto margin on the link would
+                        // swallow the gap after the key.
+                        div()
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .gap(px(space::S2))
+                            .child(crate::ui::keycap("Enter", theme))
+                            .child("run"),
+                    )
                     .child(settings),
             )
             .into_any_element()

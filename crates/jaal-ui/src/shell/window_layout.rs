@@ -92,6 +92,7 @@ impl Shell {
             && self.applied_right == right
         {
             // The same layout in a resized window.
+            self.place_over_tab(cx);
             self.refit_command_bar(cx);
             return;
         }
@@ -125,7 +126,7 @@ impl Shell {
                     visible: false,
                     ..ViewOptions::opaque(sidebar(width))
                 },
-                Placement::inset(0, 0, 0, 0),
+                Placement::inset(0, 0, 0, if bar > 0 { foot } else { 0 }),
             ),
             LayoutMode::SidebarHidden => (
                 ViewOptions::opaque(sidebar(EDGE)),
@@ -143,6 +144,17 @@ impl Shell {
         }
         let _ = self.engine.set_page_placement(self.engine_window, page);
         self.place_library(page);
+        self.place_find_bar();
+        self.place_over_tab(cx);
+        self.apply_window_style();
+        if mode == LayoutMode::PageAlone {
+            self.close_command_bar(false, cx);
+        }
+        self.refit_command_bar(cx);
+        cx.notify();
+    }
+
+    fn place_find_bar(&self) {
         if let Some((bar, _)) = &self.find_bar
             && let Some((_, view)) = bar.child
         {
@@ -152,12 +164,6 @@ impl Shell {
                 find_bar::view_options(self.page_right()),
             );
         }
-        self.apply_window_style();
-        if mode == LayoutMode::PageAlone {
-            self.close_command_bar(false, cx);
-        }
-        self.refit_command_bar(cx);
-        cx.notify();
     }
 
     pub(super) fn page_left(&self) -> i32 {

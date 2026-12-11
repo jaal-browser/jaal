@@ -25,14 +25,15 @@ impl Shell {
         let id = thread.id.clone();
         let asker = self.asker(&id);
         let count = match tabs {
-            0 => "No tabs".into(),
+            0 => "no tabs".to_owned(),
             1 => "1 tab".into(),
             tabs => format!("{tabs} tabs"),
         };
+        // "Outside" leads, so a long name can't push it out of the row.
         let (title, app) = if asker.session.is_empty() {
-            (asker.who, count)
+            (asker.who, format!("Outside \u{b7} {count}"))
         } else {
-            (asker.session, asker.who)
+            (asker.session, format!("Outside \u{b7} {}", asker.who))
         };
         div()
             .id(SharedString::from(format!("outside-session-{id}")))

@@ -88,9 +88,11 @@ impl Shell {
         {
             self.set_active_space(thread.space, false, cx);
             if thread.provider == "outside" {
-                let mut tabs = self.thread_browser.tabs.iter();
+                // The tab with a question first.
+                let tabs = self.thread_browser.tabs.iter();
                 let tab = tabs
-                    .find(|(_, owned)| owned.thread == id)
+                    .filter(|(_, owned)| owned.thread == id)
+                    .max_by_key(|(_, owned)| owned.sign_in.is_some() || !owned.approvals.is_empty())
                     .map(|(tab, _)| *tab);
                 if let Some(tab) = tab {
                     self.activate_tab(tab, cx);

@@ -667,9 +667,10 @@ impl CommandBar {
         log("ui: bar picked NewThread with the typed words");
         self.suggest_task = None;
         let _ = self.engine.stop_suggesting(self.engine_window);
+        let tabs = self.ask_context().tabs;
         let _ = self.shell.update(cx, |shell, cx| {
             shell.close_command_bar(false, cx);
-            shell.open_new_thread(prompt, cx);
+            shell.open_new_thread_with(prompt, tabs, cx);
         });
     }
 
@@ -787,7 +788,7 @@ impl CommandBar {
             match pick {
                 Pick::Ask(text) => {
                     shell.close_command_bar(false, cx);
-                    shell.ask_from_bar(text, ask, disposition == Disposition::Ask, cx);
+                    shell.ask(text, ask, cx);
                     return;
                 }
                 // Handled above, or not offered by the bar any more.

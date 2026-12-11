@@ -159,8 +159,13 @@ impl ThreadView {
             )
         });
         let offered = prefill.as_ref().and_then(|prefill| prefill.offered.clone());
-        if let Some(prefill) = prefill.filter(|prefill| !prefill.prompt.is_empty()) {
-            prompt.update(cx, |input, cx| input.set_text(&prefill.prompt, cx));
+        if let Some(prefill) = prefill {
+            prompt.update(cx, |input, cx| {
+                input.set_text(&prefill.prompt, cx);
+                for page in prefill.pages {
+                    input.insert_chip(page, cx);
+                }
+            });
         }
         window.focus(&prompt.focus_handle(cx));
         let _prompt_events =
@@ -316,16 +321,25 @@ impl ThreadView {
         }
         let text = input.plain_text().trim().to_owned();
         let attachments: Vec<Attachment> = input.attachments().cloned().collect();
-        // The AI process takes no prompt without words; pages alone wait in
-        // the box for them.
-        if text.is_empty() {
-            return;
-        }
         if self.running() {
+            // A steer carries words only; a file would be lost, so it waits
+            // in the box for the next turn.
+            let file = attachments
+                .iter()
+                .any(|page| matches!(page.source, prompt_input::Source::File { .. }));
+            if file && self.thread.provider != "claude" {
+                self.request_error =
+                    Some("Files go with the next prompt, after this turn ends.".into());
+                cx.notify();
+                return;
+            }
             self.prompt.update(cx, |input, cx| input.set_text("", cx));
             return self.during_run(text, attachments, cx);
         }
         if self.needs_account() {
+            if !self.started {
+                self.send_after_connecting(text, &attachments, cx);
+            }
             return self.connect_account(cx);
         }
         let first = !self.started;

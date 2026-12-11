@@ -38,6 +38,17 @@ impl Shell {
     /// A thread page with nothing sent yet, offering the page it was opened
     /// over. Ctrl+Enter in the command bar fills in what was typed.
     pub(crate) fn open_new_thread(&mut self, prompt: String, cx: &mut Context<Self>) {
+        self.open_new_thread_with(prompt, Vec::new(), cx);
+    }
+
+    /// As open_new_thread, with `tabs` already in the box: the page Ctrl+J
+    /// was pressed on goes with the prompt, not as an offer.
+    pub(crate) fn open_new_thread_with(
+        &mut self,
+        prompt: String,
+        tabs: Vec<Tab>,
+        cx: &mut Context<Self>,
+    ) {
         if !self.settings.ai.threads_on() {
             log("ui: New thread ignored because AI threads are off");
             return;
@@ -50,35 +61,28 @@ impl Shell {
             provider: pick.choice.provider.clone(),
             ..Thread::default()
         };
-        let offered = self
-            .active
-            .and_then(|tab| self.row_for(tab))
-            .filter(|row| ai::is_web_page(&row.url))
-            .map(|row| Attachment {
-                source: Source::Tab(row.tab),
-                url: row.url.clone(),
-                title: row.title.to_string(),
-                icon: row.favicon.as_ref().map(|(_, image)| image.clone()),
-            });
+        let page = |tab: Tab| {
+            self.row_for(tab)
+                .filter(|row| ai::is_web_page(&row.url))
+                .map(|row| Attachment {
+                    source: Source::Tab(row.tab),
+                    url: row.url.clone(),
+                    title: row.title.to_string(),
+                    icon: row.favicon.as_ref().map(|(_, image)| image.clone()),
+                })
+        };
+        let offered = self.active.filter(|tab| !tabs.contains(tab)).and_then(page);
+        let pages = tabs.into_iter().filter_map(page).collect();
         log("ui: new thread page opened");
-        self.show_thread(thread, Some(Prefill { prompt, offered }), cx);
-    }
-
-    /// The command bar's Ask. Ctrl+Enter opens the thread with the words in
-    /// its box, so the model and pages can be picked before it sends; Enter
-    /// on the Ask row sends at once.
-    pub(crate) fn ask_from_bar(
-        &mut self,
-        prompt: String,
-        context: crate::command_bar::ask::AskContext,
-        open_first: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if open_first {
-            self.open_new_thread(prompt, cx);
-        } else {
-            self.ask(prompt, context, cx);
-        }
+        self.show_thread(
+            thread,
+            Some(Prefill {
+                prompt,
+                offered,
+                pages,
+            }),
+            cx,
+        );
     }
 
     /// The model a new thread starts on: the space's own model, else the
@@ -98,6 +102,9 @@ impl Shell {
     /// A thread that has run follows up on its own provider, with the model
     /// it last ran on.
     pub(super) fn thread_pick(&self, thread: &Thread) -> ModelPick {
+        // A space's own model runs at the model's default reasoning, as its
+        // first turn did.
+        let space_model = self.settings.space_models.contains_key(&thread.space);
         let effort = &self.settings.ai.effort;
         ModelPick {
             choice: Choice {
@@ -108,7 +115,7 @@ impl Shell {
                     thread.model.clone()
                 },
             },
-            effort: (!effort.is_empty()).then(|| effort.clone()),
+            effort: (!space_model && !effort.is_empty()).then(|| effort.clone()),
         }
     }
 
@@ -216,10 +223,10 @@ impl Shell {
         if let Some(effort) = effort {
             request["effort"] = effort.into();
         }
-        if first {
-            let small = ai::providers::small_choice(&self.settings.ai, self.providers.as_ref());
-            request["title"] = json!({ "provider": small.provider, "model": small.model });
-        }
+        // Every ask carries the title job: jaal-ai names the thread only on
+        // the ask that creates it, which may follow a refused first try.
+        let small = ai::providers::small_choice(&self.settings.ai, self.providers.as_ref());
+        request["title"] = json!({ "provider": small.provider, "model": small.model });
         let attachments: Vec<Attachment> = attachments
             .into_iter()
             .filter(|page| matches!(page.source, Source::File { .. }) || ai::is_web_page(&page.url))

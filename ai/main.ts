@@ -12,7 +12,7 @@ import { generateTitle } from "./title";
 
 type Page = { url: string; title: string; text: string };
 
-const MODEL_ID = /^[a-zA-Z0-9-_.:/]{0,100}$/;
+const MODEL_ID = /^[a-zA-Z0-9_.:\/-]{0,100}$/;
 
 function isPage(page: unknown): page is Page {
   if (!page || typeof page !== "object") return false;

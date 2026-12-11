@@ -2,7 +2,10 @@ import { rewindToolHandler, rewindTools, type RewindRequest } from "./rewind-too
 import type { BrowserSandbox, ScriptMemory } from "./browser-sandbox";
 import { randomUUID } from "node:crypto";
 import outsideBrowserTools from "./browser-tools.json";
-import { actResult, applyEngineDiffs, changes, find, read, snapshot, snapshotData, tabsResult, tokens, tree } from "./browser-format";
+import {
+  actResult, applyEngineDiffs, changes, dialogOf, dialogResult, find, read, snapshot, snapshotData, tabsResult, tokens, tree,
+  type Dialog,
+} from "./browser-format";
 
 type Action = { type: string; ref: string } & Record<string, unknown>;
 
@@ -37,6 +40,7 @@ function object(properties: Record<string, unknown>) {
 
 const actionArguments = {
   click: {},
+  hover: {},
   fill: { text: string },
   press: { key: string },
   select: { label: string },
@@ -53,7 +57,22 @@ const waitAction = {
   required: ["type", "text"], additionalProperties: false,
 };
 
-function withWait(tool: (typeof outsideBrowserTools)[number]) {
+const hoverAction = {
+  type: "object", properties: { type: { const: "hover" }, ref: string }, required: ["type", "ref"], additionalProperties: false,
+};
+
+const dialogAction = {
+  type: "object",
+  properties: {
+    type: { const: "dialog" }, accept: { type: "boolean" },
+    text: { type: "string", description: "Prompt answer" },
+  },
+  required: ["type", "accept"], additionalProperties: false,
+};
+
+/// Threads' act also takes actions outside callers don't: waits, history
+/// moves, hover and dialog answers.
+function threadActions(tool: (typeof outsideBrowserTools)[number]) {
   if (tool.name !== "act") return tool;
   const actions = tool.inputSchema.properties.actions;
   if (!actions) return tool;
@@ -63,14 +82,16 @@ function withWait(tool: (typeof outsideBrowserTools)[number]) {
       ...tool.inputSchema,
       properties: {
         ...tool.inputSchema.properties,
-        actions: { ...actions, items: { oneOf: [...actions.items.oneOf, waitAction, historyAction("back"), historyAction("forward")] } },
+        actions: { ...actions, items: { oneOf: [
+          ...actions.items.oneOf, hoverAction, dialogAction, waitAction, historyAction("back"), historyAction("forward"),
+        ] } },
       },
     },
   };
 }
 
 export const browserTools = [
-  ...outsideBrowserTools.filter(({ name }) => name !== "sign_in" && name !== "request_takeover").map(withWait),
+  ...outsideBrowserTools.filter(({ name }) => name !== "sign_in" && name !== "request_takeover").map(threadActions),
   { name: "list_accounts", description: "Saved logins here.", inputSchema: object({ title, ...tab }) },
   {
     name: "sign_in",
@@ -179,6 +200,14 @@ export function parseBrowserTool(name: unknown, input: unknown): BrowserRequest 
       exact(action, ["type"]);
       return { type, ref: "" };
     }
+    if (type === "dialog") {
+      exact(action, Object.hasOwn(action, "text") ? ["type", "accept", "text"] : ["type", "accept"]);
+      if (typeof action.accept !== "boolean" ||
+          action.text !== undefined && (typeof action.text !== "string" || action.text.length > 2000)) {
+        throw new Error("Answer a dialog with accept and optional text");
+      }
+      return { type, ref: "", accept: action.accept, ...typeof action.text === "string" && { text: action.text } };
+    }
     if (type === "wait") {
       exact(action, ["type", "text"]);
       if (typeof action.text !== "string" || !action.text.trim() || action.text.length > 200) {
@@ -276,7 +305,8 @@ export function browserToolHandler(
         const next = await Promise.race([deadline,
           dispatch({ method: "snapshot", tab: call.tab, title: call.title }).then(value => {
             seen?.(value);
-            return tree(value);
+            // An open dialog blocks the page; the caller reports it.
+            return dialogOf(value) ? undefined : tree(value);
           }, () => undefined),
         ]);
         if (!next) break;
@@ -299,11 +329,14 @@ export function browserToolHandler(
     const outcomes: string[] = [];
     let after = samples.get(call.tab);
     let settled = false;
-    // Tabs the page opened, which the browser put under this thread.
+    // Tabs the page opened, which the browser put under this thread, and a
+    // dialog the page opened.
     const opened = new Set<string>();
+    let dialog: Dialog | undefined;
     const seen = (value: unknown) => {
       const ids = value && typeof value === "object" && "opened" in value ? value.opened : undefined;
       for (const id of Array.isArray(ids) ? ids : []) if (typeof id === "string") opened.add(id);
+      dialog ??= dialogOf(value);
     };
     const segments: Action[][] = [[]];
     for (const action of call.actions) {
@@ -338,14 +371,17 @@ export function browserToolHandler(
       if (["page_blocked", "navigation_outside_grant", "unsupported_target"].includes(stop)) {
         return textResult(`Browser action blocked (${stop}). Do not try another route.`);
       }
-      outcomes.push(...segment.slice(0, result.diffs.length).map(action => `ok ${action.type} ${action.ref}`));
+      outcomes.push(...segment.slice(0, result.diffs.length).map(action => action.type === "dialog"
+        ? `ok dialog ${action.accept ? "accepted" : "dismissed"}` : `ok ${action.type} ${action.ref}`));
       const approved = "approval" in result && result.approval === "approved";
       if (stop) outcomes.push(`stopped: ${stop}`);
       if (approved) outcomes.push("approval: approved");
       // A4 already waits for navigation before reporting its last action.
       // Sample the AX tree through the same guarded tab queue to detect late changes.
       const previous = !stop && after ? applyEngineDiffs(after, result.diffs) : undefined;
-      if (!stop || stop === "stale_ref" || approved) {
+      // left_site: the click led to another site and the browser leases the
+      // tab again there, so the reply shows the new page.
+      if (!stop || stop === "stale_ref" || stop === "left_site" || approved) {
         ({ after, settled } = await sampleTab(call, previous, 5000, undefined, seen));
       } else {
         after = undefined;
@@ -360,12 +396,20 @@ export function browserToolHandler(
       samples.delete(call.tab);
     }
     outcomes.push(...Array.from(opened, id => `opened tab ${id}`));
-    return textResult(actResult(before, after, outcomes, Math.round(performance.now() - start), settled));
+    const elapsed = Math.round(performance.now() - start);
+    if (dialog) {
+      pages.delete(call.tab);
+      samples.delete(call.tab);
+      return textResult(dialogResult([...outcomes, `settled: false · ${elapsed} ms`].join("\n"), dialog));
+    }
+    return textResult(actResult(before, after, outcomes, elapsed, settled));
   }
 
   async function present(call: BrowserRequest): Promise<BrowserToolResult> {
     if (call.method === "act") return act(call);
     let result = await dispatch(call);
+    const dialog = dialogOf(result);
+    if (dialog) return textResult(dialogResult("", dialog));
     if (call.method === "sign_in" || call.method === "list_accounts") result = vaultResult(call.method, result);
     if (call.method === "screenshot" && typeof result === "string") {
       return { content: [{ type: "image", mimeType: "image/png", data: result }] };

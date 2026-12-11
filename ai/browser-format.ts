@@ -44,7 +44,19 @@ function clip(text: string, limit: number) {
   return chars.length <= limit ? text : chars.slice(0, limit - 1).join("") + "…";
 }
 
-function line(node: Node, depth: number): PageLine {
+/// Where a link leads: the path on the page's own site, else host and path.
+function target(href: string, base?: string) {
+  try {
+    const url = new URL(href);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return url.protocol;
+    const local = base !== undefined && URL.canParse(base) && new URL(base).origin === url.origin;
+    return clip(clean((local ? "" : url.host) + url.pathname + url.search), 60);
+  } catch {
+    return undefined;
+  }
+}
+
+function line(node: Node, depth: number, base?: string): PageLine {
   const role = node.role || "text";
   const label = clean(node.name || "");
   const parts = [node.ref, role];
@@ -62,6 +74,11 @@ function line(node: Node, depth: number): PageLine {
       parts.push("checked=mixed");
       entry.checked = "mixed";
     }
+  }
+  const href = role === "link" && typeof node.url === "string" ? target(node.url, base) : undefined;
+  if (href) {
+    parts.push("→ " + href);
+    entry.url = href;
   }
   if (role === "heading" && Number.isInteger(node.level)) {
     parts.push("l" + node.level);
@@ -81,7 +98,7 @@ export function tree(value: unknown): Tree | undefined {
   }
 }
 
-function pageLines({ nodes }: Tree, full: boolean, within?: string) {
+function pageLines({ nodes, url }: Tree, full: boolean, within?: string) {
   const byRef = new Map(nodes.map(node => [node.ref, node]));
   const children = new Set(nodes.flatMap(node => node.children ?? []));
   const visited = new Set<string>();
@@ -97,7 +114,7 @@ function pageLines({ nodes }: Tree, full: boolean, within?: string) {
     const container = containers.has(role);
     const nested = editable.has(role) || node.password || role.startsWith("iframe") ? [] :
       (node.children ?? []).flatMap(child => visit(child, depth + Number(explicit || container)));
-    return explicit || (container && nested.length) ? [line(node, depth), ...nested] : nested;
+    return explicit || (container && nested.length) ? [line(node, depth, url), ...nested] : nested;
   }
   return within ? visit(within, 0) : nodes.filter(node => !children.has(node.ref)).flatMap(node => visit(node.ref, 0));
 }
@@ -250,6 +267,27 @@ export function changes(before: Tree, after: Tree) {
     a.delete(node.ref);
   }
   return (count + a.size) / Math.max(1, before.nodes.length, after.nodes.length);
+}
+
+export type Dialog = { type: string; message: string };
+
+/// The JavaScript dialog a browser reply reports as open.
+export function dialogOf(value: unknown): Dialog | undefined {
+  const dialog = value && typeof value === "object" && "dialog" in value ? value.dialog : undefined;
+  if (!dialog || typeof dialog !== "object") return undefined;
+  const { type, message } = dialog as Record<string, unknown>;
+  return {
+    type: typeof type === "string" && /^[a-z]{1,16}$/.test(type) ? type : "dialog",
+    message: typeof message === "string" ? clip(clean(message), 200) : "",
+  };
+}
+
+/// An open dialog blocks the page. Its message is page text, so it goes
+/// inside the page markers like any other.
+export function dialogResult(header: string, dialog: Dialog) {
+  const id = nonce();
+  return [header, `<page ${id}>`, `dialog ${dialog.type} ${JSON.stringify(dialog.message)}`, `</page ${id}>`,
+    "Answer it with act {type: \"dialog\", accept}."].filter(Boolean).join("\n");
 }
 
 export function actResult(before: Tree | undefined, after: Tree | undefined, outcomes: string[],

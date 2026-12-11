@@ -71,4 +71,23 @@ impl Shell {
             self.release_idle_leases(&url, Some(tab));
         }
     }
+
+    /// A thread keeps a tab whose lease ended while the tab lives on: a click
+    /// that leads to another site ends it, and so does a stalled action. The
+    /// next call leases the page the tab shows now, and approvals guard that
+    /// site like any other. An outside agent's grant names one site, so it
+    /// loses the tab.
+    pub(super) fn browser_lease_ended(&mut self, tab: Tab) {
+        let thread = self.thread_browser.tabs.get(&tab).is_some_and(|owned| {
+            self.thread_browser
+                .runs
+                .get(&owned.run)
+                .is_some_and(|run| run.outside_window.is_none())
+        });
+        let open = self.tabs().iter().any(|row| row.tab == tab);
+        match self.thread_browser.tabs.get_mut(&tab) {
+            Some(owned) if thread && open => owned.lease = None,
+            _ => self.clear_browser_tab(tab),
+        }
+    }
 }

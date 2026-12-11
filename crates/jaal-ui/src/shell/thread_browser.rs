@@ -434,6 +434,12 @@ impl Shell {
             return;
         };
         if let Ok(result) = &result
+            && result["stopped"] == "left_site"
+        {
+            // The engine ended the lease; the next call leases the new site.
+            owned.lease = None;
+        }
+        if let Ok(result) = &result
             && result["stopped"] == "approval_required"
         {
             owned.result = Some(result.clone());
@@ -593,7 +599,7 @@ impl Shell {
                                 let url = request["url"].as_str().unwrap_or("");
                                 let method = request["method"].as_str().unwrap_or("");
                                 run.effects
-                                    .push(format!("{method} {url} Â· denied (timed out)"));
+                                    .push(format!("{method} {url} · denied (timed out)"));
                             }
                         }
                         if owned.approvals.is_empty()
@@ -631,7 +637,7 @@ impl Shell {
                     .get(&lease.tab)
                     .is_some_and(|owned| owned.lease == Some(*lease)) =>
             {
-                self.clear_browser_tab(lease.tab)
+                self.browser_lease_ended(lease.tab)
             }
             Event::TabRemoved { tab, .. } => self.clear_browser_tab(*tab),
             _ => return,
@@ -685,7 +691,7 @@ impl Shell {
             } else {
                 "denied"
             };
-            run.effects.push(format!("{method} {url} Â· {outcome}"));
+            run.effects.push(format!("{method} {url} · {outcome}"));
         }
         if owned.approvals.is_empty()
             && owned.result.is_some()

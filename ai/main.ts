@@ -118,7 +118,7 @@ const ingest = jsonLines((request) => {
       if (model !== undefined && (typeof model !== "string" || !/^[a-zA-Z0-9-_.:/]{0,100}$/.test(model))) {
         throw new Error("Invalid model ID");
       }
-      // Clean up runs on the small-jobs provider Settings â€º AI picked.
+      // Clean up runs on the small-jobs provider Settings › AI picked.
       const driver = instance(providers, typeof request.provider === "string" ? request.provider : "codex");
       return suggest(driver.run, cwd, task, request.input, model || undefined);
     }

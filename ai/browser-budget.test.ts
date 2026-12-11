@@ -203,3 +203,76 @@ test("acts return only the settled change across the batch", async () => {
   expect(text).not.toContain("Unchanged link");
   expect(samples).toBe(4);
 });
+
+test("a dialog the click opens stops the batch and shows its message as page text", async () => {
+  const sent: Record<string, unknown>[][] = [];
+  let open = false;
+  const call = browserToolHandler(async request => {
+    if (request.method === "act") {
+      sent.push(request.actions);
+      if (request.actions[0]?.type === "dialog") {
+        open = false;
+        return { diffs: [{}] };
+      }
+      open = true;
+      return { diffs: [], stopped: "dialog", dialog: { type: "confirm", message: "Delete this draft?" } };
+    }
+    return open ? { nodes: [], dialog: { type: "confirm", message: "Delete this draft?" } }
+      : { nodes: [{ ref: "e1", role: "button", name: "Delete draft" }] };
+  });
+  await call("snapshot", { title, tab });
+  const clicked = (await call("act", { title, tab, actions: [{ type: "click", ref: "e1" }] })).content[0]?.text ?? "";
+  expect(clicked).toContain("stopped: dialog");
+  const marked = /<page (\w+)>\ndialog confirm "Delete this draft\?"\n<\/page \1>/.test(clicked);
+  expect(marked).toBe(true);
+  expect((await call("snapshot", { title, tab })).content[0]?.text).toContain('dialog confirm "Delete this draft?"');
+  const answered = (await call("act", { title, tab, actions: [{ type: "dialog", accept: true }] })).content[0]?.text;
+  expect(sent.at(-1)).toEqual([{ type: "dialog", ref: "", accept: true }]);
+  expect(answered).toContain("ok dialog accepted");
+});
+
+test("a dialog answer needs accept, and only threads' act offers it", async () => {
+  const call = browserToolHandler(async () => ({ diffs: [] }));
+  const result = await call("act", { title, tab, actions: [{ type: "dialog" }] });
+  expect(result.isError).toBe(true);
+  const act = browserTools.find(tool => tool.name === "act");
+  expect(JSON.stringify(act)).toContain('"const":"dialog"');
+  expect(JSON.stringify(act)).toContain('"const":"hover"');
+});
+
+test("links show where they lead, as a path on the page's own site", async () => {
+  const call = browserToolHandler(async () => ({
+    url: "https://shop.example/", nodes: [
+      { ref: "e1", role: "RootWebArea", name: "Shop", children: ["e2", "e3"] },
+      { ref: "e2", role: "link", name: "Pricing", url: "https://shop.example/pricing?plan=team" },
+      { ref: "e3", role: "link", name: "Docs", url: "https://docs.example.org/start" },
+    ],
+  }));
+  const text = (await call("snapshot", { title, tab })).content[0]?.text ?? "";
+  expect(text).toContain('e2 link "Pricing" → /pricing?plan=team');
+  expect(text).toContain('e3 link "Docs" → docs.example.org/start');
+});
+
+test("a click that leads to another site replies with the new site's page", async () => {
+  let left = false;
+  const call = browserToolHandler(async request => {
+    if (request.method === "act") {
+      left = true;
+      return { diffs: [], stopped: "left_site" };
+    }
+    return left
+      ? { url: "https://docs.example.org/", nodes: [
+        { ref: "e7", role: "RootWebArea", name: "Partner docs", children: ["e8"] },
+        { ref: "e8", role: "heading", name: "Partner documentation", level: 1 },
+      ] }
+      : { url: "https://shop.example/", nodes: [
+        { ref: "e1", role: "RootWebArea", name: "Shop", children: ["e2"] },
+        { ref: "e2", role: "link", name: "Partner docs", url: "https://docs.example.org/" },
+      ] };
+  });
+  await call("snapshot", { title, tab });
+  const text = (await call("act", { title, tab, actions: [{ type: "click", ref: "e2" }] })).content[0]?.text ?? "";
+  expect(text).toContain("stopped: left_site");
+  expect(text).toContain("snapshot · navigated");
+  expect(text).toContain('e8 heading "Partner documentation"');
+});

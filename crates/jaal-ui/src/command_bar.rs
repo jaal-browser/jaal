@@ -667,10 +667,9 @@ impl CommandBar {
         log("ui: bar picked NewThread with the typed words");
         self.suggest_task = None;
         let _ = self.engine.stop_suggesting(self.engine_window);
-        let ask = self.ask_context();
         let _ = self.shell.update(cx, |shell, cx| {
             shell.close_command_bar(false, cx);
-            shell.open_new_thread(prompt, ask, cx);
+            shell.open_new_thread_with(prompt, self.ask_context().tabs, cx);
         });
     }
 
@@ -792,14 +791,14 @@ impl CommandBar {
                     return;
                 }
                 // Handled above, or not offered by the bar any more.
-                Pick::OpenLibrary(..) | Pick::Mention(_) | Pick::MentionAll(_) => return,
+                Pick::OpenLibrary(..) => return,
                 Pick::OpenThread(id) => {
                     shell.close_command_bar(false, cx);
                     return shell.reopen_thread(&id, cx);
                 }
                 Pick::NewThread => {
                     shell.close_command_bar(false, cx);
-                    return shell.open_new_thread(String::new(), ask, cx);
+                    return shell.open_new_thread(String::new(), cx);
                 }
                 Pick::CopyAnswer(value) => {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(value))

@@ -72,23 +72,8 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Stateful<gpui::Div> {
         let theme = &self.data.theme;
-        div()
+        crate::ui::switch_track(on, theme)
             .id(SharedString::from(format!("toggle-{id:?}")))
-            .relative()
-            .flex_none()
-            .w(px(space::S8 + 2.))
-            .h(px(space::S5))
-            .rounded(px(space::S5 / 2.))
-            .px(px(3.))
-            .flex()
-            .items_center()
-            .when(on, |style| style.justify_end())
-            .bg(if on { theme.accent } else { theme.line_strong })
-            .child(div().size(px(14.)).rounded(px(7.)).bg(if on {
-                theme.on_accent
-            } else {
-                theme.raised
-            }))
             .when(editable, |button| {
                 button
                     .tab_index(0)

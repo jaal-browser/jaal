@@ -1,18 +1,23 @@
 //! Dragged rows held on a Today tab or a pinned page make a folder with it
 //! (drag/fold.rs has the rule). While they rest there the row arms: it rings
 //! in the accent, its icon turns into the new folder's, and the carried card
-//! steps in one indent, as a folder's rows sit. A drop then makes the folder.
+//! glides into the place under it, one indent in, where a folder's rows sit.
+//! A drop then makes the folder.
 
-use super::Shell;
+use super::{Mark, Shell};
 use crate::drag::{self, Dragged, Target};
 use crate::log;
 use crate::motion::{self, Preset};
 use crate::sidebar::Spot;
-use gpui::{
-    AnyElement, BoxShadow, Context, Div, Pixels, Point, Stateful, Window, div, point, prelude::*,
-    px,
-};
+use gpui::{AnyElement, Context, Div, Pixels, Point, Stateful, Window, div, point, prelude::*, px};
 use std::time::Instant;
+
+/// The armed row's ring, as the mockup's inset 1.5 px outline.
+const RING: f32 = 1.5;
+/// The radius of a sidebar row.
+const ROW_RADIUS: f32 = 10.;
+/// The room between two rows of a list.
+pub(super) const LIST_GAP: f32 = 2.;
 
 /// Rows resting on `row`'s middle, since when and from where.
 pub(in crate::shell) struct Fold {
@@ -151,7 +156,26 @@ impl Shell {
         }
     }
 
-    /// An armed row's surface: the accent's fill and a ring around it.
+    /// Where the card goes while the rows rest on an armed row: into the
+    /// place under it, one indent in, where they will land, so the row's
+    /// ring, folder icon and title stay in sight. It reads where rows were
+    /// drawn, which only holds from prepaint until the next frame starts.
+    pub(super) fn fold_place(&self) -> Option<Point<Pixels>> {
+        let armed = self.folding();
+        let row = match armed {
+            Some(row) => row,
+            None => self.drag.unfolded?.0,
+        };
+        let bounds = self.drag.motion.borrow().drawn(Mark::Row(row))?;
+        Some(point(
+            bounds.left() + px(drag::INDENT),
+            bounds.bottom() + px(LIST_GAP),
+        ))
+    }
+
+    /// An armed row's surface: the accent's fill and a ring around it. The
+    /// ring is a border on a layer over the row, not a spread shadow, which
+    /// GPUI draws soft and faint at 1.5 DIPs.
     pub(in crate::shell) fn fold_surface(
         &self,
         element: Stateful<Div>,
@@ -165,16 +189,19 @@ impl Shell {
         fill.a *= t;
         ring.a *= t;
         element
+            .relative()
             .bg(fill)
             .when(self.fold_inked(row), |row| {
                 row.text_color(self.theme.accent_ink)
             })
-            .shadow(vec![BoxShadow {
-                color: ring.into(),
-                offset: point(px(0.), px(0.)),
-                blur_radius: px(0.),
-                spread_radius: px(1.5),
-            }])
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(ROW_RADIUS))
+                    .border(px(RING))
+                    .border_color(ring),
+            )
     }
 
     /// Whether `row`'s title takes the accent's ink: from halfway through
@@ -238,27 +265,30 @@ impl Shell {
 
     /// The drop on an armed row: a new folder where it was, or at the end of
     /// the pinned list for a Today tab, holding it and then the carried rows.
-    /// Its name is ready to type over, as after New folder.
+    /// Its name is ready to type over, as after New folder. Returns the
+    /// carried rows' new rows.
     pub(super) fn drop_fold(
         &mut self,
         with: Dragged,
         rows: &[Dragged],
         cx: &mut Context<Self>,
-    ) -> Dragged {
+    ) -> Vec<Option<Dragged>> {
         let spot = match with {
             Dragged::Node(id) => Spot::Before(id),
             _ => Spot::End,
         };
         let (id, folder) = self.new_folder();
         self.layout.put_node(self.layout.active_space, folder, spot);
-        for row in std::iter::once(with).chain(rows.iter().copied()) {
-            self.drop_on(Target::Into(id), row, cx);
-        }
+        self.drop_on(Target::Into(id), with, cx);
+        let landed = rows
+            .iter()
+            .map(|row| self.drop_on(Target::Into(id), *row, cx))
+            .collect();
         log(&format!(
             "ui: dropped {} rows into a new folder with {with:?}",
             rows.len()
         ));
         self.start_rename(id, cx);
-        Dragged::Node(id)
+        landed
     }
 }

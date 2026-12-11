@@ -30,6 +30,12 @@ pub(crate) struct AiSettings {
     pub provider: String,
     /// The chosen model per provider. Missing or empty: the account's default.
     pub models: BTreeMap<String, String>,
+    /// How hard a new thread's model thinks, such as "high". Empty, or a
+    /// level the model lacks: the model's own default.
+    pub effort: String,
+    /// A pick in a thread's model chip becomes the default for the next
+    /// thread.
+    pub use_last_pick: bool,
     /// Tab cleanup and titles. An empty provider follows `provider`.
     pub small_provider: String,
     pub small_model: String,
@@ -55,6 +61,8 @@ impl Default for AiSettings {
             enabled: true,
             provider: "codex".into(),
             models: BTreeMap::new(),
+            effort: String::new(),
+            use_last_pick: true,
             small_provider: String::new(),
             small_model: String::new(),
             disabled: Vec::new(),

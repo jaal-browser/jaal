@@ -1299,7 +1299,7 @@ impl Shell {
                 let place = Place::Pinned(id);
                 let tab = self.tab_for(place);
                 let live = tab.and_then(|tab| self.row_for(tab));
-                let active = self.library_view.is_none() && tab.is_some() && tab == self.active;
+                let active = self.page_in_front() && tab.is_some() && tab == self.active;
                 let title = live
                     .map(|row| row.title.clone())
                     .unwrap_or_else(|| saved.title.clone().into());
@@ -1327,10 +1327,7 @@ impl Shell {
             }
         };
         let row = self.interactive(element, dragged, self.node_menu(node), cx);
-        self.slide(
-            Mark::Row(dragged),
-            self.arrive(row, ("node-in", id as usize), index),
-        )
+        self.slide(Mark::Row(dragged), self.arrive(row, index, dragged))
     }
 
     /// A folder's row: its icon opens while rows are held over it.
@@ -1456,7 +1453,7 @@ impl Shell {
         if let Some(next) = slot {
             self.mark_kind(Mark::Row(dragged), SlotKind::Tab { tab, next });
         }
-        let active = self.library_view.is_none() && Some(tab) == self.active;
+        let active = self.page_in_front() && Some(tab) == self.active;
         let element = div()
             .id(("tab", super::tab_element_id(tab)))
             .group("tab")
@@ -1499,7 +1496,7 @@ impl Shell {
                 cx,
             ));
         let element = self.interactive(element, dragged, self.tab_menu(tab), cx);
-        let element = self.arrive(element, ("today-in", super::tab_element_id(tab)), index);
+        let element = self.arrive(element, index, dragged);
         match slot {
             Some(_) => self.slide(Mark::Row(dragged), element),
             None => element,

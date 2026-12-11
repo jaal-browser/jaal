@@ -70,6 +70,8 @@ pub struct CommandState {
     pub today: usize,
     /// The other spaces, to switch to or move the tab to.
     pub other_spaces: Vec<(Id, String)>,
+    /// AI threads are on, so "New thread" opens the thread page.
+    pub threads: bool,
     pub tab: Option<ActiveTab>,
 }
 
@@ -104,6 +106,15 @@ pub fn commands(state: &CommandState) -> Vec<Command> {
             icons::PLUS,
         ),
     ];
+    if state.threads {
+        list.push(command(
+            Run::NewThread,
+            "New thread",
+            "ask ai agent chat",
+            "",
+            icons::SPARKLE,
+        ));
+    }
     if state.today > 0 {
         list.push(Command {
             detail: format!(

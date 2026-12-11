@@ -9,7 +9,7 @@ impl Shell {
     ) -> Option<AnyElement> {
         if let Some(task) = &self.outside_agents.pending_task {
             let theme = &self.theme;
-            let client = self.outside_agents.connected.get(&task.credential)?;
+            let client = self.outside_agents.connected.get(&task.caller.pairing)?;
             let operation = match &task.request {
                 Request::Exec { task, .. } => task.chars().take(140).collect(),
                 Request::Tool { name, .. } => format!("Run {name} in the Agent profile"),

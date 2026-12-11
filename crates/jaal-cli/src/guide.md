@@ -23,12 +23,20 @@ its own vault, and shows up as a thread in the user's sidebar.
   after the timeout, or jaal stopped answering. After a 2, inspect the
   session before you send the task again.
 - `--session ID` continues an earlier session with a new message.
+- `--title "TITLE"` names this conversation in the user's sidebar. Set it
+  once, to what the user asked you for. `JAAL_SESSION_TITLE` does the same
+  for every command.
 
 ## Sessions
 
 Every exec or browser session is a thread, and one runs at a time: stop your
-own tab session before you use exec. Other coding agents on this computer
-share the list, so leave sessions you didn't start alone.
+own tab session before you use exec. The list holds your conversation's
+sessions only. A tab session ends after 10 minutes without a command, unless
+it waits for the user.
+
+jaal tells conversations apart by the ID your agent puts in the environment.
+If yours sets none, put any unique ID in `JAAL_CONVERSATION` and keep it for
+the whole conversation.
 
 - `jaal session list` lists them with their status.
 - `jaal session inspect ID` prints its latest task's status and reply, and

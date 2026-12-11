@@ -153,6 +153,7 @@ impl Shell {
             .collect();
         PromptContext {
             instances,
+            accounts_known: self.providers.is_some(),
             tabs,
             space: self.layout.active().name.clone(),
         }

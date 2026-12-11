@@ -278,6 +278,12 @@ impl ThreadView {
         self.thread.provider == "outside"
     }
 
+    /// Nothing to run a prompt on: the accounts are known and none is
+    /// signed in.
+    fn needs_account(&self) -> bool {
+        self.context.accounts_known && self.instances.is_empty()
+    }
+
     fn can_compose(&self) -> bool {
         self.can_reply && !self.outside()
     }
@@ -319,7 +325,7 @@ impl ThreadView {
             self.prompt.update(cx, |input, cx| input.set_text("", cx));
             return self.during_run(text, attachments, cx);
         }
-        if self.instances.is_empty() {
+        if self.needs_account() {
             return self.connect_account(cx);
         }
         let first = !self.started;

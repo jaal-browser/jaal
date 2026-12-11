@@ -43,6 +43,9 @@ const PLUS: [PlusItem; 3] = [PlusItem::Files, PlusItem::Tabs, PlusItem::Library]
 pub(crate) struct PromptContext {
     /// Signed-in accounts a thread may use.
     pub instances: Vec<crate::ai::providers::Instance>,
+    /// The AI process has reported its accounts. Until then a prompt goes
+    /// to the default model, as an Ask from the command bar does.
+    pub accounts_known: bool,
     pub tabs: Vec<mention::MentionTab>,
     /// The space the thread is in, for the page's path.
     pub space: String,
@@ -524,7 +527,7 @@ impl ThreadView {
 
     fn render_send(&self, running: bool, empty: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
-        let ready = !empty && !self.instances.is_empty();
+        let ready = !empty && !self.needs_account();
         let (id, path, fill, ink) = if running && empty {
             ("stop-ai", icons::STOP, theme.ink, theme.surface)
         } else if ready {

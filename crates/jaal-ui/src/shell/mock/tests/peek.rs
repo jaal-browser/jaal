@@ -115,7 +115,8 @@ fn a_peek_search_lists_a_page_once_however_often_it_was_read(cx: &mut TestAppCon
         enabled: true,
         ..RecordingPolicy::default()
     };
-    let urls = [READ_ONCE].into_iter().chain([READ_OFTEN; 60]);
+    // More visits than the store hands back in one read.
+    let urls = [READ_ONCE].into_iter().chain([READ_OFTEN; 250]);
     for (started_at, url) in (start..).step_by(1_000).zip(urls) {
         let visit = rewind::Visit {
             url,
@@ -146,7 +147,7 @@ fn a_peek_search_lists_a_page_once_however_often_it_was_read(cx: &mut TestAppCon
     cx.simulate_input(window.into(), "sourdough");
     cx.simulate_keystrokes(window.into(), "down enter");
     cx.run_until_parked();
-    // The page read sixty times is the first match; the other is the second.
+    // The page read 250 times is the first match; the other is the second.
     let opened = window
         .update(cx, |shell, _, _| {
             shell.tabs().iter().any(|tab| tab.url == READ_ONCE)

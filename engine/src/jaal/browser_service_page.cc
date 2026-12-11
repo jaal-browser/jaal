@@ -21,9 +21,14 @@ using namespace browser_service_protocol;
 
 namespace {
 
-// Requests that start this soon after an action's first input belong to it.
-// Later ones (polling, analytics) don't hold the settle.
-constexpr auto kRequestWindow = base::Milliseconds(500);
+// Requests that start this soon after an action's first input belong to it,
+// as docs/ai.md decides. Later ones (polling, analytics) don't hold the
+// settle.
+constexpr auto kRequestWindow = base::Milliseconds(150);
+// The request types that carry an action's result. WebSockets, EventSource
+// and media stay open and would always run the budget out.
+constexpr auto kSettleTypes =
+    std::to_array<std::string_view>({"Document", "XHR", "Fetch", "Script"});
 // The longest an action waits for its requests, as docs/ai.md decides.
 constexpr auto kRequestBudget = base::Seconds(2);
 constexpr size_t kMaxRequests = 512;
@@ -92,7 +97,8 @@ void BrowserService::OnPageEvent(const std::string& method,
   } else if (method == "Page.javascriptDialogClosed") {
     dialog_.reset();
   } else if (method == "Network.requestWillBeSent") {
-    if (requests_.size() < kMaxRequests) {
+    if (requests_.size() < kMaxRequests &&
+        std::ranges::find(kSettleTypes, Text(params, "type")) != kSettleTypes.end()) {
       requests_.emplace(std::string(Text(params, "requestId")),
                         base::TimeTicks::Now());
     }

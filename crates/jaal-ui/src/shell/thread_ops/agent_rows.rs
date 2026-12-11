@@ -2,7 +2,7 @@ use super::*;
 use crate::theme::TypeScale;
 
 impl Shell {
-    pub(super) fn browser_thread_tabs(
+    pub(in crate::shell) fn browser_thread_tabs(
         &self,
         thread: &str,
     ) -> Vec<crate::thread_browser_view::TabWork> {

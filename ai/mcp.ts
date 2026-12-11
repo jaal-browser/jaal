@@ -184,7 +184,7 @@ function claudeServers(home: string): FoundServer[] {
   const scopes: [string, Record<string, unknown> | undefined][] = [
     ["user", raw.mcpServers],
     ...Object.entries(raw.projects ?? {}).map(([folder, project]): [string, Record<string, unknown> | undefined] =>
-      [basename(folder.replace(/[\\/]+$/, "")), project?.mcpServers]),
+      [folder.split(/[\\/]/).filter(Boolean).pop() ?? folder, project?.mcpServers]),
   ];
   return scopes.flatMap(([scope, servers]) => Object.entries(servers ?? {}).flatMap(([name, value]) => {
     const config = parseServer(value);

@@ -8,7 +8,7 @@ use jaal_engine::Window;
 use super::super::Shell;
 use crate::log;
 use crate::settings_vault::{ActivityRow, GrantRow, LoginRow, VaultSettings};
-use crate::vault::{self, Access, Policy};
+use crate::vault::{self, Policy};
 
 impl Shell {
     /// The user's own profile, as [`Shell::vault_settings`] names it. The
@@ -44,6 +44,7 @@ impl Shell {
                 .map(|(index, grant)| GrantRow {
                     index,
                     agent: grant.agent.clone(),
+                    outside: grant.profile.starts_with(vault::AGENT_PROFILE),
                     origin: grant.origin.clone(),
                     username: username(&grant.account),
                     scope: grant.scope,
@@ -57,7 +58,7 @@ impl Shell {
                     id: login.id.clone(),
                     origin: login.origin.clone(),
                     username: login.username.clone(),
-                    policy: rules.rule(&login.id),
+                    policy: rules.policy(&login.id),
                     icon: icon(&login.origin),
                 })
                 .collect(),
@@ -86,20 +87,6 @@ impl Shell {
         return self.outside_window();
         #[cfg(not(windows))]
         None
-    }
-
-    /// Turns `profile`'s vault on or off for agents, and sets what its
-    /// logins do by default.
-    pub(crate) fn set_vault_access(
-        &mut self,
-        profile: &str,
-        access: Access,
-        cx: &mut Context<Self>,
-    ) {
-        log(&format!("ui: vault access {access:?}"));
-        let rules = self.thread_browser.vault.rules_mut(profile);
-        rules.set_access(access);
-        self.refresh_settings(cx);
     }
 
     /// Sets one login's policy in `profile`.

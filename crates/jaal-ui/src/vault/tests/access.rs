@@ -3,7 +3,7 @@
 
 use jaal_engine::VaultLogin;
 
-use super::super::grants::{LoginRule, ONCE_SECS, THREAD_SECS};
+use super::super::grants::{ONCE_SECS, THREAD_SECS};
 use super::*;
 
 const OUTSIDE: &str = "Jaal Agent:pairing-1";
@@ -30,13 +30,15 @@ fn kinds(vault: &Vault) -> Vec<Kind> {
 
 #[test]
 fn the_switch_off_refuses_every_fill() {
-    let mut vault = Vault::open(None);
-    vault.grants.set_policy("a", Policy::AlwaysAllow);
-    vault.grants.grant(&request("a", "t1", 1, T0), Scope::Site);
-    vault.grants.set_access(Access {
+    let directory = directory("vault-switch-off");
+    let off = Access {
         enabled: false,
         ..Access::OWN
-    });
+    };
+    let mut vault = Vault::open(None);
+    vault.grants = Grants::load_with(Grants::path(&directory), off);
+    vault.grants.set_policy("a", Policy::AlwaysAllow);
+    vault.grants.grant(&request("a", "t1", 1, T0), Scope::Site);
     let accounts = [account("a", "ada")];
     let base = request("", "t1", 1, T0);
     assert_eq!(
@@ -47,6 +49,7 @@ fn the_switch_off_refuses_every_fill() {
         vault.grants.decide(&request("a", "t1", 1, T0)),
         Decision::Deny
     );
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]
@@ -99,15 +102,10 @@ fn rules_survive_a_restart_and_an_unreadable_file_asks() {
     let path = Grants::path(&directory.join("not made yet"));
     let mut grants = Grants::load_with(path.clone(), Access::AGENT);
     assert_eq!(grants.access(), Access::AGENT);
-    let chosen = Access {
-        enabled: true,
-        logins: LoginRule::AskFirst,
-    };
-    grants.set_access(chosen);
-    assert_eq!(
-        Grants::load_with(path.clone(), Access::AGENT).access(),
-        chosen
-    );
+    grants.set_policy("a", Policy::Never);
+    let reloaded = Grants::load_with(path.clone(), Access::AGENT);
+    assert_eq!(reloaded.policy("a"), Policy::Never);
+    assert_eq!(reloaded.access(), Access::AGENT);
     std::fs::write(&path, "{ not json").unwrap();
     let mut broken = Grants::load_with(path, Access::AGENT);
     assert_eq!(

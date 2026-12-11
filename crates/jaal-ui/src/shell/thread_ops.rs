@@ -435,7 +435,10 @@ impl Shell {
             loop {
                 let Ok(active) = this.update(cx, |shell, cx| {
                     #[cfg(windows)]
-                    shell.expire_outside_grants(cx);
+                    {
+                        shell.expire_outside_grants(cx);
+                        shell.end_idle_outside_sessions(cx);
+                    }
                     shell.refresh_threads(cx);
                     shell.selected_thread.is_some()
                 }) else {

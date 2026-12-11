@@ -30,8 +30,9 @@ const profile = profileDir("engine-agent-cli", "check");
 const log = join(profile, "..", "check-ui.log");
 rmSync(log, { force: true });
 // The fixture suffix gives this browser its own pipe, so the check never
-// reaches a jaal the developer has open.
-const env = { ...process.env, JAAL_A5_FIXTURE: crypto.randomUUID().slice(0, 18) };
+// reaches a jaal the developer has open. The conversation ID is the one an
+// agent would give, so `jaal mcp` and the commands share their sessions.
+const env = { ...process.env, JAAL_A5_FIXTURE: crypto.randomUUID().slice(0, 18), JAAL_CONVERSATION: "check" };
 
 /** The PATH a terminal opened now gets: the machine's, then the user's. */
 function newTerminalPath(): string {
@@ -61,13 +62,16 @@ function checkInstall() {
   record("jaal on the PATH", true, `a new terminal runs ${found}`);
 }
 
-async function command(...args: string[]) {
-  const child = Bun.spawn([cli, ...args], { env, stdout: "pipe", stderr: "pipe" });
+async function commandIn(conversation: string, ...args: string[]) {
+  const child = Bun.spawn([cli, ...args], {
+    env: { ...env, JAAL_CONVERSATION: conversation }, stdout: "pipe", stderr: "pipe",
+  });
   const [code, stdout, stderr] = await Promise.all([
     child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
   ]);
   return { code, stdout, stderr };
 }
+const command = (...args: string[]) => commandIn("check", ...args);
 
 async function mcp() {
   const server = Bun.spawn([cli, "mcp"], { env, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
@@ -120,16 +124,34 @@ async function expect(code: number, ...args: string[]) {
 
 const json = async (...args: string[]) => JSON.parse((await expect(0, ...args)).stdout);
 
+/** Another conversation on the same pairing sees none of this one's sessions. */
+async function separate() {
+  const [mine] = await json("session", "list");
+  const other = (...args: string[]) => commandIn("another", ...args);
+  const list = await other("session", "list");
+  if (list.code || JSON.parse(list.stdout).length) throw new Error(`Another conversation lists ${list.stdout || list.stderr}`);
+  for (const verb of ["inspect", "stop", "archive"]) {
+    const refused = await other("session", verb, mine.id);
+    if (refused.code !== 1 || !refused.stderr.includes("Unknown outside session")) {
+      throw new Error(`Another conversation could ${verb} a session: ${refused.stdout || refused.stderr}`);
+    }
+  }
+  if ((await json("session", "list"))[0]?.id !== mine.id) throw new Error("The first conversation lost its session");
+  record("sessions per conversation", true, "another conversation can't list, inspect, stop or archive them");
+}
+
 /** One delegated task, from a timeout through queue, resume and archive. */
 async function sessions() {
   const [driven] = await json("session", "list");
   await expect(1, "exec", "While tabs are driven");
   await expect(0, "session", "stop", driven.id);
 
-  const early = await expect(2, "exec", "Fixture task", "--timeout", "1");
+  const early = await expect(2, "exec", "Fixture task", "--timeout", "1", "--title", "Fixture title");
   if (!early.stderr.includes("still running")) throw new Error(`exec --timeout said ${early.stderr}`);
   const [{ id, status }] = await json("session", "list");
   if (id === driven.id || status !== "running") throw new Error(`The timed-out task is ${status}`);
+  const { title } = await json("status");
+  if (title !== "Fixture title") throw new Error(`jaal status names the conversation ${title}`);
   record("jaal exec --timeout", true, "exits 2 and leaves the task running");
 
   if ((await json("session", "queue", id, "Then this")).queued !== 1) throw new Error("The message was not queued");
@@ -210,6 +232,7 @@ async function main() {
     if (value.profile !== "Agent") throw new Error(`jaal status names profile ${value.profile}`);
     record("jaal status", true, status.stdout.trim().slice(0, 120));
     await mcp();
+    await separate();
     await sessions();
   } finally {
     if (browser.exitCode === null) stopTree(browser.pid);

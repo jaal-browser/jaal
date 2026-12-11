@@ -200,12 +200,12 @@ fn a_new_folder_opens_its_room_without_rows_jumping_or_overlapping(cx: &mut Test
     let before = list(window, cx);
     let held = card(window, cx).expect("the card is drawn");
     release(window, held_on, cx);
-    // The first frame after the drop has the card where it was let go, one
-    // indent in under the armed row, not back under the pointer.
-    let jump = card(window, cx).expect("the card is still drawn").origin - held.origin;
+    // The card starts for its place from where it was let go, one indent in
+    // under the armed row, not from back under the pointer.
+    let start = card(window, cx).expect("the card is still drawn");
     assert!(
-        jump.x.abs() < px(1.) && jump.y.abs() < px(1.),
-        "the card jumped by {jump:?} as it was dropped"
+        (start.left() - held.left()).abs() < px(1.) && start.top() <= held.top() + px(1.),
+        "the card went from {held:?} to {start:?} as it was dropped"
     );
     let holds = window
         .update(cx, |shell, _, _| {

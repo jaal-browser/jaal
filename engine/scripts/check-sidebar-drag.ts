@@ -101,7 +101,7 @@ async function check(theme: "light" | "dark") {
     // d, the fourth Today tab, dragged up past b's middle: a, d, b, c. Exactly
     // on the middle is the tie where the gap could go either way.
     // Filmed from the press to the row settling: reorder-<theme>-<n>.png.
-    const frames = ps("postdragseries", hwnd(), `${px(X)},${px(TODAY_FIRST + 3 * ROW)}`, `${px(X)},${px(TODAY_FIRST + ROW - 6)}`, join(root, `reorder-${theme}`), 30, 120);
+    const frames = ps("postdragseries", hwnd(), `${px(X)},${px(TODAY_FIRST + 3 * ROW)}`, `${px(X)},${px(TODAY_FIRST + ROW - 6)}`, join(root, `reorder-${theme}`), 45, 120);
     console.log(`reorder frames (${theme}): ${frames} ms`);
     await settle();
     const dropped = /ui: dropped 1 rows on TodayTab/.test(readLog(log)) && /TabMoved/.test(readLog(log));

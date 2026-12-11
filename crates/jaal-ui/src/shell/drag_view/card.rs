@@ -4,9 +4,10 @@
 use super::{Lift, Shell, lifted_shadow};
 use crate::drag::{self, Dragged};
 use crate::sidebar::{Node, Place};
+use crate::theme::TypeScale;
 use gpui::{
-    AnyElement, FontWeight, Pixels, Point, RenderImage, SharedString, anchored, deferred, div,
-    point, prelude::*, px,
+    AnyElement, Pixels, Point, RenderImage, SharedString, anchored, deferred, div, point,
+    prelude::*, px,
 };
 use std::sync::Arc;
 
@@ -124,7 +125,7 @@ impl Shell {
             .bg(theme.lifted)
             .shadow(lifted_shadow(theme, lift_t))
             .font_family(crate::theme::FONT)
-            .text_size(px(super::super::sidebar_view::ROW_TEXT))
+            .body()
             .text_color(theme.ink)
             .child(match card.folder {
                 Some(color) => {
@@ -158,8 +159,8 @@ impl Shell {
                         .rounded_full()
                         .bg(theme.accent)
                         .text_color(theme.on_accent)
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .caption()
+                        .strong()
                         .child(count.to_string()),
                 )
             });

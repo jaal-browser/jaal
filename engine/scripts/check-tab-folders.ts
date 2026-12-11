@@ -37,7 +37,7 @@ const ROW = 36;
 // The film: enough frames for the rest, the arm and the landing, and how
 // long the pointer rests on c before it lets go: the 250 ms hold, the
 // 250 ms armed look, and some.
-const FRAMES = 40;
+const FRAMES = 90;
 const HOLD_MS = 800;
 
 function seed(profile: string) {

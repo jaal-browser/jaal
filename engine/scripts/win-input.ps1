@@ -596,6 +596,7 @@ public static class JaalMonitor {
     [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr]1, (& $at $from[0] $from[1]))
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $times = @()
+    $frames = New-Object System.Collections.Generic.List[System.Drawing.Bitmap]
     $still = $null
     for ($i = 0; $i -lt [int]$E; $i++) {
       if ($i -ge 1 -and $i -le 12) {
@@ -617,13 +618,15 @@ public static class JaalMonitor {
       [void][JaalWin]::PrintWindow($h, $dc, 2)
       $g.ReleaseHdc($dc); $g.Dispose()
       $times += $clock.ElapsedMilliseconds
-      $bmp.Save("$D-$i.png"); $bmp.Dispose()
+      # Saved after the drag: a PNG write per frame halves the frame rate.
+      $frames.Add($bmp)
     }
     if ($null -ne $still -and [int]$F -ge 0) {
       # The frames ran out first: the button still goes up.
       [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, (& $at $to[0] $to[1]))
       $times += "up"
     }
+    for ($i = 0; $i -lt $frames.Count; $i++) { $frames[$i].Save("$D-$i.png"); $frames[$i].Dispose() }
     $times -join " "
   }
   "postclickseries" {

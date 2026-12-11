@@ -1,7 +1,7 @@
 // `bun engine/scripts/check-downloads.ts`: downloads show in jaal.
 //
-// Chrome's download UI requires BrowserView. Test jaal's popover with a
-// completed download and a pending one, both saved in the test profile.
+// Chrome's download UI requires BrowserView. Test jaal's Library peek with
+// a completed download and a pending one, both saved in the test profile.
 //
 // Needs a built engine and the UI library in out/Release. It never moves the
 // pointer or takes the foreground: clicks are posted to the sidebar.
@@ -12,13 +12,14 @@ import {
   EXE,
   devToolsFlag,
   devToolsHttp,
-  children,
   finish,
   inBackground,
+  libraryPeek,
   profileDir,
   ps,
   readLog,
   record,
+  sharedOverlayRequested,
   sleep,
   stopTree,
   topLevel,
@@ -104,7 +105,6 @@ const foreground = watchForeground(browser.pid, "downloads");
 
 try {
   const scale = Number((await waitFor("the window's size", 30_000, () => readLog(log).match(/scale: ([\d.]+)/)))[1]);
-  const height = Number((await waitFor("the window's height", 5_000, () => readLog(log).match(/client_height: (\d+)/)))[1]);
   const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
   await waitFor("the page", 20_000, () => /TabState.*127\.0\.0\.1/.test(readLog(log)));
   await sleep(1500);
@@ -114,8 +114,11 @@ try {
   const saved = join(folder, "small.txt");
   const onDisk = existsSync(saved) && readFileSync(saved, "utf8") === SMALL;
   record(
-    "downloads: a download opens the downloads popover and finishes on disk",
-    readLog(log).includes("ui: download started") && listed === true && onDisk,
+    "downloads: a download opens the Library peek at Downloads and finishes on disk",
+    readLog(log).includes("ui: download started") &&
+      readLog(log).includes("ui: library peek opened (Downloads)") &&
+      listed === true &&
+      onDisk,
     `list: ${lastDownloads() || "nothing"}; file ${onDisk ? "saved whole" : "missing or different"}`,
   );
 
@@ -124,17 +127,13 @@ try {
   devToolsHttp(profile, `/json/new?http://127.0.0.1:${server.port}/slow.bin`, "PUT");
   const running = await waitFor("the slow file", 10_000, () => /slow\.bin InProgress/.test(lastDownloads())).catch(() => false);
   await sleep(800);
-  const sidebar = children(main.hwnd)
-    .filter((c) => c.visible && c.className === "Zed::Window")
-    .sort((a, b) => b.rect.bottom - b.rect.top - (a.rect.bottom - a.rect.top))[0];
+  const peek = await waitFor("the peek", 5_000, () => libraryPeek(main.hwnd, log, scale, sharedOverlayRequested()));
   ps("print", main.hwnd, shot);
-  // The newest row is the first, right under the header. The popover hangs
-  // from 4 DIPs above the 42 DIP foot, 8 in from the sidebar's left; its
-  // cancel button sits at the row's right end.
+  // The newest download is the first row, selected, so its Cancel shows at
+  // the row's right end: 70 DIPs down the panel, under the search field,
+  // and about 43 in from the panel's 600 DIP right edge.
   const px = (v: number) => Math.round(v * scale);
-  const rowsBottom = height - 42 - 4 - 10;
-  const firstRowMiddle = rowsBottom - 44 - 2 - 22;
-  ps("postclick", sidebar.hwnd, px(8 + 220 - 10 - 4 - 12), px(firstRowMiddle));
+  ps("postclick", peek.hwnd, peek.left + px(557), peek.top + px(70));
   const cancelled = await waitFor("the cancel", 8_000, () => /slow\.bin Cancelled/.test(lastDownloads())).catch(() => false);
   record(
     "downloads: the cancel button on a running download's row cancels it",

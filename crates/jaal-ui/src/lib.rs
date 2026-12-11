@@ -42,11 +42,13 @@ mod crash_view;
 pub mod downloads;
 mod drag;
 mod favicons;
+mod file_drag;
 mod find_bar;
 pub mod icons;
 #[cfg(any(target_os = "windows", test))]
 mod import_hook;
 pub mod library;
+mod library_peek;
 pub mod library_view;
 pub mod look;
 mod markdown;
@@ -466,6 +468,7 @@ fn bind_keys(cx: &mut gpui::App) {
     command_bar::bind_keys(cx);
     thread_view::bind_keys(cx);
     library_view::bind_keys(cx);
+    library_peek::bind_keys(cx);
     space_editor::bind_keys(cx);
     find_bar::bind_keys(cx);
     close_prompt::bind_keys(cx);

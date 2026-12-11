@@ -2,11 +2,13 @@
 // screenshots for a design review, from the real browser. For each theme
 // (light, dark) and width (laptop 1366, wide 1920, plus a narrow light window
 // under 760 DIPs, where the Library's search moves under its sections) it
-// saves the window with a page and the sidebar, then with the Library open,
-// plus a frame strip of the Library opening. With --sections it also saves
-// each Library section, and History and Archive again with their first row
-// selected. With --composer it saves the composer instead of the Library:
-// empty, typed, and "new th" offering a new thread.
+// saves the window with a page and the sidebar, the Library peek at
+// Downloads (where the downloads opened it) and at Recent, a frame strip of
+// the peek opening, then the Library open. With --sections it also saves
+// each pane of the peek and each Library section, and History and Archive
+// again with their first row selected. With --composer it saves the
+// composer instead of the Library: empty, typed, and "new th" offering a
+// new thread.
 // With --thread it asks the recorded provider (ai/fixtures/codex-steps.jsonl)
 // and saves the thread page while it works and when it is done.
 //
@@ -32,10 +34,11 @@ import {
   devToolsHttp,
   holdDesktopWhenFree,
   inBackground,
+  libraryPeek,
+  openLibraryFromPeek,
   profileDir,
   ps,
   readLog,
-  rectOf,
   sleep,
   stopTree,
   topLevel,
@@ -248,8 +251,10 @@ async function shoot({ theme, width, height }: Shot) {
     await evaluate(target(profile, page)!, `location.href = ${JSON.stringify(LAST_SITE)}`);
     await waitFor("the last site", 15_000, () => readLog(log).includes(new URL(LAST_SITE).host));
     await sleep(2000);
-    // The downloads popover opened for them; Esc closes it.
-    ps("postkey", sidebar().hwnd, "esc");
+    // The downloads opened the Library peek at Downloads; Esc closes it.
+    const downloadsPeek = libraryPeek(main.hwnd, log, scale, false);
+    if (downloadsPeek) ps("print", main.hwnd, join(OUT, `${name}-peek-downloads.png`));
+    ps("postkey", (downloadsPeek ?? sidebar()).hwnd, "esc");
     await sleep(400);
     ps("print", main.hwnd, join(OUT, `${name}-sidebar.png`));
     if (COMPOSER) {
@@ -264,15 +269,21 @@ async function shoot({ theme, width, height }: Shot) {
     }
 
     // The Library's button: the foot's first, as check-library.ts clicks it.
-    const before = views().map((v) => v.hwnd);
+    // It opens the peek over the sidebar's corner.
     const side = sidebar();
     const frames = ps("postclickseries", main.hwnd, side.hwnd, px(10 + 6 + 14), px(clientHeight - 21), join(OUT, `${name}-open`), FRAMES);
+    await waitFor("the peek", 5_000, () => readLog(log).includes("ui: library peek opened (Recent)"));
+    await sleep(600);
+    ps("print", main.hwnd, join(OUT, `${name}-peek.png`));
+    if (SECTIONS) await peekPanes(main.hwnd, log, scale, name);
+    // Its Open Library grows it into the Library.
+    const before = views().map((v) => v.hwnd);
+    await openLibraryFromPeek(main.hwnd, log, scale, false);
     await waitFor("the Library", 5_000, () => readLog(log).includes("ui: library opened"));
     await sleep(600);
     ps("print", main.hwnd, join(OUT, `${name}-library.png`));
-    // The strip shows the page area only: from the sidebar's right edge.
-    const window = rectOf(ps("rect", main.hwnd));
-    strip(join(OUT, `${name}-open`), FRAMES, side.rect.right - window.left, join(OUT, `${name}-open-strip.png`));
+    // The peek grows over the sidebar, so the strip shows the whole window.
+    strip(join(OUT, `${name}-open`), FRAMES, 0, join(OUT, `${name}-open-strip.png`));
     console.log(`${name}: open frames at ${frames} ms`);
 
     if (SECTIONS) {
@@ -455,6 +466,22 @@ process.on("exit", () => {
 });
 
 const FRAMES = 8;
+
+/// The peek's rail, top to bottom, with each item's middle in DIPs from the
+/// panel's top: Recent, then a divider, then the Library's parts.
+const PEEK_PANES: [string, number][] = [
+  ["History", 69], ["Archive", 103], ["Rewind", 137], ["Later", 171], ["Downloads", 205], ["Recent", 24],
+];
+
+async function peekPanes(main: string, log: string, scale: number, name: string) {
+  const peek = await waitFor("the peek", 5_000, () => libraryPeek(main, log, scale, false));
+  for (const [pane, middle] of PEEK_PANES) {
+    ps("postclick", peek.hwnd, peek.left + Math.round(60 * scale), peek.top + Math.round(middle * scale));
+    await waitFor(`the peek's ${pane}`, 5_000, () => readLog(log).includes(`ui: library peek pane ${pane}`));
+    await sleep(500);
+    ps("print", main, join(OUT, `${name}-peek-${pane.toLowerCase()}.png`));
+  }
+}
 
 /// Frames `prefix-0.png`… side by side, from `left` pixels in, each half
 /// its size, in one picture.

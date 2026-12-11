@@ -80,7 +80,7 @@ pub(crate) struct SettingsView {
     editing: Option<(Setting, Entity<TextInput>, Subscription)>,
     choosing: Option<Setting>,
     /// The open model menu in the AI section.
-    model_menu: Option<Setting>,
+    model_menu: Option<ai::ModelMenu>,
     /// A provider whose Sign out waits for a second click.
     confirm: Option<Setting>,
     /// Focus rings show once Tab moves focus, not after a click.

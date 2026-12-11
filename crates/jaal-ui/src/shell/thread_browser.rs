@@ -1,6 +1,7 @@
 mod dispatch;
 #[cfg(windows)]
 mod outside;
+mod over_tabs;
 #[path = "rewind_tools.rs"]
 mod rewind_tools;
 
@@ -30,8 +31,7 @@ pub(super) struct BrowserWork {
     pub(super) vault: crate::vault::Vault,
     /// The profile folder's name, which grants are tied to.
     pub(super) vault_profile: String,
-    /// The account picker over the sign-in field of this tab.
-    pub(super) picker: Option<(super::Hosted<crate::vault_view::VaultPicker>, Tab)>,
+    pub(super) over: over_tabs::OverTabs,
 }
 
 impl BrowserWork {
@@ -46,7 +46,7 @@ impl BrowserWork {
                 || "Default".into(),
                 |name| name.to_string_lossy().into_owned(),
             ),
-            picker: None,
+            over: Default::default(),
         }
     }
 }

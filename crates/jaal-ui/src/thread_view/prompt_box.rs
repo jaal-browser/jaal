@@ -361,7 +361,7 @@ impl ThreadView {
     ) {
         let keys = &event.keystroke;
         let ctrl = keys.modifiers.control || keys.modifiers.platform;
-        if !ctrl || !self.can_compose() {
+        if !ctrl || !self.can_reply {
             return;
         }
         match (keys.key.as_str(), keys.modifiers.shift) {

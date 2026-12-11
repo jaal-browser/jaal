@@ -57,6 +57,17 @@ pub(crate) enum Ask {
     },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// In the thread, with the page's picture beside the words.
+    Thread,
+    /// In the thread, with room for the words only.
+    NarrowThread,
+    /// Over the tab itself: the page shows what it would send, and the bar
+    /// under it has Take over.
+    Tab,
+}
+
 pub(crate) struct Waiting {
     /// Stays the same while the user decides, so a second question never
     /// takes the place of the one under the pointer.
@@ -152,8 +163,7 @@ pub(crate) struct Around {
     pub who: String,
     /// How many questions wait, this one included.
     pub count: usize,
-    /// Room for the words only.
-    pub narrow: bool,
+    pub place: Place,
     /// Every field of a held request shows, not just the first few.
     pub all_facts: bool,
     pub on_more: More,
@@ -178,11 +188,41 @@ impl Waiting {
         matches!(self.ask, Ask::Held { .. } | Ask::Tool { .. })
     }
 
+    /// Over a tab the page shows a form's fields; what a page sends without
+    /// a button shows nowhere else.
+    fn shows_body(&self, place: Place) -> bool {
+        match &self.ask {
+            Ask::Held { request, .. } => place != Place::Tab || facts::button(request).is_none(),
+            _ => true,
+        }
+    }
+
+    /// How tall the question is over a tab, as `render` draws it.
+    pub fn tab_height(&self) -> f32 {
+        let body = match &self.ask {
+            Ask::SignIn(pending) => {
+                space::S3 + (pending.accounts.len().max(1) as f32 * parts::ACCOUNT).min(216.)
+            }
+            Ask::Held { request, .. } if self.shows_body(Place::Tab) => {
+                let rows = facts(request).len();
+                let lines = rows.min(FACTS) + usize::from(rows > FACTS);
+                if lines == 0 {
+                    0.
+                } else {
+                    7. + lines as f32 * 27.
+                }
+            }
+            _ => 0.,
+        };
+        // Border, the two lines, what they ask about, and the bar.
+        2. + 18. + 26. + 2. + 20. + body + 4. + 12. + 50.
+    }
+
     pub fn render(&self, around: Around, theme: &Theme, choose: &Choose) -> Div {
         let Around {
             who,
             count,
-            narrow,
+            place,
             all_facts,
             on_more,
             from,
@@ -199,13 +239,18 @@ impl Waiting {
                 div()
                     .mt(px(space::S1 / 2.))
                     .text_color(theme.ink_3)
+                    .when(place == Place::Tab, |why| why.truncate())
                     .child(self.why(&who)),
             )
-            .children(self.body(all_facts, on_more, theme, choose));
+            .children(
+                self.shows_body(place)
+                    .then(|| self.body(all_facts, on_more, theme, choose))
+                    .flatten(),
+            );
         let picture = self
             .picture
             .as_ref()
-            .filter(|_| !narrow && matches!(self.ask, Ask::Held { .. }))
+            .filter(|_| place == Place::Thread && matches!(self.ask, Ask::Held { .. }))
             .map(|picture| parts::picture(picture, PICTURE, &who, theme));
         // In a short window the question scrolls and its answers stay.
         div()
@@ -226,7 +271,7 @@ impl Waiting {
                     .children(picture),
             )
             .child(div().flex_none().h(px(space::S3)))
-            .child(self.bar(sign_in_target, theme, choose))
+            .child(self.bar(place, sign_in_target, theme, choose))
     }
 
     fn heading(&self, count: usize, theme: &Theme) -> Div {
@@ -371,7 +416,13 @@ impl Waiting {
             .into_any_element()
     }
 
-    fn bar(&self, sign_in_target: &'static str, theme: &Theme, choose: &Choose) -> Div {
+    fn bar(
+        &self,
+        place: Place,
+        sign_in_target: &'static str,
+        theme: &Theme,
+        choose: &Choose,
+    ) -> Div {
         let button = |label: &'static str, answer: Answer, kind: Pill| {
             let choose = choose.clone();
             pill(format!("ask-{label}"), label, kind, theme)
@@ -379,18 +430,24 @@ impl Waiting {
         };
         let quiet = |label, answer| button(label, answer, Pill::Quiet);
         let take_over = || quiet("Take over", Answer::TakeOver);
+        let on_tab = place == Place::Tab;
         let mut actions: Vec<AnyElement> = Vec::new();
         match &self.ask {
             Ask::Held { taken_over, .. } => {
-                actions.push(if *taken_over {
-                    quiet("Go to the tab", Answer::GoToTab).into_any_element()
-                } else {
-                    take_over().into_any_element()
-                });
+                if !on_tab {
+                    actions.push(if *taken_over {
+                        quiet("Go to the tab", Answer::GoToTab).into_any_element()
+                    } else {
+                        take_over().into_any_element()
+                    });
+                }
                 actions.push(quiet("Deny", Answer::Deny).into_any_element());
                 actions.push(
                     button("Approve", Answer::Approve, Pill::Main)
-                        .child(parts::key("Ctrl Enter", theme))
+                        // The page has the keyboard over a tab.
+                        .when(!on_tab, |approve| {
+                            approve.child(parts::key("Ctrl Enter", theme))
+                        })
                         .children(fixture_target("approve"))
                         .into_any_element(),
                 );
@@ -401,7 +458,9 @@ impl Waiting {
                 } else {
                     "Sign in"
                 };
-                actions.push(take_over().into_any_element());
+                if !on_tab {
+                    actions.push(take_over().into_any_element());
+                }
                 actions.push(quiet("Deny", Answer::Deny).into_any_element());
                 actions.push(
                     button(label, Answer::Approve, Pill::Main)

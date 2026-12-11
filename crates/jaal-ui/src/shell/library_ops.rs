@@ -570,6 +570,7 @@ impl Shell {
                 this.library_view = Some(super::Hosted::inline(library));
                 this.archived_line = 0;
                 log(&format!("ui: library opened ({section:?})"));
+                this.sync_over_tabs(cx);
                 cx.notify();
             });
             return;
@@ -589,6 +590,7 @@ impl Shell {
                 log(&format!("ui: library opened ({section:?})"));
                 self.library_view = Some(opened);
                 self.archived_line = 0;
+                self.sync_over_tabs(cx);
             }
             None => log("ui: could not open the library"),
         }
@@ -603,6 +605,7 @@ impl Shell {
             return;
         };
         log("ui: library closed");
+        self.sync_over_tabs(cx);
         // It fades out over the page for motion::CLOSE, taking no more
         // actions, while the keyboard goes back to the page at once.
         self.finish_library_exit(None, cx);

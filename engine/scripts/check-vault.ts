@@ -119,8 +119,8 @@ async function launch(theme: "light" | "dark", sidecar: string, profile: string,
   }
 }
 
-/** The card and the room its shadow takes (vault_view.rs). */
-const PICKER_WIDTH = 604;
+/** The card and the room its shadow takes (tab_ask.rs). */
+const PICKER_WIDTH = 664;
 
 /**
  * The agent asks: the picker over its page and the card in its thread, and

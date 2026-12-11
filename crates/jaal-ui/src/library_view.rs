@@ -352,6 +352,21 @@ impl LibraryView {
         cx.notify();
     }
 
+    /// The Library covers the page, so a shortcut that acts on the page
+    /// would change one the user can't see.
+    fn run_shortcut(
+        &mut self,
+        shortcut: crate::shell::Shortcut,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if shortcut == crate::shell::Shortcut::Find {
+            self.focus_search(window, cx);
+        } else if !shortcut.acts_on_page() {
+            self.call(cx, move |shell, cx| shell.run_shortcut_later(shortcut, cx));
+        }
+    }
+
     fn call(
         &self,
         cx: &mut Context<Self>,
@@ -748,6 +763,7 @@ impl Render for LibraryView {
             .on_action(
                 cx.listener(|this, _: &CollapseSelected, _, cx| this.expand_selected(false, cx)),
             )
+            .map(|library| crate::shell::on_shortcuts(library, cx, Self::run_shortcut))
             .size_full()
             .rounded(px(PAGE_RADIUS))
             .relative()

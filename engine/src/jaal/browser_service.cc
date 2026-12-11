@@ -227,6 +227,10 @@ jaal_status BrowserService::CheckLease(uint64_t epoch) const {
   if (!epoch_ || epoch != epoch_) {
     return JAAL_ERR_GONE;
   }
+  // AgentHostClosed drops host_ and ends the lease on the next task.
+  if (!host_ && !paused_) {
+    return JAAL_ERR_GONE;
+  }
   if (paused_ || !host_ ||
       web_contents()->GetPrimaryMainFrame()->GetLastCommittedOrigin() !=
           origin_) {
@@ -254,7 +258,7 @@ jaal_status BrowserService::Screenshot(uint64_t epoch, Reply reply) {
   if (jaal_status status = CheckLease(epoch); status != JAAL_OK) {
     return status;
   }
-  if (reply_ || navigation_) {
+  if (reply_ || navigation_ || dialog_) {
     return JAAL_ERR_DENIED;
   }
   Begin(std::move(reply));
@@ -312,10 +316,16 @@ jaal_status BrowserService::Act(uint64_t epoch,
     }
     Action action{.type = std::string(Text(*dict, "type")),
                   .ref = std::string(Text(*dict, "ref"))};
-    if (action.ref.empty()) {
+    if (action.type == "dialog") {
+      const std::string* text = dict->FindString("text");
+      if (!action.ref.empty() || (text && text->size() > 2000)) {
+        return JAAL_ERR_INVALID;
+      }
+      action.accept = dict->FindBool("accept").value_or(false);
+      action.argument = text ? *text : std::string();
+    } else if (action.ref.empty()) {
       return JAAL_ERR_INVALID;
-    }
-    if (action.type == "fill" || action.type == "press" ||
+    } else if (action.type == "fill" || action.type == "press" ||
         action.type == "select") {
       const char* field = action.type == "fill"    ? "text"
                           : action.type == "press" ? "key"
@@ -367,6 +377,8 @@ void BrowserService::Finish(jaal_status status, base::DictValue result) {
   commands_.clear();
   action_index_ = 0;
   action_dispatched_ = false;
+  action_started_ = base::TimeTicks();
+  recheck_.reset();
   diffs_ = base::ListValue();
   if (reply_) {
     std::string json;
@@ -385,6 +397,9 @@ void BrowserService::FinishBatch(std::string_view stopped) {
   auto result = base::DictValue().Set("diffs", std::move(diffs_));
   if (!stopped.empty()) {
     result.Set("stopped", stopped);
+  }
+  if (dialog_) {
+    result.Set("dialog", dialog_->Clone());
   }
   Finish(JAAL_OK, std::move(result));
 }
@@ -434,6 +449,8 @@ void BrowserService::EndLease(jaal_status status) {
   sensitive_edit_labels_.clear();
   paused_navigations_.clear();
   paused_submits_.clear();
+  dialog_.reset();
+  requests_.clear();
   auto event = std::move(lease_event_);
   approval_event_.Reset();
   initial_navigation_.Stop();
@@ -500,6 +517,7 @@ void BrowserService::PrimaryPageChanged(content::Page& page) {
   if (epoch_) {
     InvalidateRefs();
     reading_edits_ = false;
+    dialog_.reset();
     if (overlay_) {
       overlay_->Target({}, false, false);
     }
@@ -563,7 +581,8 @@ void BrowserService::Send(std::string_view method,
 void BrowserService::DispatchProtocolMessage(
     content::DevToolsAgentHost* host,
     base::span<const uint8_t> message) {
-  if (host != host_.get() || !protocol_reply_) {
+  if (host != host_.get() || RoutePageEvent(base::as_string_view(message)) ||
+      !protocol_reply_) {
     return;
   }
   auto response = base::JSONReader::ReadDict(base::as_string_view(message),
@@ -597,22 +616,15 @@ void BrowserService::ObservePage() {
 }
 
 void BrowserService::ReadTree() {
-  if (navigation_ || web_contents()->IsLoading()) {
+  if (StopForDialog()) {
+    return;
+  }
+  if (navigation_ || web_contents()->IsLoading() || AwaitingRequests()) {
     ObservePage();
     return;
   }
   if (!ax_enabled_) {
-    Send(kEnableAX, {},
-         base::BindOnce(
-             [](BrowserService* service, base::DictValue result) {
-               if (result.Find("error")) {
-                 service->Finish(JAAL_ERR_INTERNAL);
-                 return;
-               }
-               service->ax_enabled_ = true;
-               service->ReadTree();
-             },
-             base::Unretained(this)));
+    EnableDomains();
     return;
   }
   Send(kReadAX, {},
@@ -662,8 +674,10 @@ BrowserService::Tree BrowserService::MakeTree(
           continue;
         }
         const auto name = Text(*property, "name");
+        // A link's target tells the agent where it leads without a click.
         if (name == "disabled" || name == "checked" || name == "selected" ||
-            name == "expanded" || name == "focused" || name == "readonly") {
+            name == "expanded" || name == "focused" || name == "readonly" ||
+            (name == "url" && Text(json, "role") == "link")) {
           if (const auto* value = property->FindByDottedPath("value.value")) {
             json.Set(name, value->Clone());
           }
@@ -719,7 +733,8 @@ base::DictValue BrowserService::Diff(const Tree& next) const {
 }
 
 void BrowserService::OnTree(uint64_t document, base::DictValue result) {
-  if (document != document_ || navigation_ || web_contents()->IsLoading()) {
+  if (document != document_ || navigation_ || web_contents()->IsLoading() ||
+      AwaitingRequests()) {
     ObservePage();
     return;
   }
@@ -756,7 +771,7 @@ void BrowserService::EmitAction(jaal_browser_action_phase phase, bool ok) {
   const auto kind = type == "click" ? JAAL_BROWSER_ACTION_CLICK :
       type == "fill" ? JAAL_BROWSER_ACTION_FILL :
       type == "select" ? JAAL_BROWSER_ACTION_SELECT :
-      type == "press" ? JAAL_BROWSER_ACTION_PRESS :
+      type == "press" || type == "dialog" ? JAAL_BROWSER_ACTION_PRESS :
       // A hover is pointer input with no click, which the live view draws
       // like a scroll: the target's box with no press.
       JAAL_BROWSER_ACTION_SCROLL;

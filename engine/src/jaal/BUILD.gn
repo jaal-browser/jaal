@@ -26,6 +26,7 @@ jaal_sources = [
   "browser_service.h",
   "browser_service_actions.cc",
   "browser_service_edits.cc",
+  "browser_service_page.cc",
   "browser_service_protocol.h",
   "browser_window.cc",
   "browser_window.h",

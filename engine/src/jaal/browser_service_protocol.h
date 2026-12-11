@@ -21,9 +21,13 @@ inline constexpr std::string_view kFocus = "DOM.focus";
 inline constexpr std::string_view kMouse = "Input.dispatchMouseEvent";
 inline constexpr std::string_view kKey = "Input.dispatchKeyEvent";
 inline constexpr std::string_view kInsertText = "Input.insertText";
+inline constexpr std::string_view kEnablePage = "Page.enable";
+inline constexpr std::string_view kEnableNetwork = "Network.enable";
+inline constexpr std::string_view kHandleDialog = "Page.handleJavaScriptDialog";
 inline constexpr auto kMethods = std::to_array<std::string_view>(
     {kEnableAX, kReadAX, kScrollToNode, kReadBox, kHitTest, kLayout, kFocus,
-     kMouse, kKey, kInsertText, kScreenshot, kDescribeNode});
+     kMouse, kKey, kInsertText, kScreenshot, kDescribeNode, kEnablePage,
+     kEnableNetwork, kHandleDialog});
 
 struct Key {
   std::string_view name;

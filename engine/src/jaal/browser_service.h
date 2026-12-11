@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -85,6 +86,11 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
     std::string argument;
     double dx = 0;
     double dy = 0;
+    // dialog: accept or dismiss.
+    bool accept = false;
+    // click: the pointer has moved onto the target and the hit test ran
+    // again, since the move can reveal an overlay.
+    bool moved = false;
   };
   struct Command {
     std::string_view method;
@@ -152,6 +158,16 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void FindOptions(const Node& node, std::vector<std::string>& options) const;
   bool ContainsNode(const Node& node, int backend_id) const;
 
+  // browser_service_page.cc: dialogs and the requests an action starts.
+  // True when `message` is a page event this service reads; it runs on the
+  // next task.
+  bool RoutePageEvent(std::string_view message);
+  void OnPageEvent(const std::string& method, const base::DictValue& params);
+  void EnableDomains();
+  bool StopForDialog();
+  void HandleDialog();
+  bool AwaitingRequests() const;
+
   uint64_t epoch_ = 0;
   uint64_t document_ = 0;
   uint64_t tree_document_ = 0;
@@ -184,6 +200,15 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   base::ListValue diffs_;
   jaal_rect action_rect_{};
   bool action_dispatched_ = false;
+  // When the current action's first input went out. Requests that start
+  // soon after it hold the settle (AwaitingRequests).
+  base::TimeTicks action_started_;
+  // The backend node to hit-test again once the pointer move is done.
+  std::optional<int> recheck_;
+  // In-flight requests by DevTools request ID, with when each started.
+  std::map<std::string, base::TimeTicks, std::less<>> requests_;
+  // The open JavaScript dialog: {type, message}.
+  std::optional<base::DictValue> dialog_;
   std::unique_ptr<JaalAgentOverlay> overlay_;
   bool overlay_enabled_ = false;
   base::RepeatingTimer edits_timer_;

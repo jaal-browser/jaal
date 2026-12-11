@@ -34,10 +34,16 @@ void BrowserService::NextAction() {
     return;
   }
   action_document_ = tree_document_;
-  if (!CheckAction()) {
+  const auto& action = actions_[action_index_];
+  // An open dialog blocks the page and any tab checks, so answering it
+  // skips CheckAction; HandleDialog checks the lease itself.
+  if (action.type == "dialog") {
+    HandleDialog();
     return;
   }
-  const auto& action = actions_[action_index_];
+  if (StopForDialog() || !CheckAction()) {
+    return;
+  }
   const auto found = tree_.nodes.find(action.ref);
   if (found == tree_.nodes.end()) {
     FinishBatch("stale_ref");
@@ -225,20 +231,24 @@ void BrowserService::PrepareInput(int backend_id, double x, double y) {
   const auto mouse = [x, y](std::string_view type) {
     return base::DictValue().Set("type", type).Set("x", x).Set("y", y);
   };
-  if (action.type == "click" || action.type == "hover") {
+  if (action.type == "hover" || (action.type == "click" && !action.moved)) {
     // Menus that open on hover, and buttons that track the pointer, need the
-    // move a real click starts with.
+    // move a real click starts with. The move can also reveal an overlay, so
+    // a click checks the hit again before it presses.
     commands_.push_back({kMouse, mouse("mouseMoved")});
     if (action.type == "click") {
-      commands_.push_back({kMouse, mouse("mousePressed")
-                                       .Set("button", "left")
-                                       .Set("buttons", 1)
-                                       .Set("clickCount", 1)});
-      commands_.push_back({kMouse, mouse("mouseReleased")
-                                       .Set("button", "left")
-                                       .Set("buttons", 0)
-                                       .Set("clickCount", 1)});
+      actions_[action_index_].moved = true;
+      recheck_ = backend_id;
     }
+  } else if (action.type == "click") {
+    commands_.push_back({kMouse, mouse("mousePressed")
+                                     .Set("button", "left")
+                                     .Set("buttons", 1)
+                                     .Set("clickCount", 1)});
+    commands_.push_back({kMouse, mouse("mouseReleased")
+                                     .Set("button", "left")
+                                     .Set("buttons", 0)
+                                     .Set("clickCount", 1)});
   } else if (action.type == "scroll") {
     commands_.push_back({kMouse, mouse("mouseWheel")
                                      .Set("deltaX", action.dx)
@@ -332,6 +342,12 @@ void BrowserService::QueueKey(std::string_view key, bool select_all) {
 
 void BrowserService::RunCommands() {
   if (commands_.empty()) {
+    if (recheck_) {
+      const int backend_id = *recheck_;
+      recheck_.reset();
+      ReadBox(backend_id);
+      return;
+    }
     ObservePage();
     return;
   }
@@ -351,6 +367,7 @@ void BrowserService::RunCommands() {
   }
   if (!action_dispatched_) {
     EmitAction(JAAL_BROWSER_ACTION_DISPATCHED, false);
+    action_started_ = base::TimeTicks::Now();
   }
   Send(command.method, std::move(command.params),
        base::BindOnce(

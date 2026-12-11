@@ -15,7 +15,6 @@
 #include "base/strings/string_util.h"
 #include "base/strings/string_view_util.h"
 #include "base/task/single_thread_task_runner.h"
-#include "base/uuid.h"
 #include "build/build_config.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_context.h"
@@ -24,9 +23,11 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
+#include "jaal/agent_files.h"
 #include "jaal/browser_request_guard.h"
 #include "jaal/browser_service_protocol.h"
 #include "jaal/agent_overlay.h"
+#include "jaal/sub_profile.h"
 #include "jaal/vault.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "ui/gfx/geometry/rect.h"
@@ -36,11 +37,6 @@ namespace jaal {
 using namespace browser_service_protocol;
 
 namespace {
-
-base::DictValue RectJson(jaal_rect rect) {
-  return base::DictValue().Set("x", rect.x).Set("y", rect.y)
-      .Set("width", rect.width).Set("height", rect.height);
-}
 
 constexpr auto kSettle = base::Milliseconds(120);
 constexpr auto kRequestTimeout = base::Seconds(15);
@@ -84,7 +80,7 @@ jaal_status BrowserService::Start(uint64_t epoch,
                        LeasableUrl(*initial_url) &&
                        (frame->GetLastCommittedURL().IsAboutBlank() ||
                         frame->GetLastCommittedURL().is_empty());
-  if (web_contents()->GetBrowserContext()->IsOffTheRecord() ||
+  if (IsPrivateProfile(web_contents()->GetBrowserContext()) ||
       (!opening && (!LeasableUrl(frame->GetLastCommittedURL()) ||
                     frame->GetLastCommittedOrigin().opaque()))) {
     return JAAL_ERR_DENIED;
@@ -121,6 +117,8 @@ jaal_status BrowserService::Start(uint64_t epoch,
   epoch_ = epoch;
   lease_event_ = std::move(event);
   approval_event_ = std::move(approval_event);
+  // The app's unguarded leases only read the user's own tabs until they act.
+  agent_drives_ |= !approval_event_.is_null();
   capturer_ = web_contents()->IncrementCapturerCount(
       web_contents()->GetViewBounds().size(), /*stay_hidden=*/true, /*stay_awake=*/true,
       /*is_activity=*/false);
@@ -154,80 +152,6 @@ bool BrowserService::RequiresApproval() const {
   return epoch_ && !paused_ && approval_event_;
 }
 
-bool BrowserService::HoldApproval(base::DictValue request,
-                                  ApprovalDecision decision) {
-  if (!epoch_ || !approval_event_ || approvals_.size() >= 32 ||
-      !request_guard_ || !request_guard_->Ready()) {
-    return false;
-  }
-  std::string id = base::Uuid::GenerateRandomV4().AsLowercaseString();
-  request.Set("id", id);
-  const bool click = action_dispatched_ &&
-      actions_[action_index_].type == "click";
-  request.Set("submitter_rect", RectJson(click ? action_rect_ : jaal_rect{}));
-  if (overlay_ && click) {
-    overlay_->Target(action_rect_, false, true);
-  }
-  if (action_index_ < actions_.size() && actions_[action_index_].type == "click") {
-    const auto target = tree_.nodes.find(actions_[action_index_].ref);
-    if (target != tree_.nodes.end() && Text(target->second.json, "role") == "button") {
-      request.Set("button", Text(target->second.json, "name"));
-    }
-  }
-  std::string payload;
-  if (!base::JSONWriter::Write(request, &payload)) {
-    return false;
-  }
-  auto approval = std::make_unique<PendingApproval>();
-  approval->decision = std::move(decision);
-  approval->timeout.Start(
-      FROM_HERE, base::Minutes(10),
-      base::BindOnce(
-          [](BrowserService* service, uint64_t epoch, std::string id) {
-            if (service->ResolveApproval(epoch, id, false) == JAAL_OK) {
-              std::string payload;
-              if (base::JSONWriter::Write(
-                      base::DictValue().Set("id", id).Set("outcome", "timed_out"),
-                      &payload)) {
-                service->approval_event_.Run(epoch, std::move(payload));
-              }
-            }
-          },
-          base::Unretained(this), epoch_, id));
-  approvals_.emplace(std::move(id), std::move(approval));
-  if (!actions_.empty()) {
-    FinishBatch("approval_required");
-  }
-  approval_event_.Run(epoch_, std::move(payload));
-  return true;
-}
-
-jaal_status BrowserService::ResolveApproval(uint64_t epoch,
-                                            std::string_view id,
-                                            bool approve) {
-  if (!epoch_ || epoch != epoch_) {
-    return JAAL_ERR_GONE;
-  }
-  const auto found = approvals_.find(id);
-  if (found == approvals_.end()) {
-    return JAAL_ERR_GONE;
-  }
-  auto decision = std::move(found->second->decision);
-  approvals_.erase(found);
-  if (overlay_ && approvals_.empty()) {
-    overlay_->Target(action_rect_, false, false);
-  }
-  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
-      FROM_HERE,
-      base::BindOnce(
-          [](base::WeakPtr<BrowserService> service, uint64_t epoch, bool approve,
-             ApprovalDecision decision) {
-            std::move(decision).Run(approve && service && service->epoch_ == epoch);
-          },
-          approval_weak_factory_.GetWeakPtr(), epoch, approve, std::move(decision)));
-  return JAAL_OK;
-}
-
 jaal_status BrowserService::End(uint64_t epoch) {
   if (!epoch_ || epoch != epoch_) {
     return JAAL_ERR_GONE;
@@ -237,6 +161,11 @@ jaal_status BrowserService::End(uint64_t epoch) {
 }
 
 jaal_status BrowserService::CheckLease(uint64_t epoch) const {
+  const jaal_status status = CheckPage(epoch);
+  return status == JAAL_OK && !approvals_.empty() ? JAAL_ERR_DENIED : status;
+}
+
+jaal_status BrowserService::CheckPage(uint64_t epoch) const {
   if (!epoch_ || epoch != epoch_) {
     return JAAL_ERR_GONE;
   }
@@ -249,7 +178,7 @@ jaal_status BrowserService::CheckLease(uint64_t epoch) const {
           origin_) {
     return JAAL_ERR_DENIED;
   }
-  if (!approvals_.empty() || (request_guard_ && !request_guard_->Ready())) {
+  if (request_guard_ && !request_guard_->Ready()) {
     return JAAL_ERR_DENIED;
   }
   return JAAL_OK;
@@ -333,6 +262,7 @@ jaal_status BrowserService::Act(uint64_t epoch,
     actions.push_back(std::move(action));
   }
   actions_ = std::move(actions);
+  agent_drives_ = true;
   Begin(std::move(reply));
   NextAction();
   return JAAL_OK;
@@ -433,6 +363,7 @@ void BrowserService::EndLease(jaal_status status) {
   auto event = std::move(lease_event_);
   approval_event_.Reset();
   initial_navigation_.Stop();
+  opened_download_.Stop();
   initial_url_ = GURL();
   request_guard_.reset();
   Finish(status);
@@ -464,6 +395,9 @@ void BrowserService::AgentHostClosed(content::DevToolsAgentHost* host) {
 }
 
 void BrowserService::DidStartNavigation(content::NavigationHandle* navigation) {
+  if (!epoch_ && IsUserNavigation(*navigation)) {
+    user_url_ = navigation->GetURL();
+  }
   if (!epoch_ || !navigation->IsInPrimaryMainFrame() ||
       navigation->IsSameDocument()) {
     return;
@@ -556,7 +490,7 @@ void BrowserService::Send(std::string_view method,
   // All paths to the page session pass through this gate, including calls
   // made by the action state machine after an asynchronous response.
   if (std::ranges::find(kMethods, method) == kMethods.end() ||
-      CheckLease(epoch_) != JAAL_OK) {
+      (capturing_ ? CheckPage(epoch_) : CheckLease(epoch_)) != JAAL_OK) {
     Finish(JAAL_ERR_DENIED);
     return;
   }

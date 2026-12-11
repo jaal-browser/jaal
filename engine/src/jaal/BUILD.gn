@@ -3,6 +3,7 @@
 
 hook_headers = [
   "autoplay_flags.h",
+  "download_hold.h",
   "hooks.h",
 ]
 
@@ -15,6 +16,8 @@ source_set("hooks") {
 jaal_sources = [
   "adblock.cc",
   "adblock.h",
+  "agent_files.cc",
+  "agent_files.h",
   "agent_overlay.cc",
   "agent_overlay.h",
   "browser_approval_navigation.cc",
@@ -25,6 +28,7 @@ jaal_sources = [
   "browser_service.cc",
   "browser_service.h",
   "browser_service_actions.cc",
+  "browser_service_approvals.cc",
   "browser_service_edits.cc",
   "browser_service_page.cc",
   "browser_service_protocol.h",
@@ -53,6 +57,10 @@ jaal_sources = [
   "modal_dialog_host.h",
   "public/jaal_engine.h",
   "site_data.cc",
+  "site_worker_guard.cc",
+  "site_worker_guard.h",
+  "sub_profile.cc",
+  "sub_profile.h",
   "public/jaal_events.h",
   "rewind.cc",
   "rewind.h",
@@ -137,6 +145,7 @@ template("jaal_source_set") {
       "//components/password_manager/core/browser/ui",
       "//components/password_manager/core/common",
       "//components/prefs",
+      "//components/safe_browsing/content/common:file_type_policies",
       "//components/search_engines",
       "//components/sessions",
       "//components/user_data_importer/common",

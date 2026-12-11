@@ -1,12 +1,13 @@
 // Drive the ABI through the release UI's loopback fixture hook. The browser
 // opens on a fresh profile with no remote debugging switch.
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  EXE, finish, inBackground, profileDir, ps, readLog, record, stopTree,
+  EXE, finish, inBackground, owned, profileDir, ps, readLog, record, stopTree,
   topLevel, waitFor, watchForeground,
 } from "./accept";
+import { AgentGuards } from "./agent-guards";
 
 type Node = { ref: string; role: string; name: string; value?: string };
 type Snapshot = { nodes: Node[] };
@@ -15,11 +16,21 @@ type Batch = { diffs: { upsert: Node[]; removed: string[] }[]; stopped?: string 
 const profile = profileDir("browser-service", "check");
 const log = join(dirname(profile), "check-ui.log");
 rmSync(log, { force: true });
+// What an approved agent download saves, without Chrome asking where.
+const downloads = join(dirname(profile), "check-downloads");
+rmSync(downloads, { recursive: true, force: true });
+mkdirSync(downloads, { recursive: true });
+mkdirSync(join(profile, "Default"), { recursive: true });
+writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify({
+  download: { default_directory: downloads, prompt_for_download: false, directory_upgrade: true },
+}));
 let nativeClicks = 0;
 let agentDown = false;
 let takeoverReady = false;
 const received = new Map<string, string[]>();
 const steps = new Map<string, boolean>();
+// The cookies each `/jar?who=` visit sent.
+const jars = new Map<string, string>();
 const writes = new Set(["/plain", "/mutated", "/fetch", "/worker-write", "/deny",
   "/worker-deny", "/beacon", "/end-held", "/takeover-held", "/auto-form-write", "/auto-fetch-write",
   "/worker-before-write", "/worker-after-write"]);
@@ -27,16 +38,29 @@ let step = "";
 let ordinaryWorkerRead = false;
 let workerRegistrationAt: number | undefined;
 let workerReadMs: number | undefined;
+let window = "";
+// Chrome runs its file dialog in a process of its own, owned by our window.
+const openDialogs = () => owned(window).filter((dialog) => dialog.className === "#32770").length;
+const agents = new AgentGuards((prefix) => lines(prefix), downloads, openDialogs);
 const fixture = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
+    const agentAnswer = agents.respond(request);
+    if (agentAnswer) return agentAnswer;
     const path = new URL(request.url).pathname;
     if (writes.has(path) && request.method === "POST") {
       const bodies = received.get(path) ?? [];
       bodies.push(await request.text());
       received.set(path, bodies);
       return new Response(null, { status: 204 });
+    }
+    if (path === "/jar") {
+      const who = new URL(request.url).searchParams.get("who") ?? "";
+      jars.set(who, request.headers.get("cookie") ?? "");
+      return new Response(`<!doctype html><title>Jar ${who}</title>`, {
+        headers: { "content-type": "text/html", "set-cookie": `jar-${who}=1; Path=/; Max-Age=3600` },
+      });
     }
     if (path === "/approval-next") {
       if (step === "register-worker") workerRegistrationAt ??= performance.now();
@@ -182,12 +206,16 @@ const fixture = Bun.serve({
   },
 });
 
-function line(prefix: string): string | undefined {
-  const lines = readLog(log).split(/\r?\n/).slice(0, -1);
-  const error = lines.find((line) => line.startsWith("browser-service: error "));
+function lines(prefix: string): string[] {
+  const all = readLog(log).split(/\r?\n/).slice(0, -1);
+  const error = all.find((line) => line.startsWith("browser-service: error "));
   if (error) throw new Error(error);
-  return lines.find((line) => line.startsWith(`browser-service: ${prefix}`))
-    ?.slice(`browser-service: ${prefix}`.length);
+  return all.filter((line) => line.startsWith(`browser-service: ${prefix}`))
+    .map((line) => line.slice(`browser-service: ${prefix}`.length));
+}
+
+function line(prefix: string): string | undefined {
+  return lines(prefix)[0];
 }
 
 async function json<T>(prefix: string): Promise<T> {
@@ -253,6 +281,16 @@ try {
       stale.diffs.length === 0 && after.nodes.some((node) => node.ref === newButton.ref && node.name === "Mark ready"),
       JSON.stringify({ old: button?.ref, next: newButton?.ref, stale }));
 
+    await waitFor("the sub-profile visits", 30_000, () => line("sub-profile done "));
+    record("sub-profile: its tabs share cookies and can be leased",
+      jars.get("first") === "" && jars.get("again") === "jar-first=1" &&
+      line("sub-profile leased ") === "true", JSON.stringify(Object.fromEntries(jars)));
+    record("sub-profile: the user's windows and the next sub-profile see none of its cookies",
+      jars.get("user") === "" && jars.get("after") === "", JSON.stringify(Object.fromEntries(jars)));
+    record("sub-profile: closing one refuses a regular window",
+      line("sub-profile close of a regular window ") === "Err(Denied)",
+      line("sub-profile close of a regular window ") ?? "missing reply");
+
     const firstForm = await json("initial auto-form");
     const firstFetch = await json("initial auto-fetch");
     await waitFor("the first page fetch failed", 15_000, () => steps.has("auto-fetch"));
@@ -261,6 +299,7 @@ try {
       steps.get("auto-fetch") === false, JSON.stringify({ firstForm, firstFetch }));
 
     const main = await waitFor("the browser window", 10_000, () => topLevel(browser.pid).find((w) => w.owner === "0"));
+    window = main.hwnd;
     const [left, top, right, bottom] = ps("client", main.hwnd).split(/\s+/).map(Number);
     takeoverReady = true;
     const epoch = await waitFor("lease ready for takeover", 10_000, () => line("armed "));
@@ -345,6 +384,7 @@ try {
     record("browser approval: unleased worker can write after lease end",
       steps.get("worker-after-write") === true && received.get("/worker-after-write")?.length === 1,
       JSON.stringify(received.get("/worker-after-write")));
+    await agents.run(fixture.port ?? 0);
   } catch (error) {
     record("browser service: fixture completed", false, String(error));
   } finally {

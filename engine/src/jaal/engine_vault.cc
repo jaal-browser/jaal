@@ -22,6 +22,7 @@
 #include "jaal/browser_service.h"
 #include "jaal/browser_window.h"
 #include "jaal/engine.h"
+#include "jaal/sub_profile.h"
 #include "jaal/vault.h"
 #include "services/network/public/cpp/is_potentially_trustworthy.h"
 #include "ui/base/idle/idle.h"
@@ -74,8 +75,13 @@ VaultTab::Reply VaultReply(jaal_browser_reply reply, void* user_data) {
       reply, reinterpret_cast<uintptr_t>(user_data));
 }
 
+// A sub-profile uses its regular profile's passwords and vault lock.
+Profile* VaultOwner(Profile* profile) {
+  return IsSubProfile(profile) ? profile->GetOriginalProfile() : profile;
+}
+
 Profile* ProfileOf(content::WebContents* contents) {
-  return Profile::FromBrowserContext(contents->GetBrowserContext());
+  return VaultOwner(Profile::FromBrowserContext(contents->GetBrowserContext()));
 }
 
 }  // namespace
@@ -132,7 +138,7 @@ jaal_status Engine::VaultListLogins(jaal_handle handle, char* json,
   if (!window) {
     return JAAL_ERR_GONE;
   }
-  auto* profile = window->browser()->GetProfile();
+  auto* profile = VaultOwner(window->browser()->GetProfile());
   if (profile->IsOffTheRecord()) {
     return JAAL_ERR_DENIED;
   }
@@ -241,7 +247,7 @@ jaal_status Engine::VaultAuthenticate(jaal_handle handle, const char* reason,
   if (!window) {
     return JAAL_ERR_GONE;
   }
-  auto* profile = window->browser()->GetProfile();
+  auto* profile = VaultOwner(window->browser()->GetProfile());
   if (profile->IsOffTheRecord()) {
     return JAAL_ERR_DENIED;
   }
@@ -263,7 +269,7 @@ jaal_status Engine::VaultLock(jaal_handle handle) {
   if (!window) {
     return JAAL_ERR_GONE;
   }
-  auto* profile = window->browser()->GetProfile();
+  auto* profile = VaultOwner(window->browser()->GetProfile());
   if (profile->IsOffTheRecord()) {
     return JAAL_ERR_DENIED;
   }
@@ -275,7 +281,7 @@ void Engine::LockVault(Profile* profile) {
   VaultSetLocked(profile, true);
   ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
       [&](BrowserWindowInterface* browser) {
-        if (browser->GetProfile() == profile) {
+        if (VaultOwner(browser->GetProfile()) == profile) {
           if (auto handle =
                   windows_.Find(JaalBrowserWindow::FromBrowser(browser))) {
             PostEvent({.kind = JAAL_EVENT_VAULT_LOCKED, .window = *handle});
@@ -296,8 +302,9 @@ void Engine::WatchScreenLock() {
           std::set<Profile*> profiles;
           ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
               [&](BrowserWindowInterface* browser) {
-                if (!browser->GetProfile()->IsOffTheRecord()) {
-                  profiles.insert(browser->GetProfile());
+                auto* profile = VaultOwner(browser->GetProfile());
+                if (!profile->IsOffTheRecord()) {
+                  profiles.insert(profile);
                 }
                 return true;
               });

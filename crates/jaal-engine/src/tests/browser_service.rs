@@ -127,6 +127,74 @@ fn browser_screenshot_preserves_old_tables_and_decodes_png() {
 }
 
 #[test]
+fn browser_upload_supply_passes_the_chosen_paths_and_reads_the_outcome() {
+    unsafe extern "C" fn supply(
+        _tab: sys::jaal_handle,
+        epoch: u64,
+        request_id: *const c_char,
+        paths: *const c_char,
+        reply: sys::jaal_browser_reply,
+        context: *mut c_void,
+    ) -> sys::jaal_status {
+        // SAFETY: the caller lends both strings for this call.
+        let (request_id, paths) = unsafe { (CStr::from_ptr(request_id), CStr::from_ptr(paths)) };
+        if epoch != 3 || request_id != c"ask" {
+            return sys::jaal_status::JAAL_ERR_GONE;
+        }
+        let answer = if paths == c"[\"C:\\\\cv \\\"1\\\".pdf\"]" {
+            c"{\"status\":\"supplied\"}"
+        } else {
+            c"{\"status\":\"missing_file\"}"
+        };
+        // SAFETY: the caller supplied its live callback context.
+        unsafe { reply.unwrap()(context, sys::jaal_status::JAAL_OK, answer.as_ptr()) };
+        sys::jaal_status::JAAL_OK
+    }
+
+    let _guard = reset();
+    let table = sys::jaal_engine_api {
+        abi_minor: 31,
+        browser_upload_supply: Some(supply),
+        ..*fake_table(ABI_MAJOR)
+    };
+    let tab = Tab(sys::jaal_handle {
+        slot: 4,
+        generation: 2,
+    });
+    let lease = BrowserLease { tab, epoch: 3 };
+    let older = engine_with(Box::leak(Box::new(sys::jaal_engine_api {
+        abi_minor: 30,
+        struct_size: std::mem::offset_of!(sys::jaal_engine_api, browser_upload_supply) as u32,
+        ..table
+    })))
+    .unwrap();
+    let chosen = [r#"C:\cv "1".pdf"#.to_owned()];
+    assert_eq!(
+        older.browser_upload_supply(lease, "ask", &chosen, |_| panic!("unsupported callback")),
+        Err(Error::Unsupported),
+    );
+    let engine = engine_with(Box::leak(Box::new(table))).unwrap();
+    let outcome = |files: &[String]| {
+        let (send, receive) = std::sync::mpsc::channel();
+        engine
+            .browser_upload_supply(lease, "ask", files, move |result| {
+                send.send(result).unwrap()
+            })
+            .unwrap();
+        receive.try_recv().unwrap()
+    };
+    assert_eq!(outcome(&chosen), Ok(UploadOutcome::Supplied));
+    assert_eq!(
+        outcome(&[r"C:\gone.pdf".to_owned()]),
+        Ok(UploadOutcome::MissingFile)
+    );
+    assert_eq!(
+        engine.browser_upload_supply(lease, "old", &chosen, |_| panic!("stale callback")),
+        Err(Error::Gone),
+    );
+}
+
+#[test]
 fn browser_lease_event_requires_the_abi_and_full_field() {
     let tab = Tab(sys::jaal_handle {
         slot: 8,

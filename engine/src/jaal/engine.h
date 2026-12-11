@@ -48,6 +48,10 @@ jaal_status ApiBrowserLeaseStart(jaal_handle tab, uint64_t* out_epoch);
 jaal_status ApiBrowserLeaseStartGuarded(jaal_handle tab, uint64_t* out_epoch);
 jaal_status ApiBrowserApprovalResolve(jaal_handle tab, uint64_t epoch,
                                       const char* request_id, uint8_t approve);
+jaal_status ApiBrowserUploadSupply(jaal_handle tab, uint64_t epoch,
+                                   const char* request_id,
+                                   const char* paths_json,
+                                   jaal_browser_reply reply, void* user_data);
 jaal_status ApiBrowserOpenLeased(jaal_handle window, const char* url,
                                  jaal_handle* out_tab, uint64_t* out_epoch);
 jaal_status ApiBrowserLeaseEnd(jaal_handle tab, uint64_t epoch);
@@ -267,6 +271,8 @@ class Engine : public TabStripModelObserver,
                                jaal_handle* out_window);
   void OpenAgentWindow(
       base::OnceCallback<void(jaal_status, jaal_handle)> reply);
+  jaal_status SubProfileOpen(jaal_handle window, jaal_handle* out_window);
+  jaal_status SubProfileClose(jaal_handle window);
   jaal_status TabMedia(jaal_handle tab, jaal_media_action action);
   jaal_status TabCommand(jaal_handle tab, jaal_tab_command command);
   jaal_status WindowConfirmClose(jaal_handle window, uint8_t close);
@@ -307,6 +313,10 @@ class Engine : public TabStripModelObserver,
                                 jaal_browser_reply reply, void* user_data);
   jaal_status BrowserApprovalResolve(jaal_handle tab, uint64_t epoch,
                                       const char* request_id, bool approve);
+  jaal_status BrowserUploadSupply(jaal_handle tab, uint64_t epoch,
+                                  const char* request_id,
+                                  const char* paths_json,
+                                  jaal_browser_reply reply, void* user_data);
   jaal_status BrowserOpenLeased(jaal_handle window, const char* url,
                                 jaal_handle* out_tab, uint64_t* out_epoch);
   jaal_status VaultListAccounts(jaal_handle tab, uint64_t epoch, char* json,

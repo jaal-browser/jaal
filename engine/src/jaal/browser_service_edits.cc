@@ -12,6 +12,7 @@
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
+#include "jaal/agent_files.h"
 #include "jaal/browser_request_guard.h"
 #include "jaal/browser_service_protocol.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
@@ -66,16 +67,13 @@ constexpr std::u16string_view kReadControls =
 }  // namespace
 
 void BrowserService::DidGetUserInteraction(const blink::WebInputEvent& event) {
-  using Type = blink::WebInputEvent::Type;
-  const auto type = event.GetType();
-  if (!epoch_ || paused_ ||
-      (event.GetModifiers() & blink::WebInputEvent::kFromDebugger) ||
-      (type != Type::kMouseDown && type != Type::kRawKeyDown &&
-       type != Type::kKeyDown && type != Type::kTouchStart &&
-       type != Type::kGestureTapDown)) {
+  if (!IsUserInput(event)) {
     return;
   }
-  Pause(epoch_);
+  agent_drives_ = false;
+  if (epoch_ && !paused_) {
+    Pause(epoch_);
+  }
 }
 
 jaal_status BrowserService::Pause(uint64_t epoch) {
@@ -152,6 +150,7 @@ jaal_status BrowserService::Resume(uint64_t epoch, uint64_t new_epoch) {
   }
   ResetEditTracking();
   paused_ = false;
+  agent_drives_ |= !approval_event_.is_null();
   epoch_ = new_epoch;
   InvalidateRefs();
   UpdateOverlay();
@@ -291,6 +290,10 @@ void BrowserService::EmitChanges() {
 
 void BrowserService::DidFinishNavigation(
     content::NavigationHandle* navigation) {
+  if (!epoch_ && navigation->HasCommitted() && IsUserNavigation(*navigation)) {
+    agent_drives_ = false;
+    user_url_ = GURL();
+  }
   if (paused_ && navigation->IsInPrimaryMainFrame() &&
       navigation->HasCommitted() && !navigation->IsErrorPage() &&
       Allows(navigation->GetURL())) {
@@ -322,8 +325,14 @@ void BrowserService::DidFinishNavigation(
                       .action_kind = JAAL_BROWSER_ACTION_NAVIGATE,
                       .action_phase = JAAL_BROWSER_ACTION_SETTLED,
                       .action_ok = static_cast<uint8_t>(ok)});
-    if (!navigation->HasCommitted() && !navigation_ && initial_url_.is_valid()) {
-      // A download, a 204 or a blocked redirect leaves the tab on about:blank,
+    const bool no_page = !navigation->HasCommitted() && OpenedNoPage();
+    if (no_page && navigation->IsDownload()) {
+      // The download is about to ask the user through this lease, which goes
+      // once they answer (ResolveApproval). One that never asks ends it here.
+      opened_download_.Start(FROM_HERE, base::Seconds(5), this,
+                             &BrowserService::EndUnopened);
+    } else if (no_page) {
+      // A 204 or a blocked redirect leaves the tab on about:blank,
       // where the lease can do nothing and whoever opened it would wait for a
       // page. Ending it destroys the guard, so not inside this callback.
       base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(

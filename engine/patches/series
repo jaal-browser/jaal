@@ -99,6 +99,10 @@ jaal/block-autoplay.patch
 jaal/browser-approval-fail-closed.patch
 jaal/browser-approval-worker-startup.patch
 jaal/browser-approval-navigation-hook.patch
+# A download an agent starts waits for the user before it has a file.
+jaal/hold-agent-downloads.patch
+# No file dialog opens for an agent. The user picks the files in jaal.
+jaal/agent-file-choosers.patch
 # Upstream fixes that landed after our milestone, with their bug. Drop each
 # at the rebase that has it.
 upstream/webauthn-opaque-caller.patch

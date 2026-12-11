@@ -14,7 +14,6 @@
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/render_frame_host.h"
-#include "base/supports_user_data.h"
 #include "content/public/common/referrer.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
@@ -23,6 +22,7 @@
 #include "content/public/browser/web_contents.h"
 #include "base/strings/string_util.h"
 #include "base/task/single_thread_task_runner.h"
+#include "jaal/agent_files.h"
 #include "jaal/browser_request_guard.h"
 #include "jaal/browser_service_protocol.h"
 #include "jaal/vault.h"
@@ -45,12 +45,6 @@ constexpr auto kSettleTypes =
 // The longest an action waits for its requests, as docs/ai.md decides.
 constexpr auto kRequestBudget = base::Seconds(2);
 constexpr size_t kMaxRequests = 512;
-// User data on a tab a leased page opened: the opener's lease epoch.
-const void* const kOpenerKey = &kOpenerKey;
-struct Opener : base::SupportsUserData::Data {
-  explicit Opener(uint64_t epoch) : epoch(epoch) {}
-  uint64_t epoch;
-};
 // The names the tree may give each secret input, as kReadControls in
 // browser_service_edits.cc lists them.
 constexpr std::u16string_view kReadSecretNames = uR"JS((() => {
@@ -421,8 +415,7 @@ void BrowserService::Rescope(const url::Origin& origin) {
       std::make_unique<BrowserRequestGuard>(*this, *web_contents(), origin_);
   request_guard_->Start();
   if (request_guard_->Failed()) {
-    // Another lease guards that site. The shell keeps the tab and leases it
-    // again, taking the site from that lease when it is idle.
+    // Nothing can hold this page's writes, so the agent can't stay on it.
     EndLease(JAAL_ERR_DENIED);
   }
 }
@@ -487,14 +480,15 @@ void BrowserService::EnableDomains() {
 }
 
 jaal_status BrowserService::Screenshot(uint64_t epoch, Reply reply) {
-  if (jaal_status status = CheckLease(epoch); status != JAAL_OK) {
+  // The approval card can show the page its request came from.
+  if (jaal_status status = CheckPage(epoch); status != JAAL_OK) {
     return status;
   }
   // The vault's fill is on the page; the UI refuses too (vault/seal.rs).
   if (VaultTab::IsSealed(web_contents())) {
     return JAAL_ERR_DENIED;
   }
-  if (reply_ || navigation_ || dialog_) {
+  if (reply_ || Navigating() || dialog_) {
     return JAAL_ERR_DENIED;
   }
   Begin(std::move(reply));
@@ -506,7 +500,7 @@ jaal_status BrowserService::Screenshot(uint64_t epoch, Reply reply) {
        base::BindOnce(
            [](BrowserService* service, uint64_t document,
               base::DictValue result) {
-             if (service->document_ != document || service->navigation_) {
+             if (service->document_ != document || service->Navigating()) {
                service->Finish(JAAL_ERR_CANCELLED);
                return;
              }
@@ -548,17 +542,21 @@ void BrowserService::DidOpenRequestedURL(content::WebContents* new_contents,
                                          ui::PageTransition,
                                          bool,
                                          bool) {
-  if (epoch_ && !paused_ && new_contents &&
-      !tabs::TabInterface::MaybeGetFromContents(new_contents)) {
-    new_contents->SetUserData(kOpenerKey, std::make_unique<Opener>(epoch_));
+  if (!new_contents || AgentPopup::FromWebContents(new_contents)) {
+    return;
+  }
+  const bool marks =
+      epoch_ && !paused_ && !tabs::TabInterface::MaybeGetFromContents(new_contents);
+  if (marks || agent_drives_) {
+    AgentPopup::CreateForWebContents(new_contents, AsWeakPtr(),
+                                     marks ? epoch_ : uint64_t{0},
+                                     agent_drives_);
   }
 }
 
 uint64_t BrowserService::TakeOpener(content::WebContents* contents) {
-  auto* opener = static_cast<Opener*>(contents->GetUserData(kOpenerKey));
-  const uint64_t epoch = opener ? opener->epoch : 0;
-  contents->RemoveUserData(kOpenerKey);
-  return epoch;
+  auto* popup = AgentPopup::FromWebContents(contents);
+  return popup ? popup->TakeEpoch() : 0;
 }
 
 }  // namespace jaal

@@ -13,8 +13,10 @@
 #include <vector>
 
 #include "base/containers/span.h"
+#include "base/files/file_path.h"
 #include "base/functional/callback.h"
 #include "base/functional/callback_helpers.h"
+#include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
@@ -30,6 +32,7 @@
 namespace jaal {
 
 class BrowserRequestGuard;
+class FileRequest;
 class JaalAgentOverlay;
 
 // A single lease and its in-process page session. WebContents owns the
@@ -66,19 +69,42 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   // The service stays attached to WebContents after a lease ends.
   bool HasLease() const { return epoch_ != 0; }
   bool RequiresApproval() const;
+  // browser_service_approvals.cc: everything that waits for the user's answer.
+  // False when nobody can be asked; `decision` is dropped without running.
   bool HoldApproval(base::DictValue request, ApprovalDecision decision);
+  // Asks for files instead, which SupplyFiles gives to the page.
+  bool HoldUpload(base::DictValue request, scoped_refptr<FileRequest> files);
+  // Gives a held upload the files the user chose for it. `paths` is a JSON
+  // array of absolute paths.
+  jaal_status SupplyFiles(uint64_t epoch, std::string_view id,
+                          std::string_view paths, Reply reply);
+  // Tells the app about something the agent started that was never held.
+  void ReportRefused(base::DictValue request, std::string_view reason);
   jaal_status ResolveApproval(uint64_t epoch, std::string_view id,
                               bool approve);
+  // What the page does now is the agent's doing: it acted here since the user
+  // last did, or within `grace` while its lease lives.
+  bool AgentDrives(base::TimeDelta grace = {}) const;
+  // With no lease on the tab, the user last sent it to this URL's host and no
+  // page has loaded since.
+  bool UserWentTo(const GURL& url) const;
+  base::WeakPtr<BrowserService> AsWeakPtr() {
+    return approval_weak_factory_.GetWeakPtr();
+  }
   // The epoch of the lease whose page opened `contents`, or 0, read once.
   static uint64_t TakeOpener(content::WebContents* contents);
   // JAAL_OK while `epoch` is the live lease.
   jaal_status CheckLease(uint64_t epoch) const;
+  // The same, even while something waits for the user's answer.
+  jaal_status CheckPage(uint64_t epoch) const;
   // The navigation throttle stopped a frame from loading a non-web URL.
   void NoteBlockedNavigation(std::string_view scheme) {
     if (!actions_.empty()) {
       blocked_scheme_ = scheme;
     }
   }
+  // When the agent last sent this page input; null before its first action.
+  base::TimeTicks last_input() const { return last_input_; }
   // The request guard stopped guarding; the lease ends on the next task.
   void GuardFailed();
 
@@ -116,6 +142,8 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   };
   struct PendingApproval {
     ApprovalDecision decision;
+    // For an upload, which takes files instead of an approval.
+    scoped_refptr<FileRequest> files;
     base::OneShotTimer timeout;
   };
   using ProtocolReply = base::OnceCallback<void(base::DictValue)>;
@@ -139,6 +167,7 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
       base::TerminationStatus status) override;
   void WebContentsDestroyed() override;
   void OnVisibilityChanged(content::Visibility visibility) override;
+  void RenderFrameDeleted(content::RenderFrameHost* frame) override;
 
   // content::DevToolsAgentHostClient:
   bool MayAttachToURL(const GURL& url, bool is_webui) override;
@@ -155,6 +184,18 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void EndLease(jaal_status status);
   void InvalidateRefs();
   void StartGuardedNavigation();
+  // The URL browser_open_leased was given loaded no page, such as a download.
+  bool OpenedNoPage() const;
+  // Ends a lease on such a tab unless it still waits for the user.
+  void EndUnopened();
+  base::DictValue Describe(base::DictValue request);
+  bool Hold(base::DictValue request, ApprovalDecision decision,
+            scoped_refptr<FileRequest> files);
+  // Removes a held request. The caller answers it.
+  std::unique_ptr<PendingApproval> Take(std::string_view id);
+  void OnFilesChecked(uint64_t epoch, std::string id,
+                      std::vector<base::FilePath> files, Reply reply,
+                      bool found);
   void EmitAction(jaal_browser_action_phase phase, bool ok);
   void ReadChanges(bool baseline, Reply reply = {});
   void OnChanges(uint64_t epoch, uint64_t document, Reply reply,
@@ -192,6 +233,8 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   void OnPageEvent(const std::string& method, const base::DictValue& params);
   void EnableDomains();
   bool StopForDialog();
+  // The page is going away. A navigation held for approval leaves it as it is.
+  bool Navigating() const { return navigation_ && approvals_.empty(); }
   void HandleDialog();
   void DismissHiddenDialog();
   // Sends a command outside the one-command protocol queue: answering a
@@ -230,6 +273,11 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   GURL initial_url_;
   base::RepeatingTimer initial_navigation_;
   base::TimeTicks initial_deadline_;
+  base::OneShotTimer opened_download_;
+  // The agent acted on this page last, not the user. It outlives the lease,
+  // since a page can start a download long after.
+  bool agent_drives_ = false;
+  GURL user_url_;
   std::map<std::string, std::unique_ptr<PendingApproval>, std::less<>>
       approvals_;
   scoped_refptr<content::DevToolsAgentHost> host_;

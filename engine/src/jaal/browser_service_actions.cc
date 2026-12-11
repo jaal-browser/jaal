@@ -127,6 +127,7 @@ jaal_status BrowserService::FillSecret(uint64_t epoch,
                             .ref = std::move(ref),
                             .argument = std::move(value),
                             .secret = true});
+  agent_drives_ = true;
   Begin(std::move(reply));
   NextAction();
   return JAAL_OK;

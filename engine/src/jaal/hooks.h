@@ -17,8 +17,17 @@ namespace base {
 class CommandLine;
 }
 
+template <class T>
+class scoped_refptr;
+
+namespace blink::mojom {
+class FileChooserParams;
+}
+
 namespace content {
+class FileSelectListener;
 class NavigationThrottleRegistry;
+class RenderFrameHost;
 }
 
 class BrowserWindow;
@@ -80,6 +89,20 @@ extern JaalShouldRecordClosedWindowHook g_jaal_should_record_closed_window;
 // chrome/browser/chrome_content_browser_client.cc.
 using JaalNavigationThrottleHook = void (*)(content::NavigationThrottleRegistry&);
 extern JaalNavigationThrottleHook g_jaal_navigation_throttle;
+
+// chrome/browser/file_select_helper.cc: asked before a page's file dialog
+// opens. True takes `listener`, which must hear one answer, and no dialog
+// opens.
+using JaalRunFileChooserHook =
+    bool (*)(content::RenderFrameHost*,
+             scoped_refptr<content::FileSelectListener>& listener,
+             const blink::mojom::FileChooserParams&);
+extern JaalRunFileChooserHook g_jaal_run_file_chooser;
+
+// chrome/browser/file_system_access/chrome_file_system_access_permission_context.cc:
+// asked before a File System Access picker opens. True refuses it.
+using JaalRefuseFilePickerHook = bool (*)(content::RenderFrameHost*);
+extern JaalRefuseFilePickerHook g_jaal_refuse_file_picker;
 
 // Asked before a frame commits, with the top-level URL. Zero leaves Chrome's
 // autoplay rules in effect.

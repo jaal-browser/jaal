@@ -337,8 +337,10 @@ impl Shell {
             Keywords => button("Manage", "Add your own site search shortcuts"),
             Autoplay => pref_switch("block_autoplay"),
             AdBlocking => status("Coming"),
-            AiEnabled | Codex | Claude | DefaultModel | AiLastPick | SmallModel | AiThreads | AiBrowser
-            | AiCleanup | AiOtherApps | AiTools | AiAgents | AiSites | AiData => Control::Ai,
+            AiEnabled | Codex | Claude | DefaultModel | AiLastPick | SmallModel | AiThreads
+            | AiBrowser | AiCleanup | AiOtherApps | AiTools | AiAgents | AiSites | AiData => {
+                Control::Ai
+            }
             Rewind | RewindRecord | RewindText | RewindCaptures | RewindSkipped | RewindStorage => {
                 self.rewind_control(id)
             }
@@ -381,13 +383,7 @@ impl Shell {
                 self.save_settings(settings)
             }
             Setting::Archive => {
-                settings.archive = match value {
-                    "24" => Archive::OneDay,
-                    "72" => Archive::ThreeDays,
-                    "168" => Archive::OneWeek,
-                    "never" => Archive::Never,
-                    _ => Archive::TwelveHours,
-                };
+                settings.archive = archive_after(value);
                 self.save_settings(settings)
             }
             Setting::NewTabs => {
@@ -770,4 +766,15 @@ fn chromium_version() -> &'static str {
                 .map(|value| value.trim_matches('"'))
         })
         .unwrap_or("Unknown")
+}
+
+/// The Archive setting's choice, in hours or "never".
+fn archive_after(value: &str) -> Archive {
+    match value {
+        "24" => Archive::OneDay,
+        "72" => Archive::ThreeDays,
+        "168" => Archive::OneWeek,
+        "never" => Archive::Never,
+        _ => Archive::TwelveHours,
+    }
 }

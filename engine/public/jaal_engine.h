@@ -692,8 +692,8 @@ typedef struct jaal_engine_api {
   // ...}]}, in tree order. Only one snapshot or batch can run per lease.
   jaal_status (*browser_snapshot)(jaal_handle tab, uint64_t epoch, jaal_browser_reply reply, void* user_data);
 
-  // `request` is a JSON array of {type, ref, ...}. Types are click, fill
-  // (text), press (key), select (label), and scroll (delta_x, delta_y).
+  // `request` is a JSON array of {type, ref, ...}. Types are click, hover,
+  // fill (text), press (key), select (label), and scroll (delta_x, delta_y).
   // Each completed action adds {upsert: [node], removed: [ref]} to `diffs`.
   // A stopped batch includes `stopped` with an error, such as `stale_ref`,
   // alongside the completed diffs. A raw CDP {method: ...} request is denied.

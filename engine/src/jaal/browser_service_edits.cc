@@ -8,6 +8,7 @@
 #include "base/task/single_thread_task_runner.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "jaal/browser_request_guard.h"
@@ -275,6 +276,37 @@ void BrowserService::EmitChanges() {
     lease_event_.Run({.kind = JAAL_EVENT_BROWSER_USER_EDIT,
                       .lease_epoch = epoch_,
                       .edit_count = count});
+  }
+}
+
+void BrowserService::DidFinishNavigation(
+    content::NavigationHandle* navigation) {
+  if (paused_ && navigation->IsInPrimaryMainFrame() &&
+      navigation->HasCommitted() && !navigation->IsErrorPage() &&
+      Allows(navigation->GetURL())) {
+    // A GET form can put its values in the query, including sensitive fields.
+    GURL::Replacements clean;
+    clean.ClearQuery();
+    clean.ClearRef();
+    const auto url = navigation->GetURL().ReplaceComponents(clean).spec();
+    if (paused_navigations_.size() < 128) {
+      paused_navigations_.Append(url);
+      if (navigation->IsFormSubmission()) {
+        paused_submits_.Append(base::DictValue()
+            .Set("method", navigation->GetRequestMethod()).Set("url", url));
+      }
+    }
+  }
+  if (navigation_ == navigation->GetNavigationId()) {
+    navigation_ = 0;
+  }
+  if (epoch_ && opening_navigation_ == navigation->GetNavigationId()) {
+    opening_navigation_ = 0;
+    const bool ok = navigation->HasCommitted() && !navigation->IsErrorPage();
+    lease_event_.Run({.kind = JAAL_EVENT_BROWSER_ACTION, .lease_epoch = epoch_,
+                      .action_kind = JAAL_BROWSER_ACTION_NAVIGATE,
+                      .action_phase = JAAL_BROWSER_ACTION_SETTLED,
+                      .action_ok = static_cast<uint8_t>(ok)});
   }
 }
 

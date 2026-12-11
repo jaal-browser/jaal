@@ -332,7 +332,7 @@ jaal_status BrowserService::Act(uint64_t epoch,
           (!action.dx && !action.dy)) {
         return JAAL_ERR_INVALID;
       }
-    } else if (action.type != "click") {
+    } else if (action.type != "click" && action.type != "hover") {
       return JAAL_ERR_INVALID;
     }
     actions.push_back(std::move(action));
@@ -452,7 +452,18 @@ void BrowserService::EndLease(jaal_status status) {
 void BrowserService::AgentHostClosed(content::DevToolsAgentHost* host) {
   if (host == host_.get()) {
     host_.reset();
-    EndLease(JAAL_ERR_GONE);
+    // A commit to another site force-detaches every session in one loop over
+    // raw pointers, and the request guard's session can be next. Ending the
+    // lease here would free it mid-loop, so end it on the next task. Until
+    // then CheckLease denies every call because host_ is gone.
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(
+                       [](base::WeakPtr<BrowserService> service, uint64_t epoch) {
+                         if (service && service->epoch_ == epoch) {
+                           service->EndLease(JAAL_ERR_GONE);
+                         }
+                       },
+                       approval_weak_factory_.GetWeakPtr(), epoch_));
   }
 }
 
@@ -483,37 +494,6 @@ void BrowserService::DidRedirectNavigation(
     FinishBatch("navigation_outside_grant");
   }
   EndLease(JAAL_ERR_DENIED);
-}
-
-void BrowserService::DidFinishNavigation(
-    content::NavigationHandle* navigation) {
-  if (paused_ && navigation->IsInPrimaryMainFrame() &&
-      navigation->HasCommitted() && !navigation->IsErrorPage() &&
-      Allows(navigation->GetURL())) {
-    // A GET form can put its values in the query, including sensitive fields.
-    GURL::Replacements clean;
-    clean.ClearQuery();
-    clean.ClearRef();
-    const auto url = navigation->GetURL().ReplaceComponents(clean).spec();
-    if (paused_navigations_.size() < 128) {
-      paused_navigations_.Append(url);
-      if (navigation->IsFormSubmission()) {
-        paused_submits_.Append(base::DictValue()
-            .Set("method", navigation->GetRequestMethod()).Set("url", url));
-      }
-    }
-  }
-  if (navigation_ == navigation->GetNavigationId()) {
-    navigation_ = 0;
-  }
-  if (epoch_ && opening_navigation_ == navigation->GetNavigationId()) {
-    opening_navigation_ = 0;
-    const bool ok = navigation->HasCommitted() && !navigation->IsErrorPage();
-    lease_event_.Run({.kind = JAAL_EVENT_BROWSER_ACTION, .lease_epoch = epoch_,
-                      .action_kind = JAAL_BROWSER_ACTION_NAVIGATE,
-                      .action_phase = JAAL_BROWSER_ACTION_SETTLED,
-                      .action_ok = static_cast<uint8_t>(ok)});
-  }
 }
 
 void BrowserService::PrimaryPageChanged(content::Page& page) {
@@ -776,7 +756,10 @@ void BrowserService::EmitAction(jaal_browser_action_phase phase, bool ok) {
   const auto kind = type == "click" ? JAAL_BROWSER_ACTION_CLICK :
       type == "fill" ? JAAL_BROWSER_ACTION_FILL :
       type == "select" ? JAAL_BROWSER_ACTION_SELECT :
-      type == "press" ? JAAL_BROWSER_ACTION_PRESS : JAAL_BROWSER_ACTION_SCROLL;
+      type == "press" ? JAAL_BROWSER_ACTION_PRESS :
+      // A hover is pointer input with no click, which the live view draws
+      // like a scroll: the target's box with no press.
+      JAAL_BROWSER_ACTION_SCROLL;
   const auto rect = kind == JAAL_BROWSER_ACTION_PRESS ? jaal_rect{} : action_rect_;
   lease_event_.Run({.kind = JAAL_EVENT_BROWSER_ACTION, .lease_epoch = epoch_,
                     .action_kind = kind, .action_phase = phase,

@@ -161,7 +161,8 @@ void BrowserService::AtBox(int backend_id, base::DictValue result) {
                   static_cast<int>(std::ceil((right - left) * zoom)),
                   static_cast<int>(std::ceil((bottom - top) * zoom))};
   const auto& action = actions_[action_index_];
-  if (action.type != "click" && action.type != "scroll") {
+  if (action.type != "click" && action.type != "scroll" &&
+      action.type != "hover") {
     PrepareInput(backend_id, x, y);
     return;
   }
@@ -224,15 +225,20 @@ void BrowserService::PrepareInput(int backend_id, double x, double y) {
   const auto mouse = [x, y](std::string_view type) {
     return base::DictValue().Set("type", type).Set("x", x).Set("y", y);
   };
-  if (action.type == "click") {
-    commands_.push_back({kMouse, mouse("mousePressed")
-                                     .Set("button", "left")
-                                     .Set("buttons", 1)
-                                     .Set("clickCount", 1)});
-    commands_.push_back({kMouse, mouse("mouseReleased")
-                                     .Set("button", "left")
-                                     .Set("buttons", 0)
-                                     .Set("clickCount", 1)});
+  if (action.type == "click" || action.type == "hover") {
+    // Menus that open on hover, and buttons that track the pointer, need the
+    // move a real click starts with.
+    commands_.push_back({kMouse, mouse("mouseMoved")});
+    if (action.type == "click") {
+      commands_.push_back({kMouse, mouse("mousePressed")
+                                       .Set("button", "left")
+                                       .Set("buttons", 1)
+                                       .Set("clickCount", 1)});
+      commands_.push_back({kMouse, mouse("mouseReleased")
+                                       .Set("button", "left")
+                                       .Set("buttons", 0)
+                                       .Set("clickCount", 1)});
+    }
   } else if (action.type == "scroll") {
     commands_.push_back({kMouse, mouse("mouseWheel")
                                      .Set("deltaX", action.dx)

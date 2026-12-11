@@ -13,7 +13,7 @@ import {
   EXE, OUT, children, finish, inBackground, profileDir, ps, readLog, record, stopTree, topLevel,
   waitFor, watchForeground,
 } from "./accept";
-import { REPO, run } from "./lib";
+import { fixtureCert, REPO, run } from "./lib";
 
 const shipped = join(OUT, "jaal-cli.exe");
 const installed = existsSync(join(dirname(OUT), "Update.exe"));
@@ -146,24 +146,30 @@ const typed: string[] = [];
 // The page tells its server what was typed, and shows it back in plain text
 // and in two encodings. It asks with a GET, because jaal holds an agent's POST
 // for the user.
-const fixture = Bun.serve({
-  hostname: "127.0.0.1", port: 0,
-  fetch(request): Response {
-    const value = request.headers.get("x-typed");
-    if (value !== null) {
-      typed.push(atob(value));
-      return new Response(null, { status: 204 });
-    }
-    return new Response(`<!doctype html><title>Secret fixture</title>
-      <label>Key <input id="key"></label>
-      <label>Password <input type="password"></label>
-      <button id="echo">Nothing typed</button>
-      <script>key.oninput = () => {
-        fetch("/typed", { headers: { "x-typed": btoa(key.value) } });
-        echo.textContent = [key.value, btoa(key.value), encodeURIComponent(key.value)].join(" ");
-      };</script>`, { headers: { "content-type": "text/html; charset=utf-8" } });
-  },
-});
+function fixturePage(request: Request): Response {
+  const value = request.headers.get("x-typed");
+  if (value !== null) {
+    typed.push(atob(value));
+    return new Response(null, { status: 204 });
+  }
+  return new Response(`<!doctype html><title>Secret fixture</title>
+    <label>Key <input id="key"></label>
+    <label>Password <input type="password"></label>
+    <button id="echo">Nothing typed</button>
+    <script>key.oninput = () => {
+      fetch("/typed", { headers: { "x-typed": btoa(key.value) } });
+      echo.textContent = [key.value, btoa(key.value), encodeURIComponent(key.value)].join(" ");
+    };</script>`, { headers: { "content-type": "text/html; charset=utf-8" } });
+}
+const fixture = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: fixturePage });
+// A secret fills only on an https page on the usual port whose host is the
+// one it was set for, so the field the secret fills is served here, under a
+// host the browser maps to this server.
+const SECRET_HOST = "jaal-fixture.test";
+const certDir = `${profile}-cert`;
+mkdirSync(certDir, { recursive: true });
+const { cert, key, fingerprint } = fixtureCert(certDir, "agent-cli", [SECRET_HOST]);
+const secure = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: { cert, key }, fetch: fixturePage });
 
 /** A value set on standard input fills a field the agent can't read back. */
 async function secrets() {
@@ -173,7 +179,7 @@ async function secrets() {
     replies.push(result.stdout, result.stderr);
     return result;
   };
-  const set = Bun.spawn([cli, "secret", "set", "FIXTURE_KEY"], {
+  const set = Bun.spawn([cli, "secret", "set", "FIXTURE_KEY", "--host", SECRET_HOST], {
     env, stdin: new Blob([`${SECRET}\r\n`]), stdout: "pipe", stderr: "pipe",
   });
   if (await set.exited) throw new Error(`jaal secret set failed: ${await new Response(set.stderr).text()}`);
@@ -182,7 +188,7 @@ async function secrets() {
   const listed = JSON.parse((await say(0, "secret", "list")).stdout);
   if (listed.length !== 1 || listed[0].name !== "FIXTURE_KEY") throw new Error(`secret list returned ${JSON.stringify(listed)}`);
 
-  const opened = JSON.parse((await say(0, "open", `http://127.0.0.1:${fixture.port}/`)).stdout);
+  const opened = JSON.parse((await say(0, "open", `https://${SECRET_HOST}/`)).stdout);
   const ref = (name: string) => {
     const found = opened.nodes.find((node: Frame) => node.role === "textbox" && node.name === name);
     if (!found) throw new Error(`The fixture has no ${name} field: ${JSON.stringify(opened).slice(0, 400)}`);
@@ -201,6 +207,13 @@ async function secrets() {
   await say(1, "screenshot", opened.tab);
   const password = await say(1, "act", opened.tab, fill("Password"));
   if (!password.stderr.includes("Use sign_in")) throw new Error(`A password field said ${password.stderr}`);
+  const free = Bun.spawn([cli, "secret", "set", "FREE_KEY"], {
+    env, stdin: new Blob([`${SECRET}\r\n`]), stdout: "pipe", stderr: "pipe",
+  });
+  if (await free.exited) throw new Error(`jaal secret set failed: ${await new Response(free.stderr).text()}`);
+  const unbound = await say(1, "act", opened.tab, JSON.stringify([{ type: "fill", ref: ref("Key"), text: { secret: "FREE_KEY" } }]));
+  if (!unbound.stderr.includes("--host")) throw new Error(`A secret without a host filled, or said ${unbound.stderr}`);
+  await say(0, "secret", "clear", "FREE_KEY");
   await say(0, "secret", "clear", "FIXTURE_KEY");
   const gone = await say(1, "act", opened.tab, fill("Key"));
   if (!gone.stderr.includes("No secret has this name")) throw new Error(`A cleared secret said ${gone.stderr}`);
@@ -270,7 +283,11 @@ async function main() {
   checkInstall();
   if (!existsSync(cli) || !existsSync(sidecar)) throw new Error(`Build jaal-cli and jaal-ai first (${cli}, ${sidecar})`);
   mkdirSync(profile, { recursive: true });
-  const browser = Bun.spawn([EXE, `--user-data-dir=${profile}`, ...inBackground()], {
+  const browser = Bun.spawn([
+    EXE, `--user-data-dir=${profile}`,
+    `--host-resolver-rules=MAP ${SECRET_HOST} 127.0.0.1:${secure.port}`,
+    `--ignore-certificate-errors-spki-list=${fingerprint}`, ...inBackground(),
+  ], {
     env: {
       ...env, JAAL_UI_LOG: log, JAAL_UI_URL: "about:blank", JAAL_AI_PROVIDER: "fake",
       JAAL_AI_EXECUTABLE: sidecar,
@@ -320,6 +337,7 @@ async function main() {
     if (browser.exitCode === null) stopTree(browser.pid);
     await browser.exited;
     await fixture.stop(true);
+    await secure.stop(true);
     foreground();
   }
 }

@@ -53,16 +53,20 @@ const NAME: usize = 40;
 const PATH: usize = 56;
 
 pub(super) fn host(request: &Value) -> String {
-    let url = request["url"].as_str().unwrap_or_default();
-    match url::Url::parse(url) {
-        Ok(url) => {
-            let host = url.host_str().unwrap_or_default();
-            let host = host.strip_prefix("www.").unwrap_or(host);
+    let site = |key: &str| {
+        let url = url::Url::parse(request[key].as_str()?).ok()?;
+        let host = url.host_str()?;
+        let host = host.strip_prefix("www.").unwrap_or(host);
+        Some(
             url.port()
-                .map_or_else(|| host.to_owned(), |port| format!("{host}:{port}"))
-        }
-        Err(_) => url.to_owned(),
-    }
+                .map_or_else(|| host.to_owned(), |port| format!("{host}:{port}")),
+        )
+    };
+    // A frame the page wrote itself has no address. Its origin is the page
+    // that gets what it's given.
+    site("url")
+        .or_else(|| site("origin"))
+        .unwrap_or_else(|| request["url"].as_str().unwrap_or_default().to_owned())
 }
 
 /// The address it goes to, when that says more than the site.
@@ -98,6 +102,7 @@ pub(super) fn facts(request: &Value) -> Vec<Fact> {
             let value = match value {
                 _ if hidden => "Hidden".into(),
                 "" => "Empty".into(),
+                value if kind != Kind::Write => file_types(value),
                 value => value.split_whitespace().collect::<Vec<_>>().join(" "),
             };
             let fact = Fact {
@@ -110,6 +115,24 @@ pub(super) fn facts(request: &Value) -> Vec<Fact> {
         .collect();
     facts.sort_by_key(|(machine, _)| *machine);
     facts.into_iter().map(|(_, fact)| fact).collect()
+}
+
+/// "application/pdf" as "PDF", and "image/*" as "images".
+fn file_types(types: &str) -> String {
+    types
+        .split(',')
+        .map(str::trim)
+        .map(|kind| match kind.split_once('/') {
+            Some(("image", "*")) => "images".into(),
+            Some(("video", "*")) => "videos".into(),
+            Some(("audio", "*")) => "audio".into(),
+            Some(("application" | "image", name @ ("pdf" | "zip" | "png" | "jpeg" | "gif"))) => {
+                name.to_uppercase()
+            }
+            _ => kind.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A token the site put in its own form, which tells the user nothing.
@@ -163,6 +186,19 @@ fn clip(text: &str, most: usize) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_frame_without_an_address_names_the_page_it_is_in() {
+        let request = json!({ "url": "about:", "origin": "https://www.olin.edu" });
+        assert_eq!(host(&request), "olin.edu");
+    }
+
+    #[test]
+    fn file_types_read_as_words() {
+        assert_eq!(file_types("application/pdf"), "PDF");
+        assert_eq!(file_types(".docx, image/*"), ".docx, images");
+        assert_eq!(file_types("application/x-tar"), "application/x-tar");
+    }
 
     #[test]
     fn a_form_reads_as_its_fields_with_the_tokens_last() {

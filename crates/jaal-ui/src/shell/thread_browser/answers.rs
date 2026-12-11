@@ -98,7 +98,9 @@ impl Shell {
         }) else {
             return;
         };
-        request["choosing"] = json!(false);
+        // Until the engine has taken the files, a second picker would only
+        // collect ones it drops.
+        request["choosing"] = json!(!files.is_empty());
         if !files.is_empty() {
             let (send, receive) = futures::channel::oneshot::channel();
             let sent = self
@@ -138,6 +140,7 @@ impl Shell {
                     && let Some(request) = owned.approvals.iter_mut().find(|item| item["id"] == id)
                 {
                     request["missing"] = json!(true);
+                    request["choosing"] = json!(false);
                 }
                 self.update_thread(cx);
             }

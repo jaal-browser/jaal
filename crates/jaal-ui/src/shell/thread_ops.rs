@@ -138,6 +138,10 @@ impl Shell {
         self.hide_thread(false, cx);
         self.start_thread_clock(cx);
         self.selected_thread = Some(thread.clone());
+        // Settings may never have opened, or an account signed in since.
+        if self.signed_in_providers().next().is_none() {
+            self.check_providers(cx);
+        }
         // The thread's card asks instead of the picker over the page.
         self.sync_vault_picker(cx);
         let shell = cx.entity().downgrade();

@@ -84,7 +84,6 @@ async function start(theme: "light" | "dark") {
   const views = () => children(main.hwnd).filter((window) => window.visible && window.className === "Zed::Window");
   const side = await waitFor("sidebar", 10_000, () => shared ? sharedRegion(main.hwnd, log, "sidebar")
     : views().find((window) => window.rect.right - window.rect.left < 300 * scale));
-  await marker("ui: AI providers checked", 0, 20_000);
   const baseline = views().map((window) => window.hwnd);
   return { main, views, side, scale, baseline };
 }
@@ -102,7 +101,7 @@ async function newThread(window: Window) {
   await sleep(400);
   ps("postkey", bar.hwnd, "enter");
   await marker("ui: bar runs NewThread", before);
-  await marker("ui: new thread page opened", before);
+  await marker("ui: new thread page, not started", before);
   await marker("ui: AI thread page opened", before);
 }
 
@@ -155,6 +154,12 @@ async function run(theme: "light" | "dark") {
   const window = await start(theme);
   await newThread(window);
   const thread = threadPage(window);
+  // Settings has never opened in this profile, so the page asks for the
+  // accounts itself. The dark run starts on the list this saves.
+  if (theme === "light") {
+    await marker("ui: AI providers checked", 0, 20_000);
+    record("thread prompt: a new thread finds the signed-in accounts without Settings", true, log);
+  }
   await marker("ui: thread target thread-offered-page ");
   await capture(window, `${theme}-new-thread`);
   record(`thread prompt (${theme}): a new thread opens empty, offering the page`, true, screenshots);

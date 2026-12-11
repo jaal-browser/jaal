@@ -255,6 +255,14 @@ impl ThreadView {
         self.context = context;
         self.favicons = favicons;
         self.queued = queued;
+        // A page opened before the accounts were known may have picked one
+        // that isn't signed in.
+        if !self.started
+            && self.pick.model(&self.instances).is_none()
+            && let Some(pick) = self.context.new_pick.clone()
+        {
+            self.pick = pick;
+        }
         let running = self.running();
         if !running && self.queued.is_some() {
             self.settle_queue(cx);
@@ -486,6 +494,7 @@ impl Render for ThreadView {
             .bg(self.page_bg())
             .rounded(px(PAGE_RADIUS))
             .font_family(FONT)
+            .body()
             .text_color(self.theme.ink)
             .on_action(
                 cx.listener(|this, _: &prompt_input::Up, _, cx| this.move_mention(false, cx)),

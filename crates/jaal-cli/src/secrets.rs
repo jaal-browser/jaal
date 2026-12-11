@@ -218,7 +218,7 @@ impl Secrets {
 }
 
 const OTHER_HOST: &str = "This secret is bound to another host";
-const NO_FILL_HOST: &str = "This secret has no host. Ask the user to set it again      with jaal secret set NAME --host SITE, where SITE is the page's host";
+const NO_FILL_HOST: &str = "This secret has no host. Ask the user to set it again with jaal secret set NAME --host SITE, where SITE is the page's host";
 
 /// What an unknown, lapsed or cleared name gets.
 pub const UNKNOWN: &str = "No secret has this name. Ask the user to run jaal secret set";

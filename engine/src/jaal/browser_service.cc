@@ -108,6 +108,13 @@ jaal_status BrowserService::Start(uint64_t epoch,
   // A page that alerts while it loads blocks the renderer before the first
   // read could turn this on.
   SendAside(kEnablePage, {});
+  // A leased tab is usually in the background: it acts focused, so menus
+  // don't close on blur, and stays silent unless it was already playing.
+  SendAside(kFocusEmulation, base::DictValue().Set("enabled", true));
+  muted_for_lease_ = !web_contents()->IsAudioMuted() &&
+                     !web_contents()->IsCurrentlyAudible();
+  web_contents()->SetAudioMuted(web_contents()->IsAudioMuted() ||
+                                muted_for_lease_);
   epoch_ = epoch;
   lease_event_ = std::move(event);
   approval_event_ = std::move(approval_event);
@@ -425,6 +432,9 @@ void BrowserService::EndLease(jaal_status status) {
     ResetEditTracking();
   }
   epoch_ = 0;
+  if (std::exchange(muted_for_lease_, false)) {
+    web_contents()->SetAudioMuted(false);
+  }
   overlay_.reset();
   changed_fields_.clear();
   previous_document_edits_.clear();
@@ -540,6 +550,7 @@ void BrowserService::PrimaryMainFrameRenderProcessGone(
 }
 
 void BrowserService::WebContentsDestroyed() {
+  muted_for_lease_ = false;
   EndLease(JAAL_ERR_GONE);
 }
 

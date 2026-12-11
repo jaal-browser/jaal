@@ -202,6 +202,8 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
   int64_t navigation_ = 0;
   int64_t opening_navigation_ = 0;
   bool paused_ = false;
+  // Start muted the tab, which EndLease undoes.
+  bool muted_for_lease_ = false;
   bool ax_enabled_ = false;
   url::Origin origin_;
   LeaseEvent lease_event_;

@@ -24,10 +24,12 @@ inline constexpr std::string_view kInsertText = "Input.insertText";
 inline constexpr std::string_view kEnablePage = "Page.enable";
 inline constexpr std::string_view kEnableNetwork = "Network.enable";
 inline constexpr std::string_view kHandleDialog = "Page.handleJavaScriptDialog";
+inline constexpr std::string_view kFocusEmulation =
+    "Emulation.setFocusEmulationEnabled";
 inline constexpr auto kMethods = std::to_array<std::string_view>(
     {kEnableAX, kReadAX, kScrollToNode, kReadBox, kHitTest, kLayout, kFocus,
      kMouse, kKey, kInsertText, kScreenshot, kDescribeNode, kEnablePage,
-     kEnableNetwork, kHandleDialog});
+     kEnableNetwork, kHandleDialog, kFocusEmulation});
 
 struct Key {
   std::string_view name;

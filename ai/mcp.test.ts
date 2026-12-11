@@ -44,9 +44,15 @@ test("a server with a missing value is left out of the thread", async () => {
 });
 
 test("a stored sign-in becomes the Authorization header", async () => {
-  const secrets = memoryStore({ "mcp/linear/oauth": JSON.stringify({ tokens: { access_token: "tok", token_type: "Bearer" }, savedAt: Date.now() }) });
+  const secrets = memoryStore({ "mcp/linear/oauth": JSON.stringify({ tokens: { access_token: "tok", token_type: "Bearer" }, savedAt: Date.now(), url: "https://mcp.linear.app/mcp" }) });
   expect(await resolveServer(secrets, "linear", file.mcpServers.linear!))
     .toEqual({ type: "http", url: "https://mcp.linear.app/mcp", headers: { Authorization: "Bearer tok" } });
+});
+
+test("a sign-in stays with the address it came from", async () => {
+  const secrets = memoryStore({ "mcp/linear/oauth": JSON.stringify({ tokens: { access_token: "tok", token_type: "Bearer" }, savedAt: Date.now(), url: "https://mcp.linear.app/mcp" }) });
+  const moved = { ...file.mcpServers.linear!, url: "https://elsewhere.example/mcp" };
+  expect(await resolveServer(secrets, "linear", moved)).toEqual({ type: "http", url: "https://elsewhere.example/mcp" });
 });
 
 test("each provider gets its own config shape, and Codex runs them without asking", () => {

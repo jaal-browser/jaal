@@ -50,10 +50,16 @@ pub(super) fn join_command(config: &ServerConfig) -> String {
 
 /// The variable a secret header or value is kept under, such as AUTHORIZATION.
 pub(super) fn variable(key: &str) -> String {
-    key.to_ascii_uppercase()
+    let name: String = key
+        .to_ascii_uppercase()
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-        .collect()
+        .collect();
+    if crate::ai::tools::is_variable(&name) {
+        name
+    } else {
+        format!("_{name}")
+    }
 }
 
 /// A value from a server's docs or an agent's config may be a token, so it is
@@ -116,5 +122,6 @@ mod tests {
     fn secret_names_are_shouting_snake_case() {
         assert_eq!(variable("Authorization"), "AUTHORIZATION");
         assert_eq!(variable("X-Api-Key"), "X_API_KEY");
+        assert_eq!(variable("2FA-Token"), "_2FA_TOKEN");
     }
 }

@@ -46,6 +46,12 @@ test("skills without a description are skipped and turned-off ones say so", () =
   ]);
 });
 
+test("a skill whose SKILL.md can't be read is left out, not the whole list", () => {
+  const root = userData();
+  mkdirSync(join(skillsDir(root), "broken", "SKILL.md"), { recursive: true });
+  expect(readSkills(skillsDir(root)).map(({ name }) => name)).toEqual(["compare-prices", "file-github-issue", "research"]);
+});
+
 test("a site skill is listed only when a thread tab is on its site", () => {
   const skills = readSkills(skillsDir(userData()));
   expect(threadSkills(skills, ["example.com"]).map((s) => s.name)).toEqual(["compare-prices", "research"]);

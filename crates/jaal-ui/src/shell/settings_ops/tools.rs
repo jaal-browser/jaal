@@ -28,6 +28,9 @@ pub(crate) struct AiChecks {
     pub tools_busy: Option<(String, String)>,
     /// A server just saved: its sign-in starts if the next check offers one.
     sign_in_next: Option<String>,
+    /// Names held by imports that haven't saved yet, so a second Add picks
+    /// another name instead of overwriting the first server and its secrets.
+    importing: std::collections::HashSet<String>,
 }
 
 impl AiChecks {
@@ -336,10 +339,12 @@ impl Shell {
         let Some(profile) = self.ai_profile() else {
             return;
         };
-        let Some(free) = free_name(name, |name| self.settings.ai.mcp_servers.contains_key(name))
-        else {
+        let Some(free) = free_name(name, |name| {
+            self.settings.ai.mcp_servers.contains_key(name) || self.checks.importing.contains(name)
+        }) else {
             return;
         };
+        self.checks.importing.insert(free.clone());
         let (found, task_name) = (found.to_owned(), free.clone());
         let task = cx
             .background_executor()
@@ -347,6 +352,7 @@ impl Shell {
         cx.spawn(async move |shell, cx| {
             let result = task.await;
             let _ = shell.update(cx, |this, cx| {
+                this.checks.importing.remove(&free);
                 match result {
                     Ok(config) => {
                         this.save_ai(

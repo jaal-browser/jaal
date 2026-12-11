@@ -96,12 +96,6 @@ export function serversFor(file: AiFile, space?: string): [string, McpServerConf
 const secretKey = (server: string, name: string) => `mcp/${server}/${name}`;
 export const oauthKey = (server: string) => `mcp/${server}/oauth`;
 
-/** Every `${NAME}` the server's values use. */
-export function variables(server: McpServerConfig): string[] {
-  const values = isHttp(server) ? Object.values(server.headers ?? {}) : [...Object.values(server.env ?? {}), ...(server.args ?? [])];
-  return [...new Set(values.flatMap((value) => [...value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((match) => match[1]!)))];
-}
-
 /** Fills each `${NAME}` from the store, then the environment. Missing names are listed, not guessed. */
 export function fill(name: string, server: McpServerConfig, secrets: SecretStore, env: Record<string, string | undefined> = process.env) {
   const missing = new Set<string>();

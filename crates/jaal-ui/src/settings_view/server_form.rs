@@ -289,7 +289,12 @@ impl SettingsView {
             config.args = words.collect();
             config.env = values;
         } else {
-            config.kind = Some("http".into());
+            // An SSE server stays one: Claude threads reach it that way.
+            let sse = previous
+                .as_ref()
+                .and_then(|name| self.data.ai.settings.mcp_servers.get(name))
+                .is_some_and(|old| old.kind.as_deref() == Some("sse"));
+            config.kind = Some(if sse { "sse" } else { "http" }.into());
             config.url = Some(address);
             config.headers = values;
         }

@@ -75,12 +75,22 @@ export function readSkills(dir: string, disabled: string[] = []): Skill[] {
     const path = join(dir, entry.name);
     const file = join(path, "SKILL.md");
     if (!existsSync(file)) continue;
-    const header = parseHeader(readFileSync(file, "utf8"));
+    // A folder the user can't read is left out, like one with no SKILL.md,
+    // so one bad skill never stops a turn or the Skills page.
+    let text: string;
+    let files: number;
+    try {
+      text = readFileSync(file, "utf8");
+      files = countFiles(path);
+    } catch {
+      continue;
+    }
+    const header = parseHeader(text);
     const name = header?.name ?? entry.name;
     if (!header?.description || !SKILL_NAME.test(name)) continue;
     skills.push({
       name, description: header.description.slice(0, 300), sites: header.sites, path,
-      files: countFiles(path), enabled: !disabled.includes(name),
+      files, enabled: !disabled.includes(name),
     });
   }
   return skills.sort((a, b) => a.name.localeCompare(b.name));

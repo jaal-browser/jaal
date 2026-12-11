@@ -13,7 +13,10 @@ import {
 } from "./mcp";
 import type { SecretStore } from "./secrets";
 
-type Stored = { client?: OAuthClientInformationMixed; tokens?: OAuthTokens; savedAt?: number };
+// `url` is the server the tokens came from. A server whose address changed
+// sends nothing until it signs in again, even before Settings drops the old
+// sign-in, so a token never reaches a host it wasn't issued for.
+type Stored = { client?: OAuthClientInformationMixed; tokens?: OAuthTokens; savedAt?: number; url?: string };
 
 const load = (secrets: SecretStore, name: string): Stored => {
   try {
@@ -29,7 +32,7 @@ class NeedsSignIn extends Error {}
  * The SDK's OAuth hooks over the secret store. Without `open` it never sends
  * the user anywhere: a thread or a check only uses and refreshes tokens.
  */
-function provider(secrets: SecretStore, name: string, options: { redirectUrl?: string; state?: string; open?: (url: URL) => void } = {}): OAuthClientProvider {
+function provider(secrets: SecretStore, name: string, url: string, options: { redirectUrl?: string; state?: string; open?: (url: URL) => void } = {}): OAuthClientProvider {
   let verifier = "";
   let registered: OAuthClientInformationMixed | undefined;
   const state = options.state ?? crypto.randomUUID();
@@ -52,7 +55,7 @@ function provider(secrets: SecretStore, name: string, options: { redirectUrl?: s
     clientInformation: () => options.open ? registered : load(secrets, name).client,
     saveClientInformation: (client) => options.open ? void (registered = client) : save({ client }),
     tokens: () => options.open ? undefined : load(secrets, name).tokens,
-    saveTokens: (tokens) => save({ ...(registered ? { client: registered } : {}), tokens, savedAt: Date.now() }),
+    saveTokens: (tokens) => save({ ...(registered ? { client: registered } : {}), tokens, savedAt: Date.now(), url }),
     redirectToAuthorization(url) {
       if (!options.open) throw new NeedsSignIn("Sign in to use this server");
       options.open(url);
@@ -69,7 +72,7 @@ function provider(secrets: SecretStore, name: string, options: { redirectUrl?: s
  */
 async function accessToken(secrets: SecretStore, name: string, server: HttpServer, now = Date.now()): Promise<string | undefined> {
   const stored = load(secrets, name);
-  const tokens = stored.tokens;
+  const tokens = stored.url === server.url ? stored.tokens : undefined;
   if (!tokens?.access_token) return undefined;
   const expires = tokens.expires_in && stored.savedAt ? stored.savedAt + tokens.expires_in * 1000 - 60_000 : Infinity;
   if (now < expires) return tokens.access_token;
@@ -77,7 +80,7 @@ async function accessToken(secrets: SecretStore, name: string, server: HttpServe
   try {
     // A turn waits on this, so a server that never answers can't hold it.
     const signal = AbortSignal.timeout(10_000);
-    await auth(provider(secrets, name), { serverUrl: server.url, fetchFn: (url, init) => fetch(url, { ...init, signal }) });
+    await auth(provider(secrets, name, server.url), { serverUrl: server.url, fetchFn: (url, init) => fetch(url, { ...init, signal }) });
     return load(secrets, name).tokens?.access_token;
   } catch {
     return undefined;
@@ -111,7 +114,7 @@ export async function signIn(secrets: SecretStore, name: string, config: McpServ
     },
   });
   const redirectUrl = `http://127.0.0.1:${loopback.port}/callback`;
-  const hooks = provider(secrets, name, { redirectUrl, state, open });
+  const hooks = provider(secrets, name, config.url, { redirectUrl, state, open });
   const timer = setTimeout(() => reject(new Error("The sign-in took longer than 5 minutes")), 5 * 60_000);
   try {
     const first = await auth(hooks, { serverUrl: config.url });
@@ -149,7 +152,8 @@ const withTimeout = <T>(promise: Promise<T>, ms: number) => Promise.race([
 
 /** Connects once and lists the server's tools. Never opens a sign-in. */
 export async function checkServer(secrets: SecretStore, name: string, config: McpServerConfig): Promise<ServerStatus> {
-  const signedIn = Boolean(load(secrets, name).tokens);
+  const stored = load(secrets, name);
+  const signedIn = Boolean(stored.tokens) && isHttp(config) && stored.url === config.url;
   const base = { name, tools: [] as string[], signedIn };
   if (isHttp(config) && config.type === "sse") {
     return { ...base, state: "error", detail: "Uses SSE, which jaal doesn't support. Use the server's HTTP address." };

@@ -164,7 +164,7 @@ impl ServerConfig {
                     break;
                 };
                 let name = &rest[start + 2..start + end];
-                if !name.is_empty() && !names.iter().any(|known| known == name) {
+                if is_variable(name) && !names.iter().any(|known| known == name) {
                     names.push(name.to_string());
                 }
                 rest = &rest[start + end + 1..];
@@ -172,6 +172,16 @@ impl ServerConfig {
         }
         names
     }
+}
+
+/// The names jaal-ai fills from secrets. `${input:org}` and the like are
+/// left for the server's own client, so no secret is kept for them.
+pub(crate) fn is_variable(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
+        && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
 }
 
 /// What Settings' Add and Edit dialog hands the shell to save.
@@ -372,6 +382,16 @@ mod tests {
         let changes = SecretChanges::between(("docs", &old), Some(("docs", &new)));
         assert!(changes.moved.is_empty());
         assert_eq!(changes.deleted, ["mcp/docs/TOKEN", "mcp/docs/oauth"]);
+    }
+
+    #[test]
+    fn a_vs_code_input_is_no_secret_of_jaal() {
+        let config = server(
+            "https://a.example/mcp",
+            &[("X-Org", "${input:org}"), ("Authorization", "${TOKEN}")],
+        );
+        let changes = SecretChanges::between(("gh", &config), None);
+        assert_eq!(changes.deleted, ["mcp/gh/TOKEN", "mcp/gh/oauth"]);
     }
 
     #[test]

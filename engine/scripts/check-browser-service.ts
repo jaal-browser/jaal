@@ -7,6 +7,7 @@ import {
   EXE, finish, inBackground, profileDir, ps, readLog, record, stopTree,
   topLevel, waitFor, watchForeground,
 } from "./accept";
+import { AgentGuards } from "./agent-guards";
 
 type Node = { ref: string; role: string; name: string; value?: string };
 type Snapshot = { nodes: Node[] };
@@ -29,10 +30,13 @@ let step = "";
 let ordinaryWorkerRead = false;
 let workerRegistrationAt: number | undefined;
 let workerReadMs: number | undefined;
+const agents = new AgentGuards((prefix) => lines(prefix));
 const fixture = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
+    const agentAnswer = agents.respond(request);
+    if (agentAnswer) return agentAnswer;
     const path = new URL(request.url).pathname;
     if (writes.has(path) && request.method === "POST") {
       const bodies = received.get(path) ?? [];
@@ -191,12 +195,16 @@ const fixture = Bun.serve({
   },
 });
 
-function line(prefix: string): string | undefined {
-  const lines = readLog(log).split(/\r?\n/).slice(0, -1);
-  const error = lines.find((line) => line.startsWith("browser-service: error "));
+function lines(prefix: string): string[] {
+  const all = readLog(log).split(/\r?\n/).slice(0, -1);
+  const error = all.find((line) => line.startsWith("browser-service: error "));
   if (error) throw new Error(error);
-  return lines.find((line) => line.startsWith(`browser-service: ${prefix}`))
-    ?.slice(`browser-service: ${prefix}`.length);
+  return all.filter((line) => line.startsWith(`browser-service: ${prefix}`))
+    .map((line) => line.slice(`browser-service: ${prefix}`.length));
+}
+
+function line(prefix: string): string | undefined {
+  return lines(prefix)[0];
 }
 
 async function json<T>(prefix: string): Promise<T> {
@@ -364,6 +372,7 @@ try {
     record("browser approval: unleased worker can write after lease end",
       steps.get("worker-after-write") === true && received.get("/worker-after-write")?.length === 1,
       JSON.stringify(received.get("/worker-after-write")));
+    await agents.run(fixture.port ?? 0);
   } catch (error) {
     record("browser service: fixture completed", false, String(error));
   } finally {

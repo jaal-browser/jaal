@@ -27,7 +27,7 @@ extern "C" {
 // The engine refuses a UI library with a different major before any profile
 // opens. Minor versions only add calls at the end of the table.
 #define JAAL_ENGINE_ABI_MAJOR 1
-#define JAAL_ENGINE_ABI_MINOR 30
+#define JAAL_ENGINE_ABI_MINOR 31
 
 typedef enum jaal_status {
   JAAL_OK = 0,
@@ -685,6 +685,9 @@ typedef struct jaal_engine_api {
   // ABI 1.16. Lease a live HTTP(S) document in a regular tab. The browser
   // grants its committed origin. Epochs and refs may not be reused, even on
   // the same tab. A paused lease can be ended with its original epoch.
+  // From 1.31 several tabs of one site can hold guarded leases at once. Each
+  // page's writes stay held by its own lease, and the site's service worker
+  // writes until the last of those leases ends.
   jaal_status (*browser_lease_start)(jaal_handle tab, uint64_t* out_epoch);
   jaal_status (*browser_lease_end)(jaal_handle tab, uint64_t epoch);
 

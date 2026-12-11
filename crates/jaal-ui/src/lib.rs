@@ -31,6 +31,8 @@
 //! - `JAAL_BENCH_LOG`, `JAAL_BENCH_FRAMES`, `JAAL_BENCH_SCROLL`: the
 //!   UI settings used by `engine/scripts/bench.ts`.
 
+#[cfg(target_os = "windows")]
+mod agent_guard_check;
 mod ai;
 mod bar_model;
 #[cfg(target_os = "windows")]

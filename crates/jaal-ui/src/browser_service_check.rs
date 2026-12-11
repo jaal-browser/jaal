@@ -1,6 +1,7 @@
 //! Drives the public ABI for engine/scripts/check-browser-service.ts.
 //! Only runs with setup skipped and the named loopback fixture open.
 
+use crate::agent_guard_check::AgentGuardCheck;
 use crate::log;
 use crate::sub_profile_check::SubProfileCheck;
 use jaal_engine::{
@@ -26,6 +27,7 @@ pub(crate) struct Check {
     restart_approval: bool,
     initial: Option<(Window, BrowserLease, bool)>,
     sub_profile: Option<SubProfileCheck>,
+    agents: Option<AgentGuardCheck>,
 }
 
 impl Check {
@@ -50,12 +52,16 @@ impl Check {
                 restart_approval: false,
                 initial: None,
                 sub_profile: None,
+                agents: None,
             })
     }
 
     pub(crate) fn on_event(&mut self, event: &Event) {
         if let Some(jars) = &mut self.sub_profile {
             check(jars.on_event(event));
+        }
+        if let Some(agents) = &mut self.agents {
+            agents.on_event(event);
         }
         match event {
             Event::TabState(state) | Event::TabInserted(state) if !state.loading => {
@@ -157,6 +163,10 @@ impl Check {
                 check(
                     SubProfileCheck::start(self.engine, base, window)
                         .map(|jars| self.sub_profile = Some(jars)),
+                );
+                check(
+                    AgentGuardCheck::start(self.engine, base, window)
+                        .map(|agents| self.agents = Some(agents)),
                 );
             }
         } else if state.url == self.next && state.title == "New fixture document" {

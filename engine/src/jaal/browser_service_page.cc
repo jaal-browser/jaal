@@ -421,8 +421,7 @@ void BrowserService::Rescope(const url::Origin& origin) {
       std::make_unique<BrowserRequestGuard>(*this, *web_contents(), origin_);
   request_guard_->Start();
   if (request_guard_->Failed()) {
-    // Another lease guards that site. The shell keeps the tab and leases it
-    // again, taking the site from that lease when it is idle.
+    // Nothing can hold this page's writes, so the agent can't stay on it.
     EndLease(JAAL_ERR_DENIED);
   }
 }

@@ -53,6 +53,8 @@ jaal_sources = [
   "modal_dialog_host.h",
   "public/jaal_engine.h",
   "site_data.cc",
+  "site_worker_guard.cc",
+  "site_worker_guard.h",
   "sub_profile.cc",
   "sub_profile.h",
   "public/jaal_events.h",

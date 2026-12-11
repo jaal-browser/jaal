@@ -79,6 +79,8 @@ class BrowserService : public content::WebContentsUserData<BrowserService>,
       blocked_scheme_ = scheme;
     }
   }
+  // When the agent last sent this page input; null before its first action.
+  base::TimeTicks last_input() const { return last_input_; }
   // The request guard stopped guarding; the lease ends on the next task.
   void GuardFailed();
 

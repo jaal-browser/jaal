@@ -8,7 +8,9 @@
 // Needs a built engine and the UI library in out/Release. It never moves the
 // pointer or takes the foreground: clicks and keys are posted to windows.
 // The tab is closed through the DevTools port, as a page or an extension
-// closing it would.
+// closing it would. History leaves out pages that only pass the browser on
+// (a script hop, a bot check), and history-hover.png shows a hovered row's
+// title ending before its buttons.
 
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync, rmSync } from "node:fs";
@@ -52,6 +54,23 @@ const browser = Bun.spawn(
   },
 );
 const foreground = watchForeground(browser.pid, "library");
+
+// A script hop titled with its own address, as Google's sgsync is; a bot
+// check; and a page whose title runs past its row's buttons.
+const LONG_TITLE = "Designing a calm, fast browser sidebar that keeps every tab one keystroke away – Field Notes";
+const fixture = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch: (request) => {
+    const page = new URL(request.url).pathname;
+    const html = page === "/sgsync" ? "<script>document.title = location.href</script>hop"
+      : page === "/verify" ? "<title>Verifying…</title>checking"
+      : `<title>${LONG_TITLE}</title>long`;
+    return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+  },
+});
+const fixtureUrl = (path: string) => `http://127.0.0.1:${fixture.port}${path}`;
+const hopUrl = fixtureUrl(`/sgsync?url=${encodeURIComponent(fixtureUrl("/home"))}&sig=AbC123`);
 
 const targets = () => allTargets(profile);
 const deleteUrl = "https://example.com/";
@@ -179,9 +198,48 @@ try {
   await sleep(500);
   ps("print", main.hwnd, join(profile, "..", "history-deleted.png"));
   ps("postkey", reopened.hwnd, "esc");
+  await sleep(500);
+
+  // A page is listed when a search for it picks a row that Delete removes.
+  for (const url of [hopUrl, fixtureUrl("/verify"), fixtureUrl("/long")]) devToolsHttp(profile, `/json/new?${url}`, "PUT");
+  await sleep(4000);
+  const deleted = () => [...readLog(log).matchAll(/ui: library deleted a history page: (\S+)/g)].map((match) => match[1]);
+  const deleteFirstMatch = async (words: string, beforeDelete?: (library: { hwnd: string }) => Promise<void>) => {
+    ps("postclick", sidebar().hwnd, px(10 + 6 + 14), px(height - 21));
+    await openLibraryFromPeek(main.hwnd, log, scale, shared);
+    const library = await waitFor("the Library", 5_000, () =>
+      shared ? sharedRegion(main.hwnd, log, "library") : views().find((v) => v.hwnd !== sidebar().hwnd && v.rect.left >= sidebar().rect.right - 2),
+    );
+    await sleep(800);
+    const count = deleted().length;
+    ps("postchars", library.hwnd, words);
+    await sleep(500);
+    await beforeDelete?.(library);
+    ps("postkey", library.hwnd, "down");
+    await sleep(300);
+    ps("postkey", library.hwnd, "delete");
+    const gone = await waitFor("a delete", 3_000, () => deleted().length > count && deleted().at(-1)).catch(() => undefined);
+    ps("postkey", library.hwnd, "esc");
+    await sleep(500);
+    return gone;
+  };
+  const hop = await deleteFirstMatch("sgsync");
+  const check = await deleteFirstMatch("Verifying");
+  // The first row, under the day's header, with the pointer on it.
+  const titled = await deleteFirstMatch("Designing a calm", async (library) => {
+    ps("postmove", library.hwnd, px(160), px(151));
+    await sleep(800);
+    ps("print", main.hwnd, join(profile, "..", "history-hover.png"));
+  });
+  record(
+    "library: History leaves out a script hop and a bot check, and lists a titled page",
+    hop === undefined && check === undefined && titled === fixtureUrl("/long"),
+    `hop: ${hop ?? "not listed"}; "Verifying…": ${check ?? "not listed"}; titled page: ${titled ?? "not listed"}`,
+  );
 } catch (error) {
   record("library", false, String(error instanceof Error ? error.message : error));
 } finally {
+  fixture.stop(true);
   await closeDevToolsBrowser(profile);
   const exited = await Promise.race([browser.exited.then(() => true), sleep(15_000).then(() => false)]);
   if (!exited) {

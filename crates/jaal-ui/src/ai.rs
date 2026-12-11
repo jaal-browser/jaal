@@ -99,7 +99,6 @@ pub(crate) struct Transcript {
 
 /// One run's outcome, without the rest of its thread.
 #[cfg(windows)]
-#[derive(Default)]
 pub(crate) struct RunResult {
     pub status: String,
     pub error: Option<String>,
@@ -272,12 +271,10 @@ impl Ai {
         false
     }
 
+    /// None while jaal-ai hasn't stored the run, or when a read failed.
     #[cfg(windows)]
-    pub fn run_result(&self, thread: &str, run: &str) -> RunResult {
-        self.db
-            .as_ref()
-            .and_then(|db| read_run(db, thread, run).ok())
-            .unwrap_or_default()
+    pub fn run_result(&self, thread: &str, run: &str) -> Option<RunResult> {
+        read_run(self.db.as_ref()?, thread, run).ok()
     }
 
     pub fn transcript(&self, id: &str) -> Transcript {

@@ -34,6 +34,9 @@ pub enum Request {
     },
     SessionInspect {
         session: String,
+        /// One of the client's runs in the session. Without it, the latest.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<String>,
     },
     SessionQueue {
         session: String,
@@ -58,6 +61,8 @@ pub enum Request {
 /// `session inspect`, so no pipe call waits on a long task.
 pub const EXEC_WAIT: Duration = Duration::from_secs(110);
 const INSPECT_EVERY: Duration = Duration::from_secs(2);
+/// Failed `inspect` calls in a row before `exec` stops following its task.
+const INSPECT_TRIES: u32 = 5;
 
 /// How a delegated task ended, as `jaal exec`'s exit code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,7 +93,8 @@ impl TaskEnd {
 /// Sends an `exec` and waits for the task to end or for `timeout` to pass.
 /// A timeout stops the wait only; the task keeps running in jaal. `clock`
 /// sleeps for the time it is given and returns the time since the `exec`
-/// was sent.
+/// was sent. If jaal stops answering, the reply stays `running` and carries
+/// the error, because the task may well go on.
 pub fn wait_for_task(
     mut call: impl FnMut(Request) -> Result<Value, String>,
     task: String,
@@ -101,6 +107,7 @@ pub fn wait_for_task(
         session,
         wait_secs: timeout.map(|limit| limit.min(EXEC_WAIT).as_secs()),
     })?;
+    let mut failures = 0;
     loop {
         let left = timeout.map(|limit| limit.saturating_sub(clock(Duration::ZERO)));
         if TaskEnd::of(&reply) != TaskEnd::StillRunning || left == Some(Duration::ZERO) {
@@ -110,8 +117,21 @@ pub fn wait_for_task(
             .as_str()
             .ok_or("jaal did not name the running session")?
             .to_owned();
+        let run = reply["run"].as_str().map(str::to_owned);
         clock(left.map_or(INSPECT_EVERY, |left| left.min(INSPECT_EVERY)));
-        reply = call(Request::SessionInspect { session })?;
+        match call(Request::SessionInspect { session, run }) {
+            Ok(next) => {
+                failures = 0;
+                reply = next;
+            }
+            Err(error) => {
+                failures += 1;
+                if failures == INSPECT_TRIES {
+                    reply["error"] = error.into();
+                    return Ok(reply);
+                }
+            }
+        }
     }
 }
 
@@ -460,29 +480,48 @@ mod tests {
     }
 
     #[test]
-    fn exec_waits_through_inspect_until_the_task_ends() {
-        let running = json!({"session":"s1","status":"running"});
-        let done = json!({"session":"s1","status":"completed","text":"$12"});
+    fn exec_follows_its_own_run_until_it_ends() {
+        let running = json!({"session":"s1","run":"r1","status":"running"});
+        let done = json!({"session":"s1","run":"r1","status":"completed","text":"$12"});
         let (result, sent, waited) = exec_with(vec![running.clone(), running, done.clone()], None);
         assert_eq!(result, Ok(done.clone()));
         assert_eq!(TaskEnd::of(&done).code(), 0);
-        assert_eq!(
-            sent,
-            vec![
-                Request::Exec {
-                    task: "Find the price".into(),
-                    session: None,
-                    wait_secs: None,
-                },
-                Request::SessionInspect {
-                    session: "s1".into()
-                },
-                Request::SessionInspect {
-                    session: "s1".into()
-                },
-            ]
-        );
+        let inspect = || Request::SessionInspect {
+            session: "s1".into(),
+            run: Some("r1".into()),
+        };
+        let exec = Request::Exec {
+            task: "Find the price".into(),
+            session: None,
+            wait_secs: None,
+        };
+        assert_eq!(sent, [exec, inspect(), inspect()]);
         assert_eq!(waited, INSPECT_EVERY * 2);
+    }
+
+    #[test]
+    fn exec_rides_out_failed_polls_and_never_calls_a_lost_task_failed() {
+        let running = json!({"session":"s1","run":"r1","status":"running"});
+        let done = json!({"session":"s1","run":"r1","status":"completed"});
+        let mut replies = vec![Ok(running.clone())];
+        replies.extend((1..INSPECT_TRIES).map(|_| Err("busy".to_owned())));
+        replies.push(Ok(done.clone()));
+        let mut replies = replies.into_iter();
+        let result = wait_for_task(
+            |_| replies.next().expect("one reply per call"),
+            "Find the price".into(),
+            None,
+            None,
+            |pause| pause,
+        );
+        assert_eq!(result, Ok(done));
+
+        let (result, sent, _) = exec_with(vec![running], None);
+        let reply = result.unwrap();
+        assert_eq!(TaskEnd::of(&reply).code(), 2);
+        assert_eq!(reply["session"], "s1");
+        assert_eq!(reply["error"], "no reply");
+        assert_eq!(sent.len(), 1 + INSPECT_TRIES as usize);
     }
 
     #[test]

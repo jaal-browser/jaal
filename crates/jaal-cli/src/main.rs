@@ -66,6 +66,7 @@ fn parse(args: &[&str]) -> Result<Command, String> {
         },
         ["session", "inspect", session] => Request::SessionInspect {
             session: (*session).into(),
+            run: None,
         },
         ["session", "archive", session] => Request::SessionArchive {
             session: (*session).into(),
@@ -140,7 +141,11 @@ fn print_task(reply: &Value, json: bool) -> TaskEnd {
         (true, _) => println!("{reply}"),
         (false, TaskEnd::Finished) => println!("{}", reply["text"].as_str().unwrap_or_default()),
         (false, TaskEnd::StillRunning) => {
-            eprintln!("jaal: still running. Follow it with jaal session inspect {session}");
+            match reply["error"].as_str() {
+                Some(error) => eprintln!("jaal: lost contact with the task: {error}"),
+                None => eprintln!("jaal: still running"),
+            }
+            eprintln!("Follow it with jaal session inspect {session}");
         }
         (false, TaskEnd::Failed) => {
             let status = reply["status"].as_str().unwrap_or("failed");
@@ -300,7 +305,8 @@ mod tests {
         assert_eq!(
             parse(&["session", "inspect", "s1"]),
             Ok(Command::Browser(Request::SessionInspect {
-                session: "s1".into()
+                session: "s1".into(),
+                run: None,
             }))
         );
         assert!(parse(&["session", "resume", "s1"]).is_err());

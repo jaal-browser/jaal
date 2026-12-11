@@ -182,37 +182,14 @@ impl Shell {
             client.grant.authorize(now, &envelope.request)
         });
         match access {
-            Authorization::PairingRequired => {
-                if self
-                    .outside_agents
-                    .pending
-                    .as_ref()
-                    .is_some_and(|pending| pending.expires > now)
-                {
-                    fail(reply, "A pairing request is already open in jaal");
-                } else {
-                    self.outside_agents.pending = Some(Pending {
-                        executable,
-                        expires: now + PAIRING_TIMEOUT,
-                        reply,
-                    });
-                    cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(PAIRING_TIMEOUT).await;
-                        let _ = this.update(cx, |shell, cx| {
-                            if shell
-                                .outside_agents
-                                .pending
-                                .as_ref()
-                                .is_some_and(|pending| pending.expires <= Instant::now())
-                            {
-                                shell.decide_outside_pairing(None, cx);
-                            }
-                        });
-                    })
-                    .detach();
-                    cx.notify();
-                }
+            // `jaal exec` polls with inspect. Revoked during a task, it must
+            // not open a new pairing card.
+            Authorization::PairingRequired
+                if matches!(envelope.request, Request::SessionInspect { .. }) =>
+            {
+                fail(reply, "Pairing is no longer active");
             }
+            Authorization::PairingRequired => self.ask_to_pair(executable, reply, cx),
             Authorization::TaskApprovalRequired => {
                 if self
                     .outside_agents
@@ -255,6 +232,44 @@ impl Shell {
                     self.dispatch_outside_request(&key, envelope.id, envelope.request, reply, cx);
                 }
             }
+        }
+    }
+
+    fn ask_to_pair(
+        &mut self,
+        executable: String,
+        reply: SyncSender<Reply>,
+        cx: &mut Context<Self>,
+    ) {
+        let now = Instant::now();
+        if self
+            .outside_agents
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.expires > now)
+        {
+            fail(reply, "A pairing request is already open in jaal");
+        } else {
+            self.outside_agents.pending = Some(Pending {
+                executable,
+                expires: now + PAIRING_TIMEOUT,
+                reply,
+            });
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(PAIRING_TIMEOUT).await;
+                let _ = this.update(cx, |shell, cx| {
+                    if shell
+                        .outside_agents
+                        .pending
+                        .as_ref()
+                        .is_some_and(|pending| pending.expires <= Instant::now())
+                    {
+                        shell.decide_outside_pairing(None, cx);
+                    }
+                });
+            })
+            .detach();
+            cx.notify();
         }
     }
 
@@ -374,6 +389,17 @@ impl Shell {
         reply: SyncSender<Reply>,
         cx: &mut Context<Self>,
     ) {
+        // Reading a session must not reopen an Agent window the user closed,
+        // and `jaal exec` does it every two seconds, too often to write the
+        // pairing file.
+        if matches!(
+            request,
+            Request::SessionList {} | Request::SessionInspect { .. }
+        ) {
+            self.read_outside_sessions(key, request, reply, cx);
+            return;
+        }
+        let arrived = Instant::now();
         let key = key.to_owned();
         let generation = self.outside_agents.access_generation;
         self.ensure_outside_window(reply, cx, move |shell, reply, cx| {
@@ -381,7 +407,7 @@ impl Shell {
                 fail(reply, "Outside request cancelled in jaal");
                 return;
             }
-            shell.dispatch_in_outside_window(&key, request_id, request, reply, cx);
+            shell.dispatch_in_outside_window(&key, request_id, request, (reply, arrived), cx);
         });
     }
 
@@ -390,7 +416,7 @@ impl Shell {
         key: &str,
         request_id: String,
         request: Request,
-        reply: SyncSender<Reply>,
+        (reply, arrived): (SyncSender<Reply>, Instant),
         cx: &mut Context<Self>,
     ) {
         if !self.settings.ai.threads_on()
@@ -439,7 +465,7 @@ impl Shell {
             Request::Tool { name, arguments } => {
                 self.run_outside_tool(key, (window, space), (name, arguments), reply, cx);
             }
-            request => self.outside_session_request(key, (window, space), request, reply, cx),
+            request => self.outside_session_request(key, request, (reply, arrived), cx),
         }
     }
 
@@ -451,6 +477,7 @@ impl Shell {
         reply: SyncSender<Reply>,
         cx: &mut Context<Self>,
     ) {
+        self.settle_outside_task(key, cx);
         let Some(client) = self.outside_agents.connected.get_mut(key) else {
             return;
         };
@@ -468,12 +495,7 @@ impl Shell {
                 return;
             }
             None => {
-                let session = Session {
-                    thread: ai::id(),
-                    run: ai::id(),
-                    delegated: false,
-                    queue: Vec::new(),
-                };
+                let session = Session::new(ai::id(), ai::id(), false);
                 // Every client reaches jaal through the jaal command, so its
                 // executable never names the agent.
                 let title = format!("{} session", client.agent.as_deref().unwrap_or("jaal CLI"));

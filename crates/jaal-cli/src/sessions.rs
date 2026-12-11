@@ -17,6 +17,43 @@ pub struct Session {
     pub delegated: bool,
     /// Messages for after this run.
     pub queue: Vec<String>,
+    /// The client's runs before this one in the thread, oldest first.
+    earlier: Vec<String>,
+    /// Why this run never started.
+    pub error: Option<String>,
+}
+
+impl Session {
+    pub fn new(thread: String, run: String, delegated: bool) -> Self {
+        Self {
+            thread,
+            run,
+            delegated,
+            queue: Vec::new(),
+            earlier: Vec::new(),
+            error: None,
+        }
+    }
+
+    pub fn has_run(&self, run: &str) -> bool {
+        self.run == run || self.earlier.iter().any(|earlier| earlier == run)
+    }
+
+    /// The client's last run that reached jaal's agent.
+    pub fn last_started(&self) -> Option<&str> {
+        match self.error {
+            Some(_) => self.earlier.last().map(String::as_str),
+            None => Some(&self.run),
+        }
+    }
+
+    fn started(&self) -> Vec<String> {
+        let mut runs = self.earlier.clone();
+        if self.error.is_none() {
+            runs.push(self.run.clone());
+        }
+        runs
+    }
 }
 
 #[derive(Default)]
@@ -59,14 +96,24 @@ impl Sessions {
         if self.active.is_some() {
             return Err("Stop the current session before delegating a task");
         }
-        if resume.is_some_and(|thread| !self.find(thread).is_some_and(|past| past.delegated)) {
+        let resumable = |past: &Session| past.delegated && past.last_started().is_some();
+        if resume.is_some_and(|thread| !self.find(thread).is_some_and(resumable)) {
             return Err("Unknown exec session");
         }
         Ok(())
     }
 
-    pub fn begin(&mut self, session: Session) {
+    pub fn begin(&mut self, mut session: Session) {
+        session.earlier = self.runs_on(&session.thread);
         self.active = Some(session);
+    }
+
+    fn runs_on(&self, thread: &str) -> Vec<String> {
+        self.past
+            .iter()
+            .find(|past| past.thread == thread)
+            .map(Session::started)
+            .unwrap_or_default()
     }
 
     /// Forgets a run that never started. An earlier session on the same
@@ -77,16 +124,30 @@ impl Sessions {
         }
     }
 
+    /// Records a run that never started after its caller was told it would,
+    /// so `session inspect` reports the failure and not the run before it.
+    pub fn lose(&mut self, thread: &str, run: &str, error: &str) {
+        self.cancel(run);
+        let mut lost = Session::new(thread.into(), run.into(), true);
+        lost.earlier = self.runs_on(thread);
+        lost.error = Some(error.into());
+        self.remember(lost);
+    }
+
     /// Ends the running session, drops its queue and keeps it reachable.
     pub fn end(&mut self) -> Option<Session> {
         let mut session = self.active.take()?;
         session.queue.clear();
+        self.remember(session.clone());
+        Some(session)
+    }
+
+    fn remember(&mut self, session: Session) {
         self.past.retain(|past| past.thread != session.thread);
-        self.past.push(session.clone());
+        self.past.push(session);
         if self.past.len() > PAST {
             self.past.remove(0);
         }
-        Some(session)
     }
 
     /// Ends `run` and returns the messages that follow it. A run that failed
@@ -135,12 +196,7 @@ mod tests {
     use super::*;
 
     fn session(thread: &str, run: &str, delegated: bool) -> Session {
-        Session {
-            thread: thread.into(),
-            run: run.into(),
-            delegated,
-            queue: Vec::new(),
-        }
+        Session::new(thread.into(), run.into(), delegated)
     }
 
     fn threads(sessions: &Sessions) -> Vec<&str> {
@@ -194,6 +250,43 @@ mod tests {
             sessions.find("task").map(|found| found.run.as_str()),
             Some("r1")
         );
+    }
+
+    #[test]
+    fn a_session_knows_every_run_of_its_client() {
+        let mut sessions = Sessions::default();
+        for run in ["r1", "r2"] {
+            sessions.begin(session("task", run, true));
+            sessions.end();
+        }
+        let found = sessions.find("task").unwrap();
+        assert!(found.has_run("r1") && found.has_run("r2"));
+        assert!(!found.has_run("the user's run"));
+        assert_eq!(found.last_started(), Some("r2"));
+    }
+
+    #[test]
+    fn a_lost_run_is_reported_and_the_session_can_still_resume() {
+        let mut sessions = Sessions::default();
+        sessions.begin(session("task", "r1", true));
+        sessions.end();
+        sessions.begin(session("task", "r2", true));
+        sessions.lose("task", "r2", "jaal AI stopped");
+        assert!(sessions.active().is_none());
+        let found = sessions.find("task").unwrap();
+        assert_eq!(found.error.as_deref(), Some("jaal AI stopped"));
+        assert!(found.has_run("r1") && found.has_run("r2"));
+        assert_eq!(found.last_started(), Some("r1"));
+        assert!(sessions.can_delegate(Some("task")).is_ok());
+
+        sessions.begin(session("task", "r3", true));
+        sessions.end();
+        let found = sessions.find("task").unwrap();
+        assert_eq!(found.error, None);
+        assert!(!found.has_run("r2"), "it never ran");
+
+        sessions.lose("new", "r4", "jaal AI stopped");
+        assert!(sessions.can_delegate(Some("new")).is_err());
     }
 
     #[test]

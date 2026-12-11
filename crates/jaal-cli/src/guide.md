@@ -16,10 +16,11 @@ its own vault, and shows up as a thread in the user's sidebar.
 ## Delegate with exec
 
 - `jaal exec "TASK"` prints the answer when the task ends.
-- `--json` prints `{session, status, text, error}`.
+- `--json` prints `{session, run, status, text, error}`.
 - `--timeout SECONDS` stops waiting. The task keeps running in jaal.
 - Exit codes: 0 finished, 1 failed, refused or stopped, 2 still running
-  after the timeout.
+  after the timeout, or jaal stopped answering. After a 2, inspect the
+  session before you send the task again.
 - `--session ID` continues an earlier session with a new message.
 
 ## Sessions

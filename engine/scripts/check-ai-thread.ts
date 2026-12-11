@@ -87,6 +87,16 @@ async function threadsInComposer(window: Awaited<ReturnType<typeof start>>) {
   ps("topshot", window.main.hwnd, join(artifacts, "composer-recent-dark-screen.png"));
   ps("print", window.main.hwnd, join(artifacts, "composer-recent-dark-after.png"));
   console.log("children composer-recent-dark: " + JSON.stringify(children(window.main.hwnd)));
+  // Which window style brings back the thread under the bar's clear margins.
+  const under = children(window.main.hwnd).find((item) => item.className === "Zed::Window" && item.rect.top < bar.rect.top && item.rect.left === bar.rect.left)!;
+  const CLIPSIBLINGS = 0x4000000, LAYERED = 0x80000, TRANSPARENT = 0x20;
+  const variant = (name: string, ...changes: [string, number, number, number][]) => {
+    for (const [hwnd, clear, set, unset] of changes) console.log(`restyle ${name} ${hwnd}: ${ps("restyle", hwnd, clear, set, unset)}`);
+    ps("topshot", window.main.hwnd, join(artifacts, `variant-${name}.png`));
+  };
+  variant("1-bar-transparent", [bar.hwnd, 0, TRANSPARENT, 0]);
+  variant("2-bar-layered", [bar.hwnd, 0, LAYERED, TRANSPARENT]);
+  variant("3-thread-no-clipsiblings", [bar.hwnd, 0, 0, LAYERED], [under.hwnd, CLIPSIBLINGS, 0, 0]);
   record("The empty composer lists the open thread under Recent",
     recent[1].includes("In two short paragraphs"), `recent [${recent[1]}]`);
 

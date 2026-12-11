@@ -496,6 +496,19 @@ public static class JaalMonitor {
   "toplevel" { [JaalWin]::TopLevel([uint32]$A, [IntPtr]::Zero) }
   "owned" { [JaalWin]::TopLevel(0, [IntPtr][long]$A) }
   "enabled" { if ([JaalWin]::IsWindowEnabled([IntPtr][long]$A)) { 1 } else { 0 } }
+  "restyle" {
+    Add-Type -Namespace Sweep -Name Style -MemberDefinition '[DllImport("user32.dll", EntryPoint="GetWindowLongPtrW")] public static extern IntPtr Get(IntPtr h, int i); [DllImport("user32.dll", EntryPoint="SetWindowLongPtrW", SetLastError=true)] public static extern IntPtr Set(IntPtr h, int i, IntPtr v); [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags); [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags); [DllImport("user32.dll")] public static extern bool RedrawWindow(IntPtr h, IntPtr r, IntPtr rgn, uint flags);' -ErrorAction SilentlyContinue
+    $h = [IntPtr][long]$A
+    $style = [Sweep.Style]::Get($h, -16).ToInt64(); $ex = [Sweep.Style]::Get($h, -20).ToInt64()
+    $newEx = ($ex -bor [long]$C) -band (-bnot [long]$D)
+    [void][Sweep.Style]::Set($h, -16, [IntPtr]($style -band (-bnot [long]$B)))
+    [void][Sweep.Style]::Set($h, -20, [IntPtr]$newEx)
+    if ([long]$C -band 0x80000) { [void][Sweep.Style]::SetLayeredWindowAttributes($h, 0, 255, 2) }
+    [void][Sweep.Style]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 0, 0, 0x37)
+    [void][Sweep.Style]::RedrawWindow($h, [IntPtr]::Zero, [IntPtr]::Zero, 0x585)
+    Start-Sleep -Milliseconds 500
+    "style {0:x} -> {1:x}, ex {2:x} -> {3:x}" -f $style, [Sweep.Style]::Get($h, -16).ToInt64(), $ex, [Sweep.Style]::Get($h, -20).ToInt64()
+  }
   "topshot" {
     Add-Type -Namespace Sweep -Name Pos -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);' -ErrorAction SilentlyContinue
     $h = [IntPtr][long]$A

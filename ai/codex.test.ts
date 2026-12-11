@@ -204,7 +204,7 @@ test("Ask reuses its warmed Codex process and reconnects after it exits", async 
   }
 });
 
-test("turn/start carries the chosen effort, low when none was sent, and title jobs get their own instructions", async () => {
+test("turn/start carries the chosen effort, low when none was sent, the fast tier when picked, and title jobs get their own instructions", async () => {
   const server = `
     import { createInterface } from "node:readline";
     const send = (frame) => console.log(JSON.stringify(frame));
@@ -223,12 +223,12 @@ test("turn/start carries the chosen effort, low when none was sent, and title jo
         instructions.set(id, params.developerInstructions);
         result({ thread: { id } });
       } else if (method === "turn/start") {
-        const { threadId, effort } = params;
+        const { threadId, effort, serviceTier } = params;
         const turn = { id: "turn-" + threadId, status: "completed" };
         result({ turn });
         send({ method: "turn/started", params: { threadId, turn } });
         send({ method: "item/agentMessage/delta", params: { threadId, turnId: turn.id, itemId: "reply",
-          delta: JSON.stringify({ effort: effort ?? null, instructions: instructions.get(threadId) }) } });
+          delta: JSON.stringify({ effort: effort ?? null, tier: serviceTier ?? null, instructions: instructions.get(threadId) }) } });
         send({ method: "turn/completed", params: { threadId, turn } });
       } else if (method !== "initialized") throw new Error("Unexpected request " + method);
     }
@@ -236,8 +236,8 @@ test("turn/start carries the chosen effort, low when none was sent, and title jo
   const codex = createCodex((_args, cwd, env) => Bun.spawn([process.execPath, "-e", server], {
     cwd, env, stdin: "pipe", stdout: "pipe", stderr: "ignore",
   }));
-  const ask = (input: { effort?: string; smallJob?: boolean; instructions?: string }) =>
-    new Promise<{ effort: string | null; instructions: string }>((resolve, reject) => {
+  const ask = (input: { effort?: string; fast?: boolean; smallJob?: boolean; instructions?: string }) =>
+    new Promise<{ effort: string | null; tier: string | null; instructions: string }>((resolve, reject) => {
       let text = "";
       const turn = codex.driver.start({
         cwd: ".", prompt: "A question", nativeId: null, ...input, emit(event) {
@@ -253,8 +253,10 @@ test("turn/start carries the chosen effort, low when none was sent, and title jo
   try {
     expect((await ask({ effort: "high" })).effort).toBe("high");
     expect((await ask({})).effort).toBe("low");
+    expect((await ask({})).tier).toBeNull();
+    expect((await ask({ fast: true })).tier).toBe("fast");
     expect(await ask({ smallJob: true, instructions: "Name this thread." }))
-      .toEqual({ effort: "low", instructions: "Name this thread." });
+      .toEqual({ effort: "low", tier: null, instructions: "Name this thread." });
   } finally {
     codex.close();
   }

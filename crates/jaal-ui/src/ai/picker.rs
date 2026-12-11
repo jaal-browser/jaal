@@ -16,11 +16,12 @@ use crate::{
 };
 
 /// The model and effort a thread runs on. No effort runs at the model's
-/// own default.
+/// own default. `fast` asks Codex for its fast tier.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ModelPick {
     pub choice: Choice,
     pub effort: Option<String>,
+    pub fast: bool,
 }
 
 impl ModelPick {
@@ -293,7 +294,12 @@ impl Picker {
 
 /// Rising bars for an effort: as many as the model has levels, lit up to
 /// this one.
-fn bars(level: usize, of: usize, lit: gpui::Rgba, unlit: gpui::Rgba) -> impl IntoElement {
+pub(crate) fn bars(
+    level: usize,
+    of: usize,
+    lit: gpui::Rgba,
+    unlit: gpui::Rgba,
+) -> impl IntoElement {
     div()
         .flex_none()
         .w(px(size::ICON + 2.))
@@ -310,7 +316,7 @@ fn bars(level: usize, of: usize, lit: gpui::Rgba, unlit: gpui::Rgba) -> impl Int
         }))
 }
 
-fn badge(label: &'static str, accent: bool, theme: &Theme) -> impl IntoElement {
+pub(crate) fn badge(label: &'static str, accent: bool, theme: &Theme) -> impl IntoElement {
     div()
         .flex_none()
         .px(px(space::S1 + 2.))
@@ -340,11 +346,19 @@ pub(crate) struct Panel<'a, V: 'static> {
     pub handler: Handler<V>,
     /// A click target for the browser checks, by name.
     pub trace: fn(String) -> Option<AnyElement>,
+    /// A row under the columns: the thread page's speed and browsing.
+    pub footer: Option<AnyElement>,
 }
 
 impl<V: 'static> Panel<'_, V> {
-    pub fn render(&self, cx: &mut Context<V>) -> AnyElement {
+    pub fn render(self, cx: &mut Context<V>) -> AnyElement {
         let handler = self.handler;
+        let columns = div()
+            .flex()
+            .flex_row()
+            .child(self.rail(cx))
+            .child(self.models(cx))
+            .child(self.thinking(cx));
         crate::ui::menu(self.theme)
             .id("model-picker")
             .track_focus(self.focus)
@@ -358,11 +372,10 @@ impl<V: 'static> Panel<'_, V> {
             }))
             .w(px(528.))
             .p(px(0.))
-            .flex_row()
+            .flex_col()
             .overflow_hidden()
-            .child(self.rail(cx))
-            .child(self.models(cx))
-            .child(self.thinking(cx))
+            .child(columns)
+            .children(self.footer)
             .into_any_element()
     }
 

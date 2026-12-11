@@ -157,6 +157,7 @@ const ingest = jsonLines((request) => {
       if (model !== undefined && (typeof model !== "string" || !MODEL_ID.test(model))) {
         throw new Error("Invalid model ID");
       }
+      const fast = request.speed === "fast";
       const effort: unknown = request.effort;
       if (effort !== undefined && (typeof effort !== "string" || !/^[a-z]{1,16}$/.test(effort))) {
         throw new Error("Invalid effort");
@@ -217,7 +218,7 @@ const ingest = jsonLines((request) => {
           });
         }
         run.turn = driver.run.start({
-          cwd, prompt, nativeId: thread.native_id, model, effort, browserMcpUrl: run.browser?.url, emit,
+          cwd, prompt, nativeId: thread.native_id, model, effort, fast, browserMcpUrl: run.browser?.url, emit,
         });
         if (active.get(threadId) !== run) run.turn.close();
       } catch (error) {

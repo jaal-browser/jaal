@@ -67,6 +67,15 @@ pub const NEXT: &str = "icons/next.svg";
 pub const AT: &str = "icons/at.svg";
 pub const STOP: &str = "icons/stop.svg";
 pub const SEND: &str = "icons/send.svg";
+/// Send into the turn that is running (Codex takes it at once).
+pub const STEER: &str = "icons/steer.svg";
+/// Send after the turn that is running (Claude waits).
+pub const QUEUE: &str = "icons/queue.svg";
+pub const EDIT: &str = "icons/edit.svg";
+pub const SKILL: &str = "icons/skill.svg";
+/// Codex's fast tier.
+pub const BOLT: &str = "icons/bolt.svg";
+pub const SETTINGS: &str = "icons/settings.svg";
 pub const REWIND: &str = "icons/rewind.svg";
 pub const MORE: &str = "icons/more.svg";
 pub const EYE_OFF: &str = "icons/eye-off.svg";
@@ -163,6 +172,14 @@ fn body(path: &str) -> Option<(&'static str, &'static str, &'static str)> {
         ),
         STOP => outline(r##"<rect x="4.5" y="4.5" width="7" height="7" rx="1.4" fill="#000"/>"##),
         SEND => outline(r#"<path d="M8 12.5v-9M4 7.5l4-4 4 4"/>"#),
+        STEER => outline(r#"<path d="M4 3.4v4.2a2.2 2.2 0 0 0 2.2 2.2h6.4M9.6 6.8l3 3-3 3"/>"#),
+        QUEUE => outline(r#"<path d="M2.8 4.4h7M2.8 8h7M2.8 11.6h4.4M12 9.6v4.4M9.8 11.8h4.4"/>"#),
+        EDIT => outline(r#"<path d="M10.2 3.2a1.4 1.4 0 0 1 2 2L6 11.4l-2.8.8.8-2.8z"/>"#),
+        BOLT => outline(r#"<path d="M8.8 2.4 4 9h3.6l-.6 4.6L12 7H8.4z"/>"#),
+        SKILL => outline(r#"<path d="M8 2.2 13 5v6L8 13.8 3 11V5zM3 5l5 2.8L13 5M8 7.8v6"/>"#),
+        SETTINGS => outline(
+            r#"<circle cx="8" cy="8" r="2"/><path d="M8 2.4v1.4M8 12.2v1.4M13.6 8h-1.4M3.8 8H2.4M12 4l-1 1M5 11l-1 1M12 12l-1-1M5 5 4 4"/>"#,
+        ),
         PAUSE => outline(r#"<path d="M5.6 3.8v8.4M10.4 3.8v8.4"/>"#),
         REWIND => {
             outline(r#"<path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8M2.6 2.8v2.6h2.6M8 5.2V8l2 1.2"/>"#)
@@ -470,6 +487,12 @@ mod tests {
             AT,
             STOP,
             SEND,
+            STEER,
+            QUEUE,
+            EDIT,
+            SKILL,
+            BOLT,
+            SETTINGS,
             CLOSE,
             SEARCH,
             SITE,

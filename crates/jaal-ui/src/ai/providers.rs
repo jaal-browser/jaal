@@ -75,6 +75,24 @@ pub(crate) struct Instance {
     pub detail: Option<String>,
     #[serde(default)]
     pub models: Vec<Model>,
+    /// The agent's own `/` commands and skills (`ai/provider.ts`).
+    #[serde(default)]
+    pub commands: Vec<AgentCommand>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum CommandKind {
+    Command,
+    Skill,
+}
+
+/// One `/` entry the agent reads when its name is typed.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub(crate) struct AgentCommand {
+    pub name: String,
+    pub description: String,
+    pub kind: CommandKind,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]

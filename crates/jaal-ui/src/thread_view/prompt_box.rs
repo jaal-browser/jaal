@@ -1,6 +1,8 @@
-//! The box a thread is written in: the prompt, then +, `@`, the page the
-//! thread was opened over, the model chip, and send or Stop. Its menus
-//! open below it on a new thread and above it under a conversation.
+//! The box a thread is written in, after T3 Code's composer: the prompt,
+//! then +, the page the thread was opened over, the model chip and one
+//! round button that sends, steers, queues or stops. Its menus open below
+//! it on a new thread and as a drawer on its top edge under a
+//! conversation.
 
 use gpui::{
     AnyElement, Context, Focusable, KeyDownEvent, PathPromptOptions, Window, deferred, div,
@@ -10,6 +12,7 @@ use gpui::{
 use super::{
     ThreadView,
     mention::{self, Item, Mention},
+    slash::{self, Slash},
 };
 use crate::{
     ai::picker::{Input, ModelPick, Outcome, Panel, Picker},
@@ -25,6 +28,7 @@ const MAX_FILE_BYTES: u64 = 256 * 1024;
 pub(super) enum Menu {
     Plus(usize),
     Mention(Mention),
+    Slash(Slash),
     Picker(Picker),
 }
 
@@ -47,8 +51,10 @@ pub(crate) struct PromptContext {
     /// to the default model, as an Ask from the command bar does.
     pub accounts_known: bool,
     pub tabs: Vec<mention::MentionTab>,
-    /// The space the thread is in, for the page's path.
-    pub space: String,
+    /// Settings › AI lets agents browse, and this thread hasn't turned it
+    /// off: the picker's "Can browse the web".
+    pub browser_use: bool,
+    pub browses: bool,
 }
 
 /// A new thread's prompt from the command bar, and the page it was opened
@@ -73,7 +79,7 @@ impl ThreadView {
     }
 
     fn open_menu(&mut self, menu: Menu, window: &mut Window, cx: &mut Context<Self>) {
-        let keeps_field = matches!(menu, Menu::Mention(_));
+        let keeps_field = matches!(menu, Menu::Mention(_) | Menu::Slash(_));
         self.menu = Some(menu);
         self.prompt.update(cx, |input, _| input.menu_open = true);
         if !keeps_field {
@@ -100,7 +106,7 @@ impl ThreadView {
         });
     }
 
-    fn picked(&mut self, pick: ModelPick, cx: &mut Context<Self>) {
+    pub(super) fn picked(&mut self, pick: ModelPick, cx: &mut Context<Self>) {
         let (name, effort) = pick.label(&self.instances);
         crate::log(&format!(
             "ui: thread model {}\t{}\t{}",
@@ -172,8 +178,35 @@ impl ThreadView {
         self.prompt.update(cx, |input, cx| input.start_mention(cx));
     }
 
-    /// The `@` list follows the `@word` at the caret.
+    /// The `/` list follows a `/word` that starts the prompt, and the `@`
+    /// list the `@word` at the caret.
     pub(super) fn prompt_changed(&mut self, cx: &mut Context<Self>) {
+        let text = self.prompt.read(cx).plain_text();
+        if let Some(query) = slash::query(&text) {
+            let commands = self
+                .context
+                .instances
+                .iter()
+                .find(|instance| instance.id == self.pick.choice.provider)
+                .map(|instance| instance.commands.clone())
+                .unwrap_or_default();
+            let facts = slash::Facts {
+                started: self.started,
+                browser_use: self.context.browser_use,
+                browses: self.context.browses,
+                provider: &self.pick.choice.provider,
+                commands: &commands,
+            };
+            let items = slash::items(query, &facts);
+            self.menu = Some(Menu::Slash(Slash { items, selected: 0 }));
+            self.prompt.update(cx, |input, _| input.menu_open = true);
+            cx.notify();
+            return;
+        }
+        if matches!(self.menu, Some(Menu::Slash(_))) {
+            self.menu = None;
+            self.prompt.update(cx, |input, _| input.menu_open = false);
+        }
         let Some(query) = self.prompt.read(cx).mention_query() else {
             if matches!(self.menu, Some(Menu::Mention(_))) {
                 self.menu = None;
@@ -204,16 +237,19 @@ impl ThreadView {
         cx.notify();
     }
 
+    /// Up and Down in the `@` or `/` list.
     pub(super) fn move_mention(&mut self, down: bool, cx: &mut Context<Self>) {
-        if let Some(Menu::Mention(mention)) = &mut self.menu {
-            let last = mention.items.len().saturating_sub(1);
-            mention.selected = if down {
-                (mention.selected + 1).min(last)
-            } else {
-                mention.selected.saturating_sub(1)
-            };
-            cx.notify();
-        }
+        let (selected, count) = match &mut self.menu {
+            Some(Menu::Mention(mention)) => (&mut mention.selected, mention.items.len()),
+            Some(Menu::Slash(slash)) => (&mut slash.selected, slash.items.len()),
+            _ => return,
+        };
+        *selected = if down {
+            (*selected + 1).min(count.saturating_sub(1))
+        } else {
+            selected.saturating_sub(1)
+        };
+        cx.notify();
     }
 
     pub(super) fn pick_mention(
@@ -338,10 +374,19 @@ impl ThreadView {
     ) -> AnyElement {
         let theme = &self.theme;
         let focused = self.prompt.focus_handle(cx).is_focused(window);
+        // Under a conversation a list opens as a drawer on the box's top
+        // edge, the box's width, as T3 Code's does; the picker keeps its
+        // own size at the right.
+        let drawer = !hero
+            && matches!(
+                self.menu,
+                Some(Menu::Mention(_) | Menu::Slash(_) | Menu::Plus(_))
+            );
         let menu = self.menu.as_ref().map(|menu| {
-            let (element, right, left) = match menu {
-                Menu::Plus(selected) => (self.render_plus(*selected, cx), false, px(0.)),
-                Menu::Mention(mention) => (self.render_mention(mention, cx), false, px(space::S12)),
+            let element = match menu {
+                Menu::Plus(selected) => self.render_plus(*selected, cx),
+                Menu::Mention(mention) => self.render_mention(mention, cx),
+                Menu::Slash(slash) => self.render_slash(slash, cx),
                 Menu::Picker(picker) => {
                     let panel = Panel {
                         picker,
@@ -351,8 +396,9 @@ impl ThreadView {
                         focus: &self.menu_focus,
                         handler: Self::picker_input,
                         trace: super::trace,
+                        footer: Some(self.picker_footer(cx)),
                     };
-                    (panel.render(cx), true, px(0.))
+                    panel.render(cx)
                 }
             };
             // A click outside closes the menu before the click lands, so
@@ -360,15 +406,35 @@ impl ThreadView {
             let placed = div()
                 .absolute()
                 .occlude()
-                .on_mouse_down_out(cx.listener(|this, _, window, cx| this.close_menu(window, cx)))
-                .child(element);
-            let placed = if right {
-                placed.right(px(0.))
-            } else {
-                placed.left(left)
+                .on_mouse_down_out(cx.listener(|this, _, window, cx| this.close_menu(window, cx)));
+            let placed = match menu {
+                Menu::Picker(_) => placed.right(px(0.)).child(element),
+                _ if drawer => placed.left(px(0.)).right(px(0.)).child(
+                    div()
+                        .p(px(space::S1 + 2.))
+                        .rounded_t(px(radius::LARGE + 2.))
+                        .bg(theme.menu)
+                        .border_1()
+                        .border_b_0()
+                        .border_color(theme.glass_edge)
+                        .shadow(theme.glass_shadow.clone())
+                        .body()
+                        .text_color(theme.ink)
+                        .child(element),
+                ),
+                _ => placed
+                    .left(px(0.))
+                    .w(px(if matches!(menu, Menu::Plus(_)) {
+                        280.
+                    } else {
+                        420.
+                    }))
+                    .child(crate::ui::menu(theme).child(element)),
             };
             let placed = if hero {
                 placed.top(relative(1.)).mt(px(space::S2))
+            } else if drawer {
+                placed.bottom(relative(1.))
             } else {
                 placed.bottom(relative(1.)).mb(px(space::S2))
             };
@@ -385,6 +451,7 @@ impl ThreadView {
                     .flex()
                     .flex_col()
                     .rounded(px(radius::LARGE + 4.))
+                    .when(drawer, |field| field.rounded_t(px(0.)))
                     .bg(self.page_bg())
                     .border_1()
                     .border_color(if focused {
@@ -396,8 +463,8 @@ impl ThreadView {
                     .child(
                         div()
                             .px(px(space::S4 + 2.))
-                            .pt(px(space::S4))
-                            .pb(px(space::S2))
+                            .pt(px(space::S4 - 2.))
+                            .pb(px(space::S1))
                             .when(hero, |field| field.min_h(px(space::S12 + space::S4)))
                             .body()
                             .child(self.prompt.clone()),
@@ -412,74 +479,63 @@ impl ThreadView {
         let theme = &self.theme;
         let running = self.running();
         let empty = self.prompt.read(cx).is_empty();
-        let square = |id: &'static str, path: &'static str, open: bool| {
-            div()
-                .id(id)
-                .size(px(size::CONTROL))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(radius::MEDIUM))
-                .cursor_pointer()
-                .when(open, |button| button.bg(theme.fill))
-                .hover(|button| button.bg(theme.fill_hover))
-                .child(crate::ui::icon(path, theme.ink_2))
-        };
+        let plus_open = matches!(self.menu, Some(Menu::Plus(_)));
+        let plus = div()
+            .id("thread-plus")
+            .relative()
+            .children(super::trace("thread-plus".into()))
+            .size(px(size::CONTROL - 2.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .cursor_pointer()
+            .when(plus_open, |button| button.bg(theme.fill))
+            .hover(|button| button.bg(theme.fill_hover))
+            .child(crate::ui::icon(icons::PLUS, theme.ink_2))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if !plus_open {
+                    this.open_plus(window, cx);
+                }
+            }));
         let offer = self.offered.as_ref().filter(|_| !self.started).map(|page| {
             div()
                 .id("thread-offered-page")
                 .relative()
                 .children(super::trace("thread-offered-page".into()))
                 .ml(px(space::S1))
-                .h(px(size::CONTROL - 4.))
+                .h(px(size::CONTROL - 6.))
                 .max_w(px(240.))
-                .px(px(space::S2))
+                .pl(px(space::S2 - 1.))
+                .pr(px(space::S2 + 1.))
                 .flex()
                 .items_center()
                 .gap(px(space::S2 - 2.))
-                .rounded(px(radius::MEDIUM))
+                .rounded_full()
                 .border_1()
                 .border_color(theme.line)
                 .cursor_pointer()
+                .caption()
                 .text_color(theme.ink_2)
                 .hover(|chip| chip.bg(theme.fill_hover))
-                .child(crate::ui::icon(icons::PLUS, theme.ink_3).size(px(size::ICON - 4.)))
+                .child(crate::ui::icon(icons::PLUS, theme.ink_3).size(px(size::ICON - 5.)))
                 .child(crate::favicons::render(
                     page.icon.as_ref(),
                     crate::favicons::Ground::of(theme),
-                    size::ICON,
+                    size::ICON - 2.,
                 ))
                 .child(div().min_w_0().truncate().child(page.title.clone()))
                 .on_click(cx.listener(|this, _, _, cx| this.accept_offer(cx)))
         });
-        let plus_open = matches!(self.menu, Some(Menu::Plus(_)));
         div()
-            .px(px(space::S2))
-            .pb(px(space::S2))
+            .h(px(size::CONTROL + space::S4))
+            .pl(px(space::S2 + 2.))
+            .pr(px(space::S2))
             .flex()
             .items_center()
             .gap(px(space::S1))
-            .child(
-                square("thread-plus", icons::PLUS, plus_open).on_click(cx.listener(
-                    move |this, _, window, cx| {
-                        if !plus_open {
-                            this.open_plus(window, cx);
-                        }
-                    },
-                )),
-            )
-            .child(
-                square(
-                    "thread-at",
-                    icons::AT,
-                    matches!(self.menu, Some(Menu::Mention(_))),
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.start_mention(false, cx);
-                    window.focus(&this.prompt.focus_handle(cx));
-                })),
-            )
+            .child(plus)
             .children(offer)
             .child(div().flex_1())
             .child(self.render_model_chip(cx))
@@ -493,14 +549,15 @@ impl ThreadView {
             .id("thread-model-chip")
             .relative()
             .children(super::trace("thread-model-chip".into()))
-            .h(px(size::CONTROL))
-            .px(px(space::S2 + 2.))
+            .h(px(size::CONTROL - 2.))
+            .px(px(space::S2 + 1.))
             .flex()
             .items_center()
             .gap(px(space::S2 - 2.))
             .rounded(px(radius::MEDIUM))
             .cursor_pointer()
-            .bg(if open { theme.fill_press } else { theme.fill })
+            .text_color(theme.ink_2)
+            .when(open, |chip| chip.bg(theme.fill))
             .hover(|chip| chip.bg(theme.fill_hover))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if !open {
@@ -508,62 +565,44 @@ impl ThreadView {
                 }
             }));
         if self.instances.is_empty() {
-            return chip
-                .text_color(theme.ink_2)
-                .child("Connect ChatGPT or Claude");
+            return chip.child("Connect ChatGPT or Claude");
         }
-        let (name, effort) = self.pick.label(&self.instances);
+        let (name, _) = self.pick.label(&self.instances);
+        // How hard it thinks, as the picker draws it: lit up to the level.
+        let model = self.pick.model(&self.instances);
+        let efforts = model.map_or(0, |model| model.efforts.len());
+        let level = model.and_then(|model| {
+            let effort = self.pick.effort(&self.instances)?;
+            model.efforts.iter().position(|item| *item == effort)
+        });
         chip.child(crate::ai::model_menu::logo(
             &self.pick.choice.provider,
             theme.dark,
-            size::ICON,
+            size::ICON - 1.,
         ))
-        .child(div().strong().child(name))
-        .children(effort.map(|effort| {
-            div()
-                .text_color(theme.ink_3)
-                .child(format!("\u{b7} {effort}"))
-        }))
-        .child(crate::ui::icon(icons::CHEVRON_DOWN, theme.ink_3).size(px(size::ICON - 4.)))
+        .child(div().strong().text_color(theme.ink).child(name))
+        .when(self.pick.fast, |chip| {
+            chip.child(crate::ui::icon(icons::BOLT, theme.accent_ink).size(px(size::ICON - 4.)))
+        })
+        .when_some(level.filter(|_| efforts > 0), |chip, level| {
+            chip.child(crate::ai::picker::bars(
+                level,
+                efforts,
+                theme.ink_2,
+                theme.line_strong,
+            ))
+        })
+        .child(crate::ui::icon(icons::CHEVRON_DOWN, theme.ink_3).size(px(size::ICON - 5.)))
     }
 
-    fn render_send(&self, running: bool, empty: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = &self.theme;
-        let ready = !empty && !self.needs_account();
-        let (id, path, fill, ink) = if running && empty {
-            ("stop-ai", icons::STOP, theme.ink, theme.surface)
-        } else if ready {
-            ("send-ai", icons::SEND, theme.accent, theme.on_accent)
-        } else {
-            ("send-ai", icons::SEND, theme.fill, theme.ink_3)
-        };
-        div()
-            .id(id)
-            .ml(px(space::S1))
-            .size(px(size::CONTROL))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(radius::MEDIUM))
-            .bg(fill)
-            .when(ready || running, |button| button.cursor_pointer())
-            .child(crate::ui::icon(path, ink))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                if running && empty {
-                    this.stop(cx);
-                } else {
-                    this.submit(window, cx);
-                }
-            }))
-    }
-
+    /// The + menu: what can go with the prompt. Each section is a heading
+    /// and its rows, so other work can add one (tools for this thread).
     fn render_plus(&self, selected: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.theme;
         let row = |index: usize, item: PlusItem| {
             let (id, path, label, hint) = match item {
-                PlusItem::Files => ("plus-files", icons::FILE, "Add files", Some("Ctrl U")),
-                PlusItem::Tabs => ("plus-tabs", icons::SPACES, "Add tabs", Some("@")),
+                PlusItem::Files => ("plus-files", icons::FILE, "Files", Some("Ctrl U")),
+                PlusItem::Tabs => ("plus-tabs", icons::SPACES, "Tabs", Some("@")),
                 PlusItem::Library => ("plus-library", icons::LIBRARY, "From the Library", None),
             };
             div()
@@ -581,8 +620,16 @@ impl ThreadView {
                 .child(div().flex_1().child(label))
                 .children(hint.map(|hint| crate::ui::keycap(hint, theme)))
                 .on_click(cx.listener(move |this, _, window, cx| this.run_plus(item, window, cx)))
+                .into_any_element()
         };
-        crate::ui::menu(theme)
+        let sections: [(&str, Vec<AnyElement>); 1] = [(
+            "Add to this prompt",
+            PLUS.iter()
+                .enumerate()
+                .map(|(index, item)| row(index, *item))
+                .collect(),
+        )];
+        div()
             .id("thread-plus-menu")
             .track_focus(&self.menu_focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -590,17 +637,22 @@ impl ThreadView {
                 let key = event.keystroke.key.clone();
                 this.plus_key(&key, window, cx);
             }))
-            .w(px(260.))
-            .child(row(0, PlusItem::Files))
-            .child(
-                div()
-                    .my(px(space::S1))
-                    .mx(px(space::S2))
-                    .h(px(1.))
-                    .bg(theme.line),
-            )
-            .child(row(1, PlusItem::Tabs))
-            .child(row(2, PlusItem::Library))
+            .flex()
+            .flex_col()
+            .children(sections.into_iter().flat_map(|(heading, rows)| {
+                std::iter::once(
+                    div()
+                        .px(px(space::S2))
+                        .pt(px(space::S1))
+                        .pb(px(space::S1))
+                        .caption()
+                        .strong()
+                        .text_color(theme.ink_3)
+                        .child(heading)
+                        .into_any_element(),
+                )
+                .chain(rows)
+            }))
             .into_any_element()
     }
 }

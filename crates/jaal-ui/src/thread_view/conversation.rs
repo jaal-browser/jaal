@@ -1,5 +1,5 @@
-//! A started thread's page below its path: the heading, the turns and the
-//! tabs the agent drives in one scrolling column, and the prompt box or a
+//! A started thread's page: the turns and the tabs the agent drives in one
+//! scrolling column, from the top, and the prompt box with its queue or a
 //! read-only footer under it.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -44,6 +44,9 @@ impl ThreadView {
     /// them when it finished; otherwise they go back in the box with their
     /// pages, for the user to send or drop.
     pub(super) fn settle_queue(&mut self, cx: &mut Context<Self>) {
+        if self.queued.as_ref().is_some_and(|queued| queued.now) {
+            return;
+        }
         let id = self.thread.id.clone();
         let Ok(Some(queued)) = self.shell.update(cx, |shell, _| shell.take_queued(&id)) else {
             return;
@@ -86,11 +89,9 @@ impl ThreadView {
             .collect();
         self.request_error = None;
         THINKING_LOGGED.store(0, Ordering::Relaxed);
-        let thread = self.thread.clone();
-        let effort = self.pick.effort(&self.instances);
-        let choice = self.pick.choice.clone();
+        let (thread, pick) = (self.thread.clone(), self.pick.clone());
         let _ = self.shell.update(cx, |shell, cx| {
-            shell.send_prompt(thread, text, attachments, (choice, effort), false, cx);
+            shell.send_prompt(thread, text, attachments, pick, false, cx);
         });
         cx.notify();
     }
@@ -115,9 +116,9 @@ impl ThreadView {
             tabs,
             model: Some(self.pick.choice.clone()),
         };
-        let _ = self.shell.update(cx, |shell, _| {
-            shell.ai.pending_ask = Some((text, context));
-        });
+        let _ = self
+            .shell
+            .update(cx, |shell, _| shell.wait_for_account(text, context));
     }
 
     pub(super) fn open_url(&self, url: &str, cx: &mut App) {
@@ -144,49 +145,7 @@ impl ThreadView {
             })
     }
 
-    fn render_heading(&self) -> AnyElement {
-        let theme = &self.theme;
-        let (model, effort) = self.pick.label(&self.instances);
-        let outside = self.outside();
-        lane()
-            .pt(px(space::S2))
-            .gap(px(space::S2))
-            .child(
-                div()
-                    .heading()
-                    .text_color(theme.ink)
-                    .child(self.thread.title.clone()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(space::S2 - 2.))
-                    .caption()
-                    .text_color(theme.ink_3)
-                    .when(!outside, |meta| {
-                        meta.child(crate::ai::model_menu::logo(
-                            &self.thread.provider,
-                            theme.dark,
-                            size::ICON - 2.,
-                        ))
-                    })
-                    .child(if outside {
-                        "Outside agent".into()
-                    } else {
-                        model
-                    })
-                    .children(
-                        effort
-                            .filter(|_| !outside)
-                            .map(|effort| format!("\u{b7} {effort}")),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    /// The scroll's children after the heading, each one lane of the
-    /// reading column.
+    /// The scroll's children, each one lane of the reading column.
     fn lanes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme.clone();
         let count = self.transcript.turns.len();
@@ -216,13 +175,11 @@ impl ThreadView {
         );
         // GPUI measures "top of item" against the scroll's bounds from the
         // last frame, which are empty on the thread's first frame; scrolling
-        // then would land at the bottom. Wait a frame for real bounds. The
-        // heading is item 0.
+        // then would land at the bottom. Wait a frame for real bounds.
         if self.reveal_sign_in && !work.is_empty() {
             if self.scroll.bounds().size.height > px(0.) {
                 self.reveal_sign_in = false;
-                self.scroll
-                    .scroll_to_top_of_item(1 + usize::from(has_history));
+                self.scroll.scroll_to_top_of_item(usize::from(has_history));
             } else {
                 window.request_animation_frame();
             }
@@ -306,7 +263,6 @@ impl ThreadView {
         if !self.can_compose() {
             return self.read_only_footer(cx);
         }
-        let theme = &self.theme;
         div()
             .flex_none()
             .w_full()
@@ -316,23 +272,116 @@ impl ThreadView {
             .flex_col()
             .items_center()
             .gap(px(space::S2))
-            .children(
-                self.queued
-                    .iter()
-                    .flat_map(|queued| &queued.texts)
-                    .map(|text| {
-                        div()
-                            .w_full()
-                            .max_w(px(COLUMN))
-                            .px(px(space::S4))
-                            .caption()
-                            .text_color(theme.ink_3)
-                            .truncate()
-                            .child(format!("Queued: {text}"))
-                    }),
-            )
+            .children(self.render_queue(cx))
             .child(self.render_prompt_box(false, window, cx))
             .into_any_element()
+    }
+
+    /// Follow-ups that wait for a Claude turn, as T3 Code shows them:
+    /// right-aligned outlines over the box, each sent now, edited or
+    /// removed.
+    fn render_queue(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let queued = self
+            .queued
+            .as_ref()
+            .filter(|queued| !queued.texts.is_empty())?;
+        let theme = &self.theme;
+        let model = self.model_name(&self.thread.provider, &self.pick.choice.model);
+        let action = |id: String, icon: &'static str, label: &'static str| {
+            ui::IconButton::new(SharedString::from(id), icon, label, theme)
+        };
+        let bubbles = queued.texts.iter().enumerate().map(|(index, text)| {
+            let id = self.thread.id.clone();
+            let (edit_id, remove_id) = (id.clone(), id.clone());
+            div()
+                .id(SharedString::from(format!("queued-{index}")))
+                .relative()
+                .children(super::trace(format!("queued-{index}")))
+                .max_w(gpui::relative(0.8))
+                .pl(px(space::S4))
+                .pr(px(space::S1))
+                .py(px(space::S1))
+                .flex()
+                .items_center()
+                .gap(px(space::S2))
+                .rounded(px(radius::LARGE + 2.))
+                .border_1()
+                .border_color(theme.line_strong)
+                .body()
+                .text_color(theme.ink)
+                .child(div().min_w_0().truncate().child(text.clone()))
+                .when(index == 0, |bubble| {
+                    bubble.child(
+                        Button::secondary("queued-send-now", "Send now", theme)
+                            .icon(icons::SEND)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let _ = this
+                                    .shell
+                                    .update(cx, |shell, cx| shell.send_queued_now(&id, cx));
+                            })),
+                    )
+                })
+                .child(
+                    action(
+                        format!("queued-edit-{index}"),
+                        icons::EDIT,
+                        "Edit in the box",
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.edit_queued(&edit_id, index, window, cx)
+                    })),
+                )
+                .child(
+                    action(
+                        format!("queued-remove-{index}"),
+                        icons::CLOSE,
+                        "Remove from the queue",
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let _ = this
+                            .shell
+                            .update(cx, |shell, cx| shell.remove_queued(&remove_id, index, cx));
+                    })),
+                )
+        });
+        let count = queued.texts.len();
+        Some(
+            div()
+                .w_full()
+                .max_w(px(COLUMN))
+                .flex()
+                .flex_col()
+                .items_end()
+                .gap(px(space::S2 - 2.))
+                .child(
+                    div()
+                        .pr(px(space::S1))
+                        .caption()
+                        .text_color(theme.ink_3)
+                        .child(format!("Sends when {model} finishes \u{b7} {count} queued")),
+                )
+                .children(bubbles)
+                .into_any_element(),
+        )
+    }
+
+    /// A queued follow-up back in the box, with the queue's pages once it
+    /// is the last.
+    fn edit_queued(&mut self, id: &str, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Ok(Some((text, attachments))) = self
+            .shell
+            .update(cx, |shell, cx| shell.take_queued_text(id, index, cx))
+        else {
+            return;
+        };
+        self.prompt.update(cx, |input, cx| {
+            input.set_text(&text, cx);
+            for attachment in attachments {
+                input.insert_chip(attachment, cx);
+            }
+        });
+        window.focus(&self.prompt.focus_handle(cx));
+        cx.notify();
     }
 
     pub(super) fn render_conversation(
@@ -340,7 +389,6 @@ impl ThreadView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let heading = self.render_heading();
         let lanes = self.lanes(window, cx);
         div()
             .flex_1()
@@ -360,7 +408,6 @@ impl ThreadView {
                     .pt(px(space::S4))
                     .pb(px(space::S8))
                     .gap(px(space::S8))
-                    .child(heading)
                     .children(lanes),
             )
             .child(self.render_footer(window, cx))

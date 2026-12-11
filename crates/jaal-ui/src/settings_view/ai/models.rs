@@ -44,6 +44,7 @@ impl SettingsView {
         ModelPick {
             choice: self.current_choice(),
             effort: (!effort.is_empty()).then(|| effort.clone()),
+            fast: false,
         }
     }
 
@@ -111,6 +112,7 @@ impl SettingsView {
                         focus,
                         handler: Self::default_model_input,
                         trace: |target| trace(target).map(IntoElement::into_any_element),
+                        footer: None,
                     }
                     .render(cx),
                 ),

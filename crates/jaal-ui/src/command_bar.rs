@@ -667,10 +667,9 @@ impl CommandBar {
         log("ui: bar picked NewThread with the typed words");
         self.suggest_task = None;
         let _ = self.engine.stop_suggesting(self.engine_window);
-        let tabs = self.ask_context().tabs;
         let _ = self.shell.update(cx, |shell, cx| {
             shell.close_command_bar(false, cx);
-            shell.open_new_thread_with(prompt, tabs, cx);
+            shell.open_new_thread_with(prompt, self.ask_context().tabs, cx);
         });
     }
 

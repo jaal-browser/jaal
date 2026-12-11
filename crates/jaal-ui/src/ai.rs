@@ -245,6 +245,9 @@ pub(crate) struct Ai {
     pub threads: Vec<Thread>,
     /// An Ask sent with no provider; it goes once Settings closes with one.
     pub pending_ask: Option<(String, crate::command_bar::ask::AskContext)>,
+    /// Threads whose agent may not browse, though Settings › AI lets
+    /// agents browse: "Can browse the web" off in the thread's picker.
+    pub browse_off: std::collections::HashSet<String>,
     /// Follow-ups typed while Claude works, by thread. They live here, not
     /// on the thread page, so they still send if the page closes.
     pub queued: std::collections::HashMap<String, Queued>,
@@ -257,6 +260,9 @@ pub(crate) struct Queued {
     pub texts: Vec<String>,
     pub attachments: Vec<crate::prompt_input::Attachment>,
     pub pick: Option<picker::ModelPick>,
+    /// "Send now": the turn was stopped for these, so they go when it
+    /// ends however it ends.
+    pub now: bool,
 }
 
 pub(crate) fn id() -> String {
@@ -299,6 +305,7 @@ impl Ai {
             threads: Vec::new(),
             pending_ask: None,
             queued: std::collections::HashMap::new(),
+            browse_off: std::collections::HashSet::new(),
         };
         this.refresh();
         if !private

@@ -455,7 +455,7 @@ export function createCodex(spawn = spawnCodex) {
     return client;
   };
   const driver: ProviderDriver = {
-    start({ cwd, prompt, nativeId, model, effort: chosen, smallJob, instructions, browserMcpUrl, emit }) {
+    start({ cwd, prompt, nativeId, model, effort: chosen, fast, smallJob, instructions, browserMcpUrl, emit }) {
       const server = smallJob || browserMcpUrl ? launch(cwd, spawn, smallJob, model, smallJob ? undefined : browserMcpUrl) : get(cwd, model);
       const protocol = server.channel(emit);
       const fail = (error: unknown) => protocol.finish({
@@ -473,6 +473,7 @@ export function createCodex(spawn = spawnCodex) {
         startingTurn = true;
         const { turn } = await protocol.request("turn/start", {
           threadId, input: [{ type: "text", text: prompt }], ...(effort ? { effort } : {}),
+          ...(fast ? { serviceTier: "fast" } : {}),
         });
         if (cancelled) await protocol.request("turn/interrupt", { threadId, turnId: turn.id });
       };

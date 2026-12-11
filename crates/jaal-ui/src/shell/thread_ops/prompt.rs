@@ -96,6 +96,7 @@ impl Shell {
         ModelPick {
             choice: self.ai_choice(),
             effort: (!space_model && !effort.is_empty()).then(|| effort.clone()),
+            fast: false,
         }
     }
 
@@ -116,7 +117,29 @@ impl Shell {
                 },
             },
             effort: (!space_model && !effort.is_empty()).then(|| effort.clone()),
+            fast: false,
         }
+    }
+
+    /// A prompt that waits for Settings › AI to connect an account; it
+    /// starts its thread when Settings closes with one.
+    pub(crate) fn wait_for_account(
+        &mut self,
+        prompt: String,
+        context: crate::command_bar::ask::AskContext,
+    ) {
+        self.ai.pending_ask = Some((prompt, context));
+    }
+
+    /// "Can browse the web" for one thread.
+    pub(crate) fn set_browsing(&mut self, thread: &str, on: bool, cx: &mut Context<Self>) {
+        if on {
+            self.ai.browse_off.remove(thread);
+        } else {
+            self.ai.browse_off.insert(thread.to_owned());
+        }
+        log(&format!("ui: thread browsing {on}"));
+        self.update_thread(cx);
     }
 
     /// With "Use the last model and reasoning I picked" on, a pick in a
@@ -162,7 +185,12 @@ impl Shell {
             instances,
             accounts_known: self.providers.is_some(),
             tabs,
-            space: self.layout.active().name.clone(),
+            browser_use: self.settings.ai.browser_use,
+            browses: self.settings.ai.browser_use
+                && !self
+                    .selected_thread
+                    .as_ref()
+                    .is_some_and(|thread| self.ai.browse_off.contains(&thread.id)),
         }
     }
 
@@ -203,10 +231,15 @@ impl Shell {
         thread: Thread,
         prompt: String,
         attachments: Vec<Attachment>,
-        (choice, effort): (Choice, Option<String>),
+        pick: ModelPick,
         first: bool,
         cx: &mut Context<Self>,
     ) {
+        let effort = self
+            .providers
+            .as_ref()
+            .and_then(|list| pick.effort(&list.instances));
+        let choice = pick.choice;
         if let Some(selected) = self
             .selected_thread
             .as_mut()
@@ -222,6 +255,9 @@ impl Shell {
         let mut request = ai::ask_request(&thread.id, thread.space, &run, &prompt, &choice, None);
         if let Some(effort) = effort {
             request["effort"] = effort.into();
+        }
+        if pick.fast && choice.provider == "codex" {
+            request["speed"] = "fast".into();
         }
         // Every ask carries the title job: jaal-ai names the thread only on
         // the ask that creates it, which may follow a refused first try.

@@ -152,7 +152,10 @@ impl Shell {
         }
         request["browserTools"] = json!(false);
         request["rewindTools"] = json!(false);
-        let browser = self.settings.ai.browser_use;
+        let browser = self.settings.ai.browser_use
+            && !request["threadId"]
+                .as_str()
+                .is_some_and(|thread| self.ai.browse_off.contains(thread));
         let rewind = outside_window.is_none() && self.rewind_ask_on();
         if !(browser || rewind) || !self.ai.available() {
             return None;

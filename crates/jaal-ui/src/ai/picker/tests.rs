@@ -23,6 +23,7 @@ fn sol() -> ModelPick {
             model: "gpt-6.2-sol".into(),
         },
         effort: None,
+        fast: false,
     }
 }
 
@@ -144,6 +145,7 @@ fn show_older_models_is_the_last_row_and_enter_on_it_lists_them() {
             model: "opus".into(),
         },
         effort: Some("high".into()),
+        fast: false,
     };
     let mut picker = Picker::open(&instances, &pick);
     assert_eq!(picker.effort, 2, "the picked effort is highlighted");
@@ -170,6 +172,7 @@ fn an_effort_the_new_model_lacks_falls_back_to_its_default() {
             model: "opus".into(),
         },
         effort: Some("max".into()),
+        fast: false,
     };
     let mut picker = Picker::open(&instances, &pick);
     picker.older = true;

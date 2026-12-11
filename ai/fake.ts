@@ -5,8 +5,15 @@ import { codexProtocol } from "./codex";
 import claudeFixture from "./fixtures/claude-reply.jsonl" with { type: "text" };
 import fixture from "./fixtures/codex-sidebar.jsonl" with { type: "text" };
 import steps from "./fixtures/codex-steps.jsonl" with { type: "text" };
-import type { Driver, Drivers, Model, ProviderDriver } from "./provider";
+import type { Command, Driver, Drivers, Model, ProviderDriver } from "./provider";
 import { TITLE_INSTRUCTIONS } from "./title";
+
+/** What the `/` menu lists from a signed-in fake account. */
+const FAKE_COMMANDS: Command[] = [
+  { name: "compact", description: "Summarize the thread so far to save context", kind: "command" },
+  { name: "research", description: "Read several sources and write it up with citations", kind: "skill" },
+  { name: "compare-prices", description: "Check a product across stores you use", kind: "skill" },
+];
 
 export function replay(traffic: string, delay = 180): ProviderDriver {
   return {
@@ -318,7 +325,7 @@ export function fakeDrivers(root: string): Drivers {
     name,
     run,
     async probe() {
-      return read()[id] ? { status: "signedIn", account, models } : { status: "signedOut", models };
+      return read()[id] ? { status: "signedIn", account, models, commands: FAKE_COMMANDS } : { status: "signedOut", models };
     },
     async signIn() { set(id, true); },
     async signOut() { set(id, false); },

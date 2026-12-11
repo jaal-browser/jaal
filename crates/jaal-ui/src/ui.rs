@@ -15,8 +15,10 @@ use crate::theme::{Theme, TypeScale, radius, size, space};
 use crate::{icons, motion};
 
 mod icon_button;
+mod switch;
 
-pub use icon_button::IconButton;
+pub(crate) use icon_button::{IconButton, TipColors};
+pub(crate) use switch::switch_track;
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 

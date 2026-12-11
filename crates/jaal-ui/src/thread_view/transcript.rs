@@ -63,6 +63,35 @@ impl ThreadView {
             .into_any_element()
     }
 
+    /// Under a prompt, quietly: the model it went to and when, since the
+    /// page has no heading to say it.
+    fn prompt_caption(&self, turn: &Turn) -> Option<AnyElement> {
+        let theme = &self.theme;
+        let sent = turn.sent.as_ref()?;
+        let model = self.model_name(&self.thread.provider, &sent.model);
+        let when = (turn.started > 0)
+            .then(|| crate::library::clock_12(turn.started / 1000, crate::library::local_offset()));
+        Some(
+            div()
+                .flex()
+                .justify_end()
+                .items_center()
+                .gap(px(space::S1 + 2.))
+                .caption()
+                .text_color(theme.ink_3)
+                .child(crate::ai::model_menu::logo(
+                    &self.thread.provider,
+                    theme.dark,
+                    size::ICON - 4.,
+                ))
+                .child(match when {
+                    Some(when) => format!("{model} \u{b7} {when}"),
+                    None => model,
+                })
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn step_line(
         &self,
         id: String,
@@ -269,7 +298,13 @@ impl ThreadView {
                     ))
                     .into_any_element()
             } else {
-                self.prompt_bubble(&id, &turn.prompt, &pages)
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::S1 + 2.))
+                    .child(self.prompt_bubble(&id, &turn.prompt, &pages))
+                    .children(self.prompt_caption(turn))
+                    .into_any_element()
             })
             .children(turn.steers.iter().enumerate().map(|(steer, text)| {
                 self.prompt_bubble(&format!("{id}-steer-{steer}"), text, &[])

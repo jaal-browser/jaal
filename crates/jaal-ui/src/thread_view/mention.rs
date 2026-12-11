@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use gpui::{AnyElement, Context, RenderImage, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, Context, RenderImage, SharedString, div, prelude::*, px, relative};
 
 use super::ThreadView;
 use crate::{
@@ -118,43 +118,15 @@ pub(super) fn items(
 }
 
 impl ThreadView {
+    /// One flat list, as T3 Code's: each row says where its page is.
     pub(super) fn render_mention(&self, mention: &Mention, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.theme;
-        let header = |label: &'static str| {
-            div()
-                .px(px(space::S2))
-                .pt(px(space::S2))
-                .pb(px(space::S1))
-                .caption()
-                .strong()
-                .text_color(theme.ink_3)
-                .child(label)
-        };
-        let mut rows: Vec<AnyElement> = Vec::new();
-        let mut last = "";
-        for (index, item) in mention.items.iter().enumerate() {
-            let section = match item {
-                Item::Tab(_) => "Tabs",
-                Item::Library(..) => "Library",
-                Item::File | Item::AllOfToday(_) => "",
-            };
-            if section != last {
-                if section.is_empty() {
-                    rows.push(
-                        div()
-                            .my(px(space::S1))
-                            .mx(px(space::S2))
-                            .h(px(1.))
-                            .bg(theme.line)
-                            .into_any_element(),
-                    );
-                } else {
-                    rows.push(header(section).into_any_element());
-                }
-                last = section;
-            }
-            rows.push(self.mention_row(index, item, index == mention.selected, cx));
-        }
+        let mut rows: Vec<AnyElement> = mention
+            .items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| self.mention_row(index, item, index == mention.selected, cx))
+            .collect();
         if mention.items.is_empty() {
             rows.push(
                 div()
@@ -169,12 +141,27 @@ impl ThreadView {
                     .into_any_element(),
             );
         }
-        crate::ui::menu(theme)
+        div()
             .id("thread-mention-list")
-            .w(px(360.))
+            .flex()
+            .flex_col()
             .max_h(px(320.))
             .overflow_y_scroll()
             .children(rows)
+            .child(
+                div()
+                    .h(px(size::CONTROL))
+                    .px(px(space::S2))
+                    .flex()
+                    .items_center()
+                    .gap(px(space::S2))
+                    .caption()
+                    .text_color(theme.ink_3)
+                    .child(crate::ui::keycap("Enter", theme))
+                    .child("add")
+                    .child(crate::ui::keycap("Esc", theme))
+                    .child("close"),
+            )
             .into_any_element()
     }
 
@@ -187,25 +174,33 @@ impl ThreadView {
     ) -> AnyElement {
         let theme = &self.theme;
         let ground = crate::favicons::Ground::of(theme);
-        let (lead, title, detail): (AnyElement, String, String) = match item {
+        let address = |url: &str| {
+            let (host, path) = crate::shell::split_url(url);
+            format!("{host}{path}")
+        };
+        let (lead, title, address, source): (AnyElement, String, String, String) = match item {
             Item::Tab(page) => (
                 crate::favicons::render(page.icon.as_ref(), ground, size::ICON),
                 page.title.clone(),
-                crate::shell::split_url(&page.url).0,
+                address(&page.url),
+                "Tab".into(),
             ),
             Item::Library(page, section) => (
-                crate::ui::icon(icons::CLOCK, theme.ink_3).into_any_element(),
+                crate::favicons::render(page.icon.as_ref(), ground, size::ICON),
                 page.title.clone(),
+                address(&page.url),
                 (*section).to_owned(),
             ),
             Item::File => (
                 crate::ui::icon(icons::FILE, theme.ink_3).into_any_element(),
                 "A file\u{2026}".to_owned(),
                 String::new(),
+                "Ctrl U".into(),
             ),
             Item::AllOfToday(tabs) => (
                 crate::ui::icon(icons::SPACES, theme.ink_3).into_any_element(),
                 "All of Today".to_owned(),
+                String::new(),
                 format!("{} tabs", tabs.len()),
             ),
         };
@@ -224,17 +219,30 @@ impl ThreadView {
             .when(selected, |row| row.bg(theme.selected))
             .hover(|row| row.bg(theme.fill_hover))
             .child(lead)
-            .child(div().flex_1().min_w_0().truncate().child(title))
-            .when(!detail.is_empty(), |row| {
-                row.child(
-                    div()
-                        .max_w(px(160.))
-                        .truncate()
-                        .caption()
-                        .text_color(theme.ink_3)
-                        .child(detail),
-                )
-            })
+            .child(
+                div()
+                    .flex_none()
+                    .max_w(relative(0.45))
+                    .truncate()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .caption()
+                    .text_color(theme.ink_3)
+                    .child(address),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .caption()
+                    .text_color(theme.ink_3)
+                    .child(source),
+            )
             .on_click(cx.listener(move |this, _, window, cx| this.pick_mention(index, window, cx)))
             .into_any_element()
     }

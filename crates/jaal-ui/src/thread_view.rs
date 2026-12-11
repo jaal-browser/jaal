@@ -13,11 +13,13 @@ use gpui::{
     SharedString, Subscription, WeakEntity, Window, WindowHandle, div, prelude::*, px,
 };
 
+mod controls;
 mod conversation;
 mod mention;
 mod prompt_box;
 mod reply;
 mod rewind;
+mod slash;
 mod transcript;
 use jaal_engine::{Engine, NativeView, Placement, Tab, ViewOptions};
 use serde_json::{Value, json};
@@ -315,6 +317,10 @@ impl ThreadView {
             let selected = mention.selected;
             return self.pick_mention(selected, window, cx);
         }
+        if let Some(Menu::Slash(slash)) = &self.menu {
+            let selected = slash.selected;
+            return self.pick_slash(selected, window, cx);
+        }
         let input = self.prompt.read(cx);
         if self.menu.is_some() || !self.can_compose() || input.is_empty() {
             return;
@@ -348,12 +354,10 @@ impl ThreadView {
         self.request_error = None;
         self.thread.provider = self.pick.choice.provider.clone();
         self.sync_instances();
-        let effort = self.pick.effort(&self.instances);
         self.prompt.update(cx, |input, cx| input.set_text("", cx));
-        let thread = self.thread.clone();
-        let choice = self.pick.choice.clone();
+        let (thread, pick) = (self.thread.clone(), self.pick.clone());
         let _ = self.shell.update(cx, |shell, cx| {
-            shell.send_prompt(thread, text, attachments, (choice, effort), first, cx);
+            shell.send_prompt(thread, text, attachments, pick, first, cx);
         });
         cx.notify();
     }
@@ -385,7 +389,7 @@ fn trace(target: String) -> Option<AnyElement> {
 
 fn placeholder(started: bool, running: bool, provider: &str) -> &'static str {
     match (started, running, provider) {
-        (false, _, _) => "Ask anything. @ adds tabs, pages and files",
+        (false, _, _) => "Ask anything. @ tabs and pages, / commands",
         (true, true, "claude") => "Add a follow-up to the queue",
         (true, true, _) => "Steer the agent, or ask a follow-up",
         (true, false, _) => "Ask a follow-up",
@@ -393,55 +397,34 @@ fn placeholder(started: bool, running: bool, provider: &str) -> &'static str {
 }
 
 impl ThreadView {
-    fn render_path(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = &self.theme;
-        let step = || crate::ui::icon(crate::icons::CHEVRON, theme.ink_4).size(px(size::ICON - 4.));
+    /// The page's only chrome: a quiet close at the top right. The
+    /// thread's name is in the sidebar and the address field.
+    fn render_close(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let label = if !self.started {
+            "Close"
+        } else if self.can_reply {
+            "Close thread"
+        } else {
+            "Close"
+        };
         div()
-            .flex_none()
-            .h(px(size::ROW + space::S3))
-            .px(px(space::S5))
-            .flex()
-            .items_center()
-            .gap(px(space::S2))
-            .body()
-            .text_color(theme.ink_3)
-            .when(!self.context.space.is_empty(), |path| {
-                path.child(self.context.space.clone()).child(step())
-            })
-            .child("Threads")
-            .child(step())
+            .absolute()
+            .top(px(space::S2 + 2.))
+            .right(px(space::S3))
             .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .strong()
-                    .text_color(theme.ink)
-                    .child(if self.started {
-                        self.thread.title.clone()
-                    } else {
-                        "New thread".into()
+                ui::IconButton::new("close-ai-thread", icons::CLOSE, label, &self.theme).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        let (id, started) = (this.thread.id.clone(), this.started);
+                        let _ = this.shell.update(cx, |shell, cx| {
+                            if started {
+                                shell.shelve_thread(&id, cx);
+                            } else {
+                                shell.hide_thread(true, cx);
+                            }
+                        });
                     }),
+                ),
             )
-            .child(div().flex_1())
-            .when(self.started, |path| {
-                path.child(
-                    crate::ui::Button::ghost(
-                        "close-ai-thread",
-                        if self.can_reply {
-                            "Close thread"
-                        } else {
-                            "Close"
-                        },
-                        theme,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let id = this.thread.id.clone();
-                        let _ = this
-                            .shell
-                            .update(cx, |shell, cx| shell.shelve_thread(&id, cx));
-                    })),
-                )
-            })
     }
 
     fn render_hero(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -470,6 +453,21 @@ impl ThreadView {
             } else {
                 div().text_color(theme.ink_3).child("AI is off").into_any_element()
             })
+            .when(self.can_compose(), |hero| {
+                hero.child(
+                    div()
+                        .mt(px(space::S2))
+                        .flex()
+                        .items_center()
+                        .gap(px(space::S1))
+                        .caption()
+                        .text_color(theme.ink_3)
+                        .child(ui::keycap("Enter", theme))
+                        .child("sends \u{b7}")
+                        .child(ui::keycap("Shift Enter", theme))
+                        .child("new line"),
+                )
+            })
             .children(self.request_error.clone().map(|error| {
                 div().mt(px(space::S3)).text_color(theme.ink_2).child(error)
             }))
@@ -496,12 +494,12 @@ impl Render for ThreadView {
                 cx.listener(|this, _: &prompt_input::Down, _, cx| this.move_mention(true, cx)),
             )
             .on_key_down(cx.listener(Self::page_key))
-            .child(crate::overlay::body("ai-thread", 0., 0.))
-            .child(self.render_path(cx));
-        if self.started {
+            .child(crate::overlay::body("ai-thread", 0., 0.));
+        let page = if self.started {
             page.child(self.render_conversation(window, cx))
         } else {
             page.child(self.render_hero(window, cx))
-        }
+        };
+        page.child(self.render_close(cx))
     }
 }

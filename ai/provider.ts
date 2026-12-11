@@ -27,6 +27,8 @@ export interface ProviderDriver {
     model?: string;
     /** The provider's own reasoning effort ID, such as "high". Unset keeps the driver's pick. */
     effort?: string;
+    /** Codex's fast service tier, picked in the thread's model picker. */
+    fast?: boolean;
     browserMcpUrl?: string;
     smallJob?: boolean;
     /** Replaces a small job's tab-sorting instructions, such as for thread titles. */
@@ -54,6 +56,16 @@ export interface Model {
   new?: boolean;
 }
 
+/**
+ * A `/` command the thread's prompt box offers: the agent's own command,
+ * such as Codex's /compact, or a skill. The agent reads the typed `/name`.
+ */
+export interface Command {
+  name: string;
+  description: string;
+  kind: "command" | "skill";
+}
+
 export interface ProbeResult {
   status: Status;
   /** Who is signed in, such as "you@example.com · Plus". Never a token. */
@@ -61,6 +73,7 @@ export interface ProbeResult {
   /** Why it isn't usable, in words for the user. */
   detail?: string;
   models: Model[];
+  commands?: Command[];
 }
 
 /** One integration (T3's driver): how to run turns, check sign-in and sign in. */

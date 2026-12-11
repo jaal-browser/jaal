@@ -54,6 +54,7 @@ impl Shell {
             |choice| ModelPick {
                 choice,
                 effort: None,
+                fast: false,
             },
         );
         let thread = Thread {
@@ -78,11 +79,7 @@ impl Shell {
             })
             .collect();
         self.show_thread(thread.clone(), None, cx);
-        let effort = self
-            .providers
-            .as_ref()
-            .and_then(|list| pick.effort(&list.instances));
-        self.send_prompt(thread, prompt, attachments, (pick.choice, effort), true, cx);
+        self.send_prompt(thread, prompt, attachments, pick, true, cx);
     }
 
     pub fn reopen_thread(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -310,13 +307,20 @@ impl Shell {
                 .ai
                 .threads
                 .iter()
+                .filter(|thread| running.contains(&thread.id) && !thread.activity.running())
                 .filter(|thread| {
-                    running.contains(&thread.id) && thread.activity.status == "completed"
+                    thread.activity.status == "completed"
+                        || self
+                            .ai
+                            .queued
+                            .get(&thread.id)
+                            .is_some_and(|queued| queued.now)
                 })
                 .map(|thread| thread.id.clone())
                 .collect();
             // A stopped or failed turn leaves its queue for the thread page
-            // to put back in the box; a finished one sends it.
+            // to put back in the box; a finished one sends it, as does one
+            // stopped by "Send now".
             for id in finished {
                 if let Some(queued) = self.ai.queued.remove(&id) {
                     self.send_queued(&id, queued, cx);
@@ -330,6 +334,43 @@ impl Shell {
 
     pub(crate) fn take_queued(&mut self, id: &str) -> Option<crate::ai::Queued> {
         self.ai.queued.remove(id)
+    }
+
+    /// "Send now" on a queued follow-up: Claude takes nothing mid-turn, so
+    /// the turn stops and the queue goes as soon as it has.
+    pub(crate) fn send_queued_now(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(queued) = self.ai.queued.get_mut(id) else {
+            return;
+        };
+        queued.now = true;
+        log("ui: queued follow-up sent now");
+        self.send_ai(json!({ "method": "interrupt", "threadId": id }), cx);
+    }
+
+    pub(crate) fn remove_queued(&mut self, id: &str, index: usize, cx: &mut Context<Self>) {
+        self.take_queued_text(id, index, cx);
+    }
+
+    /// One queued follow-up out of the queue, for the box. The last one
+    /// takes the queue's pages with it.
+    pub(crate) fn take_queued_text(
+        &mut self,
+        id: &str,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<(String, Vec<Attachment>)> {
+        let queued = self.ai.queued.get_mut(id)?;
+        if index >= queued.texts.len() {
+            return None;
+        }
+        let text = queued.texts.remove(index);
+        let attachments = if queued.texts.is_empty() {
+            self.ai.queued.remove(id).map(|queued| queued.attachments)
+        } else {
+            None
+        };
+        self.update_thread(cx);
+        Some((text, attachments.unwrap_or_default()))
     }
 
     /// Holds a follow-up until the thread's Claude turn ends.
@@ -369,19 +410,8 @@ impl Shell {
             return;
         };
         let pick = queued.pick.unwrap_or_else(|| self.thread_pick(&thread));
-        let effort = self
-            .providers
-            .as_ref()
-            .and_then(|list| pick.effort(&list.instances));
         let text = queued.texts.join("\n\n");
-        self.send_prompt(
-            thread,
-            text,
-            queued.attachments,
-            (pick.choice, effort),
-            false,
-            cx,
-        );
+        self.send_prompt(thread, text, queued.attachments, pick, false, cx);
     }
 
     pub(super) fn update_thread(&self, cx: &mut Context<Self>) {

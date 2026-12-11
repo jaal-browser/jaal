@@ -48,7 +48,11 @@ impl Shell {
     pub(crate) fn thread_demo(&mut self, which: &str, cx: &mut Context<Self>) {
         let tabs: Vec<_> = self.tabs().iter().map(|row| row.tab).collect();
         let (from, asks) = which.split_once('-').unwrap_or(("thread", which));
-        if let (Some(&tab), "submit" | "long" | "signin" | "back" | "work") = (tabs.first(), asks) {
+        if let (
+            Some(&tab),
+            "submit" | "long" | "signin" | "back" | "work" | "download" | "upload",
+        ) = (tabs.first(), asks)
+        {
             return self.ask_demo(tab, from, asks, cx);
         }
         let [first, second, third, fourth, ..] = tabs[..] else {

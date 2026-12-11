@@ -10,7 +10,7 @@ use gpui::{PathBuilder, Rgba, SharedString, canvas, point, svg};
 
 use super::*;
 use crate::shell::sidebar_view::ROW;
-use crate::theme::{Theme, radius, size};
+use crate::theme::{Theme, radius, size, space};
 use crate::thread_browser_view::{TabWork, fixture_target};
 use crate::{icons, motion, ui};
 
@@ -20,7 +20,7 @@ const CHILD_GAP: f32 = 2.;
 const RAIL_INSET: f32 = 16.;
 const RAIL_TO_ROW: f32 = 9.;
 const RAIL_WIDTH: f32 = 1.5;
-const THREAD_ROW: &str = "thread-row";
+pub(super) const THREAD_ROW: &str = "thread-row";
 /// One turn of the spinner.
 const SPIN_TURN_MS: u128 = 900;
 /// How often the spinner steps. Each step draws the whole sidebar, so it
@@ -181,7 +181,9 @@ impl Shell {
     }
 
     /// The thread's row, then its tabs on the rail and the tabs the user put
-    /// with it. Folded, only the row shows, with a count of the tabs.
+    /// with it. Folded, only the row shows, with a count of the tabs. An
+    /// outside agent's session is a plate with its tabs in it and no rail,
+    /// since there is no thread page for them to hang off.
     pub(super) fn thread_group(
         &self,
         thread: &Thread,
@@ -197,6 +199,7 @@ impl Shell {
         let full = CHILD_GAP + rail_height(agents.len()) + owned.len() as f32 * ROW;
         // The body is the same element folding or not, so the rows in it keep
         // their ids and their own animations.
+        let outside = thread.provider == "outside";
         let body = (tabs > 0 && (!collapsed || open.is_some())).then(|| {
             div()
                 .flex()
@@ -206,7 +209,12 @@ impl Shell {
                     body.overflow_hidden().h(px(full * open)).opacity(open)
                 })
                 .when(!agents.is_empty(), |body| {
-                    body.child(rail(&self.theme).children(agents))
+                    let column = if outside {
+                        div().px(px(space::S1)).flex().flex_col().gap(px(CHILD_GAP))
+                    } else {
+                        rail(&self.theme)
+                    };
+                    body.child(column.children(agents))
                 })
                 .when(!owned.is_empty(), |body| {
                     body.child(div().pl(px(12.)).children(owned))
@@ -216,9 +224,27 @@ impl Shell {
             .flex()
             .flex_col()
             .pb(px(CHILD_GAP))
-            .child(self.thread_row(thread, tabs, collapsed, cx))
+            .map(|group| {
+                if outside {
+                    group
+                        .rounded(px(radius::MEDIUM + 2.))
+                        .bg(self.theme.fill)
+                        .when(tabs > 0 && !collapsed, |group| group.pb(px(space::S1)))
+                        .child(self.outside_header(thread, tabs, collapsed, cx))
+                } else {
+                    group.child(self.thread_row(thread, tabs, collapsed, cx))
+                }
+            })
             .children(body)
             .into_any_element()
+    }
+
+    pub(super) fn status_mark(&self, thread: &str) -> Option<AnyElement> {
+        match self.thread_status(thread) {
+            Status::NeedsYou => Some(ui::needs_you(&self.theme).into_any_element()),
+            Status::Working => Some(spinner(&self.theme)),
+            Status::Idle => None,
+        }
     }
 
     fn thread_row(
@@ -234,11 +260,7 @@ impl Shell {
             .selected_thread
             .as_ref()
             .is_some_and(|selected| selected.id == id);
-        let status = match self.thread_status(&id) {
-            Status::NeedsYou => Some(ui::needs_you(theme).into_any_element()),
-            Status::Working => Some(spinner(theme)),
-            Status::Idle => None,
-        };
+        let status = self.status_mark(&id);
         let (raised, shadow, hover) = (theme.raised, theme.raised_shadow.clone(), theme.fill_hover);
         div()
             .id(SharedString::from(format!("ai-thread-row-{id}")))
@@ -257,7 +279,7 @@ impl Shell {
             .when(!selected, |row| row.hover(move |row| row.bg(hover)))
             .children(fixture_target("thread"))
             .children(crate::overlay::trace_ai_off_target("sidebar thread"))
-            .child(thread_mark(&thread.provider, theme))
+            .child(crate::agent_bar::mark(&thread.provider, theme))
             .child(
                 div()
                     .flex_1()
@@ -275,7 +297,7 @@ impl Shell {
 
     /// The chevron that folds the group, or the count of its tabs while it is
     /// folded; hovering the row shows the chevron in the count's place.
-    fn thread_tabs_toggle(
+    pub(super) fn thread_tabs_toggle(
         &self,
         thread: &str,
         tabs: usize,
@@ -398,11 +420,13 @@ impl Shell {
             (place.unwrap_or(usize::MAX), tab_element_id(work.tab))
         });
         let here = self.agent_here(&thread.id, &tabs);
+        let railed = thread.provider != "outside";
         let who: SharedString = self.model_short_name(thread).into();
         tabs.into_iter()
             .map(|work| {
-                let who = (here == Some(work.tab)).then(|| who.clone());
-                self.agent_tab_row(&thread.id, work, who, cx)
+                // An outside session's plate already says whose tabs they are.
+                let who = (railed && here == Some(work.tab)).then(|| who.clone());
+                self.agent_tab_row(&thread.id, work, who, railed, cx)
             })
             .collect()
     }
@@ -466,6 +490,7 @@ impl Shell {
         thread: &str,
         work: TabWork,
         who: Option<SharedString>,
+        railed: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = &self.theme;
@@ -477,6 +502,8 @@ impl Shell {
         let waits = work.sign_in.is_some() || !work.approvals.is_empty();
         let status = (work.paused && !waits).then_some("You took over");
         let hover = theme.fill_hover;
+        let on = self.agent_tab_in_view(tab);
+        let (raised, shadow) = (theme.raised, theme.raised_shadow.clone());
         div()
             .id(SharedString::from(format!(
                 "agent-tab-{}",
@@ -499,8 +526,11 @@ impl Shell {
             } else {
                 theme.ink_2
             })
-            .hover(move |row| row.bg(hover))
-            .child(elbow(theme))
+            .when(on, |row| {
+                row.bg(raised).shadow(shadow).text_color(theme.ink)
+            })
+            .when(!on, |row| row.hover(move |row| row.bg(hover)))
+            .when(railed, |row| row.child(elbow(theme)))
             .child(self.agent_favicon(&work, who.is_some()))
             .child(div().flex_1().min_w_0().truncate().child(work.title))
             .children(status.map(|status| {
@@ -635,20 +665,6 @@ fn spinner(theme: &Theme) -> AnyElement {
         (now % SPIN_TURN_MS) as f32 / SPIN_TURN_MS as f32
     };
     ring(theme.line, theme.ink_2, turn).into_any_element()
-}
-
-/// The lab's logo for Codex and Claude. An outside agent or a test provider
-/// has no lab jaal knows, and wears the AI mark.
-fn thread_mark(provider: &str, theme: &Theme) -> AnyElement {
-    match provider {
-        "claude" | "codex" => ai::model_menu::logo(provider, theme.dark, size::ICON),
-        _ => svg()
-            .path(icons::SPARKLE)
-            .size(px(size::ICON))
-            .flex_none()
-            .text_color(theme.ink_2)
-            .into_any_element(),
-    }
 }
 
 fn ring(track: Rgba, arc: Rgba, turn: f32) -> impl IntoElement {

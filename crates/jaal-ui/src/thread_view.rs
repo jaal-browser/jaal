@@ -292,19 +292,10 @@ impl ThreadView {
         self.transcript.status == "running"
     }
 
-    /// An outside agent's session takes no follow-ups; it talks over MCP.
-    fn outside(&self) -> bool {
-        self.thread.provider == "outside"
-    }
-
     /// Nothing to run a prompt on: the accounts are known and none is
     /// signed in.
     fn needs_account(&self) -> bool {
         self.context.accounts_known && self.instances.is_empty()
-    }
-
-    fn can_compose(&self) -> bool {
-        self.can_reply && !self.outside()
     }
 
     fn page_bg(&self) -> Rgba {
@@ -337,7 +328,7 @@ impl ThreadView {
             return;
         }
         let input = self.prompt.read(cx);
-        if self.menu.is_some() || !self.can_compose() || input.is_empty() {
+        if self.menu.is_some() || !self.can_reply || input.is_empty() {
             return;
         }
         let text = input.plain_text().trim().to_owned();
@@ -463,12 +454,12 @@ impl ThreadView {
                     .text_color(theme.ink_2)
                     .child("The agent works in its own tabs under this thread and asks before it sends or buys anything."),
             )
-            .child(if self.can_compose() {
+            .child(if self.can_reply {
                 self.render_prompt_box(true, cx)
             } else {
                 div().text_color(theme.ink_3).child("AI is off").into_any_element()
             })
-            .when(self.can_compose(), |hero| {
+            .when(self.can_reply, |hero| {
                 hero.child(
                     div()
                         .mt(px(space::S2))

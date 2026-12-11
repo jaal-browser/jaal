@@ -3,6 +3,7 @@ pub(super) mod agent_rows;
 pub(super) mod asks;
 #[cfg(feature = "mock")]
 mod demo;
+mod outside_rows;
 mod prompt;
 use std::time::Duration;
 
@@ -92,6 +93,16 @@ impl Shell {
             .cloned()
         {
             self.set_active_space(thread.space, false, cx);
+            if thread.provider == "outside" {
+                let mut tabs = self.thread_browser.tabs.iter();
+                let tab = tabs
+                    .find(|(_, owned)| owned.thread == id)
+                    .map(|(tab, _)| *tab);
+                if let Some(tab) = tab {
+                    self.activate_tab(tab, cx);
+                }
+                return;
+            }
             if thread.closed && self.settings.ai.threads_on() {
                 self.send_ai(
                     json!({ "method": "shelve", "threadId": id, "closed": false }),
@@ -161,7 +172,7 @@ impl Shell {
             self.check_providers(cx);
         }
         // The thread's card asks instead of the picker over the page.
-        self.sync_vault_picker(cx);
+        self.sync_over_tabs(cx);
         let shell = cx.entity().downgrade();
         let opening = Opening {
             started: prefill.is_none(),
@@ -216,7 +227,7 @@ impl Shell {
         if let Some(view) = self.thread_view.take() {
             view.close(self.engine, self.engine_window, cx);
         }
-        self.sync_vault_picker(cx);
+        self.sync_over_tabs(cx);
         if refocus_page {
             self.refocus_page(cx);
         }
@@ -438,6 +449,9 @@ impl Shell {
     }
 
     pub(super) fn update_thread(&self, cx: &mut Context<Self>) {
+        // What the thread says changed for its tabs too.
+        let shell = cx.entity();
+        cx.defer(move |cx| shell.update(cx, Self::sync_over_tabs));
         if let (Some(view), Some(thread)) = (&self.thread_view, &self.selected_thread) {
             self.take_ask_pictures(&thread.id, cx);
             let mut transcript = self.ai.transcript(&thread.id);
@@ -551,6 +565,16 @@ impl Shell {
             .threads
             .iter()
             .filter(|thread| !thread.closed && thread.space == self.layout.active_space)
+            // An outside session is its tabs; one that ended has none.
+            .filter(|thread| {
+                thread.provider != "outside"
+                    || self.browser_run_going(&thread.id)
+                    || self
+                        .thread_browser
+                        .tabs
+                        .values()
+                        .any(|tab| tab.thread == thread.id)
+            })
             .map(|thread| {
                 let owned: Vec<_> = self
                     .owned_thread_tabs(thread)

@@ -309,10 +309,11 @@ One `run` call can fill a form, walk five result pages and return three lines. T
 Mockup: [live view](design/proposals/2026-12-07-ai-v2/live-view.html), with four states: the agent driving, the last steps, the user driving, and the live card on the thread page. Screenshots in both themes are in `design/proposals/2026-12-07-ai-v2/shots/`.
 
 - **Sidebar.** The thread row shows the spinner and the step title. The tab being driven shows a small moving mark on its icon. A space with a waiting run gets a dot on its icon.
-- **The agent bar.** A 32 px bar docked in jaal's chrome, above the page: thread title, step title and step count on the left, Take over and Stop on the right. A click on the step opens the last five steps.
-  - It sits outside the page, so it never covers the site's own header or a control the agent needs. A floating pill did both. A pill that moves out of the way also moves Stop away from where the user reaches for it.
-  - The page area gets 40 px shorter while the bar shows. jaal resizes the page once, before the turn's first action on a visible tab, and once more when the turn ends. The bar stays through a takeover, so the page doesn't resize between actions.
-- **In the tab.** GPUI draws the bar in the strip above the page and the edge in the frame around it. The engine draws the cursor and highlight in a click-through layer above the page, because it sends the input and knows the element's box at that moment. Nothing is injected into the page, so a site can't read, move or fake it. Details are in the [A4c spec](design/2026-12-08/a4c-live-view.md).
+- **The agent bar.** A 44 px bar under the page: who works in the tab, the step, Take over and Stop.
+  - It sits outside the page, so it never covers a control the agent or the user needs. A floating pill did, and one that moves out of the way also moves Stop away from where the user reaches for it.
+  - The page gets 44 px shorter while the bar shows. The bar stays through a question and a takeover, so the page doesn't resize between actions.
+- **Questions.** An approval or a sign-in opens in the thread, under the step that stopped, and over the tab it is about (decided 2026-12-11). It never takes the prompt box's place. Words typed in the prompt box while it waits mean no, and tell the agent what to do instead. [Mockup](design/2026-12-11/asks.html?state=a-submit).
+- **In the tab.** GPUI draws the bar in the strip under the page and the edge in the frame around it. The engine draws the cursor and highlight in a click-through layer above the page, because it sends the input and knows the element's box at that moment. Nothing is injected into the page, so a site can't read, move or fake it. Details are in the [A4c spec](design/2026-12-08/a4c-live-view.md).
   - A 2 px accent edge around the page while an agent holds the lease.
   - The agent's cursor, tagged with the model's short name, or the client's name for an outside agent. It glides to each target in 200 ms and shows a ripple on click.
   - A highlight on the element being used, for 600 ms. Filled text appears at once. There is no fake typing.

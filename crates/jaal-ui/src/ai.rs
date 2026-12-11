@@ -294,6 +294,8 @@ impl Ai {
         self.threads
             .iter()
             .filter(|thread| thread.closed || !threads_on)
+            // An outside session has no page to open.
+            .filter(|thread| thread.provider != "outside")
             .cloned()
             .collect()
     }

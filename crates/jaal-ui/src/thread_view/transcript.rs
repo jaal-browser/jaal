@@ -314,25 +314,14 @@ impl ThreadView {
             .flex()
             .flex_col()
             .gap(px(space::S4))
-            .child(if self.outside() {
-                div()
-                    .caption()
-                    .text_color(theme.ink_3)
-                    .child(started_by(
-                        &turn.prompt,
-                        turn.started,
-                        crate::library::local_offset(),
-                    ))
-                    .into_any_element()
-            } else {
+            .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(space::S1 + 2.))
                     .child(self.prompt_bubble(&id, &turn.prompt, &pages))
-                    .children(self.prompt_caption(turn))
-                    .into_any_element()
-            })
+                    .children(self.prompt_caption(turn)),
+            )
             .children(turn.steers.iter().enumerate().map(|(steer, text)| {
                 self.prompt_bubble(&format!("{id}-steer-{steer}"), text, &[])
             }));
@@ -472,7 +461,7 @@ impl ThreadView {
                 .body()
                 .text_color(theme.ink_2)
                 .child(div().min_w_0().child(words))
-                .when(last && self.can_compose(), |line| {
+                .when(last && self.can_reply, |line| {
                     line.child(
                         Button::ghost(SharedString::from(format!("{id}-retry")), "Retry", theme)
                             .icon(icons::RELOAD)
@@ -483,35 +472,5 @@ impl ThreadView {
                 })
                 .into_any_element(),
         )
-    }
-}
-
-/// The quiet first line of an outside session. Its prompt is the session
-/// title, "{agent} session", which the agent never said to the user.
-fn started_by(prompt: &str, started: i64, offset: i64) -> String {
-    let agent = prompt.strip_suffix(" session").unwrap_or(prompt);
-    if started > 0 {
-        format!(
-            "Started by {agent} · {}",
-            crate::library::clock_12(started / 1000, offset)
-        )
-    } else {
-        format!("Started by {agent}")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn outside_sessions_open_with_who_started_them_and_when() {
-        let three_forty_two_pm = (15 * 3600 + 42 * 60) * 1000;
-        assert_eq!(
-            super::started_by("jaal CLI session", three_forty_two_pm, 0),
-            "Started by jaal CLI · 3:42 PM"
-        );
-        assert_eq!(
-            super::started_by("Claude Code session", 0, 0),
-            "Started by Claude Code"
-        );
     }
 }

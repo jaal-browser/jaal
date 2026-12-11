@@ -55,7 +55,7 @@ impl ThreadView {
             return;
         };
         self.queued = None;
-        if !self.can_compose() {
+        if !self.can_reply {
             return;
         }
         let typed = self.prompt.read(cx).plain_text().trim().to_owned();
@@ -77,7 +77,7 @@ impl ThreadView {
     /// Retry: the failed turn's prompt again, with the tabs it had that are
     /// still open.
     pub(super) fn follow_up(&mut self, text: String, tabs: Vec<Tab>, cx: &mut Context<Self>) {
-        if !self.can_compose() {
+        if !self.can_reply {
             return;
         }
         let attachments = tabs
@@ -188,11 +188,9 @@ impl ThreadView {
         lanes
     }
 
-    /// Instead of the prompt box while AI is off, or under an outside
-    /// agent's session, which the user can only stop.
-    fn read_only_footer(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// Instead of the prompt box while AI is off.
+    fn read_only_footer(&self) -> AnyElement {
         let theme = &self.theme;
-        let outside = self.can_reply && self.outside();
         div()
             .flex_none()
             .w_full()
@@ -211,25 +209,14 @@ impl ThreadView {
                     .bg(theme.fill)
                     .body()
                     .text_color(theme.ink_2)
-                    .child(div().flex_1().min_w_0().child(if outside {
-                        "An outside agent runs this thread"
-                    } else {
-                        "AI is off"
-                    }))
-                    .when(outside && self.running(), |footer| {
-                        footer.child(
-                            Button::secondary("stop-outside", "Stop", theme)
-                                .icon(icons::STOP)
-                                .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
-                        )
-                    }),
+                    .child("AI is off"),
             )
             .into_any_element()
     }
 
     fn render_footer(&self, cx: &mut Context<Self>) -> AnyElement {
-        if !self.can_compose() {
-            return self.read_only_footer(cx);
+        if !self.can_reply {
+            return self.read_only_footer();
         }
         div()
             .flex_none()

@@ -94,7 +94,7 @@ impl Shell {
             .left(px(left))
             .right(px(right))
             .top(frame)
-            .bottom(frame)
+            .bottom(frame + px(self.agent_bar_room() as f32))
             .flex()
             .flex_col()
             .items_center()

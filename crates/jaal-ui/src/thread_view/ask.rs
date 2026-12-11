@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use gpui::AnimationExt;
 
 use super::*;
-use crate::ask::{self, Answer, Around, Ask, Choose, Waiting};
+use crate::ask::{self, Answer, Around, Ask, Choose, Place, Waiting};
 
 /// Ctrl+Enter right after a question appears was meant for the prompt.
 const SETTLE: Duration = Duration::from_millis(600);
@@ -112,7 +112,11 @@ impl ThreadView {
         let around = Around {
             who: self.who.clone(),
             count,
-            narrow: self.narrow(),
+            place: if self.narrow() {
+                Place::NarrowThread
+            } else {
+                Place::Thread
+            },
             all_facts: self.asking.opened.as_ref() == Some(&first.id),
             on_more: Rc::new(move |_, cx| {
                 let _ = view.update(cx, |this, cx| {

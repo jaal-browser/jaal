@@ -5,7 +5,8 @@
 //! working thread and the fourth for the waiting one.
 //!
 //! `submit`, `long`, `signin` or `back` with `JAAL_MOCK_AI=1` and one tab
-//! put that question in the study room thread's prompt box.
+//! put that question in the study room thread. `tab-` before one, or
+//! `tab-work`, stays on the tab, and `outside-` has Claude Code drive it.
 
 use gpui::Context;
 use serde_json::json;
@@ -46,8 +47,9 @@ const OLIN_PAGE: &[u8] = include_bytes!("../../../../../docs/design/2026-12-11/o
 impl Shell {
     pub(crate) fn thread_demo(&mut self, which: &str, cx: &mut Context<Self>) {
         let tabs: Vec<_> = self.tabs().iter().map(|row| row.tab).collect();
-        if let (Some(&tab), "submit" | "long" | "signin" | "back") = (tabs.first(), which) {
-            return self.ask_demo(tab, which, cx);
+        let (from, asks) = which.split_once('-').unwrap_or(("thread", which));
+        if let (Some(&tab), "submit" | "long" | "signin" | "back" | "work") = (tabs.first(), asks) {
+            return self.ask_demo(tab, from, asks, cx);
         }
         let [first, second, third, fourth, ..] = tabs[..] else {
             log("ui: thread demo: needs four tabs");
@@ -90,9 +92,35 @@ impl Shell {
         cx.notify();
     }
 
-    fn ask_demo(&mut self, tab: jaal_engine::Tab, which: &str, cx: &mut Context<Self>) {
+    fn ask_demo(&mut self, tab: jaal_engine::Tab, from: &str, which: &str, cx: &mut Context<Self>) {
         let site = "https://library.olin.edu/";
-        let thread = crate::ai::demo::ROOM;
+        let mut thread = crate::ai::demo::ROOM;
+        if from == "outside" {
+            thread = "demo-outside";
+            for (id, title) in [
+                (thread, "Claude Code session"),
+                ("demo-landing", "Check the landing page"),
+            ] {
+                self.ai.threads.push(crate::ai::Thread {
+                    id: id.into(),
+                    space: self.layout.active_space,
+                    title: title.into(),
+                    provider: "outside".into(),
+                    ..Default::default()
+                });
+            }
+            for slot in 1..=4 {
+                let mut other = AgentTab::new("landing-1".into(), "demo-landing".into());
+                other.page = Some(("https://github.com/".into(), format!("Preview {slot}")));
+                let handle = jaal_engine::sys::jaal_handle {
+                    slot: 9000 + slot,
+                    generation: 1,
+                };
+                let other_tab = jaal_engine::Tab::from_raw(handle);
+                self.thread_browser.tabs.insert(other_tab, other);
+            }
+            self.toggle_thread_tabs("demo-landing", cx);
+        }
         if let Some(icon) = crate::favicons::decode(OLIN_ICON) {
             self.favicons.remember_tab(site, icon);
         }
@@ -121,6 +149,7 @@ impl Shell {
                 });
             }
             "back" => agent.paused = true,
+            "work" => {}
             _ => {
                 let mut fields = vec![
                     json!({ "name": "room", "value": "204, 6 seats, whiteboard" }),
@@ -149,7 +178,12 @@ impl Shell {
             }
         }
         self.thread_browser.tabs.insert(tab, agent);
-        self.reopen_thread(thread, cx);
+        if from == "thread" {
+            self.reopen_thread(thread, cx);
+        } else {
+            self.activate_tab(tab, cx);
+            self.sync_over_tabs(cx);
+        }
         log(&format!("ui: thread demo {which}"));
         cx.notify();
     }

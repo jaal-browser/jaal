@@ -82,10 +82,13 @@ impl Shell {
         } else {
             self.menu_reach
         };
+        let bar = self.agent_bar_room();
+        let foot = PAGE_FRAME + bar;
         let right = self.layout.sidebar_right;
         if self.layout_mode == Some(mode)
             && self.applied_width == width
             && self.applied_reach == reach
+            && self.thread_browser.over.room == bar
             && self.applied_right == right
         {
             // The same layout in a resized window.
@@ -94,6 +97,7 @@ impl Shell {
         }
         self.applied_right = right;
         self.applied_reach = reach;
+        self.thread_browser.over.room = bar;
         if self.layout_mode != Some(mode) {
             log(&format!("ui: layout {mode:?}"));
         }
@@ -111,9 +115,9 @@ impl Shell {
             LayoutMode::SidebarAndPage => (
                 ViewOptions::opaque(sidebar(width.max(reach))),
                 if right {
-                    Placement::inset(PAGE_FRAME, PAGE_FRAME, width, PAGE_FRAME)
+                    Placement::inset(PAGE_FRAME, PAGE_FRAME, width, foot)
                 } else {
-                    Placement::inset(width, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME)
+                    Placement::inset(width, PAGE_FRAME, PAGE_FRAME, foot)
                 },
             ),
             LayoutMode::PageAlone => (
@@ -125,13 +129,13 @@ impl Shell {
             ),
             LayoutMode::SidebarHidden => (
                 ViewOptions::opaque(sidebar(EDGE)),
-                Placement::inset(PAGE_FRAME, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
+                Placement::inset(PAGE_FRAME, PAGE_FRAME, PAGE_FRAME, foot),
             ),
             // Over the page, with room for its shadow: the view's clear
             // pixels show the page through.
             LayoutMode::SidebarOut => (
                 ViewOptions::opaque(sidebar((width + SLIDE_SHADOW).max(reach))),
-                Placement::inset(PAGE_FRAME, PAGE_FRAME, PAGE_FRAME, PAGE_FRAME),
+                Placement::inset(PAGE_FRAME, PAGE_FRAME, PAGE_FRAME, foot),
             ),
         };
         if !self.shared_overlay {

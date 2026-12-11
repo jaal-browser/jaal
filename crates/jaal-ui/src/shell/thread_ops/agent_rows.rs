@@ -472,10 +472,10 @@ impl Shell {
         let tab = work.tab;
         let thread = thread.to_owned();
         // A tab waiting on an approval or a sign-in wears the thread row's
-        // needs-you mark: words there would leave the title a few letters,
-        // and the thread page says what it waits for.
+        // needs-you mark, and one the user took over has Give back: more
+        // words would leave the title a few letters.
         let waits = work.sign_in.is_some() || !work.approvals.is_empty();
-        let status = (work.paused && !waits).then_some("You took over");
+        let who_shows = !work.paused && !waits;
         let hover = theme.fill_hover;
         div()
             .id(SharedString::from(format!(
@@ -503,17 +503,8 @@ impl Shell {
             .child(elbow(theme))
             .child(self.agent_favicon(&work, who.is_some()))
             .child(div().flex_1().min_w_0().truncate().child(work.title))
-            .children(status.map(|status| {
-                div()
-                    .flex_shrink()
-                    .min_w_0()
-                    .max_w(gpui::relative(0.5))
-                    .truncate()
-                    .text_color(theme.ink_3)
-                    .child(status)
-            }))
             .when(waits, |row| row.child(ui::needs_you(theme)))
-            .children(who.filter(|_| status.is_none() && !waits).map(|who| {
+            .children(who.filter(|_| who_shows).map(|who| {
                 div()
                     .flex_none()
                     .badge_text()

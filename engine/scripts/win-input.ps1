@@ -13,6 +13,7 @@
 #                                          the inactive two minimize and restore
 #                                          without activating any window
 #   win-input.ps1 postclickseries <hwnd> <clickhwnd> <x> <y> <prefix> <n>   click, then n frames of hwnd
+#   win-input.ps1 postdragseries <hwnd> <x1,y1> <x2,y2> <prefix> <n> <hold-ms>   drag, filmed in n frames; up hold-ms after the moves (-1 keeps it down)
 #   win-input.ps1 state <hwnd>             -> minimized, maximized or normal
 #   win-input.ps1 foreground               -> the foreground window's handle
 #   win-input.ps1 workheight               -> the primary display's work area
@@ -623,6 +624,53 @@ public static class JaalMonitor {
       $bmp.Save("$B-$i.png"); $bmp.Dispose()
       Start-Sleep -Milliseconds ([int]$D)
     }
+  }
+  "postdragseries" {
+    # A drag filmed: press at B ("x,y" in client pixels), move in 12 steps
+    # to C ("x,y") with the button held, one step per frame, and take E
+    # pictures of window A as fast as it can, as D-0.png, D-1.png... The
+    # button goes up F ms after the last step; F of -1 keeps it held.
+    # Prints each frame's time in ms and "up" where the button went up.
+    $h = [IntPtr][long]$A
+    $from = $B.Split(",") | ForEach-Object { [int]$_ }
+    $to = $C.Split(",") | ForEach-Object { [int]$_ }
+    $at = { param($x, $y) [IntPtr](([int]$y -shl 16) -bor ([int]$x -band 0xFFFF)) }
+    [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]0, (& $at $from[0] $from[1]))
+    [void][JaalWin]::PostMessageW($h, 0x0201, [IntPtr]1, (& $at $from[0] $from[1]))
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $times = @()
+    $frames = New-Object System.Collections.Generic.List[System.Drawing.Bitmap]
+    $still = $null
+    for ($i = 0; $i -lt [int]$E; $i++) {
+      if ($i -ge 1 -and $i -le 12) {
+        $x = $from[0] + ($to[0] - $from[0]) * $i / 12
+        $y = $from[1] + ($to[1] - $from[1]) * $i / 12
+        [void][JaalWin]::PostMessageW($h, 0x0200, [IntPtr]1, (& $at $x $y))  # WM_MOUSEMOVE, MK_LBUTTON
+        if ($i -eq 12) { $still = $clock.ElapsedMilliseconds }
+      }
+      if ($null -ne $still -and [int]$F -ge 0 -and $clock.ElapsedMilliseconds - $still -ge [int]$F) {
+        [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, (& $at $to[0] $to[1]))  # WM_LBUTTONUP
+        $times += "up"
+        $still = $null
+      }
+      $r = New-Object JaalWin+RECT
+      [void][JaalWin]::GetWindowRect($h, [ref]$r)
+      $bmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, $r.Right - $r.Left)), ([Math]::Max(1, $r.Bottom - $r.Top))
+      $g = [System.Drawing.Graphics]::FromImage($bmp)
+      $dc = $g.GetHdc()
+      [void][JaalWin]::PrintWindow($h, $dc, 2)
+      $g.ReleaseHdc($dc); $g.Dispose()
+      $times += $clock.ElapsedMilliseconds
+      # Saved after the drag: a PNG write per frame halves the frame rate.
+      $frames.Add($bmp)
+    }
+    if ($null -ne $still -and [int]$F -ge 0) {
+      # The frames ran out first: the button still goes up.
+      [void][JaalWin]::PostMessageW($h, 0x0202, [IntPtr]0, (& $at $to[0] $to[1]))
+      $times += "up"
+    }
+    for ($i = 0; $i -lt $frames.Count; $i++) { $frames[$i].Save("$D-$i.png"); $frames[$i].Dispose() }
+    $times -join " "
   }
   "postclickseries" {
     # Posts a click to window B at (C, D) in its client pixels, then takes

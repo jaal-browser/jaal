@@ -1,6 +1,7 @@
 mod dispatch;
 #[cfg(windows)]
 mod outside;
+mod over_tabs;
 #[path = "rewind_tools.rs"]
 mod rewind_tools;
 #[cfg(windows)]
@@ -32,8 +33,7 @@ pub(super) struct BrowserWork {
     pub(super) vault: crate::vault::Vault,
     /// The profile folder's name, which grants are tied to.
     pub(super) vault_profile: String,
-    /// The account picker over the sign-in field of this tab.
-    pub(super) picker: Option<(super::Hosted<crate::vault_view::VaultPicker>, Tab)>,
+    pub(super) over: over_tabs::OverTabs,
 }
 
 impl BrowserWork {
@@ -48,7 +48,7 @@ impl BrowserWork {
                 || "Default".into(),
                 |name| name.to_string_lossy().into_owned(),
             ),
-            picker: None,
+            over: Default::default(),
         }
     }
 }
@@ -128,6 +128,13 @@ impl Shell {
         self.thread_browser.tabs.contains_key(&tab)
     }
 
+    pub(super) fn browser_run_going(&self, thread: &str) -> bool {
+        self.thread_browser
+            .runs
+            .values()
+            .any(|run| run.thread == thread)
+    }
+
     pub(super) fn browser_thread_step(&self, thread: &str) -> Option<String> {
         self.thread_browser
             .runs
@@ -144,6 +151,16 @@ impl Shell {
         self.prepare_browser_for_window(request, None, cx)
     }
 
+    /// "Can browse the web" turned off mid-turn: the thread's runs refuse
+    /// further browser calls.
+    pub(super) fn stop_browsing(&mut self, thread: &str) {
+        for run in self.thread_browser.runs.values_mut() {
+            if run.thread == thread {
+                run.browser = false;
+            }
+        }
+    }
+
     pub(super) fn prepare_browser_for_window(
         &mut self,
         request: &mut Value,
@@ -155,7 +172,10 @@ impl Shell {
         }
         request["browserTools"] = json!(false);
         request["rewindTools"] = json!(false);
-        let browser = self.settings.ai.browser_use;
+        let browser = self.settings.ai.browser_use
+            && !request["threadId"]
+                .as_str()
+                .is_some_and(|thread| self.ai.browse_off.contains(thread));
         let rewind = outside.is_none() && self.rewind_ask_on();
         if !(browser || rewind) || !self.ai.available() {
             return None;

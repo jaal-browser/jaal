@@ -3,7 +3,7 @@
 //! them.
 
 use gpui::{
-    AnyElement, Context, Corner, FocusHandle, Window, anchored, deferred, div, prelude::*, px, svg,
+    AnyElement, Context, Corner, FocusHandle, Window, anchored, deferred, div, prelude::*, px,
 };
 
 use super::super::{SettingsView, trace};
@@ -88,12 +88,7 @@ impl SettingsView {
                         .text_color(theme.ink_3)
                         .child(format!("\u{b7} {effort}"))
                 }))
-                .child(
-                    svg()
-                        .path(icons::CHEVRON_DOWN)
-                        .size(px(size::ICON - 4.))
-                        .text_color(theme.ink_3),
-                )
+                .child(crate::ui::icon(icons::CHEVRON_DOWN, theme.ink_3).size(px(size::ICON - 4.)))
                 .children(trace("select-DefaultModel".into()))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.toggle_default_picker(open, window, cx);

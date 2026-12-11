@@ -296,8 +296,10 @@ export function actResult(before: Tree | undefined, after: Tree | undefined, out
   const header = [...outcomes, `settled: ${settled} · ${elapsed} ms`].join("\n");
   if (!after) return bounded([], 500, header);
   const id = nonce();
-  const lines = pageLines(after, false);
-  const prior = before && pageLines(before, false);
+  // The diff includes text, so a status message an action shows ("Saved")
+  // reaches the model. A whole-page reply stays interactive.
+  const lines = pageLines(after, true);
+  const prior = before && pageLines(before, true);
   const previous = new Map(prior?.map(line => [line.ref, line.text]));
   const currentRefs = new Set(lines.map(line => line.ref));
   const priorOrder = prior?.filter(line => currentRefs.has(line.ref)).map(line => line.ref);
@@ -312,7 +314,7 @@ export function actResult(before: Tree | undefined, after: Tree | undefined, out
   for (const ref of previous.keys()) diff.push("- " + ref);
   const title = JSON.stringify(clip(clean(root(after)?.name ?? ""), 80));
   const url = after.url ? " " + JSON.stringify(clip(clean(after.url), 160)) : "";
-  const full = [`page ${title}${url}`, ...lines.map(line => line.text)];
+  const full = [`page ${title}${url}`, ...pageLines(after, false).map(line => line.text)];
   const navigated = before && root(before)?.ref !== root(after)?.ref;
   const replace = !before || navigated || reordered || tokens(diff.join("\n")) > tokens(full.join("\n"));
   const label = replace ? `\nsnapshot${navigated ? " · navigated" : ""}` : "";

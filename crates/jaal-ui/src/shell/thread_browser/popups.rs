@@ -1,17 +1,16 @@
 use super::*;
 
 impl Shell {
-    /// The thread tab that opened a new tab at `index`. Chrome puts a link's
-    /// new tab right after its opener, and the engine doesn't say who opened
-    /// it, so this needs both: the tab just before `index` is mid-`act`, and
-    /// it is the only one.
-    fn agent_opener(&self, index: usize) -> Option<Tab> {
-        let mut acting = self.thread_browser.tabs.iter().filter(|(tab, owned)| {
+    /// The thread tab that opened a new tab. The engine doesn't say who
+    /// opened it, and Chrome's index for it doesn't help: agent tabs move to
+    /// the top of the strip. So it is the agent tab mid-`act`, when exactly
+    /// one is. Tabs jaal opens itself never get here (`openers.ours`).
+    fn agent_opener(&self) -> Option<Tab> {
+        let mut acting = self.thread_browser.tabs.iter().filter(|(_, owned)| {
             owned
                 .active
                 .as_ref()
                 .is_some_and(|frame| frame["call"]["method"] == "act")
-                && self.strip.iter().position(|other| other == *tab) == index.checked_sub(1)
         });
         let (tab, _) = acting.next()?;
         acting.next().is_none().then_some(*tab)
@@ -20,7 +19,7 @@ impl Shell {
     /// Puts a tab an agent's click opened under the agent's thread, so the
     /// agent can use it. The next reply to that run names it.
     pub(in crate::shell) fn adopt_agent_popup(&mut self, tab: Tab, index: usize) -> Option<Place> {
-        let opener = self.agent_opener(index)?;
+        let opener = self.agent_opener()?;
         let owned = self.thread_browser.tabs.get(&opener)?;
         let place @ Place::Thread { .. } = *self.places.get(&opener)? else {
             return None;

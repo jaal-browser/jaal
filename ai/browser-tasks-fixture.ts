@@ -9,11 +9,9 @@ type Call = (name: string, args: object) => Promise<string>;
 type Sites = { a: string; b: string };
 
 export function refOf(page: string, name: string, role?: string) {
-  const line = page.split("\n").find(line => {
-    const match = /^\s*(e\d+) (\S+) (".*?")/.exec(line);
-    return match && JSON.parse(match[3]) === name && (!role || match[2] === role);
-  });
-  const ref = line?.trim().split(" ", 1)[0];
+  // Snapshot lines, and diff lines that start with + or ~.
+  const ref = page.split("\n").map(line => /^[+~]?\s*(e\d+) (\S+) (".*?")/.exec(line))
+    .find(match => match && JSON.parse(match[3]) === name && (!role || match[2] === role))?.[1];
   if (!ref) throw new Error(`No ${role ?? "element"} named ${JSON.stringify(name)}`);
   return ref;
 }
@@ -104,7 +102,8 @@ const tasks: Record<string, (call: Call, sites: Sites) => Promise<void>> = {
   async "long-list"(call, { a }) {
     const opened = await call("open", { url: a + "/list" });
     const tab = tabOf(opened);
-    const list = refOf(opened, "Members", "list");
+    // A list of plain text only shows in a full snapshot.
+    const list = refOf(await call("snapshot", { tab, mode: "full" }), "Members", "list");
     for (let step = 0; step < 12; step++) {
       const found = await call("find", { tab, text: "Member 150" });
       if (found.includes("Member 150")) return;

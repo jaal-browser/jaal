@@ -277,3 +277,21 @@ test("a click that leads to another site replies with the new site's page", asyn
   expect(text).toContain("snapshot · navigated");
   expect(text).toContain('e8 heading "Partner documentation"');
 });
+
+test("an act's reply shows text the action changed, like a status message", async () => {
+  let saved = false;
+  const call = browserToolHandler(async request => {
+    if (request.method === "act") {
+      saved = true;
+      return { diffs: [{}] };
+    }
+    return { nodes: [
+      { ref: "e1", role: "main", name: "", children: ["e2", "e3"] },
+      { ref: "e2", role: "button", name: "Save settings" },
+      { ref: "e3", role: "paragraph", name: saved ? "Settings saved" : "" },
+    ] };
+  });
+  await call("snapshot", { title, tab });
+  const text = (await call("act", { title, tab, actions: [{ type: "click", ref: "e2" }] })).content[0]?.text ?? "";
+  expect(text).toContain('paragraph "Settings saved"');
+});

@@ -13,22 +13,36 @@ Every claim below is marked **fact** (read in shipped code, with the file and sy
 
 | Target | Version | What was read |
 |---|---|---|
-| Aside | 2.0.2650.118, arm64 Mac build from `releases.aside.com/dev-updater/Aside-2.0.2650.118-arm64.dmg` (aside.com's download link) | The app bundle's built-in agent extension, vault extension, daemon and the skill files the agent is given. Pretty-printed copies under `target/aside-dmg/pretty/` (gitignored) |
+| Aside | 2.0.2650.118, arm64 Mac build from `releases.aside.com/dev-updater/Aside-2.0.2650.118-arm64.dmg` (aside.com's download link), a fork of Chromium 159.0.8154.59 | The agent daemon (`daemon.mjs`, extracted from the Node single-executable `Aside Daemon.app/Contents/MacOS/aside-daemon`), the agent extension (`fjdhphbdlfjogobdofoaagnlnkoibdge`), the vault extension (`clcdgiameigmljcbkkcbjiljinmfkncl`), the bundled skills, and strings in `Aside Framework`. Pretty-printed copies under `target/aside-dmg/pretty/` (gitignored); `daemon:N` means line N of `pretty/daemon-w110/daemon.mjs` (prettier, width 110) |
 | Codex | `ChatGPT.app` 26.1029.61003 (bundle id `com.openai.codex`), browser plugin 26.1029.61003, ChatGPT Chrome extension 1.26.1130.10935 | The same pretty-printed copies the earlier teardown used: `browser-service.mjs`, `browser-client.mjs`, the Electron main process (`early-bootstrap-*.js`) and the extension's `background.js`. Line numbers are in copies pretty-printed with prettier 3 |
 | 1Password | Mac app 8.12.48 (`downloads.1password.com/mac/1Password-latest-aarch64.zip`), Chrome extension `aeblfdkhhhdcdjpifhhbdiojplfjncoa` 8.12.48.25 (Chrome Web Store CRX) | The extension's `background/background.js` pretty-printed with prettier 3.3.3, and strings in the native messaging host `1Password.app/Contents/Library/LoginItems/1Password Browser Helper.app/Contents/MacOS/1Password-BrowserSupport` |
 | jaal | `main` at `ff077f3` | `engine/src/jaal/browser_service.cc`, `vault.cc`, docs/ai.md sections 4 and 6, docs/engine.md "The vault" |
 
 ## The short answer
 
-- **Neither Aside nor Codex lets the model touch a secret.** Both give the model a call that names an item or describes the form, and a trusted component fills the page. Codex goes furthest: the user types or picks the credential in a ChatGPT form, OpenAI's server encrypts it to a one-use key the browser extension made, and only the extension can decrypt it. The model gets a status.
+- **Neither Aside nor Codex lets the model touch a saved secret on the main path.** Both give the model a call that names an item or describes the form, and a trusted component fills the page. Aside's one exception is Apple Passwords, which returns plaintext into the model's REPL (section 3). Codex goes furthest: the user types or picks the credential in a ChatGPT form, OpenAI's server encrypts it to a one-use key the browser extension made, and only the extension can decrypt it. The model gets a status.
 - **Codex redacts every credential-looking field in every read, fill or no fill.** Its snapshot script and its element wrapper return `"<redacted>"` for any input whose type, autocomplete, id, name, placeholder, aria-label or title matches a pattern that covers usernames, emails, phone numbers, one-time codes and passwords (policy `go`, `browser-service.mjs:26328`; applied in the accessibility snapshot at `:46206`, the injected page snapshot at `:49308`, the DOM listing at `:38897` and the element wrapper at `:53527`). jaal masks only while the vault's own fill is on the page, so a code the user types during a takeover, or one Chrome's dropdown or 1Password fills, reaches the model. That is the main engine fix this doc recommends.
+- **Aside fills saved logins without asking, by default.** The model lists vault items (title, username, sites, no secrets), picks one and calls `autofillItem`; the vault extension fills. The default `agentLoginDefault: 'allow'` fills any login whose saved site matches the page with no prompt (`daemon:288793`, `agentMayFill` at `:482557`). Cards and identities skip the site check. An approval, when the user turns it on, offers Once, This task or Always, each behind Touch ID.
 - **Aside drives 1Password's own page UI.** Its 1Password skill tells the agent to click the field, read 1Password's inline menu from the snapshot and click an item. When 1Password is locked, Aside fills the 1Password account password it stored itself into the extension's unlock page. jaal's plan already rejects this.
 - **1Password ships an agent API, but jaal can't use it yet.** The extension installs `api.agenticMode.v1` and `api.agenticAutofill.v1` on its service worker only behind server-side pre-registration flags. A second, message-based API answers only three hard-coded extension ids. Its desktop link checks the browser's code signature and accepts an unknown browser only from the user's approval list.
-- **Both stop at the same places.** Passkeys, 2FA codes the vault can't produce, CAPTCHAs and account creation go to the user, who takes over the tab and gives it back.
+- **They stop at similar places.** Passkeys on the user's device, 2FA codes the vault can't produce and account creation (Codex) go to the user, who takes over the tab and replies. CAPTCHAs differ: Codex's policy confirms before solving one; Aside's system prompt says "solve it before retrying" and gives the model a `captcha` helper, while its secure-form skill says to hand CAPTCHAs over.
+- **Neither has hard confirmation gates for sends, purchases or deletes.** Both put them in prompt text. Aside's "final confirm" setting is off by default and its prompt says "The user gets very frustrated when you stop and ask for confirmation". jaal's engine-held approvals are stricter than both.
 
 ## 1. How Aside's agent uses the browser
 
-*This section is filled from the Aside teardown helper's findings. See [Aside details](#aside-details) at the end.*
+All facts in this section come from code, read without running Aside.
+
+- **Where the agent lives.** A local Node daemon (`Aside Daemon.app`, a Node single executable) holds the agent loop, prompts, tools, the vault and memory. It drives the browser over CDP on `localhost:45103`. The port is locked: the daemon fetches a challenge from `/json/challenge`, signs it with a per-install key and trades it at `/json/auth/session` for a short-lived session token (`daemon:306852-306965`; the browser side is `signin/aside_daemon_authorizer.cc` in the framework's strings). Two built-in extensions carry the chat UI and approvals (agent extension) and the page-side fill, passkey and QR code (vault extension). Chrome's own actor and Glic code isn't used: no reference to `actor_` tools, `getAnnotatedPageContent` or `Accessibility.getFullAXTree` in the daemon.
+- **What leaves the Mac.** The default model is provider `aside`, id `normal`, at `https://api.aside.com/ai` in Anthropic Messages shape (`daemon:13157`, `:74522-74541`), so page snapshots and screenshots go to Aside's server inside the prompt. The user can pick OpenAI, Anthropic, Bedrock, Gemini, xAI or OpenRouter instead.
+- **How it sees a page.** Its own accessibility-like tree, computed by a script injected into an isolated world named `__aside_utility` in every frame (`daemon:334380-335400`, `:335446`). Refs look like `e12`, or `f1e5` inside a frame. Out-of-process frames are attached with `Target.setAutoAttach` and merged into one tree (`:335777`). After the first print, the model gets diffs. Screenshots are the last resort ("Screenshots are expensive").
+- **How it acts.** One `repl` tool runs Playwright-shaped JavaScript in QuickJS, which Aside reimplements on raw CDP. A click waits until the element is attached, visible, stable and enabled, checks that nothing covers it, then moves the mouse in small human-like steps and sends `Input.dispatchMouseEvent` (`:331033`, `:332262`). Typing uses `Input.dispatchKeyEvent` and `Input.insertText`.
+- **Settling** (`performActionAndWait`, `:331536-331654`). It waits 150 ms to see what the action starts, then for the requests it started (up to 1.2 s, ignoring WebSocket, EventSource, ping and prefetch). After a navigation it waits for interactive content; after a same-document URL change, 500 to 750 ms; otherwise up to 300 ms for a MutationObserver to see under 1% of nodes change. The hard cap is 8 s.
+- **Tabs.** The agent opens its own tabs in the background in a group named "Agent Tabs". A user's tab is "borrowed": closing it only detaches it. At the end of a turn it closes its own tabs except the active one and any the user is looking at (`:350790`). Popups are recorded with their opener and reported.
+- **Dialogs.** `alert` and `confirm` are accepted at once with `Page.handleJavaScriptDialog {accept: true}` and reported afterwards (`:306812-306835`). So a site's "Delete this?" confirm is OK'd before the model sees it. `prompt` and `beforeunload` wait for the model's `acceptDialog()` or `dismissDialog()`.
+- **Sessions.** The agent works in the user's real profile with its cookies; there is no agent profile by default. `fetch(url)` in the REPL reads the site's cookies with `Network.getCookies` and sends the request from the daemon, returning only the response (`:351186-351212`). `subProfiles.create(name)` makes a separate signed-out cookie jar in the same profile for a second account. Incognito tasks get no memory, history or vault.
+- **Memory.** `memory/USER.md` and `memory/MEMORY.md` go into every prompt, up to 12,000 characters each (`:543976`). A memory write that looks like a key, token, card number or one-time code is refused in code ("Memory never stores...", `:540956`).
+
+The earlier browser-use doc's design already matches most of this (settle on started requests plus DOM quiet, refs per frame, diffs). The one place Aside differs from jaal's choices is dialogs: jaal stops the action and lets the model answer (Q4), which is safer than accepting every `confirm()`.
 
 ## 2. Logins
 
@@ -36,9 +50,21 @@ Every claim below is marked **fact** (read in shipped code, with the file and sy
 
 - **Fact.** The agent's sign-in tools are REPL globals described in the bundled skill `skills/password-manager/SKILL.md`: `passwordManager.listAccounts()`, `listVaults`, `listItems(pwmAccountId, {text, category, url, vaultId})`, `autofillItem(page, pwmAccountId, itemId)`, `generatePassword` (returns an opaque `GeneratedPasswordRef`), `fillPassword(page, pwmAccountId, fieldRef, ref)`, `createItem`, `updateItem`, `savePendingPassword`/`confirmPendingPassword`/`discardPendingPassword`, `enrollTotpFromPage` and `fillOneTimeCode`.
 - **Fact.** `listItems` returns `{title, urls, category, username, oauth, primaryHost, vaultId, itemId, loginType, hasTotp, passkeyRpIds}`. The skill says it "never exposes the secret values". This confirms the shape the Dec 6 doc took from a third-party copy.
-- **Fact.** The agent picks the item itself: "If one candidate clearly matches the user's task, use it and continue browsing." Asking the user is a "last resort". The user's approval comes from Aside's per-site agent-access policy, not from a picker per sign-in (the policy lives in the vault extension; see Aside details).
+- **Fact.** The agent picks the item itself: "If one candidate clearly matches the user's task, use it and continue browsing." Asking the user is a "last resort".
+- **Fact.** The fill path (`autofillItem`, `daemon:484623-484648`): the daemon checks vault permission, runs the approval gate, re-checks the page, then sends `Aside.performPasswordManagerAutofill` to the agent extension, which forwards `performAutofill` to the vault extension. The vault extension asks the daemon for the secret with the tab's current URL, the item revision and the agent session id (`getAgentAutofillPayload`, `pretty/vault/background.js:39381-39430`). The daemon releases it only if the item matches that URL (`agentMayFill`, `daemon:482557-482562`). The content script sets the value with the native setter plus synthetic `input`, `change` and `blur` events (`pretty/vault/content-runtime.js:13781-13822`) and can submit with a click, Enter or `form.requestSubmit()`.
+- **Fact.** Approval policy (`daemon:483135-483330`, `:288792`):
+  - The vault's agent access is `always`, `while-unlocked` (default) or `never`; each item can also be `ask`.
+  - `agentLoginDefault` is `allow`: a login fills on a matching saved site with no prompt.
+  - A login never fills on a site not saved on it, and the user can't approve that ("Open a saved site and try again", `:483714`). Agents can't change an item's saved sites (`:482974`).
+  - Cards and identities fill on any page and don't ask by default.
+  - When a prompt does show, the scopes are `once` (one use, 5 minutes), `turn` ("Allow for this task", at most 2 hours) and `always` (until 30 days unused). An "ask" item gets Once only; cards and identities get Once or This task (`grantableScopes`, `:483157`). A grant is bound to agent, item, item revision, site and use (`fill`, `totp`, `secret-fetch`, `save`), so editing the item voids it.
+  - Every approval runs `verifyBiometric(account, 'agent-vault-approval')`, a native Touch ID or password prompt, "allow an agent to use Aside Vault" (`:483621-483628`). A Mac without owner verification refuses the fill.
+  - Scheduled runs can't prompt, so a fill that needs approval is refused (`:483887`).
+  - `always` grants are kept in the Keychain; the others in memory.
+- **Fact.** The activity log records `agent_filled`, `agent_access_decided`, `agent_access_answered`, `agent_grant_revoked` and `agent_grant_expired` with item, domain, agent, session, turn and the grant used (`:289173-289177`, `:483825-483848`), in `password-manager/accounts/<id>/audit-logs`.
 - **Fact.** Aside does more than fill. The agent may sign up for accounts and save the new login, generate passwords it can't read, rotate a password with a pending-then-confirm step so a refused change never loses the new one, enroll a site's authenticator QR code into the vault, and type TOTP codes with `fillOneTimeCode`. The skill says: "NEVER read the QR image or the manual setup key yourself and NEVER type a code you obtained any other way".
-- **Fact.** Passkeys stored in Aside Vault sign in without the user: "choose the site's passkey option ... and Aside Vault answers the prompt". The vault extension carries `fido2-page-script.js`.
+- **Fact.** Passkeys stored in Aside Vault sign in without the user: "choose the site's passkey option ... and Aside Vault answers the prompt". The vault extension replaces WebAuthn in the page (`pretty/vault/fido2-page-script.js`, handlers `fido2CreateRequest` and `fido2GetRequest`) and signs through the daemon.
+- **Fact.** TOTP codes are generated in the daemon and typed by the extension (`fillOneTimeCode`, `daemon:484739`). Enrolling reads the QR code from a screenshot inside the vault path; the setup URI never returns to the model (`:484713-484738`).
 - **Fact.** When nothing is saved, the agent calls `secrets.request(page, {kind, title, reason})` (`skills/secure-form/SKILL.md`). The user saves a new item, picks a saved one or gives an API key for one turn, and the agent gets a reference. "NEVER ask for a password, API key, card number, address, or file through chat." `secrets` is undefined in subagents, scheduled or CLI runs, incognito tasks and tasks from a chat channel.
 - **Fact.** Steps only the user can do: "For a 2FA code, passkey or CAPTCHA, call `handOff(page, { reason })` so the user sees that tab, tell them what to do there and end your Turn. When they reply, take a fresh snapshot." On the user's own computer, a sign-in with no saved login is "ask them in one short sentence to sign in in that tab and end your Turn".
 - **Fact.** OAuth account choosers and consent screens for an account that's already signed in are not a handoff: the agent clicks them "unless it asks for access the task doesn't need".
@@ -87,7 +113,10 @@ So a signed jaal can link to 1Password on the Mac once the user approves it. An 
 - **Fact.** `skills/1password/SKILL.md` tells the agent to click the form field, wait up to a second, take a snapshot, find `iframe [origin="1Password"]` at the bottom, and click a suitable item in 1Password's inline menu. So the agent reads 1Password's item list (titles and usernames) from the page and picks one.
 - **Fact.** When 1Password is locked, the agent opens `chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/popup/index.html` and calls `externalPasswordManagers.autofillUnlockPassword(page, '1password', ref)`, which fills the 1Password account password that Aside stores ("the unlock password saved in Aside ... under Settings > Passwords, in the 1Password row's menu > Edit"). Then it closes that tab and reloads the sign-in page.
 - **Fact.** Aside's password-manager skill tries a "connected external provider" first when the user's memory file names one, then Aside Vault. Skills exist for 1Password, Bitwarden, Dashlane, LastPass, NordPass, Proton Pass and Apple Passwords (`skills/*`).
-- **Guess.** Aside doesn't use 1Password's agentic API in this build; the skill drives the page UI. The helper's search for `agenticAutofill` in Aside's code settles this (see Aside details).
+- **Fact.** Aside labels iframes from known password manager extension ids (`KNOWN_IFRAME_ORIGINS`, `daemon:337978`), so the model can read and click inside 1Password's menu. 1Password then fills the page itself.
+- **Fact.** The unlock (`autofillUnlockPassword`, `daemon:476162-476211`) checks the page is the provider's own `chrome-extension://<id>/` page before, during and after, sets the stored master password with the native setter in Aside's isolated world, and presses Enter. The master password is encrypted and kept in the Keychain (key prefix `external-pwm.v1`, `:475785`). This path has no approval and no Touch ID: "External unlock works independently of Aside Password Manager's setup, lock state and agent access settings."
+- **Fact.** Aside doesn't use 1Password's agent API. `agenticAutofill`, `agenticMode`, `createAccessRequest` and `onepassword://` appear in no file of the app (exact-string search). The only other 1Password code is a one-time import that reads 1Password's local database under `~/Library/Group Containers/2BUA8C4S2C.com.1password/` (`:24724-24745`).
+- **Fact.** Apple Passwords (macOS 26) works through Apple's own native host: Aside writes `NativeMessagingHosts/com.apple.passwordmanager.json` into its profile, allowed for Apple's extension ids, and its agent extension connects to it (`:378162-378196`). This path is weaker: `applePasswords.getPasswords()` returns plaintext passwords into the model's REPL, and only prompt text says not to print them.
 
 ### Codex with 1Password
 
@@ -97,7 +126,7 @@ So a signed jaal can link to 1Password on the Mac once the user approves it. An 
 
 ### The browser's own password store
 
-- **Aside.** Its own vault, not Chrome's store (fact: a separate vault extension and REPL API). Whether it imports from Chrome's store wasn't checked.
+- **Aside.** Its own vault, not Chrome's store (fact: a separate vault extension and REPL API). A separate `Aside Password Importer.app` imports passwords; its sources weren't traced.
 - **Codex.** The agent never uses Chrome's store. The user can use it in the in-app browser through the context menu (fact, above).
 - **jaal today.** ABI 1.24 fills from Chrome's store with its own filler and the actor-login origin rules (docs/engine.md, "The vault"). Nothing here changes that choice.
 
@@ -116,8 +145,11 @@ So a signed jaal can link to 1Password on the Mac once the user approves it. An 
 ### Aside
 
 - **Fact.** The skill-level rules match Codex's on secrets: never in chat, never read back a filled secret (`inputValue()`, `evaluate`), no secrets in incognito, subagent, scheduled or channel tasks.
-- **Fact.** Takeover is `handOff(page, {reason})`, after which the agent ends its turn and resumes on the user's reply with a fresh snapshot.
-- The per-site agent-access policy, grant scopes, device verification and the UI that shows the agent acting are in the Aside details section.
+- **Fact.** Takeover is `handOff(page, {reason})` (`daemon:476727-476790`): it shows that tab beside the chat or in the strip without reloading it, sends a "needs you" notification, and tells the model to end its turn. The user gives it back by replying in chat; the agent's next action reclaims the tab (`reclaimHandedOffTab`, `:338713`). There's no detection that the user finished.
+- **Fact.** The browser draws the agent's presence natively: a glow around the page (`aside_agent_glow_view.cc`), an agent cursor with a click ripple (`aside_agent_cursor_view.cc`), and an activity panel with live mirrors of agent tabs. A native bar says "Aside is controlling the tab" with "Take over" (locale.pak ids 10026-10027). `ScheduleAutomaticAsideAiTabsTakeOver` exists in `multi_contents_view.cc`; what triggers it wasn't traced.
+- **Fact.** Browser permission modes are `read-only`, `guard` (default) and `full-access`. Every read, change and download passes `ensureAccess(action, url)` against URL-glob rules of allow, ask or deny (`:351285`). In `guard`, web pages default to `allow` (`:104305`), so there is no per-site approval by default. Only the user can raise the mode (`:475213`).
+- **Fact.** "Final confirm" is a task setting, off by default (`:15619`). When on, the prompt requires `request_action_confirmation` before sending messages, posting, purchases, deletions, account or security changes, invitations and final form submissions (`:320156-320169`). Nothing in code checks that a click was confirmed.
+- **Fact.** Downloads pass `ensureAccess('download', url)`, and a refused file is deleted (`:351560`). Uploads of sensitive files go to the user (prompt).
 
 ## 5. What the model never sees
 
@@ -126,11 +158,12 @@ So a signed jaal can link to 1Password on the Mac once the user approves it. An 
 | Saved password | Never; fill by item id (fact) | Never; encrypted envelope to the extension (fact) | Never; `vault_fill` by account id |
 | Generated password | Opaque `GeneratedPasswordRef` (fact) | Not offered | Not offered |
 | TOTP seed and code | Seed stays in vault, `fillOneTimeCode` returns nothing (fact) | Email codes delivered by the form (`email_otp_delivery`); TOTP not seen in this build | Seeds planned (A6b) |
-| A value the user or another filler put in a credential field | Skill says never read back; enforcement in Aside details | Redacted in every snapshot and element read by a name pattern (fact) | **Reaches the model** unless the vault filled the page (`browser_service.cc:631`) |
+| A value the user or another filler put in a credential field | `type=password` reads `[redacted]`, a vault fill reads `[filled from Aside Vault]`, `cc-number`/`cc-csc` and any Luhn-valid 13 to 19 digit value are hidden; a one-time code the user typed is not (`readTextboxValue`, `daemon:334457-334473`) (fact) | Redacted in every snapshot and element read by a name pattern (fact) | **Reaches the model** unless the vault filled the page (`browser_service.cc:631`) |
 | 1Password item list | Read from 1Password's inline menu in the page (fact) | Not seen; the user picks in the form (fact) | Not seen |
+| Secrets echoed in tool output | Every secret filled in the session is replaced in all REPL output for 12 hours (`redactAgentFilledSecrets`, `daemon:351643-351697`); screenshots get black boxes over filled and card fields (`:337514-337660`) (fact) | Not seen in this build | Engine never returns values; `screenshot` refused while sealed |
 | 1Password account password | Stored by Aside, filled into 1Password's unlock page (fact) | Never | Never |
-| QR sign-in payload | Not covered | Decoded by the service, never shown (fact) | Not covered |
-| Request bodies with credentials | Not checked | Raw network events suppressed during the fill (fact) | The model can't call `Network` methods |
+| QR sign-in payload | TOTP setup QR read inside the vault path (fact) | Decoded by the service, never shown (fact) | Not covered |
+| Request bodies with credentials | Raw CDP is filtered: cookies, storage, `WebAuthn.*`, `Autofill.*`, `Extensions.*`, `Target.*` refused (`daemon:330103-330180`) (fact) | Raw network events suppressed during the fill (fact) | The model can't call `Network` methods |
 
 ## Design for jaal
 
@@ -170,7 +203,7 @@ Not adopted: Aside's agent sign-ups and password rotation, and Codex's server-si
 
 Make the engine's rule independent of who filled the field:
 
-1. **Mask secret fields on every snapshot**, not only while sealed. `MakeTree` (`browser_service.cc:631`) drops `sealed &&`, so `IsSecretField` (`vault.cc:484`) applies to every read. Add `2fa`, `mfa`, `cvc`, `cvv` and `card number` to its words. Match `pin`, `otp` and the short words as whole words first: today `lower.find(word)` is a substring match (`vault.cc:496-499`), harmless while it only runs on a sealed tab, but on every snapshot "pin" would mask "Shipping address" and "otp" would mask "Footprint". Leave username, email and phone readable: jaal's agent needs them to fill forms and choose accounts, and they aren't secrets. Codex masks them too, which this design deliberately doesn't copy.
+1. **Mask secret fields on every snapshot**, not only while sealed. `MakeTree` (`browser_service.cc:631`) drops `sealed &&`, so `IsSecretField` (`vault.cc:484`) applies to every read. Add `2fa`, `mfa`, `cvc`, `cvv` and `card number` to its words, and mask any Luhn-valid value of 13 to 19 digits, as Aside does. Match `pin`, `otp` and the short words as whole words first: today `lower.find(word)` is a substring match (`vault.cc:496-499`), harmless while it only runs on a sealed tab, but on every snapshot "pin" would mask "Shipping address" and "otp" would mask "Footprint". Leave username, email and phone readable: jaal's agent needs them to fill forms and choose accounts, and they aren't secrets. Codex masks them too, which this design deliberately doesn't copy.
 2. **Mask by attribute too.** The AX tree has no `autocomplete`, so a field labelled "Code" is missed. The isolated-world script the snapshot already runs returns the backend node ids of inputs with `autocomplete` `one-time-code`, `current-password`, `new-password`, `cc-number` or `cc-csc`, or `type=password` (also after a page flips it to text), and `MakeTree` masks them.
 3. **Seal after any takeover that touched a secret field.** On give-back, if the user's edits (A4c's user-edit event) touched a masked field, seal the tab as a vault fill does, so `read`, `find` and `screenshot` refuse until the document changes. UI/Rust, using events the engine already sends.
 4. **Keep the model off raw CDP**, as today.
@@ -186,13 +219,9 @@ Make the engine's rule independent of who filled the field:
 | Takeover reasons, method choices in the picker, Codex-style confirmation guidance, seal after takeover (3), Mac signing and the 1Password approval step in setup | UI/Rust and docs | | none |
 | TOTP seeds (A6b) | engine | already planned | already planned |
 
-## Aside details
-
-*Filled from the Aside teardown helper.*
-
 ## Not checked
 
-- Aside's agent-access policy, grant scopes, device verification and activity log in code; see Aside details.
+- Aside: how the native Take over button stops the daemon, what triggers its automatic takeover, whether a page script can get a filled password out through `page.evaluate` in a transformed form, Aside's servers, its cloud browser, sync keys and the Windows build.
 - Whether 1Password's Windows native host checks the browser's Authenticode signature the way the Mac host checks code signatures. Only the Mac binary was read.
 - The ChatGPT secure form itself and OpenAI's credential store. Only the client side is in the app.
 - Whether the three external sender ids in 1Password's extension are Claude's extensions. Only the first was matched from memory.

@@ -80,7 +80,8 @@ pub(super) fn rail_badge(text: String, color: impl Into<gpui::Hsla>) -> Div {
 }
 
 /// A small text button at a row's end, such as "Wake now". It acts alone:
-/// the row under it doesn't get the click.
+/// the row under it gets neither the click nor the press, which would arm a
+/// file's drag and take the keyboard from the search field.
 fn pill(
     id: (&'static str, usize),
     label: &'static str,
@@ -107,6 +108,7 @@ fn pill(
             pill.text_color(theme.ink_2)
                 .hover(|style| style.bg(theme.fill_hover))
         })
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(move |event, window, cx| {
             cx.stop_propagation();
             on_click(event, window, cx);

@@ -23,7 +23,9 @@ fn finished(id: u32, name: &str) -> Download {
         can_resume: false,
         file_exists: true,
         started: f64::from(1_000 - id),
-        path: String::new(),
+        // Never the developer's Downloads, where a file without a path is
+        // looked for.
+        path: "target/profiles/no-such-file".into(),
     }
 }
 
@@ -60,7 +62,13 @@ fn a_button_on_a_download_acts_without_opening_the_file(cx: &mut TestAppContext)
         .simulate_click(copy.center(), Modifiers::default());
     cx.run_until_parked();
     // Opening a file closes the peek.
-    assert!(window.update(cx, |shell, _, _| shell.peek_open()).unwrap());
+    let is_open =
+        |cx: &mut TestAppContext| window.update(cx, |shell, _, _| shell.peek_open()).unwrap();
+    assert!(is_open(cx));
+    // The keyboard is still in the search field.
+    cx.simulate_keystrokes(window.into(), "escape");
+    cx.run_until_parked();
+    assert!(!is_open(cx));
 }
 
 #[gpui::test]
@@ -107,14 +115,19 @@ fn a_peek_search_lists_a_page_once_however_often_it_was_read(cx: &mut TestAppCon
         enabled: true,
         ..RecordingPolicy::default()
     };
-    let urls = [READ_ONCE].into_iter().chain([READ_OFTEN; 5]);
-    for (started_at, url) in (start..).step_by(60_000).zip(urls) {
+    // More visits than one read of the store returns, some at a heading.
+    let often = (0..60).map(|visit| match visit % 2 {
+        0 => READ_OFTEN.to_string(),
+        _ => format!("{READ_OFTEN}#step-{visit}"),
+    });
+    let urls = std::iter::once(READ_ONCE.to_string()).chain(often);
+    for (started_at, url) in (start..).step_by(1_000).zip(urls) {
         let visit = rewind::Visit {
-            url,
-            title: url,
+            url: &url,
+            title: "Sourdough",
             started_at,
-            ended_at: started_at + 20_000,
-            active_ms: 20_000,
+            ended_at: started_at + 1_000,
+            active_ms: 1_000,
             scroll: (0, 0),
             space: None,
             tab: Some("tab"),
@@ -138,7 +151,7 @@ fn a_peek_search_lists_a_page_once_however_often_it_was_read(cx: &mut TestAppCon
     cx.simulate_input(window.into(), "sourdough");
     cx.simulate_keystrokes(window.into(), "down enter");
     cx.run_until_parked();
-    // The page read five times is the first match; the other is the second.
+    // The page read sixty times is the first match; the other is the second.
     let opened = window
         .update(cx, |shell, _, _| {
             shell.tabs().iter().any(|tab| tab.url == READ_ONCE)

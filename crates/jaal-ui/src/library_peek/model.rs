@@ -184,19 +184,18 @@ fn visit_matches(visit: &Visit, query: &str) -> bool {
     matches(query, [visit.title.as_str(), visit.url.as_str()])
 }
 
-/// The first [`SEARCH_GROUP`] pages of a Rewind search's visits, best first.
-/// A page read many times is there once.
-pub fn pages(visits: impl IntoIterator<Item = (String, String)>) -> Vec<(String, String)> {
-    let mut pages: Vec<(String, String)> = Vec::new();
-    for (url, title) in visits {
-        if !pages.iter().any(|(seen, _)| *seen == url) {
-            pages.push((url, title));
-        }
-        if pages.len() == SEARCH_GROUP {
-            break;
-        }
+/// Adds a visit a Rewind search found to its pages, best first, until there
+/// are [`SEARCH_GROUP`]. A page is there once, however often it was read and
+/// whichever of its headings the visit was at. The title tells those from
+/// the pages of an app that keeps its address after the #.
+pub fn add_page(pages: &mut Vec<(String, String)>, url: String, title: String) {
+    let page = |url: &str| url.split('#').next().map(str::to_owned);
+    let seen = pages
+        .iter()
+        .any(|(other, name)| *name == title && page(other) == page(&url));
+    if !seen && pages.len() < SEARCH_GROUP {
+        pages.push((url, title));
     }
-    pages
 }
 
 /// The block that holds row `selected`, when each block holds `rows`.

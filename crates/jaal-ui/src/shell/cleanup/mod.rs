@@ -2,7 +2,9 @@ mod apply;
 #[path = "menu.rs"]
 mod cleanup_menu;
 mod digest;
-mod preview;
+mod line;
+mod list;
+mod panel;
 mod rule_ui;
 mod rules;
 mod tidy;
@@ -13,7 +15,10 @@ mod tests;
 
 use rules::{match_rule, rule_move, space_name_move, valid_folder};
 use std::{
+    cell::Cell,
+    collections::HashSet,
     path::{Path, PathBuf},
+    rc::Rc,
     time::Duration,
 };
 
@@ -80,8 +85,8 @@ struct Suggestions {
 
 #[derive(Clone, Copy)]
 enum Working {
-    /// Sorting this many of Today's tabs.
-    Tabs(usize),
+    /// Sorting this space's Today.
+    Tabs(Id),
     /// The model reading a rule's words.
     Rule,
 }
@@ -96,29 +101,14 @@ enum Panel {
     /// A rule to save, and the index of the rule it replaces.
     Confirm(Rule, Option<usize>),
     Loading(Working),
+    /// What the last run moved, open under Today's line.
     Details,
+    /// Moves waiting for the user's go, and the tabs they unticked.
     Preview {
         source: Id,
         moves: Vec<Move>,
+        skip: HashSet<Tab>,
     },
-}
-
-/// The card's line: what Clean up did or why it couldn't.
-#[derive(Clone)]
-struct Status {
-    title: String,
-    detail: Option<String>,
-    done: bool,
-}
-
-impl Status {
-    fn info(title: impl Into<String>) -> Self {
-        Self {
-            title: title.into(),
-            detail: None,
-            done: false,
-        }
-    }
 }
 
 pub(super) struct Cleanup {
@@ -126,21 +116,36 @@ pub(super) struct Cleanup {
     path: Option<PathBuf>,
     panel: Option<Panel>,
     undo: Option<Undo>,
-    hint: bool,
+    /// The user started this run, rather than the schedule.
+    manual: bool,
+    /// Today's line shows what the last run did.
+    receipt: bool,
+    /// Counts what the line shows, so a timer for older news does nothing.
+    receipt_run: u64,
+    /// Counts what the model was asked, so a late answer to an older
+    /// question does nothing.
+    run: u64,
+    /// The broom keeps sweeping a moment after a quick run, in this space.
+    sweeping: Option<Id>,
+    /// Tabs on their way out of Today.
+    flight: Vec<working::Glider>,
+    /// The list is opening, and the sidebar scrolls to show it.
+    reveal: Rc<Cell<bool>>,
     recent: Vec<ManualMove>,
     learned: Option<(Rule, Vec<String>)>,
     digests: std::collections::HashMap<String, String>,
     digest_lease: Option<BrowserLease>,
     internal_leases: std::collections::VecDeque<BrowserLease>,
     related: std::collections::HashMap<String, Vec<Candidate>>,
-    status: Option<Status>,
+    /// Why a run or a rule stopped.
+    status: Option<String>,
     /// The model didn't answer this run, so the moves came from rules and
     /// the default cleanup.
     ai_failed: bool,
     above_threshold: std::collections::HashSet<Id>,
     clock: bool,
     menu_focus: FocusHandle,
-    preview_scroll: ScrollHandle,
+    list_scroll: ScrollHandle,
 }
 
 impl Cleanup {
@@ -151,7 +156,13 @@ impl Cleanup {
             path: if private { None } else { path },
             panel: None,
             undo: None,
-            hint: false,
+            manual: false,
+            receipt: false,
+            receipt_run: 0,
+            run: 0,
+            sweeping: None,
+            flight: Vec::new(),
+            reveal: Rc::default(),
             recent: Vec::new(),
             learned: None,
             digests: std::collections::HashMap::new(),
@@ -163,7 +174,7 @@ impl Cleanup {
             above_threshold: std::collections::HashSet::new(),
             clock: false,
             menu_focus: cx.focus_handle().tab_stop(true),
-            preview_scroll: ScrollHandle::new(),
+            list_scroll: ScrollHandle::new(),
         }
     }
 
@@ -191,8 +202,14 @@ struct Undo {
     applied: Vec<(Tab, Place)>,
     folders: Vec<Id>,
     next_id: std::ops::Range<Id>,
-    /// Archived pages to open again, with their Library entries.
-    archived: Vec<(String, Option<Id>)>,
+    archived: Vec<Archived>,
+}
+
+/// An archived page to open again, with its Library entry.
+struct Archived {
+    tab: Tab,
+    url: String,
+    task: Option<Id>,
 }
 
 fn cleanup_space(layout: &Layout, id: Id) -> bool {
@@ -253,9 +270,21 @@ fn evening_date() -> Option<(i16, i8, i8)> {
 }
 
 impl Shell {
-    pub(super) fn dismiss_cleanup_panel(&mut self) {
+    pub(crate) fn dismiss_cleanup_panel(&mut self) {
         self.cleanup.panel = None;
     }
+
+    /// Shows that the model is at work, and the number its answer must match.
+    fn start_cleanup_work(&mut self, working: Working) -> u64 {
+        self.cleanup.run += 1;
+        self.cleanup.panel = Some(Panel::Loading(working));
+        self.cleanup.run
+    }
+
+    fn cleanup_works_on(&self, run: u64) -> bool {
+        self.cleanup.run == run && matches!(self.cleanup.panel, Some(Panel::Loading(_)))
+    }
+
     fn cleanup_candidate(&self, tab: Tab) -> Option<Candidate> {
         let row = self.row_for(tab)?;
         let mut url = url::Url::parse(&row.url).ok()?;
@@ -473,11 +502,12 @@ impl Shell {
         let source = self.layout.active_space;
         if !cleanup_space(&self.layout, source) {
             self.cleanup.panel = None;
-            self.cleanup.status = Some(Status::info("Clean up keeps Agents tabs in their space."));
-            cx.notify();
+            self.note_cleanup("Agents' tabs stay in their space", cx);
             return;
         }
         let (mut moves, unmatched) = self.plan_rule_moves(source);
+        self.clear_receipt();
+        self.cleanup.manual = manual;
         self.cleanup.status = None;
         self.cleanup.ai_failed = false;
         if unmatched.is_empty()
@@ -485,10 +515,9 @@ impl Shell {
             || !self.ai.available()
             || self.cleanup.path.is_none()
         {
-            self.show_cleanup_preview(source, moves, false, manual, cx);
+            self.show_cleanup_preview(source, moves, false, cx);
             return;
         }
-        let working = Working::Tabs(moves.len() + unmatched.len());
         let apply_as_available =
             !self.cleanup.prefs.show_first && !moves.iter().any(|item| item.ask_first);
         let staged_domain_moves = apply_as_available && !moves.is_empty();
@@ -506,14 +535,14 @@ impl Shell {
             let text = self.row_for(candidate.tab).and_then(|row| self.cleanup.digests.get(&row.url));
             json!({"id": id, "title": candidate.title, "origin": candidate.origin, "url": candidate.url, "text": text})
         }).collect();
-        self.cleanup.panel = Some(Panel::Loading(working));
+        let run = self.start_cleanup_work(Working::Tabs(source));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let mut staged = staged_domain_moves;
             let mut provider_failed = false;
             for batch in tabs.chunks(40) {
                 let reply = this.update(cx, |shell, _| {
-                    if !shell.settings.ai.cleanup_on() || !matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
+                    if !shell.settings.ai.cleanup_on() || !shell.cleanup_works_on(run) {
                         return None;
                     }
                     let recent: Vec<_> = shell.cleanup.recent.iter().map(|item| json!({
@@ -533,7 +562,7 @@ impl Shell {
                 };
                 let valid_id = |id| batch.iter().any(|tab| tab["id"].as_u64() == Some(id as u64));
                 let should_continue = this.update(cx, |shell, cx| {
-                    if !shell.settings.ai.cleanup_on() || !matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
+                    if !shell.settings.ai.cleanup_on() || !shell.cleanup_works_on(run) {
                         return false;
                     }
                     moves.extend(shell.validate_cleanup_batch(source, &unmatched, &threads, result, valid_id));
@@ -543,7 +572,7 @@ impl Shell {
                             shell.apply_cleanup_moves(source, std::mem::take(&mut moves), staged, cx);
                             staged = true;
                         }
-                        shell.cleanup.panel = Some(Panel::Loading(working));
+                        shell.cleanup.panel = Some(Panel::Loading(Working::Tabs(source)));
                     }
                     cx.notify();
                     true
@@ -553,11 +582,11 @@ impl Shell {
                 }
             }
             let _ = this.update(cx, |shell, cx| {
-                if !matches!(shell.cleanup.panel, Some(Panel::Loading(_))) {
+                if !shell.cleanup_works_on(run) {
                     return;
                 }
                 shell.cleanup.ai_failed = provider_failed && shell.settings.ai.cleanup_on();
-                shell.show_cleanup_preview(source, moves, staged, manual, cx);
+                shell.show_cleanup_preview(source, moves, staged, cx);
             });
         })
         .detach();

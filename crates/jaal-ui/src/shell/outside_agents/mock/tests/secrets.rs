@@ -226,11 +226,31 @@ fn run_of(shell: &Shell, tab: Tab) -> String {
 #[gpui::test]
 fn a_handle_is_refused_where_it_could_leak(cx: &mut TestAppContext) {
     for (page, name, locked, error) in [
-        ("http://example.com/", "SITE", false, "only on an https page"),
-        ("https://example.com:8443/", "SITE", false, "only on an https page"),
+        (
+            "http://example.com/",
+            "SITE",
+            false,
+            "only on an https page",
+        ),
+        (
+            "https://example.com:8443/",
+            "SITE",
+            false,
+            "only on an https page",
+        ),
         ("https://example.com/", "SITE", true, "The vault is locked"),
-        ("https://example.com/", "OTHER", false, "No secret has this name"),
-        ("https://example.com/", "API", false, "bound to another host"),
+        (
+            "https://example.com/",
+            "OTHER",
+            false,
+            "No secret has this name",
+        ),
+        (
+            "https://example.com/",
+            "API",
+            false,
+            "bound to another host",
+        ),
         ("https://example.com/", "KEY", false, "--host SITE"),
     ] {
         let browser = paired(cx);

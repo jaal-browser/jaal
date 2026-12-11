@@ -13,7 +13,7 @@ mod settings;
 
 use super::{Hosted, Shell};
 use crate::log;
-use crate::vault::{self, Entry, Kind, Plan, Request, Scope, Status, status};
+use crate::vault::{self, Entry, Kind, OnePassword, Plan, Request, Scope, Status, status};
 use crate::vault_view::{self, VaultPicker};
 
 /// A `sign_in` waiting for the user. The picker over the page and the card
@@ -248,6 +248,18 @@ impl Shell {
             .vault
             .plan(&request, &found.accounts, hint.as_deref());
         match plan {
+            Plan::Refuse(Status::NoAccount) => {
+                let other = OnePassword::of(&found);
+                log(&format!(
+                    "ui: vault: no saved login, 1Password {}",
+                    other.as_str()
+                ));
+                let status = match other {
+                    OnePassword::Available => Status::NeedsUser,
+                    OnePassword::Unavailable => Status::NoAccount,
+                };
+                refuse(self, status, cx)
+            }
             Plan::Refuse(status) => refuse(self, status, cx),
             Plan::Fill(index) => {
                 let account = found.accounts[index].clone();

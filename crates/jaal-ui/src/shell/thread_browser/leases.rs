@@ -1,5 +1,9 @@
 use super::*;
 
+const SITE_TAKEN_OVER: &str =
+    "The user took over another tab on this site. Wait until they give it back.";
+pub(super) const MOVED_ON: &str = "The page moved on before the user answered, so its request was not sent. Read a fresh snapshot.";
+
 /// The engine's request guard holds one lease per site at a time
 /// (`BeginGuardingServiceWorkers`), so a second agent tab on a site another
 /// agent tab holds can't be leased: its open times out after 5 s. The shell
@@ -12,8 +16,63 @@ fn site_of(url: &str) -> Option<url::Origin> {
         .filter(url::Origin::is_tuple)
 }
 
+impl AgentTab {
+    /// Free to send its next call.
+    pub(super) fn ready(&self) -> bool {
+        !self.opening
+            && !self.paused
+            && self.active.is_none()
+            && self.sign_in.is_none()
+            && self.approvals.is_empty()
+    }
+
+    pub(in crate::shell) fn next_call(&mut self) -> Option<Value> {
+        self.ready().then(|| self.queue.pop_front())?
+    }
+
+    /// No call is using the lease or waiting for the user.
+    pub(super) fn idle(&self) -> bool {
+        self.lease.is_some()
+            && self.active.is_none()
+            && self.queue.is_empty()
+            && !self.paused
+            && !self.opening
+            && self.sign_in.is_none()
+            && self.approvals.is_empty()
+    }
+
+    /// Holds its site's lease, or is taking it.
+    pub(super) fn holds_site(&self) -> bool {
+        self.lease.is_some() || self.active.is_some()
+    }
+
+    /// Drops an ended lease with the writes the engine held for approval,
+    /// which it denied. Returns them and the call whose reply waited for
+    /// them. During a takeover that call waits for Give back instead.
+    pub(super) fn lose_lease(&mut self) -> (Vec<Value>, Option<Value>) {
+        self.lease = None;
+        let denied = std::mem::take(&mut self.approvals);
+        let held = if self.paused {
+            None
+        } else {
+            self.result.take().and_then(|_| self.active.take())
+        };
+        (denied, held)
+    }
+}
+
 impl Shell {
     fn agent_tab_url(&self, tab: Tab) -> Option<String> {
+        // An opening tab still shows about:blank; its first call names the page.
+        if let Some(owned) = self.thread_browser.tabs.get(&tab)
+            && owned.opening
+            && let Some(url) = owned
+                .queue
+                .front()
+                .and_then(|frame| frame["call"]["url"].as_str())
+        {
+            return Some(url.to_owned());
+        }
         self.tabs()
             .iter()
             .find(|row| row.tab == tab)
@@ -32,16 +91,7 @@ impl Shell {
             .thread_browser
             .tabs
             .iter()
-            .filter(|(tab, owned)| {
-                Some(**tab) != except
-                    && owned.lease.is_some()
-                    && owned.active.is_none()
-                    && owned.queue.is_empty()
-                    && !owned.paused
-                    && !owned.opening
-                    && owned.sign_in.is_none()
-                    && owned.approvals.is_empty()
-            })
+            .filter(|(tab, owned)| Some(**tab) != except && owned.idle())
             .map(|(tab, _)| *tab)
             .filter(|tab| {
                 self.agent_tab_url(*tab).as_deref().and_then(site_of) == Some(site.clone())
@@ -72,22 +122,76 @@ impl Shell {
         }
     }
 
+    /// Gets a tab without a lease ready to take its site's. False while
+    /// another agent tab on the site is mid-call: the tab's calls wait for it
+    /// (`pump_waiting_tabs`). A tab the user took over can stay that way for
+    /// hours, so then they fail with a reason instead.
+    pub(super) fn site_ready(&mut self, tab: Tab) -> bool {
+        self.release_for_tab(tab);
+        let Some(site) = self.agent_tab_url(tab).as_deref().and_then(site_of) else {
+            return true;
+        };
+        let mut holders = self.thread_browser.tabs.iter().filter(|(other, owned)| {
+            **other != tab
+                && owned.holds_site()
+                && self.agent_tab_url(**other).as_deref().and_then(site_of) == Some(site.clone())
+        });
+        let Some((_, holder)) = holders.next() else {
+            return true;
+        };
+        if holder.paused {
+            while let Some(frame) = self.next_browser_call(tab) {
+                self.browser_reply(&frame, Err(SITE_TAKEN_OVER.into()));
+            }
+        }
+        false
+    }
+
+    /// Sends the calls of tabs that waited for another tab's lease.
+    pub(super) fn pump_waiting_tabs(&mut self, cx: &mut Context<Self>) {
+        let waiting: Vec<_> = self
+            .thread_browser
+            .tabs
+            .iter()
+            .filter(|(_, owned)| owned.lease.is_none() && owned.ready() && !owned.queue.is_empty())
+            .map(|(tab, _)| *tab)
+            .collect();
+        for tab in waiting {
+            self.pump_browser_tab(tab, cx);
+        }
+    }
+
     /// A thread keeps a tab whose lease ended while the tab lives on: a click
     /// that leads to another site ends it, and so does a stalled action. The
     /// next call leases the page the tab shows now, and approvals guard that
-    /// site like any other. An outside agent's grant names one site, so it
-    /// loses the tab.
-    pub(super) fn browser_lease_ended(&mut self, tab: Tab) {
-        let thread = self.thread_browser.tabs.get(&tab).is_some_and(|owned| {
-            self.thread_browser
-                .runs
-                .get(&owned.run)
-                .is_some_and(|run| run.outside_window.is_none())
-        });
+    /// site like any other. A tab whose first page never loaded has nothing
+    /// to lease. An outside agent's grant names one site, so it loses the tab.
+    pub(super) fn browser_lease_ended(&mut self, tab: Tab, cx: &mut Context<Self>) {
         let open = self.tabs().iter().any(|row| row.tab == tab);
-        match self.thread_browser.tabs.get_mut(&tab) {
-            Some(owned) if thread && open => owned.lease = None,
-            _ => self.clear_browser_tab(tab),
+        let kept = self
+            .thread_browser
+            .tabs
+            .get_mut(&tab)
+            .filter(|owned| open && !owned.opening)
+            .and_then(|owned| {
+                let run = self.thread_browser.runs.get_mut(&owned.run)?;
+                run.outside_window.is_none().then_some((owned, run))
+            });
+        let Some((owned, run)) = kept else {
+            self.clear_browser_tab(tab);
+            self.pump_waiting_tabs(cx);
+            return;
+        };
+        let (denied, held) = owned.lose_lease();
+        for request in denied {
+            let method = request["method"].as_str().unwrap_or("");
+            let url = request["url"].as_str().unwrap_or("");
+            run.effects
+                .push(format!("{method} {url} · denied (the page moved on)"));
         }
+        if let Some(frame) = held {
+            self.browser_reply(&frame, Err(MOVED_ON.into()));
+        }
+        self.pump_browser_tab(tab, cx);
     }
 }

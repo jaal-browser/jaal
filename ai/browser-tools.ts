@@ -250,6 +250,11 @@ const signInStatuses = new Set([
   "no_account", "no_signin_form", "wrong_site", "locked",
 ]);
 
+function openedTabs(value: unknown) {
+  const ids = value && typeof value === "object" && "opened" in value ? value.opened : undefined;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+}
+
 const clip = (value: unknown, limit: number) =>
   typeof value === "string" ? value.slice(0, limit) : "";
 
@@ -339,8 +344,7 @@ export function browserToolHandler(
     const opened = new Set<string>();
     let dialog: Dialog | undefined;
     const seen = (value: unknown) => {
-      const ids = value && typeof value === "object" && "opened" in value ? value.opened : undefined;
-      for (const id of Array.isArray(ids) ? ids : []) if (typeof id === "string") opened.add(id);
+      for (const id of openedTabs(value)) opened.add(id);
       dialog ??= dialogOf(value);
     };
     const segments: Action[][] = [[]];
@@ -365,19 +369,29 @@ export function browserToolHandler(
         ({ after, settled } = await sampleTab(call, undefined, 5000, undefined, seen));
         continue;
       }
-      const result = await dispatch({ ...call, actions: segment });
+      let result: unknown;
+      try {
+        result = await dispatch({ ...call, actions: segment });
+      } catch (error) {
+        // Earlier parts of the batch ran, so the reply must say so: the
+        // agent would repeat them after a bare error.
+        if (!outcomes.length) throw error;
+        outcomes.push(`stopped: ${(error instanceof Error ? error.message : String(error)).slice(0, 160)}`);
+        after = undefined;
+        break;
+      }
       seen(result);
       if (!result || typeof result !== "object" || !("diffs" in result) || !Array.isArray(result.diffs)) {
         const text = JSON.stringify(result) ?? "null";
-        return textResult(tokens(text) <= 500 ? text : "[? truncated]");
-      }
-      const stop = "stopped" in result ? String(result.stopped) : "";
-      if (stop === "Use sign_in") return { ...textResult("Use sign_in"), isError: true };
-      if (["page_blocked", "navigation_outside_grant", "unsupported_target"].includes(stop)) {
-        return textResult(`Browser action blocked (${stop}). Do not try another route.`);
+        return textResult([tokens(text) <= 500 ? text : "[? truncated]", ...outcomes].join("\n"));
       }
       outcomes.push(...segment.slice(0, result.diffs.length).map(action => action.type === "dialog"
         ? `ok dialog ${action.accept ? "accepted" : "dismissed"}` : `ok ${action.type} ${action.ref}`));
+      const stop = "stopped" in result ? String(result.stopped) : "";
+      if (stop === "Use sign_in") return { ...textResult(["Use sign_in", ...outcomes].join("\n")), isError: true };
+      if (["page_blocked", "navigation_outside_grant", "unsupported_target"].includes(stop)) {
+        return textResult([`Browser action blocked (${stop}). Do not try another route.`, ...outcomes].join("\n"));
+      }
       const approved = "approval" in result && result.approval === "approved";
       // Engines before the dialog support time out while a dialog blocks the page.
       if (stop) outcomes.push(stop === "timed_out" ? "stopped: timed_out. The page may be showing a dialog. Ask the user to close it."
@@ -425,9 +439,19 @@ export function browserToolHandler(
     return textResult(actResult(before, after, outcomes, elapsed, settled));
   }
 
+  /// The browser names a new tab once, on the run's next reply, which can be
+  /// a read of another tab that ran alongside the click.
   async function present(call: BrowserRequest): Promise<BrowserToolResult> {
     if (call.method === "act") return act(call);
-    let result = await dispatch(call);
+    const result = await dispatch(call);
+    const reply = answer(call, result);
+    const opened = openedTabs(result).map(id => `opened tab ${id}`);
+    const first = reply.content[0];
+    if (first?.type === "text") first.text = [first.text, ...opened].join("\n");
+    return reply;
+  }
+
+  function answer(call: Exclude<BrowserRequest, { method: "act" }>, result: unknown): BrowserToolResult {
     const dialog = dialogOf(result);
     if (dialog) return textResult(dialogResult("", dialog));
     if (call.method === "sign_in" || call.method === "list_accounts") result = vaultResult(call.method, result);

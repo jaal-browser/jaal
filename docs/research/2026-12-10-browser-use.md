@@ -56,7 +56,9 @@ Fix (#185 and #183): the lease ends on the next task, outside DevTools' loop. Th
 
 ### 1b. A second tab on the same site can't be leased (capability)
 
-The request guard registers its origin in a set that allows one guard per site (`BeginGuardingServiceWorkers`). While one agent tab holds a site, `open` on another page of that site fails after 5 s with "Browser tab closed or its lease ended". In the first measured run, every task after the first failed this way. Fix (#183, agent side): before leasing, the shell takes the lease from an idle agent tab on the same site; that tab leases again when next used. A per-origin count in the engine patch would let both tabs hold leases at once, later.
+The request guard registers its origin in a set that allows one guard per site (`BeginGuardingServiceWorkers`). While one agent tab holds a site, `open` on another page of that site fails after 5 s with "Browser tab closed or its lease ended". In the first measured run, every task after the first failed this way. Fix (#183, agent side): before leasing, the shell takes the lease from an idle agent tab on the same site; that tab leases again when next used. A tab that is mid-call keeps its site, and the other tab's calls wait for it.
+
+This leaves a gap. A page whose lease moved to another tab has no request guard until the agent uses it again, so a write it delayed by a few seconds (an undo toast, an autosave) goes out without an approval card. The same already happens when a run ends. A per-origin count in the engine patch closes it by letting both tabs hold leases at once. It missed the Dec 11 engine build.
 
 ### 2. Settle misses results that arrive late, and costs a full tree per sample (reliability, speed)
 

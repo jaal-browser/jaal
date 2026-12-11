@@ -44,7 +44,7 @@ impl Shell {
         self.launch_tabs = self.launch_tabs.saturating_sub(1);
         let fresh = self.restoring.is_none() && !launching && !self.startup_pages;
         let opener = (fresh && !self.places.contains_key(&tab))
-            .then(|| self.opener_place(tab, index))
+            .then(|| self.opener_place(tab, index, cx))
             .flatten();
         self.strip.insert(index, tab);
         let restored = self

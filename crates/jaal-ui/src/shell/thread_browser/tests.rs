@@ -19,3 +19,64 @@ fn same_tab_calls_wait_for_input_and_approval() {
     assert_eq!(tab.next_call(), Some(second));
     assert_eq!(tab.next_call(), None);
 }
+
+fn leased() -> AgentTab {
+    let mut tab = AgentTab::new("run".into(), "thread".into());
+    tab.lease = Some(BrowserLease {
+        tab: Tab::from_raw(Default::default()),
+        epoch: 1,
+    });
+    tab
+}
+
+#[test]
+fn a_lease_that_ends_answers_the_call_waiting_for_approval() {
+    let act = json!({"id": "1", "call": {"method": "act"}});
+    let next = json!({"id": "2", "call": {"method": "snapshot"}});
+    let mut tab = leased();
+    tab.active = Some(act.clone());
+    tab.result = Some(json!({"stopped": "approval_required"}));
+    tab.approvals.push(json!({"id": "held"}));
+    tab.queue.push_back(next.clone());
+    assert_eq!(tab.lose_lease(), (vec![json!({"id": "held"})], Some(act)));
+    assert_eq!(tab.lease, None);
+    assert_eq!(tab.next_call(), Some(next));
+}
+
+#[test]
+fn a_lease_that_ends_during_a_takeover_leaves_the_call_for_give_back() {
+    let act = json!({"id": "1", "call": {"method": "act"}});
+    let mut tab = leased();
+    tab.active = Some(act.clone());
+    tab.result = Some(json!({"stopped": "approval_required"}));
+    tab.paused = true;
+    assert_eq!(tab.lose_lease(), (vec![], None));
+    assert_eq!(tab.active, Some(act));
+}
+
+#[test]
+fn a_new_tab_is_the_agents_only_while_its_act_runs() {
+    let mut tab = leased();
+    assert!(!tab.acting());
+    tab.active = Some(json!({"call": {"method": "act"}}));
+    assert!(tab.acting());
+    tab.approvals.push(json!({"id": "held"}));
+    assert!(!tab.acting());
+    tab.approvals.clear();
+    tab.paused = true;
+    assert!(!tab.acting());
+    tab.paused = false;
+    tab.active = Some(json!({"call": {"method": "read"}}));
+    assert!(!tab.acting());
+}
+
+#[test]
+fn a_tab_mid_call_keeps_its_site_from_other_tabs() {
+    let mut tab = AgentTab::new("run".into(), "thread".into());
+    assert!(!tab.holds_site());
+    // Taking the lease: the call is out, the lease not back yet.
+    tab.active = Some(json!({"call": {"method": "read"}}));
+    assert!(tab.holds_site() && !tab.idle());
+    tab = leased();
+    assert!(tab.holds_site() && tab.idle());
+}

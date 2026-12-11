@@ -343,3 +343,40 @@ test("a form jaal can't read says it wasn't sent", async () => {
   const text = (await call("act", { title, tab, actions: [{ type: "click", ref: "e1" }] })).content[0]?.text ?? "";
   expect(text).toContain("form not sent: jaal can't show the user what it sends");
 });
+
+test("a batch that fails after a wait still says which actions ran", async () => {
+  const button = { ref: "e1", role: "button", name: "Place order" };
+  let acts = 0;
+  const call = browserToolHandler(async request => {
+    if (request.method !== "act") return { nodes: [button, { ref: "e2", role: "heading", name: "Confirmed" }] };
+    if (++acts === 2) throw new Error("The user denied the browser request");
+    return { diffs: request.actions.map(() => ({})) };
+  });
+  await call("snapshot", { title, tab });
+  const result = await call("act", { title, tab, actions: [
+    { type: "click", ref: "e1" }, { type: "wait", text: "Confirmed" }, { type: "click", ref: "e1" },
+  ] });
+  expect(result.content[0]?.text).toContain("ok click e1");
+  expect(result.content[0]?.text).toContain("stopped: The user denied the browser request");
+});
+
+test("a later part the browser blocks still says which actions ran", async () => {
+  let acts = 0;
+  const call = browserToolHandler(async request => {
+    if (request.method !== "act") return { nodes: [{ ref: "e1", role: "button", name: "Save" }] };
+    return ++acts === 2 ? { diffs: [], stopped: "page_blocked" } : { diffs: request.actions.map(() => ({})) };
+  });
+  await call("snapshot", { title, tab });
+  const result = await call("act", { title, tab, actions: [
+    { type: "click", ref: "e1" }, { type: "wait", text: "Save" }, { type: "click", ref: "e1" },
+  ] });
+  expect(result.content[0]?.text).toStartWith("Browser action blocked (page_blocked)");
+  expect(result.content[0]?.text).toContain("ok click e1");
+});
+
+test("a read names a tab that a click alongside it opened", async () => {
+  const call = browserToolHandler(async () => ({ nodes: [{ ref: "e1", role: "heading", name: "Orders" }], opened: ["7"] }));
+  const result = await call("read", { title, tab });
+  expect(result.content).toHaveLength(1);
+  expect(result.content[0]?.text).toContain("opened tab 7");
+});

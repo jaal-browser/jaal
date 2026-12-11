@@ -106,18 +106,6 @@ impl AgentTab {
             announced: true,
         }
     }
-
-    pub(super) fn next_call(&mut self) -> Option<Value> {
-        if self.opening
-            || self.paused
-            || self.active.is_some()
-            || self.sign_in.is_some()
-            || !self.approvals.is_empty()
-        {
-            return None;
-        }
-        self.queue.pop_front()
-    }
 }
 
 impl Shell {
@@ -306,30 +294,25 @@ impl Shell {
         entry.opening = opening;
         let id = entry.id.clone();
         self.thread_browser.tabs.insert(lease.tab, entry);
-        let owner = u128::from_str_radix(&thread.replace('-', ""), 16)
-            .ok()
-            .map(u128::to_be_bytes);
-        if let Some(owner) = owner {
-            self.places
-                .insert(lease.tab, Place::Thread { space, owner });
+        if let Some(place) = popups::thread_place(thread, space) {
+            self.places.insert(lease.tab, place);
             self.save_layout();
         }
         json!({"tab": id})
     }
 
     pub(super) fn pump_browser_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        let Some(frame) = self.next_browser_call(tab) else {
+        let needs_lease =
+            self.thread_browser.tabs.get(&tab).is_some_and(|owned| {
+                owned.lease.is_none() && owned.ready() && !owned.queue.is_empty()
+            });
+        if needs_lease && !self.site_ready(tab) {
             return;
+        }
+        let Some(frame) = self.next_browser_call(tab) else {
+            return self.pump_waiting_tabs(cx);
         };
         let method = frame["call"]["method"].as_str().unwrap_or("").to_owned();
-        if self
-            .thread_browser
-            .tabs
-            .get(&tab)
-            .is_some_and(|owned| owned.lease.is_none())
-        {
-            self.release_for_tab(tab);
-        }
         let Some(owned) = self.thread_browser.tabs.get_mut(&tab) else {
             return;
         };
@@ -435,17 +418,28 @@ impl Shell {
         else {
             return;
         };
-        if let Ok(result) = &result
-            && result["stopped"] == "left_site"
+        let stopped = result
+            .as_ref()
+            .map_or("", |value| value["stopped"].as_str().unwrap_or(""))
+            .to_owned();
+        // The engine ended the lease; the next call leases the new site. An
+        // outside agent loses the tab when BrowserLeaseEnded arrives.
+        if stopped == "left_site"
+            && let Some(run) = self.thread_browser.runs.get(&owned.run)
+            && run.outside_window.is_none()
         {
-            // The engine ended the lease; the next call leases the new site.
             owned.lease = None;
         }
-        if let Ok(result) = &result
-            && result["stopped"] == "approval_required"
-        {
-            owned.result = Some(result.clone());
-            return;
+        if stopped == "approval_required" {
+            if owned.lease.is_some() {
+                owned.result = result.ok();
+                return;
+            }
+            // The lease ended first, which denied the request.
+            if let Some(frame) = owned.active.take() {
+                self.browser_reply(&frame, Err(leases::MOVED_ON.into()));
+            }
+            return self.pump_browser_tab(tab, cx);
         }
         if owned.paused {
             owned.result = result.ok();
@@ -542,6 +536,7 @@ impl Shell {
         for tab in tabs {
             self.clear_browser_tab(tab);
         }
+        self.pump_waiting_tabs(cx);
         self.update_thread(cx);
         cx.notify();
     }
@@ -631,6 +626,7 @@ impl Shell {
                 {
                     owned.paused = true;
                 }
+                self.pump_waiting_tabs(cx);
             }
             Event::BrowserLeaseEnded(lease)
                 if self
@@ -639,9 +635,12 @@ impl Shell {
                     .get(&lease.tab)
                     .is_some_and(|owned| owned.lease == Some(*lease)) =>
             {
-                self.browser_lease_ended(lease.tab)
+                self.browser_lease_ended(lease.tab, cx)
             }
-            Event::TabRemoved { tab, .. } => self.clear_browser_tab(*tab),
+            Event::TabRemoved { tab, .. } => {
+                self.clear_browser_tab(*tab);
+                self.pump_waiting_tabs(cx);
+            }
             _ => return,
         }
         self.update_thread(cx);

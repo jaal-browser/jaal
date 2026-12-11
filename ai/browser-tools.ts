@@ -284,6 +284,9 @@ export function browserToolHandler(
 ) {
   const pages = new Map<string, NonNullable<ReturnType<typeof tree>>>();
   const samples = new Map<string, NonNullable<ReturnType<typeof tree>>>();
+  // Tabs whose last sample timed out with a snapshot still in flight. The
+  // engine's tree may be newer than ours, so engine diffs can't be applied.
+  const unsynced = new Set<string>();
   const pending = new Map<string, Promise<unknown>>();
 
   type Page = NonNullable<ReturnType<typeof tree>>;
@@ -318,6 +321,8 @@ export function browserToolHandler(
     } finally {
       clearTimeout(timer);
     }
+    if (timedOut) unsynced.add(call.tab);
+    else unsynced.delete(call.tab);
     return { after, settled };
   }
 
@@ -384,8 +389,9 @@ export function browserToolHandler(
       // An engine that settles on DOM quiet read each diff once the page
       // stopped changing, so its diffs are the page. Older engines don't, so
       // the page is sampled until it holds still.
-      if (!stop && previous && "settle" in result && result.settle === "dom") {
-        after = previous;
+      if (!stop && after && previous && !unsynced.has(call.tab) && "settle" in result && result.settle === "dom") {
+        const url = "url" in result && typeof result.url === "string" ? result.url : after.url;
+        after = { ...after, ...previous, url };
         settled = true;
       // left_site: the click led to another site and the browser leases the
       // tab again there, so the reply shows the new page.
@@ -429,7 +435,10 @@ export function browserToolHandler(
       samples.set(page.tab, page);
       return textResult(snapshot(page));
     }
-    if (page && "tab" in call) samples.set(call.tab, page);
+    if (page && "tab" in call) {
+      samples.set(call.tab, page);
+      unsynced.delete(call.tab);
+    }
     if (call.method === "snapshot" && page) {
       if (!call.within) pages.set(call.tab, page);
       return textResult(snapshot(page, call.mode, call.within, call.max_bytes));

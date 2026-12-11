@@ -419,8 +419,10 @@ impl Shell {
         mut result: Result<Value, Error>,
         cx: &mut Context<Self>,
     ) {
+        // Act replies too: with DOM-quiet engines the agent builds the page
+        // from their diffs and reads no snapshot.
         if let Ok(value) = &mut result
-            && value["nodes"].is_array()
+            && (value["nodes"].is_array() || value["diffs"].is_array())
             && let Some(row) = self.tabs().iter().find(|row| row.tab == tab)
         {
             value["url"] = json!(row.url);
